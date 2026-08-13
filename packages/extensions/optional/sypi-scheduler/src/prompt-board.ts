@@ -10,7 +10,8 @@ import {
 } from "@synthryn/sypi-tui";
 import type { SavedPrompt } from "./prompts.ts";
 
-export const BOARD_HINT = "up/down move · enter use · a add · e edit · d delete · q/esc close";
+export const BOARD_HINT =
+  "up/down/wheel move · enter/click use · a add · e edit · d delete · q/esc close";
 
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {

@@ -66,7 +66,7 @@ function hostFor(
   };
 }
 
-/** Forward the wrapped component's optional interaction surface unchanged. */
+/** Forward fixed interaction fields; pointer policy stays live across board modes. */
 function forwardComponent(inner: Component): Partial<Component> {
   return {
     ...(inner.handleInput === undefined
@@ -74,8 +74,16 @@ function forwardComponent(inner: Component): Partial<Component> {
       : { handleInput: (data: string): void => inner.handleInput?.(data) }),
     ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
     ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
-    ...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
   };
+}
+
+function forwardPointerPolicy(outer: Component, inner: Component): void {
+  if (inner.pointerPolicy === undefined) return;
+  Object.defineProperty(outer, "pointerPolicy", {
+    configurable: true,
+    enumerable: true,
+    get: () => inner.pointerPolicy,
+  });
 }
 
 function frame(
@@ -84,8 +92,8 @@ function frame(
   theme: BoundTheme,
   legend: LineBuilder | undefined,
 ): Component {
-  const defaultHint = "↑↓ move · enter select · q/esc close";
-  return {
+  const defaultHint = "↑↓/wheel move · enter/click select · q/esc close";
+  const framed: Component = {
     // Card body rows start at row 1 (title border is row 0) and column 2
     // (the `│ ` prefix), so pointer regions shift by that frame chrome.
     render: (width: number, context?: RenderContext): string[] => {
@@ -101,6 +109,8 @@ function frame(
     invalidate: (): void => inner.invalidate(),
     ...forwardComponent(inner),
   };
+  forwardPointerPolicy(framed, inner);
+  return framed;
 }
 
 /**
@@ -112,7 +122,7 @@ function boardWithLegend(inner: Component, options: BoardOptions): Component {
   const legend = options.legend;
   if (legend === undefined) return inner;
   const anchored = (options.height ?? "anchored") === "anchored";
-  return {
+  const wrapped: Component = {
     render: (width: number, context?: RenderContext): string[] => [
       ...inner.render(width, context),
       ...legend(width),
@@ -121,6 +131,8 @@ function boardWithLegend(inner: Component, options: BoardOptions): Component {
     invalidate: (): void => inner.invalidate(),
     ...forwardComponent(inner),
   };
+  forwardPointerPolicy(wrapped, inner);
+  return wrapped;
 }
 
 /**
@@ -216,7 +228,7 @@ function pickerComponent(
   return list;
 }
 
-const PERMISSION_BOARD_LEGEND = "up/down move · enter/click select · esc close";
+const PERMISSION_BOARD_LEGEND = "up/down/wheel move · enter/click select · esc close";
 
 /** Show an authority prompt in the same centered board family as other choices. */
 export function permissionRequestBoard(

@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import { type ExtensionAPI, type ExtensionContext, initTheme } from "@synthryn/sypi-coding-agent";
 
-import { type SelectListTheme, visibleWidth } from "@synthryn/sypi-tui";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { createHarness, type ExecResult, type Harness } from "../../../../test/harness.ts";
 import contextExtension, {
   BOARD_HINT,
@@ -359,6 +364,35 @@ describe("sypi-context composition view (map/legend/preview)", () => {
     expect(view.render(80).join("\n")).toContain("system prompt");
     view.handleInput?.("\x1b"); // Esc from the legend → close
     expect(closed).toBe(1);
+  });
+
+  it("moves, previews, scrolls, and returns through pointer regions", () => {
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const view = freshView(() => {});
+
+    view.render(80, context);
+    expect(view.pointerPolicy).toBe("full");
+    const wheel = regions.find((region) => region.id === "context-usage-wheel");
+    expect(wheel?.wheelOnly).toBe(true);
+    wheel?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+
+    regions.length = 0;
+    expect(view.render(80, context).join("\n")).toMatch(/→ .*system tools/);
+    regions
+      .find((region) => region.id === "context-usage-row-1")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    regions.length = 0;
+    const preview = view.render(80, context).join("\n");
+    expect(preview).toContain("↑↓/wheel scroll");
+    const previewRegion = regions.find((region) => region.id === "context-preview");
+    previewRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    previewRegion?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+    expect(view.render(80).join("\n")).toContain("system prompt");
   });
 
   it("the system-prompt preview shows the whole prompt, scrolled, never elided", () => {
@@ -767,13 +801,20 @@ describe("sypi-context board (Convention A)", () => {
     });
     const first = board.render(80).join("\n");
     expect(first).toContain("context — 5.0k/50k (10%)"); // host total verbatim in the header
-    expect(first).toContain("enter preview");
+    expect(first).toContain("enter/click preview");
 
     // 'v' cycles composition → spend in place.
     board.handleInput?.("v");
-    const second = board.render(80).join("\n");
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const second = board.render(80, context).join("\n");
     expect(second).toContain("spend ranking");
     expect(second).toContain(BOARD_HINT);
+    expect(board.pointerPolicy).toBe("full");
+    expect(regions.length).toBeGreaterThan(0);
     expect(closed).toBe(0);
   });
 

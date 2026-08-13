@@ -8,6 +8,8 @@ import {
   type Focusable,
   getKeybindings,
   Input,
+  type PointerIntent,
+  type RenderContext,
   Spacer,
   Text,
   truncateToWidth,
@@ -22,7 +24,7 @@ import {
 import { canonicalizePath as _canonicalizePath } from "../../../utils/paths.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
-import { keyHint, keyText } from "./keybinding-hints.ts";
+import { keyHint, keyText, rawKeyHint } from "./keybinding-hints.ts";
 import {
   filterAndSortSessions,
   hasSessionName,
@@ -192,6 +194,7 @@ class SessionSelectorHeader implements Component {
         sep +
         theme.fg("muted", 're:<pattern> regex · "phrase" exact');
       const hint2Parts = [
+        rawKeyHint("↑↓/wheel/pgup/pgdn", "move"),
         keyHint("app.session.toggleSort", "sort"),
         keyHint("app.session.toggleNamedFilter", "named"),
         keyHint("app.session.delete", "delete"),
@@ -492,7 +495,7 @@ class SessionList implements Component, Focusable {
 
   invalidate(): void {}
 
-  render(width: number): string[] {
+  render(width: number, context?: RenderContext): string[] {
     const lines: string[] = [];
 
     // Render search input
@@ -598,7 +601,16 @@ class SessionList implements Component, Focusable {
       if (isSelected) {
         line = theme.bg("selectedBg", line);
       }
+      const row = lines.length;
       lines.push(truncateToWidth(line, width));
+      context?.publish({
+        id: `session:${session.path}`,
+        column: 0,
+        row,
+        width: Math.max(1, width),
+        height: 1,
+        handlePointer: (intent) => this.handleSessionPointer(i, intent),
+      });
     }
 
     // Add scroll indicator if needed
@@ -619,6 +631,29 @@ class SessionList implements Component, Focusable {
     const parts = node.ancestorContinues.map((continues) => (continues ? "│  " : "   "));
     const branch = node.isLast ? "└─ " : "├─ ";
     return parts.join("") + branch;
+  }
+
+  private handleSessionPointer(index: number, intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      if (this.confirmingDeletePath !== null) {
+        this.setConfirmingDeletePath(null);
+      } else {
+        this.onCancel?.();
+      }
+      return;
+    }
+    if (this.confirmingDeletePath !== null || this.filteredSessions.length === 0) return;
+    if (intent.kind === "scroll") {
+      this.selectedIndex = Math.max(
+        0,
+        Math.min(this.filteredSessions.length - 1, this.selectedIndex + intent.delta),
+      );
+      return;
+    }
+    this.selectedIndex = index;
+    if (intent.kind !== "activate") return;
+    const selected = this.filteredSessions[index];
+    if (selected !== undefined) void this.onSelect?.(selected.session.path);
   }
 
   handleInput(keyData: string): void {
@@ -778,6 +813,10 @@ async function deleteSessionFile(
  * Component that renders a session selector
  */
 export class SessionSelectorComponent extends Container implements Focusable {
+  get pointerPolicy(): "full" | "none" {
+    return this.mode === "list" ? "full" : "none";
+  }
+
   handleInput(data: string): void {
     if (this.mode === "rename") {
       const kb = getKeybindings();

@@ -58,7 +58,7 @@ export function categoryInspectorLines(options: {
     "",
     ...descriptionLines,
     "",
-    truncateToWidth(theme.fg("dim", "action   enter open category"), safeWidth, "…"),
+    truncateToWidth(theme.fg("dim", "action   enter/click open category"), safeWidth, "…"),
   ];
 }
 

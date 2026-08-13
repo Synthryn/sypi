@@ -11,6 +11,8 @@ import type { ExtensionContext } from "./extensions/types.ts";
 import type { LineBuilder } from "./tui/component.ts";
 import {
   type Component,
+  getKeybindings,
+  type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
@@ -95,7 +97,7 @@ export type AgentAction =
 
 const asItems = (values: readonly string[]): SelectItem[] =>
   values.map((value) => ({ value, label: value }));
-export const PICKER_HINT = "enter use · b task · e edit · q/esc close";
+export const PICKER_HINT = "↑↓/wheel · enter/click · b task/e edit · q/esc";
 const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 24,
@@ -142,8 +144,9 @@ export function createAgentPicker(
   list.onSelect = (item): void => done({ kind: "use", name: item.value });
   list.onCancel = (): void => done(undefined);
   return {
-    render(width): string[] {
-      const lines = [...list.render(width)];
+    pointerPolicy: "full",
+    render(width, context?: RenderContext): string[] {
+      const lines = [...list.render(width, context)];
       const selected = list.getSelectedItem();
       const build = selected === null ? undefined : details?.get(selected.value);
       if (build !== undefined) lines.push(...build(width));
@@ -176,10 +179,10 @@ export function toolsToggleChrome(scope: ToolsPickScope): { title: string; hint:
   const scopeNote = scope.editingBase
     ? "saves to the base list (all profiles)"
     : `saves to the "${scope.profile}" list · base list unchanged`;
-  const keys = ["space toggle", "enter save"];
-  if (scope.canEditBase && !scope.editingBase) keys.push("b edit base list");
-  keys.push("q/esc cancel");
-  return { title, hint: [scopeNote, keys.join(" · ")] };
+  const move = "↑↓/wheel move · space/click toggle";
+  const actions =
+    scope.canEditBase && !scope.editingBase ? "enter save · b edit base list" : "enter save";
+  return { title, hint: [scopeNote, move, `${actions} · q/esc cancel`] };
 }
 export function createToolsToggle(
   options: readonly string[],
@@ -189,9 +192,15 @@ export function createToolsToggle(
   done: (result: ToolsPickResult) => void,
 ): Component {
   const chrome = toolsToggleChrome(scope);
+  const save = (): void =>
+    done({ kind: "save", tools: options.filter((name) => checked.has(name)) });
   let selectedIndex = 0;
+  const toggle = (name: string): void => {
+    if (checked.has(name)) checked.delete(name);
+    else checked.add(name);
+  };
   const build = (): SelectList => {
-    const list = new SelectList(
+    const nextList = new SelectList(
       options.map((name) => ({
         value: name,
         label: `${checked.has(name) ? "[x]" : "[ ]"} ${name}`,
@@ -199,28 +208,50 @@ export function createToolsToggle(
       14,
       listTheme,
     );
-    list.setSelectedIndex(selectedIndex);
-    list.onSelectionChange = (item): void => {
+    nextList.setSelectedIndex(selectedIndex);
+    nextList.onSelectionChange = (item): void => {
       selectedIndex = options.indexOf(item.value);
     };
-    list.onCancel = (): void => done({ kind: "cancel" });
-    list.onSelect = (): void =>
-      done({ kind: "save", tools: options.filter((name) => checked.has(name)) });
-    return list;
+    nextList.onCancel = (): void => done({ kind: "cancel" });
+    nextList.onSelect = (item): void => {
+      toggle(item.value);
+      list = build();
+    };
+    return nextList;
   };
   let list = build();
   return {
-    render(width): string[] {
-      return clampLines([chrome.title, ...list.render(width), ...chrome.hint], width);
+    pointerPolicy: "full",
+    render(width, context?: RenderContext): string[] {
+      const listLines = list.render(width, context?.offset(1));
+      const lines = [chrome.title, ...listLines, ...chrome.hint];
+      const actionRow = lines.length;
+      lines.push("[ save ]");
+      context?.publish({
+        id: "tools-save",
+        column: 0,
+        row: actionRow,
+        width: Math.max(1, Math.min(8, Math.floor(width))),
+        height: 1,
+        clickOnly: true,
+        handlePointer: (intent) => {
+          if (intent.kind === "activate") save();
+          else if (intent.kind === "dismiss") done({ kind: "cancel" });
+        },
+      });
+      return clampLines(lines, width);
     },
     handleInput(data): void {
       if (data === " ") {
         const item = list.getSelectedItem();
         if (item !== null) {
-          if (checked.has(item.value)) checked.delete(item.value);
-          else checked.add(item.value);
+          toggle(item.value);
           list = build();
         }
+        return;
+      }
+      if (getKeybindings().matches(data, "tui.select.confirm")) {
+        save();
         return;
       }
       if ((data === "b" || data === "B") && scope.canEditBase && !scope.editingBase) {

@@ -108,7 +108,7 @@ describe("report workspace", () => {
     const rendered = workspace.render(80).join("\n");
     expect(rendered).toContain("attached: sypi 0.4.0 · darwin · local/test · fixture@dev");
     expect(rendered).toContain("nothing else leaves this machine");
-    expect(rendered).toContain("enter submit · esc close");
+    expect(rendered).toContain("enter/click submit · esc close");
   });
 
   it("says attached: none when the host supplies no context", () => {

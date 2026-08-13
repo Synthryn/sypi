@@ -385,7 +385,7 @@ async function cancellableFlow<T>(
       list.onCancel = (): void => done("cancel");
       return list;
     },
-    { title: label, legend: "enter/q/esc cancel" },
+    { title: label, legend: "enter/click/q/esc cancel" },
   );
   const first = await Promise.race([
     flow.then(() => "flow" as const),

@@ -533,10 +533,10 @@ class AutocompleteOverlayList implements Component {
   private getFooterHint(width: number): string {
     const candidates = [
       "↑↓/wheel move · enter/click select · esc close",
-      "↑↓ move · enter/click select · esc close",
-      "↑↓/wheel · enter · esc",
-      "enter select · esc",
+      "↑↓/wheel · enter/click · esc",
+      "enter/click · esc",
       "enter/esc",
+      "click/enter",
       "esc",
     ];
     return candidates.find((candidate) => visibleWidth(candidate) <= width) ?? "esc";

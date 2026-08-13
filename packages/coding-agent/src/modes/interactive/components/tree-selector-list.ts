@@ -1,4 +1,9 @@
-import { type Component, getKeybindings } from "@synthryn/sypi-tui";
+import {
+  type Component,
+  getKeybindings,
+  type PointerIntent,
+  type RenderContext,
+} from "@synthryn/sypi-tui";
 import type { SessionTreeNode } from "../../../core/session-manager.ts";
 import {
   renderTreeList,
@@ -310,8 +315,8 @@ export class TreeList implements Component {
     }
   }
 
-  render(width: number): string[] {
-    return renderTreeList(
+  render(width: number, context?: RenderContext): string[] {
+    const lines = renderTreeList(
       {
         filteredNodes: this.filteredNodes,
         selectedIndex: this.selectedIndex,
@@ -328,6 +333,59 @@ export class TreeList implements Component {
       },
       width,
     );
+    const startIndex = Math.max(
+      0,
+      Math.min(
+        this.selectedIndex - Math.floor(this.maxVisibleLines / 2),
+        this.filteredNodes.length - this.maxVisibleLines,
+      ),
+    );
+    const endIndex = Math.min(startIndex + this.maxVisibleLines, this.filteredNodes.length);
+    for (let index = startIndex; index < endIndex; index += 1) {
+      const entry = this.filteredNodes[index]?.node.entry;
+      if (entry === undefined) continue;
+      context?.publish({
+        id: `tree-entry:${entry.id}`,
+        column: 0,
+        row: index - startIndex,
+        width: Math.max(1, width),
+        height: 1,
+        handlePointer: (intent) => this.handleNodePointer(index, intent),
+      });
+    }
+    return lines;
+  }
+
+  private moveSelection(delta: number, wrap = true): void {
+    if (this.filteredNodes.length === 0) return;
+    const next = this.selectedIndex + delta;
+    this.selectedIndex = wrap
+      ? (next + this.filteredNodes.length) % this.filteredNodes.length
+      : Math.max(0, Math.min(this.filteredNodes.length - 1, next));
+  }
+
+  private handleNodePointer(index: number, intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      if (this.searchQuery !== "") {
+        this.searchQuery = "";
+        this.foldedNodes.clear();
+        this.applyFilter();
+      } else {
+        this.onCancel?.();
+      }
+      return;
+    }
+    if (intent.kind === "scroll") {
+      this.moveSelection(intent.delta, false);
+      return;
+    }
+    if (this.filteredNodes[index] === undefined) return;
+    this.selectedIndex = index;
+    if (intent.kind !== "activate") return;
+    const selected = this.filteredNodes[index];
+    if (selected !== undefined) {
+      this.runCallback(() => this.onSelect?.(selected.node.entry.id));
+    }
   }
 
   private extractContent(content: unknown): string {
@@ -400,11 +458,9 @@ export class TreeList implements Component {
   handleInput(keyData: string): void {
     const kb = getKeybindings();
     if (kb.matches(keyData, "tui.select.up")) {
-      this.selectedIndex =
-        this.selectedIndex === 0 ? this.filteredNodes.length - 1 : this.selectedIndex - 1;
+      this.moveSelection(-1);
     } else if (kb.matches(keyData, "tui.select.down")) {
-      this.selectedIndex =
-        this.selectedIndex === this.filteredNodes.length - 1 ? 0 : this.selectedIndex + 1;
+      this.moveSelection(1);
     } else if (kb.matches(keyData, "app.tree.foldOrUp")) {
       const currentId = this.filteredNodes[this.selectedIndex]?.node.entry.id;
       if (currentId && this.isFoldable(currentId) && !this.foldedNodes.has(currentId)) {

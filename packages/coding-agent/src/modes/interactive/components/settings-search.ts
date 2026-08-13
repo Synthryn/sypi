@@ -82,7 +82,6 @@ export class SettingsSearchComponent {
           : `${this.results.length} match${this.results.length === 1 ? "" : "es"} for "${query}"`;
       lines.push(theme.fg("dim", truncateToWidth(summary, safeWidth, "…")));
     }
-
     const resultRows = Math.max(0, rowBudget - lines.length);
     if (resultRows === 0) return lines.slice(0, rowBudget);
     if (this.results.length === 0) {

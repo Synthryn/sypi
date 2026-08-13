@@ -18,6 +18,7 @@ const SHOW_IMAGES_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
  * Component that renders a show images selector with borders
  */
 export class ShowImagesSelectorComponent extends Container {
+  readonly pointerPolicy = "full" as const;
   private selectList: SelectList;
 
   constructor(currentValue: boolean, onSelect: (show: boolean) => void, onCancel: () => void) {
@@ -53,7 +54,9 @@ export class ShowImagesSelectorComponent extends Container {
     this.addChild(this.selectList);
 
     // Add bottom border
-    this.addChild(new TruncatedText(theme.fg("dim", "↑↓ move  enter select  esc close"), 1, 0));
+    this.addChild(
+      new TruncatedText(theme.fg("dim", "↑↓/wheel move  enter/click select  esc close"), 1, 0),
+    );
     this.addChild(new DynamicBorder());
   }
 

@@ -74,8 +74,10 @@ export function parseMouse(data: string): PositionedMouse | undefined {
     return undefined;
   }
   const release = suffix === "m";
-  const wheel = (button & 64) !== 0 ? ((button & 1) !== 0 ? 1 : -1) : null;
-  const motion = (button & 32) !== 0 && wheel === null;
+  const wheelReport = (button & 64) !== 0;
+  const wheelDirection = button & 3;
+  const wheel = wheelReport && wheelDirection < 2 ? (wheelDirection === 0 ? -1 : 1) : null;
+  const motion = (button & 32) !== 0 && !wheelReport;
   return {
     row: wireRow - 1,
     release,

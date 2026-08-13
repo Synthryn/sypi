@@ -79,6 +79,16 @@ describe("parseMouse", () => {
     expect(parseMouse("\x1b[<64;1;1M")?.leftClick).toBe(false);
   });
 
+  it("keeps horizontal trackpad gestures out of vertical navigation", () => {
+    for (const button of [66, 67]) {
+      expect(parseMouse(`\x1b[<${button};1;1M`)).toMatchObject({
+        wheel: null,
+        motion: false,
+        leftClick: false,
+      });
+    }
+  });
+
   it("decodes a motion report (bit 32) as motion, not click", () => {
     const event = parseMouse("\x1b[<35;2;2M");
     expect(event?.motion).toBe(true);

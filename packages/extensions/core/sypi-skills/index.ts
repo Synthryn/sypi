@@ -47,6 +47,7 @@ import {
 import {
   SelectList,
   type Component,
+  type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
@@ -97,7 +98,7 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 18,
   maxPrimaryColumnWidth: 40,
 };
-export const PICKER_HINT = "↑↓ move · enter · u update · q/esc";
+export const PICKER_HINT = "↑↓/wheel move · enter/click · u · q/esc";
 
 /**
  * Sentinel row values for the two always-present action rows. A NUL prefix can
@@ -174,9 +175,12 @@ export function createSkillsPicker(
     done(undefined);
   };
   return {
-    render(width: number): string[] {
+    pointerPolicy: "full",
+    render(width: number, context?: RenderContext): string[] {
       // framed: the overlay frame already draws the legend — drop the in-body hint.
-      const lines = framed ? list.render(width) : [...list.render(width), PICKER_HINT];
+      const lines = framed
+        ? list.render(width, context)
+        : [...list.render(width, context), PICKER_HINT];
       return clampLines(lines, width);
     },
     handleInput(data: string): void {
@@ -359,7 +363,7 @@ export function formatSearchHitDescription(hit: SkillSearchHit): string {
   return `${hit.repository} · ${formatInstallCount(hit.installs)}`;
 }
 
-const SEARCH_PICKER_HINT = "↑↓ move · enter install · q/esc";
+const SEARCH_PICKER_HINT = "↑↓/wheel move · enter/click install · q/esc";
 
 /** The board's search action: query skills.sh, fall back to GitHub, then install from it. */
 async function runSearchFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {

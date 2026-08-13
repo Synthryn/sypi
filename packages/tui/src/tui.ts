@@ -217,6 +217,7 @@ function acceptsEffectivePointer(
 ): boolean {
   if (policy === "copy") {
     if (event.action === "wheel") return acceptsPointer("click-only", event);
+    if (event.action === "move") return event.button === 0 && acceptsPointer("full", event);
     return (
       acceptsPointer("click-only", event) &&
       (event.action === "press" || event.action === "release") &&
@@ -695,6 +696,9 @@ export class TUI extends Container {
   private pointerRegions: readonly PublishedPointerRegion[] = [];
   private pointerCoverage: readonly PointerCoverage[] = [];
   private pointerDragCapture: PointerDragCapture | undefined;
+  private pointerHoverTarget:
+    | Pick<PublishedPointerRegion, "owner" | "id" | "column" | "row" | "width" | "height">
+    | undefined;
   private pointerRegionsWidth = 0;
   private pointerRegionsHeight = 0;
   private pointerTrackingPolicy: EffectivePointerPolicy = "none";
@@ -785,6 +789,7 @@ export class TUI extends Container {
     this.pointerRegions = [];
     this.pointerCoverage = [];
     this.pointerDragCapture = undefined;
+    this.pointerHoverTarget = undefined;
     this.refreshRootMount();
   }
 
@@ -794,6 +799,9 @@ export class TUI extends Container {
       target === component || this.containsComponent(component, target);
     this.pointerRegions = this.pointerRegions.filter((region) => !owned(region.owner));
     this.pointerCoverage = this.pointerCoverage.filter((coverage) => !owned(coverage.owner));
+    if (this.pointerHoverTarget !== undefined && owned(this.pointerHoverTarget.owner)) {
+      this.pointerHoverTarget = undefined;
+    }
   }
 
   /**
@@ -1317,6 +1325,7 @@ export class TUI extends Container {
     this.pointerRegions = [];
     this.pointerCoverage = [];
     this.pointerDragCapture = undefined;
+    this.pointerHoverTarget = undefined;
     this.pointerRegionsWidth = 0;
     this.pointerRegionsHeight = 0;
   }
@@ -1346,15 +1355,16 @@ export class TUI extends Container {
         this.isOverlayVisible(entry) &&
         (entry.component === owner || entry.options?.focusDescendants?.includes(owner) === true),
     );
+    const ownerPolicy = owner.inputLayer?.pointerPolicy ?? owner.pointerPolicy;
     if (visibleOverlay !== undefined) {
       return (
         visibleOverlay.options?.pointerPolicy ??
+        ownerPolicy ??
         (visibleOverlay.options?.fullscreen ? "full" : "click-only")
       );
     }
     if (this.hasReachableNonCapturingFullPointerOverlay()) return "full";
-    const ownerPolicy = owner.inputLayer?.pointerPolicy ?? owner.pointerPolicy ?? "none";
-    if (ownerPolicy !== "none") return ownerPolicy;
+    if (ownerPolicy !== undefined && ownerPolicy !== "none") return ownerPolicy;
     // A keyboard-only owner may lease button reporting for wheel and scrollbar
     // input. Routing still admits only those passive regions; Shift-click stays
     // terminal-owned.
@@ -1546,7 +1556,7 @@ export class TUI extends Container {
       policy === "copy"
         ? event.action === "wheel"
           ? "wheel-only"
-          : "any"
+          : "activate"
         : policy === "wheel-only"
           ? "wheel-only"
           : policy === "wheel-click"
@@ -1557,7 +1567,11 @@ export class TUI extends Container {
               ? event.action === "wheel"
                 ? "wheel-only"
                 : "wheel-drag"
-              : "any";
+              : event.action === "wheel"
+                ? "scroll"
+                : event.action === "move"
+                  ? "hover"
+                  : "activate";
     // A local click action is event-specific, so it outranks an overlapping
     // wheel/selection surface even when that broad surface was published last.
     const isLeftButtonEvent =
@@ -1565,12 +1579,17 @@ export class TUI extends Container {
     const localClickRegion = isLeftButtonEvent
       ? policy === "copy"
         ? (this.findPointerRegion(event.column, event.row, "text-selection") ??
-          this.findPointerRegion(event.column, event.row, "click-only"))
-        : this.findPointerRegion(event.column, event.row, "click-only")
+          this.findPointerRegion(event.column, event.row, "click-only") ??
+          this.findPointerRegion(event.column, event.row, "wheel-drag"))
+        : policy === "click-only"
+          ? (this.findPointerRegion(event.column, event.row, "click-only") ??
+            this.findPointerRegion(event.column, event.row, "wheel-drag"))
+          : this.findPointerRegion(event.column, event.row, "click-only")
       : undefined;
     const region =
       localClickRegion ?? this.findPointerRegion(event.column, event.row, regionFilter);
     if (region === undefined) {
+      if (event.action === "move") this.pointerHoverTarget = undefined;
       if (
         directPointer &&
         policy !== "copy" &&
@@ -1582,8 +1601,32 @@ export class TUI extends Container {
       }
       return "filtered";
     }
+    if (event.action === "move") {
+      const previous = this.pointerHoverTarget;
+      if (
+        previous?.owner === region.owner &&
+        previous.id === region.id &&
+        previous.column === region.column &&
+        previous.row === region.row &&
+        previous.width === region.width &&
+        previous.height === region.height
+      ) {
+        return "filtered";
+      }
+      this.pointerHoverTarget = {
+        owner: region.owner,
+        id: region.id,
+        column: region.column,
+        row: region.row,
+        width: region.width,
+        height: region.height,
+      };
+    }
     const intent = this.toPointerIntent(event, region);
     if (intent === undefined) return "filtered";
+    if (intent.kind === "activate" || intent.kind === "dismiss") {
+      this.pointerHoverTarget = undefined;
+    }
     if (
       intent.kind === "dismiss" &&
       this.resolveCancel(
@@ -1637,14 +1680,25 @@ export class TUI extends Container {
   private findPointerRegion(
     column: number,
     row: number,
-    filter: "any" | "click-only" | "text-selection" | "wheel-only" | "wheel-drag" = "any",
+    filter:
+      | "any"
+      | "activate"
+      | "click-only"
+      | "hover"
+      | "scroll"
+      | "text-selection"
+      | "wheel-only"
+      | "wheel-drag" = "any",
   ): PublishedPointerRegion | undefined {
     const capturingOverlay = this.getTopmostVisibleOverlay();
     for (let index = this.pointerRegions.length - 1; index >= 0; index -= 1) {
       const region = this.pointerRegions[index];
       if (
         region === undefined ||
+        (filter === "activate" && region.wheelOnly === true) ||
         (filter === "click-only" && region.clickOnly !== true) ||
+        (filter === "hover" && (region.clickOnly === true || region.wheelOnly === true)) ||
+        (filter === "scroll" && region.clickOnly === true) ||
         (filter === "text-selection" && region.textSelectionSurface !== true) ||
         (filter === "wheel-only" && region.wheelOnly !== true) ||
         (filter === "wheel-drag" && (region.wheelOnly !== true || region.supportsDrag !== true)) ||
@@ -2060,6 +2114,9 @@ export class TUI extends Container {
       }
       return;
     }
+    // Once the keyboard changes selection, the next real mouse movement may
+    // reclaim it even if the pointer stayed inside the same rendered row.
+    this.pointerHoverTarget = undefined;
 
     // Host-owned and deliberately ahead of cancellation and extension
     // listeners: while the mouse is released to the terminal, no surface may

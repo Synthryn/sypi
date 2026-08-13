@@ -21,7 +21,7 @@ const LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 44,
 };
 
-const PICKER_HINT = "↑↓ move · enter pick · esc close";
+const PICKER_HINT = "↑↓/wheel move · enter/click pick · esc close";
 
 /**
  * Pick one row. The board path mirrors the other extension pickers: an

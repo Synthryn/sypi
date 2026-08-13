@@ -162,7 +162,7 @@ describe("setup appearance", () => {
       for (const colorDepth of SETUP_APPEARANCE_PRESENTATION_MATRIX.colorDepth) {
         expect(
           renderSetupAppearance(preference, capabilities, { width: 20, motion, colorDepth }),
-        ).toEqual(["appearance", "dark enhanced", "success ✓", "enter apply  esc cancel"]);
+        ).toEqual(["appearance", "dark enhanced", "success ✓", "enter/click apply  esc cancel"]);
       }
     }
     for (const width of SETUP_APPEARANCE_PRESENTATION_MATRIX.widths) {

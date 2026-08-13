@@ -137,17 +137,17 @@ const SURFACES: ReadonlyArray<{
     // No dedicated component test exists for this file; guard the esc verb
     // directly against source so it cannot drift back to "cancel".
     path: "../src/modes/interactive/components/report-workspace.ts",
-    mustContain: ["enter submit · esc close"],
+    mustContain: ["enter/click submit · esc close"],
     mustNotMatch: /esc cancel|ctrl-s save|arrows choose/u,
   },
   {
     path: "../src/modes/interactive/components/composer-editor.ts",
-    mustContain: ["tab choose  enter select  esc close"],
+    mustContain: ["tab/click choose  enter/click select  esc close"],
     mustNotMatch: /enter use {2}esc cancel/u,
   },
   {
     path: "../src/modes/interactive/components/show-images-selector.ts",
-    mustContain: ["↑↓ move  enter select  esc close"],
+    mustContain: ["↑↓/wheel move  enter/click select  esc close"],
     mustNotMatch: /up\/down select {2}enter apply|up\/down move/u,
   },
   {

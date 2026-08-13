@@ -301,7 +301,8 @@ export function buildSlop(deps: SlopDeps): (api: ExtensionAPI) => void {
     });
 
     api.registerCommand("slop", {
-      description: "Slop review board: corroborated findings (space select · enter review/fix)",
+      description:
+        "Slop scan board: flagged AI-slop items (arrows/wheel move · space select · enter/click fix/detail)",
       handler: async (args, ctx): Promise<void> => {
         let report: ScanReport;
         try {

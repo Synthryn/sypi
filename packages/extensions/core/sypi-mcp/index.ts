@@ -71,7 +71,8 @@ export function activate(api: ExtensionAPI, deps: McpDeps): void {
   // Enter reconnects, `a` adds, `d` removes. Headless/non-TUI keeps the
   // flat-text status dump since the add/remove forms need an interactive UI.
   api.registerCommand("mcp", {
-    description: "MCP server board: enter reconnect · a add · d remove · q/esc close",
+    description:
+      "MCP server board: arrows/wheel move · enter/click reconnect · a add · d remove · q/esc close",
     handler: async (_args, ctx): Promise<void> => {
       if (ctx.mode !== "tui" || !ctx.hasUI) {
         ctx.ui.notify(renderMcpStatus(state), "info");

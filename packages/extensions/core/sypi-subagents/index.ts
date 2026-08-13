@@ -995,7 +995,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
   // of the picker.
   api.registerCommand("agents", {
     description:
-      "agent roster picker (enter=use · b=bg task · e=edit · esc); /agents ultra [on|off] toggles orchestration mode",
+      "agent roster picker (arrows/wheel=move · enter/click=use · b=bg task · e=edit · esc); /agents ultra [on|off] toggles orchestration mode",
     handler: async (args, ctx) => {
       const sub = args.trim().toLowerCase();
       if (sub === "ultra" || sub.startsWith("ultra ")) {
@@ -1146,7 +1146,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
   };
   api.registerShortcut("alt+a", {
     description:
-      "Subagent monitor: read output · merge/prune finished (↑↓ select · enter open · x abort · m merge · p prune)",
+      "Subagent monitor: read output · merge/prune finished (↑↓/wheel select · enter/click open · x abort · m merge · p prune)",
     handler: openAgentMonitor,
   });
 }

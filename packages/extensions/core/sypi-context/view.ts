@@ -10,7 +10,14 @@ import {
   hstack,
   rowBudget,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { type Component, Key, matchesKey, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+import {
+  type Component,
+  Key,
+  matchesKey,
+  type PointerIntent,
+  type RenderContext,
+  wrapTextWithAnsi,
+} from "@synthryn/sypi-tui";
 
 import {
   buildUsageMap,
@@ -61,8 +68,9 @@ const WIDE_MAP_MIN = 68;
 const WIDE_MAP_COLUMNS = 16;
 const MAP_GAP = 2;
 
-export const USAGE_HINT = "↑↓ move · pgup/pgdn page · enter preview · v/tab cycle view · esc close";
-const PREVIEW_HINT = "↑↓ scroll · pgup/pgdn page · esc back";
+export const USAGE_HINT =
+  "↑↓/wheel move · pgup/pgdn page · enter/click preview · v cycle view · esc close";
+const PREVIEW_HINT = "↑↓/wheel scroll · pgup/pgdn page · esc back";
 
 /**
  * What controls each expensive section, so the /tokens screen says where to
@@ -217,9 +225,8 @@ export interface UsageViewDeps {
 }
 
 /**
- * The interactive composition view: ↑↓ move the legend cursor, Enter opens a
- * content preview (↑↓ scroll, Esc back), Esc closes the board. Free space
- * trails the legend but has no preview.
+ * The interactive composition view: arrows or wheel move the legend cursor;
+ * Enter or click opens a preview; arrows or wheel scroll it; Esc returns.
  */
 export function createUsageView(deps: UsageViewDeps): Component {
   const snapshot = deps.snapshot;
@@ -247,6 +254,9 @@ export function createUsageView(deps: UsageViewDeps): Component {
       }
     | undefined;
   let previewOffset = 0;
+  let legendPointerColumn = 0;
+  let legendPointerWidth = 1;
+  let legendPointerSpans: Array<{ row: number; height: number; index: number }> = [];
 
   const moveBy = (delta: number): void => {
     if (selectableCount === 0) return;
@@ -313,19 +323,27 @@ export function createUsageView(deps: UsageViewDeps): Component {
   const legendColumn = (legendWidth: number): string[] => {
     const visible = rows.slice(offset, offset + visibleRows());
     const lines: string[] = [];
+    const pointerSpans: Array<{ row: number; height: number; index: number }> = [];
     visible.forEach((row, i) => {
+      const start = lines.length;
       lines.push(renderLegendRow(row, offset + i, legendWidth));
-      if (row.kind !== "category" || row.depth !== 0) return;
-      const hint = controlledBy(row.category.id);
-      if (hint === undefined) return;
-      const wrapWidth = Math.max(10, legendWidth - 4);
-      for (const line of wrapTextWithAnsi(hint, wrapWidth)) {
-        lines.push(`    ${fg("dim", line)}`);
+      if (row.kind === "category" && row.depth === 0) {
+        const hint = controlledBy(row.category.id);
+        if (hint !== undefined) {
+          const wrapWidth = Math.max(10, legendWidth - 4);
+          for (const line of wrapTextWithAnsi(hint, wrapWidth)) {
+            lines.push(`    ${fg("dim", line)}`);
+          }
+        }
+      }
+      if (row.kind === "category") {
+        pointerSpans.push({ row: start, height: lines.length - start, index: offset + i });
       }
     });
     if (rows.length > visibleRows()) {
       lines.push(fg("dim", `  (${Math.min(offset + visibleRows(), rows.length)}/${rows.length})`));
     }
+    legendPointerSpans = pointerSpans;
     return lines;
   };
 
@@ -335,7 +353,11 @@ export function createUsageView(deps: UsageViewDeps): Component {
     // the full width.
     const columns = width >= WIDE_MAP_MIN ? WIDE_MAP_COLUMNS : MAP_COLUMNS;
     const map = width >= MAP_MIN_WIDTH ? buildUsageMap(snapshot, columns) : undefined;
-    if (map === undefined) return [header, ...legendColumn(width), ...hintTail(USAGE_HINT)];
+    if (map === undefined) {
+      legendPointerColumn = 0;
+      legendPointerWidth = width;
+      return [header, ...legendColumn(width), ...hintTail(USAGE_HINT)];
+    }
     const mapLines = Array.from({ length: map.rows }, (_, row) => {
       const start = row * map.columns;
       return map.cells
@@ -352,6 +374,8 @@ export function createUsageView(deps: UsageViewDeps): Component {
       ],
       { gap: MAP_GAP },
     )(width);
+    legendPointerColumn = map.columns + MAP_GAP;
+    legendPointerWidth = Math.max(1, width - legendPointerColumn);
     return [header, ...body, ...hintTail(USAGE_HINT)];
   };
 
@@ -413,9 +437,83 @@ export function createUsageView(deps: UsageViewDeps): Component {
     ];
   };
 
+  const handleLegendPointer = (index: number, intent: PointerIntent): void => {
+    if (intent.kind === "dismiss") {
+      deps.done();
+      return;
+    }
+    if (intent.kind === "scroll") {
+      moveBy(intent.delta);
+      return;
+    }
+    selected = index;
+    if (intent.kind === "activate") openPreview();
+  };
+
+  const handlePreviewPointer = (intent: PointerIntent): void => {
+    if (intent.kind === "dismiss") {
+      preview = undefined;
+      return;
+    }
+    if (intent.kind === "scroll") {
+      previewOffset = Math.max(0, previewOffset + intent.delta);
+    }
+  };
+
+  const publishLegendRegions = (
+    context: RenderContext | undefined,
+    width: number,
+    height: number,
+  ): void => {
+    if (context === undefined) return;
+    context.publish({
+      id: "context-usage-surface",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: Math.max(1, height),
+      handlePointer: (intent) => {
+        if (intent.kind === "dismiss") deps.done();
+      },
+    });
+    context.publish({
+      id: "context-usage-wheel",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: Math.max(1, height),
+      wheelOnly: true,
+      handlePointer: (intent) => {
+        if (intent.kind === "scroll") moveBy(intent.delta);
+      },
+    });
+    for (const span of legendPointerSpans) {
+      context.publish({
+        id: `context-usage-row-${span.index}`,
+        column: legendPointerColumn,
+        row: span.row + 1,
+        width: legendPointerWidth,
+        height: Math.max(1, span.height),
+        handlePointer: (intent) => handleLegendPointer(span.index, intent),
+      });
+    }
+  };
+
   return {
-    render(width: number): string[] {
+    pointerPolicy: "full",
+    render(width: number, context?: RenderContext): string[] {
       const lines = preview === undefined ? renderLegend(width) : renderPreview(width);
+      if (preview === undefined) publishLegendRegions(context, width, lines.length);
+      else if (context !== undefined) {
+        context.publish({
+          id: "context-preview",
+          column: 0,
+          row: 0,
+          width: Math.max(1, width),
+          height: Math.max(1, lines.length),
+          handlePointer: handlePreviewPointer,
+        });
+      }
       return clampLines(lines, width);
     },
     handleInput(data: string): void {

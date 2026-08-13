@@ -1,4 +1,10 @@
-import { setKeybindings, TUI, visibleWidth } from "@synthryn/sypi-tui";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  setKeybindings,
+  TUI,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import {
   existsSync,
   mkdirSync,
@@ -814,6 +820,44 @@ describe("first-time setup analytics default", () => {
       expect(pointer).toEqual(expected.result);
       expect(pointerCancelled).toBe(expected.cancelled);
     }
+  });
+
+  it("supports hover and clamped trackpad navigation throughout setup choices", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    component.handleInput(CONFIRM);
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    component.render(80, context);
+    const firstTheme = regions.find((region) => region.id === "setup-option-0");
+    expect(component.inputLayer.pointerPolicy).toBe("full");
+    expect(firstTheme).toBeDefined();
+
+    firstTheme?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    firstTheme?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    expect(
+      component
+        .render(80)
+        .map(plain)
+        .find((line) => line.includes("> ")),
+    ).toContain("Synthryn");
+    firstTheme?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    expect(
+      component
+        .render(80)
+        .map(plain)
+        .find((line) => line.includes("> ")),
+    ).toContain("Dracula");
+    firstTheme?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+    expect(plain(component.render(80).join("\n"))).toContain("sypi");
   });
 
   it("uses escape to move backward through onboarding steps", () => {

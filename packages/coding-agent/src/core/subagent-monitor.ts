@@ -90,7 +90,7 @@ export interface SubagentMonitorComponent extends Component {
 }
 
 export const SUBAGENT_MONITOR_HINT =
-  "↑↓/hover focus · enter/click expand · r rename · shift+↑↓ reorder · q/esc close";
+  "↑↓/wheel/hover · enter/click expand · r rename · shift+↑↓ move · q/esc close";
 export const SUBAGENT_MONITOR_READ_HINT = "↑↓/wheel scroll · esc/click collapse";
 
 function clampOffset(offset: number, total: number): number {

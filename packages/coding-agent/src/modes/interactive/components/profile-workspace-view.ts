@@ -352,6 +352,27 @@ export interface ProfileWorkspaceRenderState {
   readonly profileNames: readonly string[];
   readonly isStored: (name: string) => boolean;
   readonly profileStatus: (name: string) => string;
+  readonly onPointerFocus: (focus: ProfileWorkspaceFocus) => void;
+}
+
+function focusContext(
+  state: ProfileWorkspaceRenderState,
+  context: RenderContext | undefined,
+  focus: ProfileWorkspaceFocus,
+): RenderContext | undefined {
+  if (context === undefined) return undefined;
+  const wrap = (current: RenderContext): RenderContext => ({
+    publish: (region) =>
+      current.publish({
+        ...region,
+        handlePointer: (intent) => {
+          state.onPointerFocus(focus);
+          region.handlePointer(intent);
+        },
+      }),
+    offset: (rows, columns = 0) => wrap(current.offset(rows, columns)),
+  });
+  return wrap(context);
 }
 
 export function renderProfileWorkspace(
@@ -370,7 +391,9 @@ export function renderProfileWorkspace(
   if (state.scene === "fields") {
     if (width < PROFILE_SPLIT_COLUMNS)
       return (
-        state.fields?.render(width, context) ?? [theme.fg("warning", "profile: editor unavailable")]
+        state.fields?.render(width, focusContext(state, context, "fields")) ?? [
+          theme.fg("warning", "profile: editor unavailable"),
+        ]
       );
     return renderFieldsSplit(state, width, context);
   }
@@ -386,14 +409,20 @@ function renderBrowseSplit(
 ): string[] {
   const header = [
     theme.bold(theme.fg("accent", "profiles")),
-    theme.fg("muted", "↑↓ preview · enter use · tab actions · / search · esc back"),
+    theme.fg(
+      "muted",
+      "↑↓/wheel preview · enter/click use · tab/click actions · / search · esc back",
+    ),
   ];
   const sidebarWidth = Math.min(
     SIDEBAR_MAX_COLUMNS,
     Math.max(SIDEBAR_MIN_COLUMNS, Math.floor(width * 0.4)),
   );
   const detailWidth = Math.max(24, width - sidebarWidth - 3);
-  const listLines = state.list.render(sidebarWidth, context?.offset(header.length, 0));
+  const listLines = state.list.render(
+    sidebarWidth,
+    focusContext(state, context?.offset(header.length, 0), "profiles"),
+  );
   const detail = renderDetail(
     state,
     state.list.getSelectedItem()?.value,
@@ -410,7 +439,7 @@ function renderBrowseNarrow(
 ): string[] {
   const header = [
     theme.bold(theme.fg("accent", "profiles")),
-    theme.fg("muted", "↑↓ preview · enter use · e edit · n new · esc back"),
+    theme.fg("muted", "↑↓/wheel preview · enter/click use · e edit · n new · esc back"),
   ];
   if (state.profileNames.length === 0)
     return [
@@ -419,7 +448,10 @@ function renderBrowseNarrow(
       theme.fg("muted", "no profiles yet"),
       theme.fg("dim", "n create profile"),
     ];
-  const listLines = state.list.render(width, context?.offset(header.length, 0));
+  const listLines = state.list.render(
+    width,
+    focusContext(state, context?.offset(header.length, 0), "profiles"),
+  );
   const detail = renderDetail(
     state,
     state.list.getSelectedItem()?.value,
@@ -443,10 +475,13 @@ function renderFieldsSplit(
     Math.max(SIDEBAR_MIN_COLUMNS, Math.floor(width * 0.4)),
   );
   const detailWidth = Math.max(24, width - sidebarWidth - 3);
-  const listLines = state.list.render(sidebarWidth, context?.offset(header.length, 0));
+  const listLines = state.list.render(
+    sidebarWidth,
+    focusContext(state, context?.offset(header.length, 0), "profiles"),
+  );
   const fields = state.fields?.render(
     detailWidth,
-    context?.offset(header.length, sidebarWidth + 3),
+    focusContext(state, context?.offset(header.length, sidebarWidth + 3), "fields"),
   ) ?? [theme.fg("warning", "profile: editor unavailable")];
   return [...header, ...joinColumns(listLines, fields, sidebarWidth, detailWidth)];
 }
@@ -493,7 +528,7 @@ function renderDetail(
           "",
           ...profileFacetLines(profileFacets(body), width),
           "",
-          theme.fg("dim", "enter use · e edit · / search all profile fields"),
+          theme.fg("dim", "enter/click use · e edit · / search all profile fields"),
         ];
   if (state.actionList === undefined) return detail;
   const prefix = [
@@ -504,7 +539,10 @@ function renderDetail(
   return [
     ...detail,
     ...prefix,
-    ...state.actionList.render(width, context?.offset(detail.length + prefix.length, 0)),
+    ...state.actionList.render(
+      width,
+      focusContext(state, context?.offset(detail.length + prefix.length, 0), "actions"),
+    ),
   ];
 }
 
@@ -551,10 +589,11 @@ function renderSource(
     ),
     theme.fg(
       "muted",
-      truncateToWidth("choose a starting point · enter continue · esc back", width, "…"),
+      truncateToWidth("choose a starting point · enter/click continue · esc back", width, "…"),
     ),
     "",
-    ...(state.sourceList?.render(width, context?.offset(3, 0)) ?? []),
+    ...(state.sourceList?.render(width, focusContext(state, context?.offset(3, 0), "fields")) ??
+      []),
   ];
 }
 
@@ -575,7 +614,8 @@ function renderDelete(
     theme.bold(theme.fg("warning", truncateToWidth(`profiles · delete ${name}?`, width, "…"))),
     theme.fg("muted", truncateToWidth(reason, width, "…")),
     "",
-    ...(state.deleteList?.render(width, context?.offset(3, 0)) ?? []),
+    ...(state.deleteList?.render(width, focusContext(state, context?.offset(3, 0), "fields")) ??
+      []),
   ];
 }
 

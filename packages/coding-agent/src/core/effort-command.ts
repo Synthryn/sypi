@@ -158,7 +158,7 @@ export async function runBuiltinEffort(host: BuiltinEffortHost, raw: string): Pr
     {
       height: "centered",
       title: "effort",
-      legend: () => ["↑↓ move · enter pick · q/esc close"],
+      legend: () => ["↑↓/wheel move · enter/click pick · q/esc close"],
     },
   );
   if (chosen !== undefined && chosen !== "" && isThinkingLevel(chosen)) {

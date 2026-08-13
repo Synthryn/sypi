@@ -186,7 +186,7 @@ export function createTaskKanbanBoard(
     if (!fullScreen && options.framed === true) return [];
     const segments =
       width < 60
-        ? ["↑↓", "←→", "enter", "/ search", "f filters", "q close"]
+        ? ["↑↓/wheel", "←→/hover", "enter/click", "/ search", "f filters", "q close"]
         : KANBAN_LEGEND_SEGMENTS;
     const lines = wrapBoardLegend(width, segments);
     return fullScreen ? lines.map((line) => paint("muted", line)) : lines;
@@ -298,7 +298,7 @@ export function createTaskKanbanBoard(
         paint,
         activate: () => {
           filterMenuOpen = false;
-          searchMode = true;
+          searchMode = !searchMode;
           focus = "board";
           requestRender();
         },

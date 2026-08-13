@@ -20,7 +20,12 @@ import {
   type Skill,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
-import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import type {
+  RenderContext,
+  RenderedRegion,
+  SelectItem,
+  SelectListTheme,
+} from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanupActiveHarnesses, createHarness, Harness } from "../../../../test/harness.ts";
 import extension, {
@@ -831,9 +836,15 @@ describe("sypi-skills /skills toggle picker", () => {
     const picker = createSkillsPicker(items, 0, FAKE_LIST_THEME, (action) => {
       resolved = action;
     });
-    expect(picker.render(40).at(-1)).toBe(PICKER_HINT);
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    expect(picker.render(40, context).at(-1)).toBe(PICKER_HINT);
+    expect(picker.pointerPolicy).toBe("full");
 
-    picker.handleInput?.("\r"); // enter over a skill row -> toggle
+    regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(resolved).toEqual({ kind: "toggle", name: "demo" });
 
     resolved = undefined;
@@ -872,7 +883,7 @@ describe("sypi-skills /skills toggle picker", () => {
     };
     expect(formatSearchHitDescription(hit)).toBe("expo/skills · 3,842 installs");
     expect(formatSearchHitDescription({ ...hit, installs: undefined })).toBe("expo/skills");
-    expect(PICKER_HINT).toContain("↑↓ move");
+    expect(PICKER_HINT).toContain("↑↓/wheel move");
   });
 
   it("toggles the ACTIVE profile per Enter, stays open across toggles, reloads once on Esc", async () => {

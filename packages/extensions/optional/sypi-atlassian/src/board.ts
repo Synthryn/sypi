@@ -12,6 +12,7 @@
  */
 import {
   type Component,
+  type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
@@ -29,9 +30,9 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 40,
 };
 /** One-line key hint shown under the main view. */
-export const BOARD_HINT_MAIN = "enter act · l logout · q/esc close";
+export const BOARD_HINT_MAIN = "↑↓/wheel move · enter/click act · l logout · q/esc close";
 /** One-line key hint shown under a drill-in view. */
-export const BOARD_HINT_SUB = "q/esc back";
+export const BOARD_HINT_SUB = "↑↓/wheel move · q/esc back";
 /** Shown while an async action (login/tool fetch) is in flight. */
 export const BOARD_WORKING = "Atlassian: working…";
 
@@ -196,10 +197,13 @@ export function createAtlassianBoard(deps: AtlassianBoardDeps): Component {
   let list: SelectList = makeList("main");
 
   return {
-    render(width: number): string[] {
+    get pointerPolicy(): "full" | "none" {
+      return busy ? "none" : "full";
+    },
+    render(width: number, context?: RenderContext): string[] {
       if (busy) return clampLines([BOARD_WORKING], width);
       const hint = view === "main" ? BOARD_HINT_MAIN : BOARD_HINT_SUB;
-      return clampLines([...list.render(width), hint], width);
+      return clampLines([...list.render(width, context), hint], width);
     },
     handleInput(data: string): void {
       if (busy) return;

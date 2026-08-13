@@ -135,7 +135,17 @@ export class StatuslineOrderSubmenu extends Container {
         (group): TabPane => ({ label: group.label, valid: true, body: () => [] }),
       ),
       // The submenu renders its own legend lines; only the chip strip is used.
-      { theme, legend: "", showLegend: false, pointerPrefix: "statusline-category" },
+      {
+        theme,
+        legend: "",
+        showLegend: false,
+        pointerPrefix: "statusline-category",
+        onActiveChange: () => this.ensureGroupSelection(),
+        onCancel: () => {
+          if (this.confirmingRestore) this.cancelClearOrder();
+          else this.cancel();
+        },
+      },
     );
     this.selectedId = firstSegmentId(this.rows());
   }
@@ -529,11 +539,17 @@ export class StatuslineOrderSubmenu extends Container {
     this.scrollTop = 0;
   }
 
-  private moveSelection(delta: -1 | 1): void {
+  private moveSelection(delta: -1 | 1, wrap = true): void {
     const ids = this.rows().flatMap((row) => (row.kind === "segment" ? [row.id] : []));
     if (ids.length === 0) return;
     const current = ids.indexOf(this.selectedId);
-    const next = (current === -1 ? 0 : current + delta + ids.length) % ids.length;
+    if (current === -1) {
+      this.selectedId = ids[0] ?? this.selectedId;
+      return;
+    }
+    const next = wrap
+      ? (current + delta + ids.length) % ids.length
+      : Math.max(0, Math.min(current + delta, ids.length - 1));
     this.selectedId = ids[next] ?? this.selectedId;
   }
 
@@ -553,7 +569,7 @@ export class StatuslineOrderSubmenu extends Container {
         else this.cancel();
         return;
       case "scroll":
-        this.moveSelection(intent.delta);
+        this.moveSelection(intent.delta, false);
         return;
     }
   }

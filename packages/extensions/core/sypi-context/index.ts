@@ -19,10 +19,10 @@ import {
 
 import {
   type Component,
+  type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
-  type RenderContext,
   SelectList,
 } from "@synthryn/sypi-tui";
 

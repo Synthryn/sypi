@@ -274,7 +274,11 @@ export class ProfileSettingsComponent extends Container {
       ),
       theme.fg(
         "muted",
-        truncateToWidth("enter edit · / search fields · a advanced JSON · esc back", width, "…"),
+        truncateToWidth(
+          "enter/click edit · / search fields · a advanced JSON · esc back",
+          width,
+          "…",
+        ),
       ),
       theme.fg("dim", truncateToWidth("changes save immediately", width, "…")),
       ...this.list.render(width, context?.offset(3)),

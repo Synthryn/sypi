@@ -37,7 +37,7 @@ interface SessionPoint {
   readonly savedLabel: string | undefined;
 }
 
-const HISTORY_LEGEND = "up/down move · enter/click restore · esc close";
+const HISTORY_LEGEND = "up/down/wheel move · enter/click restore · esc close";
 
 function isHistoryDirection(value: string): value is HistoryDirection {
   return (
@@ -122,9 +122,11 @@ function sessionPointStatus(point: SessionPoint, activeIndex: number): string {
 
 function sessionHistoryLegend(width: number): string[] {
   if (width < 24) return ["t go · f fork · esc"];
-  if (width < 48) return ["up/down · t go · f fork · r files · esc"];
-  if (width < 68) return ["up/down · t navigate · f fork · r files · enter · esc"];
-  return ["up/down move · t navigate · f fork · r restore · enter/click navigate · esc close"];
+  if (width < 48) return ["up/down/wheel · t go · f fork · r files · esc"];
+  if (width < 68) return ["up/down/wheel · t navigate · f fork · r files · enter/click · esc"];
+  return [
+    "up/down/wheel move · t navigate · f fork · r restore · enter/click navigate · esc close",
+  ];
 }
 
 function selectHistoryItem(

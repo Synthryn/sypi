@@ -1,5 +1,10 @@
 import { existsSync } from "node:fs";
-import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import type {
+  RenderContext,
+  RenderedRegion,
+  SelectItem,
+  SelectListTheme,
+} from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
   ARCHIVED_REPORTS_HINT,
@@ -62,6 +67,48 @@ describe("report board", () => {
       board.handleInput?.("q");
       expect(results).toEqual([undefined]);
     }
+  });
+
+  it("forwards pointer selection and exposes only safe confirmation actions while armed", () => {
+    const results: Array<ReportBoardAction | undefined> = [];
+    const board = createReportBoard(items, theme, false, (result) => results.push(result));
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    board.render(100, context);
+    expect(board.pointerPolicy).toBe("full");
+    regions[1]?.handlePointer({
+      kind: "activate",
+      column: 0,
+      row: 0,
+    });
+    expect(results).toEqual([{ kind: "view", id: "id-2" }]);
+
+    board.handleInput?.("d");
+    expect(board.pointerPolicy).toBe("click-only");
+    const armedRegions: RenderedRegion[] = [];
+    const armedContext: RenderContext = {
+      publish: (region) => armedRegions.push(region),
+      offset: () => armedContext,
+    };
+    board.render(100, armedContext);
+    expect(armedRegions.map((region) => region.id)).toEqual([
+      "report-delete-confirm",
+      "report-delete-keep",
+    ]);
+    armedRegions[1]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(board.pointerPolicy).toBe("full");
+
+    board.handleInput?.("d");
+    armedRegions.length = 0;
+    board.render(100, armedContext);
+    armedRegions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(results).toEqual([
+      { kind: "view", id: "id-2" },
+      { kind: "delete", id: "id-2" },
+    ]);
   });
 
   it("limits the archived view to view, delete, toggle, and close", () => {

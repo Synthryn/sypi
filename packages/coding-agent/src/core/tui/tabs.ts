@@ -30,6 +30,10 @@ export interface TabsOptions {
   readonly showLegend?: boolean;
   /** Prefix used for the optional pointer regions published by the strip. */
   readonly pointerPrefix?: string;
+  /** Keep caller-owned navigation state synchronized with pointer changes. */
+  readonly onActiveChange?: (index: number) => void;
+  /** Give pointer dismissal the same safe exit as Escape. */
+  readonly onCancel?: () => void;
 }
 
 export type TabsSignal = "cancel" | "moved" | "ignored";
@@ -61,7 +65,7 @@ export class Tabs {
     this.panes = panes;
     this.options = options;
     this.reviewLabel = options.reviewLabel ?? "review";
-    this.legend = options.legend ?? "←→/tab switch · esc close";
+    this.legend = options.legend ?? "←→/tab/wheel switch · esc close";
     this.showLegend = options.showLegend ?? true;
     this.pointerPrefix = options.pointerPrefix ?? "tabs";
   }
@@ -84,15 +88,18 @@ export class Tabs {
 
   setActive(index: number): void {
     if (this.count === 0) return;
-    this.active = Math.min(Math.max(0, Math.floor(index)), this.count - 1);
+    const next = Math.min(Math.max(0, Math.floor(index)), this.count - 1);
+    if (next === this.active) return;
+    this.active = next;
+    this.options.onActiveChange?.(next);
   }
 
   next(): void {
-    if (this.count > 0) this.active = (this.active + 1) % this.count;
+    if (this.count > 0) this.setActive((this.active + 1) % this.count);
   }
 
   prev(): void {
-    if (this.count > 0) this.active = (this.active + this.count - 1) % this.count;
+    if (this.count > 0) this.setActive((this.active + this.count - 1) % this.count);
   }
 
   handleInput(data: string): TabsSignal {
@@ -148,6 +155,8 @@ export class Tabs {
           height: 1,
           handlePointer: (intent) => {
             if (intent.kind === "hover" || intent.kind === "activate") this.setActive(index);
+            else if (intent.kind === "scroll") this.setActive(this.active + intent.delta);
+            else if (intent.kind === "dismiss") this.options.onCancel?.();
           },
         });
       }
@@ -161,8 +170,8 @@ export class Tabs {
     const lines = [this.strip(width, context), ""];
     const body =
       this.onReview && this.options.review !== undefined
-        ? this.options.review(width, context)
-        : (this.panes[this.active]?.body(width, context) ?? []);
+        ? this.options.review(width, context?.offset(lines.length))
+        : (this.panes[this.active]?.body(width, context?.offset(lines.length)) ?? []);
     lines.push(...body.map((line) => fitLine(line, width)));
     if (this.showLegend) lines.push("", fitLine(this.options.theme.fg("dim", this.legend), width));
     return lines;

@@ -46,12 +46,22 @@ void describe("SettingsList", () => {
       [{ id: "a", label: "Alpha", currentValue: "on", values: ["on", "off"] }],
       { enableSearch: true },
     );
-    assert.ok(searchable.render(80).includes("  type to search  enter/space change  esc cancel"));
+    assert.ok(
+      searchable
+        .render(100)
+        .includes(
+          "  ↑↓/wheel move  pgup/pgdn page  type to search  enter/space/click change  esc cancel",
+        ),
+    );
 
     const plain = makeList([
       { id: "a", label: "Alpha", currentValue: "on", values: ["on", "off"] },
     ]);
-    assert.ok(plain.render(80).includes("  enter/space change  esc cancel"));
+    assert.ok(
+      plain
+        .render(100)
+        .includes("  ↑↓/wheel move  pgup/pgdn page  enter/space/click change  esc cancel"),
+    );
   });
 
   void it("marks a clipped value with an ellipsis", () => {
@@ -182,5 +192,42 @@ void describe("SettingsList", () => {
     assert.equal(lines[2], "");
     assert.equal(lines[3], "GROUP:  ── media");
     assert.equal(regions.find((region) => region.id === "settings-item-images")?.row, 4);
+  });
+
+  void it("pages by keyboard and clamps wheel momentum at the ends", () => {
+    const regions: RenderedRegion[] = [];
+    const renderContext: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => renderContext,
+    };
+    const list = new SettingsList(
+      ["one", "two", "three", "four", "five"].map((id) => ({
+        id,
+        label: id,
+        currentValue: "on",
+      })),
+      3,
+      testTheme,
+      noop,
+      noop,
+      { showDescription: false, showHint: false },
+    );
+    assert.equal(list.pointerPolicy, "full");
+
+    list.render(40, renderContext);
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    assert.equal(list.selectedItemId(), "one");
+
+    list.handleInput("\x1b[6~");
+    list.handleInput("\x1b[6~");
+    assert.equal(list.selectedItemId(), "five");
+
+    regions.length = 0;
+    list.render(40, renderContext);
+    regions.at(-1)?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    assert.equal(list.selectedItemId(), "five");
+
+    list.handleInput("\x1b[B");
+    assert.equal(list.selectedItemId(), "one");
   });
 });

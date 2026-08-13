@@ -71,6 +71,17 @@ export class ReportWorkspaceComponent implements Component {
       height: 1,
       handlePointer: (intent) => this.handleFieldPointer(intent),
     });
+    context?.publish({
+      id: "report-submit",
+      column: 0,
+      row: 4,
+      width: available,
+      height: 1,
+      handlePointer: (intent) => {
+        if (intent.kind === "activate") this.submit();
+        else if (intent.kind === "dismiss") this.options.onDone(undefined);
+      },
+    });
     return [
       narrow(this.options.theme.accent("report / what happened"), available),
       narrow(
@@ -84,7 +95,7 @@ export class ReportWorkspaceComponent implements Component {
         ),
         available,
       ),
-      narrow(this.options.theme.muted(this.message ?? "enter submit · esc close"), available),
+      narrow(this.options.theme.muted(this.message ?? "enter/click submit · esc close"), available),
     ];
   }
 

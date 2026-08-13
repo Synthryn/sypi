@@ -5,8 +5,8 @@
  *
  * It advertises pointer affordances alongside keys, because both are
  * first-class: a user who reaches for the mouse should not have to guess that
- * clicking works. Narrow terminals drop the pointer hints first, then the
- * verbs, then everything but dismiss — the last thing a user needs is the way
+ * clicking works. Narrow terminals keep paired key/pointer forms for primary
+ * actions, then reduce to dismissal — the last thing a user needs is the way
  * out.
  *
  * House legend convention — the one source of truth for how a legend is
@@ -35,9 +35,7 @@
  *
  * The anchors exist to end unlabelled synonym drift, not to erase real
  * distinctions: a surface may use a more specific verb where the key does
- * something genuinely distinct, documented in place. Known stragglers, not yet
- * converted: "up/down" in first-time-setup.ts and theme-gallery.ts, and "esc
- * cancel" in setup-appearance.ts, setup-connection.ts and builtin-review.ts.
+ * something genuinely distinct, documented in place.
  */
 import { truncateToWidth, visibleWidth } from "./width.ts";
 import type { Binding } from "./list-surface-event.ts";
@@ -91,16 +89,25 @@ function bareKeys(cell: LegendCell): string {
   return cell.keyHint !== "" ? cell.keyHint : cell.pointerHint;
 }
 
+function bareWithPointer(cell: LegendCell): string {
+  return cell.keyHint !== "" && cell.pointerHint !== ""
+    ? `${cell.keyHint}/${cell.pointerHint}`
+    : cell.keyHint + cell.pointerHint;
+}
+
 /**
  * The collapse ladder, widest first. Every rung is a complete, legible legend;
  * none is a truncation of the one above it.
  */
 function candidates(cells: readonly LegendCell[]): readonly string[] {
   const exit = cells.filter(isDismiss);
+  const primary = cells.filter(
+    (cell) => cell.action === "move" || cell.action === "open" || isDismiss(cell),
+  );
   return [
     joinCells(cells, withPointer),
-    joinCells(cells, keysOnly),
-    joinCells(cells, bareKeys),
+    joinCells(primary, (cell) => (isDismiss(cell) ? bareKeys(cell) : bareWithPointer(cell))),
+    joinCells(exit, bareWithPointer),
     joinCells(exit, keysOnly),
     joinCells(exit, bareKeys),
   ];

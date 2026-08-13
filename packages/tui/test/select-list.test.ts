@@ -175,4 +175,33 @@ void describe("SelectList", () => {
     list.handleInput("q");
     assert.equal(cancelled, 1);
   });
+
+  void it("pages by keyboard and clamps wheel momentum at the ends", () => {
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const list = new SelectList(
+      ["one", "two", "three", "four", "five"].map((value) => ({ value, label: value })),
+      3,
+      testTheme,
+    );
+
+    list.render(40, context);
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    assert.equal(list.getSelectedItem()?.value, "one");
+
+    list.handleInput("\x1b[6~");
+    list.handleInput("\x1b[6~");
+    assert.equal(list.getSelectedItem()?.value, "five");
+
+    regions.length = 0;
+    list.render(40, context);
+    regions.at(-1)?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    assert.equal(list.getSelectedItem()?.value, "five");
+
+    list.handleInput("\x1b[B");
+    assert.equal(list.getSelectedItem()?.value, "one");
+  });
 });

@@ -10,7 +10,7 @@ import {
 } from "@synthryn/sypi-tui";
 import type { CaffeinateMode } from "./types.ts";
 
-export const BOARD_HINT = "up/down move · enter apply · s status · q/esc close";
+export const BOARD_HINT = "up/down/wheel move · enter/click apply · s status · q/esc close";
 
 export type CaffeinateBoardAction =
   | { readonly kind: "mode"; readonly mode: CaffeinateMode }

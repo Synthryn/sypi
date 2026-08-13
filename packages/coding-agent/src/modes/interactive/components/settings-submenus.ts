@@ -159,7 +159,9 @@ export class SettingsGroupSubmenu extends Container {
     this.addChild(this.settingsList);
 
     this.addChild(new Spacer(1));
-    this.addChild(new Text(theme.fg("dim", "  enter/space change  esc back"), 0, 0));
+    this.addChild(
+      new Text(theme.fg("dim", "  ↑↓/wheel move  enter/space/click change  esc back"), 0, 0),
+    );
   }
 
   handleInput(data: string): void {
@@ -223,7 +225,7 @@ export class SelectSubmenu extends Container {
 
     // Hint
     this.addChild(new Spacer(1));
-    this.addChild(new Text(theme.fg("dim", "  enter select  esc back"), 0, 0));
+    this.addChild(new Text(theme.fg("dim", "  ↑↓/wheel move  enter/click select  esc back"), 0, 0));
   }
 
   handleInput(data: string): void {

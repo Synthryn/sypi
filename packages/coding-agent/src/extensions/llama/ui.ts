@@ -4,6 +4,8 @@ import {
   type Focusable,
   fuzzyFilter,
   Input,
+  type PointerIntent,
+  type RenderContext,
   type SelectItem,
   SelectList,
   Spacer,
@@ -98,7 +100,44 @@ function compactCount(value: number): string {
   return String(value);
 }
 
+class HuggingFaceResultRow implements Component {
+  private readonly text: Text;
+  private readonly id: string;
+  private readonly index: number;
+  private readonly onPointer: (index: number, intent: PointerIntent) => void;
+
+  constructor(
+    index: number,
+    modelId: string,
+    line: string,
+    onPointer: (index: number, intent: PointerIntent) => void,
+  ) {
+    this.index = index;
+    this.onPointer = onPointer;
+    this.id = `llama-search:${modelId}`;
+    this.text = new Text(line, 0, 0);
+  }
+
+  invalidate(): void {
+    this.text.invalidate();
+  }
+
+  render(width: number, context?: RenderContext): string[] {
+    const lines = this.text.render(width);
+    context?.publish({
+      id: this.id,
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: Math.max(1, lines.length),
+      handlePointer: (intent) => this.onPointer(this.index, intent),
+    });
+    return lines;
+  }
+}
+
 class HuggingFaceSearch extends Container implements Focusable {
+  readonly pointerPolicy = "full" as const;
   private readonly tui: TUI;
   private readonly theme: Theme;
   private readonly keybindings: KeybindingsManager;
@@ -165,12 +204,13 @@ class HuggingFaceSearch extends Container implements Focusable {
       const prefix = index === this.selectedIndex ? "→ " : "  ";
       const details = `${compactCount(model.downloads)} downloads`;
       this.resultsContainer.addChild(
-        new Text(
+        new HuggingFaceResultRow(
+          index,
+          model.id,
           index === this.selectedIndex
             ? this.theme.fg("accent", `${prefix}${model.id}  ${details}`)
             : `${prefix}${model.id}${this.theme.fg("muted", `  ${details}`)}`,
-          0,
-          0,
+          (rowIndex, intent) => this.handleResultPointer(rowIndex, intent),
         ),
       );
     }
@@ -287,9 +327,30 @@ class HuggingFaceSearch extends Container implements Focusable {
     this.query = query;
     this.scheduleSearch();
   }
+
+  private handleResultPointer(index: number, intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      this.close(undefined);
+      return;
+    }
+    if (intent.kind === "scroll") {
+      this.selectedIndex = Math.max(
+        0,
+        Math.min(this.filteredResults.length - 1, this.selectedIndex + intent.delta),
+      );
+      this.updateResults();
+      return;
+    }
+    const model = this.filteredResults[index];
+    if (model === undefined) return;
+    this.selectedIndex = index;
+    this.updateResults();
+    if (intent.kind === "activate") this.close(model.id);
+  }
 }
 
 class LlamaView implements LlamaUi, Focusable {
+  readonly pointerPolicy = "full" as const;
   private readonly tui: TUI;
   private readonly theme: Theme;
   private readonly keybindings: KeybindingsManager;
@@ -494,9 +555,9 @@ class LlamaView implements LlamaUi, Focusable {
     this.tui.requestRender();
   }
 
-  render(width: number): string[] {
+  render(width: number, context?: RenderContext): string[] {
     return this.content
-      .render(width)
+      .render(width, context)
       .map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "") : line));
   }
 

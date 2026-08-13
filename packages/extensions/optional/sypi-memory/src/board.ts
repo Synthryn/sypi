@@ -8,6 +8,7 @@
  */
 import {
   type Component,
+  type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
@@ -32,7 +33,7 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 48,
 };
 /** One-line key hint shown under the rows. */
-export const BOARD_HINT = "enter view · a add · f forget · q/esc close";
+export const BOARD_HINT = "↑↓/wheel move · enter/click view · a add · f forget · q/esc close";
 /** Longest label shown per row before truncation. */
 const MAX_LABEL = 60;
 /** Sentinel used by the board-only add action. */
@@ -84,9 +85,12 @@ export function createMemoryBoard(
     done(undefined);
   };
   return {
-    render(width: number): string[] {
+    pointerPolicy: "full",
+    render(width: number, context?: RenderContext): string[] {
       const body =
-        emptyMessage === undefined ? list.render(width) : [emptyMessage, "", ...list.render(width)];
+        emptyMessage === undefined
+          ? list.render(width, context)
+          : [emptyMessage, "", ...list.render(width, context?.offset(2))];
       const lines = framed ? [...body] : [...body, BOARD_HINT];
       return clampLines(lines, width);
     },

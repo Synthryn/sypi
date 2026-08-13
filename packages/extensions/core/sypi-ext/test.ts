@@ -1554,7 +1554,7 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("[installed]");
     expect(text).toContain("description");
     expect(text).toContain("a sample extension");
-    expect(text).toContain("action  enter to remove");
+    expect(text).toContain("action  enter/click to remove");
     expect(text).toContain("details");
     expect(text).toContain("~152 tok/request");
     expect(text).toContain("always-on tool cost per request; cacheable");
@@ -1604,7 +1604,7 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("  third-party");
     expect(text).toContain("→ sample");
     expect(text).toContain("[available]");
-    expect(text).toContain("action  enter to install");
+    expect(text).toContain("action  enter/click to install");
     expect(text).toContain("—");
     expect(text).toContain("not installed - no code to measure");
   });
@@ -1699,7 +1699,7 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("› npm install");
     expect(text).toContain("  script install");
     expect(text).toContain("cancel");
-    expect(text).toContain("↑↓ choose · enter confirms · esc back");
+    expect(text).toContain("↑↓/wheel choose · enter/click confirms · esc back");
     picker.cancelClaim.settle({ kind: "keyboard", data: "\u001b" });
     expect(picker.cancelClaim.isActive()).toBe(false);
   });
@@ -1975,7 +1975,7 @@ describe("sypi-ext picker", () => {
     const original = getKeybindings();
     try {
       setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.confirm": "ctrl+o" }));
-      expect(render().at(-1)).toContain("ctrl+o installs");
+      expect(render().join("\n")).toContain("ctrl+o/click installs");
     } finally {
       setKeybindings(original);
     }
@@ -1986,11 +1986,11 @@ describe("sypi-ext picker", () => {
       makePicker({ rows: [availableRow()] })
         .render()
         .at(-1),
-    ).toContain("enter installs");
+    ).toContain("enter/click installs");
     const installed = makePicker({ rows: [installedRow()] })
       .render()
       .at(-1);
-    expect(installed).toContain("enter removes");
+    expect(installed).toContain("enter/click removes");
     expect(installed).not.toContain("installs");
   });
 
@@ -1998,7 +1998,7 @@ describe("sypi-ext picker", () => {
     // 40 columns cannot hold the browse legend on one line; every advertised
     // key still has to survive, wrapped rather than cut mid-word.
     const lines = makePicker({ rows: [availableRow()] }).render(40);
-    const legend = lines.slice(lines.findIndex((line) => line.includes("↑↓ move")));
+    const legend = lines.slice(lines.findIndex((line) => line.includes("↑↓/wheel move")));
     expect(legend.length).toBeGreaterThan(1);
     expect(legend.join(" ")).toContain("q/esc close");
     for (const line of legend) {
@@ -2076,26 +2076,41 @@ describe("sypi-ext picker", () => {
     expect(facts.get(SAMPLE_SOURCE)?.tools).toEqual(["sample_read"]);
   });
 
-  it("publishes pointer regions for list rows while browsing, and none once confirming", () => {
+  it("publishes pointer regions for list rows and the active side pane", () => {
     const { picker } = makePicker({
       rows: [availableRow(), availableRow(pickerEntry({ name: "other" }))],
     });
     const browsing: RenderedRegion[] = [];
     picker.render(80, regionsAt(browsing, 0));
-    expect(browsing.map((region) => region.id)).toEqual(["select-item-0", "select-item-1"]);
+    expect(browsing.map((region) => region.id)).toEqual([
+      "select-item-0",
+      "select-item-1",
+      "extension-picker-pane",
+    ]);
+    const rowRegions = browsing.filter((region) => region.id.startsWith("select-item-"));
     // Each compact row sits under the group header and occupies one line.
-    expect(browsing.map((region) => region.row)).toEqual([HEADER_ROWS + 1, HEADER_ROWS + 2]);
-    expect(browsing.map((region) => region.height)).toEqual([1, 1]);
+    expect(rowRegions.map((region) => region.row)).toEqual([HEADER_ROWS + 1, HEADER_ROWS + 2]);
+    expect(rowRegions.map((region) => region.height)).toEqual([1, 1]);
 
-    // The first click selects; a second click opens confirmation, matching
-    // keyboard focus before an install/remove action.
-    browsing[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
-    expect(picker.render(80).join("\n")).not.toContain("install other");
-    browsing[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
+    rowRegions[0]?.handlePointer({ kind: "scroll", row: 0, column: 0, delta: -1 });
+    expect(picker.render(80).join("\n")).toContain("→ other");
+    rowRegions[0]?.handlePointer({ kind: "scroll", row: 0, column: 0, delta: 1 });
+    expect(picker.render(80).join("\n")).toContain("→ sample");
+
+    // A click matches Enter: it selects the hit row and opens confirmation.
+    rowRegions[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
     expect(picker.render(80).join("\n")).toContain("install other");
     const confirming: RenderedRegion[] = [];
     picker.render(80, regionsAt(confirming, 0));
-    expect(confirming).toEqual([]);
+    expect(confirming.map((region) => region.id)).toContain("extension-picker-confirm-2");
+    confirming
+      .find((region) => region.id === "extension-picker-pane")
+      ?.handlePointer({ kind: "activate", row: 0, column: 0 });
+    expect(picker.render(80).join("\n")).toContain("install other");
+    confirming
+      .find((region) => region.id === "extension-picker-confirm-2")
+      ?.handlePointer({ kind: "activate", row: 0, column: 0 });
+    expect(picker.render(80).join("\n")).not.toContain("install other");
   });
 
   it("publishes clickable row regions through the mounted centered board", async () => {
@@ -2144,6 +2159,7 @@ describe("sypi-ext picker", () => {
     expect(regions.map((region) => [region.id, region.row, region.column])).toEqual([
       ["select-item-0", 1 + HEADER_ROWS + 1, 2],
       ["select-item-1", 1 + HEADER_ROWS + 2, 2],
+      ["extension-picker-pane", 1 + HEADER_ROWS + 5, 2],
     ]);
   });
 

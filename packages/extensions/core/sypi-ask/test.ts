@@ -129,7 +129,8 @@ function pointerContext(regions: RenderedRegion[], rowOffset = 0, columnOffset =
 // ── Local scripted `ctx.ui.custom`; the shared harness intentionally stubs it.
 
 interface OverlayComponentLike {
-  render(width: number): string[];
+  readonly pointerPolicy?: "full" | "none";
+  render(width: number, context?: RenderContext): string[];
   handleInput?(data: string): void;
   invalidate(): void;
   dispose?(): void;
@@ -175,6 +176,7 @@ function overlayCtx(
   frames: string[][],
   width: number,
   mountOptions: unknown[],
+  drivePointer?: (component: OverlayComponentLike) => void,
 ): ExtensionContext {
   const base = h.ctx as unknown as Record<string, unknown>;
   const baseUi = base["ui"] as Record<string, unknown>;
@@ -194,6 +196,14 @@ function overlayCtx(
             },
           );
           frames.push(component.render(width));
+          if (drivePointer !== undefined) {
+            drivePointer(component);
+            frames.push(component.render(width));
+            if (settled) {
+              component.dispose?.();
+              return;
+            }
+          }
           for (const key of keys) {
             component.handleInput?.(key);
             frames.push(component.render(width));
@@ -226,12 +236,13 @@ async function callAsk(
   params: unknown,
   keys: readonly string[],
   width = 90,
+  drivePointer?: (component: OverlayComponentLike) => void,
 ): Promise<{ result: ToolResultLike; frames: string[][]; mountOptions: unknown[] }> {
   const tool = h.tools.get("ask_user");
   if (tool === undefined) throw new Error("ask_user not registered");
   const frames: string[][] = [];
   const mountOptions: unknown[] = [];
-  const ctx = overlayCtx(h, keys, frames, width, mountOptions);
+  const ctx = overlayCtx(h, keys, frames, width, mountOptions, drivePointer);
   const result = await tool.execute("t1", params, undefined, undefined, ctx);
   return { result, frames, mountOptions };
 }
@@ -423,6 +434,26 @@ describe("sypi-ask", () => {
       expect(details(result).via).toBe("overlay");
       expect(details(result).answers[AUTH.question]).toBe("API keys");
       expect(result.content[0]?.text).toContain("A: API keys");
+    });
+
+    it("gives option rows hover, clamped trackpad, and click parity", async () => {
+      const { result } = await callAsk(h, { questions: [AUTH] }, [], 90, (component) => {
+        const regions: RenderedRegion[] = [];
+        component.render(90, pointerContext(regions));
+        const first = regions.find((region) => region.id === "ask-option-0-0");
+        const second = regions.find((region) => region.id === "ask-option-0-1");
+        expect(component.pointerPolicy).toBe("full");
+        expect(first).toBeDefined();
+        expect(second).toBeDefined();
+        expect(first?.row).toBeGreaterThan(1);
+
+        first?.handlePointer({ kind: "hover", column: 0, row: 0 });
+        first?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+        first?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+        expect(component.render(90).find((line) => line.includes(" "))).toContain("API keys");
+        second?.handlePointer({ kind: "activate", column: 0, row: 0 });
+      });
+      expect(details(result).answers[AUTH.question]).toBe("API keys");
     });
 
     it("mounts as a centered floating overlay with a titled frame", async () => {

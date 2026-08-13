@@ -84,7 +84,6 @@ export class ExtensionPicker implements Component {
   private searchQuery = "";
   private detailFocused = false;
   private detailScrollTop = 0;
-  private pointerSelectionReady = false;
   private confirmAction: 0 | 1 | 2 = 0;
   private installStage: InstallStage = "check";
   private installStartedAt = 0;
@@ -137,12 +136,17 @@ export class ExtensionPicker implements Component {
     return this.rows.find((row) => row.entry.name === this.selectedName);
   }
 
-  /** Move the cursor one row, wrapping at the ends like the rest of the surface. */
-  private moveSelection(delta: -1 | 1): void {
+  private moveSelection(delta: -1 | 1, wrap = true): void {
     if (this.items.length === 0) return;
     const last = this.items.length - 1;
     const next = this.selected + delta;
-    this.selected = next < 0 ? last : next > last ? 0 : next;
+    this.selected = wrap
+      ? next < 0
+        ? last
+        : next > last
+          ? 0
+          : next
+      : Math.max(0, Math.min(next, last));
     this.selectedName = this.items[this.selected]?.entry.name ?? "";
     this.detailScrollTop = 0;
   }
@@ -506,6 +510,8 @@ export class ExtensionPicker implements Component {
       renderList: (listWidth, budget, listContext) =>
         this.renderList(listWidth, budget, listContext),
       renderPane: (paneWidth, budget) => this.renderPane(paneWidth, budget),
+      publishPane: (paneContext, paneWidth, paneLines) =>
+        this.publishPaneRegions(paneContext, paneWidth, paneLines),
     });
   }
 
@@ -544,26 +550,136 @@ export class ExtensionPicker implements Component {
   private handlePointerIntent(index: number, intent: PointerIntent): void {
     switch (intent.kind) {
       case "hover":
+        this.detailFocused = false;
         this.selectItem(index);
         this.requestRender();
         return;
       case "activate":
-        if (!this.pointerSelectionReady || this.selected !== index) {
-          this.selectItem(index);
-          this.pointerSelectionReady = true;
-          this.requestRender();
-          return;
-        }
-        this.pointerSelectionReady = false;
+        this.detailFocused = false;
+        this.selectItem(index);
         this.activateSelected();
         return;
       case "dismiss":
         this.done(undefined);
         return;
       case "scroll":
-        this.moveSelection(intent.delta);
+        this.detailFocused = false;
+        this.moveSelection(intent.delta, false);
         this.requestRender();
         return;
+    }
+  }
+
+  private publishPaneRegions(
+    context: RenderContext,
+    width: number,
+    lines: readonly string[],
+  ): void {
+    context.publish({
+      id: "extension-picker-pane",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: Math.max(1, lines.length),
+      handlePointer: (intent) => this.handlePanePointer(intent),
+    });
+    for (const action of this.confirmPointerActions(lines)) {
+      context.publish({
+        id: `extension-picker-confirm-${action.action}`,
+        column: 0,
+        row: action.row,
+        width: Math.max(1, width),
+        height: 1,
+        handlePointer: (intent) => this.handleConfirmPointer(action.action, intent),
+      });
+    }
+  }
+
+  private confirmPointerActions(
+    lines: readonly string[],
+  ): Array<{ readonly action: 0 | 1 | 2; readonly row: number }> {
+    const labels: ReadonlyArray<{
+      readonly action: 0 | 1 | 2;
+      readonly values: readonly string[];
+    }> =
+      this.mode === "bulk-confirm"
+        ? [
+            { action: 0, values: ["install all"] },
+            { action: 1, values: ["cancel"] },
+          ]
+        : this.mode === "confirm" && this.confirmKind === "remove"
+          ? [
+              { action: 0, values: ["remove now"] },
+              { action: 1, values: ["cancel"] },
+            ]
+          : this.mode === "confirm"
+            ? [
+                { action: 0, values: ["npm install"] },
+                { action: 1, values: ["local checkout", "script install"] },
+                { action: 2, values: ["cancel"] },
+              ]
+            : [];
+    return labels.flatMap(({ action, values }) => {
+      for (let row = lines.length - 1; row >= 0; row -= 1) {
+        const line = lines[row];
+        if (line !== undefined && values.some((value) => line.includes(value))) {
+          return [{ action, row }];
+        }
+      }
+      return [];
+    });
+  }
+
+  private handleConfirmPointer(action: 0 | 1 | 2, intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      this.handleInput("\u001b");
+      return;
+    }
+    if (intent.kind === "scroll") {
+      this.moveConfirmSelection(intent.delta);
+      return;
+    }
+    this.confirmAction = action;
+    if (intent.kind === "activate") this.handleInput("\r");
+    else this.requestRender();
+  }
+
+  private moveConfirmSelection(delta: -1 | 1): void {
+    const optionCount = this.mode === "confirm" && this.confirmKind === "install" ? 3 : 2;
+    const next = Math.max(0, Math.min(this.confirmAction + delta, optionCount - 1));
+    if (next === this.confirmAction) return;
+    this.confirmAction = next as 0 | 1 | 2;
+    this.requestRender();
+  }
+
+  private handlePanePointer(intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      this.handleInput("\u001b");
+      return;
+    }
+    if (intent.kind === "scroll") {
+      if (this.mode === "browse") {
+        this.detailFocused = true;
+        this.handleInput(intent.delta < 0 ? "\u001b[A" : "\u001b[B");
+      } else if (this.mode === "confirm" || this.mode === "bulk-confirm") {
+        this.moveConfirmSelection(intent.delta);
+      }
+      return;
+    }
+    if (intent.kind === "hover") {
+      if (this.mode === "browse" && !this.detailFocused) {
+        this.detailFocused = true;
+        this.requestRender();
+      }
+      return;
+    }
+    if (this.mode === "browse") {
+      this.detailFocused = true;
+      this.requestRender();
+      return;
+    }
+    if (this.mode === "result") {
+      this.handleInput("\r");
     }
   }
 

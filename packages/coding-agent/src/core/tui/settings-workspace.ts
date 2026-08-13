@@ -41,6 +41,7 @@ export function openSettingsWorkspace<T>(
   const controller: OverlayController<T> = mountFramedOverlay(options.host, options.factory, {
     ...options.frame,
     size: "fullscreen",
+    pointerPolicy: options.frame.pointerPolicy ?? "full",
   });
   const settle = (): void => {
     if (settled) return;

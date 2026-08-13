@@ -145,6 +145,11 @@ void describe("pointer decoding", () => {
       assert.strictEqual(decodePointerInput(data), undefined);
     }
   });
+
+  void it("does not turn horizontal trackpad gestures into vertical wheel input", () => {
+    assert.strictEqual(decodePointerInput("\x1b[<66;4;7M"), undefined);
+    assert.strictEqual(decodePointerInput("\x1b[<67;4;7M"), undefined);
+  });
 });
 
 void describe("InputAuthority", () => {

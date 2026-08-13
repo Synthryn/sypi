@@ -135,8 +135,10 @@ export class ReviewWorkspaceComponent implements Component {
         [
           heading,
           this.sectionHeading("keyboard & pointer", available),
-          this.options.theme.muted("tab or shift+tab focus · type filters branch selectors"),
-          this.options.theme.muted("↑↓/wheel move · enter selects or reviews"),
+          this.options.theme.muted(
+            "tab or shift+tab or click focus · type filters branch selectors",
+          ),
+          this.options.theme.muted("↑↓/wheel move · enter/click selects or reviews"),
           this.options.theme.muted("esc close · ? returns to workspace"),
         ],
         footer,
@@ -230,10 +232,10 @@ export class ReviewWorkspaceComponent implements Component {
 
   private legend(width: number): string[] {
     const hints = [
-      "tab focus",
+      "tab/click focus",
       "type filter",
       "↑↓/wheel move",
-      "enter select/review",
+      "enter/click select/review",
       "? help",
       "esc close",
     ];
@@ -386,7 +388,7 @@ export class ReviewWorkspaceComponent implements Component {
     this.state = { ...this.state, focus };
     this.setCursor(focus, index);
     if (intent.kind === "activate") this.choose(focus, index, rows);
-    if (intent.kind === "scroll") this.moveCursor(focus, intent.delta, rows.length);
+    if (intent.kind === "scroll") this.moveCursor(focus, intent.delta, rows.length, false);
     if (intent.kind === "dismiss") this.options.onDone(undefined);
   }
 
@@ -421,9 +423,15 @@ export class ReviewWorkspaceComponent implements Component {
     else this.sourceCursor = Math.max(0, value);
   }
 
-  private moveCursor(focus: "destination" | "source", delta: number, count: number): void {
+  private moveCursor(
+    focus: "destination" | "source",
+    delta: number,
+    count: number,
+    wrap = true,
+  ): void {
     if (count <= 0) return;
-    this.setCursor(focus, (this.cursor(focus) + delta + count) % count);
+    const next = this.cursor(focus) + delta;
+    this.setCursor(focus, wrap ? (next + count) % count : Math.max(0, Math.min(next, count - 1)));
   }
 
   private submit(): void {

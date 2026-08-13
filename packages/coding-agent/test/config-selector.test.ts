@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { setKeybindings } from "@synthryn/sypi-tui";
+import { type RenderContext, type RenderedRegion, setKeybindings } from "@synthryn/sypi-tui";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import type { ResolvedPaths } from "../src/core/package-manager.ts";
@@ -98,6 +98,34 @@ describe("config selector", () => {
       terminalHeight: 20,
     });
     expect(few.selector.render(80).length).toBeLessThanOrEqual(20);
+  });
+
+  it("supports hover, click, and clamped wheel navigation on resource rows", () => {
+    const { selector, settingsManager } = createSelector({
+      resolvedPaths: userThemePaths(["alpha.json", "beta.json"]),
+    });
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    selector.render(100, context);
+    const list = selector.getResourceList();
+    const alphaPath = join(agentDir, "themes", "alpha.json");
+    const betaPath = join(agentDir, "themes", "beta.json");
+    const alphaRegion = regions.find((region) => region.id === `resource:themes:${alphaPath}`);
+    const betaRegion = regions.find((region) => region.id === `resource:themes:${betaPath}`);
+    expect(selector.pointerPolicy).toBe("full");
+    expect(list.pointerPolicy).toBe("full");
+    expect(alphaRegion).toBeDefined();
+    expect(betaRegion).toBeDefined();
+
+    alphaRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    expect(stripAnsi(selector.render(80).join("\n"))).toContain(">     [x] alpha.json");
+    alphaRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    expect(stripAnsi(selector.render(80).join("\n"))).toContain(">     [x] beta.json");
+    betaRegion?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(settingsManager.getGlobalSettings().themes).toEqual(["-beta.json"]);
   });
 
   it("refreshes the sibling scope and inherit cycle after a global toggle", () => {

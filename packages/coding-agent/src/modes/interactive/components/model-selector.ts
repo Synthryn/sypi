@@ -34,6 +34,7 @@ type ModelSelectionResult = boolean | void | Promise<boolean | void>;
  * Component that renders a model selector with search
  */
 export class ModelSelectorComponent extends Container implements Focusable {
+  readonly pointerPolicy = "full" as const;
   private searchInput: Input;
 
   // Focusable implementation - propagate to searchInput for IME cursor positioning
@@ -346,8 +347,8 @@ export class ModelSelectorComponent extends Container implements Focusable {
       },
       {
         setPaneFocus: (focus) => this.setPaneFocus(focus),
-        moveProvider: (delta) => this.moveProvider(delta),
-        moveModel: (delta) => this.moveModel(delta),
+        moveProvider: (delta) => this.moveProvider(delta, false),
+        moveModel: (delta) => this.moveModel(delta, false),
         selectProvider: (index, id) => {
           this.providerIndex = index;
           this.providerFilter = id;
@@ -357,6 +358,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
           this.selectedIndex = index;
         },
         activateModel: (model) => this.handleSelect(model),
+        dismiss: () => this.onCancelCallback(),
       },
     );
   }
@@ -459,19 +461,23 @@ export class ModelSelectorComponent extends Container implements Focusable {
     this.searchInput.focused = this.isFocused && focus === "models";
   }
 
-  private moveProvider(delta: -1 | 1): void {
+  private moveProvider(delta: -1 | 1, wrap = true): void {
     const providers = this.providerItems();
     if (providers.length === 0) return;
-    const next = (this.providerIndex + delta + providers.length) % providers.length;
+    const target = this.providerIndex + delta;
+    const next = wrap
+      ? (target + providers.length) % providers.length
+      : Math.max(0, Math.min(target, providers.length - 1));
     this.providerIndex = next;
     this.providerFilter = providers[next]?.id;
     this.filterModels(this.searchInput.getValue());
   }
 
-  private moveModel(delta: -1 | 1): void {
+  private moveModel(delta: -1 | 1, wrap = true): void {
     if (this.filteredModels.length === 0) return;
     const count = this.filteredModels.length;
-    this.selectedIndex = (this.selectedIndex + delta + count) % count;
+    const target = this.selectedIndex + delta;
+    this.selectedIndex = wrap ? (target + count) % count : Math.max(0, Math.min(target, count - 1));
     this.updateList();
   }
 

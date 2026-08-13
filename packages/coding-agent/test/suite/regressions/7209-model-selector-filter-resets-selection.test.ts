@@ -155,8 +155,8 @@ describe("model selector filter resets selection to top", () => {
     }
 
     selector.handleInput("\t");
-    expect(stripAnsi(selector.render(120).join("\n"))).toContain("enter open provider");
+    expect(stripAnsi(selector.render(120).join("\n"))).toContain("enter/click open provider");
     selector.handleInput("\r");
-    expect(stripAnsi(selector.render(120).join("\n"))).toContain("tab/left focus providers");
+    expect(stripAnsi(selector.render(120).join("\n"))).toContain("tab/left/click focus providers");
   });
 });

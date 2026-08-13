@@ -424,7 +424,7 @@ describe("mountFramedOverlay", () => {
           width: expectedWidths[size][index],
           maxHeight: size === "normal" ? "80%" : size === "large" ? "90%" : "100%",
           dimBackground: true,
-          ...(size === "fullscreen" ? { fullscreen: true, pointerPolicy: "full" } : {}),
+          ...(size === "fullscreen" ? { fullscreen: true } : {}),
         });
       }
     }
@@ -549,6 +549,7 @@ describe("mountFramedOverlay", () => {
     const invalidate = vi.fn<() => void>();
     const dispose = vi.fn<() => void>();
     const activate = vi.fn<(intent: PointerIntent) => void>();
+    let pointerPolicy: "click-only" | "full" = "click-only";
     const inputLayer: TuiInputLayer = { pointerPolicy: "full", handleInput: typedInput };
     const cancelClaim: CancelClaim = {
       rung: "focused-layer",
@@ -596,7 +597,9 @@ describe("mountFramedOverlay", () => {
           handleInput: input,
           inputLayer,
           cancelClaim,
-          pointerPolicy: "click-only",
+          get pointerPolicy(): "click-only" | "full" {
+            return pointerPolicy;
+          },
           invalidate,
           dispose,
           wantsKeyRelease: true,
@@ -643,6 +646,8 @@ describe("mountFramedOverlay", () => {
     expect(activate).toHaveBeenCalledWith({ kind: "activate", column: 5, row: 3 });
     expect(mounted?.cancelClaim).toBe(cancelClaim);
     expect(mounted?.pointerPolicy).toBe("click-only");
+    pointerPolicy = "full";
+    expect(mounted?.pointerPolicy).toBe("full");
     expect(mounted?.wantsKeyRelease).toBe(true);
     mounted?.handleInput?.("x");
     mounted?.invalidate();

@@ -54,10 +54,10 @@ export function createTaskBoard(
     selectedIndex = next;
     requestRender();
   };
-  const moveSelection = (delta: -1 | 1): void => {
+  const moveSelection = (delta: -1 | 1, wrap = true): void => {
     if (items.length === 0) return;
     const next = selectedIndex + delta;
-    selectIndex(next < 0 ? items.length - 1 : next >= items.length ? 0 : next);
+    selectIndex(wrap ? (next < 0 ? items.length - 1 : next >= items.length ? 0 : next) : next);
   };
   const activateSelected = (): void => {
     const item = selectedItem();
@@ -77,7 +77,7 @@ export function createTaskBoard(
         return;
       }
       case "scroll":
-        moveSelection(intent.delta);
+        moveSelection(intent.delta, false);
         return;
       case "dismiss":
         finish(undefined);

@@ -142,7 +142,9 @@ async function mountReviewWorkspace(
     {
       title: "review branches",
       size: "large",
-      legend: () => ["tab focus · type filter · enter select/review · esc cancel"],
+      legend: () => [
+        "tab/click focus · type filter · ↑↓/wheel move · enter/click select/review · esc close",
+      ],
       cancelValue: () => undefined,
     },
   );

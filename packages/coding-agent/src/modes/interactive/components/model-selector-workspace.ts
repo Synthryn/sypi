@@ -75,6 +75,7 @@ export interface ModelSelectorWorkspaceActions {
   readonly selectProvider: (index: number, id: string | undefined) => void;
   readonly selectModel: (index: number) => void;
   readonly activateModel: (model: Model<Api>) => void;
+  readonly dismiss: () => void;
 }
 
 export function renderModelSelectorWorkspace(
@@ -156,8 +157,8 @@ export function renderModelSelectorWorkspace(
       "dim",
       truncateToWidth(
         state.paneFocus === "providers"
-          ? "tab/right focus models · enter open provider · esc close"
-          : "tab/left focus providers · enter select · esc close",
+          ? "tab/right/click focus models · enter/click open provider · esc close"
+          : "tab/left/click focus providers · enter/click select · esc close",
         safeWidth,
         "…",
       ),
@@ -256,10 +257,17 @@ function publishWideRegions(
       width: providerWidth,
       height: 1,
       handlePointer: (intent) => {
-        if (intent.kind === "scroll") actions.moveProvider(intent.delta);
+        if (intent.kind === "dismiss") {
+          actions.dismiss();
+          return;
+        }
+        if (intent.kind === "scroll") {
+          actions.setPaneFocus("providers");
+          actions.moveProvider(intent.delta);
+        }
         if (intent.kind === "hover" || intent.kind === "activate") {
+          actions.setPaneFocus(intent.kind === "activate" ? "models" : "providers");
           actions.selectProvider(index, provider.id);
-          if (intent.kind === "activate") actions.setPaneFocus("models");
         }
       },
     });
@@ -282,7 +290,14 @@ function publishWideRegions(
       width: modelWidth,
       height: 1,
       handlePointer: (intent) => {
-        if (intent.kind === "scroll") actions.moveModel(intent.delta);
+        if (intent.kind === "dismiss") {
+          actions.dismiss();
+          return;
+        }
+        if (intent.kind === "scroll") {
+          actions.setPaneFocus("models");
+          actions.moveModel(intent.delta);
+        }
         if (intent.kind === "hover" || intent.kind === "activate") {
           actions.setPaneFocus("models");
           actions.selectModel(startIndex + offset);

@@ -59,12 +59,12 @@ function footerLines(width: number, actions: readonly string[]): string[] {
 function footerActions(options: SettingsFooterOptions): readonly string[] {
   if (options.contentOwnsFooter === true) return ["esc back"];
   if (options.focus === "categories") {
-    return ["↑↓ move", "enter/click/→ open", "/ search all", "tab switch", "esc close"];
+    return ["↑↓/wheel move", "enter/click/→ open", "/ search all", "tab switch", "esc close"];
   }
   if (options.activeCategory === "profiles" && options.hasProfileWorkspace) {
     return [
-      "↑↓ preview",
-      "enter use",
+      "↑↓/wheel preview",
+      "enter/click use",
       "e edit",
       "n new",
       "d duplicate",
@@ -72,13 +72,13 @@ function footerActions(options: SettingsFooterOptions): readonly string[] {
       "x delete",
       "g global default",
       "/ search",
-      "tab actions",
+      "tab/click actions",
       "esc back",
     ];
   }
-  if (options.submenuOpen) return ["↑↓ move", "enter/click change", "esc back"];
+  if (options.submenuOpen) return ["↑↓/wheel move", "enter/click change", "esc back"];
   return [
-    "↑↓ move",
+    "↑↓/wheel move",
     "enter/click change",
     "type to search",
     "/ search all",

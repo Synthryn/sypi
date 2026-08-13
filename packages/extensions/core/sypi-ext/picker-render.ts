@@ -151,7 +151,7 @@ function renderInstallResult(
       ),
     ),
     "",
-    fg("dim", "enter/esc close"),
+    fg("dim", "enter/click/esc close"),
   ];
 }
 
@@ -195,7 +195,7 @@ export function renderPickerFooter(options: {
   readonly debugInstallAll: boolean;
 }): string[] {
   const kb = getKeybindings();
-  if (options.mode === "result") return [options.fg("dim", "enter/esc close")];
+  if (options.mode === "result") return [options.fg("dim", "enter/click/esc close")];
   const up = keyHint(kb.getKeys("tui.select.up"), "↑");
   const down = keyHint(kb.getKeys("tui.select.down"), "↓");
   const segments = legendSegments(
@@ -208,8 +208,8 @@ export function renderPickerFooter(options: {
       debugInstallAll: options.debugInstallAll,
     },
     {
-      move: `${up}${down}` === "↑↓" ? "↑↓" : `${up}/${down}`,
-      confirm: keyHint(kb.getKeys("tui.select.confirm"), "enter"),
+      move: `${up}${down}` === "↑↓" ? "↑↓/wheel" : `${up}/${down}/wheel`,
+      confirm: `${keyHint(kb.getKeys("tui.select.confirm"), "enter")}/click`,
       cancel: keyHint(kb.getKeys("tui.select.cancel"), "esc"),
     },
   );

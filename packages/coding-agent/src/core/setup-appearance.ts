@@ -282,7 +282,7 @@ export function renderSetupAppearance(
       "appearance",
       `${preference.appearance} ${preview.resolved}`,
       preview.lines[0] ?? "glyph preview unavailable",
-      "enter apply  esc cancel",
+      "enter/click apply  esc cancel",
     ];
   }
   return [
@@ -291,7 +291,7 @@ export function renderSetupAppearance(
     `glyphs ${preference.glyphRendering} -> ${preview.resolved}`,
     ...preview.lines,
     preview.verification,
-    "enter apply  r reset glyphs  esc cancel  ? help",
+    "enter/click apply  r reset glyphs  esc cancel  ? help",
   ];
 }
 

@@ -61,6 +61,7 @@ describe("llama.cpp extension", () => {
   });
 
   it("opens the model manager in a centered modal", async () => {
+    let component: { readonly pointerPolicy?: string } | undefined;
     let options:
       | {
           readonly overlay?: boolean;
@@ -69,8 +70,24 @@ describe("llama.cpp extension", () => {
       | undefined;
     const ctx = {
       ui: {
-        custom: async (_factory: unknown, received: typeof options): Promise<void> => {
+        custom: async (factory: unknown, received: typeof options): Promise<void> => {
           options = received;
+          component = (
+            factory as (
+              tui: { requestRender(): void },
+              theme: unknown,
+              keybindings: unknown,
+              done: () => void,
+            ) => { readonly pointerPolicy?: string }
+          )(
+            { requestRender: () => {} },
+            {
+              fg: (_role: string, text: string) => text,
+              bold: (text: string) => text,
+            },
+            {},
+            () => {},
+          );
         },
       },
     } as unknown as Parameters<typeof showLlamaUi>[0];
@@ -81,6 +98,7 @@ describe("llama.cpp extension", () => {
     const overlayOptions = options?.overlayOptions;
     const resolved = typeof overlayOptions === "function" ? overlayOptions() : overlayOptions;
     expect(resolved).toMatchObject({ anchor: "center", dimBackground: true });
+    expect(component?.pointerPolicy).toBe("full");
   });
 
   it("normalizes management and inference URLs", () => {

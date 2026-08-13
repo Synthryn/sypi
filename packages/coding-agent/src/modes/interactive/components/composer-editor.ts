@@ -146,7 +146,7 @@ export class ComposerEditor extends CustomEditor {
 
   private renderBottomEdge(width: number): string {
     const text = this.isShowingAutocomplete()
-      ? "tab choose  enter select  esc close"
+      ? "tab/click choose  enter/click select  esc close"
       : this.queueActive
         ? "enter steer  alt+enter follow-up"
         : this.planMode

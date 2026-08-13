@@ -126,7 +126,7 @@ describe("core/tui selection mountBoard", () => {
     const ctx = boardCtx((component) => {
       const lines = component.render(60).join("\n");
       expect(lines).toContain(INPUT_STEP_HINT);
-      expect(lines).not.toContain("↑↓ move · enter select · q/esc close");
+      expect(lines).not.toContain("↑↓/wheel move · enter/click select · q/esc close");
       component.handleInput?.("\x1b");
     });
     await runForm(ctx, [{ kind: "input", key: "name", title: "name" }], undefined, "centered");
@@ -149,10 +149,37 @@ describe("core/tui selection mountBoard", () => {
 
   it("keeps the default centered hint when no legend is passed (back-compat)", async () => {
     const ctx = boardCtx((component) => {
-      expect(component.render(60).join("\n")).toContain("↑↓ move · enter select · q/esc close");
+      expect(component.render(60).join("\n")).toContain(
+        "↑↓/wheel move · enter/click select · q/esc close",
+      );
       component.handleInput?.("\x1b");
     });
     await mountBoard<string | undefined>(ctx, (done) => board(done), { height: "centered" });
+  });
+
+  it("keeps a centered board's mode-dependent pointer policy live", async () => {
+    let policy: "full" | "none" = "full";
+    const ctx = boardCtx((component) => {
+      expect(component.pointerPolicy).toBe("full");
+      component.handleInput?.("x");
+      expect(component.pointerPolicy).toBe("none");
+      component.handleInput?.("\x1b");
+    });
+    await mountBoard<string | undefined>(
+      ctx,
+      (done) => ({
+        get pointerPolicy(): "full" | "none" {
+          return policy;
+        },
+        render: () => ["row"],
+        invalidate: () => {},
+        handleInput: (data) => {
+          if (data === "x") policy = "none";
+          else if (data === "\x1b") done(undefined);
+        },
+      }),
+      { height: "centered" },
+    );
   });
 
   it("returns the inner board unchanged for an anchored board without a legend (back-compat)", async () => {

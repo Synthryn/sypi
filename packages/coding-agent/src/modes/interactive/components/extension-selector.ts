@@ -52,6 +52,7 @@ export interface ExtensionSelectorOptions {
 }
 
 export class ExtensionSelectorComponent extends Container {
+  readonly pointerPolicy = "full" as const;
   /** Narrow frames drop the interleaved spacers and clamp the title and hint
    *  to one line each so the framed list fits an 8-row viewport (20x8).
    *  Wider terminals keep the padded layout. */
@@ -118,7 +119,7 @@ export class ExtensionSelectorComponent extends Container {
     this.addChild(this.listContainer);
     this.addChild(new Spacer(1));
     this.hintText = new Text(
-      rawKeyHint("↑↓", "navigate") +
+      rawKeyHint("↑↓/wheel", "navigate") +
         "  " +
         keyHint("tui.select.confirm", "select") +
         "  " +

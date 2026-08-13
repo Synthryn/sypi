@@ -539,7 +539,7 @@ export function showInteractiveSettings(
     },
     frame: {
       title: "Settings",
-      legend: () => ["↑↓ move · enter select · esc close"],
+      legend: () => ["↑↓/wheel move · enter/click select · esc close"],
       cancelValue: () => undefined,
       viewport: () => ({ columns: host.ui.terminal.columns, rows: host.ui.terminal.rows }),
     },

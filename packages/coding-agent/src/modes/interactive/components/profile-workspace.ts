@@ -112,6 +112,9 @@ export class ProfileWorkspaceComponent implements Component {
         profileNames: this.profileNames(),
         isStored: (name) => this.isStored(name),
         profileStatus: (name) => this.profileStatus(name),
+        onPointerFocus: (focus) => {
+          this.focus = focus;
+        },
       },
       width,
       context,
@@ -145,7 +148,7 @@ export class ProfileWorkspaceComponent implements Component {
     }
     if (data === "?") {
       this.options.onNotice(
-        "profiles: enter use · e edit · n new · d duplicate · r rename · x delete · g global default · ? help",
+        "profiles: enter/click use · e edit · n new · d duplicate · r rename · x delete · g global default · ? help",
         "info",
       );
       return;

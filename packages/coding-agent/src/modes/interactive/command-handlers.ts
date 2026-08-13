@@ -188,7 +188,7 @@ export class CommandHandlers {
       },
       {
         title: "name this session",
-        legend: () => ["enter save · esc close"],
+        legend: () => ["enter/click save · esc close"],
         cancelValue: () => undefined,
       },
     ).result;

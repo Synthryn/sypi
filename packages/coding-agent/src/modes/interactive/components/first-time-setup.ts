@@ -76,15 +76,19 @@ export interface FirstTimeSetupOptions {
 /** Package-owned first-run flow with a credentialless provider and model route. */
 export class FirstTimeSetupComponent extends FirstTimeSetupView implements Component {
   readonly inputLayer: TuiInputLayer = {
-    pointerPolicy: "click-only",
-    directPointer: true,
+    pointerPolicy: "full",
     handleInput: (event) => this.handleTuiInput(event),
   };
 
   invalidate(): void {}
 
   protected handleIntroPointer(intent: PointerIntent): void {
-    if (intent.kind !== "activate" || this.scene !== "intro") return;
+    if (this.scene !== "intro") return;
+    if (intent.kind === "dismiss") {
+      this.dismissPointer();
+      return;
+    }
+    if (intent.kind !== "activate") return;
     if (!this.isReady()) {
       this.requestRender();
       return;
@@ -96,7 +100,20 @@ export class FirstTimeSetupComponent extends FirstTimeSetupView implements Compo
   }
 
   protected handleOptionPointer(scene: SetupScene, option: number, intent: PointerIntent): void {
-    if (intent.kind !== "activate" || scene !== this.scene) return;
+    if (scene !== this.scene) return;
+    if (intent.kind === "dismiss") {
+      this.dismissPointer();
+      return;
+    }
+    if (intent.kind === "scroll") {
+      this.setSelection(this.currentSelection() + intent.delta);
+      return;
+    }
+    if (intent.kind === "hover") {
+      this.setSelection(option);
+      return;
+    }
+    if (intent.kind !== "activate") return;
     this.setSelection(option);
     if (this.scene === "exit") {
       this.exitIndex = option;
@@ -108,6 +125,18 @@ export class FirstTimeSetupComponent extends FirstTimeSetupView implements Compo
       return;
     }
     this.confirmSelection();
+  }
+
+  private dismissPointer(): void {
+    if (this.scene === "auth") {
+      this.authorization.handleInput("\u001b");
+      return;
+    }
+    if (this.scene === "exit") {
+      this.handleExitInput("\u001b", true);
+      return;
+    }
+    this.goBack();
   }
 
   handleInput(keyData: string): void {

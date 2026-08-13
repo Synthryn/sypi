@@ -108,7 +108,7 @@ describe("CommandHandlers /name", () => {
 
     expect(rendered).toContain("name this session");
     expect(rendered).toContain("this session has no name yet");
-    expect(rendered).toContain("enter save · esc close");
+    expect(rendered).toContain("enter/click save · esc close");
     expect(rendered).toContain("╭");
     expect(rendered).toContain("╰");
 

@@ -1,5 +1,10 @@
 import { stripVTControlCharacters } from "node:util";
-import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  setKeybindings,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import type {
@@ -147,6 +152,41 @@ function buildTree(entries: Array<SessionEntry>): SessionTreeNode[] {
 }
 
 describe("TreeSelectorComponent", () => {
+  test("supports row activation and clamps trackpad navigation while arrows wrap", () => {
+    const tree = buildTree([
+      userMessage("user-1", null, "hello"),
+      assistantMessage("assistant-1", "user-1", "hi"),
+    ]);
+    const selected: string[] = [];
+    const selector = new TreeSelectorComponent(
+      tree,
+      "assistant-1",
+      24,
+      (id) => selected.push(id),
+      () => {},
+      undefined,
+      "user-1",
+    );
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    selector.render(80, context);
+    const rootRegion = regions.find((region) => region.id === "tree-entry:user-1");
+    const childRegion = regions.find((region) => region.id === "tree-entry:assistant-1");
+    expect(selector.pointerPolicy).toBe("full");
+    expect(rootRegion).toBeDefined();
+    expect(childRegion).toBeDefined();
+
+    rootRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    expect(selector.getTreeList().getSelectedNode()?.entry.id).toBe("user-1");
+    selector.handleInput("\x1b[A");
+    expect(selector.getTreeList().getSelectedNode()?.entry.id).toBe("assistant-1");
+    childRegion?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(selected).toEqual(["assistant-1"]);
+  });
+
   test("does not stringify structured tool arguments", () => {
     const tree = buildTree([
       userMessage("user-1", null, "hello"),

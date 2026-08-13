@@ -161,6 +161,37 @@ describe("startup diagnostics inbox", () => {
     expect(opened).toEqual(["settings/providers"]);
   });
 
+  it("opens, scrolls, and activates remedies through passive pointer regions", () => {
+    const opened: string[] = [];
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const inbox = new StartupDiagnosticsInboxComponent(diagnostics, {
+      onAction: (diagnostic) => opened.push(diagnostic.action.id),
+    });
+
+    inbox.render(80, context);
+    const collapsed = regions.find((region) => region.id === "startup-diagnostics");
+    expect(collapsed?.clickOnly).toBe(true);
+    collapsed?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(inbox.isExpanded()).toBe(true);
+
+    regions.length = 0;
+    inbox.render(80, context);
+    const wheel = regions.find((region) => region.id === "startup-diagnostics-wheel");
+    expect(wheel?.wheelOnly).toBe(true);
+    wheel?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+
+    regions.length = 0;
+    expect(plain(inbox.render(80, context))).toContain("> one local roster entry is unavailable");
+    regions
+      .find((region) => region.id === "startup-diagnostic-1")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(opened).toEqual(["doctor"]);
+  });
+
   it("reflows inbox at 20, 80, and 160 columns", () => {
     const inbox = new StartupDiagnosticsInboxComponent(diagnostics);
     inbox.setExpanded(true);

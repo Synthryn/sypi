@@ -30,6 +30,14 @@ class CenteredPicker extends Container {
   }
 }
 
+class FullPointerCenteredPicker extends CenteredPicker {
+  readonly pointerPolicy = "full" as const;
+}
+
+class KeyboardOnlyFullscreenPicker extends CenteredPicker {
+  readonly pointerPolicy = "none" as const;
+}
+
 class TranscriptAction implements Component {
   readonly activations: string[] = [];
 
@@ -438,17 +446,50 @@ void describe("TUI rendered pointer regions", () => {
     await settleFrame();
     assert.ok(terminal.writes.includes(POINTER_TRACKING_FULL));
     terminal.sendInput("\x1b[<32;1;1M");
+    await settleFrame();
+    terminal.sendInput("\x1b[<32;2;1M");
     terminal.sendInput("\x1b[<64;1;1M");
     terminal.sendInput("x");
+    terminal.sendInput("\x1b[<32;3;1M");
+    terminal.sendInput("\x1b[<0;4;1M");
+    terminal.sendInput("\x1b[<32;5;1M");
 
     assert.deepStrictEqual(overlay.intents, [
       { kind: "hover", column: 0, row: 0 },
       { kind: "scroll", column: 0, row: 0, delta: -1 },
+      { kind: "hover", column: 2, row: 0 },
+      { kind: "activate", column: 3, row: 0 },
+      { kind: "hover", column: 4, row: 0 },
     ]);
     assert.strictEqual(editor.getText(), "x");
     handle.hide();
     await settleFrame();
     assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
+    tui.stop();
+  });
+
+  void it("routes only the pointer intents each specialized region declares", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const surface = new LayeredTranscriptSurface();
+    tui.addChild(surface);
+    tui.setFocus(surface);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<32;1;1M");
+    terminal.sendInput("\x1b[<64;1;1M");
+    assert.deepStrictEqual(surface.actionIntents, []);
+    assert.deepStrictEqual(surface.transcriptIntents, [
+      { kind: "scroll", column: 0, row: 0, delta: -1 },
+    ]);
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    assert.deepStrictEqual(surface.actionIntents, [{ kind: "activate", column: 0, row: 0 }]);
+    terminal.sendInput("\x1b[<0;1;2M");
+    assert.deepStrictEqual(surface.transcriptIntents, [
+      { kind: "scroll", column: 0, row: 0, delta: -1 },
+    ]);
     tui.stop();
   });
 
@@ -725,6 +766,30 @@ void describe("TUI rendered pointer regions", () => {
     tui.stop();
     tui.stop();
     assert.strictEqual(terminal.writes.filter((write) => write === POINTER_TRACKING_OFF).length, 1);
+  });
+
+  void it("honors an explicit full-pointer request from a centered picker", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const picker = new FullPointerCenteredPicker([{ value: "first", label: "first" }]);
+    tui.showOverlay(picker);
+    tui.start();
+    await settleFrame();
+
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_FULL));
+    tui.stop();
+  });
+
+  void it("honors an explicit keyboard-only request before the fullscreen fallback", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const picker = new KeyboardOnlyFullscreenPicker([{ value: "first", label: "first" }]);
+    tui.showOverlay(picker, { fullscreen: true });
+    tui.start();
+    await settleFrame();
+
+    assert.ok(!terminal.writes.includes(POINTER_TRACKING_FULL));
+    tui.stop();
   });
 
   void it("routes slash-palette activation through published editor regions", async () => {

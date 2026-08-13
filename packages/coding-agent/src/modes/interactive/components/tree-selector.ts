@@ -51,8 +51,9 @@ class TreeHelp implements Component {
   invalidate(): void {}
 
   render(width: number): string[] {
-    const items = TREE_HELP_ITEMS.map(({ keys, label, labelFirst }) => {
-      const text = formatHelpKeys(keys);
+    const items = TREE_HELP_ITEMS.map(({ keys, extraKeys, label, labelFirst }) => {
+      const boundKeys = formatHelpKeys(keys);
+      const text = extraKeys === undefined ? boundKeys : `${boundKeys}/${extraKeys}`;
       if (!text) return label;
       return labelFirst ? `${label} ${text}` : `${text} ${label}`;
     });
@@ -86,8 +87,13 @@ class TreeHelp implements Component {
   }
 }
 
-const TREE_HELP_ITEMS: Array<{ keys: Keybinding[]; label: string; labelFirst?: boolean }> = [
-  { keys: ["tui.select.up", "tui.select.down"], label: "move" },
+const TREE_HELP_ITEMS: Array<{
+  keys: Keybinding[];
+  extraKeys?: string;
+  label: string;
+  labelFirst?: boolean;
+}> = [
+  { keys: ["tui.select.up", "tui.select.down"], extraKeys: "wheel", label: "move" },
   { keys: ["tui.editor.cursorLeft", "tui.editor.cursorRight"], label: "page" },
   { keys: ["app.tree.foldOrUp", "app.tree.unfoldOrDown"], label: "branch" },
   { keys: ["app.message.copy"], label: "copy" },
@@ -206,6 +212,10 @@ class LabelInput implements Component, Focusable {
  * Component that renders a session tree selector for navigation
  */
 export class TreeSelectorComponent extends Container implements Focusable {
+  get pointerPolicy(): "full" | "none" {
+    return this.labelInput === null ? "full" : "none";
+  }
+
   private treeList: TreeList;
   private labelInput: LabelInput | null = null;
   private labelInputContainer: Container;

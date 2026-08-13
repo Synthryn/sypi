@@ -225,6 +225,7 @@ function isPrintable(text: string): boolean {
  * Esc clears a non-empty filter before a second Esc closes the board.
  */
 export class FilterableList implements Component {
+  readonly pointerPolicy = "full" as const;
   private filter = "";
   private readonly list: SelectList;
   private readonly requestRender: () => void;
@@ -308,7 +309,7 @@ const CLEAR_PIN = "\u0000clear"; // sentinel value for the "automatic" row
 const REFRESH_PROVIDERS = "\u0000refresh";
 
 /** Key legend for both picker steps — the frame draws it on its bottom rule. */
-const PICKER_HINT = "type filter · ↑↓ move · enter pick · esc close";
+const PICKER_HINT = "type filter · ↑↓/wheel move · enter/click pick · esc close";
 
 async function pick(
   ctx: ExtensionCommandContext,

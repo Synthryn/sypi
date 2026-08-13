@@ -109,13 +109,13 @@ export function formatSettingValue(item: SettingItem): string {
 }
 
 export function settingAction(item: SettingItem): string {
-  if (item.submenu !== undefined) return "enter open editor";
+  if (item.submenu !== undefined) return "enter/click open editor";
   if (item.values?.includes("true") && item.values.includes("false")) {
-    return "enter toggle";
+    return "enter/click toggle";
   }
-  if (item.values !== undefined && item.values.length === 1) return "enter open";
-  if (item.values !== undefined && item.values.length > 0) return "enter cycle";
-  return "enter edit";
+  if (item.values !== undefined && item.values.length === 1) return "enter/click open";
+  if (item.values !== undefined && item.values.length > 0) return "enter/click cycle";
+  return "enter/click edit";
 }
 
 export function settingScope(item: SettingItem): string | undefined {

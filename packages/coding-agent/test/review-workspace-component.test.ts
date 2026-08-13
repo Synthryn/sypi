@@ -196,6 +196,22 @@ describe("review workspace component", () => {
     },
   );
 
+  it("stops trackpad momentum at the first branch", () => {
+    const component = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [], capped: false },
+      theme,
+      onDone: () => {},
+    });
+    const before = component.render(80).join("\n");
+    const regions: RenderedRegion[] = [];
+    component.render(80, pointerContext(regions));
+    const first = regions.find((region) => region.id === "review-destination-main");
+    expect(first).toBeDefined();
+    first?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    expect(component.render(80).join("\n")).toBe(before);
+  });
+
   it("refreshes the overview for each chosen comparison and preserves it across responsive renders", async () => {
     const requested: string[] = [];
     let renders = 0;

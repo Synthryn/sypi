@@ -142,9 +142,9 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 72,
 };
 
-export const MAIN_BOARD_LEGEND = "↑↓ move · enter open · q/esc close";
-export const CONNECTION_BOARD_LEGEND = "↑↓ move · enter select · q/esc back";
-export const SCHEMA_BOARD_LEGEND = "↑↓ move · enter pick · q/esc cancel";
+export const MAIN_BOARD_LEGEND = "↑↓/wheel move · enter/click open · q/esc close";
+export const CONNECTION_BOARD_LEGEND = "↑↓/wheel move · enter/click select · q/esc back";
+export const SCHEMA_BOARD_LEGEND = "↑↓/wheel move · enter/click pick · q/esc cancel";
 
 export type MysqlAction =
   | { readonly kind: "connection"; readonly name: string }

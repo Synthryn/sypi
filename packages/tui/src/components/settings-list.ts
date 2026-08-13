@@ -52,6 +52,7 @@ export interface SettingsListOptions {
 }
 
 export class SettingsList implements Component {
+  readonly pointerPolicy = "full" as const;
   private items: SettingItem[];
   private filteredItems: SettingItem[];
   private theme: SettingsListTheme;
@@ -342,7 +343,9 @@ export class SettingsList implements Component {
         this.onCancel();
         return;
       case "scroll":
-        this.moveSelection(intent.delta);
+        // Momentum from a wheel or trackpad stops at list boundaries. Arrow
+        // keys retain their deliberate wrap behavior.
+        this.moveSelection(intent.delta, false);
     }
   }
 
@@ -351,12 +354,18 @@ export class SettingsList implements Component {
     this.selectedIndex = Math.max(0, Math.min(index, displayItems.length - 1));
   }
 
-  private moveSelection(delta: -1 | 1): void {
+  private moveSelection(delta: number, wrap = true): void {
     const displayItems = this.searchEnabled ? this.filteredItems : this.items;
     if (displayItems.length === 0) return;
     const lastIndex = displayItems.length - 1;
-    const next = this.selectedIndex + delta;
-    this.selectedIndex = next < 0 ? lastIndex : next > lastIndex ? 0 : next;
+    const next = this.selectedIndex + Math.trunc(delta);
+    this.selectedIndex = wrap
+      ? next < 0
+        ? lastIndex
+        : next > lastIndex
+          ? 0
+          : next
+      : Math.max(0, Math.min(next, lastIndex));
   }
 
   handleInput(data: string): void {
@@ -371,13 +380,13 @@ export class SettingsList implements Component {
     const kb = getKeybindings();
     const displayItems = this.searchEnabled ? this.filteredItems : this.items;
     if (kb.matches(data, "tui.select.up")) {
-      if (displayItems.length === 0) return;
-      this.selectedIndex =
-        this.selectedIndex === 0 ? displayItems.length - 1 : this.selectedIndex - 1;
+      this.moveSelection(-1);
     } else if (kb.matches(data, "tui.select.down")) {
-      if (displayItems.length === 0) return;
-      this.selectedIndex =
-        this.selectedIndex === displayItems.length - 1 ? 0 : this.selectedIndex + 1;
+      this.moveSelection(1);
+    } else if (kb.matches(data, "tui.select.pageUp")) {
+      this.moveSelection(-this.pageSize(displayItems), false);
+    } else if (kb.matches(data, "tui.select.pageDown")) {
+      this.moveSelection(this.pageSize(displayItems), false);
     } else if (kb.matches(data, "tui.select.confirm") || data === " ") {
       this.activateItem();
     } else if (kb.matches(data, "tui.select.cancel")) {
@@ -393,6 +402,13 @@ export class SettingsList implements Component {
       this.searchInput.handleInput(input);
       this.applyFilter(this.searchInput.getValue());
     }
+  }
+
+  private pageSize(displayItems: readonly SettingItem[]): number {
+    const { startIndex, endIndex } = this.visibleRange(displayItems);
+    // The scroll marker is not a selectable item; page by the rendered item
+    // window, not by the number of terminal rows left after that marker.
+    return Math.max(1, endIndex - startIndex);
   }
 
   private activateItem(): void {
@@ -449,8 +465,8 @@ export class SettingsList implements Component {
       truncateToWidth(
         this.theme.hint(
           this.searchEnabled
-            ? "  type to search  enter/space change  esc cancel"
-            : "  enter/space change  esc cancel",
+            ? "  ↑↓/wheel move  pgup/pgdn page  type to search  enter/space/click change  esc cancel"
+            : "  ↑↓/wheel move  pgup/pgdn page  enter/space/click change  esc cancel",
         ),
         width,
       ),

@@ -49,6 +49,8 @@ export interface FramedOverlayOptions<T> {
   readonly title: string;
   /** Semantic modal footprint. Normal is the default comfortable board. */
   readonly size?: ModalSize;
+  /** Optional host lease for surfaces whose pointer policy differs by mode. */
+  readonly pointerPolicy?: OverlayOptions["pointerPolicy"];
   readonly legend?: LineBuilder;
   readonly cancelValue: () => T;
   readonly onHandle?: (handle: OverlayHandle) => void;
@@ -160,7 +162,8 @@ export function modalOverlayOptions(
     maxHeight: modalOverlayMaxHeight(size, viewport.rows),
     dimBackground: true,
     ...(minWidth === undefined ? {} : { minWidth }),
-    ...(size === "fullscreen" ? { fullscreen: true, pointerPolicy: "full" } : {}),
+    // Fullscreen is the fallback; a mode-switching component may still opt out.
+    ...(size === "fullscreen" ? { fullscreen: true } : {}),
   };
 }
 
@@ -228,8 +231,14 @@ function framedOverlay(
     },
     ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
     ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
-    ...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
   };
+  if (inner.pointerPolicy !== undefined) {
+    Object.defineProperty(framed, "pointerPolicy", {
+      configurable: true,
+      enumerable: true,
+      get: () => inner.pointerPolicy,
+    });
+  }
   if (inner.handleInput !== undefined) {
     framed.handleInput = (data: string): void => {
       inner.handleInput?.(data);
@@ -321,8 +330,12 @@ export function mountFramedOverlay<T>(
         ...(options.onHandle === undefined ? {} : { onHandle: options.onHandle }),
         ...(overlay
           ? {
-              overlayOptions: () =>
-                modalOverlayOptions(options.size ?? "normal", options.viewport?.() ?? {}),
+              overlayOptions: () => ({
+                ...modalOverlayOptions(options.size ?? "normal", options.viewport?.() ?? {}),
+                ...(options.pointerPolicy === undefined
+                  ? {}
+                  : { pointerPolicy: options.pointerPolicy }),
+              }),
             }
           : {}),
       },

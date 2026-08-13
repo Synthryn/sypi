@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setKeybindings } from "@synthryn/sypi-tui";
+import { type RenderContext, type RenderedRegion, setKeybindings } from "@synthryn/sypi-tui";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import type { SessionInfo } from "../src/core/session-manager.ts";
@@ -127,6 +127,44 @@ describe("session selector path/delete interactions", () => {
     list.handleInput(CTRL_BACKSPACE);
 
     expect(confirmationChanges).toEqual([]);
+  });
+
+  it("publishes mouse rows and clamps trackpad navigation at list boundaries", async () => {
+    const sessions = [
+      makeSession({ id: "first", modified: new Date(2) }),
+      makeSession({ id: "second", modified: new Date(1) }),
+    ];
+    const selectedPaths: string[] = [];
+    const selector = new SessionSelectorComponent(
+      async () => sessions,
+      async () => sessions,
+      (path) => selectedPaths.push(path),
+      () => {},
+      () => {},
+      () => {},
+      { keybindings },
+    );
+    await flushPromises();
+
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    selector.render(120, context);
+    const firstRegion = regions.find((region) => region.id === `session:${sessions[0]?.path}`);
+    const secondRegion = regions.find((region) => region.id === `session:${sessions[1]?.path}`);
+    expect(selector.pointerPolicy).toBe("full");
+    expect(firstRegion).toBeDefined();
+    expect(secondRegion).toBeDefined();
+
+    firstRegion?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    firstRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    expect(selector.getSessionList().getSelectedSessionPath()).toBe(sessions[0]?.path);
+    firstRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    expect(selector.getSessionList().getSelectedSessionPath()).toBe(sessions[1]?.path);
+    secondRegion?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(selectedPaths).toEqual([sessions[1]?.path]);
   });
 
   it("enters confirmation mode on Ctrl+D even with a non-empty search query", async () => {

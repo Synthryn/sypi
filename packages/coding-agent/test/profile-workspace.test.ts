@@ -194,6 +194,20 @@ describe("ProfileWorkspaceComponent", () => {
     expect(strip(component.render(120).join("\n"))).toContain("profile · personal · settings");
   });
 
+  it("hands keyboard focus to the action pane after pointer hover", () => {
+    writeProfileDocument(agentDir, "work", { model: "provider/work" });
+    const { component } = workspace({ globalProfile: () => "personal" });
+    const regions: RenderedRegion[] = [];
+    component.render(120, renderContext(regions));
+
+    regions
+      .find((region) => region.id === "profile-action-item-1")
+      ?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    component.handleInput("\r");
+
+    expect(strip(component.render(120).join("\n"))).toContain("profile · personal · settings");
+  });
+
   it("creates a blank profile and opens its settings without activating it", () => {
     const { component, active } = workspace();
     component.handleInput("n");

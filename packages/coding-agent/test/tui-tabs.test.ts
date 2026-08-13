@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import { reviewPane, type ReviewRow, type TabPane, Tabs } from "../src/core/tui/tabs.ts";
 import type { Foreground } from "../src/core/tui/span.ts";
 import { visibleWidth } from "../src/core/tui/width.ts";
@@ -42,6 +43,7 @@ describe("tabs chip strip", () => {
     const tabs = new Tabs(panes(), { theme });
     const body = tabs.render(80).join("\n");
     expect(body).toContain("switch");
+    expect(body).toContain("wheel");
     expect(body).toContain("esc close");
   });
 
@@ -96,6 +98,35 @@ describe("tabs navigation", () => {
     const first = tabs.stateHash();
     tabs.next();
     expect(tabs.stateHash()).not.toBe(first);
+  });
+
+  it("clamps trackpad navigation while keyboard traversal still wraps", () => {
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const changes: number[] = [];
+    let cancels = 0;
+    const tabs = new Tabs(panes(), {
+      theme,
+      onActiveChange: (index) => changes.push(index),
+      onCancel: () => {
+        cancels += 1;
+      },
+    });
+    tabs.render(80, context);
+
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    expect(tabs.activeIndex).toBe(1);
+    expect(changes).toEqual([1]);
+
+    expect(tabs.handleInput(RIGHT)).toBe("moved");
+    expect(tabs.activeIndex).toBe(0);
+    expect(changes).toEqual([1, 0]);
+    regions[0]?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+    expect(cancels).toBe(1);
   });
 });
 

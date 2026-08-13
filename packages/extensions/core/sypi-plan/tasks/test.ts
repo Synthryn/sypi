@@ -1093,9 +1093,17 @@ describe("board / Kanban", () => {
       { id: "T-1", mode: "edit" },
     ]);
 
-    board.handleInput?.("/");
+    regions
+      .find((region) => region.id === "task-search")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     board.handleInput?.("needle");
-    board.handleInput?.("\n");
+    const searchRegions: RenderedRegion[] = [];
+    expect(board.renderViewport?.(120, 24, shiftedContext(searchRegions)).join("\n")).toContain(
+      "enter/click apply",
+    );
+    searchRegions
+      .find((region) => region.id === "task-search")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(board.renderViewport?.(120, 24).join("\n")).toContain("1/500 tickets");
     expect(board.renderViewport?.(120, 24).join("\n")).toContain("find this needle");
   });
@@ -1666,6 +1674,22 @@ describe("/tasks board", () => {
       { kind: "show", id: "T-001" },
       undefined,
     ]);
+  });
+
+  it("stops trackpad momentum at the first task", () => {
+    const items = [
+      { value: "T-001", label: "T-001 todo First" },
+      { value: "T-002", label: "T-002 todo Second" },
+    ];
+    const results: Array<BoardAction | undefined> = [];
+    const board = createTaskBoard(items, FAKE_LIST_THEME, (result) => results.push(result));
+    const regions: RenderedRegion[] = [];
+    board.render(80, shiftedContext(regions));
+    const first = regions.find((region) => region.id === "task-T-001");
+    expect(first).toBeDefined();
+    first?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    board.handleInput?.("\r");
+    expect(results).toEqual([{ kind: "show", id: "T-001" }]);
   });
 
   it("uses the terminal height and keeps the full legend usable at 20 columns", () => {

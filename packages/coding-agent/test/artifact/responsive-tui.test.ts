@@ -63,7 +63,11 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
             await waitForText(terminal, "enter send", `${artifact.kind} profile route restore`);
             return;
           }
-          await waitForText(terminal, "enter use", `${artifact.kind} profile route workspace`);
+          await waitForText(
+            terminal,
+            "enter/click use",
+            `${artifact.kind} profile route workspace`,
+          );
           await settleBoard(terminal, `${artifact.kind} profile route workspace`);
           terminal.type("e");
           await waitForText(
@@ -75,7 +79,11 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           assertViewport(terminal, viewport.columns);
           await settleBoard(terminal, `${artifact.kind} profile route editor`);
           terminal.press("escape");
-          await waitForText(terminal, "enter use", `${artifact.kind} profile route picker return`);
+          await waitForText(
+            terminal,
+            "enter/click use",
+            `${artifact.kind} profile route picker return`,
+          );
           await settleBoard(terminal, `${artifact.kind} profile route picker return`);
           terminal.press("escape");
           if (threePane) {

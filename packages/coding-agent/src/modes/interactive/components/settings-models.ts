@@ -475,11 +475,13 @@ export class SettingsModelsComponent extends Container {
       );
     }
     const focusHint =
-      this.#wideFocus === "providers" ? "tab/right focus models" : "shift+tab/left focus providers";
+      this.#wideFocus === "providers"
+        ? "tab/right/click focus models"
+        : "shift+tab/left/click focus providers";
     const footer = theme.fg(
       "dim",
       truncateToWidth(
-        `  ${focusHint} · enter choose · esc ${this.#scope === undefined ? "close" : "all providers"} · type search`,
+        `  ${focusHint} · enter/click choose · esc ${this.#scope === undefined ? "close" : "all providers"} · type search`,
         width,
         "",
       ),

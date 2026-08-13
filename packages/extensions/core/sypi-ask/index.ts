@@ -23,7 +23,13 @@ import {
   type ExtensionContext,
   type Theme,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { sliceByColumn, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import {
+  type PointerIntent,
+  type RenderContext,
+  sliceByColumn,
+  truncateToWidth,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { answersFrom, createState, handleKey, keyOf, type AskState } from "./ask-state.ts";
 
 const SQ = FRAME_GLYPHS.square;
@@ -130,6 +136,8 @@ function renderQuestionBody(
   index: number,
   width: number,
   style: AskStyle,
+  context?: RenderContext,
+  onPointer?: (option: number, intent: PointerIntent) => void,
 ): string[] {
   const w = Math.max(24, width);
   const q = questions[index];
@@ -145,12 +153,14 @@ function renderQuestionBody(
   const leftWidth = sideBySide ? Math.min(44, Math.floor(w * 0.45)) : w;
 
   const optionLines: string[] = [];
+  const optionRegions: Array<{ option: number; row: number; height: number }> = [];
   const pushRow = (
     row: number,
     label: string,
     description: string | undefined,
     recommended?: boolean,
   ): void => {
+    const startRow = optionLines.length;
     const isCursor = qs.cursor === row;
     const isSelected = qs.selected.has(row);
     const marker = q.multiSelect ? (isSelected ? "[x]" : "[ ]") : isSelected ? "" : "";
@@ -164,6 +174,7 @@ function renderQuestionBody(
         optionLines.push(style.fg("muted", `      ${line}`));
       }
     }
+    optionRegions.push({ option: row, row: startRow, height: optionLines.length - startRow });
   };
   q.options.forEach((option, i) => {
     pushRow(i, option.label, option.description, option.recommended);
@@ -175,6 +186,7 @@ function renderQuestionBody(
       : "Other…";
   pushRow(otherIndex, otherLabel, undefined);
 
+  const optionStart = lines.length;
   if (hasPreview) {
     const cursorOption = q.options[qs.cursor];
     const title = cursorOption?.label ?? "Other";
@@ -192,6 +204,17 @@ function renderQuestionBody(
     lines.push(...optionLines);
   }
 
+  for (const region of optionRegions) {
+    context?.publish({
+      id: `ask-option-${index}-${region.option}`,
+      column: 0,
+      row: optionStart + region.row,
+      width: Math.max(1, leftWidth),
+      height: Math.max(1, region.height),
+      handlePointer: (intent) => onPointer?.(region.option, intent),
+    });
+  }
+
   return lines;
 }
 
@@ -200,7 +223,7 @@ function askLegend(state: AskState, questionCount: number): string {
   if (state.editing) return "enter save · q/esc discard";
   const onReview = questionCount > 1 && state.active === questionCount;
   if (onReview) return "";
-  return "↑↓ move · ←→/tab question · space toggle · enter select · q/esc cancel";
+  return "↑↓/wheel move · ←→/tab question · space toggle · enter/click select · q/esc cancel";
 }
 
 /**
@@ -214,23 +237,33 @@ export function renderAsk(
   width: number,
   style: AskStyle,
   framed = false,
+  context?: RenderContext,
+  onOptionPointer?: (question: number, option: number, intent: PointerIntent) => void,
+  onActiveChange?: (index: number) => void,
+  onCancel?: () => void,
 ): string[] {
   const w = Math.max(24, width);
   const panes: TabPane[] = questions.map((question, i) => ({
     label: question.header,
     valid: state.qs[i]?.answered ?? false,
-    body: (bw: number): string[] => renderQuestionBody(questions, state, i, bw, style),
+    body: (bw: number, bodyContext?: RenderContext): string[] =>
+      renderQuestionBody(questions, state, i, bw, style, bodyContext, (option, intent) =>
+        onOptionPointer?.(i, option, intent),
+      ),
   }));
   const showReview = questions.length > 1;
   const tabs = new Tabs(panes, {
     theme: style,
     showLegend: false,
+    pointerPrefix: "ask",
+    ...(onActiveChange === undefined ? {} : { onActiveChange }),
+    ...(onCancel === undefined ? {} : { onCancel }),
     ...(showReview
       ? { review: (bw: number): string[] => renderReviewBody(questions, state, bw, style) }
       : {}),
   });
   tabs.setActive(state.active);
-  const lines = tabs.render(w);
+  const lines = tabs.render(w, context);
 
   if (!framed) {
     const hint = askLegend(state, questions.length);
@@ -242,7 +275,8 @@ export function renderAsk(
 // ── overlay component ────────────────────────────────────────────────────────
 
 export interface AskComponent {
-  render(width: number): string[];
+  readonly pointerPolicy: "full" | "none";
+  render(width: number, context?: RenderContext): string[];
   handleInput(data: string): void;
   invalidate(): void;
 }
@@ -258,15 +292,53 @@ function buildAskComponent(
   style: AskStyle,
   finish: (outcome: AskOutcome) => void,
 ): AskComponent {
+  const settle = (effect: ReturnType<typeof handleKey>): void => {
+    if (effect === "submit") finish({ cancelled: false, ...answersFrom(questions, state) });
+    else if (effect === "cancel") finish({ cancelled: true });
+  };
+  const handleOptionPointer = (question: number, option: number, intent: PointerIntent): void => {
+    if (state.editing) return;
+    if (intent.kind === "dismiss") {
+      settle(handleKey(questions, state, { kind: "escape" }));
+      return;
+    }
+    state.active = question;
+    const questionState = state.qs[question];
+    if (questionState === undefined) return;
+    if (intent.kind === "scroll") {
+      settle(handleKey(questions, state, { kind: intent.delta < 0 ? "up" : "down" }));
+      return;
+    }
+    questionState.cursor = option;
+    if (intent.kind === "activate") {
+      settle(handleKey(questions, state, { kind: "enter" }));
+    }
+  };
   return {
-    render: (width: number): string[] =>
-      clampLines(renderAsk(questions, state, width, style, true), width),
+    get pointerPolicy(): "full" | "none" {
+      return state.editing ? "none" : "full";
+    },
+    render: (width: number, context?: RenderContext): string[] =>
+      clampLines(
+        renderAsk(
+          questions,
+          state,
+          width,
+          style,
+          true,
+          context,
+          handleOptionPointer,
+          (index) => {
+            state.active = index;
+          },
+          () => settle(handleKey(questions, state, { kind: "escape" })),
+        ),
+        width,
+      ),
     handleInput: (data: string): void => {
       const key = keyOf(data);
       if (key === undefined) return;
-      const effect = handleKey(questions, state, key);
-      if (effect === "submit") finish({ cancelled: false, ...answersFrom(questions, state) });
-      else if (effect === "cancel") finish({ cancelled: true });
+      settle(handleKey(questions, state, key));
     },
     invalidate: (): void => {},
   };
@@ -294,7 +366,12 @@ function runBoard(
       // an unbound `theme.fg` would lose `this` and crash on `this.fgColors`.
       const component = buildAskComponent(questions, state, boundTheme(theme), finish);
       const board: AskComponent & { dispose(): void } = {
-        ...component,
+        get pointerPolicy(): "full" | "none" {
+          return component.pointerPolicy;
+        },
+        render: (width, context) => component.render(width, context),
+        handleInput: (data) => component.handleInput(data),
+        invalidate: () => component.invalidate(),
         dispose: (): void => {},
       };
       return board;

@@ -192,6 +192,13 @@ export class SelectList implements Component {
     else if (kb.matches(keyData, "tui.select.down")) {
       this.moveSelection(1);
     }
+    // Page navigation uses the rendered item window, preserving one row of
+    // context while honoring custom keybindings.
+    else if (kb.matches(keyData, "tui.select.pageUp")) {
+      this.moveSelection(-this.pageSize, false);
+    } else if (kb.matches(keyData, "tui.select.pageDown")) {
+      this.moveSelection(this.pageSize, false);
+    }
     // Enter
     else if (kb.matches(keyData, "tui.select.confirm")) {
       this.activateSelection();
@@ -238,16 +245,23 @@ export class SelectList implements Component {
         this.onCancel?.();
         return;
       case "scroll":
-        this.moveSelection(intent.delta);
+        // Momentum from a wheel or trackpad stops at list boundaries. Arrow
+        // keys retain their deliberate wrap behavior.
+        this.moveSelection(intent.delta, false);
         return;
     }
   }
 
-  private moveSelection(delta: -1 | 1): void {
+  private moveSelection(delta: number, wrap = true): void {
     if (this.filteredItems.length === 0) return;
     const lastIndex = this.filteredItems.length - 1;
-    const next = this.selectedIndex + delta;
-    this.selectIndex(next < 0 ? lastIndex : next > lastIndex ? 0 : next);
+    const next = this.selectedIndex + Math.trunc(delta);
+    this.selectIndex(wrap ? (next < 0 ? lastIndex : next > lastIndex ? 0 : next) : next);
+  }
+
+  private get pageSize(): number {
+    const { startIndex, endIndex } = this.visibleRange();
+    return Math.max(1, endIndex - startIndex - 1);
   }
 
   private selectIndex(index: number): void {

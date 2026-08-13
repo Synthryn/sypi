@@ -227,7 +227,7 @@ export class LoginFlow {
       {
         title: "login",
         size: "normal",
-        legend: () => ["↑↓ move · enter select · esc close"],
+        legend: () => ["↑↓/wheel move · enter/click select · esc close"],
         cancelValue: () => undefined,
       },
     );
@@ -288,7 +288,7 @@ export class LoginFlow {
       {
         title: "login",
         size: "fullscreen",
-        legend: () => ["↑↓ move · type to filter · enter configure · esc close"],
+        legend: () => ["↑↓/wheel move · type to filter · enter/click configure · esc close"],
         cancelValue: () => undefined,
       },
     );
@@ -345,7 +345,7 @@ export class LoginFlow {
       {
         title: "logout",
         size: "normal",
-        legend: () => ["↑↓ move · enter remove · esc close"],
+        legend: () => ["↑↓/wheel move · enter/click remove · esc close"],
         cancelValue: () => undefined,
       },
     );

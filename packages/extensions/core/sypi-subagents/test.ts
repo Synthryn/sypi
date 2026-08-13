@@ -122,7 +122,12 @@ import {
   ticketScope,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
-import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import type {
+  RenderContext,
+  RenderedRegion,
+  SelectItem,
+  SelectListTheme,
+} from "@synthryn/sypi-tui";
 
 import {
   ALIAS_MODELS,
@@ -2133,7 +2138,7 @@ describe("subagents roster editor (folded into /agents e)", () => {
     expect(h.boardFrames).toContainEqual({
       size: undefined,
       title: "orchestrator setup",
-      legend: ["up/down move · enter choose · esc/q back"],
+      legend: ["up/down/wheel move · enter/click choose · esc/q back"],
     });
   });
 
@@ -3708,9 +3713,38 @@ describe("createToolsToggle", () => {
         result = r;
       },
     );
-    const text = toggle.render(60).join("\n");
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const text = toggle.render(60, context).join("\n");
     expect(text).toContain("tools — quick (work profile)");
     expect(text).toContain('saves to the "work" list');
+    expect(toggle.pointerPolicy).toBe("full");
+    expect(regions.map((region) => region.id)).toEqual([
+      "select-item-0",
+      "select-item-1",
+      "tools-save",
+    ]);
+    regions[1]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(toggle.render(60).join("\n")).toContain("[x] edit");
+    const rerenderedRegions: RenderedRegion[] = [];
+    const rerenderedContext: RenderContext = {
+      publish: (region) => rerenderedRegions.push(region),
+      offset: () => rerenderedContext,
+    };
+    toggle.render(60, rerenderedContext);
+    rerenderedRegions
+      .find((region) => region.id === "tools-save")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(result).toEqual({ kind: "save", tools: ["read", "edit"] });
+
+    result = undefined;
+    toggle.handleInput?.("\r");
+    expect(result).toEqual({ kind: "save", tools: ["read", "edit"] });
+
+    result = undefined;
     toggle.handleInput?.("b");
     expect(result).toEqual({ kind: "editBase" });
   });
@@ -3812,10 +3846,16 @@ describe("subagents /agents picker", () => {
     ];
     const results: Array<AgentAction | undefined> = [];
     const picker = createAgentPicker(items, FAKE_LIST_THEME, (r) => results.push(r));
-    expect(picker.render(50).at(-1)).toBe(PICKER_HINT);
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    expect(picker.render(50, context).at(-1)).toBe(PICKER_HINT);
+    expect(picker.pointerPolicy).toBe("full");
     picker.handleInput?.("b"); // task on the hovered (first) row
     picker.handleInput?.("e"); // edit on the hovered row
-    picker.handleInput?.("\r"); // enter → use (SelectList confirm)
+    regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
     picker.handleInput?.("\u001b"); // esc → cancel
     picker.handleInput?.("q"); // q → cancel (PICKER_HINT advertises "q/esc close")
     expect(results).toEqual([
@@ -3923,8 +3963,14 @@ describe("subagents /agents picker", () => {
         facts,
         done: () => {},
       });
-      expect(picker.render(80).join("\n")).toContain("Cross-vendor review gate");
-      picker.handleInput?.("\u001b[B"); // arrow down → quick
+      const regions: RenderedRegion[] = [];
+      const context: RenderContext = {
+        publish: (region) => regions.push(region),
+        offset: () => context,
+      };
+      expect(picker.render(80, context).join("\n")).toContain("Cross-vendor review gate");
+      expect(picker.pointerPolicy).toBe("full");
+      regions[1]?.handlePointer({ kind: "hover", column: 0, row: 0 });
       const second = picker.render(80).join("\n");
       expect(second).toContain("Quick triage");
       expect(second).not.toContain("Cross-vendor review gate");

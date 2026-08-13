@@ -277,14 +277,14 @@ describe("Settings workspace parity", () => {
     const selector = new SettingsSelectorComponent(config(), callbacks([]));
     const initial = selector.render(160).join("\n");
     expect(initial).toContain("1 setting");
-    expect(initial).toContain("enter open category");
+    expect(initial).toContain("enter/click open category");
     expect(initial).not.toContain("││");
 
     selector.handleInput("\t");
     const focused = selector.render(160).join("\n");
     expect(focused).toContain("current");
     expect(focused).toContain("action");
-    expect(focused).toContain("enter open");
+    expect(focused).toContain("enter/click open");
   });
 
   it("renders extension-owned tabs with the same rail and row behavior", () => {

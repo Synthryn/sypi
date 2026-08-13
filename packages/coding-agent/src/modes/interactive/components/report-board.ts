@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import {
   type Component,
+  type RenderContext,
   SelectList,
   type SelectItem,
   type SelectListLayoutOptions,
@@ -36,10 +37,12 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 48,
 };
 export const OPEN_REPORTS_HINT =
-  "enter view · y/c copy all + archive · n new · d delete · a archived · q/esc close";
-export const ARCHIVED_REPORTS_HINT = "enter view · d delete · a open · q/esc close";
+  "↑↓/wheel move · enter/click view · y/c copy all + archive · n new · d delete · a archived · q/esc close";
+export const ARCHIVED_REPORTS_HINT =
+  "↑↓/wheel move · enter/click view · d delete · a open · q/esc close";
 /** Legend while a delete is armed: only `y` destroys, so every other key is safe. */
 export const DELETE_REPORT_HINT = "y delete for good · n/esc keep";
+const DELETE_ACTIONS = "[ delete ]  [ keep ]";
 const MAX_LABEL = 60;
 
 function collapse(text: string): string {
@@ -102,21 +105,52 @@ export function createReportBoard(
     if (armed !== undefined) return DELETE_REPORT_HINT;
     return archivedView ? ARCHIVED_REPORTS_HINT : OPEN_REPORTS_HINT;
   };
+  const confirmDelete = (): void => {
+    const target = armed;
+    armed = undefined;
+    if (target !== undefined) done({ kind: "delete", id: target.value });
+  };
   return {
     legend,
-    render(width: number): string[] {
-      const prompt = armed === undefined ? [] : [`delete "${armed.label}"?`];
-      const lines = framed
-        ? [...list.render(width), ...prompt]
-        : [...list.render(width), ...prompt, legend()];
+    get pointerPolicy(): "full" | "click-only" {
+      return armed === undefined ? "full" : "click-only";
+    },
+    render(width: number, context?: RenderContext): string[] {
+      const listLines = list.render(width, armed === undefined ? context : undefined);
+      const prompt = armed === undefined ? [] : [`delete "${armed.label}"?`, DELETE_ACTIONS];
+      if (armed !== undefined) {
+        const row = listLines.length + 1;
+        context?.publish({
+          id: "report-delete-confirm",
+          column: 0,
+          row,
+          width: 10,
+          height: 1,
+          clickOnly: true,
+          handlePointer: (intent) => {
+            if (intent.kind === "activate") confirmDelete();
+            else if (intent.kind === "dismiss") armed = undefined;
+          },
+        });
+        context?.publish({
+          id: "report-delete-keep",
+          column: 12,
+          row,
+          width: 8,
+          height: 1,
+          clickOnly: true,
+          handlePointer: (intent) => {
+            if (intent.kind === "activate" || intent.kind === "dismiss") armed = undefined;
+          },
+        });
+      }
+      const lines = framed ? [...listLines, ...prompt] : [...listLines, ...prompt, legend()];
       return clampLines(lines, width);
     },
     handleInput(data: string): void {
       if (armed !== undefined) {
-        const target = armed;
         if (data === "y") {
-          armed = undefined;
-          done({ kind: "delete", id: target.value });
+          confirmDelete();
           return;
         }
         if (data === "n" || data === "q" || data === "\u001b") armed = undefined;

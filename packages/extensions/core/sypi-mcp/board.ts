@@ -16,6 +16,7 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   type Component,
+  type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
@@ -94,7 +95,7 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
 };
 const BOARD_SEP_WIDTH = 64;
 /** One-line key hint (the centered frame's footer legend, or the in-body row). */
-export const BOARD_HINT = "enter reconnect · a add · d remove · q/esc close";
+export const BOARD_HINT = "↑↓/wheel move · enter/click reconnect · a add · d remove · q/esc close";
 
 /**
  * The secondary column beside the name: `<transport> · <status>` (transport
@@ -178,14 +179,15 @@ export function createMcpBoard(deps: McpBoardDeps): Component {
   };
 
   return {
-    render(width: number): string[] {
+    pointerPolicy: "full",
+    render(width: number, context?: RenderContext): string[] {
       const row = selectedRow();
       const detail =
         row === undefined
           ? [deps.fg("dim", "no server selected — a add · q/esc close")]
           : renderRowDetail(row, deps.fg, width);
       const sep = deps.fg("dim", rule()(Math.min(Math.max(1, width), BOARD_SEP_WIDTH))[0] ?? "");
-      const lines = [...list.render(width), sep, ...detail];
+      const lines = [...list.render(width, context), sep, ...detail];
       if (deps.framed !== true) lines.push(deps.fg("dim", BOARD_HINT));
       return clampLines(lines, width);
     },

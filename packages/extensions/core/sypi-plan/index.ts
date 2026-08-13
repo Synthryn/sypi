@@ -23,6 +23,7 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   type Component,
+  type RenderContext,
   type SelectItem,
   type SelectListTheme,
   Input,
@@ -219,7 +220,7 @@ const REVIEW_ITEMS: readonly SelectItem[] = [
 ];
 
 /** The review board's key legend (canonical form; escape leads with `q`). */
-const REVIEW_LEGEND = "↑↓ move · enter select · q/esc cancel";
+const REVIEW_LEGEND = "↑↓/wheel move · enter/click select · q/esc cancel";
 
 /** Body lines truncate to the render width so the card can never wrap. */
 export function buildReviewBoard(
@@ -240,12 +241,15 @@ export function buildReviewBoard(
           `— approve adds ${current.steps.length} task${current.steps.length === 1 ? "" : "s"} to shared /tasks (group: ${current.taskGroup ?? taskGroupForPlan(current)}) —`,
         ];
   return {
-    render: (width: number): string[] => [
-      ...bodyLines.map((line) => truncateToWidth(line, width, "…")),
-      "",
-      ...footer.map((line) => truncateToWidth(line, width, "…")),
-      ...list.render(width),
-    ],
+    pointerPolicy: "full",
+    render: (width: number, context?: RenderContext): string[] => {
+      const introduction = [
+        ...bodyLines.map((line) => truncateToWidth(line, width, "…")),
+        "",
+        ...footer.map((line) => truncateToWidth(line, width, "…")),
+      ];
+      return [...introduction, ...list.render(width, context?.offset(introduction.length))];
+    },
     invalidate: (): void => {
       list.invalidate();
     },

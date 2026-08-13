@@ -8,6 +8,7 @@
 import { basename } from "node:path";
 import {
   type Component,
+  type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
@@ -45,10 +46,11 @@ export interface SlopFixRequest {
 export type SlopBoardResult = SlopFixRequest | undefined;
 
 /** One-line key hint shown under the list. */
-export const SLOP_BOARD_HINT = "space select · a all · enter review/fix · q/esc close";
+export const SLOP_BOARD_HINT =
+  "↑↓/wheel move · space select · click/enter fix/detail · a all · q/esc close";
 
 /** Back-out hint shown under the drill-in detail view. */
-export const SLOP_DETAIL_HINT = "enter/q/esc back";
+export const SLOP_DETAIL_HINT = "enter/click/q/esc back";
 
 function itemKey(item: BoardItem): string {
   return `${item.file}:${item.line}:${item.ruleId}`;
@@ -158,15 +160,35 @@ export function createSlopBoard(
     list.invalidate();
   };
   const hint = (): string =>
-    selected.size > 0 ? `${SLOP_BOARD_HINT} · ${selected.size} selected` : SLOP_BOARD_HINT;
+    selected.size > 0
+      ? `${selected.size} selected · ↑↓/wheel · space select · click/enter fix/detail · a all · q/esc`
+      : SLOP_BOARD_HINT;
 
   return {
-    render(width: number): string[] {
+    get pointerPolicy(): "full" | "click-only" {
+      return mode === "list" ? "full" : "click-only";
+    },
+    render(width: number, context?: RenderContext): string[] {
       const item = items[hover];
       if (mode === "detail" && item !== undefined) {
-        return clampLines(renderSlopDetail(item), width);
+        const lines = clampLines(renderSlopDetail(item), width);
+        context?.publish({
+          id: "slop-detail",
+          column: 0,
+          row: 0,
+          width: Math.max(1, width),
+          height: Math.max(1, lines.length),
+          clickOnly: true,
+          handlePointer: (intent) => {
+            if (intent.kind !== "activate" && intent.kind !== "dismiss") return;
+            mode = "list";
+            list.invalidate();
+          },
+        });
+        return lines;
       }
-      const lines = framed ? [...list.render(width)] : [...list.render(width), hint()];
+      const listLines = list.render(width, context);
+      const lines = framed ? [...listLines] : [...listLines, hint()];
       return clampLines(lines, width);
     },
     currentHint(): string {

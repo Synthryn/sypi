@@ -98,9 +98,10 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
     );
     const maxVisible = Math.max(1, availableRows - (contentRows - optionCount) - 1);
     if (optionCount <= maxVisible) return undefined;
+    const selection = this.currentSelection();
     const start = Math.max(
       0,
-      Math.min(this.selectionIndex - Math.floor(maxVisible / 2), optionCount - maxVisible),
+      Math.min(selection - Math.floor(maxVisible / 2), optionCount - maxVisible),
     );
     const end = start + maxVisible;
     const windowed = entries.filter(
@@ -108,7 +109,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
     );
     while (windowed.at(-1)?.text === "") windowed.pop();
     windowed.push({
-      text: theme.fg("dim", `  (${this.selectionIndex + 1}/${optionCount})`),
+      text: theme.fg("dim", `  (${selection + 1}/${optionCount})`),
       fit: true,
     });
     return windowed;
@@ -196,7 +197,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
         "setup · theme",
         "choose the palette that should be used by SyPi",
         THEME_OPTIONS.map((option) => option.label),
-        "up/down move  enter continue  esc back  q setup options",
+        "up/down/wheel move  enter/click continue  esc back  q setup options",
         width,
       );
     }
@@ -205,7 +206,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
         "setup · diagnostics",
         "optional and off by default; change it later in /settings",
         ANALYTICS_OPTIONS.map((option) => option.label),
-        "up/down move  enter continue  esc back  q setup options",
+        "up/down/wheel move  enter/click continue  esc back  q setup options",
         width,
       );
     }
@@ -220,7 +221,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
           : (this.notice ??
               "choose configured access, add an API key, pick a model, or start offline"),
         PROVIDER_OPTIONS,
-        "up/down move  enter choose  r retry catalog  o offline  esc back  q setup options",
+        "up/down/wheel move  enter/click choose  r retry catalog  o offline  esc back  q setup options",
         width,
       );
     }
@@ -239,7 +240,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
         title,
         detail,
         this.providerCandidates.map((provider) => this.providerLabel(provider)),
-        "up/down move  enter choose  / search  esc back",
+        "up/down/wheel move  enter/click choose  / search  esc back",
         width,
         { query: this.search.query("providers"), active: this.search.isActive("providers") },
       );
@@ -251,7 +252,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
           ? `no models match "${this.search.query("models")}"`
           : (this.notice ?? "select a model to save as the default for new sessions"),
         this.modelCandidates.map((model) => `${model.provider}/${model.model}`),
-        "up/down move  enter choose  / search  esc back",
+        "up/down/wheel move  enter/click choose  / search  esc back",
         width,
         { query: this.search.query("models"), active: this.search.isActive("models") },
       );
@@ -269,7 +270,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
         this.extensionCandidates.map((extension) =>
           firstRunExtensionLabel(extension, this.selectedExtensions.has(extension.source)),
         ),
-        "space toggle  enter continue  / search  esc back",
+        "up/down/wheel move  space/click toggle  enter continue  / search  esc back",
         width,
         {
           query: this.search.query("extensions"),
@@ -283,7 +284,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
       "setup options",
       "skip saves this choice; leave asks again on the next start",
       EXIT_OPTIONS,
-      "up/down move  enter choose  esc back",
+      "up/down/wheel move  enter/click choose  esc back",
       width,
     );
   }
@@ -362,16 +363,8 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
 
   private compactHint(hint: string, columns: number): string {
     if (columns > 20) return hint;
-    if (hint.includes("setup options")) {
-      if (hint.includes("continue")) return "enter continue esc";
-      return "enter choose  esc back";
-    }
-    if (hint.includes("begin")) return "enter begin  esc";
-    if (hint.includes("continue")) return "enter continue  esc";
     if (hint.includes("submit")) return "enter submit  esc";
-    if (hint.includes("/ search")) return "/ search  esc back";
-    if (hint.includes("choose")) return "enter choose  esc";
-    return "enter  esc";
+    return "click · enter · esc";
   }
 
   private stepIndicator(columns: number): string {
@@ -431,7 +424,10 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
       );
       entries.push({ text: "" });
       entries.push({
-        text: theme.fg("dim", this.compactHint("up/down move  enter choose  esc close", width)),
+        text: theme.fg(
+          "dim",
+          this.compactHint("up/down/wheel move  enter/click choose  esc close", width),
+        ),
         center: true,
         footer: true,
       });
@@ -523,7 +519,11 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
     this.requestRender();
   }
 
+  protected currentSelection(): number {
+    return this.scene === "auth" ? this.authorization.selectedIndex : this.selectionIndex;
+  }
+
   protected moveSelection(delta: -1 | 1): void {
-    this.setSelection(this.selectionIndex + delta);
+    this.setSelection(this.currentSelection() + delta);
   }
 }

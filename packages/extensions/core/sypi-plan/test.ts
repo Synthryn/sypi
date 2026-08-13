@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import type { RenderContext, RenderedRegion, SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
 import { materializeTasks, openStore } from "./tasks/store.ts";
@@ -207,8 +207,18 @@ describe("sypi-plan", () => {
         picked = action;
       },
     );
-    board.render(80); // realize the list before driving it
-    board.handleInput?.("\r"); // enter selects the first row (approve)
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    board.render(80, context);
+    expect(board.pointerPolicy).toBe("full");
+    regions[0]?.handlePointer({
+      kind: "activate",
+      column: 0,
+      row: 0,
+    });
     expect(picked).toBe("approve");
     picked = "unset";
     board.handleInput?.("\x1b"); // esc cancels

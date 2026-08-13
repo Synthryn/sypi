@@ -214,6 +214,7 @@ function createOrchestratorModelLevelsPicker(
   };
 
   return {
+    pointerPolicy: "full",
     render(width: number, context?: RenderContext): string[] {
       const intro = introLines(width);
       return [...intro, ...list.render(width, context?.offset(intro.length))];
@@ -268,7 +269,7 @@ export async function selectOrchestratorModelLevels(
     {
       height: "centered",
       title: "orchestrator setup",
-      legend: () => ["up/down move · enter choose · esc/q back"],
+      legend: () => ["up/down/wheel move · enter/click choose · esc/q back"],
       cancelValue: () => undefined,
     },
   );
@@ -405,13 +406,13 @@ export function createAgentSplitPicker(options: AgentSplitPickerOptions): Compon
     ];
   };
 
-  const renderSplit = (columns: number): string[] => {
+  const renderSplit = (columns: number, context?: RenderContext): string[] => {
     const sidebar = Math.min(
       SIDEBAR_MAX_COLUMNS,
       Math.max(SIDEBAR_MIN_COLUMNS, Math.floor(columns * 0.38)),
     );
     const right = Math.max(1, columns - sidebar - visibleWidth(DIVIDER));
-    const listLines = list.render(sidebar);
+    const listLines = list.render(sidebar, context?.offset(1));
     const pane = paneLines(right);
     const rows = Math.max(listLines.length, pane.length);
     const label = `${padTo(fg("accent", PANE_LABEL), sidebar)}${DIVIDER}${fg(
@@ -425,16 +426,19 @@ export function createAgentSplitPicker(options: AgentSplitPickerOptions): Compon
     return [label, ...body];
   };
 
-  const renderStacked = (columns: number): string[] => [
-    ...list.render(columns),
+  const renderStacked = (columns: number, context?: RenderContext): string[] => [
+    ...list.render(columns, context),
     "",
     ...paneLines(columns),
   ];
 
   return {
-    render(width: number): string[] {
+    pointerPolicy: "full",
+    render(width: number, context?: RenderContext): string[] {
       const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-      return columns < SPLIT_MIN_COLUMNS ? renderStacked(columns) : renderSplit(columns);
+      return columns < SPLIT_MIN_COLUMNS
+        ? renderStacked(columns, context)
+        : renderSplit(columns, context);
     },
     handleInput(data: string): void {
       if (data === "b" || data === "e") {

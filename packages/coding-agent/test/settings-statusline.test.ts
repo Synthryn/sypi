@@ -632,14 +632,15 @@ describe("statusline segment order editor", () => {
     expect(wide).toContain("v view");
     expect(wide).toContain("c defaults");
     expect(wide).toContain("esc cancels");
+    expect(wide).toContain("click footer actions");
     // The legend used to spell move as "[ ] move", which reads as an unchecked
     // box the user cannot check rather than as the two keys that move a row.
     expect(wide).not.toContain("[ ] move");
     // The pane is narrower than the terminal: the legend must shorten rather
     // than be cut off mid-key, and the tab hint survives the shortening.
     const narrow = editorLines(selector, 60).join(NEWLINE);
-    expect(narrow).toContain("shift+↑↓ or [/] moves");
-    expect(narrow).toContain("a/enter applies · v view · esc cancels");
+    expect(narrow).toContain("shift+↑↓/[] move");
+    expect(narrow).toContain("a/enter apply · v view · esc cancel · click footer");
     expect(narrow).toContain("←→ tabs");
     // The order view has no tabs, so its legend must not advertise keys that
     // are unbound there.
@@ -686,6 +687,20 @@ describe("statusline segment order editor", () => {
       });
     pointer.handleInput("a");
     expect(writes).toEqual(keyboardFake.writes);
+  });
+
+  it("stops trackpad momentum at the first statusline row", () => {
+    const { seam, writes } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    const first = regions.find((region) => region.id === "statusline-item-model");
+    expect(first).toBeDefined();
+    first?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    selector.handleInput(" ");
+    applyEditor(selector);
+    expect(writes).toEqual([STATUSLINE_SEGMENT_IDS.filter((id) => id !== "blocked")]);
   });
 
   it("reorders a segment with the bracket keys and persists the new whitelist", () => {
@@ -972,7 +987,7 @@ describe("statusline segment order editor", () => {
     expect(text).toContain("read-only");
     expect(text).toContain(".sypi/profile.json");
     // A pinned order still shows the tabs, still navigable, and says so.
-    expect(text).toContain("←→ tabs");
+    expect(text).toContain("←→/click tabs");
     // The pinned order is still what the editor lists: it shows the HUD's truth.
     expect(text).toContain("01 dir");
     selectSegment(selector, "branch");

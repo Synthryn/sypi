@@ -237,7 +237,7 @@ export function batchInstallSourceForRow(row: PickerRow): string {
 export function pickerActionLine(fg: Fg, row: PickerRow): string {
   const action = rowAction(row);
   if (action === "none") return fg("dim", "action  ships in product - nothing to install");
-  return fg("dim", `action  enter to ${action}`);
+  return fg("dim", `action  enter/click to ${action}`);
 }
 
 /** The install method chooser, including the indexed trust and integrity facts. */

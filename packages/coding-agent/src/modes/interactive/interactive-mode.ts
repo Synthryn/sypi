@@ -4125,7 +4125,7 @@ export class InteractiveMode {
       {
         title: "project trust",
         size: "normal",
-        legend: () => ["↑↓ move · enter save · esc close"],
+        legend: () => ["↑↓/wheel move · enter/click save · esc close"],
         cancelValue: () => undefined,
       },
     );
@@ -4167,7 +4167,9 @@ export class InteractiveMode {
       {
         title: "model",
         size: "normal",
-        legend: () => ["↑↓ move · tab/←→ panes · enter select · type to filter · esc close"],
+        legend: () => [
+          "↑↓/wheel move · tab/←→/click panes · enter/click select · type to filter · esc close",
+        ],
         cancelValue: () => undefined,
       },
     );

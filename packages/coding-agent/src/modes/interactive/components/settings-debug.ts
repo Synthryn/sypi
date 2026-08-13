@@ -222,7 +222,9 @@ abstract class DebugSnapshotComponent extends Container {
     });
     this.addChild(this.#list);
     this.addChild(new Spacer(1));
-    this.addChild(new Text(theme.fg("dim", "  enter inspect  esc back"), 0, 0));
+    this.addChild(
+      new Text(theme.fg("dim", "  ↑↓/wheel move  enter/click inspect  esc back"), 0, 0),
+    );
   }
 }
 

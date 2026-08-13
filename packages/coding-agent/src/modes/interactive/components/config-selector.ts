@@ -10,6 +10,8 @@ import {
   type Focusable,
   getKeybindings,
   Input,
+  type PointerIntent,
+  type RenderContext,
   Spacer,
   truncateToWidth,
   visibleWidth,
@@ -216,7 +218,7 @@ class ConfigSelectorHeader implements Component {
     );
     const sep = theme.fg("muted", " · ");
     const switchHint = this.projectModeAvailable ? keyHint("tui.input.tab", "switch") + sep : "";
-    const navHint = rawKeyHint("↑↓/pgup/pgdn", "move") + sep;
+    const navHint = rawKeyHint("↑↓/wheel/pgup/pgdn", "move") + sep;
     const actionHint =
       this.writeScope === "project"
         ? rawKeyHint("space/enter", "cycle inherit/+/-")
@@ -239,6 +241,7 @@ class ConfigSelectorHeader implements Component {
 }
 
 class ResourceList implements Component, Focusable {
+  readonly pointerPolicy = "full" as const;
   private groupsByScope: Record<ConfigWriteScope, ResourceGroup[]>;
   private flatItems: FlatEntry[] = [];
   private filteredItems: FlatEntry[] = [];
@@ -424,7 +427,7 @@ class ResourceList implements Component, Focusable {
 
   invalidate(): void {}
 
-  render(width: number): string[] {
+  render(width: number, context?: RenderContext): string[] {
     const lines: string[] = [];
 
     // Search input
@@ -467,6 +470,7 @@ class ResourceList implements Component, Focusable {
       } else {
         // Resource item (cursor only on items)
         const item = entry.item;
+        const index = startIndex + offset;
         const cursor = isSelected ? "> " : "  ";
         const dimmed = this.isDimmedItem(item);
         const nameText = isSelected && !dimmed ? theme.bold(item.displayName) : item.displayName;
@@ -478,6 +482,14 @@ class ResourceList implements Component, Focusable {
             "...",
           ),
         );
+        context?.publish({
+          id: `resource:${item.resourceType}:${item.path}`,
+          column: 0,
+          row: lines.length - 1,
+          width: Math.max(1, width),
+          height: 1,
+          handlePointer: (intent) => this.handleResourcePointer(index, intent),
+        });
       }
     }
 
@@ -534,17 +546,7 @@ class ResourceList implements Component, Focusable {
       return;
     }
     if (data === " " || kb.matches(data, "tui.select.confirm")) {
-      const entry = this.filteredItems[this.selectedIndex];
-      if (
-        entry?.type === "item" &&
-        (this.writeScope === "project" || this.getItemScope(entry.item) === "user")
-      ) {
-        const newEnabled = this.toggleResource(entry.item);
-        if (newEnabled !== undefined) {
-          this.updateItem(entry.item, newEnabled);
-          this.onToggle?.(entry.item, newEnabled);
-        }
-      }
+      this.toggleSelectedResource();
       return;
     }
 
@@ -554,6 +556,34 @@ class ResourceList implements Component, Focusable {
     this.searchInput.handleInput(data);
     const query = this.searchInput.getValue();
     if (query !== before) this.filterItems(query);
+  }
+
+  private handleResourcePointer(index: number, intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      this.onCancel?.();
+      return;
+    }
+    if (intent.kind === "scroll") {
+      this.selectedIndex = this.findNextItem(this.selectedIndex, intent.delta > 0 ? 1 : -1);
+      return;
+    }
+    if (this.filteredItems[index]?.type !== "item") return;
+    this.selectedIndex = index;
+    if (intent.kind === "activate") this.toggleSelectedResource();
+  }
+
+  private toggleSelectedResource(): void {
+    const entry = this.filteredItems[this.selectedIndex];
+    if (
+      entry?.type !== "item" ||
+      (this.writeScope !== "project" && this.getItemScope(entry.item) !== "user")
+    ) {
+      return;
+    }
+    const newEnabled = this.toggleResource(entry.item);
+    if (newEnabled === undefined) return;
+    this.updateItem(entry.item, newEnabled);
+    this.onToggle?.(entry.item, newEnabled);
   }
 
   private toggleResource(item: ResourceItem): boolean | undefined {
@@ -932,6 +962,7 @@ class ResourceList implements Component, Focusable {
 }
 
 export class ConfigSelectorComponent extends Container implements Focusable {
+  readonly pointerPolicy = "full" as const;
   private header: ConfigSelectorHeader;
   private resourceList: ResourceList;
   private writeScope: ConfigWriteScope;

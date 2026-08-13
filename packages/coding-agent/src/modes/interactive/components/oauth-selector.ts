@@ -30,7 +30,7 @@ export interface AuthSelectorOptions {
 }
 
 /** Fullscreen catalog legend — the frame owns no chrome for fullscreen boards. */
-const FULLSCREEN_LEGEND = "↑↓ move · type to filter · enter configure · esc close";
+const FULLSCREEN_LEGEND = "↑↓/wheel move · type to filter · enter/click configure · esc close";
 
 export function formatAuthSelectorProviderType(authType: AuthSelectorProvider["authType"]): string {
   return authType === "oauth" ? "subscription" : "API key";

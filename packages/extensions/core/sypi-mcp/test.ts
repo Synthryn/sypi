@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import type { RenderContext, RenderedRegion, SelectListTheme } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { estimateTokens } from "@synthryn/sypi-ai";
@@ -1480,6 +1480,30 @@ describe("sypi-mcp board component", () => {
     const colors = new Set([statusColor("active"), statusColor("inactive"), statusColor("failed")]);
     expect(glyphs.size).toBe(3);
     expect(colors.size).toBe(3);
+  });
+
+  it("forwards full pointer navigation to the shared server list", () => {
+    const results: Array<McpBoardAction | undefined> = [];
+    const board = createMcpBoard({
+      rows: [
+        { name: "alpha", status: "active", subtitle: "1 tool", detail: "one" },
+        { name: "beta", status: "active", subtitle: "2 tools", detail: "two" },
+      ],
+      fg: (_color, text) => text,
+      listTheme: FAKE_LIST_THEME,
+      done: (result) => results.push(result),
+    });
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    board.render(60, context);
+    const beta = regions.find((region) => region.id === "select-item-1");
+    expect(board.pointerPolicy).toBe("full");
+    expect(beta).toBeDefined();
+    beta?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(results).toEqual([{ kind: "reconnect", name: "beta" }]);
   });
 
   it("marks a row whose server inherits the full host env", () => {

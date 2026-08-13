@@ -49,16 +49,16 @@ describe("legendText", () => {
     );
   });
 
-  it("drops the pointer hints before the verbs", () => {
+  it("keeps mouse and keyboard affordances together as the legend narrows", () => {
     const text = legendText(STANDARD_BINDINGS, 55);
-    expect(text).toBe("↑↓ move · pgup/pgdn page · enter open · q/esc close");
-    expect(text).not.toContain("wheel");
+    expect(text).toBe("↑↓/wheel · enter/click · q/esc");
   });
 
   it("keeps a way out and stays inside 20 columns", () => {
     const text = legendText(STANDARD_BINDINGS, 20);
     expect(visibleWidth(text)).toBeLessThanOrEqual(20);
     expect(text).toContain("esc");
+    expect(text).toContain("click");
   });
 
   it("never overflows at any width from 1 to 120", () => {

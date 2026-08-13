@@ -243,7 +243,7 @@ function buildInteractiveTaskBoard(
 const TASK_MODAL_HINT = "↑↓/wheel scroll · q/esc close";
 
 function frameTaskModal(inner: Component, title: string, fg: Fg): Component {
-  return {
+  const framed: Component = {
     render: (width: number, context?: RenderContext): string[] =>
       frameCard(
         title,
@@ -258,8 +258,15 @@ function frameTaskModal(inner: Component, title: string, fg: Fg): Component {
       : { handleInput: (data: string): void => inner.handleInput?.(data) }),
     ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
     ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
-    ...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
   };
+  if (inner.pointerPolicy !== undefined) {
+    Object.defineProperty(framed, "pointerPolicy", {
+      configurable: true,
+      enumerable: true,
+      get: () => inner.pointerPolicy,
+    });
+  }
+  return framed;
 }
 
 function openNestedTaskModal(

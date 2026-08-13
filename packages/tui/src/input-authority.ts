@@ -88,7 +88,11 @@ export function decodePointerInput(data: string): TuiPointerInputEvent | undefin
     data,
   };
   if ((rawButton & 64) !== 0) {
-    return { ...base, action: "wheel", delta: (rawButton & 1) === 0 ? -1 : 1 };
+    const direction = rawButton & 3;
+    // SGR uses 66/67 for horizontal wheel input. Trackpads can emit those
+    // during a diagonal gesture; treating them as 64/65 makes menus jump.
+    if (direction > 1) return undefined;
+    return { ...base, action: "wheel", delta: direction === 0 ? -1 : 1 };
   }
 
   const button = rawButton & 3;

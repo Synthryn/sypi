@@ -17,6 +17,7 @@ export function renderSplitPickerBody(
   context: RenderContext | undefined,
   renderList: (width: number, budget: number, context?: RenderContext) => readonly string[],
   renderPane: (width: number, budget: number) => readonly string[],
+  publishPane?: (context: RenderContext, width: number, lines: readonly string[]) => void,
 ): string[] | undefined {
   // Keep both panes readable at the minimum supported terminal width; the
   // stacked layout gives the inspector more room until the split has a real
@@ -30,6 +31,10 @@ export function renderSplitPickerBody(
     wrapTextWithAnsi(line, rightWidth),
   );
   const right = fitPane(rightWrapped, bodyBudget, fg);
+  const paneContext = context?.offset(headerRows, leftWidth + 3);
+  if (paneContext !== undefined && right.length > 0) {
+    publishPane?.(paneContext, rightWidth, right);
+  }
   return Array.from({ length: Math.max(left.length, right.length, 1) }, (_, index) => {
     const leftLine = left[index] ?? "";
     const rightLine = right[index] ?? "";
@@ -65,6 +70,7 @@ interface PickerSurfaceOptions {
     context?: RenderContext,
   ) => readonly string[];
   readonly renderPane: (width: number, budget: number) => readonly string[];
+  readonly publishPane?: (context: RenderContext, width: number, lines: readonly string[]) => void;
 }
 
 export function renderPickerSurface(options: PickerSurfaceOptions): string[] {
@@ -81,6 +87,7 @@ export function renderPickerSurface(options: PickerSurfaceOptions): string[] {
     browse,
     renderList,
     renderPane,
+    publishPane,
   } = options;
   const splitBody = renderSplitPickerBody(
     width,
@@ -92,6 +99,7 @@ export function renderPickerSurface(options: PickerSurfaceOptions): string[] {
     (listWidth, budget, listContext) =>
       renderList(listWidth, budget, browse ? listContext : undefined),
     renderPane,
+    publishPane,
   );
   if (splitBody !== undefined) return [...header, ...splitBody, "", ...footer];
 
@@ -101,5 +109,9 @@ export function renderPickerSurface(options: PickerSurfaceOptions): string[] {
   const paneShown = fitPane(pane, paneBudget, fg);
   const listBudget = Math.max(2, viewport - chrome - paneShown.length);
   const list = renderList(width, listBudget, browse ? context?.offset(headerRows) : undefined);
+  const paneContext = context?.offset(headerRows + list.length + 2);
+  if (paneContext !== undefined && paneShown.length > 0) {
+    publishPane?.(paneContext, width, paneShown);
+  }
   return [...header, ...list, fg("dim", divider.repeat(width)), "", ...paneShown, "", ...footer];
 }
