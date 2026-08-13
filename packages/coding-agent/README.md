@@ -228,18 +228,11 @@ Use `/session` in interactive mode to see the current session ID before reusing 
 
 ### Branching
 
-**`/history`** - Open the shared history board. Select a session point, then press `t` to navigate, `f` to fork from a user message, or `r` to restore files. Enter uses the default navigation action; `/history files`, `/history tree`, and `/history fork` remain direct routes.
+**`/history`** - Open a flat, latest-first list of user turns. The active path comes first and alternate-path turns follow without tree chrome. Select a prompt, then press `t` to navigate, `f` to fork, or `r` to restore files. Enter navigates by default; `/history files`, `/history tree`, and `/history fork` remain direct routes.
 
-**`/tree`** - Hidden compatibility route to `/history tree`. Open the shared history board with navigation as the default. Select any previous point, continue from there, and switch between branches. All history is preserved in a single file.
+**`/tree`** - Hidden compatibility route to `/history tree`. It opens the same recent-turn list with navigation as the default. Select any previous prompt to continue from there or switch paths; all history remains in one session file.
 
-<p align="center"><img src="docs/images/tree-view.png" alt="Tree View" width="600"></p>
-
-- Search by typing, fold/unfold and jump between branches with Ctrl+←/Ctrl+→ or Alt+←/Alt+→, page with ←/→
-- Filter modes (Ctrl+O): default → no-tools → user-only → labeled-only → all
-- Press Ctrl+X to copy the selected message
-- Press Shift+L to label entries as bookmarks and Shift+T to toggle label timestamps
-
-**`/fork`** - Hidden compatibility route to `/history fork`. Open the shared history board with forking as the default. Select a user message to create a new session file, copying the active path up to that point and placing the selected prompt in the editor for modification.
+**`/fork`** - Hidden compatibility route to `/history fork`. It opens the same recent-turn list with forking as the default. Select a prompt to create a new session file, copying the path up to that point and placing the prompt in the editor for modification.
 
 **`/clone`** - Duplicate the current active branch into a new session file at the current position. The new session keeps the full active-path history and opens with an empty editor.
 

@@ -83,8 +83,8 @@ sypi --fork <path|id>    # Fork a session into a new session file
 Useful session commands:
 
 - `/session` shows the current session file and ID.
-- `/tree` navigates the in-file session tree and can summarize abandoned branches.
-- `/fork` creates a new session from an earlier user message.
+- `/history` shows a flat recent-turn list; use `t` to navigate, `f` to fork, or `r` to restore files.
+- `/tree` and `/fork` open that same list with navigation or forking as the default.
 - `/clone` duplicates the current active branch into a new session file.
 - `/compact` summarizes older messages to free context.
 

@@ -54,7 +54,7 @@ only after you install that extension.
 | `/trust`                                                 | records a project trust decision                                                  | built in                     |
 | `/undo [older\|newer\|ref]`                              | hidden compatibility route to `/history files`                                    | `sypi-checkpoint`            |
 
-`/history` is the shared history command. Bare `/history` opens one session board: select a point, then use `t` to navigate, `f` to fork from a user message, or `r` to open bidirectional file restore. Enter navigates by default. `/history files`, `/history tree`, and `/history fork` remain direct routes; `/undo` remains a hidden files-only compatibility command and does not rewind the conversation.
+`/history` is the shared history command. Bare `/history` opens a flat, latest-first list of user prompts with the active path first and alternate-path turns after it. Use `t` to navigate, `f` to fork, or `r` to open bidirectional file restore; Enter navigates by default. `/history files`, `/history tree`, and `/history fork` remain direct routes. `/undo` remains a hidden files-only compatibility command and does not rewind the conversation.
 
 `/debug` is hidden from autocomplete. Type it in full.
 
