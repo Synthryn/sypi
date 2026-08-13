@@ -126,7 +126,7 @@ describe("sypi-report bare command", () => {
     expect(message).not.toMatch(/enter|y\/c/);
   });
 
-  it("mounts the report workspace as a titled modal with only bound keys", async () => {
+  it("mounts the report form as a titled modal without duplicate legend chrome", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);
     queueReportText(h, "keyboard focus skips a beat");
@@ -134,10 +134,9 @@ describe("sypi-report bare command", () => {
     // A framed board request at all is the proof it is no longer inline.
     expect(h.boardFrames).toHaveLength(1);
     expect(h.boardFrames[0]?.title).toBe("new report");
-    // The workspace binds exactly the keys its legend names: enter submits,
-    // esc closes. No ctrl-s, no tab, no q.
-    expect(h.boardFrames[0]?.legend?.[0]).toBe("enter submit · esc close");
-    expect(h.boardFrames[0]?.legend?.[0]).not.toMatch(/ctrl-s|tab|q\/esc/);
+    // The shared form owns its responsive field/submit legend, so the host
+    // frame must not advertise a second list-style footer.
+    expect(h.boardFrames[0]?.legend?.[0]).toBe("");
   });
 
   it("an empty composer saves nothing", async () => {
@@ -187,11 +186,23 @@ describe("sypi-report board actions", () => {
     const doomed = seed(h, "doomed bug");
     seed(h, "surviving bug");
     h.queueCustom({ kind: "delete", id: doomed.id } satisfies ReportBoardAction);
+    h.queueCustom(true);
     h.queueCustom(undefined);
     await h.runCommand("report");
     const records = readReports();
     expect(records).toHaveLength(1);
     expect(records[0]?.text).toBe("surviving bug");
+  });
+
+  it("cancelled delete keeps the report and reopens the board", async () => {
+    const h = createHarness();
+    registerReport(h.pi, fakeDeps().deps);
+    const kept = seed(h, "kept bug");
+    h.queueCustom({ kind: "delete", id: kept.id } satisfies ReportBoardAction);
+    h.queueCustom(false);
+    h.queueCustom(undefined);
+    await h.runCommand("report");
+    expect(readReports().map((record) => record.id)).toEqual([kept.id]);
   });
 
   it("new opens the one-field composer and files a report", async () => {
