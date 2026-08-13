@@ -19,6 +19,8 @@ import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import {
   getProviderItems,
+  fastModelMarker,
+  fastModelPricingNotice,
   type ModelItem,
   type ModelPaneFocus,
   renderModelSelectorWorkspace,
@@ -311,17 +313,18 @@ export class ModelSelectorComponent extends Container implements Focusable {
       const isCurrent = modelsAreEqual(this.currentModel, item.model);
 
       let line = "";
+      const fastMarker = fastModelMarker(item.model);
       if (isSelected) {
         const prefix = theme.fg("accent", "→ ");
         const modelText = item.id;
         const providerBadge = theme.fg("muted", `[${item.provider}]`);
         const checkmark = isCurrent ? theme.fg("success", " ✓") : "";
-        line = `${prefix + theme.fg("accent", modelText)} ${providerBadge}${checkmark}`;
+        line = `${prefix + theme.fg("accent", modelText)}${fastMarker} ${providerBadge}${checkmark}`;
       } else {
         const modelText = `  ${item.id}`;
         const providerBadge = theme.fg("muted", `[${item.provider}]`);
         const checkmark = isCurrent ? theme.fg("success", " ✓") : "";
-        line = `${modelText} ${providerBadge}${checkmark}`;
+        line = `${modelText}${fastMarker} ${providerBadge}${checkmark}`;
       }
 
       this.listContainer.addChild(new Text(line, 0, 0));
@@ -355,6 +358,10 @@ export class ModelSelectorComponent extends Container implements Focusable {
       this.listContainer.addChild(
         new Text(theme.fg("muted", `  model: ${selected.model.name}`), 0, 0),
       );
+      const pricingNotice = fastModelPricingNotice(selected.model);
+      if (pricingNotice !== undefined) {
+        this.listContainer.addChild(new Text(`  ${pricingNotice}`, 0, 0));
+      }
     }
     if (this.refreshStatusMessage) {
       this.listContainer.addChild(new Spacer(1));
