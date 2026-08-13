@@ -139,8 +139,31 @@ describe("package-owned statusline components", () => {
     expect(text[0]).toContain(`${ICONS.context} 0% 200k`);
     expect(text[0]).toContain(`${ICONS.branch} deepseek/cleanup`);
     expect(text[0]).toContain("↑33");
-    expect(text[1]).toContain(`${ICONS.elapsed} <1m`);
+    expect(text[0]).toContain(`${ICONS.elapsed} <1m`);
     expect(allText).not.toMatch(/[\uE000-\uF8FF]/);
+  });
+
+  it("uses spare primary-row width for elapsed time and directory", () => {
+    const now = Date.UTC(2026, 0, 1, 0, 1, 0);
+    const lines = renderHud(
+      {
+        modelName: "no model · /model",
+        profile: "trusted",
+        usage: [],
+        contextPercent: 0,
+        contextWindow: 200_000,
+        sessionStartMs: now - 60_000,
+        dir: "~/work/sypi",
+      },
+      now,
+      100,
+    ).map((line) => line.map((span) => span.text).join(""));
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`${ICONS.profile} trusted`);
+    expect(lines[0]).toContain(`${ICONS.elapsed} 1m`);
+    expect(lines[0]).toContain(`${ICONS.directory} ~/work/sypi`);
+    expect(visibleWidth(lines[0] ?? "")).toBeLessThanOrEqual(100);
   });
 
   it("uses icon-first labels for the default HUD vocabulary", () => {
@@ -170,7 +193,7 @@ describe("package-owned statusline components", () => {
     expect(lines[0]).toContain(`${ICONS.profile} personal`);
     expect(lines[1]).toContain(`${ICONS.cache} 87%`);
     expect(lines[1]).toContain(`↑4.0k ${ICONS.tokensDown} ↓1.0k`);
-    expect(lines[1]).toContain(`${ICONS.elapsed} <1m`);
+    expect(lines[0]).toContain(`${ICONS.elapsed} <1m`);
     expect(lines[1]).not.toContain(" session");
     expect(lines[1]).not.toContain("cache ");
     expect(lines[1]).not.toContain("elapsed ");
@@ -408,10 +431,10 @@ describe("package-owned statusline components", () => {
     // built-in order: model before branch before profile on line 1
     expect(defaultCell.indexOf("test-model")).toBeLessThan(defaultCell.indexOf("main"));
     expect(defaultCell.indexOf("main")).toBeLessThan(defaultCell.indexOf("personal"));
-    // cost (sticky) leads line 2, tokens before elapsed before dir
+    // cost (sticky) leads line 2, while elapsed and dir use the spare primary
+    // row after the profile cell.
     expect(defaultSoft.indexOf("$1.23")).toBeLessThan(defaultSoft.indexOf("↑4.0k"));
-    expect(defaultSoft.indexOf("↑4.0k")).toBeLessThan(defaultSoft.indexOf("1m"));
-    expect(defaultSoft.indexOf("1m")).toBeLessThan(defaultSoft.indexOf("~/work"));
+    expect(defaultCell.indexOf("1m")).toBeLessThan(defaultCell.indexOf("~/work"));
 
     const reordered: HudState = {
       ...base,
