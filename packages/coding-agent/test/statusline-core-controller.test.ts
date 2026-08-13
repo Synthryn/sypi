@@ -130,7 +130,8 @@ describe("package-owned statusline HUD", () => {
     );
     const regions: RenderedRegion[] = [];
     const lines = footer.render(120, pointerContext(regions));
-    expect(lines.join("\n")).toContain("caffeinate: display awake");
+    expect(lines.join("\n")).not.toContain("caffeinate: display awake");
+    expect(lines.join("\n")).toContain("2 agents live");
     const model = regions.find((region) => region.id.startsWith("statusline-model-"));
     expect(model).toBeDefined();
     model?.handlePointer({ kind: "activate", column: 0, row: 0 });

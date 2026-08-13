@@ -27,7 +27,7 @@ export function renderStatuslineOrderActions(
 ): readonly string[] {
   const viewAction: EditorAction = {
     id: "statusline-view",
-    text: options.view === "category" ? "order view" : "category view",
+    text: options.view === "category" ? "advanced order" : "category view",
     run: options.onToggleView,
   };
   const viewActions = options.showView ? [viewAction] : [];
@@ -43,8 +43,12 @@ export function renderStatuslineOrderActions(
     : options.pinned
       ? [...viewActions, { id: "statusline-close", text: "close", run: options.onClose }]
       : [
-          { id: "statusline-move-up", text: "↑ move up", run: options.onMoveUp },
-          { id: "statusline-move-down", text: "↓ move down", run: options.onMoveDown },
+          ...(options.view === "order"
+            ? [
+                { id: "statusline-move-up", text: "↑ move up", run: options.onMoveUp },
+                { id: "statusline-move-down", text: "↓ move down", run: options.onMoveDown },
+              ]
+            : []),
           ...viewActions,
           {
             id: "statusline-defaults",

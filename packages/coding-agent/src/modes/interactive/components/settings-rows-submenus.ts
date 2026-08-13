@@ -160,9 +160,10 @@ export function statuslineOrderSettingRow(
 ): SettingItem {
   return {
     id: "statusline-order",
-    label: "statusline segments",
-    description: "which HUD segments show and in what order, for the active profile",
-    searchTerms: "hud footer statusline segments order model context cost git session",
+    label: "statusline",
+    description: "choose a compact, balanced, or full HUD, then toggle details",
+    searchTerms:
+      "hud footer statusline segments layout compact balanced full model context cost git session",
     currentValue: statuslineOrderSummary(statusline.order()),
     submenu: (_currentValue: string, done: (selectedValue?: string) => void) => {
       const pinnedBy = statusline.orderPinnedBy?.();

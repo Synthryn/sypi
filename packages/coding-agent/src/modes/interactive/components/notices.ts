@@ -19,7 +19,7 @@ function sanitizeStatusText(text: string): string {
 
 /**
  * Standalone projection of core and extension statuses for consumers that need
- * a one-line component. Interactive mode renders the same data in its HUD.
+ * a one-line component. Interactive mode mounts it in the floating status rail.
  */
 export class NoticesComponent implements Component {
   private readonly footerData: ReadonlyFooterDataProvider;
@@ -42,6 +42,6 @@ export class NoticesComponent implements Component {
     if (notices.length === 0) return [];
 
     const line = truncateToWidth(notices.join(" "), columns, theme.fg("dim", "..."));
-    return [theme.surfaceFor("footer", line, columns)];
+    return [theme.surfaceFor("panel", line, columns)];
   }
 }

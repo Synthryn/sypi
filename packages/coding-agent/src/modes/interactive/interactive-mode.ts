@@ -178,6 +178,7 @@ import {
   replaceResourceDiagnostics,
 } from "./components/resource-diagnostics.ts";
 import { NotificationCenter, type NotificationLevel } from "./components/notification-center.ts";
+import { StatusNoticesComponent } from "./components/status-notices.ts";
 import { PendingQueueHintsComponent } from "./components/pending-queue-hints.ts";
 import { PresentationProfileSelectorComponent } from "./components/presentation-profile-selector.ts";
 import { ReloadProgressComponent } from "./components/reload-progress.ts";
@@ -428,6 +429,7 @@ export class InteractiveMode {
   private fdPath: string | undefined;
   private editorContainer: Container;
   private notificationCenter: NotificationCenter;
+  private statusNotices: StatusNoticesComponent | undefined;
   private notificationOverlay: OverlayHandle | undefined;
   private footerDataProvider: FooterDataProvider;
   private statuslineHooks: StatuslineLiveHooks | undefined;
@@ -670,6 +672,11 @@ export class InteractiveMode {
       options.getNativeSelectionStatuses,
       options.getToolResolutionStatuses,
     );
+    const statusNotices = new StatusNoticesComponent(
+      this.notificationCenter,
+      this.footerDataProvider,
+    );
+    this.statusNotices = statusNotices;
     this.viewportTrailing = new Container();
     this.viewportTrailing.addChild(this.pendingMessagesContainer);
     this.viewportTrailing.addChild(this.statusContainer);
@@ -682,12 +689,12 @@ export class InteractiveMode {
       this.viewportTrailing,
     );
     this.ui.setApplicationViewport(true);
-    // Keep transient feedback terminal-anchored so it never changes the
-    // composer viewport or competes with the HUD's footer rows.
-    this.notificationOverlay = this.ui.showOverlay(this.notificationCenter, {
+    // Keep runtime feedback terminal-anchored so it never changes the composer
+    // viewport or competes with the HUD's footer rows.
+    this.notificationOverlay = this.ui.showOverlay(statusNotices, {
       anchor: "top-right",
       width: "45%",
-      maxHeight: 1,
+      maxHeight: 2,
       margin: { top: 1, right: 1 },
       nonCapturing: true,
       pointerPolicy: "none",
@@ -4367,7 +4374,7 @@ export class InteractiveMode {
     this.themeController.disableAutoSync();
     this.clearExtensionTerminalInputListeners();
     this.notificationOverlay?.hide();
-    this.notificationCenter.dispose();
+    this.statusNotices?.dispose();
     this.footerDataProvider.dispose();
     if (this.unsubscribe) {
       this.unsubscribe();

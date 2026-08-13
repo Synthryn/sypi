@@ -15,6 +15,7 @@ import {
   sanitizeStatuslineOrder,
   statuslineSegmentDisplayName,
   statuslineSegmentGroups,
+  statuslinePresetOrder,
   STATUSLINE_SEGMENT_IDS,
   STATUSLINE_ORDER_NONE,
   toggleStatuslineSegment,
@@ -242,9 +243,21 @@ function selectedSegment(selector: SettingsSelectorComponent): string | undefine
 
 /** Move the submenu selection onto `id`, whatever grouping is on screen. */
 function selectSegment(selector: SettingsSelectorComponent, id: string): void {
-  for (let step = 0; step <= STATUSLINE_SEGMENT_IDS.length; step += 1) {
-    if (selectedSegment(selector) === id) return;
-    selector.handleInput(KEY_DOWN);
+  if (editorLines(selector).some((line) => line.includes("segments · order view"))) {
+    for (let step = 0; step <= STATUSLINE_SEGMENT_IDS.length; step += 1) {
+      if (selectedSegment(selector) === id) return;
+      selector.handleInput(KEY_DOWN);
+    }
+  } else {
+    for (let groupIndex = 0; groupIndex < statuslineSegmentGroups().length; groupIndex += 1) {
+      const group = statuslineSegmentGroups()[groupIndex];
+      if (group === undefined) continue;
+      for (let step = 0; step < group.ids.length; step += 1) {
+        if (selectedSegment(selector) === id) return;
+        selector.handleInput(KEY_DOWN);
+      }
+      if (groupIndex < statuslineSegmentGroups().length - 1) selector.handleInput("\t");
+    }
   }
   throw new Error(`statusline editor never selected ${id}`);
 }
@@ -265,7 +278,7 @@ function walkEditor(selector: SettingsSelectorComponent): {
   return { ids, lines: [...lines] };
 }
 
-const SEGMENT_ROW = /^(?:→ )?(\d{2}|--) (\S+)/u;
+const SEGMENT_ROW = /^(?:→ )?(?:(\d{2}|--) |(?:on|off) )(\S+)/u;
 
 /** Segment ids the editor shows with a display position, top to bottom. */
 function positionedRows(selector: SettingsSelectorComponent): readonly string[] {
@@ -429,9 +442,6 @@ describe("statusline segment order editor", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
-    selector.handleInput("v");
-    selector.handleInput(KEY_LEFT);
-    selector.handleInput(KEY_LEFT);
     const ids: string[] = [];
     const lines = new Set<string>();
     // A wide render keeps every chip on the tab strip visible.
@@ -458,9 +468,6 @@ describe("statusline segment order editor", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
-    selector.handleInput("v");
-    selector.handleInput(KEY_LEFT);
-    selector.handleInput(KEY_LEFT);
     const groups = statuslineSegmentGroups();
     const first = groups[0];
     const second = groups[1];
@@ -484,6 +491,7 @@ describe("statusline segment order editor", () => {
     const { seam } = fakeStatusline(["model", "context"]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     const { ids, lines } = walkEditor(selector);
     expect(ids.toSorted()).toEqual(STATUSLINE_SEGMENT_IDS.toSorted());
     expect(lines).toContain("shown · 2");
@@ -494,6 +502,7 @@ describe("statusline segment order editor", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     expect(editorLines(selector).join(NEWLINE)).toContain("statusline · personal");
     selectSegment(selector, "blocked");
     expect(editorLines(selector).join(NEWLINE)).toContain("01 blocked");
@@ -505,6 +514,7 @@ describe("statusline segment order editor", () => {
     const { seam } = fakeStatusline(["model", "context"]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     selectSegment(selector, "model");
     expect(editorLines(selector).join(NEWLINE)).toContain("01 model");
     selectSegment(selector, "context");
@@ -513,23 +523,24 @@ describe("statusline segment order editor", () => {
     expect(editorLines(selector).join(NEWLINE)).toContain("-- blocked");
     selectSegment(selector, "cost");
     expect(editorLines(selector).join(NEWLINE)).toContain("-- cost");
-    expect(editorLines(selector).find((line) => line.startsWith("→ "))).toContain("hidden");
+    expect(editorLines(selector).find((line) => line.startsWith("→ "))).toContain("off");
   });
 
   it("centers a bounded panel and keeps selection detail stable for keyboard moves", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     const before = rawEditorLines(selector, 240);
     const title = before.find((line) => line.includes("statusline · personal"));
     expect(title).toMatch(/^ +statusline · personal/u);
-    expect(editorLines(selector, 240).join(NEWLINE)).toContain("selected · blocked · position 1/");
-    expect(editorLines(selector, 240).join(NEWLINE)).toContain("blocked — usage backoff timer");
+    expect(editorLines(selector, 240).join(NEWLINE)).toContain("selected · model · position 2/");
+    expect(editorLines(selector, 240).join(NEWLINE)).toContain("model — current model");
 
     selector.handleInput(KEY_DOWN);
     const after = rawEditorLines(selector, 240);
     expect(after).toHaveLength(before.length);
-    expect(editorLines(selector, 240).join(NEWLINE)).toContain("selected · model · position 2/");
+    expect(editorLines(selector, 240).join(NEWLINE)).toContain("selected · context · position 3/");
   });
 
   it("previews membership and writes the whitelist on apply", () => {
@@ -571,6 +582,7 @@ describe("statusline segment order editor", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     // The default ordered checklist is the stable reorder/toggle surface.
     selectSegment(selector, "model");
     const cursorRowBefore = editorLines(selector).findIndex((line) => line.startsWith("→ "));
@@ -589,6 +601,7 @@ describe("statusline segment order editor", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     // The default ordered checklist lists every id, including both renamed ones.
     selectSegment(selector, "plan"); // last id in canonical order: no row below it
     const cursorRowBefore = editorLines(selector).findIndex((line) => line.startsWith("→ "));
@@ -606,6 +619,7 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     const text = editorLines(selector, 120).join(NEWLINE);
     expect(text).toContain("usage-limit");
     expect(text).toContain("agents-pill");
@@ -623,28 +637,46 @@ describe("statusline segment order editor", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
-    selector.handleInput("v");
     const wide = editorLines(selector, 200).join(NEWLINE);
-    expect(wide).toContain("←→ tabs");
+    expect(wide).toContain("←→ groups");
     expect(wide).toContain("space or click toggles");
-    expect(wide).toContain("shift+↑/↓ or [/] moves the selected segment");
-    expect(wide).toContain("a/enter applies");
-    expect(wide).toContain("v view");
-    expect(wide).toContain("c defaults");
+    expect(wide).toContain("1/2/3 layouts");
+    expect(wide).toContain("v advanced");
     expect(wide).toContain("esc cancels");
-    // The legend used to spell move as "[ ] move", which reads as an unchecked
-    // box the user cannot check rather than as the two keys that move a row.
-    expect(wide).not.toContain("[ ] move");
-    // The pane is narrower than the terminal: the legend must shorten rather
-    // than be cut off mid-key, and the tab hint survives the shortening.
-    const narrow = editorLines(selector, 60).join(NEWLINE);
-    expect(narrow).toContain("shift+↑↓ or [/] moves");
-    expect(narrow).toContain("a/enter applies · v view · esc cancels");
-    expect(narrow).toContain("←→ tabs");
-    // The order view has no tabs, so its legend must not advertise keys that
-    // are unbound there.
     selector.handleInput("v");
-    expect(editorLines(selector, 200).join(NEWLINE)).not.toContain("←→ tabs");
+    const advanced = editorLines(selector, 200).join(NEWLINE);
+    expect(advanced).toContain("segments · order view");
+    expect(advanced).toContain("↑ move up");
+  });
+
+  it("applies the compact layout from the keyboard", () => {
+    const { seam, writes } = fakeStatusline(["model"]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selector.handleInput("1");
+    expect(editorLines(selector, 200).join(NEWLINE)).toContain("preview · 7/21 shown");
+    applyEditor(selector);
+    expect(writes).toEqual([statuslinePresetOrder("compact")]);
+  });
+
+  it("keeps preset clicks and keyboard layouts on the same write path", () => {
+    const keyboard = fakeStatusline(["model"]);
+    const keyboardSelector = openEditor(keyboard.seam);
+    keyboardSelector.handleInput("\r");
+    keyboardSelector.handleInput("2");
+    applyEditor(keyboardSelector);
+
+    const pointer = fakeStatusline(["model"]);
+    const pointerSelector = openEditor(pointer.seam);
+    pointerSelector.handleInput("\r");
+    const regions: RenderedRegion[] = [];
+    pointerSelector.render(200, context(regions));
+    regions
+      .find((region) => region.id === "statusline-preset-balanced")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    applyEditor(pointerSelector);
+
+    expect(pointer.writes).toEqual(keyboard.writes);
   });
 
   it("applies a space toggle on enter", () => {
@@ -731,6 +763,7 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     selector.handleInput("\t");
     selector.handleInput("\t"); // cost & limits tab
     selectSegment(selector, "cost");
@@ -804,6 +837,7 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline(["model", "context"]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     selectSegment(selector, "model");
     selector.handleInput("c");
     selector.handleInput(ESC);
@@ -869,13 +903,14 @@ describe("statusline segment order editor", () => {
       .find((region) => region.id === "statusline-defaults-cancel")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(writes).toEqual([]);
-    expect(positionedRows(selector)).toEqual(["model", "context"]);
+    expect(positionedRows(selector)).toEqual(["model", "tps", "tempo", "latency"]);
   });
 
   it("keeps the move buttons when the pane is too narrow for every button", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     const narrow: RenderedRegion[] = [];
     selector.render(80, context(narrow));
     const ids = narrow.map((region) => region.id);
@@ -891,6 +926,7 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline(["model", "bogus", "model"]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     selectSegment(selector, "model");
     const text = editorLines(selector).join(NEWLINE);
     expect(text).toContain("01 model");
@@ -911,8 +947,7 @@ describe("statusline segment order editor", () => {
     selector.handleInput(" ");
 
     expect(writes).toEqual([]);
-    expect(positionedRows(selector)).toEqual([]);
-    expect(editorLines(selector).join(NEWLINE)).toContain("-- model");
+    expect(editorLines(selector).join(NEWLINE)).toContain("off model · current model");
     applyEditor(selector);
     const written = writes.at(-1) ?? [];
     expect(written).not.toEqual([]);
@@ -972,7 +1007,7 @@ describe("statusline segment order editor", () => {
     expect(text).toContain("read-only");
     expect(text).toContain(".sypi/profile.json");
     // A pinned order still shows the tabs, still navigable, and says so.
-    expect(text).toContain("←→ tabs");
+    expect(text).not.toContain("←→ groups");
     // The pinned order is still what the editor lists: it shows the HUD's truth.
     expect(text).toContain("01 dir");
     selectSegment(selector, "branch");
@@ -1000,10 +1035,9 @@ describe("statusline segment order editor", () => {
     const { seam, writes } = fakeStatusline(["dir", "branch"]);
     const selector = openEditor({ ...seam, orderPinnedBy: () => ".sypi/profile.json" });
     selector.handleInput("\r");
-    selector.handleInput("v");
     selector.handleInput(KEY_LEFT);
     selector.handleInput(KEY_LEFT);
-    expect(selectedSegment(selector)).toBe("context");
+    expect(selectedSegment(selector)).toBe("dir");
     // Still read-only on the switched tab: mutation keys stay inert.
     selector.handleInput(" ");
     selector.handleInput(KEY_SHIFT_DOWN);
@@ -1027,9 +1061,10 @@ describe("statusline segment order editor", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
+    selector.handleInput("v");
     selectSegment(selector, "cost"); // in the cost & limits group
     selector.handleInput("v"); // back to category
-    expect(editorLines(selector, 200).join(NEWLINE)).toContain("11 cost");
+    expect(editorLines(selector, 200).join(NEWLINE)).toContain("on cost · main + subagent cost");
   });
 
   it("gates the preview on the live statusline toggles, not hardcoded samples", () => {

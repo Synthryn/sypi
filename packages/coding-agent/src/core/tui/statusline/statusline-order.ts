@@ -32,6 +32,60 @@ export const STATUSLINE_SEGMENT_LABELS: Readonly<Record<string, string>> = {
   plan: "plan (read-only) mode",
 };
 
+export type StatuslinePresetId = "compact" | "balanced" | "full";
+
+export interface StatuslinePreset {
+  readonly id: StatuslinePresetId;
+  readonly label: string;
+  readonly description: string;
+  readonly order: readonly string[];
+}
+
+const STATUSLINE_PRESETS: readonly StatuslinePreset[] = [
+  {
+    id: "compact",
+    label: "compact",
+    description: "model, context, workspace, and session basics",
+    order: ["model", "context", "branch", "profile", "cost", "tokens", "elapsed"],
+  },
+  {
+    id: "balanced",
+    label: "balanced",
+    description: "the useful daily readout",
+    order: [
+      "model",
+      "context",
+      "branch",
+      "profile",
+      "agent",
+      "agentsPill",
+      "cost",
+      "cache",
+      "tokens",
+      "usage",
+      "elapsed",
+      "dir",
+      "plan",
+    ],
+  },
+  {
+    id: "full",
+    label: "full",
+    description: "every available segment",
+    order: STATUSLINE_SEGMENT_IDS,
+  },
+];
+
+/** Presets give the settings editor a useful starting point before fine tuning. */
+export function statuslinePresets(): readonly StatuslinePreset[] {
+  return STATUSLINE_PRESETS;
+}
+
+/** Return a fresh order so an editor cannot mutate the shared preset. */
+export function statuslinePresetOrder(id: StatuslinePresetId): string[] {
+  return [...(STATUSLINE_PRESETS.find((preset) => preset.id === id)?.order ?? [])];
+}
+
 /** Display spelling for the editor's name column, for the two ids whose
  *  persisted camelCase form (`usageLimit`, `agentsPill`) would otherwise be
  *  the only camelCase entries beside single-word ids like `blocked` and

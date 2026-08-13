@@ -24,23 +24,20 @@ export const ACTION_INDENT = 2;
  *  half the terminal, so the full wording is cut on an 80-column terminal; a
  *  cut legend hides the very keys it exists to teach. */
 const LEGENDS: readonly (readonly [string, string])[] = [
-  [
-    "space or click toggles  shift+↑/↓ or [/] moves the selected segment",
-    "a/enter applies  v view  c defaults  esc cancels",
-  ],
-  ["space toggles · shift+↑↓ or [/] moves", "a/enter applies · v view · esc cancels"],
-  ["space toggles · shift+↑↓ moves", "a applies · esc cancels"],
+  ["↑↓ select  space or click toggles", "enter applies  1/2/3 layouts  v advanced  esc cancels"],
+  ["↑↓ select · space toggles", "enter applies · 1/2/3 layouts · esc cancels"],
+  ["↑↓ select · space toggles", "enter applies · esc cancels"],
 ];
 
 /** Appended to the first legend line while the category view shows its tabs.
  *  The order view has no tabs, so its legend must not advertise keys the
  *  handler leaves unbound there. */
-const TAB_HINT = "  ←→ tabs";
+const TAB_HINT = "  ←→ groups";
 
 /** Legend while the order is pinned elsewhere: only the harmless keys. The
  *  tabbed spelling applies in the category view, whose tabs stay navigable. */
-export const LOCKED_LEGEND = "v switches category/order view  esc close";
-export const LOCKED_LEGEND_TABBED = "v switches category/order view  ←→ tabs  esc close";
+export const LOCKED_LEGEND = "v advanced order view  esc close";
+export const LOCKED_LEGEND_TABBED = "v advanced order view  ←→ groups  esc close";
 
 /** Legend while a restore-defaults is armed: only confirm/cancel apply. */
 export const RESTORE_CONFIRM_LEGEND = "enter confirms preview · esc cancels editing";

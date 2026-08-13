@@ -7,7 +7,6 @@ import {
   usageSurfaceFromSnapshot,
   type ExtensionContext,
 } from "../../../extension-api.ts";
-import { stripAnsi } from "../../../utils/ansi.ts";
 import { assistantWorkingPhase, messageOutput } from "./controller-activity.ts";
 import { isPlanMode } from "../../plan-mode.ts";
 import { createTpsTracker } from "../../session-usage.ts";
@@ -44,7 +43,6 @@ import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 import { loadTempoCache, saveTempoCache } from "./tempo-cache.ts";
 import { createTpsHold } from "./tps-hold.ts";
 import { publishHudActionRegions, type StatuslineLiveHookOptions } from "./hud-pointer.ts";
-import type { ReadonlyFooterDataProvider } from "../../footer-data-provider.ts";
 
 export * from "./hud-render.ts";
 export * from "./statusline-state.ts";
@@ -64,22 +62,6 @@ const REFRESH_INTERVAL_MS = 1_000;
 const TPS_THROTTLE_MS = 250;
 const WORKING_INTERVAL_MS = 140;
 const WAITING_FOR_MODEL = "thinking · waiting for model";
-
-function sanitizeFooterStatus(text: string): string {
-  return stripAnsi(text)
-    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
-    .replace(/\s+/gu, " ")
-    .trim();
-}
-
-function readFooterStatuses(footerData: ReadonlyFooterDataProvider): readonly string[] {
-  const core = footerData.getCoreStatuses?.() ?? new Map<string, string>();
-  return [...core, ...footerData.getExtensionStatuses()]
-    .filter(([key]) => key !== "subagents")
-    .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([, text]) => sanitizeFooterStatus(text))
-    .filter((text) => text !== "");
-}
 
 export type { StatuslineLiveHookOptions } from "./hud-pointer.ts";
 
@@ -256,20 +238,18 @@ export function createStatuslineLiveHooks(
     return overlay;
   };
 
-  const footerFactory: FooterFactory = (tui, theme, footerData) => {
+  const footerFactory: FooterFactory = (tui, theme, _footerData) => {
     requestRender = (): void => {
       tui.requestRender();
     };
     return {
       render(width: number, context): string[] {
         if (state === undefined) return [];
-        // the subagents pill is live footer data (ctx.ui.setStatus), read per render
-        const pill = footerData.getExtensionStatuses().get("subagents");
-        const footerStatuses = readFooterStatuses(footerData);
+        // The subagents pill is live footer data (ctx.ui.setStatus), read per render.
+        const pill = _footerData.getExtensionStatuses().get("subagents");
         const hud: HudState = {
           ...state,
           ...(pill !== undefined ? { agentsPill: pill } : {}),
-          ...(footerStatuses.length > 0 ? { footerStatuses } : {}),
           ...liveSegments(),
           // separator rule when a Convention-A board is open (core seam).
           ...(openBoardCount() > 0 ? { overlayOpen: true } : {}),

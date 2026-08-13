@@ -7,7 +7,7 @@
 import { rule } from "../../../extension-api.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 import { formatTokens, inlineBarCells } from "./hud-format.ts";
-import { CELL_SEP, joinCells, joinSoft, SEP, wrapSegments } from "./hud-layout.ts";
+import { CELL_SEP, fitSegments, joinCells, joinSoft, SEP, truncateSpans } from "./hud-layout.ts";
 import { buildCells, buildSoft, warningsRow } from "./hud-segments.ts";
 import { ICONS, type HudAction, type HudState, type HudStyle, type Span } from "./hud-types.ts";
 
@@ -85,9 +85,8 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   if (columns <= NARROW_COLUMNS) return renderNarrowHud(state, columns);
   const cells = inlineBarCells(columns);
 
-  const l1 = wrapSegments(buildCells(state, now, state.order), columns, CELL_SEP.text, 2).map(
-    joinCells,
-  );
+  const cellSegments = fitSegments(buildCells(state, now, state.order), columns, CELL_SEP.text, 2);
+  const l1 = cellSegments.length > 0 ? [truncateSpans(joinCells(cellSegments), columns)] : [];
 
   // separator rule between an open Convention-A board and the footer, so the
   // board's last row doesn't visually run into the statusline (core `rule`).
@@ -96,22 +95,24 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
       ? [[{ color: "dim", text: rule()(columns)[0] ?? "" }]]
       : [];
 
-  let softRows = wrapSegments(
+  const fullSoft = fitSegments(
     buildSoft(state, now, cells, columns < COMPACT_COLUMNS, state.order),
     columns,
     SEP.text,
   );
-  if (columns >= COMPACT_COLUMNS && softRows.length > 1) {
-    // Keep provider names while the full rows fit; compact them only when that
-    // removes a wrapped row and recovers the unused trailing width.
-    const compactRows = wrapSegments(
+  let softSegments = fullSoft;
+  if (columns >= COMPACT_COLUMNS && state.usage.length > 1) {
+    // Provider names are useful in a report but consume the row needed by the
+    // rest of the HUD. Once more than one provider is present, icons preserve
+    // the signal without reintroducing a wrapped statusline.
+    const compactSoft = fitSegments(
       buildSoft(state, now, cells, true, state.order),
       columns,
       SEP.text,
     );
-    if (compactRows.length < softRows.length) softRows = compactRows;
+    if (compactSoft.length >= fullSoft.length) softSegments = compactSoft;
   }
-  const l2 = softRows.map(joinSoft);
+  const l2 = softSegments.length > 0 ? [truncateSpans(joinSoft(softSegments), columns)] : [];
 
   // An order can list only line-1 ids or only line-2 ids; a line with no
   // segments is left out rather than reserving a blank footer row.
@@ -119,17 +120,8 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   body.push(...l1, ...l2);
   const warn = warningsRow(state);
   if (warn.length > 0) body.push(warn);
-  const status = footerStatusRow(state, columns);
-  if (status.length > 0) body.push(status);
   // The rule only separates a board from the footer, so it needs a footer.
   return body.length === 0 ? [] : [...ruleRow, ...body];
-}
-
-function footerStatusRow(state: HudState, columns: number): Span[] {
-  const statuses = state.footerStatuses;
-  if (statuses === undefined || statuses.length === 0) return [];
-  const text = truncateToWidth(statuses.join(" · "), Math.max(1, columns), "...");
-  return text === "" ? [] : [{ color: "dim", text }];
 }
 
 function renderNarrowHud(state: HudState, columns: number): Span[][] {
