@@ -451,7 +451,7 @@ export function buildSettingsRowCatalog(
       id: "telemetry",
       label: "local telemetry",
       description:
-        "off by default; when enabled, record session, project path, provider, model, turn, tool-call, provider-request, token, cost, and latency metrics in ~/.sypi/telemetry/telemetry.db; keeps at most 2,000 runs, 20,000 turns, 50,000 tool calls, and 50,000 provider requests; never sends network traffic; enabling takes effect after /reload or the next launch, disabling stops new records immediately",
+        "core-owned and off by default; when enabled, record session, project path, provider, model, turn, tool-call, provider-request, token, cost, and latency metrics in ~/.sypi/telemetry/telemetry.db; no extension package or network traffic; keeps at most 2,000 runs, 20,000 turns, 50,000 tool calls, and 50,000 provider requests; enabling takes effect after /reload or the next launch, disabling stops new records immediately",
       searchTerms: "telemetry local metrics sqlite cost usage privacy",
       currentValue: config.enableTelemetry ? "true" : "false",
       values: ["true", "false"],

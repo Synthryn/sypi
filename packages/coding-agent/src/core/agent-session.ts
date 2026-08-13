@@ -61,6 +61,8 @@ import { AgentSessionToolResultPolicy } from "./agent-session-tool-results.ts";
 import { formatAuthExpiryBanner, formatAuthNote, readAuthNote } from "./auth-note.ts";
 import { readCatalog } from "./catalog/index.ts";
 import { createCheapQueryHost } from "./cheap-query.ts";
+import { createLocalTelemetryHooks, localTelemetryEntryRenderer } from "./local-telemetry.ts";
+import { TELEMETRY_SUMMARY_ENTRY_TYPE } from "./local-telemetry-summary.ts";
 import { createLiveSideRequestPrefix, type LiveSideRequestPrefix } from "./side-request.ts";
 import type { PromptCacheAuditSummary } from "./prompt-cache-audit.ts";
 import { runSessionDigest } from "./digest.ts";
@@ -2645,6 +2647,19 @@ export class AgentSession {
       this.extensionRunnerRef.current = this.extensionRunnerValue;
     }
     this.bindExtensionCore(this.extensionRunnerValue);
+    nextExtensionRunner.setCoreEntryRenderer(
+      TELEMETRY_SUMMARY_ENTRY_TYPE,
+      localTelemetryEntryRenderer,
+    );
+    nextExtensionRunner.setCoreLocalTelemetryHooks(
+      this.settingsManager.getEnableTelemetry()
+        ? createLocalTelemetryHooks({
+            agentDir: this.agentDir,
+            enabled: () => this.settingsManager.getEnableTelemetry(),
+            appendEntry: (customType, data) => nextExtensionRunner.appendEntry(customType, data),
+          })
+        : undefined,
+    );
     this.applyExtensionBindings(this.extensionRunnerValue);
 
     const defaultActiveToolNames = this.baseToolsOverride

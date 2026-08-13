@@ -308,6 +308,10 @@ describe("Settings consolidation", () => {
     expect(rows.find((item) => item.id === "telemetry")?.description).toContain(
       "~/.sypi/telemetry/telemetry.db",
     );
+    expect(rows.find((item) => item.id === "telemetry")?.description).toContain("core-owned");
+    expect(rows.find((item) => item.id === "telemetry")?.description).toContain(
+      "no extension package",
+    );
   });
 
   it("keeps the models category to model lookup and thinking only", () => {

@@ -411,13 +411,13 @@ export default function(api) {
     });
 
     it.each([
-      { global: false, project: true, trusted: true, expected: true },
-      { global: true, project: false, trusted: true, expected: false },
-      { global: true, project: false, trusted: false, expected: true },
-      { global: false, project: true, trusted: false, expected: false },
+      { global: false, project: true, trusted: true },
+      { global: true, project: false, trusted: true },
+      { global: true, project: false, trusted: false },
+      { global: false, project: true, trusted: false },
     ])(
-      "rebuilds inline telemetry for global=$global project=$project trusted=$trusted",
-      async ({ global, project, trusted, expected }) => {
+      "does not add core telemetry to the extension registry for global=$global project=$project trusted=$trusted",
+      async ({ global, project, trusted }) => {
         writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ enableTelemetry: global }));
         mkdirSync(join(cwd, ".sypi"), { recursive: true });
         writeFileSync(
@@ -440,7 +440,7 @@ export default function(api) {
           loader
             .getExtensions()
             .extensions.some((extension) => extension.path === "<inline:core-telemetry>"),
-        ).toBe(expected);
+        ).toBe(false);
       },
     );
 
@@ -469,7 +469,7 @@ export default function(api) {
         loader
           .getExtensions()
           .extensions.some((extension) => extension.path === "<inline:core-telemetry>"),
-      ).toBe(true);
+      ).toBe(false);
     });
 
     it("should not evaluate project extensions when trust is rejected", async () => {

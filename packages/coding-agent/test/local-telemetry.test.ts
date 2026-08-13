@@ -2,7 +2,10 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createLocalTelemetryExtension } from "../src/core/local-telemetry.ts";
+import {
+  createLocalTelemetryHooks,
+  type LocalTelemetryLiveHooks,
+} from "../src/core/local-telemetry.ts";
 import {
   LocalTelemetryStore,
   MAX_TELEMETRY_PROVIDER_REQUESTS,
@@ -37,85 +40,100 @@ function database(): DatabaseSync {
   return new DatabaseSync(join(harness.home, "telemetry", "telemetry.db"));
 }
 
-async function loadTelemetry(enabled: () => boolean = () => true): Promise<void> {
-  const extension = createLocalTelemetryExtension({
+function createTelemetryHooks(options?: {
+  enabled?: () => boolean;
+  now?: () => number;
+  runId?: () => string;
+  store?: LocalTelemetryStore;
+}): LocalTelemetryLiveHooks {
+  return createLocalTelemetryHooks({
     agentDir: harness.home,
-    enabled,
-    store,
+    enabled: options?.enabled ?? (() => true),
+    appendEntry: (customType, data) => harness.entries.push({ type: "custom", customType, data }),
+    ...(options?.now === undefined ? {} : { now: options.now }),
+    ...(options?.runId === undefined ? {} : { runId: options.runId }),
+    ...(options?.store === undefined ? { store } : { store: options.store }),
   });
-  await harness.load(extension.factory);
 }
 
 describe("core local telemetry", () => {
   it("records lifecycle data in the product state directory", async () => {
     let currentTime = 1_000;
-    const extension = createLocalTelemetryExtension({
-      agentDir: harness.home,
-      enabled: () => true,
+    const hooks = createTelemetryHooks({
       now: () => currentTime,
       runId: () => "run-1",
-      store,
     });
-    await harness.load(extension.factory);
-    await harness.emit("session_start", { type: "session_start", reason: "startup" });
-    await harness.emit("agent_start", { type: "agent_start" });
+    await hooks.sessionStart({ type: "session_start", reason: "startup" }, harness.ctx);
+    await hooks.agentStart({ type: "agent_start" }, harness.ctx);
     currentTime = 1_010;
-    await harness.emit("turn_start", {
-      type: "turn_start",
-      turnIndex: 0,
-      timestamp: currentTime,
-    });
-    currentTime = 1_020;
-    await harness.emit("before_provider_request", {
-      type: "before_provider_request",
-      payload: {},
-    });
-    currentTime = 1_030;
-    await harness.emit("after_provider_response", {
-      type: "after_provider_response",
-      status: 200,
-      headers: {},
-    });
-    currentTime = 1_040;
-    await harness.emit("tool_execution_start", {
-      type: "tool_execution_start",
-      toolCallId: "call-1",
-      toolName: "read",
-      args: {},
-    });
-    currentTime = 1_050;
-    await harness.emit("tool_execution_end", {
-      type: "tool_execution_end",
-      toolCallId: "call-1",
-      toolName: "read",
-      result: {},
-      isError: false,
-    });
-    currentTime = 1_060;
-    await harness.emit("turn_end", {
-      type: "turn_end",
-      turnIndex: 0,
-      message: {
-        role: "assistant",
-        content: [],
-        api: "test",
-        provider: "test",
-        model: "test",
-        stopReason: "stop",
+    await hooks.turnStart(
+      {
+        type: "turn_start",
+        turnIndex: 0,
         timestamp: currentTime,
-        usage: {
-          input: 11,
-          output: 7,
-          cacheRead: 2,
-          cacheWrite: 1,
-          totalTokens: 21,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.0123 },
-        },
       },
-      toolResults: [],
-    });
+      harness.ctx,
+    );
+    currentTime = 1_020;
+    hooks.beforeProviderRequest();
+    currentTime = 1_030;
+    await hooks.afterProviderResponse(
+      {
+        type: "after_provider_response",
+        status: 200,
+        headers: {},
+      },
+      harness.ctx,
+    );
+    currentTime = 1_040;
+    await hooks.toolExecutionStart(
+      {
+        type: "tool_execution_start",
+        toolCallId: "call-1",
+        toolName: "read",
+        args: {},
+      },
+      harness.ctx,
+    );
+    currentTime = 1_050;
+    await hooks.toolExecutionEnd(
+      {
+        type: "tool_execution_end",
+        toolCallId: "call-1",
+        toolName: "read",
+        result: {},
+        isError: false,
+      },
+      harness.ctx,
+    );
+    currentTime = 1_060;
+    await hooks.turnEnd(
+      {
+        type: "turn_end",
+        turnIndex: 0,
+        message: {
+          role: "assistant",
+          content: [],
+          api: "test",
+          provider: "test",
+          model: "test",
+          stopReason: "stop",
+          timestamp: currentTime,
+          usage: {
+            input: 11,
+            output: 7,
+            cacheRead: 2,
+            cacheWrite: 1,
+            totalTokens: 21,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.0123 },
+          },
+        },
+        toolResults: [],
+      },
+      harness.ctx,
+    );
     currentTime = 1_070;
-    await harness.emit("agent_settled", { type: "agent_settled" });
+    await hooks.agentSettled({ type: "agent_settled" }, harness.ctx);
 
     const db = database();
     const run = db.prepare("select * from runs").get() as Record<string, unknown>;
@@ -135,11 +153,11 @@ describe("core local telemetry", () => {
   });
 
   it("does not create state while disabled", async () => {
-    await loadTelemetry(() => false);
+    const hooks = createTelemetryHooks({ enabled: () => false });
 
-    await harness.emit("session_start", { type: "session_start", reason: "startup" });
-    await harness.emit("agent_start", { type: "agent_start" });
-    await harness.emit("agent_settled", { type: "agent_settled" });
+    await hooks.sessionStart({ type: "session_start", reason: "startup" }, harness.ctx);
+    await hooks.agentStart({ type: "agent_start" }, harness.ctx);
+    await hooks.agentSettled({ type: "agent_settled" }, harness.ctx);
 
     expect(existsSync(join(harness.home, "telemetry"))).toBe(false);
     expect(harness.entries).toEqual([]);
@@ -147,37 +165,25 @@ describe("core local telemetry", () => {
 
   it("pairs overlapping provider requests in arrival order", async () => {
     let currentTime = 0;
-    const extension = createLocalTelemetryExtension({
-      agentDir: harness.home,
-      enabled: () => true,
+    const hooks = createTelemetryHooks({
       now: () => currentTime,
       runId: () => "run-1",
-      store,
     });
-    await harness.load(extension.factory);
-    await harness.emit("agent_start", { type: "agent_start" });
+    await hooks.agentStart({ type: "agent_start" }, harness.ctx);
     currentTime = 1_000;
-    await harness.emit("before_provider_request", {
-      type: "before_provider_request",
-      payload: {},
-    });
+    hooks.beforeProviderRequest();
     currentTime = 1_100;
-    await harness.emit("before_provider_request", {
-      type: "before_provider_request",
-      payload: {},
-    });
+    hooks.beforeProviderRequest();
     currentTime = 1_150;
-    await harness.emit("after_provider_response", {
-      type: "after_provider_response",
-      status: 200,
-      headers: {},
-    });
+    await hooks.afterProviderResponse(
+      { type: "after_provider_response", status: 200, headers: {} },
+      harness.ctx,
+    );
     currentTime = 1_200;
-    await harness.emit("after_provider_response", {
-      type: "after_provider_response",
-      status: 200,
-      headers: {},
-    });
+    await hooks.afterProviderResponse(
+      { type: "after_provider_response", status: 200, headers: {} },
+      harness.ctx,
+    );
 
     const db = database();
     expect(db.prepare("select latency_ms from provider_requests order by id").all()).toEqual([
@@ -194,19 +200,19 @@ describe("core local telemetry", () => {
         throw new Error("telemetry database is unavailable");
       },
     });
-    await loadTelemetry();
+    const hooks = createTelemetryHooks({ store });
 
     await expect(
-      harness.emit("session_start", { type: "session_start", reason: "startup" }),
-    ).resolves.toBeDefined();
-    await harness.emit("agent_start", { type: "agent_start" });
+      hooks.sessionStart({ type: "session_start", reason: "startup" }, harness.ctx),
+    ).resolves.toBeUndefined();
+    await hooks.agentStart({ type: "agent_start" }, harness.ctx);
 
     expect(harness.notifications).toEqual([
       { message: "telemetry database is unavailable", level: "warning" },
     ]);
   });
 
-  it("binds the hidden core recorder only when the setting is enabled", async () => {
+  it("does not expose local telemetry as an extension", async () => {
     const disabledLoader = new DefaultResourceLoader({
       cwd: harness.cwd,
       agentDir: harness.home,
@@ -227,10 +233,7 @@ describe("core local telemetry", () => {
       noThemes: true,
     });
     await enabledLoader.reload();
-
-    expect(enabledLoader.getExtensions().extensions).toMatchObject([
-      { path: "<inline:core-telemetry>", hidden: true },
-    ]);
+    expect(enabledLoader.getExtensions().extensions).toEqual([]);
   });
 
   it("initializes two handles for the same telemetry database", async () => {

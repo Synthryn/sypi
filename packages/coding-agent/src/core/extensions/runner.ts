@@ -113,7 +113,9 @@ import type {
   SettingsTabContribution,
 } from "../tui/settings-contributions.ts";
 import type { StatuslineLiveHooks } from "../statusline-live-hooks.ts";
+import type { LocalTelemetryLiveHooks } from "../local-telemetry.ts";
 import { CoreStatuslineHooks } from "./core-statusline-hooks.ts";
+import { CoreLocalTelemetryHooks } from "./core-local-telemetry-hooks.ts";
 import { ExtensionEventDispatcher } from "./runner-events.ts";
 import { ExtensionRegistrationBindings } from "./runner-registrations.ts";
 import { createGuardedSettingsContent } from "./settings-content.ts";
@@ -435,6 +437,12 @@ export class ExtensionRunner {
     const stack = error instanceof Error ? error.stack : undefined;
     this.emitError({ extensionPath: "core-statusline", event: eventType, error: message, stack });
   });
+  private readonly coreLocalTelemetryHooks = new CoreLocalTelemetryHooks((eventType, error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    const stack = error instanceof Error ? error.stack : undefined;
+    this.emitError({ extensionPath: "core-telemetry", event: eventType, error: message, stack });
+  });
+  private readonly coreEntryRenderers = new Map<string, EntryRenderer>();
   private extensions: Extension[];
   private runtime: ExtensionRuntime;
   private uiContext: ExtensionUIContext;
@@ -863,6 +871,20 @@ export class ExtensionRunner {
     this.coreStatuslineHooks.set(hooks);
   }
 
+  /** Bind core-owned local telemetry without registering an extension. */
+  setCoreLocalTelemetryHooks(hooks: LocalTelemetryLiveHooks | undefined): void {
+    this.coreLocalTelemetryHooks.set(hooks);
+  }
+
+  setCoreEntryRenderer(customType: string, renderer: EntryRenderer): void {
+    this.coreEntryRenderers.set(customType, renderer);
+  }
+
+  appendEntry(customType: string, data?: unknown): void {
+    this.assertActive();
+    this.runtime.appendEntry(customType, data);
+  }
+
   emitError(error: ExtensionErrorInput): void {
     const normalized = normalizeExtensionError(error);
     this.telemetryRecorder?.record({
@@ -876,7 +898,18 @@ export class ExtensionRunner {
   }
 
   hasHandlers(eventType: string): boolean {
-    if (eventType === "session_shutdown" && this.coreStatuslineHooks.bound) return true;
+    if (
+      eventType === "session_shutdown" &&
+      (this.coreStatuslineHooks.bound || this.coreLocalTelemetryHooks.bound)
+    ) {
+      return true;
+    }
+    if (
+      (eventType === "before_provider_request" || eventType === "after_provider_response") &&
+      this.coreLocalTelemetryHooks.bound
+    ) {
+      return true;
+    }
     for (const ext of this.extensions) {
       const handlers = ext.handlers.get(eventType);
       if (handlers && handlers.length > 0) {
@@ -897,6 +930,8 @@ export class ExtensionRunner {
   }
 
   getEntryRenderer(customType: string): EntryRenderer | undefined {
+    const coreRenderer = this.coreEntryRenderers.get(customType);
+    if (coreRenderer !== undefined) return coreRenderer;
     for (const ext of this.extensions) {
       const renderer = ext.entryRenderers?.get(customType);
       if (renderer) {
@@ -1315,6 +1350,7 @@ export class ExtensionRunner {
     if (isUserHookEvent(event.type)) await this.emitUserHooks(event.type);
     const ctx = this.createContext();
     await this.coreStatuslineHooks.dispatch(event, ctx);
+    await this.coreLocalTelemetryHooks.dispatch(event, ctx);
     let result: SessionBeforeEventResult | undefined;
 
     for (const ext of this.extensions) {
@@ -1370,7 +1406,9 @@ export class ExtensionRunner {
   }
 
   async emitBeforeProviderRequest(payload: unknown): Promise<unknown> {
-    return this.eventDispatcher.emitBeforeProviderRequest(payload);
+    const currentPayload = await this.eventDispatcher.emitBeforeProviderRequest(payload);
+    await this.coreLocalTelemetryHooks.beforeProviderRequest();
+    return currentPayload;
   }
 
   async emitBeforeProviderHeaders(headers: ProviderHeaders): Promise<ProviderHeaders> {

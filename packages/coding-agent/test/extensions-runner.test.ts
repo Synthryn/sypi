@@ -318,6 +318,43 @@ describe("ExtensionRunner", () => {
     expect(hook).toHaveBeenCalledOnce();
   });
 
+  it("runs core local telemetry hooks without a loaded extension", async () => {
+    const runtime = createExtensionRuntime();
+    const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
+    const sessionStart = vi.fn<(event: unknown, context: unknown) => Promise<void> | void>();
+    const sessionShutdown = vi.fn<(event: unknown, context: unknown) => Promise<void> | void>();
+    const beforeProviderRequest = vi.fn<() => void>();
+    const afterProviderResponse =
+      vi.fn<(event: unknown, context: unknown) => Promise<void> | void>();
+    const hook = vi.fn<(event: unknown, context: unknown) => Promise<void> | void>();
+    runner.setCoreLocalTelemetryHooks({
+      sessionStart,
+      sessionShutdown,
+      agentStart: hook,
+      agentSettled: hook,
+      turnStart: hook,
+      turnEnd: hook,
+      toolExecutionStart: hook,
+      toolExecutionEnd: hook,
+      beforeProviderRequest,
+      afterProviderResponse,
+    });
+
+    await runner.emit({ type: "session_start", reason: "startup" });
+    await runner.emit({ type: "agent_start" });
+    await runner.emitBeforeProviderRequest({});
+    await runner.emit({ type: "after_provider_response", status: 200, headers: {} });
+    await runner.emit({ type: "session_shutdown", reason: "quit" });
+
+    expect(sessionStart).toHaveBeenCalledOnce();
+    expect(beforeProviderRequest).toHaveBeenCalledOnce();
+    expect(afterProviderResponse).toHaveBeenCalledOnce();
+    expect(sessionShutdown).toHaveBeenCalledOnce();
+    expect(runner.hasHandlers("session_shutdown")).toBe(true);
+    expect(runner.hasHandlers("before_provider_request")).toBe(true);
+    expect(runner.hasHandlers("after_provider_response")).toBe(true);
+  });
+
   it("reports a rejecting fire-and-forget core statusline hook instead of dropping it", async () => {
     const runtime = createExtensionRuntime();
     const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
