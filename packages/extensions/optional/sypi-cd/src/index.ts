@@ -3,28 +3,101 @@ import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import {
   clampLines,
-  getSelectListTheme,
+  legendLine,
   mountBoard,
   padTo,
+  Picker,
   type BoardHost,
   type ExtensionAPI,
   type ExtensionCommandContext,
+  type PickerTheme,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   getKeybindings,
-  SelectList,
   truncateToWidth,
   type Component,
   type RenderContext,
-  type SelectItem,
-  type SelectListTheme,
 } from "@synthryn/sypi-tui";
 
 const DIRECTORY_LIST_MAX_VISIBLE = 8;
 const DIRECTORY_PREVIEW_MAX_VISIBLE = 6;
 const DIRECTORY_SPLIT_MIN_WIDTH = 72;
-export const CD_BOARD_HINT =
-  "↑↓/jk move · enter choose · ←/h parent · →/l open · c current · esc close";
+const CD_BOARD_BINDINGS = [
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      ["\x1b[A", -1],
+      ["\x1b[B", 1],
+      ["k", -1],
+      ["j", 1],
+    ],
+    keyHint: "↑↓/jk",
+    pointers: ["wheel", "hover"],
+    pointerHint: "wheel",
+    action: "move",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "choose",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [
+      ["\x1b[D", 0],
+      ["h", 0],
+    ],
+    keyHint: "←/h",
+    pointers: [],
+    pointerHint: "",
+    action: "parent",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [
+      ["\x1b[C", 0],
+      ["l", 0],
+    ],
+    keyHint: "→/l",
+    pointers: [],
+    pointerHint: "",
+    action: "open",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["c", 0]],
+    keyHint: "c",
+    pointers: [],
+    pointerHint: "",
+    action: "current",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [
+      ["q", 0],
+      ["\x1b", 0],
+    ],
+    keyHint: "q/esc",
+    pointers: ["outside"],
+    pointerHint: "click outside",
+    action: "close",
+  },
+] as const satisfies Parameters<typeof legendLine>[0];
+
+export function cdBoardLegend(width: number): string {
+  return legendLine(CD_BOARD_BINDINGS, width);
+}
+
+export const CD_BOARD_HINT = cdBoardLegend(Number.MAX_SAFE_INTEGER);
 
 export interface DirectoryEntry {
   readonly name: string;
@@ -50,7 +123,7 @@ export interface DirectoryPickerOptions {
   readonly done: (directory: string | undefined) => void;
   readonly host: Pick<BoardHost, "fg" | "requestRender">;
   readonly listDirectory?: DirectoryReader;
-  readonly listTheme?: SelectListTheme;
+  readonly listTheme?: PickerTheme;
 }
 
 function compareEntryNames(left: DirectoryEntry, right: DirectoryEntry): number {
@@ -117,11 +190,10 @@ function previewError(error: unknown): string {
 
 export function createDirectoryPicker(options: DirectoryPickerOptions): Component {
   const listDirectory = options.listDirectory ?? readDirectory;
-  const listTheme = options.listTheme ?? getSelectListTheme();
   const keybindings = getKeybindings();
   let currentPath = resolve(options.initialDirectory);
   let items: readonly DirectoryPickerItem[] = [];
-  let list: SelectList | undefined;
+  let list: Picker<DirectoryPickerItem> | undefined;
   let loading = true;
   let error: string | undefined;
   let status: string | undefined;
@@ -138,8 +210,7 @@ export function createDirectoryPicker(options: DirectoryPickerOptions): Componen
   };
 
   const selectedItem = (): DirectoryPickerItem | undefined => {
-    const value = list?.getSelectedItem()?.value;
-    return value === undefined ? undefined : items.find((item) => item.path === value);
+    return list?.getSelection()?.value;
   };
 
   const loadPreview = (): void => {
@@ -166,28 +237,33 @@ export function createDirectoryPicker(options: DirectoryPickerOptions): Componen
       });
   };
 
-  const buildList = (nextEntries: readonly DirectoryEntry[]): SelectList => {
+  const buildList = (nextEntries: readonly DirectoryEntry[]): Picker<DirectoryPickerItem> => {
     items = pickerItems(currentPath, nextEntries);
-    const choices: SelectItem[] = items.map((item, index) => ({
-      value: item.path,
-      label: treeLabel(item, index, items.length),
-      description: item.parent ? "parent directory" : item.kind,
-      ...(item.kind === "file" ? { disabled: true } : {}),
-    }));
-    const nextList = new SelectList(choices, DIRECTORY_LIST_MAX_VISIBLE, listTheme, {
-      minPrimaryColumnWidth: 24,
-      maxPrimaryColumnWidth: 44,
-    });
-    nextList.onSelect = (item): void => finish(item.value);
-    nextList.onCancel = (): void => finish(undefined);
-    nextList.onSelectionChange = (): void => {
-      status = undefined;
-      loadPreview();
-    };
     const firstDirectory = items.findIndex((item) => item.kind === "directory" && !item.parent);
     const fallbackDirectory = items.findIndex((item) => item.kind === "directory");
-    nextList.setSelectedIndex(firstDirectory >= 0 ? firstDirectory : fallbackDirectory);
-    return nextList;
+    return new Picker<DirectoryPickerItem>({
+      items: items.map((item, index) => ({
+        value: item,
+        label: treeLabel(item, index, items.length),
+        description: item.parent ? "parent directory" : item.kind,
+        ...(item.kind === "file" ? { disabled: true } : {}),
+      })),
+      maxVisibleRows: DIRECTORY_LIST_MAX_VISIBLE,
+      ...(options.listTheme === undefined ? {} : { theme: options.listTheme }),
+      layout: {
+        minPrimaryColumnWidth: 24,
+        maxPrimaryColumnWidth: 44,
+        regionIdPrefix: "select-item",
+      },
+      legend: false,
+      selectedIndex: firstDirectory >= 0 ? firstDirectory : fallbackDirectory,
+      onSelect: (selection): void => finish(selection.value.path),
+      onCancel: (): void => finish(undefined),
+      onSelectionChange: (): void => {
+        status = undefined;
+        loadPreview();
+      },
+    });
   };
 
   const loadDirectory = (directory: string): void => {
@@ -390,7 +466,7 @@ async function requestedDirectory(
       {
         height: "centered",
         title: "cd",
-        legend: () => [CD_BOARD_HINT],
+        legend: (width) => [cdBoardLegend(width)],
         cancelValue: (): undefined => undefined,
         dialog: (): Promise<string | undefined> => ctx.ui.input("cd: change directory", ctx.cwd),
         headless: (): undefined => undefined,

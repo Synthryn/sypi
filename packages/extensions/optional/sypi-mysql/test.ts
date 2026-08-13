@@ -63,7 +63,11 @@ import {
   parseExplainTree,
   renderCostTree,
 } from "./src/explain.ts";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import {
+  type RenderContext as TuiRenderContext,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import sypiMysql, {
   ADD,
   BACK,
@@ -82,6 +86,7 @@ import sypiMysql, {
   KEY_DIR,
   LOCK_ALL,
   LOCK_ONE,
+  mainBoardLegend,
   mainBoardRows,
   type MysqlAction,
   orderSchemas,
@@ -2177,6 +2182,17 @@ describe("/mysql board components", () => {
     const results: Array<MysqlAction | undefined> = [];
     const board = createMysqlBoard(rows, FAKE_LIST_THEME, (r) => results.push(r));
     expect(board.render(60).join("\n")).toContain("dev-acme");
+    expect(board.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(mainBoardLegend(20)).toContain("esc");
+    const regionIds: string[] = [];
+    const context: TuiRenderContext = {
+      publish: (region): void => {
+        regionIds.push(region.id);
+      },
+      offset: (): TuiRenderContext => context,
+    };
+    board.render(60, context);
+    expect(regionIds).toContain("select-item-0");
     board.handleInput("\r"); // Enter on the first row → drill into the connection
     board.handleInput("\u001b"); // Esc → cancel
     expect(results).toEqual([{ kind: "connection", name: "dev-acme" }, undefined]);

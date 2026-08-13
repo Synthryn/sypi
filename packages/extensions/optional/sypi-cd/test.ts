@@ -2,8 +2,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.ts";
+import { type RenderContext, visibleWidth } from "@synthryn/sypi-tui";
 import {
-  CD_BOARD_HINT,
+  cdBoardLegend,
   createDirectoryPicker,
   readDirectory,
   registerCd,
@@ -37,7 +38,7 @@ describe("sypi-cd", () => {
 
     expect(harness.cwd).toBe(target);
     expect(harness.boardFrames).toEqual([
-      { size: undefined, title: "cd", legend: [CD_BOARD_HINT] },
+      { size: undefined, title: "cd", legend: [cdBoardLegend(80)] },
     ]);
   });
 
@@ -72,6 +73,18 @@ describe("sypi-cd", () => {
 
     expect(component.render(80).join("\n")).toContain("child/");
     expect(component.render(80).join("\n")).toContain("notes.txt");
+    expect(component.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(cdBoardLegend(20)).toContain("esc");
+
+    const regionIds: string[] = [];
+    const context: RenderContext = {
+      publish: (region): void => {
+        regionIds.push(region.id);
+      },
+      offset: (): RenderContext => context,
+    };
+    component.render(80, context);
+    expect(regionIds).toContain("select-item-0");
 
     component.handleInput?.("l");
     await Promise.resolve();

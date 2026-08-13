@@ -14,10 +14,12 @@ import {
   type ExtensionContext,
   getSelectListTheme,
   keyringStore,
+  legendLine,
   mountBoard,
+  Picker,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { type Component, SelectList } from "@synthryn/sypi-tui";
+import { type Component } from "@synthryn/sypi-tui";
 import { audit } from "./audit.ts";
 import {
   type Config,
@@ -82,7 +84,7 @@ import {
   BACK,
   CANCEL,
   type CommandCtx,
-  CONNECTION_BOARD_LEGEND,
+  connectionBoardLegend,
   type ConnAction,
   connectionBoardRows,
   createConnectionBoard,
@@ -99,13 +101,13 @@ import {
   keyDirLabel,
   LOCK_ALL,
   LOCK_ONE,
-  MAIN_BOARD_LEGEND,
+  mainBoardLegend,
   type MysqlAction,
   mysqlCardSpec,
   mainBoardRows,
   PROD_TABLES,
   REMOVE,
-  SCHEMA_BOARD_LEGEND,
+  schemaBoardLegend,
   SCHEMA_NONE,
   SET_PASSWORD,
   SET_SCHEMA,
@@ -119,6 +121,7 @@ export {
   BACK,
   CANCEL,
   connectionBoardRows,
+  connectionBoardLegend,
   createConnectionBoard,
   createMysqlBoard,
   createSchemaBoard,
@@ -134,9 +137,11 @@ export {
   LOCK_ALL,
   LOCK_ONE,
   mainBoardRows,
+  mainBoardLegend,
   PROD_TABLES,
   REMOVE,
   SCHEMA_NONE,
+  schemaBoardLegend,
   SET_PASSWORD,
   SET_SCHEMA,
   TABLES,
@@ -332,13 +337,41 @@ function notifyStatus(c: CommandCtx): void {
 function centeredBoard<T>(
   c: CommandCtx,
   build: (done: (result: T) => void) => Component,
-  spec: { readonly title: string; readonly legend: string },
+  spec: { readonly title: string; readonly legend: (width: number) => string },
 ): Promise<T> {
   return mountBoard<T>(c as unknown as Pick<ExtensionContext, "ui">, build, {
     height: "centered",
     title: spec.title,
-    legend: () => [spec.legend],
+    legend: (width) => [spec.legend(width)],
   });
+}
+
+const CANCEL_BOARD_BINDINGS = [
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "cancel",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [
+      ["q", 0],
+      ["\x1b", 0],
+    ],
+    keyHint: "q/esc",
+    pointers: ["outside"],
+    pointerHint: "click outside",
+    action: "cancel",
+  },
+] as const satisfies Parameters<typeof legendLine>[0];
+
+function cancelBoardLegend(width: number): string {
+  return legendLine(CANCEL_BOARD_BINDINGS, width);
 }
 
 /** Edit the SSH key directory used as a fallback for stale `ssh.keyFile`
@@ -377,15 +410,21 @@ async function cancellableFlow<T>(
     c,
     (done) => {
       closeBoard = done;
-      const list = new SelectList([{ value: "cancel", label: "cancel" }], 1, getSelectListTheme(), {
-        minPrimaryColumnWidth: 12,
-        maxPrimaryColumnWidth: 72,
+      return new Picker<"cancel">({
+        items: [{ value: "cancel", label: "cancel" }],
+        maxVisibleRows: 1,
+        theme: getSelectListTheme(),
+        layout: {
+          minPrimaryColumnWidth: 12,
+          maxPrimaryColumnWidth: 72,
+          regionIdPrefix: "select-item",
+        },
+        legend: false,
+        onSelect: (): void => done("cancel"),
+        onCancel: (): void => done("cancel"),
       });
-      list.onSelect = (): void => done("cancel");
-      list.onCancel = (): void => done("cancel");
-      return list;
     },
-    { title: label, legend: "enter/click/q/esc cancel" },
+    { title: label, legend: cancelBoardLegend },
   );
   const first = await Promise.race([
     flow.then(() => "flow" as const),
@@ -724,7 +763,7 @@ export default function sypiMysql(api: ExtensionAPI, deps: Deps = {}): void {
     const picked = await centeredBoard<string | undefined>(
       c,
       (done) => createSchemaBoard(values, getSelectListTheme(), done),
-      { title: `Default schema for ${name}`, legend: SCHEMA_BOARD_LEGEND },
+      { title: `Default schema for ${name}`, legend: schemaBoardLegend },
     );
     if (picked === undefined) {
       return c.ui.notify(`'${name}' left schema-less; you'll be asked again next time.`, "info");
@@ -968,7 +1007,7 @@ export default function sypiMysql(api: ExtensionAPI, deps: Deps = {}): void {
       const action = await centeredBoard<MysqlAction | undefined>(
         c,
         (done) => createMysqlBoard(rows, getSelectListTheme(), done),
-        { title: "MySQL connections", legend: MAIN_BOARD_LEGEND },
+        { title: "MySQL connections", legend: mainBoardLegend },
       );
       if (action === undefined || action.kind === "done") return;
       if (action.kind === "add") {
@@ -1016,7 +1055,7 @@ export default function sypiMysql(api: ExtensionAPI, deps: Deps = {}): void {
         (done) => createConnectionBoard(rows, getSelectListTheme(), done),
         {
           title: `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema ?? "(no schema)"}`,
-          legend: CONNECTION_BOARD_LEGEND,
+          legend: connectionBoardLegend,
         },
       );
       if (action === undefined || action.kind === "back") return;
