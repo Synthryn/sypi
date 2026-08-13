@@ -1007,7 +1007,7 @@ function buildParams(
   }
   const deferredToolNames = new Set(deferredTools.map((tool) => normalizeToolName(tool.name)));
   const params: MessageCreateParamsStreaming = {
-    model: model.id,
+    model: model.requestModelId ?? model.id,
     messages: convertMessages(
       transformedMessages,
       cacheControl,
@@ -1018,6 +1018,10 @@ function buildParams(
     max_tokens: options?.maxTokens ?? model.maxTokens,
     stream: true,
   };
+  if (model.speed !== undefined) {
+    // Fast Mode is beta-only and may not exist in the SDK's typed parameters.
+    Object.assign(params, { speed: model.speed });
+  }
 
   if (context.systemPrompt) {
     params.system = [

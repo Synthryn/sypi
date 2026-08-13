@@ -90,6 +90,28 @@ describe("xAI Responses provider", () => {
     expect(XAI_MODELS["grok-4.3"].api).toBe("openai-completions");
   });
 
+  it("routes the fast variant through Grok 4.6 at priority tier", async () => {
+    const model = XAI_MODELS["grok-4.6-fast"];
+    expect(model).toMatchObject({
+      requestModelId: "grok-4.6",
+      serviceTier: "priority",
+    });
+
+    const captured = await captureRequest(
+      model,
+      {
+        systemPrompt: "You are a careful coding assistant.",
+        messages: [{ role: "user", content: "hello", timestamp: 1 }],
+      },
+      { apiKey: "xai-test-token" },
+    );
+
+    expect(captured.body).toMatchObject({
+      model: "grok-4.6",
+      service_tier: "priority",
+    });
+  });
+
   it.each([
     ["grok-4.5", "medium"],
     ["grok-4.6", "xhigh"],
