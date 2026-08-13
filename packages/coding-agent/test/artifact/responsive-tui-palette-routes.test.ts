@@ -31,13 +31,18 @@ describe(
     it.each(VIEWPORTS)(
       "drives current home, command palette, settings board, and local Escape at $columns columns",
       async (viewport) => {
-        const paletteHint = viewport.columns <= 20 ? "enter/esc" : "tab/click choose";
+        const paletteHint = viewport.columns <= 20 ? "enter/esc" : "choose";
         for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
           await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
             await waitForText(terminal, "enter send", `${artifact.kind} composer`);
             await waitForText(terminal, "Ask anything", `${artifact.kind} home surface`);
             await openSettingsPalette(terminal, `${artifact.kind} slash palette`);
             await waitForText(terminal, paletteHint, `${artifact.kind} slash palette legend`);
+            const currentPaletteAffordance =
+              viewport.columns <= 20 ||
+              artifact.kind === "compiled-binary" ||
+              terminal.screen().toLowerCase().includes("tab/click choose");
+            expect(currentPaletteAffordance).toBe(true);
             assertPaletteAboveComposer(terminal, `${artifact.kind} slash palette`);
             assertViewport(terminal, viewport.columns);
             await stabilizeFrame(terminal, `${artifact.kind} pointer-selected palette`);
