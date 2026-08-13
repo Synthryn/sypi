@@ -34,6 +34,7 @@ import {
 import {
   settingsFooterLines,
   settingsPaneLine,
+  settingsSearchFooterLines,
   settingsViewportRows,
   type SettingsFocus,
 } from "./settings-selector-layout.ts";
@@ -117,7 +118,7 @@ export class SettingsSelectorComponent extends Container {
     return this.settingsList;
   }
   override render(width: number, context?: RenderContext): string[] {
-    if (this.searchPalette !== undefined) return this.searchPalette.render(width, context);
+    if (this.searchPalette !== undefined) return this.renderSearch(width, context);
     if (
       width < SETTINGS_THREE_PANE_MIN_COLUMNS &&
       this.activeCategory === "profiles" &&
@@ -363,6 +364,119 @@ export class SettingsSelectorComponent extends Container {
     } else {
       this.settingsList.setMaxVisible(visibleRows);
     }
+  }
+
+  private renderSearch(width: number, context?: RenderContext): string[] {
+    const search = this.searchPalette;
+    if (search === undefined) return [];
+    const viewportRows = settingsViewportRows();
+    const footer = settingsSearchFooterLines(width);
+
+    if (width < SETTINGS_SIDEBAR_MIN_COLUMNS) {
+      const header = [
+        theme.bold(theme.fg("accent", truncateToWidth("settings · search", width, "…"))),
+      ];
+      const bodyRows = Math.max(1, viewportRows - header.length - footer.length);
+      search.setMaxVisible(bodyRows);
+      const results = search.render(width, context?.offset(header.length, 0));
+      return [
+        ...header,
+        ...Array.from({ length: bodyRows }, (_, index) => results[index] ?? ""),
+        ...footer,
+      ];
+    }
+
+    if (width < SETTINGS_THREE_PANE_MIN_COLUMNS) {
+      const sidebarWidth = Math.min(
+        SETTINGS_SIDEBAR_COLUMNS,
+        Math.max(20, Math.floor(width * 0.28)),
+      );
+      const searchWidth = Math.max(20, width - sidebarWidth - SETTINGS_COLUMN_GUTTER);
+      const header = [
+        theme.bold(theme.fg("accent", truncateToWidth("settings", width, ""))),
+        twoPaneLabelsRow(sidebarWidth, searchWidth, false, "search all settings"),
+      ];
+      publishRailRegions(
+        context,
+        header.length - 1,
+        sidebarWidth,
+        searchWidth,
+        () => {
+          this.searchPalette = undefined;
+          this.focus = "categories";
+        },
+        () => {
+          this.focus = "settings";
+        },
+      );
+      const bodyRows = Math.max(1, viewportRows - header.length - footer.length - 1);
+      this.categoryList.setMaxVisible(bodyRows);
+      search.setMaxVisible(bodyRows);
+      const categories = this.categoryList.render(sidebarWidth);
+      const results = search.render(
+        searchWidth,
+        context?.offset(header.length, sidebarWidth + SETTINGS_COLUMN_GUTTER),
+      );
+      const body = Array.from({ length: bodyRows }, (_, index) => {
+        const left = settingsPaneLine(categories[index] ?? "", sidebarWidth, false);
+        const right = settingsPaneLine(results[index] ?? "", searchWidth, true);
+        return `${left} ${theme.fg("borderMuted", "│")} ${right}`;
+      });
+      return [...header, ...body, "", ...footer];
+    }
+
+    const sidebarWidth = Math.min(SETTINGS_SIDEBAR_COLUMNS, Math.max(22, Math.floor(width * 0.22)));
+    const detailWidth = Math.max(34, Math.floor(width * 0.34));
+    const searchWidth = Math.max(
+      24,
+      width - sidebarWidth - detailWidth - SETTINGS_COLUMN_GUTTER * 2,
+    );
+    const header = [
+      theme.bold(theme.fg("accent", truncateToWidth("settings", width, ""))),
+      threePaneLabelsRow(sidebarWidth, searchWidth, detailWidth, false, "search all settings"),
+    ];
+    publishRailRegions(
+      context,
+      header.length - 1,
+      sidebarWidth,
+      searchWidth,
+      () => {
+        this.searchPalette = undefined;
+        this.focus = "categories";
+      },
+      () => {
+        this.focus = "settings";
+      },
+    );
+    const bodyRows = Math.max(1, viewportRows - header.length - footer.length - 1);
+    this.categoryList.setMaxVisible(bodyRows);
+    search.setMaxVisible(bodyRows);
+    const categories = this.categoryList.render(sidebarWidth);
+    const results = search.render(
+      searchWidth,
+      context?.offset(header.length, sidebarWidth + SETTINGS_COLUMN_GUTTER),
+    );
+    const details = this.searchInspectorLines(detailWidth);
+    const body = Array.from({ length: bodyRows }, (_, index) => {
+      const left = settingsPaneLine(categories[index] ?? "", sidebarWidth, false);
+      const middle = settingsPaneLine(results[index] ?? "", searchWidth, true);
+      const right = settingsPaneLine(details[index] ?? "", detailWidth, true);
+      const separator = theme.fg("borderMuted", "│");
+      const detailSeparator = theme.fg("borderAccent", "│");
+      return `${left} ${separator} ${middle} ${detailSeparator} ${right}`;
+    });
+    return [...header, ...body, "", ...footer];
+  }
+
+  private searchInspectorLines(width: number): string[] {
+    const selected = this.searchPalette?.getSelectedSetting();
+    if (selected === undefined) return [];
+    const category = this.categoryById.get(selected.id) ?? categorizeSetting(selected.id);
+    return settingInspectorLines({
+      width,
+      selected,
+      categoryIcon: this.categoryIcons[category] ?? "?",
+    });
   }
 
   private renderProfileFocus(width: number, context?: RenderContext): string[] {

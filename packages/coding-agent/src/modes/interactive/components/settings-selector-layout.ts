@@ -33,8 +33,15 @@ export interface SettingsFooterOptions {
 }
 
 export function settingsFooterLines(options: SettingsFooterOptions): string[] {
-  const actions = footerActions(options);
-  const safeWidth = Math.max(1, Math.floor(options.width));
+  return footerLines(options.width, footerActions(options));
+}
+
+export function settingsSearchFooterLines(width: number): string[] {
+  return footerLines(width, ["↑↓ move", "enter/click jump", "type to search", "esc close"]);
+}
+
+function footerLines(width: number, actions: readonly string[]): string[] {
+  const safeWidth = Math.max(1, Math.floor(width));
   const lines: string[] = [];
   for (const action of actions) {
     const shown = truncateToWidth(action, safeWidth, "…");

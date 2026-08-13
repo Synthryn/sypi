@@ -8,7 +8,6 @@ import {
   type TuiInputEvent,
   type TuiInputLayer,
   truncateToWidth,
-  visibleWidth,
 } from "@synthryn/sypi-tui";
 import { getSelectListTheme, theme } from "../theme/theme.ts";
 import { formatSettingValue } from "./settings-selector-presentation.ts";
@@ -25,7 +24,7 @@ export interface SettingsSearchOptions {
   readonly onClose: () => void;
 }
 
-/** Full-catalog settings jump palette. It only navigates; Enter never changes a value. */
+/** In-board full-catalog search. It only navigates; Enter never changes a value. */
 export class SettingsSearchComponent {
   readonly inputLayer: TuiInputLayer = {
     pointerPolicy: "full",
@@ -36,7 +35,7 @@ export class SettingsSearchComponent {
   private readonly entries: readonly SearchEntry[];
   private results: readonly SearchEntry[];
   private list: SelectList;
-  private maxVisible = 12;
+  private maxRows = 12;
 
   constructor(options: SettingsSearchOptions) {
     this.options = options;
@@ -56,8 +55,7 @@ export class SettingsSearchComponent {
   }
 
   setMaxVisible(rows: number): void {
-    this.maxVisible = Number.isFinite(rows) ? Math.max(3, Math.floor(rows)) : 12;
-    this.list.setMaxVisible(this.maxVisible);
+    this.maxRows = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : 12;
   }
 
   invalidate(): void {
@@ -66,48 +64,42 @@ export class SettingsSearchComponent {
 
   render(width: number, context?: RenderContext): string[] {
     const safeWidth = Math.max(1, Math.floor(width));
-    const viewportRows = settingsViewportRows();
-    this.setMaxVisible(Math.min(12, Math.max(3, viewportRows - 9)));
-    const panelWidth = Math.min(safeWidth, 100);
-    const innerWidth = Math.max(1, panelWidth - 4);
-    const left = Math.max(0, Math.floor((safeWidth - panelWidth) / 2));
-    const border = theme.fg("borderAccent", `╭${"─".repeat(innerWidth + 2)}╮`);
-    const bottom = theme.fg("borderAccent", `╰${"─".repeat(innerWidth + 2)}╯`);
-    const lines: string[] = [
-      border,
-      this.frameText(theme.bold(theme.fg("accent", "search all settings")), innerWidth, left),
-      this.frameText(
-        theme.fg("muted", "type a setting, group, or category · enter jump · esc close"),
-        innerWidth,
-        left,
-      ),
-      this.frameText(this.input.render(innerWidth)[0] ?? "> ", innerWidth, left),
-      theme.fg("borderMuted", `${" ".repeat(left)}│${"─".repeat(innerWidth + 2)}│`),
-    ];
-    const listStart = lines.length;
-    const previewListLines = this.results.length > 0 ? this.list.render(innerWidth) : [];
-    const totalLines = listStart + previewListLines.length + (this.results.length === 0 ? 4 : 3);
-    const top = Math.max(0, Math.floor((viewportRows - totalLines) / 2));
-    const listLines =
-      this.results.length > 0
-        ? this.list.render(innerWidth, context?.offset(top + listStart, left + 2))
-        : [];
-    for (const line of listLines) lines.push(this.frameText(line, innerWidth, left));
-    if (this.results.length === 0) {
-      lines.push(this.frameText(theme.fg("muted", "no matching settings"), innerWidth, left));
+    const rowBudget = this.maxRows;
+    const input = this.input.render(safeWidth)[0] ?? "> ";
+    const lines: string[] = [];
+    if (rowBudget >= 6) {
+      lines.push(
+        theme.fg("muted", truncateToWidth("type a setting, category, or keyword", safeWidth, "…")),
+      );
     }
-    lines.push(
-      theme.fg("borderMuted", `${" ".repeat(left)}│${"─".repeat(innerWidth + 2)}│`),
-      this.frameText(theme.fg("dim", "↑↓ move  enter jump  esc close"), innerWidth, left),
-      bottom,
-    );
+    lines.push(theme.fg("text", truncateToWidth(input, safeWidth, "")));
+    if (rowBudget >= 3) lines.push(theme.fg("borderAccent", "─".repeat(safeWidth)));
+    if (rowBudget >= 5) {
+      const query = this.input.getValue();
+      const summary =
+        query === ""
+          ? `${this.results.length} settings`
+          : `${this.results.length} match${this.results.length === 1 ? "" : "es"} for "${query}"`;
+      lines.push(theme.fg("dim", truncateToWidth(summary, safeWidth, "…")));
+    }
 
-    const bottomRows = Math.max(0, viewportRows - top - lines.length);
-    return [
-      ...Array.from({ length: top }, () => ""),
-      ...lines,
-      ...Array.from({ length: bottomRows }, () => ""),
-    ];
+    const resultRows = Math.max(0, rowBudget - lines.length);
+    if (resultRows === 0) return lines.slice(0, rowBudget);
+    if (this.results.length === 0) {
+      return [
+        ...lines,
+        theme.fg(
+          "muted",
+          truncateToWidth(`no settings match "${this.input.getValue()}"`, safeWidth, "…"),
+        ),
+        theme.fg("dim", truncateToWidth("backspace edit · esc close", safeWidth, "…")),
+      ].slice(0, rowBudget);
+    }
+
+    const scrollRows = this.results.length > resultRows && resultRows > 1 ? 1 : 0;
+    this.list.setMaxVisible(Math.max(1, resultRows - scrollRows));
+    const listLines = this.list.render(safeWidth, context?.offset(lines.length, 0));
+    return [...lines, ...listLines.slice(0, resultRows)];
   }
 
   handleInput(data: string): void {
@@ -134,9 +126,13 @@ export class SettingsSearchComponent {
           entry.item.description === undefined ? "" : ` · ${entry.item.description}`
         }`,
       })),
-      this.maxVisible,
+      this.maxRows,
       getSelectListTheme(),
-      { minPrimaryColumnWidth: 18, maxPrimaryColumnWidth: 34 },
+      {
+        minPrimaryColumnWidth: 18,
+        maxPrimaryColumnWidth: 34,
+        regionIdPrefix: "settings-search-result",
+      },
     );
     list.onSelect = (item) => this.options.onSelect(item.value);
     list.onCancel = this.options.onClose;
@@ -153,16 +149,9 @@ export class SettingsSearchComponent {
     this.list = this.makeList();
   }
 
-  private frameText(text: string, innerWidth: number, left: number): string {
-    const clipped = truncateToWidth(text, innerWidth, "…");
-    const padded = `${clipped}${" ".repeat(Math.max(0, innerWidth - visibleWidth(clipped)))}`;
-    return `${" ".repeat(left)}${theme.fg("borderMuted", "│")} ${padded} ${theme.fg("borderMuted", "│")}`;
+  getSelectedSetting(): SettingItem | undefined {
+    const selected = this.list.getSelectedItem();
+    if (selected === null) return undefined;
+    return this.results.find((entry) => entry.item.id === selected.value)?.item;
   }
-}
-
-function settingsViewportRows(): number {
-  const rows = process.stdout.rows;
-  if (typeof rows === "number" && Number.isFinite(rows) && rows > 0)
-    return Math.max(12, Math.floor(rows));
-  return 40;
 }

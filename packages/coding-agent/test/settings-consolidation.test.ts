@@ -149,10 +149,10 @@ function modelConfig(): Pick<SettingsConfig, "models"> {
 describe("Settings consolidation", () => {
   beforeEach(() => initTheme("dark"));
 
-  it("opens the slash palette and jumps to a setting across categories", () => {
+  it("opens inline slash search and jumps to a setting across categories", () => {
     const selector = new SettingsSelectorComponent(config(), callbacks());
     selector.handleInput("/");
-    expect(selector.render(80).join("\n")).toContain("search all settings");
+    expect(selector.render(80).join("\n")).toContain("settings · search");
     for (const character of "http idle") selector.handleInput(character);
     expect(selector.render(80).join("\n")).toContain("HTTP idle timeout");
     selector.handleInput("\r");
@@ -160,6 +160,54 @@ describe("Settings consolidation", () => {
     expect(jumped).toContain("integrations");
     expect(jumped).toContain("HTTP idle timeout");
     expect(jumped).toContain("network & transport");
+  });
+
+  it.each(widths)("keeps search aligned inside the settings board at %i columns", (width) => {
+    const selector = new SettingsSelectorComponent(config(), callbacks());
+    const regions: RenderedRegion[] = [];
+    selector.handleInput("/");
+    const lines = selector.render(width, context(regions));
+    const text = lines.join("\n");
+
+    expect(lines).toHaveLength(40);
+    expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+    expect(text).toContain(width < 88 ? "settings · search" : "search all settings");
+    expect(text).toContain("type a setting");
+    expect(text).toContain("enter/click jump");
+    expect(text).not.toContain("╭");
+    expect(regions.some((region) => region.id === "settings-search-result-0")).toBe(true);
+    expect(regions.some((region) => region.id === "settings-nav-categories")).toBe(width >= 88);
+    expect((lines[1] ?? "").includes("details")).toBe(width >= 120);
+  });
+
+  it("gives pointer activation the same cross-category search jump", () => {
+    const selector = new SettingsSelectorComponent(config(), callbacks());
+    selector.handleInput("/");
+    for (const character of "http idle") selector.handleInput(character);
+    const regions: RenderedRegion[] = [];
+    selector.render(160, context(regions));
+    regions
+      .find((region) => region.id === "settings-search-result-0")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    const jumped = selector.render(160).join("\n");
+    expect(jumped).toContain("integrations");
+    expect(jumped).toContain("HTTP idle timeout");
+    expect(jumped).not.toContain("search all settings");
+  });
+
+  it("shows a useful empty search state and restores the board on escape", () => {
+    const selector = new SettingsSelectorComponent(config(), callbacks());
+    selector.handleInput("/");
+    for (const character of "zzzzqqqqxxxx") selector.handleInput(character);
+    const empty = selector.render(80).join("\n");
+    expect(empty).toContain('no settings match "zzzzqqqqxxxx"');
+    expect(empty).toContain("backspace edit · esc close");
+
+    selector.handleInput("\u001b");
+    const restored = selector.render(80).join("\n");
+    expect(restored).toContain("settings · categories");
+    expect(restored).not.toContain("settings · search");
   });
 
   it("surfaces previously hand-edit-only settings rows in their categories", () => {
