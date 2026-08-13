@@ -2,10 +2,11 @@ import type { Component, RenderContext, SizeValue } from "@synthryn/sypi-tui";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import { card } from "./card.ts";
 import type { LineBuilder } from "./component.ts";
+import { modalOverlayMaxHeight, modalOverlayWidth, type ModalSize } from "./overlay.ts";
 import { bindTheme, span } from "./span.ts";
 import { clampLines } from "./width.ts";
 
-export type ModalSize = "normal" | "large" | "fullscreen";
+export type { ModalSize };
 
 export interface ModalViewport {
   readonly columns?: number;
@@ -30,30 +31,6 @@ export interface ModalComponent extends Component {
   renderViewport(width: number, rows: number, context?: RenderContext): string[];
 }
 
-interface ModalFootprint {
-  readonly fraction: number;
-  readonly percentage: SizeValue;
-  readonly minimum: number;
-  readonly cap: number;
-  readonly maxHeight: SizeValue;
-}
-
-const NORMAL: ModalFootprint = {
-  fraction: 0.7,
-  percentage: "70%",
-  minimum: 40,
-  cap: 90,
-  maxHeight: "80%",
-};
-const LARGE: ModalFootprint = {
-  fraction: 0.9,
-  percentage: "90%",
-  minimum: 60,
-  cap: 120,
-  maxHeight: "90%",
-};
-const NARROW_COLUMNS = 60;
-const SHORT_ROWS = 20;
 const FRAME_COLUMNS = 4;
 const BODY_PADDING = 2;
 const FRAME_ROWS = 4;
@@ -74,32 +51,12 @@ export function resolveModalGeometry(
 ): ModalGeometry {
   const columns = viewportDimension(viewport.columns);
   const rows = viewportDimension(viewport.rows);
-  if (size === "fullscreen") {
-    return {
-      width: columns ?? "100%",
-      maxHeight: "100%",
-      fullscreen: true,
-    };
-  }
-
-  const footprint = size === "large" ? LARGE : NORMAL;
-  const narrow = columns !== undefined && columns < NARROW_COLUMNS;
-  const width =
-    columns === undefined
-      ? footprint.percentage
-      : narrow
-        ? columns
-        : Math.min(
-            columns,
-            Math.max(
-              footprint.minimum,
-              Math.min(footprint.cap, Math.floor(columns * footprint.fraction)),
-            ),
-          );
+  const width = modalOverlayWidth(size, columns);
   return {
     width,
-    ...(columns === undefined && size === "large" ? { minWidth: LARGE.minimum } : {}),
-    maxHeight: rows !== undefined && rows < SHORT_ROWS ? "100%" : footprint.maxHeight,
+    ...(columns === undefined && size === "large" ? { minWidth: 60 } : {}),
+    maxHeight: modalOverlayMaxHeight(size, rows),
+    ...(size === "fullscreen" ? { fullscreen: true } : {}),
   };
 }
 

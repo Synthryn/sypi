@@ -13,6 +13,51 @@ export {
 } from "./activity.ts";
 export { card, type CardOptions } from "./card.ts";
 export {
+  modalComponent,
+  resolveModalGeometry,
+  type ModalComponent,
+  type ModalComponentOptions,
+  type ModalGeometry,
+  type ModalViewport,
+} from "./modal.ts";
+export {
+  panel,
+  panelComponent,
+  type PanelComponentOptions,
+  type PanelContent,
+  type PanelLegend,
+  type PanelOptions,
+} from "./panel.ts";
+export {
+  composeComponent,
+  type ComponentComposition,
+  type ComponentOwnership,
+  type ComponentRenderer,
+} from "./interaction.ts";
+export {
+  Picker,
+  type PickerItem,
+  type PickerOptions,
+  type PickerSelection,
+  type PickerTheme,
+} from "./picker.ts";
+export {
+  boundedBodyRows,
+  COMPACT_BODY_ROW_BOUNDS,
+  contentRows,
+  contentWidth,
+  MIN_SAFE_COLUMNS,
+  NARROW_BREAKPOINT_COLUMNS,
+  normalizeTerminalDimensions,
+  responsiveViewportMode,
+  type BodyRowBounds,
+  type ResponsiveViewportMode,
+  type TerminalDimensionDefaults,
+  type TerminalDimensions,
+  type TerminalDimensionsInput,
+  type ViewportExtent,
+} from "./viewport.ts";
+export {
   DEFAULT_DENSITY,
   densityLevel,
   densityMetrics,

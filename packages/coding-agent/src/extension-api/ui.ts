@@ -82,6 +82,64 @@ export {
   modalOverlayWidth,
   modalOverlayMaxHeight,
 } from "../core/tui/overlay.ts";
+/** Compose a focused component with shared modal chrome and geometry. */
+export { modalComponent, resolveModalGeometry } from "../core/tui/modal.ts";
+/** Modal component contracts for custom framed surfaces. */
+export type {
+  ModalComponent,
+  ModalComponentOptions,
+  ModalGeometry,
+  ModalViewport,
+} from "../core/tui/modal.ts";
+
+// ── reusable component surfaces ──
+
+/** Build a rounded semantic panel with width-safe content and legend chrome. */
+export { panel, panelComponent } from "../core/tui/panel.ts";
+/** Panel content, legend, and managed-component contracts. */
+export type {
+  PanelComponentOptions,
+  PanelContent,
+  PanelLegend,
+  PanelOptions,
+} from "../core/tui/panel.ts";
+/** Compose rendering while retaining the child's input and lifecycle contract. */
+export { composeComponent } from "../core/tui/interaction.ts";
+/** Component composition and ownership contracts. */
+export type {
+  ComponentComposition,
+  ComponentOwnership,
+  ComponentRenderer,
+} from "../core/tui/interaction.ts";
+/** Typed picker built on the shared SelectList navigation component. */
+export { Picker } from "../core/tui/picker.ts";
+/** Picker item, selection, theme, and configuration contracts. */
+export type {
+  PickerItem,
+  PickerOptions,
+  PickerSelection,
+  PickerTheme,
+} from "../core/tui/picker.ts";
+/** Responsive dimensions and body-budget helpers for custom surfaces. */
+export {
+  boundedBodyRows,
+  COMPACT_BODY_ROW_BOUNDS,
+  contentRows,
+  contentWidth,
+  MIN_SAFE_COLUMNS,
+  NARROW_BREAKPOINT_COLUMNS,
+  normalizeTerminalDimensions,
+  responsiveViewportMode,
+} from "../core/tui/viewport.ts";
+/** Responsive viewport contracts. */
+export type {
+  BodyRowBounds,
+  ResponsiveViewportMode,
+  TerminalDimensionDefaults,
+  TerminalDimensions,
+  TerminalDimensionsInput,
+  ViewportExtent,
+} from "../core/tui/viewport.ts";
 
 // ── segments, spans, and layout ──
 
