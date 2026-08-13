@@ -426,13 +426,12 @@ export async function waitForPaletteClosed(
 }
 
 export async function openSettingsPalette(terminal: TerminalSession, label: string): Promise<void> {
-  // Typing into an already-open palette doubles the slash draft, and the
-  // filter then matches nothing ("/settings" + "settings" =
-  // "/settingssettings"), so wait for the palette to be provably gone before
-  // typing. Escape closes a palette over the draft that opened it, so the
-  // composer a previous open left behind still holds "/settings"; ctrl+u
-  // clears the line so this open starts from an empty composer.
-  await waitForPaletteClosed(terminal, `${label} composer ready`);
+  const hasSelectedSettings = (): boolean => terminal.screen().toLowerCase().includes("→ settings");
+  if (hasSelectedSettings()) {
+    await stabilizeFrame(terminal, label);
+    if (hasSelectedSettings()) return;
+  }
+
   // A surface teardown right after the palette closes can drop keystrokes:
   // a dropped ctrl+u doubles the draft and empties the filter, and a dropped
   // retype leaves the composer without a palette. Settle the frame first,
@@ -449,7 +448,7 @@ export async function openSettingsPalette(terminal: TerminalSession, label: stri
         message: label,
       });
       await stabilizeFrame(terminal, label);
-      if (terminal.screen().toLowerCase().includes("→ settings")) return;
+      if (hasSelectedSettings()) return;
     } catch (error) {
       if (attempt === 1) throw error;
     }

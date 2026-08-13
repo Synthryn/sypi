@@ -46,7 +46,13 @@ describe(
 
           await clickUntil(
             terminal,
-            () => selectedCommandCell(terminal, "settings"),
+            async () => {
+              await openSettingsPalette(
+                terminal,
+                `${artifact.kind} pointer fallback palette retry`,
+              );
+              return selectedCommandCell(terminal, "settings");
+            },
             "profiles",
             `${artifact.kind} pointer fallback settings board`,
           );
@@ -77,7 +83,10 @@ describe(
           await stabilizeFrame(terminal, `${artifact.kind} picker palette`);
           await clickUntil(
             terminal,
-            () => selectedCommandCell(terminal, "settings"),
+            async () => {
+              await openSettingsPalette(terminal, `${artifact.kind} picker palette retry`);
+              return selectedCommandCell(terminal, "settings");
+            },
             "profiles",
             `${artifact.kind} picker open`,
           );
