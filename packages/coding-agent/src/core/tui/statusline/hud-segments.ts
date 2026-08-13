@@ -32,9 +32,6 @@ import {
   type UsageWindowCell,
 } from "./usage.ts";
 
-/** fa-lock - the plan-mode read-only gate (NF-patched terminal). */
-const PLAN_LOCK = "\u{f023}";
-
 /** tempo segment: `ttft 420ms | gen 78/s` (either half `—` when unavailable). */
 export function tempoSpans(tempo: HudTempo): Span[] {
   const spans: Span[] = [
@@ -355,25 +352,21 @@ export function buildSoft(
         ? [
             {
               color: "warning",
-              text: ` ${PLAN_LOCK} plan`,
+              text: `${ICONS.modePlan} plan`,
               bg: "toolPendingBg",
               action: "plan",
             },
-            { ...SEP, bg: "toolPendingBg" },
-            { color: "text", text: "read-only", bg: "toolPendingBg", action: "plan" },
           ]
         : state.sessionMode === "auto"
           ? [
-              { color: "warning", text: " auto", bg: "toolPendingBg", action: "plan" },
-              { ...SEP, bg: "toolPendingBg" },
-              { color: "text", text: "no prompts", bg: "toolPendingBg", action: "plan" },
+              {
+                color: "accent",
+                text: `${ICONS.modeAuto} auto`,
+                bg: "toolPendingBg",
+                action: "plan",
+              },
             ]
-          : [
-              { color: "muted", text: "mode ", action: "plan" },
-              { color: "text", text: "normal", action: "plan" },
-              { ...SEP },
-              { color: "muted", text: "asks", action: "plan" },
-            ];
+          : [{ color: "muted", text: `${ICONS.modeNormal} normal`, action: "plan" }];
     soft["plan"] = [
       {
         spans: modeSpans,

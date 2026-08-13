@@ -226,7 +226,7 @@ describe("package composer", () => {
 
     const top = stripSgr(composer.render(80)[0] ?? "");
     expect(top).toContain(" ship the release");
-    expect(top.indexOf(" ship the release")).toBeGreaterThan(top.indexOf("message"));
+    expect(top.indexOf(" ship the release")).toBeGreaterThan(top.indexOf("prompt"));
     expect(top.endsWith("╮")).toBe(true);
     expect(visibleWidth(top)).toBe(80);
   });

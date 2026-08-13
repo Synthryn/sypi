@@ -46,6 +46,9 @@ export const ICONS = {
   elapsed: "◷",
   reset: "",
   effort: "",
+  modeNormal: "\u{f4ad}", // fa-comment-alt - normal message mode
+  modePlan: "\u{f023}", // fa-lock - plan mode
+  modeAuto: "\u{f135}", // fa-rocket - automatic mode
   warning: "",
   debug: "\u{f188}", // fa bug - debug probes
   context: "◔",

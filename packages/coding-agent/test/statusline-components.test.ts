@@ -187,13 +187,14 @@ describe("package-owned statusline components", () => {
         line.map((span) => span.text).join(""),
       );
       const text = lines.join("\n");
-      expect(text).toContain("auto | no prompts");
+      expect(text).toContain(`${ICONS.modeAuto} auto`);
+      expect(text).not.toContain("no prompts");
       expect(text).toContain(`${ICONS.elapsed} 1m`);
       expect(text).toContain(`${ICONS.directory} ~/work/sypi`);
       expect(text).not.toContain("·");
       expect(text).not.toContain("▏");
       expect(lines.every((line) => visibleWidth(line) <= columns)).toBe(true);
-      expect(columns < 100 || lines[0]?.includes("auto | no prompts")).toBe(true);
+      expect(columns < 100 || lines[0]?.includes(`${ICONS.modeAuto} auto`)).toBe(true);
       expect(columns < 120 || lines[0]?.includes(`${ICONS.directory} ~/work/sypi`)).toBe(true);
     }
   });
@@ -250,9 +251,10 @@ describe("package-owned statusline components", () => {
     expect(separators.length).toBeGreaterThan(0);
     expect(separators.every((span) => span.color === "borderMuted")).toBe(true);
     expect(spans.some((span) => span.text === " | " && span.color === "borderMuted")).toBe(true);
-    expect(spans.find((span) => span.text === "mode ")?.color).toBe("muted");
-    expect(spans.find((span) => span.text === "normal")?.color).toBe("text");
-    expect(spans.find((span) => span.text === "asks")?.color).toBe("muted");
+    expect(spans.find((span) => span.text === `${ICONS.modeNormal} normal`)?.color).toBe("muted");
+    expect(spans.some((span) => span.text.includes("asks"))).toBe(false);
+    expect(spans.some((span) => span.text.includes("no prompts"))).toBe(false);
+    expect(spans.some((span) => span.text.includes("read-only"))).toBe(false);
   });
 
   it("keeps persistent statuses out of the HUD footer", () => {
@@ -501,9 +503,12 @@ describe("package-owned statusline components", () => {
         .flat()
         .map((span) => span.text)
         .join("");
-    expect(soft({ ...base, sessionMode: "normal" })).toContain("normal | asks");
-    expect(soft({ ...base, sessionMode: "plan" })).toContain("plan | read-only");
-    expect(soft({ ...base, sessionMode: "auto" })).toContain("auto | no prompts");
+    expect(soft({ ...base, sessionMode: "normal" })).toContain(`${ICONS.modeNormal} normal`);
+    expect(soft({ ...base, sessionMode: "plan" })).toContain(`${ICONS.modePlan} plan`);
+    expect(soft({ ...base, sessionMode: "auto" })).toContain(`${ICONS.modeAuto} auto`);
+    expect(soft({ ...base, sessionMode: "normal" })).not.toContain("asks");
+    expect(soft({ ...base, sessionMode: "plan" })).not.toContain("read-only");
+    expect(soft({ ...base, sessionMode: "auto" })).not.toContain("no prompts");
   });
 
   it("renders profile-ordered segments and hides unlisted ones", () => {

@@ -163,7 +163,7 @@ export class ComposerEditor extends CustomEditor {
           ? " auto"
           : this.queueActive
             ? " follow-up"
-            : " message";
+            : " prompt";
     const goal =
       this.goal === undefined ? "" : theme.fg("borderAccent", `${GOAL_ICON} ${this.goal}`);
     return this.edge(this.composerTheme.label(label), width, TL, TR, goal);
