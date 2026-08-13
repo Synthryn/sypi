@@ -654,11 +654,12 @@ describe("OpenAI Codex OAuth", () => {
     });
 
     expect(refreshInit?.method).toBe("POST");
-    expect(refreshInit?.headers).toMatchObject({ "Content-Type": "application/json" });
-    expect(JSON.parse(getBodyText(refreshInit?.body))).toEqual({
-      grant_type: "refresh_token",
-      refresh_token: "preserved-refresh-token",
-      client_id: "app_EMoamEEZ73f0CkXaXp7hrann",
+    expect(refreshInit?.headers).toMatchObject({
+      "Content-Type": "application/x-www-form-urlencoded",
     });
+    const refreshParams = new URLSearchParams(getBodyText(refreshInit?.body));
+    expect(refreshParams.get("grant_type")).toBe("refresh_token");
+    expect(refreshParams.get("refresh_token")).toBe("preserved-refresh-token");
+    expect(refreshParams.get("client_id")).toBe("app_EMoamEEZ73f0CkXaXp7hrann");
   });
 });

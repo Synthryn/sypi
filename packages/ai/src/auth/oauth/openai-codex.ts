@@ -224,8 +224,8 @@ async function refreshAccessToken(
   try {
     response = await fetchWithLoginCancellation(TOKEN_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
         grant_type: "refresh_token",
         refresh_token: credential.refresh,
         client_id: CLIENT_ID,
