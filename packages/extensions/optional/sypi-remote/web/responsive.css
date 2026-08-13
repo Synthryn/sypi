@@ -69,10 +69,6 @@ body {
   margin-bottom: max(8px, env(safe-area-inset-bottom));
 }
 
-.git-commits summary {
-  min-height: 44px;
-}
-
 .composer-images {
   overscroll-behavior-x: contain;
   scrollbar-gutter: stable;
@@ -93,6 +89,11 @@ body {
   .app-shell.workspace-sidebar-collapsed.right-sidebar-visible,
   .app-shell.workspace-sidebar-collapsed.right-sidebar-collapsed {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar,
+  .right-sidebar {
+    display: none;
   }
 
   .conversation {
