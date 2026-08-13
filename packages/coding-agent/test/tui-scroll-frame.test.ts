@@ -10,6 +10,8 @@ import {
 } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import { ScrollFrame } from "../src/core/tui/scroll-frame.ts";
+import { TUI } from "../../tui/src/tui.ts";
+import { RecordingTerminal } from "../../tui/test/recording-terminal.ts";
 
 type PublishedRegion = RenderedRegion & { readonly column: number; readonly row: number };
 
@@ -32,6 +34,32 @@ function pointer(kind: "activate" | "scroll", row: number, delta: -1 | 1 = 1): P
 }
 
 describe("ScrollFrame", () => {
+  it("routes scrollbar clicks and drags through click-level pointer ownership", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const frame = new ScrollFrame({
+      columns: 20,
+      rows: 4,
+      id: "history",
+      lines: Array.from({ length: 12 }, (_, index) => `row ${index}`),
+    });
+    tui.addChild(frame);
+    tui.setFocus(frame);
+    tui.start();
+    await tui.waitForRenderForTest();
+
+    terminal.sendInput("\x1b[<65;1;4M");
+    expect(frame.scrollOffset).toBe(1);
+    frame.setScrollOffset(0);
+    terminal.sendInput("\x1b[<0;20;8M");
+    expect(frame.scrollOffset).toBeGreaterThan(0);
+    terminal.sendInput("\x1b[<32;20;1M");
+    terminal.sendInput("\x1b[<0;20;1m");
+    expect(frame.scrollOffset).toBe(0);
+
+    tui.stop();
+  });
+
   it("owns standard keyboard navigation and clamps every boundary", () => {
     const frame = new ScrollFrame({
       columns: 20,

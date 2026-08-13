@@ -448,7 +448,7 @@ export class ScrollFrame implements Component {
       row: 0,
       width: 1,
       height: layout.viewportRows,
-      wheelOnly: true,
+      clickOnly: true,
       supportsDrag: true,
       handlePointer: (intent): void => {
         if (intent.kind === "scroll") {
