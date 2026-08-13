@@ -27,25 +27,17 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  AsyncSearchablePicker,
   extensionStateDir,
   getSelectListTheme,
   legendLine,
   mountBoard,
-  SearchablePicker,
   type ExtensionAPI,
   type ExtensionCommandContext,
+  type AsyncSearchablePickerLoadContext,
+  type PickerItem,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import {
-  type CancelClaim,
-  type Component,
-  type PointerPolicy,
-  type RenderContext,
-  type SelectItem,
-  type SelectListLayoutOptions,
-  type SelectListTheme,
-  type TuiInputLayer,
-  getKeybindings,
-} from "@synthryn/sypi-tui";
+import { type SelectListLayoutOptions } from "@synthryn/sypi-tui";
 
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -212,116 +204,25 @@ export function openrouterModels(registry: AvailableModels): string[] {
     .map((model) => model.id);
 }
 
-/**
- * Searchable picker adapter mirroring native `/model` cancellation.
- * Esc clears a non-empty filter before a second Esc closes the board.
- */
-export class FilterableList implements Component {
-  readonly inputLayer: TuiInputLayer;
-
-  private readonly picker: SearchablePicker<string>;
-  private readonly requestRender: () => void;
-
-  constructor(
-    items: readonly SelectItem[],
-    activeIndex: number,
-    listTheme: SelectListTheme,
-    requestRender: () => void,
-    done: (value: string | undefined) => void,
-  ) {
-    this.requestRender = requestRender;
-    this.picker = new SearchablePicker<string>({
-      items: items.map((item) => ({
-        value: item.value,
-        label: item.label,
-        ...(item.description === undefined ? {} : { description: item.description }),
-        ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
-      })),
-      selectedIndex: activeIndex,
-      theme: listTheme,
-      layout: PICKER_LAYOUT,
-      maxVisibleRows: PICKER_MAX_VISIBLE,
-      legend: false,
-      noMatches: "no matching options",
-      onSelect: ({ value }): void => done(value),
-      onCancel: (): void => done(undefined),
-    });
-    this.inputLayer = {
-      pointerPolicy: this.picker.inputLayer.pointerPolicy,
-      handleInput: (event): void => {
-        if (event.type === "pointer") {
-          this.picker.inputLayer.handleInput(event);
-          return;
-        }
-        this.handleInput(event.data);
-      },
-    };
-  }
-
-  get cancelClaim(): CancelClaim {
-    return this.picker.cancelClaim;
-  }
-
-  get pointerPolicy(): PointerPolicy {
-    return this.picker.pointerPolicy;
-  }
-
-  /** Current filter text retained as a direct regression seam. */
-  getFilter(): string {
-    return this.picker.getQuery();
-  }
-
-  getSelectedValue(): string | undefined {
-    return this.picker.getSelection()?.value;
-  }
-
-  render(width: number, context?: RenderContext): string[] {
-    return this.picker.render(width, context);
-  }
-
-  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
-    return this.picker.renderViewport(width, rows, context);
-  }
-
-  invalidate(): void {
-    this.picker.invalidate();
-  }
-
-  dispose(): void {
-    this.picker.dispose();
-  }
-
-  handleInput(data: string): void {
-    const kb = getKeybindings();
-    if (kb.matches(data, "tui.select.cancel")) {
-      if (this.getFilter() !== "") {
-        this.picker.setQuery("");
-        this.requestRender();
-        return;
-      }
-      this.picker.handleInput(data);
-      return;
-    }
-    const previous = this.getFilter();
-    this.picker.handleInput(data);
-    if (this.getFilter() !== previous) this.requestRender();
-  }
-}
-
-/** A one-shot shared searchable picker; `done(undefined)` on Esc after clearing any filter. */
-function createPicker(
-  items: SelectItem[],
-  activeIndex: number,
-  listTheme: SelectListTheme,
-  requestRender: () => void,
-  done: (value: string | undefined) => void,
-): FilterableList {
-  return new FilterableList(items, activeIndex, listTheme, requestRender, done);
-}
-
 const CLEAR_PIN = "\u0000clear"; // sentinel value for the "automatic" row
 const REFRESH_PROVIDERS = "\u0000refresh";
 const EMPTY_MODELS = "\u0000empty";
+
+type PickerOption = PickerItem<string>;
+
+interface PickerOptions {
+  readonly items: readonly PickerOption[];
+  readonly dialogItems?: readonly PickerOption[];
+  readonly selectedIndex?: number;
+  readonly selectedValue?: string;
+  readonly title: string;
+  readonly emptyState?: string;
+  readonly loadingLabel?: string;
+  readonly loadItems?: (
+    context: AsyncSearchablePickerLoadContext,
+  ) => Promise<readonly PickerOption[]>;
+  readonly onSelect?: (value: string, picker: AsyncSearchablePicker<string>) => boolean;
+}
 
 /** Bindings for both picker steps; the frame derives a responsive legend from them. */
 const PICKER_BINDINGS = [
@@ -368,26 +269,66 @@ const PICKER_BINDINGS = [
 
 async function pick(
   ctx: ExtensionCommandContext,
-  items: SelectItem[],
-  activeIndex: number,
-  title: string,
+  options: PickerOptions,
 ): Promise<string | undefined> {
+  const dialogItems = options.dialogItems ?? options.items;
   const dialog = async (): Promise<string | undefined> => {
     const label = await ctx.ui.select(
-      title,
-      items.map((item) => item.label),
+      options.title,
+      dialogItems.map((item) => item.label),
     );
-    return items.find((item) => item.label === label)?.value;
+    return dialogItems.find((item) => item.label === label)?.value;
   };
   if (typeof ctx.ui.runBoard !== "function") return dialog();
+
+  let activePicker: AsyncSearchablePicker<string> | undefined;
   return mountBoard<string | undefined>(
     ctx,
-    (done, host) =>
-      createPicker(items, activeIndex, getSelectListTheme(), host.requestRender, done),
+    (done, host) => {
+      const selection =
+        options.selectedValue === undefined
+          ? { selectedIndex: options.selectedIndex ?? 0 }
+          : { selectedValue: options.selectedValue };
+      activePicker = new AsyncSearchablePicker<string>({
+        ...selection,
+        items: options.items,
+        theme: getSelectListTheme(),
+        layout: PICKER_LAYOUT,
+        maxVisibleRows: PICKER_MAX_VISIBLE,
+        legend: false,
+        noMatches: "no matching options",
+        ...(options.emptyState === undefined ? {} : { emptyState: options.emptyState }),
+        ...(options.loadingLabel === undefined ? {} : { loadingLabel: options.loadingLabel }),
+        ...(options.loadItems === undefined
+          ? { loadItems: async (): Promise<readonly PickerOption[]> => options.items }
+          : { loadItems: options.loadItems }),
+        autoLoad: false,
+        requestRender: host.requestRender,
+        onSelect: ({ value }): void => {
+          const picker = activePicker;
+          if (picker !== undefined && options.onSelect?.(value, picker) === true) return;
+          done(value);
+        },
+        onCancel: (): void => {
+          const picker = activePicker;
+          if (picker !== undefined && picker.getQuery() !== "") {
+            picker.setQuery("");
+            return;
+          }
+          done(undefined);
+        },
+      });
+      return activePicker;
+    },
     {
       height: "centered",
-      title,
-      legend: (width) => [legendLine(PICKER_BINDINGS, width)],
+      title: options.title,
+      legend: (width) => {
+        const status = activePicker?.currentState.status;
+        if (status === "loading") return ["esc cancel"];
+        if (status === "error") return [width >= 20 ? "r retry · esc cancel" : "r retry · esc"];
+        return [legendLine(PICKER_BINDINGS, width)];
+      },
       cancelValue: (): undefined => undefined,
       dialog,
       headless: (): undefined => undefined,
@@ -401,7 +342,15 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
   };
   const models = openrouterModels(ctx.modelRegistry);
   const pins = loadPins(ctx.readScopedSettings("openrouter"), warn);
-  const modelItems: SelectItem[] =
+  const modelItems: PickerOption[] = models.map((id) => {
+    const pinned = pins[id];
+    return {
+      value: id,
+      label: id,
+      description: pinned !== undefined && pinned !== "" ? `→ ${pinned}` : "automatic",
+    };
+  });
+  const modelDialogItems: PickerOption[] =
     models.length === 0
       ? [
           {
@@ -410,57 +359,62 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
             description: "configure OpenRouter auth, then refresh models",
           },
         ]
-      : models.map((id) => {
-          const pinned = pins[id];
-          return {
-            value: id,
-            label: id,
-            description: pinned !== undefined && pinned !== "" ? `→ ${pinned}` : "automatic",
-          };
-        });
-  const modelId = await pick(ctx, modelItems, 0, "settings: provider routing");
+      : modelItems;
+  const modelId = await pick(ctx, {
+    items: modelItems,
+    dialogItems: modelDialogItems,
+    title: "settings: provider routing",
+    emptyState: "no OpenRouter models available",
+  });
   if (modelId === undefined || modelId === "" || modelId === EMPTY_MODELS) return;
 
   let providers = loadCachedProviders();
   let refreshError: string | undefined;
-  while (true) {
-    const current = pins[modelId];
-    const providerItems: SelectItem[] = [
-      { value: CLEAR_PIN, label: "automatic", description: "clear this model pin" },
-      {
-        value: REFRESH_PROVIDERS,
-        label: "refresh providers",
-        description: "check the upstream catalog",
-      },
-      ...providers.map((slug) => ({
-        value: slug,
-        label: slug,
-        description: slug === current ? "current pin" : "cached choice",
-      })),
-    ];
-    const activeIndex = current === undefined ? 0 : Math.max(0, providers.indexOf(current) + 2);
-    const title =
-      refreshError === undefined
-        ? `provider routing: ${modelId}`
-        : `provider routing: ${modelId} (${refreshError})`;
-    const chosen = await pick(ctx, providerItems, activeIndex, title);
-    if (chosen === undefined) return;
-    if (chosen === REFRESH_PROVIDERS) {
-      const refreshed = await refreshProviders(ctx.signal);
-      providers = [...refreshed.providers];
-      refreshError = refreshed.error;
-      continue;
+  const current = pins[modelId];
+  const providerItems = (): PickerOption[] => [
+    { value: CLEAR_PIN, label: "automatic", description: "clear this model pin" },
+    {
+      value: REFRESH_PROVIDERS,
+      label: "refresh providers",
+      description: refreshError ?? "check the upstream catalog",
+    },
+    ...providers.map((slug) => ({
+      value: slug,
+      label: slug,
+      description: slug === current ? "current pin" : "cached choice",
+    })),
+  ];
+  const providerItemsFromNetwork = async ({
+    signal,
+  }: AsyncSearchablePickerLoadContext): Promise<readonly PickerOption[]> => {
+    const refreshed = await refreshProviders(signal);
+    if (signal.aborted) return [];
+    providers = [...refreshed.providers];
+    refreshError = refreshed.error;
+    if (refreshError !== undefined && providers.length === 0) {
+      throw new Error(refreshError);
     }
-    const slug = chosen === CLEAR_PIN ? undefined : chosen;
-    setPin(ctx, modelId, slug, warn);
-    ctx.ui.notify(
-      slug !== undefined
-        ? `openrouter: ${modelId} → ${slug}`
-        : `openrouter: ${modelId} → automatic`,
-      "info",
-    );
-    return;
-  }
+    return providerItems();
+  };
+  const chosen = await pick(ctx, {
+    items: providerItems(),
+    selectedValue: current ?? CLEAR_PIN,
+    title: `provider routing: ${modelId}`,
+    loadingLabel: "loading providers",
+    loadItems: providerItemsFromNetwork,
+    onSelect: (value, picker): boolean => {
+      if (value !== REFRESH_PROVIDERS) return false;
+      void picker.refresh();
+      return true;
+    },
+  });
+  if (chosen === undefined || chosen === REFRESH_PROVIDERS) return;
+  const slug = chosen === CLEAR_PIN ? undefined : chosen;
+  setPin(ctx, modelId, slug, warn);
+  ctx.ui.notify(
+    slug !== undefined ? `openrouter: ${modelId} → ${slug}` : `openrouter: ${modelId} → automatic`,
+    "info",
+  );
 }
 
 export default function (api: ExtensionAPI): void {
