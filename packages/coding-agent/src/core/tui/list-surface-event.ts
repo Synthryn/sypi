@@ -99,6 +99,9 @@ export interface PointerHit {
   readonly zone: "item" | "chrome" | "outside";
 }
 
+/** A hit retained between a left-button press and its matching release. */
+export type PointerCapture = PointerHit;
+
 function intent(
   kind: IntentKind,
   source: InputSource,
@@ -263,10 +266,16 @@ export class BindingTable {
 
   /**
    * Decode a mouse report against a hit-test result, or `undefined` when no
-   * binding claims it. A release report never activates: the press already did.
+   * binding claims it. Mounted surfaces pass the retained press hit for a
+   * release, so a drag away from an item cannot activate it on button-up.
    */
-  pointer(event: SgrMouseEvent, hit: PointerHit): Intent | undefined {
-    if (event.release) return undefined;
+  pointer(event: SgrMouseEvent, hit: PointerHit, capture?: PointerCapture): Intent | undefined {
+    if (event.release) {
+      if (capture === undefined || !sameHit(capture, hit)) return undefined;
+      if (capture.zone === "outside") return this.emit("outside", "pointer", 0, undefined);
+      if (capture.index === undefined) return undefined;
+      return this.emit(capture.zone === "chrome" ? "chrome" : "click", "pointer", 0, capture.index);
+    }
     if (event.wheel !== null) {
       // A wheel notch outside the surface belongs to whatever is under it.
       if (hit.zone === "outside") return undefined;
@@ -278,10 +287,17 @@ export class BindingTable {
       if (hit.index === undefined || this.withPointer("hover") === undefined) return undefined;
       return intent("point", "pointer", 0, hit.index, "");
     }
-    if (!event.leftClick) return undefined;
-    if (hit.zone === "outside") return this.emit("outside", "pointer", 0, undefined);
-    if (hit.index === undefined) return undefined;
-    return this.emit(hit.zone === "chrome" ? "chrome" : "click", "pointer", 0, hit.index);
+    // A press only establishes capture. Mounted surfaces emit the click form
+    // on the matching release; accepting it here would reintroduce press-only
+    // activation for callers that bypass the mount.
+    return undefined;
+  }
+
+  /** Whether a left-button press on `hit` can own its matching release. */
+  canCapture(hit: PointerHit): boolean {
+    if (hit.zone === "outside") return this.claims("outside");
+    if (hit.index === undefined) return false;
+    return this.claims(hit.zone === "chrome" ? "chrome" : "click");
   }
 
   /** Capabilities this table leaves reachable by one device only. */
@@ -311,4 +327,8 @@ export class BindingTable {
     const binding = this.withPointer(form);
     return binding === undefined ? undefined : intent(binding.kind, source, delta, index, "");
   }
+}
+
+function sameHit(left: PointerHit, right: PointerHit): boolean {
+  return left.index === right.index && left.zone === right.zone;
 }

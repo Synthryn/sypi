@@ -1,10 +1,12 @@
 import { tuiComponent, type ManagedComponent } from "./component.ts";
-import { type SgrMouseEvent } from "./list-surface-event.ts";
+import { type PointerCapture, type PointerHit, type SgrMouseEvent } from "./list-surface-event.ts";
 import type { ListSurface } from "./list-surface.ts";
 
 /** The SGR-1006 report prefix. Kept here so package input has no root import. */
-const MOUSE_PREFIX = "\x1b[<";
+const ESC = "\x1b";
+const MOUSE_PREFIX = `${ESC}[<`;
 const MOUSE_BODY = /^(\d+);(\d+);(\d+)([Mm])$/;
+const MOUSE_REPORT = new RegExp(`${ESC}\\[<\\d+;\\d+;\\d+[Mm]`, "y");
 
 /** Full-motion SGR tracking, enabled only while a full surface is mounted. */
 export const LIST_SURFACE_MOUSE_ON = "\x1b[?1000h\x1b[?1003h\x1b[?1006h";
@@ -13,8 +15,23 @@ export const LIST_SURFACE_MOUSE_OFF = "\x1b[?1006l\x1b[?1003l\x1b[?1000l";
 export const LIST_SURFACE_MOUSE_ON_CLICK = "\x1b[?1000h\x1b[?1006h";
 export const LIST_SURFACE_MOUSE_OFF_CLICK = "\x1b[?1006l\x1b[?1000l";
 
-interface PositionedMouse extends SgrMouseEvent {
+export interface PositionedMouse extends SgrMouseEvent {
+  readonly column: number;
   readonly row: number;
+}
+
+export interface ListSurfacePointerBounds {
+  /** Zero-based screen column of the owned rectangle. */
+  readonly column?: number;
+  /** Zero-based screen row of the owned rectangle. */
+  readonly row: number;
+  readonly width?: number;
+  readonly height: number;
+}
+
+export interface ListSurfaceRenderLayout {
+  readonly width: number;
+  readonly rows: number;
 }
 
 /** The minimal terminal write surface used for pointer tracking. */
@@ -32,7 +49,10 @@ export type ListSurfaceInputRegistrar = (
 ) => () => void;
 
 /** A mountable component carrying the list surface behind its render cache. */
-export type ListSurfaceComponent = ManagedComponent & { readonly surface: ListSurface };
+export type ListSurfaceComponent = ManagedComponent & {
+  readonly surface: ListSurface;
+  readonly renderedLayout: () => ListSurfaceRenderLayout | undefined;
+};
 
 /** A mounted input bridge. `handle` returns whether it consumed the bytes. */
 export interface ListSurfaceMount {
@@ -43,7 +63,11 @@ export interface ListSurfaceMount {
 
 export interface ListSurfaceMountOptions {
   /** Terminal rows before the surface; removed from SGR's one-based row. */
-  readonly rowOffset?: number;
+  readonly rowOffset?: number | (() => number);
+  /** The complete screen rectangle owned by a framed surface, when present. */
+  readonly pointerBounds?: ListSurfacePointerBounds | (() => ListSurfacePointerBounds | undefined);
+  /** Return false while another overlay owns the terminal pointer. */
+  readonly isPointerOwner?: () => boolean;
   readonly requestRender?: () => void;
   readonly terminal?: ListSurfaceTerminal | undefined;
   readonly onTerminalInput?: ListSurfaceInputRegistrar | undefined;
@@ -79,21 +103,95 @@ export function parseMouse(data: string): PositionedMouse | undefined {
   const wheel = wheelReport && wheelDirection < 2 ? (wheelDirection === 0 ? -1 : 1) : null;
   const motion = (button & 32) !== 0 && !wheelReport;
   return {
+    column: column - 1,
     row: wireRow - 1,
     release,
     wheel,
     motion,
-    leftClick: !release && wheel === null && !motion && (button & 3) === 0,
+    leftClick:
+      !release &&
+      wheel === null &&
+      !motion &&
+      (button & 3) === 0 &&
+      // Shift-click belongs to terminal text selection, not an application surface.
+      (button & 4) === 0,
   };
 }
 
-function tracking(
-  pointer: ListSurface["layer"]["pointer"],
-): { on: string; off: string } | undefined {
-  if (pointer === "full") return { on: LIST_SURFACE_MOUSE_ON, off: LIST_SURFACE_MOUSE_OFF };
-  if (pointer === "click")
-    return { on: LIST_SURFACE_MOUSE_ON_CLICK, off: LIST_SURFACE_MOUSE_OFF_CLICK };
+/** Decode a complete batch of adjacent SGR reports, or undefined for key input. */
+function parseMouseBatch(data: string): readonly PositionedMouse[] | undefined {
+  if (!data.startsWith(MOUSE_PREFIX)) return undefined;
+  const reports: PositionedMouse[] = [];
+  let start = 0;
+  while (start < data.length) {
+    MOUSE_REPORT.lastIndex = start;
+    const match = MOUSE_REPORT.exec(data);
+    if (match === null || match.index !== start) return [];
+    const report = parseMouse(match[0]);
+    if (report === undefined) return [];
+    reports.push(report);
+    start = MOUSE_REPORT.lastIndex;
+  }
+  return reports;
+}
+
+interface TrackingLeaseState {
+  full: number;
+  click: number;
+  active: "full" | "click" | undefined;
+}
+
+const trackingLeases = new WeakMap<ListSurfaceTerminal, TrackingLeaseState>();
+
+function desiredTracking(state: TrackingLeaseState): "full" | "click" | undefined {
+  if (state.full > 0) return "full";
+  if (state.click > 0) return "click";
   return undefined;
+}
+
+function syncTracking(terminal: ListSurfaceTerminal, state: TrackingLeaseState): void {
+  const next = desiredTracking(state);
+  if (next === state.active) return;
+  if (state.active === "full") terminal.write(LIST_SURFACE_MOUSE_OFF);
+  else if (state.active === "click") terminal.write(LIST_SURFACE_MOUSE_OFF_CLICK);
+  if (next === "full") terminal.write(LIST_SURFACE_MOUSE_ON);
+  else if (next === "click") terminal.write(LIST_SURFACE_MOUSE_ON_CLICK);
+  state.active = next;
+}
+
+function acquireTracking(
+  terminal: ListSurfaceTerminal | undefined,
+  pointer: ListSurface["layer"]["pointer"],
+): () => void {
+  const kind = pointer === "full" || pointer === "click" ? pointer : undefined;
+  if (terminal === undefined || kind === undefined) return () => {};
+
+  let state = trackingLeases.get(terminal);
+  if (state === undefined) {
+    state = { full: 0, click: 0, active: undefined };
+    trackingLeases.set(terminal, state);
+  }
+  state[kind] += 1;
+  try {
+    syncTracking(terminal, state);
+  } catch (error) {
+    state[kind] -= 1;
+    if (state.full === 0 && state.click === 0 && state.active === undefined) {
+      trackingLeases.delete(terminal);
+    }
+    throw error;
+  }
+
+  let released = false;
+  return (): void => {
+    if (released) return;
+    released = true;
+    state[kind] = Math.max(0, state[kind] - 1);
+    syncTracking(terminal, state);
+    if (state.full === 0 && state.click === 0 && state.active === undefined) {
+      trackingLeases.delete(terminal);
+    }
+  };
 }
 
 /** Render a surface with the standard width-safe component cache. */
@@ -101,13 +199,69 @@ export function surfaceComponent(
   surface: ListSurface,
   onDispose?: () => void,
 ): ListSurfaceComponent {
+  let renderedLayout: ListSurfaceRenderLayout | undefined;
   const component = tuiComponent({
-    render: surface.builder(),
+    render: (width): string[] => {
+      const lines = surface.render(width);
+      renderedLayout = { width, rows: lines.length };
+      return lines;
+    },
     stateKey: () => surface.stateHash(),
     ...(onDispose === undefined ? {} : { dispose: onDispose }),
   }) as ListSurfaceComponent;
   Object.defineProperty(component, "surface", { value: surface });
+  Object.defineProperty(component, "renderedLayout", {
+    value: (): ListSurfaceRenderLayout | undefined => renderedLayout,
+  });
   return component;
+}
+
+function readNumber(value: number | (() => number) | undefined, fallback: number): number {
+  const resolved = typeof value === "function" ? value() : value;
+  return resolved === undefined || !Number.isFinite(resolved)
+    ? fallback
+    : Math.max(0, Math.floor(resolved));
+}
+
+function readBounds(
+  value: ListSurfaceMountOptions["pointerBounds"],
+): ListSurfacePointerBounds | undefined {
+  const bounds = typeof value === "function" ? value() : value;
+  if (bounds === undefined) return undefined;
+  const row = Math.floor(bounds.row);
+  const column = bounds.column === undefined ? undefined : Math.floor(bounds.column);
+  const width = bounds.width === undefined ? undefined : Math.floor(bounds.width);
+  const height = Math.floor(bounds.height);
+  if (
+    !Number.isSafeInteger(row) ||
+    row < 0 ||
+    (column !== undefined && (!Number.isSafeInteger(column) || column < 0)) ||
+    (width !== undefined && (!Number.isSafeInteger(width) || width <= 0)) ||
+    !Number.isSafeInteger(height) ||
+    height <= 0
+  ) {
+    return undefined;
+  }
+  return {
+    ...(column === undefined ? {} : { column }),
+    row,
+    ...(width === undefined ? {} : { width }),
+    height,
+  };
+}
+
+function containsBounds(
+  bounds: ListSurfacePointerBounds | undefined,
+  column: number,
+  row: number,
+): boolean {
+  if (bounds === undefined || row < bounds.row || row >= bounds.row + bounds.height) return false;
+  if (bounds.column === undefined || bounds.width === undefined) return true;
+  return column >= bounds.column && column < bounds.column + bounds.width;
+}
+
+function sameHit(left: PointerHit | undefined, right: PointerHit): boolean {
+  return left?.index === right.index && left?.zone === right.zone;
 }
 
 /**
@@ -120,50 +274,134 @@ export function mountSurface(
   options: ListSurfaceMountOptions = {},
 ): ListSurfaceMount {
   const component = surfaceComponent(surface);
-  const offset = Math.max(0, Math.floor(options.rowOffset ?? 0));
-  const mode = tracking(surface.layer.pointer);
-  const write = options.terminal?.write
-    ? (data: string): void => options.terminal?.write(data)
-    : undefined;
+  const mode = surface.layer.pointer === "none" ? undefined : surface.layer.pointer;
+  const releaseTracking = acquireTracking(options.terminal, surface.layer.pointer);
   let disposed = false;
+  let capture: PointerCapture | undefined;
+  let hovered: PointerHit | undefined;
+
+  const hitAt = (
+    mouse: PositionedMouse,
+  ): { readonly hit: PointerHit; readonly owned: boolean; readonly capturesOutside: boolean } => {
+    const offset = readNumber(options.rowOffset, 0);
+    const localRow = mouse.row - offset;
+    const layout = component.renderedLayout();
+    if (layout !== undefined) component.render(layout.width);
+    const refreshed = component.renderedLayout();
+    const bounds = readBounds(options.pointerBounds);
+    const inBounds = containsBounds(bounds, mouse.column, mouse.row);
+    const capturesOutside = bounds !== undefined;
+    const inRenderedLayout =
+      refreshed !== undefined &&
+      localRow >= 0 &&
+      localRow < refreshed.rows &&
+      mouse.column >= 0 &&
+      mouse.column < refreshed.width;
+    const hit = surface.hitTest(localRow);
+    if (hit.zone !== "outside" && (refreshed === undefined || inRenderedLayout || inBounds)) {
+      return { hit, owned: true, capturesOutside };
+    }
+    if (inBounds || inRenderedLayout) {
+      return { hit: { index: undefined, zone: "item" }, owned: true, capturesOutside };
+    }
+    return { hit, owned: false, capturesOutside };
+  };
+
+  const applyIntent = (intent: ReturnType<ListSurface["table"]["key"]>): boolean => {
+    const changed = surface.apply(intent);
+    if (changed) options.requestRender?.();
+    return changed;
+  };
+
+  const applyPointer = (mouse: PositionedMouse): boolean => {
+    if (mode === undefined) return false;
+    if (options.isPointerOwner?.() === false) {
+      const hadCapture = capture !== undefined;
+      capture = undefined;
+      hovered = undefined;
+      return hadCapture && mouse.release;
+    }
+    if (surface.layer.pointer === "click" && mouse.motion) {
+      return capture !== undefined;
+    }
+
+    if (mouse.release) {
+      const retained = capture;
+      if (retained === undefined) return false;
+      capture = undefined;
+      hovered = undefined;
+      const { hit } = hitAt(mouse);
+      const intent = surface.table.pointer(mouse, hit, retained);
+      if (intent === undefined) return true;
+      applyIntent(intent);
+      return true;
+    }
+
+    const { hit, owned, capturesOutside } = hitAt(mouse);
+    if (mouse.motion) {
+      if (capture !== undefined) return true;
+      if (sameHit(hovered, hit)) return owned;
+      hovered = hit;
+      const intent = surface.table.pointer(mouse, hit);
+      if (intent === undefined) return owned || capturesOutside;
+      applyIntent(intent);
+      return true;
+    }
+
+    if (mouse.wheel !== null) {
+      const intent = surface.table.pointer(mouse, hit);
+      if (intent === undefined) return owned || capturesOutside;
+      applyIntent(intent);
+      return true;
+    }
+
+    if (!mouse.leftClick) return false;
+    const canCapture = owned || capturesOutside || surface.table.canCapture(hit);
+    if (!canCapture) return false;
+    capture = hit;
+    hovered = hit;
+    if (hit.index !== undefined) {
+      const focus = surface.table.pointer({ ...mouse, motion: true, leftClick: false }, hit);
+      if (focus?.kind === "point") applyIntent(focus);
+    }
+    return true;
+  };
 
   const apply = (data: string): boolean => {
     if (disposed) return false;
     try {
-      const mouse = parseMouse(data);
-      if (mouse !== undefined) {
-        if (
-          mode === undefined ||
-          (surface.layer.pointer === "click" && (mouse.motion || mouse.wheel !== null))
-        )
-          return false;
-        const intent = surface.table.pointer(mouse, surface.hitTest(mouse.row - offset));
-        if (intent === undefined) return false;
-        surface.apply(intent);
-        options.requestRender?.();
-        return true;
+      const reports = parseMouseBatch(data);
+      if (reports !== undefined) {
+        if (reports.length === 0) return false;
+        let consumed = false;
+        for (const mouse of reports) consumed = applyPointer(mouse) || consumed;
+        return consumed;
       }
       const intent = surface.table.key(data);
       if (intent.kind === "text") return false;
-      surface.apply(intent);
-      options.requestRender?.();
+      applyIntent(intent);
       return true;
     } catch (error) {
+      capture = undefined;
+      hovered = undefined;
       options.onError?.(asError(error));
       return false;
     }
   };
 
-  if (mode !== undefined) write?.(mode.on);
   let unsubscribe: (() => void) | undefined;
   try {
     if (mode !== undefined && options.onTerminalInput !== undefined) {
       unsubscribe = options.onTerminalInput((data) =>
-        parseMouse(data) === undefined ? undefined : apply(data) ? { consume: true } : undefined,
+        parseMouseBatch(data) === undefined
+          ? undefined
+          : apply(data)
+            ? { consume: true }
+            : undefined,
       );
     }
   } catch (error) {
-    if (mode !== undefined) write?.(mode.off);
+    releaseTracking();
     throw error;
   }
 
@@ -176,8 +414,13 @@ export function mountSurface(
       try {
         unsubscribe?.();
       } finally {
-        if (mode !== undefined) write?.(mode.off);
-        component.dispose?.();
+        capture = undefined;
+        hovered = undefined;
+        try {
+          releaseTracking();
+        } finally {
+          component.dispose?.();
+        }
       }
     },
   };
