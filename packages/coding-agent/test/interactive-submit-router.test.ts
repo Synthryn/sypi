@@ -108,3 +108,39 @@ describe("routeInteractiveSubmit history compatibility routes", () => {
     expect(prompts).toEqual(["/history fork"]);
   });
 });
+
+describe("routeInteractiveSubmit session routes", () => {
+  it.each(["/session", "/export", "/import"])(
+    "routes %s through the same session board",
+    async (input) => {
+      const { host, state } = createHost();
+      const handleSessionCommand = vi.fn<() => Promise<void>>(async () => {});
+      host.commandHandlers = { ...host.commandHandlers, handleSessionCommand };
+
+      await routeInteractiveSubmit(host, input);
+
+      expect(handleSessionCommand).toHaveBeenCalledOnce();
+      expect(state.editorText).toBe("");
+    },
+  );
+
+  it.each([
+    "/session export archive.html",
+    "/session\tinfo",
+    "/export archive.html",
+    "/session import backup.jsonl",
+    "/import backup.jsonl",
+  ])("rejects arguments after %s", async (input) => {
+    const { host, state } = createHost();
+    const handleSessionCommand = vi.fn<() => Promise<void>>(async () => {});
+    const showWarning = vi.fn<(message: string) => void>();
+    host.commandHandlers = { ...host.commandHandlers, handleSessionCommand };
+    host.showWarning = showWarning;
+
+    await routeInteractiveSubmit(host, input);
+
+    expect(handleSessionCommand).not.toHaveBeenCalled();
+    expect(showWarning).toHaveBeenCalledWith("session: choose import or export inside /session");
+    expect(state.editorText).toBe("");
+  });
+});

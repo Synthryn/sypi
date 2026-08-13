@@ -22,8 +22,6 @@ interface InteractiveSubmitHost {
     | "handleCompactCommand"
     | "handleDebugCommand"
     | "handleEffortCommand"
-    | "handleExportCommand"
-    | "handleImportCommand"
     | "handleNameCommand"
     | "handleReviewCommand"
     | "handleSessionCommand"
@@ -118,23 +116,18 @@ export async function routeInteractiveSubmit(
     await host.handleModelCommand(searchTerm);
     return;
   }
-  if (text === "/export" || text.startsWith("/export ")) {
-    await host.commandHandlers.handleExportCommand(text);
-    host.editor.setText("");
-    return;
-  }
-  if (text === "/import" || text.startsWith("/import ")) {
-    await host.commandHandlers.handleImportCommand(text);
-    host.editor.setText("");
-    return;
-  }
   if (text === "/name" || text.startsWith("/name ")) {
     host.editor.setText("");
     await host.commandHandlers.handleNameCommand(text);
     return;
   }
   if (text === "/session") {
-    host.commandHandlers.handleSessionCommand();
+    host.editor.setText("");
+    await host.commandHandlers.handleSessionCommand();
+    return;
+  }
+  if (/^\/(?:session|import|export)\s+/u.test(text)) {
+    host.showWarning("session: choose import or export inside /session");
     host.editor.setText("");
     return;
   }

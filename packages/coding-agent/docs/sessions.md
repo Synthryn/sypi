@@ -27,14 +27,15 @@ For the JSONL file format and SessionManager API, see [Session Format](session-f
 | `/resume`           | Browse and select previous sessions                      |
 | `/new`              | Start a new session                                      |
 | `/name <name>`      | Set the current session display name                     |
-| `/session`          | Show session info                                        |
+| `/session`          | Show session stats and choose import or export           |
 | `/history`          | Browse recent turns; navigate, fork, or restore files    |
 | `/tree`             | Open history with navigation as the default              |
 | `/fork`             | Open history with forking as the default                 |
 | `/clone`            | Duplicate the current active branch into a new session   |
 | `/compact [prompt]` | Summarize older context; see [Compaction](compaction.md) |
-| `/export [file]`    | Export session to HTML                                   |
 | `/share`            | Upload as private GitHub gist with shareable HTML link   |
+
+Bare `/export` and `/import` open the same `/session` board. Enter file paths inside the board.
 
 ## Resuming and Deleting Sessions
 

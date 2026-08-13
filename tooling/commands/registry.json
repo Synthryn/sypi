@@ -1,6 +1,6 @@
 {
   "budget": {
-    "max": 29,
+    "max": 27,
     "maxUnused": 0,
     "raises": [
       {
@@ -62,6 +62,11 @@
         "date": "2026-08-11",
         "max": 29,
         "reason": "Added hidden /usage and its /cost migration alias while keeping one usage surface."
+      },
+      {
+        "date": "2026-08-12",
+        "max": 27,
+        "reason": "Folded session import and export into the /session board while retaining both spellings as bare compatibility aliases."
       }
     ],
     "tools": {
@@ -130,27 +135,17 @@
     },
     {
       "name": "export",
-      "kind": "command",
+      "kind": "alias",
+      "aliasOf": "session",
       "surface": "builtin",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Writing the session out is a human act with a file at the end of it."
+      "why": "Existing export muscle memory opens the canonical session board without another palette row."
     },
     {
       "name": "import",
-      "kind": "command",
+      "kind": "alias",
+      "aliasOf": "session",
       "surface": "builtin",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "The other half of export; a user looking for one looks for the other under the same word."
+      "why": "Existing import muscle memory opens the canonical session board without another palette row."
     },
     {
       "name": "copy",
@@ -194,7 +189,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "Reads out where this session stands - a surface, asked for by a person."
+      "why": "One session board shows where the current session stands and moves session files in or out."
     },
     {
       "name": "hotkeys",

@@ -205,7 +205,7 @@ function preRenderCustomTools(
 
 /**
  * Export session to HTML using SessionManager and AgentState.
- * Used by TUI's /export command.
+ * Used by the TUI session board's export action.
  */
 export async function exportSessionToHtml(
   sm: SessionManager,

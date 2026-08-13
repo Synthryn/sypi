@@ -58,15 +58,15 @@ const SURFACES: ReadonlyArray<{
   {
     path: "../src/modes/interactive/command-handlers.ts",
     mustContain: [
-      "usage: /import <path.jsonl>",
+      "session: enter a JSONL file",
       "no agent messages to copy yet",
-      '`${theme.bold("session info")}',
       '"cache re-billed:"',
+      'title: "session"',
       'title: "name this session"',
       '"session name unchanged"',
     ],
     mustNotMatch:
-      /Usage: \/import|No agent messages|Session Info|Cache Re-billed:|Name this session|Session name unchanged/u,
+      /Session: Enter|No agent messages|Session Info|Cache Re-billed:|Name this session|Session name unchanged/u,
   },
   {
     // The command palette (autocomplete inline hints) is driven straight off

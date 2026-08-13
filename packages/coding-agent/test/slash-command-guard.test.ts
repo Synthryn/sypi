@@ -19,16 +19,22 @@ describe("findUnknownSlashCommand", () => {
     expect(findUnknownSlashCommand("/setup", [])).toBeUndefined();
     expect(findUnknownSlashCommand("/providers", [])).toBeUndefined();
     expect(findUnknownSlashCommand("/permissions", [])).toMatchObject({ name: "permissions" });
+    expect(findUnknownSlashCommand("/export archive.html", [])).toBeUndefined();
+    expect(findUnknownSlashCommand("/import backup.jsonl", [])).toBeUndefined();
     expect(findUnknownSlashCommand("/debug", [])).toBeUndefined();
     expect(findUnknownSlashCommand("/review changes", ["review"])).toBeUndefined();
   });
 
-  it("routes bare compatibility aliases to canonical Settings destinations", () => {
+  it("routes bare compatibility aliases to canonical destinations", () => {
     expect(resolveBuiltinSlashCommandAlias("/models anthropic/sonnet")).toBe(
       "/model anthropic/sonnet",
     );
     expect(resolveBuiltinSlashCommandAlias("/continue")).toBe("/resume");
     expect(resolveBuiltinSlashCommandAlias("/continue latest")).toBe("/continue latest");
+    expect(resolveBuiltinSlashCommandAlias("/export")).toBe("/session");
+    expect(resolveBuiltinSlashCommandAlias("/export archive.html")).toBe("/export archive.html");
+    expect(resolveBuiltinSlashCommandAlias("/import")).toBe("/session");
+    expect(resolveBuiltinSlashCommandAlias("/import backup.jsonl")).toBe("/import backup.jsonl");
     expect(resolveBuiltinSlashCommandAlias("/rename release")).toBe("/name release");
     expect(resolveBuiltinSlashCommandAlias("/clone")).toBe("/fork");
     expect(resolveBuiltinSlashCommandAlias("/quit")).toBe("/exit");

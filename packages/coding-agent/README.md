@@ -169,17 +169,17 @@ expand via `/templatename`.
 | `/resume`                     | Pick from previous sessions                                                |
 | `/new`                        | Start a new session                                                        |
 | `/name <name>`                | Set session display name                                                   |
-| `/session`                    | Show session info (file, ID, messages, tokens, cost)                       |
+| `/session`                    | Show session stats and choose import or export                             |
 | `/history`                    | Browse recent turns: `t` navigate, `f` fork, or `r` restore files          |
 | `/tree`                       | Open the history board with navigation as the default (`/history tree`)    |
 | `/trust`                      | Save project trust decision for future sessions (restart required)         |
 | `/fork`                       | Open the history board with fork as the default (`/history fork`)          |
 | `/clone`                      | Duplicate the current active branch into a new session                     |
 | `/compact [prompt]`           | Manually compact context, optional custom instructions                     |
-| `/export [file]`              | Export session to HTML or JSONL file                                       |
-| `/import <file>`              | Import and resume a session from a JSONL file                              |
 | `/reload`                     | Reload keybindings, extensions, skills, prompts, themes, and context files |
 | `/exit`                       | Exit SyPi (`/quit` is a compatibility alias)                               |
+
+Bare `/export` and `/import` open `/session`; choose the action and enter its path in the board.
 
 ### Keyboard Shortcuts
 

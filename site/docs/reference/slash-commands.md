@@ -5,7 +5,7 @@ Every command you can type in a session, what it does, and which extension owns 
 Type `/` at the start of a message to open the palette. It filters as you type. `tab` completes the
 highlighted match, `enter` accepts it, `esc` closes the palette and keeps your text.
 
-SyPi registers 42 commands and 8 aliases. A command whose owner is an optional extension appears
+SyPi registers 40 commands and 10 aliases. A command whose owner is an optional extension appears
 only after you install that extension.
 
 ## Every command
@@ -21,12 +21,10 @@ only after you install that extension.
 | `/doctor`                                                | read-only health facts for credentials, runtime, workspace, and optional features | `sypi-doctor`                |
 | `/effort [<level>]`                                      | sets the effort level                                                             | built in                     |
 | `/exit`                                                  | leaves SyPi                                                                       | built in                     |
-| `/export [path]`                                         | saves the session as HTML, or as `.jsonl`                                         | built in                     |
 | `/fork`                                                  | opens the history board with fork as the default; hidden compatibility route      | built in                     |
 | `/git`                                                   | opens the installed lazygit workspace over SyPi for the current project           | `sypi-lazygit` (optional)    |
 | `/goal [<text> \| clear \| done]`                        | shows, sets, or clears the standing goal                                          | `sypi-goal`                  |
 | `/history [files\|tree\|fork]`                           | browses recent turns; `t` navigates, `f` forks, and `r` restores files            | `sypi-checkpoint`            |
-| `/import <path>`                                         | opens a session file                                                              | built in                     |
 | `/login [<provider>]`                                    | signs in to a model provider                                                      | built in                     |
 | `/logout`                                                | signs out of a provider                                                           | built in                     |
 | `/mcp`                                                   | the MCP server board: `enter` reconnect, `a` add, `d` remove                      | `sypi-mcp`                   |
@@ -43,7 +41,7 @@ only after you install that extension.
 | `/resume`                                                | opens another session                                                             | built in                     |
 | `/review <base> against <compare>`                       | read-only diff of what one branch adds over another                               | built in                     |
 | `/schedule`                                              | reviews scheduled prompts; `/schedule list` prints them                           | `sypi-scheduler` (optional)  |
-| `/session`                                               | manages sessions                                                                  | built in                     |
+| `/session`                                               | shows session stats with import and export actions                                | built in                     |
 | `/settings [<category>]`                                 | opens the Settings screen                                                         | built in                     |
 | `/skills`                                                | lists, installs, or toggles skills                                                | `sypi-skills`                |
 | `/slop`                                                  | scans the repository or a diff for AI-slop tells                                  | `sypi-slop` (optional)       |
@@ -65,10 +63,14 @@ only after you install that extension.
 | `/clone`        | `/fork`                               |
 | `/config`       | `/settings`                           |
 | `/context`      | `/tokens`                             |
+| `/export`       | `/session`                            |
+| `/import`       | `/session`                            |
 | `/models`       | `/model`                              |
 | `/presentation` | `/settings`, on the presentation row  |
 | `/profile`      | `/settings`, on the profiles category |
 | `/quit`         | `/exit`                               |
+
+`/export` and `/import` are bare shortcuts. Choose the action and enter its path inside the `/session` board.
 
 ## Commands that come from your own files
 

@@ -23,6 +23,8 @@ const FULL_BAR = { b1: true, b2: true, b3: true, b4: true };
 describe("command map", () => {
   it.each([
     ["config", "settings"],
+    ["export", "session"],
+    ["import", "session"],
     ["quit", "exit"],
     ["presentation", "settings"],
     ["profile", "settings"],

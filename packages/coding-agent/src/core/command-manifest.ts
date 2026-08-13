@@ -159,7 +159,13 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
       usage: "session <command>",
       outputModes: ["interactive", "text", "json"],
     },
-    slash: { name: "session" },
+    slash: {
+      name: "session",
+      aliases: [
+        { name: "export", bare: true },
+        { name: "import", bare: true },
+      ],
+    },
   },
   {
     id: "session.continue",
@@ -191,7 +197,6 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
       outputModes: ["text", "json"],
       dispatch: { kind: "delegate", handler: "session", prefix: ["session", "export"] },
     },
-    slash: { name: "export", argumentHint: "[path]" },
   },
   {
     id: "session.import",
@@ -202,7 +207,6 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
       outputModes: ["text", "json"],
       dispatch: { kind: "delegate", handler: "session", prefix: ["session", "import"] },
     },
-    slash: { name: "import", argumentHint: "<path>" },
   },
   {
     id: "session.list",

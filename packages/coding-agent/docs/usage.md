@@ -61,15 +61,13 @@ register custom commands, skills are available as `/skill:name`, and prompt temp
 | `/resume`                | Pick from previous sessions                                                |
 | `/new`                   | Start a new session                                                        |
 | `/name <name>`           | Set session display name                                                   |
-| `/session`               | Show session file, ID, messages, tokens, and cost                          |
+| `/session`               | Show session stats and choose import or export                             |
 | `/history`               | Browse recent turns; navigate, fork, or restore files                      |
 | `/tree`                  | Open history with navigation as the default                                |
 | `/trust`                 | Save project trust decision for future sessions                            |
 | `/fork`                  | Create a new session from a previous user message                          |
 | `/clone`                 | Duplicate the current active branch into a new session                     |
 | `/compact [prompt]`      | Manually compact context, optionally with custom instructions              |
-| `/export [file]`         | Export session to HTML or JSONL                                            |
-| `/import <file>`         | Import and resume a session from a JSONL file                              |
 | `/reload`                | Reload keybindings, extensions, skills, prompts, themes, and context files |
 | `/exit`                  | Exit SyPi (`/quit` is a compatibility alias)                               |
 
@@ -144,7 +142,7 @@ Use `/trust` in interactive mode to save a project trust decision for future ses
 
 ## Exporting Sessions
 
-Use `/export [file]` to write a session to HTML.
+Use `/session`, choose **export**, then enter an optional destination to write a session to HTML.
 
 ## CLI Reference
 

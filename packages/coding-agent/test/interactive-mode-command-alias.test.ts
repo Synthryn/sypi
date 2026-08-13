@@ -299,7 +299,7 @@ describe("InteractiveMode canonical command aliases", () => {
     ]);
     expect(getSlashCommandAliasNames("review")).toEqual(["code-review"]);
     expect(getSlashCommandAliasNames("usage")).toEqual(["cost"]);
-    expect(getSlashCommandAliasNames("session")).toEqual([]);
+    expect(getSlashCommandAliasNames("session")).toEqual(["export", "import"]);
   });
 
   it("shows the canonical name in the slash palette while typing an alias", async () => {

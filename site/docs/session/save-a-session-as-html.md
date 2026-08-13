@@ -3,8 +3,10 @@
 Turn a session into one HTML file you can open in a browser or send to someone.
 
 ```
-/export
+/session
 ```
+
+Choose **export**, then leave the destination empty.
 
 ```
 session exported to: sypi-session-2026-08-05T09-12-44-031Z_0198f2c1-2b40-7a1e-9f10-6a3c4d5e6f70.html
@@ -14,8 +16,10 @@ The file lands in the folder you started SyPi in. Open it in any browser. It nee
 
 ## Choose the file name
 
+Choose **export** from `/session`, then enter the destination:
+
 ```
-/export ~/Desktop/parser-rewrite.html
+~/Desktop/parser-rewrite.html
 ```
 
 Any path that does not end in `.jsonl` is treated as the HTML output path.
@@ -85,13 +89,15 @@ The colours follow the theme that was active when you exported.
 
 ## Export the raw session instead
 
+Choose **export** from `/session`, then enter a `.jsonl` destination:
+
 ```
-/export backup.jsonl
+backup.jsonl
 ```
 
 An output path ending in `.jsonl` writes the session data rather than a web page. SyPi writes a fresh header and the entries along the current branch only, re-chained into a straight line. Other branches are left behind.
 
-That file is what `/import` and `sypi session import` read.
+That file is what the `/session` board's **import** action and `sypi session import` read.
 
 ## Bring a session file back
 
@@ -105,7 +111,7 @@ Imported session 0198f2c1-2b40-7a1e-9f10-6a3c4d5e6f70
 
 The file is copied into the session directory for the current folder, under its own name. The original is not moved. `--session-dir <path>` copies it somewhere else.
 
-Inside a session, `/import <path.jsonl>` replaces the session you are in. SyPi asks first:
+Inside a session, run `/session`, choose **import**, and enter the JSONL path. SyPi asks before replacing the session you are in:
 
 ```
 import session

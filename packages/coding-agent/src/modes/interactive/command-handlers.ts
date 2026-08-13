@@ -1,7 +1,7 @@
 /**
- * Built-in slash-command handlers for interactive mode (/export, /import,
- * /copy, /name, /session, /review, /effort, /new, /debug, bash `!` input,
- * /compact, and the easter eggs). Extracted from interactive-mode.ts; talks
+ * Built-in slash-command handlers for interactive mode (/copy, /name,
+ * /session, /review, /effort, /new, /debug, bash `!` input, /compact, and the
+ * easter eggs). Extracted from interactive-mode.ts; talks
  * back through CommandHandlersHost. /reload stays in interactive-mode: its
  * host surface (settings, themes, headers, autocomplete, diagnostics) is the
  * whole mode.
@@ -25,40 +25,12 @@ import { copyToClipboardVerified } from "../../utils/clipboard.ts";
 import { runBuiltinReview } from "./builtin-review.ts";
 import { ArminComponent } from "./components/armin.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
+import {
+  createSessionBoard,
+  type SessionBoardAction,
+  SESSION_BOARD_LEGEND,
+} from "./components/session-board.ts";
 import { getSelectListTheme, theme } from "./theme/theme.ts";
-
-/** Parse the (optionally quoted) path argument of /export or /import. */
-export function getPathCommandArgument(
-  text: string,
-  command: "/export" | "/import",
-): string | undefined {
-  if (text === command) {
-    return undefined;
-  }
-  if (!text.startsWith(`${command} `)) {
-    return undefined;
-  }
-
-  const argsString = text.slice(command.length + 1).trimStart();
-  if (!argsString) {
-    return undefined;
-  }
-
-  const firstChar = argsString[0];
-  if (firstChar === '"' || firstChar === "'") {
-    const closingQuoteIndex = argsString.indexOf(firstChar, 1);
-    if (closingQuoteIndex < 0) {
-      return undefined;
-    }
-    return argsString.slice(1, closingQuoteIndex);
-  }
-
-  const firstWhitespaceIndex = argsString.search(/\s/);
-  if (firstWhitespaceIndex < 0) {
-    return argsString;
-  }
-  return argsString.slice(0, firstWhitespaceIndex);
-}
 
 /** What the command handlers need from interactive mode. Accessors are live. */
 export interface CommandHandlersHost {
@@ -92,9 +64,7 @@ export class CommandHandlers {
     this.host = host;
   }
 
-  async handleExportCommand(text: string): Promise<void> {
-    const outputPath = getPathCommandArgument(text, "/export");
-
+  private async exportSession(outputPath: string | undefined): Promise<void> {
     try {
       if (outputPath?.endsWith(".jsonl")) {
         const filePath = this.host.session().exportToJsonl(outputPath);
@@ -110,13 +80,7 @@ export class CommandHandlers {
     }
   }
 
-  async handleImportCommand(text: string): Promise<void> {
-    const inputPath = getPathCommandArgument(text, "/import");
-    if (!inputPath) {
-      this.host.showError("usage: /import <path.jsonl>");
-      return;
-    }
-
+  private async importSession(inputPath: string): Promise<void> {
     const confirmed = await this.host.showExtensionConfirm(
       "import session",
       `replace current session with ${inputPath}?`,
@@ -241,7 +205,7 @@ export class CommandHandlers {
     this.host.showStatus(`session name set: ${sessionName ?? name}`);
   }
 
-  handleSessionCommand(): void {
+  private buildSessionInfo(): string {
     const session = this.host.session();
     const stats = session.getSessionStats();
     const sessionName = this.host.sessionManager().getSessionName();
@@ -253,7 +217,7 @@ export class CommandHandlers {
     // grouped separately so the breakdown reconciles with the session total.
     const usageBreakdown = getUsageCostBreakdown(entries);
 
-    let info = `${theme.bold("session info")}\n\n`;
+    let info = "";
     if (sessionName) {
       info += `${theme.fg("dim", "name:")} ${sessionName}\n`;
     }
@@ -302,9 +266,92 @@ export class CommandHandlers {
       }
     }
 
-    this.host.chat().addChild(new Spacer(1));
-    this.host.chat().addChild(new Text(info, 1, 0));
-    this.host.ui.requestRender();
+    return info;
+  }
+
+  private promptForSessionAction(info: string): Promise<SessionBoardAction | undefined> {
+    return mountFramedOverlay<SessionBoardAction | undefined>(
+      this.host.overlay(),
+      (_tui, _theme, _keybindings, done) => createSessionBoard(info, getSelectListTheme(), done),
+      {
+        title: "session",
+        size: "large",
+        legend: () => [SESSION_BOARD_LEGEND],
+        cancelValue: () => undefined,
+        viewport: () => ({
+          columns: this.host.ui.terminal.columns,
+          rows: this.host.ui.terminal.rows,
+        }),
+      },
+    ).result;
+  }
+
+  private promptForSessionPath(action: SessionBoardAction): Promise<string | undefined> {
+    const exporting = action === "export";
+    return mountFramedOverlay<string | undefined>(
+      this.host.overlay(),
+      (tui, _theme, _keybindings, done) => {
+        const input = new Input();
+        const hint = new Text(
+          theme.fg(
+            "dim",
+            exporting
+              ? "leave blank for HTML here; end the path in .jsonl for raw data"
+              : "enter the JSONL file that should replace this session",
+          ),
+          0,
+          0,
+        );
+        let issue: string | undefined;
+        input.focused = true;
+        input.onSubmit = (value: string): void => {
+          const trimmed = value.trim();
+          if (!exporting && trimmed === "") {
+            issue = "session: enter a JSONL file";
+            tui.requestRender();
+            return;
+          }
+          done(trimmed);
+        };
+        input.onEscape = (): void => done(undefined);
+        return {
+          render: (width: number): string[] => [
+            ...input.render(width),
+            ...hint.render(width),
+            ...(issue === undefined
+              ? []
+              : new Text(theme.fg("warning", issue), 0, 0).render(width)),
+          ],
+          invalidate: (): void => {
+            input.invalidate();
+            hint.invalidate();
+          },
+          handleInput: (data: string): void => input.handleInput(data),
+        };
+      },
+      {
+        title: `${action} session`,
+        legend: () => [`enter ${action} · esc close`],
+        cancelValue: () => undefined,
+        viewport: () => ({
+          columns: this.host.ui.terminal.columns,
+          rows: this.host.ui.terminal.rows,
+        }),
+      },
+    ).result;
+  }
+
+  async handleSessionCommand(): Promise<void> {
+    const action = await this.promptForSessionAction(this.buildSessionInfo());
+    if (action === undefined) return;
+
+    const selectedPath = await this.promptForSessionPath(action);
+    if (selectedPath === undefined) return;
+    if (action === "export") {
+      await this.exportSession(selectedPath === "" ? undefined : selectedPath);
+      return;
+    }
+    await this.importSession(selectedPath);
   }
 
   async handleReviewCommand(raw: string): Promise<void> {

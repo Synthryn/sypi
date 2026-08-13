@@ -304,10 +304,8 @@ describe("command manifest", () => {
     expect(slashCommands.map((command) => command.name)).toEqual([
       "settings",
       "model",
-      "export",
-      "import",
-      "name",
       "session",
+      "name",
       "trust",
       "login",
       "logout",
@@ -334,6 +332,8 @@ describe("command manifest", () => {
     const aliases = getBuiltinSlashCommandAliases();
     expect(aliases).toEqual([
       { name: "models", canonicalName: "model" },
+      { name: "export", canonicalName: "session", bare: true },
+      { name: "import", canonicalName: "session", bare: true },
       { name: "continue", canonicalName: "resume", bare: true },
       { name: "rename", canonicalName: "name" },
       { name: "clone", canonicalName: "fork" },

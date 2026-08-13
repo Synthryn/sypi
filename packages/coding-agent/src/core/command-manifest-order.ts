@@ -1,10 +1,8 @@
 export const BUILTIN_SLASH_ORDER = [
   "settings",
   "model",
-  "export",
-  "import",
-  "name",
   "session",
+  "name",
   "fork",
   "tree",
   "trust",

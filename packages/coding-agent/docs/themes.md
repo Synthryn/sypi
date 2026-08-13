@@ -278,7 +278,7 @@ Editor border colors indicating thinking level (visual hierarchy from subtle to 
 
 ### HTML Export (optional)
 
-The `export` section controls colors for `/export` HTML output. If omitted, colors are derived from `userMessageBg`.
+The `export` section controls colors for the `/session` board's HTML export. If omitted, colors are derived from `userMessageBg`.
 
 ```json
 {
