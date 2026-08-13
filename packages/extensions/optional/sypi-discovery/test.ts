@@ -14,6 +14,8 @@ import {
   getExternalMcpServers,
   getExternalSkillRoots,
 } from "@synthryn/sypi-coding-agent/discovery";
+import type { ExtensionCommandContext } from "@synthryn/sypi-coding-agent/extension-api";
+import type { Component, SelectItem } from "@synthryn/sypi-tui";
 import { cleanupActiveHarnesses, createHarness, type Harness } from "../../../../test/harness.ts";
 import {
   applyDiscovery,
@@ -23,6 +25,7 @@ import {
   TRUST_WARNING,
 } from "./src/index.ts";
 import { stripFrontmatter } from "./src/prompt.ts";
+import { pickRow } from "./src/picker.ts";
 import { resetDiscoveredCommands } from "./src/wiring.ts";
 import {
   itemKindEnabled,
@@ -509,8 +512,44 @@ describe("sypi-discovery /discovery toggles", () => {
 });
 
 describe("sypi-discovery settings route", () => {
+  it("preserves the active row and legacy select fallback", async () => {
+    const rows: SelectItem[] = [
+      { value: "first", label: "first row" },
+      { value: "second", label: "second row" },
+    ];
+    interface BoardOptions {
+      readonly factory: (
+        tui: unknown,
+        theme: unknown,
+        keybindings: unknown,
+        done: (value: string | undefined) => void,
+      ) => Component;
+    }
+    const boardContext = {
+      ui: {
+        select: async (): Promise<undefined> => undefined,
+        runBoard: async (options: BoardOptions): Promise<{ value: string | undefined }> => {
+          let value: string | undefined;
+          const component = options.factory(undefined, undefined, undefined, (next) => {
+            value = next;
+          });
+          component.handleInput?.("\r");
+          return { value };
+        },
+      },
+    } as unknown as ExtensionCommandContext;
+    await expect(pickRow(boardContext, rows, "rows", 1)).resolves.toBe("second");
+
+    const fallbackContext = {
+      ui: {
+        select: async (): Promise<string> => "second row",
+      },
+    } as unknown as ExtensionCommandContext;
+    await expect(pickRow(fallbackContext, rows, "rows", 0)).resolves.toBe("second");
+  });
+
   it("toggles enabled and kind rows through the board seam", async () => {
-    // The picker builds a SelectList, whose theme comes from the host global.
+    // The picker theme comes from the host global.
     (globalThis as Record<symbol, unknown>)[Symbol.for("@synthryn/sypi-coding-agent:theme")] = {
       fg: (_role: string, text: string) => text,
     };

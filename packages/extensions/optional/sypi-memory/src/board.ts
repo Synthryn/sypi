@@ -1,7 +1,7 @@
 /**
  * sypi-memory/board: the `/memory` board.
  *
- * `/memory` and `/memory <query>` render a `SelectList`-backed board. Rows show
+ * `/memory` and `/memory <query>` render a shared picker board. Rows show
  * recent or search-ranked notes, with an add action at the bottom. Enter
  * resolves `view` for a selected note or `add` for the action. `f` resolves
  * `forget` without retyping the ID.
@@ -12,10 +12,10 @@ import {
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
-  SelectList,
+  type TuiInputLayer,
 } from "@synthryn/sypi-tui";
 
-import { clampLines } from "@synthryn/sypi-coding-agent/extension-api";
+import { clampLines, Picker } from "@synthryn/sypi-coding-agent/extension-api";
 import type { MemoryRecord } from "./store.ts";
 
 /** A board row: a stored note, plus its search score when the board is filtered. */
@@ -31,6 +31,7 @@ const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 20,
   maxPrimaryColumnWidth: 48,
+  regionIdPrefix: "select-item",
 };
 /** One-line key hint shown under the rows. */
 export const BOARD_HINT = "↑↓/wheel move · enter/click view · a add · f forget · q/esc close";
@@ -77,39 +78,53 @@ export function createMemoryBoard(
   framed: boolean = false,
   emptyMessage?: string,
 ): Component {
-  const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
-  list.onSelect = (item): void => {
-    done(item.value === ADD_MEMORY_VALUE ? { kind: "add" } : { kind: "view", id: item.value });
+  const picker = new Picker<string>({
+    items,
+    theme: listTheme,
+    layout: BOARD_LAYOUT,
+    maxVisibleRows: BOARD_MAX_VISIBLE,
+    legend: false,
+    onSelect: ({ value }): void => {
+      done(value === ADD_MEMORY_VALUE ? { kind: "add" } : { kind: "view", id: value });
+    },
+    onCancel: (): void => done(undefined),
+  });
+  const handleInput = (data: string): void => {
+    if (data === "a") {
+      done({ kind: "add" });
+      return;
+    }
+    if (data === "f") {
+      const selection = picker.getSelection();
+      if (selection !== undefined && selection.value !== ADD_MEMORY_VALUE) {
+        done({ kind: "forget", id: selection.value });
+      }
+      return;
+    }
+    picker.handleInput(data);
   };
-  list.onCancel = (): void => {
-    done(undefined);
+  const inputLayer: TuiInputLayer = {
+    pointerPolicy: picker.inputLayer.pointerPolicy,
+    handleInput: (event): void => {
+      if (event.type === "key") handleInput(event.data);
+      else picker.inputLayer.handleInput(event);
+    },
   };
   return {
-    pointerPolicy: "full",
+    cancelClaim: picker.cancelClaim,
+    inputLayer,
+    pointerPolicy: picker.pointerPolicy,
     render(width: number, context?: RenderContext): string[] {
       const body =
         emptyMessage === undefined
-          ? list.render(width, context)
-          : [emptyMessage, "", ...list.render(width, context?.offset(2))];
+          ? picker.render(width, context)
+          : [emptyMessage, "", ...picker.render(width, context?.offset(2))];
       const lines = framed ? [...body] : [...body, BOARD_HINT];
       return clampLines(lines, width);
     },
-    handleInput(data: string): void {
-      if (data === "a") {
-        done({ kind: "add" });
-        return;
-      }
-      if (data === "f") {
-        const item = list.getSelectedItem();
-        if (item !== null && item.value !== ADD_MEMORY_VALUE) {
-          done({ kind: "forget", id: item.value });
-        }
-        return;
-      }
-      list.handleInput(data);
-    },
+    handleInput,
     invalidate(): void {
-      list.invalidate();
+      picker.invalidate();
     },
   };
 }

@@ -11,7 +11,12 @@ import {
   projectStateKey,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
-import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import type {
+  RenderContext,
+  RenderedRegion,
+  SelectItem,
+  SelectListTheme,
+} from "@synthryn/sypi-tui";
 import { resetNativeSelections } from "./src/natives.ts";
 import { cleanupActiveHarnesses, createHarness, type Harness } from "../../../../test/harness.ts";
 import {
@@ -1156,6 +1161,22 @@ const FAKE_BOARD_THEME: SelectListTheme = {
   noMatch: (t) => t,
 };
 
+function memoryPointerContext(regions: RenderedRegion[]): RenderContext {
+  return {
+    publish: (region): void => regions.push(region),
+    offset: (rows, columns = 0): RenderContext => ({
+      publish: (region): void =>
+        regions.push({
+          ...region,
+          row: region.row + rows,
+          column: region.column + columns,
+        }),
+      offset: (nestedRows, nestedColumns = 0): RenderContext =>
+        memoryPointerContext(regions).offset(rows + nestedRows, columns + nestedColumns),
+    }),
+  };
+}
+
 describe("sypi-memory board rows", () => {
   it("maps id/text; description is the id for a plain row, the score for a search hit", () => {
     const rows = buildMemoryBoardRows([
@@ -1183,22 +1204,26 @@ describe("sypi-memory board rows", () => {
 });
 
 describe("sypi-memory board component", () => {
-  it("enter -> view (hovered row), f -> forget (hovered row), esc -> cancel", () => {
+  it("preserves keyboard, pointer, shortcut, and cancel routing", () => {
     const items: SelectItem[] = [
       { value: "id-1", label: "first", description: "d" },
       { value: "id-2", label: "second", description: "d" },
     ];
     const results: Array<MemoryBoardAction | undefined> = [];
+    const regions: RenderedRegion[] = [];
     const board = createMemoryBoard(items, FAKE_BOARD_THEME, (r) => results.push(r));
-    expect(board.render(80).at(-1)).toBe(BOARD_HINT);
-    board.handleInput?.("a"); // add a user-authored note
-    board.handleInput?.("f"); // forget the hovered (first) row
-    board.handleInput?.("\r"); // enter -> view
-    board.handleInput?.(""); // esc -> cancel
+    expect(board.render(80, memoryPointerContext(regions)).at(-1)).toBe(BOARD_HINT);
+    expect(board.inputLayer?.pointerPolicy).toBe("full");
+    board.handleInput?.("a");
+    board.inputLayer?.handleInput({ type: "key", data: "f" });
+    regions
+      .find((region) => region.id === "select-item-1")
+      ?.handlePointer({ kind: "activate", column: 0, row: 1 });
+    board.cancelClaim?.settle({ kind: "keyboard", data: "\x1b" });
     expect(results).toEqual([
       { kind: "add" },
       { kind: "forget", id: "id-1" },
-      { kind: "view", id: "id-1" },
+      { kind: "view", id: "id-2" },
       undefined,
     ]);
   });
