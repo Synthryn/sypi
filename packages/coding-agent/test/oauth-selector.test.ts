@@ -1,10 +1,121 @@
-import { type RenderContext, type RenderedRegion, setKeybindings } from "@synthryn/sypi-tui";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { AuthInteraction } from "@synthryn/sypi-ai";
+import {
+  type Component,
+  type RenderContext,
+  type RenderedRegion,
+  setKeybindings,
+  type TUI,
+} from "@synthryn/sypi-tui";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
+import type {
+  OverlayComponent,
+  OverlayFactory,
+  OverlayHost,
+  OverlayHostOptions,
+} from "../src/core/tui/overlay.ts";
 import { OAuthSelectorComponent } from "../src/modes/interactive/components/oauth-selector.ts";
 import { LoginFlow, type LoginFlowHost } from "../src/modes/interactive/login-flow.ts";
-import { initTheme } from "../src/modes/interactive/theme/theme.ts";
+import { initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
+
+class RecordingOverlayHost implements OverlayHost {
+  readonly options: Array<(OverlayHostOptions & { readonly overlay?: boolean }) | undefined> = [];
+  private readonly mounted: OverlayComponent[] = [];
+  private readonly waiters: Array<(component: OverlayComponent) => void> = [];
+  private nextIndex = 0;
+
+  custom<T>(
+    factory: OverlayFactory<T>,
+    options?: OverlayHostOptions & { readonly overlay?: boolean },
+  ): Promise<T> {
+    this.options.push(options);
+    return new Promise<T>((resolve) => {
+      void (async () => {
+        const component = await factory(
+          { requestRender: () => {} } as TUI,
+          theme,
+          KeybindingsManager.create(),
+          resolve,
+        );
+        this.mounted.push(component);
+        this.waiters.shift()?.(component);
+      })();
+    });
+  }
+
+  next(): Promise<OverlayComponent> {
+    const mounted = this.mounted[this.nextIndex];
+    if (mounted !== undefined) {
+      this.nextIndex += 1;
+      return Promise.resolve(mounted);
+    }
+    return new Promise<OverlayComponent>((resolve) => {
+      this.waiters.push((component) => {
+        this.nextIndex += 1;
+        resolve(component);
+      });
+    });
+  }
+}
+
+function loginFlowHarness(onLogin?: (interaction: AuthInteraction) => Promise<void>): {
+  readonly flow: LoginFlow;
+  readonly mountEditorSurface: ReturnType<typeof vi.fn<(component: Component) => void>>;
+  readonly overlay: RecordingOverlayHost;
+  readonly restoreEditor: ReturnType<typeof vi.fn<() => void>>;
+  readonly showError: ReturnType<typeof vi.fn<(message: string) => void>>;
+} {
+  const overlay = new RecordingOverlayHost();
+  const mountEditorSurface = vi.fn<(component: Component) => void>();
+  const restoreEditor = vi.fn<() => void>();
+  const showError = vi.fn<(message: string) => void>();
+  const modelRuntime = {
+    getAvailable: async () => [],
+    getProviders: () => [
+      {
+        id: "openai-codex",
+        name: "OpenAI Codex",
+        auth: {
+          oauth: { name: "OpenAI (ChatGPT Plus/Pro)", login: async () => ({}) },
+        },
+      },
+      {
+        id: "openai",
+        name: "OpenAI",
+        auth: { apiKey: { name: "OpenAI API key", login: async () => ({}) } },
+      },
+    ],
+    getProviderAuthStatus: () => ({ configured: false }),
+    isUsingOAuth: () => false,
+    login: async (
+      _providerId: string,
+      _authType: "oauth" | "api_key",
+      interaction: AuthInteraction,
+    ) => onLogin?.(interaction),
+  };
+  const host = {
+    ui: { requestRender: () => {} } as TUI,
+    modelRuntime: () => modelRuntime,
+    currentModel: () => undefined,
+    setModel: async () => {},
+    overlay: () => overlay,
+    showStatus: vi.fn<(message: string) => void>(),
+    showError,
+    mountEditorSurface,
+    restoreEditor,
+    updateEditorBorderColor: vi.fn<() => void>(),
+    updateAvailableProviderCount: vi.fn<() => void>(),
+    warnAboutAnthropicSubscriptionAuth: async () => {},
+  };
+  return {
+    flow: new LoginFlow(host as unknown as LoginFlowHost),
+    mountEditorSurface,
+    overlay,
+    restoreEditor,
+    showError,
+  };
+}
 
 function pointerContext(regions: RenderedRegion[]): RenderContext {
   return {
@@ -70,6 +181,97 @@ describe("OAuthSelectorComponent", () => {
     expect(loginFlow.getLoginProviderOptions("oauth")).toMatchObject([
       { id: "anthropic", name: "Anthropic", authType: "oauth" },
     ]);
+  });
+
+  it("keeps bare login authentication and provider choices in modal overlays", async () => {
+    const { flow, mountEditorSurface, overlay } = loginFlowHarness();
+
+    await flow.handleLoginCommand();
+    const authentication = await overlay.next();
+    const renderedAuthentication = stripAnsi(authentication.render(80).join("\n"));
+    expect(renderedAuthentication).toContain("select authentication method");
+    expect(renderedAuthentication).toContain("sign in with an account");
+    expect(renderedAuthentication).toContain("use a provider account or subscription");
+    expect(renderedAuthentication.match(/enter\/click select/gu)).toHaveLength(1);
+    expect(renderedAuthentication).not.toContain("escape/ctrl+c cancel");
+    expect(overlay.options[0]?.overlay).toBe(true);
+    expect(mountEditorSurface).not.toHaveBeenCalled();
+
+    authentication.handleInput?.("\r");
+    const provider = await overlay.next();
+    expect(stripAnsi(provider.render(80).join("\n"))).toContain("select provider to configure");
+    expect(stripAnsi(provider.render(80).join("\n"))).toContain("OpenAI Codex");
+    expect(overlay.options[1]?.overlay).toBe(true);
+    expect(mountEditorSurface).not.toHaveBeenCalled();
+
+    provider.handleInput?.("\u001b");
+    const back = await overlay.next();
+    back.handleInput?.("\u001b");
+  });
+
+  it.each(["keyboard", "pointer"] as const)(
+    "shows provider-owned login methods in a modal with %s selection",
+    async (input) => {
+      let selected: string | undefined;
+      const { flow, mountEditorSurface, overlay, restoreEditor, showError } = loginFlowHarness(
+        async (interaction) => {
+          selected = await interaction.prompt({
+            type: "select",
+            message: "Select OpenAI Codex login method:",
+            options: [
+              { id: "browser", label: "Browser login (default)" },
+              { id: "device_code", label: "Device code login (headless)" },
+            ],
+          });
+        },
+      );
+
+      const login = flow.handleLoginCommand("openai-codex");
+      const method = await overlay.next();
+      const rendered = stripAnsi(method.render(80).join("\n"));
+      expect(rendered).toContain("Select OpenAI Codex login method:");
+      expect(rendered).toContain("Device code login (headless)");
+      expect(overlay.options[0]?.overlay).toBe(true);
+      expect(mountEditorSurface).toHaveBeenCalledTimes(1);
+
+      if (input === "keyboard") {
+        method.handleInput?.("\u001b[B");
+        method.handleInput?.("\r");
+      } else {
+        const regions: RenderedRegion[] = [];
+        method.render(20, pointerContext(regions));
+        const deviceCode = regions.find((region) => region.id === "auth-method:device_code");
+        if (deviceCode === undefined) throw new Error("device code option was not rendered");
+        deviceCode.handlePointer({ kind: "activate", column: 0, row: 0 });
+      }
+
+      await login;
+      expect(selected).toBe("device_code");
+      expect(mountEditorSurface).toHaveBeenCalledTimes(1);
+      expect(restoreEditor).toHaveBeenCalledTimes(1);
+      expect(showError).not.toHaveBeenCalled();
+    },
+  );
+
+  it("cancels a provider-owned login method modal with escape", async () => {
+    const { flow, mountEditorSurface, overlay, restoreEditor, showError } = loginFlowHarness(
+      async (interaction) => {
+        await interaction.prompt({
+          type: "select",
+          message: "Select OpenAI Codex login method:",
+          options: [{ id: "browser", label: "Browser login (default)" }],
+        });
+      },
+    );
+
+    const login = flow.handleLoginCommand("openai-codex");
+    const method = await overlay.next();
+    method.handleInput?.("\u001b");
+    await login;
+
+    expect(mountEditorSurface).toHaveBeenCalledTimes(1);
+    expect(restoreEditor).toHaveBeenCalledTimes(1);
+    expect(showError).not.toHaveBeenCalled();
   });
 
   it("renders an option without compiled auth status as unconfigured", () => {

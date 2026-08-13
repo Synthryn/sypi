@@ -11,9 +11,13 @@ import type { ModelRuntime } from "../../core/model-runtime.ts";
 import { defaultModelPerProvider } from "../../core/model-resolver.ts";
 import type { AuthStatus } from "../../core/provider-composer.ts";
 import { mountFramedOverlay, type OverlayHost } from "../../core/tui/overlay.ts";
-import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
 import { LoginDialogComponent } from "./components/login-dialog.ts";
-import { type AuthSelectorProvider, OAuthSelectorComponent } from "./components/oauth-selector.ts";
+import {
+  AuthMethodSelectorComponent,
+  type AuthMethodSelectorOption,
+  type AuthSelectorProvider,
+  OAuthSelectorComponent,
+} from "./components/oauth-selector.ts";
 import { theme } from "./theme/theme.ts";
 
 export function isUnknownModel(model: Model<Api> | undefined): boolean {
@@ -39,6 +43,12 @@ function hasDefaultModelProvider(
   providerId: string,
 ): providerId is keyof typeof defaultModelPerProvider {
   return providerId in defaultModelPerProvider;
+}
+
+function loginMethodLegend(width: number): string[] {
+  if (width < 28) return ["↑↓ enter esc"];
+  if (width < 54) return ["↑↓/wheel · enter/click · esc"];
+  return ["↑↓/wheel move · enter/click select · esc close"];
 }
 
 /** What the login flows need from interactive mode. All accessors are live. */
@@ -167,22 +177,30 @@ export class LoginFlow {
   }
 
   private showLoginAuthTypeSelector(providerOptions?: AuthSelectorProvider[]): void {
+    const availableProviders = providerOptions ?? this.getLoginProviderOptions();
     const oauthProvider = providerOptions?.find((provider) => provider.authType === "oauth");
+    const apiKeyProvider = providerOptions?.find((provider) => provider.authType === "api_key");
     const oauthLoginLabel =
       oauthProvider?.method && "loginLabel" in oauthProvider.method
         ? oauthProvider.method.loginLabel
         : undefined;
     const subscriptionLabel = oauthLoginLabel ?? "sign in with an account";
     const apiKeyLabel = "sign in with an API key";
-    const availableAuthTypes = providerOptions
-      ? new Set(providerOptions.map((provider) => provider.authType))
-      : new Set<AuthSelectorProvider["authType"]>(["oauth", "api_key"]);
-    const options: string[] = [];
+    const availableAuthTypes = new Set(availableProviders.map((provider) => provider.authType));
+    const options: AuthMethodSelectorOption[] = [];
     if (availableAuthTypes.has("oauth")) {
-      options.push(subscriptionLabel);
+      options.push({
+        id: "oauth",
+        label: subscriptionLabel,
+        description: oauthProvider?.method?.name ?? "use a provider account or subscription",
+      });
     }
     if (availableAuthTypes.has("api_key")) {
-      options.push(apiKeyLabel);
+      options.push({
+        id: "api_key",
+        label: apiKeyLabel,
+        description: apiKeyProvider?.method?.name ?? "use an API key or provider credentials",
+      });
     }
 
     if (options.length === 0) {
@@ -199,17 +217,17 @@ export class LoginFlow {
     }
 
     const title = providerOptions?.[0]
-      ? `select authentication method for ${providerOptions[0].name}:`
-      : "select authentication method:";
+      ? `select authentication method for ${providerOptions[0].name}`
+      : "select authentication method";
     const controller = mountFramedOverlay<undefined>(
       this.host.overlay(),
       (_tui, _theme, _keybindings, done) =>
-        new ExtensionSelectorComponent(
+        new AuthMethodSelectorComponent(
           title,
           options,
-          (option) => {
+          (authType) => {
+            if (authType !== "oauth" && authType !== "api_key") return;
             done(undefined);
-            const authType = option === subscriptionLabel ? "oauth" : "api_key";
             if (providerOptions) {
               const providerOption = providerOptions.find(
                 (provider) => provider.authType === authType,
@@ -222,12 +240,11 @@ export class LoginFlow {
             this.showLoginProviderSelector(authType);
           },
           () => done(undefined),
-          { framed: true },
         ),
       {
         title: "login",
         size: "normal",
-        legend: () => ["↑↓/wheel move · enter/click select · esc close"],
+        legend: loginMethodLegend,
         cancelValue: () => undefined,
       },
     );
@@ -459,44 +476,50 @@ export class LoginFlow {
     }
   }
 
-  private showAuthSelect(
-    dialog: LoginDialogComponent,
-    prompt: Extract<AuthPrompt, { type: "select" }>,
-  ): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const restoreDialog = () => {
-        this.host.mountEditorSurface(dialog);
-      };
-      const labels = prompt.options.map((option) => option.label);
-      const selector = new ExtensionSelectorComponent(
-        prompt.message,
-        labels,
-        (optionLabel) => {
-          restoreDialog();
-          const id = prompt.options.find((option) => option.label === optionLabel)?.id;
-          if (id) resolve(id);
-          else reject(new Error("Login cancelled"));
-        },
-        () => {
-          restoreDialog();
-          reject(new Error("Login cancelled"));
-        },
-      );
-      this.host.mountEditorSurface(selector);
-    });
+  private async showAuthSelect(prompt: Extract<AuthPrompt, { type: "select" }>): Promise<string> {
+    const options = prompt.options.map(({ id, label, description }) => ({
+      id,
+      label,
+      ...(description === undefined ? {} : { description }),
+    }));
+    const controller = mountFramedOverlay<string | undefined>(
+      this.host.overlay(),
+      (_tui, _theme, _keybindings, done) =>
+        new AuthMethodSelectorComponent(
+          prompt.message,
+          options,
+          (id) => done(id),
+          () => done(undefined),
+        ),
+      {
+        title: "login",
+        size: "normal",
+        legend: loginMethodLegend,
+        cancelValue: () => undefined,
+      },
+    );
+    const cancelOverlay = (): void => controller.cancel();
+    prompt.signal?.addEventListener("abort", cancelOverlay, { once: true });
+    try {
+      const selection = await controller.result;
+      if (selection === undefined) throw new Error("Login cancelled");
+      return selection;
+    } finally {
+      prompt.signal?.removeEventListener("abort", cancelOverlay);
+    }
   }
 
   private async showAuthPrompt(dialog: LoginDialogComponent, prompt: AuthPrompt): Promise<string> {
+    if (prompt.signal?.aborted) throw new Error("Login cancelled");
     let response: Promise<string>;
     if (prompt.type === "select") {
-      response = this.showAuthSelect(dialog, prompt);
+      return this.showAuthSelect(prompt);
     } else if (prompt.type === "manual_code") {
       response = dialog.showManualInput(prompt.message);
     } else {
       response = dialog.showPrompt(prompt.message, prompt.placeholder);
     }
     if (!prompt.signal) return response;
-    if (prompt.signal.aborted) throw new Error("Login cancelled");
     const signal = prompt.signal;
     let onAbort: (() => void) | undefined;
     const aborted = new Promise<string>((_resolve, reject) => {

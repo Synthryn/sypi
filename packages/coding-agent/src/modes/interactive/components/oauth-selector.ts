@@ -1,5 +1,6 @@
 import type { ApiKeyAuth, AuthCheck, OAuthAuth } from "@synthryn/sypi-ai";
 import {
+  type Component,
   Container,
   type Focusable,
   fuzzyFilter,
@@ -31,6 +32,153 @@ export interface AuthSelectorOptions {
 
 /** Fullscreen catalog legend — the frame owns no chrome for fullscreen boards. */
 const FULLSCREEN_LEGEND = "↑↓/wheel move · type to filter · enter/click configure · esc close";
+
+export interface AuthMethodSelectorOption {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+}
+
+const AUTH_METHOD_COMPACT_WIDTH = 40;
+
+export class AuthMethodSelectorComponent implements Component {
+  readonly pointerPolicy = "full" as const;
+  readonly inputLayer: TuiInputLayer = {
+    pointerPolicy: "full",
+    handleInput: (event) => this.handleTuiInput(event),
+  };
+  private selectedIndex = 0;
+
+  constructor(
+    private readonly title: string,
+    private readonly options: readonly AuthMethodSelectorOption[],
+    private readonly onSelect: (id: string) => void,
+    private readonly onCancel: () => void,
+  ) {}
+
+  render(width: number, context?: RenderContext): string[] {
+    return this.renderWithin(width, Number.POSITIVE_INFINITY, context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    return this.renderWithin(width, Math.max(1, rows), context);
+  }
+
+  invalidate(): void {}
+
+  handleInput(keyData: string): void {
+    const keybindings = getKeybindings();
+    if (keybindings.matches(keyData, "tui.select.up") || keyData === "k") {
+      this.setSelectedIndex(this.selectedIndex - 1);
+    } else if (keybindings.matches(keyData, "tui.select.down") || keyData === "j") {
+      this.setSelectedIndex(this.selectedIndex + 1);
+    } else if (keybindings.matches(keyData, "tui.select.confirm") || keyData === "\n") {
+      const selected = this.options[this.selectedIndex];
+      if (selected !== undefined) this.onSelect(selected.id);
+    } else if (keybindings.matches(keyData, "tui.select.cancel")) {
+      this.onCancel();
+    }
+  }
+
+  private renderWithin(width: number, rows: number, context?: RenderContext): string[] {
+    const compact = width < AUTH_METHOD_COMPACT_WIDTH;
+    const lines = [
+      new TruncatedText(theme.fg("accent", theme.bold(this.title)), 0, 0).render(width)[0] ?? "",
+    ];
+    if (!compact && lines.length < rows) lines.push("");
+
+    const availableRows = Math.max(0, rows - lines.length);
+    if (this.options.length === 0) {
+      if (availableRows > 0) {
+        lines.push(
+          new TruncatedText(
+            theme.fg("muted", "  no authentication methods available"),
+            0,
+            0,
+          ).render(width)[0] ?? "",
+        );
+      }
+      return lines.slice(0, rows);
+    }
+
+    const { startIndex, endIndex, showPosition } = this.visibleOptionRange(availableRows);
+    for (let index = startIndex; index < endIndex; index += 1) {
+      const option = this.options[index];
+      if (option === undefined) continue;
+      const row = lines.length;
+      const selected = index === this.selectedIndex;
+      const prefix = selected ? theme.fg("accent", "→ ") : "  ";
+      const label = theme.fg(selected ? "accent" : "text", option.label);
+      const description =
+        compact || option.description === undefined
+          ? ""
+          : theme.fg("muted", ` - ${option.description}`);
+      lines.push(new TruncatedText(prefix + label + description, 0, 0).render(width)[0] ?? "");
+      context?.publish({
+        id: `auth-method:${option.id}`,
+        column: 0,
+        row,
+        width: Math.max(1, width),
+        height: 1,
+        handlePointer: (intent) => this.handleOptionPointer(index, intent),
+      });
+    }
+    if (showPosition && lines.length < rows) {
+      lines.push(theme.fg("muted", `  (${this.selectedIndex + 1}/${this.options.length})`));
+    }
+    return lines.slice(0, rows);
+  }
+
+  private visibleOptionRange(maxRows: number): {
+    readonly startIndex: number;
+    readonly endIndex: number;
+    readonly showPosition: boolean;
+  } {
+    if (maxRows <= 0) return { startIndex: 0, endIndex: 0, showPosition: false };
+    const showPosition = this.options.length > maxRows && maxRows > 1;
+    const visibleCount = Math.min(
+      this.options.length,
+      Math.max(1, maxRows - (showPosition ? 1 : 0)),
+    );
+    const startIndex = Math.max(
+      0,
+      Math.min(
+        this.selectedIndex - Math.floor(visibleCount / 2),
+        this.options.length - visibleCount,
+      ),
+    );
+    return {
+      startIndex,
+      endIndex: Math.min(this.options.length, startIndex + visibleCount),
+      showPosition,
+    };
+  }
+
+  private setSelectedIndex(index: number): void {
+    this.selectedIndex = Math.max(0, Math.min(index, Math.max(0, this.options.length - 1)));
+  }
+
+  private handleOptionPointer(index: number, intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      this.onCancel();
+      return;
+    }
+    if (intent.kind === "scroll") {
+      this.setSelectedIndex(this.selectedIndex + intent.delta);
+      return;
+    }
+    if (intent.kind === "drag") return;
+    this.setSelectedIndex(index);
+    if (intent.kind === "activate") {
+      const selected = this.options[this.selectedIndex];
+      if (selected !== undefined) this.onSelect(selected.id);
+    }
+  }
+
+  private handleTuiInput(event: TuiInputEvent): void {
+    if (event.type === "key") this.handleInput(event.data);
+  }
+}
 
 export function formatAuthSelectorProviderType(authType: AuthSelectorProvider["authType"]): string {
   return authType === "oauth" ? "subscription" : "API key";
