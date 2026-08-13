@@ -100,6 +100,27 @@ void describe("SettingsList", () => {
     assert.equal(list.selectedItemId(), "b");
   });
 
+  void it("passes the host row budget to a viewport-aware submenu", () => {
+    const viewports: number[] = [];
+    const submenu: Component = {
+      render: () => ["fallback"],
+      renderViewport: (_width, rows) => {
+        viewports.push(rows);
+        return Array.from({ length: rows }, () => "submenu body");
+      },
+      invalidate: noop,
+    };
+    const list = makeList([
+      { id: "submenu", label: "Submenu", currentValue: "open", submenu: () => submenu },
+    ]);
+
+    list.handleInput("\r");
+    list.setMaxVisible(18);
+
+    assert.equal(list.render(60).length, 18);
+    assert.deepEqual(viewports, [18]);
+  });
+
   void it("lets a split host own the detail and footer rows", () => {
     const list = makeList(
       [{ id: "a", label: "Alpha", currentValue: "on", description: "selected detail" }],

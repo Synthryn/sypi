@@ -169,6 +169,7 @@ export class SettingsModelsComponent extends Container {
   #modelList: SettingsList | undefined;
   #wide = false;
   #wideFocus: PaneFocus = "providers";
+  #viewportRows: number | undefined;
 
   constructor(options: SettingsModelsOptions) {
     super();
@@ -224,7 +225,17 @@ export class SettingsModelsComponent extends Container {
 
   override render(width: number, context?: RenderContext): string[] {
     this.#wide = width >= MODELS_SPLIT_MIN_COLUMNS;
-    return this.#wide ? this.renderWide(width, context) : super.render(width, context);
+    const lines = this.#wide ? this.renderWide(width, context) : super.render(width, context);
+    return this.fitViewport(lines);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    this.#viewportRows = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : 1;
+    const budget = this.listRowBudget();
+    this.#list?.setMaxVisible(budget);
+    this.#providerList?.setMaxVisible(budget);
+    this.#modelList?.setMaxVisible(budget);
+    return this.render(width, context);
   }
 
   dispose(): void {
@@ -541,9 +552,22 @@ export class SettingsModelsComponent extends Container {
   }
 
   private listRowBudget(): number {
-    const rows = process.stdout.rows;
+    const rows = this.#viewportRows ?? process.stdout.rows;
     if (typeof rows !== "number" || !Number.isFinite(rows) || rows <= 0) return 10;
-    return Math.max(3, Math.min(10, Math.floor(rows) - 16));
+    return Math.max(3, Math.floor(rows) - 16);
+  }
+
+  private fitViewport(lines: string[]): string[] {
+    const rows = this.#viewportRows;
+    if (rows === undefined || lines.length === rows) return lines;
+    if (rows === 1) return [lines[0] ?? ""];
+    const bottom = lines.at(-1) ?? "";
+    if (lines.length > rows) return [...lines.slice(0, rows - 1), bottom];
+    return [
+      ...lines.slice(0, -1),
+      ...Array.from({ length: rows - lines.length }, () => ""),
+      bottom,
+    ];
   }
 
   private async refresh(): Promise<void> {

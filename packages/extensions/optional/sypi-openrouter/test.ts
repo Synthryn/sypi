@@ -35,6 +35,7 @@ interface TestCommand {
 interface TestRoute {
   readonly category: string;
   currentValue(): string;
+  open(ctx: ExtensionCommandContext): Promise<void> | void;
 }
 
 class TestHost {
@@ -45,16 +46,18 @@ class TestHost {
     Array<(event: unknown, ctx: ExtensionCommandContext) => unknown>
   >();
   readonly notifications: string[] = [];
+  readonly dialogs: Array<{ readonly title: string; readonly options: readonly string[] }> = [];
   readonly routes = new Map<string, TestRoute>();
+  readonly models = [
+    { id: "deepseek/v3", provider: "openrouter" },
+    { id: "claude-opus", provider: "anthropic" },
+  ];
 
   readonly ctx = {
     cwd: home,
     signal: undefined,
     modelRegistry: {
-      getAvailable: () => [
-        { id: "deepseek/v3", provider: "openrouter" },
-        { id: "claude-opus", provider: "anthropic" },
-      ],
+      getAvailable: () => this.models,
     },
     isProjectTrusted: (): boolean => false,
     readScopedSettings: (name: string): Readonly<Record<string, unknown>> | undefined =>
@@ -72,6 +75,10 @@ class TestHost {
     ui: {
       notify: (message: string): void => {
         this.notifications.push(message);
+      },
+      select: async (title: string, options: readonly string[]): Promise<string | undefined> => {
+        this.dialogs.push({ title, options });
+        return undefined;
       },
       theme: { fg: (_color: string, text: string): string => text },
     },
@@ -292,6 +299,21 @@ describe("extension wiring", () => {
 
     await h.runCommand("provider");
     expect(h.notifications.at(-1)).toContain("/settings models");
+  });
+
+  it("opens provider routing with a useful empty state when OpenRouter has no models", async () => {
+    const h = new TestHost();
+    h.models.splice(0);
+    h.load();
+
+    await h.routes.get("extension-provider-routing")?.open(h.ctx);
+
+    expect(h.dialogs).toEqual([
+      {
+        title: "settings: provider routing",
+        options: ["no OpenRouter models available"],
+      },
+    ]);
   });
 
   it("refreshes explicitly and retains cached choices on a failed catalog request", async () => {

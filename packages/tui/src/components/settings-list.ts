@@ -173,7 +173,10 @@ export class SettingsList implements Component {
   render(width: number, context?: RenderContext): string[] {
     // If submenu is active, render it instead
     if (this.submenuComponent) {
-      return this.submenuComponent.render(width, context);
+      return (
+        this.submenuComponent.renderViewport?.(width, this.maxVisible, context) ??
+        this.submenuComponent.render(width, context)
+      );
     }
 
     return this.renderMainList(width, context);

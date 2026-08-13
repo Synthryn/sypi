@@ -307,6 +307,7 @@ function createPicker(
 
 const CLEAR_PIN = "\u0000clear"; // sentinel value for the "automatic" row
 const REFRESH_PROVIDERS = "\u0000refresh";
+const EMPTY_MODELS = "\u0000empty";
 
 /** Key legend for both picker steps — the frame draws it on its bottom rule. */
 const PICKER_HINT = "type filter · ↑↓/wheel move · enter/click pick · esc close";
@@ -351,21 +352,26 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
     ctx.ui.notify(message, "warning");
   };
   const models = openrouterModels(ctx.modelRegistry);
-  if (models.length === 0) {
-    ctx.ui.notify("no OpenRouter models available — configure OpenRouter auth first", "warning");
-    return;
-  }
   const pins = loadPins(ctx.readScopedSettings("openrouter"), warn);
-  const modelItems: SelectItem[] = models.map((id) => {
-    const pinned = pins[id];
-    return {
-      value: id,
-      label: id,
-      description: pinned !== undefined && pinned !== "" ? `→ ${pinned}` : "automatic",
-    };
-  });
+  const modelItems: SelectItem[] =
+    models.length === 0
+      ? [
+          {
+            value: EMPTY_MODELS,
+            label: "no OpenRouter models available",
+            description: "configure OpenRouter auth, then refresh models",
+          },
+        ]
+      : models.map((id) => {
+          const pinned = pins[id];
+          return {
+            value: id,
+            label: id,
+            description: pinned !== undefined && pinned !== "" ? `→ ${pinned}` : "automatic",
+          };
+        });
   const modelId = await pick(ctx, modelItems, 0, "settings: provider routing");
-  if (modelId === undefined || modelId === "") return;
+  if (modelId === undefined || modelId === "" || modelId === EMPTY_MODELS) return;
 
   let providers = loadCachedProviders();
   let refreshError: string | undefined;

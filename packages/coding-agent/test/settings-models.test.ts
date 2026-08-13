@@ -175,6 +175,25 @@ describe("settings models", () => {
     }
   });
 
+  it("fills the Settings submenu viewport without dropping its bottom border", () => {
+    const component = new SettingsModelsComponent({
+      source: {
+        snapshot: () => [FIRST, SECOND],
+        refresh: async () => ({ models: [FIRST, SECOND] }),
+      },
+      active: FIRST,
+      select: async () => undefined,
+      close: () => undefined,
+    });
+
+    for (const width of [80, 120]) {
+      const lines = component.renderViewport(width, 32);
+      expect(lines).toHaveLength(32);
+      expect(lines.at(-1)).toContain("─");
+      expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+    }
+  });
+
   it("shows provider readiness and routes sign-in from the same browser", () => {
     const logins: string[] = [];
     const component = new SettingsModelsComponent({
