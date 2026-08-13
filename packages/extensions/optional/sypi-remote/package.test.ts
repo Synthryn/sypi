@@ -61,8 +61,6 @@ describe("sypi-remote package", () => {
         "web/index.html",
         "web/app.css",
         "web/app.js",
-        "web/responsive.css",
-        "web/responsive.js",
         "web/terminal.css",
         "web/terminal-island.js",
         "web/terminal-island.d.ts",
