@@ -326,7 +326,7 @@ describe("InteractiveMode canonical command aliases", () => {
     expect(canonical?.description).toContain("via /quit");
   });
 
-  it("keeps installed commands and prompt templates out of the core palette", async () => {
+  it("keeps installed commands out of the core palette and in the extension palette", async () => {
     const sourceInfo = {
       path: "packages/extensions/core/sypi-ext",
       source: "local",
@@ -368,5 +368,21 @@ describe("InteractiveMode canonical command aliases", () => {
     expect(names).not.toContain("ast-grep");
     expect(names).not.toContain("markdown-review");
     expect(names).not.toContain("ext");
+
+    const extensionPalette = await provider.getSuggestions([">ast"], 0, 4, {
+      signal: new AbortController().signal,
+      force: false,
+    });
+    expect(extensionPalette?.prefix).toBe(">ast");
+    expect(provider.triggerCharacters).toContain(">");
+    expect(extensionPalette?.items.map((item) => item.value)).toContain("ast-grep");
+    expect(extensionPalette?.items.map((item) => item.value)).not.toContain("ext");
+    const extensionItem = extensionPalette?.items.find((item) => item.value === "ast-grep");
+    if (extensionPalette === null || extensionItem === undefined) {
+      throw new Error("extension palette suggestion missing");
+    }
+    expect(
+      provider.applyCompletion([">ast"], 0, 4, extensionItem, extensionPalette.prefix).lines,
+    ).toEqual(["/ast-grep"]);
   });
 });

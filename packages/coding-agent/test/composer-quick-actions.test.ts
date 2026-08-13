@@ -10,6 +10,7 @@ describe("composer quick actions", () => {
     expect(composerHelpItems().map((item) => item.value)).toEqual([
       "/",
       ":",
+      ">",
       "$",
       "@",
       "!",

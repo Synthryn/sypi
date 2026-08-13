@@ -331,7 +331,8 @@ function isCommandPalettePrefix(prefix: string): boolean {
     prefix.startsWith("/") ||
     prefix.startsWith("$") ||
     prefix.startsWith("!") ||
-    prefix.startsWith(":")
+    prefix.startsWith(":") ||
+    prefix.startsWith(">")
   );
 }
 
@@ -1276,7 +1277,9 @@ export class Editor implements Component, Focusable {
       const acceptedCommand =
         selected.candidate?.kind === "command" || selected.candidate?.kind === "extension"
           ? `/${selected.candidate.invocationText}`
-          : undefined;
+          : selected.candidate?.kind === "shell"
+            ? selected.candidate.invocationText
+            : undefined;
       if (acceptedCommand !== undefined) {
         this.cancelAutocomplete();
         this.submitAcceptedCommand(acceptedCommand);
@@ -1591,7 +1594,8 @@ export class Editor implements Component, Focusable {
         if (
           textBeforeCursor.length === 1 ||
           charBeforeSymbol === " " ||
-          charBeforeSymbol === "\t"
+          charBeforeSymbol === "\t" ||
+          (char === "!" && textBeforeCursor.trimStart().startsWith("!!"))
         ) {
           this.tryTriggerAutocomplete();
         }
@@ -2633,14 +2637,20 @@ export class Editor implements Component, Focusable {
 
   private isInCommandPaletteContext(textBeforeCursor: string): boolean {
     const trimmed = textBeforeCursor.trimStart();
-    return this.isSlashMenuAllowed() && (trimmed.startsWith("/") || trimmed.startsWith(":"));
+    return (
+      this.isSlashMenuAllowed() &&
+      (trimmed.startsWith("/") ||
+        trimmed.startsWith("!") ||
+        trimmed.startsWith(":") ||
+        trimmed.startsWith(">"))
+    );
   }
 
   private getCommandPalettePrefix(snapshot: AutocompleteRequestSnapshot): string | undefined {
     if (snapshot.cursor.line !== 0) return undefined;
     const line = snapshot.lines[snapshot.cursor.line] ?? "";
     const textBeforeCursor = line.slice(0, snapshot.cursor.col);
-    return /^\s*((?:\/|:)[^\s]*)$/u.exec(textBeforeCursor)?.[1];
+    return /^\s*((?:\/|\$|!|:|>)[^\s]*)$/u.exec(textBeforeCursor)?.[1];
   }
 
   // Autocomplete methods

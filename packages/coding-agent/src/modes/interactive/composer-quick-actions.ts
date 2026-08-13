@@ -4,7 +4,7 @@ import {
   type ComposerQuickPaletteItem,
 } from "./components/composer-quick-palette.ts";
 
-export type ComposerHelpAction = "/" | ":" | "$" | "@" | "!" | "!!" | "controls" | "history";
+export type ComposerHelpAction = "/" | ":" | ">" | "$" | "@" | "!" | "!!" | "controls" | "history";
 export type QuickControlAction = "model" | "effort" | "plan" | "permissions";
 
 export interface QuickControlValues {
@@ -65,6 +65,7 @@ export function composerHelpItems(): readonly ComposerQuickPaletteItem[] {
   return [
     paletteItem("/", "/ commands", "built-in commands and command arguments"),
     paletteItem(":", ": settings", "deep-link to a settings category or row"),
+    paletteItem(">", "> extensions", "installed extension commands and prompt templates"),
     paletteItem("$", "$ skills", "invoke an installed skill inline"),
     paletteItem(
       "@",

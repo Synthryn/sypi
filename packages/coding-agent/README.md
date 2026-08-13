@@ -137,16 +137,17 @@ The editor can be temporarily replaced by other UI, like built-in `/settings` or
 
 ### Editor
 
-| Feature         | How                                                                                          |
-| --------------- | -------------------------------------------------------------------------------------------- |
-| Context         | Type `@` for files, diff, diagnostics, clipboard, latest output, or indexed symbols          |
-| Path completion | Tab to complete paths                                                                        |
-| Multi-line      | Shift+Enter (or Ctrl+Enter on Windows Terminal)                                              |
-| External editor | Ctrl+G opens `externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere |
-| Clipboard       | Ctrl+V to paste an image or text (Alt+V on Windows), or drag images onto terminal            |
-| Skills          | Type `$` to fuzzy-search installed skills                                                    |
-| Bash commands   | Type `!` for recent commands and project scripts; `!!` excludes output from model context    |
-| Quick access    | On empty input, `?` opens help and `=` opens live controls; Ctrl+R searches sent input       |
+| Feature            | How                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------- |
+| Context            | Type `@` for files, diff, diagnostics, clipboard, latest output, or indexed symbols          |
+| Path completion    | Tab to complete paths                                                                        |
+| Multi-line         | Shift+Enter (or Ctrl+Enter on Windows Terminal)                                              |
+| External editor    | Ctrl+G opens `externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere |
+| Clipboard          | Ctrl+V to paste an image or text (Alt+V on Windows), or drag images onto terminal            |
+| Skills             | Type `$` to fuzzy-search installed skills                                                    |
+| Extension commands | Type `>` to fuzzy-search installed extension commands and prompt templates                   |
+| Bash commands      | Type `!` for recent commands and project scripts; `!!` excludes output from model context    |
+| Quick access       | On empty input, `?` opens help and `=` opens live controls; Ctrl+R searches sent input       |
 
 Standard editing keybindings for delete word, undo, etc. See [docs/keybindings.md](docs/keybindings.md).
 
@@ -157,8 +158,9 @@ opens the same picker or settings destination available from the keyboard.
 
 Type `/` in the editor to trigger built-in commands. Installed [extensions](#extensions) and [prompt
 templates](#prompt-templates) remain directly invokable as `/name` without adding rows to the core
-palette. Type `:` to search settings by name, category, or current value and deep-link to the selected
-row. [Skills](#skills) are available as `$name`.
+palette. Type `>` to search installed extension commands and prompt templates; choosing one invokes
+its `/name` command. Type `:` to search settings by name, category, or current value and deep-link
+to the selected row. [Skills](#skills) are available as `$name`.
 
 | Command                       | Description                                                                |
 | ----------------------------- | -------------------------------------------------------------------------- |
