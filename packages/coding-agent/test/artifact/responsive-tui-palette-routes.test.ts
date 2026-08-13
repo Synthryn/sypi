@@ -31,7 +31,7 @@ describe(
     it.each(VIEWPORTS)(
       "drives current home, command palette, settings board, and local Escape at $columns columns",
       async (viewport) => {
-        const paletteHint = viewport.columns <= 20 ? "enter/esc" : "tab choose";
+        const paletteHint = viewport.columns <= 20 ? "enter/esc" : "tab/click choose";
         for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
           await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
             await waitForText(terminal, "enter send", `${artifact.kind} composer`);

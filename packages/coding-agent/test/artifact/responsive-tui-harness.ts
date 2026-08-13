@@ -410,7 +410,7 @@ export function repairPrompt(columns: number): string {
 
 /**
  * Wait until no slash palette is open. The composer legend switches to
- * "tab choose" whenever a palette (autocomplete) is showing, so its absence is
+ * "tab/click choose" whenever a palette (autocomplete) is showing, so its absence is
  * the only reliable close signal — the composer keeps focus while the palette
  * is open for filtering.
  */
@@ -419,7 +419,7 @@ export async function waitForPaletteClosed(
   label: string,
   timeoutMs = 15_000,
 ): Promise<void> {
-  await terminal.waitFor((screen) => !screen.toLowerCase().includes("tab choose"), {
+  await terminal.waitFor((screen) => !screen.toLowerCase().includes("tab/click choose"), {
     timeoutMs,
     intervalMs: 50,
     message: `${label} palette closed`,
