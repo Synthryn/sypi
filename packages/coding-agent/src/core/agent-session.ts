@@ -84,6 +84,7 @@ import {
 import { installLoopGuard } from "./loop-guard.ts";
 import type { PermissionAuthorityService } from "./permission-authority-service.ts";
 import { permissionRequestBoard } from "./tui/selection.ts";
+import type { SessionMode } from "./session-mode.ts";
 import { CheckpointLifecycle, type CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
 import { CHECKPOINT_SESSION_ENTRY_TYPE, lastSessionEntryId } from "./checkpoint-session.ts";
 import { deriveIntentLabel } from "./checkpoint-store.ts";
@@ -3303,5 +3304,15 @@ export class AgentSession {
    */
   get extensionRunner(): ExtensionRunner {
     return this.extensionRunnerValue;
+  }
+
+  /** Current session-local interaction mode. */
+  get sessionMode(): SessionMode {
+    return this.extensionRunnerValue.currentSessionMode();
+  }
+
+  /** Advance the fixed Normal -> Plan -> Auto -> Normal session mode cycle. */
+  cycleSessionMode(): SessionMode {
+    return this.extensionRunnerValue.cycleSessionMode();
   }
 }

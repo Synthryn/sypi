@@ -25,9 +25,9 @@ import {
   bindPermissionApprovalRequest,
   type PermissionApprovalHost,
 } from "./permission-approval-host.ts";
-import { isMutatingTool, isPlanMode } from "./plan-mode.ts";
 import type { PermissionAuthorityService } from "./permission-authority-service.ts";
 import type { QuarantineState } from "./permission-quarantine.ts";
+import { isMutatingTool, nextSessionMode, type SessionMode } from "./session-mode.ts";
 import {
   clampPostureWithin,
   grantChildCeiling,
@@ -67,6 +67,7 @@ export {
   type GateClass,
   type GateClassContract,
 } from "./tool-authority-contract.ts";
+export type { SessionMode } from "./session-mode.ts";
 
 function deciderFailureVerdict(name: string, error: unknown): CorrectnessRejection {
   const message = error instanceof Error ? error.message : String(error);
@@ -96,6 +97,7 @@ interface AuthorityState {
   readonly openEscalations: Map<string, Promise<EscalationOutcome>>;
   bypass: boolean;
   ceiling: AuthorityCeiling | undefined;
+  sessionMode: SessionMode | undefined;
   sessionPosture: string;
   permissionApprovalHost: PermissionApprovalHost | undefined;
   permissionAuthorityService: PermissionAuthorityService | undefined;
@@ -127,6 +129,7 @@ export class ToolAuthority {
       openEscalations: new Map(),
       bypass: false,
       ceiling: undefined,
+      sessionMode: undefined,
       sessionPosture: "suggest",
       permissionApprovalHost: undefined,
       permissionAuthorityService: undefined,
@@ -150,6 +153,7 @@ export class ToolAuthority {
     state.openEscalations.clear();
     state.bypass = false;
     state.ceiling = undefined;
+    state.sessionMode = undefined;
     state.sessionPosture = "suggest";
   }
 
@@ -166,15 +170,37 @@ export class ToolAuthority {
     state.coarseRefusals.clear();
     state.openEscalations.clear();
     state.bypass = false;
+    state.sessionMode = this.ceiling().initialMode;
     state.sessionPosture = "suggest";
     state.permissionAuthorityService?.resetSession();
   }
 
   ceiling(): AuthorityCeiling {
     const state = stateOf(this);
-    if (state.ceiling !== undefined) return state.ceiling;
-    state.ceiling = resolveEnvironmentCeiling();
+    state.ceiling ??= resolveEnvironmentCeiling();
     return state.ceiling;
+  }
+
+  setSessionMode(mode: SessionMode): boolean {
+    const state = stateOf(this);
+    if (mode === "auto" && !this.ceiling().autoApproveAllowed) return false;
+    const from = this.currentSessionMode();
+    state.sessionMode = mode;
+    if (from !== mode) auditPostureChange("session mode", from, mode);
+    return true;
+  }
+
+  currentSessionMode(): SessionMode {
+    const state = stateOf(this);
+    state.sessionMode ??= this.ceiling().initialMode;
+    return state.sessionMode;
+  }
+
+  cycleSessionMode(): SessionMode {
+    let mode = nextSessionMode(this.currentSessionMode());
+    if (mode === "auto" && !this.ceiling().autoApproveAllowed) mode = "normal";
+    this.setSessionMode(mode);
+    return mode;
   }
 
   clampPosture(local: string): string {
@@ -193,6 +219,7 @@ export class ToolAuthority {
     return grantChildCeiling(
       this.ceiling(),
       this.clampPosture(this.currentSessionPosture()),
+      this.currentSessionMode(),
       tools,
     );
   }
@@ -281,7 +308,9 @@ export class ToolAuthority {
       operate: async (operation) =>
         operation.op === "prompt"
           ? mode === "allow"
-            ? { op: "prompt", choice: "allow once" }
+            ? operation.options.includes("allow once")
+              ? { op: "prompt", choice: "allow once" }
+              : { op: "prompt" }
             : { op: "prompt" }
           : await bound.operate(operation),
     };
@@ -309,7 +338,7 @@ export function runWithToolAuthority<T>(authority: ToolAuthority, operation: () 
 
 /**
  * A bound call reaches its own session's authority; an unbound one shares `fallbackAuthority`,
- * so posture and bypass set outside `runWithToolAuthority` are process-wide, not per-session.
+ * so mode, posture, and bypass set outside `runWithToolAuthority` are process-wide, not per-session.
  */
 function activeAuthority(): ToolAuthority {
   return authorityContext.getStore() ?? fallbackAuthority;
@@ -341,6 +370,18 @@ export function resetAuthoritySession(): void {
 
 export function authorityCeiling(): AuthorityCeiling {
   return activeAuthority().ceiling();
+}
+
+export function setSessionMode(mode: SessionMode): boolean {
+  return activeAuthority().setSessionMode(mode);
+}
+
+export function currentSessionMode(): SessionMode {
+  return activeAuthority().currentSessionMode();
+}
+
+export function cycleSessionMode(): SessionMode {
+  return activeAuthority().cycleSessionMode();
 }
 
 export function clampPosture(local: string): string {
@@ -396,6 +437,7 @@ export function permissionPromptMode(authority: ToolAuthority, tool: string): Pe
   // but an unmatched `agent` call never needs user consent. A child may not escalate any other
   // unmatched tool call because its parent already fixed the child's grant in the ceiling.
   if (tool === "agent") return "allow";
+  if (authority.currentSessionMode() === "auto") return "allow";
   return authority.ceiling().tools === undefined ? "forward" : "deny";
 }
 
@@ -468,7 +510,7 @@ async function authorizeWith(
   // read-only promise holds until the user toggles the mode off. Rejected here
   // means rejected every time while the mode is on (never recorded, so the
   // same call is re-evaluated the moment the mode ends).
-  if (isPlanMode() && isMutatingTool(request.tool)) {
+  if (state.sessionMode === "plan" && isMutatingTool(request.tool)) {
     const text = rejectionText(
       `plan mode: \`${request.tool}\` denied`,
       "exit plan mode with Shift+Tab to allow mutations",

@@ -8,7 +8,7 @@ import {
   type ExtensionContext,
 } from "../../../extension-api.ts";
 import { assistantWorkingPhase, messageOutput } from "./controller-activity.ts";
-import { isPlanMode } from "../../plan-mode.ts";
+import type { SessionMode } from "../../session-mode.ts";
 import { createTpsTracker } from "../../session-usage.ts";
 import type { StatuslineLiveHooks } from "../../statusline-live-hooks.ts";
 import {
@@ -70,6 +70,7 @@ export function createStatuslineLiveHooks(
   pi: StatuslineCommandRunner,
   options: StatuslineLiveHookOptions = {},
 ): StatuslineLiveHooks {
+  const readSessionMode: () => SessionMode = options.readSessionMode ?? (() => "normal");
   let state: HudState | undefined;
   let requestRender: (() => void) | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -232,9 +233,8 @@ export function createStatuslineLiveHooks(
         ...(lastEgressNew && lastEgressHost !== undefined ? { newHost: lastEgressHost } : {}),
       };
     }
-    // plan mode is session state read live, so a Shift+Tab toggle repaints
-    // the segment without waiting for a refresh boundary.
-    if (isPlanMode()) overlay.planMode = true;
+    // Session mode is read live, so Shift+Tab repaints without waiting for a refresh boundary.
+    overlay.sessionMode = readSessionMode();
     return overlay;
   };
 

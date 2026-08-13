@@ -10,6 +10,7 @@ import {
 } from "@synthryn/sypi-tui";
 import { formatKeyText } from "./keybinding-hints.ts";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
+import type { SessionMode } from "../../../core/session-mode.ts";
 import { stripAnsi } from "../../../utils/ansi.ts";
 import { FRAME_GLYPHS } from "../../../core/tui/frame.ts";
 import { theme } from "../theme/theme.ts";
@@ -54,9 +55,9 @@ function isEditorRule(value: string): boolean {
 export class ComposerEditor extends CustomEditor {
   private readonly composerTheme: NonNullable<EditorTheme["composer"]>;
   private queueActive = false;
-  private planMode = false;
   private goal: string | undefined;
   private placeholder: string;
+  private sessionMode: SessionMode = "normal";
 
   constructor(
     tui: TUI,
@@ -80,10 +81,10 @@ export class ComposerEditor extends CustomEditor {
     this.invalidate();
   }
 
-  /** Reflect plan (read-only) mode in the legend's mode-hint slot. */
-  setPlanMode(planMode: boolean): void {
-    if (this.planMode === planMode) return;
-    this.planMode = planMode;
+  /** Reflect the authority-owned session mode in the legend's mode-hint slot. */
+  setSessionMode(mode: SessionMode): void {
+    if (this.sessionMode === mode) return;
+    this.sessionMode = mode;
     this.invalidate();
   }
 
@@ -155,7 +156,14 @@ export class ComposerEditor extends CustomEditor {
   }
 
   private renderTopEdge(width: number): string {
-    const label = this.planMode ? " plan" : this.queueActive ? " follow-up" : " message";
+    const label =
+      this.sessionMode === "plan"
+        ? " plan"
+        : this.sessionMode === "auto"
+          ? " auto"
+          : this.queueActive
+            ? " follow-up"
+            : " message";
     const goal =
       this.goal === undefined ? "" : theme.fg("borderAccent", `${GOAL_ICON} ${this.goal}`);
     return this.edge(this.composerTheme.label(label), width, TL, TR, goal);
@@ -166,9 +174,11 @@ export class ComposerEditor extends CustomEditor {
       ? "tab/click choose  enter/click select  esc close"
       : this.queueActive
         ? "enter steer  alt+enter follow-up"
-        : this.planMode
-          ? "plan: read-only  shift+tab normal"
-          : this.idleHint(width);
+        : this.sessionMode === "plan"
+          ? "plan: read-only  shift+tab auto"
+          : this.sessionMode === "auto"
+            ? "auto: no prompts  shift+tab normal"
+            : this.idleHint(width);
     return this.edge(this.composerTheme.hint(text), width, BL, BR);
   }
 
@@ -199,9 +209,11 @@ export class ComposerEditor extends CustomEditor {
           : width < 70
             ? "enter send  / commands  @ context  ! shell  ? help"
             : width < 90
-              ? "enter send  / commands  @ context  ! shell  ? help  shift+tab plan"
+            ? "enter send  / commands  @ context  ! shell  ? help  shift+tab plan"
               : "enter send  / commands  : settings  > extensions  $ skills  @ context  ! shell  ? help  = controls";
-    const completion = width >= 120 ? `${base}  tab complete  shift+tab plan` : base;
+    const modeHint = "shift+tab modes";
+    const completion =
+      width >= 120 ? `${base}  tab complete  ${modeHint}` : base.replace("shift+tab plan", modeHint);
     const selection =
       selectionKey === undefined ? "" : `  ${formatKeyText(selectionKey)} select text`;
     return visibleWidth(completion + selection) <= Math.max(0, width - 4)

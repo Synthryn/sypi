@@ -207,7 +207,9 @@ export {
   clampPosture,
   clearAuthorityLedger,
   corePermissionQuarantineState,
+  currentSessionMode,
   currentSessionPosture,
+  cycleSessionMode,
   type GateClass,
   GATE_CLASS_CONTRACT,
   hasCorePermissionAuthorityService,
@@ -219,7 +221,9 @@ export {
   resetAuthoritySession,
   resetToolAuthority,
   setAuthorityBypass,
+  setSessionMode,
   setSessionPosture,
+  type SessionMode,
 } from "./core/tool-authority.ts";
 export {
   canOpenSubagentActivity,

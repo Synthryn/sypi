@@ -71,7 +71,7 @@ export const KEYBINDINGS = {
     defaultKeys: process.platform === "win32" ? [] : "ctrl+z",
     description: "Suspend to background",
   },
-  // Shift+Tab is plan mode's binding; thinking-level cycling keeps no default
+  // Shift+Tab cycles the session mode; thinking-level cycling keeps no default
   // key so a stray keystroke cannot silently cause a model cache miss (the
   // action stays registered for rebinding and RPC callers).
   "app.thinking.cycle": {
@@ -80,7 +80,7 @@ export const KEYBINDINGS = {
   },
   "app.planMode": {
     defaultKeys: "shift+tab",
-    description: "Toggle plan (read-only) mode",
+    description: "Cycle normal, plan, and auto modes",
   },
   "app.model.cycleForward": {
     defaultKeys: "ctrl+p",

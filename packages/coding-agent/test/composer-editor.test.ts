@@ -370,7 +370,7 @@ describe("package composer", () => {
     expect(narrowLines.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
-  it("advertises shift+tab plan and swaps the legend while plan mode is on", () => {
+  it("shows the normal, plan, and auto Shift+Tab cycle", () => {
     initTheme("dark");
     const composer = new ComposerEditor(
       new TUI(new VirtualTerminal(80, 8)),
@@ -379,14 +379,20 @@ describe("package composer", () => {
     );
     composer.focused = true;
 
-    expect(composer.render(80).some((line) => line.includes("shift+tab plan"))).toBe(true);
-    composer.setPlanMode(true);
+    const normalLines = composer.render(80);
+    expect(normalLines.some((line) => line.includes("normal: ask"))).toBe(true);
+    expect(normalLines.some((line) => line.includes("shift+tab plan"))).toBe(true);
+    composer.setSessionMode("plan");
     const planLines = composer.render(80);
     expect(planLines.some((line) => line.includes("plan: read-only"))).toBe(true);
-    expect(planLines.some((line) => line.includes("shift+tab normal"))).toBe(true);
+    expect(planLines.some((line) => line.includes("shift+tab auto"))).toBe(true);
     const narrowPlan = composer.render(20);
     expect(narrowPlan.some((line) => line.includes("plan: read-only"))).toBe(true);
     expect(narrowPlan.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    composer.setSessionMode("auto");
+    const autoLines = composer.render(80);
+    expect(autoLines.some((line) => line.includes("auto: ordinary asks allowed"))).toBe(true);
+    expect(autoLines.some((line) => line.includes("shift+tab normal"))).toBe(true);
   });
 
   it("restores only the newest queued item without replacing the current draft", () => {

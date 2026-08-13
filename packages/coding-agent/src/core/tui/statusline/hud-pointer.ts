@@ -1,8 +1,10 @@
 import type { RenderContext } from "@synthryn/sypi-tui";
+import type { SessionMode } from "../../session-mode.ts";
 import type { HudAction, HudActionRegion } from "./hud-render.ts";
 
 export interface StatuslineLiveHookOptions {
   readonly onActivate?: (action: HudAction) => void;
+  readonly readSessionMode?: () => SessionMode;
 }
 
 /** Publish click-only regions from the same spans that produced the visible HUD. */

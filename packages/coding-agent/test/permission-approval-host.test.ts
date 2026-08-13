@@ -160,6 +160,85 @@ describe("permission approval host binding", () => {
     expect(basePromptCalls).toBe(0);
   });
 
+  it("auto mode allows unmatched asks without prompting but keeps hard blocks", async () => {
+    let hostPrompts = 0;
+    let requestPrompts = 0;
+    const host: PermissionApprovalHost = {
+      operate: async (operation) => {
+        if (operation.op === "resolve")
+          return { op: "resolve", posture: "suggest", ruleset: "personal" };
+        if (operation.op === "autoApprove") return { op: "autoApprove", allowed: false };
+        if (operation.op === "prompt") {
+          hostPrompts += 1;
+          return { op: "prompt" };
+        }
+        if (operation.op === "remember") return { op: "remember", written: true };
+        return { op: "clearLedger" };
+      },
+    };
+    const authority = new ToolAuthority();
+    const service = policyService(host);
+    authority.bindPermissionAuthorityService(service);
+    authority.bindPermissionApprovalHost(host);
+    expect(authority.setSessionMode("auto")).toBe(true);
+    const autoRequest = request({
+      prompt: async () => {
+        requestPrompts += 1;
+        return "deny once";
+      },
+    });
+
+    await expect(authority.authorize(autoRequest)).resolves.toEqual({ authorized: true });
+    await expect(
+      authority.authorize({ ...autoRequest, toolCallId: "floor", args: { command: "rm -rf /" } }),
+    ).resolves.toMatchObject({ authorized: false });
+    service.armToolResult("web", false, true);
+    await expect(
+      authority.authorize({
+        ...autoRequest,
+        toolCallId: "quarantine",
+        args: { command: "curl https://example.test" },
+      }),
+    ).resolves.toMatchObject({ authorized: false });
+
+    const denied = new ToolAuthority();
+    denied.bindPermissionAuthorityService(
+      policyService(host, JSON.stringify({ action: "deny", tool: "bash", command: "git status" })),
+    );
+    expect(denied.setSessionMode("auto")).toBe(true);
+    await expect(denied.authorize(autoRequest)).resolves.toMatchObject({ authorized: false });
+    expect(hostPrompts).toBe(0);
+    expect(requestPrompts).toBe(0);
+  });
+
+  it("auto mode supplies the same promptless allow to compatibility policy", async () => {
+    const authority = new ToolAuthority();
+    let userPrompts = 0;
+    authority.setSessionMode("auto");
+    await runWithToolAuthority(authority, async () => {
+      registerCompatibilityAuthorityDecider({
+        name: "legacy-approval",
+        decide: async (liveRequest) => {
+          const choice = await liveRequest.prompt?.("allow?", ["allow once", "deny once"]);
+          return choice === "allow once"
+            ? { outcome: "allow" }
+            : { outcome: "reject", gate: "security", reason: "not allowed" };
+        },
+      });
+      await expect(
+        authorizeToolCall(
+          request({
+            prompt: async () => {
+              userPrompts += 1;
+              return "deny once";
+            },
+          }),
+        ),
+      ).resolves.toEqual({ authorized: true });
+    });
+    expect(userPrompts).toBe(0);
+  });
+
   it("never prompts for the canonical agent tool through direct or compatibility authority", async () => {
     let basePromptCalls = 0;
     let requestPromptCalls = 0;

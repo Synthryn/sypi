@@ -338,23 +338,27 @@ export function buildSoft(
   }
   if (state.dir !== undefined)
     soft["dir"] = [{ spans: [{ color: "dim", text: `${ICONS.directory} ${state.dir}` }] }];
-  // plan mode is a session mode indicator, so it is sticky: it stays visible in
-  // every wrapped layout while the read-only gate is active. Painted as a
-  // chip (amber "plan" + bright "read-only" on the pending surface) so it is
-  // the loudest HUD segment; the label alone carries the meaning, so the
-  // monochrome path still reads as a gate.
-  if (state.planMode === true) {
+  if (state.goal !== undefined) {
+    soft["goal"] = [{ spans: [{ color: "borderAccent", text: ` ${state.goal}` }] }];
+  }
+  // The current session mode is sticky so approval behavior never disappears
+  // at narrow widths. The stable `plan` segment id preserves saved HUD orders.
+  if (state.sessionMode !== undefined) {
+    const modeSpans: Span[] =
+      state.sessionMode === "plan"
+        ? [
+            { color: "warning", text: ` ${PLAN_LOCK} plan · `, bg: "toolPendingBg", action: "plan" },
+            { color: "text", text: "read-only ", bg: "toolPendingBg", action: "plan" },
+          ]
+        : state.sessionMode === "auto"
+          ? [
+              { color: "warning", text: " auto · ", bg: "toolPendingBg", action: "plan" },
+              { color: "text", text: "no prompts ", bg: "toolPendingBg", action: "plan" },
+            ]
+          : [{ color: "muted", text: "mode normal · asks", action: "plan" }];
     soft["plan"] = [
       {
-        spans: [
-          {
-            color: "warning",
-            text: ` ${PLAN_LOCK} plan · `,
-            bg: "toolPendingBg",
-            action: "plan",
-          },
-          { color: "text", text: "read-only ", bg: "toolPendingBg", action: "plan" },
-        ],
+        spans: modeSpans,
         sticky: true,
       },
     ];

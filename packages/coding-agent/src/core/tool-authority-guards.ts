@@ -20,10 +20,25 @@ export function requestForPolicy(
   authority: ToolAuthority,
   request: AuthorityRequest,
 ): AuthorityRequest {
-  if (request.prompt === undefined || permissionPromptMode(authority, request.tool) === "forward") {
+  const mode = permissionPromptMode(authority, request.tool);
+  if (mode === "forward") {
     return request;
   }
+  if (mode === "allow" && authority.currentSessionMode() === "auto") {
+    return {
+      ...request,
+      ...(request.prompt === undefined ? {} : { prompt: autoApprovalChoice }),
+    };
+  }
+  if (request.prompt === undefined) return request;
   const promptless: AuthorityRequest = { ...request };
   Reflect.deleteProperty(promptless, "prompt");
   return promptless;
+}
+
+async function autoApprovalChoice(
+  _title: string,
+  options: readonly string[],
+): Promise<string | undefined> {
+  return options.includes("allow once") ? "allow once" : undefined;
 }

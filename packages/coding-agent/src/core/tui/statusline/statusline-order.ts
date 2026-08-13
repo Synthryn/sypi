@@ -29,7 +29,7 @@ export const STATUSLINE_SEGMENT_LABELS: Readonly<Record<string, string>> = {
   tempo: "tempo readout",
   goal: "current goal",
   dir: "working directory",
-  plan: "plan (read-only) mode",
+  plan: "session approval mode",
 };
 
 export type StatuslinePresetId = "compact" | "balanced" | "full";

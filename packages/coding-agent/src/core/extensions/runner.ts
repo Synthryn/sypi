@@ -41,6 +41,7 @@ import {
   type UserHookEvent,
 } from "../user-hooks.ts";
 import type { SessionManager } from "../session-manager.ts";
+import type { SessionMode } from "../session-mode.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
 import type { TelemetryRecorder } from "../telemetry-projection.ts";
 import {
@@ -836,6 +837,14 @@ export class ExtensionRunner {
 
   clearAuthorityLedger(reason: string): void {
     this.runtime.toolAuthority.clearLedger(reason);
+  }
+
+  currentSessionMode(): SessionMode {
+    return this.runtime.toolAuthority.currentSessionMode();
+  }
+
+  cycleSessionMode(): SessionMode {
+    return this.runtime.toolAuthority.cycleSessionMode();
   }
 
   private assertActive(): void {

@@ -460,6 +460,10 @@ export function createPermissionDecider(
     // with a clear reason; an explicit deny above never reaches this point, and
     // an explicit allow only does so carrying a `warn` hit.
 
+    const floor =
+      query.command !== undefined ? catastrophicFloorReason(options.runtime, commands) : undefined;
+    if (floor !== undefined) return decided(floor);
+
     // Approval fast-path: posture + autoApprove globs collapse the
     // ordinarily-approved majority. Gated on a clean guard AND the same
     // catastrophic floor the allow branch runs — strictly below the
@@ -471,11 +475,6 @@ export function createPermissionDecider(
     // child is granted is always what this session had resolved for its cwd.
     options.runtime.setSessionPosture(approval.posture);
     if (hits.length === 0 && autoApproveAsk(options.runtime, approval, query, commands, cwd)) {
-      const floor =
-        query.command !== undefined
-          ? catastrophicFloorReason(options.runtime, commands)
-          : undefined;
-      if (floor !== undefined) return decided(floor);
       return ALLOW;
     }
 

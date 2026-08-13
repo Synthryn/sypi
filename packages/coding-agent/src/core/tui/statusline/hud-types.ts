@@ -7,6 +7,7 @@
 import type { ExtensionUIContext, Theme, ThemeColor } from "../../../extension-api.ts";
 import type { TPS_NONE } from "./tempo.ts";
 import type { Thresholds, UsageReading } from "./usage.ts";
+import type { SessionMode } from "../../session-mode.ts";
 
 export type FooterFactory = NonNullable<Parameters<ExtensionUIContext["setFooter"]>[0]>;
 /** A background token name (`ThemeBg` is not re-exported, so derive it from Theme.bg). */
@@ -144,8 +145,8 @@ export interface HudState {
   follow?: string;
   /** egress ledger: distinct hosts touched this session, first-seen flagged. */
   egress?: EgressReading;
-  /** Plan (read-only) mode is active (mutating tools are denied). */
-  planMode?: boolean;
+  /** Session-local approval mode selected with Shift+Tab. */
+  sessionMode?: SessionMode;
   /** A Convention-A board is open above the footer → render a separator rule. */
   overlayOpen?: boolean;
   /** Profile-ordered segment ids (whitelist; absent = built-in order). */

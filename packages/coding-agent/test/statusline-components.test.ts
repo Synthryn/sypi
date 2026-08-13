@@ -100,7 +100,7 @@ describe("package-owned statusline components", () => {
         contextPercent: 42,
         contextWindow: 200_000,
         costUsd: 1.25,
-        planMode: true,
+        sessionMode: "plan",
         usage: [],
       },
       Date.UTC(2026, 0, 1),
@@ -310,7 +310,7 @@ describe("package-owned statusline components", () => {
         unpushed: 2,
         agentsPill: "2 agents live",
         egress: { count: 1, newHost: "example.com" },
-        planMode: true,
+        sessionMode: "plan",
       },
       Date.UTC(2026, 0, 1),
       160,
@@ -393,7 +393,7 @@ describe("package-owned statusline components", () => {
     expect(STATUSLINE_SEGMENT_IDS).toHaveLength(21);
   });
 
-  it("renders the plan-mode segment only while the mode is active", () => {
+  it("renders all three session modes", () => {
     const base: HudState = {
       modelName: "test-model",
       profile: "personal",
@@ -402,8 +402,9 @@ describe("package-owned statusline components", () => {
     };
     const now = Date.UTC(2026, 0, 1);
     const soft = (state: HudState): string => lineText(renderHud(state, now, 160), 1);
-    expect(soft(base)).not.toContain("plan");
-    expect(soft({ ...base, planMode: true })).toContain("plan");
+    expect(soft({ ...base, sessionMode: "normal" })).toContain("normal · asks");
+    expect(soft({ ...base, sessionMode: "plan" })).toContain("plan · read-only");
+    expect(soft({ ...base, sessionMode: "auto" })).toContain("auto · no prompts");
   });
 
   it("renders profile-ordered segments and hides unlisted ones", () => {

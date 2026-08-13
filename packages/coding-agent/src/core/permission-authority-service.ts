@@ -195,6 +195,14 @@ export class PermissionAuthorityService {
       return { outcome: "allow" };
     }
 
+    const floor = classification.guardHits.find((hit) => hit.severity === "floor");
+    if (floor !== undefined) {
+      return {
+        outcome: "reject",
+        gate: "security",
+        reason: `Blocked by mandatory command safety floor: ${floor.reason}`,
+      };
+    }
     const hits = classification.guardHits;
     const sensitiveRead = sensitiveReadReason(query, request.cwd, this.#options.agentDir);
     if (hits.length === 0 && sensitiveRead === undefined && NO_APPROVAL_TOOLS.has(query.tool)) {

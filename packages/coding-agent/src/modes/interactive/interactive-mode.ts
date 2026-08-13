@@ -111,8 +111,8 @@ import {
   type OverlayHost,
   type OverlayHostOptions,
 } from "../../core/tui/overlay.ts";
-import { isPlanMode, setPlanMode } from "../../core/plan-mode.ts";
 import { readActiveGoal } from "../../core/session-usage.ts";
+import type { SessionMode } from "../../core/session-mode.ts";
 import { FooterSlot } from "../../core/tui/footer-slot.ts";
 import { createStatuslineLiveHooks, type HudAction } from "../../core/tui/statusline/controller.ts";
 import { formatTokens } from "../../core/tui/statusline/hud-render.ts";
@@ -1151,6 +1151,7 @@ export class InteractiveMode {
       },
       {
         onActivate: (action) => this.openStatuslineAction(action),
+        readSessionMode: () => this.session.sessionMode,
       },
     );
     await this.session.bindExtensions({
@@ -1232,6 +1233,7 @@ export class InteractiveMode {
         this.showExtensionError(error.extensionPath, error.event, error.error, error.stack);
       },
     });
+    this.defaultEditor.setSessionMode(this.session.sessionMode);
 
     setRegisteredThemes(this.session.resourceLoader.getThemes().themes);
     this.setupAutocompleteProvider();
@@ -2003,7 +2005,7 @@ export class InteractiveMode {
     this.defaultEditor.onCtrlD = () => this.handleCtrlD();
     this.defaultEditor.onAction("app.suspend", () => this.handleCtrlZ());
     this.defaultEditor.onAction("app.thinking.cycle", () => this.cycleThinkingLevel());
-    this.defaultEditor.onAction("app.planMode", () => this.togglePlanMode());
+    this.defaultEditor.onAction("app.planMode", () => this.cycleSessionMode());
     this.defaultEditor.onAction("app.model.cycleForward", () => void this.cycleModel("forward"));
     this.defaultEditor.onAction("app.model.cycleBackward", () => void this.cycleModel("backward"));
 
@@ -3321,15 +3323,16 @@ export class InteractiveMode {
     }
   }
 
-  /** Shift+Tab: cycle plan (read-only) mode. Mutating tools are denied by the
-   *  tool authority while the mode is on; the HUD and composer legend follow. */
-  private togglePlanMode(): void {
-    const planMode = !isPlanMode();
-    setPlanMode(planMode);
-    this.defaultEditor.setPlanMode(planMode);
-    this.showStatus(
-      planMode ? "plan mode: on - edits and side-effectful commands are blocked" : "plan mode: off",
-    );
+  /** Shift+Tab: atomically cycle Normal -> Plan -> Auto -> Normal. */
+  private cycleSessionMode(): void {
+    const mode = this.session.cycleSessionMode();
+    this.defaultEditor.setSessionMode(mode);
+    const detail: Record<SessionMode, string> = {
+      normal: "approvals ask when needed",
+      plan: "edits and side-effectful commands are blocked",
+      auto: "ordinary approvals run without asking",
+    };
+    this.showStatus(`sypi mode: ${mode} - ${detail[mode]}`);
     this.ui.requestRender();
   }
 
@@ -3809,7 +3812,7 @@ export class InteractiveMode {
         this.showSettingsSelector("profiles");
         return;
       case "plan":
-        this.togglePlanMode();
+        this.cycleSessionMode();
         return;
       case "context":
         this.showSettingsSelector("context");
@@ -3855,7 +3858,12 @@ export class InteractiveMode {
       items: quickControlItems({
         model: model === undefined ? "not selected" : `${model.provider}/${model.id}`,
         effort: this.session.thinkingLevel,
-        plan: isPlanMode() ? "on · edits and side effects blocked" : "off",
+        plan:
+          this.session.sessionMode === "plan"
+            ? "plan · edits and side effects blocked"
+            : this.session.sessionMode === "auto"
+              ? "auto · no prompts"
+              : "normal · asks",
         permissions: this.settingsManager.isProjectTrusted() ? "trusted" : "untrusted",
       }),
       onSelect: (item) => {
@@ -3867,7 +3875,7 @@ export class InteractiveMode {
             void this.commandHandlers.handleEffortCommand("");
             return;
           case "plan":
-            this.togglePlanMode();
+            this.cycleSessionMode();
             return;
           case "permissions":
             this.showTrustSelector();
