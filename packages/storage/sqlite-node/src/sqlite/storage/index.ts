@@ -322,18 +322,21 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
 
   private async appendEntryLocked(entry: SessionTreeEntry): Promise<void> {
     const encoded = encodeEntry(entry);
-    const previousMaterializedState: SessionMaterializedState = {
+    const previousMaterializedState = this.materializedState;
+    const nextMaterializedState: SessionMaterializedState = {
       ...this.materializedState,
-      labelsById: new Map(this.materializedState.labelsById),
-      currentModel: this.materializedState.currentModel
-        ? { ...this.materializedState.currentModel }
-        : null,
+      labelsById:
+        entry.type === "label"
+          ? new Map(this.materializedState.labelsById)
+          : this.materializedState.labelsById,
     };
-    const previousById = new Map(this.byId);
+    applyEntryToMaterializedState(nextMaterializedState, entry);
+    this.materializedState = nextMaterializedState;
+    this.labelsById = nextMaterializedState.labelsById;
+    const previousEntry = this.byId.get(entry.id);
     const previousLeafId = this.currentLeafId;
     const previousActiveBranchId = this.activeBranchId;
     try {
-      applyEntryToMaterializedState(this.materializedState, entry);
       await this.db.transaction(async () => {
         const parentHadExistingChild = await hasExistingChild(
           this.db,
@@ -384,7 +387,8 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
     } catch (error) {
       this.materializedState = previousMaterializedState;
       this.labelsById = previousMaterializedState.labelsById;
-      this.byId = previousById;
+      if (previousEntry === undefined) this.byId.delete(entry.id);
+      else this.byId.set(entry.id, previousEntry);
       this.currentLeafId = previousLeafId;
       this.activeBranchId = previousActiveBranchId;
       if (error instanceof SessionError) throw error;

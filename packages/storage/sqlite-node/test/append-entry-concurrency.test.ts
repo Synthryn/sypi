@@ -53,6 +53,15 @@ function customEntry(id: string): SessionTreeEntry {
   };
 }
 
+class IterationCountingMap<TKey, TValue> extends Map<TKey, TValue> {
+  iterations = 0;
+
+  override [Symbol.iterator](): IterableIterator<[TKey, TValue]> {
+    this.iterations += 1;
+    return super[Symbol.iterator]();
+  }
+}
+
 describe("SqliteSessionStorage.appendEntry: concurrent calls", () => {
   it("a failing append cannot revert another append's already-committed state", async () => {
     const root = createTempDir();
@@ -91,6 +100,8 @@ describe("SqliteSessionStorage.appendEntry: concurrent calls", () => {
       cwd: root,
       sessionId: "session-1",
     });
+    const cachedEntries = new IterationCountingMap<string, SessionTreeEntry>();
+    Reflect.set(storage, "byId", cachedEntries);
     const entryA = customEntry("entry-a");
     const entryB = customEntry("entry-b");
 
@@ -108,6 +119,7 @@ describe("SqliteSessionStorage.appendEntry: concurrent calls", () => {
 
     expect(transactionCount).toBe(2);
     expect(overlapDetected).toBe(false);
+    expect(cachedEntries.iterations).toBe(0);
 
     // The failing append never reached the DB; the succeeding one did.
     const rows = await realDb

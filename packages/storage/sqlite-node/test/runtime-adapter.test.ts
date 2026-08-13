@@ -32,11 +32,13 @@ class FakeStatement implements RuntimeSqliteStatement {
 
 class FakeDatabase implements RuntimeSqliteDatabase {
   readonly executions: string[] = [];
+  readonly preparations: string[] = [];
   readonly statement = new FakeStatement();
   closed = false;
   rollbackFailure: Error | undefined;
 
-  prepare(_sql: string): RuntimeSqliteStatement {
+  prepare(sql: string): RuntimeSqliteStatement {
+    this.preparations.push(sql);
     return this.statement;
   }
 
@@ -98,6 +100,24 @@ describe("runtime sqlite storage adapter", () => {
     expect(database.statement.calls).toEqual([["session", 4n]]);
     await expect(statement.run({ id: "session" })).rejects.toThrow(SqliteBindError);
     await expect(statement.run(undefined)).rejects.toThrow(/parameter 1 is undefined/u);
+  });
+
+  it("reuses prepared statements by SQL text", async () => {
+    const { database, factory } = setup();
+    const adapted = await factory.open("sessions.sqlite");
+
+    expect(adapted.prepare("SELECT value")).toBe(adapted.prepare("SELECT value"));
+    expect(adapted.prepare("SELECT other")).not.toBe(adapted.prepare("SELECT value"));
+    expect(database.preparations).toEqual(["SELECT value", "SELECT other"]);
+  });
+
+  it("bounds the prepared statement cache", async () => {
+    const { database, factory } = setup();
+    const adapted = await factory.open("sessions.sqlite");
+
+    for (let index = 0; index < 65; index += 1) adapted.prepare(`SELECT ${index}`);
+    adapted.prepare("SELECT 0");
+    expect(database.preparations).toHaveLength(66);
   });
 
   it("commits successful work and rolls failed work back", async () => {

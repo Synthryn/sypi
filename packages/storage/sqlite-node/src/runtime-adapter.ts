@@ -4,6 +4,7 @@ import type {
   SqliteRunResult,
   SqliteStatement,
 } from "./sqlite/types.ts";
+import { StatementCache } from "./statement-cache.ts";
 
 /** Values accepted by both `node:sqlite` and `bun:sqlite`. */
 export type RuntimeSqliteValue = string | number | bigint | Uint8Array | null;
@@ -51,8 +52,11 @@ export class SqliteTransactionError extends Error {
   }
 }
 
-function bindable(params: readonly unknown[]): RuntimeSqliteValue[] {
-  return params.map((value, index) => {
+function assertBindable(
+  params: readonly unknown[],
+): asserts params is readonly RuntimeSqliteValue[] {
+  for (let index = 0; index < params.length; index += 1) {
+    const value = params[index];
     if (
       value === null ||
       typeof value === "string" ||
@@ -60,10 +64,10 @@ function bindable(params: readonly unknown[]): RuntimeSqliteValue[] {
       typeof value === "bigint" ||
       value instanceof Uint8Array
     ) {
-      return value;
+      continue;
     }
     throw new SqliteBindError(index, value);
-  });
+  }
 }
 
 function splitStatements(script: string): string[] {
@@ -114,7 +118,8 @@ class RuntimeStatementAdapter implements SqliteStatement {
   }
 
   async run(...params: unknown[]): Promise<SqliteRunResult> {
-    const result = this.statement.run(...bindable(params));
+    assertBindable(params);
+    const result = this.statement.run(...params);
     return {
       changes: Number(result.changes),
       lastInsertRowid: Number(result.lastInsertRowid),
@@ -122,16 +127,19 @@ class RuntimeStatementAdapter implements SqliteStatement {
   }
 
   async get<TRow extends object>(...params: unknown[]): Promise<TRow | undefined> {
-    return this.statement.get(...bindable(params)) as TRow | undefined;
+    assertBindable(params);
+    return this.statement.get(...params) as TRow | undefined;
   }
 
   async all<TRow extends object>(...params: unknown[]): Promise<TRow[]> {
-    return this.statement.all(...bindable(params)) as TRow[];
+    assertBindable(params);
+    return this.statement.all(...params) as TRow[];
   }
 }
 
 class RuntimeDatabaseAdapter implements SqliteDatabase {
   private readonly database: RuntimeSqliteDatabase;
+  private readonly statements = new StatementCache<SqliteStatement>();
 
   constructor(database: RuntimeSqliteDatabase) {
     this.database = database;
@@ -142,7 +150,10 @@ class RuntimeDatabaseAdapter implements SqliteDatabase {
   }
 
   prepare(sql: string): SqliteStatement {
-    return new RuntimeStatementAdapter(this.database.prepare(sql));
+    return this.statements.get(
+      sql,
+      () => new RuntimeStatementAdapter(this.database.prepare(sql)),
+    );
   }
 
   async transaction<T>(fn: () => Promise<T>): Promise<T> {
@@ -170,6 +181,7 @@ class RuntimeDatabaseAdapter implements SqliteDatabase {
   }
 
   async close(): Promise<void> {
+    this.statements.clear();
     this.database.close();
   }
 }
