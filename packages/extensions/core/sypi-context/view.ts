@@ -61,7 +61,7 @@ const WIDE_MAP_MIN = 68;
 const WIDE_MAP_COLUMNS = 16;
 const MAP_GAP = 2;
 
-export const USAGE_HINT = "↑↓ move · pgup/pgdn page · enter preview · v cycle view · esc close";
+export const USAGE_HINT = "↑↓ move · pgup/pgdn page · enter preview · v/tab cycle view · esc close";
 const PREVIEW_HINT = "↑↓ scroll · pgup/pgdn page · esc back";
 
 /**

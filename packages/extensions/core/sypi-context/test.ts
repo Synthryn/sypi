@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import { type ExtensionAPI, type ExtensionContext, initTheme } from "@synthryn/sypi-coding-agent";
 
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import { type SelectListTheme, visibleWidth } from "@synthryn/sypi-tui";
 import { createHarness, type ExecResult, type Harness } from "../../../../test/harness.ts";
 import contextExtension, {
   BOARD_HINT,
@@ -10,6 +10,7 @@ import contextExtension, {
   buildSavings,
   computeCost,
   type ContextDeps,
+  type ContextReport,
   createContextBoard,
   mcpServerCosts,
   mcpServerOf,
@@ -647,6 +648,118 @@ const report = await buildReport({
 });
 
 describe("sypi-context board (Convention A)", () => {
+  const visualReport: ContextReport = {
+    ...report,
+    turns: [{ turn: 1, model: "alpha", input: 12_000, output: 2_000, cacheRead: 6_000, cost: 0.4 }],
+    subagents: [
+      {
+        agent: "scout",
+        model: "beta",
+        input: 5_000,
+        output: 1_000,
+        cacheRead: 2_000,
+        cacheWrite: 500,
+        durationMs: 2400,
+        cost: 0.2,
+      },
+    ],
+    audit: {
+      totalTokens: 12_000,
+      totalTools: 9,
+      servers: [
+        { server: "atlas", tools: 6, tokens: 8_000 },
+        { server: "docs", tools: 3, tokens: 4_000 },
+      ],
+    },
+    savings: {
+      totalTokens: 9_000,
+      sources: [
+        {
+          plugin: "rtk",
+          tokensSaved: 6_000,
+          events: 24,
+          measured: true,
+          scope: "lifetime",
+        },
+        {
+          plugin: "compaction",
+          tokensSaved: 3_000,
+          events: 2,
+          measured: true,
+          scope: "session",
+        },
+      ],
+    },
+    metered: {
+      total: 0.6,
+      rows: [
+        {
+          provider: "openrouter",
+          model: "alpha",
+          turns: 2,
+          input: 12_000,
+          output: 2_000,
+          cacheRead: 6_000,
+          cost: 0.4,
+        },
+        {
+          provider: "openai",
+          model: "beta",
+          turns: 1,
+          input: 5_000,
+          output: 1_000,
+          cacheRead: 2_000,
+          cost: 0.2,
+        },
+      ],
+    },
+    routing: {
+      retries: { scheduled: 2, succeeded: 1, failed: 1, cancelled: 0 },
+      rows: [
+        {
+          provider: "openrouter",
+          model: "alpha",
+          requests: 2,
+          input: 12_000,
+          output: 2_000,
+          cacheRead: 6_000,
+          cacheWrite: 1_000,
+        },
+      ],
+    },
+    history: {
+      rows: [
+        {
+          day: "2026-08-09",
+          requests: 1,
+          input: 2_000,
+          output: 500,
+          cacheRead: 0,
+          cacheWrite: 0,
+          retries: { scheduled: 0, succeeded: 0, failed: 0, cancelled: 0 },
+        },
+        {
+          day: "2026-08-10",
+          requests: 2,
+          input: 5_000,
+          output: 1_000,
+          cacheRead: 2_000,
+          cacheWrite: 0,
+          retries: { scheduled: 1, succeeded: 1, failed: 0, cancelled: 0 },
+        },
+        {
+          day: "2026-08-11",
+          requests: 3,
+          input: 9_000,
+          output: 2_000,
+          cacheRead: 4_000,
+          cacheWrite: 1_000,
+          retries: { scheduled: 1, succeeded: 0, failed: 1, cancelled: 0 },
+        },
+      ],
+    },
+  };
+
   it("mounts the map/legend composition view and cycles to the list views on 'v'", () => {
     let closed = 0;
     const board = createContextBoard("composition", report, FAKE_LIST_THEME, FAKE_FG, () => {
@@ -713,6 +826,27 @@ describe("sypi-context board (Convention A)", () => {
     // a body row carries map cells on the left and a dotted-leader label on the right
     const sideBySide = rows.find((r) => /[█▓▒░]/.test(r) && /\.{3,}/.test(r));
     expect(sideBySide).toBeDefined();
+  });
+
+  it("renders a chart for every secondary view and stays usable at 20 columns", () => {
+    const board = createContextBoard("spend", visualReport, FAKE_LIST_THEME, FAKE_FG, () => {});
+    const views = [
+      ["spend ranking", "cost share"],
+      ["mcp standing surface", "standing share"],
+      ["savings leaderboard", "saved share"],
+      ["metered spend", "cost share"],
+      ["token routing", "traffic mix"],
+      ["token history", "daily volume"],
+    ] as const;
+
+    for (const [heading, chart] of views) {
+      const wide = board.render(80).join("\n");
+      expect(wide).toContain(heading);
+      expect(wide).toContain(chart);
+      expect(wide).toMatch(/[█▓▒░▁▂▃▄▅▆▇]/u);
+      expect(board.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+      board.handleInput?.("v");
+    }
   });
 });
 

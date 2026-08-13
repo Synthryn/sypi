@@ -13,7 +13,7 @@ import {
   getSelectListTheme,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { SelectList } from "@synthryn/sypi-tui";
+import { SelectList, truncateToWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { carvePrompt } from "./measure.js";
 import { computeCost, toPromptSlice, toToolSlices } from "./composition.js";
 import {
@@ -49,11 +49,260 @@ const BOARD_LAYOUT = {
   minPrimaryColumnWidth: 16,
   maxPrimaryColumnWidth: 32,
 };
-export const BOARD_HINT = "v cycle view · enter/esc close";
+export const BOARD_HINT = "↑↓ move · v/tab cycle view · enter/esc close";
+const CHART_WIDTH = 56;
+const MAX_CHART_SERIES = 4;
+const CHART_GLYPHS = ["█", "▓", "▒", "░"];
+const CHART_COLORS = ["accent", "mdHeading", "syntaxString", "warning"];
+const SPARKLINE_CELLS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
 function stringArgument(args, key) {
   if (typeof args !== "object" || args === null) return undefined;
   const value = args[key];
   return typeof value === "string" ? value : undefined;
+}
+function chartSeries(spec) {
+  const positive = spec.data.filter((datum) => Number.isFinite(datum.value) && datum.value > 0);
+  if (positive.length <= MAX_CHART_SERIES) return positive;
+  const visible = positive.slice(0, MAX_CHART_SERIES - 1);
+  const other = positive.slice(MAX_CHART_SERIES - 1).reduce((sum, datum) => sum + datum.value, 0);
+  return [
+    ...visible,
+    {
+      label: `other (${positive.length - visible.length})`,
+      value: other,
+      formatted: spec.formatValue(other),
+      color: "muted",
+    },
+  ];
+}
+/** Give every positive series a visible cell, then distribute the remainder proportionally. */
+function chartAllocations(data, cells) {
+  if (data.length === 0) return [];
+  if (cells <= data.length) return data.map((_datum, index) => (index < cells ? 1 : 0));
+  const total = data.reduce((sum, datum) => sum + datum.value, 0);
+  const remaining = cells - data.length;
+  const exact = data.map((datum) => (datum.value / total) * remaining);
+  const allocated = exact.map((value) => Math.floor(value));
+  let leftover = remaining - allocated.reduce((sum, value) => sum + value, 0);
+  const remainderOrder = exact
+    .map((value, index) => ({ index, remainder: value - Math.floor(value) }))
+    .toSorted((a, b) => b.remainder - a.remainder || a.index - b.index);
+  for (const slot of remainderOrder) {
+    if (leftover === 0) break;
+    const current = allocated[slot.index];
+    if (current === undefined) continue;
+    allocated[slot.index] = current + 1;
+    leftover -= 1;
+  }
+  return allocated.map((value) => value + 1);
+}
+function renderShareChart(spec, width, fg) {
+  const plotWidth = Math.max(1, Math.min(CHART_WIDTH, width - 2));
+  const title = fg("muted", `  ${spec.title}`) + fg("dim", ` — ${spec.total}`);
+  const series = chartSeries(spec);
+  if (series.length === 0) {
+    return [title, `  ${fg("dim", "░".repeat(plotWidth))}`, fg("dim", `  ${spec.empty}`)];
+  }
+  const allocations = chartAllocations(series, plotWidth);
+  const ribbon = series
+    .map((datum, index) => {
+      const glyph = CHART_GLYPHS[index] ?? "█";
+      const color = datum.color ?? CHART_COLORS[index] ?? "accent";
+      return fg(color, glyph.repeat(allocations[index] ?? 0));
+    })
+    .join("");
+  const labelWidth = Math.max(4, Math.min(18, width - 10));
+  const legend = series
+    .map((datum, index) => {
+      const glyph = CHART_GLYPHS[index] ?? "█";
+      const color = datum.color ?? CHART_COLORS[index] ?? "accent";
+      const label = truncateToWidth(datum.label, labelWidth, "…");
+      return `${fg(color, glyph)} ${label} ${fg("dim", datum.formatted)}`;
+    })
+    .join(fg("dim", " · "));
+  return [
+    title,
+    `  ${ribbon}`,
+    ...wrapTextWithAnsi(legend, Math.max(1, width - 2)).map((line) => `  ${line}`),
+  ];
+}
+function rowTokens(row) {
+  return row.input + row.output + row.cacheRead + (row.cacheWrite ?? 0);
+}
+function countNoun(count, singular, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+function spendChart(report) {
+  const costs = [
+    ...report.turns.map((row) => ({
+      label: `turn ${row.turn}`,
+      value: row.cost,
+      formatted: fmtCost(row.cost),
+    })),
+    ...report.subagents.map((row) => ({
+      label: row.agent === "" ? "subagent" : row.agent,
+      value: row.cost ?? 0,
+      formatted: fmtCost(row.cost),
+    })),
+  ].toSorted((a, b) => b.value - a.value || a.label.localeCompare(b.label));
+  const totalCost = costs.reduce((sum, datum) => sum + datum.value, 0);
+  if (totalCost > 0) {
+    return {
+      title: "cost share",
+      total: fmtCost(totalCost),
+      empty: "no billable spend recorded",
+      data: costs,
+      formatValue: fmtCost,
+    };
+  }
+  const tokens = [
+    ...report.turns.map((row) => ({
+      label: `turn ${row.turn}`,
+      value: rowTokens(row),
+      formatted: fmtTokens(rowTokens(row)),
+    })),
+    ...report.subagents.map((row) => ({
+      label: row.agent === "" ? "subagent" : row.agent,
+      value: rowTokens(row),
+      formatted: fmtTokens(rowTokens(row)),
+    })),
+  ].toSorted((a, b) => b.value - a.value || a.label.localeCompare(b.label));
+  return {
+    title: "token load",
+    total: fmtTokens(tokens.reduce((sum, datum) => sum + datum.value, 0)),
+    empty: "no spend recorded",
+    data: tokens,
+    formatValue: fmtTokens,
+  };
+}
+function shareChart(view, report) {
+  if (view === "spend") return spendChart(report);
+  if (view === "audit") {
+    return {
+      title: "standing share",
+      total: fmtTokens(report.audit.totalTokens),
+      empty: "no MCP standing surface",
+      data: report.audit.servers.map((row) => ({
+        label: row.server,
+        value: row.tokens,
+        formatted: fmtTokens(row.tokens),
+      })),
+      formatValue: fmtTokens,
+    };
+  }
+  if (view === "savings") {
+    return {
+      title: "saved share",
+      total: fmtTokens(report.savings.totalTokens),
+      empty: "no measured savings yet",
+      data: report.savings.sources.map((row) => ({
+        label: row.plugin,
+        value: row.measured ? row.tokensSaved : 0,
+        formatted: fmtTokens(row.tokensSaved),
+        color: row.measured ? "success" : "muted",
+      })),
+      formatValue: fmtTokens,
+    };
+  }
+  if (view === "metered") {
+    return {
+      title: "cost share",
+      total: fmtCost(report.metered.total),
+      empty: "all usage is subscription or unmetered",
+      data: report.metered.rows.map((row) => ({
+        label: `${row.provider}/${row.model}`,
+        value: row.cost,
+        formatted: fmtCost(row.cost),
+        color: "warning",
+      })),
+      formatValue: fmtCost,
+    };
+  }
+  const traffic = report.routing.rows.reduce(
+    (sum, row) => ({
+      input: sum.input + row.input,
+      output: sum.output + row.output,
+      cacheRead: sum.cacheRead + row.cacheRead,
+      cacheWrite: sum.cacheWrite + row.cacheWrite,
+    }),
+    { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  );
+  const data = [
+    { label: "input", value: traffic.input, formatted: fmtTokens(traffic.input), color: "accent" },
+    {
+      label: "output",
+      value: traffic.output,
+      formatted: fmtTokens(traffic.output),
+      color: "syntaxString",
+    },
+    {
+      label: "cache read",
+      value: traffic.cacheRead,
+      formatted: fmtTokens(traffic.cacheRead),
+      color: "mdHeading",
+    },
+    {
+      label: "cache write",
+      value: traffic.cacheWrite,
+      formatted: fmtTokens(traffic.cacheWrite),
+      color: "warning",
+    },
+  ];
+  return {
+    title: "traffic mix",
+    total: fmtTokens(rowTokens(traffic)),
+    empty: "no provider-reported traffic yet",
+    data,
+    formatValue: fmtTokens,
+  };
+}
+function renderHistoryChart(report, width, fg) {
+  const plotWidth = Math.max(1, Math.min(CHART_WIDTH, width - 2));
+  const rows = report.history.rows.slice(-plotWidth);
+  if (rows.length === 0) {
+    return renderShareChart(
+      {
+        title: "daily volume",
+        total: "0 tokens",
+        empty: "no saved-session history yet",
+        data: [],
+        formatValue: fmtTokens,
+      },
+      width,
+      fg,
+    );
+  }
+  const values = rows.map((row) => rowTokens(row));
+  const peak = Math.max(...values);
+  const sparkline = values
+    .map((value, index) => {
+      const level =
+        peak === 0
+          ? 0
+          : Math.max(
+              0,
+              Math.min(
+                SPARKLINE_CELLS.length - 1,
+                Math.ceil((value / peak) * SPARKLINE_CELLS.length) - 1,
+              ),
+            );
+      const cell = SPARKLINE_CELLS[level] ?? "▁";
+      return fg(index === values.length - 1 ? "accent" : "mdHeading", cell);
+    })
+    .join("");
+  const first = rows[0]?.day ?? "";
+  const last = rows.at(-1)?.day ?? first;
+  const range = first === last ? `${first} · 1 day` : `${first} → ${last} · ${rows.length} days`;
+  return [
+    fg("muted", "  daily volume") + fg("dim", ` — peak ${fmtTokens(peak)}`),
+    `  ${sparkline}`,
+    fg("dim", `  ${range}`),
+  ];
+}
+function boardChart(view, report, width, fg) {
+  return view === "history"
+    ? renderHistoryChart(report, width, fg)
+    : renderShareChart(shareChart(view, report), width, fg);
 }
 function auditRows(audit) {
   if (audit.servers.length === 0) return [{ value: "none", label: "(no MCP servers active)" }];
@@ -61,60 +310,70 @@ function auditRows(audit) {
   return audit.servers.map((s) => ({
     value: `srv:${s.server}`,
     label: s.server,
-    description: `${fmtTokens(s.tokens)}  ${bar(s.tokens, denom)} ${s.tools} tool(s)`,
+    description: `${bar(s.tokens, denom)}  ${fmtTokens(s.tokens)} · ${countNoun(s.tools, "tool")}`,
   }));
 }
 function savingsRows(ledger) {
+  if (ledger.sources.length === 0)
+    return [{ value: "none", label: "(no savings sources reported)" }];
   const denom = Math.max(1, ...ledger.sources.map((s) => s.tokensSaved));
   return ledger.sources.map((s) => ({
     value: `sav:${s.plugin}`,
     label: s.plugin,
     description: s.measured
-      ? `${fmtTokens(s.tokensSaved)}  ${bar(s.tokensSaved, denom)} ${s.events} ev`
-      : `—  ${s.note ?? ""}`,
+      ? `${bar(s.tokensSaved, denom)}  ${fmtTokens(s.tokensSaved)} · ${countNoun(s.events, "event")}`
+      : `${"░".repeat(10)}  ${s.note ?? "not measured"}`,
   }));
 }
 function meteredRows(ledger) {
   if (ledger.rows.length === 0)
     return [{ value: "none", label: "(all subscription — $0 metered)" }];
+  const denom = Math.max(Number.EPSILON, ...ledger.rows.map((row) => row.cost));
   return ledger.rows.map((r) => ({
     value: `met:${r.provider}/${r.model}`,
     label: `${r.provider}/${r.model}`,
-    description: `${fmtCost(r.cost)}  ↑${fmtTokens(r.input)} ↓${fmtTokens(r.output)} ${r.turns} turn(s)`,
+    description: `${bar(r.cost, denom)}  ${fmtCost(r.cost)} · ↑${fmtTokens(r.input)} ↓${fmtTokens(r.output)} · ${countNoun(r.turns, "turn")}`,
   }));
 }
 function routingRows(ledger) {
   if (ledger.rows.length === 0)
     return [{ value: "none", label: "(no provider-reported usage yet)" }];
+  const denom = Math.max(1, ...ledger.rows.map((row) => rowTokens(row)));
   return ledger.rows.map((row) => ({
     value: `route:${row.provider}/${row.model}`,
     label: `${row.provider}/${row.model}`,
-    description: `${row.requests} request(s)  ↑${fmtTokens(row.input)} ↓${fmtTokens(row.output)} cache ${fmtTokens(row.cacheRead)} read / ${fmtTokens(row.cacheWrite)} write`,
+    description: `${bar(rowTokens(row), denom)}  ${countNoun(row.requests, "request")} · ↑${fmtTokens(row.input)} ↓${fmtTokens(row.output)} · cache ${fmtTokens(row.cacheRead)} read / ${fmtTokens(row.cacheWrite)} write`,
   }));
 }
 function historyRows(ledger) {
   if (ledger.rows.length === 0)
     return [{ value: "none", label: "(no persisted ledger entries yet)" }];
+  const denom = Math.max(1, ...ledger.rows.map((row) => rowTokens(row)));
   return ledger.rows.slice(-MAX_ROWS).map((row) => ({
     value: `history:${row.day}`,
     label: row.day,
-    description: `${row.requests} request(s)  ↑${fmtTokens(row.input)} ↓${fmtTokens(row.output)} cache ${fmtTokens(row.cacheRead)} read / ${fmtTokens(row.cacheWrite)} write · retry ${row.retries.succeeded}/${row.retries.failed}/${row.retries.cancelled}`,
+    description: `${bar(rowTokens(row), denom)}  ${countNoun(row.requests, "request")} · ↑${fmtTokens(row.input)} ↓${fmtTokens(row.output)} · cache ${fmtTokens(row.cacheRead)} read / ${fmtTokens(row.cacheWrite)} write · retry ${row.retries.succeeded}/${row.retries.failed}/${row.retries.cancelled}`,
   }));
 }
 function spendRows(turns, subagents) {
   const rows = [];
+  const denom = Math.max(
+    1,
+    ...turns.map((turn) => rowTokens(turn)),
+    ...subagents.map((subagent) => rowTokens(subagent)),
+  );
   turns.slice(0, MAX_ROWS).forEach((t) => {
     rows.push({
       value: `turn:${t.turn}`,
       label: `turn ${t.turn}`,
-      description: `${fmtCost(t.cost)}  ↑${fmtTokens(t.input)} ↓${fmtTokens(t.output)}${t.model !== "" ? `  ${t.model}` : ""}`,
+      description: `${bar(rowTokens(t), denom)}  ${fmtCost(t.cost)} · ↑${fmtTokens(t.input)} ↓${fmtTokens(t.output)}${t.model !== "" ? ` · ${t.model}` : ""}`,
     });
   });
   subagents.slice(0, MAX_ROWS).forEach((s, i) => {
     rows.push({
       value: `sub:${i}`,
       label: s.agent === "" ? "subagent" : s.agent,
-      description: `${fmtCost(s.cost)}  ↑${fmtTokens(s.input)} ↓${fmtTokens(s.output)}  ${fmtDuration(s.durationMs)}`,
+      description: `${bar(rowTokens(s), denom)}  ${fmtCost(s.cost)} · ↑${fmtTokens(s.input)} ↓${fmtTokens(s.output)} · ${fmtDuration(s.durationMs)}`,
     });
   });
   if (rows.length === 0) rows.push({ value: "none", label: "(no spend recorded)" });
@@ -123,13 +382,13 @@ function spendRows(turns, subagents) {
 function boardHeader(view, report) {
   if (view === "spend") {
     return [
-      `spend ranking — ${report.turns.length} turns · ${report.subagents.length} subagents`,
+      `spend ranking — ${countNoun(report.turns.length, "turn")} · ${countNoun(report.subagents.length, "subagent")}`,
       sessionLine(report),
     ];
   }
   if (view === "audit") {
     return [
-      `mcp standing surface — ${fmtTokens(report.audit.totalTokens)} · ${report.audit.servers.length} server(s) · ${report.audit.totalTools} tool(s)`,
+      `mcp standing surface — ${fmtTokens(report.audit.totalTokens)} · ${countNoun(report.audit.servers.length, "server")} · ${countNoun(report.audit.totalTools, "tool")}`,
     ];
   }
   if (view === "savings") {
@@ -137,10 +396,11 @@ function boardHeader(view, report) {
   }
   if (view === "routing") {
     return [
-      `token routing — ${report.routing.rows.length} provider/model route(s) · ${report.routing.retries.succeeded} retry recovery`,
+      `token routing — ${countNoun(report.routing.rows.length, "provider/model route")} · ${countNoun(report.routing.retries.succeeded, "retry recovery", "retry recoveries")}`,
     ];
   }
-  if (view === "history") return [`token history — ${report.history.rows.length} recorded day(s)`];
+  if (view === "history")
+    return [`token history — ${countNoun(report.history.rows.length, "recorded day")}`];
   return [`metered spend — ${fmtCost(report.metered.total)} on paid providers`];
 }
 /** Board rows for a SelectList view (composition mounts its own component). */
@@ -155,7 +415,8 @@ function viewRows(view, report) {
 /**
  * The /tokens board (anchored — never a fullscreen overlay). `v` cycles
  * through `VIEW_CYCLE` in place; composition is the interactive
- * map/legend/preview, the rest are read-only `SelectList`s.
+ * map/legend/preview, while each remaining view pairs a compact chart with its
+ * pointer-aware detail list.
  */
 export function createContextBoard(initialView, report, listTheme, fg, done, hint) {
   let view = initialView;
@@ -178,16 +439,20 @@ export function createContextBoard(initialView, report, listTheme, fg, done, hin
   };
   let inner = build();
   return {
-    render(width) {
-      if (view === "composition") return inner.render(width);
-      const head = boardHeader(view, report);
-      const body = inner.render(width);
+    pointerPolicy: "full",
+    render(width, context) {
+      if (view === "composition") return inner.render(width, context);
+      const head = boardHeader(view, report).map((line, index) =>
+        fg(index === 0 ? "accent" : "muted", line),
+      );
+      const chart = boardChart(view, report, width, fg);
+      const body = inner.render(width, context?.offset(head.length + chart.length));
       // Framed: the legend goes to the frame footer; standalone: inline it.
       if (hint !== undefined) {
         hint.text = BOARD_HINT;
-        return clampLines([...head, ...body], width);
+        return clampLines([...head, ...chart, ...body], width);
       }
-      return clampLines([...head, ...body, BOARD_HINT], width);
+      return clampLines([...head, ...chart, ...body, BOARD_HINT], width);
     },
     handleInput(data) {
       if (data === "q") return;
