@@ -1,17 +1,181 @@
 import {
+  ConfirmDialog,
+  Form,
+  Picker,
   type AgentManager,
   type ChildMessage,
   type ExtensionContext,
+  type FormTheme,
   type PermDecision,
   type PermQuery,
+  type PickerTheme,
   type RemoteAgentCommand,
   type SubagentAgentRecord,
   type SubagentMergeResult,
   describeQuery,
+  legend,
+  modalComponent,
+  modalOverlayOptions,
   remoteAgentRegistry,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
 type CurrentContext = () => ExtensionContext | undefined;
+type UiTheme = ExtensionContext["ui"]["theme"];
+
+const PICKER_BINDINGS = [
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      ["\x1b[A", -1],
+      ["\x1b[B", 1],
+    ],
+    keyHint: "↑↓",
+    pointers: ["wheel", "hover"],
+    pointerHint: "wheel",
+    action: "move",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "choose",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [
+      ["\x1b", 0],
+      ["q", 0],
+    ],
+    keyHint: "q/esc",
+    pointers: ["outside"],
+    pointerHint: "",
+    action: "close",
+  },
+] as const;
+
+function pickerTheme(theme: UiTheme): PickerTheme {
+  return {
+    selectedPrefix: (text): string => theme.fg("accent", text),
+    selectedText: (text): string => theme.fg("accent", text),
+    description: (text): string => theme.fg("muted", text),
+    scrollInfo: (text): string => theme.fg("muted", text),
+    noMatch: (text): string => theme.fg("muted", text),
+    title: (text): string => theme.bold(theme.fg("accent", text)),
+    legend: (text): string => theme.fg("dim", text),
+    emptyState: (text): string => theme.fg("muted", text),
+  };
+}
+
+function formTheme(theme: UiTheme): FormTheme {
+  return {
+    ...pickerTheme(theme),
+    label: (text, focused): string =>
+      focused ? theme.bold(theme.fg("accent", text)) : theme.bold(text),
+    value: (text, focused): string =>
+      focused ? theme.fg("accent", text) : theme.fg("muted", text),
+    fieldDescription: (text): string => theme.fg("muted", text),
+    error: (text): string => theme.fg("error", text),
+    action: (text, enabled): string =>
+      enabled ? theme.bold(theme.fg("accent", text)) : theme.fg("dim", text),
+    legend: (text): string => theme.fg("dim", text),
+  };
+}
+
+function sharedTuiAvailable(ctx: ExtensionContext): boolean {
+  return ctx.hasUI && ctx.mode === "tui";
+}
+
+function sharedModalOverlay() {
+  return modalOverlayOptions("normal", {
+    columns: process.stdout.columns,
+    rows: process.stdout.rows,
+  });
+}
+
+async function selectPermission(
+  ctx: ExtensionContext,
+  title: string,
+  options: readonly string[],
+): Promise<string> {
+  const native = async (): Promise<string> =>
+    (await ctx.ui.select(title, [...options])) ?? "deny once";
+  if (!sharedTuiAvailable(ctx)) return native();
+  const selected = await ctx.ui.custom<string | undefined>(
+    (_tui, theme, _keybindings, done) => {
+      const picker = new Picker<string>({
+        items: options.map((value) => ({ value, label: value })),
+        theme: pickerTheme(theme),
+        maxVisibleRows: Math.min(Math.max(options.length, 1), 12),
+        legend: false,
+        onSelect: (selection): void => done(selection.value),
+        onCancel: (): void => done(undefined),
+      });
+      return modalComponent(picker, {
+        title,
+        theme,
+        legend: legend({
+          bindings: PICKER_BINDINGS,
+          style: (text): string => theme.fg("dim", text),
+        }),
+      });
+    },
+    { overlay: true, overlayOptions: sharedModalOverlay },
+  );
+  return selected ?? "deny once";
+}
+
+async function confirmChoice(
+  ctx: ExtensionContext,
+  title: string,
+  message: string,
+): Promise<boolean> {
+  if (!sharedTuiAvailable(ctx)) return ctx.ui.confirm(title, message);
+  const result = await ctx.ui.custom<boolean | undefined>(
+    (_tui, theme, _keybindings, done) =>
+      new ConfirmDialog<boolean>({
+        title,
+        message,
+        severity: "permission",
+        theme,
+        confirmLabel: "yes",
+        cancelLabel: "no",
+        confirmValue: true,
+        onResult: (selection): void => done(selection.action === "confirm"),
+      }),
+    { overlay: true, overlayOptions: sharedModalOverlay },
+  );
+  return result ?? false;
+}
+
+async function inputResponse(ctx: ExtensionContext, title: string): Promise<string | undefined> {
+  if (!sharedTuiAvailable(ctx)) return ctx.ui.input(title);
+  return ctx.ui.custom<string | undefined>(
+    (tui, theme, _keybindings, done) => {
+      const fields = [
+        {
+          kind: "text",
+          key: "response",
+          label: "response",
+          initialValue: "",
+        },
+      ] as const;
+      const form = new Form({
+        fields,
+        theme: formTheme(theme),
+        requestRender: (): void => tui.requestRender(),
+        onSubmit: (values): void => done(values.response),
+        onCancel: (): void => done(undefined),
+      });
+      return modalComponent(form, { title, theme });
+    },
+    { overlay: true, overlayOptions: sharedModalOverlay },
+  );
+}
 
 function contextSessionId(ctx: ExtensionContext): string | undefined {
   const manager = ctx.sessionManager as unknown as { getSessionId?: unknown };
@@ -31,13 +195,10 @@ export async function requestAgentPermission(
   if (ctx === undefined) return "deny";
   const local = async (): Promise<string> => {
     try {
-      return (
-        (await ctx.ui.select(`subagent ${record.name} — allow ${describeQuery(query)}?`, [
-          "allow once",
-          "deny once",
-          "always allow",
-          "always deny",
-        ])) ?? "deny once"
+      return await selectPermission(
+        ctx,
+        `subagent ${record.name} — allow ${describeQuery(query)}?`,
+        ["allow once", "deny once", "always allow", "always deny"],
       );
     } catch {
       return "deny once";
@@ -77,9 +238,9 @@ export async function requestAgentMessage(
   const local = async (): Promise<string> => {
     try {
       if (message.kind === "confirm") {
-        return (await ctx.ui.confirm(`subagent ${record.name}`, message.text)) ? "yes" : "no";
+        return (await confirmChoice(ctx, `subagent ${record.name}`, message.text)) ? "yes" : "no";
       }
-      return (await ctx.ui.input(`subagent ${record.name}: ${message.text}`)) ?? "";
+      return (await inputResponse(ctx, `subagent ${record.name}: ${message.text}`)) ?? "";
     } catch {
       return "";
     }
@@ -181,7 +342,7 @@ export async function confirmRemoteModelSpawn(
   prompt: string,
 ): Promise<boolean> {
   const local = async (): Promise<string> =>
-    (await ctx.ui.confirm("confirm paid model", prompt)) ? "yes" : "no";
+    (await confirmChoice(ctx, "confirm paid model", prompt)) ? "yes" : "no";
   const sessionId = contextSessionId(ctx);
   if (sessionId === undefined) return (await local()) === "yes";
   const response = await remoteAgentRegistry.requestDecision(

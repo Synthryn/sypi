@@ -163,6 +163,7 @@ import {
   createAgentSplitPicker,
   type AgentPaneFacts,
 } from "./ui.ts";
+import { confirmRemoteModelSpawn, requestAgentMessage, requestAgentPermission } from "./remote.ts";
 import { ORCHESTRATION_DIRECTIVE, registerUltracode, ULTRACODE_ENTRY } from "./ultracode.ts";
 import extension, {
   ACTIVE_ENTRY,
@@ -2138,7 +2139,7 @@ describe("subagents roster editor (folded into /agents e)", () => {
     expect(h.boardFrames).toContainEqual({
       size: undefined,
       title: "orchestrator setup",
-      legend: ["up/down/wheel move · enter/click choose · esc/q back"],
+      legend: ["↑↓/wheel move · enter/click choose · esc/q back"],
     });
   });
 
@@ -2905,18 +2906,109 @@ describe("subagents Fable 5 confirmation", () => {
     expect(requiresCostConfirmation("openai-codex/gpt-5.6-sol")).toBe(false);
   });
 
-  it("gates the first Fable 5 spawn behind ctx.ui.confirm, persisted per profile", async () => {
+  it("gates the first Fable 5 spawn behind the shared confirmation, persisted per profile", async () => {
     const h = createHarness();
     registerSubagents(h.pi, fableWiring());
-    h.queueConfirm(false);
+    h.queueCustom(false);
     const denied = await h.callTool("agent", { op: "spawn", name: "fancy", task: "t" });
     expect(denied.isError).toBe(true);
     expect(denied.content[0]?.text).toContain("not confirmed");
     expect(readPrefs("trusted").confirmedModels).toEqual([]);
-    h.queueConfirm(true);
+    h.queueCustom(true);
     const allowed = await h.callTool("agent", { op: "spawn", name: "fancy", task: "t" });
     expect(allowed.isError).toBeFalsy();
     expect(readPrefs("trusted").confirmedModels).toEqual(["anthropic/claude-fable-5"]);
+  });
+
+  it("keeps the native confirmation fallback outside TUI mode", async () => {
+    const h = createHarness();
+    h.mode = "print";
+    h.queueConfirm(true);
+    expect(await confirmRemoteModelSpawn(h.ctx, "fancy", "paid model prompt")).toBe(true);
+    expect(h.confirmations).toEqual([
+      { title: "confirm paid model", message: "paid model prompt" },
+    ]);
+  });
+});
+
+describe("subagents shared remote prompts", () => {
+  const record: AgentRecord = {
+    id: "agent-1",
+    name: "reviewer",
+    task: "review",
+    worktree: "worktree",
+    status: "needs-approval",
+    summary: "waiting",
+    startedAt: 0,
+  };
+
+  it("routes TUI permission choices through the shared picker and fails closed on cancel", async () => {
+    const h = createHarness();
+    const blocked: string[] = [];
+    h.queueCustom("allow once");
+    expect(
+      await requestAgentPermission(
+        record,
+        { tool: "bash", command: "pwd" },
+        () => h.ctx,
+        (description) => blocked.push(description),
+      ),
+    ).toBe("allow");
+    h.queueCustom(undefined);
+    expect(
+      await requestAgentPermission(
+        record,
+        { tool: "bash", command: "pwd" },
+        () => h.ctx,
+        (description) => blocked.push(description),
+      ),
+    ).toBe("deny");
+    expect(blocked).toEqual(["`pwd`", "`pwd`"]);
+  });
+
+  it("keeps native picker behavior in headless modes", async () => {
+    const h = createHarness();
+    h.mode = "json";
+    h.queueSelect("always allow");
+    expect(
+      await requestAgentPermission(
+        record,
+        { tool: "read", path: "README.md" },
+        () => h.ctx,
+        () => {},
+      ),
+    ).toBe("allow");
+  });
+
+  it("routes blocking child messages through shared confirmation and form surfaces", async () => {
+    const h = createHarness();
+    h.queueCustom(true);
+    expect(
+      await requestAgentMessage(record, { kind: "confirm", text: "continue?" }, () => h.ctx),
+    ).toBe("yes");
+    h.queueCustom("owner response");
+    expect(
+      await requestAgentMessage(record, { kind: "question", text: "what next?" }, () => h.ctx),
+    ).toBe("owner response");
+    await requestAgentMessage(record, { kind: "progress", text: "halfway" }, () => h.ctx);
+    expect(h.notifications).toContainEqual({
+      message: "subagent reviewer: halfway",
+      level: "info",
+    });
+  });
+
+  it("preserves native blocking-message fallbacks and exact confirmation text", async () => {
+    const h = createHarness();
+    h.mode = "print";
+    h.queueConfirm(false);
+    expect(
+      await requestAgentMessage(record, { kind: "confirm", text: "continue?" }, () => h.ctx),
+    ).toBe("no");
+    h.queueInput("headless response");
+    expect(
+      await requestAgentMessage(record, { kind: "question", text: "what next?" }, () => h.ctx),
+    ).toBe("headless response");
+    expect(h.confirmations).toEqual([{ title: "subagent reviewer", message: "continue?" }]);
   });
 });
 
@@ -3986,11 +4078,13 @@ describe("subagents /agents picker", () => {
         facts,
         done: (r) => results.push(r),
       });
-      picker.handleInput?.("b");
-      picker.handleInput?.("e");
-      picker.handleInput?.("\r");
-      picker.handleInput?.("\u001b");
-      picker.handleInput?.("q"); // q → cancel (PICKER_HINT advertises "q/esc close")
+      const input = picker.inputLayer;
+      if (input === undefined) throw new Error("expected agent picker input layer");
+      input.handleInput({ type: "key", data: "b" });
+      input.handleInput({ type: "key", data: "e" });
+      input.handleInput({ type: "key", data: "\r" });
+      input.handleInput({ type: "key", data: "\u001b" });
+      input.handleInput({ type: "key", data: "q" });
       expect(results).toEqual([
         { kind: "task", name: "reviewer" },
         { kind: "edit", name: "reviewer" },
@@ -4014,6 +4108,17 @@ describe("subagents /agents picker", () => {
       expect(text).not.toContain("│");
       expect(text).toContain("Cross-vendor review gate");
       expect(text).toContain("read, grep");
+    });
+
+    it("keeps the shared picker and detail pane inside the 20-column boundary", () => {
+      const picker = createAgentSplitPicker({
+        items,
+        listTheme: FAKE_LIST_THEME,
+        fg: fakeFg,
+        facts,
+        done: () => {},
+      });
+      for (const line of picker.render(20)) expect(visibleWidth(line)).toBeLessThanOrEqual(20);
     });
   });
 

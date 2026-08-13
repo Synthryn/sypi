@@ -2,14 +2,15 @@
 import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
 import { span, type Fg as Foreground } from "@synthryn/sypi-coding-agent/extension-ui";
 import {
-  SelectList,
   truncateToWidth,
   visibleWidth,
   wrapTextWithAnsi,
+  type CancelClaim,
   type Component,
   type RenderContext,
   type SelectItem,
   type SelectListTheme,
+  type TuiInputLayer,
 } from "@synthryn/sypi-tui";
 
 const {
@@ -19,11 +20,13 @@ const {
   gateSubagentOfferedModels,
   getSelectListTheme,
   keyValue,
+  legend,
   loadAllSubagentDefinitions,
   mountBoard,
   offeredSubagentModelKeys,
   padTo,
   parseSubagentModelKey,
+  Picker,
   PICKER_HINT,
   parseSubagentRosterTools,
   readSubagentAuthMap,
@@ -41,6 +44,7 @@ const {
 type AgentAction = ExtensionApi.AgentAction;
 type ExtensionContext = ExtensionApi.ExtensionContext;
 type KeyValueRow = ExtensionApi.KeyValueRow;
+type PickerSelection<Value> = ExtensionApi.PickerSelection<Value>;
 type SubagentRoleConfig = ExtensionApi.SubagentRoleConfig;
 type SubagentRosterUiHost = ExtensionApi.SubagentRosterUiHost;
 type ToolsEditor = ExtensionApi.ToolsEditor;
@@ -136,6 +140,44 @@ interface OrchestratorModelLevelsPickerOptions {
   readonly done: (selection: OrchestratorModelSelection | undefined) => void;
 }
 
+const ORCHESTRATOR_LEVEL_BINDINGS = [
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      ["\x1b[A", -1],
+      ["\x1b[B", 1],
+    ],
+    keyHint: "↑↓",
+    pointers: ["wheel", "hover"],
+    pointerHint: "wheel",
+    action: "move",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "choose",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [
+      ["\x1b", 0],
+      ["q", 0],
+    ],
+    keyHint: "esc/q",
+    pointers: ["outside"],
+    pointerHint: "",
+    action: "back",
+  },
+] as const;
+
+const orchestratorLegend = legend({ bindings: ORCHESTRATOR_LEVEL_BINDINGS });
+
 function createOrchestratorModelLevelsPicker(
   options: OrchestratorModelLevelsPickerOptions,
 ): Component {
@@ -143,7 +185,7 @@ function createOrchestratorModelLevelsPicker(
   const choices = [KEEP_CURRENT_MODEL, ...models];
   const selected = new Map<OrchestratorModelLevel, string>();
   let levelIndex = 0;
-  let list: SelectList;
+  let picker: ExtensionApi.SearchablePicker<string>;
 
   const finish = (): void => {
     const selection: { scout?: string; builder?: string; strong?: string } = {};
@@ -162,7 +204,7 @@ function createOrchestratorModelLevelsPicker(
       return;
     }
     levelIndex -= 1;
-    list = buildList();
+    replacePicker();
   };
 
   const advance = (choice: string): void => {
@@ -175,28 +217,54 @@ function createOrchestratorModelLevelsPicker(
     if (levelIndex === levels.length - 1) finish();
     else {
       levelIndex += 1;
-      list = buildList();
+      replacePicker();
     }
   };
 
-  const buildList = (): SelectList => {
+  const buildPicker = (): ExtensionApi.SearchablePicker<string> => {
     const level = levels[levelIndex];
-    const next = new SelectList(
-      choices.map((value) => ({ value, label: value })),
-      Math.min(Math.max(choices.length, 1), 12),
-      getSelectListTheme(),
-    );
     const previousChoice = level === undefined ? undefined : selected.get(level.key);
-    if (previousChoice !== undefined) {
-      const previousIndex = choices.indexOf(previousChoice);
-      if (previousIndex >= 0) next.setSelectedIndex(previousIndex);
-    }
-    next.onSelect = (item): void => advance(item.value);
-    next.onCancel = back;
-    return next;
+    return new ExtensionApi.SearchablePicker<string>({
+      items: choices.map((value) => ({ value, label: value })),
+      theme: getSelectListTheme(),
+      maxVisibleRows: Math.min(Math.max(choices.length, 1), 12),
+      layout: { regionIdPrefix: "select-item" },
+      legend: false,
+      noMatches: "no matching configured models",
+      ...(previousChoice === undefined ? { selectedIndex: 0 } : { selectedValue: previousChoice }),
+      onSelect: (selection): void => advance(selection.value),
+      onCancel: back,
+    });
   };
 
-  list = buildList();
+  const replacePicker = (): void => {
+    const previous = picker;
+    picker = buildPicker();
+    previous.dispose();
+  };
+
+  picker = buildPicker();
+
+  const inputLayer: TuiInputLayer = {
+    pointerPolicy: "full",
+    handleInput: (event): void => {
+      if (event.type === "key" && event.data === "q") {
+        back();
+        return;
+      }
+      picker.inputLayer.handleInput(event);
+    },
+  };
+  Object.defineProperty(inputLayer, "pointerPolicy", {
+    configurable: true,
+    enumerable: true,
+    get: () => picker.inputLayer.pointerPolicy,
+  });
+  const cancelClaim: CancelClaim = {
+    rung: "focused-layer",
+    isActive: (): boolean => true,
+    settle: (): void => back(),
+  };
 
   const introLines = (width: number): string[] => {
     const level = levels[levelIndex];
@@ -214,22 +282,28 @@ function createOrchestratorModelLevelsPicker(
   };
 
   return {
-    pointerPolicy: "full",
+    get pointerPolicy() {
+      return picker.pointerPolicy;
+    },
+    inputLayer,
+    cancelClaim,
     render(width: number, context?: RenderContext): string[] {
       const intro = introLines(width);
-      return [...intro, ...list.render(width, context?.offset(intro.length))];
+      return [...intro, ...picker.render(width, context?.offset(intro.length))];
     },
     handleInput(data: string): void {
       if (data === "q") {
         back();
         return;
       }
-      list.handleInput(data);
+      picker.handleInput(data);
     },
     invalidate(): void {
-      list.invalidate();
+      picker.invalidate();
     },
-    cancelClaim: list.cancelClaim,
+    dispose(): void {
+      picker.dispose();
+    },
   };
 }
 
@@ -269,7 +343,7 @@ export async function selectOrchestratorModelLevels(
     {
       height: "centered",
       title: "orchestrator setup",
-      legend: () => ["up/down/wheel move · enter/click choose · esc/q back"],
+      legend: orchestratorLegend,
       cancelValue: () => undefined,
     },
   );
@@ -381,11 +455,48 @@ export interface AgentSplitPickerOptions {
  */
 export function createAgentSplitPicker(options: AgentSplitPickerOptions): Component {
   const { items, listTheme, fg, facts, done } = options;
-  const list = new SelectList(items, 12, listTheme);
-  list.onSelect = (item): void => done({ kind: "use", name: item.value });
-  list.onCancel = (): void => done(undefined);
+  const picker = new Picker<string>({
+    items: items.map((item) => ({
+      value: item.value,
+      label: item.label,
+      ...(item.description === undefined ? {} : { description: item.description }),
+      ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
+    })),
+    theme: listTheme,
+    maxVisibleRows: 12,
+    layout: { regionIdPrefix: "select-item" },
+    legend: false,
+    onSelect: (selection: PickerSelection<string>): void =>
+      done({ kind: "use", name: selection.value }),
+    onCancel: (): void => done(undefined),
+  });
 
-  const selectedName = (): string => list.getSelectedItem()?.value ?? "";
+  const handleKey = (data: string): void => {
+    if (data === "b" || data === "e") {
+      const selection = picker.getSelection();
+      if (selection !== undefined) {
+        done({ kind: data === "b" ? "task" : "edit", name: selection.value });
+      }
+      return;
+    }
+    if (data === "q") {
+      done(undefined);
+      return;
+    }
+    picker.handleInput(data);
+  };
+  const inputLayer: TuiInputLayer = {
+    pointerPolicy: picker.inputLayer.pointerPolicy,
+    handleInput: (event): void => {
+      if (event.type === "key") {
+        handleKey(event.data);
+        return;
+      }
+      picker.inputLayer.handleInput(event);
+    },
+  };
+
+  const selectedName = (): string => picker.getSelection()?.value ?? "";
 
   /** The right-pane lines for the currently-selected agent, at `width`. */
   const paneLines = (width: number): string[] => {
@@ -412,7 +523,7 @@ export function createAgentSplitPicker(options: AgentSplitPickerOptions): Compon
       Math.max(SIDEBAR_MIN_COLUMNS, Math.floor(columns * 0.38)),
     );
     const right = Math.max(1, columns - sidebar - visibleWidth(DIVIDER));
-    const listLines = list.render(sidebar, context?.offset(1));
+    const listLines = picker.render(sidebar, context?.offset(1));
     const pane = paneLines(right);
     const rows = Math.max(listLines.length, pane.length);
     const label = `${padTo(fg("accent", PANE_LABEL), sidebar)}${DIVIDER}${fg(
@@ -427,7 +538,7 @@ export function createAgentSplitPicker(options: AgentSplitPickerOptions): Compon
   };
 
   const renderStacked = (columns: number, context?: RenderContext): string[] => [
-    ...list.render(columns, context),
+    ...picker.render(columns, context),
     "",
     ...paneLines(columns),
   ];
@@ -441,20 +552,12 @@ export function createAgentSplitPicker(options: AgentSplitPickerOptions): Compon
         : renderSplit(columns, context);
     },
     handleInput(data: string): void {
-      if (data === "b" || data === "e") {
-        const item = list.getSelectedItem();
-        if (item !== null) done({ kind: data === "b" ? "task" : "edit", name: item.value });
-        return;
-      }
-      if (data === "q") {
-        done(undefined);
-        return;
-      }
-      list.handleInput(data);
+      handleKey(data);
     },
     invalidate(): void {
-      list.invalidate();
+      picker.invalidate();
     },
-    cancelClaim: list.cancelClaim,
+    cancelClaim: picker.cancelClaim,
+    inputLayer,
   };
 }
