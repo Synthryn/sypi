@@ -6,3 +6,10 @@ export function createPickerInputLayer(onKey) {
     },
   };
 }
+export function createPickerCancelClaim(isActive, onKey) {
+  return {
+    rung: "focused-layer",
+    isActive,
+    settle: (gesture) => onKey(gesture.data),
+  };
+}

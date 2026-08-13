@@ -2,7 +2,6 @@ import type {
   ExtensionAPI,
   ExtensionCommandContext,
   SettingsRouteRegistration,
-  ThemeColor,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   type CancelClaim,
@@ -29,15 +28,14 @@ import type {
   BrowserRuntimeStatus,
 } from "./browser-install.ts";
 import {
+  browserActionLines,
+  browserDetailLines,
+  type BoardMode,
   fitLines,
-  formatBytes,
-  installLocation,
+  type Fg,
   stateColor,
   stateLabel,
 } from "./browser-settings-support.ts";
-
-type Fg = (color: ThemeColor, text: string) => string;
-type BoardMode = "browse" | "confirm-install" | "confirm-remove" | "working" | "result";
 
 interface DirectSettingsHost {
   readonly foreground: Fg;
@@ -415,83 +413,29 @@ export class BrowserRuntimeBoard implements Component {
 
   private detailLines(width: number): string[] {
     const runtime = this.selected();
-    const status = this.status(runtime.id);
-    const artifact = status.artifact;
-    const facts = [
-      this.fg("accent", runtime.label),
-      runtime.summary,
-      `status: ${stateLabel(status)}`,
-      `source: ${runtime.kind}`,
-      `engine: ${runtime.engine}`,
-      `license: ${runtime.license}`,
-      ...(runtime.version === undefined ? [] : [`version: ${runtime.version}`]),
-      ...(status.executable === undefined ? [] : [`executable: ${status.executable}`]),
-      ...(artifact === undefined ? [] : [`download: ${formatBytes(artifact.downloadBytes)}`]),
-      ...(artifact?.installedBytes === undefined
-        ? []
-        : [`installed size: ${formatBytes(artifact.installedBytes)}`]),
-      ...(runtime.kind === "managed"
-        ? [`install location: ${installLocation(this.runtimes, runtime)}`]
-        : []),
-      ...(runtime.id === "chrome-headless-shell"
-        ? ["install uses the system zip extractor; Linux system libraries are not bundled"]
-        : []),
-      ...(runtime.id === "lightpanda"
-        ? [
-            "experimental beta; incomplete Web API coverage",
-            "SyPi sets LIGHTPANDA_DISABLE_TELEMETRY=true on every run",
-          ]
-        : []),
-      ...(runtime.id === "crawl4ai"
-        ? ["SyPi never downloads its Python package or Playwright browser"]
-        : []),
-      ...(status.detail === undefined ? [] : [status.detail]),
-    ];
-    return facts.flatMap((line) => wrapTextWithAnsi(line, Math.max(1, width)));
+    return browserDetailLines({
+      fg: this.fg,
+      manager: this.runtimes,
+      runtime,
+      status: this.status(runtime.id),
+      width,
+    });
   }
 
   private actionLines(width: number): string[] {
-    if (this.mode === "confirm-install" || this.mode === "confirm-remove") {
-      const runtime = this.selected();
-      const status = this.status(runtime.id);
-      const verb = this.mode === "confirm-install" ? "download and install" : "remove";
-      const warning =
-        this.mode === "confirm-install"
-          ? `${verb} ${runtime.label} ${runtime.version ?? ""}? License: ${runtime.license}. Download: ${status.artifact === undefined ? "unavailable" : formatBytes(status.artifact.downloadBytes)}. Install location: ${installLocation(this.runtimes, runtime)}. The fixed archive is SHA-256 verified before use.${runtime.experimental === true ? " Experimental runtime." : ""}`
-          : `${verb} ${runtime.label} from ${installLocation(this.runtimes, runtime)}?`;
-      const options = `${this.confirmAction === 0 ? ">" : " "} confirm    ${this.confirmAction === 1 ? ">" : " "} cancel`;
-      return [
-        ...wrapTextWithAnsi(this.fg("warning", warning), width),
-        ...wrapTextWithAnsi(this.fg("accent", options), width),
-        ...wrapTextWithAnsi(this.fg("dim", "up/down choose · enter confirm · esc cancel"), width),
-      ];
-    }
-    if (this.mode === "working") {
-      const progress = this.progress;
-      if (progress === undefined) {
-        return this.controller === undefined
-          ? ["working..."]
-          : ["working...", this.fg("dim", "esc cancel")];
-      }
-      const percent = Math.floor((progress.receivedBytes / progress.totalBytes) * 100);
-      return [
-        ...wrapTextWithAnsi(
-          `${progress.stage}: ${Math.min(100, percent)}% (${formatBytes(progress.receivedBytes)} / ${formatBytes(progress.totalBytes)})`,
-          width,
-        ),
-        this.fg("dim", "esc cancel"),
-      ];
-    }
-    if (this.mode === "result") {
-      return [...wrapTextWithAnsi(this.result, width), this.fg("dim", "enter/esc continue")];
-    }
-    return wrapTextWithAnsi(
-      this.fg(
-        "dim",
-        "up/down move · enter action · space enable · shift+up/down order · r remove · tab details · esc back · click/wheel",
-      ),
+    const runtime = this.selected();
+    return browserActionLines({
+      confirmAction: this.confirmAction,
+      controllerActive: this.controller !== undefined,
+      fg: this.fg,
+      manager: this.runtimes,
+      mode: this.mode,
+      progress: this.progress,
+      result: this.result,
+      runtime,
+      status: this.status(runtime.id),
       width,
-    );
+    });
   }
 
   render(width: number, context?: RenderContext): string[] {
