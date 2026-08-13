@@ -4,11 +4,12 @@ Every extension SyPi knows by name, what it does, what it adds to a session, and
 
 The installable catalog holds 52 entries: 28 core entries run without an install, and 24 optional entries do nothing until you install them. The source seed carries one additional `mysql` row, but this build withholds it from the installable catalog and refuses direct installs.
 
-Open the same list inside a session with `/extensions`.
+Open the same list inside a session in Settings > Extensions.
 
 ## Core extensions
 
-These 28 packages ship inside the product. They need no install, and `/extensions` cannot remove them.
+These 28 packages ship inside the product. They need no install, and Settings >
+Extensions cannot remove them.
 
 | Name           | What it does                                                             | Adds                                     |
 | -------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
@@ -19,7 +20,7 @@ These 28 packages ship inside the product. They need no install, and `/extension
 | `context`      | context composition, spend, routing, and cache-savings reports           | `/tokens`, tool `context_report`         |
 | `doctor`       | read-only health aggregator surfacing silent failure classes             | `/doctor`                                |
 | `editor`       | boxed prompt input that subclasses the host custom editor                | —                                        |
-| `ext`          | install and remove optional extensions through the catalog               | `/extensions`                            |
+| `ext`          | install and remove optional extensions through the catalog               | Settings > Extensions                    |
 | `goal`         | one active persistent goal with bounded continuation backstops           | `/goal`, tool `goal`                     |
 | `hashline`     | content-hash anchored edits with host-owned project trust                | tool `edit`                              |
 | `loopguard`    | block repeated non-read tool calls and configured session API-spend caps | —                                        |

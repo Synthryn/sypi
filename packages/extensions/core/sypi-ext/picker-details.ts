@@ -1,4 +1,4 @@
-/** Detail-pane rendering for the /extensions picker. */
+/** Detail-pane rendering for the Settings extensions picker. */
 import { keyValue, span } from "@synthryn/sypi-coding-agent/extension-api";
 import { truncateToWidth } from "@synthryn/sypi-tui";
 import {

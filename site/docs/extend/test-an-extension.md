@@ -71,17 +71,10 @@ The `@synthryn/sypi-coding-agent/extension-api` subpath resolves from the instal
 
 ## Install and verify
 
-Install a local copy, then run it again from the installed source:
-
-```
-/extensions install ./sypi-tally
-```
-
-The installer records the source, enables the name in the active profile, and reloads for you. Run the command and the tool once more, now from the installed copy. Remove it the same way:
-
-```
-/extensions remove sypi-tally
-```
+Open Settings > Extensions and select the local `./sypi-tally` package. The
+installer records the source, enables the name in the active profile, and
+reloads for you. Run the command and the tool once more, now from the
+installed copy. Select the installed row again to remove it.
 
 The full install surface is in [Install an extension](install-an-extension.md).
 

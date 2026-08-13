@@ -130,6 +130,8 @@ export interface ExtensionPickerOptions {
   readonly performRemove: PerformRemove;
   /** Catalog count note kept separate from loaded-session counts. */
   readonly catalogNote?: string;
+  /** Show the local-checkout-only bulk install affordance for development. */
+  readonly debugInstallAll?: boolean;
   /** Injectable clock so tests render a stable spinner frame. */
   readonly now?: () => number;
 }
@@ -219,6 +221,11 @@ export function installSourceForRow(row: PickerRow, method: "npm" | "git"): stri
   return method === "git"
     ? (row.localSource ?? row.gitSource ?? installSourceForEntry(row.entry, method))
     : installSourceForEntry(row.entry, method);
+}
+
+/** Prefer the checked-out package for batch actions, then the indexed npm source. */
+export function batchInstallSourceForRow(row: PickerRow): string {
+  return row.localSource ?? installSourceForRow(row, "npm") ?? row.source;
 }
 
 /** The pane's action row: the affordance, or why a shipped row has none. */
@@ -533,12 +540,13 @@ export function capabilityText(entry: Pick<IndexEntry, "summary">): string {
 
 /** The board state one legend describes. */
 export interface LegendState {
-  readonly mode: "browse" | "confirm" | "installing";
+  readonly mode: "browse" | "confirm" | "bulk-confirm" | "installing";
   readonly searching: boolean;
   readonly detailFocused?: boolean;
   /** What enter does on the selected row; "none" leaves enter unadvertised. */
   readonly action: RowAction;
   readonly selectedCount?: number;
+  readonly debugInstallAll?: boolean;
 }
 
 /** The keys a legend names, resolved through the table the input goes through. */
@@ -561,7 +569,7 @@ function actionSegment(keys: LegendKeys, action: RowAction): string[] {
  */
 export function legendSegments(state: LegendState, keys: LegendKeys): string[] {
   if (state.mode === "installing") return [`installing - ${keys.cancel} cannot cancel`];
-  if (state.mode === "confirm") {
+  if (state.mode === "confirm" || state.mode === "bulk-confirm") {
     return [`${keys.move} choose`, `${keys.confirm} confirms`, `${keys.cancel} back`];
   }
   if (state.searching) {
@@ -574,9 +582,10 @@ export function legendSegments(state: LegendState, keys: LegendKeys): string[] {
     `${keys.move} move`,
     "type to search",
     "space mark",
+    ...(state.debugInstallAll === true ? ["A install all (debug)"] : []),
     ...(state.selectedCount === undefined || state.selectedCount === 0
       ? []
-      : [`i install ${state.selectedCount}`]),
+      : [`i/I install ${state.selectedCount}`]),
     ...actionSegment(keys, state.action),
     `q/${keys.cancel} close`,
   ];

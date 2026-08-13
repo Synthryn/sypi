@@ -22,7 +22,6 @@ only after you install that extension.
 | `/effort [<level>]`                                      | sets the effort level                                                             | built in                     |
 | `/exit`                                                  | leaves SyPi                                                                       | built in                     |
 | `/export [path]`                                         | saves the session as HTML, or as `.jsonl`                                         | built in                     |
-| `/extensions`                                            | installs or removes optional extensions, by name or by source                     | `sypi-ext`                   |
 | `/fork`                                                  | opens the history board with fork as the default; hidden compatibility route      | built in                     |
 | `/git`                                                   | opens the installed lazygit workspace over SyPi for the current project           | `sypi-lazygit` (optional)    |
 | `/goal [<text> \| clear \| done]`                        | shows, sets, or clears the standing goal                                          | `sypi-goal`                  |
@@ -66,7 +65,6 @@ only after you install that extension.
 | `/clone`        | `/fork`                               |
 | `/config`       | `/settings`                           |
 | `/context`      | `/tokens`                             |
-| `/ext`          | `/extensions`                         |
 | `/models`       | `/model`                              |
 | `/presentation` | `/settings`, on the presentation row  |
 | `/profile`      | `/settings`, on the profiles category |

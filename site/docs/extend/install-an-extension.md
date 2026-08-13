@@ -2,11 +2,9 @@
 
 Add a capability SyPi does not ship with, and see what the package can reach on your machine.
 
-```
-/extensions
-```
-
-The board opens with the catalog on the left and a description pane on the right. Move with `↑↓`, type to search, press `tab` to open the pane, press `q` or `esc` to close.
+Open the Settings workspace and choose **Extensions**. The board opens with the
+catalog on the left and a description pane on the right. Move with `↑↓`, type
+to search, press `tab` to open the pane, press `q` or `esc` to close.
 
 ## Search the board
 
@@ -44,9 +42,13 @@ The pane names one selected entry:
 
 When running the checkout with `npm start`, an indexed extension whose package
 exists in the current SyPi checkout uses that local package. Choose `local
-checkout` in the install pane, or run `/extensions install <name>`, to test
-uncommitted extension changes without publishing or pushing the branch. The
-`npm start` build refreshes the extension runtime before launch.
+checkout` in the install pane to test uncommitted extension changes without
+publishing or pushing the branch. The `npm start` build refreshes the extension
+runtime before launch.
+
+In a checkout, the browse footer also exposes `A install all (debug)`. Confirm
+it to queue every available local extension, which is useful when changing
+several extension packages together.
 
 Select an available row and press `enter` to choose the install channel:
 
@@ -55,11 +57,10 @@ Select an available row and press `enter` to choose the install channel:
 
 Both choices persist the source they actually install and reload the extension after success. The board does not open a command screen or ask you to copy instructions.
 
-```
-/extensions install scope
-```
-
-A short name resolves through the catalog. SyPi asks you to confirm first, because a remote source downloads and runs third-party code. The confirm text names the declared requirements.
+In Settings > Extensions, select an available row and press `enter`. A short
+name resolves through the catalog. SyPi asks you to confirm first, because a
+remote source downloads and runs third-party code. The confirm text names the
+declared requirements.
 
 The catalog pins every official entry to an exact npm version with a sha512 tarball hash. Packages publish to the registry under the `@synthryn` scope as nightly prereleases and at release; an install by name pulls the pinned tarball from `registry.npmjs.org` and verifies the hash. If the registry does not yet carry a package, install from a source instead (next section).
 
@@ -142,15 +143,15 @@ The product's own manifest is never edited. Your chosen extras and the shipped s
 
 ## When an install takes effect
 
-The extension set resolves at load time. `/extensions` reloads for you after a successful install or removal, so the new tools and commands appear in the same session. After a hand-edited `settings.json`, run `/reload`.
+The extension set resolves at load time. The Settings > Extensions board reloads
+for you after a successful install or removal, so the new tools and commands
+appear in the same session. After a hand-edited `settings.json`, reload the
+session.
 
 ## Remove an extension
 
-```
-/extensions remove scope
-```
-
-On the board, `enter` on an installed row removes it, after a confirm step on the same pane.
+On the Settings > Extensions board, `enter` on an installed row removes it,
+after a confirm step on the same pane.
 
 Removing drops the source from `packages` and forgets the name in the profile gate. It does not write a deny entry, so a later reinstall is not silently disabled.
 

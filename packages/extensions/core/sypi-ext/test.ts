@@ -65,7 +65,7 @@ import {
 } from "./picker.ts";
 
 /**
- * Run `/extensions` with a scripted command ctx: `reload` stubbed and counted.
+ * Run the hidden compatibility command with a scripted command ctx: `reload` stubbed and counted.
  * `materialize` replaces the default fetch stub, so a failing fetch can be
  * scripted without a network.
  */
@@ -930,7 +930,7 @@ describe("sypi-ext command and settings route", () => {
     await h.runCommand("ext", "frobnicate");
     expect(h.notifications.at(-1)?.message).toContain("does not know");
     await h.runCommand("extensions", "frobnicate");
-    expect(h.notifications.at(-1)?.message).toContain("/extensions install");
+    expect(h.notifications.at(-1)?.message).toContain("settings > extensions");
   });
 
   it("installs a published index name and reloads so the host picks it up", async () => {
@@ -1411,6 +1411,7 @@ function makePicker(options: {
   tokenFacts?: ReadonlyMap<string, TokenFact>;
   performInstall?: PerformInstall;
   performRemove?: PerformRemove;
+  debugInstallAll?: boolean;
 }): PickerFakes {
   const done: Array<PickerResult | undefined> = [];
   const picker = new ExtensionPicker({
@@ -1425,6 +1426,7 @@ function makePicker(options: {
       options.performInstall ?? (async (row) => ({ message: `ext added ${row.source}`, ok: true })),
     performRemove:
       options.performRemove ?? ((row) => ({ message: `ext removed ${row.source}`, ok: true })),
+    debugInstallAll: options.debugInstallAll,
     now: () => 0,
   });
   return {
@@ -1716,8 +1718,12 @@ describe("sypi-ext picker", () => {
         source: { kind: "remote", spec: "npm:@synthryn/sypi-beta@0.4.0", integrity: "sha512-B" },
       }),
     );
+    const localAlpha = "/checkout/packages/extensions/optional/sypi-alpha";
+    const localBeta = "/checkout/packages/extensions/optional/sypi-beta";
+    const alphaWithLocal = { ...alpha, localSource: localAlpha };
+    const betaWithLocal = { ...beta, localSource: localBeta };
     const { picker, done, render } = makePicker({
-      rows: [alpha, beta],
+      rows: [alphaWithLocal, betaWithLocal],
       performInstall: async (row, onStage) => {
         installed.push(row.entry.name);
         onStage("done");
@@ -1729,12 +1735,14 @@ describe("sypi-ext picker", () => {
     picker.handleInput("\u001b[B");
     picker.handleInput(" ");
     expect(render().join("\n")).toContain("*");
-    picker.handleInput("i");
+    picker.handleInput("I");
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
 
     expect(installed).toEqual(["alpha", "beta"]);
+    expect(render().join("\n")).toContain(localAlpha);
+    expect(render().join("\n")).toContain(localBeta);
     expect(render().join("\n")).toContain("install results");
     expect(render().join("\n")).toContain("[ok]");
     expect(render().join("\n")).toContain("[failed]");
@@ -1743,6 +1751,37 @@ describe("sypi-ext picker", () => {
     picker.handleInput("\r");
     expect(done[0]?.ok).toBe(false);
     expect(done[0]?.results).toHaveLength(2);
+    picker.dispose();
+  });
+
+  it("confirms a debug install-all queue for local checkout rows", async () => {
+    const installed: string[] = [];
+    const alpha = "/checkout/packages/extensions/optional/sypi-alpha";
+    const beta = "/checkout/packages/extensions/optional/sypi-beta";
+    const { picker, render } = makePicker({
+      rows: [
+        { ...availableRow(pickerEntry({ name: "alpha" })), localSource: alpha },
+        { ...availableRow(pickerEntry({ name: "beta" })), localSource: beta },
+        availableRow(pickerEntry({ name: "remote" })),
+      ],
+      debugInstallAll: true,
+      performInstall: async (row, onStage) => {
+        installed.push(row.source);
+        onStage("done");
+        return { message: `ext added ${row.source}`, ok: true };
+      },
+    });
+
+    expect(render().join("\n")).toContain("A install all (debug)");
+    picker.handleInput("A");
+    expect(render().join("\n")).toContain("install 2 local checkout extensions?");
+    picker.handleInput("\r");
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(installed).toEqual([alpha, beta]);
+    expect(render().join("\n")).toContain("install results");
     picker.dispose();
   });
 

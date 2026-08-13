@@ -22,9 +22,8 @@ The host resolves the peer dependencies at install time. Never bundle them into 
 
 npm is not the only channel, and no npm account is needed. Host the package directory in any git repository, and a user installs it directly from the source:
 
-```
-/extensions install git:github.com/you/sypi-tally@v0.1.0
-```
+In Settings > Extensions, select the Git source
+`git:github.com/you/sypi-tally@v0.1.0`.
 
 The git source is taken as written; a ref after `@` pins the checkout. A user can also clone the repository and run the package's `install.sh` from the package directory to install that copy through the host (`./install.sh <source>` overrides the source).
 
@@ -42,10 +41,8 @@ Ship the source, the README, and any notices. A compiled package ships its `.js`
 
 A user installs the published package from either source form:
 
-```
-/extensions install npm:sypi-tally@0.1.0
-/extensions install git:github.com/you/sypi-tally@v0.1.0
-```
+In Settings > Extensions, select either `npm:sypi-tally@0.1.0` or
+`git:github.com/you/sypi-tally@v0.1.0`.
 
 An npm spec is taken as written; an exact version pins the install. A git source takes an optional ref after `@`. The install surface, the consent step, and the recorded state are in [Install an extension](install-an-extension.md).
 

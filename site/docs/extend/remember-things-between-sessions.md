@@ -2,13 +2,15 @@
 
 Store notes the agent finds again in a later session, on this machine only.
 
-```
-/extensions install ./packages/extensions/optional/sypi-memory
-```
+Open Settings > Extensions and select the local
+`./packages/extensions/optional/sypi-memory` package.
 
 `memory` is an optional extension. It does not ship in the product, so nothing remembers anything until you install it.
 
-Install by name (`/extensions install memory`) resolves through the catalog to `@synthryn/sypi-memory` on npm once the registry carries it (nightly prereleases and release builds); until then, the path in your checkout installs the same package.
+Selecting `memory` in Settings > Extensions resolves through the catalog to
+`@synthryn/sypi-memory` on npm once the registry carries it (nightly
+prereleases and release builds); until then, the path in your checkout installs
+the same package.
 
 ## Look at what is stored
 

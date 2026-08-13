@@ -12,7 +12,9 @@ The health check reads your profile, your install list, and the live tool regist
 
 Core extensions run from your first session. Optional extensions do nothing until you install them. The [Extension catalog](../reference/extension-catalog.md) marks every name.
 
-`/extensions` says the same thing for one entry. Select it and read the pane: `status` reads `installed` or `available`, and `core` reads `core - ships in product` or `optional`.
+Settings > Extensions says the same thing for one entry. Select it and read the
+pane: `status` reads `installed` or `available`, and `core` reads `core - ships
+in product` or `optional`.
 
 Two core packages ship with the product but stay out of the default set: `editor` and `budget`. `/budget` is not in a default session.
 
@@ -65,7 +67,10 @@ extensions installed but not running: sypi-scope - this profile's extension whit
 
 With a blacklist the same warning ends `- this profile disables them`.
 
-This happens when an install skipped the profile bookkeeping — a hand-edited `settings.json`, `sypi resource install`, or a project settings entry. `/extensions install` records the choice in the gate for you.
+This happens when an install skipped the profile bookkeeping — a hand-edited
+`settings.json`, `sypi resource install`, or a project settings entry. Settings
+
+> Extensions records the choice in the gate for you.
 
 ## Check whether the install landed
 
@@ -95,7 +100,8 @@ The extension set resolves at load time.
 /reload
 ```
 
-`/extensions` reloads for you after an install or a removal. A hand-edited profile or `settings.json` needs `/reload`, or a restart.
+Settings > Extensions reloads for you after an install or a removal. A
+hand-edited profile or `settings.json` needs `/reload`, or a restart.
 
 ## The profile hides or disables a command
 

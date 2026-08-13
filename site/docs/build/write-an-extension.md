@@ -579,10 +579,10 @@ The extension set resolves at load time. Run `/reload` to pick up an edit, an in
 
 The package is an ordinary npm package. `npm publish` puts it where a user can install it.
 
-A user installs a published package with either source form:
-
-- `/extensions install npm:sypi-tally@0.1.0` — an npm spec, taken as written. An exact version pins the install.
-- `/extensions install git:github.com/you/sypi-tally@v0.1.0` — a git URL with an optional ref after `@`.
+A user installs a published package from Settings > Extensions with either
+source form: `npm:sypi-tally@0.1.0` (an exact npm version) or
+`git:github.com/you/sypi-tally@v0.1.0` (a Git URL with an optional ref after
+`@`).
 
 Remote materialization asks for consent before the host fetches or persists anything. An install records the source in product-owned state. It never edits the repository or the product manifest, and it takes effect on the next load.
 

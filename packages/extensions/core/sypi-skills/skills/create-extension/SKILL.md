@@ -37,12 +37,10 @@ The harness import is repo-internal — outside a checkout, the dev session is t
 
 6. Install and verify for real. Install the local package through the extension install surface:
 
-```
-/extensions install ./<name>
-```
+Open Settings > Extensions and select `./<name>`.
 
 or from a shell: `sypi install ./<name> --accept-requirements`. Then reload the session and run the command and the tool again. When the installed copy behaves identically to the dev copy, the extension is done.
 
-7. Share the extension. When the user wants to share it, mention the bundled `install.sh` and the git-source install forms instead of npm. Host the package directory in any git repository; a user installs it with `/extensions install git:github.com/you/<name>@<ref>` or `sypi resource install git:github.com/you/<name>@<ref> --accept-requirements`, where the optional ref after `@` pins the checkout. The script installs the package directory it lives in; `./install.sh <source>` overrides the source.
+7. Share the extension. When the user wants to share it, mention the bundled `install.sh` and the git-source install forms instead of npm. Host the package directory in any git repository; a user selects `git:github.com/you/<name>@<ref>` in Settings > Extensions or uses `sypi resource install git:github.com/you/<name>@<ref> --accept-requirements`, where the optional ref after `@` pins the checkout. The script installs the package directory it lives in; `./install.sh <source>` overrides the source.
 
 8. Report back. Tell the user in one short list: the package name, the command, the tool, and the exact install command they ran. Do not claim the extension is tested unless you ran step 6.

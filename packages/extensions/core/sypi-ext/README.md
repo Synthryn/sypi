@@ -56,9 +56,8 @@ the required remedy. A declared range that excludes the running build is
 refused by the loader before import. See `spec/extension-api.md` for the range
 grammar and both diagnostics.
 
-**Surface:** the Settings > extensions catalog, plus hidden explicit command
-paths (`/extensions install|remove` and the `/ext` alias), with no model-facing
-tool. The catalog opens a centered two-pane board: the
+**Surface:** the Settings > extensions catalog, with no model-facing tool. The
+catalog opens a centered two-pane board: the
 extension list on the left, and a description pane on the right with the
 selected entry's status, source, extension-api range, requirements, author,
 license, tools, and its model-context token delta (the always-on provider-tools
@@ -70,9 +69,10 @@ integrity-checked at install" for catalog entries this project publishes, and
 an available entry switches the pane to an inline install confirmation — the
 trust statement, author, license, requirement disclosure, and integrity stay
 visible — and accepting runs the install with a staged progress bar in the
-pane. Enter on an installed entry removes it. `/extensions install
-<name|source>` and `/extensions remove <name|source>` remain fast paths for
-scripts and direct use.
+pane. In a SyPi checkout, the footer also exposes a debug-only `A install all
+(debug)` action. It queues every available extension with a local package and
+reloads once the queue finishes, so uncommitted changes can be exercised
+together.
 Sources installed straight through the package layer that the index does not
 cover (a third-party npm or git source) appear in the board as installed rows
 synthesized from the fetched package, so they can be inspected and removed like

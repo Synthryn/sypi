@@ -1,8 +1,9 @@
-/** /extensions scan board with grouped state, selected details, and inline install progress. */
+/** Settings extensions board with grouped state, selected details, and inline install progress. */
 import { getKeybindings, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import { searchIndex } from "./catalog.js";
 import {
   authorText,
+  batchInstallSourceForRow,
   comparePickerRows,
   HEADER_ROWS,
   INSTALL_TICK_MS,
@@ -48,6 +49,7 @@ export class ExtensionPicker {
   now;
   mode = "browse";
   confirmKind = "install";
+  debugInstallAll;
   selectedName;
   searchQuery = "";
   detailFocused = false;
@@ -59,6 +61,7 @@ export class ExtensionPicker {
   ticker;
   selectedNames = new Set();
   installQueue = [];
+  installAllTargets = [];
   installIndex = 0;
   installResults = [];
   inputLayer = createPickerInputLayer((data) => this.handleInput(data));
@@ -71,6 +74,7 @@ export class ExtensionPicker {
     this.performInstall = options.performInstall;
     this.performRemove = options.performRemove;
     this.catalogNote = options.catalogNote;
+    this.debugInstallAll = options.debugInstallAll === true;
     this.now = options.now ?? Date.now;
     this.selectedName = "";
     this.rebuildList();
@@ -125,11 +129,26 @@ export class ExtensionPicker {
       .filter((row) => this.selectedNames.has(row.entry.name) && rowAction(row) === "install")
       .map((row) => ({
         row,
-        source: installSourceForRow(row, "npm") ?? row.source,
+        source: batchInstallSourceForRow(row),
       }));
     if (targets.length === 0) return;
     this.selectedNames.clear();
     this.startInstallQueue(targets);
+  }
+  beginInstallAll() {
+    if (!this.debugInstallAll) return;
+    const targets = this.rows
+      .filter((row) => rowAction(row) === "install" && row.localSource !== undefined)
+      .map((row) => {
+        const source = batchInstallSourceForRow(row);
+        return { row: source === row.source ? row : { ...row, source }, source };
+      });
+    if (targets.length === 0) return;
+    this.installAllTargets = targets;
+    this.confirmAction = 0;
+    this.mode = "bulk-confirm";
+    this.detailFocused = false;
+    this.requestRender();
   }
   /**
    * Open the confirm step for whichever way this row goes. Removal confirms
@@ -156,6 +175,7 @@ export class ExtensionPicker {
     const first = targets[0];
     if (first === undefined) return;
     this.installQueue = targets;
+    this.installAllTargets = [];
     this.installIndex = 0;
     this.installResults = [];
     this.selectedName = first.row.entry.name;
@@ -180,7 +200,11 @@ export class ExtensionPicker {
       this.requestRender();
       let result;
       try {
-        result = await this.performInstall(target.row, (stage) => {
+        const installRow =
+          target.source === target.row.source
+            ? target.row
+            : { ...target.row, source: target.source };
+        result = await this.performInstall(installRow, (stage) => {
           this.installStage = stage;
           this.requestRender();
         });
@@ -226,6 +250,9 @@ export class ExtensionPicker {
         return;
       case "confirm":
         this.handleConfirmKey(key);
+        return;
+      case "bulk-confirm":
+        this.handleBulkConfirmKey(key);
         return;
       case "browse":
         this.handleBrowseKey(key);
@@ -277,6 +304,30 @@ export class ExtensionPicker {
       }
     }
   }
+  handleBulkConfirmKey(key) {
+    const kb = getKeybindings();
+    if (kb.matches(key, "tui.select.cancel")) {
+      this.installAllTargets = [];
+      this.mode = "browse";
+      this.requestRender();
+      return;
+    }
+    if (kb.matches(key, "tui.select.up") || kb.matches(key, "tui.select.down")) {
+      this.confirmAction = this.confirmAction === 0 ? 1 : 0;
+      this.requestRender();
+      return;
+    }
+    if (kb.matches(key, "tui.select.confirm")) {
+      if (this.confirmAction === 1) {
+        this.installAllTargets = [];
+        this.mode = "browse";
+        this.requestRender();
+        return;
+      }
+      const targets = this.installAllTargets;
+      this.startInstallQueue(targets);
+    }
+  }
   handleBrowseKey(key) {
     const kb = getKeybindings();
     if (key === "\t" || key === "\u001b[Z") {
@@ -325,7 +376,11 @@ export class ExtensionPicker {
       this.toggleSelected();
       return;
     }
-    if (this.searchQuery === "" && key === "i") {
+    if (this.searchQuery === "" && key === "A") {
+      this.beginInstallAll();
+      return;
+    }
+    if (this.searchQuery === "" && (key === "i" || key === "I")) {
       this.beginBatchInstall();
       return;
     }
@@ -361,6 +416,9 @@ export class ExtensionPicker {
       detailFocused: this.detailFocused,
       row: this.selectedRow(),
       selectedCount: this.selectedNames.size,
+      debugInstallAll:
+        this.debugInstallAll &&
+        this.rows.some((row) => rowAction(row) === "install" && row.localSource !== undefined),
     });
     const header = pickerHeader(
       this.fg,
@@ -520,6 +578,7 @@ export class ExtensionPicker {
       installQueueLength: this.installQueue.length,
       installIndex: this.installIndex,
       installResults: this.installResults,
+      installAllCount: this.installAllTargets.length,
     });
     this.detailScrollTop = state.detailScrollTop;
     return lines;

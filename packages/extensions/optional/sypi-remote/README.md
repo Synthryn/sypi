@@ -8,9 +8,7 @@ not a native app and it does not use a hosted relay.
 
 Install it once from SyPi:
 
-```text
-/extensions install remote
-```
+Open Settings > Extensions and select `remote`.
 
 Then run:
 

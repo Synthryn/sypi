@@ -53,9 +53,7 @@ sypi resource install git:github.com/you/{{name}}@v1 --accept-requirements
 
 or from inside a session:
 
-```
-/extensions install git:github.com/you/{{name}}@v1
-```
+Open Settings > Extensions and select `git:github.com/you/{{name}}@v1`.
 
 The git source form takes an optional ref after `@`; `@v1` pins the checkout.
 A user can also clone the repository and run `./install.sh` from the package

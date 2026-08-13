@@ -17,7 +17,7 @@ import {
 import { renderPickerInfo, type PickerDetailState } from "./picker-details.ts";
 import { wrapLegend } from "./picker-legend.ts";
 
-type PickerMode = "browse" | "confirm" | "installing" | "result";
+type PickerMode = "browse" | "confirm" | "bulk-confirm" | "installing" | "result";
 
 export function renderPickerPane(options: {
   readonly mode: PickerMode;
@@ -34,6 +34,7 @@ export function renderPickerPane(options: {
   readonly installQueueLength: number;
   readonly installIndex: number;
   readonly installResults: readonly PickerInstallResult[];
+  readonly installAllCount: number;
 }): string[] {
   if (options.mode === "result") {
     return renderInstallResult(options.fg, options.width, options.installResults);
@@ -45,6 +46,13 @@ export function renderPickerPane(options: {
       return options.confirmKind === "remove"
         ? renderRemoveConfirm(options.fg, row, options.width, options.confirmAction)
         : installConfirmLines(options.fg, row, options.width, options.confirmAction);
+    case "bulk-confirm":
+      return renderInstallAllConfirm(
+        options.fg,
+        options.width,
+        options.installAllCount,
+        options.confirmAction,
+      );
     case "installing": {
       const position =
         options.installQueueLength > 1
@@ -79,6 +87,25 @@ export function renderPickerPane(options: {
       return lines;
     }
   }
+}
+
+function renderInstallAllConfirm(
+  fg: Fg,
+  width: number,
+  count: number,
+  confirmAction: 0 | 1 | 2,
+): string[] {
+  return [
+    fg("accent", truncateToWidth("install all (debug)", width, "")),
+    "",
+    fg("text", truncateToWidth(`install ${count} local checkout extensions?`, width, "")),
+    "",
+    fg("dim", "uses the current checkout so uncommitted changes are tested"),
+    fg("dim", "the session reloads after the queue finishes"),
+    "",
+    confirmLine(fg, "install all", confirmAction, 0),
+    confirmLine(fg, "cancel", confirmAction, 1),
+  ];
 }
 
 function renderRemoveConfirm(
@@ -164,6 +191,7 @@ export function renderPickerFooter(options: {
   readonly detailFocused: boolean;
   readonly row: PickerRow | undefined;
   readonly selectedCount: number;
+  readonly debugInstallAll: boolean;
 }): string[] {
   const kb = getKeybindings();
   if (options.mode === "result") return [options.fg("dim", "enter/esc close")];
@@ -176,6 +204,7 @@ export function renderPickerFooter(options: {
       detailFocused: options.detailFocused,
       action: options.row === undefined ? "none" : rowAction(options.row),
       selectedCount: options.selectedCount,
+      debugInstallAll: options.debugInstallAll,
     },
     {
       move: `${up}${down}` === "↑↓" ? "↑↓" : `${up}/${down}`,

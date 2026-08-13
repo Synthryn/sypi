@@ -118,6 +118,10 @@ export function installSourceForRow(row, method) {
     ? (row.localSource ?? row.gitSource ?? installSourceForEntry(row.entry, method))
     : installSourceForEntry(row.entry, method);
 }
+/** Prefer the checked-out package for batch actions, then the indexed npm source. */
+export function batchInstallSourceForRow(row) {
+  return row.localSource ?? installSourceForRow(row, "npm") ?? row.source;
+}
 /** The pane's action row: the affordance, or why a shipped row has none. */
 export function pickerActionLine(fg, row) {
   const action = rowAction(row);
@@ -396,7 +400,7 @@ function actionSegment(keys, action) {
  */
 export function legendSegments(state, keys) {
   if (state.mode === "installing") return [`installing - ${keys.cancel} cannot cancel`];
-  if (state.mode === "confirm") {
+  if (state.mode === "confirm" || state.mode === "bulk-confirm") {
     return [`${keys.move} choose`, `${keys.confirm} confirms`, `${keys.cancel} back`];
   }
   if (state.searching) {
@@ -409,9 +413,10 @@ export function legendSegments(state, keys) {
     `${keys.move} move`,
     "type to search",
     "space mark",
+    ...(state.debugInstallAll === true ? ["A install all (debug)"] : []),
     ...(state.selectedCount === undefined || state.selectedCount === 0
       ? []
-      : [`i install ${state.selectedCount}`]),
+      : [`i/I install ${state.selectedCount}`]),
     ...actionSegment(keys, state.action),
     `q/${keys.cancel} close`,
   ];

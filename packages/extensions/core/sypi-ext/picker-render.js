@@ -21,6 +21,13 @@ export function renderPickerPane(options) {
       return options.confirmKind === "remove"
         ? renderRemoveConfirm(options.fg, row, options.width, options.confirmAction)
         : installConfirmLines(options.fg, row, options.width, options.confirmAction);
+    case "bulk-confirm":
+      return renderInstallAllConfirm(
+        options.fg,
+        options.width,
+        options.installAllCount,
+        options.confirmAction,
+      );
     case "installing": {
       const position =
         options.installQueueLength > 1
@@ -55,6 +62,19 @@ export function renderPickerPane(options) {
       return lines;
     }
   }
+}
+function renderInstallAllConfirm(fg, width, count, confirmAction) {
+  return [
+    fg("accent", truncateToWidth("install all (debug)", width, "")),
+    "",
+    fg("text", truncateToWidth(`install ${count} local checkout extensions?`, width, "")),
+    "",
+    fg("dim", "uses the current checkout so uncommitted changes are tested"),
+    fg("dim", "the session reloads after the queue finishes"),
+    "",
+    confirmLine(fg, "install all", confirmAction, 0),
+    confirmLine(fg, "cancel", confirmAction, 1),
+  ];
 }
 function renderRemoveConfirm(fg, row, width, confirmAction) {
   return [
@@ -128,6 +148,7 @@ export function renderPickerFooter(options) {
       detailFocused: options.detailFocused,
       action: options.row === undefined ? "none" : rowAction(options.row),
       selectedCount: options.selectedCount,
+      debugInstallAll: options.debugInstallAll,
     },
     {
       move: `${up}${down}` === "↑↓" ? "↑↓" : `${up}/${down}`,

@@ -305,7 +305,7 @@ async function runBoard(
   }
   if (all.length === 0) {
     notify(
-      "ext lists no installable optional extensions - install one by source with /extensions install <source>",
+      "ext lists no installable optional extensions - add one to the catalog, then reopen Settings > extensions",
       "info",
     );
     return;
@@ -333,6 +333,9 @@ async function runBoard(
       performInstall: (row, onStage) => installRow(ctx, row, onStage),
       performRemove: (row) => removeRow(ctx, row),
       catalogNote,
+      debugInstallAll: all.some(
+        (row) => row.localSource !== undefined && !row.installed && row.entry.core !== true,
+      ),
     });
   // The fullscreen frame sizes the board to the terminal, so descriptions
   // wrap at the surface width instead of a centered card's capped column.
@@ -457,7 +460,7 @@ async function runArgument(
   const target = separator < 0 ? "" : trimmed.slice(separator).trim();
   if (verb !== "install" && verb !== "remove") {
     notify(
-      `ext does not know ${verb} - use /extensions install <name|source> or /extensions remove <name>`,
+      `ext does not know ${verb} - open settings > extensions to install or remove extensions`,
       "warning",
     );
     return;
