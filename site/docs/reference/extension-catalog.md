@@ -2,7 +2,7 @@
 
 Every extension SyPi knows by name, what it does, what it adds to a session, and whether it ships in the box.
 
-The installable catalog holds 53 entries: 28 core entries run without an install, and 25 optional entries do nothing until you install them. The source seed carries one additional `mysql` row, but this build withholds it from the installable catalog and refuses direct installs.
+The installable catalog holds 54 entries: 28 core entries run without an install, and 26 optional entries do nothing until you install them. The source seed carries one additional `mysql` row, but this build withholds it from the installable catalog and refuses direct installs.
 
 Open the same list inside a session in Settings > Extensions.
 
@@ -67,6 +67,7 @@ Install these before they run. Context cost is the tokens an entry's tools add t
 | `openrouter` | per-model upstream routing controls for OpenRouter                       | `/provider`                    | OpenRouter account                                                                  | 0            |
 | `playbook`   | deterministic task guidance injected once on matching tool input         | —                              | —                                                                                   | 0            |
 | `plumber`    | bounded JSON and CSV SQL queries                                         | tool `plumber`                 | —                                                                                   | ~502         |
+| `refine`     | reviewed prompt rewrites with accept, edit, retry, or keep controls      | `/refine`                      | configured model provider                                                           | 0            |
 | `remote`     | authenticated web and mobile control for a running session               | `/remote`                      | none                                                                                | 0            |
 | `scheduler`  | persistent cron, interval, and one-time prompts                          | `/schedule`, tool `schedule`   | —                                                                                   | ~373         |
 | `scope`      | guard unread edits, oversized batches, and declared change scope         | —                              | —                                                                                   | 0            |

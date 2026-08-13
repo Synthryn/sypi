@@ -125,6 +125,7 @@ const PUBLIC_OPTIONAL_COMMANDS = [
   ["memory", "memory"],
   ["mysql", "mysql"],
   ["plan", "plan"],
+  ["refine", "refine"],
   ["remote", "remote"],
   ["skills", "skills"],
   ["slop", "slop"],
