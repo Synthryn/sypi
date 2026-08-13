@@ -262,6 +262,11 @@ loading, validation, and preference resolution for the roster. An optional
 subagent surface composes these host-owned operations through the extension
 API; it does not read or write roster files itself.
 
+The subagent usage facade carries per-message token totals with optional model,
+provider, and USD cost fields. Its accountant emits the still-running child
+cost in usage heartbeats and the final cost in each completion entry. Hosts may
+provide an OAuth predicate so subscription-backed usage remains unbilled.
+
 The SDK exposes `listManagedSessions(source)` for project-scoped session
 discovery. The source supplies the host's working directory and session
 directory, and the result is the host's sorted `SessionInfo` list rather than

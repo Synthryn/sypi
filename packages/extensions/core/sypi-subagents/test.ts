@@ -2927,11 +2927,31 @@ describe("subagents usage parsing", () => {
     expect(parseUsageLine("")).toBeUndefined();
     expect(
       parseUsageLine(
-        '{"type":"message_end","message":{"role":"assistant","model":"claude-sonnet-5",' +
+        '{"type":"message_end","message":{"role":"assistant","provider":"anthropic","model":"claude-sonnet-5",' +
           '"usage":{"input":1,"output":2,"cacheRead":3,"cacheWrite":4,"totalTokens":10,' +
-          '"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}}',
+          '"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.5}}}}',
       ),
-    ).toEqual({ input: 1, output: 2, cacheRead: 3, cacheWrite: 4 });
+    ).toEqual({
+      input: 1,
+      output: 2,
+      cacheRead: 3,
+      cacheWrite: 4,
+      provider: "anthropic",
+      model: "claude-sonnet-5",
+      costUsd: 0.5,
+    });
+    expect(
+      parseUsageLine(
+        '{"type":"entry_appended","entry":{"type":"custom","customType":"sypi.subagents.complete",' +
+          '"data":{"agent":"nested","input":10,"output":20,"costUsd":0.25}}}',
+      ),
+    ).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0.25 });
+    expect(
+      parseUsageLine(
+        '{"type":"entry_appended","entry":{"type":"custom","customType":"sypi.subagents.usage",' +
+          '"data":{"active":1,"activeCostUsd":0.25}}}',
+      ),
+    ).toBeUndefined();
   });
 });
 
@@ -2944,9 +2964,9 @@ describe("subagents UsageAccountant", () => {
       now: () => clock,
     });
     const account = acc.begin("execution", "anthropic/claude-sonnet-5");
-    account.observe({ input: 100, output: 50, cacheRead: 10, cacheWrite: 5 });
+    account.observe({ input: 100, output: 50, cacheRead: 10, cacheWrite: 5, costUsd: 1 });
     clock = 4200;
-    account.observe({ input: 20, output: 30, cacheRead: 1, cacheWrite: 2 });
+    account.observe({ input: 20, output: 30, cacheRead: 1, cacheWrite: 2, costUsd: 2 });
     clock = 5000;
     account.end();
     const completion = appended.find((e) => e.type === COMPLETION_ENTRY)?.data as CompletionEntry;
@@ -2957,6 +2977,7 @@ describe("subagents UsageAccountant", () => {
       output: 80,
       cacheRead: 11,
       cacheWrite: 7,
+      costUsd: 3,
       durationMs: 4000,
     });
     // A second end() is a no-op — exactly one completion entry per child.
@@ -2974,19 +2995,25 @@ describe("subagents UsageAccountant", () => {
       now: () => clock,
     });
     const account = acc.begin("a", "m");
-    account.observe({ input: 0, output: 100, cacheRead: 0, cacheWrite: 0 }); // t=1000 → beat #1
+    account.observe({ input: 0, output: 100, cacheRead: 0, cacheWrite: 0, costUsd: 1 }); // t=1000 → beat #1
     clock = 2500;
-    account.observe({ input: 0, output: 40, cacheRead: 0, cacheWrite: 0 }); // +1.5s → suppressed
+    account.observe({ input: 0, output: 40, cacheRead: 0, cacheWrite: 0, costUsd: 2 }); // +1.5s → suppressed
     clock = 3200;
-    account.observe({ input: 0, output: 10, cacheRead: 0, cacheWrite: 0 }); // +2.2s → beat #2
+    account.observe({ input: 0, output: 10, cacheRead: 0, cacheWrite: 0, costUsd: 3 }); // +2.2s → beat #2
     expect(beats).toEqual([
-      { active: 1, outputTokens: 100, tokensLast10s: 100, at: 1000 },
-      { active: 1, outputTokens: 150, tokensLast10s: 150, at: 3200 },
+      { active: 1, outputTokens: 100, tokensLast10s: 100, activeCostUsd: 1, at: 1000 },
+      { active: 1, outputTokens: 150, tokensLast10s: 150, activeCostUsd: 6, at: 3200 },
     ]);
     // Advance past the 10s window: the three earlier samples prune out.
     clock = 13500;
-    account.observe({ input: 0, output: 5, cacheRead: 0, cacheWrite: 0 }); // → beat #3
-    expect(beats[2]).toEqual({ active: 1, outputTokens: 155, tokensLast10s: 5, at: 13500 });
+    account.observe({ input: 0, output: 5, cacheRead: 0, cacheWrite: 0, costUsd: 4 }); // → beat #3
+    expect(beats[2]).toEqual({
+      active: 1,
+      outputTokens: 155,
+      tokensLast10s: 5,
+      activeCostUsd: 10,
+      at: 13500,
+    });
   });
 
   it("counts concurrent children in the active field", () => {
