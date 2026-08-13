@@ -15,16 +15,34 @@ function getUrl(input: unknown): string {
   throw new Error(`Unsupported fetch input: ${String(input)}`);
 }
 
-function createAccessToken(accountId: string): string {
-  const header = Buffer.from(JSON.stringify({ alg: "none" })).toString("base64");
-  const payload = Buffer.from(
-    JSON.stringify({
-      "https://api.openai.com/auth": {
-        chatgpt_account_id: accountId,
-      },
-    }),
-  ).toString("base64");
-  return `${header}.${payload}.signature`;
+function getBodyText(body: RequestInit["body"]): string {
+  if (typeof body === "string") return body;
+  if (body instanceof URLSearchParams) return body.toString();
+  throw new Error("Unsupported request body");
+}
+
+function createJwt(payload: Record<string, unknown>): string {
+  const header = Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url");
+  const encodedPayload = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return `${header}.${encodedPayload}.signature`;
+}
+
+function createAccessToken(accountId: string, expiresAtSeconds?: number): string {
+  const payload = {
+    ...(expiresAtSeconds === undefined ? {} : { exp: expiresAtSeconds }),
+    "https://api.openai.com/auth": {
+      chatgpt_account_id: accountId,
+    },
+  };
+  return createJwt(payload);
+}
+
+function createIdToken(accountId: string): string {
+  return createJwt({
+    "https://api.openai.com/auth": {
+      chatgpt_account_id: accountId,
+    },
+  });
 }
 
 function deviceAuthPendingResponse(): Response {
@@ -196,6 +214,100 @@ describe("OpenAI Codex OAuth", () => {
     expect(params.get("code_verifier")).toBe("device-code-verifier");
   });
 
+  it("uses the current browser scope contract and accepts a pasted remote callback", async () => {
+    const idToken = createIdToken("account-browser");
+    let authorizationUrl: URL | undefined;
+    let tokenInit: RequestInit | undefined;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init?: RequestInit): Promise<Response> => {
+        expect(getUrl(input)).toBe("https://auth.openai.com/oauth/token");
+        tokenInit = init;
+        return jsonResponse({
+          id_token: idToken,
+          access_token: "opaque-access-token",
+          refresh_token: "browser-refresh-token",
+          expires_in: 3600,
+        });
+      }),
+    );
+
+    await expect(
+      openaiCodexOAuth.login({
+        prompt: async (prompt) => {
+          if (prompt.type === "select") return "browser";
+          if (prompt.type === "manual_code") {
+            const state = authorizationUrl?.searchParams.get("state");
+            if (!state) throw new Error("Authorization URL was not announced before handoff");
+            return `http://localhost:1455/auth/callback?code=browser-code&state=${encodeURIComponent(state)}`;
+          }
+          throw new Error(`Unexpected prompt: ${prompt.type}`);
+        },
+        notify: (event) => {
+          if (event.type === "auth_url") authorizationUrl = new URL(event.url);
+        },
+      }),
+    ).resolves.toMatchObject({
+      type: "oauth",
+      access: "opaque-access-token",
+      refresh: "browser-refresh-token",
+      accountId: "account-browser",
+    });
+
+    if (!authorizationUrl) throw new Error("OpenAI authorization URL was not announced");
+    expect(authorizationUrl.origin).toBe("https://auth.openai.com");
+    expect(authorizationUrl.pathname).toBe("/oauth/authorize");
+    expect(authorizationUrl.searchParams.get("client_id")).toBe("app_EMoamEEZ73f0CkXaXp7hrann");
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(
+      "http://localhost:1455/auth/callback",
+    );
+    expect(authorizationUrl.searchParams.get("scope")).toBe(
+      "openid profile email offline_access api.connectors.read api.connectors.invoke",
+    );
+    expect(authorizationUrl.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(authorizationUrl.searchParams.get("id_token_add_organizations")).toBe("true");
+    expect(authorizationUrl.searchParams.get("codex_cli_simplified_flow")).toBe("true");
+    expect(authorizationUrl.searchParams.get("originator")).toBe("sypi");
+
+    expect(tokenInit?.method).toBe("POST");
+    expect(tokenInit?.headers).toMatchObject({
+      "Content-Type": "application/x-www-form-urlencoded",
+    });
+    const tokenParams = new URLSearchParams(getBodyText(tokenInit?.body));
+    expect(tokenParams.get("grant_type")).toBe("authorization_code");
+    expect(tokenParams.get("code")).toBe("browser-code");
+    expect(tokenParams.get("redirect_uri")).toBe("http://localhost:1455/auth/callback");
+    expect(tokenParams.get("client_id")).toBe("app_EMoamEEZ73f0CkXaXp7hrann");
+    expect(tokenParams.get("code_verifier")).not.toBe("");
+  });
+
+  it("surfaces a pasted OpenAI authorization error without exchanging a token", async () => {
+    let authorizationUrl: URL | undefined;
+    const fetchMock = vi.fn<() => Promise<Response>>(async (): Promise<Response> => {
+      throw new Error("Unexpected token exchange");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      openaiCodexOAuth.login({
+        prompt: async (prompt) => {
+          if (prompt.type === "select") return "browser";
+          if (prompt.type === "manual_code") {
+            const state = authorizationUrl?.searchParams.get("state");
+            if (!state) throw new Error("Authorization URL was not announced before handoff");
+            return `http://localhost:1455/auth/callback?error=invalid_scope&state=${encodeURIComponent(state)}`;
+          }
+          throw new Error(`Unexpected prompt: ${prompt.type}`);
+        },
+        notify: (event) => {
+          if (event.type === "auth_url") authorizationUrl = new URL(event.url);
+        },
+      }),
+    ).rejects.toThrow("OpenAI Codex authorization failed: invalid_scope");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("offers browser login first and uses the selected OpenAI Codex device code flow", async () => {
     const accessToken = createAccessToken("account-456");
     const selectPrompts: Array<{
@@ -235,7 +347,7 @@ describe("OpenAI Codex OAuth", () => {
           });
           return jsonResponse({
             device_auth_id: "device-auth-id",
-            user_code: "WXYZ-7890",
+            usercode: "WXYZ-7890",
             interval: "5",
           });
         },
@@ -510,5 +622,43 @@ describe("OpenAI Codex OAuth", () => {
     await expect(refreshFailure).rejects.toThrow("OpenAI Codex token refresh failed (HTTP 401)");
     await expect(refreshFailure).rejects.not.toThrow("credential-sentinel");
     expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it("refreshes with JSON and preserves fields omitted by the current token endpoint", async () => {
+    const expiresAtSeconds = Math.floor(Date.now() / 1000) + 3600;
+    const accessToken = createAccessToken("account-refresh", expiresAtSeconds);
+    let refreshInit: RequestInit | undefined;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init?: RequestInit): Promise<Response> => {
+        expect(getUrl(input)).toBe("https://auth.openai.com/oauth/token");
+        refreshInit = init;
+        return jsonResponse({ access_token: accessToken });
+      }),
+    );
+
+    await expect(
+      openaiCodexOAuth.refresh({
+        type: "oauth",
+        access: "old-access-token",
+        refresh: "preserved-refresh-token",
+        expires: 0,
+        accountId: "account-refresh",
+      }),
+    ).resolves.toMatchObject({
+      access: accessToken,
+      refresh: "preserved-refresh-token",
+      expires: expiresAtSeconds * 1000,
+      accountId: "account-refresh",
+    });
+
+    expect(refreshInit?.method).toBe("POST");
+    expect(refreshInit?.headers).toMatchObject({ "Content-Type": "application/json" });
+    expect(JSON.parse(getBodyText(refreshInit?.body))).toEqual({
+      grant_type: "refresh_token",
+      refresh_token: "preserved-refresh-token",
+      client_id: "app_EMoamEEZ73f0CkXaXp7hrann",
+    });
   });
 });
