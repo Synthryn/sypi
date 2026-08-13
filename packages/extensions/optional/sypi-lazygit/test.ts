@@ -171,7 +171,7 @@ describe("sypi-lazygit", () => {
     });
   });
 
-  it("shows lazygit in a fullscreen overlay without pausing the host TUI", async () => {
+  it("shows lazygit in a centered modal without pausing the host TUI", async () => {
     const pty = new FakePty();
     let signalRender: (() => void) | undefined;
     const rendered = new Promise<void>((resolve) => {
@@ -188,10 +188,21 @@ describe("sypi-lazygit", () => {
       factory: unknown,
       options: unknown,
     ): Promise<LazyGitResult | undefined> => {
-      expect(options).toEqual({
-        overlay: true,
-        overlayOptions: { fullscreen: true, pointerPolicy: "full" },
+      if (typeof options !== "object" || options === null) {
+        throw new Error("expected lazygit modal options");
+      }
+      const overlayOptions = Reflect.get(options, "overlayOptions");
+      if (typeof overlayOptions !== "function") {
+        throw new Error("expected lazygit overlay options function");
+      }
+      expect(overlayOptions()).toMatchObject({
+        anchor: "center",
+        width: 90,
+        maxHeight: 30,
+        dimBackground: true,
+        pointerPolicy: "full",
       });
+      expect(overlayOptions()).not.toHaveProperty("fullscreen");
       const create = factory as (
         hostTui: TUI,
         theme: unknown,
@@ -205,12 +216,14 @@ describe("sypi-lazygit", () => {
       const surface = await create(tui, {}, {}, (value) => {
         resolveDone?.(value);
       });
-      surface.render(100);
+      surface.renderViewport?.(90, 30);
       await Promise.resolve();
       surface.inputLayer?.handleInput({ type: "key", data: "j" });
       pty.emitData("lazygit\n");
       await rendered;
-      expect(surface.render(100).join("\n")).toContain("lazygit");
+      const modalLines = surface.renderViewport?.(90, 30);
+      if (modalLines === undefined) throw new Error("expected lazygit viewport renderer");
+      expect(modalLines.join("\n")).toContain("lazygit");
       pty.emitExit(0);
       const result = await done;
       surface.dispose?.();

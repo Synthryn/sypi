@@ -1,13 +1,72 @@
 import xterm, { type Terminal as HeadlessTerminalType } from "@xterm/headless";
 import type { Component, TuiInputEvent } from "@synthryn/sypi-tui";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
+import {
+  modalOverlayOptions,
+  type ExtensionAPI,
+  type ExtensionCommandContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
 const LAZYGIT_COMMAND = "lazygit";
 const LEGACY_SLASH_COMMAND = "git";
+const LAZYGIT_MODAL_COLUMNS = 90;
+const LAZYGIT_MODAL_ROWS = 30;
 const HeadlessTerminal = xterm.Terminal;
+
+type LazyGitPointerEvent = Extract<TuiInputEvent, { readonly type: "pointer" }>;
+
+interface LazyGitViewport {
+  readonly columns: number;
+  readonly rows: number;
+  readonly screenColumn: number;
+  readonly screenRow: number;
+}
+
+/*
+ * The host decodes pointer reports in screen coordinates. A PTY application
+ * inside a centered overlay still expects coordinates relative to its own
+ * terminal, so preserve the SGR report while rebasing its row and column.
+ */
+function pointerData(event: LazyGitPointerEvent, viewport: LazyGitViewport): string | undefined {
+  const column = event.column - viewport.screenColumn;
+  const row = event.row - viewport.screenRow;
+  if (column < 0 || row < 0 || column >= viewport.columns || row >= viewport.rows) {
+    return undefined;
+  }
+  const suffix = event.action === "release" ? "m" : "M";
+  return `\u001b[<${event.rawButton};${column + 1};${row + 1}${suffix}`;
+}
+
+function inputData(event: TuiInputEvent, viewport: LazyGitViewport): string | undefined {
+  return event.type === "key" ? event.data : pointerData(event, viewport);
+}
+
+function modalViewport(
+  terminalColumns: number,
+  terminalRows: number,
+  columns: number,
+  rows: number,
+): LazyGitViewport {
+  return {
+    columns,
+    rows,
+    screenColumn: Math.max(0, Math.floor((terminalColumns - columns) / 2)),
+    screenRow: Math.max(0, Math.floor((terminalRows - rows) / 2)),
+  };
+}
+
+/*
+ * Lazygit needs more room than a picker, but a fixed cap keeps it reading as a
+ * modal on large terminals. Overlay layout clamps these dimensions to the
+ * viewport, including narrow terminals, without entering fullscreen mode.
+ */
+function lazygitOverlayOptions(): ReturnType<typeof modalOverlayOptions> {
+  return {
+    ...modalOverlayOptions("normal"),
+    width: LAZYGIT_MODAL_COLUMNS,
+    maxHeight: LAZYGIT_MODAL_ROWS,
+    pointerPolicy: "full",
+  };
+}
 
 export type LazyGitResult =
   | {
@@ -152,7 +211,7 @@ async function loadPtySpawn(): Promise<LazyGitPtySpawn> {
   return (command, args, options) => moduleValue.spawn(command, [...args], options);
 }
 
-/** Check PATH without starting the full-screen child process. */
+/** Check PATH without starting the interactive child process. */
 export async function isLazygitInstalled(api: ExtensionAPI, cwd: string): Promise<boolean> {
   try {
     const result = await api.exec(LAZYGIT_COMMAND, ["--version"], { cwd, timeout: 2000 });
@@ -222,35 +281,44 @@ export async function runLazygit(
   });
 }
 
-/** Keep SyPi alive while a PTY-backed lazygit surface owns the visible screen. */
+/** Keep SyPi alive while a PTY-backed lazygit surface owns a centered overlay. */
 export function openLazygit(
   ctx: ExtensionCommandContext,
   options: LazyGitLaunchOptions = {},
 ): Promise<LazyGitResult | undefined> {
   return ctx.ui.custom<LazyGitResult | undefined>(
     async (tui, _theme, _keybindings, done) => {
+      let viewport = modalViewport(
+        tui.terminal.columns,
+        tui.terminal.rows,
+        Math.max(1, tui.terminal.columns),
+        Math.max(1, tui.terminal.rows),
+      );
       const terminal = new HeadlessTerminal({
         allowProposedApi: true,
-        cols: Math.max(1, tui.terminal.columns),
-        rows: Math.max(1, tui.terminal.rows),
+        cols: viewport.columns,
+        rows: viewport.rows,
         scrollback: 0,
       });
       let pty: LazyGitPty | undefined;
       let pendingInput = "";
       let launchScheduled = false;
       let finished = false;
+      let childExited = false;
       let lastColumns = 0;
       let lastRows = 0;
 
       const finish = (result: LazyGitResult): void => {
         if (finished) return;
         finished = true;
+        childExited = result.kind === "exit";
         done(result);
       };
 
-      const resizePty = (): void => {
-        const columns = Math.max(1, tui.terminal.columns);
-        const rows = Math.max(1, tui.terminal.rows);
+      const resizePty = (rawColumns: number, rawRows: number): void => {
+        const columns = Math.max(1, Math.floor(rawColumns));
+        const rows = Math.max(1, Math.floor(rawRows));
+        viewport = modalViewport(tui.terminal.columns, tui.terminal.rows, columns, rows);
         if (columns === lastColumns && rows === lastRows) return;
         if (columns !== terminal.cols || rows !== terminal.rows) terminal.resize(columns, rows);
         if (pty === undefined) {
@@ -271,8 +339,8 @@ export function openLazygit(
         if (finished) return;
         void runLazygit(ctx.cwd, {
           ...options,
-          columns: Math.max(1, tui.terminal.columns),
-          rows: Math.max(1, tui.terminal.rows),
+          columns: viewport.columns,
+          rows: viewport.rows,
           onPty: (spawned) => {
             pty = spawned;
             options.onPty?.(spawned);
@@ -303,12 +371,14 @@ export function openLazygit(
           directPointer: true,
           handleInput: (event: TuiInputEvent): void => {
             if (finished) return;
+            const data = inputData(event, viewport);
+            if (data === undefined) return;
             if (pty === undefined) {
-              pendingInput += event.data;
+              pendingInput += data;
               return;
             }
             try {
-              pty.write(event.data);
+              pty.write(data);
             } catch (error) {
               finish({
                 kind: "error",
@@ -317,28 +387,36 @@ export function openLazygit(
             }
           },
         },
-        render: (): string[] => {
-          resizePty();
+        render: (width: number): string[] => {
+          resizePty(width, terminal.rows);
           if (!launchScheduled) {
             launchScheduled = true;
-            // Let the host paint the blank fullscreen canvas before lazygit
-            // starts writing terminal control sequences into it.
+            queueMicrotask(start);
+          }
+          return renderTerminal(terminal);
+        },
+        renderViewport: (width: number, rows: number): string[] => {
+          resizePty(width, rows);
+          if (!launchScheduled) {
+            launchScheduled = true;
             queueMicrotask(start);
           }
           return renderTerminal(terminal);
         },
         invalidate: (): void => undefined,
         dispose: (): void => {
-          if (!finished) {
-            finished = true;
-            pty?.kill(process.platform === "win32" ? undefined : "SIGTERM");
+          const runningPty = childExited ? undefined : pty;
+          finished = true;
+          try {
+            runningPty?.kill(process.platform === "win32" ? undefined : "SIGTERM");
+          } finally {
+            terminal.dispose();
           }
-          terminal.dispose();
         },
       };
       return surface;
     },
-    { overlay: true, overlayOptions: { fullscreen: true, pointerPolicy: "full" } },
+    { overlay: true, overlayOptions: lazygitOverlayOptions },
   );
 }
 
