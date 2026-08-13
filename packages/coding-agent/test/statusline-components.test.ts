@@ -210,6 +210,61 @@ describe("package-owned statusline components", () => {
     expect(lines.every((line) => !line.startsWith(" · "))).toBe(true);
   });
 
+  it("compacts provider rows before wrapping a mostly empty soft row", () => {
+    const now = Date.UTC(2026, 0, 1);
+    const lines = renderHud(
+      {
+        modelName: "test-model",
+        profile: "personal",
+        usage: [
+          {
+            label: "Claude",
+            icon: ICONS.claude,
+            observedAt: now,
+            wasStale: false,
+            windows: [
+              { label: "5h", utilization: 50 },
+              { label: "7d", utilization: 20 },
+            ],
+          },
+          {
+            label: "OpenAI",
+            icon: ICONS.openai,
+            observedAt: now,
+            wasStale: false,
+            windows: [
+              { label: "5h", utilization: 50 },
+              { label: "7d", utilization: 20 },
+            ],
+          },
+          {
+            label: "Grok",
+            icon: ICONS.grok,
+            observedAt: now,
+            wasStale: false,
+            windows: [
+              { label: "5h", utilization: 50 },
+              { label: "7d", utilization: 20 },
+            ],
+          },
+        ],
+        costUsd: 1.23,
+        cacheHitPercent: 87,
+        tokensUp: 4000,
+        tokensDown: 1000,
+        sessionStartMs: now,
+        dir: "~/work/sypi",
+        order: ["cost", "cache", "tokens", "usage", "elapsed", "dir"],
+      },
+      now,
+      160,
+    ).map((line) => line.map((span) => span.text).join(""));
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`${ICONS.claude} `);
+    expect(lines[0]).not.toContain("Claude");
+  });
+
   it("reserves warning color for cautionary statusline state", () => {
     const lines = renderHud(
       {

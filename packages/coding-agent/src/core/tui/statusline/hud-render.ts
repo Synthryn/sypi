@@ -96,11 +96,22 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
       ? [[{ color: "dim", text: rule()(columns)[0] ?? "" }]]
       : [];
 
-  const l2 = wrapSegments(
+  let softRows = wrapSegments(
     buildSoft(state, now, cells, columns < COMPACT_COLUMNS, state.order),
     columns,
     SEP.text,
-  ).map(joinSoft);
+  );
+  if (columns >= COMPACT_COLUMNS && softRows.length > 1) {
+    // Keep provider names while the full rows fit; compact them only when that
+    // removes a wrapped row and recovers the unused trailing width.
+    const compactRows = wrapSegments(
+      buildSoft(state, now, cells, true, state.order),
+      columns,
+      SEP.text,
+    );
+    if (compactRows.length < softRows.length) softRows = compactRows;
+  }
+  const l2 = softRows.map(joinSoft);
 
   // An order can list only line-1 ids or only line-2 ids; a line with no
   // segments is left out rather than reserving a blank footer row.
