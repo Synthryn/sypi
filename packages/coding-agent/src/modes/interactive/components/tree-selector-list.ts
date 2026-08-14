@@ -384,10 +384,7 @@ export class TreeList implements Component {
       }
       return;
     }
-    if (intent.kind === "scroll") {
-      this.moveSelection(intent.delta, false);
-      return;
-    }
+    if (intent.kind === "scroll") return this.moveSelection(intent.delta, false);
     const index = this.filteredNodes.findIndex((node) => node.node.entry.id === entryId);
     if (index === -1) return;
     this.selectedIndex = index;

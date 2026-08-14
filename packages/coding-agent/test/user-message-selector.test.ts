@@ -68,7 +68,9 @@ describe("user message selector", () => {
     const selected: string[] = [];
     const selector = new UserMessageSelectorComponent(
       messages,
-      (id) => selected.push(id),
+      (id): void => {
+        selected.push(id);
+      },
       () => {},
     );
     const regions: RenderedRegion[] = [];
