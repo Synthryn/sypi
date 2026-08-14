@@ -434,8 +434,7 @@ export type AgentToolUpdateCallback<T = unknown> = (partialResult: AgentToolResu
 /** Tool definition used by the agent runtime. */
 export interface AgentTool<
   TParameters extends TSchema = TSchema,
-  // oxlint-disable-next-line typescript/no-explicit-any -- public API default; widening to `unknown` breaks downstream packages
-  TDetails = any,
+  TDetails = unknown,
 > extends Tool<TParameters> {
   /** Human-readable label for UI display. */
   label: string;

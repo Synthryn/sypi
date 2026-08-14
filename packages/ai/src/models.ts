@@ -56,6 +56,12 @@ export interface ModelsRefreshResult {
   errors: ReadonlyMap<string, Error>;
 }
 
+/** A provider catalog read failed while another provider's models remained usable. */
+export interface ModelCatalogDiagnostic {
+  readonly provider: string;
+  readonly message: string;
+}
+
 export interface ModelsStreamTransforms {
   /** Transform fully assembled model/auth/request headers before provider dispatch. */
   transformHeaders?: (headers: ProviderHeaders) => ProviderHeaders | Promise<ProviderHeaders>;
@@ -208,6 +214,8 @@ export interface MutableModels extends Models {
   setProvider(provider: Provider): void;
   deleteProvider(id: string): void;
   clearProviders(): void;
+  /** Diagnostics retained when a provider's synchronous catalog read throws. */
+  getModelDiagnostics(provider?: string): readonly ModelCatalogDiagnostic[];
 }
 
 export interface CreateModelsOptions {
@@ -234,6 +242,7 @@ function mergeHeaders(
 
 class ModelsImpl implements MutableModels {
   private providers = new Map<string, Provider>();
+  private catalogErrors = new Map<string, Error>();
   private credentials: CredentialStore;
   private modelsStore: ModelsStore;
   private authContext: AuthContext;
@@ -246,14 +255,34 @@ class ModelsImpl implements MutableModels {
 
   setProvider(provider: Provider): void {
     this.providers.set(provider.id, provider);
+    this.catalogErrors.delete(provider.id);
   }
 
   deleteProvider(id: string): void {
     this.providers.delete(id);
+    this.catalogErrors.delete(id);
   }
 
   clearProviders(): void {
     this.providers.clear();
+    this.catalogErrors.clear();
+  }
+
+  private readProviderModels(provider: Provider): readonly Model<Api>[] {
+    this.catalogErrors.delete(provider.id);
+    try {
+      return provider.getModels();
+    } catch (error) {
+      this.catalogErrors.set(
+        provider.id,
+        error instanceof Error
+          ? error
+          : new ModelsError("model_source", `Model catalog failed for ${provider.id}`, {
+              cause: error,
+            }),
+      );
+      return [];
+    }
   }
 
   getProviders(): readonly Provider[] {
@@ -267,34 +296,31 @@ class ModelsImpl implements MutableModels {
   getModels(provider?: string): readonly Model<Api>[] {
     if (provider !== undefined) {
       const entry = this.providers.get(provider);
-      if (!entry) return [];
-      try {
-        return entry.getModels();
-      } catch {
-        return [];
-      }
+      return entry === undefined ? [] : this.readProviderModels(entry);
     }
 
     const models: Model<Api>[] = [];
+    this.catalogErrors.clear();
     for (const entry of this.providers.values()) {
-      try {
-        models.push(...entry.getModels());
-      } catch {
-        // Best-effort: ill-behaved providers yield no models.
-      }
+      models.push(...this.readProviderModels(entry));
     }
     return models;
+  }
+
+  getModelDiagnostics(provider?: string): readonly ModelCatalogDiagnostic[] {
+    const entries: readonly (readonly [string, Error | undefined])[] =
+      provider === undefined
+        ? [...this.catalogErrors.entries()]
+        : [[provider, this.catalogErrors.get(provider)]];
+    return entries.flatMap(([providerId, error]) =>
+      error === undefined ? [] : [{ provider: providerId, message: error.message }],
+    );
   }
 
   getModel(provider: string, id: string): Model<Api> | undefined {
     const entry = this.providers.get(provider);
     if (!entry) return undefined;
-    let models: readonly Model<Api>[];
-    try {
-      models = entry.getModels();
-    } catch {
-      return undefined;
-    }
+    const models = this.readProviderModels(entry);
     for (let index = 0; index < models.length; index += 1) {
       const model = models[index];
       if (model?.id === id) return model;
@@ -443,7 +469,7 @@ class ModelsImpl implements MutableModels {
     );
     return checks.flatMap(({ provider, credential, auth }) => {
       if (!auth) return [];
-      const models = provider.getModels();
+      const models = this.readProviderModels(provider);
       return provider.filterModels?.(models, credential) ?? models;
     });
   }
