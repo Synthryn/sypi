@@ -5,14 +5,25 @@ import {
   type SelectListTheme,
 } from "@synthryn/sypi-tui";
 import type { ThemeColor } from "../modes/interactive/theme/theme.ts";
-import {
-  collapse,
-  formatElapsed as elapsed,
-  statusColor as color,
-  statusGlyph as glyph,
-  statusLabel as label,
-} from "./subagent-activity-strip.ts";
+import { statusColor as color, statusGlyph as glyph } from "./subagent-activity-strip.ts";
 import type { SubagentMergeResult, SubagentStatus } from "./subagent-facade.ts";
+import {
+  actionLines,
+  clampOffset,
+  personaLine,
+  POINTER_BACK,
+  POINTER_MERGE,
+  POINTER_PRUNE,
+  POINTER_RENAME,
+  POINTER_REORDER_DOWN,
+  POINTER_REORDER_UP,
+  POINTER_STOP,
+  READ_WINDOW,
+  renderSubagentMonitorDetail,
+  subagentMonitorOutput,
+  tableItemIndex,
+  wrap,
+} from "./subagent-monitor-view.ts";
 import { AsyncStateView, type AsyncState } from "./tui/async-state.ts";
 import { rule } from "./tui/frame.ts";
 import { legendLine } from "./tui/legend.ts";
@@ -20,9 +31,7 @@ import type { Binding } from "./tui/list-surface-event.ts";
 import { Table } from "./tui/table.ts";
 import { clampLines } from "./tui/width.ts";
 
-const DETAIL_TAIL_ROWS = 8;
 const MAX_VISIBLE = 8;
-const READ_WINDOW = 16;
 const TICK_MS = 500;
 const SEPARATOR_WIDTH = 48;
 const KEY_ESC = "\u001b";
@@ -30,13 +39,6 @@ const KEY_UP = "\u001b[A";
 const KEY_DOWN = "\u001b[B";
 const KEY_PAGE_UP = "\u001b[5~";
 const KEY_PAGE_DOWN = "\u001b[6~";
-const POINTER_STOP = -1;
-const POINTER_MERGE = -2;
-const POINTER_PRUNE = -3;
-const POINTER_BACK = -4;
-const POINTER_REORDER_UP = -5;
-const POINTER_REORDER_DOWN = -6;
-const POINTER_RENAME = -7;
 const KEY_SHIFT_UP = "\u001b[1;2A";
 const KEY_SHIFT_DOWN = "\u001b[1;2B";
 
@@ -174,99 +176,7 @@ export interface SubagentMonitorComponent extends Component {
 export const SUBAGENT_MONITOR_HINT = legendLine(MONITOR_BINDINGS, 100);
 export const SUBAGENT_MONITOR_READ_HINT = legendLine(MONITOR_READ_BINDINGS, 100);
 
-function clampOffset(offset: number, total: number): number {
-  return Math.max(0, Math.min(Math.floor(offset), Math.max(0, total - READ_WINDOW)));
-}
-
-function wrap(text: string, width: number): string[] {
-  const columns = Math.max(1, Math.floor(width));
-  const lines: string[] = [];
-  for (const raw of text.split("\n")) {
-    const line = raw.replaceAll("\t", "  ");
-    if (line.length === 0) lines.push("");
-    else
-      for (let start = 0; start < line.length; start += columns)
-        lines.push(line.slice(start, start + columns));
-  }
-  return lines;
-}
-
-function tableItemIndex(
-  row: number,
-  selected: number,
-  count: number,
-  visibleRows: number,
-): number | undefined {
-  if (row < 0 || row >= Math.min(visibleRows, count)) return undefined;
-  const start = Math.max(0, Math.min(selected - visibleRows + 1, count - visibleRows));
-  const index = start + row;
-  return index < count ? index : undefined;
-}
-
-interface MonitorActionLine {
-  readonly text: string;
-  readonly pointer: number;
-}
-
-function actionLines(
-  record: SubagentMonitorRecord | undefined,
-  deps: Pick<SubagentMonitorDeps, "merge" | "prune" | "reorder" | "rename">,
-): readonly MonitorActionLine[] {
-  if (record === undefined) return [];
-  const actions: MonitorActionLine[] = [];
-  if (record.status === "running" || record.status === "needs-approval") {
-    actions.push({ text: "actions · x stop", pointer: POINTER_STOP });
-  } else {
-    if (deps.merge !== undefined)
-      actions.push({ text: "actions · m merge", pointer: POINTER_MERGE });
-    if (deps.prune !== undefined)
-      actions.push({ text: "actions · p prune", pointer: POINTER_PRUNE });
-  }
-  if (deps.rename !== undefined)
-    actions.push({ text: "actions · r rename", pointer: POINTER_RENAME });
-  if (deps.reorder !== undefined) {
-    actions.push({ text: "actions · shift+up move up", pointer: POINTER_REORDER_UP });
-    actions.push({ text: "actions · shift+down move down", pointer: POINTER_REORDER_DOWN });
-  }
-  return actions;
-}
-
-function personaLine(deps: SubagentMonitorDeps): string | undefined {
-  const persona = deps.currentPersona?.();
-  return persona === undefined || persona === "" ? undefined : `you · ${persona}`;
-}
-
-/** Text shown by read mode: terminal result, live tail, or truthful empty state. */
-export function subagentMonitorOutput(record: SubagentMonitorRecord): string {
-  if (record.result !== undefined && record.result.trim() !== "") return record.result;
-  return record.tail !== undefined && record.tail.length > 0
-    ? record.tail.join("\n")
-    : "(no output yet)";
-}
-
-/** Render selected subagent detail without runtime or extension dependencies. */
-export function renderSubagentMonitorDetail(
-  record: SubagentMonitorRecord,
-  now: number,
-  fg: SubagentMonitorForeground,
-  settings?: string,
-): string[] {
-  const statusColor = color(record.status);
-  const lines = [
-    `${fg(statusColor, glyph(record.status))} ${fg(statusColor, record.name)}  ${fg("dim", `${label(record.status)} · ${elapsed(now - record.startedAt)}`)}`,
-    fg("dim", `task  ${collapse(record.task)}`),
-  ];
-  if (settings !== undefined && settings !== "") lines.push(fg("dim", settings));
-  const activity = record.latestActivity ?? record.tool;
-  if (activity !== undefined && activity.trim() !== "") {
-    const calls = record.toolCalls === undefined ? "" : ` · ${record.toolCalls} tool calls`;
-    lines.push(fg("dim", `activity  ${collapse(activity)}${calls}`));
-  }
-  const tail = record.tail ?? [];
-  if (tail.length === 0) lines.push(fg("dim", "(no activity yet)"));
-  else for (const entry of tail.slice(-DETAIL_TAIL_ROWS)) lines.push(fg("dim", entry));
-  return lines;
-}
+export { renderSubagentMonitorDetail, subagentMonitorOutput };
 
 /**
  * Shared monitor interaction owner. Keyboard and pointer change same selection
