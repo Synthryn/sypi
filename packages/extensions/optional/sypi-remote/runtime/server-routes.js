@@ -1,6 +1,12 @@
 import { resolve } from "node:path";
 import { applicationPath, json, parseRequestJson } from "./http.js";
-import { listFiles, projectDiff, readProjectFile, writeProjectFile } from "./files.js";
+import {
+  listFiles,
+  projectDiff,
+  readProjectFile,
+  SensitiveFileReadError,
+  writeProjectFile,
+} from "./files.js";
 import { failureMessageEndEvent } from "./message-failures.js";
 import {
   AgentCommandRequestSchema,
@@ -25,6 +31,7 @@ import {
   sessionState,
 } from "./server-route-models.js";
 import { handleSettingsRoute } from "./server-route-settings.js";
+import { canAdministerRemote } from "./store.js";
 import { clampedInteger, ENTRY_WINDOW_SIZE, record } from "./server-types.js";
 export class RemoteRouteService {
   #host;
@@ -475,7 +482,17 @@ export class RemoteRouteService {
         json(response, 400, { error: "file path is required" });
         return;
       }
-      json(response, 200, readProjectFile(context.cwd, path));
+      const device = this.#host.store
+        .devices()
+        .find((candidate) => candidate.id === authenticated.deviceId);
+      const acknowledgeSensitive =
+        canAdministerRemote(device) && url.searchParams.get("acknowledgeSensitive") === "true";
+      try {
+        json(response, 200, readProjectFile(context.cwd, path, acknowledgeSensitive));
+      } catch (error) {
+        if (!(error instanceof SensitiveFileReadError)) throw error;
+        json(response, 403, { error: error.message });
+      }
       return;
     }
     if (pathname === "/api/file" && request.method === "PUT") {
@@ -567,11 +584,18 @@ export class RemoteRouteService {
       return;
     }
     if (pathname === "/api/settings" && request.method === "PUT") {
-      handleSettingsRoute(this.#host, response, authenticated.body);
+      handleSettingsRoute(this.#host, response, authenticated.body, authenticated.deviceId);
       return;
     }
     if (pathname.startsWith("/api/devices/") && request.method === "DELETE") {
       const id = decodeURIComponent(pathname.slice("/api/devices/".length));
+      const device = this.#host.store
+        .devices()
+        .find((candidate) => candidate.id === authenticated.deviceId);
+      if (id !== authenticated.deviceId && !canAdministerRemote(device)) {
+        json(response, 403, { error: "remote: owner or admin required" });
+        return;
+      }
       this.#host.push.revokeDevice(id);
       this.#host.verifier.dropDevice(id);
       this.#host.events.closeDevice(id);

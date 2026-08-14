@@ -22,11 +22,13 @@
  * safe no-op. Dream must not break shutdown.
  */
 import { randomUUID } from "node:crypto";
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { FACT_MAX_CHARS, FACT_MIN_CHARS } from "./capture.js";
 import { sanitizeForInjection } from "./scan.js";
+import { acquireOwnerLock, releaseOwnerLock } from "./store.js";
 /** Default: min wall-clock hours since the last dream run before another may fire. */
 export const DREAM_MIN_HOURS = 4;
 /** Default: min sessions since the last dream run before another may fire. */
@@ -72,43 +74,33 @@ export function readDreamState(path) {
 }
 /** Write dream state atomically (temp file + rename), matching state.json conventions. */
 export function writeDreamState(path, state) {
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(state)}\n`);
-  renameSync(tmp, path);
-}
-const DREAM_LOCK_SCHEMA = Type.Object({
-  pid: Type.Number(),
-  startedAt: Type.Number(),
-});
-function readDreamLock(path) {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${randomUUID()}.tmp`;
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"));
-    if (Check(DREAM_LOCK_SCHEMA, parsed)) return parsed;
-  } catch {
-    // Missing or corrupt lock: treat as no lock held.
+    writeFileSync(tmp, `${JSON.stringify(state)}\n`, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    renameSync(tmp, path);
+  } catch (error) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch (cleanupError) {
+      throw new Error(`sypi-memory: dream state cleanup failed after ${String(error)}`, {
+        cause: cleanupError,
+      });
+    }
+    throw error;
   }
-  return undefined;
 }
+// ── lock ──────────────────────────────────────────────────────────────────
 /**
- * Take the dream lock, or refuse. A lock younger than `ttlMs` is a live pass and
- * blocks (returns false); a missing or stale lock (a crashed run's leftover) is
- * (re)claimed and the lock is written with this run's pid + start time.
+ * Take the dream lock and return its owner token. A live lock returns undefined;
+ * a missing or stale lock is claimed atomically.
  */
-export function acquireDreamLock(path, now, ttlMs) {
-  const existing = readDreamLock(path);
-  if (existing !== undefined && now - existing.startedAt < ttlMs) return false;
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, startedAt: now })}\n`);
-  renameSync(tmp, path);
-  return true;
+export function acquireDreamLock(path, now, ttlMs, requestedToken) {
+  return acquireOwnerLock(path, now, ttlMs, requestedToken);
 }
-/** Release the dream lock (best-effort; a missing lock is fine). */
-export function releaseDreamLock(path) {
-  try {
-    rmSync(path, { force: true });
-  } catch {
-    // Best-effort: a lock we can't remove is reclaimed later via the stale TTL.
-  }
+/** Release the dream lock only when the caller still owns its token. */
+export function releaseDreamLock(path, ownerToken) {
+  return releaseOwnerLock(path, ownerToken);
 }
 const DREAM_SCHEMA = Type.Object({
   clusters: Type.Array(
@@ -210,7 +202,7 @@ export async function dreamConsolidate(deps, cheapQuery, namespaces, opts = {}) 
     deps.store.add({ id: randomUUID(), namespace, text: cluster.text, createdAt: now() }, vector);
     added += 1;
     for (const member of members) {
-      if (deps.store.forget(member.id)) removed += 1;
+      if (deps.store.forget(member.id, [namespace])) removed += 1;
     }
     merged += 1;
   }

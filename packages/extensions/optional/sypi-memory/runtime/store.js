@@ -14,9 +14,131 @@
  * takes that answer and chooses the backing, returning the degradation as text
  * rather than throwing.
  */
+import { randomUUID } from "node:crypto";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { openSqlite, selectNative, sqliteVecLibrary } from "./natives.js";
 /** The `"global"` (cross-project) namespace label. */
 export const GLOBAL_NAMESPACE = "global";
+function isFsError(error, code) {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    error.code === code
+  );
+}
+function safeOwnerToken(value) {
+  if (value.length < 1 || value.length > 128 || !/^[A-Za-z0-9_-]+$/.test(value)) {
+    throw new Error("sypi-memory: invalid lock owner token");
+  }
+  return value;
+}
+function newOwnerToken() {
+  return safeOwnerToken(randomUUID());
+}
+function ownerRecord(path) {
+  let names;
+  try {
+    if (!statSync(path).isDirectory()) return undefined;
+    names = readdirSync(path);
+  } catch {
+    return undefined;
+  }
+  for (const name of names) {
+    let parsed;
+    try {
+      parsed = JSON.parse(readFileSync(join(path, name), "utf8"));
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== "object" || parsed === null) continue;
+    const record = parsed;
+    if (
+      record["ownerToken"] === name &&
+      typeof record["pid"] === "number" &&
+      typeof record["startedAt"] === "number"
+    ) {
+      return { ownerToken: name, pid: record["pid"], startedAt: record["startedAt"] };
+    }
+  }
+  return undefined;
+}
+function createOwnerLock(path, now, ownerToken) {
+  try {
+    mkdirSync(path, { mode: 0o700 });
+  } catch (error) {
+    if (isFsError(error, "EEXIST")) return false;
+    throw error;
+  }
+  try {
+    writeFileSync(
+      join(path, ownerToken),
+      `${JSON.stringify({ ownerToken, pid: process.pid, startedAt: now })}\n`,
+      { encoding: "utf8", flag: "wx", mode: 0o600 },
+    );
+    return true;
+  } catch (error) {
+    try {
+      rmSync(path, { recursive: true, force: true });
+    } catch (cleanupError) {
+      throw new Error(`sypi-memory: lock creation cleanup failed after ${String(error)}`, {
+        cause: cleanupError,
+      });
+    }
+    throw error;
+  }
+}
+/**
+ * Acquire a lock with an atomic `mkdir`. Stale takeover renames the old lock
+ * before competing for a fresh directory, so only one contender can win.
+ */
+export function acquireOwnerLock(path, now, ttlMs, requestedToken) {
+  const ownerToken =
+    requestedToken === undefined ? newOwnerToken() : safeOwnerToken(requestedToken);
+  mkdirSync(dirname(path), { recursive: true });
+  if (createOwnerLock(path, now, ownerToken)) return ownerToken;
+  const existing = ownerRecord(path);
+  if (existing !== undefined && now - existing.startedAt < ttlMs) return undefined;
+  const stalePath = `${path}.stale-${ownerToken}`;
+  try {
+    renameSync(path, stalePath);
+  } catch (error) {
+    if (isFsError(error, "ENOENT") || isFsError(error, "EEXIST")) return undefined;
+    throw error;
+  }
+  try {
+    return createOwnerLock(path, now, ownerToken) ? ownerToken : undefined;
+  } finally {
+    rmSync(stalePath, { recursive: true, force: true });
+  }
+}
+/** Release only the lock whose private owner token is supplied. */
+export function releaseOwnerLock(path, ownerToken) {
+  try {
+    unlinkSync(join(path, ownerToken));
+  } catch (error) {
+    if (isFsError(error, "ENOENT")) return false;
+    throw error;
+  }
+  try {
+    rmdirSync(path);
+    return true;
+  } catch (error) {
+    if (isFsError(error, "ENOENT") || isFsError(error, "ENOTEMPTY")) return false;
+    throw error;
+  }
+}
 function cosine(a, b) {
   let dot = 0;
   let na = 0;
@@ -46,8 +168,11 @@ export class InMemoryStore {
       .toSorted((a, b) => b.score - a.score)
       .slice(0, Math.max(0, k));
   }
-  forget(id) {
-    const index = this.rows.findIndex((row) => row.record.id === id);
+  forget(id, namespaces) {
+    const allowed = new Set(namespaces);
+    const index = this.rows.findIndex(
+      (row) => row.record.id === id && allowed.has(row.record.namespace),
+    );
     if (index === -1) return false;
     this.rows.splice(index, 1);
     return true;
@@ -131,12 +256,14 @@ function validateDimension(dim) {
 export class SqliteVecStore {
   db;
   dim;
-  constructor(db, dim) {
+  faults;
+  constructor(db, dim, faults) {
     this.db = db;
     this.dim = dim;
+    this.faults = faults;
   }
   /** Open (or create) the store at `path`. Throws if sqlite-vec can't load. */
-  static async open(path, dim) {
+  static async open(path, dim, faults = {}) {
     const safeDim = validateDimension(dim);
     const handle = await openSqlite(path);
     const library = handle.extensions ? await sqliteVecLibrary() : undefined;
@@ -163,7 +290,24 @@ export class SqliteVecStore {
     // Back-compat: an older DB created before these columns has the memories table already, so
     // `create table if not exists` above is a no-op: add the new columns here.
     ensureMemoryColumns(db);
-    return new SqliteVecStore(db, safeDim);
+    return new SqliteVecStore(db, safeDim, faults);
+  }
+  transaction(operation) {
+    this.db.exec("begin immediate");
+    try {
+      const result = operation();
+      this.db.exec("commit");
+      return result;
+    } catch (error) {
+      try {
+        this.db.exec("rollback");
+      } catch (rollbackError) {
+        throw new Error(`sypi-memory: transaction rollback failed after ${String(error)}`, {
+          cause: rollbackError,
+        });
+      }
+      throw error;
+    }
   }
   add(record, vector) {
     if (vector.length !== this.dim) {
@@ -171,16 +315,19 @@ export class SqliteVecStore {
     }
     const importance = record.importance ?? null;
     const source = record.source === undefined ? null : JSON.stringify(record.source);
-    const info = this.db
-      .prepare(
-        "insert into memories(id, namespace, text, created_at, importance, source) values (?, ?, ?, ?, ?, ?)",
-      )
-      .run(record.id, record.namespace, record.text, record.createdAt, importance, source);
-    // vec0 rowids must bind as INTEGER; a JS number binds as REAL and is
-    // rejected, so coerce to BigInt.
-    this.db
-      .prepare("insert into vec_memories(rowid, embedding) values (?, ?)")
-      .run(BigInt(info.lastInsertRowid), floatBlob(vector));
+    this.transaction(() => {
+      const info = this.db
+        .prepare(
+          "insert into memories(id, namespace, text, created_at, importance, source) values (?, ?, ?, ?, ?, ?)",
+        )
+        .run(record.id, record.namespace, record.text, record.createdAt, importance, source);
+      this.faults.afterMetadataMutation?.("add");
+      // vec0 rowids must bind as INTEGER; a JS number binds as REAL and is
+      // rejected, so coerce to BigInt.
+      this.db
+        .prepare("insert into vec_memories(rowid, embedding) values (?, ?)")
+        .run(BigInt(info.lastInsertRowid), floatBlob(vector));
+    });
   }
   search(namespaces, vector, k) {
     if (k <= 0 || namespaces.length === 0) return [];
@@ -204,15 +351,23 @@ export class SqliteVecStore {
       .filter((hit) => wanted.has(hit.namespace))
       .slice(0, k);
   }
-  forget(id) {
-    const row = this.db.prepare("select rowid from memories where id = ?").get(id);
-    if (row === undefined) return false;
-    const rowid = row["rowid"];
-    this.db.prepare("delete from memories where id = ?").run(id);
-    if (typeof rowid === "number" || typeof rowid === "bigint") {
+  forget(id, namespaces) {
+    if (namespaces.length === 0) return false;
+    const placeholders = namespaces.map(() => "?").join(", ");
+    return this.transaction(() => {
+      const row = this.db
+        .prepare(`select rowid from memories where id = ? and namespace in (${placeholders})`)
+        .get(id, ...namespaces);
+      if (row === undefined) return false;
+      const rowid = row["rowid"];
+      if (typeof rowid !== "number" && typeof rowid !== "bigint") return false;
+      this.db
+        .prepare(`delete from memories where id = ? and namespace in (${placeholders})`)
+        .run(id, ...namespaces);
+      this.faults.afterMetadataMutation?.("forget");
       this.db.prepare("delete from vec_memories where rowid = ?").run(BigInt(rowid));
-    }
-    return true;
+      return true;
+    });
   }
   get(id) {
     const row = this.db

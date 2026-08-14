@@ -2,9 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
-  readFileSync,
+  openSync,
+  readSync,
   readdirSync,
   realpathSync,
   renameSync,
@@ -23,6 +26,12 @@ const SENSITIVE_NAMES = [
   /secrets?/i,
   /id_(?:rsa|ed25519)/i,
 ];
+export class SensitiveFileReadError extends Error {
+  constructor() {
+    super("remote: sensitive file reads require owner confirmation");
+    this.name = "SensitiveFileReadError";
+  }
+}
 function safeRoot(cwd) {
   return realpathSync(cwd);
 }
@@ -54,6 +63,33 @@ function decodeText(bytes) {
     throw new Error("binary files cannot be opened in the mobile editor");
   }
 }
+function readBoundedFile(path) {
+  const descriptor = openSync(path, "r");
+  try {
+    const stats = fstatSync(descriptor);
+    if (!stats.isFile()) throw new Error("only regular files can be opened in the mobile editor");
+    if (stats.size > MAX_FILE_BYTES) {
+      throw new Error("file exceeds the 1 MiB mobile editor limit");
+    }
+    const bytes = Buffer.allocUnsafe(MAX_FILE_BYTES + 1);
+    let offset = 0;
+    while (offset < bytes.byteLength) {
+      const count = readSync(descriptor, bytes, offset, bytes.byteLength - offset, null);
+      if (count === 0) break;
+      offset += count;
+    }
+    if (offset > MAX_FILE_BYTES) {
+      throw new Error("file exceeds the 1 MiB mobile editor limit");
+    }
+    return bytes.subarray(0, offset);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+function sensitiveProjectPath(cwd, path, full) {
+  const canonical = relative(safeRoot(cwd), realpathSync(full)).split(sep).join("/");
+  return sensitivePath(path) || sensitivePath(canonical);
+}
 export function listFiles(cwd, directory) {
   const full = containedPath(cwd, directory, true);
   return readdirSync(full, { withFileTypes: true })
@@ -84,16 +120,18 @@ export function listFiles(cwd, directory) {
     )
     .slice(0, MAX_DIRECTORY_ENTRIES);
 }
-export function readProjectFile(cwd, path) {
+export function readProjectFile(cwd, path, acknowledgeSensitive = false) {
   const full = containedPath(cwd, path, true);
-  const bytes = readFileSync(full);
-  if (bytes.byteLength > MAX_FILE_BYTES)
-    throw new Error("file exceeds the 1 MiB mobile editor limit");
+  const sensitive = sensitiveProjectPath(cwd, path, full);
+  if (sensitive && !acknowledgeSensitive) {
+    throw new SensitiveFileReadError();
+  }
+  const bytes = readBoundedFile(full);
   return {
     path,
     content: decodeText(bytes),
     etag: etag(bytes),
-    sensitive: sensitivePath(path),
+    sensitive,
   };
 }
 export function writeProjectFile(cwd, path, content, expectedEtag, acknowledgeSensitive) {
@@ -106,14 +144,15 @@ export function writeProjectFile(cwd, path, content, expectedEtag, acknowledgeSe
     }
   })();
   const full = containedPath(cwd, path, exists);
-  if (sensitivePath(path) && !acknowledgeSensitive) {
+  const sensitive = exists ? sensitiveProjectPath(cwd, path, full) : sensitivePath(path);
+  if (sensitive && !acknowledgeSensitive) {
     throw new Error("sensitive file writes require explicit confirmation");
   }
   if (Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) {
     throw new Error("file exceeds the 1 MiB mobile editor limit");
   }
   if (exists) {
-    const current = readProjectFile(cwd, path);
+    const current = readProjectFile(cwd, path, true);
     if (expectedEtag === undefined || current.etag !== expectedEtag) {
       throw new Error("file changed since it was opened");
     }
@@ -131,7 +170,7 @@ export function writeProjectFile(cwd, path, content, expectedEtag, acknowledgeSe
     rmSync(temporary, { force: true });
     throw error;
   }
-  return readProjectFile(cwd, path);
+  return readProjectFile(cwd, path, true);
 }
 export async function projectDiff(cwd, path) {
   const args = ["diff", "--no-ext-diff", "--no-color", "--unified=3"];

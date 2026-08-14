@@ -4,8 +4,8 @@ import { emptyMultiAgentAdapter } from "./capabilities.js";
 import { RemoteEventHub } from "./events.js";
 import {
   applicationPath,
-  errorText,
   json,
+  publicHttpError,
   readBody,
   serveStaticFile,
   signedRoutePath,
@@ -13,8 +13,13 @@ import {
   urlFor,
 } from "./http.js";
 import { PushService } from "./push.js";
-import { createDevice, PairingTickets, RequestVerifier } from "./security.js";
-import { RemoteStore } from "./store.js";
+import {
+  createDevice,
+  PairingTickets,
+  RequestVerifier,
+  validateDevicePublicKey,
+} from "./security.js";
+import { nextDeviceRole, RemoteStore } from "./store.js";
 import { prepareTailscale, tailscaleStatus, unexposeWithTailscale } from "./tailscale.js";
 import { TerminalService } from "./terminal.js";
 import { matches, PairRequestSchema, parseJson } from "./protocol.js";
@@ -128,8 +133,9 @@ export class RemoteServer {
     const settings = this.#store.settings();
     this.#server = createServer((request, response) => {
       void this.#handle(request, response).catch((error) => {
-        if (!response.headersSent) json(response, 500, { error: errorText(error) });
-        else response.destroy(error instanceof Error ? error : new Error(String(error)));
+        const failure = publicHttpError(error);
+        if (!response.headersSent) json(response, failure.status, { error: failure.message });
+        else response.destroy(new Error(failure.message));
       });
     });
     await new Promise((resolve, reject) => {
@@ -246,7 +252,7 @@ export class RemoteServer {
     }
     const body = await readBody(request);
     if (applicationPath(url.pathname) === "/api/pair" && request.method === "POST") {
-      this.#pair(body, response);
+      await this.#pair(body, response);
       return;
     }
     const authenticated = await this.#authenticate(request, body);
@@ -256,7 +262,7 @@ export class RemoteServer {
     }
     await this.#route(request, response, url, authenticated);
   }
-  #pair(body, response) {
+  async #pair(body, response) {
     let value;
     try {
       value = parseJson(body);
@@ -272,7 +278,17 @@ export class RemoteServer {
       json(response, 401, { error: "pairing link is invalid or expired" });
       return;
     }
-    const device = createDevice(value.name, value.publicKey, new Date());
+    const publicKey = await validateDevicePublicKey(value.publicKey);
+    if (publicKey === undefined) {
+      json(response, 400, { error: "invalid pairing public key" });
+      return;
+    }
+    const device = createDevice(
+      value.name,
+      publicKey,
+      new Date(),
+      nextDeviceRole(this.#store.devices()),
+    );
     this.#store.saveDevice(device);
     json(response, 201, {
       protocolVersion: REMOTE_PROTOCOL_VERSION,

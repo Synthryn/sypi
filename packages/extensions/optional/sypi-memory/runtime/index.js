@@ -24,6 +24,8 @@ import { registerMemoryCommand } from "./command.js";
 import { FailureStore } from "./failures.js";
 import { BGE_SMALL_DIM, EmbedderUnavailableError, resolveEmbedderChecked } from "./embed.js";
 import {
+  DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES,
+  DEFAULT_LOCAL_EMBEDDER_MODULE,
   localEmbedderOptions,
   MEMORY_POLICY_DEFAULTS,
   resolveMemoryRuntimeSettings,
@@ -118,8 +120,8 @@ export function opList(deps, cwd, limit) {
   const notes = namespacesFor(cwd).flatMap((namespace) => deps.store.list(namespace));
   return notes.toSorted((a, b) => b.createdAt - a.createdAt).slice(0, Math.max(0, limit));
 }
-export function opForget(deps, id) {
-  return deps.store.forget(id);
+export function opForget(deps, cwd, id) {
+  return deps.store.forget(id, namespacesFor(cwd));
 }
 /**
  * Where a recalled fact came from, or "unknown" provenance for an older fact.
@@ -292,7 +294,7 @@ export function registerMemory(api, getDeps, capture, dream, failures) {
         if (params.id === undefined || params.id.trim() === "") {
           return fail("op:forget requires an id");
         }
-        const removed = opForget(deps, params.id);
+        const removed = opForget(deps, ctx.cwd, params.id);
         return ok(removed ? `forgot ${params.id}` : `no note with id ${params.id}`, {
           op: "forget",
           count: removed ? 1 : 0,
@@ -305,10 +307,22 @@ export function registerMemory(api, getDeps, capture, dream, failures) {
       }
     },
   });
+  const commandScopes = new WeakMap();
+  const commandDeps = async (ctx) => {
+    const deps = await getDeps(ctx);
+    const scoped = { ...deps };
+    commandScopes.set(scoped, namespacesFor(ctx.cwd));
+    return scoped;
+  };
   registerMemoryCommand(
     api,
-    getDeps,
-    { add: opAdd, list: opList, search: opSearch, forget: opForget },
+    commandDeps,
+    {
+      add: opAdd,
+      list: opList,
+      search: opSearch,
+      forget: (deps, id) => deps.store.forget(id, commandScopes.get(deps) ?? []),
+    },
     LIST_LIMIT,
     SEARCH_K,
   );
@@ -371,21 +385,68 @@ export function registerMemory(api, getDeps, capture, dream, failures) {
     failures ?? { store: new FailureStore(join(extensionStateDir("memory"), "failures.json")) },
   );
 }
-let cached;
-function realDeps(ctx) {
-  cached ??= (async () => {
-    // Both open paths select their fallback themselves and never throw: a
-    // runtime that cannot persist or embed still loads, carrying one notice
-    // line per degradation for `/memory` and the tool to surface.
-    const opened = await openStore(join(extensionStateDir("memory"), "memory.db"), BGE_SMALL_DIM);
-    const resolved = await resolveEmbedderChecked(localEmbedderOptions(ctx));
-    const notices = [opened.notice, resolved.notice].filter((line) => line !== undefined);
-    return notices.length === 0
-      ? { store: opened.store, embedder: resolved.embedder }
-      : { store: opened.store, embedder: resolved.embedder, notice: notices.join("\n") };
-  })();
-  return cached;
+function dependencyCacheKey(ctx) {
+  const raw = ctx.readScopedSettings("memory")?.["localEmbedder"];
+  if (raw === undefined || raw === false) return "default";
+  if (raw === true) {
+    return JSON.stringify([
+      "local",
+      DEFAULT_LOCAL_EMBEDDER_MODULE,
+      DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES,
+    ]);
+  }
+  if (typeof raw !== "object" || raw === null) return "default";
+  const settings = raw;
+  const moduleSpec =
+    typeof settings["module"] === "string" && settings["module"] !== ""
+      ? settings["module"]
+      : DEFAULT_LOCAL_EMBEDDER_MODULE;
+  const footprintMb = settings["footprintMb"];
+  const footprintBytes =
+    typeof footprintMb === "number" && Number.isFinite(footprintMb) && footprintMb > 0
+      ? footprintMb * 1024 * 1024
+      : DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES;
+  return JSON.stringify(["local", moduleSpec, footprintBytes]);
 }
+/** Build a reader that shares storage but keys context-dependent embedders by settings. */
+export function createMemoryDepsReader(overrides = {}) {
+  const open = overrides.open ?? openStore;
+  const resolve = overrides.resolve ?? resolveEmbedderChecked;
+  const stateDir = overrides.stateDir ?? (() => extensionStateDir("memory"));
+  let opened;
+  const cached = new Map();
+  return async (ctx) => {
+    const key = dependencyCacheKey(ctx);
+    let pending = cached.get(key);
+    if (pending === undefined) {
+      opened ??= open(join(stateDir(), "memory.db"), BGE_SMALL_DIM);
+      pending = (async () => {
+        const [storeResult, embedderResult] = await Promise.all([
+          opened,
+          resolve(localEmbedderOptions(ctx)),
+        ]);
+        const notices = [storeResult.notice, embedderResult.notice].filter(
+          (line) => line !== undefined,
+        );
+        return notices.length === 0
+          ? { store: storeResult.store, embedder: embedderResult.embedder }
+          : {
+              store: storeResult.store,
+              embedder: embedderResult.embedder,
+              notice: notices.join("\n"),
+            };
+      })();
+      cached.set(key, pending);
+    }
+    try {
+      return await pending;
+    } catch (error) {
+      if (cached.get(key) === pending) cached.delete(key);
+      throw error;
+    }
+  };
+}
+const realDeps = createMemoryDepsReader();
 export default function (api) {
   // Auto-capture grows the store; dream curates it. Both default to the
   // production seams: the host's bounded query (`ctx.cheapQuery`) and the live

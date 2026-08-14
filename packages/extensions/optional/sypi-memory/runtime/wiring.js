@@ -112,25 +112,26 @@ export function wireDream(api, getDeps, dream) {
       const statePath = join(dir, "dream-state.json");
       const lockPath = join(dir, "dream.lock");
       const nowMs = now();
-      const state = readDreamState(statePath);
-      // Tick the session counter every boundary, even when the gate stays shut.
-      const ticked = { lastRunAt: state.lastRunAt, sessionsSinceRun: state.sessionsSinceRun + 1 };
-      writeDreamState(statePath, ticked);
-      if (
-        !dreamGateOpen(ticked, nowMs, {
-          minHours: dream.minHours ?? settings.dreamMinHours,
-          minSessions: dream.minSessions ?? settings.dreamMinSessions,
-        })
-      )
-        return;
-      if (!acquireDreamLock(lockPath, nowMs, staleLockMs)) return;
+      const ownerToken = acquireDreamLock(lockPath, nowMs, staleLockMs);
+      if (ownerToken === undefined) return;
       try {
+        const state = readDreamState(statePath);
+        // Tick the session counter under the lock even when the gate stays shut.
+        const ticked = { lastRunAt: state.lastRunAt, sessionsSinceRun: state.sessionsSinceRun + 1 };
+        writeDreamState(statePath, ticked);
+        if (
+          !dreamGateOpen(ticked, nowMs, {
+            minHours: dream.minHours ?? settings.dreamMinHours,
+            minSessions: dream.minSessions ?? settings.dreamMinSessions,
+          })
+        )
+          return;
         const deps = await getDeps(ctx);
         const query = dream.cheapQuery ?? hostCheapQuery(ctx);
         await dreamConsolidate(deps, query, namespacesFor(ctx.cwd), { now });
         writeDreamState(statePath, { lastRunAt: now(), sessionsSinceRun: 0 });
       } finally {
-        releaseDreamLock(lockPath);
+        releaseDreamLock(lockPath, ownerToken);
       }
     } catch {
       // Best-effort: dream must never break a shutdown.

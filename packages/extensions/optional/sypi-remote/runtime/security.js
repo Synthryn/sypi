@@ -7,6 +7,48 @@ function base64Url(bytes) {
 function bodyHash(body) {
   return createHash("sha256").update(body).digest("base64url");
 }
+function p256Coordinate(value) {
+  return (
+    typeof value === "string" &&
+    /^[A-Za-z0-9_-]{43}$/u.test(value) &&
+    Buffer.from(value, "base64url").byteLength === 32
+  );
+}
+export async function validateDevicePublicKey(publicKey) {
+  if (
+    publicKey.kty !== "EC" ||
+    publicKey.crv !== "P-256" ||
+    !p256Coordinate(publicKey.x) ||
+    !p256Coordinate(publicKey.y) ||
+    publicKey.d !== undefined ||
+    publicKey.ext === false ||
+    (publicKey.key_ops !== undefined &&
+      (publicKey.key_ops.length !== 1 || publicKey.key_ops[0] !== "verify"))
+  ) {
+    return undefined;
+  }
+  const normalized = {
+    kty: "EC",
+    crv: "P-256",
+    x: publicKey.x,
+    y: publicKey.y,
+    ext: true,
+    key_ops: ["verify"],
+  };
+  try {
+    const imported = await webcrypto.subtle.importKey(
+      "jwk",
+      normalized,
+      { name: "ECDSA", namedCurve: "P-256" },
+      true,
+      ["verify"],
+    );
+    if (imported.type !== "public") return undefined;
+    return await webcrypto.subtle.exportKey("jwk", imported);
+  } catch {
+    return undefined;
+  }
+}
 export function canonicalRequest(method, path, timestamp, nonce, body) {
   return `${method.toUpperCase()}\n${path}\n${timestamp}\n${nonce}\n${bodyHash(body)}`;
 }
@@ -82,12 +124,13 @@ export class RequestVerifier {
     return true;
   }
 }
-export function createDevice(name, publicKey, now) {
+export function createDevice(name, publicKey, now, role = "member") {
   const timestamp = now.toISOString();
   return {
     id: randomUUID(),
     name: name.replace(/\s+/g, " ").trim().slice(0, 64) || "browser",
     publicKey,
+    role,
     createdAt: timestamp,
     lastSeenAt: timestamp,
   };
