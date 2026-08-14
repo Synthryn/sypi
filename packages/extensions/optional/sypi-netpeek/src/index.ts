@@ -22,8 +22,8 @@
  * extension API; it shares the redaction primitives with the sypi-redact
  * extension rather than importing it.
  */
-import { readFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, sep } from "node:path";
 import { Type } from "typebox";
 import {
   genericToolCard,
@@ -54,6 +54,7 @@ export interface NetpeekDeps {
   fetchImpl: typeof fetch;
   detect: (port: number) => BrowserInfo[];
   readFile: (path: string) => string;
+  resolveFile?: (cwd: string, file: string) => string;
   timeoutMs?: number;
   /** Tunables from the host-resolved active profile's `netpeek` block. */
   config?: (ctx: Pick<ExtensionContext, "readScopedSettings">) => NetpeekConfig;
@@ -107,6 +108,34 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function loopback(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1" ||
+    hostname === "[::1]"
+  );
+}
+
+function targetSocketAllowed(url: string, hostname: string, port: number): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "ws:" && parsed.hostname === hostname && parsed.port === String(port);
+  } catch {
+    return false;
+  }
+}
+
+function projectFile(cwd: string, file: string): string {
+  const root = realpathSync(cwd);
+  const source = realpathSync(isAbsolute(file) ? file : join(cwd, file));
+  const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
+  if (source !== root && !source.startsWith(prefix))
+    throw new Error("file must stay inside the current project");
+  if (!statSync(source).isFile()) throw new Error("path is not a file");
+  return source;
+}
+
 /** Decode a CDP response body, flagging binary payloads instead of dumping bytes. */
 function decodeBody(body: string, base64Encoded: boolean): string {
   if (!base64Encoded) return body;
@@ -126,14 +155,36 @@ async function opAttach(
   buffer: NetworkBuffer,
   params: Record<string, unknown>,
   config: NetpeekConfig,
+  ctx: ExtensionContext,
 ): Promise<ToolResult> {
   const port = readNumber(params, "port") ?? DEFAULT_PORT;
   const hostname = readString(params, "hostname") ?? "127.0.0.1";
+  const allowlist = params["allowlist"];
+  const explicit =
+    Array.isArray(allowlist) && allowlist.every((item) => typeof item === "string")
+      ? allowlist.includes(hostname)
+      : false;
+  if (!loopback(hostname) && !explicit) {
+    return text("netpeek: remote CDP hosts require an explicit hostname allowlist", true);
+  }
+  if (!loopback(hostname)) {
+    if (!ctx.isProjectTrusted() || !ctx.hasUI) {
+      return text("netpeek: remote CDP requires a trusted project and interactive confirmation", true);
+    }
+    if (
+      !(await ctx.ui.confirm(
+        "Allow remote CDP?",
+        `Connect to ${hostname}:${port} and expose browser traffic?`,
+      ))
+    ) {
+      return text("netpeek: remote CDP connection cancelled", true);
+    }
+  }
   const base = `http://${hostname}:${port}`;
 
   let targets;
   try {
-    targets = await fetchTargets(base, deps.fetchImpl);
+    targets = await fetchTargets(base, deps.fetchImpl, ctx.signal);
   } catch {
     return text(launchHelp(deps.detect(port), port), true);
   }
@@ -144,7 +195,10 @@ async function opAttach(
   buffer.clear();
 
   const pages = targets.filter(
-    (target) => target.type === "page" && target.webSocketDebuggerUrl !== "",
+    (target) =>
+      target.type === "page" &&
+      target.webSocketDebuggerUrl !== "" &&
+      targetSocketAllowed(target.webSocketDebuggerUrl, hostname, port),
   );
   if (pages.length === 0) {
     return text(
@@ -216,12 +270,20 @@ function opHar(
 ): ToolResult {
   if (file === undefined)
     return text('netpeek har: pass "file" — a DevTools HAR export path.', true);
-  const path = isAbsolute(file) ? file : join(ctx.cwd, file);
+  let path: string;
+  try {
+    path = deps.resolveFile?.(ctx.cwd, file) ?? projectFile(ctx.cwd, file);
+  } catch (error) {
+    return text(
+      `netpeek har: ${error instanceof Error ? error.message : "invalid project file"}`,
+      true,
+    );
+  }
   let content: string;
   try {
     content = deps.readFile(path);
   } catch (error) {
-    return text(`netpeek har: cannot read ${path}: ${describeError(error)}`, true);
+    return text(`netpeek har: cannot read project file: ${describeError(error)}`, true);
   }
   const { entries, error } = parseHar(content, () => buffer.nextId());
   if (error !== undefined) return text(`netpeek har: ${error}`, true);
@@ -257,7 +319,7 @@ async function dispatch(
   const buffer = bufferFor(state, config);
   switch (op) {
     case "attach":
-      return opAttach(deps, state, buffer, params, config);
+      return opAttach(deps, state, buffer, params, config, ctx);
     case "list":
       return text(formatList(buffer.all(), buildFilter(params), config.listLimit));
     case "get":
@@ -297,6 +359,9 @@ const PARAMETERS = Type.Object({
   limit: Type.Optional(Type.Number({ description: "list: max rows (default 50)" })),
   port: Type.Optional(Type.Number({ description: "attach: CDP port (default 9222)" })),
   hostname: Type.Optional(Type.String({ description: "attach: CDP host (default 127.0.0.1)" })),
+  allowlist: Type.Optional(
+    Type.Array(Type.String(), { description: "attach: explicit remote host allowlist" }),
+  ),
 });
 
 /** Wire the extension against injected deps (tests pass fakes). */
@@ -388,5 +453,6 @@ export default function (api: ExtensionAPI): void {
     fetchImpl: fetch,
     detect: (port) => detectBrowsers(defaultDetectDeps(), port),
     readFile: (path) => readFileSync(path, "utf8"),
+    resolveFile: projectFile,
   });
 }

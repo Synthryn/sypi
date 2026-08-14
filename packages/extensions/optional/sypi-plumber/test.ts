@@ -4,8 +4,7 @@
  * back. The suite proves that reduction plus the query surface, the CSV path,
  * the bounds, and clean tool errors on malformed input.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness, type ToolResultLike } from "../../../../test/harness.ts";
@@ -233,8 +232,7 @@ describe("plumber: CSV", () => {
 describe("plumber: file path + rootPath", () => {
   it("loads a file by path and tabularizes an explicit rootPath", async () => {
     const h = await newHarness();
-    const dir = mkdtempSync(join(tmpdir(), "plumber-src-"));
-    const file = join(dir, "resp.json");
+    const file = join(h.cwd, "plumber-test-resp.json");
     writeFileSync(
       file,
       JSON.stringify({
@@ -254,6 +252,7 @@ describe("plumber: file path + rootPath", () => {
 
     const out = rows(await h.callTool("plumber", { op: "query", sql: "SELECT k WHERE v = 2" }));
     expect(out).toEqual([{ k: "b" }]);
+    rmSync(file, { force: true });
   });
 });
 

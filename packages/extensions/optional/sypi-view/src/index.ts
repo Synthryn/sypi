@@ -1,4 +1,4 @@
-import { type Dirent, readdirSync, readFileSync } from "node:fs";
+import { type Dirent, readFileSync, realpathSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
 import {
@@ -22,6 +22,7 @@ export const ENTRY_TYPE = "sypi.view.md";
 export const MAX_MARKDOWN_CHARS = 65_536;
 export const MAX_MARKDOWN_LINES = 2_000;
 export const DEFAULT_MAX_FILES = 500;
+const MAX_READ_BYTES = 256 * 1024;
 
 const MARKDOWN_EXTENSIONS = new Set([".md", ".markdown"]);
 const IGNORED_DIRECTORIES = new Set([
@@ -157,8 +158,17 @@ function loadFile(
   cwd: string,
   file: string,
 ): { readonly details: ViewDetails } | { readonly error: string } {
-  const source = resolve(cwd, file);
+  const candidate = resolve(cwd, file);
   try {
+    const root = realpathSync(cwd);
+    const source = realpathSync(candidate);
+    const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`;
+    if (source !== root && !source.startsWith(rootPrefix)) {
+      return { error: "md: file must stay inside the current project" };
+    }
+    const stat = statSync(source);
+    if (!stat.isFile()) return { error: "md: path is not a file" };
+    if (stat.size > MAX_READ_BYTES) return { error: "md: file exceeds the 256 KiB read limit" };
     const capped = capMarkdown(readFileSync(source, "utf8"));
     return {
       details: {
@@ -168,7 +178,7 @@ function loadFile(
       },
     };
   } catch (error) {
-    return { error: `md: cannot read ${source}: ${errorMessage(error)}` };
+    return { error: `md: cannot read project file: ${errorMessage(error)}` };
   }
 }
 

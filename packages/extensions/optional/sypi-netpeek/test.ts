@@ -406,6 +406,7 @@ function baseDeps(fake: FakeCdp, overrides?: Partial<NetpeekDeps>): NetpeekDeps 
       }),
     detect: () => [],
     readFile: () => SAMPLE_HAR,
+    resolveFile: (_cwd, file) => file,
     timeoutMs: 1000,
     ...overrides,
   };

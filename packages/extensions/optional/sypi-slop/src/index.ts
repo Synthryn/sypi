@@ -8,7 +8,7 @@
  * JSON under `~/.sypi/slop/`. Tuning a trope is a file edit,
  * never a code change. ~30 CSS/frontend tropes fire only on frontend files/repos.
  */
-import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
 
@@ -570,6 +570,8 @@ export default function sypiSlop(api: ExtensionAPI): void {
         return false;
       }
     },
+    realpath: (path) => realpathSync(path),
+    fileSize: (path) => statSync(path).size,
   };
   buildSlop(deps)(api);
 }
