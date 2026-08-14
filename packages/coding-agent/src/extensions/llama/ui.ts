@@ -3,7 +3,6 @@ import {
   Container,
   type Focusable,
   fuzzyFilter,
-  Input,
   type PointerIntent,
   type RenderContext,
   Spacer,
@@ -14,6 +13,7 @@ import type { ExtensionCommandContext } from "../../core/extensions/types.ts";
 import type { KeybindingsManager } from "../../core/keybindings.ts";
 import { AsyncStateView } from "../../core/tui/async-state.ts";
 import { ConfirmDialog, type ConfirmDialogResult } from "../../core/tui/confirm-dialog.ts";
+import { composeComponent } from "../../core/tui/interaction.ts";
 import { legend } from "../../core/tui/legend.ts";
 import {
   ABORT_BINDING,
@@ -26,6 +26,7 @@ import { modalComponent } from "../../core/tui/modal.ts";
 import { modalOverlayOptions } from "../../core/tui/overlay.ts";
 import { Picker, type PickerItem } from "../../core/tui/picker.ts";
 import { SearchablePicker } from "../../core/tui/searchable-picker.ts";
+import { TextPrompt } from "../../core/tui/text-prompt.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import type { LlamaModelInfo, LlamaProgress } from "./client.ts";
 import type { HuggingFaceModel } from "./huggingface.ts";
@@ -230,7 +231,7 @@ class HuggingFaceSearch extends Container implements Focusable {
   private readonly search: (query: string, signal: AbortSignal) => Promise<HuggingFaceModel[]>;
   private readonly cache: Map<string, HuggingFaceModel[]>;
   private readonly onSelectModel: (model: string | undefined) => void;
-  private readonly input = new Input();
+  private readonly prompt: TextPrompt;
   private readonly resultsContainer = new Container();
   private results: HuggingFaceModel[] = [];
   private filteredResults: HuggingFaceModel[] = [];
@@ -258,7 +259,27 @@ class HuggingFaceSearch extends Container implements Focusable {
     this.cache = cache;
     this.onSelectModel = onSelectModel;
     this.addChild(new Text(theme.fg("dim", "Model name or owner/repository[:quant]"), 1, 0));
-    this.addChild(this.input);
+    this.prompt = new TextPrompt({
+      theme,
+      submitLabel: "select",
+      cancelLabel: "back",
+      regionIdPrefix: "llama-search",
+      requestRender: () => this.tui.requestRender(),
+      onSubmit: (value) => this.submitQuery(value),
+      onCancel: () => this.close(undefined),
+      onChange: (value) => {
+        const query = value.trim();
+        if (query === this.query) return;
+        this.query = query;
+        this.scheduleSearch();
+      },
+    });
+    this.addChild(
+      composeComponent(this.prompt, {
+        childOwnership: "owned",
+        render: (prompt, width, context) => prompt.renderViewport(width, 1, context),
+      }),
+    );
     this.addChild(new Spacer(1));
     this.addChild(this.resultsContainer);
     this.updateResults();
@@ -270,7 +291,14 @@ class HuggingFaceSearch extends Container implements Focusable {
 
   set focused(value: boolean) {
     this.isFocused = value;
-    this.input.focused = value;
+    this.prompt.focused = value;
+  }
+
+  private submitQuery(value: string): void {
+    const query = value.trim();
+    const exact = /^[^/\s]+\/[^:\s]+(?::[^\s:]+)?$/u.test(query) ? query : undefined;
+    const selected = exact ?? this.filteredResults[this.selectedIndex]?.id;
+    if (selected) this.close(selected);
   }
 
   private updateResults(): void {
@@ -398,20 +426,14 @@ class HuggingFaceSearch extends Container implements Focusable {
       return;
     }
     if (this.keybindings.matches(data, "tui.select.confirm")) {
-      const exact = /^[^/\s]+\/[^:\s]+(?::[^\s:]+)?$/u.test(this.query) ? this.query : undefined;
-      const selected = exact ?? this.filteredResults[this.selectedIndex]?.id;
-      if (selected) this.close(selected);
+      this.submitQuery(this.query);
       return;
     }
     if (this.keybindings.matches(data, "tui.select.cancel")) {
       this.close(undefined);
       return;
     }
-    this.input.handleInput(data);
-    const query = this.input.getValue().trim();
-    if (query === this.query) return;
-    this.query = query;
-    this.scheduleSearch();
+    this.prompt.handleInput(data);
   }
 
   private handleResultPointer(index: number, intent: PointerIntent): void {
