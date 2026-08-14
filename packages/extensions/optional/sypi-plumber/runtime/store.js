@@ -10,7 +10,7 @@
 import { join } from "node:path";
 import { Type } from "typebox";
 import {
-  extensionStateDir,
+  projectStateDir,
   readAtomicStateObject,
   updateAtomicStateObject,
 } from "@synthryn/sypi-coding-agent/extension-api";
@@ -37,17 +37,24 @@ const TABLE_SCHEMA = Type.Object({
 // The schema is structurally the `Table` type. `readCurrent`'s declared
 // `Table | undefined` return, narrowed by the `Check` below, is the
 // compile-time check the two never drift.
-function currentPath() {
-  return join(extensionStateDir("plumber"), "current.json");
+function currentPath(cwd) {
+  return join(projectStateDir("plumber", cwd), "current.json");
 }
-export function writeCurrent(table) {
-  updateAtomicStateObject(currentPath(), () => ({ ...table }));
+export function writeCurrent(cwd, table) {
+  updateAtomicStateObject(currentPath(cwd), () => ({ ...table }));
 }
-export function readCurrent() {
+export function readCurrentState(cwd) {
   try {
-    const value = readAtomicStateObject(currentPath());
-    return value !== undefined && Check(TABLE_SCHEMA, value) ? value : undefined;
-  } catch {
-    return undefined;
+    const value = readAtomicStateObject(currentPath(cwd));
+    if (value === undefined) return { kind: "absent" };
+    return Check(TABLE_SCHEMA, value)
+      ? { kind: "loaded", table: value }
+      : { kind: "corrupt", message: "state does not match the saved table schema" };
+  } catch (error) {
+    return { kind: "corrupt", message: error instanceof Error ? error.message : "invalid state" };
   }
+}
+export function readCurrent(cwd) {
+  const state = readCurrentState(cwd);
+  return state.kind === "loaded" ? state.table : undefined;
 }

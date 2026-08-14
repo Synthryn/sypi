@@ -1,10 +1,22 @@
-import { isAbsolute, join, relative, sep } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DEFAULT_SLOP_CONFIG } from "./config.js";
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.js";
 import { loadRules } from "./rules.js";
 import { createScanner, looksGenerated, requiresAgentJudgment, shouldSkipPath } from "./scan.js";
 const DEFAULT_MAX_FILE_CHARS = 500_000;
 const DEFAULT_MAX_TOTAL_CHARS = 25_000_000;
+const DEFAULT_MAX_FILE_BYTES = 2_000_000;
+function containedPath(cwd, file, deps) {
+  try {
+    const root = deps.realpath?.(cwd) ?? realpathSync(cwd);
+    const canonical = deps.realpath?.(file) ?? realpathSync(file);
+    const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`;
+    return canonical === root || canonical.startsWith(rootPrefix) ? canonical : undefined;
+  } catch {
+    return undefined;
+  }
+}
 async function expandDirectory(deps, cwd, dir, config) {
   const files = await deps.listDir(cwd, dir, config);
   return files.slice(0, config.maxDirExpansionFiles);
@@ -70,8 +82,23 @@ export async function runScan(
   const maxFileChars = params.maxFileChars ?? DEFAULT_MAX_FILE_CHARS;
   const maxTotalChars = params.maxTotalChars ?? DEFAULT_MAX_TOTAL_CHARS;
   for (const file of new Set(files)) {
-    if (shouldSkipPath(file)) continue;
-    const text = deps.readFile(file);
+    const canonical =
+      deps.realpath === undefined ? resolve(file) : containedPath(cwd, resolve(file), deps);
+    if (canonical === undefined || shouldSkipPath(canonical)) continue;
+    const size =
+      deps.fileSize?.(canonical) ??
+      (() => {
+        try {
+          return statSync(canonical).size;
+        } catch {
+          return undefined;
+        }
+      })();
+    if (size !== undefined && size > DEFAULT_MAX_FILE_BYTES) {
+      skippedLarge++;
+      continue;
+    }
+    const text = deps.readFile(canonical);
     if (text === undefined || looksGenerated(text)) continue;
     if (text.length > maxFileChars) {
       skippedLarge++;
@@ -83,12 +110,12 @@ export async function runScan(
     }
     scanned++;
     scannedChars += text.length;
-    const gateOpen = frontendGateOpen(file, repoFrontend, text);
+    const gateOpen = frontendGateOpen(canonical, repoFrontend, text);
     if (gateOpen) scannedFrontend = true;
-    for (const hit of scanner.scanFile(file, text, { frontend: gateOpen, prechecked: true })) {
+    for (const hit of scanner.scanFile(canonical, text, { frontend: gateOpen, prechecked: true })) {
       const rule = byId.get(hit.ruleId);
       flagged.push({
-        file: reportPath(cwd, file),
+        file: reportPath(cwd, canonical),
         line: hit.line,
         col: hit.col,
         ruleId: hit.ruleId,

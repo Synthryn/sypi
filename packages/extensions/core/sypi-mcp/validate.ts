@@ -100,12 +100,13 @@ export function classifyServers(mcp: unknown, activeName: string): ClassifiedSer
       });
       continue;
     }
+    const profileNames = profiles === undefined ? [] : profiles;
     if (raw["enabled"] === false) {
       inactive.push({ name, reason: { kind: "disabled" } });
       continue;
     }
-    if (profiles.length > 0 && !profiles.includes(activeName)) {
-      inactive.push({ name, reason: { kind: "gated", profiles } });
+    if (profileNames.length > 0 && !profileNames.includes(activeName)) {
+      inactive.push({ name, reason: { kind: "gated", profiles: profileNames } });
       continue;
     }
     if (typeof raw["command"] === "string" && raw["command"] !== "") {

@@ -91,10 +91,12 @@ function currentName(authorization: string | undefined): string {
 function decodeEntry(value: unknown): CacheEntry | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const entry = value as Record<string, unknown>;
+  const fetchedAt = entry["fetchedAt"];
   if (
     typeof entry["source"] !== "string" ||
     typeof entry["authorizationContext"] !== "string" ||
-    !Number.isSafeInteger(entry["fetchedAt"]) ||
+    typeof fetchedAt !== "number" ||
+    !Number.isSafeInteger(fetchedAt) ||
     typeof entry["sourceVersion"] !== "string" ||
     !Array.isArray(entry["warnings"]) ||
     typeof entry["doc"] !== "object" ||
@@ -105,7 +107,7 @@ function decodeEntry(value: unknown): CacheEntry | undefined {
   return {
     source: entry["source"],
     authorizationContext: entry["authorizationContext"],
-    fetchedAt: entry["fetchedAt"],
+    fetchedAt,
     sourceVersion: entry["sourceVersion"],
     warnings: entry["warnings"].filter((warning): warning is string => typeof warning === "string"),
     doc: entry["doc"] as Record<string, unknown>,

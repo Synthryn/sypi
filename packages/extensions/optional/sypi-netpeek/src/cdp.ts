@@ -206,7 +206,7 @@ export async function fetchTargets(
   fetchImpl: typeof fetch,
   signal?: AbortSignal,
 ): Promise<CdpTarget[]> {
-  const response = await fetchImpl(`${base}/json`, { signal });
+  const response = await fetchImpl(`${base}/json`, signal === undefined ? {} : { signal });
   if (!response.ok) throw new Error(`CDP HTTP ${response.status} from ${base}/json`);
   const raw = await response.text();
   if (Buffer.byteLength(raw, "utf8") > MAX_CDP_BODY_BYTES)

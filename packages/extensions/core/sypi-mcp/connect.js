@@ -37,7 +37,11 @@ function mergeExternalServers(profileBlock, profileName) {
         env: transport.env,
       };
     } else if (transport.type === "http") {
-      externalBlock[server.name] = { url: transport.url };
+      externalBlock[server.name] = {
+        url: transport.url,
+        headers: transport.headers,
+        bearerTokenEnvVar: transport.bearerTokenEnvVar,
+      };
     } else {
       externalBlock[server.name] = {};
     }
@@ -59,7 +63,12 @@ export function resolveServers(ctx) {
 /** Open the transport a classified-active server needs (stdio spawn or http POST). */
 function openTransport(deps, server) {
   if (server.transport === "stdio") return deps.spawn(stdioSpawnConfig(server));
-  return (deps.spawnHttp ?? createHttpTransport)({ url: server.url });
+  const bearerTokenEnvVar = server.bearerTokenEnvVar;
+  return (deps.spawnHttp ?? createHttpTransport)({
+    url: server.url,
+    ...(server.headers === undefined ? {} : { headers: server.headers }),
+    ...(bearerTokenEnvVar === undefined ? {} : { getToken: () => process.env[bearerTokenEnvVar] }),
+  });
 }
 /**
  * Move a server into `state.failed` and say so. Shared by the connect failure

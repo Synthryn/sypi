@@ -105,12 +105,13 @@ export function resolveServers(ctx: ExtensionContext): {
 /** Open the transport a classified-active server needs (stdio spawn or http POST). */
 function openTransport(deps: McpDeps, server: ServerConfig): McpTransport {
   if (server.transport === "stdio") return deps.spawn(stdioSpawnConfig(server));
+  const bearerTokenEnvVar = server.bearerTokenEnvVar;
   return (deps.spawnHttp ?? createHttpTransport)({
     url: server.url,
     ...(server.headers === undefined ? {} : { headers: server.headers }),
-    ...(server.bearerTokenEnvVar === undefined
+    ...(bearerTokenEnvVar === undefined
       ? {}
-      : { getToken: () => process.env[server.bearerTokenEnvVar] }),
+      : { getToken: () => process.env[bearerTokenEnvVar] }),
   });
 }
 

@@ -13,7 +13,7 @@
  */
 import { baseHeaders, MAX_FETCH_BYTES } from "./content.js";
 import { decodeEntities } from "./markdown.js";
-import { assertPublicTarget } from "./guard.js";
+import { assertPublicTarget, boundedWebResponse, parseBoundedJson } from "./guard.js";
 import { CHALLENGE_MARKERS } from "./tiered.js";
 export const DDG_ENDPOINT = "https://html.duckduckgo.com/html/";
 export const DDG_LITE_ENDPOINT = "https://lite.duckduckgo.com/lite/";
@@ -198,9 +198,9 @@ function asSearchItem(value) {
   return { title, url, snippet: typeof content === "string" ? content : "" };
 }
 /**
- * Optional local SearXNG backend (config-selected, still key-free). Deliberately
- * NOT SSRF-guarded: the base URL is user-provided config from the profile,
- * never from the model, and local instances are the normal case.
+ * Optional SearXNG backend (config-selected, still key-free). Its production
+ * transport enforces the same SafeHttp scheme, literal-address, and DNS policy
+ * as the default search backends.
  */
 export async function searxngSearch(query, limit, baseUrl, io, signal) {
   const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
@@ -212,14 +212,13 @@ export async function searxngSearch(query, limit, baseUrl, io, signal) {
     headers: { ...baseHeaders(), accept: "application/json" },
     redirect: "manual",
   };
-  if (signal !== undefined) init.signal = signal;
-  const response = await io.transport(target.toString(), init);
+  const response = await boundedWebResponse(io, target.toString(), init, signal);
   if (response.status >= 400) {
     throw new Error(searxngHttpError(base, response.status));
   }
   let parsed;
   try {
-    parsed = await response.json();
+    parsed = parseBoundedJson(response.body);
   } catch {
     throw new Error(
       `SearXNG at ${base} did not return JSON — enable its JSON output: in settings.yml ` +
