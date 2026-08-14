@@ -863,7 +863,11 @@ function convertMessages(
             }
             case "toolCall":
               contentBlocks.push({
-                toolUse: { toolUseId: c.id, name: c.name, input: c.arguments },
+                toolUse: {
+                  toolUseId: c.id,
+                  name: c.name,
+                  input: c.arguments as unknown as DocumentType,
+                },
               });
               break;
             case "thinking": {
