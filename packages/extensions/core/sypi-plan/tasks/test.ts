@@ -29,6 +29,7 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 
 import {
+  TUI,
   type Component,
   type RenderContext,
   type RenderedRegion,
@@ -37,6 +38,7 @@ import {
 } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../../../../test/harness.ts";
+import { RecordingTerminal } from "../../../../tui/test/recording-terminal.ts";
 import { cardLabel, createTaskKanban, KANBAN_HINT, PLAIN_STYLE, renderKanban } from "./board.ts";
 import { findOrdnaRoot, readConfig } from "./config.ts";
 import { parseTask, serializeTask, type TaskMeta } from "./frontmatter.ts";
@@ -1816,6 +1818,48 @@ describe("/tasks board", () => {
     );
     board.renderViewport?.(80, 12, shiftedContext(regions));
     expect(regions.find((region) => region.id === "tasks-empty")?.clickOnly).toBe(true);
+  });
+
+  it("covers an empty column's placeholder row with its pointer region", async () => {
+    let renders = 0;
+    const regions: RenderedRegion[] = [];
+    const board = createTaskKanbanBoard(
+      {
+        statuses: ["todo", "done"],
+        columns: new Map([
+          ["todo", [sidebarTestTask("T-001", "todo", [])]],
+          ["done", []],
+        ]),
+        blocked: [],
+        skipped: [],
+      },
+      () => undefined,
+      { fullScreen: true, requestRender: () => renders++ },
+    );
+    const lines = board.renderViewport?.(80, 12, shiftedContext(regions)) ?? [];
+    const placeholderRow = lines.findIndex((line) => line.includes("no tickets"));
+    const emptyColumn = regions.find((region) => region.id === "task-column-1");
+
+    expect(placeholderRow).toBeGreaterThanOrEqual(0);
+    expect(emptyColumn).toBeDefined();
+    expect(placeholderRow).toBeGreaterThanOrEqual(emptyColumn?.row ?? Number.MAX_SAFE_INTEGER);
+    expect(placeholderRow).toBeLessThan((emptyColumn?.row ?? 0) + (emptyColumn?.height ?? 0));
+
+    const terminal = new RecordingTerminal(80, 12);
+    const tui = new TUI(terminal);
+    tui.addChild(board);
+    tui.setFocus(board);
+    tui.start();
+    try {
+      await tui.waitForRenderForTest();
+      const column = (emptyColumn?.column ?? 0) + 1;
+      const row = placeholderRow + 1;
+      terminal.sendInput(`\x1b[<0;${column};${row}M`);
+      terminal.sendInput(`\x1b[<0;${column};${row}m`);
+      expect(renders).toBe(1);
+    } finally {
+      tui.stop();
+    }
   });
 
   it("routes bare /tasks through the shared fullscreen board frame", async () => {
