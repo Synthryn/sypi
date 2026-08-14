@@ -13,7 +13,9 @@ const LIST_THEME: PickerTheme = {
 
 function renderContext(regions: RenderedRegion[], row = 0): RenderContext {
   return {
-    publish: (region): void => regions.push({ ...region, row: row + region.row }),
+    publish: (region): void => {
+      regions.push({ ...region, row: row + region.row });
+    },
     offset: (rows): RenderContext => renderContext(regions, row + rows),
   };
 }

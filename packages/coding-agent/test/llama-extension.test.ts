@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { AuthContext, AuthPrompt, ModelsStoreEntry } from "@synthryn/sypi-ai";
 import {
   type Component,
+  type PointerPolicy,
   type RenderContext,
   type RenderedRegion,
   visibleWidth,
@@ -24,7 +25,7 @@ import { type LlamaManagerAction, type LlamaUi, showLlamaUi } from "../src/exten
 const servers: Server[] = [];
 
 interface TestLlamaView extends Component {
-  readonly pointerPolicy?: string;
+  readonly pointerPolicy?: PointerPolicy;
   handleInput(data: string): void;
 }
 
