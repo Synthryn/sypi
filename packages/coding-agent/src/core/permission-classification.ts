@@ -41,6 +41,7 @@ interface CommandDecision {
 }
 
 const FAIL_CLOSED_HIT_IDS = new Set([
+  "dynamic-command",
   "external-path-mutation",
   "opaque-shell",
   "unknown-directory",

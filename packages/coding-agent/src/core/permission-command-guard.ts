@@ -32,6 +32,7 @@ import {
   type SimpleCommand,
 } from "./permission-command-normalizer.ts";
 import {
+  isHomeProjectPath,
   isHomeSubtreePath,
   isExternalMutationPath,
   isRiskyPath,
@@ -47,7 +48,13 @@ import { commandGlobMatches } from "./permission-rules.ts";
 import { scanOpaqueSyntax, type OpaqueShellReason } from "./permission-command-tokenizer.ts";
 
 export { commandBase, normalize, type SimpleCommand };
-export { isExternalMutationPath, isHomeSubtreePath, isRiskyPath, isSensitiveWriteTarget };
+export {
+  isExternalMutationPath,
+  isHomeProjectPath,
+  isHomeSubtreePath,
+  isRiskyPath,
+  isSensitiveWriteTarget,
+};
 export type { Connector, OpaqueShellReason } from "./permission-command-tokenizer.ts";
 
 /**
@@ -276,7 +283,7 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
   },
   {
     id: "dynamic-command",
-    severity: "floor",
+    severity: "warn",
     // `X=rm; $X -rf /`. The name that runs is not the name written down, so
     // every pattern below is matching the wrong string.
     test: (cmd) =>
@@ -322,8 +329,17 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     test: (cmd) => {
       const target = mutationTargets(cmd.argv, cmd.writeTargets).find(isExternalMutationPath);
       if (target === undefined) return undefined;
-      if (commandBase(cmd.argv[0]) === "rm" && isRiskyPath(target)) return undefined;
-      return `${commandBase(cmd.argv[0])} mutating an external or unresolved path "${target}"`;
+      const name = commandBase(cmd.argv[0]);
+      if (
+        name === "rm" &&
+        (isRiskyPath(target) ||
+          isHomeSubtreePath(target) ||
+          isHomeProjectPath(target) ||
+          /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$/.test(target.trim()))
+      ) {
+        return undefined;
+      }
+      return `${name} mutating an external or unresolved path "${target}"`;
     },
   },
   {

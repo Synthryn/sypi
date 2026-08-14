@@ -72,6 +72,18 @@ export function isHomeSubtreePath(raw: string): boolean {
   return first !== undefined && HOME_ROOTS.has(first) && parts.length === 3;
 }
 
+/** A path below a named project in the user's home. */
+export function isHomeProjectPath(raw: string): boolean {
+  const p = trimPath(raw);
+  if (p === "") return false;
+  const homeRelative = /^(?:~|\$HOME|\$\{HOME\})\/(.+)$/.exec(p);
+  if (homeRelative !== null) return (homeRelative[1] ?? "").split("/").length >= 2;
+  if (!p.startsWith("/")) return false;
+  const parts = p.split("/").filter((c) => c !== "");
+  const first = parts[0];
+  return first !== undefined && HOME_ROOTS.has(first) && parts.length >= 4;
+}
+
 /**
  * Files whose contents decide what runs later or who may log in. A write aimed
  * at one of these is persistence, not output. The delivery form can be
