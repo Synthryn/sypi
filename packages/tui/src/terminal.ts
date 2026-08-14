@@ -47,6 +47,14 @@ function isKeyboardProtocolNegotiationSequencePrefix(sequence: string): boolean 
   return sequence === "\x1b[" || KITTY_PROTOCOL_PREFIX_PATTERN.test(sequence);
 }
 
+function terminalDimension(value: unknown): number | undefined {
+  const dimension =
+    typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isFinite(dimension) && Number.isInteger(dimension) && dimension > 0
+    ? dimension
+    : undefined;
+}
+
 export function isAppleTerminalSession(): boolean {
   return process.platform === "darwin" && process.env.TERM_PROGRAM === "Apple_Terminal";
 }
@@ -498,11 +506,13 @@ export class ProcessTerminal implements Terminal {
   }
 
   get columns(): number {
-    return process.stdout.columns || Number(process.env.COLUMNS) || 80;
+    return (
+      terminalDimension(process.stdout.columns) ?? terminalDimension(process.env.COLUMNS) ?? 80
+    );
   }
 
   get rows(): number {
-    return process.stdout.rows || Number(process.env.LINES) || 24;
+    return terminalDimension(process.stdout.rows) ?? terminalDimension(process.env.LINES) ?? 24;
   }
 
   moveBy(lines: number): void {

@@ -260,6 +260,92 @@ void describe("ProcessTerminal dimensions", () => {
       }
     }
   });
+
+  void it("ignores invalid stdout dimensions before environment fallbacks", () => {
+    const previousColumnsDescriptor = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+    const previousRowsDescriptor = Object.getOwnPropertyDescriptor(process.stdout, "rows");
+    const previousColumns = process.env.COLUMNS;
+    const previousLines = process.env.LINES;
+
+    try {
+      Object.defineProperty(process.stdout, "columns", { value: -120, configurable: true });
+      Object.defineProperty(process.stdout, "rows", {
+        value: Number.POSITIVE_INFINITY,
+        configurable: true,
+      });
+      process.env.COLUMNS = "123";
+      process.env.LINES = "45";
+
+      const terminal = new ProcessTerminal();
+
+      assert.equal(terminal.columns, 123);
+      assert.equal(terminal.rows, 45);
+    } finally {
+      if (previousColumnsDescriptor) {
+        Object.defineProperty(process.stdout, "columns", previousColumnsDescriptor);
+      } else {
+        Reflect.deleteProperty(process.stdout, "columns");
+      }
+      if (previousRowsDescriptor) {
+        Object.defineProperty(process.stdout, "rows", previousRowsDescriptor);
+      } else {
+        Reflect.deleteProperty(process.stdout, "rows");
+      }
+      if (previousColumns === undefined) {
+        delete process.env.COLUMNS;
+      } else {
+        process.env.COLUMNS = previousColumns;
+      }
+      if (previousLines === undefined) {
+        delete process.env.LINES;
+      } else {
+        process.env.LINES = previousLines;
+      }
+    }
+  });
+
+  void it("uses defaults for invalid environment dimensions", () => {
+    const previousColumnsDescriptor = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+    const previousRowsDescriptor = Object.getOwnPropertyDescriptor(process.stdout, "rows");
+    const previousColumns = process.env.COLUMNS;
+    const previousLines = process.env.LINES;
+
+    try {
+      Object.defineProperty(process.stdout, "columns", { value: undefined, configurable: true });
+      Object.defineProperty(process.stdout, "rows", { value: undefined, configurable: true });
+      const invalidDimensions = ["", "0", "-1", "1.5", "Infinity", "NaN"];
+      const terminal = new ProcessTerminal();
+
+      for (const invalidDimension of invalidDimensions) {
+        process.env.COLUMNS = invalidDimension;
+        process.env.LINES = invalidDimension;
+
+        assert.equal(terminal.columns, 80);
+        assert.equal(terminal.rows, 24);
+      }
+    } finally {
+      if (previousColumnsDescriptor) {
+        Object.defineProperty(process.stdout, "columns", previousColumnsDescriptor);
+      } else {
+        Reflect.deleteProperty(process.stdout, "columns");
+      }
+      if (previousRowsDescriptor) {
+        Object.defineProperty(process.stdout, "rows", previousRowsDescriptor);
+      } else {
+        Reflect.deleteProperty(process.stdout, "rows");
+      }
+      if (previousColumns === undefined) {
+        delete process.env.COLUMNS;
+      } else {
+        process.env.COLUMNS = previousColumns;
+      }
+      if (previousLines === undefined) {
+        delete process.env.LINES;
+      } else {
+        process.env.LINES = previousLines;
+      }
+    }
+  });
 });
 
 /**
