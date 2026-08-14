@@ -1493,7 +1493,7 @@ export class TUI extends Container {
     } else {
       this.clearPointerDragCapture();
     }
-    if (!preserveDragCapture) this.clearPointerClickCapture();
+    this.clearPointerClickCapture();
     this.pointerHoverTarget = undefined;
     this.pointerRegionsWidth = 0;
     this.pointerRegionsHeight = 0;

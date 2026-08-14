@@ -337,6 +337,23 @@ void describe("TUI rendered pointer regions", () => {
     tui.stop();
   });
 
+  void it("cancels a pending click when resize replaces its frame geometry", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const action = new PassiveClickAction();
+    tui.addChild(action);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.resize(21, 8);
+    await settleFrame();
+    terminal.sendInput("\x1b[<0;1;1m");
+
+    assert.deepStrictEqual(action.intents, []);
+    tui.stop();
+  });
+
   void it("keeps the mouse released for native selection while the editor holds keyboard focus", async () => {
     const terminal = new RecordingTerminal();
     const tui = new TUI(terminal);
