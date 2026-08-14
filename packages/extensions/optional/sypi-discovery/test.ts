@@ -499,6 +499,8 @@ describe("sypi-discovery /discovery toggles", () => {
 
     await h.runCommand("discovery", "deny");
     expect(h.scopedSettings.get("discovery")?.allowUntrusted).toBe(false);
+    expect(getExternalSkillRoots()).toEqual([]);
+    expect(getExternalMcpServers()).toEqual([]);
     expect(h.notifications.at(-1)?.message).toContain("inactive — project not trusted");
   });
 

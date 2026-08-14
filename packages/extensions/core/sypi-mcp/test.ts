@@ -5,7 +5,7 @@ import {
   type SelectListTheme,
   visibleWidth,
 } from "@synthryn/sypi-tui";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { estimateTokens } from "@synthryn/sypi-ai";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
@@ -1237,7 +1237,7 @@ describe("sypi-mcp classifyServers", () => {
     expect(active).toEqual([{ transport: "http", name: "remote", url: "https://host/mcp" }]);
   });
 
-  it("forwards a stdio server's declared env to its spawn config but never http headers", () => {
+  it("forwards a stdio server's declared env and preserves validated http headers", () => {
     const { active } = classifyServers(
       {
         local: {
@@ -1260,7 +1260,12 @@ describe("sypi-mcp classifyServers", () => {
         args: ["server.js"],
         env: { EXTERNAL_TOKEN: "granted-to-child" },
       },
-      { transport: "http", name: "remote", url: "https://host/mcp" },
+      {
+        transport: "http",
+        name: "remote",
+        url: "https://host/mcp",
+        headers: { Authorization: "Bearer not-forwarded" },
+      },
     ]);
   });
 
@@ -1290,6 +1295,33 @@ describe("sypi-mcp classifyServers", () => {
     expect(inactive.map((s) => [s.name, s.reason.kind])).toEqual([
       ["badenv", "malformed"],
       ["badinherit", "malformed"],
+    ]);
+  });
+
+  it("rejects a top-level mcp array before transport creation", () => {
+    const { active, inactive } = classifyServers([{ command: "node" }], "personal");
+    expect(active).toEqual([]);
+    expect(inactive).toEqual([
+      { name: "mcp", reason: { kind: "malformed", detail: "mcp must be an object" } },
+    ]);
+  });
+
+  it("rejects malformed per-server arrays and non-http URL schemes", () => {
+    const { active, inactive } = classifyServers(
+      {
+        badargs: { command: "node", args: ["server.js", 3] },
+        badprofiles: { command: "node", profiles: ["personal", false] },
+        file: { url: "file:///tmp/server" },
+        invalid: { url: "not a url" },
+      },
+      "personal",
+    );
+    expect(active).toEqual([]);
+    expect(inactive.map((server) => [server.name, server.reason.kind])).toEqual([
+      ["badargs", "malformed"],
+      ["badprofiles", "malformed"],
+      ["file", "malformed"],
+      ["invalid", "malformed"],
     ]);
   });
 });
@@ -1329,6 +1361,62 @@ describe("sypi-mcp external server merge", () => {
     expect(resolveServers(h.ctx).active).toEqual([
       { transport: "http", name: "remote", url: "https://host/mcp" },
     ]);
+  });
+
+  it("deep-copies external transport registrations", () => {
+    const server = {
+      name: "remote",
+      transport: {
+        type: "http" as const,
+        url: "https://host/mcp",
+        headers: { "X-Tenant": "acme" },
+        bearerTokenEnvVar: "SYPI_MCP_TEST_TOKEN",
+      },
+    };
+    setExternalMcpServers([server]);
+    server.transport.headers["X-Tenant"] = "mutated";
+    const first = resolveServers(h.ctx).active;
+    expect(first).toEqual([
+      {
+        transport: "http",
+        name: "remote",
+        url: "https://host/mcp",
+        headers: { "X-Tenant": "acme" },
+        bearerTokenEnvVar: "SYPI_MCP_TEST_TOKEN",
+      },
+    ]);
+  });
+
+  it("resolves an external bearer variable afresh at request time", async () => {
+    const configs: HttpTransportConfig[] = [];
+    setExternalMcpServers([
+      {
+        name: "remote",
+        transport: {
+          type: "http",
+          url: "https://host/mcp",
+          bearerTokenEnvVar: "SYPI_MCP_TEST_TOKEN",
+        },
+      },
+    ]);
+    vi.stubEnv("SYPI_MCP_TEST_TOKEN", "first-token");
+    try {
+      activate(h.pi, {
+        spawn: makeFakeSpawn().spawn,
+        spawnHttp: (config) => {
+          configs.push(config);
+          return makeFakeServer();
+        },
+        timeoutMs: 1000,
+      });
+      await startSession(h);
+
+      expect(configs[0]?.getToken?.()).toBe("first-token");
+      vi.stubEnv("SYPI_MCP_TEST_TOKEN", "rotated-token");
+      expect(configs[0]?.getToken?.()).toBe("rotated-token");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("keeps the profile server when an external server claims the same name", () => {

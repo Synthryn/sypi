@@ -31,6 +31,15 @@ export interface ExternalMcpServer {
 let externalSkillRoots: string[] = [];
 let externalMcpServers: ExternalMcpServer[] = [];
 
+function copyTransport(transport: McpTransport): McpTransport {
+  return {
+    ...transport,
+    ...(transport.args === undefined ? {} : { args: [...transport.args] }),
+    ...(transport.env === undefined ? {} : { env: { ...transport.env } }),
+    ...(transport.headers === undefined ? {} : { headers: { ...transport.headers } }),
+  };
+}
+
 /** Overwrite the external skill roots (empty clears). */
 export function setExternalSkillRoots(roots: string[]): void {
   externalSkillRoots = [...roots];
@@ -43,12 +52,18 @@ export function getExternalSkillRoots(): string[] {
 
 /** Overwrite the external MCP servers (empty clears). */
 export function setExternalMcpServers(servers: ExternalMcpServer[]): void {
-  externalMcpServers = servers.map((server) => ({ ...server, transport: { ...server.transport } }));
+  externalMcpServers = servers.map((server) => ({
+    ...server,
+    transport: copyTransport(server.transport),
+  }));
 }
 
 /** Snapshot copy; mutating the result never touches the registry. */
 export function getExternalMcpServers(): ExternalMcpServer[] {
-  return externalMcpServers.map((server) => ({ ...server, transport: { ...server.transport } }));
+  return externalMcpServers.map((server) => ({
+    ...server,
+    transport: copyTransport(server.transport),
+  }));
 }
 
 /** Test hook: drop every registered external resource. */

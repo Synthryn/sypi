@@ -283,7 +283,9 @@ describe("discovery scanning", () => {
     expect(remote?.transport.type).toBe("http");
     expect(remote?.transport.url).toBe("https://example.com/mcp");
     expect(remote?.transport.command).toBe("npx");
-    expect(remote?.transport.headers).toEqual({ "X-Token": "abc", Authorization: "Bearer tok" });
+    expect(remote?.transport.headers).toEqual({ "X-Token": "abc" });
+    expect(remote?.transport.bearerTokenEnvVar).toBe("GITHUB_TOKEN");
+    expect(JSON.stringify(remote)).not.toContain("tok");
     expect(remote?.transport.env).toEqual({ CWD: home });
     expect(remote?.transport.cwd).toBe("/tmp");
     expect(remote?.enabled).toBe(true);
@@ -502,6 +504,28 @@ describe("discovery scanning", () => {
     const scanResult = scan(project, home);
     expect(scanResult.mcp).toHaveLength(0);
     expect(scanResult.issues[0]?.code).toBe("unparsable-entry");
+  });
+
+  it("rejects malformed command arrays and unsupported MCP URL schemes", () => {
+    const root = tempDir();
+    const home = join(root, "home");
+    const project = join(root, "project");
+    write(
+      join(project, "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          badargs: { command: "node", args: ["server.js", 1] },
+          badurl: { url: "file:///tmp/server" },
+        },
+      }),
+    );
+
+    const scanResult = scan(project, home);
+    expect(scanResult.mcp).toEqual([]);
+    expect(scanResult.issues.map((issue) => issue.code)).toEqual([
+      "unparsable-entry",
+      "unparsable-entry",
+    ]);
   });
 
   it("preserves enabled:false on discovered mcp entries", () => {

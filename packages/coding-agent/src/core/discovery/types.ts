@@ -50,6 +50,8 @@ export interface McpTransport {
   cwd?: string;
   url?: string;
   headers?: Record<string, string>;
+  /** Environment variable containing a bearer token, resolved only on request. */
+  bearerTokenEnvVar?: string;
 }
 
 export interface McpCapability extends CapabilityBase {

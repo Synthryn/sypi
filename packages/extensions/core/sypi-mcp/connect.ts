@@ -73,7 +73,11 @@ function mergeExternalServers(
         env: transport.env,
       };
     } else if (transport.type === "http") {
-      externalBlock[server.name] = { url: transport.url };
+      externalBlock[server.name] = {
+        url: transport.url,
+        headers: transport.headers,
+        bearerTokenEnvVar: transport.bearerTokenEnvVar,
+      };
     } else {
       externalBlock[server.name] = {};
     }
@@ -101,7 +105,13 @@ export function resolveServers(ctx: ExtensionContext): {
 /** Open the transport a classified-active server needs (stdio spawn or http POST). */
 function openTransport(deps: McpDeps, server: ServerConfig): McpTransport {
   if (server.transport === "stdio") return deps.spawn(stdioSpawnConfig(server));
-  return (deps.spawnHttp ?? createHttpTransport)({ url: server.url });
+  return (deps.spawnHttp ?? createHttpTransport)({
+    url: server.url,
+    ...(server.headers === undefined ? {} : { headers: server.headers }),
+    ...(server.bearerTokenEnvVar === undefined
+      ? {}
+      : { getToken: () => process.env[server.bearerTokenEnvVar] }),
+  });
 }
 
 /**

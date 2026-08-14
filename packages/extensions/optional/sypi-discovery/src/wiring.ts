@@ -282,6 +282,9 @@ export function applyDiscovery(
     skillRoots: 0,
     mcpServers: 0,
   };
+  // These feeds are process-global while discovery is session/project scoped.
+  // Retire the prior run before any disabled or trust-gated return.
+  clearFeeds();
   if (!settings.enabled) return empty;
 
   const scan = scanExternalCapabilities({ cwd: ctx.cwd, homeDir: options.homeDir });
