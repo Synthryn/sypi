@@ -448,9 +448,9 @@ export { SUBAGENT_MONITOR_HINT } from "../core/subagent-monitor.ts";
 /** The monitor's read-pane hint. */
 export { SUBAGENT_MONITOR_READ_HINT } from "../core/subagent-monitor.ts";
 /** One record's accumulated output text. */
-export { subagentMonitorOutput } from "../core/subagent-monitor.ts";
+export { subagentMonitorOutput } from "../core/subagent-monitor-view.ts";
 /** Render one monitor record's detail pane. */
-export { renderSubagentMonitorDetail } from "../core/subagent-monitor.ts";
+export { renderSubagentMonitorDetail } from "../core/subagent-monitor-view.ts";
 /** Monitor types. */
 export type {
   SubagentMonitorComponent,

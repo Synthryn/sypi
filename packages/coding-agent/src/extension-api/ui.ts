@@ -234,12 +234,8 @@ export type {
 /** Focusable settings surface with grouped search and submenu routing. */
 export { SettingsPanel } from "../core/tui/settings-panel.ts";
 /** Settings-panel values, themes, and configuration contracts. */
-export type {
-  SettingItem,
-  SettingsListTheme,
-  SettingsPanelOptions,
-  SettingsPanelTheme,
-} from "../core/tui/settings-panel.ts";
+export type { SettingsPanelOptions, SettingsPanelTheme } from "../core/tui/settings-panel.ts";
+export type { SettingItem, SettingsListTheme } from "@synthryn/sypi-tui";
 /** Ordered focus trap that routes keyboard and pointer focus to one child. */
 export { FocusScope } from "../core/tui/focus-scope.ts";
 /** Focus scope rendering and lifecycle contracts. */
