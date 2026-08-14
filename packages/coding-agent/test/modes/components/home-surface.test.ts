@@ -1,11 +1,14 @@
 import {
+  type Component,
   type PointerIntent,
   type RenderContext,
   type RenderedRegion,
   setKeybindings,
+  TUI,
   visibleWidth,
 } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
+import { VirtualTerminal } from "../../../../tui/test/virtual-terminal.ts";
 import { KeybindingsManager } from "../../../src/core/keybindings.ts";
 import { HomeSurfaceComponent } from "../../../src/modes/interactive/components/home-surface.ts";
 import {
@@ -136,6 +139,60 @@ describe("home surface", () => {
     const activate: PointerIntent = { kind: "activate", column: 0, row: 0 };
     for (const region of regions) region.handlePointer(activate);
     expect(actions).toEqual(["commands", "settings", "sessions"]);
+  });
+
+  it("keeps star invite actions visible and release-clickable at twenty columns", async () => {
+    const actions: string[] = [];
+    const home = new HomeSurfaceComponent(
+      {
+        version: "0.2.0",
+        profile: "personal",
+        model: "choose model",
+        skillCount: 3,
+        hint: SESSION_HINTS[0],
+        starNotice: {
+          text: "star sypi on github · https://github.com/synthryn/sypi · s open · d dismiss",
+          url: "https://github.com/synthryn/sypi",
+        },
+      },
+      (action) => actions.push(action),
+    );
+    const terminal = new VirtualTerminal(20, 12);
+    const tui = new TUI(terminal);
+    const pointerOwner: Component = {
+      inputLayer: {
+        pointerPolicy: "full",
+        handleInput: () => undefined,
+      },
+      invalidate: () => undefined,
+      render: () => [],
+    };
+    tui.addChild(home);
+    tui.addChild(pointerOwner);
+    tui.setFocus(pointerOwner);
+    tui.start();
+    await tui.waitForRenderForTest();
+
+    try {
+      await terminal.flush();
+      const viewport = terminal.getViewport();
+      const starRow = viewport.findIndex((line) => line.includes("star: open · dismiss"));
+      if (starRow < 0) throw new Error("compact star actions were not rendered");
+      const starLine = viewport[starRow] ?? "";
+      const openColumn = starLine.indexOf("open");
+      const dismissColumn = starLine.indexOf("dismiss");
+      if (openColumn < 0 || dismissColumn < 0)
+        throw new Error("star action labels were not rendered");
+
+      terminal.sendInput(`\x1b[<0;${openColumn + 1};${starRow + 1}M`);
+      terminal.sendInput(`\x1b[<0;${openColumn + 1};${starRow + 1}m`);
+      terminal.sendInput(`\x1b[<0;${dismissColumn + 1};${starRow + 1}M`);
+      terminal.sendInput(`\x1b[<0;${dismissColumn + 1};${starRow + 1}m`);
+
+      expect(actions).toEqual(["openStar", "dismissStar"]);
+    } finally {
+      tui.stop();
+    }
   });
 });
 
