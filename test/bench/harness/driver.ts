@@ -132,7 +132,7 @@ function delay(ms: number): Promise<void> {
 export class TerminalSession {
   private readonly term: Xterm;
   private readonly proc: IPty;
-  private readonly rows: number;
+  private rows: number;
   private log = "";
   private exitCode: number | undefined;
   private readonly exitPromise: Promise<number>;
@@ -229,6 +229,7 @@ export class TerminalSession {
   resize(cols: number, rows: number): void {
     this.proc.resize(cols, rows);
     this.term.resize(cols, rows);
+    this.rows = rows;
   }
 
   /** Drain the emulator's async write buffer so a grid read is settled. */

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { visibleWidth } from "@synthryn/sypi-tui";
+import type { MotionLevel } from "../../src/core/tui/motion.ts";
 import { expect } from "vitest";
 import { TerminalSession } from "../../../../test/bench/harness/driver.ts";
 import {
@@ -50,6 +51,11 @@ export interface RuntimeArtifact {
   readonly command: string;
   readonly args: readonly string[];
   readonly cleanup: () => void;
+}
+
+export interface RuntimeOptions {
+  readonly motion: MotionLevel;
+  readonly noColor: boolean;
 }
 
 interface LaunchedRuntime {
@@ -145,7 +151,7 @@ function hostBinaryArtifact(): RuntimeArtifact | undefined {
   };
 }
 
-function settings(state: WorkspaceState): Record<string, unknown> {
+function settings(state: WorkspaceState, motion: MotionLevel): Record<string, unknown> {
   const completed = {
     completedAt: 0,
     sceneRevision: state === "complete" ? 1 : 99,
@@ -163,12 +169,16 @@ function settings(state: WorkspaceState): Record<string, unknown> {
     updateCheck: true,
     showStarInvite: true,
     theme: "dark",
-    ui: { motion: "none" },
+    ui: { motion },
     firstRun: completed,
   };
 }
 
-function createWorkspace(state: WorkspaceState, model: MockModel): AgentEnv {
+function createWorkspace(
+  state: WorkspaceState,
+  model: MockModel,
+  motion: MotionLevel = "none",
+): AgentEnv {
   const workspace = seedAgentDir({
     extensions: [],
     models: mockModels(model.url),
@@ -176,7 +186,7 @@ function createWorkspace(state: WorkspaceState, model: MockModel): AgentEnv {
   });
   writeFileSync(
     join(workspace.agentDir, "settings.json"),
-    `${JSON.stringify(settings(state), null, 2)}\n`,
+    `${JSON.stringify(settings(state, motion), null, 2)}\n`,
     "utf8",
   );
   return workspace;
@@ -187,8 +197,9 @@ async function launch(
   viewport: { readonly columns: number; readonly rows: number },
   state: WorkspaceState,
   model: MockModel,
+  options: RuntimeOptions,
 ): Promise<LaunchedRuntime> {
-  const workspace = createWorkspace(state, model);
+  const workspace = createWorkspace(state, model, options.motion);
   try {
     const terminal = await TerminalSession.start({
       command: artifact.command,
@@ -200,9 +211,10 @@ async function launch(
         PATH: process.env.PATH ?? "",
         HOME: workspace.agentDir,
         SYPI_CODING_AGENT_DIR: workspace.agentDir,
-        SYPI_MOTION: "none",
+        SYPI_MOTION: options.motion,
         SYPI_OFFLINE: "1",
         TERM: "xterm-256color",
+        ...(options.noColor ? { NO_COLOR: "1" } : {}),
       },
       cols: viewport.columns,
       rows: viewport.rows,
@@ -228,8 +240,9 @@ export async function withRuntime(
   state: WorkspaceState,
   model: MockModel,
   run: (terminal: TerminalSession) => Promise<void>,
+  options: RuntimeOptions = { motion: "none", noColor: false },
 ): Promise<void> {
-  const runtime = await launch(artifact, viewport, state, model);
+  const runtime = await launch(artifact, viewport, state, model, options);
   try {
     await run(runtime.terminal);
   } finally {
@@ -511,6 +524,25 @@ export async function clickUntil(
       // re-locate against the settled layout and try again.
     }
   }
+}
+
+/** Click a settled pointer target exactly once; parity tests use this to prove hit testing. */
+export async function clickOnce(
+  terminal: TerminalSession,
+  locate: () =>
+    | { readonly column: number; readonly row: number }
+    | Promise<{ readonly column: number; readonly row: number }>,
+  expected: string,
+  label: string,
+  timeoutMs = 25_000,
+): Promise<void> {
+  const cell = await locate();
+  click(terminal, cell);
+  await terminal.waitFor((screen) => screen.toLowerCase().includes(expected), {
+    timeoutMs,
+    intervalMs: 50,
+    message: label,
+  });
 }
 
 export interface ArtifactFixture {

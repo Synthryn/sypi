@@ -54,6 +54,19 @@ import {
 } from "./virtualized-lines.ts";
 
 const KITTY_SEQUENCE_PREFIX = "\x1b_G";
+const DEBUG_LOG_MAX_BYTES = 512 * 1024;
+
+function cappedLogContent(content: string): string {
+  const bytes = Buffer.from(content, "utf8");
+  if (bytes.byteLength <= DEBUG_LOG_MAX_BYTES) return content;
+  return bytes.subarray(bytes.byteLength - DEBUG_LOG_MAX_BYTES).toString("utf8");
+}
+
+function writeCappedLog(filePath: string, content: string, append: boolean): void {
+  const previous = append && fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, cappedLogContent(`${previous}${content}`), "utf8");
+}
 
 // Regex literals built at runtime: control-character escapes like \x1b in a
 // regex literal trip eslint's no-control-regex, so the ESC byte comes from a
@@ -854,6 +867,7 @@ export class TUI extends Container {
   private terminalColorSchemeListeners = new Set<(scheme: TerminalColorScheme) => void>();
   private terminalColorSchemeNotificationsEnabled = false;
   private readonly logDirectory: string;
+  private debugLogFailureReported = false;
 
   // Overlay stack for modal components rendered on top of base content
   private focusOrderCounter = 0;
@@ -872,6 +886,13 @@ export class TUI extends Container {
     if (showHardwareCursor !== undefined) {
       this.showHardwareCursor = showHardwareCursor;
     }
+  }
+
+  private reportDebugLogFailure(error: unknown): void {
+    if (this.debugLogFailureReported) return;
+    this.debugLogFailureReported = true;
+    const detail = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`sypi tui: debug log unavailable: ${detail}\n`);
   }
 
   override addChild(component: Component): void {
@@ -3639,8 +3660,11 @@ export class TUI extends Container {
       if (!debugRedraw) return;
       const logPath = path.join(this.logDirectory, "sypi-debug.log");
       const msg = `[${new Date().toISOString()}] fullRender: ${reason} (prev=${this.previousLines.length}, new=${newLines.length}, height=${height})\n`;
-      fs.mkdirSync(path.dirname(logPath), { recursive: true });
-      fs.appendFileSync(logPath, msg);
+      try {
+        writeCappedLog(logPath, msg, true);
+      } catch (error) {
+        this.reportDebugLogFailure(error);
+      }
     };
 
     // First render - just output everything without clearing (assumes clean screen)
@@ -3843,7 +3867,6 @@ export class TUI extends Container {
 
       buffer += "\x1b[2K"; // Clear current line
       if (!isImage && visibleWidth(line) > width) {
-        // Log all lines to crash file for debugging
         const crashLogPath = path.join(this.logDirectory, "sypi-crash.log");
         const crashData = [
           `Crash at ${new Date().toISOString()}`,
@@ -3854,8 +3877,14 @@ export class TUI extends Container {
           ...newLines.map((l, idx) => `[${idx}] (w=${visibleWidth(l)}) ${l}`),
           "",
         ].join("\n");
-        fs.mkdirSync(path.dirname(crashLogPath), { recursive: true });
-        fs.writeFileSync(crashLogPath, crashData);
+        let crashLogStatus: string;
+        try {
+          writeCappedLog(crashLogPath, crashData, false);
+          crashLogStatus = `debug log written to: ${crashLogPath}`;
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          crashLogStatus = `debug log unavailable: ${detail}`;
+        }
 
         // Clean up terminal state before throwing
         this.stop();
@@ -3866,7 +3895,7 @@ export class TUI extends Container {
           "this is likely caused by a custom TUI component not truncating its output.",
           "use visibleWidth() to measure and truncateToWidth() to truncate lines.",
           "",
-          `debug log written to: ${crashLogPath}`,
+          crashLogStatus,
         ].join("\n");
         throw new Error(errorMsg);
       }
@@ -3893,12 +3922,7 @@ export class TUI extends Container {
     buffer += "\x1b[?2026l"; // End synchronized output
 
     if (process.env.SYPI_TUI_DEBUG === "1") {
-      const debugDir = "/tmp/tui";
-      fs.mkdirSync(debugDir, { recursive: true });
-      const debugPath = path.join(
-        debugDir,
-        `render-${Date.now()}-${Math.random().toString(36).slice(2)}.log`,
-      );
+      const debugPath = path.join(this.logDirectory, "sypi-tui-debug.log");
       const debugData = [
         `firstChanged: ${firstChanged}`,
         `viewportTop: ${viewportTop}`,
@@ -3921,7 +3945,11 @@ export class TUI extends Container {
         "=== buffer ===",
         JSON.stringify(buffer),
       ].join("\n");
-      fs.writeFileSync(debugPath, debugData);
+      try {
+        writeCappedLog(debugPath, debugData, false);
+      } catch (error) {
+        this.reportDebugLogFailure(error);
+      }
     }
 
     // Write entire buffer at once
