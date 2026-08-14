@@ -131,6 +131,11 @@ export class StartupDiagnosticsInboxComponent implements Component {
       );
       return;
     }
+    if (intent.kind === "hover") {
+      if (!this.expanded || index === undefined) return;
+      this.selectedIndex = Math.min(this.diagnostics.length - 1, Math.max(0, index));
+      return;
+    }
     if (intent.kind !== "activate") return;
     if (!this.expanded) {
       this.expanded = true;
@@ -218,6 +223,15 @@ export class StartupDiagnosticsInboxComponent implements Component {
         width: columns,
         height: Math.max(1, span.height),
         clickOnly: true,
+        activateOnRelease: true,
+        handlePointer: (intent) => this.handlePointer(span.index, intent),
+      });
+      context?.publish({
+        id: `startup-diagnostic-${span.index}-hover`,
+        column: 0,
+        row: span.row,
+        width: columns,
+        height: Math.max(1, span.height),
         handlePointer: (intent) => this.handlePointer(span.index, intent),
       });
     }

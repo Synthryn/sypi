@@ -188,6 +188,10 @@ describe("startup diagnostics inbox", () => {
     regions.length = 0;
     expect(plain(inbox.render(80, context))).toContain("> one local roster entry is unavailable");
     regions
+      .find((region) => region.id === "startup-diagnostic-0-hover")
+      ?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    expect(plain(inbox.render(80))).toContain("> model catalog needs attention");
+    regions
       .find((region) => region.id === "startup-diagnostic-1")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(opened).toEqual(["doctor"]);
