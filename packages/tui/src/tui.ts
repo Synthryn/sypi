@@ -61,25 +61,84 @@ const KITTY_SEQUENCE_PREFIX = "\x1b_G";
 const ESC = "\u{1b}";
 const CELL_SIZE_RESPONSE_PATTERN = new RegExp(`^${ESC}\\[6;(\\d+);(\\d+)t$`);
 
+function resetSgrBackground(ansiCode: string): string {
+  if (!ansiCode.startsWith(`${ESC}[`) || !ansiCode.endsWith("m")) return ansiCode;
+  const parameters = ansiCode.slice(2, -1);
+  if (!/^[\d:;]*$/u.test(parameters)) return ansiCode;
+
+  const parts = parameters.split(";");
+  const rewritten: string[] = [];
+  let changed = false;
+  for (let index = 0; index < parts.length;) {
+    const part = parts[index] ?? "";
+    const code = Number.parseInt(part, 10);
+    if (part.startsWith("48:")) {
+      rewritten.push("49");
+      changed = true;
+      index += 1;
+      continue;
+    }
+    if (code === 48) {
+      rewritten.push("49");
+      changed = true;
+      if (parts[index + 1] === "5" && parts[index + 2] !== undefined) {
+        index += 3;
+      } else if (parts[index + 1] === "2" && parts[index + 4] !== undefined) {
+        index += 5;
+      } else {
+        index += 1;
+      }
+      continue;
+    }
+    if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) {
+      rewritten.push("49");
+      changed = true;
+      index += 1;
+      continue;
+    }
+    rewritten.push(part);
+    index += 1;
+  }
+  return changed ? `${ESC}[${rewritten.join(";")}m` : ansiCode;
+}
+
+function resetLineBackground(line: string): string {
+  // Row-specific surfaces become horizontal bands beside a spliced modal unless
+  // its backdrop returns them to the terminal-owned background first.
+  let result = "";
+  for (let index = 0; index < line.length;) {
+    const ansi = extractAnsiCode(line, index);
+    if (ansi !== null) {
+      result += resetSgrBackground(ansi.code);
+      index += ansi.length;
+      continue;
+    }
+    result += line[index] ?? "";
+    index += 1;
+  }
+  return result;
+}
+
 function dimLine(line: string): string {
   if (line.length === 0) return line;
+  const backdrop = resetLineBackground(line);
   const dim = `${ESC}[2m`;
   const reset = `${ESC}[0m`;
   const normalIntensity = `${ESC}[22m`;
   let lastContentEnd = 0;
-  for (let index = 0; index < line.length;) {
-    const ansi = extractAnsiCode(line, index);
+  for (let index = 0; index < backdrop.length;) {
+    const ansi = extractAnsiCode(backdrop, index);
     if (ansi !== null) {
       index += ansi.length;
       continue;
     }
-    const character = line[index];
+    const character = backdrop[index];
     index += character?.length ?? 1;
     if (character !== " " && character !== "\t") lastContentEnd = index;
   }
-  if (lastContentEnd === 0) return line;
-  const content = line.slice(0, lastContentEnd).replaceAll(reset, `${reset}${dim}`);
-  return `${dim}${content}${normalIntensity}${line.slice(lastContentEnd)}`;
+  if (lastContentEnd === 0) return backdrop;
+  const content = backdrop.slice(0, lastContentEnd).replaceAll(reset, `${reset}${dim}`);
+  return `${dim}${content}${normalIntensity}${backdrop.slice(lastContentEnd)}`;
 }
 
 interface KittyImageHeader {
