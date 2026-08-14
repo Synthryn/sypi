@@ -257,6 +257,28 @@ describe("OAuthSelectorComponent", () => {
     },
   );
 
+  it("ignores a stale authentication-method click after options change", () => {
+    const options = [
+      { id: "browser", label: "Browser login" },
+      { id: "device_code", label: "Device code login" },
+    ];
+    const selected: string[] = [];
+    const component = new AuthMethodSelectorComponent(
+      "select login method",
+      options,
+      (id) => selected.push(id),
+      () => {},
+    );
+    const regions: RenderedRegion[] = [];
+    component.render(80, pointerContext(regions));
+    const stale = regions.find((region) => region.id === "auth-method:device_code");
+    options.splice(0, 2, { id: "browser", label: "Browser login" });
+
+    stale?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    expect(selected).toEqual([]);
+  });
+
   it("cancels a provider-owned login method modal with escape", async () => {
     const { flow, mountEditorSurface, overlay, restoreEditor, showError } = loginFlowHarness(
       async (interaction) => {

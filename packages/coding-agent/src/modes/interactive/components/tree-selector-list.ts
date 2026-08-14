@@ -359,7 +359,7 @@ export class TreeList implements Component {
         width: Math.max(1, width),
         height: 1,
         activateOnRelease: true,
-        handlePointer: (intent) => this.handleNodePointer(index, intent),
+        handlePointer: (intent) => this.handleNodePointer(entry.id, intent),
       });
     }
     return lines;
@@ -373,7 +373,7 @@ export class TreeList implements Component {
       : Math.max(0, Math.min(this.filteredNodes.length - 1, next));
   }
 
-  private handleNodePointer(index: number, intent: PointerIntent): void {
+  private handleNodePointer(entryId: string, intent: PointerIntent): void {
     if (intent.kind === "dismiss") {
       if (this.searchQuery !== "") {
         this.searchQuery = "";
@@ -388,7 +388,8 @@ export class TreeList implements Component {
       this.moveSelection(intent.delta, false);
       return;
     }
-    if (this.filteredNodes[index] === undefined) return;
+    const index = this.filteredNodes.findIndex((node) => node.node.entry.id === entryId);
+    if (index === -1) return;
     this.selectedIndex = index;
     if (intent.kind !== "activate") return;
     const selected = this.filteredNodes[index];

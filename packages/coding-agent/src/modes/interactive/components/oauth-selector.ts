@@ -76,6 +76,10 @@ export interface AuthMethodSelectorOption {
   readonly description?: string;
 }
 
+function providerKey(provider: AuthSelectorProvider): string {
+  return `${provider.id}:${provider.authType}`;
+}
+
 const AUTH_METHOD_COMPACT_WIDTH = 40;
 
 export class AuthMethodSelectorComponent implements Component {
@@ -177,7 +181,7 @@ export class AuthMethodSelectorComponent implements Component {
         width: Math.max(1, width),
         height: 1,
         activateOnRelease: true,
-        handlePointer: (intent) => this.handleOptionPointer(index, intent),
+        handlePointer: (intent) => this.handleOptionPointer(option.id, intent),
       });
     }
     if (showPosition && lines.length < rows) {
@@ -230,7 +234,7 @@ export class AuthMethodSelectorComponent implements Component {
     });
   }
 
-  private handleOptionPointer(index: number, intent: PointerIntent): void {
+  private handleOptionPointer(optionId: string, intent: PointerIntent): void {
     if (intent.kind === "dismiss") {
       this.onCancel();
       return;
@@ -240,6 +244,8 @@ export class AuthMethodSelectorComponent implements Component {
       return;
     }
     if (intent.kind === "drag") return;
+    const index = this.options.findIndex((option) => option.id === optionId);
+    if (index === -1) return;
     this.setSelectedIndex(index);
     if (intent.kind === "activate") {
       const selected = this.options[this.selectedIndex];
@@ -443,7 +449,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
         width: Math.max(1, width),
         height: 1,
         activateOnRelease: true,
-        handlePointer: (intent) => this.handleProviderPointer(index, intent),
+        handlePointer: (intent) => this.handleProviderPointer(providerKey(provider), intent),
       });
     }
     return lines;
@@ -518,7 +524,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
     };
   }
 
-  private handleProviderPointer(index: number, intent: PointerIntent): void {
+  private handleProviderPointer(providerId: string, intent: PointerIntent): void {
     if (intent.kind === "dismiss") {
       this.onCancelCallback();
       return;
@@ -532,6 +538,10 @@ export class OAuthSelectorComponent extends Container implements Focusable {
       this.updateList();
       return;
     }
+    const index = this.filteredProviders.findIndex(
+      (provider) => providerKey(provider) === providerId,
+    );
+    if (index === -1) return;
     this.selectedIndex = index;
     this.rebuildProviderPicker();
     this.updateList();

@@ -90,7 +90,7 @@ class UserMessageList implements Component {
         width: Math.max(1, width),
         height: 3,
         activateOnRelease: true,
-        handlePointer: (intent) => this.handleMessagePointer(i, intent),
+        handlePointer: (intent) => this.handleMessagePointer(message.id, intent),
       });
     }
 
@@ -140,7 +140,7 @@ class UserMessageList implements Component {
       : Math.max(0, Math.min(this.messages.length - 1, next));
   }
 
-  private handleMessagePointer(index: number, intent: PointerIntent): void {
+  private handleMessagePointer(messageId: string, intent: PointerIntent): void {
     if (intent.kind === "dismiss") {
       this.onCancel?.();
       return;
@@ -149,7 +149,8 @@ class UserMessageList implements Component {
       this.moveSelection(intent.delta, false);
       return;
     }
-    if (this.messages[index] === undefined) return;
+    const index = this.messages.findIndex((message) => message.id === messageId);
+    if (index === -1) return;
     this.selectedIndex = index;
     if (intent.kind !== "activate") return;
     const selected = this.messages[index];

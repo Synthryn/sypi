@@ -35,6 +35,10 @@ import {
   type ModelSelectionResult,
 } from "./model-selector-support.ts";
 
+function modelKey(item: Pick<ModelItem, "provider" | "id">): string {
+  return `${item.provider}/${item.id}`;
+}
+
 /**
  * Component that renders a model selector with search
  */
@@ -378,18 +382,20 @@ export class ModelSelectorComponent extends Container implements Focusable {
         width: Math.max(1, Math.floor(width)),
         height: 1,
         activateOnRelease: true,
-        handlePointer: (intent): void => this.handleNarrowPointer(index, intent),
+        handlePointer: (intent): void => this.handleNarrowPointer(modelKey(item), intent),
       });
     }
   }
 
-  private handleNarrowPointer(index: number, intent: PointerIntent): void {
+  private handleNarrowPointer(modelId: string, intent: PointerIntent): void {
     if (this.closed || intent.copyMode === true) return;
     if (intent.kind === "dismiss") {
       this.close();
       this.onCancelCallback();
       return;
     }
+    const index = this.filteredModels.findIndex((item) => modelKey(item) === modelId);
+    if (index === -1) return;
     if (intent.kind === "scroll") {
       this.selectedIndex = index;
       this.moveModel(intent.delta, false);

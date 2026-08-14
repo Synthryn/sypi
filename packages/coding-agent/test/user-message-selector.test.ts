@@ -59,4 +59,29 @@ describe("user message selector", () => {
     firstRegion?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(selected).toEqual(["first", "second", "first"]);
   });
+
+  it("ignores a message click after the backing list changes", () => {
+    const messages = [
+      { id: "first", text: "first message" },
+      { id: "second", text: "second message" },
+    ];
+    const selected: string[] = [];
+    const selector = new UserMessageSelectorComponent(
+      messages,
+      (id) => selected.push(id),
+      () => {},
+    );
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    selector.render(80, context);
+    const stale = regions.find((region) => region.id === "user-message:first");
+    messages.splice(0, 1);
+
+    stale?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    expect(selected).toEqual([]);
+  });
 });

@@ -366,7 +366,6 @@ class ResourceList implements Component, Focusable {
       } else {
         // Resource item (cursor only on items)
         const item = entry.item;
-        const index = startIndex + offset;
         const cursor = isSelected ? "> " : "  ";
         const dimmed = this.isDimmedItem(item);
         const nameText = isSelected && !dimmed ? theme.bold(item.displayName) : item.displayName;
@@ -385,7 +384,8 @@ class ResourceList implements Component, Focusable {
           width: Math.max(1, width),
           height: 1,
           activateOnRelease: true,
-          handlePointer: (intent) => this.handleResourcePointer(index, intent),
+          handlePointer: (intent) =>
+            this.handleResourcePointer(this.resourceKey(entry.item), intent),
         });
       }
     }
@@ -440,7 +440,11 @@ class ResourceList implements Component, Focusable {
     if (query !== before) this.filterItems(query);
   }
 
-  private handleResourcePointer(index: number, intent: PointerIntent): void {
+  private resourceKey(item: ResourceItem): string {
+    return `${item.resourceType}:${item.path}`;
+  }
+
+  private handleResourcePointer(resourceId: string, intent: PointerIntent): void {
     if (intent.kind === "dismiss") {
       this.onCancel?.();
       return;
@@ -449,6 +453,10 @@ class ResourceList implements Component, Focusable {
       this.movePickerBy(intent.delta > 0 ? 1 : -1);
       return;
     }
+    const index = this.filteredItems.findIndex(
+      (entry) => entry.type === "item" && this.resourceKey(entry.item) === resourceId,
+    );
+    if (index === -1) return;
     const entry = this.filteredItems[index];
     if (entry?.type !== "item") return;
     this.movePickerSelection(entry.item);
