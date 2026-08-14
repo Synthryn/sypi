@@ -37,6 +37,12 @@ import {
   isRiskyPath,
   isSensitiveWriteTarget,
 } from "./permission-command-guard-paths.ts";
+import {
+  flagChars,
+  gitSubcommand,
+  longFlags,
+  positionals,
+} from "./permission-command-guard-syntax.ts";
 import { commandGlobMatches } from "./permission-rules.ts";
 import { scanOpaqueSyntax, type OpaqueShellReason } from "./permission-command-tokenizer.ts";
 
@@ -66,60 +72,6 @@ const PIPE_SHELLS = new Set([...SHELLS, "python", "python2", "python3", "perl", 
 // ---------------------------------------------------------------------------
 // Destructive-intent patterns
 // ---------------------------------------------------------------------------
-
-/** Combined short-flag characters (`-rf` → r,f); stops at `--`. */
-function flagChars(args: readonly string[]): Set<string> {
-  const set = new Set<string>();
-  for (const a of args) {
-    if (a === "--") break;
-    if (/^-[A-Za-z0-9]+$/.test(a)) for (const c of a.slice(1)) set.add(c);
-  }
-  return set;
-}
-
-/** Long flags with any `=value` stripped; stops at `--`. */
-function longFlags(args: readonly string[]): Set<string> {
-  const set = new Set<string>();
-  for (const a of args) {
-    if (a === "--") break;
-    if (a.startsWith("--")) set.add(a.split("=")[0] ?? a);
-  }
-  return set;
-}
-
-/** Non-flag arguments (everything after a `--` separator counts). */
-function positionals(args: readonly string[]): string[] {
-  const out: string[] = [];
-  let sepSeen = false;
-  for (const a of args) {
-    if (!sepSeen && a === "--") {
-      sepSeen = true;
-      continue;
-    }
-    if (!sepSeen && a.startsWith("-") && a !== "-") continue;
-    out.push(a);
-  }
-  return out;
-}
-
-/** Git subcommand after global options like `-C <path>` / `-c k=v`. */
-function gitSubcommand(argv: readonly string[]): { sub: string | undefined; rest: string[] } {
-  let i = 1;
-  while (i < argv.length) {
-    const a = argv[i];
-    if (a === undefined) break;
-    if (a === "-C" || a === "-c") {
-      i += 2;
-      continue;
-    }
-    if (a.startsWith("-")) {
-      i += 1;
-      continue;
-    }
-    return { sub: a, rest: argv.slice(i + 1) };
-  }
-  return { sub: undefined, rest: [] };
-}
 
 /**
  * Strips git's global flags so a deny glob like `git push**` still matches a
