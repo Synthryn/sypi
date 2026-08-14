@@ -363,8 +363,16 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
 
   private compactHint(hint: string, columns: number): string {
     if (columns > 20) return hint;
+    if (hint.includes("setup options")) {
+      if (hint.includes("continue")) return "enter continue esc";
+      return "enter choose  esc back";
+    }
+    if (hint.includes("begin")) return "enter begin  esc";
+    if (hint.includes("continue")) return "enter continue  esc";
     if (hint.includes("submit")) return "enter submit  esc";
-    return "click · enter · esc";
+    if (hint.includes("/ search")) return "/ search  esc back";
+    if (hint.includes("choose")) return "enter choose  esc";
+    return "enter  esc";
   }
 
   private stepIndicator(columns: number): string {

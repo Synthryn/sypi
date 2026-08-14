@@ -23,6 +23,7 @@ export function renderProfileFocusPane(options: {
     activeCategory: options.activeCategory,
     hasProfileWorkspace: options.hasProfileWorkspace,
     submenuOpen: false,
+    contentOwnsFooter: options.width <= 20,
   });
   const renderBody = (width: number, bodyRows: number, context?: RenderContext): string[] => {
     options.workspace?.setMaxVisible(bodyRows);
