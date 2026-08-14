@@ -97,6 +97,14 @@ export interface UsageViewDeps {
   hint?: HintRef;
 }
 
+type ReleasePointerRegion = Parameters<RenderContext["publish"]>[0] & {
+  readonly activateOnRelease: true;
+};
+
+function publishReleaseRegion(context: RenderContext, region: ReleasePointerRegion): void {
+  context.publish(region);
+}
+
 /**
  * The interactive composition view: arrows or wheel move the legend cursor;
  * Enter or click opens a preview; arrows or wheel scroll it; Esc returns.
@@ -323,11 +331,11 @@ export function createUsageView(deps: UsageViewDeps): Component {
     if (intent.kind === "activate") openPreview();
   };
 
-  const handlePreviewPointer = (intent: PointerIntent): void => {
-    if (intent.kind === "dismiss") {
-      preview = undefined;
-      return;
-    }
+  const handlePreviewDismiss = (intent: PointerIntent): void => {
+    if (intent.kind === "dismiss") preview = undefined;
+  };
+
+  const handlePreviewScroll = (intent: PointerIntent): void => {
     if (intent.kind === "scroll") {
       previewOffset = Math.max(0, previewOffset + intent.delta);
     }
@@ -345,6 +353,7 @@ export function createUsageView(deps: UsageViewDeps): Component {
       row: 0,
       width: Math.max(1, width),
       height: Math.max(1, height),
+      clickOnly: true,
       handlePointer: (intent) => {
         if (intent.kind === "dismiss") deps.done();
       },
@@ -361,12 +370,23 @@ export function createUsageView(deps: UsageViewDeps): Component {
       },
     });
     for (const span of legendPointerSpans) {
-      context.publish({
+      publishReleaseRegion(context, {
+        id: `context-usage-row-${span.index}-click`,
+        column: legendPointerColumn,
+        row: span.row + 1,
+        width: legendPointerWidth,
+        height: Math.max(1, span.height),
+        clickOnly: true,
+        activateOnRelease: true,
+        handlePointer: (intent) => handleLegendPointer(span.index, intent),
+      });
+      publishReleaseRegion(context, {
         id: `context-usage-row-${span.index}`,
         column: legendPointerColumn,
         row: span.row + 1,
         width: legendPointerWidth,
         height: Math.max(1, span.height),
+        activateOnRelease: true,
         handlePointer: (intent) => handleLegendPointer(span.index, intent),
       });
     }
@@ -384,7 +404,17 @@ export function createUsageView(deps: UsageViewDeps): Component {
           row: 0,
           width: Math.max(1, width),
           height: Math.max(1, lines.length),
-          handlePointer: handlePreviewPointer,
+          clickOnly: true,
+          handlePointer: handlePreviewDismiss,
+        });
+        context.publish({
+          id: "context-preview-wheel",
+          column: 0,
+          row: 0,
+          width: Math.max(1, width),
+          height: Math.max(1, lines.length),
+          wheelOnly: true,
+          handlePointer: handlePreviewScroll,
         });
       }
       return clampLines(lines, width);

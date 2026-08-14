@@ -49,6 +49,10 @@ const FAKE_LIST_THEME: SelectListTheme = {
 /** Identity Fg so views render headless without an initialized theme. */
 const FAKE_FG = (_color: unknown, text: string): string => text;
 
+type UsageRenderedRegion = RenderedRegion & {
+  readonly activateOnRelease?: boolean;
+};
+
 /** No rtk tally, for the fixtures that are not about the tally. */
 const RTK_UNAVAILABLE: RtkGain = { measured: false, reason: "unavailable" };
 
@@ -367,7 +371,7 @@ describe("sypi-context composition view (map/legend/preview)", () => {
   });
 
   it("moves, previews, scrolls, and returns through pointer regions", () => {
-    const regions: RenderedRegion[] = [];
+    const regions: UsageRenderedRegion[] = [];
     const context: RenderContext = {
       publish: (region) => regions.push(region),
       offset: () => context,
@@ -376,22 +380,67 @@ describe("sypi-context composition view (map/legend/preview)", () => {
 
     view.render(80, context);
     expect(view.pointerPolicy).toBe("full");
+    const surface = regions.find((region) => region.id === "context-usage-surface");
+    expect(surface?.clickOnly).toBe(true);
     const wheel = regions.find((region) => region.id === "context-usage-wheel");
     expect(wheel?.wheelOnly).toBe(true);
     wheel?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
 
     regions.length = 0;
     expect(view.render(80, context).join("\n")).toMatch(/→ .*system tools/);
-    regions
-      .find((region) => region.id === "context-usage-row-1")
-      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    const row = regions.find((region) => region.id === "context-usage-row-1");
+    const rowClick = regions.find((region) => region.id === "context-usage-row-1-click");
+    expect(row?.activateOnRelease).toBe(true);
+    expect(row?.clickOnly).not.toBe(true);
+    expect(rowClick?.activateOnRelease).toBe(true);
+    expect(rowClick?.clickOnly).toBe(true);
+    row?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    row?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    rowClick?.handlePointer({ kind: "activate", column: 0, row: 0 });
 
     regions.length = 0;
     const preview = view.render(80, context).join("\n");
     expect(preview).toContain("↑↓/wheel scroll");
     const previewRegion = regions.find((region) => region.id === "context-preview");
-    previewRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    const previewWheel = regions.find((region) => region.id === "context-preview-wheel");
+    expect(previewRegion?.clickOnly).toBe(true);
+    expect(previewWheel?.wheelOnly).toBe(true);
+    previewWheel?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
     previewRegion?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+    expect(view.render(80).join("\n")).toContain("system prompt");
+  });
+
+  it("keeps right-click dismissal on passive legend and preview surfaces", () => {
+    let closed = 0;
+    const regions: UsageRenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const view = freshView(() => {
+      closed += 1;
+    });
+
+    view.render(80, context);
+    regions
+      .find((region) => region.id === "context-usage-surface")
+      ?.handlePointer({
+        kind: "dismiss",
+        column: 0,
+        row: 0,
+      });
+    expect(closed).toBe(1);
+
+    view.handleInput?.("\r");
+    regions.length = 0;
+    view.render(80, context);
+    regions
+      .find((region) => region.id === "context-preview")
+      ?.handlePointer({
+        kind: "dismiss",
+        column: 0,
+        row: 0,
+      });
     expect(view.render(80).join("\n")).toContain("system prompt");
   });
 
