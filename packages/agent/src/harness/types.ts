@@ -389,6 +389,8 @@ export interface Shell {
 /** Filesystem and process execution environment used by the harness. */
 export interface ExecutionEnv extends FileSystem, Shell {}
 
+export { UnavailableExecutionEnv } from "./env/unavailable.ts";
+
 export interface SessionTreeEntryBase {
   type: string;
   id: string;

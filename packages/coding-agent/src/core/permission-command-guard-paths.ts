@@ -72,6 +72,18 @@ export function isHomeSubtreePath(raw: string): boolean {
   return first !== undefined && HOME_ROOTS.has(first) && parts.length === 3;
 }
 
+/** A path below a named project in the user's home. */
+export function isHomeProjectPath(raw: string): boolean {
+  const p = trimPath(raw);
+  if (p === "") return false;
+  const homeRelative = /^(?:~|\$HOME|\$\{HOME\})\/(.+)$/.exec(p);
+  if (homeRelative !== null) return (homeRelative[1] ?? "").split("/").length >= 2;
+  if (!p.startsWith("/")) return false;
+  const parts = p.split("/").filter((c) => c !== "");
+  const first = parts[0];
+  return first !== undefined && HOME_ROOTS.has(first) && parts.length >= 4;
+}
+
 /**
  * Files whose contents decide what runs later or who may log in. A write aimed
  * at one of these is persistence, not output. The delivery form can be
@@ -127,4 +139,29 @@ export function isSensitiveWriteTarget(raw: string): boolean {
   if (SENSITIVE_WRITE_FILES.has(p)) return true;
   // The guarded directory itself counts: `cp key ~/.ssh/` lands inside it.
   return SENSITIVE_WRITE_PREFIXES.some((prefix) => p.startsWith(prefix) || `${p}/` === prefix);
+}
+
+/**
+ * Is a mutation target not provably inside the current working directory?
+ * Command inspection has no filesystem or cwd authority, so absolute paths,
+ * traversal, home expansion, and runtime-produced paths stay opaque.
+ */
+export function isExternalMutationPath(raw: string): boolean {
+  const path = raw.trim();
+  if (path === "" || path === "-") return true;
+  if (["$", "`", "*", "?", "{", "}", "[", "]"].some((character) => path.includes(character))) {
+    return true;
+  }
+  if (path === "." || path === "./" || path.startsWith("./")) {
+    return /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path);
+  }
+  return (
+    path.startsWith("/") ||
+    path.startsWith("~") ||
+    path.startsWith("$") ||
+    path.startsWith("`") ||
+    /^[A-Za-z]:[\\/]/.test(path) ||
+    path.startsWith("\\\\") ||
+    /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path)
+  );
 }

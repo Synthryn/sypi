@@ -77,6 +77,13 @@ const NON_OVERFLOW_PATTERNS = [
   /too many requests/i, // Generic HTTP 429 style
 ];
 
+export function isContextOverflowErrorMessage(errorMessage: string): boolean {
+  return (
+    !NON_OVERFLOW_PATTERNS.some((pattern) => pattern.test(errorMessage)) &&
+    OVERFLOW_PATTERNS.some((pattern) => pattern.test(errorMessage))
+  );
+}
+
 /**
  * Reports whether an assistant message is the result of a context overflow.
  *
@@ -93,10 +100,7 @@ const NON_OVERFLOW_PATTERNS = [
 export function isContextOverflow(message: AssistantMessage, contextWindow?: number): boolean {
   // Case 1: Check error message patterns
   if (message.stopReason === "error" && message.errorMessage) {
-    const errorMessage = message.errorMessage;
-    // Skip messages matching known non-overflow patterns (e.g. throttling / rate-limit)
-    const isNonOverflow = NON_OVERFLOW_PATTERNS.some((p) => p.test(errorMessage));
-    if (!isNonOverflow && OVERFLOW_PATTERNS.some((p) => p.test(errorMessage))) {
+    if (isContextOverflowErrorMessage(message.errorMessage)) {
       return true;
     }
   }

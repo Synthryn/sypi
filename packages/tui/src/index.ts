@@ -28,6 +28,21 @@ export {
   type SlashCommand,
 } from "./autocomplete.ts";
 export { Box } from "./components/box.ts";
+export {
+  aggregateTuiActivity,
+  type TuiActivityAggregate,
+  type TuiActivityAttention,
+  type TuiActivityNode,
+  type TuiActivityStatus,
+} from "./activity-state.ts";
+export {
+  selectTuiBlocker,
+  tuiBlockerPriority,
+  type TuiActiveBlocker,
+  type TuiBlockerKind,
+  type TuiBlockerState,
+  type TuiQuestionField,
+} from "./blocker-state.ts";
 export { CancellableLoader } from "./components/cancellable-loader.ts";
 export { Editor, type EditorOptions, type EditorTheme } from "./components/editor.ts";
 export { Image, type ImageOptions, type ImageTheme } from "./components/image.ts";
@@ -109,6 +124,37 @@ export {
   type RenderedRegion,
 } from "./pointer-regions.ts";
 export { type FuzzyMatch, fuzzyFilter, fuzzyMatch } from "./fuzzy.ts";
+export {
+  commitTuiTranscriptMessage,
+  createTuiFragmentState,
+  createTuiTranscriptState,
+  reduceTuiFragment,
+  reduceTuiTranscriptEvent,
+  setTuiFooterProjection,
+  tuiTranscriptParts,
+  tuiTranscriptText,
+  type TuiFooterEvent,
+  type TuiFooterMode,
+  type TuiFooterProjection,
+  type TuiFragmentRecord,
+  type TuiFragmentReductionKind,
+  type TuiFragmentReductionResult,
+  type TuiFragmentState,
+  type TuiMessageEndEvent,
+  type TuiMessageStartEvent,
+  type TuiReplayBarrierEvent,
+  type TuiTranscriptEntry,
+  type TuiTranscriptEvent,
+  type TuiTranscriptFragmentEvent,
+  type TuiTranscriptPart,
+  type TuiTranscriptReductionKind,
+  type TuiTranscriptReductionResult,
+  type TuiTranscriptRole,
+  type TuiTranscriptState,
+  type TuiTranscriptStatus,
+  type TuiTranscriptTerminalStatus,
+  type TuiTranscriptDraft,
+} from "./transcript-state.ts";
 export {
   getKeybindings,
   type Keybinding,

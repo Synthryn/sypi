@@ -32,15 +32,30 @@ import {
   type SimpleCommand,
 } from "./permission-command-normalizer.ts";
 import {
+  isHomeProjectPath,
   isHomeSubtreePath,
+  isExternalMutationPath,
   isRiskyPath,
   isSensitiveWriteTarget,
 } from "./permission-command-guard-paths.ts";
+import {
+  flagChars,
+  gitSubcommand,
+  longFlags,
+  positionals,
+} from "./permission-command-guard-syntax.ts";
 import { commandGlobMatches } from "./permission-rules.ts";
+import { scanOpaqueSyntax, type OpaqueShellReason } from "./permission-command-tokenizer.ts";
 
 export { commandBase, normalize, type SimpleCommand };
-export { isHomeSubtreePath, isRiskyPath, isSensitiveWriteTarget };
-export type { Connector } from "./permission-command-tokenizer.ts";
+export {
+  isExternalMutationPath,
+  isHomeProjectPath,
+  isHomeSubtreePath,
+  isRiskyPath,
+  isSensitiveWriteTarget,
+};
+export type { Connector, OpaqueShellReason } from "./permission-command-tokenizer.ts";
 
 /**
  * `floor` denies regardless of ruleset; `warn` only escalates the prompt. See
@@ -53,7 +68,7 @@ export interface GuardHit {
   id: string;
   /** Human-readable danger description. */
   reason: string;
-  /** The normalized offending command. */
+  /** The normalized command, or the original opaque input. */
   command: string;
   severity: GuardSeverity;
 }
@@ -64,60 +79,6 @@ const PIPE_SHELLS = new Set([...SHELLS, "python", "python2", "python3", "perl", 
 // ---------------------------------------------------------------------------
 // Destructive-intent patterns
 // ---------------------------------------------------------------------------
-
-/** Combined short-flag characters (`-rf` → r,f); stops at `--`. */
-function flagChars(args: readonly string[]): Set<string> {
-  const set = new Set<string>();
-  for (const a of args) {
-    if (a === "--") break;
-    if (/^-[A-Za-z0-9]+$/.test(a)) for (const c of a.slice(1)) set.add(c);
-  }
-  return set;
-}
-
-/** Long flags with any `=value` stripped; stops at `--`. */
-function longFlags(args: readonly string[]): Set<string> {
-  const set = new Set<string>();
-  for (const a of args) {
-    if (a === "--") break;
-    if (a.startsWith("--")) set.add(a.split("=")[0] ?? a);
-  }
-  return set;
-}
-
-/** Non-flag arguments (everything after a `--` separator counts). */
-function positionals(args: readonly string[]): string[] {
-  const out: string[] = [];
-  let sepSeen = false;
-  for (const a of args) {
-    if (!sepSeen && a === "--") {
-      sepSeen = true;
-      continue;
-    }
-    if (!sepSeen && a.startsWith("-") && a !== "-") continue;
-    out.push(a);
-  }
-  return out;
-}
-
-/** Git subcommand after global options like `-C <path>` / `-c k=v`. */
-function gitSubcommand(argv: readonly string[]): { sub: string | undefined; rest: string[] } {
-  let i = 1;
-  while (i < argv.length) {
-    const a = argv[i];
-    if (a === undefined) break;
-    if (a === "-C" || a === "-c") {
-      i += 2;
-      continue;
-    }
-    if (a.startsWith("-")) {
-      i += 1;
-      continue;
-    }
-    return { sub: a, rest: argv.slice(i + 1) };
-  }
-  return { sub: undefined, rest: [] };
-}
 
 /**
  * Strips git's global flags so a deny glob like `git push**` still matches a
@@ -198,6 +159,101 @@ function argumentWriteTargets(argv: readonly string[]): string[] {
   return [];
 }
 
+const DIRECTORY_COMMANDS = new Set(["cd", "chdir", "pushd", "push-location", "set-location", "sl"]);
+const EXTERNAL_MUTATION_COMMANDS = new Set([
+  "aria2c",
+  "chmod",
+  "chgrp",
+  "chown",
+  "cp",
+  "curl",
+  "dd",
+  "fetch",
+  "install",
+  "ln",
+  "mkdir",
+  "mkfifo",
+  "mknod",
+  "mktemp",
+  "mv",
+  "rm",
+  "rsync",
+  "sed",
+  "shred",
+  "sponge",
+  "tee",
+  "touch",
+  "truncate",
+  "unlink",
+  "wget",
+]);
+const PATH_MUTATION_TOOLS = new Set(["edit", "patch", "write"]);
+
+function mutationTargets(argv: readonly string[], redirectTargets: readonly string[]): string[] {
+  const name = commandBase(argv[0]);
+  const args = argv.slice(1);
+  const targets = [...redirectTargets];
+  if (!EXTERNAL_MUTATION_COMMANDS.has(name)) return targets;
+  if (name === "rm" || name === "mkdir" || name === "mkfifo" || name === "mknod") {
+    targets.push(...positionals(args));
+  } else if (name === "chmod") {
+    const operands = positionals(args);
+    const first = operands[0] ?? "";
+    targets.push(...(/^(?:[0-7]+|[ugoa]*[+-=])/.test(first) ? operands.slice(1) : operands));
+  } else if (name === "chown" || name === "chgrp") {
+    targets.push(...positionals(args).slice(1));
+  } else if (name === "mv" || name === "cp" || name === "install" || name === "ln") {
+    targets.push(...argumentWriteTargets(argv));
+  } else if (name === "touch" || name === "mktemp" || name === "shred" || name === "unlink") {
+    targets.push(...positionals(args));
+  } else {
+    targets.push(...argumentWriteTargets(argv));
+  }
+  return targets;
+}
+
+function hasUnknownDirectorySyntax(target: string): boolean {
+  return ["$", "`", "(", "*", "?", "{", "}", "[", "]"].some((character) =>
+    target.includes(character),
+  );
+}
+
+function isUnknownDirectoryPath(target: string): boolean {
+  return target === "-" || target.startsWith("+") || isExternalMutationPath(target);
+}
+
+function unknownDirectoryTarget(argv: readonly string[]): string | undefined {
+  const name = commandBase(argv[0]);
+  const args = argv.slice(1);
+  if (DIRECTORY_COMMANDS.has(name)) {
+    const target = positionals(args)[0];
+    if (target === undefined) return "(no directory was specified)";
+    if (isUnknownDirectoryPath(target) || hasUnknownDirectorySyntax(target)) return target;
+    return undefined;
+  }
+  if (name !== "git") return undefined;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === "-C" || argument === "--git-dir" || argument === "--work-tree") {
+      const target = args[index + 1];
+      if (target === undefined) return "(no directory was specified)";
+      if (isUnknownDirectoryPath(target) || hasUnknownDirectorySyntax(target)) return target;
+      index += 1;
+      continue;
+    }
+    if (argument?.startsWith("--git-dir=") || argument?.startsWith("--work-tree=")) {
+      const target = argument.slice(argument.indexOf("=") + 1);
+      if (isUnknownDirectoryPath(target) || target.includes("("))
+        return target === "" ? "(empty directory)" : target;
+    }
+  }
+  return undefined;
+}
+
+function opaqueReasonText(reasons: readonly OpaqueShellReason[]): string {
+  return reasons.length === 1 ? (reasons[0] ?? "unknown syntax") : reasons.join(", ");
+}
+
 interface BuiltinPattern {
   id: string;
   severity: GuardSeverity;
@@ -236,6 +292,16 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
         : undefined,
   },
   {
+    id: "unknown-directory",
+    severity: "warn",
+    test: (cmd) => {
+      const target = unknownDirectoryTarget(cmd.argv);
+      return target === undefined
+        ? undefined
+        : `the command changes to an unknown directory ${target}`;
+    },
+  },
+  {
     id: "sensitive-write-redirect",
     severity: "floor",
     test: (cmd) => {
@@ -255,6 +321,25 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
       return target === undefined
         ? undefined
         : `${commandBase(cmd.argv[0])} writing into "${target}"`;
+    },
+  },
+  {
+    id: "external-path-mutation",
+    severity: "warn",
+    test: (cmd) => {
+      const target = mutationTargets(cmd.argv, cmd.writeTargets).find(isExternalMutationPath);
+      if (target === undefined) return undefined;
+      const name = commandBase(cmd.argv[0]);
+      if (
+        name === "rm" &&
+        (isRiskyPath(target) ||
+          isHomeSubtreePath(target) ||
+          isHomeProjectPath(target) ||
+          /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$/.test(target.trim()))
+      ) {
+        return undefined;
+      }
+      return `${name} mutating an external or unresolved path "${target}"`;
     },
   },
   {
@@ -441,6 +526,36 @@ export function isGuardConfig(value: unknown): value is GuardConfig {
   return Check(GUARD_CONFIG_SCHEMA, value);
 }
 
+/** Guard hit for shell syntax the semantic normalizer cannot vouch for. */
+export function opaqueGuardHits(command: string): GuardHit[] {
+  const reasons = scanOpaqueSyntax(command);
+  if (reasons.length === 0) return [];
+  return [
+    {
+      id: "opaque-shell",
+      reason: `opaque shell syntax (${opaqueReasonText(reasons)}) requires explicit authorization`,
+      command: command.trim(),
+      severity: "warn",
+    },
+  ];
+}
+
+/** Guard hit for file-tool targets that cannot be proven project-local. */
+export function externalPathMutationHit(
+  tool: string,
+  path: string | undefined,
+): GuardHit | undefined {
+  if (!PATH_MUTATION_TOOLS.has(tool) || path === undefined || !isExternalMutationPath(path)) {
+    return undefined;
+  }
+  return {
+    id: "external-path-mutation",
+    reason: `${tool} mutating an external or unresolved path "${path}"`,
+    command: path,
+    severity: "warn",
+  };
+}
+
 /** Run the destructive-intent patterns over normalized commands. */
 export function runGuard(commands: readonly SimpleCommand[], config: GuardConfig): GuardHit[] {
   const disabled = new Set(config.disabled ?? []);
@@ -472,5 +587,5 @@ export function runGuard(commands: readonly SimpleCommand[], config: GuardConfig
 
 /** Convenience: normalize + run the guard in one call. */
 export function inspectCommand(command: string, config: GuardConfig): GuardHit[] {
-  return runGuard(normalize(command), config);
+  return [...runGuard(normalize(command), config), ...opaqueGuardHits(command)];
 }

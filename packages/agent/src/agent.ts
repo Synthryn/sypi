@@ -213,6 +213,10 @@ type ActiveRun = {
   promise: Promise<void>;
   resolve: () => void;
   abortController: AbortController;
+  /** Coalesced doorbell for queue work admitted while this run settles. */
+  pendingWake: boolean;
+  /** Interruptions suppress wakes that were already pending when interruption began. */
+  stopping: boolean;
   /** Set once `agent_end` has been dispatched, making the run terminal. */
   ended: boolean;
   queuedWork: QueuedWorkDisposition;
@@ -356,11 +360,13 @@ export class Agent {
   /** Queue a message to be injected after the current assistant turn finishes. */
   steer(message: AgentMessage): void {
     this.steeringQueue.enqueue(message);
+    this.ringDoorbell();
   }
 
   /** Queue a message to run only after the agent would otherwise stop. */
   followUp(message: AgentMessage): void {
     this.followUpQueue.enqueue(message);
+    this.ringDoorbell();
   }
 
   /** Remove all queued steering messages. */
@@ -394,6 +400,11 @@ export class Agent {
     return this.steeringQueue.hasItems() || this.followUpQueue.hasItems();
   }
 
+  /** Whether a prompt, continuation, or coalesced queue drain is active. */
+  get active(): boolean {
+    return this.activeRun !== undefined;
+  }
+
   /** Active abort signal for the current run, if any. */
   get signal(): AbortSignal | undefined {
     return this.activeRun?.abortController.signal;
@@ -413,7 +424,7 @@ export class Agent {
     const activeRun = this.activeRun;
     const queuedWork = activeRun?.queuedWork === "discard" ? "discard" : requestedQueuedWork;
     if (activeRun) activeRun.queuedWork = queuedWork;
-    activeRun?.abortController.abort();
+    this.requestInterrupt();
     return {
       runWasActive: activeRun !== undefined,
       queuedWork,
@@ -422,16 +433,43 @@ export class Agent {
     };
   }
 
+  /** Interrupt the current run and resolve after all owned cleanup has settled. */
+  async interrupt(reason?: unknown): Promise<void> {
+    const activeRun = this.requestInterrupt(reason);
+    if (activeRun) await activeRun.promise;
+  }
+
+  /**
+   * Ring the queue doorbell.
+   *
+   * An active run drains again before becoming idle. When already idle, queued
+   * messages start a run; an empty queue is a no-op.
+   */
+  async wake(): Promise<void> {
+    const activeRun = this.activeRun;
+    if (activeRun) {
+      activeRun.pendingWake = true;
+      return;
+    }
+    if (!this.hasQueuedMessages()) return;
+    await this.run(async (signal) => {
+      await this.runQueuedMessages(signal);
+    });
+  }
+
   /**
    * Resolve when the current run and all awaited event listeners have finished.
    *
    * This resolves after `agent_end` listeners settle.
    */
-  async waitForIdle(): Promise<void> {
-    while (true) {
-      const activeRun = this.activeRun;
-      if (!activeRun) return;
-      await activeRun.promise;
+  waitForIdle(): Promise<void> {
+    return this.awaitIdle();
+  }
+
+  /** Resolve once the coordinator has no active or late-woken execution. */
+  async awaitIdle(): Promise<void> {
+    while (this.activeRun) {
+      await this.activeRun.promise;
     }
   }
 
@@ -515,28 +553,53 @@ export class Agent {
     messages: AgentMessage[],
     options: { skipInitialSteeringPoll?: boolean } = {},
   ): Promise<void> {
-    await this.runWithLifecycle(async (signal) => {
-      await runAgentLoop(
-        messages,
-        this.createContextSnapshot(),
-        this.createLoopConfig(options),
-        (event) => this.processEvents(event),
-        signal,
-        this.streamFunction,
-      );
+    await this.run(async (signal) => {
+      await this.executePromptMessages(messages, options, signal);
     });
   }
 
   private async runContinuation(): Promise<void> {
-    await this.runWithLifecycle(async (signal) => {
-      await runAgentLoopContinue(
-        this.createContextSnapshot(),
-        this.createLoopConfig(),
-        (event) => this.processEvents(event),
-        signal,
-        this.streamFunction,
-      );
+    await this.run(async (signal) => {
+      await this.executeContinuation(signal);
     });
+  }
+
+  private async executePromptMessages(
+    messages: AgentMessage[],
+    options: { skipInitialSteeringPoll?: boolean },
+    signal: AbortSignal,
+  ): Promise<void> {
+    await runAgentLoop(
+      messages,
+      this.createContextSnapshot(),
+      this.createLoopConfig(options),
+      (event) => this.processEvents(event),
+      signal,
+      this.streamFunction,
+    );
+  }
+
+  private async executeContinuation(signal: AbortSignal): Promise<void> {
+    await runAgentLoopContinue(
+      this.createContextSnapshot(),
+      this.createLoopConfig(),
+      (event) => this.processEvents(event),
+      signal,
+      this.streamFunction,
+    );
+  }
+
+  private async runQueuedMessages(signal: AbortSignal): Promise<void> {
+    const queuedSteering = this.steeringQueue.drain();
+    if (queuedSteering.length > 0) {
+      await this.executePromptMessages(queuedSteering, { skipInitialSteeringPoll: true }, signal);
+      return;
+    }
+
+    const queuedFollowUps = this.followUpQueue.drain();
+    if (queuedFollowUps.length > 0) {
+      await this.executePromptMessages(queuedFollowUps, {}, signal);
+    }
   }
 
   private createContextSnapshot(): AgentContext {
@@ -593,7 +656,7 @@ export class Agent {
     };
   }
 
-  private async runWithLifecycle(executor: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  private async run(executor: (signal: AbortSignal) => Promise<void>): Promise<void> {
     if (this.activeRun) {
       throw new Error("Agent is already processing.");
     }
@@ -607,6 +670,8 @@ export class Agent {
       promise,
       resolve: resolvePromise,
       abortController,
+      pendingWake: false,
+      stopping: false,
       ended: false,
       queuedWork: "preserve",
     };
@@ -616,14 +681,44 @@ export class Agent {
     this.mutableState.streamingMessage = undefined;
     this.mutableState.errorMessage = undefined;
 
+    let nextExecutor = executor;
+    let terminalFailure: { error: unknown } | undefined;
     try {
-      await executor(abortController.signal);
-    } catch (error) {
-      // A failure raised after `agent_end` cannot be reported as a turn: the
-      // run is already terminal, so a second failure sequence would append a
-      // phantom message and re-deliver the terminal event. Report it instead.
-      if (activeRun.ended) throw error;
-      await this.handleRunFailure(error, abortController.signal.aborted);
+      while (true) {
+        activeRun.pendingWake = false;
+        activeRun.ended = false;
+        const signal = activeRun.abortController.signal;
+        try {
+          await nextExecutor(signal);
+        } catch (error) {
+          // A failure raised after `agent_end` cannot be reported as a turn: the
+          // execution is already terminal, so a second failure sequence would
+          // append a phantom message and re-deliver the terminal event.
+          if (activeRun.ended) {
+            terminalFailure ??= { error };
+          } else {
+            try {
+              await this.handleRunFailure(error, signal.aborted);
+            } catch (failureError) {
+              terminalFailure ??= { error: failureError };
+            }
+          }
+        }
+
+        if (activeRun.stopping) {
+          if (!activeRun.pendingWake) break;
+          activeRun.abortController = new AbortController();
+          activeRun.stopping = false;
+        } else if (!activeRun.pendingWake) {
+          break;
+        }
+
+        nextExecutor = async (nextSignal) => {
+          await this.runQueuedMessages(nextSignal);
+        };
+      }
+
+      if (terminalFailure) throw terminalFailure.error;
     } finally {
       this.finishRun(activeRun);
     }
@@ -637,9 +732,21 @@ export class Agent {
     await this.processEvents({ type: "agent_end", messages: [failureMessage] });
   }
 
+  private ringDoorbell(): void {
+    if (this.activeRun && !this.activeRun.stopping) this.activeRun.pendingWake = true;
+  }
+
+  private requestInterrupt(reason?: unknown): ActiveRun | undefined {
+    const activeRun = this.activeRun;
+    if (!activeRun || activeRun.stopping) return activeRun;
+    activeRun.stopping = true;
+    activeRun.pendingWake = false;
+    activeRun.abortController.abort(reason);
+    return activeRun;
+  }
+
   private finishRun(activeRun: ActiveRun): void {
     if (this.activeRun !== activeRun) {
-      // A stale settlement may release its own waiters but cannot clear a newer run.
       activeRun.resolve();
       return;
     }
