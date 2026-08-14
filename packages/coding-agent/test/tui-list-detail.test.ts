@@ -165,7 +165,9 @@ describe("ListDetail", () => {
     const second = regions.find((region) => region.id === "packages-item-1");
     const detail = regions.find((region) => region.id === "packages-detail");
     expect(second).toEqual(expect.objectContaining({ row: 4, column: 5 }));
-    expect(detail).toEqual(expect.objectContaining({ row: 3, column: 46, height: 4 }));
+    expect(detail).toEqual(
+      expect.objectContaining({ row: 3, column: 46, height: 4, wheelOnly: true }),
+    );
 
     second?.handlePointer({ kind: "hover", column: 0, row: 0 });
     expect(inspector.getSelection()?.value).toBe("beta");

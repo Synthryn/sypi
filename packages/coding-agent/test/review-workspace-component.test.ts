@@ -363,7 +363,7 @@ describe("review workspace component", () => {
     expect(lines).toHaveLength(8);
     for (const line of lines) expect(visibleWidth(line), line).toBeLessThanOrEqual(20);
     const cancel = regions.find((region) => region.id === "review-cancel-surface");
-    expect(cancel).toBeDefined();
+    expect(cancel).toEqual(expect.objectContaining({ clickOnly: true }));
     cancel?.handlePointer({ kind: "dismiss", column: 19, row: 7 });
     expect(pointerResult).toBeUndefined();
   });

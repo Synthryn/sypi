@@ -69,6 +69,7 @@ export class ReportWorkspaceComponent implements Component {
       row: 1,
       width: available,
       height: 1,
+      clickOnly: true,
       handlePointer: (intent) => this.handleFieldPointer(intent),
     });
     context?.publish({

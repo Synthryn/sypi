@@ -293,6 +293,7 @@ export class ReviewWorkspaceComponent implements Component {
       row: 0,
       width,
       height,
+      clickOnly: true,
       handlePointer: (intent) => {
         if (intent.kind === "dismiss") this.options.onDone(undefined);
       },
