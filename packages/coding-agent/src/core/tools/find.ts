@@ -1,4 +1,3 @@
-import { createInterface } from "node:readline";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Text } from "@synthryn/sypi-tui";
 import { spawn } from "node:child_process";
@@ -65,6 +64,24 @@ const findSchema = Type.Object({
 export type FindToolInput = Static<typeof findSchema>;
 
 const DEFAULT_LIMIT = 1000;
+const SEARCH_RAW_OUTPUT_MAX_BYTES = DEFAULT_MAX_BYTES * 4;
+const SEARCH_STDERR_MAX_BYTES = 8 * 1024;
+
+function searchEnvironment(): NodeJS.ProcessEnv {
+  const {
+    RIPGREP_CONFIG_PATH: _ripgrepConfigPath,
+    FD_OPTIONS: _fdOptions,
+    FDFIND_CONFIG_FILE: _fdFindConfigFile,
+    ...environment
+  } = process.env;
+  return environment;
+}
+
+function appendDiagnostic(current: string, chunk: Buffer): string {
+  if (Buffer.byteLength(current, "utf-8") >= SEARCH_STDERR_MAX_BYTES) return current;
+  const remaining = SEARCH_STDERR_MAX_BYTES - Buffer.byteLength(current, "utf-8");
+  return `${current}${chunk.subarray(0, remaining).toString("utf-8")}`;
+}
 
 export interface FindToolDetails {
   truncation?: TruncationResult;
@@ -258,7 +275,7 @@ export function createFindToolDefinition(
               return;
             }
 
-            const args: string[] = ["--glob", "--color=never", "--hidden"];
+            const args: string[] = ["--glob", "--color=never", "--hidden", "--print0"];
 
             // fd normally ignores .gitignore outside git repos, so keep --no-require-git
             // there. Inside repos, use fd's default git-aware behavior so parent
@@ -288,10 +305,15 @@ export function createFindToolDefinition(
             }
             args.push("--", effectivePattern, searchPath);
 
-            const child = spawn(fdPath, args, { stdio: ["ignore", "pipe", "pipe"] });
-            const rl = createInterface({ input: child.stdout });
+            const child = spawn(fdPath, args, {
+              env: searchEnvironment(),
+              shell: false,
+              stdio: ["ignore", "pipe", "pipe"],
+            });
             let stderr = "";
-            const lines: string[] = [];
+            const chunks: Buffer[] = [];
+            let rawBytes = 0;
+            let outputOverflow = false;
 
             stopChild = () => {
               if (!child.killed) {
@@ -300,15 +322,21 @@ export function createFindToolDefinition(
             };
 
             const cleanup = () => {
-              rl.close();
+              signal?.removeEventListener("abort", onAbort);
             };
 
             child.stderr?.on("data", (chunk) => {
-              stderr += chunk.toString();
+              stderr = appendDiagnostic(stderr, chunk as Buffer);
             });
 
-            rl.on("line", (line) => {
-              lines.push(line);
+            child.stdout?.on("data", (chunk: Buffer) => {
+              rawBytes += chunk.length;
+              if (rawBytes > SEARCH_RAW_OUTPUT_MAX_BYTES) {
+                outputOverflow = true;
+                stopChild?.();
+                return;
+              }
+              chunks.push(chunk);
             });
 
             child.on("error", (error) => {
@@ -322,15 +350,25 @@ export function createFindToolDefinition(
                 settle(() => reject(new Error("Operation aborted")));
                 return;
               }
-              const output = lines.join("\n");
+              if (outputOverflow) {
+                settle(() =>
+                  reject(
+                    new Error(
+                      `fd output exceeded the ${formatSize(SEARCH_RAW_OUTPUT_MAX_BYTES)} search cap; narrow pattern or path and retry`,
+                    ),
+                  ),
+                );
+                return;
+              }
+              const output = Buffer.concat(chunks);
               if (code !== 0) {
                 const errorMsg = stderr.trim() || `fd exited with code ${code}`;
-                if (!output) {
+                if (output.length === 0) {
                   settle(() => reject(new Error(errorMsg)));
                   return;
                 }
               }
-              if (!output) {
+              if (output.length === 0) {
                 settle(() =>
                   resolve({
                     content: [{ type: "text", text: "No files found matching pattern" }],
@@ -340,10 +378,19 @@ export function createFindToolDefinition(
                 return;
               }
 
+              const records = output.toString("utf-8").split("\0");
+              const trailing = records.pop();
+              if (trailing !== "") {
+                settle(() => reject(new Error("fd produced malformed NUL-delimited output")));
+                return;
+              }
+
               const relativized: string[] = [];
-              for (const rawLine of lines) {
-                const line = rawLine.replace(/\r$/, "").trim();
-                if (!line) continue;
+              for (const line of records) {
+                if (line.length === 0) {
+                  settle(() => reject(new Error("fd produced an empty path record")));
+                  return;
+                }
                 const hadTrailingSlash = line.endsWith("/") || line.endsWith("\\");
                 let relativePath = line;
                 if (line.startsWith(searchPath)) {
