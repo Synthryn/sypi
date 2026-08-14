@@ -28,10 +28,13 @@ const workScope: ToolsPickScope = {
 
 function regionsInto(regions: RenderedRegion[]): RenderContext {
   return {
-    publish: (region): void => regions.push(region),
+    publish: (region): void => {
+      regions.push(region);
+    },
     offset: (rows, columns = 0): RenderContext => ({
-      publish: (region): void =>
-        regions.push({ ...region, row: region.row + rows, column: region.column + columns }),
+      publish: (region): void => {
+        regions.push({ ...region, row: region.row + rows, column: region.column + columns });
+      },
       offset: (moreRows, moreColumns = 0): RenderContext =>
         regionsInto(regions).offset(rows + moreRows, columns + moreColumns),
     }),

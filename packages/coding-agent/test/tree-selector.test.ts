@@ -162,7 +162,9 @@ describe("TreeSelectorComponent", () => {
       tree,
       "assistant-1",
       24,
-      (id) => selected.push(id),
+      (id) => {
+        selected.push(id);
+      },
       () => {},
       undefined,
       "user-1",
@@ -608,7 +610,9 @@ describe("TreeSelectorComponent", () => {
         () => {},
       );
       const copied: Array<string | undefined> = [];
-      selector.onCopy = (text) => copied.push(text);
+      selector.onCopy = (text) => {
+        copied.push(text);
+      };
 
       selector.handleInput("\x0c");
       selector.handleInput("\x18");

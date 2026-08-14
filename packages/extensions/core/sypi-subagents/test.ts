@@ -2984,13 +2984,25 @@ describe("subagents shared remote prompts", () => {
     const h = createHarness();
     h.queueCustom(true);
     expect(
-      await requestAgentMessage(record, { kind: "confirm", text: "continue?" }, () => h.ctx),
+      await requestAgentMessage(
+        record,
+        { type: CHILD_MESSAGE, id: "confirm-1", kind: "confirm", text: "continue?" },
+        () => h.ctx,
+      ),
     ).toBe("yes");
     h.queueCustom("owner response");
     expect(
-      await requestAgentMessage(record, { kind: "question", text: "what next?" }, () => h.ctx),
+      await requestAgentMessage(
+        record,
+        { type: CHILD_MESSAGE, id: "question-1", kind: "question", text: "what next?" },
+        () => h.ctx,
+      ),
     ).toBe("owner response");
-    await requestAgentMessage(record, { kind: "progress", text: "halfway" }, () => h.ctx);
+    await requestAgentMessage(
+      record,
+      { type: CHILD_MESSAGE, id: "progress-1", kind: "progress", text: "halfway" },
+      () => h.ctx,
+    );
     expect(h.notifications).toContainEqual({
       message: "subagent reviewer: halfway",
       level: "info",
@@ -3002,11 +3014,19 @@ describe("subagents shared remote prompts", () => {
     h.mode = "print";
     h.queueConfirm(false);
     expect(
-      await requestAgentMessage(record, { kind: "confirm", text: "continue?" }, () => h.ctx),
+      await requestAgentMessage(
+        record,
+        { type: CHILD_MESSAGE, id: "confirm-2", kind: "confirm", text: "continue?" },
+        () => h.ctx,
+      ),
     ).toBe("no");
     h.queueInput("headless response");
     expect(
-      await requestAgentMessage(record, { kind: "question", text: "what next?" }, () => h.ctx),
+      await requestAgentMessage(
+        record,
+        { type: CHILD_MESSAGE, id: "question-2", kind: "question", text: "what next?" },
+        () => h.ctx,
+      ),
     ).toBe("headless response");
     expect(h.confirmations).toEqual([{ title: "subagent reviewer", message: "continue?" }]);
   });
@@ -4890,12 +4910,29 @@ describe("subagents owner-UI channel hooks", () => {
     h.queueCustom("always deny");
     expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("deny");
     h.queueCustom(true);
-    expect(await hooks.onMessage(record, { kind: "confirm", text: "continue?" })).toBe("yes");
+    expect(
+      await hooks.onMessage(record, {
+        type: CHILD_MESSAGE,
+        id: "confirm-3",
+        kind: "confirm",
+        text: "continue?",
+      }),
+    ).toBe("yes");
     h.queueCustom("owner response");
-    expect(await hooks.onMessage(record, { kind: "question", text: "what next?" })).toBe(
-      "owner response",
-    );
-    await hooks.onMessage(record, { kind: "progress", text: "halfway" });
+    expect(
+      await hooks.onMessage(record, {
+        type: CHILD_MESSAGE,
+        id: "question-3",
+        kind: "question",
+        text: "what next?",
+      }),
+    ).toBe("owner response");
+    await hooks.onMessage(record, {
+      type: CHILD_MESSAGE,
+      id: "progress-2",
+      kind: "progress",
+      text: "halfway",
+    });
     expect(h.notifications).toContainEqual({
       message: "subagent reviewer: halfway",
       level: "info",

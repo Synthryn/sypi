@@ -1163,14 +1163,17 @@ const FAKE_BOARD_THEME: SelectListTheme = {
 
 function memoryPointerContext(regions: RenderedRegion[]): RenderContext {
   return {
-    publish: (region): void => regions.push(region),
+    publish: (region): void => {
+      regions.push(region);
+    },
     offset: (rows, columns = 0): RenderContext => ({
-      publish: (region): void =>
+      publish: (region): void => {
         regions.push({
           ...region,
           row: region.row + rows,
           column: region.column + columns,
-        }),
+        });
+      },
       offset: (nestedRows, nestedColumns = 0): RenderContext =>
         memoryPointerContext(regions).offset(rows + nestedRows, columns + nestedColumns),
     }),

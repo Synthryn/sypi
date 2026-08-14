@@ -5,8 +5,9 @@ import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 function context(regions: RenderedRegion[], row = 0, column = 0): RenderContext {
   return {
-    publish: (region): void =>
-      regions.push({ ...region, row: row + region.row, column: column + region.column }),
+    publish: (region): void => {
+      regions.push({ ...region, row: row + region.row, column: column + region.column });
+    },
     offset: (rows, columns = 0): RenderContext => context(regions, row + rows, column + columns),
   };
 }

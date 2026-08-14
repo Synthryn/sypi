@@ -33,7 +33,9 @@ describe("user message selector", () => {
         { id: "first", text: "first message" },
         { id: "second", text: "second message" },
       ],
-      (id) => selected.push(id),
+      (id) => {
+        selected.push(id);
+      },
       () => {},
     );
     const list = selector.getMessageList();

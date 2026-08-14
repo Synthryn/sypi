@@ -138,7 +138,9 @@ describe("session selector path/delete interactions", () => {
     const selector = new SessionSelectorComponent(
       async () => sessions,
       async () => sessions,
-      (path) => selectedPaths.push(path),
+      (path) => {
+        selectedPaths.push(path);
+      },
       () => {},
       () => {},
       () => {},

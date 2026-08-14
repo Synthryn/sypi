@@ -70,7 +70,10 @@ describe("core/tui component library", () => {
   it("expands, collapses, selects, and preserves tree hierarchy", () => {
     const onSelect =
       vi.fn<
-        (selection: { readonly node: { readonly id: string }; readonly value: string }) => void
+        (selection: {
+          readonly node: { readonly id: string };
+          readonly value: string | undefined;
+        }) => void
       >();
     const tree = new Tree({
       nodes: [

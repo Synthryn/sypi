@@ -10,10 +10,11 @@ import {
 } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { APP_NAME, CONFIG_DIR_NAME } from "../src/config.ts";
+import { KeybindingsManager } from "../src/core/keybindings.ts";
 import type { ExtensionUIContext, ProjectTrustContext } from "../src/core/extensions/types.ts";
 import { createProjectTrustPicker, resolveProjectTrusted } from "../src/core/project-trust.ts";
-import type { OverlayFactory } from "../src/core/tui/overlay.ts";
 import type { PickerTheme } from "../src/core/tui/picker.ts";
+import type { Theme } from "../src/modes/interactive/theme/theme.ts";
 import { ProjectTrustStore, type ProjectTrustOption } from "../src/core/trust-manager.ts";
 
 const PICKER_THEME: PickerTheme = {
@@ -32,6 +33,13 @@ const IDENTITY_THEME = {
   bg: (_color: string, text: string): string => text,
   bold: (text: string): string => text,
 };
+
+type CustomFactory<T> = (
+  tui: TUI,
+  theme: Theme,
+  keybindings: KeybindingsManager,
+  done: (result: T) => void,
+) => (Component & { dispose?(): void }) | Promise<Component & { dispose?(): void }>;
 
 let root: string;
 let cwd: string;
@@ -75,13 +83,13 @@ function nativeUi(selection: string | undefined): ProjectTrustContext["ui"] {
 function customUi(
   drive: (component: Component) => void,
 ): ProjectTrustContext["ui"] & Pick<ExtensionUIContext, "custom"> {
-  const custom = <T>(factory: OverlayFactory<T>): Promise<T> =>
+  const custom = <T>(factory: CustomFactory<T>): Promise<T> =>
     new Promise<T>((resolve) => {
       void Promise.resolve(
         factory(
           { requestRender: (): void => {} } as unknown as TUI,
           IDENTITY_THEME as never,
-          {} as never,
+          new KeybindingsManager(),
           resolve,
         ),
       ).then(drive);

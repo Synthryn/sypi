@@ -83,9 +83,15 @@ describe("Tree shared hierarchy contract", () => {
         anchorColumn: item.depth * 6,
       }),
       pointerRegionId: (selection) => `session-tree:${selection.node.id}`,
-      onSelect: (selection) => selected.push(selection.node.id),
-      onCopy: (selection) => copied.push(selection.value?.text ?? ""),
-      onEdit: (selection) => edited.push(selection.node.id),
+      onSelect: (selection) => {
+        selected.push(selection.node.id);
+      },
+      onCopy: (selection) => {
+        copied.push(selection.value?.text ?? "");
+      },
+      onEdit: (selection) => {
+        edited.push(selection.node.id);
+      },
     });
 
     const lines = tree.renderViewport(14, 5, regionsInto(regions));
