@@ -248,7 +248,7 @@ describe("plumber: file path + rootPath", () => {
       await h.callTool("plumber", { op: "load", path: file, rootPath: "result.records" }),
     );
     expect(loaded["rowCount"]).toBe(2);
-    expect(loaded["name"]).toBe("resp.json");
+    expect(loaded["name"]).toBe("plumber-test-resp.json");
 
     const out = rows(await h.callTool("plumber", { op: "query", sql: "SELECT k WHERE v = 2" }));
     expect(out).toEqual([{ k: "b" }]);
