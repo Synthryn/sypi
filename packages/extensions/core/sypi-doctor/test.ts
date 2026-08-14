@@ -87,6 +87,9 @@ const FRESH_CODEGRAPH: CodegraphSnapshot = {
   defs: 5,
   refs: 8,
 };
+const FULL_SANDBOX_SUPPORT = sandboxSupport("darwin", {
+  seatbelt: () => ({ enforcement: "full" }),
+});
 
 function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
   return {
@@ -107,7 +110,7 @@ function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
     scratch: { bytes: 1024, sessions: 1, truncated: false },
     configResources: { rulesets: undefined, themes: undefined, extensions: undefined },
     codegraph: FRESH_CODEGRAPH,
-    sandboxSupport: sandboxSupport("darwin"),
+    sandboxSupport: FULL_SANDBOX_SUPPORT,
     sandboxConfig: { kind: "off" },
     runtime: {
       identity: "sypi",
@@ -440,7 +443,7 @@ describe("probeConfig", () => {
 });
 
 describe("probeSandbox", () => {
-  const macos = sandboxSupport("darwin");
+  const macos = FULL_SANDBOX_SUPPORT;
   const shadow: SandboxResolution = {
     kind: "active",
     config: { mode: "shadow", approval: "never", trustedFolders: [] },
@@ -463,7 +466,18 @@ describe("probeSandbox", () => {
   it("warns when the profile asks for a sandbox the platform does not provide", () => {
     const result = probeSandbox(sandboxSupport("linux"), enforce);
     expect(result.health).toBe("warn");
-    expect(result.summary).toContain("nothing is enforced");
+    expect(result.summary).toContain("enforce blocked");
+    expect(result.summary).toContain("unavailable");
+  });
+
+  it("reports partial enforcement without presenting it as full or unavailable", () => {
+    const partial = sandboxSupport("darwin", {
+      seatbelt: () => ({ enforcement: "partial", detail: "test boundary gap" }),
+    });
+    const result = probeSandbox(partial, enforce);
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("partial");
+    expect(result.summary).not.toContain("unavailable");
   });
 
   it("states coverage along its real dimensions on macOS, not a bare boolean", () => {

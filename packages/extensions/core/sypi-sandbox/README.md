@@ -14,14 +14,15 @@ the kernel boundary by wrapping the command in `sandbox-exec`. Without a
 
 ## Platform coverage, stated once
 
-`core/sandbox`'s `sandboxSupport(platform)` is the single coverage source. A
-core test checks that only macOS claims coverage:
+`core/sandbox`'s `sandboxSupport(platform, probes)` is the single coverage
+source. It reports `full`, `partial`, or `unavailable`; enforce mode accepts
+only `full`:
 
-- **macOS**: a kernel-enforced boundary through `sandbox-exec` (seatbelt).
-  Apple has deprecated `sandbox-exec` since 10.10. It works today and could be
-  removed in a future release.
-- **Linux, Windows, and other platforms**: no filesystem sandbox. The
-  extension registers no hook.
+- **macOS**: a functional `sandbox-exec` probe must pass before SyPi claims a
+  full seatbelt boundary. Apple has deprecated `sandbox-exec` since 10.10.
+- **Linux, Windows, and other platforms**: confinement is unavailable. A
+  requested enforce-mode command is blocked with `SANDBOX_UNAVAILABLE`; it
+  never falls through to an unconfined process.
 
 The boundary covers **processes sypi launches**. It does not constrain sypi or
 extension code running inside sypi. The boundary applies only to `bash` writes;
@@ -43,8 +44,10 @@ One field, `sandbox`, composes two orthogonal axes plus a write allowlist:
 
 - **mode**: `off` is inert. `shadow` reports out-of-boundary writes and never
   blocks. `enforce` wraps every bash command in a deny-default seatbelt profile.
-  The kernel then denies writes outside cwd, OS temp directories, and
-  `trustedFolders`. When `mode` is unset, it defaults to `shadow`.
+  The kernel then denies writes outside cwd, the canonical OS temp directories,
+  and `trustedFolders`. Canonical aliases are deduplicated, and enforce mode
+  refuses a workspace/temp containment overlap. When `mode` is unset, it
+  defaults to `shadow`.
 - **approval**: `never` (default) never prompts. `on-request` and `untrusted`
   prompt when a UI is attached and the command is flagged. The prompt can
   allow, block, or escalate an out-of-boundary write.
@@ -53,6 +56,8 @@ The `shadow` scan is bounded and deterministic. It uses no LLM and adds no bash
 latency. It is a heuristic; the kernel seatbelt in `enforce` mode is the
 authoritative boundary. A malformed `sandbox` field fails closed to a shadow
 configuration. It observes and reports, never blocks, and emits one warning.
+If root resolution is invalid, shadow mode warns that analysis is unavailable
+instead of claiming a boundary.
 
 ## YOLO bypass
 

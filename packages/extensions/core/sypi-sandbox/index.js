@@ -28,11 +28,9 @@ function reportShadow(api, c, intents) {
   );
 }
 export function registerSandbox(api, options) {
-  // No kernel boundary on this platform means no hook at all — never a no-op
-  // that reports itself as coverage.
-  if (!sandboxSupport(options?.platform ?? process.platform).enforced) return;
   // One-time notice for a malformed `sandbox` field falling back to shadow.
   let notifiedInvalid = false;
+  let cachedSupport;
   api.on("tool_call", async (event, ctx) => {
     if (event.toolName !== "bash") return undefined;
     const input = event.input;
@@ -52,12 +50,43 @@ export function registerSandbox(api, options) {
         "warning",
       );
     }
+    const support =
+      resolution.config.mode === "enforce"
+        ? (cachedSupport ??= sandboxSupport(options?.platform ?? process.platform, options?.probes))
+        : undefined;
     const decision = decideCommand({
       command,
       cwd: c.cwd,
       config: resolution.config,
+      ...(support === undefined ? {} : { support }),
+      ...(options?.rootOptions === undefined ? {} : { rootOptions: options.rootOptions }),
       hasUI: c.hasUI,
     });
+    if (decision.kind === "unavailable") {
+      return {
+        block: true,
+        reason:
+          `sypi-sandbox: ${decision.code} - ${decision.support.detail}; ` +
+          "command not run unconfined; use a supported host, set sandbox.mode to off, " +
+          "or reissue this one command with YOLO only if the bypass is intended",
+      };
+    }
+    if (decision.kind === "invalid-roots") {
+      if (resolution.config.mode === "shadow") {
+        c.ui.notify(
+          `sypi-sandbox (shadow): ${decision.code} - ${decision.detail}; ` +
+            "write analysis unavailable; command remains unconfined",
+          "warning",
+        );
+        return undefined;
+      }
+      return {
+        block: true,
+        reason:
+          `sypi-sandbox: ${decision.code} - ${decision.detail}; command not run; ` +
+          "move the workspace or temporary root so neither contains the other, then retry",
+      };
+    }
     if (decision.kind === "pass") return undefined;
     if (decision.kind === "bypass") {
       logSandboxBypass(decision.command);

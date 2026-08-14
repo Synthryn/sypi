@@ -1,56 +1,22 @@
 /**
  * SyPi sandbox policy. Decides what to do with one bash command without
- * any UI. `decideCommand` is pure; the hook layer only renders the outcome and
- * feeds back the human's answer. `sandboxSupport` is the single place the
- * per-platform coverage claim is stated, so no surface can widen it by accident.
+ * any UI. `decideCommand` is pure over injected host facts; the hook layer only
+ * renders the outcome and feeds back the human's answer.
  */
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir } from "../paths.ts";
 import { analyzeWriteIntent, type WriteIntent } from "../write-intent.ts";
 import type { SandboxConfig } from "./config.ts";
-import { defaultWriteRoots, isSandboxWrapped, wrapWithSandbox } from "./seatbelt.ts";
+import { resolveWriteRoots, type SandboxRootErrorCode, type WritableRootOptions } from "./roots.ts";
+import { isSandboxWrapped, wrapCommandWithRoots } from "./seatbelt.ts";
+import type { SandboxSupport } from "./support.ts";
 
 /** The `YOLO ` per-invocation bypass prefix. Mirrors rtk's `NORTK ` escape hatch. */
 const YOLO_PREFIX = /^\s*YOLO\s+/;
 
-/**
- * Whether a kernel-enforced filesystem boundary exists on a platform, and the
- * one sentence describing it. `enforced: false` means that no boundary exists.
- * It never reports a no-op as coverage.
- */
-export interface SandboxSupport {
-  enforced: boolean;
-  detail: string;
-}
-
-/**
- * macOS is the only platform with a boundary today. `sandbox-exec` has been
- * deprecated by Apple since 10.10. It works and is widely relied on, but the
- * deprecation is stated rather than depended on silently.
- */
-export function sandboxSupport(platform: NodeJS.Platform): SandboxSupport {
-  if (platform === "darwin") {
-    return {
-      enforced: true,
-      detail:
-        "macOS seatbelt (`sandbox-exec`) — kernel-enforced for bash commands sypi launches. " +
-        "Apple has deprecated `sandbox-exec` since 10.10; it works today and could be removed.",
-    };
-  }
-  if (platform === "linux") {
-    return {
-      enforced: false,
-      detail:
-        "no filesystem sandbox on Linux — bubblewrap and Landlock are not wired up, " +
-        "so nothing is enforced here.",
-    };
-  }
-  if (platform === "win32") {
-    return { enforced: false, detail: "no filesystem sandbox on Windows — nothing is enforced." };
-  }
-  return { enforced: false, detail: `no filesystem sandbox on ${platform} — nothing is enforced.` };
-}
+/** Refusal code when enforce mode lacks a fully usable backend. */
+export const SANDBOX_UNAVAILABLE = "SANDBOX_UNAVAILABLE";
 
 /**
  * The limit that holds even where enforcement works, stated once: the boundary
@@ -77,19 +43,28 @@ export function logSandboxBypass(command: string): void {
  * `pass`: nothing to do. `bypass`: run `command` unsandboxed and log it.
  * `observe`: shadow mode — report `intents`, never modify the command.
  * `escalate`: enforce mode wants a human answer before running. `wrap`: run
- * `command` (already seatbelt-wrapped) instead of what was asked.
+ * `command` (already seatbelt-wrapped) instead of what was asked. Failure
+ * variants refuse to manufacture or claim a boundary that cannot be enforced.
  */
 export type SandboxDecision =
   | { kind: "pass" }
   | { kind: "bypass"; command: string }
   | { kind: "observe"; intents: readonly WriteIntent[]; prompt: boolean }
   | { kind: "escalate"; intents: readonly WriteIntent[] }
-  | { kind: "wrap"; command: string };
+  | { kind: "wrap"; command: string }
+  | {
+      kind: "unavailable";
+      code: typeof SANDBOX_UNAVAILABLE;
+      support: Exclude<SandboxSupport, { enforcement: "full" }>;
+    }
+  | { kind: "invalid-roots"; code: SandboxRootErrorCode; detail: string };
 
 export interface SandboxDecisionInput {
   command: string;
   cwd: string;
   config: SandboxConfig;
+  support?: SandboxSupport;
+  rootOptions?: WritableRootOptions;
   /** No UI means no prompt: an unattended run is never gated. */
   hasUI: boolean;
 }
@@ -100,21 +75,38 @@ function wantsPrompt(config: SandboxConfig, flagged: boolean, hasUI: boolean): b
 }
 
 export function decideCommand(input: SandboxDecisionInput): SandboxDecision {
-  const { command, cwd, config, hasUI } = input;
+  const { command, cwd, config, rootOptions, hasUI } = input;
 
   // YOLO applies in any mode.
   if (isYolo(command)) return { kind: "bypass", command: stripYolo(command) };
+  const support: SandboxSupport = input.support ?? {
+    enforcement: "unavailable",
+    enforced: false,
+    detail: "sandbox backend support was not established",
+  };
+  if (config.mode === "enforce" && support.enforcement !== "full") {
+    return { kind: "unavailable", code: SANDBOX_UNAVAILABLE, support };
+  }
+
+  const rootResolution = resolveWriteRoots(cwd, config.trustedFolders, rootOptions);
+  if (rootResolution.kind === "invalid") {
+    return {
+      kind: "invalid-roots",
+      code: rootResolution.code,
+      detail: rootResolution.detail,
+    };
+  }
   // Never double-wrap a command another pass already sandboxed (idempotent).
   if (isSandboxWrapped(command)) return { kind: "pass" };
 
-  const roots = defaultWriteRoots(cwd, config.trustedFolders);
+  const roots = rootResolution.roots;
   const intents = analyzeWriteIntent(command, cwd, roots);
   const prompt = wantsPrompt(config, intents.length > 0, hasUI);
 
   // Observe-before-enforce: report, never block, never modify the command.
   if (config.mode === "shadow") return { kind: "observe", intents, prompt };
   if (prompt) return { kind: "escalate", intents };
-  return { kind: "wrap", command: wrapWithSandbox(command, cwd, config.trustedFolders) };
+  return { kind: "wrap", command: wrapCommandWithRoots(command, roots) };
 }
 
 /** The first few flagged targets, for a one-line human summary. */

@@ -6,8 +6,7 @@
  * inside the sandbox, not the unsandboxed outer shell.
  */
 import { randomBytes } from "node:crypto";
-import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { defaultWriteRoots, type WritableRootOptions } from "./roots.ts";
 
 /**
  * Per-process signature stamped into every generated profile, marking a
@@ -29,17 +28,6 @@ export function shellSingleQuote(value: string): string {
 
 function seatbeltLiteral(path: string): string {
   return `"${path.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-}
-
-/** Canonical absolute form for seatbelt subpath matching. macOS temp paths are
- * symlinks (`/tmp` -> `/private/tmp`) and seatbelt matches the real path. */
-export function canonicalRoot(path: string): string {
-  const abs = resolve(path);
-  try {
-    return realpathSync(abs);
-  } catch {
-    return abs;
-  }
 }
 
 /** Device nodes that commands routinely write to. Always write-allowed. */
@@ -73,22 +61,6 @@ export function buildSeatbeltProfile(writeRoots: readonly string[]): string {
     .join("\n");
 }
 
-/** Write roots for `cwd`: itself, OS temp dirs (build tools/git write there
- * constantly), and trusted folders. */
-export function defaultWriteRoots(cwd: string, trustedFolders: readonly string[]): string[] {
-  const tmp = process.env["TMPDIR"];
-  const roots = [
-    cwd,
-    ...(tmp !== undefined && tmp !== "" ? [tmp] : []),
-    "/tmp",
-    "/private/tmp",
-    "/private/var/folders",
-    ...trustedFolders,
-  ];
-  const canonical = roots.map(canonicalRoot);
-  return [...new Set(canonical)];
-}
-
 export function wrapCommandWithRoots(command: string, writeRoots: readonly string[]): string {
   const profile = buildSeatbeltProfile(writeRoots);
   return `sandbox-exec -p ${shellSingleQuote(profile)} /bin/sh -c ${shellSingleQuote(command)}`;
@@ -98,6 +70,7 @@ export function wrapWithSandbox(
   command: string,
   cwd: string,
   trustedFolders: readonly string[],
+  rootOptions: WritableRootOptions = {},
 ): string {
-  return wrapCommandWithRoots(command, defaultWriteRoots(cwd, trustedFolders));
+  return wrapCommandWithRoots(command, defaultWriteRoots(cwd, trustedFolders, rootOptions));
 }
