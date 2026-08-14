@@ -1,4 +1,11 @@
-import { legend, mountBoard, SearchablePicker } from "@synthryn/sypi-coding-agent/extension-api";
+import { visibleWidth } from "@synthryn/sypi-tui";
+import {
+  ActionBar,
+  BoardShell,
+  legend,
+  mountBoard,
+  SearchablePicker,
+} from "@synthryn/sypi-coding-agent/extension-api";
 const HISTORY_LEGEND = legend({
   bindings: [
     {
@@ -30,8 +37,8 @@ const HISTORY_LEGEND = legend({
         ["\u001b", 0],
       ],
       keyHint: "q/esc",
-      pointers: [],
-      pointerHint: "",
+      pointers: ["outside"],
+      pointerHint: "click outside",
       action: "close",
     },
   ],
@@ -104,13 +111,16 @@ function sessionPointStatus(point, activeIndex) {
     : "alternate";
   return point.savedLabel === undefined ? position : `${position} · ${point.savedLabel}`;
 }
-function sessionHistoryLegend(width) {
-  if (width < 24) return ["t go · f fork · esc"];
-  if (width < 48) return ["up/down/wheel · t go · f fork · r files · esc"];
-  if (width < 68) return ["up/down/wheel · t navigate · f fork · r files · enter/click · esc"];
-  return [
-    "up/down/wheel move · t navigate · f fork · r restore · enter/click navigate · esc close",
+function sessionHistoryLegend(width, defaultAction) {
+  const defaultKey = defaultAction === "tree" ? "t" : "f";
+  const defaultLabel = defaultAction === "tree" ? "go" : "fork";
+  const candidates = [
+    `↑↓/wheel · enter/click ${defaultLabel} · ${defaultKey}/click ${defaultLabel} · f/click fork · r/click files · esc/click close`,
+    `↑↓/wheel · ${defaultKey}/click ${defaultLabel} · f/click fork · r/click files · esc`,
+    `↑↓/wheel · ${defaultKey} ${defaultLabel} · f fork · r files · esc`,
+    `${defaultKey} ${defaultLabel} · f fork · esc`,
   ];
+  return [candidates.find((line) => visibleWidth(line) <= width) ?? candidates.at(-1) ?? ""];
 }
 function pickerComponent(picker, handleHotkey) {
   const handleKey = (data) => {
@@ -204,35 +214,103 @@ function selectSessionHistoryItem(ctx, points, initialIndex, defaultAction) {
         onSelect: ({ value }) => done({ action: defaultAction, entryId: value }),
         onCancel: () => done(undefined),
       });
-      const choose = (action) => {
-        const selected = picker.getSelection();
-        if (selected === undefined) return;
-        done({ action, entryId: selected.value });
-      };
-      return pickerComponent(picker, (keyData) => {
-        if (keyData === "t") {
-          choose("tree");
-          return true;
-        }
-        if (keyData === "f") {
-          choose("fork");
-          return true;
-        }
-        if (keyData === "r") {
-          done({ action: "files" });
-          return true;
+      const actions = new ActionBar({
+        actions: [
+          {
+            id: "navigate",
+            value: "tree",
+            keys: ["t"],
+            keyHint: "t",
+            label: "navigate selected",
+          },
+          {
+            id: "fork",
+            value: "fork",
+            keys: ["f"],
+            keyHint: "f",
+            label: "fork selected",
+          },
+          {
+            id: "files",
+            value: "files",
+            keys: ["r"],
+            keyHint: "r",
+            label: "restore files",
+          },
+          {
+            id: "close",
+            value: "close",
+            keys: ["\u0000"],
+            keyHint: "q/esc",
+            label: "close history",
+          },
+        ],
+        getState: () => picker.getSelection()?.value,
+        onAction: ({ value, state }) => {
+          if (value === "close") {
+            done(undefined);
+            return;
+          }
+          if (value === "files") {
+            done({ action: "files" });
+            return;
+          }
+          if (state !== undefined) done({ action: value, entryId: state });
+        },
+        onCancel: () => done(undefined),
+        layout: "list",
+        legend: false,
+        regionIdPrefix: "history-action",
+        theme: {
+          action: (text) => text,
+          focused: (text) => text,
+          disabled: (text) => text,
+        },
+      });
+      const shell = new BoardShell({
+        body: picker,
+        footer: (width, context) => actions.render(width, context),
+        childOwnership: "borrowed",
+      });
+      const handleKey = (keyData) => {
+        if (keyData === "t" || keyData === "f" || keyData === "r") {
+          actions.handleInput(keyData);
+          return;
         }
         if (keyData === "q") {
           done(undefined);
-          return true;
+          return;
         }
-        return false;
-      });
+        shell.handleInput(keyData);
+      };
+      const inputLayer = {
+        pointerPolicy: "full",
+        handleInput: (event) => {
+          if (event.type === "key") handleKey(event.data);
+          else shell.inputLayer?.handleInput(event);
+        },
+      };
+      return {
+        cancelClaim: picker.cancelClaim,
+        inputLayer,
+        pointerPolicy: "full",
+        render: (width, context) => shell.render(width, context),
+        renderViewport: (width, rows, context) => shell.renderViewport(width, rows, context),
+        handleInput: handleKey,
+        invalidate() {
+          shell.invalidate();
+          actions.invalidate();
+        },
+        dispose() {
+          shell.dispose();
+          actions.dispose();
+        },
+      };
     },
     {
       height: "centered",
       title: "history",
-      legend: sessionHistoryLegend,
+      legend: (width) => sessionHistoryLegend(width, defaultAction),
       cancelValue: () => undefined,
     },
   );

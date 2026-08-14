@@ -8,7 +8,10 @@
  * malformed-line tolerance. Clipboard + git are injected fakes.
  */
 import { writeFileSync } from "node:fs";
-import { type ReportBoardAction } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  type PickerTheme,
+  type ReportBoardAction,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import {
   appendReport,
   appendStructuredReport,
@@ -19,9 +22,16 @@ import {
   reportsPath,
   type ReportRecord,
 } from "@synthryn/sypi-coding-agent/extension-report";
+import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
-import { formatReports, type GitInfo, registerReport, type ReportDeps } from "./index.ts";
+import {
+  createReportPicker,
+  formatReports,
+  type GitInfo,
+  registerReport,
+  type ReportDeps,
+} from "./index.ts";
 
 interface FakeDeps {
   deps: ReportDeps;
@@ -57,6 +67,33 @@ function seed(h: Harness, text: string, extra?: Partial<ReportRecord>): ReportRe
 
 function queueReportText(h: Harness, text: string): void {
   h.queueCustom(text);
+}
+
+const FAKE_PICKER_THEME: PickerTheme = {
+  selectedPrefix: (text) => text,
+  selectedText: (text) => text,
+  description: (text) => text,
+  scrollInfo: (text) => text,
+  noMatch: (text) => text,
+};
+
+function reportPointerContext(regions: RenderedRegion[]): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push(region);
+    },
+    offset: (rows, columns = 0): RenderContext => ({
+      publish: (region): void => {
+        regions.push({
+          ...region,
+          row: region.row + rows,
+          column: region.column + columns,
+        });
+      },
+      offset: (nestedRows, nestedColumns = 0): RenderContext =>
+        reportPointerContext(regions).offset(rows + nestedRows, columns + nestedColumns),
+    }),
+  };
 }
 
 describe("sypi-report capture", () => {
@@ -149,6 +186,25 @@ describe("sypi-report bare command", () => {
 });
 
 describe("sypi-report board actions", () => {
+  it("publishes a clickable copy action alongside the report rows", () => {
+    const h = createHarness();
+    const record = seed(h, "pointer report");
+    const results: Array<ReportBoardAction | undefined> = [];
+    const picker = createReportPicker(
+      [record],
+      false,
+      (action) => results.push(action),
+      FAKE_PICKER_THEME,
+    );
+    const regions: RenderedRegion[] = [];
+
+    picker.render(80, reportPointerContext(regions));
+    const copyAction = regions.find((region) => region.id === "report-action-copy");
+    expect(copyAction).toBeDefined();
+    copyAction?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(results).toEqual([{ kind: "copy" }]);
+  });
+
   it("copy puts all open reports on the clipboard and archives them", async () => {
     const h = createHarness();
     const { deps, copied } = fakeDeps();

@@ -1,4 +1,9 @@
-import { clampLines, Picker } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  ActionBar,
+  BoardShell,
+  clampLines,
+  Picker,
+} from "@synthryn/sypi-coding-agent/extension-api";
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT = {
   minPrimaryColumnWidth: 20,
@@ -6,7 +11,8 @@ const BOARD_LAYOUT = {
   regionIdPrefix: "select-item",
 };
 /** One-line key hint shown under the rows. */
-export const BOARD_HINT = "↑↓/wheel move · enter/click view · a add · f forget · q/esc close";
+export const BOARD_HINT =
+  "↑↓/wheel move · enter/click view · a/click add · f/click forget · q/esc close";
 /** Longest label shown per row before truncation. */
 const MAX_LABEL = 60;
 /** Sentinel used by the board-only add action. */
@@ -51,42 +57,95 @@ export function createMemoryBoard(items, listTheme, done, framed = false, emptyM
     },
     onCancel: () => done(undefined),
   });
+  const actions = new ActionBar({
+    actions: [
+      {
+        id: "forget",
+        value: "forget",
+        keys: ["f"],
+        keyHint: "f",
+        label: "forget selected",
+        enabled: (value) => value !== undefined,
+      },
+    ],
+    getState: () => {
+      const value = picker.getSelection()?.value;
+      return value === undefined || value === ADD_MEMORY_VALUE ? undefined : value;
+    },
+    onAction: ({ state }) => {
+      if (state !== undefined) done({ kind: "forget", id: state });
+    },
+    onCancel: () => done(undefined),
+    regionIdPrefix: "memory-action",
+    legend: false,
+    theme: {
+      action: (text) => text,
+      focused: (text) => text,
+      disabled: (text) => text,
+    },
+  });
+  const body = {
+    cancelClaim: picker.cancelClaim,
+    inputLayer: picker.inputLayer,
+    pointerPolicy: picker.pointerPolicy,
+    render(width, context) {
+      return emptyMessage === undefined
+        ? picker.render(width, context)
+        : [emptyMessage, "", ...picker.render(width, context?.offset(2))];
+    },
+    renderViewport(width, rows, context) {
+      const visibleRows = Math.max(0, Math.floor(rows));
+      if (emptyMessage === undefined) return picker.renderViewport(width, visibleRows, context);
+      const headerRows = Math.min(2, visibleRows);
+      if (headerRows < 2) return [emptyMessage].slice(0, headerRows);
+      return [
+        emptyMessage,
+        "",
+        ...picker.renderViewport(width, visibleRows - 2, context?.offset(2)),
+      ];
+    },
+    handleInput: (data) => picker.handleInput(data),
+    invalidate: () => picker.invalidate(),
+  };
+  const shell = new BoardShell({
+    body,
+    footer: (width, context) => actions.render(width, context),
+    ...(framed ? {} : { legend: () => [BOARD_HINT] }),
+    childOwnership: "borrowed",
+  });
   const handleInput = (data) => {
     if (data === "a") {
       done({ kind: "add" });
       return;
     }
     if (data === "f") {
-      const selection = picker.getSelection();
-      if (selection !== undefined && selection.value !== ADD_MEMORY_VALUE) {
-        done({ kind: "forget", id: selection.value });
-      }
+      actions.handleInput(data);
       return;
     }
-    picker.handleInput(data);
+    shell.handleInput(data);
   };
   const inputLayer = {
-    pointerPolicy: picker.inputLayer.pointerPolicy,
+    pointerPolicy: "full",
     handleInput: (event) => {
       if (event.type === "key") handleInput(event.data);
-      else picker.inputLayer.handleInput(event);
+      else shell.inputLayer?.handleInput(event);
     },
   };
   return {
     cancelClaim: picker.cancelClaim,
     inputLayer,
-    pointerPolicy: picker.pointerPolicy,
-    render(width, context) {
-      const body =
-        emptyMessage === undefined
-          ? picker.render(width, context)
-          : [emptyMessage, "", ...picker.render(width, context?.offset(2))];
-      const lines = framed ? [...body] : [...body, BOARD_HINT];
-      return clampLines(lines, width);
-    },
+    pointerPolicy: "full",
+    render: (width, context) => clampLines(shell.render(width, context), width),
+    renderViewport: (width, rows, context) =>
+      clampLines(shell.renderViewport(width, rows, context), width),
     handleInput,
     invalidate() {
-      picker.invalidate();
+      shell.invalidate();
+      actions.invalidate();
+    },
+    dispose() {
+      shell.dispose();
+      actions.dispose();
     },
   };
 }

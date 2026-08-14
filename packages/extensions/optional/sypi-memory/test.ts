@@ -1219,12 +1219,16 @@ describe("sypi-memory board component", () => {
     expect(board.inputLayer?.pointerPolicy).toBe("full");
     board.handleInput?.("a");
     board.inputLayer?.handleInput({ type: "key", data: "f" });
+    const forgetAction = regions.find((region) => region.id === "memory-action-forget");
+    expect(forgetAction).toBeDefined();
+    forgetAction?.handlePointer({ kind: "activate", column: 0, row: 0 });
     regions
       .find((region) => region.id === "select-item-1")
       ?.handlePointer({ kind: "activate", column: 0, row: 1 });
     board.cancelClaim?.settle({ kind: "keyboard", data: "\x1b" });
     expect(results).toEqual([
       { kind: "add" },
+      { kind: "forget", id: "id-1" },
       { kind: "forget", id: "id-1" },
       { kind: "view", id: "id-2" },
       undefined,

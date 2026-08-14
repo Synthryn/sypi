@@ -15,7 +15,12 @@ import type {
   TuiInputLayer,
 } from "@synthryn/sypi-tui";
 
-import { clampLines, Picker } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  ActionBar,
+  BoardShell,
+  clampLines,
+  Picker,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type { MemoryRecord } from "./store.ts";
 
 /** A board row: a stored note, plus its search score when the board is filtered. */
@@ -34,7 +39,8 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   regionIdPrefix: "select-item",
 };
 /** One-line key hint shown under the rows. */
-export const BOARD_HINT = "↑↓/wheel move · enter/click view · a add · f forget · q/esc close";
+export const BOARD_HINT =
+  "↑↓/wheel move · enter/click view · a/click add · f/click forget · q/esc close";
 /** Longest label shown per row before truncation. */
 const MAX_LABEL = 60;
 /** Sentinel used by the board-only add action. */
@@ -89,42 +95,95 @@ export function createMemoryBoard(
     },
     onCancel: (): void => done(undefined),
   });
+  const actions = new ActionBar<"forget", string | undefined>({
+    actions: [
+      {
+        id: "forget",
+        value: "forget",
+        keys: ["f"],
+        keyHint: "f",
+        label: "forget selected",
+        enabled: (value): boolean => value !== undefined,
+      },
+    ],
+    getState: (): string | undefined => {
+      const value = picker.getSelection()?.value;
+      return value === undefined || value === ADD_MEMORY_VALUE ? undefined : value;
+    },
+    onAction: ({ state }): void => {
+      if (state !== undefined) done({ kind: "forget", id: state });
+    },
+    onCancel: (): void => done(undefined),
+    regionIdPrefix: "memory-action",
+    legend: false,
+    theme: {
+      action: (text): string => text,
+      focused: (text): string => text,
+      disabled: (text): string => text,
+    },
+  });
+  const body: Component = {
+    cancelClaim: picker.cancelClaim,
+    inputLayer: picker.inputLayer,
+    pointerPolicy: picker.pointerPolicy,
+    render(width: number, context?: RenderContext): string[] {
+      return emptyMessage === undefined
+        ? picker.render(width, context)
+        : [emptyMessage, "", ...picker.render(width, context?.offset(2))];
+    },
+    renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+      const visibleRows = Math.max(0, Math.floor(rows));
+      if (emptyMessage === undefined) return picker.renderViewport(width, visibleRows, context);
+      const headerRows = Math.min(2, visibleRows);
+      if (headerRows < 2) return [emptyMessage].slice(0, headerRows);
+      return [
+        emptyMessage,
+        "",
+        ...picker.renderViewport(width, visibleRows - 2, context?.offset(2)),
+      ];
+    },
+    handleInput: (data): void => picker.handleInput(data),
+    invalidate: (): void => picker.invalidate(),
+  };
+  const shell = new BoardShell({
+    body,
+    footer: (width, context): string[] => actions.render(width, context),
+    ...(framed ? {} : { legend: (): string[] => [BOARD_HINT] }),
+    childOwnership: "borrowed",
+  });
   const handleInput = (data: string): void => {
     if (data === "a") {
       done({ kind: "add" });
       return;
     }
     if (data === "f") {
-      const selection = picker.getSelection();
-      if (selection !== undefined && selection.value !== ADD_MEMORY_VALUE) {
-        done({ kind: "forget", id: selection.value });
-      }
+      actions.handleInput(data);
       return;
     }
-    picker.handleInput(data);
+    shell.handleInput(data);
   };
   const inputLayer: TuiInputLayer = {
-    pointerPolicy: picker.inputLayer.pointerPolicy,
+    pointerPolicy: "full",
     handleInput: (event): void => {
       if (event.type === "key") handleInput(event.data);
-      else picker.inputLayer.handleInput(event);
+      else shell.inputLayer?.handleInput(event);
     },
   };
   return {
     cancelClaim: picker.cancelClaim,
     inputLayer,
-    pointerPolicy: picker.pointerPolicy,
-    render(width: number, context?: RenderContext): string[] {
-      const body =
-        emptyMessage === undefined
-          ? picker.render(width, context)
-          : [emptyMessage, "", ...picker.render(width, context?.offset(2))];
-      const lines = framed ? [...body] : [...body, BOARD_HINT];
-      return clampLines(lines, width);
-    },
+    pointerPolicy: "full",
+    render: (width, context): string[] => clampLines(shell.render(width, context), width),
+    renderViewport: (width, rows, context): string[] =>
+      clampLines(shell.renderViewport(width, rows, context), width),
     handleInput,
     invalidate(): void {
-      picker.invalidate();
+      shell.invalidate();
+      actions.invalidate();
+    },
+    dispose(): void {
+      shell.dispose();
+      actions.dispose();
     },
   };
 }
