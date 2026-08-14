@@ -128,6 +128,28 @@ describe("config selector", () => {
     expect(settingsManager.getGlobalSettings().themes).toEqual(["-beta.json"]);
   });
 
+  it("switches scope from the clickable header title", () => {
+    const { selector } = createSelector({
+      resolvedPaths: userThemePaths(["alpha.json"]),
+    });
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    selector.render(100, context);
+
+    regions
+      .find((region) => region.id === "config-scope-toggle")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+
+    expect(stripAnsi(selector.render(100).join("\n"))).toContain("project local resources");
+  });
+
   it("refreshes the sibling scope and inherit cycle after a global toggle", () => {
     const { selector, settingsManager } = createSelector({
       resolvedPaths: userThemePaths(["ember.json"]),

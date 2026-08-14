@@ -262,10 +262,16 @@ type FlatEntry =
 class ConfigSelectorHeader implements Component {
   private writeScope: ConfigWriteScope;
   private projectModeAvailable: boolean;
+  private readonly onSwitchMode: () => void;
 
-  constructor(writeScope: ConfigWriteScope, projectModeAvailable: boolean) {
+  constructor(
+    writeScope: ConfigWriteScope,
+    projectModeAvailable: boolean,
+    onSwitchMode: () => void,
+  ) {
     this.writeScope = writeScope;
     this.projectModeAvailable = projectModeAvailable;
+    this.onSwitchMode = onSwitchMode;
   }
 
   setWriteScope(writeScope: ConfigWriteScope): void {
@@ -274,10 +280,23 @@ class ConfigSelectorHeader implements Component {
 
   invalidate(): void {}
 
-  render(width: number): string[] {
+  render(width: number, context?: RenderContext): string[] {
     const title = theme.bold(
       this.writeScope === "project" ? "project local resources" : "global resources",
     );
+    if (this.projectModeAvailable) {
+      context?.publish({
+        id: "config-scope-toggle",
+        column: 0,
+        row: 0,
+        width: Math.max(1, Math.min(width, visibleWidth(title))),
+        height: 1,
+        clickOnly: true,
+        handlePointer: (intent): void => {
+          if (intent.kind === "activate") this.onSwitchMode();
+        },
+      });
+    }
     const hintWidth = Math.max(1, width - visibleWidth(title) - 1);
     const hint = theme.fg(
       "muted",
@@ -1113,7 +1132,10 @@ export class ConfigSelectorComponent extends Container implements Focusable {
     this.addChild(new Spacer(1));
     this.addChild(new DynamicBorder());
     this.addChild(new Spacer(1));
-    this.header = new ConfigSelectorHeader(this.writeScope, projectModeAvailable);
+    this.header = new ConfigSelectorHeader(this.writeScope, projectModeAvailable, () => {
+      this.switchWriteScope();
+      requestRender();
+    });
     this.addChild(this.header);
     this.addChild(new Spacer(1));
 
