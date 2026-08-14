@@ -1,7 +1,35 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { describe, expect, it, vi } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RemoteRouteService } from "./src/server-routes.ts";
 import type { RemoteRouteHost } from "./src/server-types.ts";
+import type { RemoteDevice, RemoteDeviceRole, RemoteSettings } from "./src/store.ts";
+
+const temporaryRoots: string[] = [];
+
+afterEach(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function remoteDevice(id: string, role: RemoteDeviceRole): RemoteDevice {
+  return {
+    id,
+    name: id,
+    role,
+    publicKey: {
+      kty: "EC",
+      crv: "P-256",
+      x: "CcW8C-v_qVJY117z-H4VOOqj4afCwwlEeCVoMnpzjfg",
+      y: "BljVzz6oNjbsup6S2Ct23tzPVXaxHWUkRdmlVBcz39s",
+      ext: true,
+      key_ops: ["verify"],
+    },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    lastSeenAt: "2026-01-01T00:00:00.000Z",
+  };
+}
 
 class JsonResponse {
   status = 0;
@@ -139,12 +167,44 @@ async function postSessionCommand(
   return response;
 }
 
-function deviceRoute(calls: string[]): RemoteRouteService {
+function deviceRoute(calls: string[], actorRole: RemoteDeviceRole = "admin"): RemoteRouteService {
   const host = {
     context: () => ({}),
+    store: { devices: () => [remoteDevice("admin-device", actorRole)] },
     push: { revokeDevice: (id: string) => calls.push(`push:${id}`) },
     verifier: { dropDevice: (id: string) => calls.push(`verifier:${id}`) },
     events: { closeDevice: (id: string) => calls.push(`events:${id}`) },
+  } as unknown as RemoteRouteHost;
+  return new RemoteRouteService(host, "0.2");
+}
+
+const DEFAULT_SETTINGS: RemoteSettings = {
+  port: 7337,
+  exposure: "tailnet",
+  notifyCompletedTurns: true,
+  approvalRules: [],
+};
+
+function settingsRoute(role: RemoteDeviceRole): {
+  readonly route: RemoteRouteService;
+  readonly saveSettings: ReturnType<typeof vi.fn<(settings: RemoteSettings) => void>>;
+} {
+  const saveSettings = vi.fn<(settings: RemoteSettings) => void>();
+  const host = {
+    context: () => ({}),
+    store: {
+      devices: () => [remoteDevice("settings-device", role)],
+      settings: () => DEFAULT_SETTINGS,
+      saveSettings,
+    },
+  } as unknown as RemoteRouteHost;
+  return { route: new RemoteRouteService(host, "0.2"), saveSettings };
+}
+
+function fileRoute(root: string, role: RemoteDeviceRole): RemoteRouteService {
+  const host = {
+    context: () => ({ cwd: root }),
+    store: { devices: () => [remoteDevice("file-device", role)] },
   } as unknown as RemoteRouteHost;
   return new RemoteRouteService(host, "0.2");
 }
@@ -244,6 +304,35 @@ async function deleteDevice(route: RemoteRouteService, id: string): Promise<Json
     response as unknown as ServerResponse,
     new URL(`http://127.0.0.1/api/devices/${encodeURIComponent(id)}`),
     { deviceId: "admin-device", body: Buffer.alloc(0) },
+  );
+  return response;
+}
+
+async function putSettings(
+  route: RemoteRouteService,
+  settings: RemoteSettings,
+): Promise<JsonResponse> {
+  const response = new JsonResponse();
+  await route.handle(
+    { method: "PUT" } as unknown as IncomingMessage,
+    response as unknown as ServerResponse,
+    new URL("http://127.0.0.1/api/settings"),
+    { deviceId: "settings-device", body: Buffer.from(JSON.stringify(settings)) },
+  );
+  return response;
+}
+
+async function getFile(
+  route: RemoteRouteService,
+  acknowledgeSensitive: boolean,
+): Promise<JsonResponse> {
+  const response = new JsonResponse();
+  const confirmation = acknowledgeSensitive ? "&acknowledgeSensitive=true" : "";
+  await route.handle(
+    { method: "GET" } as unknown as IncomingMessage,
+    response as unknown as ServerResponse,
+    new URL(`http://127.0.0.1/api/file?path=.env${confirmation}`),
+    { deviceId: "file-device", body: Buffer.alloc(0) },
   );
   return response;
 }
@@ -461,5 +550,110 @@ describe("remote routes", () => {
     expect(response.status).toBe(200);
     expect(JSON.parse(response.body)).toEqual({ revoked: "device/target" });
     expect(calls).toEqual(["push:device/target", "verifier:device/target", "events:device/target"]);
+  });
+
+  it.each(["owner", "admin"] as const)(
+    "allows a %s device to revoke another device",
+    async (role) => {
+      const calls: string[] = [];
+      const response = await deleteDevice(deviceRoute(calls, role), "other-device");
+
+      expect(response.status).toBe(200);
+      expect(calls).toEqual(["push:other-device", "verifier:other-device", "events:other-device"]);
+    },
+  );
+
+  it("prevents a member from revoking another device", async () => {
+    const calls: string[] = [];
+    const response = await deleteDevice(deviceRoute(calls, "member"), "other-device");
+
+    expect(response.status).toBe(403);
+    expect(JSON.parse(response.body)).toEqual({ error: "remote: owner or admin required" });
+    expect(calls).toEqual([]);
+  });
+
+  it("allows a member to revoke itself", async () => {
+    const calls: string[] = [];
+    const response = new JsonResponse();
+    const route = new RemoteRouteService(
+      {
+        context: () => ({}),
+        store: { devices: () => [remoteDevice("member-device", "member")] },
+        push: { revokeDevice: (id: string) => calls.push(`push:${id}`) },
+        verifier: { dropDevice: (id: string) => calls.push(`verifier:${id}`) },
+        events: { closeDevice: (id: string) => calls.push(`events:${id}`) },
+      } as unknown as RemoteRouteHost,
+      "0.2",
+    );
+
+    await route.handle(
+      { method: "DELETE" } as unknown as IncomingMessage,
+      response as unknown as ServerResponse,
+      new URL("http://127.0.0.1/api/devices/member-device"),
+      { deviceId: "member-device", body: Buffer.alloc(0) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(calls).toEqual(["push:member-device", "verifier:member-device", "events:member-device"]);
+  });
+
+  it("prevents members from changing administrative settings", async () => {
+    const changes: readonly RemoteSettings[] = [
+      { ...DEFAULT_SETTINGS, port: 7444 },
+      { ...DEFAULT_SETTINGS, exposure: "local" },
+      {
+        ...DEFAULT_SETTINGS,
+        approvalRules: [{ id: "rule", agent: "*", contains: "deploy", action: "deny" }],
+      },
+    ];
+
+    for (const settings of changes) {
+      const { route, saveSettings } = settingsRoute("member");
+      const response = await putSettings(route, settings);
+      expect(response.status).toBe(403);
+      expect(saveSettings).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(["owner", "admin"] as const)(
+    "allows a %s device to change administrative settings",
+    async (role) => {
+      const { route, saveSettings } = settingsRoute(role);
+      const settings = { ...DEFAULT_SETTINGS, port: 7444 };
+      const response = await putSettings(route, settings);
+
+      expect(response.status).toBe(200);
+      expect(saveSettings).toHaveBeenCalledWith(settings);
+    },
+  );
+
+  it("allows members to change only their non-administrative notification setting", async () => {
+    const { route, saveSettings } = settingsRoute("member");
+    const settings = { ...DEFAULT_SETTINGS, notifyCompletedTurns: false };
+    const response = await putSettings(route, settings);
+
+    expect(response.status).toBe(200);
+    expect(saveSettings).toHaveBeenCalledWith(settings);
+  });
+
+  it("requires an explicit owner or admin confirmation to read a sensitive file", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-remote-route-files-"));
+    temporaryRoots.push(root);
+    writeFileSync(join(root, ".env"), "TOKEN=secret\n");
+
+    const member = await getFile(fileRoute(root, "member"), true);
+    const unconfirmedOwner = await getFile(fileRoute(root, "owner"), false);
+    const confirmedOwner = await getFile(fileRoute(root, "owner"), true);
+    const confirmedAdmin = await getFile(fileRoute(root, "admin"), true);
+
+    expect(member.status).toBe(403);
+    expect(unconfirmedOwner.status).toBe(403);
+    expect(confirmedOwner.status).toBe(200);
+    expect(confirmedAdmin.status).toBe(200);
+    expect(JSON.parse(confirmedOwner.body)).toMatchObject({
+      path: ".env",
+      content: "TOKEN=secret\n",
+      sensitive: true,
+    });
   });
 });

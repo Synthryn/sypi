@@ -10,9 +10,12 @@ export interface RemoteDevice {
   readonly id: string;
   readonly name: string;
   readonly publicKey: webcrypto.JsonWebKey;
+  readonly role: RemoteDeviceRole;
   readonly createdAt: string;
   readonly lastSeenAt: string;
 }
+
+export type RemoteDeviceRole = "owner" | "admin" | "member";
 
 export interface StoredPushSubscription {
   readonly deviceId: string;
@@ -74,23 +77,69 @@ function string(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
+function parsePublicKey(value: unknown): webcrypto.JsonWebKey | undefined {
+  const row = object(value);
+  const x = string(row?.["x"]);
+  const y = string(row?.["y"]);
+  const keyOperations = row?.["key_ops"];
+  if (
+    row?.["kty"] !== "EC" ||
+    row["crv"] !== "P-256" ||
+    x === undefined ||
+    y === undefined ||
+    !/^[A-Za-z0-9_-]{43}$/u.test(x) ||
+    !/^[A-Za-z0-9_-]{43}$/u.test(y) ||
+    Buffer.from(x, "base64url").byteLength !== 32 ||
+    Buffer.from(y, "base64url").byteLength !== 32 ||
+    row["d"] !== undefined ||
+    (row["ext"] !== undefined && row["ext"] !== true) ||
+    (keyOperations !== undefined &&
+      (!Array.isArray(keyOperations) ||
+        keyOperations.length !== 1 ||
+        keyOperations[0] !== "verify"))
+  ) {
+    return undefined;
+  }
+  return { kty: "EC", crv: "P-256", x, y, ext: true, key_ops: ["verify"] };
+}
+
+function deviceRole(value: unknown): RemoteDeviceRole | undefined {
+  return value === "owner" || value === "admin" || value === "member" ? value : undefined;
+}
+
 function parseDevice(value: unknown): RemoteDevice | undefined {
   const row = object(value);
-  const publicKey = object(row?.["publicKey"]);
+  const parsedPublicKey = parsePublicKey(row?.["publicKey"]);
   const id = string(row?.["id"]);
   const name = string(row?.["name"]);
+  const role = row?.["role"] === undefined ? "member" : deviceRole(row["role"]);
   const createdAt = string(row?.["createdAt"]);
   const lastSeenAt = string(row?.["lastSeenAt"]);
   if (
     id === undefined ||
     name === undefined ||
+    parsedPublicKey === undefined ||
+    role === undefined ||
     createdAt === undefined ||
     lastSeenAt === undefined
   ) {
     return undefined;
   }
-  if (publicKey?.["kty"] !== "EC" || publicKey["crv"] !== "P-256") return undefined;
-  return { id, name, publicKey: publicKey as webcrypto.JsonWebKey, createdAt, lastSeenAt };
+  return { id, name, publicKey: parsedPublicKey, role, createdAt, lastSeenAt };
+}
+
+function ensureOwner(devices: readonly RemoteDevice[]): RemoteDevice[] {
+  if (devices.length === 0 || devices.some((device) => device.role === "owner"))
+    return [...devices];
+  return devices.map((device, index) => (index === 0 ? { ...device, role: "owner" } : device));
+}
+
+export function canAdministerRemote(device: RemoteDevice | undefined): boolean {
+  return device?.role === "owner" || device?.role === "admin";
+}
+
+export function nextDeviceRole(devices: readonly RemoteDevice[]): RemoteDeviceRole {
+  return devices.length === 0 ? "owner" : "member";
 }
 
 function parseSubscription(value: unknown): StoredPushSubscription | undefined {
@@ -163,13 +212,16 @@ function parseTodos(value: unknown): RemoteTodo[] {
 export class RemoteStore {
   devices(): RemoteDevice[] {
     const value = readAtomicStateObject(statePath())?.["devices"];
-    return Array.isArray(value) ? value.flatMap((item) => parseDevice(item) ?? []) : [];
+    const devices = Array.isArray(value) ? value.flatMap((item) => parseDevice(item) ?? []) : [];
+    return ensureOwner(devices);
   }
 
   saveDevice(device: RemoteDevice): void {
+    const parsed = parseDevice(device);
+    if (parsed === undefined) throw new Error("invalid remote device");
     updateAtomicStateObject(statePath(), (current) => ({
       ...current,
-      devices: [...this.devices().filter((row) => row.id !== device.id), device],
+      devices: [...this.devices().filter((row) => row.id !== parsed.id), parsed],
     }));
   }
 
@@ -187,7 +239,7 @@ export class RemoteStore {
   revokeDevice(id: string): void {
     updateAtomicStateObject(statePath(), (current) => ({
       ...current,
-      devices: this.devices().filter((device) => device.id !== id),
+      devices: ensureOwner(this.devices().filter((device) => device.id !== id)),
       subscriptions: this.subscriptions().filter((subscription) => subscription.deviceId !== id),
     }));
   }

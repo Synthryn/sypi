@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, webcrypto } from "node:crypto";
 import type { IncomingMessage } from "node:http";
-import type { RemoteDevice } from "./store.ts";
+import type { RemoteDevice, RemoteDeviceRole } from "./store.ts";
 
 const SIGNATURE_WINDOW_MS = 120_000;
 const NONCE_TTL_MS = 300_000;
@@ -11,6 +11,52 @@ function base64Url(bytes: Uint8Array): string {
 
 function bodyHash(body: Uint8Array): string {
   return createHash("sha256").update(body).digest("base64url");
+}
+
+function p256Coordinate(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[A-Za-z0-9_-]{43}$/u.test(value) &&
+    Buffer.from(value, "base64url").byteLength === 32
+  );
+}
+
+export async function validateDevicePublicKey(
+  publicKey: webcrypto.JsonWebKey,
+): Promise<webcrypto.JsonWebKey | undefined> {
+  if (
+    publicKey.kty !== "EC" ||
+    publicKey.crv !== "P-256" ||
+    !p256Coordinate(publicKey.x) ||
+    !p256Coordinate(publicKey.y) ||
+    publicKey.d !== undefined ||
+    publicKey.ext === false ||
+    (publicKey.key_ops !== undefined &&
+      (publicKey.key_ops.length !== 1 || publicKey.key_ops[0] !== "verify"))
+  ) {
+    return undefined;
+  }
+  const normalized: webcrypto.JsonWebKey = {
+    kty: "EC",
+    crv: "P-256",
+    x: publicKey.x,
+    y: publicKey.y,
+    ext: true,
+    key_ops: ["verify"],
+  };
+  try {
+    const imported = await webcrypto.subtle.importKey(
+      "jwk",
+      normalized,
+      { name: "ECDSA", namedCurve: "P-256" },
+      true,
+      ["verify"],
+    );
+    if (imported.type !== "public") return undefined;
+    return await webcrypto.subtle.exportKey("jwk", imported);
+  } catch {
+    return undefined;
+  }
 }
 
 export function canonicalRequest(
@@ -122,12 +168,14 @@ export function createDevice(
   name: string,
   publicKey: webcrypto.JsonWebKey,
   now: Date,
+  role: RemoteDeviceRole = "member",
 ): RemoteDevice {
   const timestamp = now.toISOString();
   return {
     id: randomUUID(),
     name: name.replace(/\s+/g, " ").trim().slice(0, 64) || "browser",
     publicKey,
+    role,
     createdAt: timestamp,
     lastSeenAt: timestamp,
   };

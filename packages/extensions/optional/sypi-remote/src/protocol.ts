@@ -230,19 +230,25 @@ export const TerminalCommandSchema = Type.Union([
   Type.Object({ op: Type.Literal("stop"), id: Type.String() }),
 ]);
 
-export const SettingsSchema = Type.Object({
-  port: Type.Integer({ minimum: 1024, maximum: 65_535 }),
-  exposure: Type.Union([Type.Literal("local"), Type.Literal("tailnet")]),
-  notifyCompletedTurns: Type.Boolean(),
-  approvalRules: Type.Array(
-    Type.Object({
-      id: Type.String({ minLength: 1 }),
-      agent: Type.String(),
-      contains: Type.String({ minLength: 1 }),
-      action: Type.Union([Type.Literal("allow"), Type.Literal("deny")]),
-    }),
-  ),
-});
+export const SettingsSchema = Type.Object(
+  {
+    port: Type.Integer({ minimum: 1024, maximum: 65_535 }),
+    exposure: Type.Union([Type.Literal("local"), Type.Literal("tailnet")]),
+    notifyCompletedTurns: Type.Boolean(),
+    approvalRules: Type.Array(
+      Type.Object(
+        {
+          id: Type.String({ minLength: 1 }),
+          agent: Type.String(),
+          contains: Type.String({ minLength: 1 }),
+          action: Type.Union([Type.Literal("allow"), Type.Literal("deny")]),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+  },
+  { additionalProperties: false },
+);
 
 const TodoSessionSchema = Type.Object(
   {

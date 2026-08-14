@@ -2,8 +2,13 @@ import { webcrypto } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { describe, expect, it } from "vitest";
 import { signedRoutePath } from "./src/http.ts";
-import { canonicalRequest, PairingTickets, RequestVerifier } from "./src/security.ts";
-import type { RemoteDevice } from "./src/store.ts";
+import {
+  canonicalRequest,
+  PairingTickets,
+  RequestVerifier,
+  validateDevicePublicKey,
+} from "./src/security.ts";
+import { nextDeviceRole, type RemoteDevice } from "./src/store.ts";
 
 const PUBLIC_KEY: webcrypto.JsonWebKey = {
   kty: "EC",
@@ -24,6 +29,7 @@ const DEVICE: RemoteDevice = {
   id: "device-fixed",
   name: "test browser",
   publicKey: PUBLIC_KEY,
+  role: "owner",
   createdAt: "2026-01-01T00:00:00.000Z",
   lastSeenAt: "2026-01-01T00:00:00.000Z",
 };
@@ -41,6 +47,32 @@ function request(signature: string, nonce = "fixednonce1234", method = "POST"): 
 }
 
 describe("remote pairing and request security", () => {
+  it("assigns the first paired device as owner and later devices as members", () => {
+    expect(nextDeviceRole([])).toBe("owner");
+    expect(nextDeviceRole([DEVICE])).toBe("member");
+  });
+
+  it("imports and normalizes a public verification key before persistence", async () => {
+    await expect(validateDevicePublicKey(PUBLIC_KEY)).resolves.toMatchObject({
+      kty: "EC",
+      crv: "P-256",
+      x: PUBLIC_KEY.x,
+      y: PUBLIC_KEY.y,
+      ext: true,
+      key_ops: ["verify"],
+    });
+  });
+
+  it("rejects private material and malformed P-256 coordinates", async () => {
+    await expect(validateDevicePublicKey(PRIVATE_KEY)).resolves.toBeUndefined();
+    await expect(
+      validateDevicePublicKey({ ...PUBLIC_KEY, x: "not-a-p256-coordinate" }),
+    ).resolves.toBeUndefined();
+    await expect(
+      validateDevicePublicKey({ ...PUBLIC_KEY, x: "A".repeat(43), y: "A".repeat(43) }),
+    ).resolves.toBeUndefined();
+  });
+
   it("expires pairing links at the declared boundary and permits a fresh link", () => {
     const tickets = new PairingTickets();
     const expired = tickets.issue(1_000);

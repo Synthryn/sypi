@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { projectDiff } from "./src/files.ts";
+import { projectDiff, readProjectFile } from "./src/files.ts";
 
 const temporaryRoots: string[] = [];
 
@@ -12,6 +12,16 @@ afterEach(() => {
 });
 
 describe("remote file handoff", () => {
+  it("rejects an oversized file before returning content", () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-remote-files-"));
+    temporaryRoots.push(root);
+    writeFileSync(join(root, "large.txt"), Buffer.alloc(1_048_577, 0x61));
+
+    expect(() => readProjectFile(root, "large.txt")).toThrow(
+      "file exceeds the 1 MiB mobile editor limit",
+    );
+  });
+
   it("returns the diff for a tracked file that changed", async () => {
     const root = mkdtempSync(join(tmpdir(), "sypi-remote-diff-"));
     temporaryRoots.push(root);

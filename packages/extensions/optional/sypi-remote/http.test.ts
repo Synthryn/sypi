@@ -1,9 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { serveStaticFile, staticFile } from "./src/http.ts";
+import {
+  BODY_LIMIT,
+  publicHttpError,
+  readBody,
+  RequestBodyTooLargeError,
+  serveStaticFile,
+  staticFile,
+} from "./src/http.ts";
 
 const WEB_DIR = fileURLToPath(new URL("./web/", import.meta.url));
 const SERVICE_WORKER = readFileSync(new URL("./web/sw.js", import.meta.url), "utf8");
@@ -31,7 +39,34 @@ class ResponseHarness {
   }
 }
 
+function bodyRequest(
+  chunks: readonly Uint8Array[],
+  headers: Record<string, string> = {},
+): IncomingMessage {
+  const stream = Readable.from(chunks);
+  return Object.assign(stream, { headers }) as unknown as IncomingMessage;
+}
+
 describe("remote HTTP static assets", () => {
+  it("rejects declared and streamed body overflow with a public 413 response", async () => {
+    const declared = readBody(bodyRequest([], { "content-length": String(BODY_LIMIT + 1) }));
+    const streamed = readBody(bodyRequest([Buffer.alloc(BODY_LIMIT), Buffer.from("overflow")]));
+
+    await expect(declared).rejects.toBeInstanceOf(RequestBodyTooLargeError);
+    await expect(streamed).rejects.toBeInstanceOf(RequestBodyTooLargeError);
+    expect(publicHttpError(new RequestBodyTooLargeError())).toEqual({
+      status: 413,
+      message: "remote: request body exceeds 8 MB",
+    });
+  });
+
+  it("does not expose unexpected server error details", () => {
+    const failure = publicHttpError(new Error("/private/project/.env: permission denied"));
+
+    expect(failure).toEqual({ status: 500, message: "remote: internal server error" });
+    expect(failure.message).not.toContain(".env");
+  });
+
   it("maps every precached shell asset to a shipped file", () => {
     for (const asset of shellAssets(SERVICE_WORKER)) {
       const pathname = asset === "./" ? "/" : `/${asset}`;
