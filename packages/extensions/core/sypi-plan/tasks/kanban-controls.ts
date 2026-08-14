@@ -45,6 +45,7 @@ export function renderFilterMenu(options: {
       row,
       width: inner,
       height: 1,
+      activateOnRelease: true,
       handlePointer: (intent): void => {
         if (intent.kind === "hover") {
           options.setSidebarIndex(index);
@@ -93,6 +94,7 @@ export function renderFilterButton(options: {
     row: 0,
     width: inner,
     height: 1,
+    activateOnRelease: true,
     handlePointer: (intent): void => {
       if (intent.kind === "hover") {
         options.focusSidebar();
@@ -130,6 +132,7 @@ export function renderSearchBar(options: {
     row: 0,
     width: inner,
     height: 1,
+    clickOnly: true,
     handlePointer: (intent): void => {
       if (intent.kind === "activate") options.activate();
     },

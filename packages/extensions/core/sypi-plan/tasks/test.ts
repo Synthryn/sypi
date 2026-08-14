@@ -985,6 +985,10 @@ describe("board / Kanban", () => {
     expect(text).toContain("1/2");
     expect(text).toContain("@jarod");
     expect(lines.every((line) => visibleWidth(line) <= 120)).toBe(true);
+    const regions: RenderedRegion[] = [];
+    board.renderViewport?.(120, 32, shiftedContext(regions));
+    expect(regions.find((region) => region.id === "task-column-0")?.activateOnRelease).toBe(true);
+    expect(regions.find((region) => region.id === "task-T-001")?.activateOnRelease).toBe(true);
 
     board.handleInput?.("\r");
     board.handleInput?.("l");
@@ -1013,6 +1017,9 @@ describe("board / Kanban", () => {
     expect(firstText).toContain("q close");
     expect(firstRegions.some((region) => region.id === "task-T-001")).toBe(true);
     expect(firstRegions.some((region) => region.id === "task-T-002")).toBe(false);
+    expect(firstRegions.find((region) => region.id === "task-column-1")?.activateOnRelease).toBe(
+      true,
+    );
 
     board.handleInput?.("l");
     const secondRegions: RenderedRegion[] = [];
@@ -1108,6 +1115,7 @@ describe("board / Kanban", () => {
     expect(board.renderViewport?.(120, 24, shiftedContext(searchRegions)).join("\n")).toContain(
       "enter/click apply",
     );
+    expect(searchRegions.find((region) => region.id === "task-search")?.clickOnly).toBe(true);
     searchRegions
       .find((region) => region.id === "task-search")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
@@ -1139,11 +1147,13 @@ describe("board / Kanban", () => {
     );
     const filterButton = regions.find((region) => region.id === "task-filter-button");
     expect(filterButton).toBeDefined();
+    expect(filterButton?.activateOnRelease).toBe(true);
     filterButton?.handlePointer({ kind: "activate", column: 0, row: 0 });
     const menuRegions: RenderedRegion[] = [];
     board.renderViewport?.(160, 20, shiftedContext(menuRegions));
     const doneFilter = menuRegions.find((region) => region.id === "task-filter-status:done");
     expect(doneFilter).toBeDefined();
+    expect(doneFilter?.activateOnRelease).toBe(true);
     doneFilter?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(board.renderViewport?.(160, 20).join("\n")).toContain("1/2 tickets");
     expect(board.renderViewport?.(160, 20).join("\n")).toContain("T-002");
@@ -1777,6 +1787,7 @@ describe("/tasks board", () => {
     expect(lines.join("\n")).toContain("no tasks yet");
     expect(lines.join("\n")).toContain("press c");
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(regions.find((region) => region.id === "tasks-empty")?.clickOnly).toBe(true);
     regions
       .find((region) => region.id === "tasks-empty")
       ?.handlePointer({
@@ -1794,6 +1805,17 @@ describe("/tasks board", () => {
     cancelBoard.inputLayer?.handleInput({ type: "key", data: "\x1b" });
     cancelBoard.handleInput?.("q");
     expect(results).toEqual([{ kind: "create" }, undefined]);
+  });
+
+  it("marks the Kanban empty surface as click-only", () => {
+    const regions: RenderedRegion[] = [];
+    const board = createTaskKanbanBoard(
+      { statuses: ["todo"], columns: new Map([["todo", []]]), blocked: [], skipped: [] },
+      () => undefined,
+      { fullScreen: true },
+    );
+    board.renderViewport?.(80, 12, shiftedContext(regions));
+    expect(regions.find((region) => region.id === "tasks-empty")?.clickOnly).toBe(true);
   });
 
   it("routes bare /tasks through the shared fullscreen board frame", async () => {

@@ -290,6 +290,7 @@ export function interactiveColumn(
     row: rowOffset,
     width: Math.max(1, width),
     height: KANBAN_HEADER_ROWS,
+    activateOnRelease: true,
     handlePointer: (intent): void => {
       if (intent.kind === "hover" || intent.kind === "activate" || intent.kind === "dismiss") {
         select(columnIndex, selectedRow);
@@ -333,6 +334,7 @@ export function interactiveColumn(
       row: rowOffset + cardStart,
       width: Math.max(1, width),
       height: KANBAN_CARD_ROWS - 1,
+      activateOnRelease: true,
       handlePointer: (intent): void => {
         if (intent.kind === "hover") select(columnIndex, row);
         else if (intent.kind === "activate") open(task.meta.id);
@@ -371,6 +373,7 @@ export function collapsedColumn(
     row: rowOffset,
     width: Math.max(1, width),
     height: 1,
+    activateOnRelease: true,
     handlePointer: (intent): void => {
       if (intent.kind === "activate") {
         select(columnIndex, 0);

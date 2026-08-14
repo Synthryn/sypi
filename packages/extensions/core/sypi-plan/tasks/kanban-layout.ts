@@ -62,6 +62,7 @@ export function renderKanbanColumns(options: KanbanColumnLayoutOptions): string[
       row: 1,
       width: Math.max(1, width),
       height: 1,
+      clickOnly: true,
       handlePointer: (intent): void => {
         if (intent.kind === "activate") options.create();
         else if (intent.kind === "dismiss") options.dismiss();

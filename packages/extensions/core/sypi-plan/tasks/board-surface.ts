@@ -176,6 +176,7 @@ export function createTaskBoard(
         row: Math.min(1, Math.max(0, lines.length - 1)),
         width: Math.max(1, width),
         height: 1,
+        clickOnly: true,
         handlePointer: (intent): void => {
           if (intent.kind === "activate") finish({ kind: "create" });
           else if (intent.kind === "dismiss") finish(undefined);
