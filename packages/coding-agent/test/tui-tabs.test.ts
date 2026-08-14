@@ -128,6 +128,31 @@ describe("tabs navigation", () => {
     regions[0]?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
     expect(cancels).toBe(1);
   });
+
+  it("leaves tab selection and dismissal inert while copying terminal text", () => {
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const changes: number[] = [];
+    let cancels = 0;
+    const tabs = new Tabs(panes(), {
+      theme,
+      onActiveChange: (index) => changes.push(index),
+      onCancel: () => {
+        cancels += 1;
+      },
+    });
+    tabs.render(80, context);
+
+    regions[1]?.handlePointer({ kind: "activate", column: 0, row: 0, copyMode: true });
+    regions[0]?.handlePointer({ kind: "dismiss", column: 0, row: 0, copyMode: true });
+
+    expect(tabs.activeIndex).toBe(0);
+    expect(changes).toEqual([]);
+    expect(cancels).toBe(0);
+  });
 });
 
 describe("tabs review pane", () => {
