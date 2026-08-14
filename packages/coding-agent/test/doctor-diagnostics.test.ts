@@ -202,7 +202,12 @@ describe("package-owned doctor diagnostics", () => {
     expect(region).toBeDefined();
     expect(region?.id).toBe("doctor-detail-scroll");
     expect(region?.height).toBe(8);
+    expect(region).toMatchObject({ wheelOnly: true });
+    expect(region?.clickOnly).toBeUndefined();
+    expect(region?.activateOnRelease).toBeUndefined();
 
+    region?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(board.render(80).join("\n")).toContain("warning - Runtime");
     region?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
     expect(board.render(80).join("\n")).toContain("detail line 7");
 

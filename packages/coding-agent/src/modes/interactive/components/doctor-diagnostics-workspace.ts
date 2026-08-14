@@ -219,11 +219,8 @@ export function createDiagnosticsBoard(
         return;
       }
       context.publish({
+        ...region,
         id: "doctor-detail-scroll",
-        column: region.column,
-        row: region.row,
-        width: region.width,
-        height: region.height,
         handlePointer: (intent: PointerIntent): void => {
           if (intent.kind === "dismiss") backOrClose();
           else region.handlePointer(intent);
