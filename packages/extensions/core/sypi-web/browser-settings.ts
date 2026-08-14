@@ -450,7 +450,6 @@ export class BrowserRuntimeBoard implements Component {
     this.runtimeSurface.handleInput(data);
     this.requestRender();
   }
-
   private footerPointer(intent: PointerIntent, width: number): void {
     if (this.mode === "browse" && intent.kind === "activate") return;
     if (intent.kind === "dismiss") {
