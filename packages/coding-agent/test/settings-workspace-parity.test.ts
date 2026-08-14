@@ -246,6 +246,25 @@ describe("Settings workspace parity", () => {
     },
   );
 
+  it("keeps the wide inspector click-only while preserving focus clicks", () => {
+    const selector = new SettingsSelectorComponent(config(), callbacks([]));
+    const regions: RenderedRegion[] = [];
+    selector.render(160, context(regions));
+    const inspector = regions.find((region) => region.id === "settings-inspector");
+    expect(inspector).toBeDefined();
+    expect(inspector?.clickOnly).toBe(true);
+    expect(inspector?.wheelOnly).not.toBe(true);
+
+    inspector?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    const settingsFocused = selector.render(160).join("\n");
+    expect(settingsFocused).toContain("switchable context policy");
+
+    selector.handleInput("\t");
+    const categoriesFocused = selector.render(160).join("\n");
+    inspector?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+    expect(selector.render(160).join("\n")).toBe(categoriesFocused);
+  });
+
   it("expands the focused pane and keeps every narrow legend action visible", () => {
     const callbacksForBoard = callbacks([]);
     let closes = 0;

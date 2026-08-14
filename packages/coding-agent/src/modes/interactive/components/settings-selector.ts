@@ -566,6 +566,7 @@ export class SettingsSelectorComponent extends Container {
           row: 0,
           width: detailWidth,
           height: bodyRows,
+          clickOnly: true,
           handlePointer: (intent) => {
             if (intent.kind !== "dismiss") this.focus = "settings";
           },
