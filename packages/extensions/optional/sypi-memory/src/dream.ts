@@ -22,14 +22,21 @@
  * safe no-op. Dream must not break shutdown.
  */
 import { randomUUID } from "node:crypto";
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { type CheapQueryFn, FACT_MAX_CHARS, FACT_MIN_CHARS } from "./capture.ts";
 
 import type { Embedder } from "./embed.ts";
 import { sanitizeForInjection } from "./scan.ts";
-import type { MemoryRecord, MemoryStore } from "./store.ts";
+import {
+  acquireOwnerLock,
+  type MemoryRecord,
+  type MemoryStore,
+  type OwnerToken,
+  releaseOwnerLock,
+} from "./store.ts";
 
 /** Default: min wall-clock hours since the last dream run before another may fire. */
 export const DREAM_MIN_HOURS = 4;
@@ -97,55 +104,41 @@ export function readDreamState(path: string): DreamState {
 
 /** Write dream state atomically (temp file + rename), matching state.json conventions. */
 export function writeDreamState(path: string, state: DreamState): void {
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(state)}\n`);
-  renameSync(tmp, path);
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify(state)}\n`, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    renameSync(tmp, path);
+  } catch (error) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch (cleanupError) {
+      throw new Error(`sypi-memory: dream state cleanup failed after ${String(error)}`, {
+        cause: cleanupError,
+      });
+    }
+    throw error;
+  }
 }
 
 // ── lock ──────────────────────────────────────────────────────────────────
 
-/** On-disk dream lock: who holds it and since when. */
-export interface DreamLock {
-  pid: number;
-  startedAt: number;
-}
-
-const DREAM_LOCK_SCHEMA = Type.Object({
-  pid: Type.Number(),
-  startedAt: Type.Number(),
-});
-
-function readDreamLock(path: string): DreamLock | undefined {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (Check(DREAM_LOCK_SCHEMA, parsed)) return parsed;
-  } catch {
-    // Missing or corrupt lock: treat as no lock held.
-  }
-  return undefined;
-}
-
 /**
- * Take the dream lock, or refuse. A lock younger than `ttlMs` is a live pass and
- * blocks (returns false); a missing or stale lock (a crashed run's leftover) is
- * (re)claimed and the lock is written with this run's pid + start time.
+ * Take the dream lock and return its owner token. A live lock returns undefined;
+ * a missing or stale lock is claimed atomically.
  */
-export function acquireDreamLock(path: string, now: number, ttlMs: number): boolean {
-  const existing = readDreamLock(path);
-  if (existing !== undefined && now - existing.startedAt < ttlMs) return false;
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, startedAt: now })}\n`);
-  renameSync(tmp, path);
-  return true;
+export function acquireDreamLock(
+  path: string,
+  now: number,
+  ttlMs: number,
+  requestedToken?: string,
+): OwnerToken | undefined {
+  return acquireOwnerLock(path, now, ttlMs, requestedToken);
 }
 
-/** Release the dream lock (best-effort; a missing lock is fine). */
-export function releaseDreamLock(path: string): void {
-  try {
-    rmSync(path, { force: true });
-  } catch {
-    // Best-effort: a lock we can't remove is reclaimed later via the stale TTL.
-  }
+/** Release the dream lock only when the caller still owns its token. */
+export function releaseDreamLock(path: string, ownerToken: OwnerToken): boolean {
+  return releaseOwnerLock(path, ownerToken);
 }
 
 // ── consolidation ────────────────────────────────────────────────────────────
@@ -290,7 +283,7 @@ export async function dreamConsolidate(
     deps.store.add({ id: randomUUID(), namespace, text: cluster.text, createdAt: now() }, vector);
     added += 1;
     for (const member of members) {
-      if (deps.store.forget(member.id)) removed += 1;
+      if (deps.store.forget(member.id, [namespace])) removed += 1;
     }
     merged += 1;
   }

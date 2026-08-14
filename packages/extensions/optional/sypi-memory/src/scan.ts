@@ -12,9 +12,20 @@
  * non-Latin prose can otherwise lose recall value through false positives.
  * Per-pattern rationale is inline below.
  */
-import { appendFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
+import { acquireOwnerLock, releaseOwnerLock } from "./store.ts";
 
 /** Reason class surfaced in the `[BLOCKED: <class>]` placeholder. */
 export type ThreatClass =
@@ -139,12 +150,89 @@ export function blockedPlaceholder(hit: ThreatHit): string {
 
 /** Blocked-event log, one line per event, under the memory state dir. */
 export const BLOCKED_LOG_FILE = "blocked.log";
+/** Maximum bytes in each of the active and one rotated blocked-event log. */
+export const BLOCKED_LOG_MAX_BYTES = 64 * 1024;
+/** A crashed blocked-log writer can be reclaimed after this interval. */
+export const BLOCKED_LOG_LOCK_TTL_MS = 30_000;
 
-/** Append one blocked-injection event: ISO time, id, class, pattern, snippet. */
-export function logBlocked(id: string, hit: ThreatHit, text: string): void {
-  const snippet = text.slice(0, 120).replace(/\s+/g, " ").trim();
-  const line = `${new Date().toISOString()}\t${id}\t${hit.cls}\t${hit.name}\t${snippet}\n`;
-  appendFileSync(join(extensionStateDir("memory"), BLOCKED_LOG_FILE), line);
+export interface BlockedLogOptions {
+  directory?: string;
+  now?: () => Date;
+  maxBytes?: number;
+  ownerToken?: string;
+}
+
+function safeLogField(value: string): string {
+  return value
+    .replace(/[\r\n\t]+/g, " ")
+    .trim()
+    .slice(0, 128);
+}
+
+function hasEvent(path: string, eventKey: string): boolean {
+  if (!existsSync(path)) return false;
+  return readFileSync(path, "utf8")
+    .split("\n")
+    .some((line) => {
+      const separator = line.indexOf("\t");
+      return separator !== -1 && line.slice(separator + 1) === eventKey;
+    });
+}
+
+function capExistingLog(path: string, maxBytes: number): void {
+  if (!existsSync(path) || statSync(path).size <= maxBytes) return;
+  const kept: string[] = [];
+  let bytes = 0;
+  for (const line of readFileSync(path, "utf8").trimEnd().split("\n").toReversed()) {
+    const lineBytes = Buffer.byteLength(`${line}\n`);
+    if (lineBytes > maxBytes - bytes) break;
+    kept.unshift(line);
+    bytes += lineBytes;
+  }
+  writeFileSync(path, kept.length === 0 ? "" : `${kept.join("\n")}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+  chmodSync(path, 0o600);
+}
+
+/** Append one private, bounded event unless this note/reason is already logged. */
+export function logBlocked(id: string, hit: ThreatHit, options: BlockedLogOptions = {}): void {
+  const directory = options.directory ?? extensionStateDir("memory");
+  mkdirSync(directory, { recursive: true });
+  const path = join(directory, BLOCKED_LOG_FILE);
+  const rotatedPath = `${path}.1`;
+  const lockPath = `${path}.lock`;
+  const now = options.now?.() ?? new Date();
+  const ownerToken = acquireOwnerLock(
+    lockPath,
+    now.getTime(),
+    BLOCKED_LOG_LOCK_TTL_MS,
+    options.ownerToken,
+  );
+  if (ownerToken === undefined) return;
+  try {
+    if (existsSync(path)) chmodSync(path, 0o600);
+    if (existsSync(rotatedPath)) chmodSync(rotatedPath, 0o600);
+    const eventKey = `${safeLogField(id)}\t${hit.cls}\t${hit.name}`;
+    const line = `${now.toISOString()}\t${eventKey}\n`;
+    const requestedMax = options.maxBytes ?? BLOCKED_LOG_MAX_BYTES;
+    const configuredMax =
+      Number.isSafeInteger(requestedMax) && requestedMax > 0 ? requestedMax : BLOCKED_LOG_MAX_BYTES;
+    const maxBytes = Math.max(Buffer.byteLength(line), configuredMax);
+    capExistingLog(path, maxBytes);
+    capExistingLog(rotatedPath, maxBytes);
+    if (hasEvent(path, eventKey) || hasEvent(rotatedPath, eventKey)) return;
+    if (existsSync(path) && statSync(path).size + Buffer.byteLength(line) > maxBytes) {
+      rmSync(rotatedPath, { force: true });
+      renameSync(path, rotatedPath);
+      chmodSync(rotatedPath, 0o600);
+    }
+    appendFileSync(path, line, { encoding: "utf8", mode: 0o600 });
+    chmodSync(path, 0o600);
+  } finally {
+    releaseOwnerLock(lockPath, ownerToken);
+  }
 }
 
 /**
@@ -158,7 +246,7 @@ export function sanitizeForInjection<T extends { id: string; text: string }>(
     const hit = scanMemoryText(entry.text);
     if (hit === undefined) return entry;
     try {
-      logBlocked(entry.id, hit, entry.text);
+      logBlocked(entry.id, hit);
     } catch {
       // Best-effort log: a failed append must never stop the block itself.
     }
