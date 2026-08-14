@@ -20,7 +20,9 @@
     "history.js",
     "history.ts",
     "index.js",
-    "index.ts"
+    "index.ts",
+    "picker-component.js",
+    "picker-component.ts"
   ],
   "type": "module",
   "sideEffects": false,

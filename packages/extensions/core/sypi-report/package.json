@@ -16,7 +16,9 @@
     "README.md",
     "THIRD-PARTY-NOTICES",
     "index.ts",
-    "index.js"
+    "index.js",
+    "report-picker.ts",
+    "report-picker.js"
   ],
   "type": "module",
   "sideEffects": false,

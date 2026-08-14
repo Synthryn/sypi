@@ -27,7 +27,7 @@ interface ExtensionManifest {
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const PACKAGE_RUNTIME_MODULES = ["config", "history", "index"] as const;
+const PACKAGE_RUNTIME_MODULES = ["config", "history", "picker-component", "index"] as const;
 const PACKED_FILES = [
   "LICENSE",
   "README.md",

@@ -6,6 +6,7 @@ import {
   mountBoard,
   SearchablePicker,
 } from "@synthryn/sypi-coding-agent/extension-api";
+import { pickerComponent } from "./picker-component.js";
 const HISTORY_LEGEND = legend({
   bindings: [
     {
@@ -121,28 +122,6 @@ function sessionHistoryLegend(width, defaultAction) {
     `${defaultKey} ${defaultLabel} · f fork · esc`,
   ];
   return [candidates.find((line) => visibleWidth(line) <= width) ?? candidates.at(-1) ?? ""];
-}
-function pickerComponent(picker, handleHotkey) {
-  const handleKey = (data) => {
-    if (!handleHotkey(data)) picker.handleInput(data);
-  };
-  const inputLayer = {
-    pointerPolicy: "full",
-    handleInput: (event) => {
-      if (event.type === "key") handleKey(event.data);
-      else picker.inputLayer.handleInput(event);
-    },
-  };
-  return {
-    cancelClaim: picker.cancelClaim,
-    inputLayer,
-    pointerPolicy: "full",
-    render: (width, context) => picker.render(width, context),
-    renderViewport: (width, rows, context) => picker.renderViewport(width, rows, context),
-    handleInput: handleKey,
-    invalidate: () => picker.invalidate(),
-    dispose: () => picker.dispose(),
-  };
 }
 function selectHistoryItem(ctx, title, items, initialIndex) {
   return mountBoard(
