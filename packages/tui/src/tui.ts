@@ -1945,6 +1945,20 @@ export class TUI extends Container {
       }
       if (capturingOverlay !== undefined && event.action === "press" && event.button === 0) {
         this.clearPointerClickCapture();
+        if (
+          this.resolveCancel(
+            {
+              kind: "pointer",
+              data: event.data,
+              column: event.column,
+              row: event.row,
+            },
+            () => this.dispatchKeyToComponent(capturingOverlay.component, "\x1b"),
+          )
+        ) {
+          this.pointerHoverTarget = undefined;
+          return "delivered";
+        }
         this.pointerOutsideClickCapture = { owner, overlay: capturingOverlay };
         this.pointerHoverTarget = undefined;
         return "delivered";

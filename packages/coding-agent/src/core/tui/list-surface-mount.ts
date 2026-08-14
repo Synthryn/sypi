@@ -411,6 +411,7 @@ export function mountSurface(
   const releaseTracking = acquireTracking(options.terminal, surface.layer.pointer);
   let disposed = false;
   let capture: PointerCapture | undefined;
+  let capturePosition: { readonly column: number; readonly row: number } | undefined;
   let hovered: PointerHit | undefined;
 
   const hitAt = (
@@ -451,6 +452,7 @@ export function mountSurface(
     if (options.isPointerOwner?.() === false) {
       const hadCapture = capture !== undefined;
       capture = undefined;
+      capturePosition = undefined;
       hovered = undefined;
       return hadCapture && mouse.release;
     }
@@ -460,11 +462,15 @@ export function mountSurface(
 
     if (mouse.release) {
       const retained = capture;
+      const pressedAt = capturePosition;
       if (retained === undefined) return false;
       capture = undefined;
+      capturePosition = undefined;
       hovered = undefined;
       const { hit } = hitAt(mouse);
-      const intent = surface.table.pointer(mouse, hit, retained);
+      const samePressPosition = pressedAt?.column === mouse.column && pressedAt.row === mouse.row;
+      const releaseHit = samePressPosition && hit.zone === "outside" ? retained : hit;
+      const intent = surface.table.pointer(mouse, releaseHit, retained);
       if (intent === undefined) return true;
       applyIntent(intent);
       return true;
@@ -492,7 +498,12 @@ export function mountSurface(
     const canCapture = owned || capturesOutside || surface.table.canCapture(hit);
     if (!canCapture) return false;
     capture = hit;
+    capturePosition = { column: mouse.column, row: mouse.row };
     hovered = hit;
+    if (hit.index !== undefined) {
+      const focus = surface.table.pointer({ ...mouse, motion: true, leftClick: false }, hit);
+      if (focus?.kind === "point") applyIntent(focus);
+    }
     return true;
   };
 
@@ -512,6 +523,7 @@ export function mountSurface(
       return true;
     } catch (error) {
       capture = undefined;
+      capturePosition = undefined;
       hovered = undefined;
       options.onError?.(asError(error));
       return false;
@@ -544,6 +556,7 @@ export function mountSurface(
         unsubscribe?.();
       } finally {
         capture = undefined;
+        capturePosition = undefined;
         hovered = undefined;
         try {
           releaseTracking();
