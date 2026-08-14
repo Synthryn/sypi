@@ -9,7 +9,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type Container, Input, Spacer, Text, type TUI, visibleWidth } from "@synthryn/sypi-tui";
+import { type Container, Spacer, type TUI, visibleWidth } from "@synthryn/sypi-tui";
 import { getDebugLogPath } from "../../config.ts";
 import type { AgentSession } from "../../core/agent-session.ts";
 import { SessionImportFileNotFoundError } from "../../core/agent-session-runtime.ts";
@@ -20,6 +20,7 @@ import type { SessionManager } from "../../core/session-manager.ts";
 import type { TruncationResult } from "../../core/tools/truncate.ts";
 import { mountFramedOverlay, type OverlayHost } from "../../core/tui/overlay.ts";
 import { formatTokens } from "../../core/tui/statusline/hud-render.ts";
+import { TextPrompt } from "../../core/tui/text-prompt.ts";
 import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
 import { copyToClipboardVerified } from "../../utils/clipboard.ts";
 import { runBuiltinReview } from "./builtin-review.ts";
@@ -166,27 +167,21 @@ export class CommandHandlers {
   private promptForSessionName(currentName: string | undefined): Promise<string | undefined> {
     return mountFramedOverlay<string | undefined>(
       this.host.overlay(),
-      (_tui, _theme, _keybindings, done) => {
-        const input = new Input();
-        input.focused = true;
-        if (currentName) input.setValue(currentName);
-        input.onSubmit = (value: string): void => {
-          const trimmed = value.trim();
-          done(trimmed === "" ? undefined : trimmed);
-        };
-        input.onEscape = (): void => done(undefined);
-        return {
-          render: (width: number): string[] => [
-            ...input.render(width),
-            theme.fg(
-              "dim",
-              currentName ? `current name: ${currentName}` : "this session has no name yet",
-            ),
-          ],
-          invalidate: (): void => input.invalidate(),
-          handleInput: (data: string): void => input.handleInput(data),
-        };
-      },
+      (_tui, _theme, _keybindings, done) =>
+        new TextPrompt({
+          theme,
+          ...(currentName === undefined ? {} : { initialValue: currentName }),
+          status: currentName ? `current name: ${currentName}` : "this session has no name yet",
+          submitLabel: "save",
+          cancelLabel: "close",
+          regionIdPrefix: "session-name",
+          requestRender: (): void => this.host.ui.requestRender(),
+          onSubmit: (value): void => {
+            const trimmed = value.trim();
+            done(trimmed === "" ? undefined : trimmed);
+          },
+          onCancel: (): void => done(undefined),
+        }),
       {
         title: "name this session",
         legend: () => ["enter/click save · esc close"],
@@ -291,44 +286,22 @@ export class CommandHandlers {
     const exporting = action === "export";
     return mountFramedOverlay<string | undefined>(
       this.host.overlay(),
-      (tui, _theme, _keybindings, done) => {
-        const input = new Input();
-        const hint = new Text(
-          theme.fg(
-            "dim",
-            exporting
-              ? "leave blank for HTML here; end the path in .jsonl for raw data"
-              : "enter the JSONL file that should replace this session",
-          ),
-          0,
-          0,
-        );
-        let issue: string | undefined;
-        input.focused = true;
-        input.onSubmit = (value: string): void => {
-          const trimmed = value.trim();
-          if (!exporting && trimmed === "") {
-            issue = "session: enter a JSONL file";
-            tui.requestRender();
-            return;
-          }
-          done(trimmed);
-        };
-        input.onEscape = (): void => done(undefined);
-        return {
-          render: (width: number): string[] => [
-            ...input.render(width),
-            ...hint.render(width),
-            ...(issue === undefined
-              ? []
-              : new Text(theme.fg("warning", issue), 0, 0).render(width)),
-          ],
-          invalidate: (): void => {
-            input.invalidate();
-            hint.invalidate();
-          },
-          handleInput: (data: string): void => input.handleInput(data),
-        };
+      (_tui, _theme, _keybindings, done) => {
+        const hint = exporting
+          ? "leave blank for HTML here; end the path in .jsonl for raw data"
+          : "enter the JSONL file that should replace this session";
+        return new TextPrompt({
+          theme,
+          status: hint,
+          validate: (value): string | undefined =>
+            !exporting && value.trim() === "" ? "session: enter a JSONL file" : undefined,
+          submitLabel: action,
+          cancelLabel: "close",
+          regionIdPrefix: `session-${action}-path`,
+          requestRender: (): void => this.host.ui.requestRender(),
+          onSubmit: (value): void => done(value.trim()),
+          onCancel: (): void => done(undefined),
+        });
       },
       {
         title: `${action} session`,
