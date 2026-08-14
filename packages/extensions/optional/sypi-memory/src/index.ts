@@ -23,30 +23,13 @@ import {
 import { type MemoryDeps, sessionIdOf } from "./capture.ts";
 import { registerMemoryCommand } from "./command.ts";
 import { FailureStore } from "./failures.ts";
-import {
-  BGE_SMALL_DIM,
-  EmbedderUnavailableError,
-  type ResolvedEmbedder,
-  resolveEmbedderChecked,
-} from "./embed.ts";
-import {
-  DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES,
-  DEFAULT_LOCAL_EMBEDDER_MODULE,
-  localEmbedderOptions,
-  MEMORY_POLICY_DEFAULTS,
-  resolveMemoryRuntimeSettings,
-} from "./config.ts";
+import { EmbedderUnavailableError } from "./embed.ts";
+import { MEMORY_POLICY_DEFAULTS, resolveMemoryRuntimeSettings } from "./config.ts";
 import { sanitizeForInjection } from "./scan.ts";
 import { registerMemorySettings } from "./settings.ts";
 import { MMR_LAMBDA, rankHybrid } from "./score.ts";
-import {
-  GLOBAL_NAMESPACE,
-  type MemoryRecord,
-  type MemorySource,
-  type OpenedStore,
-  type SearchHit,
-  openStore,
-} from "./store.ts";
+import { createMemoryDepsReader } from "./deps.ts";
+import { GLOBAL_NAMESPACE, type MemoryRecord, type MemorySource, type SearchHit } from "./store.ts";
 import {
   namespacesFor,
   wireCapture,
@@ -55,9 +38,9 @@ import {
   type CaptureConfig,
   type DreamConfig,
   type FailureConfig,
-  type MemoryCtx,
   type MemoryDepsReader,
 } from "./wiring.ts";
+export { createMemoryDepsReader, type MemoryDepsFactories } from "./deps.ts";
 
 /**
  * sypi-memory — local vector memory.
@@ -530,77 +513,6 @@ export function registerMemory(
     api,
     failures ?? { store: new FailureStore(join(extensionStateDir("memory"), "failures.json")) },
   );
-}
-
-export interface MemoryDepsFactories {
-  open(path: string, dim: number): Promise<OpenedStore>;
-  resolve(options: ReturnType<typeof localEmbedderOptions>): Promise<ResolvedEmbedder>;
-  stateDir(): string;
-}
-
-function dependencyCacheKey(ctx: MemoryCtx): string {
-  const raw = ctx.readScopedSettings("memory")?.["localEmbedder"];
-  if (raw === undefined || raw === false) return "default";
-  if (raw === true) {
-    return JSON.stringify([
-      "local",
-      DEFAULT_LOCAL_EMBEDDER_MODULE,
-      DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES,
-    ]);
-  }
-  if (typeof raw !== "object" || raw === null) return "default";
-  const settings = raw as Record<string, unknown>;
-  const moduleSpec =
-    typeof settings["module"] === "string" && settings["module"] !== ""
-      ? settings["module"]
-      : DEFAULT_LOCAL_EMBEDDER_MODULE;
-  const footprintMb = settings["footprintMb"];
-  const footprintBytes =
-    typeof footprintMb === "number" && Number.isFinite(footprintMb) && footprintMb > 0
-      ? footprintMb * 1024 * 1024
-      : DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES;
-  return JSON.stringify(["local", moduleSpec, footprintBytes]);
-}
-
-/** Build a reader that shares storage but keys context-dependent embedders by settings. */
-export function createMemoryDepsReader(
-  overrides: Partial<MemoryDepsFactories> = {},
-): MemoryDepsReader {
-  const open = overrides.open ?? openStore;
-  const resolve = overrides.resolve ?? resolveEmbedderChecked;
-  const stateDir = overrides.stateDir ?? (() => extensionStateDir("memory"));
-  let opened: Promise<OpenedStore> | undefined;
-  const cached = new Map<string, Promise<MemoryDeps>>();
-  return async (ctx): Promise<MemoryDeps> => {
-    const key = dependencyCacheKey(ctx);
-    let pending = cached.get(key);
-    if (pending === undefined) {
-      opened ??= open(join(stateDir(), "memory.db"), BGE_SMALL_DIM);
-      pending = (async (): Promise<MemoryDeps> => {
-        const [storeResult, embedderResult] = await Promise.all([
-          opened,
-          resolve(localEmbedderOptions(ctx)),
-        ]);
-        const notices = [storeResult.notice, embedderResult.notice].filter(
-          (line): line is string => line !== undefined,
-        );
-        return notices.length === 0
-          ? { store: storeResult.store, embedder: embedderResult.embedder }
-          : {
-              store: storeResult.store,
-              embedder: embedderResult.embedder,
-              notice: notices.join("\n"),
-            };
-      })();
-      cached.set(key, pending);
-    }
-    try {
-      return await pending;
-    } catch (error) {
-      if (cached.get(key) === pending) cached.delete(key);
-      throw error;
-    }
-  };
 }
 
 const realDeps = createMemoryDepsReader();
