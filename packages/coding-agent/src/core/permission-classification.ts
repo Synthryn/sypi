@@ -1,6 +1,8 @@
 import {
   canonicalCommandText,
   normalize,
+  externalPathMutationHit,
+  opaqueGuardHits,
   runGuard,
   type GuardConfig,
   type GuardHit,
@@ -38,6 +40,20 @@ interface CommandDecision {
   readonly deniedCommand?: string;
 }
 
+const FAIL_CLOSED_HIT_IDS = new Set([
+  "external-path-mutation",
+  "opaque-shell",
+  "unknown-directory",
+]);
+
+function isBlanketAllowFloor(hit: GuardHit): boolean {
+  return hit.severity === "floor" || FAIL_CLOSED_HIT_IDS.has(hit.id);
+}
+
+function promoteToFloor(hit: GuardHit): GuardHit {
+  return hit.severity === "floor" ? hit : { ...hit, severity: "floor" };
+}
+
 function decideCommand(
   rules: readonly PermissionRule[],
   query: PermissionQuery,
@@ -67,14 +83,26 @@ function decideCommand(
 /** Classify a permission request without loading state or deciding its prompt outcome. */
 export function classifyPermission(input: PermissionClassificationInput): PermissionClassification {
   const commands = input.query.command === undefined ? [] : normalize(input.query.command);
+  const opaqueHits = input.query.command === undefined ? [] : opaqueGuardHits(input.query.command);
+  const externalPathHit = externalPathMutationHit(input.query.tool, input.query.path);
   const { decision, deniedCommand } = decideCommand(input.rules, input.query, commands);
   if (decision === "deny") {
     return deniedCommand === undefined ? { decision } : { decision, deniedCommand };
   }
   if (decision === "allow") {
-    const floorHits = runGuard(commands, {}).filter((hit) => hit.severity === "floor");
+    const floorHits = [
+      ...runGuard(commands, {}),
+      ...opaqueHits,
+      ...(externalPathHit === undefined ? [] : [externalPathHit]),
+    ]
+      .filter(isBlanketAllowFloor)
+      .map(promoteToFloor);
     return { decision, floorHits };
   }
-  const guardHits = runGuard(commands, input.guardConfig);
+  const guardHits = [
+    ...runGuard(commands, input.guardConfig),
+    ...opaqueHits,
+    ...(externalPathHit === undefined ? [] : [externalPathHit]),
+  ];
   return { decision, guardHits };
 }

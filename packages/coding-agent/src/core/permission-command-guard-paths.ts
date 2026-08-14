@@ -128,3 +128,28 @@ export function isSensitiveWriteTarget(raw: string): boolean {
   // The guarded directory itself counts: `cp key ~/.ssh/` lands inside it.
   return SENSITIVE_WRITE_PREFIXES.some((prefix) => p.startsWith(prefix) || `${p}/` === prefix);
 }
+
+/**
+ * Is a mutation target not provably inside the current working directory?
+ * Command inspection has no filesystem or cwd authority, so absolute paths,
+ * traversal, home expansion, and runtime-produced paths stay opaque.
+ */
+export function isExternalMutationPath(raw: string): boolean {
+  const path = raw.trim();
+  if (path === "" || path === "-") return true;
+  if (["$", "`", "*", "?", "{", "}", "[", "]"].some((character) => path.includes(character))) {
+    return true;
+  }
+  if (path === "." || path === "./" || path.startsWith("./")) {
+    return /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path);
+  }
+  return (
+    path.startsWith("/") ||
+    path.startsWith("~") ||
+    path.startsWith("$") ||
+    path.startsWith("`") ||
+    /^[A-Za-z]:[\\/]/.test(path) ||
+    path.startsWith("\\\\") ||
+    /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path)
+  );
+}
