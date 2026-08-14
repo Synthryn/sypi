@@ -1753,6 +1753,10 @@ export class TUI extends Container {
     const owner = this.inputAuthority.owner;
     const policy = this.getPointerPolicy(owner);
     const capturingOverlay = this.getTopmostVisibleOverlay();
+    const overlayPointerPolicy =
+      capturingOverlay?.options?.pointerPolicy ??
+      capturingOverlay?.component.inputLayer?.pointerPolicy ??
+      capturingOverlay?.component.pointerPolicy;
     const directPointer = owner !== null && owner.inputLayer?.directPointer === true;
     const eventInTerminal =
       event.column >= 0 &&
@@ -1945,19 +1949,21 @@ export class TUI extends Container {
       }
       if (capturingOverlay !== undefined && event.action === "press" && event.button === 0) {
         this.clearPointerClickCapture();
-        if (
-          this.resolveCancel(
-            {
-              kind: "pointer",
-              data: event.data,
-              column: event.column,
-              row: event.row,
-            },
-            () => this.dispatchKeyToComponent(capturingOverlay.component, "\x1b"),
-          )
-        ) {
-          this.pointerHoverTarget = undefined;
-          return "delivered";
+        if (overlayPointerPolicy !== undefined && overlayPointerPolicy !== "none") {
+          if (
+            this.resolveCancel(
+              {
+                kind: "pointer",
+                data: event.data,
+                column: event.column,
+                row: event.row,
+              },
+              () => this.dispatchKeyToComponent(capturingOverlay.component, "\x1b"),
+            )
+          ) {
+            this.pointerHoverTarget = undefined;
+            return "delivered";
+          }
         }
         this.pointerOutsideClickCapture = { owner, overlay: capturingOverlay };
         this.pointerHoverTarget = undefined;
