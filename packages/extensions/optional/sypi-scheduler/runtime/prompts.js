@@ -11,8 +11,13 @@ import {
   readAtomicStateObject,
   updateAtomicStateObject,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { BOARD_HINT, buildPromptRows, createPromptBoard } from "./prompt-board.js";
-export { BOARD_HINT, buildPromptRows, createPromptBoard };
+import {
+  BOARD_HINT,
+  buildPromptRows,
+  createPromptBoard,
+  promptBoardLegend,
+} from "./prompt-board.js";
+export { BOARD_HINT, buildPromptRows, createPromptBoard, promptBoardLegend };
 export const PROMPT_STATE_VERSION = 1;
 export const MAX_PROMPT_NAME_CHARS = 80;
 export const MAX_PROMPT_CONTENT_CHARS = 20_000;
@@ -352,7 +357,7 @@ async function openPromptBoard(store, ctx) {
       {
         height: "centered",
         title: "prompts",
-        legend: () => [BOARD_HINT],
+        legend: promptBoardLegend,
         cancelValue: () => undefined,
       },
     );

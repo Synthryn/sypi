@@ -4,7 +4,7 @@
  * Mounted anchored (never fullscreen); map cells use Block Elements only
  * (glyph-gate legal). Theme access is the injected `Fg` seam for headless tests.
  */
-import { clampLines, hstack, rowBudget } from "@synthryn/sypi-coding-agent/extension-api";
+import { clampLines, hstack } from "@synthryn/sypi-coding-agent/extension-api";
 import { Key, matchesKey, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import {
   buildUsageMap,
@@ -13,133 +13,29 @@ import {
   fmtTokens,
   MAP_COLUMNS,
 } from "./usage.js";
-const FULL_CELL = "█"; // full block
-const PART_CELL = "▓"; // dark shade
-const COMPACTED_CELL = "▒"; // medium shade
-const FREE_CELL = "░"; // light shade
-/**
- * Rows visible at once in the legend (the map is the same height) and in the
- * preview body. Sized from the terminal height via core's `rowBudget()` — 12
- * on a desktop/unknown terminal, fewer on a short phone viewport where a fixed
- * window would overrun the few rows there are. Read per use rather than
- * captured at load: a terminal resized mid-session has to re-window, which is
- * the case this sizing exists for.
- */
-const visibleRows = rowBudget;
-/** Content lines kept per preview entry before eliding. */
-const PREVIEW_ENTRY_MAX_LINES = 14;
-/** Minimum width for the side-by-side map + legend layout. */
-const MAP_MIN_WIDTH = 48;
-/** At/above this frame width the map widens to fill the roomier layout. */
-const WIDE_MAP_MIN = 68;
-/** Map columns in a wide frame (a finer proportional picture than the base). */
-const WIDE_MAP_COLUMNS = 16;
-const MAP_GAP = 2;
-export const USAGE_HINT = "↑↓ move · pgup/pgdn page · enter preview · v/tab cycle view · esc close";
-const PREVIEW_HINT = "↑↓ scroll · pgup/pgdn page · esc back";
-/**
- * What controls each expensive section, so the /tokens screen says where to
- * change what it shows. Lowercase, no trailing period; message categories all
- * drain with a fresh session.
- */
-function controlledBy(categoryId) {
-  switch (categoryId) {
-    case "system-prompt":
-      return "edit the profile in /settings → profiles";
-    case "system-tools":
-      return "builtin tools ship with the agent; toggle extension tools in /extensions";
-    case "custom-tools":
-      return "toggle extension tools in /extensions";
-    case "mcp-tools":
-      return "remove or disable servers in /settings → integrations";
-    case "context-files":
-      return "edit the listed files";
-    case "skills":
-      return "edit or remove the listed skill files";
-    case "user-messages":
-    case "agent-text":
-    case "agent-thinking":
-    case "agent-tool-calls":
-    case "tool-output":
-    case "extension-messages":
-    case "compacted":
-      return "start a fresh session to drop conversation tokens";
-    default:
-      return undefined;
-  }
-}
-/** Stable theme colour for one top-level category across map and legend. */
-function categoryColor(categoryId) {
-  switch (categoryId) {
-    case "system-prompt":
-    case "system-tools":
-      return "mdHeading";
-    case "custom-tools":
-      return "accent";
-    case "mcp-tools":
-      return "mdLink";
-    case "context-files":
-      return "mdCodeBlock";
-    case "skills":
-      return "customMessageLabel";
-    case "user-messages":
-      return "syntaxString";
-    case "agent-text":
-      return "syntaxFunction";
-    case "agent-thinking":
-      return "thinkingHigh";
-    case "agent-tool-calls":
-      return "syntaxKeyword";
-    case "tool-output":
-      return "toolOutput";
-    case "extension-messages":
-      return "syntaxType";
-    case "compacted":
-      return "warning";
-    default:
-      return "muted";
-  }
-}
-/** Top-level categories plus tool-output's per-tool children, free space last. */
-function buildLegendRows(snapshot) {
-  const rows = [];
-  for (const category of snapshot.categories) {
-    rows.push({ kind: "category", category, depth: 0, rootId: category.id });
-    if (category.id !== "tool-output") continue;
-    for (const child of category.children ?? []) {
-      rows.push({ kind: "category", category: child, depth: 1, rootId: category.id });
-    }
-  }
-  const window = snapshot.reported?.contextWindow;
-  if (window !== undefined && window > 0) {
-    rows.push({ kind: "free", tokens: Math.max(0, window - snapshot.estimatedTokens) });
-  }
-  return rows;
-}
-/** Header: host total verbatim beside the honest per-item sum. */
-export function usageHeaderLine(snapshot) {
-  const est = `≈${fmtTokens(snapshot.estimatedTokens)} itemised`;
-  const reported = snapshot.reported;
-  if (reported === undefined) return `context — ${est} (no usage data yet)`;
-  if (reported.tokens === null) {
-    return `context — ?/${fmtTokens(reported.contextWindow)} · ${est}`;
-  }
-  const percent = reported.percent === null ? "" : ` (${Math.round(reported.percent)}%)`;
-  return `context — ${fmtTokens(reported.tokens)}/${fmtTokens(reported.contextWindow)}${percent} · ${est}`;
-}
-/** Plain (uncoloured) legend label without the marker glyph. */
-function legendLabel(row) {
-  if (row.kind === "free") return "free space";
-  return row.category.label;
-}
-function legendMarker(row) {
-  if (row.kind === "free") return FREE_CELL;
-  if (row.depth > 0) return "·";
-  return row.rootId === "compacted" ? COMPACTED_CELL : FULL_CELL;
-}
-function legendTokens(row) {
-  return row.kind === "free" ? row.tokens : row.category.tokens;
-}
+import {
+  buildLegendRows,
+  categoryColor,
+  COMPACTED_CELL,
+  controlledBy,
+  FREE_CELL,
+  FULL_CELL,
+  legendLabel,
+  legendMarker,
+  legendTokens,
+  MAP_GAP,
+  MAP_MIN_WIDTH,
+  PART_CELL,
+  PREVIEW_ENTRY_MAX_LINES,
+  PREVIEW_HINT,
+  rowDepth,
+  USAGE_HINT,
+  usageHeaderLine,
+  visibleRows,
+  WIDE_MAP_COLUMNS,
+  WIDE_MAP_MIN,
+} from "./view-support.js";
+export { USAGE_HINT, usageHeaderLine } from "./view-support.js";
 /** Plain text legend lines (tool result + non-TUI fallback), dotted leaders included. */
 export function renderUsageLines(snapshot) {
   const rows = buildLegendRows(snapshot);
@@ -163,13 +59,9 @@ export function renderUsageLines(snapshot) {
   }
   return lines;
 }
-function rowDepth(row) {
-  return row.kind === "category" ? row.depth : 0;
-}
 /**
- * The interactive composition view: ↑↓ move the legend cursor, Enter opens a
- * content preview (↑↓ scroll, Esc back), Esc closes the board. Free space
- * trails the legend but has no preview.
+ * The interactive composition view: arrows or wheel move the legend cursor;
+ * Enter or click opens a preview; arrows or wheel scroll it; Esc returns.
  */
 export function createUsageView(deps) {
   const snapshot = deps.snapshot;
@@ -189,6 +81,9 @@ export function createUsageView(deps) {
   let offset = 0;
   let preview;
   let previewOffset = 0;
+  let legendPointerColumn = 0;
+  let legendPointerWidth = 1;
+  let legendPointerSpans = [];
   const moveBy = (delta) => {
     if (selectableCount === 0) return;
     selected = Math.min(selectableCount - 1, Math.max(0, selected + delta));
@@ -250,19 +145,27 @@ export function createUsageView(deps) {
   const legendColumn = (legendWidth) => {
     const visible = rows.slice(offset, offset + visibleRows());
     const lines = [];
+    const pointerSpans = [];
     visible.forEach((row, i) => {
+      const start = lines.length;
       lines.push(renderLegendRow(row, offset + i, legendWidth));
-      if (row.kind !== "category" || row.depth !== 0) return;
-      const hint = controlledBy(row.category.id);
-      if (hint === undefined) return;
-      const wrapWidth = Math.max(10, legendWidth - 4);
-      for (const line of wrapTextWithAnsi(hint, wrapWidth)) {
-        lines.push(`    ${fg("dim", line)}`);
+      if (row.kind === "category" && row.depth === 0) {
+        const hint = controlledBy(row.category.id);
+        if (hint !== undefined) {
+          const wrapWidth = Math.max(10, legendWidth - 4);
+          for (const line of wrapTextWithAnsi(hint, wrapWidth)) {
+            lines.push(`    ${fg("dim", line)}`);
+          }
+        }
+      }
+      if (row.kind === "category") {
+        pointerSpans.push({ row: start, height: lines.length - start, index: offset + i });
       }
     });
     if (rows.length > visibleRows()) {
       lines.push(fg("dim", `  (${Math.min(offset + visibleRows(), rows.length)}/${rows.length})`));
     }
+    legendPointerSpans = pointerSpans;
     return lines;
   };
   const renderLegend = (width) => {
@@ -271,7 +174,11 @@ export function createUsageView(deps) {
     // the full width.
     const columns = width >= WIDE_MAP_MIN ? WIDE_MAP_COLUMNS : MAP_COLUMNS;
     const map = width >= MAP_MIN_WIDTH ? buildUsageMap(snapshot, columns) : undefined;
-    if (map === undefined) return [header, ...legendColumn(width), ...hintTail(USAGE_HINT)];
+    if (map === undefined) {
+      legendPointerColumn = 0;
+      legendPointerWidth = width;
+      return [header, ...legendColumn(width), ...hintTail(USAGE_HINT)];
+    }
     const mapLines = Array.from({ length: map.rows }, (_, row) => {
       const start = row * map.columns;
       return map.cells
@@ -288,6 +195,8 @@ export function createUsageView(deps) {
       ],
       { gap: MAP_GAP },
     )(width);
+    legendPointerColumn = map.columns + MAP_GAP;
+    legendPointerWidth = Math.max(1, width - legendPointerColumn);
     return [header, ...body, ...hintTail(USAGE_HINT)];
   };
   /** The system prompt in full: wrapped, uncapped, scrollable via previewOffset. */
@@ -345,9 +254,76 @@ export function createUsageView(deps) {
       ...hintTail(PREVIEW_HINT),
     ];
   };
+  const handleLegendPointer = (index, intent) => {
+    if (intent.kind === "dismiss") {
+      deps.done();
+      return;
+    }
+    if (intent.kind === "scroll") {
+      moveBy(intent.delta);
+      return;
+    }
+    selected = index;
+    if (intent.kind === "activate") openPreview();
+  };
+  const handlePreviewPointer = (intent) => {
+    if (intent.kind === "dismiss") {
+      preview = undefined;
+      return;
+    }
+    if (intent.kind === "scroll") {
+      previewOffset = Math.max(0, previewOffset + intent.delta);
+    }
+  };
+  const publishLegendRegions = (context, width, height) => {
+    if (context === undefined) return;
+    context.publish({
+      id: "context-usage-surface",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: Math.max(1, height),
+      handlePointer: (intent) => {
+        if (intent.kind === "dismiss") deps.done();
+      },
+    });
+    context.publish({
+      id: "context-usage-wheel",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: Math.max(1, height),
+      wheelOnly: true,
+      handlePointer: (intent) => {
+        if (intent.kind === "scroll") moveBy(intent.delta);
+      },
+    });
+    for (const span of legendPointerSpans) {
+      context.publish({
+        id: `context-usage-row-${span.index}`,
+        column: legendPointerColumn,
+        row: span.row + 1,
+        width: legendPointerWidth,
+        height: Math.max(1, span.height),
+        handlePointer: (intent) => handleLegendPointer(span.index, intent),
+      });
+    }
+  };
   return {
-    render(width) {
+    pointerPolicy: "full",
+    render(width, context) {
       const lines = preview === undefined ? renderLegend(width) : renderPreview(width);
+      if (preview === undefined) publishLegendRegions(context, width, lines.length);
+      else if (context !== undefined) {
+        context.publish({
+          id: "context-preview",
+          column: 0,
+          row: 0,
+          width: Math.max(1, width),
+          height: Math.max(1, lines.length),
+          handlePointer: handlePreviewPointer,
+        });
+      }
       return clampLines(lines, width);
     },
     handleInput(data) {

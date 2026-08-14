@@ -20,7 +20,7 @@ import {
   mountBoard,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { type Component } from "@synthryn/sypi-tui";
+import type { Component } from "@synthryn/sypi-tui";
 import { audit } from "./audit.ts";
 import {
   type Config,
@@ -116,6 +116,7 @@ import {
   TEST,
   UNLOCK,
 } from "./render.ts";
+import { SERVICE, sshAccount, UNLOCK_TTL_MS } from "./security-constants.ts";
 export {
   ADD,
   ADD_TABLE,
@@ -152,18 +153,6 @@ export {
   type MysqlAction,
 };
 export { expandTilde, isPlainIdent, orderSchemas, quoteIdent };
-
-/** Credential-store service name. Also the keyring "service" for every entry. */
-const SERVICE = "sypi-mysql";
-
-/** Credential-store account for a connection's optional SSH password, distinct
- * from its MySQL password. Never touches disk. */
-function sshAccount(name: string): string {
-  return `${name}#ssh`;
-}
-
-/** How long a prod unlock lasts. Short on purpose. */
-const UNLOCK_TTL_MS = 30 * 60 * 1000;
 
 /** Injection points, so tests never open a socket or touch the real keyring. */
 export type Deps = {

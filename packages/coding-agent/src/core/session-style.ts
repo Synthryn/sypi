@@ -12,9 +12,11 @@ Answer first. Use few words and short blocks. List only real peers or steps; nev
 Remove filler, pleasantries, empty hedging, tool narration, and self-reference. Preserve technical meaning and exact code, identifiers, paths, commands, URLs, and errors. Expand when brevity risks ambiguity, safety, or requested detail.`;
 
 /** Minimum correct change: solve the root need without speculative machinery. */
-export const MINIMAL_SOLUTION_RULE = `Change discipline:
+export const MINIMAL_SOLUTION_RULE = `Solution scope:
 
-Make the smallest coherent change that solves the requested behavior at its root. Reuse existing code, then platform or standard-library features, then installed dependencies.
+Make smallest coherent change that solves the requested behavior at its root.
+
+Reuse existing code, then platform or standard-library features, then installed dependencies.
 
 Add a module, abstraction, flag, or dependency only for a demonstrated need. Avoid speculative scaffolding, adjacent cleanup, and comments that restate code. Never cut validation, error handling, security, accessibility, compatibility, or proportionate verification.`;
 

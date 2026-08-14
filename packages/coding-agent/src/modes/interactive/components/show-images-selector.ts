@@ -6,13 +6,6 @@ import {
   type SelectListLayoutOptions,
   type TuiInputLayer,
 } from "@synthryn/sypi-tui";
-import {
-  COMMIT_BINDING,
-  CURSOR_BINDING,
-  DISMISS_BINDING,
-  type Binding,
-} from "../../../core/tui/list-surface-event.ts";
-import { legend } from "../../../core/tui/legend.ts";
 import { modalComponent, type ModalComponent } from "../../../core/tui/modal.ts";
 import { Picker } from "../../../core/tui/picker.ts";
 import { getSelectListTheme, theme } from "../theme/theme.ts";
@@ -22,11 +15,7 @@ const SHOW_IMAGES_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 32,
   regionIdPrefix: "select-item",
 };
-const SHOW_IMAGES_BINDINGS = [
-  CURSOR_BINDING,
-  { ...COMMIT_BINDING, action: "select" },
-  DISMISS_BINDING,
-] satisfies readonly Binding[];
+const SHOW_IMAGES_LEGEND = "↑↓/wheel move  enter/click select  esc close";
 
 /** Image display choice using the shared picker and modal chrome. */
 export class ShowImagesSelectorComponent implements Component {
@@ -56,10 +45,9 @@ export class ShowImagesSelectorComponent implements Component {
         surface: (color, text, width) => theme.surface(color, text, width),
       },
       size: "normal",
-      legend: legend({
-        bindings: SHOW_IMAGES_BINDINGS,
-        style: (text) => theme.fg("dim", text),
-      }),
+      legend: (width) => [
+        theme.fg("dim", width < SHOW_IMAGES_LEGEND.length ? "esc close" : SHOW_IMAGES_LEGEND),
+      ],
     });
   }
 

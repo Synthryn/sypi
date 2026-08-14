@@ -81,7 +81,7 @@ const SURFACES: ReadonlyArray<{
     mustNotMatch: /description: ["`][A-Z]/u,
   },
   {
-    path: "../src/modes/interactive/components/notification-center.ts",
+    path: "../src/core/tui/notice-stack.ts",
     mustContain: ['warning: "warning"', 'error: "error"', "`[${notice.level}]`"],
     mustNotMatch: /\[(?:Info|Warning|Error)\]/u,
   },

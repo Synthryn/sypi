@@ -15,7 +15,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import { type Component, type RenderContext, type TuiInputLayer } from "@synthryn/sypi-tui";
+import type { Component, RenderContext, TuiInputLayer } from "@synthryn/sypi-tui";
 import {
   buildReportBoardRows,
   buildReportMarkdown,

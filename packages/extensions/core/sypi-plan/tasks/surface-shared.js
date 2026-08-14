@@ -11,9 +11,9 @@ const BOARD_LEGEND_SEGMENTS = [
 ];
 export const BOARD_HINT = BOARD_LEGEND_SEGMENTS.join(" · ");
 export const KANBAN_LEGEND_SEGMENTS = [
-  "↑↓ move",
-  "←→ cols",
-  "enter open",
+  "↑↓/wheel move",
+  "←→/hover cols",
+  "enter/click open",
   "/ search",
   "f filters",
   "r reset",

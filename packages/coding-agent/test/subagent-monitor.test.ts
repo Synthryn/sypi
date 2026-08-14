@@ -261,7 +261,7 @@ describe("package subagent monitor", () => {
     expect(regions.map((region) => region.id)).toContain("table-row-0");
     regions
       .find((region) => region.id === "subagent-monitor--2")
-      ?.handlePointer({ kind: "activate" });
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     await Promise.resolve();
     expect(merged).toEqual(["done"]);
 
@@ -279,7 +279,7 @@ describe("package subagent monitor", () => {
     );
     regions
       .find((region) => region.id === "subagent-monitor-back")
-      ?.handlePointer({ kind: "activate" });
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(component.render(80).join("\n")).toContain("check monitor parity");
     component.dispose();
   });

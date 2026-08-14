@@ -5,10 +5,8 @@ import {
   type SettingItem,
   type TuiInputEvent,
   type TuiInputLayer,
-  truncateToWidth,
 } from "@synthryn/sypi-tui";
-import { boardShell, type SettingsPanel } from "../../../core/tui/index.ts";
-import { theme } from "../theme/theme.ts";
+import type { SettingsPanel } from "../../../core/tui/index.ts";
 import { ProfileWorkspaceComponent } from "./profile-workspace.ts";
 import { profileSettingRows } from "./profile-setting-rows.ts";
 import { SettingsSearchComponent } from "./settings-search.ts";
@@ -30,24 +28,13 @@ import {
   SettingsDirectContentController,
 } from "./settings-direct-content.ts";
 import { settingsWorkspaceInspectorLines } from "./settings-selector-inspector.ts";
-import {
-  publishRailRegions,
-  threePaneLabelsRow,
-  twoPaneLabelsRow,
-} from "./settings-selector-rail.ts";
-import {
-  settingsFooterLines,
-  settingsPaneLine,
-  settingsViewportRows,
-  type SettingsFocus,
-} from "./settings-selector-layout.ts";
+import type { SettingsFocus } from "./settings-selector-layout.ts";
 import { renderNarrowPane, renderProfileFocusPane } from "./settings-selector-responsive.ts";
 import { renderSettingsTwoPane } from "./settings-selector-two-pane.ts";
+import { renderSettingsThreePane } from "./settings-selector-three-pane.ts";
 import { withDebugModeRefresh } from "./settings-debug.ts";
 import {
   renderSettingsSearch,
-  SETTINGS_COLUMN_GUTTER,
-  SETTINGS_SIDEBAR_COLUMNS,
   SETTINGS_SIDEBAR_MIN_COLUMNS,
   SETTINGS_THREE_PANE_MIN_COLUMNS,
 } from "./settings-selector-search-layout.ts";
@@ -496,136 +483,34 @@ export class SettingsSelectorComponent extends Container {
   }
 
   private renderThreePane(width: number, context?: RenderContext): string[] {
-    const sidebarWidth = Math.min(SETTINGS_SIDEBAR_COLUMNS, Math.max(22, Math.floor(width * 0.22)));
-    const detailWidth = Math.max(34, Math.floor(width * 0.34));
-    const settingsWidth = Math.max(
-      24,
-      width - sidebarWidth - detailWidth - SETTINGS_COLUMN_GUTTER * 2,
-    );
-    const inCategories = this.focus === "categories";
-    const fullMainPane =
-      this.settingsList.isSubmenuOpen() ||
-      this.directContent.has(this.activeCategory) ||
-      (this.activeCategory === "profiles" && this.profilesWorkspace !== undefined);
-    const footer = settingsFooterLines({
+    const submenuOpen = this.settingsList.isSubmenuOpen();
+    const hasProfileWorkspace = this.profilesWorkspace !== undefined;
+    return renderSettingsThreePane({
       width,
+      context,
       focus: this.focus,
       activeCategory: this.activeCategory,
-      hasProfileWorkspace: this.profilesWorkspace !== undefined,
-      submenuOpen: this.settingsList.isSubmenuOpen(),
+      categoryLabel: this.categoryDisplayLabel(this.activeCategory),
+      hasProfileWorkspace,
+      submenuOpen,
       contentOwnsFooter: this.focus === "settings" && this.directContent.has(this.activeCategory),
+      fullMainPane:
+        submenuOpen ||
+        this.directContent.has(this.activeCategory) ||
+        (this.activeCategory === "profiles" && hasProfileWorkspace),
+      categoryList: this.categoryList,
+      settingsList: this.settingsList,
+      settingsContent: (contentWidth, contentContext, includeInspector) =>
+        this.settingsContent(contentWidth, contentContext, includeInspector),
+      inspectorLines: (contentWidth) => this.inspectorLines(contentWidth),
+      setSettingsViewport: (bodyRows, contentWidth, reserveInspector) =>
+        this.setSettingsViewport(bodyRows, contentWidth, reserveInspector),
+      paneContext: (paneContext, focus) => this.paneContext(paneContext, focus),
+      setFocus: (focus) => {
+        this.focus = focus;
+      },
+      invalidateDirectContent: () => this.directContent.invalidate(),
     });
-    const renderBody = (
-      _bodyWidth: number,
-      bodyRows: number,
-      bodyContext?: RenderContext,
-    ): string[] => {
-      const categories = this.categoryList.renderViewport(
-        sidebarWidth,
-        bodyRows,
-        bodyContext === undefined ? undefined : this.paneContext(bodyContext, "categories"),
-      );
-      if (fullMainPane) {
-        const mainWidth = width - sidebarWidth - SETTINGS_COLUMN_GUTTER;
-        this.setSettingsViewport(bodyRows, mainWidth, false);
-        const main = this.settingsContent(
-          mainWidth,
-          bodyContext === undefined
-            ? undefined
-            : this.paneContext(
-                bodyContext.offset(0, sidebarWidth + SETTINGS_COLUMN_GUTTER),
-                "settings",
-              ),
-          false,
-        );
-        return Array.from({ length: bodyRows }, (_, index) => {
-          const left = settingsPaneLine(categories[index] ?? "", sidebarWidth, inCategories);
-          const right = settingsPaneLine(main[index] ?? "", mainWidth, !inCategories);
-          const border = theme.fg(inCategories ? "borderAccent" : "borderMuted", "│");
-          return `${left} ${border} ${right}`;
-        });
-      }
-
-      this.setSettingsViewport(bodyRows, settingsWidth, false);
-      const settings = this.settingsList.renderViewport(
-        settingsWidth,
-        bodyRows,
-        bodyContext === undefined
-          ? undefined
-          : this.paneContext(
-              bodyContext.offset(0, sidebarWidth + SETTINGS_COLUMN_GUTTER),
-              "settings",
-            ),
-      );
-      const details = this.inspectorLines(detailWidth);
-      bodyContext
-        ?.offset(0, sidebarWidth + SETTINGS_COLUMN_GUTTER + settingsWidth + SETTINGS_COLUMN_GUTTER)
-        .publish({
-          id: "settings-inspector",
-          column: 0,
-          row: 0,
-          width: detailWidth,
-          height: bodyRows,
-          clickOnly: true,
-          handlePointer: (intent) => {
-            if (intent.kind !== "dismiss") this.focus = "settings";
-          },
-        });
-      return Array.from({ length: bodyRows }, (_, index) => {
-        const left = settingsPaneLine(categories[index] ?? "", sidebarWidth, inCategories);
-        const middle = settingsPaneLine(settings[index] ?? "", settingsWidth, !inCategories);
-        const right = settingsPaneLine(details[index] ?? "", detailWidth, !inCategories);
-        const leftBorder = theme.fg(inCategories ? "borderAccent" : "borderMuted", "│");
-        const rightBorder = theme.fg(inCategories ? "borderMuted" : "borderAccent", "│");
-        return `${left} ${leftBorder} ${middle} ${rightBorder} ${right}`;
-      });
-    };
-    return boardShell({
-      title: theme.bold(theme.fg("accent", truncateToWidth("settings", width, ""))),
-      header: (_headerWidth, headerContext) => {
-        publishRailRegions(
-          headerContext,
-          0,
-          sidebarWidth,
-          fullMainPane ? width - sidebarWidth - SETTINGS_COLUMN_GUTTER : settingsWidth,
-          () => {
-            this.focus = "categories";
-          },
-          () => {
-            this.focus = "settings";
-          },
-        );
-        return [
-          fullMainPane
-            ? twoPaneLabelsRow(
-                sidebarWidth,
-                width - sidebarWidth - SETTINGS_COLUMN_GUTTER,
-                inCategories,
-                this.categoryDisplayLabel(this.activeCategory),
-              )
-            : threePaneLabelsRow(
-                sidebarWidth,
-                settingsWidth,
-                detailWidth,
-                inCategories,
-                this.categoryDisplayLabel(this.activeCategory),
-              ),
-        ];
-      },
-      body: {
-        render: (bodyWidth, bodyContext) =>
-          renderBody(bodyWidth, settingsViewportRows(), bodyContext),
-        renderViewport: renderBody,
-        invalidate: () => {
-          this.categoryList.invalidate();
-          this.settingsList.invalidate();
-          this.directContent.invalidate();
-        },
-      },
-      legend: () => ["", ...footer],
-      placement: "full",
-      childOwnership: "borrowed",
-    }).renderViewport(width, settingsViewportRows(), context);
   }
 
   private renderNarrow(width: number, context?: RenderContext): string[] {

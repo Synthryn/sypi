@@ -1,4 +1,127 @@
-import { describeQuery, remoteAgentRegistry } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  ConfirmDialog,
+  Form,
+  Picker,
+  createFormTheme,
+  createPickerTheme,
+  describeQuery,
+  legend,
+  modalComponent,
+  modalOverlayOptions,
+  remoteAgentRegistry,
+} from "@synthryn/sypi-coding-agent/extension-api";
+const PICKER_BINDINGS = [
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      ["\x1b[A", -1],
+      ["\x1b[B", 1],
+    ],
+    keyHint: "↑↓",
+    pointers: ["wheel", "hover"],
+    pointerHint: "wheel",
+    action: "move",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "choose",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [
+      ["\x1b", 0],
+      ["q", 0],
+    ],
+    keyHint: "q/esc",
+    pointers: ["outside"],
+    pointerHint: "",
+    action: "close",
+  },
+];
+function sharedTuiAvailable(ctx) {
+  return ctx.hasUI && ctx.mode === "tui";
+}
+function sharedModalOverlay() {
+  return modalOverlayOptions("normal", {
+    columns: process.stdout.columns,
+    rows: process.stdout.rows,
+  });
+}
+async function selectPermission(ctx, title, options) {
+  const native = async () => (await ctx.ui.select(title, [...options])) ?? "deny once";
+  if (!sharedTuiAvailable(ctx)) return native();
+  const selected = await ctx.ui.custom(
+    (_tui, theme, _keybindings, done) => {
+      const picker = new Picker({
+        items: options.map((value) => ({ value, label: value })),
+        theme: createPickerTheme(theme),
+        maxVisibleRows: Math.min(Math.max(options.length, 1), 12),
+        legend: false,
+        onSelect: (selection) => done(selection.value),
+        onCancel: () => done(undefined),
+      });
+      return modalComponent(picker, {
+        title,
+        theme,
+        legend: legend({
+          bindings: PICKER_BINDINGS,
+          style: (text) => theme.fg("dim", text),
+        }),
+      });
+    },
+    { overlay: true, overlayOptions: sharedModalOverlay },
+  );
+  return selected ?? "deny once";
+}
+async function confirmChoice(ctx, title, message) {
+  if (!sharedTuiAvailable(ctx)) return ctx.ui.confirm(title, message);
+  const result = await ctx.ui.custom(
+    (_tui, theme, _keybindings, done) =>
+      new ConfirmDialog({
+        title,
+        message,
+        severity: "permission",
+        theme,
+        confirmLabel: "yes",
+        cancelLabel: "no",
+        confirmValue: true,
+        onResult: (selection) => done(selection.action === "confirm"),
+      }),
+    { overlay: true, overlayOptions: sharedModalOverlay },
+  );
+  return result ?? false;
+}
+async function inputResponse(ctx, title) {
+  if (!sharedTuiAvailable(ctx)) return ctx.ui.input(title);
+  return ctx.ui.custom(
+    (tui, theme, _keybindings, done) => {
+      const fields = [
+        {
+          kind: "text",
+          key: "response",
+          label: "response",
+          initialValue: "",
+        },
+      ];
+      const form = new Form({
+        fields,
+        theme: createFormTheme(theme),
+        requestRender: () => tui.requestRender(),
+        onSubmit: (values) => done(values.response),
+        onCancel: () => done(undefined),
+      });
+      return modalComponent(form, { title, theme });
+    },
+    { overlay: true, overlayOptions: sharedModalOverlay },
+  );
+}
 function contextSessionId(ctx) {
   const manager = ctx.sessionManager;
   return typeof manager.getSessionId === "function"
@@ -11,13 +134,10 @@ export async function requestAgentPermission(record, query, currentContext, emit
   if (ctx === undefined) return "deny";
   const local = async () => {
     try {
-      return (
-        (await ctx.ui.select(`subagent ${record.name} — allow ${describeQuery(query)}?`, [
-          "allow once",
-          "deny once",
-          "always allow",
-          "always deny",
-        ])) ?? "deny once"
+      return await selectPermission(
+        ctx,
+        `subagent ${record.name} — allow ${describeQuery(query)}?`,
+        ["allow once", "deny once", "always allow", "always deny"],
       );
     } catch {
       return "deny once";
@@ -52,9 +172,9 @@ export async function requestAgentMessage(record, message, currentContext) {
   const local = async () => {
     try {
       if (message.kind === "confirm") {
-        return (await ctx.ui.confirm(`subagent ${record.name}`, message.text)) ? "yes" : "no";
+        return (await confirmChoice(ctx, `subagent ${record.name}`, message.text)) ? "yes" : "no";
       }
-      return (await ctx.ui.input(`subagent ${record.name}: ${message.text}`)) ?? "";
+      return (await inputResponse(ctx, `subagent ${record.name}: ${message.text}`)) ?? "";
     } catch {
       return "";
     }
@@ -132,7 +252,8 @@ export function invalidateRemoteAgents(ctx) {
   remoteAgentRegistry.invalidate(ctx === undefined ? undefined : contextSessionId(ctx));
 }
 export async function confirmRemoteModelSpawn(ctx, name, prompt) {
-  const local = async () => ((await ctx.ui.confirm("confirm paid model", prompt)) ? "yes" : "no");
+  const local = async () =>
+    (await confirmChoice(ctx, "confirm paid model", prompt)) ? "yes" : "no";
   const sessionId = contextSessionId(ctx);
   if (sessionId === undefined) return (await local()) === "yes";
   const response = await remoteAgentRegistry.requestDecision(

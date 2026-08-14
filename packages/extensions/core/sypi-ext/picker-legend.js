@@ -11,10 +11,16 @@ export function legendSegments(state, keys) {
     return [`${keys.move} choose`, `${keys.confirm} confirms`, `${keys.cancel} back`];
   }
   if (state.searching) {
-    return ["type to refine", "backspace edits", `${keys.cancel} clears search`];
+    return [
+      `${keys.move} move`,
+      "type to refine",
+      "backspace edits",
+      ...actionSegment(keys, state.action),
+      `${keys.cancel} clears search`,
+    ];
   }
   if (state.detailFocused === true) {
-    return [`${keys.move} scroll`, "tab list", `${keys.cancel} back`];
+    return [`${keys.move} scroll`, "tab/hover list", `${keys.cancel} back`];
   }
   return [
     `${keys.move} move`,

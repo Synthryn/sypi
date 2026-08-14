@@ -1,20 +1,14 @@
-/**
- * A shared row picker for the discovery settings route: one SelectList board
- * over the host's runBoard seam when available, falling back to a plain
- * select dialog on older hosts. Both paths resolve to the selected row's
- * value, or undefined when the user cancels.
- */
-import { SelectList } from "@synthryn/sypi-tui";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent/extension-api";
+import { getSelectListTheme, Picker } from "@synthryn/sypi-coding-agent/extension-api";
 const MAX_VISIBLE = 12;
 const LAYOUT = {
   minPrimaryColumnWidth: 20,
   maxPrimaryColumnWidth: 44,
+  regionIdPrefix: "select-item",
 };
-const PICKER_HINT = "↑↓ move · enter pick · esc close";
+const PICKER_HINT = "↑↓/wheel move · enter/click pick · esc close";
 /**
  * Pick one row. The board path mirrors the other extension pickers: an
- * overlay SelectList whose Esc resolves undefined; the dialog path is the
+ * overlay picker whose Esc resolves undefined; the dialog path is the
  * plain select used by hosts without boards.
  */
 export async function pickRow(ctx, rows, title, activeIndex) {
@@ -29,12 +23,16 @@ export async function pickRow(ctx, rows, title, activeIndex) {
   const theme = getSelectListTheme();
   const result = await ctx.ui.runBoard({
     factory: (_tui, _theme, _keybindings, done) => {
-      const list = new SelectList(rows, MAX_VISIBLE, theme, LAYOUT);
-      if (rows.length > 0)
-        list.setSelectedIndex(Math.max(0, Math.min(activeIndex, rows.length - 1)));
-      list.onSelect = (item) => done(item.value);
-      list.onCancel = () => done(undefined);
-      return list;
+      return new Picker({
+        items: rows,
+        selectedIndex: Math.max(0, Math.min(activeIndex, rows.length - 1)),
+        theme,
+        layout: LAYOUT,
+        maxVisibleRows: MAX_VISIBLE,
+        legend: false,
+        onSelect: ({ value }) => done(value),
+        onCancel: () => done(undefined),
+      });
     },
     frame: {
       title,

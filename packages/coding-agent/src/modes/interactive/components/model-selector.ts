@@ -27,32 +27,13 @@ import {
   type ModelPaneFocus,
   renderModelSelectorWorkspace,
 } from "./model-selector-workspace.ts";
-
-const MODEL_SPLIT_MIN_WIDTH = 72;
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-type ModelSelectionResult = boolean | void | Promise<boolean | void>;
-
-class ModelPaneController {
-  private readonly routeInput: (data: string) => void;
-
-  constructor(routeInput: (data: string) => void) {
-    this.routeInput = routeInput;
-  }
-
-  render(): string[] {
-    return [];
-  }
-
-  handleInput(data: string): void {
-    this.routeInput(data);
-  }
-
-  invalidate(): void {}
-}
+import {
+  errorMessage,
+  MODEL_SPLIT_MIN_WIDTH,
+  ModelPaneController,
+  sortModelItems,
+  type ModelSelectionResult,
+} from "./model-selector-support.ts";
 
 /**
  * Component that renders a model selector with search
@@ -199,9 +180,9 @@ export class ModelSelectorComponent extends Container implements Focusable {
       id: model.id,
       model,
     }));
-    this.allModels = this.sortModels(models);
+    this.allModels = sortModelItems(models, this.currentModel);
     this.filteredModels = this.allModels;
-    const providers = this.providerItems();
+    const providers = getProviderItems(this.allModels);
     const providerIndex = providers.findIndex((provider) => provider.id === this.providerFilter);
     if (providerIndex >= 0) {
       this.providerIndex = providerIndex;
@@ -262,23 +243,6 @@ export class ModelSelectorComponent extends Container implements Focusable {
     this.closed = true;
     if (this.refreshTimeout) clearTimeout(this.refreshTimeout);
     this.refreshAbortController.abort();
-  }
-
-  private sortModels(models: ModelItem[]): ModelItem[] {
-    const sorted = [...models];
-    // Sort: current model first, then by provider
-    sorted.sort((a, b) => {
-      const aIsCurrent = modelsAreEqual(this.currentModel, a.model);
-      const bIsCurrent = modelsAreEqual(this.currentModel, b.model);
-      if (aIsCurrent && !bIsCurrent) return -1;
-      if (!aIsCurrent && bIsCurrent) return 1;
-      return a.provider.localeCompare(b.provider);
-    });
-    return sorted;
-  }
-
-  private providerItems() {
-    return getProviderItems(this.allModels);
   }
 
   private filterModels(query: string): void {
@@ -597,7 +561,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
   }
 
   private moveProvider(delta: -1 | 1, wrap = true): void {
-    const providers = this.providerItems();
+    const providers = getProviderItems(this.allModels);
     if (providers.length === 0) return;
     const target = this.providerIndex + delta;
     const next = wrap

@@ -33,6 +33,7 @@ export interface ExtensionInputOptions {
   tui?: TUI;
   timeout?: number;
   initialValue?: string;
+  initialCursor?: "start" | "end";
 }
 
 type ExtensionInputFields = readonly [TextFormField<"value">];
@@ -79,6 +80,7 @@ export class ExtensionInputComponent extends Container implements Focusable {
       key: "value",
       label: "value",
       initialValue: opts?.initialValue ?? "",
+      ...(opts?.initialCursor === undefined ? {} : { initialCursor: opts.initialCursor }),
       ...(placeholder === undefined || placeholder === ""
         ? {}
         : { placeholder, description: placeholder }),

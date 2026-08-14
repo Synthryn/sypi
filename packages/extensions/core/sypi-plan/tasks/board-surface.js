@@ -1,4 +1,11 @@
-import { getKeybindings, clampLines, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import {
+  ActionBar,
+  BoardShell,
+  composeComponent,
+  fitLine,
+  ListDetail,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import { getKeybindings } from "@synthryn/sypi-tui";
 import {
   LIST_PANE_WIDTH,
   TASK_BOARD_SPLIT_MIN,
@@ -6,84 +13,132 @@ import {
   taskBoardViewportRows,
   wrapBoardLegend,
 } from "./surface-shared.js";
+const ACTION_KEYS = new Set(["c", "e", "m", "a"]);
+const ACTIONS = [
+  { id: "create", value: "create", keys: ["c"], label: "create" },
+  {
+    id: "edit",
+    value: "edit",
+    keys: ["e"],
+    label: "edit",
+    enabled: (selectedId) => selectedId !== undefined,
+  },
+  {
+    id: "move",
+    value: "move",
+    keys: ["m"],
+    label: "move",
+    enabled: (selectedId) => selectedId !== undefined,
+  },
+  {
+    id: "assign",
+    value: "assign",
+    keys: ["a"],
+    label: "assign",
+    enabled: (selectedId) => selectedId !== undefined,
+  },
+];
+const ACTION_LEGEND_SEGMENTS = ["q/esc close", "↑↓/wheel focus", "enter/click show", "tab detail"];
+function taskRegionContext(context, items) {
+  return {
+    publish: (region) => {
+      const match = /^task-(\d+)$/u.exec(region.id);
+      const index = match === null ? undefined : Number.parseInt(match[1] ?? "", 10);
+      const item = index === undefined ? undefined : items[index];
+      context.publish(item === undefined ? region : { ...region, id: `task-${item.value}` });
+    },
+    offset: (rows, columns = 0) => taskRegionContext(context.offset(rows, columns), items),
+    setBounds: (bounds, anchor) => context.setBounds?.(bounds, anchor),
+  };
+}
+function compactActionLabel(text) {
+  return text.replace(/^(?:> | {2})\[([^\]]+)\]\s+/u, "$1 ");
+}
 /** The task board keeps its cursor and its detail pane on one shared surface. */
 export function createTaskBoard(items, listTheme, done, details, optionsInput = {}) {
   const options = taskBoardOptions(optionsInput);
   const fullScreen = options.fullScreen === true;
   const requestRender = options.requestRender ?? (() => undefined);
   const paint = options.fg ?? ((_color, text) => text);
-  let selectedIndex = 0;
-  let detailFocused = false;
+  let selectedId = items[0]?.value;
   let closed = false;
   const finish = (action) => {
-    if (action === undefined) {
-      if (closed) return;
-      closed = true;
-    }
+    if (closed) return;
+    if (action === undefined) closed = true;
     done(action);
   };
-  const selectedItem = () => items[selectedIndex];
-  const selectIndex = (index) => {
-    if (items.length === 0) return;
-    const next = Math.max(0, Math.min(index, items.length - 1));
-    if (next === selectedIndex) return;
-    selectedIndex = next;
-    requestRender();
+  const finishTaskAction = (kind) => {
+    if (selectedId !== undefined) finish({ kind, id: selectedId });
   };
-  const moveSelection = (delta) => {
-    if (items.length === 0) return;
-    const next = selectedIndex + delta;
-    selectIndex(next < 0 ? items.length - 1 : next >= items.length ? 0 : next);
-  };
-  const activateSelected = () => {
-    const item = selectedItem();
-    if (item !== undefined) finish({ kind: "show", id: item.value });
-  };
-  const handlePointer = (index, intent) => {
-    switch (intent.kind) {
-      case "hover":
-        selectIndex(index);
-        return;
-      case "activate": {
-        const item = items[index];
-        if (item !== undefined) {
-          selectIndex(index);
-          finish({ kind: "show", id: item.value });
-        }
-        return;
-      }
-      case "scroll":
-        moveSelection(intent.delta);
-        return;
-      case "dismiss":
-        finish(undefined);
-        return;
-      case "drag":
-        return;
-    }
-  };
-  const cancelClaim = {
-    rung: "focused-layer",
-    isActive: () => !closed,
-    settle: () => finish(undefined),
-  };
-  const inputLayer = {
-    pointerPolicy: "full",
-    handleInput: (event) => {
-      if (event.type === "key") handleInput(event.data);
+  const listDetail = new ListDetail({
+    items,
+    listTheme,
+    listLegend: false,
+    listEmptyState: "no tasks yet",
+    listLayout: { regionIdPrefix: "task" },
+    maxVisibleRows: taskBoardViewportRows(),
+    breakpoint: TASK_BOARD_SPLIT_MIN,
+    gap: 3,
+    narrowMode: "stack",
+    listSize: { kind: "fixed", columns: LIST_PANE_WIDTH },
+    detailEmptyState: "no details available",
+    detailScrollbar: "auto",
+    renderDetail: (selection, context) => {
+      const detail = details?.get(selection.value);
+      return detail === undefined ? [selection.item.label] : detail(context.columns);
     },
-  };
-  function renderTaskList(width, budget, context) {
-    if (items.length === 0) {
-      const empty = [
+    onSelectionChange: (selection) => {
+      selectedId = selection.value;
+      requestRender();
+    },
+    onActivePaneChange: () => requestRender(),
+    onSelect: (selection) => finish({ kind: "show", id: selection.value }),
+    onCancel: () => finish(undefined),
+  });
+  const body = composeComponent(listDetail, {
+    childOwnership: "borrowed",
+    render: (child, width, context) =>
+      child.render(width, context === undefined ? undefined : taskRegionContext(context, items)),
+    renderViewport: (child, width, rows, context) =>
+      child.renderViewport(
+        width,
+        rows,
+        context === undefined ? undefined : taskRegionContext(context, items),
+      ),
+  });
+  const actionBar = new ActionBar({
+    actions: ACTIONS,
+    getState: () => selectedId,
+    onAction: ({ value }) => {
+      if (value === "create") finish({ kind: "create" });
+      else finishTaskAction(value);
+    },
+    onCancel: () => finish(undefined),
+    onFocusChange: () => requestRender(),
+    regionIdPrefix: "task-action",
+    legend: (_state, width) => wrapBoardLegend(width, ACTION_LEGEND_SEGMENTS),
+    theme: {
+      action: (text) => paint("muted", compactActionLabel(text)),
+      focused: (text) => paint("accent", text),
+      disabled: (text) => paint("dim", text),
+      legend: (text) => paint("muted", text),
+    },
+  });
+  const shell = new BoardShell({
+    placement: fullScreen ? "full" : "anchored",
+    childOwnership: "borrowed",
+    state: items.length === 0 ? { kind: "empty" } : { kind: "ready" },
+    body,
+    empty: (width, context) => {
+      const lines = [
         paint("mdHeading", "no tasks yet"),
         paint("muted", "press c to create the first task"),
         paint("dim", "tasks stay in markdown files"),
-      ].map((line) => truncateToWidth(line, width, "…"));
+      ].map((line) => fitLine(line, width));
       context?.publish({
         id: "tasks-empty",
         column: 0,
-        row: 1,
+        row: Math.min(1, Math.max(0, lines.length - 1)),
         width: Math.max(1, width),
         height: 1,
         handlePointer: (intent) => {
@@ -91,153 +146,63 @@ export function createTaskBoard(items, listTheme, done, details, optionsInput = 
           else if (intent.kind === "dismiss") finish(undefined);
         },
       });
-      return empty.slice(0, Math.max(1, budget));
-    }
-    const visibleBudget = Math.max(1, budget);
-    const needsScroll = items.length > visibleBudget;
-    const itemBudget = Math.max(1, needsScroll ? visibleBudget - 1 : visibleBudget);
-    const start = Math.max(
-      0,
-      Math.min(selectedIndex - Math.floor(itemBudget / 2), items.length - itemBudget),
-    );
-    const lines = [];
-    for (let index = start; index < Math.min(items.length, start + itemBudget); index += 1) {
-      const item = items[index];
-      if (item === undefined) continue;
-      const selected = index === selectedIndex;
-      const prefix = selected ? listTheme.selectedPrefix("→ ") : "  ";
-      const label = truncateToWidth(item.label, Math.max(1, width - visibleWidth(prefix)), "…");
-      const line = `${prefix}${label}`;
-      lines.push(selected ? listTheme.selectedText(line) : line);
-      const row = lines.length - 1;
-      context?.publish({
-        id: `task-${item.value}`,
-        column: 0,
-        row,
-        width: Math.max(1, width),
-        height: 1,
-        handlePointer: (intent) => handlePointer(index, intent),
-      });
-    }
-    if (needsScroll) lines.push(listTheme.scrollInfo(`  (${selectedIndex + 1}/${items.length})`));
-    return lines;
-  }
-  function renderDetail(width, budget) {
-    const item = selectedItem();
-    if (item === undefined) return [];
-    const detail = details?.get(item.value);
-    const raw = detail === undefined ? [item.label] : detail(width);
-    return clampLines(raw, width).slice(0, Math.max(0, budget));
-  }
-  function renderBody(width, budget, context) {
-    if (items.length === 0) return renderTaskList(width, budget, context);
-    if (width < TASK_BOARD_SPLIT_MIN) {
-      const listBudget = Math.max(1, Math.floor(Math.max(1, budget - 1) / 2));
-      const list = renderTaskList(width, listBudget, context);
-      const detailBudget = Math.max(0, budget - list.length - 1);
-      return [
-        ...list,
-        paint("dim", "-".repeat(Math.max(1, width))),
-        ...renderDetail(width, detailBudget),
-      ].slice(0, Math.max(1, budget));
-    }
-    const leftWidth = detailFocused
-      ? Math.max(20, Math.floor(width * 0.28))
-      : Math.min(LIST_PANE_WIDTH, Math.max(28, Math.floor(width * 0.35)));
-    const gap = 3;
-    const rightWidth = Math.max(1, width - leftWidth - gap);
-    const left = renderTaskList(leftWidth, budget, context);
-    const right = renderDetail(rightWidth, budget);
-    const lines = [];
-    for (let row = 0; row < Math.max(left.length, right.length); row += 1) {
-      const leftLine = truncateToWidth(left[row] ?? "", leftWidth, "");
-      const rightLine = truncateToWidth(right[row] ?? "", rightWidth, "");
-      lines.push(
-        `${leftLine}${" ".repeat(Math.max(0, leftWidth - visibleWidth(leftLine)))}${paint("dim", " │ ")}${rightLine}`,
-      );
-    }
-    return lines.slice(0, Math.max(1, budget));
-  }
-  function renderLegend(width) {
-    if (!fullScreen && options.framed === true) return [];
-    const lines = wrapBoardLegend(width);
-    return fullScreen ? lines.map((line) => paint("muted", line)) : lines;
-  }
-  function renderSurface(width, rows, context) {
-    const availableWidth = Math.max(1, Math.floor(width));
-    const viewportRows = taskBoardViewportRows(rows);
-    const legend = renderLegend(availableWidth);
-    if (!fullScreen) {
-      const listBudget = Math.max(0, viewportRows - legend.length);
-      const body = listBudget === 0 ? [] : renderBody(availableWidth, listBudget, context);
-      return clampLines([...body, ...legend], availableWidth).slice(0, viewportRows);
-    }
-    const item = selectedItem();
-    const heading = paint("accent", "tasks");
-    const status = paint(
-      "dim",
-      item === undefined
-        ? "empty board"
-        : `${items.length} task${items.length === 1 ? "" : "s"} · focus ${item.value}`,
-    );
-    const header = [truncateToWidth(`${heading}  ${status}`, availableWidth, "…"), ""];
-    const bodyBudget = Math.max(0, viewportRows - header.length - legend.length - 1);
-    const body =
-      bodyBudget === 0
-        ? []
-        : renderBody(availableWidth, bodyBudget, context?.offset(header.length));
-    const separator = body.length === 0 ? [] : [""];
-    return clampLines([...header, ...body, ...separator, ...legend], availableWidth).slice(
-      0,
-      viewportRows,
-    );
-  }
-  function handleInput(data) {
+      return lines;
+    },
+    header: (width) => {
+      if (!fullScreen) return [];
+      const status =
+        selectedId === undefined
+          ? "empty board"
+          : `${items.length} task${items.length === 1 ? "" : "s"} · focus ${selectedId}`;
+      return [fitLine(`${paint("accent", "tasks")}  ${paint("dim", status)}`, width), ""];
+    },
+    footer: (width, context) => {
+      if (!fullScreen && options.framed === true) return [];
+      const lines = actionBar.render(width, context);
+      return fullScreen ? ["", ...lines] : lines;
+    },
+  });
+  const handleInput = (data) => {
     if (closed) return;
-    const kb = getKeybindings();
-    if (data === "q") {
+    if (ACTION_KEYS.has(data)) {
+      actionBar.handleInput(data);
+      return;
+    }
+    if (data === "q" || getKeybindings().matches(data, "tui.select.cancel")) {
       finish(undefined);
       return;
     }
-    if (data === "\t" || data === "\x1b[Z") {
-      detailFocused = !detailFocused;
-      requestRender();
-      return;
-    }
-    if (data === "c") {
-      finish({ kind: "create" });
-      return;
-    }
-    if (data === "e" || data === "m" || data === "a") {
-      const item = selectedItem();
-      if (item !== undefined) {
-        const kind = data === "e" ? "edit" : data === "m" ? "move" : "assign";
-        finish({ kind, id: item.value });
-      }
-      return;
-    }
-    if (kb.matches(data, "tui.select.cancel")) {
-      finish(undefined);
-      return;
-    }
-    if (kb.matches(data, "tui.select.up")) {
-      moveSelection(-1);
-      return;
-    }
-    if (kb.matches(data, "tui.select.down")) {
-      moveSelection(1);
-      return;
-    }
-    if (kb.matches(data, "tui.select.confirm")) activateSelected();
-  }
+    shell.handleInput(data);
+  };
+  const inputLayer = {
+    pointerPolicy: "full",
+    directPointer: true,
+    handleInput: (event) => {
+      if (event.type === "key") handleInput(event.data);
+      else shell.inputLayer?.handleInput(event);
+    },
+  };
+  const cancelClaim = {
+    rung: "focused-layer",
+    isActive: () => !closed,
+    settle: () => finish(undefined),
+  };
   return {
     inputLayer,
     cancelClaim,
-    render: (width, context) => renderSurface(width, taskBoardViewportRows(), context),
-    renderViewport: (width, rows, context) => renderSurface(width, rows, context),
+    pointerPolicy: "full",
+    render: (width, context) => shell.renderViewport(width, taskBoardViewportRows(), context),
+    renderViewport: (width, rows, context) => shell.renderViewport(width, rows, context),
     handleInput,
     invalidate() {
+      shell.invalidate();
+      actionBar.invalidate();
       requestRender();
+    },
+    dispose() {
+      shell.dispose();
+      listDetail.dispose();
+      actionBar.dispose();
     },
   };
 }

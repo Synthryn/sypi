@@ -1,5 +1,5 @@
 /** Settings extensions board with shared search, inspector, actions, and async states. */
-import { type Component, type PickerSelection } from "@synthryn/sypi-coding-agent/extension-api";
+import type { Component, PickerSelection } from "@synthryn/sypi-coding-agent/extension-api";
 import { getKeybindings, type RenderContext, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 
 import { PickerSurface } from "./picker-layout.ts";

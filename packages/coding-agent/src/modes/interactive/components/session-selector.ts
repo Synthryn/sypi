@@ -30,21 +30,20 @@ import { canonicalizePath as _canonicalizePath } from "../../../utils/paths.ts";
 import { getSelectListTheme, theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { ExtensionInputComponent } from "./extension-input.ts";
-import { keyHint, keyText, rawKeyHint } from "./keybinding-hints.ts";
+import { keyText } from "./keybinding-hints.ts";
 import {
   filterAndSortSessions,
   hasSessionName,
   type NameFilter,
   type SortMode,
 } from "./session-selector-search.ts";
+import {
+  SessionSelectorHeader,
+  type SessionHeaderActions,
+  type SessionScope,
+} from "./session-selector-header.ts";
 
-type SessionScope = "current" | "all";
-
-interface SessionHeaderActions {
-  readonly onToggleScope: () => void;
-  readonly onToggleSort: () => void;
-  readonly onToggleNameFilter: () => void;
-}
+export type { SessionScope } from "./session-selector-header.ts";
 
 function shortenPath(path: string): string {
   const home = os.homedir();
@@ -74,181 +73,6 @@ function formatSessionDate(date: Date): string {
 function canonicalizePath(path: string | undefined): string | undefined {
   if (!path) return path;
   return _canonicalizePath(path);
-}
-
-class SessionSelectorHeader implements Component {
-  private readonly actions: SessionHeaderActions;
-  private scope: SessionScope;
-  private sortMode: SortMode;
-  private nameFilter: NameFilter;
-  private requestRender: () => void;
-  private loading = false;
-  private loadProgress: { loaded: number; total: number } | null = null;
-  private showPath = false;
-  private confirmingDeletePath: string | null = null;
-  private statusMessage: { type: "info" | "error"; message: string } | null = null;
-  private statusTimeout: ReturnType<typeof setTimeout> | null = null;
-  private showRenameHint = false;
-
-  constructor(
-    scope: SessionScope,
-    sortMode: SortMode,
-    nameFilter: NameFilter,
-    requestRender: () => void,
-    actions: SessionHeaderActions,
-  ) {
-    this.actions = actions;
-    this.scope = scope;
-    this.sortMode = sortMode;
-    this.nameFilter = nameFilter;
-    this.requestRender = requestRender;
-  }
-
-  setScope(scope: SessionScope): void {
-    this.scope = scope;
-  }
-
-  setSortMode(sortMode: SortMode): void {
-    this.sortMode = sortMode;
-  }
-
-  setNameFilter(nameFilter: NameFilter): void {
-    this.nameFilter = nameFilter;
-  }
-
-  setLoading(loading: boolean): void {
-    this.loading = loading;
-    // Progress is scoped to the current load; clear whenever the loading state is set
-    this.loadProgress = null;
-  }
-
-  setProgress(loaded: number, total: number): void {
-    this.loadProgress = { loaded, total };
-  }
-
-  setShowPath(showPath: boolean): void {
-    this.showPath = showPath;
-  }
-
-  setShowRenameHint(show: boolean): void {
-    this.showRenameHint = show;
-  }
-
-  setConfirmingDeletePath(path: string | null): void {
-    this.confirmingDeletePath = path;
-  }
-
-  private clearStatusTimeout(): void {
-    if (!this.statusTimeout) return;
-    clearTimeout(this.statusTimeout);
-    this.statusTimeout = null;
-  }
-
-  setStatusMessage(
-    msg: { type: "info" | "error"; message: string } | null,
-    autoHideMs?: number,
-  ): void {
-    this.clearStatusTimeout();
-    this.statusMessage = msg;
-    if (!msg || !autoHideMs) return;
-
-    this.statusTimeout = setTimeout(() => {
-      this.statusMessage = null;
-      this.statusTimeout = null;
-      this.requestRender();
-    }, autoHideMs);
-  }
-
-  invalidate(): void {}
-
-  render(width: number, context?: RenderContext): string[] {
-    const title =
-      this.scope === "current" ? "resume session (current folder)" : "resume session (all)";
-    const leftText = theme.bold(title);
-
-    const sortLabel =
-      this.sortMode === "threaded" ? "threaded" : this.sortMode === "recent" ? "recent" : "fuzzy";
-    const sortText = theme.fg("muted", "sort: ") + theme.fg("accent", sortLabel);
-
-    const nameLabel = this.nameFilter === "all" ? "all" : "named";
-    const nameText = theme.fg("muted", "name: ") + theme.fg("accent", nameLabel);
-
-    let scopeText: string;
-    if (this.loading) {
-      const progressText = this.loadProgress
-        ? `${this.loadProgress.loaded}/${this.loadProgress.total}`
-        : "...";
-      scopeText = `${theme.fg("muted", "○ current folder · ")}${theme.fg("accent", `loading ${progressText}`)}`;
-    } else if (this.scope === "current") {
-      scopeText = `${theme.fg("accent", "● current folder")}${theme.fg("muted", " · ○ all")}`;
-    } else {
-      scopeText = `${theme.fg("muted", "○ current folder · ")}${theme.fg("accent", "● all")}`;
-    }
-
-    const rightText = truncateToWidth(`${scopeText}  ${nameText}  ${sortText}`, width, "");
-    const availableLeft = Math.max(0, width - visibleWidth(rightText) - 1);
-    const left = truncateToWidth(leftText, availableLeft, "");
-    const spacing = Math.max(0, width - visibleWidth(left) - visibleWidth(rightText));
-    const rightColumn = visibleWidth(left) + spacing;
-    const rightWidth = visibleWidth(rightText);
-    const publishAction = (id: string, column: number, label: string, action: () => void): void => {
-      const start = Math.max(0, column);
-      const end = Math.min(width, rightColumn + rightWidth, column + visibleWidth(label));
-      if (end <= start) return;
-      context?.publish({
-        id,
-        column: start,
-        row: 0,
-        width: end - start,
-        height: 1,
-        clickOnly: true,
-        handlePointer: (intent): void => {
-          if (intent.kind === "activate" && this.confirmingDeletePath === null) action();
-        },
-      });
-    };
-    const scopeColumn = rightColumn;
-    const nameColumn = scopeColumn + visibleWidth(scopeText) + 2;
-    const sortColumn = nameColumn + visibleWidth(nameText) + 2;
-    publishAction("session-header-scope", scopeColumn, scopeText, this.actions.onToggleScope);
-    publishAction("session-header-name", nameColumn, nameText, this.actions.onToggleNameFilter);
-    publishAction("session-header-sort", sortColumn, sortText, this.actions.onToggleSort);
-
-    // Build hint lines - changes based on state (all branches truncate to width)
-    let hintLine1: string;
-    let hintLine2: string;
-    if (this.confirmingDeletePath !== null) {
-      const confirmHint = `delete session? ${keyHint("tui.select.confirm", "confirm")} · ${keyHint("tui.select.cancel", "close")}`;
-      hintLine1 = theme.fg("error", truncateToWidth(confirmHint, width, "…"));
-      hintLine2 = "";
-    } else if (this.statusMessage) {
-      const color = this.statusMessage.type === "error" ? "error" : "accent";
-      hintLine1 = theme.fg(color, truncateToWidth(this.statusMessage.message, width, "…"));
-      hintLine2 = "";
-    } else {
-      const pathState = this.showPath ? "(on)" : "(off)";
-      const sep = theme.fg("muted", " · ");
-      const hint1 =
-        keyHint("tui.input.tab", "scope") +
-        sep +
-        theme.fg("muted", 're:<pattern> regex · "phrase" exact');
-      const hint2Parts = [
-        rawKeyHint("↑↓/wheel/pgup/pgdn", "move"),
-        keyHint("app.session.toggleSort", "sort"),
-        keyHint("app.session.toggleNamedFilter", "named"),
-        keyHint("app.session.delete", "delete"),
-        keyHint("app.session.togglePath", `path ${pathState}`),
-      ];
-      if (this.showRenameHint) {
-        hint2Parts.push(keyHint("app.session.rename", "rename"));
-      }
-      const hint2 = hint2Parts.join(sep);
-      hintLine1 = truncateToWidth(hint1, width, "…");
-      hintLine2 = truncateToWidth(hint2, width, "…");
-    }
-
-    return [`${left}${" ".repeat(spacing)}${rightText}`, hintLine1, hintLine2];
-  }
 }
 
 /** Resume-list threading; core/session-manager.ts owns a different SessionTreeNode. */
@@ -947,7 +771,7 @@ export class SessionSelectorComponent extends Container implements Focusable {
         onToggleScope: () => this.toggleScope(),
         onToggleSort: () => this.toggleSortMode(),
         onToggleNameFilter: () => this.toggleNameFilter(),
-      },
+      } satisfies SessionHeaderActions,
     );
     const renameSession = options?.renameSession;
     this.renameSession = renameSession;
@@ -1051,16 +875,15 @@ export class SessionSelectorComponent extends Container implements Focusable {
     this.renameTargetPath = sessionPath;
     this.renameInput?.dispose();
     this.renameInput = new ExtensionInputComponent(
-      "rename session",
+      "rename session · enter a session name",
       "enter a session name",
       (value) => {
         void this.confirmRename(value);
       },
       () => this.exitRenameMode(),
-      { initialValue: currentName ?? "" },
+      { initialValue: currentName ?? "", initialCursor: "start" },
     );
     this.renameInput.focused = true;
-    this.renameInput.handleInput("\x01");
 
     const panel = new Container();
     panel.addChild(this.renameInput);

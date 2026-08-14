@@ -1,18 +1,17 @@
 /** Host adapter for the package-owned subagent roster editor. */
 import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
 import { span } from "@synthryn/sypi-coding-agent/extension-ui";
-import { SelectList, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+import { wrapTextWithAnsi } from "@synthryn/sypi-tui";
 const {
   createAgentPicker,
   createToolsToggle,
+  ActionBar,
+  fitLine,
   FRAME_GLYPHS,
   gateSubagentOfferedModels,
-  getSelectListTheme,
   keyValue,
-  loadAllSubagentDefinitions,
-  mountBoard,
+  ListDetail,
   offeredSubagentModelKeys,
-  padTo,
   parseSubagentModelKey,
   PICKER_HINT,
   parseSubagentRosterTools,
@@ -30,174 +29,7 @@ const {
 } = ExtensionApi;
 export { createAgentPicker, createToolsToggle, PICKER_HINT, toolsToggleChrome };
 export const parseModelKey = parseSubagentModelKey;
-const KEEP_CURRENT_MODEL = "keep current model";
-const MODEL_LEVELS = [
-  {
-    key: "scout",
-    label: "scout · fast and efficient",
-    guidance: "sonnet/luna-style · kimi/deepseek/glm fast variants",
-    job: "maps the code; can make tiny safe edits; cheap",
-    examples: "find files · trace a symbol · fix a typo or tiny guard",
-    frequency: "often 0-1 per task; safe to call again for a missing fact",
-  },
-  {
-    key: "builder",
-    label: "builder · strong coding",
-    guidance: "opus/terra-style · choose a capable coding model",
-    job: "makes one focused change and proves it",
-    examples: "fix one bug · add one test · wire one small feature",
-    frequency: "usually one focused lane per change",
-  },
-  {
-    key: "strong",
-    label: "specialist + generalist + orchestrator · strongest",
-    guidance: "fable/sol or opus/terra level · strongest kimi/deepseek/glm variant",
-    job: "specialist solves hard work; generalist owns normal work; orchestrator plans and delegates",
-    examples: "debug a race · implement across files · split and verify parallel work",
-    frequency: "use when the task earns it; commonly 0-2 calls, orchestrator usually once",
-  },
-];
-const MODEL_LEVEL_ROLES = {
-  scout: ["scout"],
-  builder: ["builder"],
-  strong: ["specialist", "generalist", "orchestrator"],
-};
-async function availableModels(ctx) {
-  try {
-    const models = ctx.modelRegistry.getAvailable();
-    return [...new Set(models.map((model) => `${model.provider}/${model.id}`))].toSorted(
-      (left, right) => left.localeCompare(right),
-    );
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`orchestrator: available model lookup failed — ${detail}`, "warning");
-    return [];
-  }
-}
-function createOrchestratorModelLevelsPicker(options) {
-  const { levels, models, availableNote, fg, done } = options;
-  const choices = [KEEP_CURRENT_MODEL, ...models];
-  const selected = new Map();
-  let levelIndex = 0;
-  let list;
-  const finish = () => {
-    const selection = {};
-    for (const level of levels) {
-      const choice = selected.get(level.key);
-      if (choice !== undefined && choice !== KEEP_CURRENT_MODEL) {
-        selection[level.key] = choice;
-      }
-    }
-    done(selection);
-  };
-  const back = () => {
-    if (levelIndex === 0) {
-      done(undefined);
-      return;
-    }
-    levelIndex -= 1;
-    list = buildList();
-  };
-  const advance = (choice) => {
-    const level = levels[levelIndex];
-    if (level === undefined) {
-      finish();
-      return;
-    }
-    selected.set(level.key, choice);
-    if (levelIndex === levels.length - 1) finish();
-    else {
-      levelIndex += 1;
-      list = buildList();
-    }
-  };
-  const buildList = () => {
-    const level = levels[levelIndex];
-    const next = new SelectList(
-      choices.map((value) => ({ value, label: value })),
-      Math.min(Math.max(choices.length, 1), 12),
-      getSelectListTheme(),
-    );
-    const previousChoice = level === undefined ? undefined : selected.get(level.key);
-    if (previousChoice !== undefined) {
-      const previousIndex = choices.indexOf(previousChoice);
-      if (previousIndex >= 0) next.setSelectedIndex(previousIndex);
-    }
-    next.onSelect = (item) => advance(item.value);
-    next.onCancel = back;
-    return next;
-  };
-  list = buildList();
-  const introLines = (width) => {
-    const level = levels[levelIndex];
-    if (level === undefined) return [];
-    const contentWidth = Math.max(1, width);
-    return [
-      fg("accent", `level ${levelIndex + 1}/${levels.length} · ${level.label}`),
-      ...wrapTextWithAnsi(fg("muted", `recommended: ${level.guidance}`), contentWidth),
-      ...wrapTextWithAnsi(fg("muted", `job: ${level.job}`), contentWidth),
-      ...wrapTextWithAnsi(fg("muted", `examples: ${level.examples}`), contentWidth),
-      ...wrapTextWithAnsi(fg("muted", `when: ${level.frequency}`), contentWidth),
-      fg("dim", availableNote),
-      "",
-    ];
-  };
-  return {
-    render(width, context) {
-      const intro = introLines(width);
-      return [...intro, ...list.render(width, context?.offset(intro.length))];
-    },
-    handleInput(data) {
-      if (data === "q") {
-        back();
-        return;
-      }
-      list.handleInput(data);
-    },
-    invalidate() {
-      list.invalidate();
-    },
-    cancelClaim: list.cancelClaim,
-  };
-}
-function configuredModelLevels(ctx) {
-  const definitions = loadAllSubagentDefinitions(ctx.cwd, ctx.isProjectTrusted());
-  return new Set(
-    MODEL_LEVELS.filter((level) =>
-      MODEL_LEVEL_ROLES[level.key].some((role) => {
-        const model = definitions.get(role)?.model;
-        return model !== undefined && model !== "";
-      }),
-    ).map((level) => level.key),
-  );
-}
-export async function selectOrchestratorModelLevels(ctx) {
-  const models = await availableModels(ctx);
-  const configured = configuredModelLevels(ctx);
-  const levels = MODEL_LEVELS.filter((level) => !configured.has(level.key));
-  if (levels.length === 0) return {};
-  const availableNote =
-    models.length === 0
-      ? "no configured models found · keep current uses the session model"
-      : `${models.length} configured model${models.length === 1 ? "" : "s"} shown below`;
-  return mountBoard(
-    ctx,
-    (done, host) =>
-      createOrchestratorModelLevelsPicker({
-        levels,
-        models,
-        availableNote,
-        fg: host.fg,
-        done,
-      }),
-    {
-      height: "centered",
-      title: "orchestrator setup",
-      legend: () => ["up/down move · enter choose · esc/q back"],
-      cancelValue: () => undefined,
-    },
-  );
-}
+export { selectOrchestratorModelLevels } from "./model-levels.js";
 const host = {
   roleIds: SUBAGENT_ROLE_IDS,
   effortLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
@@ -248,11 +80,28 @@ export async function editRoster(ctx) {
 }
 /** Below this the split collapses to a stacked list-then-pane layout. */
 const SPLIT_MIN_COLUMNS = 52;
-const SIDEBAR_MIN_COLUMNS = 22;
-const SIDEBAR_MAX_COLUMNS = 34;
 const SQ = FRAME_GLYPHS.square;
-const DIVIDER = ` ${SQ.v} `;
 const PANE_LABEL = "agents";
+const ROSTER_ACTIONS = [
+  {
+    id: "task",
+    value: "task",
+    keys: ["b"],
+    keyHint: "b",
+    label: "background task",
+  },
+  {
+    id: "edit",
+    value: "edit",
+    keys: ["e"],
+    keyHint: "e",
+    label: "edit role",
+  },
+];
+const ROSTER_ACTION_KEYS = new Set(ROSTER_ACTIONS.flatMap((action) => action.keys));
+function terminalColumns(width) {
+  return Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
+}
 /**
  * Two-pane agent roster picker: enter "becomes" the hovered agent, `b`
  * spawns it as a background task, `e` edits its role. Esc or q cancels. The
@@ -260,14 +109,12 @@ const PANE_LABEL = "agents";
  */
 export function createAgentSplitPicker(options) {
   const { items, listTheme, fg, facts, done } = options;
-  const list = new SelectList(items, 12, listTheme);
-  list.onSelect = (item) => done({ kind: "use", name: item.value });
-  list.onCancel = () => done(undefined);
-  const selectedName = () => list.getSelectedItem()?.value ?? "";
-  /** The right-pane lines for the currently-selected agent, at `width`. */
-  const paneLines = (width) => {
-    const fact = facts.get(selectedName());
-    if (fact === undefined) return [""];
+  let layoutWidth = 1;
+  const paneLines = (selection, detail) => {
+    const fact = facts.get(selection.value);
+    if (fact === undefined) return [fg("muted", "no agent details")];
+    const split = layoutWidth >= SPLIT_MIN_COLUMNS;
+    const contentWidth = Math.max(1, detail.columns - (split ? 2 : 0));
     const rows = [
       { label: span("dim", "fallback"), value: span("dim", fact.fallback) },
       { label: span("dim", "model"), value: span("dim", fact.model) },
@@ -275,50 +122,115 @@ export function createAgentSplitPicker(options) {
       { label: span("dim", "tools"), value: span("dim", fact.tools) },
       { label: span("dim", "source"), value: span("dim", fact.source) },
     ];
-    return [
-      fg("accent", truncateToWidth(fact.name, width, "")),
-      ...wrapTextWithAnsi(fg("muted", fact.description), width),
+    const lines = [
+      fg("accent", fitLine(fact.name, contentWidth)),
+      ...wrapTextWithAnsi(fg("muted", fact.description), contentWidth),
       "",
-      ...keyValue(rows, fg, { gap: 1 })(width),
+      ...keyValue(rows, fg, { gap: 1 })(contentWidth),
     ];
+    return split
+      ? lines.map((line) => fitLine(`${SQ.v} ${line}`, detail.columns))
+      : lines.map((line) => fitLine(line, detail.columns));
   };
-  const renderSplit = (columns) => {
-    const sidebar = Math.min(
-      SIDEBAR_MAX_COLUMNS,
-      Math.max(SIDEBAR_MIN_COLUMNS, Math.floor(columns * 0.38)),
-    );
-    const right = Math.max(1, columns - sidebar - visibleWidth(DIVIDER));
-    const listLines = list.render(sidebar);
-    const pane = paneLines(right);
-    const rows = Math.max(listLines.length, pane.length);
-    const label = `${padTo(fg("accent", PANE_LABEL), sidebar)}${DIVIDER}${fg("dim", truncateToWidth(selectedName() === "" ? "details" : selectedName(), right, ""))}`;
-    const body = [];
-    for (let index = 0; index < rows; index += 1) {
-      body.push(`${padTo(listLines[index] ?? "", sidebar)}${DIVIDER}${pane[index] ?? ""}`);
+  const roster = new ListDetail({
+    id: "agent-roster",
+    items,
+    listTitle: PANE_LABEL,
+    listEmptyState: "no agents available",
+    listLegend: false,
+    listTheme,
+    listLayout: { regionIdPrefix: "select-item" },
+    maxVisibleRows: 12,
+    detailEmptyState: "no agent selected",
+    breakpoint: SPLIT_MIN_COLUMNS,
+    narrowMode: "stack",
+    renderDetail: paneLines,
+    onSelect: (selection) => done({ kind: "use", name: selection.value }),
+    onCancel: () => done(undefined),
+  });
+  const actions = new ActionBar({
+    actions: ROSTER_ACTIONS,
+    getState: () => undefined,
+    onAction: ({ value }) => {
+      const selection = roster.getSelection();
+      if (selection !== undefined) done({ kind: value, name: selection.value });
+    },
+    onCancel: () => done(undefined),
+    regionIdPrefix: "agent-roster-action",
+    legend: false,
+    theme: {
+      action: (text) => fg("dim", text),
+      focused: (text) => fg("accent", text),
+      disabled: (text) => fg("muted", text),
+    },
+  });
+  const routeKey = (data) => {
+    if (ROSTER_ACTION_KEYS.has(data)) actions.handleInput(data);
+    else roster.handleInput(data);
+  };
+  const inputLayer = {
+    get pointerPolicy() {
+      return roster.inputLayer.pointerPolicy;
+    },
+    get wantsKeyRelease() {
+      return roster.inputLayer.wantsKeyRelease ?? false;
+    },
+    get directPointer() {
+      return roster.inputLayer.directPointer ?? false;
+    },
+    handleInput: (event) => {
+      if (event.type === "key") routeKey(event.data);
+      else roster.inputLayer.handleInput(event);
+    },
+  };
+  const renderSurface = (width, rows, context) => {
+    const columns = terminalColumns(width);
+    if (layoutWidth !== columns) {
+      layoutWidth = columns;
+      roster.invalidate();
     }
-    return [label, ...body];
+    if (rows === undefined) {
+      const body = roster.render(columns, context);
+      const footer = actions.render(columns, context?.offset(body.length + 1));
+      return [...body, "", ...footer];
+    }
+    const visibleRows = Number.isFinite(rows) ? Math.max(0, Math.floor(rows)) : 0;
+    if (visibleRows === 0) return [];
+    const footerRows =
+      visibleRows >= 3 ? Math.min(actions.render(columns).length, visibleRows - 2) : 0;
+    const spacerRows = footerRows > 0 ? 1 : 0;
+    const bodyRows = visibleRows - footerRows - spacerRows;
+    const body = roster.renderViewport(columns, bodyRows, context);
+    if (footerRows === 0) return body;
+    const footer = actions.renderViewport(
+      columns,
+      footerRows,
+      context?.offset(body.length + spacerRows),
+    );
+    return [...body, "", ...footer].slice(0, visibleRows);
   };
-  const renderStacked = (columns) => [...list.render(columns), "", ...paneLines(columns)];
   return {
-    render(width) {
-      const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-      return columns < SPLIT_MIN_COLUMNS ? renderStacked(columns) : renderSplit(columns);
+    get pointerPolicy() {
+      return inputLayer.pointerPolicy;
+    },
+    render(width, context) {
+      return renderSurface(width, undefined, context);
+    },
+    renderViewport(width, rows, context) {
+      return renderSurface(width, rows, context);
     },
     handleInput(data) {
-      if (data === "b" || data === "e") {
-        const item = list.getSelectedItem();
-        if (item !== null) done({ kind: data === "b" ? "task" : "edit", name: item.value });
-        return;
-      }
-      if (data === "q") {
-        done(undefined);
-        return;
-      }
-      list.handleInput(data);
+      routeKey(data);
     },
     invalidate() {
-      list.invalidate();
+      roster.invalidate();
+      actions.invalidate();
     },
-    cancelClaim: list.cancelClaim,
+    dispose() {
+      roster.dispose();
+      actions.dispose();
+    },
+    cancelClaim: roster.cancelClaim,
+    inputLayer,
   };
 }

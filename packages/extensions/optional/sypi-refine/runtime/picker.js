@@ -1,5 +1,9 @@
-import { getSelectListTheme, mountBoard } from "@synthryn/sypi-coding-agent/extension-api";
-import { decodeKittyPrintable, getKeybindings, SelectList } from "@synthryn/sypi-tui";
+import {
+  getSelectListTheme,
+  mountBoard,
+  SearchablePicker,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import { getKeybindings } from "@synthryn/sypi-tui";
 import {
   modelReference,
   parseModelReference,
@@ -9,65 +13,46 @@ import {
 import { sanitizePromptText } from "./model.js";
 const CURRENT_MODEL = "current session model";
 const PICKER_HINT = "type filter · up/down move · enter/click select · esc clear/close";
-function printable(value) {
-  if (value === "") return false;
-  return !Array.from(value).some((character) => {
-    const code = character.charCodeAt(0);
-    return code < 32 || code === 0x7f || (code >= 0x80 && code <= 0x9f);
-  });
-}
-class ModelList {
-  cancelClaim;
+class ModelPicker {
   inputLayer;
-  filter = "";
-  list;
+  picker;
   requestRender;
-  styleFilter;
-  constructor(list, requestRender, styleFilter) {
-    this.list = list;
+  constructor(picker, requestRender) {
+    this.picker = picker;
     this.requestRender = requestRender;
-    this.styleFilter = styleFilter;
-    this.cancelClaim = list.cancelClaim;
     this.inputLayer = {
-      pointerPolicy: list.inputLayer.pointerPolicy,
+      pointerPolicy: picker.inputLayer.pointerPolicy,
       handleInput: (event) => {
         if (event.type === "key") this.handleInput(event.data);
-        else list.inputLayer.handleInput(event);
+        else picker.inputLayer.handleInput(event);
       },
     };
   }
+  get cancelClaim() {
+    return this.picker.cancelClaim;
+  }
   render(width, context) {
-    const offset = this.filter === "" ? 0 : 1;
-    return [
-      ...(this.filter === "" ? [] : [this.styleFilter(`filter: ${this.filter}`)]),
-      ...this.list.render(width, context?.offset(offset)),
-    ];
+    return this.picker.render(width, context);
+  }
+  renderViewport(width, rows, context) {
+    return this.picker.renderViewport(width, rows, context);
   }
   invalidate() {
-    this.list.invalidate();
+    this.picker.invalidate();
   }
   handleInput(data) {
     const keybindings = getKeybindings();
-    if (keybindings.matches(data, "tui.select.cancel")) {
-      if (this.filter !== "") this.apply("");
-      else this.list.handleInput(data);
+    if (keybindings.matches(data, "tui.select.cancel") && this.picker.getQuery() !== "") {
+      this.picker.setQuery("");
+      this.requestRender();
       return;
     }
-    if (keybindings.matches(data, "tui.editor.deleteCharBackward")) {
-      if (this.filter !== "") this.apply(Array.from(this.filter).slice(0, -1).join(""));
-      return;
-    }
-    const character = decodeKittyPrintable(data) ?? data;
-    if (printable(character)) {
-      this.apply(this.filter + character);
-      return;
-    }
-    this.list.handleInput(data);
+    const previousQuery = this.picker.getQuery();
+    this.picker.handleInput(data);
+    if (this.picker.getQuery() !== previousQuery) this.requestRender();
   }
-  apply(next) {
-    this.filter = next;
-    this.list.setFilter(next);
-    this.requestRender();
+  dispose() {
+    this.picker.dispose();
   }
 }
 function availableModels(ctx) {
@@ -141,16 +126,28 @@ export async function chooseRefineModel(ctx) {
   const chosen = await mountBoard(
     ctx,
     (done, host) => {
-      const list = new SelectList(items, 12, getSelectListTheme(), {
-        minPrimaryColumnWidth: 22,
-        maxPrimaryColumnWidth: 52,
-        regionIdPrefix: "refine-model",
+      const baseTheme = getSelectListTheme();
+      const picker = new SearchablePicker({
+        items,
+        selectedValue: configuredReference,
+        theme: {
+          ...baseTheme,
+          title: (text) => host.fg("muted", text),
+          legend: (text) => host.fg("muted", text),
+          match: (text) => host.fg("accent", text),
+        },
+        layout: {
+          minPrimaryColumnWidth: 22,
+          maxPrimaryColumnWidth: 52,
+          regionIdPrefix: "refine-model",
+        },
+        maxVisibleRows: 12,
+        legend: false,
+        searchText: (item) => item.value,
+        onSelect: ({ value }) => done(value),
+        onCancel: () => done(undefined),
       });
-      const active = items.findIndex((item) => item.value === configuredReference);
-      if (active >= 0) list.setSelectedIndex(active);
-      list.onSelect = (item) => done(item.value);
-      list.onCancel = () => done(undefined);
-      return new ModelList(list, host.requestRender, (value) => host.fg("muted", value));
+      return new ModelPicker(picker, host.requestRender);
     },
     {
       height: "centered",

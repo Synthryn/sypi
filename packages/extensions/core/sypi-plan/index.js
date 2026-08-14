@@ -15,98 +15,28 @@
  * is inlined rather than imported from a sibling package.
  */
 import { Type } from "typebox";
-import { getSelectListTheme, mountBoard } from "@synthryn/sypi-coding-agent/extension-api";
-import { Input, SelectList, truncateToWidth } from "@synthryn/sypi-tui";
-import { materializeTasks } from "./tasks/store.js";
+import { mountBoard } from "@synthryn/sypi-coding-agent/extension-api";
 import { gateDraftToolCall } from "./gate.js";
+import {
+  approvePlan,
+  buildReviewBoard,
+  normalizeSteps,
+  pickerTheme,
+  promptIndex,
+  promptInput,
+  promptText,
+  renderPlan,
+  REVIEW_LEGEND,
+  taskGroupForPlan,
+} from "./review.js";
 import { registerPlanSettings } from "./settings.js";
-const BOARD_MAX_VISIBLE = 12;
-const BOARD_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 };
-const TASK_GROUP_SLUG_LENGTH = 48;
-export function normalizeSteps(raw) {
-  return raw.map((step) => step.trim().replace(/\s+/g, " ")).filter((step) => step !== "");
-}
-/** Stable, human-readable tag for the task group created by a plan. */
-export function taskGroupForPlan(plan) {
-  const basis = plan.title?.trim() || plan.steps[0]?.trim() || "untitled";
-  const slug = basis
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, TASK_GROUP_SLUG_LENGTH);
-  return `plan:${slug || "untitled"}`;
-}
-export function renderPlan(plan) {
-  const lines = [];
-  if (plan.title !== undefined && plan.title !== "") lines.push(`plan: ${plan.title}`);
-  plan.steps.forEach((step, index) => {
-    lines.push(`${index + 1}. ${step}`);
-  });
-  if (plan.steps.length === 0) lines.push("(no steps)");
-  if (plan.taskGroup !== undefined) lines.push(`task group: ${plan.taskGroup}`);
-  if (plan.approved && plan.taskIds !== undefined && plan.taskIds.length > 0) {
-    lines.push(`approved -> ${plan.taskIds.join(", ")}`);
-  }
-  return lines.join("\n");
-}
-function approvePlan(plan, cwd) {
-  if (plan.approved && plan.taskIds !== undefined) return plan.taskIds;
-  const taskGroup = plan.taskGroup ?? taskGroupForPlan(plan);
-  const ids = materializeTasks(cwd, plan.steps, { tags: [taskGroup] });
-  plan.approved = true;
-  plan.taskIds = ids;
-  plan.taskGroup = taskGroup;
-  return ids;
-}
+export { buildReviewBoard, normalizeSteps, renderPlan, taskGroupForPlan } from "./review.js";
 function estimateTokens(text) {
   return Math.max(1, Math.ceil(Buffer.byteLength(text, "utf8") / 4));
 }
 function planMinSteps(ctx) {
   const raw = ctx.readScopedSettings("plan")?.["minSteps"];
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 3;
-}
-async function promptInput(ctx, title, placeholder, validate) {
-  return mountBoard(
-    ctx,
-    (done) => {
-      const input = new Input();
-      input.focused = true;
-      let problem;
-      input.onSubmit = (value) => {
-        problem = validate?.(value);
-        if (problem === undefined) done(value);
-      };
-      input.onEscape = () => {
-        done(undefined);
-      };
-      return {
-        render: (width) => {
-          const hint = problem ?? (input.getValue() === "" ? placeholder : undefined);
-          return hint === undefined ? input.render(width) : [...input.render(width), hint];
-        },
-        invalidate: () => {
-          input.invalidate();
-        },
-        handleInput: (data) => {
-          input.handleInput(data);
-        },
-      };
-    },
-    {
-      height: "centered",
-      title,
-      // No `q` here: the surface is a text field, so `q` types a literal
-      // character rather than closing anything.
-      legend: () => ["enter submit · esc cancel"],
-      cancelValue: () => undefined,
-      dialog: async () => {
-        for (;;) {
-          const value = await ctx.ui.input(title, placeholder);
-          if (value === undefined || validate?.(value) === undefined) return value;
-        }
-      },
-    },
-  );
 }
 const ENTRY_TYPE = "sypi.plan";
 const STATUS_KEY = "sypi-plan";
@@ -128,75 +58,6 @@ const parameters = Type.Object({
   ),
   title: Type.Optional(Type.String({ description: "what the plan is for (op:draft)" })),
 });
-/**
- * Prompt for a 1-based step number in a centered form and return its 0-based
- * index, or undefined when the user escapes. An out-of-range/non-numeric entry
- * re-prompts (form `validate`) rather than silently cancelling.
- */
-async function promptIndex(ctx, title, count) {
-  const value = await promptInput(ctx, title, `1-${count}`, (candidate) => {
-    const n = Number.parseInt(candidate.trim(), 10);
-    if (!Number.isInteger(n) || n < 1 || n > count) return `enter a number 1-${count}`;
-    return undefined;
-  });
-  if (value === undefined) return undefined;
-  const n = Number.parseInt(value.trim(), 10);
-  return n - 1;
-}
-/**
- * Prompt for a line of free text in a centered form; undefined on escape or an
- * empty entry. Used for the edit-step and add-step text inputs.
- */
-async function promptText(ctx, title) {
-  const text = (await promptInput(ctx, title))?.trim();
-  if (text === undefined) return undefined;
-  return text === "" ? undefined : text;
-}
-/** The review board's action rows; plan steps shown above, these are the choices. */
-const REVIEW_ITEMS = [
-  { value: "approve", label: "approve", description: "add this task group to /tasks" },
-  { value: "edit", label: "edit step", description: "change a step's text" },
-  { value: "add", label: "add step", description: "append a new step" },
-  { value: "delete", label: "delete step", description: "remove a step" },
-];
-/** The review board's key legend (canonical form; escape leads with `q`). */
-const REVIEW_LEGEND = "↑↓ move · enter select · q/esc cancel";
-/** Body lines truncate to the render width so the card can never wrap. */
-export function buildReviewBoard(current, listTheme, done) {
-  const list = new SelectList([...REVIEW_ITEMS], BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
-  list.onSelect = (item) => done(item.value);
-  list.onCancel = () => done(undefined);
-  const bodyLines = renderPlan(current).split("\n");
-  // The generated task list is the step list itself: tell the reviewer what
-  // approve does with it before they confirm.
-  const footer =
-    current.approved || current.steps.length === 0
-      ? []
-      : [
-          `— approve adds ${current.steps.length} task${current.steps.length === 1 ? "" : "s"} to shared /tasks (group: ${current.taskGroup ?? taskGroupForPlan(current)}) —`,
-        ];
-  return {
-    render: (width) => [
-      ...bodyLines.map((line) => truncateToWidth(line, width, "…")),
-      "",
-      ...footer.map((line) => truncateToWidth(line, width, "…")),
-      ...list.render(width),
-    ],
-    invalidate: () => {
-      list.invalidate();
-    },
-    handleInput: (data) => {
-      // `q` dismisses alongside Esc, matching the host's DISMISS_BINDING: a
-      // soft keyboard has no Esc. Safe here because the surface is a list,
-      // not a text field.
-      if (data === "q") {
-        done(undefined);
-        return;
-      }
-      list.handleInput(data);
-    },
-  };
-}
 const DRAFT_HINT =
   "Awaiting the user's review — nothing has been written, and file-mutating tool calls are " +
   "blocked until the task draft is approved. The user edits/approves this draft inline (/plan). " +
@@ -313,7 +174,6 @@ export default function (api) {
     },
   });
   const review = async (ctx) => {
-    const listTheme = getSelectListTheme();
     // A concurrent `plan op:draft` replaces the module-level `plan` while this
     // loop is awaiting user input on `current`. Re-checking identity at every
     // commit point (rather than trusting the stale `current` reference) means
@@ -329,11 +189,15 @@ export default function (api) {
     for (;;) {
       const current = plan;
       if (current === null) return;
-      const action = await mountBoard(ctx, (done) => buildReviewBoard(current, listTheme, done), {
-        title: "plan review",
-        legend: () => [REVIEW_LEGEND],
-        cancelValue: () => undefined,
-      });
+      const action = await mountBoard(
+        ctx,
+        (done, host) => buildReviewBoard(current, pickerTheme(host), done),
+        {
+          title: "plan review",
+          legend: REVIEW_LEGEND,
+          cancelValue: () => undefined,
+        },
+      );
       if (supersededBy(current)) continue;
       if (action === undefined) {
         ctx.ui.notify("plan not approved — nothing written", "info");

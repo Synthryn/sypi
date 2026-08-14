@@ -1,6 +1,5 @@
 import { basename } from "node:path";
 import xterm from "@xterm/headless";
-import {} from "@synthryn/sypi-tui";
 import {
   modalComponent,
   modalOverlayMaxHeight,

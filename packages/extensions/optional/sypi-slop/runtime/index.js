@@ -11,7 +11,12 @@
 import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  getSelectListTheme,
+  legendLine,
+  mountBoard,
+  Picker,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { createSlopBoard, renderSlopText } from "./board.js";
 import { runScan } from "./scan-runner.js";
 import { bundledRulesDir, loadRules, userRulesDir } from "./rules.js";
@@ -250,7 +255,8 @@ export function buildSlop(deps) {
       },
     });
     api.registerCommand("slop", {
-      description: "Slop review board: corroborated findings (space select · enter review/fix)",
+      description:
+        "Slop scan board: flagged AI-slop items (arrows/wheel move · space select · enter/click fix/detail)",
       handler: async (args, ctx) => {
         let report;
         try {
@@ -288,13 +294,14 @@ export function buildSlop(deps) {
         // see the board's live selection count on its own, so the legend
         // reads it back off the mounted board.
         let board;
-        const result = await mountSlopBoard(
+        const result = await mountBoard(
           ctx,
           (done) => {
             board = createSlopBoard(items, getSelectListTheme(), done, true);
             return board;
           },
           {
+            height: "centered",
             title: "slop",
             legend: () => [board?.currentHint() ?? ""],
             cancelValue: () => undefined,
@@ -307,25 +314,73 @@ export function buildSlop(deps) {
     });
   };
 }
-async function mountSlopBoard(ctx, build, options) {
-  if (typeof ctx.ui.runBoard === "function") {
-    const result = await ctx.ui.runBoard({
-      factory: (_tui, _theme, _keybindings, done) => build(done),
-      frame: options,
-      dialog: async () => options.cancelValue(),
-      headless: options.cancelValue,
-    });
-    return result.value;
-  }
-  return ctx.ui.custom((_tui, _theme, _keybindings, done) => build(done), { overlay: true });
-}
 /**
  * Ask where to fix the selected findings — this session or a background
  * subagent — then hand the agent an actionable task. The board never edits
  * directly; fixing is always dispatched.
  */
 async function dispatchFix(api, ctx, items) {
-  const choice = await ctx.ui.select("slop: fix with", ["This session", "Background subagent"]);
+  const bindings = [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\x1b[A", -1],
+        ["\x1b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel", "hover"],
+      pointerHint: "wheel",
+      action: "move",
+    },
+    {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      keyHint: "enter",
+      pointers: ["click"],
+      pointerHint: "click",
+      action: "pick",
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\x1b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: [],
+      pointerHint: "",
+      action: "close",
+    },
+  ];
+  const choices = ["This session", "Background subagent"];
+  const dialog = () => ctx.ui.select("slop: fix with", [...choices]);
+  const choice =
+    typeof ctx.ui.runBoard !== "function"
+      ? await dialog()
+      : await mountBoard(
+          ctx,
+          (done) =>
+            new Picker({
+              items: choices.map((value) => ({ value, label: value })),
+              theme: getSelectListTheme(),
+              layout: { regionIdPrefix: "select-item" },
+              maxVisibleRows: choices.length,
+              legend: false,
+              onSelect: ({ value }) => done(value),
+              onCancel: () => done(undefined),
+            }),
+          {
+            height: "centered",
+            title: "slop: fix with",
+            legend: (width) => [legendLine(bindings, width)],
+            cancelValue: () => undefined,
+            dialog,
+            headless: () => undefined,
+          },
+        );
   if (choice === undefined) return;
   const viaSubagent = choice === "Background subagent";
   api.sendUserMessage(buildFixTask(items, viaSubagent));

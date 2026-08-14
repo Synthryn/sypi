@@ -1,4 +1,5 @@
-import { getAgentDir } from "@synthryn/sypi-coding-agent/extension-api";
+import { getAgentDir, legend } from "@synthryn/sypi-coding-agent/extension-api";
+import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import {
   entrySource,
   isInstalled,
@@ -11,6 +12,32 @@ import {
 import { ExtensionPicker, measureTokenFacts } from "./picker.js";
 import { sourceRoutesForEntries } from "./source-routes.js";
 export const UNREADABLE_LIST = "ext cannot read the install list - fix settings.json, then retry";
+const EMPTY_FRAME_LEGEND = legend({ bindings: [] });
+const DETAIL_OVERFLOW_HINT = "↓ more details · tab to inspect";
+const INSTALL_ACTION_OVERFLOW_HINT = "action  enter/click to install";
+const REMOVE_ACTION_OVERFLOW_HINT = "action  enter/click to remove";
+function detailOverflowHint(width) {
+  if (width >= 20) return "↓ more · tab inspect";
+  if (width >= 12) return "↓ more · tab";
+  return truncateToWidth("↓ more", width, "");
+}
+function actionOverflowHint(width, action) {
+  const clickHint = `enter/click ${action}s`;
+  return width >= clickHint.length ? clickHint : truncateToWidth(`enter ${action}`, width, "");
+}
+function fitSurfaceLine(line, width) {
+  const responsive = line
+    .replace(DETAIL_OVERFLOW_HINT, detailOverflowHint(width))
+    .replace(INSTALL_ACTION_OVERFLOW_HINT, actionOverflowHint(width, "install"))
+    .replace(REMOVE_ACTION_OVERFLOW_HINT, actionOverflowHint(width, "remove"));
+  return visibleWidth(responsive) <= width ? responsive : truncateToWidth(responsive, width, "");
+}
+class ExtensionPickerSurface extends ExtensionPicker {
+  render(width, context) {
+    const columns = Math.max(1, Math.floor(width));
+    return super.render(columns, context).map((line) => fitSurfaceLine(line, columns));
+  }
+}
 function catalogRows(cwd, projectTrusted) {
   const list = readInstallList();
   if (list === undefined) return undefined;
@@ -56,17 +83,24 @@ function preparePicker(ctx, getAllTools) {
     ),
   };
 }
-function buildPicker(ctx, setup, actions, done, requestRender, foreground) {
-  return new ExtensionPicker({
+function createExtensionPickerSurface(ctx, setup, reloadSetup, actions, host) {
+  return new ExtensionPickerSurface({
     rows: setup.rows,
     tokenFacts: setup.tokenFacts,
-    fg: foreground,
-    requestRender,
-    done,
+    fg: host.foreground,
+    ...(host.bold === undefined ? {} : { bold: host.bold }),
+    requestRender: () => host.requestRender(),
+    done: (result) => host.complete(result),
     performInstall: (row, onStage) => actions.install(ctx, row, onStage),
     performRemove: (row) => actions.remove(ctx, row),
     catalogNote: setup.catalogNote,
     debugInstallAll: setup.debugInstallAll,
+    loadCatalog: async (signal) => {
+      if (signal.aborted) return setup;
+      const refreshed = reloadSetup();
+      if (refreshed === undefined) throw new Error(UNREADABLE_LIST);
+      return refreshed;
+    },
   });
 }
 function pickerSucceeded(result) {
@@ -89,17 +123,22 @@ async function runBoard(ctx, notify, getAllTools, actions) {
     ? ctx.ui
         .runBoard({
           factory: (tui, theme, _keybindings, done) =>
-            buildPicker(
+            createExtensionPickerSurface(
               ctx,
               setup,
+              () => preparePicker(ctx, getAllTools),
               actions,
-              done,
-              () => tui.requestRender(),
-              (color, text) => theme.fg(color, text),
+              {
+                foreground: (color, text) => theme.fg(color, text),
+                bold: (text) => theme.bold(text),
+                requestRender: () => tui.requestRender(),
+                complete: done,
+              },
             ),
           frame: {
             title: "extensions",
             size: "fullscreen",
+            legend: EMPTY_FRAME_LEGEND,
             cancelValue: () => undefined,
           },
           dialog: async () => undefined,
@@ -108,14 +147,12 @@ async function runBoard(ctx, notify, getAllTools, actions) {
         .then((run) => run.value)
     : ctx.ui.custom(
         (tui, theme, _keybindings, done) =>
-          buildPicker(
-            ctx,
-            setup,
-            actions,
-            done,
-            () => tui.requestRender(),
-            (color, text) => theme.fg(color, text),
-          ),
+          createExtensionPickerSurface(ctx, setup, () => preparePicker(ctx, getAllTools), actions, {
+            foreground: (color, text) => theme.fg(color, text),
+            bold: (text) => theme.bold(text),
+            requestRender: () => tui.requestRender(),
+            complete: done,
+          }),
         { overlay: true },
       ));
   if (chosen === undefined) return;
@@ -142,21 +179,24 @@ export function registerExtensionSettings(api, getAllTools, actions) {
       else if (prepared.rows.length === 0) {
         notify("ext lists no installable optional extensions", "info");
       }
-      return buildPicker(
+      return createExtensionPickerSurface(
         ctx,
         setup,
+        () => preparePicker(ctx, getAllTools),
         actions,
-        (chosen) => {
-          host.close();
-          if (chosen === undefined) return;
-          notify(chosen.message, chosen.ok ? "info" : "warning");
-          if (!pickerSucceeded(chosen)) return;
-          void actions.reload(ctx).catch((error) => {
-            notify(error instanceof Error ? error.message : String(error), "warning");
-          });
+        {
+          foreground: host.foreground,
+          requestRender: () => host.requestRender(),
+          complete: (chosen) => {
+            host.close();
+            if (chosen === undefined) return;
+            notify(chosen.message, chosen.ok ? "info" : "warning");
+            if (!pickerSucceeded(chosen)) return;
+            void actions.reload(ctx).catch((error) => {
+              notify(error instanceof Error ? error.message : String(error), "warning");
+            });
+          },
         },
-        () => host.requestRender(),
-        host.foreground,
       );
     },
     open: async (ctx) => {

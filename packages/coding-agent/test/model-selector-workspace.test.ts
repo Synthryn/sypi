@@ -68,7 +68,9 @@ describe("model selector fast-model warnings", () => {
     const model = item(baseModel);
     const regions: RenderedRegion[] = [];
     const context: RenderContext = {
-      publish: (region): void => regions.push(region),
+      publish: (region): void => {
+        regions.push(region);
+      },
       offset: () => context,
     };
 

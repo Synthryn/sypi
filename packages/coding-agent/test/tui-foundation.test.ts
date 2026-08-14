@@ -727,7 +727,7 @@ describe("mountFramedOverlay", () => {
         custom: async <T>(factory: OverlayFactory<T>): Promise<T> =>
           new Promise<T>((resolve) => {
             void Promise.resolve(
-              factory({} as TUI, identityTheme, {} as KeybindingsManager, resolve),
+              factory({} as TUI, {} as Theme, {} as KeybindingsManager, resolve),
             ).then((component) => {
               mounted = component;
               return undefined;

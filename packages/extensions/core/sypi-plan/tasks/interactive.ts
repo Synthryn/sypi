@@ -14,7 +14,7 @@ import {
   type Theme,
   type ThemeColor,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { type Component, type TUI, type SelectListLayoutOptions } from "@synthryn/sypi-tui";
+import type { Component, TUI, SelectListLayoutOptions } from "@synthryn/sypi-tui";
 
 import {
   assignTask,

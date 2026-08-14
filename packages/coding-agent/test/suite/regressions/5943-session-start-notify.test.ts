@@ -128,6 +128,7 @@ type ReloadCommandContext = {
   settingsManager: {
     getHttpIdleTimeoutMs: () => number;
     getHideThinkingBlock: () => boolean;
+    getToolOutputExpanded: () => boolean;
     getOutputPad: () => 0 | 1;
     getEditorPaddingX: () => number;
     getAutocompleteMaxVisible: () => number;
@@ -153,6 +154,7 @@ type ReloadCommandContext = {
   motion: MotionRuntime;
   resetExtensionUI: () => void;
   rebuildChatFromMessages: () => void;
+  setToolsExpanded: (expanded: boolean) => void;
   setupAutocompleteProvider: () => void;
   setupExtensionShortcuts: (runner: unknown) => void;
   showLoadedResources: (options: unknown) => void;
@@ -221,6 +223,7 @@ function createReloadCommandContext(
     settingsManager: {
       getHttpIdleTimeoutMs: () => 0,
       getHideThinkingBlock: () => false,
+      getToolOutputExpanded: () => false,
       getOutputPad: () => 1,
       getEditorPaddingX: () => 1,
       getAutocompleteMaxVisible: () => 10,
@@ -249,6 +252,7 @@ function createReloadCommandContext(
     builtInHeader: overrides.builtInHeader,
     resetExtensionUI: overrides.resetExtensionUI ?? (() => {}),
     rebuildChatFromMessages: overrides.rebuildChatFromMessages ?? (() => {}),
+    setToolsExpanded: overrides.setToolsExpanded ?? (() => {}),
     setupAutocompleteProvider: overrides.setupAutocompleteProvider ?? (() => {}),
     setupExtensionShortcuts: overrides.setupExtensionShortcuts ?? (() => {}),
     showLoadedResources: overrides.showLoadedResources ?? (() => {}),

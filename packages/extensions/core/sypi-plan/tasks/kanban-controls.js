@@ -5,7 +5,7 @@ export function renderFilterMenu(options) {
   const lines = [
     options.paint(
       "mdHeading",
-      padKanbanLine("filter by · ↑↓ move · enter apply · esc close", inner),
+      padKanbanLine("filter by · ↑↓/wheel move · enter/click apply · esc close", inner),
     ),
   ];
   const visible = Math.min(options.items.length, Math.max(1, limit - 2));
@@ -82,7 +82,7 @@ export function renderSearchBar(options) {
   const inner = Math.max(1, Math.floor(options.width));
   const value = options.searchQuery === "" ? "type / to search" : options.searchQuery;
   const hint = options.searchMode
-    ? "enter apply · esc cancel"
+    ? "enter/click apply · esc cancel"
     : `${options.shown}/${options.total} tickets · / search`;
   const line = `${options.searchMode ? ">" : " "} search  ${value} · ${hint}`;
   options.context?.publish({

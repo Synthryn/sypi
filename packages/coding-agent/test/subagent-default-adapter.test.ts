@@ -43,7 +43,11 @@ vi.mock("../src/core/subagent-host-policy.ts", async (importOriginal) => {
 });
 
 function ctxFor(cwd: string): ExtensionContext {
-  return { cwd, isProjectTrusted: () => false } as unknown as ExtensionContext;
+  return {
+    cwd,
+    isProjectTrusted: () => false,
+    readScopedSettings: () => undefined,
+  } as unknown as ExtensionContext;
 }
 
 describe("default subagent adapter — child wait rejection", () => {

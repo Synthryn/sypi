@@ -15,6 +15,7 @@ import {
   projectStateDir,
   clampLines,
   bindTheme,
+  TextPrompt,
   createSubagentAdapterRegistration,
   createSubagentMonitor,
   createSubagentToolAdapter,
@@ -30,7 +31,6 @@ import {
   listStoredProfileNames,
   rosterKnownTools,
   describeSubagentStep,
-  describeQuery,
   resolveSubagentProfile,
   rule,
   mountBoard,
@@ -58,14 +58,13 @@ import {
   subagentStatusText,
   SUBAGENT_ASK_NO_PARENT,
   SUBAGENT_ASK_TIMED_OUT,
-  SUBAGENT_WAIT_TIMEOUT_MS,
   validateSubagentRoleOverrides,
   waitForSubagentSettle,
   closeTicket,
   collisionReport,
   renderCollisionReport,
+  normalizeSubagentSettings,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { Input } from "@synthryn/sypi-tui";
 import { CARD_ENTRY, renderCard, validateCard } from "./cards.js";
 import { effectiveModelFor, realWiring } from "./adapter.js";
 import { ensureOrchestratorModelSelection } from "./orchestrator-model-selection.js";
@@ -76,8 +75,11 @@ import {
   confirmRemoteModelSpawn,
   invalidateRemoteAgents,
   registerRemoteAgentProvider,
+  requestAgentMessage,
+  requestAgentPermission,
 } from "./remote.js";
 import { agentSettingsSummary, formatToolList } from "./widget.js";
+import { registerSubagentSettings } from "./settings.js";
 export { createAgentPicker, createToolsToggle, PICKER_HINT, toolsToggleChrome } from "./ui.js";
 export { groupRosterToolWarnings } from "./roster-diagnostics.js";
 export { applyPersonaReal } from "./adapter.js";
@@ -248,6 +250,7 @@ function managerKey(ctx) {
 }
 /** Wire the `agent` tool + `/agents` command using injected seams. */
 export function registerSubagents(api, wiring) {
+  registerSubagentSettings(api);
   const transactions = createInteractiveToolRegistration();
   const managers = new Map();
   const managerStops = new Map();
@@ -324,38 +327,16 @@ export function registerSubagents(api, wiring) {
   // Reads the CURRENT liveCtx at call time (like setPill). Every failure
   // path (no live ctx, stale ctx) FAILS CLOSED: deny.
   const controlHooks = {
-    onPermissionRequest: async (record, query) => {
-      emitCard({ kind: "blocked", id: record.id, name: record.name, query: describeQuery(query) });
-      const ctx = liveCtx;
-      if (ctx === undefined) return "deny";
-      try {
-        // Reuse sypi-permissions' 4-choice prompt; "always" collapses to a
-        // one-shot decision.
-        const choice = await ctx.ui.select(
-          `subagent ${record.name} — allow ${describeQuery(query)}?`,
-          ["allow once", "deny once", "always allow", "always deny"],
-        );
-        return choice === "allow once" || choice === "always allow" ? "allow" : "deny";
-      } catch {
-        return "deny";
-      }
-    },
-    onMessage: async (record, message) => {
-      const ctx = liveCtx;
-      if (message.kind === "progress") {
-        ctx?.ui.notify(`subagent ${record.name}: ${message.text}`, "info");
-        return;
-      }
-      if (ctx === undefined) return "";
-      try {
-        if (message.kind === "confirm") {
-          return (await ctx.ui.confirm(`subagent ${record.name}`, message.text)) ? "yes" : "no";
-        }
-        return (await ctx.ui.input(`subagent ${record.name}: ${message.text}`)) ?? "";
-      } catch {
-        return "";
-      }
-    },
+    onPermissionRequest: (record, query) =>
+      requestAgentPermission(
+        record,
+        query,
+        () => liveCtx,
+        (description) => {
+          emitCard({ kind: "blocked", id: record.id, name: record.name, query: description });
+        },
+      ),
+    onMessage: (record, message) => requestAgentMessage(record, message, () => liveCtx),
     // Carries the full result so the transcript card can expand it inline;
     // collapsed cards show their first line.
     onFinish: (record, outcome) => {
@@ -383,6 +364,7 @@ export function registerSubagents(api, wiring) {
       accountant,
       controlHooks,
       ctx.isProjectTrusted(),
+      () => normalizeSubagentSettings(ctx.readScopedSettings("subagents")),
     );
     managers.set(key, created);
     providerStops.set(
@@ -504,8 +486,9 @@ export function registerSubagents(api, wiring) {
         confirmSubagentModelCost(profile, spawnDef.model);
       }
     }
+    const settings = normalizeSubagentSettings(ctx.readScopedSettings("subagents"));
     const record = await managerFor(ctx).spawn(spawnDef, task, {
-      worktree: options.worktree === true,
+      worktree: options.worktree ?? settings.defaultWorktree,
       ...(options.ticket !== undefined && options.ticket !== "" ? { ticket: options.ticket } : {}),
     });
     // No spawn card — the live widget already shows the new agent; a card
@@ -729,12 +712,15 @@ export function registerSubagents(api, wiring) {
       if (params.op === "wait") {
         if (params.id === undefined || params.id === "") return fail("op:wait requires an id");
         if (manager.status(params.id) === undefined) return fail(`no agent ${params.id}`);
+        const waitTimeoutMs = normalizeSubagentSettings(
+          ctx.readScopedSettings("subagents"),
+        ).waitTimeoutMs;
         // A caller-supplied timeoutS bounds the block for a recheck (live
         // status on expiry, never an error); junk values fall back to the default.
         const timeoutMs =
           params.timeoutS !== undefined && Number.isFinite(params.timeoutS) && params.timeoutS > 0
-            ? Math.min(params.timeoutS * 1_000, SUBAGENT_WAIT_TIMEOUT_MS)
-            : SUBAGENT_WAIT_TIMEOUT_MS;
+            ? Math.min(params.timeoutS * 1_000, waitTimeoutMs)
+            : waitTimeoutMs;
         const settled = await waitForSubagentSettle(
           manager,
           params.id,
@@ -825,7 +811,7 @@ export function registerSubagents(api, wiring) {
       if (params.name === undefined || params.name === "") return fail("op:spawn requires a name");
       if (params.task === undefined || params.task === "") return fail("op:spawn requires a task");
       const result = await spawnAgent(params.name, params.task, ctx, {
-        worktree: params.worktree === true,
+        ...(params.worktree === undefined ? {} : { worktree: params.worktree }),
         ...(params.ticket !== undefined ? { ticket: params.ticket } : {}),
       });
       if (typeof result === "string") return fail(result);
@@ -849,7 +835,7 @@ export function registerSubagents(api, wiring) {
   // of the picker.
   api.registerCommand("agents", {
     description:
-      "agent roster picker (enter=use · b=bg task · e=edit · esc); /agents ultra [on|off] toggles orchestration mode",
+      "agent roster picker (arrows/wheel=move · enter/click=use · b=bg task · e=edit · esc); /agents ultra [on|off] toggles orchestration mode",
     handler: async (args, ctx) => {
       const sub = args.trim().toLowerCase();
       if (sub === "ultra" || sub.startsWith("ultra ")) {
@@ -920,17 +906,17 @@ export function registerSubagents(api, wiring) {
       // drills in from — escape aborts cleanly (no spawn), same as an empty
       // submission.
       const taskRun = await ctx.ui.runBoard({
-        factory: (_tui, _theme, _keybindings, done) => {
-          const input = new Input();
-          input.focused = true;
-          input.onSubmit = (value) => done(value);
-          input.onEscape = () => done(undefined);
-          return {
-            render: (width) => [...input.render(Math.max(1, Math.floor(width) - 4))],
-            invalidate: () => input.invalidate(),
-            handleInput: (data) => input.handleInput(data),
-          };
-        },
+        factory: (tui, theme, _keybindings, done) =>
+          new TextPrompt({
+            theme: bindTheme(theme),
+            initialValue: "",
+            submitLabel: "spawn",
+            cancelLabel: "close",
+            regionIdPrefix: "subagents-task",
+            requestRender: () => tui.requestRender(),
+            onSubmit: done,
+            onCancel: () => done(undefined),
+          }),
         frame: {
           title: `background task for ${action.name}`,
           size: "normal",
@@ -983,6 +969,8 @@ export function registerSubagents(api, wiring) {
               : manager.rename(id, name);
           },
           settings: (name) => summaries.get(name),
+          refreshMs: normalizeSubagentSettings(ctx.readScopedSettings("subagents"))
+            .monitorRefreshMs,
           fg: bindTheme(ctx.ui.theme).fg,
           listTheme: getSelectListTheme(),
           requestRender: () => tui.requestRender(),
@@ -995,7 +983,7 @@ export function registerSubagents(api, wiring) {
   };
   api.registerShortcut("alt+a", {
     description:
-      "Subagent monitor: read output · merge/prune finished (↑↓ select · enter open · x abort · m merge · p prune)",
+      "Subagent monitor: read output · merge/prune finished (↑↓/wheel select · enter/click open · x abort · m merge · p prune)",
     handler: openAgentMonitor,
   });
 }

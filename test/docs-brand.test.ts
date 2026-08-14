@@ -29,7 +29,7 @@ describe("documentation brand", () => {
     expect(STYLESHEET).toContain("--md-primary-fg-color:");
     expect(STYLESHEET).toContain("--md-default-bg-color:");
     expect(STYLESHEET).toContain("--md-default-fg-color:");
-    expect(STYLESHEET).toContain("#0d0b14");
+    expect(STYLESHEET).toContain("#0f0820");
     expect(STYLESHEET).toContain("#a78bfa");
     expect(STYLESHEET).toContain("#ff7a8a");
     expect(STYLESHEET).toContain("#f8f5ff");

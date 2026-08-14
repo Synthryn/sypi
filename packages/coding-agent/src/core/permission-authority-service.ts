@@ -189,7 +189,7 @@ export class PermissionAuthorityService {
         return {
           outcome: "reject",
           gate: "security",
-          reason: `Blocked by mandatory command safety floor: ${floor.reason}`,
+          reason: `sypi approvals: mandatory command safety floor: ${floor.reason}`,
         };
       }
       return { outcome: "allow" };
@@ -200,7 +200,7 @@ export class PermissionAuthorityService {
       return {
         outcome: "reject",
         gate: "security",
-        reason: `Blocked by mandatory command safety floor: ${floor.reason}`,
+        reason: `sypi approvals: mandatory command safety floor: ${floor.reason}`,
       };
     }
     const hits = classification.guardHits;

@@ -6,11 +6,11 @@
  * unselected list drills into an evidence detail view. Esc dismisses.
  */
 import { basename } from "node:path";
-import {
-  type Component,
-  type SelectItem,
-  type SelectListLayoutOptions,
-  type SelectListTheme,
+import type {
+  Component,
+  SelectItem,
+  SelectListLayoutOptions,
+  SelectListTheme,
 } from "@synthryn/sypi-tui";
 
 import {

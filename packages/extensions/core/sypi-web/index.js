@@ -7,7 +7,8 @@
 import { Type } from "typebox";
 import { genericToolCard, toolCardRenderers } from "@synthryn/sypi-coding-agent/extension-api";
 import { BrowserFetcher } from "./browser-runtime.js";
-import { browserFallbacksFromSettings, registerBrowserSettings } from "./browser-settings.js";
+import { registerBrowserSettings } from "./browser-settings.js";
+import { browserFallbacksFromSettings } from "./browser-settings-board.js";
 import { runSearchChain } from "./chain.js";
 import {
   DEFAULT_MAX_CHARS,

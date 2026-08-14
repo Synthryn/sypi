@@ -1,65 +1,69 @@
-import { clampLines, SelectList } from "@synthryn/sypi-tui";
-export const BOARD_HINT = "up/down move · enter apply · s status · q/esc close";
+import { clampLines } from "@synthryn/sypi-tui";
+import { Picker } from "@synthryn/sypi-coding-agent/extension-api";
+export const BOARD_HINT = "up/down/wheel move · enter/click apply · s status · q/esc close";
 const LAYOUT = {
   minPrimaryColumnWidth: 20,
   maxPrimaryColumnWidth: 52,
+  regionIdPrefix: "select-item",
 };
 export function createCaffeinateBoard(selected, active, theme, done, framed = false) {
   const items = [
     {
-      value: "display",
+      value: { kind: "mode", mode: "display" },
       label: selected === "display" ? "display awake · selected" : "display awake",
       description: "keep system and screen awake",
     },
     {
-      value: "sleep",
+      value: { kind: "mode", mode: "sleep" },
       label: selected === "sleep" ? "system awake · selected" : "system awake",
       description: "allow the display to sleep",
     },
     {
-      value: "stop",
+      value: { kind: "stop" },
       label: "stop inhibitor",
       description: active ? "release now" : "already idle",
     },
-    { value: "status", label: "show status", description: "explain availability and current mode" },
+    {
+      value: { kind: "status" },
+      label: "show status",
+      description: "explain availability and current mode",
+    },
   ];
-  const list = new SelectList(items, items.length, theme, LAYOUT);
-  list.onSelect = (item) => {
-    if (item.value === "display" || item.value === "sleep") {
-      done({ kind: "mode", mode: item.value });
-    } else if (item.value === "stop") {
-      done({ kind: "stop" });
-    } else {
-      done({ kind: "status" });
-    }
-  };
-  list.onCancel = () => done(undefined);
+  const picker = new Picker({
+    items,
+    theme,
+    layout: LAYOUT,
+    maxVisibleRows: items.length,
+    legend: false,
+    onSelect: ({ value }) => done(value),
+    onCancel: () => done(undefined),
+  });
   const handleInput = (data) => {
     if (data === "q" || data === "s") {
       done(data === "q" ? undefined : { kind: "status" });
       return;
     }
-    list.handleInput(data);
+    picker.handleInput(data);
   };
   const inputLayer = {
-    pointerPolicy: list.inputLayer.pointerPolicy,
+    pointerPolicy: picker.inputLayer.pointerPolicy,
     handleInput: (event) => {
       if (event.type === "key") handleInput(event.data);
-      else list.inputLayer.handleInput(event);
+      else picker.inputLayer.handleInput(event);
     },
   };
   return {
-    cancelClaim: list.cancelClaim,
+    cancelClaim: picker.cancelClaim,
     inputLayer,
     render(width, context) {
       const lines = framed
-        ? list.render(width, context)
-        : [...list.render(width, context), BOARD_HINT];
+        ? picker.render(width, context)
+        : [...picker.render(width, context), BOARD_HINT];
       return clampLines(lines, width);
     },
     handleInput,
     invalidate() {
-      list.invalidate();
+      picker.invalidate();
     },
   };
 }

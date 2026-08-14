@@ -4,7 +4,7 @@
  * select dialog on older hosts. Both paths resolve to the selected row's
  * value, or undefined when the user cancels.
  */
-import { type SelectItem, type SelectListLayoutOptions } from "@synthryn/sypi-tui";
+import type { SelectItem, SelectListLayoutOptions } from "@synthryn/sypi-tui";
 import {
   getSelectListTheme,
   Picker,

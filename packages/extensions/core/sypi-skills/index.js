@@ -25,36 +25,22 @@
  * every LLM call) strips any expanded skill block whose location falls
  * outside the sypi roots.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   clampLines,
   getAgentDir,
   getSelectListTheme,
+  legend,
   mountBoard,
   parseToggleGate,
-  pickValue,
   projectOverrideDir,
-  runForm,
+  SearchablePicker,
   SettingsManager,
   stripFrontmatter,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { SelectList } from "@synthryn/sypi-tui";
-import {
-  cloneRepo,
-  discoverSkills,
-  expandHome,
-  formatInstallCount,
-  installPreview,
-  installSkill,
-  parseGitHubUrl,
-  readOrigins,
-  recordOrigin,
-  sanitizeSkillName,
-  searchSkills,
-  seedBundledSkills,
-} from "./install.js";
+import { seedBundledSkills } from "./install.js";
+import { runInstallFlow, runSearchFlow, runUpdateFlow } from "./flows.js";
 import { registerInlineSkillIdentifier } from "./inline.js";
 import {
   buildSkillsPrompt,
@@ -71,6 +57,7 @@ import {
   sypiRoots,
   stripForeignSkillBlocks,
 } from "./skill-policy.js";
+export { formatSearchHitDescription } from "./flows.js";
 seedBundledSkills(getAgentDir()); // seed bundled skills into the user root (absent-only, never overwrites)
 const USAGE = "/skills [on|off|enable <name>|disable <name>]";
 // ── /skills toggle picker ───────────────────────────────────────────
@@ -81,7 +68,53 @@ const PICKER_LAYOUT = {
   minPrimaryColumnWidth: 18,
   maxPrimaryColumnWidth: 40,
 };
-export const PICKER_HINT = "↑↓ move · enter · u update · q/esc";
+const SKILLS_PICKER_LEGEND = legend({
+  bindings: [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\u001b[A", -1],
+        ["\u001b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel"],
+      pointerHint: "wheel",
+      action: "move",
+    },
+    {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      keyHint: "enter",
+      pointers: ["click"],
+      pointerHint: "click",
+      action: "select",
+    },
+    {
+      kind: "pin",
+      capability: "pin",
+      keys: [["u", 0]],
+      keyHint: "u",
+      pointers: [],
+      pointerHint: "",
+      action: "update",
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\u001b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: [],
+      pointerHint: "",
+      action: "close",
+    },
+  ],
+});
+export const PICKER_HINT = SKILLS_PICKER_LEGEND(120)[0] ?? "";
 /**
  * Sentinel row values for the two always-present action rows. A NUL prefix can
  * never collide with a real skill name (SyPi's `validateName` rejects it), so
@@ -125,45 +158,59 @@ function actionForValue(value) {
   return { kind: "toggle", name: value };
 }
 /**
- * Wire a `SelectList` overlay with a key-hint footer: resolves an action on
- * Enter (toggle/install/search), `{ kind: "update" }` on `u`, or undefined on
- * Esc. The caller re-renders a fresh picker after each action to keep the board open.
+ * Wire a searchable shared picker with a responsive key legend: Enter resolves
+ * toggle/install/search, `u` resolves update, and q/Esc closes the board.
  */
 export function createSkillsPicker(items, activeIndex, listTheme, done, framed = false) {
-  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
-  if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
-  list.onSelect = (item) => {
-    done(actionForValue(item.value));
+  const picker = new SearchablePicker({
+    items,
+    selectedIndex: activeIndex,
+    maxVisibleRows: PICKER_MAX_VISIBLE,
+    theme: listTheme,
+    layout: PICKER_LAYOUT,
+    legend: false,
+    noMatches: "no matching skills",
+    onSelect: ({ value }) => done(actionForValue(value)),
+    onCancel: () => done(undefined),
+  });
+  const handleKey = (data) => {
+    if (data === "q") {
+      done(undefined);
+      return;
+    }
+    if (data === "u") {
+      const value = picker.getSelection()?.value;
+      if (value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE) {
+        done({ kind: "update", name: value });
+      }
+      return;
+    }
+    picker.handleInput(data);
   };
-  list.onCancel = () => {
-    done(undefined);
+  const inputLayer = {
+    pointerPolicy: "full",
+    handleInput: (event) => {
+      if (event.type === "key") handleKey(event.data);
+      else picker.inputLayer.handleInput(event);
+    },
   };
   return {
-    render(width) {
-      // framed: the overlay frame already draws the legend — drop the in-body hint.
-      const lines = framed ? list.render(width) : [...list.render(width), PICKER_HINT];
+    cancelClaim: picker.cancelClaim,
+    inputLayer,
+    pointerPolicy: "full",
+    render(width, context) {
+      const lines = framed
+        ? picker.render(width, context)
+        : [...picker.render(width, context), ...SKILLS_PICKER_LEGEND(width)];
       return clampLines(lines, width);
     },
     handleInput(data) {
-      // `q` dismisses alongside Esc (host DISMISS_BINDING: a soft keyboard has
-      // no Esc). Safe on a list, never on a text field where it would type.
-      if (data === "q") {
-        done(undefined);
-        return;
-      }
-      // `u` re-fetches the hovered skill from its origin; inert on an action row.
-      if (data === "u") {
-        const value = list.getSelectedItem()?.value;
-        if (value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE) {
-          done({ kind: "update", name: value });
-        }
-        return;
-      }
-      list.handleInput(data);
+      handleKey(data);
     },
     invalidate() {
-      list.invalidate();
+      picker.invalidate();
     },
+    dispose: () => picker.dispose(),
   };
 }
 /** Flip one skill for the active trusted-profile target. */
@@ -174,7 +221,7 @@ function persistSkillToggle(ctx, name, enable) {
 }
 /**
  * Reopen the board until Esc; every action is applied and persisted, then the
- * rows are rebuilt — the SelectList itself closes on Enter, so this loop is
+ * rows are rebuilt — each picker resolves on Enter, so this loop is
  * what keeps the board "open". Returns whether anything changed.
  */
 async function skillsToggleLoop(api, ctx) {
@@ -199,7 +246,12 @@ async function skillsToggleLoop(api, ctx) {
           done,
           true,
         ),
-      { height: "centered", title: "skills", legend: () => [PICKER_HINT] },
+      {
+        height: "centered",
+        title: "skills",
+        legend: SKILLS_PICKER_LEGEND,
+        cancelValue: () => undefined,
+      },
     );
     if (action === undefined) return dirty;
     switch (action.kind) {
@@ -223,150 +275,6 @@ async function skillsToggleLoop(api, ctx) {
         break;
     }
   }
-}
-// ── install / search / update flows ──────────────────────────────────
-/**
- * Resolve a source (local path or GitHub repo), discover skills in it, show
- * the trust-gate preview, and on confirm copy into the user skills root
- * (overwriting a same-named skill for update). Nothing from a skill executes.
- */
-async function installFromSource(api, ctx, source, only) {
-  const skillsRoot = join(getAgentDir(), "skills");
-  const local = expandHome(source);
-  let discovered;
-  let cleanup;
-  if (existsSync(local)) {
-    discovered = discoverSkills(local);
-  } else {
-    const spec = parseGitHubUrl(source);
-    if (spec === undefined) {
-      ctx.ui.notify(
-        "skills: not a local path or github url — try owner/repo or a full path",
-        "warning",
-      );
-      return false;
-    }
-    const tmp = mkdtempSync(join(tmpdir(), "sypi-skill-"));
-    cleanup = () => rmSync(tmp, { recursive: true, force: true });
-    const cloned = await cloneRepo(spec, tmp, api.exec.bind(api));
-    if (!cloned.ok) {
-      cleanup();
-      ctx.ui.notify(`skills: clone failed — ${cloned.error ?? "unknown error"}`, "warning");
-      return false;
-    }
-    discovered = discoverSkills(cloned.dir);
-  }
-  if (only !== undefined) {
-    discovered = discovered.filter(
-      (skill) => sanitizeSkillName(skill.name) === only || basename(skill.dir) === only,
-    );
-  }
-  if (discovered.length === 0) {
-    cleanup?.();
-    ctx.ui.notify("skills: no SKILL.md skill found at that source", "warning");
-    return false;
-  }
-  const ok = await ctx.ui.confirm("install skills", installPreview(discovered, skillsRoot));
-  if (!ok) {
-    cleanup?.();
-    ctx.ui.notify("skills: install cancelled", "info");
-    return false;
-  }
-  let installed = 0;
-  for (const skill of discovered) {
-    try {
-      const result = installSkill(skill, skillsRoot);
-      recordOrigin(result.name, source);
-      installed += 1;
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "install failed";
-      ctx.ui.notify(`skills: ${skill.name} skipped — ${detail}`, "warning");
-    }
-  }
-  cleanup?.();
-  if (installed === 0) return false;
-  ctx.ui.notify(`skills: installed ${installed} skill(s) — reloading on close`, "info");
-  return true;
-}
-/** The board's install action: ask for a source, then install from it. */
-async function runInstallFlow(api, ctx) {
-  const sourceStep = {
-    kind: "input",
-    key: "source",
-    title: "install skill — github url or local path",
-    placeholder: "owner/repo or ~/path/to/skill",
-  };
-  const result = await runForm(ctx, [sourceStep], getSelectListTheme(), "centered");
-  const source = result.aborted ? undefined : result.values["source"];
-  if (source === undefined || source.trim() === "") {
-    ctx.ui.notify("skills: install cancelled", "info");
-    return false;
-  }
-  return installFromSource(api, ctx, source.trim());
-}
-export function formatSearchHitDescription(hit) {
-  if (hit.installs === undefined) return hit.repository;
-  return `${hit.repository} · ${formatInstallCount(hit.installs)}`;
-}
-const SEARCH_PICKER_HINT = "↑↓ move · enter install · q/esc";
-/** The board's search action: query skills.sh, fall back to GitHub, then install from it. */
-async function runSearchFlow(api, ctx) {
-  const queryStep = {
-    kind: "input",
-    key: "query",
-    title: "search skills.sh for skills",
-    placeholder: "e.g. claude agent skills",
-  };
-  const result = await runForm(ctx, [queryStep], getSelectListTheme(), "centered");
-  const query = result.aborted ? undefined : result.values["query"];
-  if (query === undefined || query.trim() === "") {
-    ctx.ui.notify("skills: search cancelled", "info");
-    return false;
-  }
-  const { hits, error } = await searchSkills(query.trim(), api.exec.bind(api));
-  if (error !== undefined) {
-    ctx.ui.notify(`skills: search failed — ${error}`, "warning");
-    return false;
-  }
-  if (hits.length === 0) {
-    ctx.ui.notify("skills: no repos found — try a different query", "info");
-    return false;
-  }
-  const items = hits.map((hit) => ({
-    value: hit.id,
-    label: hit.name,
-    description: formatSearchHitDescription(hit),
-  }));
-  const chosen = await pickValue(ctx, items, undefined, "centered", () => [SEARCH_PICKER_HINT]);
-  if (chosen === undefined) return false;
-  const hit = hits.find((candidate) => candidate.id === chosen);
-  if (hit === undefined) {
-    ctx.ui.notify("skills: selected search result is no longer available", "warning");
-    return false;
-  }
-  return installFromSource(api, ctx, hit.installSource, hit.skillName);
-}
-/**
- * The board's update action (`u`): re-install the hovered skill from the origin
- * recorded at install time; if none is remembered, ask for the source. The
- * re-install overwrites the existing skill dir.
- */
-async function runUpdateFlow(api, ctx, name) {
-  const stored = readOrigins()[name];
-  if (stored !== undefined) return installFromSource(api, ctx, stored, name);
-  const sourceStep = {
-    kind: "input",
-    key: "source",
-    title: `update ${name} — source`,
-    placeholder: "owner/repo or ~/path/to/skill",
-  };
-  const result = await runForm(ctx, [sourceStep], getSelectListTheme(), "centered");
-  const source = result.aborted ? undefined : result.values["source"];
-  if (source === undefined || source.trim() === "") {
-    ctx.ui.notify("skills: update cancelled", "info");
-    return false;
-  }
-  return installFromSource(api, ctx, source.trim(), name);
 }
 export default function (api) {
   registerInlineSkillIdentifier(api);

@@ -1,7 +1,5 @@
 import { getCapabilities, type SettingItem } from "@synthryn/sypi-tui";
 import {
-  type SettingsContribution,
-  type SettingsTabContribution,
   settingsContributionTab,
   validateSettingsContributions,
   validateSettingsTabs,
@@ -10,7 +8,6 @@ import {
   formatHttpIdleTimeoutMs,
   HTTP_IDLE_TIMEOUT_CHOICES,
 } from "../../../core/http-dispatcher.ts";
-import type { DefaultProjectTrust } from "../../../core/settings-manager.ts";
 import { SettingsModelsComponent } from "./settings-models.ts";
 import { SettingsUsageComponent } from "./settings-usage.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
@@ -29,6 +26,7 @@ import { settingsCoreRows } from "./settings-core-rows.ts";
 import { SettingsDocumentEditorComponent } from "./settings-document.ts";
 import { settingsContentByCategory } from "./settings-direct-content.ts";
 import { themePackagesSettingRow } from "./settings-theme-package-rows.ts";
+import { DEFAULT_PROJECT_TRUST_LABELS, type SettingsRowCatalog } from "./settings-row-types.ts";
 import {
   branchSummarySettingRows,
   compactionSettingRows,
@@ -45,43 +43,13 @@ import {
   warningsSettingRows,
   type SettingsRowSnapshots,
 } from "./settings-rows-submenus.ts";
+import { appendContributionRows, settingsDocumentSummary } from "./settings-row-contributions.ts";
 
-export const DEFAULT_PROJECT_TRUST_LABELS: Record<DefaultProjectTrust, string> = {
-  ask: "ask",
-  always: "always trust",
-  never: "never trust",
-};
-
-export const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
-  Object.entries(DEFAULT_PROJECT_TRUST_LABELS).map(([value, label]) => [
-    label,
-    value as DefaultProjectTrust,
-  ]),
-);
-
-function settingsDocumentSummary(document: Readonly<Record<string, unknown>>): string {
-  const count = Object.keys(document).length;
-  return `${count} key${count === 1 ? "" : "s"}`;
-}
-
-function normalizeContributionValue(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-export interface SettingsRowCatalog {
-  readonly tabs: readonly SettingsTabContribution[];
-  readonly categoryById: Map<string, SettingsCategory>;
-  /** At most one extension-owned direct surface per Settings tab. */
-  readonly contentByCategory: ReadonlyMap<SettingsCategory, SettingsContribution>;
-  /** Host-registered rows, keyed by id, so a row open reaches its owner. */
-  readonly contributions: ReadonlyMap<string, SettingsContribution>;
-  /**
-   * Every row for the pane, in category order. Permission and extension rows
-   * are re-derived on each call so new rulesets, rule counts, and package
-   * counts refresh while the pane is open; `onChanged` asks for that rebuild.
-   */
-  build(onChanged: () => void): SettingItem[];
-}
+export {
+  DEFAULT_PROJECT_TRUST_BY_LABEL,
+  DEFAULT_PROJECT_TRUST_LABELS,
+  type SettingsRowCatalog,
+} from "./settings-row-types.ts";
 
 /**
  * The whole /settings row vocabulary. Row ids are matched by
@@ -596,17 +564,7 @@ export function buildSettingsRowCatalog(
     contributionCategories.set(contribution.id, settingsContributionTab(contribution));
   }
   const contentByCategory = settingsContentByCategory(contributions);
-  for (const contribution of contributions.values()) {
-    const currentValue = normalizeContributionValue(contribution.currentValue);
-    items.push({
-      id: contribution.id,
-      label: contribution.label,
-      description: contribution.description,
-      currentValue,
-      values: contribution.values === undefined ? [currentValue] : [...contribution.values],
-      ...(contribution.group === undefined ? {} : { group: contribution.group }),
-    });
-  }
+  appendContributionRows(items, contributions);
 
   return {
     tabs: [...tabs.values()],

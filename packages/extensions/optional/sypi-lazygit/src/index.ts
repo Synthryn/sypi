@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import xterm, { type Terminal as HeadlessTerminalType } from "@xterm/headless";
-import { type CancelClaim, type Component, type TUI, type TuiInputEvent } from "@synthryn/sypi-tui";
+import type { CancelClaim, Component, TUI, TuiInputEvent } from "@synthryn/sypi-tui";
 import {
   modalComponent,
   modalOverlayMaxHeight,

@@ -6,17 +6,17 @@
  * unselected list drills into an evidence detail view. Esc dismisses.
  */
 import { basename } from "node:path";
-import { SelectList } from "@synthryn/sypi-tui";
-import { clampLines } from "@synthryn/sypi-coding-agent/extension-api";
+import { MultiSelect } from "@synthryn/sypi-coding-agent/extension-api";
 const MAX_VISIBLE = 14;
 const LAYOUT = {
   minPrimaryColumnWidth: 16,
   maxPrimaryColumnWidth: 32,
 };
 /** One-line key hint shown under the list. */
-export const SLOP_BOARD_HINT = "space select · a all · enter review/fix · q/esc close";
+export const SLOP_BOARD_HINT =
+  "↑↓/wheel move · space select · click/enter fix/detail · a all · q/esc close";
 /** Back-out hint shown under the drill-in detail view. */
-export const SLOP_DETAIL_HINT = "enter/q/esc back";
+export const SLOP_DETAIL_HINT = "enter/click/q/esc back";
 function itemKey(item) {
   return `${item.file}:${item.line}:${item.ruleId}`;
 }
@@ -72,79 +72,52 @@ export function renderSlopDetail(item) {
  * When `framed`, the frame owns the key legend, so the inline footer is dropped.
  */
 export function createSlopBoard(items, listTheme, done, framed = false) {
-  const selected = new Set();
-  let mode = "list";
-  let hover = 0;
-  const buildList = () => {
-    const rows = buildSlopRows(items).map((row) => ({
-      ...row,
-      label: `${selected.has(row.value) ? "[x]" : "[ ]"} ${row.label}`,
-    }));
-    const built = new SelectList(rows, MAX_VISIBLE, listTheme, LAYOUT);
-    built.setSelectedIndex(hover);
-    built.onSelectionChange = (item) => {
-      const index = rows.findIndex((row) => row.value === item.value);
-      if (index >= 0) hover = index;
-    };
-    built.onSelect = () => {
-      if (selected.size > 0) {
-        done({ items: items.filter((item) => selected.has(itemKey(item))) });
-        return;
-      }
-      mode = "detail";
-      built.invalidate();
-    };
-    built.onCancel = () => {
-      done(undefined);
-    };
-    return built;
-  };
-  let list = buildList();
-  const rebuild = () => {
-    list = buildList();
-    list.invalidate();
-  };
-  const hint = () =>
-    selected.size > 0 ? `${SLOP_BOARD_HINT} · ${selected.size} selected` : SLOP_BOARD_HINT;
-  return {
-    render(width) {
-      const item = items[hover];
-      if (mode === "detail" && item !== undefined) {
-        return clampLines(renderSlopDetail(item), width);
-      }
-      const lines = framed ? [...list.render(width)] : [...list.render(width), hint()];
-      return clampLines(lines, width);
+  const hint = (count) =>
+    count > 0
+      ? `${count} selected · ↑↓/wheel · space select · click/enter fix/detail · a all · q/esc`
+      : SLOP_BOARD_HINT;
+  const rows = buildSlopRows(items).flatMap((row, index) => {
+    const item = items[index];
+    return item === undefined
+      ? []
+      : [
+          {
+            value: row.value,
+            label: row.label,
+            ...(row.description === undefined ? {} : { description: row.description }),
+            detail: () => renderSlopDetail(item),
+          },
+        ];
+  });
+  const board = new MultiSelect({
+    items: rows,
+    maxVisibleRows: MAX_VISIBLE,
+    layout: LAYOUT,
+    theme: listTheme,
+    legend: framed ? false : (state) => hint(state.selected.length),
+    detailRegionId: "slop-detail",
+    rowActivation: "submit",
+    onSubmit: (submission) => {
+      const selected = new Set(submission.values);
+      done({ items: items.filter((item) => selected.has(itemKey(item))) });
     },
+    onCancel: () => done(undefined),
+  });
+  return {
+    get pointerPolicy() {
+      return board.pointerPolicy;
+    },
+    inputLayer: board.inputLayer,
+    cancelClaim: board.cancelClaim,
+    render: (width, context) => board.render(width, context),
     currentHint() {
-      return hint();
+      return hint(board.getSelectedCount());
     },
     handleInput(data) {
-      if (mode === "detail") {
-        if (data === "\r" || data === "\n" || data === "\x1b" || data === "q") {
-          mode = "list";
-          list.invalidate();
-        }
-        return;
-      }
-      if (data === " ") {
-        const current = list.getSelectedItem();
-        if (current !== null) {
-          if (selected.has(current.value)) selected.delete(current.value);
-          else selected.add(current.value);
-          rebuild();
-        }
-        return;
-      }
-      if (data === "a") {
-        if (selected.size === items.length) selected.clear();
-        else for (const row of items) selected.add(itemKey(row));
-        rebuild();
-        return;
-      }
-      list.handleInput(data);
+      board.handleInput(data);
     },
     invalidate() {
-      list.invalidate();
+      board.invalidate();
     },
   };
 }

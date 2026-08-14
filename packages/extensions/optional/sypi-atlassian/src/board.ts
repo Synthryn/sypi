@@ -10,12 +10,12 @@
  * {@link AtlassianBoardDeps} injects every side effect. Tests for
  * `createAtlassianBoard` run offline without a real TUI.
  */
-import {
-  type Component,
-  type RenderContext,
-  type SelectItem,
-  type SelectListLayoutOptions,
-  type SelectListTheme,
+import type {
+  Component,
+  RenderContext,
+  SelectItem,
+  SelectListLayoutOptions,
+  SelectListTheme,
 } from "@synthryn/sypi-tui";
 
 import { clampLines, legendLine, Picker } from "@synthryn/sypi-coding-agent/extension-api";
