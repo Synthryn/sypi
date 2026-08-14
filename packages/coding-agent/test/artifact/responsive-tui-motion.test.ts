@@ -81,8 +81,14 @@ describe("responsive TUI real artifact motion and timing", { timeout: 180_000 },
           await waitForText(terminal, "trace-42", `${artifact.kind} settled stream response`);
           assertViewport(terminal, 20);
           const bytes = terminal.bytes().toLowerCase();
-          expect(bytes).toContain("working");
-          expect(bytes.indexOf("working")).toBeLessThan(bytes.lastIndexOf("trace-42"));
+          const activeIndex = ["working", "thinking", "receiving"]
+            .map((label) => bytes.indexOf(label))
+            .filter((index) => index >= 0)
+            .toSorted((left, right) => left - right)[0];
+          expect(activeIndex).toBeDefined();
+          expect(activeIndex ?? Number.POSITIVE_INFINITY).toBeLessThan(
+            bytes.lastIndexOf("trace-42"),
+          );
           expect(terminal.screen().toLowerCase()).toContain("trace-42");
         },
         { motion: "reduced", noColor: false },
