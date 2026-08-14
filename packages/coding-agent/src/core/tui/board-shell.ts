@@ -1,4 +1,10 @@
-import type { Component, RenderContext, RenderedBounds, RenderedRegion } from "@synthryn/sypi-tui";
+import type {
+  Component,
+  RenderContext,
+  RenderedBounds,
+  RenderedRegion,
+  TuiInputLayer,
+} from "@synthryn/sypi-tui";
 import type { LineBuilder } from "./component.ts";
 import type { ComponentOwnership } from "./interaction.ts";
 import { clampLines } from "./width.ts";
@@ -182,6 +188,8 @@ function stateLine(message: string): LineBuilder {
 }
 
 export class BoardShell implements BoardShellComponent {
+  declare readonly inputLayer: TuiInputLayer | undefined;
+
   readonly #options: BoardShellOptions;
   #renderedActive: Component | undefined;
   #hasRendered = false;
