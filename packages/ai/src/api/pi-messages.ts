@@ -295,7 +295,7 @@ function createEventConverter(model: Model<"pi-messages">) {
         }
         const json = `${toolJson.get(event.contentIndex) ?? ""}${event.delta}`;
         toolJson.set(event.contentIndex, json);
-        block.arguments = parseStreamingJson<ToolCall["arguments"]>(json);
+        block.arguments = parseStreamingJson(json);
         break;
       }
       case "toolcall_end": {

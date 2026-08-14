@@ -366,9 +366,11 @@ describe("AgentSession model and extension characterization", () => {
     await harness.session.prompt("hi");
 
     expect(getAssistantTexts(harness)).toContain("patched result");
-    const toolResult = harness.session.messages.find(
-      (message) => message.role === "toolResult" && message.details?.patched === true,
-    );
+    const toolResult = harness.session.messages.find((message) => {
+      if (message.role !== "toolResult") return false;
+      if (typeof message.details !== "object" || message.details === null) return false;
+      return Reflect.get(message.details, "patched") === true;
+    });
     expect(observedToolUsage).toEqual(toolUsage);
     expect(toolResult).toBeDefined();
     expect(toolResult?.role === "toolResult" ? toolResult.usage : undefined).toEqual(

@@ -63,6 +63,36 @@ function getTextOutput(result: { content?: Array<{ type: string; text?: string }
   );
 }
 
+interface TruncationDetails {
+  readonly truncation?: {
+    readonly truncated?: boolean;
+    readonly truncatedBy?: string;
+    readonly totalLines?: number;
+    readonly outputLines?: number;
+  };
+  readonly fullOutputPath?: string;
+}
+
+interface EditDetails {
+  readonly diff: string;
+  readonly patch: string;
+}
+
+function detailsObject(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("tool details missing");
+  }
+  return value as Record<string, unknown>;
+}
+
+function truncationDetailsOf(value: unknown): TruncationDetails {
+  return detailsObject(value) as TruncationDetails;
+}
+
+function editDetailsOf(value: unknown): EditDetails {
+  return detailsObject(value) as unknown as EditDetails;
+}
+
 function createTinyBmp1x1Red24bpp(): Buffer {
   const buffer = Buffer.alloc(58);
   buffer.write("BM", 0, "ascii");
@@ -311,12 +341,12 @@ describe("Coding Agent Tools", () => {
 
       const result = await readTool.execute("test-call-9", { path: testFile });
 
-      expect(result.details).toBeDefined();
-      expect(result.details?.truncation).toBeDefined();
-      expect(result.details?.truncation?.truncated).toBe(true);
-      expect(result.details?.truncation?.truncatedBy).toBe("lines");
-      expect(result.details?.truncation?.totalLines).toBe(2500);
-      expect(result.details?.truncation?.outputLines).toBe(2000);
+      const details = truncationDetailsOf(result.details);
+      expect(details.truncation).toBeDefined();
+      expect(details.truncation?.truncated).toBe(true);
+      expect(details.truncation?.truncatedBy).toBe("lines");
+      expect(details.truncation?.totalLines).toBe(2500);
+      expect(details.truncation?.outputLines).toBe(2000);
     });
 
     it("should detect image MIME type from file magic (not extension)", async () => {
@@ -405,16 +435,16 @@ describe("Coding Agent Tools", () => {
       });
 
       expect(getTextOutput(result)).toContain("Successfully replaced");
-      expect(result.details).toBeDefined();
-      expect(result.details.diff).toBeDefined();
-      expect(typeof result.details.diff).toBe("string");
-      expect(result.details.diff).toContain("testing");
-      expect(result.details.patch).toContain("--- ");
-      expect(result.details.patch).toContain("+++ ");
-      expect(result.details.patch).toContain("@@");
-      expect(result.details.patch).toContain("-Hello, world!");
-      expect(result.details.patch).toContain("+Hello, testing!");
-      expect(applyPatch(originalContent, result.details.patch)).toBe("Hello, testing!");
+      const details = editDetailsOf(result.details);
+      expect(details.diff).toBeDefined();
+      expect(typeof details.diff).toBe("string");
+      expect(details.diff).toContain("testing");
+      expect(details.patch).toContain("--- ");
+      expect(details.patch).toContain("+++ ");
+      expect(details.patch).toContain("@@");
+      expect(details.patch).toContain("-Hello, world!");
+      expect(details.patch).toContain("+Hello, testing!");
+      expect(applyPatch(originalContent, details.patch)).toBe("Hello, testing!");
     });
 
     it("should fail if text not found", async () => {
@@ -468,8 +498,9 @@ describe("Coding Agent Tools", () => {
 
       expect(getTextOutput(result)).toContain("Successfully replaced 2 block(s)");
       expect(readFileSync(testFile, "utf-8")).toBe("ALPHA\nbeta\nGAMMA\ndelta\n");
-      expect(result.details?.diff).toContain("ALPHA");
-      expect(result.details?.diff).toContain("GAMMA");
+      const details = editDetailsOf(result.details);
+      expect(details.diff).toContain("ALPHA");
+      expect(details.diff).toContain("GAMMA");
     });
 
     it("should collapse large unchanged gaps in multi-edit diffs", async () => {
@@ -486,7 +517,7 @@ describe("Coding Agent Tools", () => {
         ],
       });
 
-      const diff = result.details?.diff ?? "";
+      const diff = editDetailsOf(result.details).diff;
       expect(diff).toContain("LINE 100");
       expect(diff).toContain("LINE 300");
       expect(diff).toContain("LINE 500");
@@ -875,9 +906,10 @@ describe("Coding Agent Tools", () => {
         command: "many-lines",
       });
       const output = getTextOutput(result);
+      const details = truncationDetailsOf(result.details);
 
-      expect(result.details?.truncation?.totalLines).toBe(4000);
-      expect(result.details?.truncation?.outputLines).toBe(2000);
+      expect(details.truncation?.totalLines).toBe(4000);
+      expect(details.truncation?.outputLines).toBe(2000);
       expect(output).toContain("line-2001");
       expect(output).toContain("line-4000");
       expect(output).toMatch(/\[Showing lines 2001-4000 of 4000\. Full output: /);
@@ -928,10 +960,11 @@ describe("Coding Agent Tools", () => {
       const bash = createBashTool(testDir);
       const result = await bash.execute("test-call-line-truncation", { command: "seq 3000" });
       const output = getTextOutput(result);
-      const fullOutputPath = result.details?.fullOutputPath;
+      const details = truncationDetailsOf(result.details);
+      const fullOutputPath = details.fullOutputPath;
 
-      expect(result.details?.truncation?.truncated).toBe(true);
-      expect(result.details?.truncation?.truncatedBy).toBe("lines");
+      expect(details.truncation?.truncated).toBe(true);
+      expect(details.truncation?.truncatedBy).toBe("lines");
       expect(fullOutputPath).toBeDefined();
       expect(output).toMatch(/\[Showing lines \d+-\d+ of \d+\. Full output: /);
       expect(output).not.toContain("Full output: undefined");
@@ -1274,7 +1307,7 @@ describe("edit tool fuzzy matching", () => {
 
     const expectedContent = ["after", "after\u0020\u0020\u0020", ""].join("\n");
     expect(readFileSync(testFile, "utf-8")).toBe(expectedContent);
-    expect(applyPatch(originalContent, result.details?.patch ?? "")).toBe(expectedContent);
+    expect(applyPatch(originalContent, editDetailsOf(result.details).patch)).toBe(expectedContent);
   });
 
   it("should preserve untouched lines and produce an applicable patch for fuzzy multi-edits", async () => {
@@ -1310,7 +1343,7 @@ describe("edit tool fuzzy matching", () => {
       "",
     ].join("\n");
     expect(readFileSync(testFile, "utf-8")).toBe(expectedContent);
-    expect(applyPatch(originalContent, result.details?.patch ?? "")).toBe(expectedContent);
+    expect(applyPatch(originalContent, editDetailsOf(result.details).patch)).toBe(expectedContent);
   });
 });
 
