@@ -13,7 +13,7 @@
  */
 import { baseHeaders, MAX_FETCH_BYTES } from "./content.ts";
 import { decodeEntities } from "./markdown.ts";
-import { assertPublicTarget, type WebIo } from "./guard.ts";
+import { assertPublicTarget, boundedWebResponse, parseBoundedJson, type WebIo } from "./guard.ts";
 import type { Crawl4aiManager } from "./crawl4ai.ts";
 import { CHALLENGE_MARKERS } from "./tiered.ts";
 
@@ -255,9 +255,9 @@ function asSearchItem(value: unknown): SearchItem | undefined {
 }
 
 /**
- * Optional local SearXNG backend (config-selected, still key-free). Deliberately
- * NOT SSRF-guarded: the base URL is user-provided config from the profile,
- * never from the model, and local instances are the normal case.
+ * Optional SearXNG backend (config-selected, still key-free). Its production
+ * transport enforces the same SafeHttp scheme, literal-address, and DNS policy
+ * as the default search backends.
  */
 export async function searxngSearch(
   query: string,
@@ -270,19 +270,18 @@ export async function searxngSearch(
   const target = new URL("search", base);
   target.searchParams.set("q", query);
   target.searchParams.set("format", "json");
-  const init: Parameters<WebIo["transport"]>[1] = {
+  const init: Omit<Parameters<WebIo["transport"]>[1], "signal"> = {
     method: "GET",
     headers: { ...baseHeaders(), accept: "application/json" },
     redirect: "manual",
   };
-  if (signal !== undefined) init.signal = signal;
-  const response = await io.transport(target.toString(), init);
+  const response = await boundedWebResponse(io, target.toString(), init, signal);
   if (response.status >= 400) {
     throw new Error(searxngHttpError(base, response.status));
   }
   let parsed: unknown;
   try {
-    parsed = await response.json();
+    parsed = parseBoundedJson(response.body);
   } catch {
     throw new Error(
       `SearXNG at ${base} did not return JSON — enable its JSON output: in settings.yml ` +
