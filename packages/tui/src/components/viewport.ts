@@ -67,6 +67,23 @@ function clippedContext(
   };
 }
 
+type RenderContextReplay = (context: RenderContext) => void;
+
+/** Record one render's publications until its visible slice is known. */
+function deferredRenderContext(replays: RenderContextReplay[], row = 0, column = 0): RenderContext {
+  return {
+    publish: (region) => {
+      const snapshot = { ...region };
+      replays.push((context) => context.offset(row, column).publish(snapshot));
+    },
+    offset: (rows, columns = 0) => deferredRenderContext(replays, row + rows, column + columns),
+    setBounds: (bounds, anchor) => {
+      const snapshot = { ...bounds };
+      replays.push((context) => context.offset(row, column).setBounds?.(snapshot, anchor));
+    },
+  };
+}
+
 /**
  * Stable app frame with one elastic middle region.  The caller owns content;
  * this component owns only row allocation, so prompt controls never drift with
@@ -96,7 +113,11 @@ export class ViewportLayout implements Component {
   /** Render against current terminal height supplied by the TUI frame owner. */
   renderViewport(width: number, rows: number, context?: RenderContext): string[] {
     const height = Math.max(1, Math.floor(rows));
-    const trailingLines = this.trailing.render(width);
+    const trailingReplays: RenderContextReplay[] = [];
+    const trailingLines = this.trailing.render(
+      width,
+      context === undefined ? undefined : deferredRenderContext(trailingReplays),
+    );
     const trailingStart = Math.max(0, trailingLines.length - height);
     const visibleTrailing = trailingLines.slice(trailingStart);
     const virtualized =
@@ -216,14 +237,12 @@ export class ViewportLayout implements Component {
           ),
         );
       }
-      this.trailing.render(
-        width,
-        clippedContext(
-          context.offset(visibleLeading.length + visibleElastic.length - trailingStart),
-          trailingStart,
-          trailingStart + visibleTrailing.length,
-        ),
+      const trailingContext = clippedContext(
+        context.offset(visibleLeading.length + visibleElastic.length - trailingStart),
+        trailingStart,
+        trailingStart + visibleTrailing.length,
       );
+      for (const replay of trailingReplays) replay(trailingContext);
       if (
         hasElasticContent &&
         width > 0 &&
@@ -234,6 +253,10 @@ export class ViewportLayout implements Component {
         const geometry = scrollbarGeometry(scrollbarContentRows, visibleElastic.length);
         const thumbStart = thumbStartForTopOffset(geometry.maxOffset - scrollOffset, geometry);
         const moveScrollbar = (row: number): void => {
+          this.scrollbarGrabOffset = Math.min(
+            this.scrollbarGrabOffset,
+            Math.max(0, geometry.thumbSize - 1),
+          );
           scrollable.setScrollOffset?.(
             geometry.maxOffset - topOffsetForThumbStart(row - this.scrollbarGrabOffset, geometry),
           );

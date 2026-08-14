@@ -3243,6 +3243,18 @@ export class TUI extends Container {
     while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
     if (entry.options?.dismissOnEscape === true && lines.length < height) {
       lines.push(renderOverlayBackHint(width));
+      collector.context(entry.component).publish({
+        id: "fullscreen-back-hint",
+        captureKey: "fullscreen-back-hint",
+        column: 0,
+        row: lines.length - 1,
+        width,
+        height: 1,
+        clickOnly: true,
+        handlePointer: (intent) => {
+          if (intent.kind === "activate") this.hideOverlayEntry(entry);
+        },
+      });
     }
     const padTop = Math.max(0, Math.floor((height - lines.length) / 2));
     if (padTop > 0) {

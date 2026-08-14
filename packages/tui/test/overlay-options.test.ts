@@ -212,6 +212,34 @@ void describe("TUI overlay options", () => {
       tui.stop();
     });
 
+    void it("dismisses a fullscreen overlay by clicking its visible back hint", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      const base = new StaticOverlay(["NORMAL"]);
+      tui.addChild(base);
+      tui.setFocus(base);
+      tui.start();
+      await terminal.waitForRender();
+
+      tui.showOverlay(new StaticOverlay(["DETAIL"]), {
+        fullscreen: true,
+        dismissOnEscape: true,
+        pointerPolicy: "full",
+      });
+      await renderAndFlush(tui, terminal);
+      const hintRow = terminal.getViewport().findIndex((line) => line.includes("esc back"));
+      assert.notStrictEqual(hintRow, -1);
+
+      terminal.sendInput(`\x1b[<0;1;${hintRow + 1}M`);
+      terminal.sendInput(`\x1b[<0;1;${hintRow + 1}m`);
+      await terminal.waitForRender();
+
+      assert.strictEqual(tui.getFocus(), base);
+      assert.strictEqual(tui.hasOverlay(), false);
+      assert.ok(terminal.getViewport()[0]?.includes("NORMAL"));
+      tui.stop();
+    });
+
     void it("dismisses the exact fullscreen entry beneath a later non-capturing overlay", async () => {
       const terminal = new RecordingTerminal(40, 10);
       const tui = new TUI(terminal);

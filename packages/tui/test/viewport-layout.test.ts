@@ -203,6 +203,30 @@ class KeyboardOnlyEditor implements Component {
   invalidate(): void {}
 }
 
+class StatefulTrailingAction implements Component {
+  readonly pointerPolicy = "full" as const;
+  readonly activations: string[] = [];
+  renderCount = 0;
+
+  render(width: number, context?: RenderContext): string[] {
+    this.renderCount += 1;
+    const label = `trailing ${this.renderCount}`;
+    context?.publish({
+      id: label,
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 1,
+      handlePointer: (intent) => {
+        if (intent.kind === "activate") this.activations.push(label);
+      },
+    });
+    return [label];
+  }
+
+  invalidate(): void {}
+}
+
 class RecordingTerminal extends VirtualTerminal {
   readonly writes: string[] = [];
   supportsAlternate = true;
@@ -243,6 +267,23 @@ void describe("ViewportLayout", () => {
     await terminal.waitForRender();
     const viewport = terminal.getViewport();
     assert.deepStrictEqual(viewport, ["context", "old 3", "old 4", "old 5", "compose", "footer"]);
+    tui.stop();
+  });
+
+  void it("publishes trailing actions from the frame that was painted", async () => {
+    const terminal = new VirtualTerminal(20, 2);
+    const trailing = new StatefulTrailingAction();
+    const tui = new TUI(terminal);
+    tui.setApplicationViewport(true);
+    tui.addChild(new ViewportLayout(new Lines([]), new Lines([]), trailing));
+    tui.setFocus(trailing);
+    tui.start();
+    await terminal.waitForRender();
+
+    assert.deepStrictEqual(terminal.getViewport(), ["", "trailing 1"]);
+    terminal.sendInput("\x1b[<0;1;2M");
+    assert.deepStrictEqual(trailing.activations, ["trailing 1"]);
+    assert.strictEqual(trailing.renderCount, 1);
     tui.stop();
   });
 
@@ -469,6 +510,27 @@ void describe("ViewportLayout", () => {
     tui.requestRender(true);
     await terminal.waitForRender();
     assert.deepStrictEqual(terminal.getViewport(), ["six", "seven", "eight", "compose", "footer"]);
+    tui.stop();
+  });
+
+  void it("clamps a captured scrollbar grab when resize shrinks its thumb", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const elastic = new WheelScrollableElastic();
+    const editor = new KeyboardOnlyEditor();
+    const tui = new TUI(terminal);
+    tui.setApplicationViewport(true);
+    tui.addChild(new ViewportLayout(new Lines(["logo"]), elastic, editor));
+    tui.setFocus(editor);
+    tui.start();
+    await terminal.waitForRender();
+
+    terminal.sendInput("\x1b[<0;20;6M");
+    assert.strictEqual(elastic.offset, 0);
+    terminal.resize(20, 4);
+    await terminal.waitForRender();
+    terminal.sendInput("\x1b[<32;20;2M");
+    assert.strictEqual(elastic.offset, 0);
+    terminal.sendInput("\x1b[<0;20;2m");
     tui.stop();
   });
 
