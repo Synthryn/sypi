@@ -102,7 +102,7 @@ describe("model selector fast-model warnings", () => {
     expect(
       regions
         .filter((region) => region.id.startsWith("model-"))
-        .every((region) => region.clickOnly),
+        .every((region) => region.activateOnRelease),
     ).toBe(true);
   });
 });

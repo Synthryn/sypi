@@ -277,7 +277,7 @@ function publishWideRegions(
       row: index,
       width: providerWidth,
       height: 1,
-      clickOnly: true,
+      activateOnRelease: true,
       handlePointer: (intent) => {
         if (intent.kind === "dismiss") {
           actions.dismiss();
@@ -311,7 +311,7 @@ function publishWideRegions(
       row: offset,
       width: modelWidth,
       height: 1,
-      clickOnly: true,
+      activateOnRelease: true,
       handlePointer: (intent) => {
         if (intent.kind === "dismiss") {
           actions.dismiss();

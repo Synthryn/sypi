@@ -840,7 +840,7 @@ describe("first-time setup analytics default", () => {
     const firstTheme = regions.find((region) => region.id === "setup-option-0");
     expect(component.inputLayer.pointerPolicy).toBe("full");
     expect(firstTheme).toBeDefined();
-    expect(firstTheme?.clickOnly).toBe(true);
+    expect(firstTheme?.activateOnRelease).toBe(true);
 
     firstTheme?.handlePointer({ kind: "hover", column: 0, row: 0 });
     firstTheme?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
