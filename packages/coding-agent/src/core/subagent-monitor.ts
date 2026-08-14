@@ -480,6 +480,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
       ];
       const footerRows = height === undefined ? footer.length : Math.min(footer.length, height);
       const contentBudget = height === undefined ? Number.POSITIVE_INFINITY : height - footerRows;
+      scroll = clampOffset(scroll, body.length);
       const header = [
         `${deps.fg(color(record.status), glyph(record.status))} ${deps.fg(color(record.status), record.name)}  ${deps.fg("dim", "output")}`,
         deps.fg(
@@ -488,7 +489,6 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
         ),
       ];
       const bodyBudget = Math.max(0, contentBudget - header.length);
-      scroll = clampOffset(scroll, body.length);
       const visible = body.slice(scroll, scroll + Math.min(READ_WINDOW, bodyBudget));
       const content = clampLines([...header, ...visible], width).slice(0, contentBudget);
       const lines = [...content, ...footer.slice(0, footerRows)];
