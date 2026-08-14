@@ -120,6 +120,28 @@ describe("sypi-codegraph", () => {
     }
   });
 
+  it("re-extracts changed files without reading unchanged files", () => {
+    const project = temporaryDirectory("sypi-codegraph-incremental-");
+    mkdirSync(join(project, "src"));
+    const stablePath = join(project, "src", "stable.ts");
+    const changedPath = join(project, "src", "changed.ts");
+    writeFileSync(stablePath, "export function stable() {}\n");
+    writeFileSync(changedPath, "export function before() {}\n");
+
+    const first = getIndex(project, Date.now() + 10_000, false);
+    writeFileSync(changedPath, "export function after() {}\n");
+    chmodSync(stablePath, 0o000);
+    try {
+      const second = getIndex(project, first.builtAt + 1000, false);
+      expect(second.defs.map((definition) => definition.name)).toEqual(
+        expect.arrayContaining(["stable", "after"]),
+      );
+      expect(second.defs.map((definition) => definition.name)).not.toContain("before");
+    } finally {
+      chmodSync(stablePath, 0o644);
+    }
+  });
+
   it("repoMap builds reference lookups once and reuses them across queries", () => {
     const source = Array.from(
       { length: 8 },
@@ -139,6 +161,27 @@ describe("sypi-codegraph", () => {
     repoMap(tracedIndex, [], 1_000_000);
     repoMap(tracedIndex, [], 1_000_000);
     expect(iterations).toBe(1);
+  });
+
+  it("bounds relationship output with the requested token budget", async () => {
+    const project = temporaryDirectory("sypi-codegraph-budget-");
+    mkdirSync(join(project, "src"));
+    const callers = Array.from(
+      { length: 30 },
+      (_, index) => `export function caller${index}() { target(); }`,
+    ).join("\n");
+    writeFileSync(join(project, "src", "calls.ts"), `export function target() {}\n${callers}\n`);
+
+    const harness = createHarness({ cwd: project });
+    await harness.load(codegraph);
+    const output = await harness.callTool("codegraph", {
+      op: "callers",
+      symbol: "target",
+      budget: 20,
+    });
+
+    expect(output.content[0]?.text).toContain("... truncated; raise budget to see more");
+    harness.cleanup();
   });
 
   it("keeps declaration extraction behavior across every supported definition kind", () => {

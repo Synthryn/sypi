@@ -16,6 +16,8 @@ const IGNORED_DIRECTORIES = new Set([
 ]);
 const MAX_FILES = 5000;
 const MAX_FILE_BYTES = 512 * 1024;
+const DEFAULT_OUTPUT_BUDGET = 1000;
+const MAX_OUTPUT_BUDGET = 5000;
 const KEYWORDS = new Set([
   "if",
   "for",
@@ -106,8 +108,15 @@ function walkRepoFiles(root, visit) {
 }
 
 /** Read bounded TS/JS source set. Ignore generated, dependency, hidden paths. */
-function readRepoFiles(root) {
+function readRepoFiles(root, selected) {
   const files = new Map();
+  if (selected !== undefined) {
+    for (const relativePath of selected.keys()) {
+      const source = readRepoFile(root, relativePath);
+      if (source !== undefined) files.set(relativePath, source);
+    }
+    return files;
+  }
   walkRepoFiles(root, (relativePath, full) => {
     try {
       if (statSync(full).size > MAX_FILE_BYTES) return false;
@@ -119,6 +128,16 @@ function readRepoFiles(root) {
     }
   });
   return files;
+}
+
+function readRepoFile(root, relativePath) {
+  try {
+    const full = join(root, relativePath);
+    if (statSync(full).size > MAX_FILE_BYTES) return undefined;
+    return readFileSync(full, "utf8");
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -237,20 +256,31 @@ function extractFile(file, source) {
   return { defs, refs };
 }
 
-export function buildIndex(files, now) {
+function createIndex(parts, fileStats, now) {
   const defs = [];
   const refs = [];
-  for (const [file, source] of files) {
-    const extracted = extractFile(file, source);
+  for (const extracted of parts.values()) {
     defs.push(...extracted.defs);
     refs.push(...extracted.refs);
   }
+  const files = [...parts.keys()].toSorted((left, right) => left.localeCompare(right));
+  const stats = files.flatMap((file) => {
+    const info = fileStats?.get(file);
+    return info === undefined ? [] : [{ file, size: info.size, mtimeMs: info.mtimeMs }];
+  });
   return {
     defs,
     refs,
-    files: [...files.keys()].toSorted((left, right) => left.localeCompare(right)),
+    files,
+    fileStats: stats,
     builtAt: now,
   };
+}
+
+export function buildIndex(files, now, fileStats) {
+  const parts = new Map();
+  for (const [file, source] of files) parts.set(file, extractFile(file, source));
+  return createIndex(parts, fileStats, now);
 }
 
 function snapshotPath(cwd) {
@@ -268,33 +298,85 @@ function isIndex(value) {
   );
 }
 
-function stale(cwd, index) {
-  // Stat-only: a cache hit must not cost re-reading every source file's
-  // content just to confirm nothing changed — that would make the cache
-  // save the parse but never the I/O.
-  const current = statRepoFiles(cwd);
-  if (current.size !== index.files.length) return true;
-  return index.files.some((file) => {
-    const info = current.get(file);
-    return info === undefined || info.mtimeMs > index.builtAt;
-  });
+function indexStats(index) {
+  if (!Array.isArray(index.fileStats)) return undefined;
+  const stats = new Map();
+  for (const value of index.fileStats) {
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      typeof value.file !== "string" ||
+      !Number.isFinite(value.size) ||
+      !Number.isFinite(value.mtimeMs)
+    )
+      return undefined;
+    stats.set(value.file, { size: value.size, mtimeMs: value.mtimeMs });
+  }
+  return stats.size === index.fileStats.length ? stats : undefined;
+}
+
+function matchesFiles(index, current) {
+  const previous = indexStats(index);
+  if (previous === undefined || previous.size !== current.size) return false;
+  for (const [file, info] of current) {
+    const cached = previous.get(file);
+    if (cached === undefined || cached.size !== info.size || cached.mtimeMs !== info.mtimeMs)
+      return false;
+  }
+  return true;
+}
+
+function incrementalIndex(root, current, previous, now) {
+  const previousStats = indexStats(previous);
+  if (previousStats === undefined) return buildIndex(readRepoFiles(root, current), now, current);
+  const defsByFile = new Map();
+  const refsByFile = new Map();
+  for (const definition of previous.defs) appendLookup(defsByFile, definition.file, definition);
+  for (const reference of previous.refs) appendLookup(refsByFile, reference.file, reference);
+
+  const parts = new Map();
+  for (const [file, info] of current) {
+    const cached = previousStats.get(file);
+    if (cached !== undefined && cached.size === info.size && cached.mtimeMs === info.mtimeMs) {
+      parts.set(file, {
+        defs: defsByFile.get(file) ?? [],
+        refs: refsByFile.get(file) ?? [],
+      });
+      continue;
+    }
+    const source = readRepoFile(root, file);
+    if (source !== undefined) parts.set(file, extractFile(file, source));
+  }
+  const indexedStats = new Map([...current].filter(([file]) => parts.has(file)));
+  return createIndex(parts, indexedStats, now);
 }
 
 export function getIndex(cwd, now, refresh) {
+  const current = statRepoFiles(cwd);
+  let previous;
   if (!refresh) {
     const memory = cache.get(cwd);
-    if (memory !== undefined && !stale(cwd, memory)) return memory;
+    if (memory !== undefined) {
+      if (matchesFiles(memory, current)) return memory;
+      previous = memory;
+    }
     try {
       const disk = JSON.parse(readFileSync(snapshotPath(cwd), "utf8"));
-      if (isIndex(disk) && !stale(cwd, disk)) {
-        cache.set(cwd, disk);
-        return disk;
+      if (isIndex(disk)) {
+        if (matchesFiles(disk, current)) {
+          cache.set(cwd, disk);
+          return disk;
+        }
+        previous ??= disk;
       }
     } catch {
       // No reusable snapshot; build below.
     }
   }
-  const index = buildIndex(readRepoFiles(cwd), now);
+  const index =
+    previous === undefined
+      ? buildIndex(readRepoFiles(cwd, current), now, current)
+      : incrementalIndex(cwd, current, previous, now);
   cache.set(cwd, index);
   try {
     writeFileSync(snapshotPath(cwd), JSON.stringify(index));
@@ -479,7 +561,29 @@ function estimateTokens(characters) {
   return Math.ceil(characters / 4);
 }
 
+function normalizeOutputBudget(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_OUTPUT_BUDGET;
+  return Math.min(MAX_OUTPUT_BUDGET, Math.max(1, Math.floor(value)));
+}
+
+function budgetLines(lines, budget) {
+  const selected = [];
+  let length = 0;
+  for (const line of lines) {
+    const next = selected.length === 0 ? line.length : length + 1 + line.length;
+    if (estimateTokens(next) > budget) break;
+    selected.push(line);
+    length = next;
+  }
+  const truncated = selected.length < lines.length;
+  if (truncated && selected.length === 0)
+    return { text: "output exceeds budget; raise budget", truncated };
+  if (truncated) selected.push("... truncated; raise budget to see more");
+  return { text: selected.join("\n"), truncated };
+}
+
 export function repoMap(index, focus, budget) {
+  const outputBudget = normalizeOutputBudget(budget);
   const fragments = focus.filter((value) => value.length > 0);
   const callerCounts = new Map();
   for (const definition of index.defs) {
@@ -504,11 +608,11 @@ export function repoMap(index, focus, budget) {
   for (const definition of ranked) {
     const line = `${definition.file}:${definition.line}  ${definition.signature}`;
     const next = lines.length === 0 ? line.length : length + 1 + line.length;
-    if (estimateTokens(next) > budget) break;
+    if (estimateTokens(next) > outputBudget) continue;
     lines.push(line);
     length = next;
   }
-  return { text: lines.join("\n"), count: lines.length };
+  return { text: lines.join("\n"), count: lines.length, truncated: lines.length < ranked.length };
 }
 
 export function autoIndexEnabled(ctx) {
@@ -538,25 +642,30 @@ const parameters = Type.Object({
   limit: Type.Optional(Type.Number({ description: "maximum search results, default 20" })),
   depth: Type.Optional(Type.Number({ description: "impact depth, default 3" })),
   focus: Type.Optional(Type.Array(Type.String({ description: "repo-map file path fragment" }))),
-  budget: Type.Optional(Type.Number({ description: "repo-map token budget, default 1000" })),
+  budget: Type.Optional(
+    Type.Number({ description: "maximum output tokens, default 1000, capped at 5000" }),
+  ),
   refresh: Type.Optional(Type.Boolean({ description: "rebuild index before query" })),
 });
 
-function result(text, op, count, isError = false) {
+function result(text, op, count, isError = false, truncated = false) {
   return {
     content: [{ type: "text", text }],
-    details: isError ? undefined : { op, count },
+    details: isError ? undefined : { op, count, ...(truncated ? { truncated: true } : {}) },
     ...(isError ? { isError: true } : {}),
   };
 }
 
-function callLines(items) {
-  return items
-    .map(
-      (item) =>
-        `${item.file}:${item.line}${item.enclosing === undefined ? "" : `  in ${item.enclosing}`}`,
-    )
-    .join("\n");
+function budgetedResult(lines, op, count, budget) {
+  const output = budgetLines(lines, budget);
+  return result(output.text, op, count, false, output.truncated);
+}
+
+function callLineItems(items) {
+  return items.map(
+    (item) =>
+      `${item.file}:${item.line}${item.enclosing === undefined ? "" : `  in ${item.enclosing}`}`,
+  );
 }
 
 export default function codegraph(api) {
@@ -575,64 +684,53 @@ export default function codegraph(api) {
       )
         return result(`op:${params.op} requires a symbol`, params.op, 0, true);
       const symbol = params.symbol ?? "";
+      const budget = normalizeOutputBudget(params.budget);
       if (params.op === "search") {
         if (typeof params.query !== "string" || params.query === "")
           return result("op:search requires a query", "search", 0, true);
         const found = searchSymbols(index, params.query, params.limit ?? 20);
-        return result(
-          found.length === 0
-            ? "no matching symbols"
-            : found
-                .map(
-                  (definition) =>
-                    `${definition.kind} ${definition.name}  ${definition.file}:${definition.line}`,
-                )
-                .join("\n"),
+        if (found.length === 0) return result("no matching symbols", "search", 0);
+        return budgetedResult(
+          found.map(
+            (definition) =>
+              `${definition.kind} ${definition.name}  ${definition.file}:${definition.line}`,
+          ),
           "search",
           found.length,
+          budget,
         );
       }
       if (params.op === "node") {
         const found = getNode(index, symbol);
-        return result(
-          found.length === 0
-            ? `no symbol named ${symbol}`
-            : found
-                .map(
-                  (definition) =>
-                    `${definition.kind} ${definition.name}  ${definition.file}:${definition.line}-${definition.endLine}\n  ${definition.signature}`,
-                )
-                .join("\n"),
+        if (found.length === 0) return result(`no symbol named ${symbol}`, "node", 0);
+        return budgetedResult(
+          found.map(
+            (definition) =>
+              `${definition.kind} ${definition.name}  ${definition.file}:${definition.line}-${definition.endLine}\n  ${definition.signature}`,
+          ),
           "node",
           found.length,
+          budget,
         );
       }
       if (params.op === "callers") {
         const found = callers(index, symbol);
-        return result(
-          found.length === 0 ? `no callers of ${symbol}` : callLines(found),
-          "callers",
-          found.length,
-        );
+        if (found.length === 0) return result(`no callers of ${symbol}`, "callers", 0);
+        return budgetedResult(callLineItems(found), "callers", found.length, budget);
       }
       if (params.op === "callees") {
         const found = callees(index, symbol);
-        return result(
-          found.length === 0 ? `${symbol} calls nothing indexed` : found.join("\n"),
-          "callees",
-          found.length,
-        );
+        if (found.length === 0) return result(`${symbol} calls nothing indexed`, "callees", 0);
+        return budgetedResult(found, "callees", found.length, budget);
       }
       if (params.op === "impact") {
         const found = impact(index, symbol, params.depth ?? 3);
-        return result(
-          found.length === 0
-            ? `nothing depends on ${symbol}`
-            : found
-                .map((item) => `${"  ".repeat(item.depth - 1)}${item.name} (depth ${item.depth})`)
-                .join("\n"),
+        if (found.length === 0) return result(`nothing depends on ${symbol}`, "impact", 0);
+        return budgetedResult(
+          found.map((item) => `${"  ".repeat(item.depth - 1)}${item.name} (depth ${item.depth})`),
           "impact",
           found.length,
+          budget,
         );
       }
       if (params.op === "explore") {
@@ -640,46 +738,51 @@ export default function codegraph(api) {
         if (node.length === 0) return result(`no symbol named ${symbol}`, "explore", 0, true);
         const foundCallers = callers(index, symbol);
         const foundCallees = callees(index, symbol);
-        return result(
+        return budgetedResult(
           [
             `${node[0].kind} ${node[0].name}  ${node[0].file}:${node[0].line}`,
             `callers (${foundCallers.length}):`,
-            callLines(foundCallers) || "  —",
+            ...(callLineItems(foundCallers).length > 0 ? callLineItems(foundCallers) : ["  —"]),
             `callees (${foundCallees.length}): ${foundCallees.join(", ") || "—"}`,
-          ].join("\n"),
+          ],
           "explore",
           foundCallers.length + foundCallees.length,
+          budget,
         );
       }
       if (params.op === "dead-symbol") {
         const found = deadSymbols(index);
-        return result(
-          found.length === 0
-            ? "no unreferenced exported functions or classes"
-            : found
-                .map(
-                  (definition) =>
-                    `${definition.kind} ${definition.name}  ${definition.file}:${definition.line}`,
-                )
-                .join("\n"),
+        if (found.length === 0)
+          return result("no unreferenced exported functions or classes", "dead-symbol", 0);
+        return budgetedResult(
+          found.map(
+            (definition) =>
+              `${definition.kind} ${definition.name}  ${definition.file}:${definition.line}`,
+          ),
           "dead-symbol",
           found.length,
+          budget,
         );
       }
       if (params.op === "repo-map") {
-        const map = repoMap(index, params.focus ?? [], params.budget ?? 1000);
+        const map = repoMap(index, params.focus ?? [], budget);
         const empty =
           index.defs.length === 0
             ? "no symbols indexed"
             : "budget too small to fit any signature — raise budget";
-        return result(map.count === 0 ? empty : map.text, "repo-map", map.count);
+        if (map.count === 0) return result(empty, "repo-map", 0, false, map.truncated);
+        const text = map.truncated
+          ? `${map.text}\n... truncated; raise budget to see more`
+          : map.text;
+        return result(text, "repo-map", map.count, false, map.truncated);
       }
       if (params.op === "files") {
         const found = listFiles(index);
-        return result(
-          found.map((file) => `${file.defs}\t${file.file}`).join("\n"),
+        return budgetedResult(
+          found.map((file) => `${file.defs}\t${file.file}`),
           "files",
           found.length,
+          budget,
         );
       }
       const seconds = Math.round((Date.now() - index.builtAt) / 1000);
