@@ -78,7 +78,7 @@ describe("responsive TUI real artifact motion and timing", { timeout: 180_000 },
         async (terminal) => {
           await waitForText(terminal, "enter send", `${artifact.kind} stream composer`);
           terminal.run("streaming proof");
-          await waitForText(terminal, "esc stop", `${artifact.kind} active stream footer`);
+          await waitForText(terminal, "working", `${artifact.kind} active stream status`);
           await waitForText(terminal, "trace-42", `${artifact.kind} settled stream response`);
           assertViewport(terminal, 20);
           expect(terminal.screen().toLowerCase()).toContain("trace-42");
