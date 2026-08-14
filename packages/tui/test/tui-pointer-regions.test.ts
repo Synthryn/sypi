@@ -426,6 +426,23 @@ void describe("TUI rendered pointer regions", () => {
     tui.stop();
   });
 
+  void it("drops a passive click when release lands outside the captured region", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const action = new PassiveClickAction();
+    tui.addChild(action);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;2m");
+    assert.deepStrictEqual(action.intents, []);
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+    assert.deepStrictEqual(action.intents, [{ kind: "activate", column: 0, row: 0 }]);
+    tui.stop();
+  });
+
   void it("lets a passive overlay request hover and wheel while editor retains keyboard focus", async () => {
     const terminal = new RecordingTerminal();
     const tui = new TUI(terminal);
@@ -486,6 +503,7 @@ void describe("TUI rendered pointer regions", () => {
     ]);
 
     terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
     assert.deepStrictEqual(surface.actionIntents, [{ kind: "activate", column: 0, row: 0 }]);
     terminal.sendInput("\x1b[<0;1;2M");
     assert.deepStrictEqual(surface.transcriptIntents, [

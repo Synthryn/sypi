@@ -329,11 +329,12 @@ function publishSurfaceRegions(
     if (surface.hitTest(row).zone === "outside") continue;
     context.publish({
       id: `${surface.layer.id}-row-${row}`,
-      captureKey: `${surface.layer.id}-row-${row}`,
+      captureKey: `${surface.layer.id}-row-${row}-${surface.hitTest(row).index ?? "chrome"}`,
       column: 0,
       row,
       width: Math.max(1, width),
       height: 1,
+      activateOnRelease: true,
       handlePointer: (intent): void => {
         if (
           intent.kind === "activate" ||

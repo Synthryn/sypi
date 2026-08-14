@@ -67,6 +67,12 @@ export interface RenderedRegion {
    * Overlapping action regions remain available outside that mode.
    */
   readonly textSelectionSurface?: boolean;
+  /**
+   * Hold a left-button activation until release returns to this region.
+   * Click-only regions use this behavior by default; drag regions still begin
+   * on press so text selection can start without latency.
+   */
+  readonly activateOnRelease?: boolean;
   /** Receives a semantic intent after frame hit testing. */
   handlePointer(intent: PointerIntent): void;
 }

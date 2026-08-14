@@ -267,10 +267,16 @@ interface PublishedPointerRegion {
   readonly clickOnly?: boolean;
   readonly supportsDrag?: boolean;
   readonly textSelectionSurface?: boolean;
+  readonly activateOnRelease?: boolean;
   readonly handlePointer: (intent: PointerIntent) => void;
 }
 
 interface PointerDragCapture {
+  readonly owner: Component | null;
+  readonly region: PublishedPointerRegion;
+}
+
+interface PointerClickCapture {
   readonly owner: Component | null;
   readonly region: PublishedPointerRegion;
 }
@@ -406,6 +412,8 @@ class RegionCollector {
       clickOnly: region.clickOnly === true,
       supportsDrag: region.supportsDrag === true,
       textSelectionSurface: region.textSelectionSurface === true,
+      activateOnRelease:
+        region.activateOnRelease ?? (region.clickOnly === true && region.supportsDrag !== true),
       handlePointer: (intent) => region.handlePointer(intent),
     });
   }
@@ -782,6 +790,7 @@ export class TUI extends Container {
   private pointerOverlayBounds: readonly PointerOverlayBounds[] = [];
   private pointerDragCapture: PointerDragCapture | undefined;
   private pointerDragCaptureSuspended = false;
+  private pointerClickCapture: PointerClickCapture | undefined;
   private pointerHoverTarget:
     | (Pick<PublishedPointerRegion, "owner" | "id" | "column" | "row" | "width" | "height"> & {
         readonly pointerColumn: number;
@@ -880,6 +889,7 @@ export class TUI extends Container {
     this.pointerCoverage = [];
     this.pointerOverlayBounds = [];
     this.clearPointerDragCapture();
+    this.clearPointerClickCapture();
     this.pointerHoverTarget = undefined;
     this.refreshRootMount();
   }
@@ -896,6 +906,9 @@ export class TUI extends Container {
     }
     if (this.pointerDragCapture !== undefined && owned(this.pointerDragCapture.region.owner)) {
       this.clearPointerDragCapture();
+    }
+    if (this.pointerClickCapture !== undefined && owned(this.pointerClickCapture.region.owner)) {
+      this.clearPointerClickCapture();
     }
   }
 
@@ -1002,6 +1015,7 @@ export class TUI extends Container {
     if (this.textSelectionMode === active) return;
     this.textSelectionMode = active;
     this.clearPointerDragCapture();
+    this.clearPointerClickCapture();
     this.syncPointerTracking();
     this.onTextSelectionModeChange?.(active);
     this.requestRender(true);
@@ -1146,6 +1160,9 @@ export class TUI extends Container {
 
     if (this.pointerDragCapture?.owner !== nextFocus) {
       this.clearPointerDragCapture();
+    }
+    if (this.pointerClickCapture?.owner !== nextFocus) {
+      this.clearPointerClickCapture();
     }
 
     if (isFocusable(nextFocus)) {
@@ -1435,6 +1452,27 @@ export class TUI extends Container {
         this.clearPointerDragCapture();
       }
     }
+    const clickCapture = this.pointerClickCapture;
+    if (clickCapture !== undefined) {
+      const currentRegion = regions.find(
+        (region) =>
+          region.owner === clickCapture.region.owner &&
+          region.captureKey === clickCapture.region.captureKey,
+      );
+      const capturingOverlay = this.getTopmostVisibleOverlay();
+      if (
+        currentRegion?.activateOnRelease === true &&
+        currentRegion.supportsDrag !== true &&
+        (capturingOverlay === undefined || currentRegion.owner === capturingOverlay.component)
+      ) {
+        this.pointerClickCapture = {
+          owner: clickCapture.owner,
+          region: { ...currentRegion, row: currentRegion.row - viewportTop },
+        };
+      } else {
+        this.clearPointerClickCapture();
+      }
+    }
     this.pointerRegionsWidth = this.terminal.columns;
     this.pointerRegionsHeight = this.terminal.rows;
     this.pointerGeometryPublished = true;
@@ -1455,6 +1493,7 @@ export class TUI extends Container {
     } else {
       this.clearPointerDragCapture();
     }
+    if (!preserveDragCapture) this.clearPointerClickCapture();
     this.pointerHoverTarget = undefined;
     this.pointerRegionsWidth = 0;
     this.pointerRegionsHeight = 0;
@@ -1463,6 +1502,10 @@ export class TUI extends Container {
   private clearPointerDragCapture(): void {
     this.pointerDragCapture = undefined;
     this.pointerDragCaptureSuspended = false;
+  }
+
+  private clearPointerClickCapture(): void {
+    this.pointerClickCapture = undefined;
   }
 
   private getPointerPolicy(owner: Component | null): EffectivePointerPolicy {
@@ -1654,6 +1697,7 @@ export class TUI extends Container {
     if (!eventInTerminal) {
       if (event.action === "release" && event.button === 0) {
         this.clearPointerDragCapture();
+        this.clearPointerClickCapture();
         this.syncPointerTracking();
       }
       return "filtered";
@@ -1663,6 +1707,7 @@ export class TUI extends Container {
       // ends an earlier application drag, but must not reach the component.
       if (event.action === "release" && event.button === 0) {
         this.clearPointerDragCapture();
+        this.clearPointerClickCapture();
         this.syncPointerTracking();
       }
       return "filtered";
@@ -1678,6 +1723,7 @@ export class TUI extends Container {
       this.pointerDragCaptureSuspended = true;
       if (event.action === "release" && event.button === 0) {
         this.clearPointerDragCapture();
+        this.clearPointerClickCapture();
         this.syncPointerTracking();
       }
       return "filtered";
@@ -1689,6 +1735,7 @@ export class TUI extends Container {
       dragCapture.owner !== owner
     ) {
       this.clearPointerDragCapture();
+      this.clearPointerClickCapture();
       this.syncPointerTracking();
     }
     if (dragCapture !== undefined && dragCapture.owner === owner && this.isDragEvent(event)) {
@@ -1721,12 +1768,45 @@ export class TUI extends Container {
       ) {
         return this.inputAuthority.dispatchPointer(event, policy);
       }
+      if (event.action === "release" && event.button === 0) {
+        this.clearPointerClickCapture();
+        this.syncPointerTracking();
+      }
       return "filtered";
     }
     if (dragCapture !== undefined && event.action === "move" && event.button !== 0) {
       this.clearPointerDragCapture();
       this.syncPointerTracking();
       return "filtered";
+    }
+
+    const clickCapture = this.pointerClickCapture;
+    if (clickCapture !== undefined && event.action === "release" && event.button === 0) {
+      this.clearPointerClickCapture();
+      const filter = clickCapture.region.clickOnly === true ? "click-only" : "activate";
+      const region = this.findPointerRegion(event.column, event.row, filter);
+      if (
+        region === undefined ||
+        region.owner !== clickCapture.region.owner ||
+        region.captureKey !== clickCapture.region.captureKey
+      ) {
+        return "filtered";
+      }
+      this.pointerHoverTarget = undefined;
+      const intent: PointerIntent = {
+        kind: "activate",
+        column: event.column - region.column,
+        row: event.row - region.row,
+        ...(this.textSelectionMode ? { copyMode: true } : {}),
+      };
+      try {
+        region.handlePointer(intent);
+      } catch (error: unknown) {
+        this.clearPointerDragCapture();
+        this.syncPointerTracking();
+        throw error;
+      }
+      return "delivered";
     }
 
     const regionFilter =
@@ -1760,7 +1840,8 @@ export class TUI extends Container {
           this.findPointerRegion(event.column, event.row, "wheel-drag"))
         : policy === "click-only"
           ? (this.findPointerRegion(event.column, event.row, "click-only") ??
-            this.findPointerRegion(event.column, event.row, "wheel-drag"))
+            this.findPointerRegion(event.column, event.row, "wheel-drag") ??
+            this.findPointerRegion(event.column, event.row, "activate"))
           : this.findPointerRegion(event.column, event.row, "click-only")
       : undefined;
     const region =
@@ -1851,6 +1932,20 @@ export class TUI extends Container {
         () => region.handlePointer(intent),
       )
     ) {
+      return "delivered";
+    }
+    // Only regions that opt into drag support capture the press; everything
+    // else stays click-only and never receives drag intents on release. Arm
+    // motion before invoking the handler so a held pointer cannot outrun it.
+    if (
+      intent.kind === "activate" &&
+      event.action === "press" &&
+      event.button === 0 &&
+      region.activateOnRelease === true &&
+      region.supportsDrag !== true
+    ) {
+      this.pointerClickCapture = { owner, region };
+      this.pointerHoverTarget = undefined;
       return "delivered";
     }
     // Only regions that opt into drag support capture the press; everything
