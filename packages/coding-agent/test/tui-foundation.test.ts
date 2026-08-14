@@ -692,7 +692,7 @@ describe("mountFramedOverlay", () => {
     regions.at(0)?.handlePointer({ kind: "activate", column: 5, row: 3 });
     expect(activate).toHaveBeenCalledWith({ kind: "activate", column: 5, row: 3 });
     expect(mounted?.inputLayer).toBeUndefined();
-    expect(mounted?.cancelClaim).toBeUndefined();
+    expect(mounted?.cancelClaim).toBeDefined();
     expect(mounted?.pointerPolicy).toBeUndefined();
     expect(mounted?.wantsKeyRelease).toBeUndefined();
     inputLayer = activeInputLayer;
@@ -714,6 +714,31 @@ describe("mountFramedOverlay", () => {
     expect(dispose).toHaveBeenCalledOnce();
     submit?.();
     expect(await controller.result).toBe("submitted");
+  });
+
+  it("gives framed content without a cancel contract a backdrop cancel claim", async () => {
+    let mounted: OverlayComponent | undefined;
+    const controller = mountFramedOverlay(
+      {
+        custom: async <T>(factory: OverlayFactory<T>): Promise<T> =>
+          new Promise<T>((resolve) => {
+            void Promise.resolve(
+              factory({} as TUI, identityTheme, {} as KeybindingsManager, resolve),
+            ).then((component) => {
+              mounted = component;
+              return undefined;
+            });
+          }),
+      },
+      () => ({ render: () => ["body"], invalidate: () => {} }),
+      { title: "questions", cancelValue: () => "cancelled" },
+    );
+
+    await vi.waitFor(() => expect(mounted).toBeDefined());
+    const claim = mounted?.cancelClaim;
+    expect(claim?.isActive()).toBe(true);
+    claim?.settle({ kind: "pointer", data: "", column: 0, row: 0 });
+    expect(await controller.result).toBe("cancelled");
   });
 
   it("restores pointer dismissal when a framed modal becomes interactive", async () => {

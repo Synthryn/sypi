@@ -1,4 +1,5 @@
 import type {
+  CancelClaim,
   Component,
   KeybindingsManager,
   OverlayHandle,
@@ -172,6 +173,7 @@ function framedOverlay(
   inner: OverlayComponent,
   theme: Theme,
   options: FramedOverlayOptions<unknown>,
+  fallbackCancel: { readonly isActive: () => boolean; readonly settle: () => void },
 ): OverlayComponent {
   const bound = bindTheme(theme);
   let disposed = false;
@@ -230,7 +232,17 @@ function framedOverlay(
       inner.invalidate();
     },
   };
+  const fallbackCancelClaim: CancelClaim = {
+    rung: "focused-layer",
+    isActive: fallbackCancel.isActive,
+    settle: fallbackCancel.settle,
+  };
   forwardInteractionContracts(framed, inner);
+  Object.defineProperty(framed, "cancelClaim", {
+    configurable: true,
+    enumerable: true,
+    get: (): CancelClaim | undefined => inner.cancelClaim ?? fallbackCancelClaim,
+  });
   if (inner.handleInput !== undefined) {
     framed.handleInput = (data: string): void => {
       inner.handleInput?.(data);
@@ -310,8 +322,19 @@ export function mountFramedOverlay<T>(
     cancelResult ??= { value: options.cancelValue() };
     return cancelResult.value;
   };
-  const framedFactory: OverlayFactory<T> = async (tui, theme, keybindings, done) =>
-    framedOverlay(await factory(tui, theme, keybindings, done), theme, options);
+  const framedFactory: OverlayFactory<T> = async (tui, theme, keybindings, done) => {
+    let settled = false;
+    const finish = (value: T): void => {
+      if (settled) return;
+      settled = true;
+      done(value);
+    };
+    const inner = await factory(tui, theme, keybindings, finish);
+    return framedOverlay(inner, theme, options, {
+      isActive: () => !settled,
+      settle: () => finish(cancelValue()),
+    });
+  };
   const mount = (overlay: boolean): OverlayController<T> =>
     mountCustom(
       host,
