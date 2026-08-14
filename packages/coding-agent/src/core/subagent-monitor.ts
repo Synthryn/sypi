@@ -421,7 +421,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
           if (intent.kind === "scroll") {
             scroll += intent.delta;
             deps.requestRender();
-          } else if (intent.kind === "activate" || intent.kind === "dismiss") {
+          } else if (intent.kind === "dismiss") {
             leaveOutput();
           }
         },

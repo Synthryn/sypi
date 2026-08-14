@@ -1,4 +1,9 @@
-import { type RenderedRegion, type SelectListTheme, visibleWidth } from "@synthryn/sypi-tui";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
   createSubagentMonitor,
@@ -290,6 +295,40 @@ describe("package subagent monitor", () => {
     const backRow = component.render(80).findIndex((line) => line.includes("esc back"));
     component.mouseTarget.activate(component.mouseTarget.hitTest(backRow) ?? 0);
     expect(component.render(80).join("\n")).toContain("check monitor parity");
+    component.dispose();
+  });
+
+  it("keeps output open when its scrollable body is clicked", () => {
+    const component = monitor([record({ result: "first line\nsecond line" })]).component;
+    component.handleInput?.("\r");
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region): void => {
+        regions.push(region);
+      },
+      offset: () => context,
+    };
+
+    component.render(80, context);
+    regions
+      .find((region) => region.id === "subagent-monitor-output")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    expect(component.render(80).join("\n")).toContain("actions · esc back");
+
+    regions.length = 0;
+    component.render(80, context);
+    regions
+      .find((region) => region.id === "subagent-monitor-back")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    expect(component.render(80).join("\n")).toContain("q/esc close");
     component.dispose();
   });
 
