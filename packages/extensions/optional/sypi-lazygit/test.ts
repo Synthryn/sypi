@@ -184,7 +184,7 @@ describe("sypi-lazygit", () => {
           dimBackground: true,
           pointerPolicy: "full",
         },
-        legend: "esc close · other keys + mouse control lazygit",
+        legend: "click/scroll · 1–5 side panels · 0 diff · esc back · q quit · ? help",
       },
       {
         terminal: { columns: 80, rows: 24 },
@@ -197,7 +197,7 @@ describe("sypi-lazygit", () => {
           dimBackground: true,
           pointerPolicy: "full",
         },
-        legend: "esc close · other keys + mouse control lazygit",
+        legend: "click/scroll · 1–5 side · 0 diff · esc back · q quit",
       },
       {
         terminal: { columns: 120, rows: 40 },
@@ -210,7 +210,7 @@ describe("sypi-lazygit", () => {
           dimBackground: true,
           pointerPolicy: "full",
         },
-        legend: "esc close · other keys + mouse control lazygit",
+        legend: "click/scroll · 1–5 side panels · 0 diff · esc back · q quit · ? help",
       },
       {
         terminal: { columns: 200, rows: 60 },
@@ -223,7 +223,7 @@ describe("sypi-lazygit", () => {
           dimBackground: true,
           pointerPolicy: "full",
         },
-        legend: "esc close · other keys + mouse control lazygit",
+        legend: "click/scroll · 1–5 side panels · 0 diff · esc back · q quit · ? help",
       },
     ] as const;
 
@@ -299,7 +299,16 @@ describe("sypi-lazygit", () => {
           row: innerRow,
           data: "",
         });
-        expect(pty.writes).toEqual(["j", "\u001b[<0;3;4M"]);
+        surface.inputLayer?.handleInput({
+          type: "pointer",
+          action: "wheel",
+          delta: -1,
+          rawButton: 64,
+          column: innerColumn + 2,
+          row: innerRow + 3,
+          data: "",
+        });
+        expect(pty.writes).toEqual(["j", "\u001b[<0;3;4M", "\u001b[<64;3;4M"]);
 
         pty.emitData(
           `\u001b[1;1H${"L".repeat(testCase.inner.columns)}` +
@@ -335,7 +344,7 @@ describe("sypi-lazygit", () => {
         openLazygit(ctx, {
           onPty: (value) => expect(value).toBe(pty),
           ptySpawn: (_command, args, spawnOptions) => {
-            expect(args).toEqual(["--screen-mode", "full"]);
+            expect(args).toEqual(["--screen-mode", "normal"]);
             spawnedWith = spawnOptions;
             return pty;
           },
@@ -423,7 +432,8 @@ describe("sypi-lazygit", () => {
       expect(spawnedWith?.rows).toBe(16);
       expect(activeLines).toHaveLength(20);
       expect(activeLines[0]).toContain("lazygit · repo");
-      expect(activeLines.at(-1)).toContain("esc close");
+      expect(activeLines.at(-1)).toContain("esc back");
+      expect(surface.cancelClaim?.isActive()).toBe(false);
       surface.inputLayer?.handleInput({ type: "key", data: "j" });
       expect(pty.writes).toEqual(["j"]);
 
@@ -452,9 +462,10 @@ describe("sypi-lazygit", () => {
       const blockedAgain = surface.renderViewport?.(80, 12);
       if (blockedAgain === undefined) throw new Error("expected resized prompt renderer");
       expect(blockedAgain.join("\n")).toContain("terminal too short");
+      expect(surface.cancelClaim?.isActive()).toBe(true);
       surface.inputLayer?.handleInput({ type: "key", data: "k" });
       expect(pty.writes).toEqual(["j", "\u001b[<0;3;4M"]);
-      surface.inputLayer?.handleInput({ type: "key", data: "\u001b" });
+      surface.cancelClaim?.settle({ kind: "keyboard", data: "\u001b" });
       const result = await done;
       expect(result).toBeUndefined();
       expect(surface.cancelClaim?.isActive()).toBe(false);
@@ -477,7 +488,7 @@ describe("sypi-lazygit", () => {
     expect(pty.killSignals).toEqual([process.platform === "win32" ? undefined : "SIGTERM"]);
   });
 
-  it("settles Escape and disposes the running lazygit PTY without forwarding it", async () => {
+  it("forwards Escape to lazygit and closes when the child exits", async () => {
     const pty = new FakePty();
     const tui = {
       terminal: { columns: 100, rows: 30 },
@@ -515,10 +526,11 @@ describe("sypi-lazygit", () => {
       await Promise.resolve();
       surface.inputLayer?.handleInput({ type: "key", data: "j" });
       expect(surface.cancelClaim?.rung).toBe("focused-layer");
-      expect(surface.cancelClaim?.isActive()).toBe(true);
-      surface.cancelClaim?.settle({ kind: "keyboard", data: "\u001b" });
-      const result = await done;
       expect(surface.cancelClaim?.isActive()).toBe(false);
+      surface.inputLayer?.handleInput({ type: "key", data: "\u001b" });
+      expect(pty.writes).toEqual(["j", "\u001b"]);
+      pty.emitExit(0);
+      const result = await done;
       surface.dispose?.();
       return result;
     };
@@ -527,8 +539,12 @@ describe("sypi-lazygit", () => {
       ui: { custom },
     } as unknown as ExtensionCommandContext;
 
-    await expect(openLazygit(ctx, { ptySpawn: () => pty })).resolves.toBeUndefined();
-    expect(pty.writes).toEqual(["j"]);
-    expect(pty.killSignals).toEqual([process.platform === "win32" ? undefined : "SIGTERM"]);
+    await expect(openLazygit(ctx, { ptySpawn: () => pty })).resolves.toEqual({
+      kind: "exit",
+      code: 0,
+      signal: null,
+    });
+    expect(pty.writes).toEqual(["j", "\u001b"]);
+    expect(pty.killSignals).toEqual([]);
   });
 });

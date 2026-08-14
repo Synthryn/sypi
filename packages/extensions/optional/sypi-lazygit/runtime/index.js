@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import xterm from "@xterm/headless";
-import { matchesKey } from "@synthryn/sypi-tui";
+import {} from "@synthryn/sypi-tui";
 import {
   modalComponent,
   modalOverlayMaxHeight,
@@ -10,7 +10,7 @@ import {
   visibleWidth,
 } from "@synthryn/sypi-coding-agent/extension-api";
 const LAZYGIT_COMMAND = "lazygit";
-const LAZYGIT_EMBEDDED_ARGS = ["--screen-mode", "full"];
+const LAZYGIT_EMBEDDED_ARGS = ["--screen-mode", "normal"];
 // Shared framed overlays reserve these asymmetric insets around their body.
 // Pointer reports remain screen-relative, so this geometry is load-bearing.
 const MODAL_FRAME_COLUMNS = 6;
@@ -20,10 +20,13 @@ const MODAL_CONTENT_ROW = 2;
 const LAZYGIT_MIN_ROWS = 16;
 const LAZYGIT_FRAMED_MIN_TERMINAL_ROWS = 24;
 const LAZYGIT_LEGENDS = [
-  "esc close · other keys + mouse control lazygit",
-  "esc close · keys + mouse to lazygit",
-  "esc close",
+  "click/scroll · 1–5 side panels · 0 diff · esc back · q quit · ? help",
+  "click/scroll · 1–5 side · 0 diff · esc back · q quit",
+  "1–5 panels · 0 diff · esc back · q quit",
+  "esc back · q quit",
+  "q quit",
 ];
+const LAZYGIT_BLOCKED_LEGENDS = ["esc close", "esc"];
 const HeadlessTerminal = xterm.Terminal;
 /*
  * The host decodes pointer reports in screen coordinates. A PTY application
@@ -73,6 +76,10 @@ function lazygitViewportRows(terminalRows) {
 function lazygitLegend(width) {
   const available = Math.max(0, Math.floor(width) - 2);
   return [LAZYGIT_LEGENDS.find((legend) => visibleWidth(legend) <= available) ?? ""];
+}
+function blockedLegend(width) {
+  const available = Math.max(0, Math.floor(width) - 2);
+  return [LAZYGIT_BLOCKED_LEGENDS.find((legend) => visibleWidth(legend) <= available) ?? ""];
 }
 function resizePrompt(width, rows) {
   const minimum = `${LAZYGIT_MIN_ROWS}+ rows`;
@@ -343,7 +350,7 @@ export function openLazygit(ctx, options = {}) {
       const close = () => finish(undefined);
       const cancelClaim = {
         rung: "focused-layer",
-        isActive: () => !finished,
+        isActive: () => !finished && lazygitLayout(tui.terminal.rows) === "blocked",
         settle: close,
       };
       const surface = {
@@ -353,10 +360,6 @@ export function openLazygit(ctx, options = {}) {
           directPointer: true,
           handleInput: (event) => {
             if (finished) return;
-            if (event.type === "key" && matchesKey(event.data, "escape")) {
-              close();
-              return;
-            }
             if (lazygitLayout(tui.terminal.rows) === "blocked") return;
             const data = inputData(event, viewport);
             if (data === undefined) return;
@@ -399,7 +402,10 @@ export function openLazygit(ctx, options = {}) {
         title: `lazygit · ${basename(ctx.cwd) || "repository"}`,
         theme,
         size: "large",
-        legend: lazygitLegend,
+        legend: (width) =>
+          lazygitLayout(tui.terminal.rows) === "blocked"
+            ? blockedLegend(width)
+            : lazygitLegend(width),
       });
     },
     {
