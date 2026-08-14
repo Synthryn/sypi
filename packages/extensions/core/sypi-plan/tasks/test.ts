@@ -1036,6 +1036,35 @@ describe("board / Kanban", () => {
     expect(results).toEqual([{ kind: "show", id: "T-002" }]);
   });
 
+  it("moves focus when hovering a collapsed narrow Kanban column", () => {
+    const board = createTaskKanbanBoard(
+      {
+        statuses: ["todo", "doing"],
+        columns: new Map([
+          ["todo", [sidebarTestTask("T-001", "todo", [])]],
+          ["doing", [sidebarTestTask("T-002", "doing", [])]],
+        ]),
+        blocked: [],
+        skipped: [],
+      },
+      () => undefined,
+      { fullScreen: true },
+    );
+    const regions: RenderedRegion[] = [];
+    const first = board.renderViewport?.(20, 24, shiftedContext(regions)) ?? [];
+    expect(first.join("\n")).toContain("T-001");
+    expect(first.join("\n")).not.toContain("T-002");
+
+    const collapsed = regions.find((region) => region.id === "task-column-1");
+    expect(collapsed).toBeDefined();
+    collapsed?.handlePointer({ kind: "hover", column: 0, row: 0 });
+
+    regions.length = 0;
+    const after = board.renderViewport?.(20, 24, shiftedContext(regions)) ?? [];
+    expect(after.join("\n")).toContain("T-002");
+    expect(after.join("\n")).not.toContain("T-001");
+  });
+
   it("reuses one board snapshot for input and reads fresh data once per render", () => {
     const data = {
       statuses: ["todo", "doing"],

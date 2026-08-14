@@ -375,7 +375,7 @@ export function collapsedColumn(
     height: 1,
     activateOnRelease: true,
     handlePointer: (intent): void => {
-      if (intent.kind === "activate") {
+      if (intent.kind === "hover" || intent.kind === "activate") {
         select(columnIndex, 0);
       } else if (intent.kind === "scroll") {
         select(columnIndex, Math.max(0, intent.delta));
