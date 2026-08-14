@@ -155,6 +155,7 @@ export class Tabs {
           height: 1,
           activateOnRelease: true,
           handlePointer: (intent) => {
+            if (intent.copyMode === true) return;
             if (intent.kind === "hover" || intent.kind === "activate") this.setActive(index);
             else if (intent.kind === "scroll") this.setActive(this.active + intent.delta);
             else if (intent.kind === "dismiss") this.options.onCancel?.();
