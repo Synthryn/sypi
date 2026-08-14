@@ -543,10 +543,10 @@ export function createAgentSplitPicker(options: AgentSplitPickerOptions): Compon
       return roster.inputLayer.pointerPolicy;
     },
     get wantsKeyRelease() {
-      return roster.inputLayer.wantsKeyRelease;
+      return roster.inputLayer.wantsKeyRelease ?? false;
     },
     get directPointer() {
-      return roster.inputLayer.directPointer;
+      return roster.inputLayer.directPointer ?? false;
     },
     handleInput: (event): void => {
       if (event.type === "key") routeKey(event.data);
