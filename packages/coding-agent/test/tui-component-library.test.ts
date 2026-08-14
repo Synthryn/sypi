@@ -57,6 +57,14 @@ describe("core/tui component library", () => {
     for (const width of [1, 7, 24, 80]) {
       for (const line of table.render(width)) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
     }
+
+    const defaultLegendTable = new Table({
+      columns: [
+        { id: "name", header: "Name", size: "grow", render: (row: { name: string }) => row.name },
+      ],
+      rows: [{ name: "alpha" }],
+    });
+    expect(defaultLegendTable.renderViewport(80, 4).join("\n")).toContain("enter/click select");
   });
 
   it("keeps an empty table useful and exposes cancellation", () => {

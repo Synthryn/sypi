@@ -71,9 +71,9 @@ function fitCell(text: string, width: number, align: TableColumnAlign): string {
 }
 
 function defaultLegend(width: number): string {
-  if (width < 20) return "↑↓ ↵ esc";
-  if (width < 40) return "↑↓/wheel · enter select · esc close";
-  return "↑↓/wheel move · enter select · esc close";
+  if (width < 20) return "↑↓ ↵/click esc";
+  if (width < 40) return "↑↓/wheel · enter/click select · esc close";
+  return "↑↓/wheel move · enter/click select · esc close";
 }
 
 interface ColumnLayout {

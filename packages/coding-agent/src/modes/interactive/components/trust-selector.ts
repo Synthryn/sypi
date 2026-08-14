@@ -123,6 +123,8 @@ export class TrustSelectorComponent extends Container {
       new Text(
         rawKeyHint("↑↓/wheel", "navigate") +
           "  " +
+          rawKeyHint("click", "select") +
+          "  " +
           keyHint("tui.select.confirm", "save") +
           "  " +
           keyHint("tui.select.cancel", "close"),

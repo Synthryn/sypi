@@ -31,6 +31,7 @@ describe("TrustSelectorComponent", () => {
     expect(output).not.toContain("─");
     expect(output).toContain("saved decision: trusted (/project)");
     expect(output).toContain("current session: trusted");
+    expect(output).toContain("click select");
     // The row prefix keeps this from also matching "do not trust ✓".
     expect(output).toContain("→ trust ✓");
     expect(output).not.toContain("do not trust ✓");
