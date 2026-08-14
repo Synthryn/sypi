@@ -121,6 +121,8 @@ export class ExtensionSelectorComponent extends Container {
     this.hintText = new Text(
       rawKeyHint("↑↓/wheel", "navigate") +
         "  " +
+        rawKeyHint("click", "select") +
+        "  " +
         keyHint("tui.select.confirm", "select") +
         "  " +
         keyHint("tui.select.cancel", "cancel"),
@@ -183,6 +185,10 @@ export class ExtensionSelectorComponent extends Container {
   private updateList(): void {
     this.listContainer.clear();
     const total = this.options.length;
+    if (total === 0) {
+      this.listContainer.addChild(new Text(theme.fg("dim", "  no extensions available"), 1, 0));
+      return;
+    }
     const windowed = total > this.maxVisibleRows;
     // A windowed list gives one row to the scroll indicator.
     const visibleCount = windowed ? Math.max(1, this.maxVisibleRows - 1) : total;
