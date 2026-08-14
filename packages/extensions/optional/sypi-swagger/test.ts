@@ -1,12 +1,29 @@
 import { describe, expect, it } from "vitest";
 import type { ExtensionContext, SafeHttpRequest } from "@synthryn/sypi-coding-agent/extension-api";
-import { readSwaggerConfig } from "./src/config.ts";
+import { createSwaggerCache, type SwaggerCacheStorage } from "./src/cache.ts";
+import {
+  MAX_SWAGGER_BYTES,
+  MAX_SWAGGER_DEPTH,
+  MAX_SWAGGER_LIMIT,
+  readSwaggerConfig,
+} from "./src/config.ts";
 import { fetchSpec, discoverSpecUrl } from "./src/discovery.ts";
+import { loadSwagger } from "./src/index.ts";
 
 import { ingest } from "./src/parser.ts";
 import { endpoint, listEndpoints, listSchemas, schema } from "./src/query.ts";
 
 type SafeHttpContext = Pick<ExtensionContext, "safeHttpGet">;
+
+function memoryStorage(): SwaggerCacheStorage {
+  const contents = new Map<string, string>();
+  return {
+    read: (name) => contents.get(name),
+    write: (name, value) => {
+      contents.set(name, value);
+    },
+  };
+}
 
 describe("sypi-swagger package", () => {
   it("uses host-scoped settings and keeps query output compact", async () => {
@@ -29,6 +46,64 @@ describe("sypi-swagger package", () => {
       path: "/pets",
       summary: "pets",
     });
+  });
+
+  it("caps every configurable resource with safe integers", () => {
+    expect(
+      readSwaggerConfig({
+        maxBytes: Number.MAX_SAFE_INTEGER,
+        defaultLimit: Number.MAX_SAFE_INTEGER,
+        maxLimit: Number.MAX_SAFE_INTEGER,
+        maxDepth: Number.MAX_SAFE_INTEGER,
+      }),
+    ).toEqual({
+      maxBytes: MAX_SWAGGER_BYTES,
+      defaultLimit: MAX_SWAGGER_LIMIT,
+      maxLimit: MAX_SWAGGER_LIMIT,
+      maxDepth: MAX_SWAGGER_DEPTH,
+    });
+    expect(readSwaggerConfig({ defaultLimit: 50, maxLimit: 2 })).toMatchObject({
+      defaultLimit: 2,
+      maxLimit: 2,
+    });
+  });
+
+  it("partitions cached specs and current selection by project and authorization", async () => {
+    const storage = memoryStorage();
+    const projectA = createSwaggerCache("/workspace/a", storage);
+    const projectB = createSwaggerCache("/workspace/b", storage);
+    let requests = 0;
+    const ctx = {
+      cwd: "/workspace/a",
+      readScopedSettings: (): Readonly<Record<string, unknown>> => ({}),
+      safeHttpGet: async () => {
+        requests += 1;
+        return {
+          url: "https://api.example/openapi.json",
+          status: 200,
+          body: new TextEncoder().encode('{"openapi":"3.1.0","paths":{}}'),
+          headers: new Headers({ etag: "v1" }),
+        };
+      },
+    };
+    const params = { url: "https://api.example/openapi.json", auth: "Bearer first" };
+    const first = await loadSwagger(ctx, params, undefined, projectA, () => 100);
+    const again = await loadSwagger(ctx, params, undefined, projectA, () => 101);
+    const otherCredential = await loadSwagger(
+      ctx,
+      { ...params, auth: "Bearer second" },
+      undefined,
+      projectA,
+      () => 102,
+    );
+
+    expect(first.doc).toEqual(again.doc);
+    expect(otherCredential.doc).toEqual(first.doc);
+    expect(requests).toBe(2);
+    expect(projectA.readCurrent("Bearer first")?.source).toBe(params.url);
+    expect(projectA.readCurrent("Bearer second")?.source).toBe(params.url);
+    expect(projectB.readEntry(params.url, "Bearer first")).toBeUndefined();
+    expect(projectB.readCurrent("Bearer first")).toBeUndefined();
   });
 
   it("elides at the configured nesting depth rather than the built-in default", async () => {
