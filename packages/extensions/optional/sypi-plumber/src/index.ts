@@ -9,8 +9,8 @@
  * Dependency-free: the parser and engine are hand-rolled, bounded (see
  * LIMITS) for an 8GB RAM ceiling.
  */
-import { readFileSync, statSync } from "node:fs";
-import { basename } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, resolve, sep } from "node:path";
 import { Type } from "typebox";
 import {
   type ExtensionAPI,
@@ -22,7 +22,7 @@ import { ingest, type Format } from "./ingest.ts";
 
 import { runQuery } from "./engine.ts";
 import { parseQuery } from "./sql.ts";
-import { readCurrent, writeCurrent } from "./store.ts";
+import { readCurrentState, writeCurrent } from "./store.ts";
 import { type Table, LIMITS, PlumberError } from "./types.ts";
 
 type ToolResult = {
@@ -39,27 +39,35 @@ function fail(message: string): ToolResult {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
 
-function readSource(params: { path?: string; data?: string }): { text: string; source: string } {
+function readSource(
+  cwd: string,
+  params: { path?: string; data?: string },
+): { text: string; source: string } {
   const path = params.path?.trim();
   if (path !== undefined && path !== "" && params.data !== undefined) {
     throw new PlumberError("pass either `path` or `data`, not both");
   }
   if (path !== undefined && path !== "") {
+    let canonical: string;
     let stat;
     try {
-      stat = statSync(path);
+      const root = realpathSync(cwd);
+      canonical = realpathSync(resolve(cwd, path));
+      const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
+      if (canonical !== root && !canonical.startsWith(prefix))
+        throw new PlumberError("source file must stay inside the current project");
+      stat = statSync(canonical);
     } catch (error) {
-      throw new PlumberError(
-        `could not read ${path}: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      if (error instanceof PlumberError) throw error;
+      throw new PlumberError("could not read project source file");
     }
-    if (!stat.isFile()) throw new PlumberError(`${path} is not a file`);
+    if (!stat.isFile()) throw new PlumberError("source path is not a file");
     if (stat.size > LIMITS.maxInputBytes) {
       throw new PlumberError(
-        `${path} is ${stat.size} bytes, over the ${LIMITS.maxInputBytes}-byte cap`,
+        `source exceeds the ${LIMITS.maxInputBytes}-byte cap`,
       );
     }
-    return { text: readFileSync(path, "utf8"), source: path };
+    return { text: readFileSync(canonical, "utf8"), source: canonical };
   }
   if (params.data !== undefined) {
     const bytes = Buffer.byteLength(params.data, "utf8");
@@ -73,10 +81,12 @@ function readSource(params: { path?: string; data?: string }): { text: string; s
   throw new PlumberError("op:'load' needs `path` or `data`");
 }
 
-function requireCurrent(): Table {
-  const table = readCurrent();
-  if (table === undefined) throw new PlumberError("no table loaded — run op:'load' first");
-  return table;
+function requireCurrent(cwd: string): Table {
+  const state = readCurrentState(cwd);
+  if (state.kind === "absent") throw new PlumberError("no table loaded — run op:'load' first");
+  if (state.kind === "corrupt")
+    throw new PlumberError("saved table state is corrupt — run op:'load' to replace it");
+  return state.table;
 }
 
 function schemaView(table: Table): unknown {
@@ -142,10 +152,10 @@ export function registerPlumber(api: ExtensionAPI): void {
         }),
       ),
     }),
-    execute(_toolCallId, params, _signal, _onUpdate, _ctx): Promise<ToolResult> {
+    execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
       try {
         if (params.op === "load") {
-          const { text, source } = readSource(params);
+          const { text, source } = readSource(ctx.cwd, params);
           const name = params.name ?? (source === "<inline>" ? undefined : basename(source));
           const table = ingest(text, {
             format: (params.format ?? "auto") as Format,
@@ -153,17 +163,17 @@ export function registerPlumber(api: ExtensionAPI): void {
             ...(params.rootPath !== undefined ? { rootPath: params.rootPath } : {}),
             ...(name !== undefined ? { name } : {}),
           });
-          writeCurrent(table);
+          writeCurrent(ctx.cwd, table);
           return Promise.resolve(ok({ loaded: true, ...(schemaView(table) as object) }));
         }
 
         if (params.op === "schema") {
-          return Promise.resolve(ok(schemaView(requireCurrent())));
+          return Promise.resolve(ok(schemaView(requireCurrent(ctx.cwd))));
         }
 
         const sql = params.sql?.trim();
         if (sql === undefined || sql === "") return Promise.resolve(fail("op:'query' needs `sql`"));
-        const table = requireCurrent();
+        const table = requireCurrent(ctx.cwd);
         const result = runQuery(table, parseQuery(sql));
         return Promise.resolve(
           ok({
