@@ -13,6 +13,7 @@ describe("provider diagnostic bridge", () => {
 
     expect(diagnostic).toEqual({
       status: 403,
+      classification: { kind: "auth", retryable: false },
       diagnostic: {
         code: "provider.response_failed",
         message: "provider: response failed",
@@ -30,6 +31,7 @@ describe("provider diagnostic bridge", () => {
     });
 
     expect(diagnostic).toEqual({
+      classification: { kind: "transport", retryable: true },
       diagnostic: {
         code: "provider.transport_failed",
         message: "provider: transport failed",

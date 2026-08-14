@@ -1,8 +1,10 @@
 import { createProviderDiagnostic, type ProviderDiagnostic } from "./diagnostics.ts";
+import { classifyProviderError, type ProviderErrorClassification } from "./provider-error.ts";
 
 /** Content-free view of an SDK failure. Remote bodies and messages never cross this boundary. */
 export interface NormalizedProviderError {
   status?: number;
+  classification: ProviderErrorClassification;
   diagnostic: ProviderDiagnostic;
 }
 
@@ -21,6 +23,7 @@ export function normalizeProviderError(error: unknown): NormalizedProviderError 
   const status = extractStatus(error);
   return {
     ...(status === undefined ? {} : { status }),
+    classification: classifyProviderError(status === undefined ? { transport: true } : { status }),
     diagnostic: createProviderDiagnostic(status === undefined ? "transport" : "response", {
       status,
     }),
