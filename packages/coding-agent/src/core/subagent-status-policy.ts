@@ -41,7 +41,10 @@ export function subagentStatusText(record: SubagentAgentRecord): string {
 export const SUBAGENT_WAIT_TIMEOUT_MS = 600_000;
 export async function waitForSubagentSettle(
   manager: {
-    readonly waitFor: (id: string) => Promise<SubagentAgentRecord | undefined>;
+    readonly waitFor: (
+      id: string,
+      signal?: AbortSignal,
+    ) => Promise<SubagentAgentRecord | undefined>;
     readonly status: (id: string) => SubagentAgentRecord | undefined;
   },
   id: string,
@@ -49,15 +52,18 @@ export async function waitForSubagentSettle(
   signal?: AbortSignal,
 ): Promise<SubagentAgentRecord | undefined> {
   return await new Promise<SubagentAgentRecord | undefined>((resolve, reject) => {
+    const waitSignal = new AbortController();
     // Every settling path clears the timer and drops the abort listener; the
-    // signal is long-lived, so anything left behind accumulates per wait.
+    // manager waiter is also cancelled so a long-lived child cannot retain it.
     const timer = setTimeout(() => {
+      waitSignal.abort();
       signal?.removeEventListener("abort", abort);
       resolve(manager.status(id));
     }, timeoutMs);
     timer.unref?.();
     const abort = (): void => {
       clearTimeout(timer);
+      waitSignal.abort();
       reject(new Error("Operation aborted"));
     };
     if (signal?.aborted === true) {
@@ -65,7 +71,7 @@ export async function waitForSubagentSettle(
       return;
     }
     signal?.addEventListener("abort", abort, { once: true });
-    void manager.waitFor(id).then(
+    void manager.waitFor(id, waitSignal.signal).then(
       (record) => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", abort);

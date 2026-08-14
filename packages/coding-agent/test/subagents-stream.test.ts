@@ -282,6 +282,28 @@ describe("AgentManager — abort + tail", () => {
     expect(pruned).toEqual([]);
   });
 
+  it("releases an aborted waiter before the child settles", async () => {
+    let settle: ((value: { ok: boolean }) => void) | undefined;
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => ({
+          wait: new Promise<{ ok: boolean }>((resolve) => {
+            settle = resolve;
+          }),
+          cancel: () => {},
+        }),
+      }),
+    );
+    await mgr.spawn(DEF, "task");
+    const abort = new AbortController();
+    const pending = mgr.waitFor("agent-1", abort.signal);
+    abort.abort();
+    expect(await pending).toBeUndefined();
+    settle?.({ ok: true });
+    await Promise.resolve();
+    expect(mgr.status("agent-1")?.status).toBe("done");
+  });
+
   it("serializes merge and prune for one finished agent", async () => {
     let settle: ((value: { ok: boolean }) => void) | undefined;
     let releaseMerge: ((value: { ok: boolean }) => void) | undefined;

@@ -39,6 +39,11 @@ const DEFAULT_MAX_CONCURRENT = 8;
 /** Give a well-behaved child time to report its final outcome on shutdown. */
 const DEFAULT_SHUTDOWN_WAIT_MS = 5_000;
 
+interface SettleWaiter {
+  readonly resolve: (record: SubagentAgentRecord | undefined) => void;
+  readonly cleanup: () => void;
+}
+
 /** One summary-sized line from arbitrary text: first line, flattened, capped. */
 function summaryLine(text: string): string {
   const flat = (text.split("\n", 1)[0] ?? "").replace(/\s+/g, " ").trim();
@@ -135,7 +140,7 @@ export class AgentManager {
    *  snapshot here, visible after it's cleared from `records`. */
   private readonly historyLog: SubagentAgentRecord[] = [];
   /** Callbacks awaiting each id's settle (op:wait); fired once by `finish`. */
-  private readonly settleWaiters = new Map<string, Array<(record: SubagentAgentRecord) => void>>();
+  private readonly settleWaiters = new Map<string, SettleWaiter[]>();
   private ordinal = 0;
   private wtCounter = 0;
   /** Monotonic sequence for parent→child note ids (drives drain ordering). */
@@ -295,7 +300,10 @@ export class AgentManager {
     const waiters = this.settleWaiters.get(id);
     if (waiters !== undefined) {
       this.settleWaiters.delete(id);
-      for (const resolve of waiters) resolve(record);
+      for (const waiter of waiters) {
+        waiter.cleanup();
+        waiter.resolve(record);
+      }
     }
     // Cancel prunes immediately: a cancelled isolated agent's worktree is
     // discarded — its edits were abandoned, so there's nothing to merge.
@@ -609,14 +617,43 @@ export class AgentManager {
    * an unknown id resolves `undefined`. Never rejects; the tool layers a timeout
    * so a hung child can't wait forever.
    */
-  waitFor(id: string): Promise<SubagentAgentRecord | undefined> {
+  waitFor(id: string, signal?: AbortSignal): Promise<SubagentAgentRecord | undefined> {
     const record = this.records.get(id);
     if (record === undefined) return Promise.resolve(undefined);
     if (record.status === "done" || record.status === "failed") return Promise.resolve(record);
     return new Promise((resolve) => {
+      if (signal?.aborted === true) {
+        resolve(undefined);
+        return;
+      }
+      let pending = true;
+      const remove = (): void => {
+        const waiters = this.settleWaiters.get(id);
+        if (waiters === undefined) return;
+        const index = waiters.indexOf(waiter);
+        if (index !== -1) waiters.splice(index, 1);
+        if (waiters.length === 0) this.settleWaiters.delete(id);
+      };
+      const onAbort = (): void => {
+        if (!pending) return;
+        pending = false;
+        remove();
+        signal?.removeEventListener("abort", onAbort);
+        resolve(undefined);
+      };
+      const waiter: SettleWaiter = {
+        cleanup: () => signal?.removeEventListener("abort", onAbort),
+        resolve: (settled) => {
+          if (!pending) return;
+          pending = false;
+          waiter.cleanup();
+          resolve(settled);
+        },
+      };
       const waiters = this.settleWaiters.get(id) ?? [];
-      waiters.push(resolve);
+      waiters.push(waiter);
       this.settleWaiters.set(id, waiters);
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
 
