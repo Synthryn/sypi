@@ -108,6 +108,25 @@ function frame(
         ...(hint === "" ? {} : { hint }),
       })(width);
     },
+    renderViewport: (width: number, rows: number, context?: RenderContext): string[] => {
+      const available = Math.max(1, Number.isFinite(width) ? Math.floor(width) : 1);
+      const budget = Math.max(0, Number.isFinite(rows) ? Math.floor(rows) : 0);
+      const legendText = legend?.(Math.max(1, available - 4))[0];
+      const hint = legendText === undefined ? defaultHint : legendText;
+      return card({
+        title: span("accent", title),
+        body:
+          budget <= 2
+            ? []
+            : (inner.renderViewport?.(
+                Math.max(1, available - 6),
+                budget - 2,
+                context?.offset(1, 2),
+              ) ?? inner.render(Math.max(1, available - 6), context?.offset(1, 2))),
+        theme,
+        ...(hint === "" ? {} : { hint }),
+      })(available).slice(0, budget);
+    },
     invalidate: (): void => inner.invalidate(),
   };
   forwardComponent(framed, inner);
@@ -129,6 +148,13 @@ function boardWithLegend(inner: Component, options: BoardOptions): Component {
       ...legend(width),
       ...(anchored ? [""] : []),
     ],
+    renderViewport: (width: number, rows: number, context?: RenderContext): string[] => {
+      const legendLines = legend(width);
+      const trailingRows = legendLines.length + (anchored ? 1 : 0);
+      const bodyRows = Math.max(0, Math.floor(rows) - trailingRows);
+      const body = inner.renderViewport?.(width, bodyRows, context) ?? inner.render(width, context);
+      return [...body, ...legendLines, ...(anchored ? [""] : [])].slice(0, Math.max(0, rows));
+    },
     invalidate: (): void => inner.invalidate(),
   };
   forwardComponent(wrapped, inner);

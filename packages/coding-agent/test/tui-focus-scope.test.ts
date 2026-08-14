@@ -201,6 +201,21 @@ describe("FocusScope", () => {
     ]);
   });
 
+  it("forwards a viewport budget to the active child", () => {
+    const renderViewport = vi.fn<(width: number, rows: number) => string[]>((_width, rows) =>
+      Array.from({ length: rows }, (_, index) => `row ${index}`),
+    );
+    const child: Component = {
+      render: () => Array.from({ length: 20 }, () => "unbounded"),
+      renderViewport,
+      invalidate: () => {},
+    };
+    const scope = new FocusScope([child], { childOwnership: "borrowed" });
+
+    expect(scope.renderViewport?.(20, 4)).toEqual(["row 0", "row 1", "row 2", "row 3"]);
+    expect(renderViewport).toHaveBeenCalledWith(20, 4, undefined);
+  });
+
   it("exposes only the active child's live cancellation and input policies", () => {
     let firstPolicy: PointerPolicy = "click-only";
     let wantsRelease = false;

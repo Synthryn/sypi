@@ -36,6 +36,8 @@ export type PointerIntent = {
 export interface RenderedRegion {
   /** Stable within one component render. Used only for diagnostics. */
   readonly id: string;
+  /** Stable across renders while a drag remains captured. */
+  readonly captureKey?: string;
   /** Zero-based component-local column. */
   readonly column: number;
   /** Zero-based component-local row. */

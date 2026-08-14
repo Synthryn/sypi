@@ -150,6 +150,14 @@ void describe("pointer decoding", () => {
     assert.strictEqual(decodePointerInput("\x1b[<66;4;7M"), undefined);
     assert.strictEqual(decodePointerInput("\x1b[<67;4;7M"), undefined);
   });
+
+  void it("rejects extended button reports instead of aliasing them to primary buttons", () => {
+    for (const suffix of ["M", "m"]) {
+      for (const button of [128, 129, 130, 131]) {
+        assert.strictEqual(decodePointerInput(`\x1b[<${button};4;7${suffix}`), undefined);
+      }
+    }
+  });
 });
 
 void describe("InputAuthority", () => {

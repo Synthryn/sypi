@@ -125,11 +125,18 @@ function pickerFor<Value>(
   target: ListDetailSelectionTarget<Value>,
   id: string,
   onSelectionChange: (selection: ListDetailSelection<Value>) => void,
+  isCurrent?: () => boolean,
 ): Picker<Value> {
   const common = {
     items,
-    onSelect: (selection: ListDetailSelection<Value>): void => options.onSelect?.(selection),
-    onCancel: options.onCancel,
+    onSelect: (selection: ListDetailSelection<Value>): void => {
+      if (isCurrent?.() === false) return;
+      options.onSelect?.(selection);
+    },
+    onCancel: (): void => {
+      if (isCurrent?.() === false) return;
+      options.onCancel();
+    },
     onSelectionChange,
     layout: {
       ...options.listLayout,
@@ -158,6 +165,7 @@ class ListPane<Value> implements Component {
   private items: readonly ListDetailItem<Value>[];
   private selectedIdentity: { readonly value: Value } | undefined;
   private selectedIndex = 0;
+  private pickerGeneration = 0;
   private disposed = false;
 
   constructor(
@@ -226,7 +234,8 @@ class ListPane<Value> implements Component {
             index: Math.min(this.selectedIndex, Math.max(0, this.items.length - 1)),
           };
     const previous = this.picker;
-    this.picker = this.createPicker(target);
+    const generation = ++this.pickerGeneration;
+    this.picker = this.createPicker(target, generation);
     disposeComponent(previous);
     const selection = this.picker.getSelection();
     this.captureSelection(selection);
@@ -255,11 +264,22 @@ class ListPane<Value> implements Component {
     disposeComponent(this.picker);
   }
 
-  private createPicker(selection: ListDetailSelectionTarget<Value>): Picker<Value> {
-    return pickerFor(this.options, this.items, selection, this.id, (next): void => {
-      this.captureSelection(next);
-      this.onSelectionChange(next);
-    });
+  private createPicker(
+    selection: ListDetailSelectionTarget<Value>,
+    generation = this.pickerGeneration,
+  ): Picker<Value> {
+    return pickerFor(
+      this.options,
+      this.items,
+      selection,
+      this.id,
+      (next): void => {
+        if (this.disposed || generation !== this.pickerGeneration) return;
+        this.captureSelection(next);
+        this.onSelectionChange(next);
+      },
+      () => !this.disposed && generation === this.pickerGeneration,
+    );
   }
 
   private captureSelection(selection: ListDetailSelection<Value> | undefined): void {

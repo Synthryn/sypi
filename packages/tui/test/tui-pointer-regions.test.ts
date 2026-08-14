@@ -456,6 +456,7 @@ void describe("TUI rendered pointer regions", () => {
 
     assert.deepStrictEqual(overlay.intents, [
       { kind: "hover", column: 0, row: 0 },
+      { kind: "hover", column: 1, row: 0 },
       { kind: "scroll", column: 0, row: 0, delta: -1 },
       { kind: "hover", column: 2, row: 0 },
       { kind: "activate", column: 3, row: 0 },

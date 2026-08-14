@@ -74,6 +74,7 @@ export function decodePointerInput(data: string): TuiPointerInputEvent | undefin
     !Number.isSafeInteger(rawButton) ||
     !Number.isSafeInteger(wireColumn) ||
     !Number.isSafeInteger(wireRow) ||
+    (rawButton & 0x80) !== 0 ||
     wireColumn < 1 ||
     wireRow < 1
   ) {

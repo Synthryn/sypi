@@ -261,6 +261,31 @@ class MovingDragSurface implements Component {
   invalidate(): void {}
 }
 
+class RenamedDragSurface implements Component {
+  readonly intents: PointerIntent[] = [];
+  readonly pointerPolicy = "full" as const;
+  private revision = 0;
+
+  render(width: number, context?: RenderContext): string[] {
+    context?.publish({
+      id: `renamed-drag-${this.revision}`,
+      captureKey: "renamed-drag",
+      column: 0,
+      row: 0,
+      width,
+      height: 1,
+      supportsDrag: true,
+      handlePointer: (intent) => {
+        this.intents.push(intent);
+        if (intent.kind === "activate") this.revision += 1;
+      },
+    });
+    return ["renamed drag"];
+  }
+
+  invalidate(): void {}
+}
+
 class VanishingDragSurface implements Component {
   readonly intents: PointerIntent[] = [];
   readonly pointerPolicy = "click-only" as const;
@@ -432,6 +457,48 @@ describe("TUI pointer routing", () => {
     tui.stop();
   });
 
+  it("delivers hover when the pointer moves within one wide region", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const hoverSurface = new HoverSurface();
+    tui.addChild(hoverSurface);
+    tui.setFocus(hoverSurface);
+    tui.start();
+    await tui.waitForRenderForTest();
+
+    terminal.sendInput("\x1b[<32;1;1M");
+    terminal.sendInput("\x1b[<32;3;1M");
+    terminal.sendInput("\x1b[<32;3;1M");
+
+    expect(hoverSurface.intents).toEqual([
+      { kind: "hover", column: 0, row: 0 },
+      { kind: "hover", column: 2, row: 0 },
+    ]);
+    tui.stop();
+  });
+
+  it("rebinds a drag with its stable capture key when its diagnostic id changes", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const renamedSurface = new RenamedDragSurface();
+    tui.addChild(renamedSurface);
+    tui.setFocus(renamedSurface);
+    tui.start();
+    await tui.waitForRenderForTest();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    await tui.waitForRenderForTest();
+    terminal.sendInput("\x1b[<32;2;1M");
+    terminal.sendInput("\x1b[<0;2;1m");
+
+    expect(renamedSurface.intents).toEqual([
+      { kind: "activate", column: 0, row: 0 },
+      { kind: "drag", phase: "move", column: 1, row: 0 },
+      { kind: "drag", phase: "end", column: 1, row: 0 },
+    ]);
+    tui.stop();
+  });
+
   it("uses the focused overlay cancel claim for clicks outside its actions", async () => {
     const terminal = new RecordingTerminal(20, 8);
     const tui = new TUI(terminal);
@@ -445,6 +512,8 @@ describe("TUI pointer routing", () => {
     await tui.waitForRenderForTest();
 
     terminal.sendInput("\x1b[<0;10;2M");
+    expect(overlay.dismissed).toBe(0);
+    terminal.sendInput("\x1b[<0;10;3M");
 
     expect(overlay.dismissed).toBe(1);
     expect(handle.isFocused()).toBe(true);

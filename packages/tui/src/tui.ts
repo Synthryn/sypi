@@ -199,6 +199,7 @@ interface TuiPerformanceState {
 interface PublishedPointerRegion {
   readonly owner: Component;
   readonly id: string;
+  readonly captureKey: string;
   readonly column: number;
   readonly row: number;
   readonly width: number;
@@ -216,6 +217,14 @@ interface PointerDragCapture {
 }
 
 interface PointerCoverage {
+  readonly owner: Component;
+  readonly column: number;
+  readonly row: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface PointerOverlayBounds {
   readonly owner: Component;
   readonly column: number;
   readonly row: number;
@@ -329,6 +338,7 @@ class RegionCollector {
     this.regions.push({
       owner,
       id: region.id,
+      captureKey: region.captureKey ?? region.id,
       row: rowOffset + region.row,
       column: columnOffset + region.column,
       width: region.width,
@@ -374,7 +384,7 @@ export const POINTER_TRACKING_FULL = "\x1b[?1000l\x1b[?1002l\x1b[?1003h\x1b[?100
 // Button-event tracking (1002h): press, release, and motion only while a
 // button is held. This is the minimal lease a drag-to-select surface needs;
 // full any-motion (1003h) would also report unbuttoned hover.
-export const POINTER_TRACKING_DRAG = "\x1b[?1003l\x1b[?1002h\x1b[?1000h\x1b[?1006h";
+export const POINTER_TRACKING_DRAG = "\x1b[?1003l\x1b[?1000l\x1b[?1002h\x1b[?1006h";
 
 /** Reverse video, so the selection-mode banner reads as chrome on any theme. */
 const SELECTION_BANNER_STYLE = "\x1b[7m";
@@ -710,13 +720,18 @@ export class TUI extends Container {
   private cancelKeyMatcher: ((data: string) => boolean) | undefined;
   private pointerRegions: readonly PublishedPointerRegion[] = [];
   private pointerCoverage: readonly PointerCoverage[] = [];
+  private pointerOverlayBounds: readonly PointerOverlayBounds[] = [];
   private pointerDragCapture: PointerDragCapture | undefined;
   private pointerDragCaptureSuspended = false;
   private pointerHoverTarget:
-    | Pick<PublishedPointerRegion, "owner" | "id" | "column" | "row" | "width" | "height">
+    | (Pick<PublishedPointerRegion, "owner" | "id" | "column" | "row" | "width" | "height"> & {
+        readonly pointerColumn: number;
+        readonly pointerRow: number;
+      })
     | undefined;
   private pointerRegionsWidth = 0;
   private pointerRegionsHeight = 0;
+  private pointerGeometryPublished = false;
   private pointerTrackingPolicy: EffectivePointerPolicy = "none";
   private dragTrackingActive = false;
   private textSelectionMode = false;
@@ -804,6 +819,7 @@ export class TUI extends Container {
     if (detachedOwner) this.setFocus(null);
     this.pointerRegions = [];
     this.pointerCoverage = [];
+    this.pointerOverlayBounds = [];
     this.clearPointerDragCapture();
     this.pointerHoverTarget = undefined;
     this.refreshRootMount();
@@ -815,6 +831,7 @@ export class TUI extends Container {
       target === component || this.containsComponent(component, target);
     this.pointerRegions = this.pointerRegions.filter((region) => !owned(region.owner));
     this.pointerCoverage = this.pointerCoverage.filter((coverage) => !owned(coverage.owner));
+    this.pointerOverlayBounds = this.pointerOverlayBounds.filter((bounds) => !owned(bounds.owner));
     if (this.pointerHoverTarget !== undefined && owned(this.pointerHoverTarget.owner)) {
       this.pointerHoverTarget = undefined;
     }
@@ -1318,6 +1335,7 @@ export class TUI extends Container {
     coverage: readonly PointerCoverage[],
     viewportTop: number,
     bannerLogicalRow = this.textSelectionBannerRow,
+    overlayBounds: readonly PointerOverlayBounds[] = [],
   ): void {
     const bannerRow = bannerLogicalRow === undefined ? undefined : bannerLogicalRow - viewportTop;
     const visibleRegions: PublishedPointerRegion[] = [];
@@ -1341,7 +1359,8 @@ export class TUI extends Container {
     if (dragCapture !== undefined) {
       const currentRegion = regions.find(
         (region) =>
-          region.owner === dragCapture.region.owner && region.id === dragCapture.region.id,
+          region.owner === dragCapture.region.owner &&
+          region.captureKey === dragCapture.region.captureKey,
       );
       const capturingOverlay = this.getTopmostVisibleOverlay();
       if (
@@ -1359,14 +1378,19 @@ export class TUI extends Container {
     }
     this.pointerRegionsWidth = this.terminal.columns;
     this.pointerRegionsHeight = this.terminal.rows;
+    this.pointerGeometryPublished = true;
     this.pointerCoverage = coverage
       .map((region) => ({ ...region, row: region.row - viewportTop }))
       .filter((region) => region.row + region.height > 0 && region.row < this.terminal.rows);
+    this.pointerOverlayBounds = overlayBounds
+      .map((bounds) => ({ ...bounds, row: bounds.row - viewportTop }))
+      .filter((bounds) => bounds.row + bounds.height > 0 && bounds.row < this.terminal.rows);
   }
 
   private clearPointerRegions(preserveDragCapture = false): void {
     this.pointerRegions = [];
     this.pointerCoverage = [];
+    this.pointerOverlayBounds = [];
     if (preserveDragCapture && this.pointerDragCapture !== undefined) {
       this.pointerDragCaptureSuspended = true;
     } else {
@@ -1558,9 +1582,23 @@ export class TUI extends Container {
   }
 
   private routePointer(event: TuiPointerInputEvent): InputDispatchResult {
+    this.normalizeFocusedOverlay();
     const owner = this.inputAuthority.owner;
     const policy = this.getPointerPolicy(owner);
     const capturingOverlay = this.getTopmostVisibleOverlay();
+    const directPointer = owner !== null && owner.inputLayer?.directPointer === true;
+    const eventInTerminal =
+      event.column >= 0 &&
+      event.row >= 0 &&
+      event.column < this.terminal.columns &&
+      event.row < this.terminal.rows;
+    if (!eventInTerminal) {
+      if (event.action === "release" && event.button === 0) {
+        this.clearPointerDragCapture();
+        this.syncPointerTracking();
+      }
+      return "filtered";
+    }
     if (!acceptsEffectivePointer(policy, event)) {
       // Shift-click is reserved for terminal selection. Its release still
       // ends an earlier application drag, but must not reach the component.
@@ -1601,15 +1639,21 @@ export class TUI extends Container {
         this.syncPointerTracking();
       }
       if (intent === undefined) return "filtered";
-      dragCapture.region.handlePointer(intent);
+      try {
+        dragCapture.region.handlePointer(intent);
+      } catch (error: unknown) {
+        this.clearPointerDragCapture();
+        this.syncPointerTracking();
+        throw error;
+      }
       return "delivered";
     }
     // A null focus owner has no input layer to fall back to, so the raw
     // direct-pointer escape hatch is unavailable; rendered regions alone
     // keep clicks and wheel alive without a keyboard focus.
-    const directPointer = owner !== null && owner.inputLayer?.directPointer === true;
     if (!pointerGeometryCurrent) {
       if (
+        !this.pointerGeometryPublished &&
         directPointer &&
         policy !== "copy" &&
         policy !== "wheel-only" &&
@@ -1618,6 +1662,11 @@ export class TUI extends Container {
       ) {
         return this.inputAuthority.dispatchPointer(event, policy);
       }
+      return "filtered";
+    }
+    if (dragCapture !== undefined && event.action === "move" && event.button !== 0) {
+      this.clearPointerDragCapture();
+      this.syncPointerTracking();
       return "filtered";
     }
 
@@ -1663,12 +1712,24 @@ export class TUI extends Container {
         capturingOverlay !== undefined &&
         event.action === "press" &&
         (event.button === 0 || event.button === 2) &&
-        this.resolveCancel({
-          kind: "pointer",
-          data: event.data,
-          column: event.column,
-          row: event.row,
-        })
+        this.isInsideCapturingOverlay(capturingOverlay, event.column, event.row)
+      ) {
+        this.pointerHoverTarget = undefined;
+        return "delivered";
+      }
+      if (
+        capturingOverlay !== undefined &&
+        event.action === "press" &&
+        (event.button === 0 || event.button === 2) &&
+        this.resolveCancel(
+          {
+            kind: "pointer",
+            data: event.data,
+            column: event.column,
+            row: event.row,
+          },
+          () => this.dispatchKeyToComponent(capturingOverlay.component, "\x1b"),
+        )
       ) {
         this.pointerHoverTarget = undefined;
         return "delivered";
@@ -1692,7 +1753,9 @@ export class TUI extends Container {
         previous.column === region.column &&
         previous.row === region.row &&
         previous.width === region.width &&
-        previous.height === region.height
+        previous.height === region.height &&
+        previous.pointerColumn === event.column &&
+        previous.pointerRow === event.row
       ) {
         return "filtered";
       }
@@ -1703,6 +1766,8 @@ export class TUI extends Container {
         row: region.row,
         width: region.width,
         height: region.height,
+        pointerColumn: event.column,
+        pointerRow: event.row,
       };
     }
     const intent = this.toPointerIntent(event, region);
@@ -1742,7 +1807,13 @@ export class TUI extends Container {
       this.pointerDragCaptureSuspended = false;
       this.syncPointerTracking();
     }
-    region.handlePointer(intent);
+    try {
+      region.handlePointer(intent);
+    } catch (error: unknown) {
+      this.clearPointerDragCapture();
+      this.syncPointerTracking();
+      throw error;
+    }
     return "delivered";
   }
 
@@ -1821,6 +1892,21 @@ export class TUI extends Container {
       return true;
     }
     return false;
+  }
+
+  private isInsideCapturingOverlay(
+    overlay: OverlayStackEntry,
+    column: number,
+    row: number,
+  ): boolean {
+    return this.pointerOverlayBounds.some(
+      (bounds) =>
+        bounds.owner === overlay.component &&
+        column >= bounds.column &&
+        column < bounds.column + bounds.width &&
+        row >= bounds.row &&
+        row < bounds.row + bounds.height,
+    );
   }
 
   private toPointerIntent(
@@ -2566,8 +2652,12 @@ export class TUI extends Container {
     termHeight: number,
     collector: RegionCollector,
     entries: readonly OverlayStackEntry[] = this.overlayStack,
-  ): { lines: string[]; coverage: readonly PointerCoverage[] } {
-    if (entries.length === 0) return { lines, coverage: [] };
+  ): {
+    lines: string[];
+    coverage: readonly PointerCoverage[];
+    overlayBounds: readonly PointerOverlayBounds[];
+  } {
+    if (entries.length === 0) return { lines, coverage: [], overlayBounds: [] };
     const result = [...lines];
 
     // The app frame's own scroll offset. Overlays are terminal-anchored and
@@ -2692,7 +2782,17 @@ export class TUI extends Container {
 
     // Composite each overlay
     const coverage: PointerCoverage[] = [];
+    const overlayBounds: PointerOverlayBounds[] = [];
     for (const { overlayLines, row, col, w, owner, nonCapturing, regions } of rendered) {
+      if (!nonCapturing) {
+        overlayBounds.push({
+          owner,
+          column: col,
+          row: viewportStart + row,
+          width: w,
+          height: overlayLines.length,
+        });
+      }
       if (nonCapturing) {
         coverage.push({
           owner,
@@ -2727,7 +2827,7 @@ export class TUI extends Container {
       }
     }
 
-    return { lines: result, coverage };
+    return { lines: result, coverage, overlayBounds };
   }
 
   private static readonly SEGMENT_RESET = "\x1b[0m\x1b]8;;\x07";
@@ -2973,6 +3073,7 @@ export class TUI extends Container {
     const visibleStack = entryIndex < 0 ? [entry] : this.overlayStack.slice(entryIndex);
     const composite = this.compositeOverlays([], width, height, collector, visibleStack);
     let lines = composite.lines.slice(0, height);
+    let overlayBounds = composite.overlayBounds;
     // Vertically center short fullscreen content instead of cramming it at
     // the top: on a tall terminal a top-anchored board reads as a
     // one-third-height window rather than a fullscreen destination.
@@ -2984,6 +3085,7 @@ export class TUI extends Container {
     if (padTop > 0) {
       lines = [...Array(padTop).fill(""), ...lines];
       collector.shiftRows(padTop);
+      overlayBounds = overlayBounds.map((bounds) => ({ ...bounds, row: bounds.row + padTop }));
     }
     while (lines.length < height) lines.push("");
     lines = this.applyTextSelectionBanner(lines, width, height);
@@ -2993,7 +3095,13 @@ export class TUI extends Container {
       );
     }
     lines = this.applyLineResets(lines);
-    this.publishPointerRegions(collector.snapshot(), composite.coverage, 0);
+    this.publishPointerRegions(
+      collector.snapshot(),
+      composite.coverage,
+      0,
+      this.textSelectionBannerRow,
+      overlayBounds,
+    );
     this.syncPointerTracking();
     if (
       lines.length === this.altPreviousLines.length &&
@@ -3032,10 +3140,12 @@ export class TUI extends Container {
     // overlays render over the frame without shifting it (jump-to-top fix).
     const frameViewportTop = Math.max(0, lines.length - height);
     let coverage: readonly PointerCoverage[] = [];
+    let overlayBounds: readonly PointerOverlayBounds[] = [];
     if (this.overlayStack.length > 0) {
       const composite = this.compositeOverlays(lines, width, height, collector);
       lines = composite.lines;
       coverage = composite.coverage;
+      overlayBounds = composite.overlayBounds;
     }
     const viewportTop = frameViewportTop;
     lines = lines.slice(viewportTop);
@@ -3057,6 +3167,7 @@ export class TUI extends Container {
       coverage,
       viewportTop - contentPadding,
       this.textSelectionMode ? height - 1 + viewportTop - contentPadding : undefined,
+      overlayBounds,
     );
     this.syncPointerTracking();
     if (
@@ -3131,12 +3242,14 @@ export class TUI extends Container {
     const regionCollector = new RegionCollector();
     let newLines = this.renderFrame(width, height, regionCollector);
     let pointerCoverage: readonly PointerCoverage[] = [];
+    let pointerOverlayBounds: readonly PointerOverlayBounds[] = [];
 
     // Composite overlays into the rendered lines (before differential compare)
     if (this.overlayStack.length > 0) {
       const composite = this.compositeOverlays(newLines, width, height, regionCollector);
       newLines = composite.lines;
       pointerCoverage = composite.coverage;
+      pointerOverlayBounds = composite.overlayBounds;
     }
     // Extract cursor position before applying line resets (marker must be found first)
     const cursorPos = this.extractCursorPosition(newLines, height);
@@ -3145,6 +3258,8 @@ export class TUI extends Container {
       regionCollector.snapshot(),
       pointerCoverage,
       Math.max(0, newLines.length - height),
+      this.textSelectionBannerRow,
+      pointerOverlayBounds,
     );
     this.syncPointerTracking();
 

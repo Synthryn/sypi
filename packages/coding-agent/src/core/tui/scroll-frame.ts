@@ -450,6 +450,7 @@ export class ScrollFrame implements Component {
     };
     context.publish({
       id: `${this.id}-scrollbar`,
+      captureKey: `${this.id}-scrollbar`,
       column: layout.columns - 1,
       row: 0,
       width: 1,

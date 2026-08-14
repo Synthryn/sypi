@@ -166,6 +166,16 @@ export class ListSurface {
     return this.items.length;
   }
 
+  get canCancel(): boolean {
+    return this.options.onCancel !== undefined;
+  }
+
+  cancel(): boolean {
+    if (this.options.onCancel === undefined) return false;
+    this.options.onCancel();
+    return true;
+  }
+
   /** Replace the entries, keeping the cursor inside the new list. */
   setItems(items: readonly SurfaceItem[]): void {
     this.items = items;

@@ -65,6 +65,12 @@ export class TuiEventAuthorityAdapter implements Component, Focusable {
     return this.component.render(width, context);
   }
 
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    return (
+      this.component.renderViewport?.(width, rows, context) ?? this.component.render(width, context)
+    );
+  }
+
   invalidate(): void {
     this.component.invalidate();
   }

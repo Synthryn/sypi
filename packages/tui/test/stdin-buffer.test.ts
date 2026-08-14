@@ -131,7 +131,18 @@ void describe("StdinBuffer", () => {
       // Wait for timeout
       await wait(15);
 
-      assert.deepStrictEqual(emittedSequences, ["\x1b[<35"]);
+      assert.deepStrictEqual(emittedSequences, []);
+    });
+
+    void it("does not leak the tail of a timed-out mouse report into text input", async () => {
+      processInput("\x1b[<35");
+      await wait(15);
+
+      processInput(";20;5m");
+      assert.deepStrictEqual(emittedSequences, []);
+
+      processInput("a");
+      assert.deepStrictEqual(emittedSequences, ["a"]);
     });
   });
 
@@ -381,7 +392,7 @@ void describe("StdinBuffer", () => {
     void it("should flush incomplete sequences", () => {
       processInput("\x1b[<35");
       const flushed = buffer.flush();
-      assert.deepStrictEqual(flushed, ["\x1b[<35"]);
+      assert.deepStrictEqual(flushed, []);
       assert.strictEqual(buffer.getBuffer(), "");
     });
 
@@ -397,7 +408,7 @@ void describe("StdinBuffer", () => {
       // Wait for timeout to flush
       await wait(15);
 
-      assert.deepStrictEqual(emittedSequences, ["\x1b[<35"]);
+      assert.deepStrictEqual(emittedSequences, []);
     });
   });
 

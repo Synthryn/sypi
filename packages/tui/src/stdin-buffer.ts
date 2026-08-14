@@ -22,6 +22,7 @@ import { EventEmitter } from "node:events";
 const ESC = "\x1b";
 const BRACKETED_PASTE_START = "\x1b[200~";
 const BRACKETED_PASTE_END = "\x1b[201~";
+const SGR_POINTER_PREFIX = "\x1b[<";
 
 // ESC-led pattern built from the ESC code point so no control char appears
 // literally in a regex (no-control-regex).
@@ -263,6 +264,28 @@ function extractCompleteSequences(buffer: string): { sequences: string[]; remain
   return { sequences, remainder: "" };
 }
 
+function consumeTimedOutSgrPointerTail(
+  data: string,
+  active: boolean,
+): {
+  readonly data: string;
+  readonly active: boolean;
+} {
+  if (!active) return { data, active: false };
+  if (data.startsWith(ESC)) return { data, active: false };
+
+  for (let index = 0; index < data.length; index += 1) {
+    const character = data[index];
+    if (character === "M" || character === "m") {
+      return { data: data.slice(index + 1), active: false };
+    }
+    if (character === ";" || (character >= "0" && character <= "9")) continue;
+    return { data, active: false };
+  }
+
+  return { data: "", active: true };
+}
+
 export type StdinBufferOptions = {
   /**
    * Maximum time to wait for sequence completion (default: 10ms)
@@ -289,6 +312,7 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
   private pasteLength = 0;
   private pasteTail = "";
   private pendingKittyPrintableCodepoint: number | undefined;
+  private timedOutSgrPointerTail = false;
 
   constructor(options: StdinBufferOptions = {}) {
     super();
@@ -351,6 +375,12 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
     } else {
       str = data;
     }
+
+    const hadInput = str.length > 0;
+    const pointerTail = consumeTimedOutSgrPointerTail(str, this.timedOutSgrPointerTail);
+    str = pointerTail.data;
+    this.timedOutSgrPointerTail = pointerTail.active;
+    if (hadInput && str.length === 0 && this.buffer.length === 0) return;
 
     // Two separately delivered Escape presses are two gestures even when the
     // second arrives before the ambiguity timeout. A single ESC ESC chunk stays
@@ -471,10 +501,14 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
       return [];
     }
 
-    const sequences = [this.buffer];
+    const buffered = this.buffer;
     this.buffer = "";
     this.pendingKittyPrintableCodepoint = undefined;
-    return sequences;
+    if (buffered.startsWith(SGR_POINTER_PREFIX)) {
+      this.timedOutSgrPointerTail = true;
+      return [];
+    }
+    return [buffered];
   }
 
   clear(): void {
@@ -486,6 +520,7 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
     this.pasteMode = false;
     this.resetPasteBuffer();
     this.pendingKittyPrintableCodepoint = undefined;
+    this.timedOutSgrPointerTail = false;
   }
 
   getBuffer(): string {

@@ -240,11 +240,13 @@ export class ViewportLayout implements Component {
         };
         context.publish({
           id: "app-viewport-scrollbar",
+          captureKey: "app-viewport-scrollbar",
           column: width - 1,
           row: visibleLeading.length,
           width: 1,
           height: visibleElastic.length,
           wheelOnly: true,
+          clickOnly: true,
           supportsDrag: true,
           handlePointer: (intent) => {
             if (intent.kind === "scroll") {

@@ -150,6 +150,31 @@ export class FocusScope implements Component {
     return lines;
   }
 
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    const available = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
+    const budget = Number.isFinite(rows) ? Math.max(0, Math.floor(rows)) : 0;
+    const lines: string[] = [];
+    this.children.forEach((child, index) => {
+      if (lines.length >= budget) return;
+      const active = index === this.active;
+      const state: FocusScopeRenderState = {
+        index,
+        active,
+        focused: active && this.hasFocus,
+      };
+      const offsetContext = context?.offset(lines.length);
+      const childContext =
+        offsetContext === undefined ? undefined : this.focusContext(index, offsetContext);
+      const hook = active ? this.options.renderActive : this.options.renderInactive;
+      const childLines =
+        hook?.(child, state, available, childContext) ??
+        child.renderViewport?.(available, budget - lines.length, childContext) ??
+        child.render(available, childContext);
+      lines.push(...childLines.slice(0, Math.max(0, budget - lines.length)));
+    });
+    return lines;
+  }
+
   handleInput(data: string): void {
     this.handleKey(data);
   }

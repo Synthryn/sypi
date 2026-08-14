@@ -1,4 +1,12 @@
-import { tuiComponent, type ManagedComponent } from "./component.ts";
+import type {
+  CancelClaim,
+  PointerIntent,
+  PointerPolicy as TuiPointerPolicy,
+  RenderContext,
+  TuiPointerInputEvent,
+  TuiInputLayer,
+} from "@synthryn/sypi-tui";
+import { tuiComponent as createTuiComponent, type ManagedComponent } from "./component.ts";
 import { type PointerCapture, type PointerHit, type SgrMouseEvent } from "./list-surface-event.ts";
 import type { ListSurface } from "./list-surface.ts";
 
@@ -52,6 +60,9 @@ export type ListSurfaceInputRegistrar = (
 export type ListSurfaceComponent = ManagedComponent & {
   readonly surface: ListSurface;
   readonly renderedLayout: () => ListSurfaceRenderLayout | undefined;
+  readonly inputLayer: TuiInputLayer;
+  readonly pointerPolicy: TuiPointerPolicy;
+  readonly cancelClaim?: CancelClaim;
 };
 
 /** A mounted input bridge. `handle` returns whether it consumed the bytes. */
@@ -200,20 +211,141 @@ export function surfaceComponent(
   onDispose?: () => void,
 ): ListSurfaceComponent {
   let renderedLayout: ListSurfaceRenderLayout | undefined;
-  const component = tuiComponent({
-    render: (width): string[] => {
+  const component = createTuiComponent({
+    render: (width, context?: RenderContext): string[] => {
       const lines = surface.render(width);
       renderedLayout = { width, rows: lines.length };
+      publishSurfaceRegions(surface, width, lines.length, context);
       return lines;
     },
     stateKey: () => surface.stateHash(),
     ...(onDispose === undefined ? {} : { dispose: onDispose }),
   }) as ListSurfaceComponent;
+  const pointerPolicy: TuiPointerPolicy =
+    surface.layer.pointer === "full"
+      ? "full"
+      : surface.layer.pointer === "click"
+        ? "click-only"
+        : "none";
+  const inputLayer: TuiInputLayer = {
+    pointerPolicy,
+    handleInput: (event): void => {
+      if (event.type === "key") applySurfaceKey(surface, event.data);
+      else applySurfaceInputPointer(surface, event);
+    },
+  };
+  Object.defineProperties(component, {
+    inputLayer: { configurable: true, enumerable: true, value: inputLayer },
+    pointerPolicy: { configurable: true, enumerable: true, value: pointerPolicy },
+  });
+  component.handleInput = (data: string): void => applySurfaceKey(surface, data);
+  if (surface.canCancel) {
+    Object.defineProperty(component, "cancelClaim", {
+      configurable: true,
+      enumerable: true,
+      value: {
+        rung: "focused-layer",
+        isActive: (): boolean => surface.canCancel,
+        settle: (): void => {
+          surface.cancel();
+        },
+      },
+    });
+  }
   Object.defineProperty(component, "surface", { value: surface });
   Object.defineProperty(component, "renderedLayout", {
     value: (): ListSurfaceRenderLayout | undefined => renderedLayout,
   });
   return component;
+}
+
+function applySurfaceKey(surface: ListSurface, data: string): void {
+  const intent = surface.table.key(data);
+  if (intent.kind !== "text") surface.apply(intent);
+}
+
+function applySurfaceInputPointer(surface: ListSurface, event: TuiPointerInputEvent): void {
+  if (event.action === "wheel") {
+    applySurfacePointer(surface, event.row, {
+      kind: "scroll",
+      column: event.column,
+      row: event.row,
+      delta: event.delta,
+    });
+    return;
+  }
+  if (event.action === "move") {
+    applySurfacePointer(surface, event.row, {
+      kind: "hover",
+      column: event.column,
+      row: event.row,
+    });
+    return;
+  }
+  if (event.action === "press" && event.button === 0) {
+    applySurfacePointer(surface, event.row, {
+      kind: "activate",
+      column: event.column,
+      row: event.row,
+    });
+  } else if (event.action === "press" && event.button === 2) {
+    applySurfacePointer(surface, event.row, {
+      kind: "dismiss",
+      column: event.column,
+      row: event.row,
+    });
+  }
+}
+
+function applySurfacePointer(
+  surface: ListSurface,
+  row: number,
+  intent: Extract<PointerIntent, { readonly kind: "activate" | "hover" | "scroll" | "dismiss" }>,
+): void {
+  if (intent.copyMode) return;
+  if (intent.kind === "dismiss") {
+    surface.cancel();
+    return;
+  }
+  const hit = surface.hitTest(row);
+  const event =
+    intent.kind === "hover"
+      ? { release: false, wheel: null, motion: true, leftClick: false }
+      : intent.kind === "scroll"
+        ? { release: false, wheel: intent.delta, motion: false, leftClick: false }
+        : { release: false, wheel: null, motion: false, leftClick: true };
+  const decoded = surface.table.pointer(event, hit);
+  if (decoded !== undefined) surface.apply(decoded);
+}
+
+function publishSurfaceRegions(
+  surface: ListSurface,
+  width: number,
+  lineCount: number,
+  context: RenderContext | undefined,
+): void {
+  if (context === undefined) return;
+  for (let row = 0; row < lineCount; row += 1) {
+    if (surface.hitTest(row).zone === "outside") continue;
+    context.publish({
+      id: `${surface.layer.id}-row-${row}`,
+      captureKey: `${surface.layer.id}-row-${row}`,
+      column: 0,
+      row,
+      width: Math.max(1, width),
+      height: 1,
+      handlePointer: (intent): void => {
+        if (
+          intent.kind === "activate" ||
+          intent.kind === "dismiss" ||
+          intent.kind === "hover" ||
+          intent.kind === "scroll"
+        ) {
+          applySurfacePointer(surface, row, intent);
+        }
+      },
+    });
+  }
 }
 
 function readNumber(value: number | (() => number) | undefined, fallback: number): number {

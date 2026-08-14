@@ -235,6 +235,9 @@ describe("ListDetail", () => {
     inspector.handleInput("\t");
     inspector.handleInput("\x1b[F");
     const detailScroll = inspector.detailScrollOffset;
+    const staleRegions: RenderedRegion[] = [];
+    inspector.renderViewport(100, 4, renderContext(staleRegions));
+    const staleBeta = staleRegions.find((region) => region.id === "catalog-item-1");
     const updatedBeta = { value: "beta", label: "Beta updated", description: "current" };
 
     inspector.setItems([
@@ -242,6 +245,10 @@ describe("ListDetail", () => {
       updatedBeta,
       { value: "alpha", label: "Alpha" },
     ]);
+
+    staleBeta?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(onSelect).not.toHaveBeenCalled();
+    inspector.setActivePane("detail");
 
     expect(inspector.getSelection()).toEqual({ value: "beta", item: updatedBeta, index: 1 });
     expect(inspector.activePane).toBe("detail");
