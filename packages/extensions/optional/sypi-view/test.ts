@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -148,7 +148,9 @@ describe("sypi-view package", () => {
       },
     } as unknown as ExtensionContext;
     await command?.handler("", ctx);
-    expect(harness.entries).toEqual([{ markdown: "# title", source: join(cwd, "README.md") }]);
+    expect(harness.entries).toEqual([
+      { markdown: "# title", source: realpathSync(join(cwd, "README.md")) },
+    ]);
   });
 
   it("routes markdown files through the shared searchable picker", async () => {
@@ -201,6 +203,8 @@ describe("sypi-view package", () => {
       },
     } as unknown as ExtensionContext;
     await command?.handler("", ctx);
-    expect(harness.entries).toEqual([{ markdown: "# title", source: join(cwd, "README.md") }]);
+    expect(harness.entries).toEqual([
+      { markdown: "# title", source: realpathSync(join(cwd, "README.md")) },
+    ]);
   });
 });

@@ -447,9 +447,7 @@ function resolveExtensionEntries(dir: string): string[] | null {
           entries.push(resolvedExtPath);
         }
       }
-      if (entries.length > 0) {
-        return entries;
-      }
+      return entries;
     }
   }
 

@@ -346,6 +346,12 @@ describe("packed and compiled CLI modes", { timeout: 180_000 }, () => {
             join(env.agentDir, "profiles", "project.json"),
             `${JSON.stringify({ name: "project", model: "mock/mock-model", hooks }, null, 2)}\n`,
           );
+          const projectProfileDir = join(env.agentDir, "profiles", "project");
+          mkdirSync(projectProfileDir, { recursive: true });
+          writeFileSync(
+            join(projectProfileDir, "models.json"),
+            `${JSON.stringify(mockModels(mock.url), null, 2)}\n`,
+          );
           writeFileSync(join(projectConfigDir, projectProfileFile), "project\n");
         } else {
           writeFileSync(
