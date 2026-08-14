@@ -17,6 +17,7 @@ import {
   type ExtensionRequirement,
   type IndexEntry,
   isRemoteSource,
+  searchIndex,
 } from "./catalog.ts";
 
 const { FRAME_GLYPHS, keyValue, span, spinnerFrame } = ExtensionApi;
@@ -113,6 +114,15 @@ export interface PickerInstallResult {
   readonly ok: boolean;
 }
 
+export interface PickerCatalogSnapshot {
+  readonly rows: readonly PickerRow[];
+  readonly tokenFacts: ReadonlyMap<string, TokenFact>;
+  readonly catalogNote: string;
+  readonly debugInstallAll: boolean;
+}
+
+export type LoadPickerCatalog = (signal: AbortSignal) => Promise<PickerCatalogSnapshot>;
+
 /** Install runs with staged progress reported through this seam. */
 export type PerformInstall = (
   row: PickerRow,
@@ -126,6 +136,7 @@ export interface ExtensionPickerOptions {
   readonly rows: readonly PickerRow[];
   readonly tokenFacts: ReadonlyMap<string, TokenFact>;
   readonly fg: Fg;
+  readonly bold?: (text: string) => string;
   readonly requestRender: () => void;
   readonly done: (result: PickerResult | undefined) => void;
   readonly performInstall: PerformInstall;
@@ -134,6 +145,8 @@ export interface ExtensionPickerOptions {
   readonly catalogNote?: string;
   /** Show the local-checkout-only bulk install affordance for development. */
   readonly debugInstallAll?: boolean;
+  /** Re-read extension discovery inputs for the shared refresh action. */
+  readonly loadCatalog?: LoadPickerCatalog;
   /** Injectable clock so tests render a stable spinner frame. */
   readonly now?: () => number;
 }
@@ -186,6 +199,30 @@ export function comparePickerRows(a: PickerRow, b: PickerRow): number {
   return 0;
 }
 
+export function pickerItems(
+  rows: readonly PickerRow[],
+  selectedNames: ReadonlySet<string>,
+): readonly ExtensionApi.PickerItem<string>[] {
+  return rows.map((row) => ({
+    value: row.entry.name,
+    label: `${row.entry.name}${selectedNames.has(row.entry.name) ? " *" : ""} [${
+      isPresentRow(row) ? "installed" : "available"
+    }] · ${presentGroup(row)}`,
+  }));
+}
+
+export function pickerItemMatchesQuery(
+  rows: readonly PickerRow[],
+  item: ExtensionApi.PickerItem<string>,
+  query: string,
+): boolean {
+  const row = rows.find((candidate) => candidate.entry.name === item.value);
+  if (row === undefined) return false;
+  return searchIndex({ version: 2, extensions: [row.entry] }, query).some(
+    (entry) => entry.name === row.entry.name,
+  );
+}
+
 /** Fullscreen board row fallback. */
 export function pickerViewportRows(): number {
   const rows = process.stdout.rows;
@@ -212,8 +249,6 @@ export function pickerHeader(
     "",
   ];
 }
-
-export { renderSplitPickerBody } from "./picker-layout.ts";
 
 /** What enter does on a row. Core code is already here: there is nothing to fetch. */
 export type RowAction = "install" | "remove" | "none";
@@ -317,13 +352,6 @@ export function installConfirmLines(
   );
   lines.push(confirmLine("cancel", 3));
   return lines;
-}
-
-/** A printable character appends to the search; control sequences pass on. */
-export function isSearchCharacter(key: string): boolean {
-  if (key.length !== 1) return false;
-  const code = key.charCodeAt(0);
-  return code > 31 && code !== 127;
 }
 
 /** Measured model-context cost of one installed source. A source with no attributable tools measures zero — an absent fact, not a zero one, is the unmeasurable case. */

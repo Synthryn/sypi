@@ -1,117 +1,330 @@
-/** sypi-ext/picker-layout — the picker's surface layout assembly. */
 import {
-  truncateToWidth,
-  type RenderContext,
-  visibleWidth,
-  wrapTextWithAnsi,
+  AsyncSearchablePicker,
+  BoardShell,
+  ListDetail,
+  TextPrompt,
+  createPickerTheme,
+  splitPane,
+  type BoundTheme,
+  type ListDetailRenderContext,
+  type PickerItem,
+  type PickerSelection,
+  type SearchablePickerOptions,
+  type SplitPaneComponent,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import type {
+  CancelClaim,
+  Component,
+  PointerPolicy,
+  RenderContext,
+  TuiInputLayer,
 } from "@synthryn/sypi-tui";
 
-import type { Fg } from "./picker-support.ts";
-
-export function renderSplitPickerBody(
-  width: number,
-  viewport: number,
-  headerRows: number,
-  footerRows: number,
-  fg: Fg,
-  context: RenderContext | undefined,
-  renderList: (width: number, budget: number, context?: RenderContext) => readonly string[],
-  renderPane: (width: number, budget: number) => readonly string[],
-  publishPane?: (context: RenderContext, width: number, lines: readonly string[]) => void,
-): string[] | undefined {
-  // Keep both panes readable at the minimum supported terminal width; the
-  // stacked layout gives the inspector more room until the split has a real
-  // list and detail column.
-  if (width < 88) return undefined;
-  const leftWidth = Math.max(28, Math.min(40, Math.floor(width * 0.35)));
-  const rightWidth = Math.max(1, width - leftWidth - 3);
-  const bodyBudget = Math.max(2, viewport - headerRows - footerRows - 1);
-  const left = renderList(leftWidth, bodyBudget, context?.offset(headerRows));
-  const rightWrapped = renderPane(rightWidth, bodyBudget).flatMap((line) =>
-    wrapTextWithAnsi(line, rightWidth),
-  );
-  const right = fitPane(rightWrapped, bodyBudget, fg);
-  const paneContext = context?.offset(headerRows, leftWidth + 3);
-  if (paneContext !== undefined && right.length > 0) {
-    publishPane?.(paneContext, rightWidth, right);
-  }
-  return Array.from({ length: Math.max(left.length, right.length, 1) }, (_, index) => {
-    const leftLine = left[index] ?? "";
-    const rightLine = right[index] ?? "";
-    return `${truncateToWidth(leftLine, leftWidth, "")}${" ".repeat(
-      Math.max(0, leftWidth - visibleWidth(leftLine)),
-    )} ${fg("dim", "│")} ${truncateToWidth(rightLine, rightWidth, "")}`;
-  });
+export interface PickerSurfaceTheme extends BoundTheme {
+  readonly bold: (text: string) => string;
 }
 
-/** Keep the pane headline and its final action visible when a state pane overflows. */
-function fitPane(lines: readonly string[], budget: number, fg: Fg): string[] {
-  if (lines.length <= budget) return [...lines];
-  return [...lines.slice(0, Math.max(0, budget - 3)), fg("dim", "  …"), ...lines.slice(-2)].slice(
-    0,
-    budget,
-  );
-}
-
-interface PickerSurfaceOptions {
-  readonly width: number;
-  readonly viewport: number;
-  readonly headerRows: number;
-  readonly splitHeaderRows: number;
-  readonly header: readonly string[];
-  readonly footer: readonly string[];
-  readonly divider: string;
-  readonly fg: Fg;
-  readonly context: RenderContext | undefined;
-  readonly browse: boolean;
-  readonly renderList: (
-    width: number,
-    budget: number,
-    context?: RenderContext,
+export interface PickerSurfaceOptions<Value> {
+  readonly items: readonly PickerItem<Value>[];
+  readonly loadItems: (signal: AbortSignal) => Promise<readonly PickerItem<Value>[]>;
+  readonly matchesQuery: NonNullable<SearchablePickerOptions<Value>["matchesQuery"]>;
+  readonly theme: PickerSurfaceTheme;
+  readonly requestRender: () => void;
+  readonly onSelect: (selection: PickerSelection<Value>) => void;
+  readonly onSelectionChange: (selection: PickerSelection<Value> | undefined) => void;
+  readonly onCancel: () => void;
+  readonly renderDetail: (
+    selection: PickerSelection<Value>,
+    context: ListDetailRenderContext,
   ) => readonly string[];
-  readonly renderPane: (width: number, budget: number) => readonly string[];
-  readonly publishPane?: (context: RenderContext, width: number, lines: readonly string[]) => void;
+  readonly header: (width: number) => readonly string[];
+  readonly footer: (width: number, context?: RenderContext) => readonly string[];
+  readonly promptVisible: () => boolean;
+  readonly promptPlaceholder?: string;
+  readonly emptyState: string;
+  readonly noMatches: string;
+  readonly detailEmptyState: string;
+  readonly detailOverflowHint?: string;
+  readonly viewportRows: () => number;
 }
 
-export function renderPickerSurface(options: PickerSurfaceOptions): string[] {
-  const {
-    width,
-    viewport,
-    headerRows,
-    splitHeaderRows,
-    header,
-    footer,
-    divider,
-    fg,
-    context,
-    browse,
-    renderList,
-    renderPane,
-    publishPane,
-  } = options;
-  const splitBody = renderSplitPickerBody(
-    width,
-    viewport,
-    splitHeaderRows,
-    footer.length,
-    fg,
-    context,
-    (listWidth, budget, listContext) =>
-      renderList(listWidth, budget, browse ? listContext : undefined),
-    renderPane,
-    publishPane,
-  );
-  if (splitBody !== undefined) return [...header, ...splitBody, "", ...footer];
+/** Render only the result rows because TextPrompt owns the visible query input. */
+class SearchResults<Value> implements Component {
+  private readonly picker: AsyncSearchablePicker<Value>;
 
-  const chrome = headerRows + 3 + footer.length; // header, divider, its blank, footer's blank
-  const paneBudget = Math.max(0, viewport - chrome - 2);
-  const pane = renderPane(width, paneBudget);
-  const paneShown = fitPane(pane, paneBudget, fg);
-  const listBudget = Math.max(2, viewport - chrome - paneShown.length);
-  const list = renderList(width, listBudget, browse ? context?.offset(headerRows) : undefined);
-  const paneContext = context?.offset(headerRows + list.length + 2);
-  if (paneContext !== undefined && paneShown.length > 0) {
-    publishPane?.(paneContext, width, paneShown);
+  constructor(picker: AsyncSearchablePicker<Value>) {
+    this.picker = picker;
   }
-  return [...header, ...list, fg("dim", divider.repeat(width)), "", ...paneShown, "", ...footer];
+
+  get inputLayer(): TuiInputLayer {
+    return this.picker.inputLayer;
+  }
+
+  get cancelClaim(): CancelClaim {
+    return this.picker.cancelClaim;
+  }
+
+  get pointerPolicy(): PointerPolicy {
+    return this.picker.pointerPolicy;
+  }
+
+  render(width: number, context?: RenderContext): string[] {
+    const inputRows = this.hasEmbeddedPrompt() ? 1 : 0;
+    return this.withQueryEmptyState(
+      this.picker.render(width, context?.offset(-inputRows)).slice(inputRows),
+    );
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    const inputRows = this.hasEmbeddedPrompt() ? 1 : 0;
+    return this.withQueryEmptyState(
+      this.picker
+        .renderViewport(width, Math.max(1, rows + inputRows), context?.offset(-inputRows))
+        .slice(inputRows, inputRows + Math.max(0, rows)),
+    );
+  }
+
+  invalidate(): void {
+    this.picker.invalidate();
+  }
+
+  private hasEmbeddedPrompt(): boolean {
+    const status = this.picker.currentState.status;
+    return status === "empty" || status === "results";
+  }
+
+  private withQueryEmptyState(lines: readonly string[]): string[] {
+    const query = this.picker.getQuery().trim();
+    if (query === "") return [...lines];
+    return lines.map((line) => line.replace("no extensions match", `no extensions match ${query}`));
+  }
+}
+
+/** Shared catalog search, responsive inspector, and board chrome. */
+export class PickerSurface<Value> implements Component {
+  readonly inputLayer: TuiInputLayer;
+  readonly cancelClaim: CancelClaim;
+
+  private readonly options: PickerSurfaceOptions<Value>;
+  private readonly prompt: TextPrompt;
+  private readonly picker: AsyncSearchablePicker<Value>;
+  private readonly detail: ListDetail<Value>;
+  private readonly panes: SplitPaneComponent;
+  private readonly shell: BoardShell;
+  private detailItem: PickerItem<Value> | undefined;
+  private notifiedSelection: { readonly value: Value } | undefined;
+  private selectionInitialized = false;
+  private disposed = false;
+
+  constructor(options: PickerSurfaceOptions<Value>) {
+    this.options = options;
+    const pickerTheme = createPickerTheme(options.theme);
+    this.picker = new AsyncSearchablePicker<Value>({
+      items: options.items,
+      loadItems: ({ signal }) => options.loadItems(signal),
+      autoLoad: false,
+      requestRender: options.requestRender,
+      matchesQuery: options.matchesQuery,
+      emptyState: options.emptyState,
+      noMatches: options.noMatches,
+      theme: pickerTheme,
+      legend: false,
+      maxVisibleRows: 200,
+      layout: { regionIdPrefix: "select-item", minPrimaryColumnWidth: 18 },
+      onSelect: options.onSelect,
+      onCancel: options.onCancel,
+      onSelectionChange: (selection): void => {
+        this.publishSelection(selection);
+      },
+    });
+    this.prompt = new TextPrompt({
+      theme: options.theme,
+      placeholder: options.promptPlaceholder ?? "search extensions",
+      submitLabel: "open",
+      cancelLabel: "close",
+      regionIdPrefix: "extension-picker-search",
+      requestRender: options.requestRender,
+      onChange: (query): void => {
+        this.picker.setQuery(query);
+        this.publishSelection(this.picker.getSelection());
+      },
+      onSubmit: (): void => this.picker.handleInput("\r"),
+      onCancel: options.onCancel,
+    });
+    this.detail = new ListDetail<Value>({
+      items: this.detailItems(this.picker.getSelection()),
+      renderDetail: options.renderDetail,
+      onCancel: options.onCancel,
+      listLegend: false,
+      listTheme: pickerTheme,
+      listLayout: { regionIdPrefix: "extension-picker-detail-item" },
+      detailEmptyState: options.detailEmptyState,
+      detailScrollbar: "auto",
+      ...(options.detailOverflowHint === undefined
+        ? {}
+        : { detailOverflowHint: options.detailOverflowHint }),
+      maxVisibleRows: 200,
+      breakpoint: Number.MAX_SAFE_INTEGER,
+      narrowMode: "active",
+      activePane: "detail",
+      id: "extension-picker-detail",
+    });
+    const initialSelection = this.picker.getSelection();
+    this.detailItem = initialSelection?.item;
+    this.notifiedSelection =
+      initialSelection === undefined ? undefined : { value: initialSelection.value };
+    this.selectionInitialized = true;
+    const searchResults = new SearchResults(this.picker);
+    this.panes = splitPane(
+      [
+        {
+          component: searchResults,
+          ownership: "borrowed",
+          size: { kind: "fixed", columns: 45 },
+        },
+        {
+          component: this.detail,
+          ownership: "borrowed",
+          size: { kind: "fraction", fraction: 1, minimum: 30 },
+        },
+      ],
+      { breakpoint: 65, gap: 3, narrowMode: "active" },
+    );
+    this.shell = new BoardShell({
+      header: (width, context) => this.renderHeader(width, context),
+      body: this.panes,
+      footer: (width, context) => [...options.footer(width, context)],
+      placement: "anchored",
+      minimumBodyRows: 2,
+      childOwnership: "borrowed",
+    });
+    this.inputLayer = {
+      get pointerPolicy(): PointerPolicy {
+        return "full";
+      },
+      directPointer: true,
+      handleInput: (event): void => this.panes.inputLayer.handleInput(event),
+    };
+    this.cancelClaim = this.panes.cancelClaim;
+  }
+
+  get pointerPolicy(): PointerPolicy {
+    return this.inputLayer.pointerPolicy;
+  }
+
+  get query(): string {
+    return this.prompt.getValue();
+  }
+
+  get activePaneIndex(): number {
+    return this.panes.activePaneIndex;
+  }
+
+  getSelection(): PickerSelection<Value> | undefined {
+    return this.picker.getSelection();
+  }
+
+  getItems(): readonly PickerItem<Value>[] {
+    return this.picker.getItems();
+  }
+
+  setItems(items: readonly PickerItem<Value>[]): void {
+    if (this.disposed) return;
+    this.picker.setItems(items);
+    this.publishSelection(this.picker.getSelection());
+  }
+
+  updateItems(update: (items: readonly PickerItem<Value>[]) => readonly PickerItem<Value>[]): void {
+    if (this.disposed) return;
+    this.picker.updateItems(update);
+    this.publishSelection(this.picker.getSelection());
+  }
+
+  setQuery(query: string): void {
+    if (this.disposed) return;
+    this.prompt.setValue(query);
+  }
+
+  setActivePane(index: number): boolean {
+    return this.panes.setActivePane(index);
+  }
+
+  focusNext(): number {
+    return this.panes.focusNext();
+  }
+
+  focusPrevious(): number {
+    return this.panes.focusPrevious();
+  }
+
+  handleSearchInput(data: string): void {
+    if (!this.disposed) this.prompt.handleInput(data);
+  }
+
+  handlePaneInput(data: string): void {
+    if (!this.disposed) this.panes.inputLayer.handleInput({ type: "key", data });
+  }
+
+  async refresh(): Promise<void> {
+    if (this.disposed) return;
+    await this.picker.refresh();
+    this.publishSelection(this.picker.getSelection());
+  }
+
+  render(width: number, context?: RenderContext): string[] {
+    this.publishSelection(this.picker.getSelection());
+    return this.shell.renderViewport(width, this.options.viewportRows(), context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    this.publishSelection(this.picker.getSelection());
+    return this.shell.renderViewport(width, rows, context);
+  }
+
+  invalidate(): void {
+    this.prompt.invalidate();
+    this.detail.invalidate();
+    this.shell.invalidate();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.prompt.dispose();
+    this.picker.dispose();
+    this.detail.dispose();
+    this.panes.dispose();
+    this.shell.dispose();
+  }
+
+  private renderHeader(width: number, context?: RenderContext): string[] {
+    const header = [...this.options.header(width)];
+    if (!this.options.promptVisible()) return header;
+    return [...header, ...this.prompt.renderViewport(width, 1, context?.offset(header.length))];
+  }
+
+  private syncDetail(selection: PickerSelection<Value> | undefined): void {
+    if (selection?.item === this.detailItem) return;
+    this.detailItem = selection?.item;
+    this.detail.setItems(this.detailItems(selection));
+    this.detail.invalidate();
+  }
+
+  private publishSelection(selection: PickerSelection<Value> | undefined): void {
+    this.syncDetail(selection);
+    const unchanged =
+      this.selectionInitialized &&
+      (selection === undefined
+        ? this.notifiedSelection === undefined
+        : this.notifiedSelection !== undefined &&
+          Object.is(selection.value, this.notifiedSelection.value));
+    if (unchanged) return;
+    this.selectionInitialized = true;
+    this.notifiedSelection = selection === undefined ? undefined : { value: selection.value };
+    this.options.onSelectionChange(selection);
+  }
+
+  private detailItems(selection: PickerSelection<Value> | undefined): readonly PickerItem<Value>[] {
+    return selection === undefined ? [] : [selection.item];
+  }
 }

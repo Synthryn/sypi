@@ -62,6 +62,7 @@ interface PickerSetup {
 
 interface ExtensionPickerRenderHost {
   readonly foreground: Fg;
+  readonly bold?: (text: string) => string;
   requestRender(): void;
 }
 
@@ -156,6 +157,7 @@ function preparePicker(
 function createExtensionPickerSurface(
   ctx: ExtensionCommandContext,
   setup: PickerSetup,
+  reloadSetup: () => PickerSetup | undefined,
   actions: ExtensionSettingsActions,
   host: ExtensionPickerSurfaceHost,
 ): ExtensionPicker {
@@ -163,12 +165,19 @@ function createExtensionPickerSurface(
     rows: setup.rows,
     tokenFacts: setup.tokenFacts,
     fg: host.foreground,
+    ...(host.bold === undefined ? {} : { bold: host.bold }),
     requestRender: () => host.requestRender(),
     done: (result) => host.complete(result),
     performInstall: (row, onStage) => actions.install(ctx, row, onStage),
     performRemove: (row) => actions.remove(ctx, row),
     catalogNote: setup.catalogNote,
     debugInstallAll: setup.debugInstallAll,
+    loadCatalog: async (signal) => {
+      if (signal.aborted) return setup;
+      const refreshed = reloadSetup();
+      if (refreshed === undefined) throw new Error(UNREADABLE_LIST);
+      return refreshed;
+    },
   });
 }
 
@@ -198,11 +207,18 @@ async function runBoard(
     ? ctx.ui
         .runBoard<PickerResult | undefined>({
           factory: (tui, theme, _keybindings, done) =>
-            createExtensionPickerSurface(ctx, setup, actions, {
-              foreground: (color, text) => theme.fg(color, text),
-              requestRender: (): void => tui.requestRender(),
-              complete: done,
-            }),
+            createExtensionPickerSurface(
+              ctx,
+              setup,
+              () => preparePicker(ctx, getAllTools),
+              actions,
+              {
+                foreground: (color, text) => theme.fg(color, text),
+                bold: (text) => theme.bold(text),
+                requestRender: (): void => tui.requestRender(),
+                complete: done,
+              },
+            ),
           frame: {
             title: "extensions",
             size: "fullscreen",
@@ -215,8 +231,9 @@ async function runBoard(
         .then((run) => run.value)
     : ctx.ui.custom<PickerResult | undefined>(
         (tui, theme, _keybindings, done) =>
-          createExtensionPickerSurface(ctx, setup, actions, {
+          createExtensionPickerSurface(ctx, setup, () => preparePicker(ctx, getAllTools), actions, {
             foreground: (color, text) => theme.fg(color, text),
+            bold: (text) => theme.bold(text),
             requestRender: (): void => tui.requestRender(),
             complete: done,
           }),
@@ -251,19 +268,25 @@ export function registerExtensionSettings(
       else if (prepared.rows.length === 0) {
         notify("ext lists no installable optional extensions", "info");
       }
-      return createExtensionPickerSurface(ctx, setup, actions, {
-        foreground: host.foreground,
-        requestRender: (): void => host.requestRender(),
-        complete: (chosen) => {
-          host.close();
-          if (chosen === undefined) return;
-          notify(chosen.message, chosen.ok ? "info" : "warning");
-          if (!pickerSucceeded(chosen)) return;
-          void actions.reload(ctx).catch((error: unknown) => {
-            notify(error instanceof Error ? error.message : String(error), "warning");
-          });
+      return createExtensionPickerSurface(
+        ctx,
+        setup,
+        () => preparePicker(ctx, getAllTools),
+        actions,
+        {
+          foreground: host.foreground,
+          requestRender: (): void => host.requestRender(),
+          complete: (chosen) => {
+            host.close();
+            if (chosen === undefined) return;
+            notify(chosen.message, chosen.ok ? "info" : "warning");
+            if (!pickerSucceeded(chosen)) return;
+            void actions.reload(ctx).catch((error: unknown) => {
+              notify(error instanceof Error ? error.message : String(error), "warning");
+            });
+          },
         },
-      });
+      );
     },
     open: async (ctx) => {
       const notify: Notify = (message, level) => ctx.ui.notify(message, level);

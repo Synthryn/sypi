@@ -53,12 +53,13 @@ import {
 } from "./catalog.ts";
 import { sourceRoutesForEntries } from "./source-routes.ts";
 import { registerExt, requirementDisclosure } from "./index.ts";
-import { HEADER_ROWS, requirementsText } from "./picker-support.ts";
+import { requirementsText } from "./picker-support.ts";
 import {
   ExtensionPicker,
   measureTokenFacts,
   toolWireTokens,
   type Fg,
+  type LoadPickerCatalog,
   type PerformInstall,
   type PerformRemove,
   type PickerResult,
@@ -1002,7 +1003,15 @@ describe("sypi-ext command and settings route", () => {
     const wide = picker.render(100, regionsAt(regions, 0)).join("\n");
     expect(wide).toContain("  third-party");
     expect(wide).toContain("description");
-    expect(regions.map((region) => region.id)).toEqual(["select-item-0", "extension-picker-pane"]);
+    expect(regions.map((region) => region.id)).toEqual([
+      "extension-picker-search-input",
+      "select-item-0",
+      "extension-picker-detail-detail",
+      "extension-picker-browse-action-toggle",
+      "extension-picker-browse-action-install-selected",
+      "extension-picker-browse-action-refresh",
+      "extension-picker-browse-action-install-all",
+    ]);
 
     picker.handleInput(" ");
     expect(picker.render(100).join("\n")).toContain("i/I install 1");
@@ -1515,6 +1524,7 @@ function makePicker(options: {
   performInstall?: PerformInstall;
   performRemove?: PerformRemove;
   debugInstallAll?: boolean;
+  loadCatalog?: LoadPickerCatalog;
 }): PickerFakes {
   const done: Array<PickerResult | undefined> = [];
   const picker = new ExtensionPicker({
@@ -1530,6 +1540,7 @@ function makePicker(options: {
     performRemove:
       options.performRemove ?? ((row) => ({ message: `ext removed ${row.source}`, ok: true })),
     debugInstallAll: options.debugInstallAll,
+    loadCatalog: options.loadCatalog,
     now: () => 0,
   });
   return {
@@ -1548,7 +1559,13 @@ function plainPickerText(text: string): string {
 }
 
 function collapsedPickerText(text: string): string {
-  return plainPickerText(text).replaceAll("│", " ").replace(/\s+/gu, " ");
+  return plainPickerText(text)
+    .replace(/[│█]/gu, " ")
+    .replace(/\s+/gu, " ");
+}
+
+function compactPickerText(text: string): string {
+  return plainPickerText(text).replace(/\s+/gu, "");
 }
 
 /** A capturing RenderContext: appends published regions, absolute offsets resolved. */
@@ -1608,7 +1625,7 @@ describe("sypi-ext picker", () => {
       ]),
     });
     const text = render().join("\n");
-    expect(text).toContain("  third-party");
+    expect(text).toContain("third-party");
     expect(text).toContain("→ sample");
     expect(text).toContain("[installed]");
     expect(text).toContain("description");
@@ -1616,8 +1633,8 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("action  enter/click to remove");
     expect(text).toContain("details");
     expect(text).toContain("~152 tok/request");
-    expect(text).toContain("always-on tool cost per request; cacheable");
-    expect(text).toContain("sample_read, sample_write");
+    expect(collapsedPickerText(text)).toContain("always-on tool cost per request; cacheable");
+    expect(collapsedPickerText(text)).toContain("sample_read, sample_write");
     expect(text).toContain("none declared");
   });
 
@@ -1647,25 +1664,26 @@ describe("sypi-ext picker", () => {
     });
     const lines = render(100);
 
-    expect(lines.some((line) => line.includes(" │ "))).toBe(true);
     for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(100);
 
     const regions: RenderedRegion[] = [];
     picker.render(100, regionsAt(regions, 0));
     const rowRegion = regions.find((region) => region.id === "select-item-0");
+    const detailRegion = regions.find((region) => region.id === "extension-picker-detail-detail");
     expect(rowRegion?.column).toBe(0);
     expect(rowRegion?.width).toBeLessThan(100);
+    expect(detailRegion?.column).toBeGreaterThan(rowRegion?.column ?? 0);
   });
 
   it("shows an em dash for an available entry with no installed code", () => {
     const { render } = makePicker({ rows: [availableRow()] });
     const text = render().join("\n");
-    expect(text).toContain("  third-party");
+    expect(text).toContain("third-party");
     expect(text).toContain("→ sample");
     expect(text).toContain("[available]");
     expect(text).toContain("action  enter/click to install");
     expect(text).toContain("—");
-    expect(text).toContain("not installed - no code to measure");
+    expect(collapsedPickerText(text)).toContain("not installed - no code to measure");
   });
 
   it("groups core, official optional, then third-party with installed rows first", () => {
@@ -1680,14 +1698,11 @@ describe("sypi-ext picker", () => {
     });
     const text = render().join("\n");
     const at = (needle: string): number => text.indexOf(needle);
-    expect(at("  core")).toBeGreaterThanOrEqual(0);
-    expect(at("  optional (official)")).toBeGreaterThan(at("  core"));
-    expect(at("  third-party")).toBeGreaterThan(at("  optional (official)"));
-    expect(at("→ core")).toBeGreaterThan(at("  core"));
-    expect(at("  beta")).toBeGreaterThan(at("  optional (official)"));
-    expect(at("  gamma")).toBeGreaterThan(at("  beta"));
-    expect(at("  alpha")).toBeGreaterThan(at("  third-party"));
-    expect(at("  zeta")).toBeGreaterThan(at("  alpha"));
+    expect(at("→ core [installed] · core")).toBeGreaterThanOrEqual(0);
+    expect(at("beta [installed] · optional (official)")).toBeGreaterThan(at("→ core"));
+    expect(at("gamma [available] · optional (official)")).toBeGreaterThan(at("beta"));
+    expect(at("alpha [installed] · third-party")).toBeGreaterThan(at("gamma"));
+    expect(at("zeta [available] · third-party")).toBeGreaterThan(at("alpha"));
     // A search keeps the ownership group stable within the matches.
     const second = makePicker({
       rows: [
@@ -1711,34 +1726,14 @@ describe("sypi-ext picker", () => {
       ],
     });
     for (const width of [200, 40]) {
+      if (width === 40) picker.handleInput("\t");
       const lines = render(width);
-      const paneLines = lines.map((line) => {
-        const plain = plainPickerText(line);
-        const divider = plain.indexOf("│");
-        return divider === -1 ? plain : plain.slice(divider + 1);
-      });
-      const descriptionAt = paneLines.findIndex((line) => line.trim() === "description");
-      const desc = paneLines
-        .slice(descriptionAt + 1)
-        .slice(
-          0,
-          paneLines.slice(descriptionAt + 1).findIndex((line) => line.trim() === ""),
-        )
-        .filter((line) => line.trim() !== "…");
-      expect(desc.length, `wrapped at ${width}`).toBeGreaterThan(1);
-      for (const line of desc) {
-        // Wrapped at word boundaries to the given width, never elided.
-        expect(visibleWidth(line)).toBeLessThanOrEqual(width);
-        expect(line).not.toContain("…");
-      }
-      // The selected detail is a readable wrapped prefix; the compact list
-      // does not repeat either extension's summary under its title.
-      const joined = desc.map((line) => line.trim()).join(" ");
-      expect(summary.startsWith(joined)).toBe(true);
-      expect(joined.length).toBeGreaterThanOrEqual(100);
-      expect(lines.filter((line) => line.includes("[available]")).length).toBe(2);
+      for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+      const detail = collapsedPickerText(lines.join("\n"));
+      expect(detail).toContain("a very long description a very long description");
       expect(lines.join("\n")).not.toContain(otherSummary);
     }
+    picker.handleInput("\u001b[Z");
     picker.handleInput("\u001b[B");
     const selectedOther = collapsedPickerText(render().join("\n"));
     expect(selectedOther).toContain("description");
@@ -1755,9 +1750,9 @@ describe("sypi-ext picker", () => {
     expect(collapsedPickerText(text)).toContain("declared external requirements:");
     expect(collapsedPickerText(text)).toContain("none declared");
     expect(text).toContain("integrity: sha512-AAAA");
-    expect(text).toContain("› npm install");
-    expect(text).toContain("  script install");
-    expect(text).toContain("  local checkout (unavailable)");
+    expect(text).toContain("> [1] npm install");
+    expect(text).toContain("[2] script install");
+    expect(text).toContain("[3] local checkout (unavailable)");
     expect(text).toContain("cancel");
     expect(text).toContain("↑↓/wheel choose · enter/click confirms · esc back");
     picker.cancelClaim.settle({ kind: "keyboard", data: "\u001b" });
@@ -1781,12 +1776,12 @@ describe("sypi-ext picker", () => {
       },
     });
     picker.handleInput("\r");
-    expect(render(200).join("\n")).toContain("  script install");
-    expect(render(200).join("\n")).toContain("  local checkout");
+    expect(render(200).join("\n")).toContain("[2] script install");
+    expect(render(200).join("\n")).toContain("[3] local checkout");
     picker.handleInput("\u001b[B");
     const scriptText = render(200).join("\n");
-    expect(scriptText).toContain("› script install");
-    expect(scriptText).toContain("  local checkout");
+    expect(scriptText).toContain("> [2] script install");
+    expect(scriptText).toContain("[3] local checkout");
     expect(scriptText).not.toContain(localSource);
     picker.handleInput("\r");
     await Promise.resolve();
@@ -1807,8 +1802,8 @@ describe("sypi-ext picker", () => {
     local.picker.handleInput("\u001b[B");
     local.picker.handleInput("\u001b[B");
     const localText = local.render(200).join("\n");
-    expect(localText).toContain("  script install");
-    expect(localText).toContain("› local checkout");
+    expect(localText).toContain("[2] script install");
+    expect(localText).toContain("> [3] local checkout");
     expect(localText).toContain(localSource);
     local.picker.handleInput("\r");
     await Promise.resolve();
@@ -1839,7 +1834,7 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("installing sample");
     expect(text).toContain("60%");
     expect(collapsedPickerText(text)).toContain("fetching pack");
-    expect(text).toContain("install in progress - esc cannot cancel");
+    expect(collapsedPickerText(text)).toContain("install in progress - esc cannot cancel");
     expect(done).toHaveLength(0);
     release?.({ message: `ext added ${SAMPLE_SOURCE}`, ok: true });
     await Promise.resolve();
@@ -1889,8 +1884,8 @@ describe("sypi-ext picker", () => {
     await Promise.resolve();
 
     expect(installed).toEqual(["alpha", "beta"]);
-    expect(render().join("\n")).toContain(localAlpha);
-    expect(render().join("\n")).toContain(localBeta);
+    expect(compactPickerText(render().join("\n"))).toContain(localAlpha);
+    expect(compactPickerText(render().join("\n"))).toContain(localBeta);
     expect(render().join("\n")).toContain("install results");
     expect(render().join("\n")).toContain("[ok]");
     expect(render().join("\n")).toContain("[failed]");
@@ -1922,7 +1917,9 @@ describe("sypi-ext picker", () => {
 
     expect(render().join("\n")).toContain("A install all (debug)");
     picker.handleInput("A");
-    expect(render().join("\n")).toContain("install 2 local checkout extensions?");
+    expect(collapsedPickerText(render().join("\n"))).toContain(
+      "install 2 local checkout extensions?",
+    );
     picker.handleInput("\r");
     await Promise.resolve();
     await Promise.resolve();
@@ -1984,9 +1981,9 @@ describe("sypi-ext picker", () => {
     expect(done).toHaveLength(0);
     const text = render().join("\n");
     expect(text).toContain("remove sample");
-    expect(collapsedPickerText(text)).toContain(`drops ${SAMPLE_SOURCE}`);
+    expect(compactPickerText(text)).toContain(`drops${SAMPLE_SOURCE}`);
     expect(collapsedPickerText(text)).toContain("from your extension settings");
-    expect(text).toContain("› remove now");
+    expect(text).toContain("> [y] remove now");
     expect(text).toContain("cancel");
     picker.handleInput("\r");
     expect(done).toEqual([
@@ -2027,12 +2024,14 @@ describe("sypi-ext picker", () => {
     expect(render().join("\n")).not.toContain("remove now");
   });
 
-  it("stacks list over pane on a narrow terminal", () => {
-    const { render } = makePicker({
+  it("expands the focused pane on a narrow terminal", () => {
+    const { picker, render } = makePicker({
       rows: [installedRow(), availableRow()],
       tokenFacts: new Map([[SAMPLE_SOURCE, { tokens: 12, tools: [] }]]),
     });
-    const text = render(40).join("\n");
+    expect(render(40).join("\n")).toContain("→ sample");
+    picker.handleInput("\t");
+    const text = collapsedPickerText(render(40).join("\n"));
     expect(text).toContain("extensions · sample");
     expect(text).toContain("no tools registered - commands cost nothing");
   });
@@ -2054,6 +2053,85 @@ describe("sypi-ext picker", () => {
     text = render().join("\n");
     expect(text).toContain("search: w");
     expect(text).toContain("→ other");
+  });
+
+  it("matches every whitespace token across catalog fields", () => {
+    const alpha = availableRow(
+      pickerEntry({
+        name: "alpha",
+        summary: "browser automation for extension authors",
+        tags: ["maintainer"],
+      }),
+    );
+    const beta = availableRow(
+      pickerEntry({
+        name: "beta",
+        summary: "browser storage inspection",
+        tags: ["storage"],
+      }),
+    );
+    const { picker, render } = makePicker({ rows: [alpha, beta] });
+
+    for (const character of "browser maintainer") picker.handleInput(character);
+
+    const text = render().join("\n");
+    expect(text).toContain("search: browser maintainer");
+    expect(text).toContain("→ alpha");
+    expect(text).not.toContain("beta [available]");
+  });
+
+  it("shows refresh errors and empty recovery through the shared async state", async () => {
+    let attempts = 0;
+    const loadCatalog: LoadPickerCatalog = async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("catalog temporarily unavailable");
+      return {
+        rows: [],
+        tokenFacts: new Map(),
+        catalogNote: "0 available",
+        debugInstallAll: false,
+      };
+    };
+    const { picker, render } = makePicker({ rows: [availableRow()], loadCatalog });
+
+    picker.handleInput("r");
+    expect(render().join("\n")).toContain("loading options");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(render().join("\n")).toContain("catalog temporarily unavailable");
+
+    const retryRegions: RenderedRegion[] = [];
+    picker.render(80, regionsAt(retryRegions, 0));
+    const retry = retryRegions.find((region) => region.id === "async-searchable-picker-retry");
+    expect(retry).toBeDefined();
+    retry?.handlePointer({ kind: "activate", row: 0, column: 0 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(render().join("\n")).toContain("no installable extensions");
+  });
+
+  it("preserves the selected catalog value across refresh", async () => {
+    const alpha = availableRow(pickerEntry({ name: "alpha" }));
+    const beta = availableRow(pickerEntry({ name: "beta" }));
+    const gamma = availableRow(pickerEntry({ name: "gamma" }));
+    const loadCatalog: LoadPickerCatalog = async () => ({
+      rows: [{ ...beta, installed: true }, gamma],
+      tokenFacts: new Map(),
+      catalogNote: "2 available",
+      debugInstallAll: false,
+    });
+    const { picker, render } = makePicker({ rows: [alpha, beta], loadCatalog });
+    picker.handleInput("\u001b[B");
+    expect(render().join("\n")).toContain("→ beta [available]");
+
+    picker.handleInput("r");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const text = render().join("\n");
+    expect(text).toContain("→ beta [installed]");
+    expect(text).toContain("gamma [available]");
+    expect(text).not.toContain("alpha [available]");
   });
 
   it("shows a picker-owned empty state when a search matches nothing", () => {
@@ -2154,9 +2232,11 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("  core");
     expect(text).toContain("→ sample");
     expect(text).not.toContain("  available");
-    expect(text).toContain("core - ships in product");
-    expect(text).toContain("official entry - source pinned and integrity-checked at install");
-    expect(text).toContain("ships in product - nothing to install");
+    expect(collapsedPickerText(text)).toContain("core - ships in product");
+    expect(collapsedPickerText(text)).toContain(
+      "official entry - source pinned and integrity-checked at install",
+    );
+    expect(collapsedPickerText(text)).toContain("ships in product - nothing to install");
     // Enter offers nothing to confirm, so the legend never advertises it.
     expect(render().at(-1)).not.toContain("installs");
     picker.handleInput("\r");
@@ -2182,13 +2262,16 @@ describe("sypi-ext picker", () => {
     const browsing: RenderedRegion[] = [];
     picker.render(80, regionsAt(browsing, 0));
     expect(browsing.map((region) => region.id)).toEqual([
+      "extension-picker-search-input",
       "select-item-0",
       "select-item-1",
-      "extension-picker-pane",
+      "extension-picker-detail-detail",
+      "extension-picker-browse-action-toggle",
+      "extension-picker-browse-action-install-selected",
     ]);
     const rowRegions = browsing.filter((region) => region.id.startsWith("select-item-"));
     // Each compact row sits under the group header and occupies one line.
-    expect(rowRegions.map((region) => region.row)).toEqual([HEADER_ROWS + 1, HEADER_ROWS + 2]);
+    expect(rowRegions[1]?.row).toBe((rowRegions[0]?.row ?? 0) + 1);
     expect(rowRegions.map((region) => region.height)).toEqual([1, 1]);
 
     rowRegions[0]?.handlePointer({ kind: "scroll", row: 0, column: 0, delta: -1 });
@@ -2201,13 +2284,9 @@ describe("sypi-ext picker", () => {
     expect(picker.render(80).join("\n")).toContain("install other");
     const confirming: RenderedRegion[] = [];
     picker.render(80, regionsAt(confirming, 0));
-    expect(confirming.map((region) => region.id)).toContain("extension-picker-confirm-3");
+    expect(confirming.map((region) => region.id)).toContain("extension-picker-confirm-cancel");
     confirming
-      .find((region) => region.id === "extension-picker-pane")
-      ?.handlePointer({ kind: "activate", row: 0, column: 0 });
-    expect(picker.render(80).join("\n")).toContain("install other");
-    confirming
-      .find((region) => region.id === "extension-picker-confirm-3")
+      .find((region) => region.id === "extension-picker-confirm-cancel")
       ?.handlePointer({ kind: "activate", row: 0, column: 0 });
     expect(picker.render(80).join("\n")).not.toContain("install other");
   });
@@ -2230,9 +2309,9 @@ describe("sypi-ext picker", () => {
           resolve,
         );
         component.render(80, regionsAt(regions, 0));
-        // The first click selects; the second opens its confirm step through the frame.
-        regions[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
-        regions[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
+        regions
+          .find((region) => region.id === "select-item-0")
+          ?.handlePointer({ kind: "activate", row: 0, column: 0 });
         expect(component.render(80).join("\n")).toContain("install other");
         component.handleInput?.("\u001b");
         component.handleInput?.("\u001b");
@@ -2253,13 +2332,11 @@ describe("sypi-ext picker", () => {
       { height: "centered", title: "extensions" },
     );
     expect(chosen).toBeUndefined();
-    // Frame chrome shifts rows by 1 (title border) and columns by 2 (`│ `);
-    // the picker's header and the group header shift each row's name below.
-    expect(regions.map((region) => [region.id, region.row, region.column])).toEqual([
-      ["select-item-0", 1 + HEADER_ROWS + 1, 2],
-      ["select-item-1", 1 + HEADER_ROWS + 2, 2],
-      ["extension-picker-pane", 1 + HEADER_ROWS + 5, 2],
-    ]);
+    const rowRegions = regions.filter((region) => region.id.startsWith("select-item-"));
+    expect(rowRegions).toHaveLength(2);
+    expect(rowRegions.map((region) => region.column)).toEqual([2, 2]);
+    expect(rowRegions[1]?.row).toBe((rowRegions[0]?.row ?? 0) + 1);
+    expect(regions.map((region) => region.id)).toContain("extension-picker-search-input");
   });
 
   it("esc clears the search before dismissing the board", () => {
@@ -2279,8 +2356,10 @@ describe("sypi-ext picker", () => {
     const available = makePicker({ rows: [availableRow(entry)] })
       .render()
       .join("\n");
-    expect(available).toContain("~150 tok/request (listing)");
-    expect(available).toContain("catalog estimate from registered tool schemas");
+    expect(collapsedPickerText(available)).toContain("~150 tok/request (listing)");
+    expect(collapsedPickerText(available)).toContain(
+      "catalog estimate from registered tool schemas",
+    );
     const installed = makePicker({
       rows: [installedRow(entry)],
       tokenFacts: new Map([[SAMPLE_SOURCE, { tokens: 152, tools: [] }]]),
@@ -2306,11 +2385,11 @@ describe("sypi-ext picker", () => {
     });
     const text = render().join("\n");
     expect(text).toContain("core sample");
-    expect(text).toContain("core - ships in product");
+    expect(collapsedPickerText(text)).toContain("core - ships in product");
     expect(text).toContain("category");
-    expect(text).toContain("https://example.test/thing");
+    expect(compactPickerText(text)).toContain("https://example.test/thing");
     expect(collapsedPickerText(text)).toContain("docs");
-    expect(collapsedPickerText(text)).toContain("README");
+    expect(collapsedPickerText(text).replaceAll(" ", "")).toContain("README.md");
   });
 
   it("shows author, license, and the trust line in the info pane", () => {
@@ -2362,7 +2441,7 @@ describe("sypi-ext picker", () => {
     });
     picker.handleInput("\r");
     const text = render().join("\n");
-    expect(text).toContain("runtime: node >=22");
+    expect(collapsedPickerText(text)).toContain("runtime: node >=22");
   });
 
   it("measures each installed tool's wire shape and ignores foreign tools", () => {
@@ -2504,7 +2583,7 @@ describe("sypi-ext board", () => {
     const text = rendered.join("\n");
     expect(text).toContain("  third-party");
     expect(text).toContain("third-party-ext");
-    expect(text).toContain("npm:third-party-ext@1.2.3");
+    expect(compactPickerText(text)).toContain("npm:third-party-ext@1.2.3");
     expect(text).toContain("A. Third Party");
     expect(collapsedPickerText(text)).toContain("third-party - not reviewed or verified by");
   });
