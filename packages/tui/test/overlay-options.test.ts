@@ -290,19 +290,20 @@ void describe("TUI overlay options", () => {
       tui.stop();
     });
 
-    void it("does not dim blank cells beside a centered modal", async () => {
+    void it("uses a uniform default backdrop beside a centered modal", async () => {
       const terminal = new RecordingTerminal(40, 10);
       const tui = new TUI(terminal);
       tui.addChild(
         new StaticOverlay(
-          Array.from({ length: terminal.rows }, (_, index) =>
-            `base ${index}`.padEnd(terminal.columns),
+          Array.from(
+            { length: terminal.rows },
+            (_, index) => `\x1b[48;2;36;37;43m${`base ${index}`.padEnd(terminal.columns)}\x1b[49m`,
           ),
         ),
       );
       tui.start();
       await terminal.waitForRender();
-      tui.showOverlay(new StaticOverlay(["DIALOG"]), {
+      tui.showOverlay(new StaticOverlay([`\x1b[48;2;1;2;3m${"DIALOG".padEnd(12)}\x1b[49m`]), {
         width: 12,
         anchor: "center",
         dimBackground: true,
@@ -312,11 +313,21 @@ void describe("TUI overlay options", () => {
       const row = terminal.getViewport().findIndex((line) => line.includes("DIALOG"));
       assert.ok(row >= 0, "dialog row should render");
       assert.strictEqual(terminal.isCellDim(row, 0), true, "background text should stay dimmed");
+      assert.strictEqual(
+        terminal.isCellBackgroundDefault(row, 15),
+        false,
+        "modal background should remain painted",
+      );
       for (let column = 26; column < terminal.columns; column += 1) {
         assert.strictEqual(
           terminal.isCellDim(row, column),
           false,
           `blank cell ${column} should not carry dim intensity`,
+        );
+        assert.strictEqual(
+          terminal.isCellBackgroundDefault(row, column),
+          true,
+          `blank cell ${column} should use the default modal backdrop`,
         );
       }
       tui.stop();

@@ -160,6 +160,12 @@ export class VirtualTerminal implements Terminal {
     return Boolean(this.xterm.buffer.active.getLine(row)?.getCell(column)?.isDim());
   }
 
+  /** Whether one rendered cell uses the terminal's default background. */
+  isCellBackgroundDefault(row: number, column: number): boolean {
+    const cell = this.xterm.buffer.active.getLine(row)?.getCell(column);
+    return cell === undefined || cell.getBgColorMode() === 0;
+  }
+
   /**
    * Clear the terminal viewport
    */
