@@ -13,6 +13,10 @@ describe("export HTML markdown link sanitization", () => {
     expect(templateJs).toMatch(/\^\(https\?\|mailto\|tel\|ftp\)/);
   });
 
+  it("escapes unsupported marked HTML tokens", () => {
+    expect(templateJs).toMatch(/html\s*\(token\)\s*\{\s*return escapeHtml\(token\.raw\)/);
+  });
+
   it("overrides the marked image renderer to use scheme allow-list sanitization", () => {
     expect(templateJs).toMatch(/image\s*\(\s*token\s*\)/);
     expect(templateJs).toMatch(/sanitizeMarkdownUrl\(token\.href\)/);

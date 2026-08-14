@@ -93,6 +93,21 @@ describe("sypi-codegraph", () => {
     harness.cleanup();
   });
 
+  it("surfaces when bounded scanning omits a source file", async () => {
+    const project = temporaryDirectory("sypi-codegraph-partial-");
+    mkdirSync(join(project, "src"));
+    writeFileSync(join(project, "src", "small.ts"), "export function visible() {}\n");
+    writeFileSync(join(project, "src", "large.ts"), "x".repeat(512 * 1024 + 1));
+
+    const harness = createHarness({ cwd: project });
+    await harness.load(codegraph);
+    const status = await harness.callTool("codegraph", { op: "status" });
+
+    expect(status.content[0]?.text).toContain("codegraph: partial index");
+    expect(status.details).toMatchObject({ partial: true });
+    harness.cleanup();
+  });
+
   it("staleness check is stat-only: an unreadable-but-unchanged file still hits the cache", () => {
     const project = temporaryDirectory("sypi-codegraph-stale-");
     mkdirSync(join(project, "src"));

@@ -334,7 +334,7 @@ describe("sqlite session repository", () => {
             return {
               get: (...params: unknown[]) => statement.get(...params),
               all: (...params: unknown[]) => statement.all(...params),
-              run: async (...params: unknown[]) => {
+              run: async (..._params: unknown[]) => {
                 forkInsertFailed = true;
                 throw insertFailure;
               },

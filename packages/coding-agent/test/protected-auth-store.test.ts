@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  AuthStorageCorruptionError,
   createProtectedAuthStore,
   PROTECTED_AUTH_DATABASE,
   ProtectedAuthStore,
@@ -105,6 +106,17 @@ describe("protected local auth store", () => {
     const hostStore = await createProtectedAuthStore(hostPath);
     await hostStore.modify("anthropic", async () => apiKey("key-3"));
     expect(JSON.parse(readFileSync(hostPath, "utf-8"))).toEqual({ anthropic: apiKey("key-3") });
+  });
+
+  it("fails closed when an active profile auth file is malformed", async () => {
+    const root = tempRoot();
+    const authPath = join(root, "profile", "auth.json");
+    mkdirSync(join(root, "profile"), { recursive: true });
+    writeFileSync(authPath, "{not-json", { mode: 0o600 });
+
+    await expect(createProtectedAuthStore(authPath)).rejects.toBeInstanceOf(
+      AuthStorageCorruptionError,
+    );
   });
 
   it("falls back to SyPi-owned file storage when node SQLite is unavailable", async () => {

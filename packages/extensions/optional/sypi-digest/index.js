@@ -129,9 +129,9 @@ export async function runDigest(api, ctx) {
     return;
   }
   const commits = await gitLog(api, ctx.cwd, previous.lastCommit, config);
-  writeDigestState(path, { lastCommit: head, lastSeenAt: Date.now() });
   if (commits === undefined || commits.length === 0) return;
   ctx.ui.notify(formatDigest(commits, count, config), "info");
+  writeDigestState(path, { lastCommit: head, lastSeenAt: Date.now() });
 }
 
 export function registerDigest(api) {

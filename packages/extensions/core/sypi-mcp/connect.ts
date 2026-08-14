@@ -109,9 +109,7 @@ function openTransport(deps: McpDeps, server: ServerConfig): McpTransport {
   return (deps.spawnHttp ?? createHttpTransport)({
     url: server.url,
     ...(server.headers === undefined ? {} : { headers: server.headers }),
-    ...(bearerTokenEnvVar === undefined
-      ? {}
-      : { getToken: () => process.env[bearerTokenEnvVar] }),
+    ...(bearerTokenEnvVar === undefined ? {} : { getToken: () => process.env[bearerTokenEnvVar] }),
   });
 }
 

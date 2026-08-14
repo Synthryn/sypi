@@ -16,6 +16,17 @@ export interface PermissionGuardStoreOptions {
   readonly readText?: (path: string) => string;
 }
 
+export class PermissionGuardConfigError extends Error {
+  readonly code = "permission_guard_corrupt";
+  readonly path: string;
+
+  constructor(path: string, message: string, cause?: unknown) {
+    super(`permission guard ${path}: ${message}`, cause === undefined ? undefined : { cause });
+    this.name = "PermissionGuardConfigError";
+    this.path = path;
+  }
+}
+
 function requireName(name: string): string {
   if (!NAME.test(name)) throw new Error(`invalid permission ruleset name ${JSON.stringify(name)}`);
   return name;
@@ -41,13 +52,33 @@ export class PermissionGuardStore {
     return join(this.#directory(), `${requireName(ruleset)}.guard.json`);
   }
 
-  /** Missing or malformed config preserves all built-in guards. */
+  /** An absent config is optional; unreadable or malformed policy is not. */
   load(ruleset: string): GuardConfig {
+    const path = this.path(ruleset);
+    let text: string;
     try {
-      const parsed: unknown = JSON.parse(this.#readText(this.path(ruleset)));
-      return isGuardConfig(parsed) ? parsed : {};
-    } catch {
-      return {};
+      text = this.#readText(path);
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") return {};
+      throw new PermissionGuardConfigError(path, "could not be read", error);
     }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      throw new PermissionGuardConfigError(path, "contains invalid JSON", error);
+    }
+
+    if (!isGuardConfig(parsed)) {
+      throw new PermissionGuardConfigError(path, "does not match the guard schema");
+    }
+    return parsed;
   }
+}
+
+function errorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const code = Reflect.get(error, "code");
+  return typeof code === "string" ? code : undefined;
 }

@@ -81,21 +81,28 @@ function extensionOf(name) {
 /**
  * Walk the same bounded TS/JS source set `readRepoFiles` and `statRepoFiles`
  * both need, handing each file to `visit` (relative posix path, full path).
- * `visit` returns `false` to stop early once `MAX_FILES` is reached.
+ * The result records files omitted by scan bounds or transient filesystem
+ * failures so callers can label an index as partial.
  */
 function walkRepoFiles(root, visit) {
   const stack = [root];
   let count = 0;
+  let skipped = 0;
+  let truncated = false;
   while (stack.length > 0 && count < MAX_FILES) {
     const directory = stack.pop();
     let entries;
     try {
       entries = readdirSync(directory, { withFileTypes: true });
     } catch {
+      skipped += 1;
       continue;
     }
     for (const entry of entries) {
-      if (count >= MAX_FILES) break;
+      if (count >= MAX_FILES) {
+        truncated = true;
+        break;
+      }
       const full = join(directory, entry.name);
       if (entry.isDirectory()) {
         if (!entry.name.startsWith(".") && !IGNORED_DIRECTORIES.has(entry.name)) stack.push(full);
@@ -103,21 +110,26 @@ function walkRepoFiles(root, visit) {
       }
       if (!entry.isFile() || !SOURCE_EXTENSIONS.has(extensionOf(entry.name))) continue;
       if (visit(relative(root, full).split(sep).join("/"), full)) count += 1;
+      else skipped += 1;
     }
   }
+  if (count >= MAX_FILES && stack.length > 0) truncated = true;
+  return { skipped, truncated };
 }
 
 /** Read bounded TS/JS source set. Ignore generated, dependency, hidden paths. */
 function readRepoFiles(root, selected) {
   const files = new Map();
+  let skipped = 0;
   if (selected !== undefined) {
     for (const relativePath of selected.keys()) {
       const source = readRepoFile(root, relativePath);
       if (source !== undefined) files.set(relativePath, source);
+      else skipped += 1;
     }
-    return files;
+    return { files, skipped, truncated: false };
   }
-  walkRepoFiles(root, (relativePath, full) => {
+  const scan = walkRepoFiles(root, (relativePath, full) => {
     try {
       if (statSync(full).size > MAX_FILE_BYTES) return false;
       files.set(relativePath, readFileSync(full, "utf8"));
@@ -127,7 +139,7 @@ function readRepoFiles(root, selected) {
       return false;
     }
   });
-  return files;
+  return { files, skipped: skipped + scan.skipped, truncated: scan.truncated };
 }
 
 function readRepoFile(root, relativePath) {
@@ -148,7 +160,7 @@ function readRepoFile(root, relativePath) {
  */
 function statRepoFiles(root) {
   const files = new Map();
-  walkRepoFiles(root, (relativePath, full) => {
+  const scan = walkRepoFiles(root, (relativePath, full) => {
     try {
       const info = statSync(full);
       if (info.size > MAX_FILE_BYTES) return false;
@@ -158,7 +170,7 @@ function statRepoFiles(root) {
       return false;
     }
   });
-  return files;
+  return { files, skipped: scan.skipped, truncated: scan.truncated };
 }
 
 function stripCode(lines) {
@@ -256,7 +268,7 @@ function extractFile(file, source) {
   return { defs, refs };
 }
 
-function createIndex(parts, fileStats, now) {
+function createIndex(parts, fileStats, now, partial = false, skippedFiles = 0) {
   const defs = [];
   const refs = [];
   for (const extracted of parts.values()) {
@@ -274,13 +286,15 @@ function createIndex(parts, fileStats, now) {
     files,
     fileStats: stats,
     builtAt: now,
+    partial,
+    skippedFiles,
   };
 }
 
-export function buildIndex(files, now, fileStats) {
+export function buildIndex(files, now, fileStats, partial = false, skippedFiles = 0) {
   const parts = new Map();
   for (const [file, source] of files) parts.set(file, extractFile(file, source));
-  return createIndex(parts, fileStats, now);
+  return createIndex(parts, fileStats, now, partial, skippedFiles);
 }
 
 function snapshotPath(cwd) {
@@ -294,7 +308,10 @@ function isIndex(value) {
     Array.isArray(value.defs) &&
     Array.isArray(value.refs) &&
     Array.isArray(value.files) &&
-    typeof value.builtAt === "number"
+    typeof value.builtAt === "number" &&
+    (value.partial === undefined || typeof value.partial === "boolean") &&
+    (value.skippedFiles === undefined ||
+      (Number.isSafeInteger(value.skippedFiles) && value.skippedFiles >= 0))
   );
 }
 
@@ -326,9 +343,18 @@ function matchesFiles(index, current) {
   return true;
 }
 
-function incrementalIndex(root, current, previous, now) {
+function incrementalIndex(root, current, previous, now, partial, skippedFiles) {
   const previousStats = indexStats(previous);
-  if (previousStats === undefined) return buildIndex(readRepoFiles(root, current), now, current);
+  if (previousStats === undefined) {
+    const loaded = readRepoFiles(root, current);
+    return buildIndex(
+      loaded.files,
+      now,
+      current,
+      partial || loaded.truncated || loaded.skipped > 0,
+      skippedFiles + loaded.skipped,
+    );
+  }
   const defsByFile = new Map();
   const refsByFile = new Map();
   for (const definition of previous.defs) appendLookup(defsByFile, definition.file, definition);
@@ -348,22 +374,37 @@ function incrementalIndex(root, current, previous, now) {
     if (source !== undefined) parts.set(file, extractFile(file, source));
   }
   const indexedStats = new Map([...current].filter(([file]) => parts.has(file)));
-  return createIndex(parts, indexedStats, now);
+  const failedReads = [...current.keys()].filter((file) => !parts.has(file)).length;
+  return createIndex(
+    parts,
+    indexedStats,
+    now,
+    partial || failedReads > 0,
+    skippedFiles + failedReads,
+  );
 }
 
 export function getIndex(cwd, now, refresh) {
-  const current = statRepoFiles(cwd);
+  const scan = statRepoFiles(cwd);
+  const current = scan.files;
   let previous;
   if (!refresh) {
     const memory = cache.get(cwd);
     if (memory !== undefined) {
-      if (matchesFiles(memory, current)) return memory;
+      if (
+        Boolean(memory.partial) === (scan.truncated || scan.skipped > 0) &&
+        matchesFiles(memory, current)
+      )
+        return memory;
       previous = memory;
     }
     try {
       const disk = JSON.parse(readFileSync(snapshotPath(cwd), "utf8"));
       if (isIndex(disk)) {
-        if (matchesFiles(disk, current)) {
+        if (
+          Boolean(disk.partial) === (scan.truncated || scan.skipped > 0) &&
+          matchesFiles(disk, current)
+        ) {
           cache.set(cwd, disk);
           return disk;
         }
@@ -373,15 +414,31 @@ export function getIndex(cwd, now, refresh) {
       // No reusable snapshot; build below.
     }
   }
-  const index =
-    previous === undefined
-      ? buildIndex(readRepoFiles(cwd, current), now, current)
-      : incrementalIndex(cwd, current, previous, now);
+  const index = (() => {
+    if (previous === undefined) {
+      const loaded = readRepoFiles(cwd, current);
+      return buildIndex(
+        loaded.files,
+        now,
+        current,
+        scan.truncated || scan.skipped > 0 || loaded.truncated || loaded.skipped > 0,
+        scan.skipped + loaded.skipped,
+      );
+    }
+    return incrementalIndex(
+      cwd,
+      current,
+      previous,
+      now,
+      scan.truncated || scan.skipped > 0,
+      scan.skipped,
+    );
+  })();
   cache.set(cwd, index);
   try {
     writeFileSync(snapshotPath(cwd), JSON.stringify(index));
   } catch {
-    // Cache persistence must not prevent a read-only query.
+    index.snapshotError = "codegraph: index snapshot could not be persisted";
   }
   return index;
 }
@@ -648,17 +705,39 @@ const parameters = Type.Object({
   refresh: Type.Optional(Type.Boolean({ description: "rebuild index before query" })),
 });
 
-function result(text, op, count, isError = false, truncated = false) {
+function indexWarning(index) {
+  const warnings = [];
+  if (index?.partial) {
+    const count = Number.isSafeInteger(index.skippedFiles) ? index.skippedFiles : 0;
+    const files = `${count} file${count === 1 ? "" : "s"}`;
+    warnings.push(
+      `codegraph: partial index; ${files} omitted by scan bounds or filesystem changes`,
+    );
+  }
+  if (typeof index?.snapshotError === "string") warnings.push(index.snapshotError);
+  return warnings.length === 0 ? undefined : warnings.join("\n");
+}
+
+function result(text, op, count, isError = false, truncated = false, index) {
+  const warning = indexWarning(index);
   return {
-    content: [{ type: "text", text }],
-    details: isError ? undefined : { op, count, ...(truncated ? { truncated: true } : {}) },
+    content: [{ type: "text", text: warning === undefined ? text : `${text}\n${warning}` }],
+    details: isError
+      ? undefined
+      : {
+          op,
+          count,
+          ...(truncated ? { truncated: true } : {}),
+          ...(index?.partial === true ? { partial: true } : {}),
+          ...(warning === undefined ? {} : { warning }),
+        },
     ...(isError ? { isError: true } : {}),
   };
 }
 
-function budgetedResult(lines, op, count, budget) {
+function budgetedResult(lines, op, count, budget, index) {
   const output = budgetLines(lines, budget);
-  return result(output.text, op, count, false, output.truncated);
+  return result(output.text, op, count, false, output.truncated, index);
 }
 
 function callLineItems(items) {
@@ -677,20 +756,24 @@ export default function codegraph(api) {
     parameters,
     async execute(_id, params, _signal, _onUpdate, ctx) {
       const index = getIndex(ctx.cwd, Date.now(), params.refresh === true);
+      const respond = (text, op, count, isError = false, truncated = false) =>
+        result(text, op, count, isError, truncated, index);
+      const respondBudgeted = (lines, op, count, budget) =>
+        budgetedResult(lines, op, count, budget, index);
       const symbolOperation = new Set(["node", "callers", "callees", "impact", "explore"]);
       if (
         symbolOperation.has(params.op) &&
         (typeof params.symbol !== "string" || params.symbol === "")
       )
-        return result(`op:${params.op} requires a symbol`, params.op, 0, true);
+        return respond(`op:${params.op} requires a symbol`, params.op, 0, true);
       const symbol = params.symbol ?? "";
       const budget = normalizeOutputBudget(params.budget);
       if (params.op === "search") {
         if (typeof params.query !== "string" || params.query === "")
-          return result("op:search requires a query", "search", 0, true);
+          return respond("op:search requires a query", "search", 0, true);
         const found = searchSymbols(index, params.query, params.limit ?? 20);
-        if (found.length === 0) return result("no matching symbols", "search", 0);
-        return budgetedResult(
+        if (found.length === 0) return respond("no matching symbols", "search", 0);
+        return respondBudgeted(
           found.map(
             (definition) =>
               `${definition.kind} ${definition.name}  ${definition.file}:${definition.line}`,
@@ -702,8 +785,8 @@ export default function codegraph(api) {
       }
       if (params.op === "node") {
         const found = getNode(index, symbol);
-        if (found.length === 0) return result(`no symbol named ${symbol}`, "node", 0);
-        return budgetedResult(
+        if (found.length === 0) return respond(`no symbol named ${symbol}`, "node", 0);
+        return respondBudgeted(
           found.map(
             (definition) =>
               `${definition.kind} ${definition.name}  ${definition.file}:${definition.line}-${definition.endLine}\n  ${definition.signature}`,
@@ -715,18 +798,18 @@ export default function codegraph(api) {
       }
       if (params.op === "callers") {
         const found = callers(index, symbol);
-        if (found.length === 0) return result(`no callers of ${symbol}`, "callers", 0);
-        return budgetedResult(callLineItems(found), "callers", found.length, budget);
+        if (found.length === 0) return respond(`no callers of ${symbol}`, "callers", 0);
+        return respondBudgeted(callLineItems(found), "callers", found.length, budget);
       }
       if (params.op === "callees") {
         const found = callees(index, symbol);
-        if (found.length === 0) return result(`${symbol} calls nothing indexed`, "callees", 0);
-        return budgetedResult(found, "callees", found.length, budget);
+        if (found.length === 0) return respond(`${symbol} calls nothing indexed`, "callees", 0);
+        return respondBudgeted(found, "callees", found.length, budget);
       }
       if (params.op === "impact") {
         const found = impact(index, symbol, params.depth ?? 3);
-        if (found.length === 0) return result(`nothing depends on ${symbol}`, "impact", 0);
-        return budgetedResult(
+        if (found.length === 0) return respond(`nothing depends on ${symbol}`, "impact", 0);
+        return respondBudgeted(
           found.map((item) => `${"  ".repeat(item.depth - 1)}${item.name} (depth ${item.depth})`),
           "impact",
           found.length,
@@ -735,10 +818,10 @@ export default function codegraph(api) {
       }
       if (params.op === "explore") {
         const node = getNode(index, symbol);
-        if (node.length === 0) return result(`no symbol named ${symbol}`, "explore", 0, true);
+        if (node.length === 0) return respond(`no symbol named ${symbol}`, "explore", 0, true);
         const foundCallers = callers(index, symbol);
         const foundCallees = callees(index, symbol);
-        return budgetedResult(
+        return respondBudgeted(
           [
             `${node[0].kind} ${node[0].name}  ${node[0].file}:${node[0].line}`,
             `callers (${foundCallers.length}):`,
@@ -753,8 +836,8 @@ export default function codegraph(api) {
       if (params.op === "dead-symbol") {
         const found = deadSymbols(index);
         if (found.length === 0)
-          return result("no unreferenced exported functions or classes", "dead-symbol", 0);
-        return budgetedResult(
+          return respond("no unreferenced exported functions or classes", "dead-symbol", 0);
+        return respondBudgeted(
           found.map(
             (definition) =>
               `${definition.kind} ${definition.name}  ${definition.file}:${definition.line}`,
@@ -770,15 +853,15 @@ export default function codegraph(api) {
           index.defs.length === 0
             ? "no symbols indexed"
             : "budget too small to fit any signature — raise budget";
-        if (map.count === 0) return result(empty, "repo-map", 0, false, map.truncated);
+        if (map.count === 0) return respond(empty, "repo-map", 0, false, map.truncated);
         const text = map.truncated
           ? `${map.text}\n... truncated; raise budget to see more`
           : map.text;
-        return result(text, "repo-map", map.count, false, map.truncated);
+        return respond(text, "repo-map", map.count, false, map.truncated);
       }
       if (params.op === "files") {
         const found = listFiles(index);
-        return budgetedResult(
+        return respondBudgeted(
           found.map((file) => `${file.defs}\t${file.file}`),
           "files",
           found.length,
@@ -786,7 +869,7 @@ export default function codegraph(api) {
         );
       }
       const seconds = Math.round((Date.now() - index.builtAt) / 1000);
-      return result(
+      return respond(
         `files: ${index.files.length}\nsymbols: ${index.defs.length}\nrefs: ${index.refs.length}\nbuilt: ${seconds}s ago`,
         "status",
         index.defs.length,

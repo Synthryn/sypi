@@ -28,7 +28,7 @@ defaults:
     shell: bash
 
 env:
-  NODE_VERSION: "26"
+  NODE_VERSION: "26.7.0"
   BUN_VERSION: "1.3.14"
   # CI never receives model/provider credentials. Make any incidental Git
   # access fail instead of opening a credential prompt.
@@ -75,7 +75,7 @@ jobs:
         run: |
           git config --global core.autocrlf false
           git config --global core.eol lf
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           # `contents: read` is enough to fetch source. Do not leave its token
           # in local Git config for checks or tests to reuse.
@@ -84,24 +84,21 @@ jobs:
           # the pre-absorption root tree from a historical commit; a shallow
           # checkout cannot resolve it and the gate would go red on every run.
           fetch-depth: 0
-      # Coverage, not a prerequisite: the find and grep tools fall back to an
-      # in-process search and the suite is green on a runner with neither
-      # binary. Installing them is what makes CI exercise the real fd and rg
-      # code paths rather than only the fallback.
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y fd-find ripgrep
-      - if: runner.os == 'macOS'
-        run: brew install fd ripgrep
-      - if: runner.os == 'Windows'
-        run: choco install fd ripgrep -y --no-progress
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: npm ci
+      # Resolve the search tools from the repository's checksummed release
+      # manifest. This keeps every platform on the same tool versions and
+      # avoids mutable apt, Homebrew, and Chocolatey package indexes.
+      - run: npm run vendor:binaries
+      - name: prefer pinned search tools
+        run: |
+          node -e 'const fs=require("node:fs"),path=require("node:path"); fs.appendFileSync(process.env.GITHUB_PATH, path.join(process.env.GITHUB_WORKSPACE, "packages", "coding-agent", "vendor", "bin", `${process.platform}-${process.arch}`) + "\n")'
       # The binary-smoke suites replay the packed-artifact install with
       # `npm install --offline` against this runner's npm cache. `npm ci`
       # caches only the lockfile's tarballs, never the registry packuments

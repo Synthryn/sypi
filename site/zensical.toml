@@ -1,7 +1,7 @@
 [project]
 
-site_name = "sypi"
-site_description = "Install, configure, and use sypi."
+site_name = "SyPi"
+site_description = "Install, configure, and use SyPi."
 site_author = "SyPi"
 site_url = "https://synthryn.com/sypi/"
 repo_url = "https://github.com/Synthryn/sypi"

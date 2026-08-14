@@ -96,8 +96,11 @@ describe("security hygiene", () => {
       let manifest: { scripts?: Record<string, string> };
       try {
         manifest = JSON.parse(readFileSync(file, "utf8")) as { scripts?: Record<string, string> };
-      } catch {
-        continue;
+      } catch (error) {
+        throw new Error(
+          `security: could not inspect ${file}: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
       }
       for (const hook of ["preinstall", "install", "postinstall"]) {
         if (manifest.scripts?.[hook] !== undefined) bad.push(`${file}: ${hook}`);
