@@ -235,7 +235,13 @@ function framedOverlay(
   const fallbackCancelClaim: CancelClaim = {
     rung: "focused-layer",
     isActive: fallbackCancel.isActive,
-    settle: fallbackCancel.settle,
+    settle: (gesture): void => {
+      if (gesture.kind === "keyboard" && inner.handleInput !== undefined) {
+        inner.handleInput(gesture.data);
+        return;
+      }
+      fallbackCancel.settle();
+    },
   };
   forwardInteractionContracts(framed, inner);
   Object.defineProperty(framed, "cancelClaim", {

@@ -718,6 +718,7 @@ describe("mountFramedOverlay", () => {
 
   it("gives framed content without a cancel contract a backdrop cancel claim", async () => {
     let mounted: OverlayComponent | undefined;
+    const keyboard = vi.fn<(data: string) => void>();
     const controller = mountFramedOverlay(
       {
         custom: async <T>(factory: OverlayFactory<T>): Promise<T> =>
@@ -730,12 +731,15 @@ describe("mountFramedOverlay", () => {
             });
           }),
       },
-      () => ({ render: () => ["body"], invalidate: () => {} }),
+      () => ({ render: () => ["body"], handleInput: keyboard, invalidate: () => {} }),
       { title: "questions", cancelValue: () => "cancelled" },
     );
 
     await vi.waitFor(() => expect(mounted).toBeDefined());
     const claim = mounted?.cancelClaim;
+    expect(claim?.isActive()).toBe(true);
+    claim?.settle({ kind: "keyboard", data: "\x1b" });
+    expect(keyboard).toHaveBeenCalledWith("\x1b");
     expect(claim?.isActive()).toBe(true);
     claim?.settle({ kind: "pointer", data: "", column: 0, row: 0 });
     expect(await controller.result).toBe("cancelled");
