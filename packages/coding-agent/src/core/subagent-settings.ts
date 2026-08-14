@@ -33,6 +33,23 @@ function booleanSetting(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
+export function resolveSubagentSetting<T extends number | boolean>(
+  value: T | (() => T) | undefined,
+): T | undefined {
+  return typeof value === "function" ? value() : value;
+}
+
+export function resolveNumber(
+  value: number | (() => number) | undefined,
+  fallback: number,
+  minimum = 1,
+): number {
+  const resolved = resolveSubagentSetting(value);
+  return resolved === undefined || !Number.isFinite(resolved)
+    ? fallback
+    : Math.max(minimum, Math.floor(resolved));
+}
+
 /** Normalize profile data so malformed settings fail closed to safe bounds. */
 export function normalizeSubagentSettings(
   input: Readonly<Record<string, unknown>> | undefined,

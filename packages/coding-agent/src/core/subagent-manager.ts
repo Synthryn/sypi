@@ -23,9 +23,12 @@ import {
   permReply,
 } from "./subagent-channel.ts";
 import { parseHandoff } from "./subagent-handoff.ts";
-import { DEFAULT_SUBAGENT_SETTINGS } from "./subagent-settings.ts";
 import {
-  type DynamicSetting,
+  DEFAULT_SUBAGENT_SETTINGS,
+  resolveNumber,
+  resolveSubagentSetting,
+} from "./subagent-settings.ts";
+import {
   isActiveAgent,
   renderPill,
   type AgentActivitySnapshot,
@@ -34,12 +37,7 @@ import {
 } from "./subagent-manager-types.ts";
 import { TAIL_BULLET } from "./subagent-stream.ts";
 
-export type {
-  AgentActivitySnapshot,
-  AgentHandle,
-  DynamicSetting,
-  ManagerDeps,
-} from "./subagent-manager-types.ts";
+export type { AgentActivitySnapshot, AgentHandle, ManagerDeps } from "./subagent-manager-types.ts";
 export { isActiveAgent, renderPill } from "./subagent-manager-types.ts";
 
 /** Recent activity lines kept per agent (the drill-in's live tail). */
@@ -47,12 +45,6 @@ const TAIL_MAX = DEFAULT_SUBAGENT_SETTINGS.activityTailLines;
 
 /** Longest rolling summary kept on a record (the list/widget one-liner). */
 const SUMMARY_MAX = 48;
-
-/** Fail fast before an unbounded batch can exhaust the host or provider. */
-const DEFAULT_MAX_CONCURRENT = DEFAULT_SUBAGENT_SETTINGS.maxConcurrent;
-
-/** Give a well-behaved child time to report its final outcome on shutdown. */
-const DEFAULT_SHUTDOWN_WAIT_MS = DEFAULT_SUBAGENT_SETTINGS.shutdownWaitMs;
 
 interface SettleWaiter {
   readonly resolve: (record: SubagentAgentRecord | undefined) => void;
@@ -63,12 +55,6 @@ interface SettleWaiter {
 function summaryLine(text: string): string {
   const flat = (text.split("\n", 1)[0] ?? "").replace(/\s+/g, " ").trim();
   return flat.length > SUMMARY_MAX ? `${flat.slice(0, SUMMARY_MAX - 1)}…` : flat;
-}
-
-function resolveSetting<T extends number | boolean>(
-  value: DynamicSetting<T> | undefined,
-): T | undefined {
-  return typeof value === "function" ? value() : value;
 }
 
 export class AgentManager {
@@ -141,10 +127,10 @@ export class AgentManager {
     opts?: { worktree?: boolean; ticket?: string },
   ): Promise<SubagentAgentRecord> {
     if (this.shuttingDown) throw new Error("subagents: manager is shutting down");
-    const configuredMax = resolveSetting(this.deps.maxConcurrent) ?? DEFAULT_MAX_CONCURRENT;
-    const maxConcurrent = Number.isFinite(configuredMax)
-      ? Math.max(1, Math.floor(configuredMax))
-      : DEFAULT_MAX_CONCURRENT;
+    const maxConcurrent = resolveNumber(
+      this.deps.maxConcurrent,
+      DEFAULT_SUBAGENT_SETTINGS.maxConcurrent,
+    );
     const activeCount = [...this.records.values()].filter(isActiveAgent).length;
     if (activeCount >= maxConcurrent) {
       throw new Error(
@@ -250,7 +236,7 @@ export class AgentManager {
     }
     // Cancellation prunes isolated edits by default; the profile can preserve
     // them for review when a run needs forensic recovery.
-    if (cancelled && !resolveSetting(this.deps.preserveCancelledWorktrees))
+    if (cancelled && !resolveSubagentSetting(this.deps.preserveCancelledWorktrees))
       this.pruneAfterCancel(record);
   }
 
@@ -434,7 +420,7 @@ export class AgentManager {
         new Promise<void>((resolve) => {
           timer = setTimeout(
             resolve,
-            Math.max(0, resolveSetting(this.deps.shutdownWaitMs) ?? DEFAULT_SHUTDOWN_WAIT_MS),
+            resolveNumber(this.deps.shutdownWaitMs, DEFAULT_SUBAGENT_SETTINGS.shutdownWaitMs, 0),
           );
           timer.unref?.();
         }),
@@ -464,11 +450,7 @@ export class AgentManager {
     if (calls > 0) record.toolCalls = (record.toolCalls ?? 0) + calls;
     record.tail ??= [];
     record.tail.push(...lines);
-    const configuredTailMax = resolveSetting(this.deps.activityTailLines);
-    const tailMax =
-      configuredTailMax === undefined || !Number.isFinite(configuredTailMax)
-        ? TAIL_MAX
-        : Math.max(1, Math.floor(configuredTailMax));
+    const tailMax = resolveNumber(this.deps.activityTailLines, TAIL_MAX);
     if (record.tail.length > tailMax) {
       record.tail.splice(0, record.tail.length - tailMax);
     }

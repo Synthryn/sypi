@@ -416,7 +416,6 @@ export {
   renderPill,
   type AgentActivitySnapshot,
   type AgentHandle,
-  type DynamicSetting,
   type ManagerDeps,
 } from "./core/subagent-manager.ts";
 export {
