@@ -10,6 +10,10 @@ import type {
 } from "@synthryn/sypi-ai";
 import { createAgentFailureMessage, runAgentLoop, runAgentLoopContinue } from "./agent-loop.ts";
 import { getDefaultStreamFn } from "./stream-fn.ts";
+import {
+  DEFAULT_MAX_PARALLEL_TOOL_CALLS,
+  resolveMaxParallelToolCalls,
+} from "./tool-execution-policy.ts";
 import type {
   AfterToolCallContext,
   AfterToolCallResult,
@@ -31,6 +35,20 @@ import type {
 } from "./types.ts";
 
 export type { QueueMode } from "./types.ts";
+
+export type QueuedWorkDisposition = "discard" | "preserve";
+
+export interface AgentAbortOptions {
+  /** What to do with messages queued before cancellation. Default: "preserve". */
+  queuedWork?: QueuedWorkDisposition;
+}
+
+export interface AgentAbortResult {
+  readonly runWasActive: boolean;
+  readonly queuedWork: QueuedWorkDisposition;
+  readonly clearedSteeringMessages: number;
+  readonly clearedFollowUpMessages: number;
+}
 
 // Default converter contract: the Agent's native LLM vocabulary is the three
 // roles below. Harness-orchestrated roles (bashExecution, custom,
@@ -138,6 +156,8 @@ export interface AgentOptions {
   transport?: Transport;
   maxRetryDelayMs?: number;
   toolExecution?: ToolExecutionMode;
+  /** Maximum number of parallel-safe tool bodies that may execute at once. */
+  maxParallelToolCalls?: number;
 }
 
 class PendingMessageQueue {
@@ -171,8 +191,14 @@ class PendingMessageQueue {
     return [first];
   }
 
-  clear(): void {
+  clear(): number {
+    const count = this.messages.length;
     this.messages = [];
+    return count;
+  }
+
+  prepend(messages: AgentMessage[]): void {
+    if (messages.length > 0) this.messages = [...messages, ...this.messages];
   }
 
   remove(message: AgentMessage): boolean {
@@ -189,6 +215,7 @@ type ActiveRun = {
   abortController: AbortController;
   /** Set once `agent_end` has been dispatched, making the run terminal. */
   ended: boolean;
+  queuedWork: QueuedWorkDisposition;
 };
 
 /**
@@ -245,6 +272,16 @@ export class Agent {
   public maxRetryDelayMs?: number;
   /** Tool execution strategy for assistant messages that contain multiple tool calls. */
   public toolExecution: ToolExecutionMode;
+  private maxParallelToolCallsValue = DEFAULT_MAX_PARALLEL_TOOL_CALLS;
+
+  /** Maximum number of parallel-safe tool bodies that may execute at once. */
+  public get maxParallelToolCalls(): number {
+    return this.maxParallelToolCallsValue;
+  }
+
+  public set maxParallelToolCalls(value: number) {
+    this.maxParallelToolCallsValue = resolveMaxParallelToolCalls(value);
+  }
 
   constructor(options: AgentOptions) {
     // Older compiled consumers may omit options or streamFn even though the current API requires them.
@@ -268,6 +305,8 @@ export class Agent {
     this.transport = runtimeOptions.transport ?? "auto";
     this.maxRetryDelayMs = runtimeOptions.maxRetryDelayMs;
     this.toolExecution = runtimeOptions.toolExecution ?? "parallel";
+    this.maxParallelToolCalls =
+      runtimeOptions.maxParallelToolCalls ?? DEFAULT_MAX_PARALLEL_TOOL_CALLS;
   }
 
   /**
@@ -360,9 +399,27 @@ export class Agent {
     return this.activeRun?.abortController.signal;
   }
 
-  /** Abort the current run, if one is active. */
-  abort(): void {
-    this.activeRun?.abortController.abort();
+  /** Abort the current run and synchronously apply the selected queued-work disposition. */
+  abort(options: AgentAbortOptions = {}): AgentAbortResult {
+    const requestedQueuedWork = options.queuedWork ?? "preserve";
+    if (requestedQueuedWork !== "discard" && requestedQueuedWork !== "preserve") {
+      throw new TypeError('agent: queuedWork must be "discard" or "preserve"');
+    }
+
+    const clearedSteeringMessages =
+      requestedQueuedWork === "discard" ? this.steeringQueue.clear() : 0;
+    const clearedFollowUpMessages =
+      requestedQueuedWork === "discard" ? this.followUpQueue.clear() : 0;
+    const activeRun = this.activeRun;
+    const queuedWork = activeRun?.queuedWork === "discard" ? "discard" : requestedQueuedWork;
+    if (activeRun) activeRun.queuedWork = queuedWork;
+    activeRun?.abortController.abort();
+    return {
+      runWasActive: activeRun !== undefined,
+      queuedWork,
+      clearedSteeringMessages,
+      clearedFollowUpMessages,
+    };
   }
 
   /**
@@ -370,8 +427,12 @@ export class Agent {
    *
    * This resolves after `agent_end` listeners settle.
    */
-  waitForIdle(): Promise<void> {
-    return this.activeRun?.promise ?? Promise.resolve();
+  async waitForIdle(): Promise<void> {
+    while (true) {
+      const activeRun = this.activeRun;
+      if (!activeRun) return;
+      await activeRun.promise;
+    }
   }
 
   /** Clear transcript state, runtime state, and queued messages. */
@@ -499,6 +560,7 @@ export class Agent {
       thinkingBudgets: this.thinkingBudgets,
       maxRetryDelayMs: this.maxRetryDelayMs,
       toolExecution: this.toolExecution,
+      maxParallelToolCalls: this.maxParallelToolCalls,
       beforeToolCall: this.beforeToolCall,
       afterToolCall: this.afterToolCall,
       authorizeToolCall: this.authorizeToolCall,
@@ -521,7 +583,13 @@ export class Agent {
         }
         return this.steeringQueue.drain();
       },
+      restoreSteeringMessages: (messages) => {
+        if (this.activeRun?.queuedWork === "preserve") this.steeringQueue.prepend(messages);
+      },
       getFollowUpMessages: async () => this.followUpQueue.drain(),
+      restoreFollowUpMessages: (messages) => {
+        if (this.activeRun?.queuedWork === "preserve") this.followUpQueue.prepend(messages);
+      },
     };
   }
 
@@ -540,6 +608,7 @@ export class Agent {
       resolve: resolvePromise,
       abortController,
       ended: false,
+      queuedWork: "preserve",
     };
     this.activeRun = activeRun;
 
@@ -556,7 +625,7 @@ export class Agent {
       if (activeRun.ended) throw error;
       await this.handleRunFailure(error, abortController.signal.aborted);
     } finally {
-      this.finishRun();
+      this.finishRun(activeRun);
     }
   }
 
@@ -568,12 +637,17 @@ export class Agent {
     await this.processEvents({ type: "agent_end", messages: [failureMessage] });
   }
 
-  private finishRun(): void {
+  private finishRun(activeRun: ActiveRun): void {
+    if (this.activeRun !== activeRun) {
+      // A stale settlement may release its own waiters but cannot clear a newer run.
+      activeRun.resolve();
+      return;
+    }
     this.mutableState.isStreaming = false;
     this.mutableState.streamingMessage = undefined;
     this.mutableState.pendingToolCalls = new Set<string>();
-    this.activeRun?.resolve();
     this.activeRun = undefined;
+    activeRun.resolve();
   }
 
   /**

@@ -13,6 +13,7 @@ import {
   validateToolArguments,
 } from "@synthryn/sypi-ai";
 import { getDefaultStreamFn } from "./stream-fn.ts";
+import { resolveMaxParallelToolCalls, resolveToolTimeoutMs } from "./tool-execution-policy.ts";
 import type {
   AgentContext,
   AgentEvent,
@@ -215,6 +216,21 @@ function createAgentStream(): EventStream<AgentEvent, AgentMessage[]> {
   );
 }
 
+async function endAbortedTurn(
+  currentContext: AgentContext,
+  newMessages: AgentMessage[],
+  config: AgentLoopConfig,
+  emit: AgentEventSink,
+): Promise<void> {
+  const message = createAgentFailureMessage(config.model, "Operation aborted", true);
+  currentContext.messages.push(message);
+  newMessages.push(message);
+  await emit({ type: "message_start", message });
+  await emit({ type: "message_end", message });
+  await emit({ type: "turn_end", message, toolResults: [] });
+  await emit({ type: "agent_end", messages: newMessages });
+}
+
 /**
  * Main loop logic shared by agentLoop and agentLoopContinue.
  */
@@ -230,7 +246,10 @@ async function runLoop(
   let config = initialConfig;
   let firstTurn = true;
   // Check for steering messages at start (user may have typed while waiting)
-  let pendingMessages: AgentMessage[] = (await config.getSteeringMessages?.()) || [];
+  let pendingMessages: AgentMessage[] = signal?.aborted
+    ? []
+    : (await config.getSteeringMessages?.()) || [];
+  let restorePendingMessages = config.restoreSteeringMessages;
 
   // Outer loop: continues when queued follow-up messages arrive after agent would stop
   while (true) {
@@ -238,21 +257,43 @@ async function runLoop(
 
     // Inner loop: process tool calls and steering messages
     while (hasMoreToolCalls || pendingMessages.length > 0) {
+      if (signal?.aborted) {
+        restorePendingMessages?.(pendingMessages);
+        if (firstTurn) {
+          await endAbortedTurn(currentContext, newMessages, config, emit);
+        } else {
+          await emit({ type: "agent_end", messages: newMessages });
+        }
+        return;
+      }
       if (!firstTurn) {
         await emit({ type: "turn_start" });
       } else {
         firstTurn = false;
       }
+      if (signal?.aborted) {
+        restorePendingMessages?.(pendingMessages);
+        await endAbortedTurn(currentContext, newMessages, config, emit);
+        return;
+      }
 
       // Process pending messages (inject before next assistant response)
       if (pendingMessages.length > 0) {
-        for (const message of pendingMessages) {
+        for (let index = 0; index < pendingMessages.length; index++) {
+          const message = pendingMessages[index];
+          if (!message) throw new Error("agent: missing queued message");
           await emit({ type: "message_start", message });
           await emit({ type: "message_end", message });
           currentContext.messages.push(message);
           newMessages.push(message);
+          if (signal?.aborted) {
+            restorePendingMessages?.(pendingMessages.slice(index + 1));
+            await endAbortedTurn(currentContext, newMessages, config, emit);
+            return;
+          }
         }
         pendingMessages = [];
+        restorePendingMessages = undefined;
       }
 
       // Stream assistant response
@@ -295,6 +336,11 @@ async function runLoop(
 
       await emit({ type: "turn_end", message, toolResults });
 
+      if (signal?.aborted) {
+        await emit({ type: "agent_end", messages: newMessages });
+        return;
+      }
+
       const nextTurnContext = {
         message,
         toolResults,
@@ -316,26 +362,42 @@ async function runLoop(
         };
       }
 
-      if (
-        await config.shouldStopAfterTurn?.({
-          message,
-          toolResults,
-          context: currentContext,
-          newMessages,
-        })
-      ) {
+      if (signal?.aborted) {
+        await emit({ type: "agent_end", messages: newMessages });
+        return;
+      }
+
+      const shouldStop = await config.shouldStopAfterTurn?.({
+        message,
+        toolResults,
+        context: currentContext,
+        newMessages,
+      });
+      if (shouldStop || signal?.aborted) {
         await emit({ type: "agent_end", messages: newMessages });
         return;
       }
 
       pendingMessages = (await config.getSteeringMessages?.()) || [];
+      restorePendingMessages = config.restoreSteeringMessages;
+      if (signal?.aborted) {
+        restorePendingMessages?.(pendingMessages);
+        await emit({ type: "agent_end", messages: newMessages });
+        return;
+      }
     }
 
     // Agent would stop here. Check for follow-up messages.
     const followUpMessages = (await config.getFollowUpMessages?.()) || [];
+    if (signal?.aborted) {
+      config.restoreFollowUpMessages?.(followUpMessages);
+      await emit({ type: "agent_end", messages: newMessages });
+      return;
+    }
     if (followUpMessages.length > 0) {
       // Set as pending so inner loop processes them
       pendingMessages = followUpMessages;
+      restorePendingMessages = config.restoreFollowUpMessages;
       continue;
     }
 
@@ -540,7 +602,14 @@ async function executeToolCallsSequential(
   const finalizedCalls: FinalizedToolCallOutcome[] = [];
   const messages: ToolResultMessage[] = [];
 
-  for (const toolCall of toolCalls) {
+  for (let index = 0; index < toolCalls.length; index++) {
+    const toolCall = toolCalls[index];
+    if (!toolCall) throw new Error("agent: missing sequential tool call");
+    if (signal?.aborted) {
+      await appendAbortedToolCalls(toolCalls, index, finalizedCalls, messages, emit);
+      break;
+    }
+
     await emit({
       type: "tool_execution_start",
       toolCallId: toolCall.id,
@@ -582,6 +651,7 @@ async function executeToolCallsSequential(
     messages.push(toolResultMessage);
 
     if (signal?.aborted) {
+      await appendAbortedToolCalls(toolCalls, index + 1, finalizedCalls, messages, emit);
       break;
     }
   }
@@ -601,16 +671,49 @@ async function executeToolCallsParallel(
   signal: AbortSignal | undefined,
   emit: AgentEventSink,
 ): Promise<ExecutedToolCallBatch> {
-  const finalizedCalls: FinalizedToolCallEntry[] = [];
+  const maxParallelToolCalls = resolveMaxParallelToolCalls(config.maxParallelToolCalls);
+  const slots = toolCalls.map<SettledToolCall | undefined>(() => undefined);
+  const inFlight = new Map<number, Promise<number>>();
+  const orderedFinalizedCalls: FinalizedToolCallOutcome[] = [];
+  const messages: ToolResultMessage[] = [];
+  let nextToStart = 0;
+  let nextToCommit = 0;
+  let aborted = signal?.aborted === true;
 
-  for (const toolCall of toolCalls) {
+  const commitReady = async (): Promise<void> => {
+    while (nextToCommit < slots.length) {
+      const settled = slots[nextToCommit];
+      if (!settled) break;
+
+      const finalized =
+        settled.kind === "immediate"
+          ? settled.finalized
+          : await finalizeExecutedToolCall(
+              currentContext,
+              assistantMessage,
+              settled.prepared,
+              settled.executed,
+              config,
+              signal,
+            );
+      await emitToolExecutionEnd(finalized, emit);
+      const toolResultMessage = createToolResultMessage(finalized);
+      await emitToolResultMessage(toolResultMessage, emit);
+      orderedFinalizedCalls.push(finalized);
+      messages.push(toolResultMessage);
+      nextToCommit++;
+    }
+  };
+
+  const startCall = async (index: number): Promise<void> => {
+    const toolCall = toolCalls[index];
+    if (!toolCall) throw new Error("agent: missing parallel tool call");
     await emit({
       type: "tool_execution_start",
       toolCallId: toolCall.id,
       toolName: toolCall.name,
       args: toolCall.arguments,
     });
-
     const preparation = await prepareToolCall(
       currentContext,
       assistantMessage,
@@ -620,45 +723,66 @@ async function executeToolCallsParallel(
       signal,
     );
     if (preparation.kind === "immediate") {
-      const finalized = {
-        toolCall,
-        result: preparation.result,
-        isError: preparation.isError,
-      } satisfies FinalizedToolCallOutcome;
-      await emitToolExecutionEnd(finalized, emit);
-      finalizedCalls.push(finalized);
-      if (signal?.aborted) {
-        break;
-      }
-      continue;
+      slots[index] = {
+        kind: "immediate",
+        finalized: {
+          toolCall,
+          result: preparation.result,
+          isError: preparation.isError,
+        },
+      };
+      return;
     }
 
-    finalizedCalls.push(async () => {
-      const executed = await executePreparedToolCall(preparation, signal, emit);
-      const finalized = await finalizeExecutedToolCall(
-        currentContext,
-        assistantMessage,
-        preparation,
-        executed,
-        config,
-        signal,
-      );
-      await emitToolExecutionEnd(finalized, emit);
-      return finalized;
+    const execution = executePreparedToolCall(preparation, signal, emit).then((executed) => {
+      slots[index] = { kind: "executed", prepared: preparation, executed };
+      return index;
     });
-    if (signal?.aborted) {
-      break;
+    inFlight.set(index, execution);
+  };
+
+  const fillPool = async (): Promise<void> => {
+    while (!aborted && nextToStart < toolCalls.length && inFlight.size < maxParallelToolCalls) {
+      const index = nextToStart;
+      nextToStart++;
+      await startCall(index);
+      await commitReady();
+      if (signal?.aborted) aborted = true;
     }
+  };
+
+  try {
+    await fillPool();
+    while (inFlight.size > 0) {
+      const settledIndex = await Promise.race(inFlight.values());
+      inFlight.delete(settledIndex);
+      await commitReady();
+      if (signal?.aborted) aborted = true;
+      await fillPool();
+    }
+  } catch (error) {
+    await Promise.allSettled(inFlight.values());
+    throw error;
   }
 
-  const orderedFinalizedCalls = await Promise.all(
-    finalizedCalls.map((entry) => (typeof entry === "function" ? entry() : Promise.resolve(entry))),
-  );
-  const messages: ToolResultMessage[] = [];
-  for (const finalized of orderedFinalizedCalls) {
-    const toolResultMessage = createToolResultMessage(finalized);
-    await emitToolResultMessage(toolResultMessage, emit);
-    messages.push(toolResultMessage);
+  if (aborted) {
+    while (nextToStart < toolCalls.length) {
+      const index = nextToStart;
+      const toolCall = toolCalls[index];
+      if (!toolCall) throw new Error("agent: missing aborted parallel tool call");
+      nextToStart++;
+      await emit({
+        type: "tool_execution_start",
+        toolCallId: toolCall.id,
+        toolName: toolCall.name,
+        args: toolCall.arguments,
+      });
+      slots[index] = { kind: "immediate", finalized: createAbortedToolCall(toolCall) };
+    }
+    await commitReady();
+  }
+  if (nextToCommit !== toolCalls.length) {
+    throw new Error("agent: tool scheduler left unsettled calls");
   }
 
   return {
@@ -673,6 +797,7 @@ type PreparedToolCall = {
   tool: AgentTool;
   args: unknown;
   sealedAuthorizationArgs: boolean;
+  timeoutMs: number | undefined;
 };
 
 type ImmediateToolCallOutcome = {
@@ -692,7 +817,42 @@ type FinalizedToolCallOutcome = {
   isError: boolean;
 };
 
-type FinalizedToolCallEntry = FinalizedToolCallOutcome | (() => Promise<FinalizedToolCallOutcome>);
+type SettledToolCall =
+  | { kind: "immediate"; finalized: FinalizedToolCallOutcome }
+  | { kind: "executed"; prepared: PreparedToolCall; executed: ExecutedToolCallOutcome };
+
+function createAbortedToolCall(toolCall: AgentToolCall): FinalizedToolCallOutcome {
+  return {
+    toolCall,
+    result: createErrorToolResult("agent: tool call aborted before execution"),
+    isError: true,
+  };
+}
+
+async function appendAbortedToolCalls(
+  toolCalls: AgentToolCall[],
+  startIndex: number,
+  finalizedCalls: FinalizedToolCallOutcome[],
+  messages: ToolResultMessage[],
+  emit: AgentEventSink,
+): Promise<void> {
+  for (let index = startIndex; index < toolCalls.length; index++) {
+    const toolCall = toolCalls[index];
+    if (!toolCall) throw new Error("agent: missing aborted sequential tool call");
+    await emit({
+      type: "tool_execution_start",
+      toolCallId: toolCall.id,
+      toolName: toolCall.name,
+      args: toolCall.arguments,
+    });
+    const finalized = createAbortedToolCall(toolCall);
+    await emitToolExecutionEnd(finalized, emit);
+    const message = createToolResultMessage(finalized);
+    await emitToolResultMessage(message, emit);
+    finalizedCalls.push(finalized);
+    messages.push(message);
+  }
+}
 
 function shouldTerminateToolBatch(finalizedCalls: FinalizedToolCallOutcome[]): boolean {
   return (
@@ -750,6 +910,7 @@ async function prepareToolCall(
   }
 
   try {
+    const timeoutMs = resolveToolTimeoutMs(toolCall.name, tool.timeoutMs);
     const preparedToolCall = prepareToolCallArguments(tool, toolCall);
     const validatedArgs = validateToolArguments(tool, preparedToolCall);
     if (config.beforeToolCall) {
@@ -815,6 +976,7 @@ async function prepareToolCall(
       tool,
       args: preparedArgs,
       sealedAuthorizationArgs,
+      timeoutMs,
     };
   } catch (error) {
     return {
@@ -825,6 +987,79 @@ async function prepareToolCall(
   }
 }
 
+type ToolExecutionAbortKind = "caller" | "timeout";
+
+type ToolExecutionScope = {
+  signal: AbortSignal | undefined;
+  abortKind: () => ToolExecutionAbortKind | undefined;
+  dispose: () => void;
+};
+
+function createToolExecutionScope(
+  callerSignal: AbortSignal | undefined,
+  timeoutMs: number | undefined,
+): ToolExecutionScope {
+  if (timeoutMs === undefined) {
+    return {
+      signal: callerSignal,
+      abortKind: () => (callerSignal?.aborted ? "caller" : undefined),
+      dispose: () => undefined,
+    };
+  }
+
+  const controller = new AbortController();
+  let abortKind: ToolExecutionAbortKind | undefined;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const abortFromCaller = (): void => {
+    if (abortKind) return;
+    abortKind = "caller";
+    if (timeout !== undefined) {
+      clearTimeout(timeout);
+      timeout = undefined;
+    }
+    controller.abort(callerSignal?.reason);
+  };
+  if (callerSignal?.aborted) {
+    abortFromCaller();
+  } else {
+    callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
+  }
+
+  if (!abortKind) {
+    timeout = setTimeout(() => {
+      timeout = undefined;
+      if (abortKind) return;
+      abortKind = "timeout";
+      controller.abort(new Error(`agent: tool execution exceeded ${timeoutMs}ms deadline`));
+    }, timeoutMs);
+  }
+
+  return {
+    signal: controller.signal,
+    abortKind: () => abortKind,
+    dispose: () => {
+      if (timeout !== undefined) clearTimeout(timeout);
+      callerSignal?.removeEventListener("abort", abortFromCaller);
+    },
+  };
+}
+
+function interruptedToolCallOutcome(
+  abortKind: ToolExecutionAbortKind | undefined,
+  timeoutMs: number | undefined,
+): ExecutedToolCallOutcome | undefined {
+  if (abortKind === "caller") {
+    return { result: createErrorToolResult("Operation aborted"), isError: true };
+  }
+  if (abortKind === "timeout") {
+    return {
+      result: createErrorToolResult(`agent: tool execution timed out after ${timeoutMs}ms`),
+      isError: true,
+    };
+  }
+  return undefined;
+}
+
 async function executePreparedToolCall(
   prepared: PreparedToolCall,
   signal: AbortSignal | undefined,
@@ -832,25 +1067,30 @@ async function executePreparedToolCall(
 ): Promise<ExecutedToolCallOutcome> {
   const updateEvents: Promise<void>[] = [];
   let acceptingUpdates = true;
+  const executionScope = createToolExecutionScope(signal, prepared.timeoutMs);
 
   try {
-    if (signal?.aborted) {
-      return { result: createErrorToolResult("Operation aborted"), isError: true };
-    }
+    const initiallyInterrupted = interruptedToolCallOutcome(
+      executionScope.abortKind(),
+      prepared.timeoutMs,
+    );
+    if (initiallyInterrupted) return initiallyInterrupted;
     const executionInput =
       prepared.sealedAuthorizationArgs || prepared.tool.prepareExecutionArguments
         ? structuredClone(prepared.args)
         : prepared.args;
     const executionArgs = prepared.tool.prepareExecutionArguments
-      ? await prepared.tool.prepareExecutionArguments(executionInput, signal)
+      ? await prepared.tool.prepareExecutionArguments(executionInput, executionScope.signal)
       : executionInput;
-    if (signal?.aborted) {
-      return { result: createErrorToolResult("Operation aborted"), isError: true };
-    }
+    const preparationInterrupted = interruptedToolCallOutcome(
+      executionScope.abortKind(),
+      prepared.timeoutMs,
+    );
+    if (preparationInterrupted) return preparationInterrupted;
     const result = await prepared.tool.execute(
       prepared.toolCall.id,
       executionArgs as never,
-      signal,
+      executionScope.signal,
       (partialResult) => {
         if (!acceptingUpdates) return;
         updateEvents.push(
@@ -868,16 +1108,27 @@ async function executePreparedToolCall(
     );
     acceptingUpdates = false;
     await Promise.all(updateEvents);
+    const executionInterrupted = interruptedToolCallOutcome(
+      executionScope.abortKind(),
+      prepared.timeoutMs,
+    );
+    if (executionInterrupted) return executionInterrupted;
     return { result, isError: false };
   } catch (error) {
     acceptingUpdates = false;
     await Promise.all(updateEvents);
+    const executionInterrupted = interruptedToolCallOutcome(
+      executionScope.abortKind(),
+      prepared.timeoutMs,
+    );
+    if (executionInterrupted) return executionInterrupted;
     return {
       result: createErrorToolResult(error instanceof Error ? error.message : String(error)),
       isError: true,
     };
   } finally {
     acceptingUpdates = false;
+    executionScope.dispose();
   }
 }
 

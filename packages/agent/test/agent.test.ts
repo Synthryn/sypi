@@ -143,6 +143,21 @@ describe("Agent", () => {
     expect(agent.state.thinkingLevel).toBe("low");
   });
 
+  it("validates the configurable parallel tool-call cap", () => {
+    expect(() => new Agent({ streamFn: unusedStreamFunction, maxParallelToolCalls: 0 })).toThrow(
+      "agent: maxParallelToolCalls must be a positive safe integer",
+    );
+    expect(() => new Agent({ streamFn: unusedStreamFunction, maxParallelToolCalls: 1.5 })).toThrow(
+      "agent: maxParallelToolCalls must be a positive safe integer",
+    );
+
+    const agent = new Agent({ streamFn: unusedStreamFunction, maxParallelToolCalls: 2 });
+    expect(agent.maxParallelToolCalls).toBe(2);
+    expect(() => {
+      agent.maxParallelToolCalls = Number.POSITIVE_INFINITY;
+    }).toThrow("agent: maxParallelToolCalls must be a positive safe integer");
+  });
+
   it("should subscribe to events", () => {
     const agent = new Agent({ streamFn: unusedStreamFunction });
 
@@ -453,7 +468,11 @@ describe("Agent", () => {
     });
     agent.subscribe((event) => {
       events.push(event);
-      if (event.type === "tool_execution_end" && event.toolCallId === "call-1") {
+      if (
+        event.type === "message_end" &&
+        event.message.role === "toolResult" &&
+        event.message.toolCallId === "call-1"
+      ) {
         settledToolEnded.resolve();
       }
     });
@@ -550,8 +569,131 @@ describe("Agent", () => {
   it("should handle abort controller", () => {
     const agent = new Agent({ streamFn: unusedStreamFunction });
 
-    // Should not throw even if nothing is running
-    expect(() => agent.abort()).not.toThrow();
+    agent.steer({ role: "user", content: "keep", timestamp: 1 });
+    const result = agent.abort();
+
+    expect(result).toEqual({
+      runWasActive: false,
+      queuedWork: "preserve",
+      clearedSteeringMessages: 0,
+      clearedFollowUpMessages: 0,
+    });
+    expect(agent.hasQueuedMessages()).toBe(true);
+  });
+
+  it("applies queue disposition atomically and waits for aborted tool cleanup", async () => {
+    const schema = Type.Object({});
+    const started = createDeferred();
+    const abortObserved = createDeferred();
+    const releaseCleanup = createDeferred();
+    const tool: AgentTool<typeof schema, undefined> = {
+      name: "slow",
+      label: "Slow",
+      description: "Slow tool",
+      parameters: schema,
+      async execute(_toolCallId, _params, signal) {
+        signal?.addEventListener("abort", () => abortObserved.resolve(), { once: true });
+        started.resolve();
+        await releaseCleanup.promise;
+        return { content: [{ type: "text", text: "clean" }], details: undefined };
+      },
+    };
+    let requests = 0;
+    const agent = new Agent({
+      initialState: { tools: [tool] },
+      maxParallelToolCalls: 1,
+      streamFn: () => {
+        requests++;
+        const stream = new MockAssistantStream();
+        queueMicrotask(() => {
+          stream.push({
+            type: "done",
+            reason: "toolUse",
+            message: createAssistantToolUseMessage([
+              { type: "toolCall", id: "call-1", name: "slow", arguments: {} },
+            ]),
+          });
+        });
+        return stream;
+      },
+    });
+
+    const prompt = agent.prompt("run");
+    await started.promise;
+    agent.steer({ role: "user", content: "discard steer", timestamp: 2 });
+    agent.followUp({ role: "user", content: "discard follow-up", timestamp: 3 });
+    const result = agent.abort({ queuedWork: "discard" });
+    agent.followUp({ role: "user", content: "next run", timestamp: 4 });
+
+    expect(result).toEqual({
+      runWasActive: true,
+      queuedWork: "discard",
+      clearedSteeringMessages: 1,
+      clearedFollowUpMessages: 1,
+    });
+    await abortObserved.promise;
+    let idle = false;
+    const idlePromise = agent.waitForIdle().then(() => {
+      idle = true;
+      return idle;
+    });
+    await Promise.resolve();
+    expect(idle).toBe(false);
+    expect(agent.state.isStreaming).toBe(true);
+
+    releaseCleanup.resolve();
+    await Promise.all([prompt, idlePromise]);
+    expect(requests).toBe(1);
+    expect(agent.state.isStreaming).toBe(false);
+    expect(agent.state.pendingToolCalls).toEqual(new Set());
+    expect(agent.hasQueuedMessages()).toBe(true);
+  });
+
+  it("restores a preserved queue claim and suppresses its stale wakeup", async () => {
+    const schema = Type.Object({});
+    const queuedMessage = { role: "user" as const, content: "next run", timestamp: 5 };
+    const tool: AgentTool<typeof schema, undefined> = {
+      name: "fast",
+      label: "Fast",
+      description: "Fast tool",
+      parameters: schema,
+      async execute() {
+        return { content: [{ type: "text", text: "done" }], details: undefined };
+      },
+    };
+    let requests = 0;
+    let turns = 0;
+    const agent = new Agent({
+      initialState: { tools: [tool] },
+      streamFn: () => {
+        requests++;
+        const stream = new MockAssistantStream();
+        queueMicrotask(() => {
+          stream.push({
+            type: "done",
+            reason: "toolUse",
+            message: createAssistantToolUseMessage([
+              { type: "toolCall", id: "call-1", name: "fast", arguments: {} },
+            ]),
+          });
+        });
+        return stream;
+      },
+    });
+    agent.subscribe((event) => {
+      if (event.type === "tool_execution_end") agent.steer(queuedMessage);
+      if (event.type === "turn_start") {
+        turns++;
+        if (turns === 2) agent.abort({ queuedWork: "preserve" });
+      }
+    });
+
+    await agent.prompt("run");
+
+    expect(requests).toBe(1);
+    expect(turns).toBe(2);
+    expect(agent.hasQueuedMessages()).toBe(true);
+    expect(agent.removeSteeringMessage(queuedMessage)).toBe(true);
   });
 
   it("should throw when prompt() called while streaming", async () => {

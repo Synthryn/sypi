@@ -7,7 +7,7 @@ import {
   type UserMessage,
 } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { agentLoop, agentLoopContinue } from "../src/agent-loop.ts";
 import { setDefaultStreamFn } from "../src/index.ts";
 import type {
@@ -98,6 +98,17 @@ function createToolCallStream(toolCalls: AgentToolCall[]) {
     });
     return stream;
   };
+}
+
+/** Placeholder deferred resolve, replaced synchronously by the Promise executor before any use. */
+function noopResolve(): void {}
+
+function createDeferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = noopResolve;
+  const promise = new Promise<void>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
 }
 
 async function runToolCalls(
@@ -734,7 +745,7 @@ describe("agentLoop with AgentMessage", () => {
     expect(JSON.stringify(finalized)).not.toContain("ordinary-local-value");
   });
 
-  it("does not prepare queued parallel calls when later authorization aborts", async () => {
+  it("stops a rolling parallel pool when later authorization aborts", async () => {
     const controller = new AbortController();
     const toolSchema = Type.Object({ command: Type.String() });
     let authorizations = 0;
@@ -771,8 +782,8 @@ describe("agentLoop with AgentMessage", () => {
     );
 
     expect(authorizations).toBe(2);
-    expect(executionPreparations).toBe(0);
-    expect(executions).toBe(0);
+    expect(executionPreparations).toBe(1);
+    expect(executions).toBe(1);
     expect(JSON.stringify(messages)).toContain("Operation aborted");
   });
 
@@ -986,14 +997,12 @@ describe("agentLoop with AgentMessage", () => {
     expect(executed).toEqual([[{ oldText: "before", newText: "after" }]]);
   });
 
-  it("should emit tool_execution_end in completion order but persist tool results in source order", async () => {
+  it("should finalize parallel tool calls and emit results in model order", async () => {
     const toolSchema = Type.Object({ value: Type.String() });
     let firstResolved = false;
     let parallelObserved = false;
-    let releaseFirst: (() => void) | undefined;
-    const firstDone = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
+    const firstDone = createDeferred();
+    const secondFinished = createDeferred();
 
     const tool: AgentTool<typeof toolSchema, { value: string }> = {
       name: "echo",
@@ -1002,11 +1011,12 @@ describe("agentLoop with AgentMessage", () => {
       parameters: toolSchema,
       async execute(_toolCallId, params) {
         if (params.value === "first") {
-          await firstDone;
+          await firstDone.promise;
           firstResolved = true;
         }
         if (params.value === "second" && !firstResolved) {
           parallelObserved = true;
+          secondFinished.resolve();
         }
         return {
           content: [{ type: "text", text: `echoed: ${params.value}` }],
@@ -1041,7 +1051,6 @@ describe("agentLoop with AgentMessage", () => {
             "toolUse",
           );
           mockStream.push({ type: "done", reason: "toolUse", message });
-          setTimeout(() => releaseFirst?.(), 20);
         } else {
           const message = createAssistantMessage([{ type: "text", text: "done" }]);
           mockStream.push({ type: "done", reason: "stop", message });
@@ -1051,10 +1060,14 @@ describe("agentLoop with AgentMessage", () => {
       return mockStream;
     });
 
-    const events: AgentEvent[] = [];
-    for await (const event of stream) {
-      events.push(event);
-    }
+    const eventsPromise = (async (): Promise<AgentEvent[]> => {
+      const events: AgentEvent[] = [];
+      for await (const event of stream) events.push(event);
+      return events;
+    })();
+    await secondFinished.promise;
+    firstDone.resolve();
+    const events = await eventsPromise;
 
     const toolExecutionEndIds = events.flatMap((event) => {
       if (event.type !== "tool_execution_end") {
@@ -1076,9 +1089,235 @@ describe("agentLoop with AgentMessage", () => {
     });
 
     expect(parallelObserved).toBe(true);
-    expect(toolExecutionEndIds).toEqual(["tool-2", "tool-1"]);
+    expect(toolExecutionEndIds).toEqual(["tool-1", "tool-2"]);
     expect(toolResultIds).toEqual(["tool-1", "tool-2"]);
     expect(turnToolResultIds).toEqual(["tool-1", "tool-2"]);
+  });
+
+  it("bounds a rolling parallel pool while preserving ordered finalization", async () => {
+    const toolSchema = Type.Object({ value: Type.String() });
+    const values = ["first", "second", "third", "fourth"] as const;
+    const gates = new Map(
+      values.map((value) => [value, { started: createDeferred(), release: createDeferred() }]),
+    );
+    const gateFor = (value: string) => {
+      const gate = gates.get(value);
+      if (!gate) throw new Error(`Missing gate for ${value}`);
+      return gate;
+    };
+    const starts: string[] = [];
+    const finalizations: string[] = [];
+    let active = 0;
+    let maximumActive = 0;
+    const tool: AgentTool<typeof toolSchema, { value: string }> = {
+      name: "echo",
+      label: "Echo",
+      description: "Echo tool",
+      parameters: toolSchema,
+      async execute(_toolCallId, params) {
+        const gate = gateFor(params.value);
+        starts.push(params.value);
+        active++;
+        maximumActive = Math.max(maximumActive, active);
+        gate.started.resolve();
+        try {
+          await gate.release.promise;
+          return {
+            content: [{ type: "text", text: params.value }],
+            details: { value: params.value },
+          };
+        } finally {
+          active--;
+        }
+      },
+    };
+    const toolCalls: AgentToolCall[] = values.map((value, index) => ({
+      type: "toolCall",
+      id: `tool-${index + 1}`,
+      name: "echo",
+      arguments: { value },
+    }));
+    const run = runToolCalls([tool], toolCalls, {
+      maxParallelToolCalls: 2,
+      afterToolCall: async ({ args }) => {
+        finalizations.push((args as { value: string }).value);
+        return undefined;
+      },
+    });
+
+    await Promise.all([gateFor("first").started.promise, gateFor("second").started.promise]);
+    expect(starts).toEqual(["first", "second"]);
+    expect(maximumActive).toBe(2);
+
+    gateFor("second").release.resolve();
+    await gateFor("third").started.promise;
+    expect(starts).toEqual(["first", "second", "third"]);
+    expect(finalizations).toEqual([]);
+
+    gateFor("third").release.resolve();
+    await gateFor("fourth").started.promise;
+    gateFor("fourth").release.resolve();
+    expect(maximumActive).toBe(2);
+    expect(finalizations).toEqual([]);
+
+    gateFor("first").release.resolve();
+    const messages = await run;
+    expect(finalizations).toEqual(values);
+    expect(
+      messages.flatMap((message) => (message.role === "toolResult" ? [message.toolCallId] : [])),
+    ).toEqual(["tool-1", "tool-2", "tool-3", "tool-4"]);
+  });
+
+  it("rejects an invalid low-level parallel tool-call cap before dispatch", async () => {
+    const toolSchema = Type.Object({});
+    let executions = 0;
+    const tool: AgentTool<typeof toolSchema, undefined> = {
+      name: "noop",
+      label: "Noop",
+      description: "Noop tool",
+      parameters: toolSchema,
+      async execute() {
+        executions++;
+        return { content: [{ type: "text", text: "unexpected" }], details: undefined };
+      },
+    };
+
+    const messages = await runToolCalls(
+      [tool],
+      [{ type: "toolCall", id: "tool-1", name: "noop", arguments: {} }],
+      { maxParallelToolCalls: 0 },
+    );
+
+    expect(executions).toBe(0);
+    expect(JSON.stringify(messages)).toContain(
+      "agent: maxParallelToolCalls must be a positive safe integer",
+    );
+  });
+
+  it("drains started calls and records model-ordered results for calls skipped by abort", async () => {
+    const controller = new AbortController();
+    const toolSchema = Type.Object({ value: Type.String() });
+    const started = createDeferred();
+    const abortObserved = createDeferred();
+    const releaseCleanup = createDeferred();
+    const executions: string[] = [];
+    const tool: AgentTool<typeof toolSchema, { value: string }> = {
+      name: "slow",
+      label: "Slow",
+      description: "Slow tool",
+      parameters: toolSchema,
+      timeoutMs: 1_000,
+      async execute(_toolCallId, params, signal) {
+        executions.push(params.value);
+        signal?.addEventListener("abort", () => abortObserved.resolve(), { once: true });
+        started.resolve();
+        await releaseCleanup.promise;
+        return {
+          content: [{ type: "text", text: params.value }],
+          details: { value: params.value },
+        };
+      },
+    };
+    let settled = false;
+    const run = runToolCalls(
+      [tool],
+      ["first", "second", "third"].map((value, index) => ({
+        type: "toolCall",
+        id: `tool-${index + 1}`,
+        name: "slow",
+        arguments: { value },
+      })),
+      { maxParallelToolCalls: 1 },
+      controller.signal,
+    ).then((messages) => {
+      settled = true;
+      return messages;
+    });
+
+    await started.promise;
+    controller.abort();
+    await abortObserved.promise;
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(executions).toEqual(["first"]);
+
+    releaseCleanup.resolve();
+    const messages = await run;
+    const results = messages.filter((message) => message.role === "toolResult");
+    expect(results.map((message) => message.toolCallId)).toEqual(["tool-1", "tool-2", "tool-3"]);
+    expect(JSON.stringify(results[0])).toContain("Operation aborted");
+    expect(JSON.stringify(results[1])).toContain("agent: tool call aborted before execution");
+    expect(JSON.stringify(results[2])).toContain("agent: tool call aborted before execution");
+  });
+
+  it("reports a cooperative tool deadline only after the tool reaches quiescence", async () => {
+    const toolSchema = Type.Object({});
+    const started = createDeferred();
+    const deadlineObserved = createDeferred();
+    const releaseCleanup = createDeferred();
+    let settled = false;
+    const tool: AgentTool<typeof toolSchema, undefined> = {
+      name: "slow",
+      label: "Slow",
+      description: "Slow tool",
+      parameters: toolSchema,
+      timeoutMs: 25,
+      async execute(_toolCallId, _params, signal) {
+        signal?.addEventListener("abort", () => deadlineObserved.resolve(), { once: true });
+        started.resolve();
+        await releaseCleanup.promise;
+        return { content: [{ type: "text", text: "clean" }], details: undefined };
+      },
+    };
+
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    try {
+      const run = runToolCalls(
+        [tool],
+        [{ type: "toolCall", id: "tool-1", name: "slow", arguments: {} }],
+      ).then((messages) => {
+        settled = true;
+        return messages;
+      });
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(25);
+      await deadlineObserved.promise;
+      expect(settled).toBe(false);
+
+      releaseCleanup.resolve();
+      const messages = await run;
+      const results = messages.filter((message) => message.role === "toolResult");
+      expect(JSON.stringify(results)).toContain("agent: tool execution timed out after 25ms");
+      expect(JSON.stringify(results)).not.toContain("Operation aborted");
+    } finally {
+      releaseCleanup.resolve();
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects an invalid tool deadline before execution", async () => {
+    const toolSchema = Type.Object({});
+    let executions = 0;
+    const tool: AgentTool<typeof toolSchema, undefined> = {
+      name: "invalid_timeout",
+      label: "Invalid timeout",
+      description: "Invalid timeout tool",
+      parameters: toolSchema,
+      timeoutMs: 0,
+      async execute() {
+        executions++;
+        return { content: [{ type: "text", text: "unexpected" }], details: undefined };
+      },
+    };
+
+    const messages = await runToolCalls(
+      [tool],
+      [{ type: "toolCall", id: "tool-1", name: "invalid_timeout", arguments: {} }],
+    );
+
+    expect(executions).toBe(0);
+    expect(JSON.stringify(messages)).toContain("timeoutMs must be an integer from 1 to 2147483647");
   });
 
   it("should inject queued messages after all tool calls complete", async () => {
