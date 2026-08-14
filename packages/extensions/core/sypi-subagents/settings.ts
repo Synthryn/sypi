@@ -47,7 +47,7 @@ export function registerSubagentSettings(api: SettingsRegistrationHost): void {
   const initial = currentSettings(api);
   api.registerSettingsRow({
     id: "extension-subagents-max-concurrent",
-    tab: "agent",
+    tab: "profiles",
     group: "orchestration",
     label: "max active agents",
     description: "maximum running or approval-blocked children at once",
@@ -60,7 +60,7 @@ export function registerSubagentSettings(api: SettingsRegistrationHost): void {
   });
   api.registerSettingsRow({
     id: "extension-subagents-default-worktree",
-    tab: "agent",
+    tab: "profiles",
     group: "orchestration",
     label: "default workspace",
     description: "where a spawn runs when the tool omits worktree",
@@ -73,7 +73,7 @@ export function registerSubagentSettings(api: SettingsRegistrationHost): void {
   });
   api.registerSettingsRow({
     id: "extension-subagents-shutdown-grace",
-    tab: "agent",
+    tab: "profiles",
     group: "lifecycle",
     label: "shutdown grace",
     description: "time a child has to report after session shutdown requests",
@@ -87,7 +87,7 @@ export function registerSubagentSettings(api: SettingsRegistrationHost): void {
   });
   api.registerSettingsRow({
     id: "extension-subagents-wait-timeout",
-    tab: "agent",
+    tab: "profiles",
     group: "lifecycle",
     label: "wait timeout",
     description: "default and maximum time for agent wait operations",
@@ -104,7 +104,7 @@ export function registerSubagentSettings(api: SettingsRegistrationHost): void {
   });
   api.registerSettingsRow({
     id: "extension-subagents-monitor-refresh",
-    tab: "agent",
+    tab: "profiles",
     group: "monitor",
     label: "monitor refresh",
     description: "how often the live subagent board asks the terminal to repaint",
@@ -120,7 +120,7 @@ export function registerSubagentSettings(api: SettingsRegistrationHost): void {
   });
   api.registerSettingsRow({
     id: "extension-subagents-cancelled-worktrees",
-    tab: "agent",
+    tab: "profiles",
     group: "safety",
     label: "cancelled worktrees",
     description: "discard cancelled isolated edits or preserve them for review",
@@ -133,7 +133,7 @@ export function registerSubagentSettings(api: SettingsRegistrationHost): void {
   });
   api.registerSettingsRow({
     id: "extension-subagents-activity-tail",
-    tab: "agent",
+    tab: "profiles",
     group: "monitor",
     label: "activity history",
     description: "number of recent activity lines retained per child",

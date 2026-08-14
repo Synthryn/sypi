@@ -33,7 +33,7 @@ describe("subagent settings registration", () => {
       "extension-subagents-cancelled-worktrees",
       "extension-subagents-activity-tail",
     ]);
-    expect(rows.every((row) => row.tab === "agent")).toBe(true);
+    expect(rows.every((row) => row.tab === "profiles")).toBe(true);
     expect(rows.find((row) => row.id.endsWith("max-concurrent"))?.currentValue()).toBe("12");
     expect(rows.find((row) => row.id.endsWith("default-worktree"))?.currentValue()).toBe(
       "isolated worktree",

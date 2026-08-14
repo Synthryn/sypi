@@ -122,7 +122,7 @@ edits must never disappear merely because the parent session closed.
 
 ## Customize orchestration
 
-Open `/settings`, choose `Agent`, and edit the `orchestration`, `lifecycle`,
+Open `/settings`, choose `profiles`, and edit the `orchestration`, `lifecycle`,
 `monitor`, and `safety` rows. These settings are stored with the active profile
 and are read when a child starts, so changing them does not require a restart:
 
