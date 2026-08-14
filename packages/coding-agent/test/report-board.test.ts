@@ -148,7 +148,9 @@ describe("report board", () => {
       const board = createReportBoard(items, theme, false, () => {});
       const regions: RenderedRegion[] = [];
       const context: RenderContext = {
-        publish: (region): void => regions.push(region),
+        publish: (region): void => {
+          regions.push(region);
+        },
         offset: () => context,
       };
 
@@ -156,14 +158,15 @@ describe("report board", () => {
       const lines = board.render(width, context);
       const confirm = regions.find((region) => region.id === "report-delete-confirm");
       const keep = regions.find((region) => region.id === "report-delete-keep");
+      if (confirm === undefined || keep === undefined) throw new Error("expected delete actions");
 
       expect(lines.join("\n")).toContain("[ delete ]");
       expect(lines.join("\n")).toContain("[ keep ]");
-      expect(confirm?.column).toBeGreaterThanOrEqual(0);
-      expect(confirm?.column + (confirm?.width ?? 0)).toBeLessThanOrEqual(width);
-      expect(keep?.column).toBeGreaterThanOrEqual(0);
-      expect(keep?.column + (keep?.width ?? 0)).toBeLessThanOrEqual(width);
-      keep?.handlePointer({ kind: "activate", column: 0, row: 0 });
+      expect(confirm.column).toBeGreaterThanOrEqual(0);
+      expect(confirm.column + (confirm.width ?? 0)).toBeLessThanOrEqual(width);
+      expect(keep.column).toBeGreaterThanOrEqual(0);
+      expect(keep.column + (keep.width ?? 0)).toBeLessThanOrEqual(width);
+      keep.handlePointer({ kind: "activate", column: 0, row: 0 });
       expect(board.pointerPolicy).toBe("full");
     }
   });
