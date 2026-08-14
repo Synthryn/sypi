@@ -242,7 +242,8 @@ describe("remote extension", () => {
     );
     expect(() => readProjectFile(root, "../outside")).toThrow("path leaves");
     writeFileSync(join(root, ".env"), "TOKEN=secret\n");
-    const secret = readProjectFile(root, ".env");
+    expect(() => readProjectFile(root, ".env")).toThrow("owner confirmation");
+    const secret = readProjectFile(root, ".env", true);
     expect(sensitivePath(".env")).toBe(true);
     expect(() => writeProjectFile(root, ".env", "TOKEN=next\n", secret.etag, false)).toThrow(
       "explicit confirmation",

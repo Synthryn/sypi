@@ -4,8 +4,26 @@ import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJson } from "./protocol.ts";
 
-const BODY_LIMIT = 8_000_000;
+export const BODY_LIMIT = 8_000_000;
 const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../web");
+
+export class RequestBodyTooLargeError extends Error {
+  constructor() {
+    super("remote: request body exceeds 8 MB");
+    this.name = "RequestBodyTooLargeError";
+  }
+}
+
+export interface PublicHttpError {
+  readonly status: 413 | 500;
+  readonly message: string;
+}
+
+export function publicHttpError(error: unknown): PublicHttpError {
+  return error instanceof RequestBodyTooLargeError
+    ? { status: 413, message: error.message }
+    : { status: 500, message: "remote: internal server error" };
+}
 
 const STATIC_FILES = new Map<string, string>([
   ["/", "index.html"],
@@ -53,19 +71,36 @@ export function errorText(error: unknown): string {
 
 export function readBody(request: IncomingMessage): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
+    const contentLength = request.headers["content-length"];
+    if (
+      typeof contentLength === "string" &&
+      /^\d+$/u.test(contentLength) &&
+      Number(contentLength) > BODY_LIMIT
+    ) {
+      request.resume();
+      reject(new RequestBodyTooLargeError());
+      return;
+    }
     const chunks: Buffer[] = [];
     let size = 0;
+    let exceeded = false;
     request.on("data", (chunk: Buffer) => {
+      if (exceeded) return;
       size += chunk.byteLength;
       if (size > BODY_LIMIT) {
-        reject(new Error("request body exceeds 8 MB"));
-        request.destroy();
+        exceeded = true;
+        chunks.length = 0;
+        reject(new RequestBodyTooLargeError());
         return;
       }
       chunks.push(chunk);
     });
-    request.once("end", () => resolve(Buffer.concat(chunks)));
-    request.once("error", reject);
+    request.once("end", () => {
+      if (!exceeded) resolve(Buffer.concat(chunks, size));
+    });
+    request.once("error", (error: Error) => {
+      if (!exceeded) reject(error);
+    });
   });
 }
 
