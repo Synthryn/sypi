@@ -39,6 +39,7 @@ import {
   setCellDimensions,
 } from "./terminal-image.ts";
 import {
+  extractAnsiCode,
   extractSegments,
   normalizeTerminalOutput,
   sliceByColumn,
@@ -64,7 +65,21 @@ function dimLine(line: string): string {
   if (line.length === 0) return line;
   const dim = `${ESC}[2m`;
   const reset = `${ESC}[0m`;
-  return `${dim}${line.replaceAll(reset, `${reset}${dim}`)}${ESC}[22m`;
+  const normalIntensity = `${ESC}[22m`;
+  let lastContentEnd = 0;
+  for (let index = 0; index < line.length;) {
+    const ansi = extractAnsiCode(line, index);
+    if (ansi !== null) {
+      index += ansi.length;
+      continue;
+    }
+    const character = line[index];
+    index += character?.length ?? 1;
+    if (character !== " " && character !== "\t") lastContentEnd = index;
+  }
+  if (lastContentEnd === 0) return line;
+  const content = line.slice(0, lastContentEnd).replaceAll(reset, `${reset}${dim}`);
+  return `${dim}${content}${normalIntensity}${line.slice(lastContentEnd)}`;
 }
 
 interface KittyImageHeader {

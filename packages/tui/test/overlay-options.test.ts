@@ -289,6 +289,38 @@ void describe("TUI overlay options", () => {
       assert.ok(viewport.some((line) => line.includes("DIALOG")));
       tui.stop();
     });
+
+    void it("does not dim blank cells beside a centered modal", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      tui.addChild(
+        new StaticOverlay(
+          Array.from({ length: terminal.rows }, (_, index) =>
+            `base ${index}`.padEnd(terminal.columns),
+          ),
+        ),
+      );
+      tui.start();
+      await terminal.waitForRender();
+      tui.showOverlay(new StaticOverlay(["DIALOG"]), {
+        width: 12,
+        anchor: "center",
+        dimBackground: true,
+      });
+      await renderAndFlush(tui, terminal);
+
+      const row = terminal.getViewport().findIndex((line) => line.includes("DIALOG"));
+      assert.ok(row >= 0, "dialog row should render");
+      assert.strictEqual(terminal.isCellDim(row, 0), true, "background text should stay dimmed");
+      for (let column = 26; column < terminal.columns; column += 1) {
+        assert.strictEqual(
+          terminal.isCellDim(row, column),
+          false,
+          `blank cell ${column} should not carry dim intensity`,
+        );
+      }
+      tui.stop();
+    });
   });
   void describe("width overflow protection", () => {
     void it("should truncate overlay lines that exceed declared width", async () => {

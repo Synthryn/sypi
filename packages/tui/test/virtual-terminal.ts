@@ -155,6 +155,11 @@ export class VirtualTerminal implements Terminal {
     return lines;
   }
 
+  /** Whether one rendered cell carries SGR faint/dim intensity. */
+  isCellDim(row: number, column: number): boolean {
+    return Boolean(this.xterm.buffer.active.getLine(row)?.getCell(column)?.isDim());
+  }
+
   /**
    * Clear the terminal viewport
    */
