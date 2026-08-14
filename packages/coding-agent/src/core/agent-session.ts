@@ -377,6 +377,7 @@ type PendingUserMessage = {
   readonly message: AgentMessage;
   readonly order: number;
   readonly text: string;
+  readonly source: "composer" | "extension";
 };
 
 export class AgentSession {
@@ -406,6 +407,7 @@ export class AgentSession {
   private retryAttemptValue = 0;
   private failoverModelIndexValue = 0;
   private readonly failoverModelKeys = new Set<string>();
+  private abortRequested = false;
 
   // Bash execution state
   private readonly bashAbortControllers = new Set<AbortController>();
@@ -1349,16 +1351,18 @@ export class AgentSession {
 
   private async runAgentPrompt(messages: AgentMessage | AgentMessage[]): Promise<void> {
     this.resetFailoverState();
+    if (!this.lifecycle.isAgentRunActive) this.abortRequested = false;
     this.lifecycle.beginAgentRun();
     try {
       await this.agent.prompt(messages);
-      while (await this.handlePostAgentRun()) {
+      while (!this.abortRequested && (await this.handlePostAgentRun())) {
         await this.agent.continue();
       }
     } finally {
       this.systemPromptOverride = undefined;
       this.flushPendingBashMessages();
       await this.lifecycle.settleAgentRun();
+      this.abortRequested = false;
     }
   }
 
@@ -1497,9 +1501,17 @@ export class AgentSession {
           );
         }
         if (options.streamingBehavior === "followUp") {
-          await this.queueFollowUp(expandedText, currentImages);
+          await this.queueFollowUp(
+            expandedText,
+            currentImages,
+            inputSource === "extension" ? "extension" : "composer",
+          );
         } else {
-          await this.queueSteer(expandedText, currentImages);
+          await this.queueSteer(
+            expandedText,
+            currentImages,
+            inputSource === "extension" ? "extension" : "composer",
+          );
         }
         preflightResult?.(true);
         return;
@@ -1510,6 +1522,7 @@ export class AgentSession {
       // runAgentPrompt, so a concurrent prompt()/sendCustomMessage(triggerTurn)
       // arriving during preflight would pass the gate and start a second run.
       this.lifecycle.beginAgentRun();
+      this.abortRequested = false;
       claimedRunSlot = true;
 
       // Flush any pending bash messages before the new prompt
@@ -1796,7 +1809,11 @@ export class AgentSession {
   /**
    * Internal: Queue a steering message (already expanded, no extension command check).
    */
-  private async queueSteer(text: string, images?: ImageContent[]): Promise<void> {
+  private async queueSteer(
+    text: string,
+    images?: ImageContent[],
+    source: PendingUserMessage["source"] = "composer",
+  ): Promise<void> {
     const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
     if (images) {
       content.push(...images);
@@ -1806,7 +1823,7 @@ export class AgentSession {
       content,
       timestamp: Date.now(),
     } satisfies AgentMessage;
-    this.steeringMessages.push({ message, order: this.nextQueueOrder++, text });
+    this.steeringMessages.push({ message, order: this.nextQueueOrder++, text, source });
     this.emitQueueUpdate();
     this.agent.steer(message);
   }
@@ -1814,7 +1831,11 @@ export class AgentSession {
   /**
    * Internal: Queue a follow-up message (already expanded, no extension command check).
    */
-  private async queueFollowUp(text: string, images?: ImageContent[]): Promise<void> {
+  private async queueFollowUp(
+    text: string,
+    images?: ImageContent[],
+    source: PendingUserMessage["source"] = "composer",
+  ): Promise<void> {
     const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
     if (images) {
       content.push(...images);
@@ -1824,7 +1845,7 @@ export class AgentSession {
       content,
       timestamp: Date.now(),
     } satisfies AgentMessage;
-    this.followUpMessages.push({ message, order: this.nextQueueOrder++, text });
+    this.followUpMessages.push({ message, order: this.nextQueueOrder++, text, source });
     this.emitQueueUpdate();
     this.agent.followUp(message);
   }
@@ -2000,8 +2021,16 @@ export class AgentSession {
    */
   async abort(): Promise<void> {
     this.abortRetry();
+    if (this.lifecycle.isAgentRunActive) {
+      this.abortRequested = !this.hasOnlyExtensionQueuedMessages();
+    }
     this.agent.abort();
     await this.waitForIdle();
+  }
+
+  private hasOnlyExtensionQueuedMessages(): boolean {
+    const queued = [...this.steeringMessages, ...this.followUpMessages];
+    return queued.length > 0 && queued.every((entry) => entry.source === "extension");
   }
 
   async waitForIdle(): Promise<void> {
