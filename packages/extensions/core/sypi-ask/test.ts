@@ -58,6 +58,7 @@ const SPACE = " ";
 const AUTH = {
   question: "Which auth method should we use?",
   header: "Auth",
+  multiSelect: false,
   options: [
     { label: "OAuth (Recommended)", description: "Standards-based, more setup" },
     { label: "API keys", description: "Simple, less secure" },
@@ -67,6 +68,7 @@ const AUTH = {
 const DB = {
   question: "Which database should we use?",
   header: "Database",
+  multiSelect: false,
   options: [
     { label: "SQLite", description: "Zero-ops, single file" },
     { label: "Postgres", description: "Full server, more power" },
@@ -87,6 +89,7 @@ const MULTI = {
 const PREVIEW = {
   question: "Which config format should we use?",
   header: "Config",
+  multiSelect: false,
   options: [
     { label: "JSON", description: "Strict syntax", preview: '{\n  "a": 1\n}' },
     { label: "TOML", description: "Supports comments", preview: "a = 1" },
