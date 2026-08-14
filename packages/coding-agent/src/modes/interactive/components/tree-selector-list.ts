@@ -350,6 +350,7 @@ export class TreeList implements Component {
         row: index - startIndex,
         width: Math.max(1, width),
         height: 1,
+        activateOnRelease: true,
         handlePointer: (intent) => this.handleNodePointer(index, intent),
       });
     }

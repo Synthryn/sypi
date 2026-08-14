@@ -176,6 +176,7 @@ export class AuthMethodSelectorComponent implements Component {
         row,
         width: Math.max(1, width),
         height: 1,
+        activateOnRelease: true,
         handlePointer: (intent) => this.handleOptionPointer(index, intent),
       });
     }
@@ -441,6 +442,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
         row: index - startIndex + 6,
         width: Math.max(1, width),
         height: 1,
+        activateOnRelease: true,
         handlePointer: (intent) => this.handleProviderPointer(index, intent),
       });
     }

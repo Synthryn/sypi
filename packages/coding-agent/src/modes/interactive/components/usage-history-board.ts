@@ -250,6 +250,7 @@ export function createUsageHistoryBoard(options: UsageHistoryBoardOptions): Usag
         row: Math.min(header.length, availableRows),
         width: Math.max(1, width),
         height: visible.length,
+        wheelOnly: true,
         handlePointer: (intent): void => {
           if (intent.kind === "scroll") scrollBy(intent.delta);
           else if (intent.kind === "dismiss") options.done();

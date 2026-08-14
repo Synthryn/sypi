@@ -75,6 +75,7 @@ describe("TrustSelectorComponent", () => {
     expect(selector.pointerPolicy).toBe("full");
     expect(firstRegion).toBeDefined();
     expect(rejectRegion).toBeDefined();
+    expect(firstRegion?.activateOnRelease).toBe(true);
 
     firstRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
     expect(stripAnsi(selector.render(120).join("\n"))).toContain("→ trust");

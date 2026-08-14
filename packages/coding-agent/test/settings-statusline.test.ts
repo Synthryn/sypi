@@ -685,6 +685,9 @@ describe("statusline segment order editor", () => {
     pointerSelector.handleInput("\r");
     const regions: RenderedRegion[] = [];
     pointerSelector.render(200, context(regions));
+    expect(regions.find((region) => region.id === "statusline-preset-balanced")?.clickOnly).toBe(
+      true,
+    );
     regions
       .find((region) => region.id === "statusline-preset-balanced")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
@@ -723,6 +726,9 @@ describe("statusline segment order editor", () => {
     pointer.handleInput("\t"); // context & tokens tab
     const regions: RenderedRegion[] = [];
     pointer.render(80, context(regions));
+    expect(
+      regions.find((region) => region.id === "statusline-item-context")?.activateOnRelease,
+    ).toBe(true);
     regions
       .find((region) => region.id === "statusline-item-context")
       ?.handlePointer({

@@ -131,6 +131,7 @@ describe("usage history board", () => {
     expect(initial).toContain("(1-");
     const region = regions.find((candidate) => candidate.id === "usage-history-scroll");
     expect(region).toBeDefined();
+    expect(region?.wheelOnly).toBe(true);
 
     region?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
     expect(board.renderViewport?.(60, 12).join("\n")).toContain("(2-");

@@ -77,6 +77,7 @@ export class ReportWorkspaceComponent implements Component {
       row: 4,
       width: available,
       height: 1,
+      clickOnly: true,
       handlePointer: (intent) => {
         if (intent.kind === "activate") this.submit();
         else if (intent.kind === "dismiss") this.options.onDone(undefined);

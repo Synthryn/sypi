@@ -90,6 +90,7 @@ export function renderStatuslineOrderActions(
           row: options.row + 1 + rowIndex,
           width: actionWidth,
           height: 1,
+          clickOnly: true,
           handlePointer: (intent) => {
             if (intent.kind === "activate") action.run();
           },

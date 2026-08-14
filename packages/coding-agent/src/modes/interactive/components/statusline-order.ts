@@ -312,6 +312,7 @@ export class StatuslineOrderSubmenu extends Container {
         row: lines.length - 1,
         width: Math.max(1, width),
         height: 1,
+        activateOnRelease: true,
         handlePointer: (intent) => this.handlePointerIntent(id, intent),
       });
     }
@@ -453,6 +454,7 @@ export class StatuslineOrderSubmenu extends Container {
           row,
           width: labelWidth,
           height: 1,
+          clickOnly: true,
           handlePointer: (intent) => {
             if (intent.kind === "activate") this.applyPreset(preset.id);
           },

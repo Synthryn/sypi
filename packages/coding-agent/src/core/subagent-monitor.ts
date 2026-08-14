@@ -416,10 +416,13 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
         row: 0,
         width: Math.max(1, width),
         height: Math.max(1, content.length),
+        activateOnRelease: true,
         handlePointer: (intent) => {
           if (intent.kind === "scroll") {
             scroll += intent.delta;
             deps.requestRender();
+          } else if (intent.kind === "activate" || intent.kind === "dismiss") {
+            leaveOutput();
           }
         },
       });
@@ -430,6 +433,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
           row: backRow,
           width: Math.max(1, width),
           height: 1,
+          clickOnly: true,
           handlePointer: (intent) => {
             if (intent.kind === "activate" || intent.kind === "dismiss") leaveOutput();
           },
@@ -494,6 +498,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
         row: actionRow + offset,
         width: Math.max(1, width),
         height: 1,
+        clickOnly: true,
         handlePointer: (intent) => {
           if (intent.kind === "activate") pointerAction(action.pointer);
         },

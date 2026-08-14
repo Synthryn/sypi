@@ -52,6 +52,7 @@ class TrustOptionRow implements Component {
       row: 0,
       width: Math.max(1, width),
       height: Math.max(1, lines.length),
+      activateOnRelease: true,
       handlePointer: (intent) => this.onPointer(this.index, intent),
     });
     return lines;

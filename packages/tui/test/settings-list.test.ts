@@ -189,7 +189,7 @@ void describe("SettingsList", () => {
     assert.equal(regions.find((region) => region.id === "settings-item-motion")?.row, 2);
     assert.equal(regions.find((region) => region.id === "settings-item-images")?.row, 4);
     assert.equal(
-      regions.every((region) => region.clickOnly),
+      regions.every((region) => region.activateOnRelease),
       true,
     );
   });

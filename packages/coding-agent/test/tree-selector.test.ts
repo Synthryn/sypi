@@ -180,6 +180,7 @@ describe("TreeSelectorComponent", () => {
     expect(selector.pointerPolicy).toBe("full");
     expect(rootRegion).toBeDefined();
     expect(childRegion).toBeDefined();
+    expect(rootRegion?.activateOnRelease).toBe(true);
 
     rootRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
     expect(selector.getTreeList().getSelectedNode()?.entry.id).toBe("user-1");

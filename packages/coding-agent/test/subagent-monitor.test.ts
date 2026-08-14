@@ -1,4 +1,4 @@
-import { type SelectListTheme, visibleWidth } from "@synthryn/sypi-tui";
+import { type RenderedRegion, type SelectListTheme, visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
   createSubagentMonitor,
@@ -248,15 +248,9 @@ describe("package subagent monitor", () => {
       requestRender: () => {},
       done: () => {},
     });
-    const regions: Array<{
-      id: string;
-      handlePointer: (intent: { kind: string; delta?: -1 | 1 }) => void;
-    }> = [];
+    const regions: RenderedRegion[] = [];
     const context = {
-      publish: (region: {
-        id: string;
-        handlePointer: (intent: { kind: string; delta?: -1 | 1 }) => void;
-      }): void => {
+      publish: (region: RenderedRegion): void => {
         regions.push(region);
       },
       offset: (): never => {
@@ -276,6 +270,12 @@ describe("package subagent monitor", () => {
     component.render(80, context as never);
     expect(regions.map((region) => region.id)).toEqual(
       expect.arrayContaining(["subagent-monitor-output", "subagent-monitor-back"]),
+    );
+    expect(regions.find((region) => region.id === "subagent-monitor-output")).toEqual(
+      expect.objectContaining({ activateOnRelease: true }),
+    );
+    expect(regions.find((region) => region.id === "subagent-monitor-back")).toEqual(
+      expect.objectContaining({ clickOnly: true }),
     );
     regions
       .find((region) => region.id === "subagent-monitor-back")

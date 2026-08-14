@@ -228,7 +228,7 @@ export class SelectList implements Component {
       row,
       width: Math.max(1, width),
       height: 1,
-      clickOnly: true,
+      activateOnRelease: true,
       handlePointer: (intent) => this.handlePointerIntent(index, intent),
     });
   }

@@ -89,6 +89,7 @@ class UserMessageList implements Component {
         row,
         width: Math.max(1, width),
         height: 3,
+        activateOnRelease: true,
         handlePointer: (intent) => this.handleMessagePointer(i, intent),
       });
     }

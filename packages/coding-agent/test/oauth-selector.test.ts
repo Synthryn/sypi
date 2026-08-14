@@ -394,6 +394,7 @@ describe("OAuthSelectorComponent", () => {
       const lines = pointer.render(width, pointerContext(regions));
       const beta = regions.find((region) => region.id === "oauth-provider:beta:api_key");
       expect(beta).toBeDefined();
+      expect(beta?.activateOnRelease).toBe(true);
       expect(stripAnsi(lines[beta?.row ?? -1] ?? "")).toContain("Beta");
       beta?.handlePointer({ kind: "hover", column: 0, row: 0 });
       beta?.handlePointer({ kind: "activate", column: 0, row: 0 });

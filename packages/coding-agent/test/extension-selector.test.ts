@@ -115,6 +115,7 @@ describe("ExtensionSelectorComponent", () => {
     selector.render(80, context(regions));
     const secondRow = regions.find((region) => region.id === "extension-option-1");
     expect(secondRow).toBeDefined();
+    expect(secondRow?.activateOnRelease).toBe(true);
 
     secondRow?.handlePointer({ kind: "hover", column: 0, row: 0 });
     expect(stripAnsi(selector.render(80).join("\n"))).toContain("→ second");

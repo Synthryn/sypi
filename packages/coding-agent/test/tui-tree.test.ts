@@ -99,7 +99,9 @@ describe("Tree shared hierarchy contract", () => {
     expect(plain.some((line) => line.includes("deep"))).toBe(true);
     expect(plain.every((line) => visibleWidth(line) <= 14)).toBe(true);
     expect(regions.map((region) => region.id)).toContain("session-tree:deep");
-    expect(regions.find((region) => region.id === "session-tree:deep")?.clickOnly).toBe(true);
+    expect(regions.find((region) => region.id === "session-tree:deep")?.activateOnRelease).toBe(
+      true,
+    );
 
     tree.copySelected();
     tree.editSelected();

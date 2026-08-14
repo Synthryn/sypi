@@ -49,6 +49,7 @@ describe("user message selector", () => {
     expect(selector.pointerPolicy).toBe("full");
     expect(list.pointerPolicy).toBe("full");
     expect(firstRegion).toBeDefined();
+    expect(firstRegion?.activateOnRelease).toBe(true);
 
     firstRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
     firstRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });

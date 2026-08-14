@@ -37,6 +37,7 @@ class OptionRowText extends Text {
       row: 0,
       width: Math.max(1, width),
       height: Math.max(1, lines.length),
+      activateOnRelease: true,
       handlePointer: this.onPointer,
     });
     return lines;

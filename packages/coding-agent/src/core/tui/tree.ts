@@ -494,7 +494,7 @@ export class Tree<Value> implements Component {
         row: index - startIndex,
         width,
         height: 1,
-        clickOnly: true,
+        activateOnRelease: true,
         handlePointer: (intent: PointerIntent): void => this.handlePointer(index, intent),
       });
     }

@@ -159,6 +159,7 @@ describe("subagent activity strip", () => {
     };
 
     strip.render(20, context);
+    expect(published[0]).toEqual(expect.objectContaining({ clickOnly: true }));
     strip.handleInput?.("\x1ba");
     published[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
 
