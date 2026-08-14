@@ -192,6 +192,23 @@ describe("llama.cpp extension", () => {
     });
   });
 
+  it("uses the shared text prompt for Hugging Face query submission", async () => {
+    let searchPromise: Promise<string | undefined> | undefined;
+    const view = await captureLlamaView(async (ui) => {
+      searchPromise = ui.searchModels(async () => []);
+      await searchPromise;
+    });
+
+    for (const character of "owner/model") view.handleInput(character);
+    const regions: RenderedRegion[] = [];
+    view.render(40, regionsInto(regions));
+
+    expect(regions.map((region) => region.id)).toContain("llama-search-input");
+    view.handleInput("\r");
+    if (searchPromise === undefined) throw new Error("expected search promise");
+    await expect(searchPromise).resolves.toBe("owner/model");
+  });
+
   it("uses the shared confirmation while preserving yes/no pointer ids and default", async () => {
     let confirmation: Promise<boolean> | undefined;
     const view = await captureLlamaView(async (ui) => {
