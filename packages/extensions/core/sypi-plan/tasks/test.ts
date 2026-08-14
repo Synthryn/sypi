@@ -1017,7 +1017,7 @@ describe("board / Kanban", () => {
     expect(firstText).toContain("q close");
     expect(firstRegions.some((region) => region.id === "task-T-001")).toBe(true);
     expect(firstRegions.some((region) => region.id === "task-T-002")).toBe(false);
-    expect(firstRegions.find((region) => region.id === "task-column-1")?.activateOnRelease).toBe(
+    expect(firstRegions.find((region) => region.id === "task-column-0")?.activateOnRelease).toBe(
       true,
     );
 
