@@ -289,7 +289,7 @@ export function interactiveColumn(
     column: columnOffset,
     row: rowOffset,
     width: Math.max(1, width),
-    height: KANBAN_HEADER_ROWS,
+    height: tasks.length === 0 ? KANBAN_HEADER_ROWS + 1 : KANBAN_HEADER_ROWS,
     activateOnRelease: true,
     handlePointer: (intent): void => {
       if (intent.kind === "hover" || intent.kind === "activate" || intent.kind === "dismiss") {
