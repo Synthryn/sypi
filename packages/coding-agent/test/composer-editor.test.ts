@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { ComposerEditor } from "../src/modes/interactive/components/composer-editor.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
-import { getEditorTheme, initTheme } from "../src/modes/interactive/theme/theme.ts";
+import { getEditorTheme, initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
 
 class TestEditor implements EditorComponent {
   text = "draft";
@@ -136,6 +136,25 @@ describe("package composer", () => {
     expect(composer.render(80).join("\n")).toContain("Ask anything, edit files, run tools");
     composer.handleInput("x");
     expect(composer.render(80).join("\n")).not.toContain("Ask anything, edit files, run tools");
+  });
+
+  it("highlights command and skill invocations without styling their arguments", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(100, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.setText("/name example text here $review with notes !git status");
+
+    const body = composer.render(100).find((line) => stripSgr(line).includes("/name")) ?? "";
+    const accent = theme.getFgAnsi("accent");
+    expect(body).toContain(`${accent}/name`);
+    expect(body).toContain(`${accent}$review`);
+    expect(body).toContain(`${accent}!git`);
+    expect(body).not.toContain(`${accent}example`);
+    expect(body).not.toContain(`${accent}with`);
+    expect(body).not.toContain(`${accent}status`);
   });
 
   it("renders a live, inert custom placeholder without changing composer input", () => {
