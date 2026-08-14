@@ -106,5 +106,35 @@ describe(
         }
       },
     );
+
+    it("drops a Settings palette press when a real PTY resize replaces its frame", async () => {
+      for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
+        await withRuntime(
+          artifact,
+          { columns: 80, rows: 24 },
+          "complete",
+          fixture.mock,
+          async (terminal) => {
+            await waitForText(terminal, "enter send", `${artifact.kind} resize composer`);
+            await openSettingsPalette(terminal, `${artifact.kind} resize palette`);
+            await stabilizeFrame(terminal, `${artifact.kind} resize palette`);
+            const cell = await selectedCommandCell(terminal, "settings");
+
+            terminal.mouse(cell.column, cell.row);
+            terminal.resize(81, 24);
+            await stabilizeFrame(terminal, `${artifact.kind} resized palette`);
+            terminal.mouse(cell.column, cell.row, { release: true });
+
+            await waitForText(
+              terminal,
+              "→ settings",
+              `${artifact.kind} resize click remains armed`,
+            );
+            expect(terminal.screen().toLowerCase()).not.toContain("profiles");
+            assertViewport(terminal, 81);
+          },
+        );
+      }
+    });
   },
 );
