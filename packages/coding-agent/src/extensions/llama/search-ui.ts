@@ -23,17 +23,16 @@ function compactCount(value: number): string {
 
 class HuggingFaceResultRow implements Component {
   private readonly text: Text;
+  private readonly modelId: string;
   private readonly id: string;
-  private readonly index: number;
-  private readonly onPointer: (index: number, intent: PointerIntent) => void;
+  private readonly onPointer: (modelId: string, intent: PointerIntent) => void;
 
   constructor(
-    index: number,
     modelId: string,
     line: string,
-    onPointer: (index: number, intent: PointerIntent) => void,
+    onPointer: (modelId: string, intent: PointerIntent) => void,
   ) {
-    this.index = index;
+    this.modelId = modelId;
     this.onPointer = onPointer;
     this.id = `llama-search:${modelId}`;
     this.text = new Text(line, 0, 0);
@@ -52,7 +51,7 @@ class HuggingFaceResultRow implements Component {
       width: Math.max(1, width),
       height: Math.max(1, lines.length),
       activateOnRelease: true,
-      handlePointer: (intent) => this.onPointer(this.index, intent),
+      handlePointer: (intent) => this.onPointer(this.modelId, intent),
     });
     return lines;
   }
@@ -154,12 +153,11 @@ export class HuggingFaceSearch extends Container implements Focusable {
       const details = `${compactCount(model.downloads)} downloads`;
       this.resultsContainer.addChild(
         new HuggingFaceResultRow(
-          index,
           model.id,
           index === this.selectedIndex
             ? this.theme.fg("accent", `${prefix}${model.id}  ${details}`)
             : `${prefix}${model.id}${this.theme.fg("muted", `  ${details}`)}`,
-          (rowIndex, intent) => this.handleResultPointer(rowIndex, intent),
+          (modelId, intent) => this.handleResultPointer(modelId, intent),
         ),
       );
     }
@@ -271,11 +269,13 @@ export class HuggingFaceSearch extends Container implements Focusable {
     this.prompt.handleInput(data);
   }
 
-  private handleResultPointer(index: number, intent: PointerIntent): void {
+  private handleResultPointer(modelId: string, intent: PointerIntent): void {
     if (intent.kind === "dismiss") {
       this.close(undefined);
       return;
     }
+    const index = this.filteredResults.findIndex((model) => model.id === modelId);
+    if (index === -1) return;
     if (intent.kind === "scroll") {
       this.selectedIndex = Math.max(
         0,
@@ -288,6 +288,6 @@ export class HuggingFaceSearch extends Container implements Focusable {
     if (model === undefined) return;
     this.selectedIndex = index;
     this.updateResults();
-    if (intent.kind === "activate") this.close(model.id);
+    if (intent.kind === "activate") this.close(modelId);
   }
 }

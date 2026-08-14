@@ -7,6 +7,7 @@ import {
   type PointerPolicy,
   type RenderContext,
   type RenderedRegion,
+  type TUI,
   visibleWidth,
 } from "@synthryn/sypi-tui";
 import { afterEach, describe, expect, it } from "vitest";
@@ -20,7 +21,10 @@ import {
 import { findHuggingFaceToken, HuggingFaceClient } from "../src/extensions/llama/huggingface.ts";
 import llamaExtension, { formatLlamaActionError } from "../src/extensions/llama/index.ts";
 import { createLlamaProvider, LLAMA_PROVIDER_ID } from "../src/extensions/llama/provider.ts";
+import { HuggingFaceSearch } from "../src/extensions/llama/search-ui.ts";
 import { type LlamaManagerAction, type LlamaUi, showLlamaUi } from "../src/extensions/llama/ui.ts";
+import type { KeybindingsManager } from "../src/core/keybindings.ts";
+import type { Theme } from "../src/modes/interactive/theme/theme.ts";
 
 const servers: Server[] = [];
 
@@ -208,6 +212,50 @@ describe("llama.cpp extension", () => {
     view.handleInput("\r");
     if (searchPromise === undefined) throw new Error("expected search promise");
     await expect(searchPromise).resolves.toBe("owner/model");
+  });
+
+  it("does not activate a stale Hugging Face row after results change", async () => {
+    let selected: string | undefined;
+    const keybindings = {
+      matches: (data: string, action: string): boolean => {
+        if (action === "tui.select.up") return data === "\x1b[A";
+        if (action === "tui.select.down") return data === "\x1b[B";
+        if (action === "tui.select.confirm") return data === "\r" || data === "\n";
+        if (action === "tui.select.cancel") return data === "\x1b" || data === "q";
+        return false;
+      },
+    } as unknown as KeybindingsManager;
+    const cache = new Map<string, Array<{ id: string; downloads: number }>>([
+      ["ab", [{ id: "ab/model", downloads: 10 }]],
+      ["abc", [{ id: "abc/model", downloads: 20 }]],
+    ]);
+    const component = new HuggingFaceSearch(
+      { requestRender: () => {} } as unknown as TUI,
+      {
+        fg: (_role: string, text: string) => text,
+        bg: (_role: string, text: string) => text,
+        bold: (text: string) => text,
+      } as unknown as Theme,
+      keybindings,
+      async () => [],
+      cache,
+      (model) => {
+        selected = model;
+      },
+    );
+
+    component.handleInput("a");
+    component.handleInput("b");
+    const regions: RenderedRegion[] = [];
+    component.render(80, regionsInto(regions));
+    expect(regions.map((region) => region.id)).toContain("llama-search:ab/model");
+    const stale = regions.find((region) => region.id === "llama-search:ab/model");
+
+    component.handleInput("c");
+    stale?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    expect(selected).toBeUndefined();
+    component.handleInput("\x1b");
   });
 
   it("uses the shared confirmation while preserving yes/no pointer ids and default", async () => {
