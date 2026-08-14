@@ -240,7 +240,7 @@ export function createSubagentActivityStrip(options: SubagentActivityStripOption
           height: lines.length,
           clickOnly: true,
           handlePointer: (intent) => {
-            if (intent.kind === "activate") options.onOpen();
+            if (intent.kind === "activate") openIfVisible();
           },
         });
       }

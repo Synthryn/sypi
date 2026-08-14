@@ -167,6 +167,30 @@ describe("subagent activity strip", () => {
     expect(opened).toEqual(["details", "details"]);
   });
 
+  it("ignores a stale details click after active work finishes", () => {
+    let active: readonly SubagentActivityRecord[] = [record()];
+    const opened: string[] = [];
+    const published: RenderedRegion[] = [];
+    const strip = createSubagentActivityStrip({
+      snapshot: () => snapshot(active),
+      now: () => 2_000,
+      fg,
+      onOpen: () => opened.push("details"),
+    });
+    const context = {
+      publish: (region: RenderedRegion): void => {
+        published.push(region);
+      },
+      offset: () => context,
+    };
+
+    strip.render(80, context);
+    active = [];
+    published[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    expect(opened).toEqual([]);
+  });
+
   it("does not expose a keyboard-only details action when no pointer region renders", () => {
     const opened: string[] = [];
     const published: unknown[] = [];
