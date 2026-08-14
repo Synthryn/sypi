@@ -35,6 +35,7 @@ import { shortHash } from "../utils/hash.ts";
 import { parseStreamingJson } from "../utils/json-parse.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
 import { normalizeToolParameters } from "../utils/tool-parameters.ts";
+import { streamEofError, watchAsyncIterable } from "../utils/stream-watchdog.ts";
 import {
   appendGrammarToolInputJsonDelta,
   type GrammarToolInputJsonBuffer,
@@ -126,6 +127,8 @@ function convertToolResultOutput<TApi extends Api>(
 }
 
 export interface OpenAIResponsesStreamOptions {
+  signal?: AbortSignal;
+  idleTimeoutMs?: number;
   serviceTier?: ResponseCreateParamsStreaming["service_tier"];
   grammarToolInputProperties?: ReadonlyMap<string, string>;
   resolveServiceTier?: (
@@ -627,7 +630,10 @@ export async function processResponsesStream<TApi extends Api>(
     }
   };
 
-  for await (const event of openaiStream) {
+  for await (const event of watchAsyncIterable(openaiStream, {
+    idleTimeoutMs: options?.idleTimeoutMs,
+    signal: options?.signal,
+  })) {
     if (event.type === "response.created") {
       output.responseId = event.response.id;
     } else if (event.type === "response.output_item.added") {
@@ -798,7 +804,7 @@ export async function processResponsesStream<TApi extends Api>(
     }
   }
   if (!sawTerminalResponseEvent) {
-    throw new Error("OpenAI Responses stream ended before a terminal response event");
+    throw streamEofError("OpenAI Responses stream ended before a terminal response event");
   }
 }
 

@@ -24,6 +24,7 @@ import { formatProviderError, normalizeProviderError } from "../utils/error-body
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { providerHeadersToRecord } from "../utils/headers.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
+import { streamEofError, watchAsyncIterable } from "../utils/stream-watchdog.ts";
 import {
   type GoogleThinkingEffort,
   type GoogleThinkingLevel,
@@ -98,7 +99,10 @@ export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
       let currentBlock: TextContent | ThinkingContent | null = null;
       const blocks = output.content;
       const blockIndex = () => blocks.length - 1;
-      for await (const chunk of googleStream) {
+      for await (const chunk of watchAsyncIterable(googleStream, {
+        idleTimeoutMs: options?.streamIdleTimeoutMs,
+        signal: options?.signal,
+      })) {
         // @google/genai documents GenerateContentResponse.responseId as an output-only field
         // used to identify each response. Keep the first non-empty one from the eventStream.
         output.responseId ||= chunk.responseId;
@@ -287,7 +291,7 @@ export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
       }
 
       if (output.stopReason === "pending") {
-        throw new Error("Google stream ended without a finish reason");
+        throw streamEofError("Google stream ended without a finish reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
         throw new Error(`provider stop reason: ${output.stopReason}`);

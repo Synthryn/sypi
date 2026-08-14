@@ -144,6 +144,8 @@ export interface StreamOptions {
    * session-aware features. Ignored by providers that don't support it.
    */
   sessionId?: string;
+  /** Optional idle timeout for provider stream iterators; zero or absent disables it. */
+  streamIdleTimeoutMs?: number;
   /**
    * Optional callback for inspecting or replacing provider payloads before sending.
    * Return undefined to keep the payload unchanged.

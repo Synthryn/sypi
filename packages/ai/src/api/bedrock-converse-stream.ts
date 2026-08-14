@@ -27,6 +27,7 @@ import type { BuildMiddleware, DocumentType, MetadataBearer } from "@smithy/type
 import { HttpProxyAgent } from "http-proxy-agent";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { calculateCost } from "../models.ts";
+import { streamEofError, watchAsyncIterable } from "../utils/stream-watchdog.ts";
 import type {
   Api,
   AssistantMessage,
@@ -269,7 +270,10 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
       if (responseStream === undefined) {
         throw new Error("Bedrock Converse response is missing the response stream");
       }
-      for await (const item of responseStream) {
+      for await (const item of watchAsyncIterable(responseStream, {
+        idleTimeoutMs: options?.streamIdleTimeoutMs,
+        signal: options?.signal,
+      })) {
         if (item.messageStart) {
           if (item.messageStart.role !== ConversationRole.ASSISTANT) {
             throw new Error(
@@ -309,7 +313,7 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
       }
 
       if (output.stopReason === "pending") {
-        throw new Error("Bedrock stream ended without a stop reason");
+        throw streamEofError("Bedrock stream ended without a stop reason");
       }
       if (output.stopReason === "error" || output.stopReason === "aborted") {
         throw new Error(output.errorMessage || "An unknown error occurred");

@@ -37,6 +37,7 @@ import { parseJsonWithRepair, parseStreamingJson } from "../utils/json-parse.ts"
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { retryProviderRequest } from "../utils/provider-retry.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
+import { streamEofError, watchAsyncIterable } from "../utils/stream-watchdog.ts";
 
 import { resolveJsonSchemaStrictSampling } from "./constrained-sampling.ts";
 import { buildCopilotDynamicHeaders, hasCopilotVisionInput } from "./github-copilot-headers.ts";
@@ -498,7 +499,7 @@ async function* iterateAnthropicEvents(
   }
 
   if (sawMessageStart && !sawMessageEnd) {
-    throw new Error("Anthropic stream ended before message_stop");
+    throw streamEofError("Anthropic stream ended before message_stop");
   }
 }
 
@@ -589,7 +590,10 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
       };
       const blocks = output.content as Block[];
 
-      for await (const event of iterateAnthropicEvents(response, options?.signal, model.provider)) {
+      for await (const event of watchAsyncIterable(
+        iterateAnthropicEvents(response, options?.signal, model.provider),
+        { idleTimeoutMs: options?.streamIdleTimeoutMs, signal: options?.signal },
+      )) {
         if (event.type === "message_start") {
           output.responseId = event.message.id;
           // Capture initial token usage from message_start event
@@ -796,7 +800,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
       }
 
       if (output.stopReason === "pending") {
-        throw new Error("Anthropic stream ended without a stop reason");
+        throw streamEofError("Anthropic stream ended without a stop reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
         throw new Error(output.errorMessage || "An unknown error occurred");

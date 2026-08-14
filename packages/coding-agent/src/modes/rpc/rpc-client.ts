@@ -9,9 +9,58 @@ import type { ImageContent } from "@synthryn/sypi-ai";
 import type { AgentSessionEvent } from "../../core/agent-session.ts";
 import { attachJsonlLineReader, serializeJsonLine } from "./jsonl.ts";
 import type { RpcCommand, RpcResponse } from "./rpc-types.ts";
-import { RpcClientCommands, type RpcCommandBody } from "./rpc-client-commands.ts";
+import {
+  RpcClientCommands,
+  type RpcCommandBody,
+  type RpcRequestOptions,
+} from "./rpc-client-commands.ts";
 
 export type { ModelInfo } from "./rpc-client-commands.ts";
+
+export type RpcClientErrorCode = "request_aborted" | "transport_closed" | "transport_error";
+
+export class RpcClientError extends Error {
+  readonly code: RpcClientErrorCode;
+
+  constructor(message: string, code: RpcClientErrorCode, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "RpcClientError";
+    this.code = code;
+  }
+}
+
+export class RpcRequestAbortedError extends RpcClientError {
+  constructor(reason?: unknown) {
+    const text =
+      reason === undefined
+        ? undefined
+        : reason instanceof Error
+          ? reason.message
+          : typeof reason === "string"
+            ? reason
+            : (JSON.stringify(reason) ?? "unknown reason");
+    super(
+      text === undefined ? "RPC request aborted" : `RPC request aborted: ${text}`,
+      "request_aborted",
+      reason === undefined ? undefined : { cause: reason },
+    );
+    this.name = "RpcRequestAbortedError";
+  }
+}
+
+export class RpcTransportClosedError extends RpcClientError {
+  constructor(message = "RPC transport closed") {
+    super(message, "transport_closed");
+    this.name = "RpcTransportClosedError";
+  }
+}
+
+export class RpcTransportError extends RpcClientError {
+  constructor(message: string, cause?: unknown) {
+    super(message, "transport_error", cause === undefined ? undefined : { cause });
+    this.name = "RpcTransportError";
+  }
+}
 
 // ============================================================================
 // Types
@@ -33,6 +82,7 @@ export interface RpcClientOptions {
 }
 
 export type RpcEventListener = (event: AgentSessionEvent) => void;
+export type RpcErrorListener = (error: RpcClientError) => void;
 
 // ============================================================================
 // RPC Client
@@ -42,13 +92,14 @@ export class RpcClient extends RpcClientCommands {
   private process: ChildProcess | null = null;
   private stopReadingStdout: (() => void) | null = null;
   private eventListeners: RpcEventListener[] = [];
+  private errorListeners: RpcErrorListener[] = [];
   private pendingRequests: Map<
     string,
     { resolve: (response: RpcResponse) => void; reject: (error: Error) => void }
   > = new Map();
   private requestId = 0;
   private stderr = "";
-  private exitError: Error | null = null;
+  private exitError: RpcClientError | null = null;
   private options: RpcClientOptions;
 
   constructor(options: RpcClientOptions = {}) {
@@ -95,36 +146,45 @@ export class RpcClient extends RpcClientCommands {
     childProcess.once("exit", (code, signal) => {
       if (this.process !== childProcess) return;
       const error = this.createProcessExitError(code, signal);
-      this.exitError = error;
-      this.rejectPendingRequests(error);
+      this.failTransport(error, childProcess);
     });
     childProcess.once("error", (error) => {
       if (this.process !== childProcess) return;
       const processError = new Error(
         `Agent process error: ${error.message}. Stderr: ${this.stderr}`,
       );
-      this.exitError = processError;
-      this.rejectPendingRequests(processError);
+      this.failTransport(new RpcTransportError(processError.message, error), childProcess);
     });
     childProcess.stdin?.on("error", (error) => {
       if (this.process !== childProcess) return;
       const stdinError =
         this.exitError ??
         new Error(`Agent process stdin error: ${error.message}. Stderr: ${this.stderr}`);
-      this.exitError = stdinError;
-      this.rejectPendingRequests(stdinError);
+      this.failTransport(
+        stdinError instanceof RpcClientError
+          ? stdinError
+          : new RpcTransportError(stdinError.message, error),
+        childProcess,
+      );
     });
 
     // Set up strict JSONL reader for stdout.
     const stdout = childProcess.stdout;
     if (!stdout) {
-      const error = new Error("Agent process stdout is unavailable");
-      this.exitError = error;
-      this.rejectPendingRequests(error);
+      const error = new RpcTransportError("Agent process stdout is unavailable");
+      this.failTransport(error, childProcess);
       throw error;
     }
-    this.stopReadingStdout = attachJsonlLineReader(stdout, (line) => {
-      this.handleLine(line);
+    this.stopReadingStdout = attachJsonlLineReader(stdout, (line) => this.handleLine(line), {
+      onEnd: () => {
+        setTimeout(() => {
+          if (this.process === childProcess && childProcess.exitCode === null) {
+            this.failTransport(new RpcTransportClosedError("RPC stdout closed"), childProcess);
+          }
+        }, 100);
+      },
+      onError: (error) =>
+        this.failTransport(new RpcTransportError("RPC stdout failed", error), childProcess),
     });
 
     // Wait a moment for process to initialize
@@ -143,27 +203,55 @@ export class RpcClient extends RpcClientCommands {
    * Stop the RPC agent process.
    */
   async stop(): Promise<void> {
-    if (!this.process) return;
+    const childProcess = this.process;
+    if (!childProcess) return;
 
     this.stopReadingStdout?.();
     this.stopReadingStdout = null;
-    this.process.kill("SIGTERM");
+    this.failTransport(new RpcTransportClosedError("RPC client stopped"), childProcess);
 
-    // Wait for process to exit (or force-kill after the grace period)
-    const exited = new Promise<void>((resolve) => {
-      this.process?.once("exit", () => resolve());
-    });
-    const forceKill = new Promise<void>((resolve) => {
-      const timeout = setTimeout(() => {
-        this.process?.kill("SIGKILL");
-        resolve();
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let forceTimer: ReturnType<typeof setTimeout> | undefined;
+      const settle = (error?: Error): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(graceTimer);
+        if (forceTimer !== undefined) clearTimeout(forceTimer);
+        childProcess.off("exit", onExit);
+        childProcess.off("error", onError);
+        if (error) reject(error);
+        else resolve();
+      };
+      const onExit = () => settle();
+      const onError = (error: Error) =>
+        settle(new RpcTransportError("RPC process teardown failed", error));
+      const graceTimer = setTimeout(() => {
+        try {
+          childProcess.kill("SIGKILL");
+        } catch (error: unknown) {
+          settle(new RpcTransportError("RPC process force-kill failed", error));
+          return;
+        }
+        forceTimer = setTimeout(
+          () => settle(new RpcTransportError("RPC process did not exit after force-kill")),
+          1000,
+        );
       }, 1000);
-      this.process?.once("exit", () => clearTimeout(timeout));
+      childProcess.once("exit", onExit);
+      childProcess.once("error", onError);
+      if (childProcess.exitCode !== null || childProcess.signalCode !== null) {
+        settle();
+        return;
+      }
+      try {
+        childProcess.kill("SIGTERM");
+      } catch (error: unknown) {
+        settle(new RpcTransportError("RPC process termination failed", error));
+      }
     });
-    await Promise.race([exited, forceKill]);
 
     this.process = null;
-    this.pendingRequests.clear();
   }
 
   /**
@@ -176,6 +264,14 @@ export class RpcClient extends RpcClientCommands {
       if (index !== -1) {
         this.eventListeners.splice(index, 1);
       }
+    };
+  }
+
+  onError(listener: RpcErrorListener): () => void {
+    this.errorListeners.push(listener);
+    return () => {
+      const index = this.errorListeners.indexOf(listener);
+      if (index !== -1) this.errorListeners.splice(index, 1);
     };
   }
 
@@ -198,12 +294,20 @@ export class RpcClient extends RpcClientCommands {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         unsubscribe();
+        unsubscribeError();
         reject(new Error(`Timeout waiting for agent to become idle. Stderr: ${this.stderr}`));
       }, timeout);
 
+      const unsubscribeError = this.onError((error) => {
+        clearTimeout(timer);
+        unsubscribe();
+        unsubscribeError();
+        reject(error);
+      });
       const unsubscribe = this.onEvent((event) => {
         if (event.type === "agent_settled") {
           clearTimeout(timer);
+          unsubscribeError();
           unsubscribe();
           resolve();
         }
@@ -219,13 +323,21 @@ export class RpcClient extends RpcClientCommands {
       const events: AgentSessionEvent[] = [];
       const timer = setTimeout(() => {
         unsubscribe();
+        unsubscribeError();
         reject(new Error(`Timeout collecting events. Stderr: ${this.stderr}`));
       }, timeout);
 
+      const unsubscribeError = this.onError((error) => {
+        clearTimeout(timer);
+        unsubscribe();
+        unsubscribeError();
+        reject(error);
+      });
       const unsubscribe = this.onEvent((event) => {
         events.push(event);
         if (event.type === "agent_settled") {
           clearTimeout(timer);
+          unsubscribeError();
           unsubscribe();
           resolve(events);
         }
@@ -251,30 +363,40 @@ export class RpcClient extends RpcClientCommands {
   // =========================================================================
 
   private handleLine(line: string): void {
+    let data: unknown;
     try {
-      const data = JSON.parse(line);
-
-      // Check if it's a response to a pending request
-      if (data.type === "response" && data.id) {
-        const pending = this.pendingRequests.get(data.id);
-        if (pending !== undefined) {
-          this.pendingRequests.delete(data.id);
-          pending.resolve(data as RpcResponse);
-        }
-        return;
-      }
-
-      // Otherwise it's an event
-      for (const listener of this.eventListeners) {
-        listener(data as AgentSessionEvent);
-      }
+      data = JSON.parse(line);
     } catch {
       // Ignore non-JSON lines
+      return;
+    }
+
+    if (typeof data !== "object" || data === null) return;
+    const responseId = "id" in data ? data.id : undefined;
+    if (
+      "type" in data &&
+      data.type === "response" &&
+      (typeof responseId === "string" || typeof responseId === "number")
+    ) {
+      const pending = this.pendingRequests.get(String(responseId));
+      if (pending !== undefined) {
+        this.pendingRequests.delete(String(responseId));
+        pending.resolve(data as RpcResponse);
+      }
+      return;
+    }
+
+    // Consumer callback failures must remain visible to the caller.
+    for (const listener of this.eventListeners) {
+      listener(data as AgentSessionEvent);
     }
   }
 
-  private createProcessExitError(code: number | null, signal: NodeJS.Signals | null): Error {
-    return new Error(
+  private createProcessExitError(
+    code: number | null,
+    signal: NodeJS.Signals | null,
+  ): RpcTransportError {
+    return new RpcTransportError(
       `Agent process exited (code=${code} signal=${signal}). Stderr: ${this.stderr}`,
     );
   }
@@ -286,7 +408,15 @@ export class RpcClient extends RpcClientCommands {
     this.pendingRequests.clear();
   }
 
-  protected async send(command: RpcCommandBody): Promise<RpcResponse> {
+  private failTransport(error: RpcClientError, childProcess?: ChildProcess): void {
+    if (childProcess !== undefined && this.process !== childProcess) return;
+    if (this.exitError !== null) return;
+    this.exitError = error;
+    this.rejectPendingRequests(error);
+    for (const listener of this.errorListeners) listener(error);
+  }
+
+  protected async send(command: RpcCommandBody, options?: RpcRequestOptions): Promise<RpcResponse> {
     const childProcess = this.process;
     const stdin = childProcess?.stdin;
     if (!childProcess || !stdin) {
@@ -297,12 +427,14 @@ export class RpcClient extends RpcClientCommands {
     }
     if (childProcess.exitCode !== null) {
       const error = this.createProcessExitError(childProcess.exitCode, childProcess.signalCode);
-      this.exitError = error;
+      this.failTransport(error, childProcess);
       throw error;
     }
     if (stdin.destroyed || !stdin.writable) {
-      const error = new Error(`Agent process stdin is not writable. Stderr: ${this.stderr}`);
-      this.exitError = error;
+      const error = new RpcTransportError(
+        `Agent process stdin is not writable. Stderr: ${this.stderr}`,
+      );
+      this.failTransport(error, childProcess);
       throw error;
     }
 
@@ -310,8 +442,19 @@ export class RpcClient extends RpcClientCommands {
     const fullCommand = { ...command, id } as RpcCommand;
 
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const signal = options?.signal;
+      const onAbort = (): void => {
+        if (!this.pendingRequests.delete(id)) return;
+        if (timeout !== undefined) clearTimeout(timeout);
+        signal?.removeEventListener("abort", onAbort);
+        reject(new RpcRequestAbortedError(signal?.reason));
+      };
+      const detachAbort = (): void => signal?.removeEventListener("abort", onAbort);
+
+      timeout = setTimeout(() => {
         this.pendingRequests.delete(id);
+        detachAbort();
         reject(
           new Error(`Timeout waiting for response to ${command.type}. Stderr: ${this.stderr}`),
         );
@@ -319,22 +462,39 @@ export class RpcClient extends RpcClientCommands {
 
       this.pendingRequests.set(id, {
         resolve: (response) => {
-          clearTimeout(timeout);
+          if (timeout !== undefined) clearTimeout(timeout);
+          detachAbort();
           resolve(response);
         },
         reject: (error) => {
-          clearTimeout(timeout);
+          if (timeout !== undefined) clearTimeout(timeout);
+          detachAbort();
           reject(error);
         },
       });
 
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+
       try {
         stdin.write(serializeJsonLine(fullCommand));
       } catch (error: unknown) {
-        const writeError = error instanceof Error ? error : new Error(String(error));
+        const writeError = new RpcTransportError(
+          `RPC request write failed: ${error instanceof Error ? error.message : String(error)}`,
+          error,
+        );
         const pending = this.pendingRequests.get(id);
         this.pendingRequests.delete(id);
+        detachAbort();
         pending?.reject(writeError);
+        this.failTransport(writeError, childProcess);
       }
     });
   }

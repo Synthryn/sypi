@@ -38,6 +38,7 @@ export function buildBaseOptions(
     transport: options?.transport,
     cacheRetention: options?.cacheRetention,
     sessionId: options?.sessionId,
+    streamIdleTimeoutMs: options?.streamIdleTimeoutMs,
     headers: options?.headers,
     onPayload: options?.onPayload,
     onResponse: options?.onResponse,

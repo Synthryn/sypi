@@ -28,6 +28,7 @@ import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { providerHeadersToRecord } from "../utils/headers.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
+import { streamEofError, watchAsyncIterable } from "../utils/stream-watchdog.ts";
 import {
   type GoogleThinkingEffort,
   type GoogleThinkingLevel,
@@ -121,7 +122,10 @@ export const stream: StreamFunction<"google-vertex", GoogleVertexOptions> = (
       let currentBlock: TextContent | ThinkingContent | null = null;
       const blocks = output.content;
       const blockIndex = () => blocks.length - 1;
-      for await (const chunk of googleStream) {
+      for await (const chunk of watchAsyncIterable(googleStream, {
+        idleTimeoutMs: options?.streamIdleTimeoutMs,
+        signal: options?.signal,
+      })) {
         // Vertex uses the same @google/genai GenerateContentResponse type as Gemini.
         // responseId is documented there as an output-only identifier for each response.
         output.responseId ||= chunk.responseId;
@@ -309,7 +313,7 @@ export const stream: StreamFunction<"google-vertex", GoogleVertexOptions> = (
       }
 
       if (output.stopReason === "pending") {
-        throw new Error("Google Vertex stream ended without a finish reason");
+        throw streamEofError("Google Vertex stream ended without a finish reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
         throw new Error(`provider stop reason: ${output.stopReason}`);

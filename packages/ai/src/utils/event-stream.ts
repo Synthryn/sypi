@@ -1,4 +1,5 @@
 import type { AssistantMessage, AssistantMessageEvent } from "../types.ts";
+import { StreamWatchdogError, streamEofError } from "./stream-watchdog.ts";
 
 export class EventStream<T, R = T> implements AsyncIterable<T> {
   private queue: T[] = [];
@@ -82,13 +83,29 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
     // to report, and leaving the promise pending would hang every awaiter.
     if (!this.settled) {
       this.settled = true;
-      this.rejectFinalResult(new Error("Stream ended without a final result"));
+      this.rejectFinalResult(streamEofError("Stream ended without a final result"));
     }
     for (let index = this.waitingHead; index < this.waiting.length; index += 1) {
       this.waiting[index]?.({ value: undefined, done: true });
     }
     this.waiting = [];
     this.waitingHead = 0;
+  }
+
+  fail(error: unknown): void {
+    if (this.done) return;
+    this.done = true;
+    this.settled = true;
+    this.rejectFinalResult(error instanceof Error ? error : new Error(String(error)));
+    for (let index = this.waitingHead; index < this.waiting.length; index += 1) {
+      this.waiting[index]?.({ value: undefined, done: true });
+    }
+    this.waiting = [];
+    this.waitingHead = 0;
+  }
+
+  abort(reason?: unknown): void {
+    this.fail(new StreamWatchdogError("aborted", "Stream aborted by caller", reason));
   }
 
   async *[Symbol.asyncIterator](): AsyncIterator<T> {

@@ -22,6 +22,7 @@ import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { headersToRecord } from "../utils/headers.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { retryProviderRequest } from "../utils/provider-retry.ts";
+import { streamEofError } from "../utils/stream-watchdog.ts";
 import { createGrammarToolInputProperties } from "./constrained-sampling.ts";
 import { buildCopilotDynamicHeaders, hasCopilotVisionInput } from "./github-copilot-headers.ts";
 import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
@@ -183,6 +184,8 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
       eventStream.push({ type: "start", partial: output });
 
       await processResponsesStream(openaiStream, output, eventStream, model, {
+        signal: options?.signal,
+        idleTimeoutMs: options?.streamIdleTimeoutMs,
         serviceTier,
         grammarToolInputProperties,
         applyServiceTierPricing: (usage, resolvedServiceTier) =>
@@ -194,7 +197,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
       }
 
       if (output.stopReason === "pending") {
-        throw new Error("OpenAI Responses stream ended without a stop reason");
+        throw streamEofError("OpenAI Responses stream ended without a stop reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
         throw new Error(`provider stop reason: ${output.stopReason}`);

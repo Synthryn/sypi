@@ -32,6 +32,7 @@ import { formatProviderError, normalizeProviderError } from "../utils/error-body
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { headersToRecord } from "../utils/headers.ts";
 import { resolveHttpProxyUrlForTarget } from "../utils/node-http-proxy.ts";
+import { streamEofError } from "../utils/stream-watchdog.ts";
 import { uuidv7 } from "../utils/uuid.ts";
 import { createGrammarToolInputProperties } from "./constrained-sampling.ts";
 import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
@@ -120,7 +121,7 @@ function assertSuccessfulOutput(
   output: AssistantMessage,
 ): asserts output is SuccessfulAssistantMessage {
   if (output.stopReason === "pending") {
-    throw new Error("Codex stream ended without a stop reason");
+    throw streamEofError("Codex stream ended without a stop reason");
   }
   if (output.stopReason === "error" || output.stopReason === "aborted") {
     throw new Error(output.errorMessage || "An unknown error occurred");

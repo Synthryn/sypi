@@ -25,6 +25,7 @@ import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { shortHash } from "../utils/hash.ts";
 import { parseStreamingJson } from "../utils/json-parse.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
+import { streamEofError, watchAsyncIterable } from "../utils/stream-watchdog.ts";
 import { normalizeToolParameters } from "../utils/tool-parameters.ts";
 import { resolveJsonSchemaStrictSampling } from "./constrained-sampling.ts";
 import { buildBaseOptions } from "./simple-options.ts";
@@ -87,14 +88,14 @@ export const stream: StreamFunction<"mistral-conversations", MistralOptions> = (
       }
       const mistralStream = await mistral.chat.stream(payload, buildRequestOptions(model, options));
       eventStream.push({ type: "start", partial: output });
-      await consumeChatStream(model, output, eventStream, mistralStream);
+      await consumeChatStream(model, output, eventStream, mistralStream, options);
 
       if (options?.signal?.aborted) {
         throw new Error("Request was aborted");
       }
 
       if (output.stopReason === "pending") {
-        throw new Error("Mistral stream ended without a finish reason");
+        throw streamEofError("Mistral stream ended without a finish reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
         throw new Error(`provider stop reason: ${output.stopReason}`);
@@ -317,6 +318,7 @@ async function consumeChatStream(
   output: AssistantMessage,
   eventStream: AssistantMessageEventStream,
   mistralStream: AsyncIterable<CompletionEvent>,
+  options?: MistralOptions,
 ): Promise<void> {
   let currentBlock: TextContent | ThinkingContent | null = null;
   const blocks = output.content;
@@ -344,7 +346,10 @@ async function consumeChatStream(
     }
   };
 
-  for await (const event of mistralStream) {
+  for await (const event of watchAsyncIterable(mistralStream, {
+    idleTimeoutMs: options?.streamIdleTimeoutMs,
+    signal: options?.signal,
+  })) {
     const chunk = event.data;
     // Mistral's streamed CompletionChunk carries an id field. Keep the first non-empty one,
     // mirroring how OpenAI-style streaming exposes a stable response identifier per eventStream.

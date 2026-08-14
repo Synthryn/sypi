@@ -31,7 +31,18 @@ describe("EventStream", () => {
     stream.push("chunk");
     stream.end();
 
-    await expect(stream.result()).rejects.toThrow(/without a final result/);
+    await expect(stream.result()).rejects.toMatchObject({ reason: "eof" });
+  });
+
+  it("rejects the result and closes iteration when aborted", async () => {
+    const stream = createStream();
+    stream.abort("caller stopped");
+
+    await expect(stream.result()).rejects.toMatchObject({ reason: "aborted" });
+    await expect(stream[Symbol.asyncIterator]().next()).resolves.toEqual({
+      value: undefined,
+      done: true,
+    });
   });
 
   it("stops iteration once ended", async () => {
