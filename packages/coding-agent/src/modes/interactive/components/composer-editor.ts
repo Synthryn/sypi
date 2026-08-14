@@ -36,6 +36,12 @@ const RAIL_PAD = 2;
  */
 const FRAME_MIN_COLUMNS = RAIL_COLUMNS + 1;
 const GOAL_ICON = "";
+const INVOCATION_PATTERN = /(?:^|[ \t])([/$!][A-Za-z0-9_.:-]+)/gu;
+
+interface InvocationRange {
+  readonly start: number;
+  readonly end: number;
+}
 
 export interface ComposerEditorOptions extends EditorOptions {
   readonly placeholder?: string;
@@ -49,6 +55,38 @@ function padToWidth(value: string, width: number): string {
 function isEditorRule(value: string): boolean {
   const bare = stripAnsi(value).trim();
   return bare.length > 0 && bare.split("").every((character) => character === "─");
+}
+
+function getInvocationRanges(text: string): InvocationRange[] {
+  const ranges: InvocationRange[] = [];
+  for (const match of text.matchAll(INVOCATION_PATTERN)) {
+    const token = match[1];
+    if (token === undefined || match.index === undefined) continue;
+    const start = match.index + match[0].length - token.length;
+    ranges.push({ start, end: start + token.length });
+  }
+  return ranges;
+}
+
+function highlightInvocations(text: string, fullText: string, start: number): string {
+  if (text === "") return text;
+
+  const end = start + text.length;
+  const ranges = getInvocationRanges(fullText).filter(
+    (range) => range.start < end && range.end > start,
+  );
+  if (ranges.length === 0) return text;
+
+  let rendered = "";
+  let cursor = 0;
+  for (const range of ranges) {
+    const highlightStart = Math.max(range.start, start) - start;
+    const highlightEnd = Math.min(range.end, end) - start;
+    rendered += text.slice(cursor, highlightStart);
+    rendered += theme.fg("accent", theme.bold(text.slice(highlightStart, highlightEnd)));
+    cursor = highlightEnd;
+  }
+  return rendered + text.slice(cursor);
 }
 
 /** Package-owned composer presentation shared by source, npm, and binary builds. */
@@ -106,6 +144,10 @@ export class ComposerEditor extends CustomEditor {
     if (this.placeholder === normalized) return;
     this.placeholder = normalized;
     this.tui.requestRender();
+  }
+
+  protected override styleText(text: string, fullText: string = text, start = 0): string {
+    return highlightInvocations(text, fullText, start);
   }
 
   override render(width: number, context?: RenderContext): string[] {

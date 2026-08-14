@@ -849,6 +849,11 @@ export class Editor implements Component, Focusable {
 
   invalidate(): void {}
 
+  /** Style a rendered text segment without changing its visible width. */
+  protected styleText(text: string, _fullText: string = text, _start: number = 0): string {
+    return text;
+  }
+
   render(width: number, context?: RenderContext): string[] {
     if (this.isDisposed) return [];
     const maxPadding = Math.max(0, Math.floor((width - 1) / 2));
@@ -911,6 +916,8 @@ export class Editor implements Component, Focusable {
       let displayText = layoutLine.text;
       let lineVisibleWidth = visibleWidth(layoutLine.text);
       let cursorInPadding = false;
+      const styleText = (text: string, start: number): string =>
+        this.styleText(text, layoutLine.text, start);
 
       // Add cursor if this line has it
       if (layoutLine.hasCursor && layoutLine.cursorPos !== undefined) {
@@ -926,18 +933,24 @@ export class Editor implements Component, Focusable {
           const firstGrapheme = firstSegment(this.segment(after, "grapheme"))?.segment ?? "";
           const restAfter = after.slice(firstGrapheme.length);
           const cursor = `\x1b[7m${firstGrapheme}\x1b[0m`;
-          displayText = before + marker + cursor + restAfter;
+          displayText =
+            styleText(before, 0) +
+            marker +
+            cursor +
+            styleText(restAfter, layoutLine.cursorPos + firstGrapheme.length);
           // lineVisibleWidth stays the same - we're replacing, not adding
         } else {
           // Cursor is at the end - add highlighted space
           const cursor = "\x1b[7m \x1b[0m";
-          displayText = before + marker + cursor;
+          displayText = styleText(before, 0) + marker + cursor;
           lineVisibleWidth = lineVisibleWidth + 1;
           // If cursor overflows content width into the padding, flag it
           if (lineVisibleWidth > contentWidth && paddingX > 0) {
             cursorInPadding = true;
           }
         }
+      } else {
+        displayText = styleText(displayText, 0);
       }
 
       // Calculate padding based on actual visible width
