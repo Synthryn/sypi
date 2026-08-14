@@ -25,7 +25,7 @@ import {
   type ForkHandler,
   emitProjectTrustEvent,
 } from "../src/core/extensions/runner.ts";
-import type { Extension } from "../src/core/extensions/runtime-types.ts";
+import type { Extension, ExtensionFactory } from "../src/core/extensions/runtime-types.ts";
 import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
 import type {
   CheapQueryRequest,
@@ -145,7 +145,7 @@ describe("ExtensionRunner", () => {
       factoryStarted = resolve;
     });
     let factoryCalls = 0;
-    const factory = async (api: Parameters<typeof loadExtensionFromFactory>[0]) => {
+    const factory: ExtensionFactory = async (api) => {
       factoryCalls++;
       if (factoryStarted === undefined) throw new Error("factory start signal unavailable");
       factoryStarted();

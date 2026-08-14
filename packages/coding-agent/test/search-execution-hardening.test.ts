@@ -66,12 +66,22 @@ describe("search process hardening", () => {
     queueChild(response);
     process.env.RIPGREP_CONFIG_PATH = "/tmp/untrusted-ripgreprc";
     const { createGrepToolDefinition } = await import("../src/core/tools/grep.ts");
-
-    const result = await createGrepToolDefinition("/workspace", {
+    const definition = createGrepToolDefinition("/workspace", {
       operations: { isDirectory: () => true, readFile: () => "" },
-    }).execute("call", { pattern: "; not a shell command" });
+    });
+    const context = {} as Parameters<typeof definition.execute>[4];
 
-    expect(result.content[0]?.text).toContain("source.ts:1: needle");
+    const result = await definition.execute(
+      "call",
+      { pattern: "; not a shell command" },
+      undefined,
+      undefined,
+      context,
+    );
+
+    const content = result.content[0];
+    if (content?.type !== "text") throw new Error("expected text content");
+    expect(content.text).toContain("source.ts:1: needle");
     expect(spawnMock).toHaveBeenCalledWith(
       "/fake/search",
       expect.arrayContaining(["--no-config", "--", "; not a shell command", "/workspace"]),
@@ -86,11 +96,13 @@ describe("search process hardening", () => {
     response = { stdout: Buffer.from("not json\n") };
     queueChild(response);
     const { createGrepToolDefinition } = await import("../src/core/tools/grep.ts");
+    const definition = createGrepToolDefinition("/workspace", {
+      operations: { isDirectory: () => true, readFile: () => "" },
+    });
+    const context = {} as Parameters<typeof definition.execute>[4];
 
     await expect(
-      createGrepToolDefinition("/workspace", {
-        operations: { isDirectory: () => true, readFile: () => "" },
-      }).execute("call", { pattern: "needle" }),
+      definition.execute("call", { pattern: "needle" }, undefined, undefined, context),
     ).rejects.toThrow("ripgrep produced malformed JSON output");
   });
 
@@ -98,11 +110,13 @@ describe("search process hardening", () => {
     response = { stdout: Buffer.alloc(50 * 1024 * 4 + 1, 120) };
     queueChild(response);
     const { createGrepToolDefinition } = await import("../src/core/tools/grep.ts");
+    const definition = createGrepToolDefinition("/workspace", {
+      operations: { isDirectory: () => true, readFile: () => "" },
+    });
+    const context = {} as Parameters<typeof definition.execute>[4];
 
     await expect(
-      createGrepToolDefinition("/workspace", {
-        operations: { isDirectory: () => true, readFile: () => "" },
-      }).execute("call", { pattern: "needle" }),
+      definition.execute("call", { pattern: "needle" }, undefined, undefined, context),
     ).rejects.toThrow("search cap");
   });
 
@@ -111,12 +125,20 @@ describe("search process hardening", () => {
     queueChild(response);
     process.env.FD_OPTIONS = "--exec=unexpected";
     const { createFindToolDefinition } = await import("../src/core/tools/find.ts");
+    const definition = createFindToolDefinition("/workspace");
+    const context = {} as Parameters<typeof definition.execute>[4];
 
-    const result = await createFindToolDefinition("/workspace").execute("call", {
-      pattern: "*.ts",
-    });
+    const result = await definition.execute(
+      "call",
+      { pattern: "*.ts" },
+      undefined,
+      undefined,
+      context,
+    );
 
-    expect(result.content[0]?.text).toBe("first file.ts\nsecond.ts");
+    const content = result.content[0];
+    if (content?.type !== "text") throw new Error("expected text content");
+    expect(content.text).toBe("first file.ts\nsecond.ts");
     expect(spawnMock).toHaveBeenCalledWith(
       "/fake/search",
       expect.arrayContaining(["--print0", "--", "*.ts", "/workspace"]),

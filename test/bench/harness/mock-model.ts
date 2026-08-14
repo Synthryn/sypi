@@ -83,6 +83,12 @@ export interface MockModel {
   close(): Promise<void>;
 }
 
+function isMockModelOptions(value: Responder | MockModelOptions): value is MockModelOptions {
+  return (
+    typeof value === "object" && value !== null && ("responses" in value || "repeatLast" in value)
+  );
+}
+
 function sse(res: ServerResponse, event: string, data: unknown): void {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
@@ -211,20 +217,23 @@ export function startMockModel(
 ): Promise<MockModel> {
   const requests: RecordedRequest[] = [];
   const options =
-    responderOrOptions !== null &&
-    typeof responderOrOptions === "object" &&
-    "responses" in responderOrOptions
+    responderOrOptions !== undefined && isMockModelOptions(responderOrOptions)
       ? responderOrOptions
       : undefined;
-  const fallback = options === undefined ? responderOrOptions : undefined;
+  const fallback: Responder | undefined =
+    responderOrOptions !== undefined && !isMockModelOptions(responderOrOptions)
+      ? responderOrOptions
+      : undefined;
   let messageAttempt = 0;
 
   function scriptedResponse(body: unknown): CannedResponse {
-    const script = options?.responses;
+    const currentOptions = options;
+    const script = currentOptions?.responses;
     const responder =
       script === undefined
         ? fallback
-        : (script[messageAttempt] ?? (options.repeatLast ? script.at(-1) : undefined));
+        : (script[messageAttempt] ??
+          (currentOptions?.repeatLast === true ? script.at(-1) : undefined));
     messageAttempt += 1;
     return resolveResponse(responder, body);
   }

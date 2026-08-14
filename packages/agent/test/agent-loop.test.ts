@@ -1097,9 +1097,13 @@ describe("agentLoop with AgentMessage", () => {
   it("bounds a rolling parallel pool while preserving ordered finalization", async () => {
     const toolSchema = Type.Object({ value: Type.String() });
     const values = ["first", "second", "third", "fourth"] as const;
-    const gates = new Map(
-      values.map((value) => [value, { started: createDeferred(), release: createDeferred() }]),
-    );
+    const gates = new Map<
+      string,
+      { started: ReturnType<typeof createDeferred>; release: ReturnType<typeof createDeferred> }
+    >();
+    for (const value of values) {
+      gates.set(value, { started: createDeferred(), release: createDeferred() });
+    }
     const gateFor = (value: string) => {
       const gate = gates.get(value);
       if (!gate) throw new Error(`Missing gate for ${value}`);

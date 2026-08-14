@@ -1,5 +1,10 @@
-import type { AgentMessage, StreamFn } from "@synthryn/sypi-agent-core";
-import type { AssistantMessage, AssistantMessageEventStream, Model } from "@synthryn/sypi-ai";
+import type { StreamFn } from "@synthryn/sypi-agent-core";
+import type {
+  AssistantMessage,
+  AssistantMessageEventStream,
+  Message,
+  Model,
+} from "@synthryn/sypi-ai";
 import { describe, expect, it, vi } from "vitest";
 import {
   type CompactionPreparation,
@@ -56,7 +61,7 @@ const mockSummaryResponse: AssistantMessage = {
   timestamp: 1,
 };
 
-const messages: AgentMessage[] = [{ role: "user", content: "Summarize this.", timestamp: 0 }];
+const messages: Message[] = [{ role: "user", content: "Summarize this.", timestamp: 0 }];
 
 describe("generateSummary reasoning options", () => {
   it("uses the provided thinking level for reasoning-capable models", async () => {
