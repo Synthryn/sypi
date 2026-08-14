@@ -79,7 +79,9 @@ export class ExtensionInputComponent extends Container implements Focusable {
       key: "value",
       label: "value",
       initialValue: opts?.initialValue ?? "",
-      ...(placeholder === undefined || placeholder === "" ? {} : { placeholder }),
+      ...(placeholder === undefined || placeholder === ""
+        ? {}
+        : { placeholder, description: placeholder }),
     };
     this.form = new Form({
       fields: [field],

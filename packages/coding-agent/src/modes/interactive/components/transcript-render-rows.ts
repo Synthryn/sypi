@@ -64,6 +64,7 @@ export function renderTranscriptRows(options: {
   if (lines.length > 0) {
     options.context?.publish({
       id: "transcript-select-surface",
+      captureKey: "transcript-select-surface",
       column: 0,
       row: 0,
       width: options.columns,
@@ -76,6 +77,7 @@ export function renderTranscriptRows(options: {
     for (const [regionIndex, row] of expandableRows.entries()) {
       options.context?.publish({
         id: `transcript-expand-${regionIndex}`,
+        captureKey: `transcript-expand-${regionIndex}`,
         column: 0,
         row: row.lineStart,
         width: options.columns,

@@ -4,6 +4,7 @@ import {
   type PointerIntent,
   type PointerPolicy,
   type RenderContext,
+  type RenderedRegion,
   type TuiInputLayer,
   truncateToWidth,
 } from "@synthryn/sypi-tui";
@@ -147,7 +148,25 @@ export class ThemeGalleryComponent implements Component {
       theme.bold(theme.fg("accent", "theme gallery")),
       theme.fg("muted", "shared canvas"),
     ];
-    const listLines = this.picker.render(safeWidth, context?.offset(header.length));
+    const listRegions: RenderedRegion[] = [];
+    const listContext =
+      context === undefined
+        ? undefined
+        : (() => {
+            const capture = (rowOffset: number, columnOffset: number): RenderContext => ({
+              publish: (region): void => {
+                listRegions.push({
+                  ...region,
+                  row: rowOffset + region.row,
+                  column: columnOffset + region.column,
+                });
+              },
+              offset: (rows, columns = 0): RenderContext =>
+                capture(rowOffset + rows, columnOffset + columns),
+            });
+            return capture(header.length, 0);
+          })();
+    const listLines = this.picker.render(safeWidth, listContext);
     // The selection tracks the previous query, so gate facts and preview on
     // the filtered result set: a zero-match query must show the empty state,
     // not the stale selected theme
@@ -180,8 +199,12 @@ export class ThemeGalleryComponent implements Component {
       row: 0,
       width: Math.max(1, safeWidth),
       height: Math.max(1, lines.length),
+      clickOnly: true,
       handlePointer: (intent) => this.handleSurfacePointer(intent),
     });
+    if (context !== undefined) {
+      for (const region of listRegions) context.publish(region);
+    }
     return lines;
   }
 

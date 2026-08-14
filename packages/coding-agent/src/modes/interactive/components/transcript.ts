@@ -462,6 +462,7 @@ export class TranscriptComponent extends Container {
     if (lines.length > 0) {
       context?.publish({
         id: "transcript-select-surface",
+        captureKey: "transcript-select-surface",
         column: 0,
         row: 0,
         width: regionWidth,
@@ -486,6 +487,7 @@ export class TranscriptComponent extends Container {
           }
           context.publish({
             id: `transcript-expand-${rowIndex}`,
+            captureKey: `transcript-expand-${rowIndex}`,
             column: 0,
             row: clippedStart - startRow,
             width: regionWidth,

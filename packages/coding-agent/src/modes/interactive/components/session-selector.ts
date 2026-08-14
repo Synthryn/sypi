@@ -8,6 +8,7 @@ import {
   type CancelClaim,
   type Focusable,
   getKeybindings,
+  type PointerPolicy,
   type RenderContext,
   type RenderedRegion,
   Spacer,
@@ -333,6 +334,18 @@ function flattenSessionTree(roots: SessionListTreeNode[]): FlatSessionNode[] {
 }
 
 class SessionList implements Component, Focusable {
+  get inputLayer(): TuiInputLayer {
+    return this.picker.inputLayer;
+  }
+
+  get cancelClaim(): CancelClaim {
+    return this.picker.cancelClaim;
+  }
+
+  get pointerPolicy(): PointerPolicy {
+    return this.picker.pointerPolicy;
+  }
+
   public getSelectedSessionPath(): string | undefined {
     return this.picker.getSelection()?.value.session.path;
   }
@@ -1009,6 +1022,7 @@ export class SessionSelectorComponent extends Container implements Focusable {
       { initialValue: currentName ?? "" },
     );
     this.renameInput.focused = true;
+    this.renameInput.handleInput("\x01");
 
     const panel = new Container();
     panel.addChild(this.renameInput);

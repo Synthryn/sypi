@@ -87,7 +87,11 @@ export function createTaskModal(
     if (bodyScroll.scrollOffset !== before) requestRender();
     return handled;
   };
-  const render = (width: number, context?: RenderContext): string[] => {
+  const renderBody = (
+    width: number,
+    viewportRows: number | undefined,
+    context?: RenderContext,
+  ): string[] => {
     const inner = Math.max(1, width);
     const meta = [
       `${doc.meta.status} · ${priorityLabel(doc.meta.priority)}`,
@@ -105,7 +109,10 @@ export function createTaskModal(
       lines.push(fg("warning", truncateTaskText(`blocked by: ${blocking.join(", ")}`, inner, "…")));
     }
     lines.push("", fg("dim", "-".repeat(inner)), fg("muted", "description"));
-    const maxBody = taskModalBodyViewport();
+    const maxBody =
+      viewportRows === undefined
+        ? taskModalBodyViewport()
+        : Math.max(1, Math.floor(viewportRows) - lines.length - 3);
     const bodyStart = lines.length;
     const scrollRows =
       bodyLines.length > maxBody ? maxBody + 1 : Math.max(1, Math.min(bodyLines.length, maxBody));
@@ -150,6 +157,13 @@ export function createTaskModal(
     }
     return clampLines(lines, inner);
   };
+  const render = (width: number, context?: RenderContext): string[] =>
+    renderBody(width, undefined, context);
+  const renderViewport = (width: number, rows: number, context?: RenderContext): string[] =>
+    renderBody(width, Math.max(0, Math.floor(rows)), context).slice(
+      0,
+      Math.max(0, Math.floor(rows)),
+    );
   const cancelClaim: CancelClaim = {
     rung: "focused-layer",
     isActive: () => !closed,
@@ -180,6 +194,7 @@ export function createTaskModal(
     inputLayer,
     cancelClaim,
     render,
+    renderViewport,
     handleInput,
     invalidate(): void {
       bodyScroll.invalidate();

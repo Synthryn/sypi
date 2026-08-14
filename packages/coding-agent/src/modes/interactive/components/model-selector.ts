@@ -4,6 +4,7 @@ import {
   type Focusable,
   fuzzyFilter,
   getKeybindings,
+  type PointerIntent,
   Spacer,
   Text,
   type RenderContext,
@@ -186,7 +187,10 @@ export class ModelSelectorComponent extends Container implements Focusable {
   override render(width: number, context?: RenderContext): string[] {
     this.splitMode = this.framed && width >= MODEL_SPLIT_MIN_WIDTH;
     this.syncSearchFocus();
-    return this.splitMode ? this.renderWide(width, context) : super.render(width, context);
+    if (this.splitMode) return this.renderWide(width, context);
+    const lines = super.render(width, context);
+    this.publishNarrowRegions(width, context);
+    return lines;
   }
 
   private loadModelsFromSnapshot(): void {
@@ -385,6 +389,53 @@ export class ModelSelectorComponent extends Container implements Focusable {
           0,
         ),
       );
+    }
+  }
+
+  private publishNarrowRegions(width: number, context: RenderContext | undefined): void {
+    if (context === undefined || this.filteredModels.length === 0) return;
+    const maxVisible = 10;
+    const startIndex = Math.max(
+      0,
+      Math.min(
+        this.selectedIndex - Math.floor(maxVisible / 2),
+        this.filteredModels.length - maxVisible,
+      ),
+    );
+    const endIndex = Math.min(startIndex + maxVisible, this.filteredModels.length);
+    const listRow = this.framed ? 4 : 6;
+    for (let index = startIndex; index < endIndex; index += 1) {
+      const item = this.filteredModels[index];
+      if (item === undefined) continue;
+      context.publish({
+        id: `model-narrow-${item.provider}/${item.id}`,
+        column: 0,
+        row: listRow + index - startIndex,
+        width: Math.max(1, Math.floor(width)),
+        height: 1,
+        handlePointer: (intent): void => this.handleNarrowPointer(index, intent),
+      });
+    }
+  }
+
+  private handleNarrowPointer(index: number, intent: PointerIntent): void {
+    if (this.closed || intent.copyMode === true) return;
+    if (intent.kind === "dismiss") {
+      this.close();
+      this.onCancelCallback();
+      return;
+    }
+    if (intent.kind === "scroll") {
+      this.selectedIndex = index;
+      this.moveModel(intent.delta, false);
+      return;
+    }
+    if (intent.kind !== "hover" && intent.kind !== "activate") return;
+    this.selectedIndex = index;
+    this.updateList();
+    if (intent.kind === "activate") {
+      const item = this.filteredModels[index];
+      if (item !== undefined) this.handleSelect(item.model);
     }
   }
 

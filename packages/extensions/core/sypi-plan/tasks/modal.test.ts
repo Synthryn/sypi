@@ -91,4 +91,19 @@ describe("task detail modal body", () => {
     modal.cancelClaim?.settle({ kind: "keyboard", data: "q" });
     expect(results).toEqual([undefined]);
   });
+
+  it("honors the supplied viewport rows so actions stay reachable", () => {
+    const modal = createTaskModal(
+      task(Array.from({ length: 40 }, (_, index) => `line ${index + 1}`).join("\n")),
+      [],
+      () => {},
+      (_color, text) => text,
+    );
+    const regions: RenderedRegion[] = [];
+    const lines = modal.renderViewport?.(40, 12, contextInto(regions)) ?? [];
+
+    expect(lines).toHaveLength(12);
+    expect(lines.at(-1)).toContain("e edit");
+    expect(regions.find((region) => region.id === "task-modal-edit")?.row).toBe(11);
+  });
 });

@@ -145,6 +145,7 @@ class AuthUrlText extends Text {
       const dragCopy = this.actions.canDragCopy();
       context?.publish({
         id: "login-auth-url",
+        captureKey: "login-auth-url",
         column: Math.min(1, Math.max(0, width - 1)),
         row: 0,
         width: Math.max(1, width - 2),
