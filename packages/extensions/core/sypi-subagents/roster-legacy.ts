@@ -220,7 +220,7 @@ export function seedWorkPreset(): PresetConfig {
     const base = personal.roles[id];
     roles[id] = { ...base, model: { model: "" }, fallback: [] };
   }
-  return { routing: "openrouter-last", roles };
+  return { routing: "openrouter-direct", roles };
 }
 
 export function seedPrefs(): SubagentsPrefs {
