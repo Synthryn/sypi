@@ -3,6 +3,7 @@ import xterm from "@xterm/headless";
 import { matchesKey } from "@synthryn/sypi-tui";
 import {
   modalComponent,
+  modalOverlayMaxHeight,
   modalOverlayOptions,
   mountOverlay,
   tuiComponent,
@@ -58,6 +59,16 @@ function lazygitLayout(rows) {
   if (rows < LAZYGIT_MIN_ROWS) return "blocked";
   if (rows < LAZYGIT_FRAMED_MIN_TERMINAL_ROWS) return "fullscreen";
   return "framed";
+}
+function lazygitViewportRows(terminalRows) {
+  const rows = Math.max(1, Math.floor(terminalRows));
+  const size = lazygitLayout(rows) === "framed" ? "large" : "fullscreen";
+  const maxHeight = modalOverlayMaxHeight(size, rows);
+  const modalRows =
+    typeof maxHeight === "number"
+      ? maxHeight
+      : Math.floor((rows * Number.parseFloat(maxHeight)) / 100);
+  return Math.max(1, modalRows - MODAL_FRAME_ROWS);
 }
 function lazygitLegend(width) {
   const available = Math.max(0, Math.floor(width) - 2);
@@ -365,7 +376,7 @@ export function openLazygit(ctx, options = {}) {
         },
         render: (width) => {
           if (lazygitLayout(tui.terminal.rows) === "blocked") return resizePrompt(width);
-          resizePty(width, terminal.rows);
+          resizePty(width, lazygitViewportRows(tui.terminal.rows));
           if (!launchScheduled) {
             launchScheduled = true;
             queueMicrotask(start);

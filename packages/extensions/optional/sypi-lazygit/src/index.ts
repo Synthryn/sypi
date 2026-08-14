@@ -9,6 +9,7 @@ import {
 } from "@synthryn/sypi-tui";
 import {
   modalComponent,
+  modalOverlayMaxHeight,
   modalOverlayOptions,
   mountOverlay,
   tuiComponent,
@@ -87,6 +88,17 @@ function lazygitLayout(rows: number): LazyGitLayout {
   if (rows < LAZYGIT_MIN_ROWS) return "blocked";
   if (rows < LAZYGIT_FRAMED_MIN_TERMINAL_ROWS) return "fullscreen";
   return "framed";
+}
+
+function lazygitViewportRows(terminalRows: number): number {
+  const rows = Math.max(1, Math.floor(terminalRows));
+  const size = lazygitLayout(rows) === "framed" ? "large" : "fullscreen";
+  const maxHeight = modalOverlayMaxHeight(size, rows);
+  const modalRows =
+    typeof maxHeight === "number"
+      ? maxHeight
+      : Math.floor((rows * Number.parseFloat(maxHeight)) / 100);
+  return Math.max(1, modalRows - MODAL_FRAME_ROWS);
 }
 
 function lazygitLegend(width: number): string[] {
@@ -471,7 +483,7 @@ export function openLazygit(
         },
         render: (width: number): string[] => {
           if (lazygitLayout(tui.terminal.rows) === "blocked") return resizePrompt(width);
-          resizePty(width, terminal.rows);
+          resizePty(width, lazygitViewportRows(tui.terminal.rows));
           if (!launchScheduled) {
             launchScheduled = true;
             queueMicrotask(start);

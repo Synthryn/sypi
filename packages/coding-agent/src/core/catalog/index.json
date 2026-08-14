@@ -508,7 +508,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-lazygit@0.5.0",
-        "integrity": "sha512-UOvjAOFZjOi/1ikfUyX3+//73uAND64JQ80vxORmNS0+7pnem6NicLgo1GcLMwrf+YmdX34awNEhzoSqcty7vA=="
+        "integrity": "sha512-HCKyp76D99SHTQhGDRz7NcK+9wQ/9DoqlpfnZdKveDh5kSnBYpaCdskMF2djdFLsrQOrBNOZLn+6UHXjBVRA4w=="
       },
       "requirements": [
         {

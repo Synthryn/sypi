@@ -271,8 +271,7 @@ describe("sypi-lazygit", () => {
         );
         expect(overlayOptions()).toEqual(testCase.overlay);
 
-        const initialLines = surface.renderViewport?.(testCase.modal.columns, testCase.modal.rows);
-        if (initialLines === undefined) throw new Error("expected lazygit viewport renderer");
+        surface.render(testCase.modal.columns);
         await Promise.resolve();
         expect(spawnedWith?.cols).toBe(testCase.inner.columns);
         expect(spawnedWith?.rows).toBe(testCase.inner.rows);
