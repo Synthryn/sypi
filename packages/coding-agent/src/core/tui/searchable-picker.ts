@@ -72,6 +72,7 @@ export class SearchablePicker<Value> implements Component {
   private picker: Picker<SearchMatch<Value>>;
   private selectedSourceIndex: number;
   private selectedIdentity: { readonly value: Value } | undefined;
+  private pickerGeneration = 0;
   private disposed = false;
 
   constructor(options: SearchablePickerOptions<Value>) {
@@ -185,7 +186,7 @@ export class SearchablePicker<Value> implements Component {
     return 0;
   }
 
-  private createPicker(): Picker<SearchMatch<Value>> {
+  private createPicker(generation = this.pickerGeneration): Picker<SearchMatch<Value>> {
     const matches = this.filteredMatches();
     const pickerItems = matches.map((match) => this.pickerItem(match));
     const selectedValue = matches.find((match) => match.sourceIndex === this.selectedSourceIndex);
@@ -195,13 +196,18 @@ export class SearchablePicker<Value> implements Component {
       legend: false as const,
       emptyState: this.emptyState(),
       onSelect: (selection: PickerSelection<SearchMatch<Value>>): void => {
+        if (this.disposed || generation !== this.pickerGeneration) return;
         const source = this.sourceSelection(selection);
         this.selectedSourceIndex = source.index;
         this.selectedIdentity = { value: source.value };
         this.options.onSelect(source);
       },
-      onCancel: this.options.onCancel,
+      onCancel: (): void => {
+        if (this.disposed || generation !== this.pickerGeneration) return;
+        this.options.onCancel();
+      },
       onSelectionChange: (selection: PickerSelection<SearchMatch<Value>>): void => {
+        if (this.disposed || generation !== this.pickerGeneration) return;
         const source = this.sourceSelection(selection);
         this.selectedSourceIndex = source.index;
         this.selectedIdentity = { value: source.value };
@@ -300,7 +306,8 @@ export class SearchablePicker<Value> implements Component {
 
   private rebuildPicker(): void {
     const previousPicker = this.picker;
-    this.picker = this.createPicker();
+    const generation = ++this.pickerGeneration;
+    this.picker = this.createPicker(generation);
     disposeComponent(previousPicker);
   }
 

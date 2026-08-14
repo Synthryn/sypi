@@ -149,6 +149,25 @@ describe("core/tui SearchablePicker", () => {
     expect(onSelect).toHaveBeenCalledWith({ value: "beta", item: items[1], index: 1 });
   });
 
+  it("ignores pointer callbacks published by a replaced picker", () => {
+    const onSelect = vi.fn<(selection: PickerSelection<string>) => void>();
+    const picker = createPicker({ onSelect });
+    const staleRegions: RenderedRegion[] = [];
+    picker.renderViewport(40, 6, regionsInto(staleRegions));
+    const staleAlpha = staleRegions.find((region) => region.id === "picker-item-0");
+
+    picker.setQuery("beta");
+    staleAlpha?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    expect(onSelect).not.toHaveBeenCalled();
+    const currentRegions: RenderedRegion[] = [];
+    picker.renderViewport(40, 6, regionsInto(currentRegions));
+    currentRegions
+      .find((region) => region.id === "picker-item-0")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(onSelect).toHaveBeenCalledWith({ value: "beta", item: items[1], index: 1 });
+  });
+
   it("preserves selection and compact interaction hints across resize", () => {
     const manyItems = Array.from({ length: 20 }, (_, index) => ({
       value: `value-${index}`,
