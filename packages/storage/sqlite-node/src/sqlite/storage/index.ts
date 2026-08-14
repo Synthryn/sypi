@@ -26,16 +26,23 @@ import { advanceSequence, getNextSequence } from "./session-sequences.ts";
 import { rowToMetadata, type SessionRow } from "./sessions.ts";
 import { generateEntryId, invalidSession, leafIdAfterEntry } from "./shared.ts";
 
-function decodeEntryRows(entryRows: SessionEntryRow[]): SessionTreeEntry[] {
-  const entries: SessionTreeEntry[] = [];
-  for (const entryRow of entryRows) {
-    try {
-      entries.push(decodeEntry(entryRow));
-    } catch {
-      // Keep JSONL-like permissive resume behavior: skip malformed entries.
+function decodeSessionEntry(row: SessionEntryRow): SessionTreeEntry {
+  try {
+    return decodeEntry(row);
+  } catch (error) {
+    if (error instanceof SessionError && error.code === "invalid_entry") {
+      throw new SessionError(
+        "invalid_entry",
+        `Invalid SQLite session ${row.session_id}: corrupt entry ${row.id}: ${error.message}`,
+        error,
+      );
     }
+    throw error;
   }
-  return entries;
+}
+
+function decodeEntryRows(entryRows: SessionEntryRow[]): SessionTreeEntry[] {
+  return entryRows.map(decodeSessionEntry);
 }
 
 async function loadEntryRowsByIds(
@@ -392,7 +399,11 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
       this.currentLeafId = previousLeafId;
       this.activeBranchId = previousActiveBranchId;
       if (error instanceof SessionError) throw error;
-      throw new SessionError("storage", `Failed to append SQLite session entry ${entry.id}`);
+      throw new SessionError(
+        "storage",
+        `Failed to append SQLite session entry ${entry.id}`,
+        error instanceof Error ? error : undefined,
+      );
     }
   }
 
@@ -405,13 +416,9 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
       )
       .get<SessionEntryRow>(this.metadata.id, id);
     if (!row) return undefined;
-    try {
-      const entry = decodeEntry(row);
-      this.byId.set(entry.id, entry);
-      return entry;
-    } catch {
-      return undefined;
-    }
+    const entry = decodeSessionEntry(row);
+    this.byId.set(entry.id, entry);
+    return entry;
   }
 
   async findEntries<TType extends SessionTreeEntry["type"]>(
@@ -422,16 +429,10 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
         "SELECT session_id, id, entry_seq, parent_id, type, timestamp, payload FROM session_entries WHERE session_id = ? AND type = ? ORDER BY entry_seq",
       )
       .all<SessionEntryRow>(this.metadata.id, type);
-    const entries: Array<Extract<SessionTreeEntry, { type: TType }>> = [];
-    for (const row of rows) {
-      try {
-        const entry = decodeEntry(row) as Extract<SessionTreeEntry, { type: TType }>;
-        this.byId.set(entry.id, entry);
-        entries.push(entry);
-      } catch {
-        // Keep JSONL-like permissive resume behavior: skip malformed entries.
-      }
-    }
+    const entries = rows.map(
+      (row) => decodeSessionEntry(row) as Extract<SessionTreeEntry, { type: TType }>,
+    );
+    for (const entry of entries) this.byId.set(entry.id, entry);
     return entries;
   }
 

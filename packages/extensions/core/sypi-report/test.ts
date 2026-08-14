@@ -38,13 +38,14 @@ interface FakeDeps {
   copied: string[];
 }
 
-function fakeDeps(options?: { copyOk?: boolean; git?: GitInfo }): FakeDeps {
+function fakeDeps(options?: { copyOk?: boolean; git?: GitInfo; onCopy?: () => void }): FakeDeps {
   const copied: string[] = [];
   return {
     copied,
     deps: {
       copy: (text: string): Promise<boolean> => {
         copied.push(text);
+        options?.onCopy?.();
         return Promise.resolve(options?.copyOk ?? true);
       },
       git: (): Promise<GitInfo> =>
@@ -138,6 +139,24 @@ describe("sypi-report bare command", () => {
     expect(message).toContain("second bug");
   });
 
+  it("reports malformed JSONL lines with their line numbers", async () => {
+    const h = createHarness();
+    h.hasUI = false;
+    registerReport(h.pi, fakeDeps().deps);
+    writeFileSync(
+      reportsPath(),
+      `not json\n${JSON.stringify({ id: "ok", createdAt: 1, text: "good", cwd: h.cwd })}\n`,
+      "utf8",
+    );
+
+    await h.runCommand("report");
+
+    expect(h.notifications).toContainEqual({
+      message: expect.stringContaining("report: malformed line 1 — invalid JSON"),
+      level: "warning",
+    });
+  });
+
   it("TUI with no reports opens the one-field composer and files on enter", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);
@@ -221,6 +240,25 @@ describe("sypi-report board actions", () => {
     expect(openReports(records)).toHaveLength(0);
     expect(archivedReports(records)).toHaveLength(2);
     expect(h.notifications.at(-1)?.message).toBe("copied 2 reports · archived");
+  });
+
+  it("keeps a report appended during clipboard work open and archives only copied reports", async () => {
+    const h = createHarness();
+    const concurrent: ReportRecord = {
+      id: "concurrent",
+      createdAt: Date.now() + 1,
+      text: "arrived during copy",
+      cwd: h.cwd,
+    };
+    const { deps } = fakeDeps({ onCopy: () => appendReport(concurrent) });
+    registerReport(h.pi, deps);
+    seed(h, "copied bug");
+    h.queueCustom({ kind: "copy" } satisfies ReportBoardAction);
+
+    await h.runCommand("report");
+
+    expect(openReports(readReports()).map((record) => record.id)).toEqual([concurrent.id]);
+    expect(archivedReports(readReports()).map((record) => record.text)).toEqual(["copied bug"]);
   });
 
   it("a failed copy keeps every report open", async () => {

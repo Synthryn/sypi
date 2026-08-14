@@ -1,4 +1,11 @@
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NodeExecutionEnv } from "../../src/harness/env/nodejs.ts";
@@ -160,8 +167,8 @@ describe("JsonlSessionRepo", () => {
       [
         "nested",
         join("nested", "sessions"),
-        relative(root, sessionDir),
-        relative(root, sourceMetadata.path),
+        relative(realpathSync(root), sessionDir),
+        relative(realpathSync(root), sourceMetadata.path),
       ].toSorted(),
     );
   });
@@ -193,5 +200,55 @@ describe("JsonlSessionRepo", () => {
     }
 
     expect(existsSync(outsidePath)).toBe(true);
+  });
+
+  it("refuses symlinked session files and excludes them from listings", async () => {
+    const root = createTempDir();
+    const sessionsRoot = join(root, "sessions");
+    const env = new NodeExecutionEnv({ cwd: root });
+    const repo = new JsonlSessionRepo({ fs: env, sessionsRoot });
+    const cwd = "/tmp/symlink-file-project";
+    const session = await repo.create({ cwd, id: "safe-session" });
+    const sessionDir = dirname((await session.getMetadata()).path);
+    const outsidePath = join(root, "outside.jsonl");
+    const linkPath = join(sessionDir, "2026-01-01T00-00-00-000Z_linked-session.jsonl");
+    const header = {
+      type: "session",
+      version: 3,
+      id: "linked-session",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      cwd,
+    };
+    writeFileSync(outsidePath, `${JSON.stringify(header)}\n`);
+    symlinkSync(outsidePath, linkPath);
+    const metadata: JsonlSessionMetadata = {
+      id: header.id,
+      createdAt: header.timestamp,
+      cwd,
+      path: linkPath,
+    };
+
+    await expect(repo.open(metadata)).rejects.toThrow("cannot be a symlink");
+    await expect(repo.delete(metadata)).rejects.toThrow("cannot be a symlink");
+    expect((await repo.list({ cwd })).map((entry) => entry.id)).toEqual(["safe-session"]);
+    expect(existsSync(outsidePath)).toBe(true);
+  });
+
+  it("refuses a symlinked cwd directory before creating a session file", async () => {
+    const root = createTempDir();
+    const sessionsRoot = join(root, "sessions");
+    const outsideDir = join(root, "outside");
+    mkdirSync(sessionsRoot);
+    mkdirSync(outsideDir);
+    symlinkSync(outsideDir, join(sessionsRoot, "--tmp-symlink-dir-project--"));
+    const repo = new JsonlSessionRepo({
+      fs: new NodeExecutionEnv({ cwd: root }),
+      sessionsRoot,
+    });
+
+    await expect(
+      repo.create({ cwd: "/tmp/symlink-dir-project", id: "blocked-session" }),
+    ).rejects.toThrow("cannot be a symlink");
+    expect(readdirSync(outsideDir)).toEqual([]);
   });
 });

@@ -8,7 +8,7 @@ import type {
   SqliteRunResult,
   SqliteStatement,
 } from "./sqlite/types.ts";
-import { SqliteTransactionError } from "./runtime-adapter.ts";
+import { SqliteTransactionError, toSafeSqliteInteger } from "./runtime-adapter.ts";
 import { StatementCache } from "./statement-cache.ts";
 
 export * from "./runtime-adapter.ts";
@@ -32,9 +32,11 @@ class NodeSqliteStatement implements SqliteStatement {
       ? this.statement.run(first, ...(params.slice(1) as SQLInputValue[]))
       : this.statement.run(...(params as SQLInputValue[]));
     return {
-      changes: Number(result.changes),
+      changes: toSafeSqliteInteger(result.changes, "changes"),
       lastInsertRowid:
-        result.lastInsertRowid === undefined ? undefined : Number(result.lastInsertRowid),
+        result.lastInsertRowid === undefined
+          ? undefined
+          : toSafeSqliteInteger(result.lastInsertRowid, "lastInsertRowid"),
     };
   }
 
