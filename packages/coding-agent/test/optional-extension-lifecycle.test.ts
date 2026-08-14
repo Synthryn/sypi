@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   runOptionalExtensionLifecycle,
   sweepOptionalExtensionCache,
@@ -23,6 +23,8 @@ function setup(): { agentDir: string; cwd: string } {
 }
 
 afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -62,5 +64,27 @@ describe("optional extension lifecycle", () => {
 
     expect(sweepOptionalExtensionCache(agentDir, 1)).toEqual(["old.js"]);
     expect(existsSync(newPath)).toBe(true);
+  });
+
+  it("deduplicates cache sweeps for a newer lifecycle generation", () => {
+    vi.useFakeTimers();
+    const { agentDir, cwd } = setup();
+
+    runOptionalExtensionLifecycle({
+      agentDir,
+      cwd,
+      projectTrusted: false,
+      disabledExtensionPaths: [],
+    });
+    runOptionalExtensionLifecycle({
+      agentDir,
+      cwd,
+      projectTrusted: false,
+      disabledExtensionPaths: [],
+    });
+
+    expect(vi.getTimerCount()).toBe(1);
+    vi.runAllTimers();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

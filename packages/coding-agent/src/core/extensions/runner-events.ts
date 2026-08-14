@@ -47,6 +47,8 @@ export interface ExtensionEventDispatcherDeps {
   readonly getContextAppendCoordinator: () => ContextAppendCoordinator;
   readonly retainContextAppends: ExtensionEventDispatcherRetainContextAppends;
   readonly assertActive: () => void;
+  readonly getGeneration: () => number;
+  readonly isGenerationCurrent: (generation: number) => boolean;
 }
 
 type ExtensionEventDispatcherRetainContextAppends = (
@@ -98,7 +100,16 @@ export class ExtensionEventDispatcher {
     this.deps.assertActive();
   }
 
+  private getGeneration(): number {
+    return this.deps.getGeneration();
+  }
+
+  private isGenerationCurrent(generation: number): boolean {
+    return this.deps.isGenerationCurrent(generation);
+  }
+
   async emitMessageEnd(event: MessageEndEvent): Promise<AgentMessage | undefined> {
+    const generation = this.getGeneration();
     const ctx = this.createContext();
     this.coreStatuslineHooks.messageEnd(event, ctx);
     let currentMessage = event.message;
@@ -114,6 +125,7 @@ export class ExtensionEventDispatcher {
           const handlerResult = (await runWithToolAuthority(this.runtime.toolAuthority, () =>
             handler(currentEvent, ctx),
           )) as MessageEndEventResult | undefined;
+          if (!this.isGenerationCurrent(generation)) return undefined;
           if (!handlerResult?.message) continue;
 
           if (handlerResult.message.role !== currentMessage.role) {
@@ -144,6 +156,7 @@ export class ExtensionEventDispatcher {
   }
 
   async emitToolResult(event: ToolResultEvent): Promise<ToolResultEventResult | undefined> {
+    const generation = this.getGeneration();
     const ctx = this.createContext();
     // Handlers may return an explicit replacement, but must not mutate the
     // tool-owned result before the package finalizer applies its policy.
@@ -159,6 +172,7 @@ export class ExtensionEventDispatcher {
           const handlerResult = (await runWithToolAuthority(this.runtime.toolAuthority, () =>
             handler(currentEvent, ctx),
           )) as ToolResultEventResult | undefined;
+          if (!this.isGenerationCurrent(generation)) return undefined;
           if (!handlerResult) continue;
 
           if (handlerResult.content !== undefined) {
@@ -203,6 +217,7 @@ export class ExtensionEventDispatcher {
   }
 
   async emitToolCall(event: ToolCallEvent): Promise<ToolCallEventResult | undefined> {
+    const generation = this.getGeneration();
     const ctx = this.createContext();
     let result: ToolCallEventResult | undefined;
 
@@ -216,6 +231,7 @@ export class ExtensionEventDispatcher {
           handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
             handler(event, ctx),
           );
+          if (!this.isGenerationCurrent(generation)) return undefined;
         } catch (err) {
           // Unlike the sibling emit* methods this one cannot carry on: a tool_call
           // handler exists to veto a call, so a handler whose verdict is unknown blocks.
@@ -241,6 +257,7 @@ export class ExtensionEventDispatcher {
   }
 
   async emitUserBash(event: UserBashEvent): Promise<UserBashEventResult | undefined> {
+    const generation = this.getGeneration();
     const ctx = this.createContext();
 
     for (const ext of this.extensions) {
@@ -252,6 +269,7 @@ export class ExtensionEventDispatcher {
           const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
             handler(event, ctx),
           );
+          if (!this.isGenerationCurrent(generation)) return undefined;
           if (handlerResult) {
             return handlerResult as UserBashEventResult;
           }
@@ -272,6 +290,7 @@ export class ExtensionEventDispatcher {
   }
 
   async emitContext(messages: AgentMessage[]): Promise<AgentMessage[]> {
+    const generation = this.getGeneration();
     const ctx = this.createContext();
     let currentMessages = structuredClone(messages);
     const contextAppends: ContextEventResult["contextAppends"][] = [];
@@ -286,6 +305,7 @@ export class ExtensionEventDispatcher {
           const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
             handler(event, ctx),
           );
+          if (!this.isGenerationCurrent(generation)) return messages;
 
           if (handlerResult) {
             const result = handlerResult as ContextEventResult;
@@ -307,7 +327,9 @@ export class ExtensionEventDispatcher {
 
     const candidates = contextAppends.flatMap((append) => append ?? []);
     await this.contextAppendCoordinator.reconcile(candidates.map((candidate) => candidate.id));
+    if (!this.isGenerationCurrent(generation)) return messages;
     const offeredAppends = await this.contextAppendCoordinator.offerAll(candidates);
+    if (!this.isGenerationCurrent(generation)) return messages;
     const reservations: ContextAppendReservation[] = [];
     const unsettled = new Set<ContextAppendReservation>();
     try {
@@ -324,6 +346,13 @@ export class ExtensionEventDispatcher {
       }
 
       const retained = this.deps.retainContextAppends(reservations, currentMessages);
+      if (!this.isGenerationCurrent(generation)) {
+        for (const reservation of reservations) {
+          await this.contextAppendCoordinator.discard(reservation);
+          unsettled.delete(reservation);
+        }
+        return messages;
+      }
       for (const reservation of reservations) {
         if (retained.includes(reservation)) continue;
         await this.contextAppendCoordinator.discard(reservation);
@@ -334,6 +363,11 @@ export class ExtensionEventDispatcher {
         ...currentMessages,
       ]);
       for (const reservation of retained) {
+        if (!this.isGenerationCurrent(generation)) {
+          await this.contextAppendCoordinator.discard(reservation);
+          unsettled.delete(reservation);
+          continue;
+        }
         await this.contextAppendCoordinator.commit(reservation);
         unsettled.delete(reservation);
       }
@@ -347,6 +381,7 @@ export class ExtensionEventDispatcher {
   }
 
   async emitBeforeProviderRequest(payload: unknown): Promise<unknown> {
+    const generation = this.getGeneration();
     const ctx = this.createContext();
     let currentPayload = payload;
 
@@ -363,6 +398,7 @@ export class ExtensionEventDispatcher {
           const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
             handler(event, ctx),
           );
+          if (!this.isGenerationCurrent(generation)) return payload;
           if (handlerResult !== undefined) {
             currentPayload = handlerResult;
           }
@@ -383,6 +419,7 @@ export class ExtensionEventDispatcher {
   }
 
   async emitBeforeProviderHeaders(headers: ProviderHeaders): Promise<ProviderHeaders> {
+    const generation = this.getGeneration();
     const ctx = this.createContext();
 
     for (const ext of this.extensions) {
@@ -397,6 +434,7 @@ export class ExtensionEventDispatcher {
             headers,
           };
           await runWithToolAuthority(this.runtime.toolAuthority, () => handler(event, ctx));
+          if (!this.isGenerationCurrent(generation)) return headers;
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           const stack = err instanceof Error ? err.stack : undefined;
@@ -419,6 +457,7 @@ export class ExtensionEventDispatcher {
     systemPrompt: string,
     systemPromptOptions: BuildSystemPromptOptions,
   ): Promise<BeforeAgentStartDispatchResult | undefined> {
+    const generation = this.getGeneration();
     let currentSystemPrompt = systemPrompt;
     const ctx = Object.defineProperties(
       {},
@@ -447,6 +486,7 @@ export class ExtensionEventDispatcher {
           const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
             handler(event, ctx),
           );
+          if (!this.isGenerationCurrent(generation)) return undefined;
 
           if (handlerResult) {
             const result = handlerResult as BeforeAgentStartEventResult;
@@ -489,6 +529,7 @@ export class ExtensionEventDispatcher {
     promptPaths: Array<{ path: string; extensionPath: string }>;
     themePaths: Array<{ path: string; extensionPath: string }>;
   }> {
+    const generation = this.getGeneration();
     const ctx = this.createContext();
     const skillPaths: Array<{ path: string; extensionPath: string }> = [];
     const promptPaths: Array<{ path: string; extensionPath: string }> = [];
@@ -504,6 +545,9 @@ export class ExtensionEventDispatcher {
           const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
             handler(event, ctx),
           );
+          if (!this.isGenerationCurrent(generation)) {
+            return { skillPaths: [], promptPaths: [], themePaths: [] };
+          }
           const result = handlerResult as ResourcesDiscoverResult | undefined;
 
           if (result?.skillPaths?.length) {
@@ -544,7 +588,9 @@ export class ExtensionEventDispatcher {
     source: InputEvent["source"],
     streamingBehavior?: "steer" | "followUp",
   ): Promise<InputEventResult> {
+    const generation = this.getGeneration();
     await this.emitUserHooks("input");
+    if (!this.isGenerationCurrent(generation)) return { action: "continue" };
     const ctx = this.createContext();
     let currentText = text;
     let currentImages = images;
@@ -562,6 +608,7 @@ export class ExtensionEventDispatcher {
           const result = (await runWithToolAuthority(this.runtime.toolAuthority, () =>
             handler(event, ctx),
           )) as InputEventResult | undefined;
+          if (!this.isGenerationCurrent(generation)) return { action: "continue" };
           if (result?.action === "handled") return result;
           if (result?.action === "transform") {
             currentText = result.text;

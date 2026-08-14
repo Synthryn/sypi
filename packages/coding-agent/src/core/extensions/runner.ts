@@ -494,6 +494,7 @@ export class ExtensionRunner {
   private shutdownHandler: ShutdownHandler = () => {};
   private shortcutDiagnostics: ResourceDiagnostic[] = [];
   private staleMessage: string | undefined;
+  private generation = 0;
   private readonly registrationBindings: ExtensionRegistrationBindings;
   private readonly userHooks: UserHookDispatcher;
   private readonly eventDispatcher: ExtensionEventDispatcher;
@@ -537,6 +538,8 @@ export class ExtensionRunner {
       getContextAppendCoordinator: () => this.contextAppendCoordinator,
       retainContextAppends,
       assertActive: () => this.assertActive(),
+      getGeneration: () => this.generation,
+      isGenerationCurrent: (generation) => this.generation === generation && !this.staleMessage,
     });
   }
 
@@ -816,6 +819,7 @@ export class ExtensionRunner {
   }
 
   invalidate(message = STALE_EXTENSION_CONTEXT_MESSAGE): void {
+    this.generation++;
     if (!this.staleMessage) {
       this.staleMessage = message;
       this.runtime.invalidate(message);
@@ -859,6 +863,10 @@ export class ExtensionRunner {
     if (this.staleMessage) {
       throw new Error(this.staleMessage);
     }
+  }
+
+  private isGenerationCurrent(generation: number): boolean {
+    return this.generation === generation && this.staleMessage === undefined;
   }
 
   onError(listener: ExtensionErrorListener): () => void {
@@ -1347,7 +1355,9 @@ export class ExtensionRunner {
   }
 
   async emit<TEvent extends RunnerEmitEvent>(event: TEvent): Promise<RunnerEmitResult<TEvent>> {
+    const generation = this.generation;
     if (isUserHookEvent(event.type)) await this.emitUserHooks(event.type);
+    if (!this.isGenerationCurrent(generation)) return undefined as RunnerEmitResult<TEvent>;
     const ctx = this.createContext();
     await this.coreStatuslineHooks.dispatch(event, ctx);
     await this.coreLocalTelemetryHooks.dispatch(event, ctx);
@@ -1362,6 +1372,7 @@ export class ExtensionRunner {
           const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
             handler(event, ctx),
           );
+          if (!this.isGenerationCurrent(generation)) return undefined as RunnerEmitResult<TEvent>;
 
           if (this.isSessionBeforeEvent(event) && handlerResult) {
             result = handlerResult as SessionBeforeEventResult;

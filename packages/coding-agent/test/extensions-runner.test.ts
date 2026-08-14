@@ -13,6 +13,7 @@ import { AuthStorage } from "../src/core/auth-storage.ts";
 import type { ContextRuntimeSnapshot } from "../src/core/agent-session.ts";
 import type { ContextAppendAdmission } from "../src/core/context-append.ts";
 import {
+  clearExtensionCache,
   createExtensionRuntime,
   discoverAndLoadExtensions,
   loadExtensionFromFactory,
@@ -131,6 +132,143 @@ describe("ExtensionRunner", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("deduplicates concurrent activation and releases the activation lock", async () => {
+    const runtime = createExtensionRuntime();
+    let releaseFactory: (() => void) | undefined;
+    let factoryStarted: (() => void) | undefined;
+    const factoryReleased = new Promise<void>((resolve) => {
+      releaseFactory = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      factoryStarted = resolve;
+    });
+    let factoryCalls = 0;
+    const factory = async (api: Parameters<typeof loadExtensionFromFactory>[0]) => {
+      factoryCalls++;
+      if (factoryStarted === undefined) throw new Error("factory start signal unavailable");
+      factoryStarted();
+      await factoryReleased;
+      api.registerCommand("deduplicated", { handler: async () => {} });
+    };
+
+    const first = loadExtensionFromFactory(
+      factory,
+      tempDir,
+      createEventBus(),
+      runtime,
+      "<inline:deduplicated>",
+    );
+    await started;
+    const second = loadExtensionFromFactory(
+      factory,
+      tempDir,
+      createEventBus(),
+      runtime,
+      "<inline:deduplicated>",
+    );
+    if (releaseFactory === undefined) throw new Error("factory release signal unavailable");
+    releaseFactory();
+
+    const [firstExtension, secondExtension] = await Promise.all([first, second]);
+    expect(factoryCalls).toBe(1);
+    expect(secondExtension).toBe(firstExtension);
+    expect(firstExtension.commands.has("deduplicated")).toBe(true);
+  });
+
+  it("cleans failed activation registrations and rejects stale completion", async () => {
+    const failedRuntime = createExtensionRuntime();
+    const failedEvents = createEventBus();
+    let failedEventCalls = 0;
+    await expect(
+      loadExtensionFromFactory(
+        (api) => {
+          api.events.on("failed", () => {
+            failedEventCalls++;
+          });
+          api.registerFlag("failed", { type: "boolean", default: true });
+          throw new Error("factory failed");
+        },
+        tempDir,
+        failedEvents,
+        failedRuntime,
+        "<inline:failed>",
+      ),
+    ).rejects.toThrow("factory failed");
+    expect(failedRuntime.flagValues.has("failed")).toBe(false);
+    failedEvents.emit("failed", undefined);
+    expect(failedEventCalls).toBe(0);
+
+    const staleRuntime = createExtensionRuntime();
+    let releaseFactory: (() => void) | undefined;
+    let factoryStarted: (() => void) | undefined;
+    const factoryReleased = new Promise<void>((resolve) => {
+      releaseFactory = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      factoryStarted = resolve;
+    });
+    const activation = loadExtensionFromFactory(
+      async (api) => {
+        if (factoryStarted === undefined) throw new Error("factory start signal unavailable");
+        factoryStarted();
+        await factoryReleased;
+        api.registerFlag("stale", { type: "boolean", default: true });
+      },
+      tempDir,
+      createEventBus(),
+      staleRuntime,
+      "<inline:stale>",
+    );
+    await started;
+    clearExtensionCache();
+    if (releaseFactory === undefined) throw new Error("factory release signal unavailable");
+    releaseFactory();
+
+    await expect(activation).rejects.toThrow("stale");
+    expect(staleRuntime.flagValues.has("stale")).toBe(false);
+  });
+
+  it("drops asynchronous handler results after runner invalidation", async () => {
+    const runtime = createExtensionRuntime();
+    let releaseHandler: (() => void) | undefined;
+    let handlerStarted: (() => void) | undefined;
+    const handlerReleased = new Promise<void>((resolve) => {
+      releaseHandler = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      handlerStarted = resolve;
+    });
+    const extension = await loadExtensionFromFactory(
+      async (api) => {
+        api.on("context", async () => {
+          if (handlerStarted === undefined) throw new Error("handler start signal unavailable");
+          handlerStarted();
+          await handlerReleased;
+          return { messages: [{ role: "user", content: "stale", timestamp: 1 }] };
+        });
+      },
+      tempDir,
+      createEventBus(),
+      runtime,
+      "<inline:stale-handler>",
+    );
+    const runner = new ExtensionRunner(
+      [extension],
+      runtime,
+      tempDir,
+      sessionManager,
+      modelRegistry,
+    );
+    const original: AgentMessage = { role: "user", content: "current", timestamp: 0 };
+    const result = runner.emitContext([original]);
+    await started;
+    runner.invalidate();
+    if (releaseHandler === undefined) throw new Error("handler release signal unavailable");
+    releaseHandler();
+
+    await expect(result).resolves.toEqual([original]);
   });
 
   it("removes incomplete tool pairs after context handlers", async () => {

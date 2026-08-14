@@ -93,10 +93,21 @@ function getAliases(): Record<string, string> {
 let extensionCacheCwd: string | undefined;
 let extensionCacheGeneration = 0;
 const extensionCache = new Map<string, ExtensionFactory>();
+const extensionActivations = new WeakMap<
+  ExtensionRuntime,
+  Map<string, Promise<ExtensionLoadResult>>
+>();
+const extensionActivationQueues = new WeakMap<ExtensionRuntime, Promise<void>>();
 
 interface ExtensionCacheToken {
   cwd: string;
   generation: number;
+}
+
+interface ExtensionLoadResult {
+  extension: Extension | null;
+  error: string | null;
+  stale?: boolean;
 }
 
 export function clearExtensionCache(): void {
@@ -196,6 +207,118 @@ function isCurrentCacheToken(
   );
 }
 
+function isCurrentLoadGeneration(token: ExtensionCacheToken): boolean {
+  return extensionCacheGeneration === token.generation;
+}
+
+function activationMapFor(runtime: ExtensionRuntime): Map<string, Promise<ExtensionLoadResult>> {
+  const existing = extensionActivations.get(runtime);
+  if (existing !== undefined) return existing;
+  const created = new Map<string, Promise<ExtensionLoadResult>>();
+  extensionActivations.set(runtime, created);
+  return created;
+}
+
+function queueExtensionActivation<T>(
+  runtime: ExtensionRuntime,
+  activation: () => Promise<T>,
+): Promise<T> {
+  const previous = extensionActivationQueues.get(runtime) ?? Promise.resolve();
+  const current = previous.then(activation, activation);
+  const settled = current.then(
+    () => undefined,
+    () => undefined,
+  );
+  extensionActivationQueues.set(runtime, settled);
+  void settled.then(() => {
+    if (extensionActivationQueues.get(runtime) === settled) {
+      extensionActivationQueues.delete(runtime);
+    }
+    return undefined;
+  });
+  return current;
+}
+
+function deduplicateExtensionActivation(
+  runtime: ExtensionRuntime,
+  key: string,
+  activation: () => Promise<ExtensionLoadResult>,
+): Promise<ExtensionLoadResult> {
+  const activations = activationMapFor(runtime);
+  const existing = activations.get(key);
+  if (existing !== undefined) return existing;
+
+  const current = queueExtensionActivation(runtime, activation);
+  activations.set(key, current);
+  void current.then(
+    () => {
+      if (activations.get(key) === current) activations.delete(key);
+      return undefined;
+    },
+    () => {
+      if (activations.get(key) === current) activations.delete(key);
+      return undefined;
+    },
+  );
+  return current;
+}
+
+function createExtensionRuntimeScope(
+  runtime: ExtensionRuntime,
+  eventBus: EventBus,
+): {
+  runtime: ExtensionRuntime;
+  eventBus: EventBus;
+  close: () => void;
+} {
+  let closed = false;
+  const disposers: Array<() => void> = [];
+  const scopedRuntime = new Proxy(runtime, {
+    get(target, property, receiver) {
+      if (property === "assertActive") {
+        return (): void => {
+          if (closed) throw new Error(STALE_EXTENSION_CONTEXT_MESSAGE);
+          target.assertActive();
+        };
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  const scopedEventBus: EventBus = {
+    emit: (channel, data) => eventBus.emit(channel, data),
+    on: (channel, handler) => {
+      const dispose = eventBus.on(channel, handler);
+      const trackedDispose = (): void => {
+        const index = disposers.indexOf(trackedDispose);
+        if (index !== -1) disposers.splice(index, 1);
+        dispose();
+      };
+      disposers.push(trackedDispose);
+      return trackedDispose;
+    },
+  };
+  return {
+    runtime: scopedRuntime,
+    eventBus: scopedEventBus,
+    close: () => {
+      closed = true;
+      for (const dispose of disposers.splice(0)) dispose();
+    },
+  };
+}
+
+function restoreFailedExtensionRuntime(
+  runtime: ExtensionRuntime,
+  pendingProviderRegistrations: ExtensionRuntime["pendingProviderRegistrations"],
+  pendingNativeProviderRegistrations: ExtensionRuntime["pendingNativeProviderRegistrations"],
+  flagValues: ReadonlyMap<string, boolean | string>,
+): void {
+  runtime.pendingProviderRegistrations = pendingProviderRegistrations;
+  runtime.pendingNativeProviderRegistrations = pendingNativeProviderRegistrations;
+  runtime.flagValues.clear();
+  for (const [name, value] of flagValues) runtime.flagValues.set(name, value);
+}
+
 /**
  * This product's own subtree of the agent home. The agent home is shared with
  * whatever else writes there, so generated state goes inside this one directory
@@ -293,37 +416,66 @@ async function loadExtension(
   runtime: ExtensionRuntime,
   jiti: ReturnType<typeof createJiti>,
   cacheToken?: ExtensionCacheToken,
-): Promise<{ extension: Extension | null; error: string | null }> {
+): Promise<ExtensionLoadResult> {
   const resolvedPath = resolvePath(extensionPath, cwd, { normalizeUnicodeSpaces: true });
+  const token = cacheToken ?? { cwd, generation: extensionCacheGeneration };
 
-  // Gated before import: an extension built against an API it was never
-  // checked against fails later, deeper, and less legibly than it fails here.
-  const refusal = extensionApiRefusal(resolvedPath, extensionGateName(resolvedPath));
-  if (refusal !== undefined) {
-    return { extension: null, error: refusal };
-  }
+  return deduplicateExtensionActivation(runtime, resolvedPath, async () => {
+    if (!isCurrentLoadGeneration(token)) return { extension: null, error: null, stale: true };
 
-  return runWithToolAuthority(runtime.toolAuthority, async () => {
-    try {
-      const factory = await loadExtensionModule(resolvedPath, jiti, cacheToken);
-      time(`${extensionPath} module import`, "extensions");
-      if (!factory) {
-        return {
-          extension: null,
-          error: `Extension does not export a valid factory function: ${extensionPath}`,
-        };
-      }
-
-      const extension = createExtension(extensionPath, resolvedPath);
-      const api = createExtensionAPI(extension, runtime, cwd, eventBus);
-      await factory(api);
-      time(`${extensionPath} factory`, "extensions");
-
-      return { extension, error: null };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return { extension: null, error: `Failed to load extension: ${message}` };
+    // Gated before import: an extension built against an API it was never
+    // checked against fails later, deeper, and less legibly than it fails here.
+    const refusal = extensionApiRefusal(resolvedPath, extensionGateName(resolvedPath));
+    if (refusal !== undefined) {
+      return { extension: null, error: refusal };
     }
+
+    return runWithToolAuthority(runtime.toolAuthority, async () => {
+      const scope = createExtensionRuntimeScope(runtime, eventBus);
+      const pendingProviderRegistrations = [...runtime.pendingProviderRegistrations];
+      const pendingNativeProviderRegistrations = [...runtime.pendingNativeProviderRegistrations];
+      const flagValues = new Map(runtime.flagValues);
+      try {
+        const factory = await loadExtensionModule(resolvedPath, jiti, cacheToken);
+        time(`${extensionPath} module import`, "extensions");
+        if (!factory) {
+          return {
+            extension: null,
+            error: `Extension does not export a valid factory function: ${extensionPath}`,
+          };
+        }
+
+        const extension = createExtension(extensionPath, resolvedPath);
+        const api = createExtensionAPI(extension, scope.runtime, cwd, scope.eventBus);
+        await factory(api);
+        time(`${extensionPath} factory`, "extensions");
+        if (!isCurrentLoadGeneration(token)) {
+          scope.close();
+          restoreFailedExtensionRuntime(
+            runtime,
+            pendingProviderRegistrations,
+            pendingNativeProviderRegistrations,
+            flagValues,
+          );
+          return { extension: null, error: null, stale: true };
+        }
+
+        return { extension, error: null };
+      } catch (err) {
+        scope.close();
+        restoreFailedExtensionRuntime(
+          runtime,
+          pendingProviderRegistrations,
+          pendingNativeProviderRegistrations,
+          flagValues,
+        );
+        if (!isCurrentLoadGeneration(token)) {
+          return { extension: null, error: null, stale: true };
+        }
+        const message = err instanceof Error ? err.message : String(err);
+        return { extension: null, error: `Failed to load extension: ${message}` };
+      }
+    });
   });
 }
 
@@ -337,14 +489,37 @@ export async function loadExtensionFromFactory(
   runtime: ExtensionRuntime,
   extensionPath = "<inline>",
 ): Promise<Extension> {
-  return runWithToolAuthority(runtime.toolAuthority, async () => {
-    const extension = createExtension(extensionPath, extensionPath);
-    const resolvedCwd = resolvePath(cwd);
-    const api = createExtensionAPI(extension, runtime, resolvedCwd, eventBus);
-    await factory(api);
-    time(`${extensionPath} factory`, "extensions");
-    return extension;
+  const token = { cwd: resolvePath(cwd), generation: extensionCacheGeneration };
+  const result = await deduplicateExtensionActivation(runtime, extensionPath, async () => {
+    if (!isCurrentLoadGeneration(token)) throw new Error(STALE_EXTENSION_CONTEXT_MESSAGE);
+    return runWithToolAuthority(runtime.toolAuthority, async () => {
+      const scope = createExtensionRuntimeScope(runtime, eventBus);
+      const pendingProviderRegistrations = [...runtime.pendingProviderRegistrations];
+      const pendingNativeProviderRegistrations = [...runtime.pendingNativeProviderRegistrations];
+      const flagValues = new Map(runtime.flagValues);
+      try {
+        const extension = createExtension(extensionPath, extensionPath);
+        const api = createExtensionAPI(extension, scope.runtime, token.cwd, scope.eventBus);
+        await factory(api);
+        time(`${extensionPath} factory`, "extensions");
+        if (!isCurrentLoadGeneration(token)) throw new Error(STALE_EXTENSION_CONTEXT_MESSAGE);
+        return { extension, error: null };
+      } catch (error) {
+        scope.close();
+        restoreFailedExtensionRuntime(
+          runtime,
+          pendingProviderRegistrations,
+          pendingNativeProviderRegistrations,
+          flagValues,
+        );
+        throw error;
+      }
+    });
   });
+  if (result.extension === null) {
+    throw new Error(result.error ?? STALE_EXTENSION_CONTEXT_MESSAGE);
+  }
+  return result.extension;
 }
 
 /**
@@ -364,9 +539,10 @@ async function loadExtensionsInternal(
   const resolvedEventBus = eventBus ?? createEventBus();
   const resolvedRuntime = runtime ?? createExtensionRuntime();
   const jiti = createExtensionJiti();
+  let stale = false;
 
   for (const extPath of paths) {
-    const { extension, error } = await loadExtension(
+    const result = await loadExtension(
       extPath,
       resolvedCwd,
       resolvedEventBus,
@@ -374,6 +550,11 @@ async function loadExtensionsInternal(
       jiti,
       cacheToken,
     );
+    if (result.stale) {
+      stale = true;
+      break;
+    }
+    const { extension, error } = result;
 
     if (error) {
       errors.push({ path: extPath, error });
@@ -384,6 +565,8 @@ async function loadExtensionsInternal(
       extensions.push(extension);
     }
   }
+
+  if (stale) throw new Error(STALE_EXTENSION_CONTEXT_MESSAGE);
 
   return {
     extensions,
