@@ -421,6 +421,15 @@ describe("sypi-ask", () => {
   });
 
   describe("overlay (tui mode)", () => {
+    it("defers every option-row activation until pointer release", () => {
+      const regions: RenderedRegion[] = [];
+      renderAsk([AUTH], createState([AUTH]), 90, style, true, pointerContext(regions));
+
+      const optionRegions = regions.filter((region) => region.id.startsWith("ask-option-"));
+      expect(optionRegions).toHaveLength(AUTH.options.length + 1);
+      expect(optionRegions.every((region) => region.activateOnRelease === true)).toBe(true);
+    });
+
     it("answers a single-select question with arrows + return", async () => {
       const { result } = await callAsk(h, { questions: [AUTH] }, [DOWN, ENTER]);
       expect(result.isError ?? false).toBe(false);

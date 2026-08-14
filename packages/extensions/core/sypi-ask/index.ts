@@ -211,6 +211,7 @@ function renderQuestionBody(
       row: optionStart + region.row,
       width: Math.max(1, leftWidth),
       height: Math.max(1, region.height),
+      activateOnRelease: true,
       handlePointer: (intent) => onPointer?.(region.option, intent),
     });
   }
