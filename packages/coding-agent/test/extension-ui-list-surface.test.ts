@@ -47,7 +47,9 @@ describe("extension UI list surface", () => {
     const component = surfaceComponent(surface);
     const regions: RenderedRegion[] = [];
     const context: RenderContext = {
-      publish: (region): void => regions.push(region),
+      publish: (region): void => {
+        regions.push(region);
+      },
       offset: () => context,
     };
 
