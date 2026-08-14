@@ -184,4 +184,31 @@ describe("InteractiveExtensionDialogs", () => {
     await expect(result).resolves.toBe("chosen");
     expectEditorRestored(current);
   });
+
+  it("makes editor submit and cancel hints release-clickable", async () => {
+    const submitFixture = fixture();
+    const submitResult = submitFixture.dialogs.showEditor("extension editor", "prefilled");
+    const submitRegions: RenderedRegion[] = [];
+    const submitLines = activeDialog(submitFixture).render(20, regionsInto(submitRegions));
+
+    expect(submitLines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(stripAnsi(submitLines.join("\n"))).toContain("click submit");
+    const submit = submitRegions.find((region) => region.id === "extension-editor-submit");
+    expect(submit).toBeDefined();
+    submit?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    await expect(submitResult).resolves.toBe("prefilled");
+    expectEditorRestored(submitFixture);
+
+    const cancelFixture = fixture();
+    const cancelResult = cancelFixture.dialogs.showEditor("extension editor", "prefilled");
+    const cancelRegions: RenderedRegion[] = [];
+    activeDialog(cancelFixture).render(20, regionsInto(cancelRegions));
+    const cancel = cancelRegions.find((region) => region.id === "extension-editor-cancel");
+    expect(cancel).toBeDefined();
+    cancel?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    await expect(cancelResult).resolves.toBeUndefined();
+    expectEditorRestored(cancelFixture);
+  });
 });
