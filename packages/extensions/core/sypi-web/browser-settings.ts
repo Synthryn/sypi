@@ -452,6 +452,7 @@ export class BrowserRuntimeBoard implements Component {
   }
 
   private footerPointer(intent: PointerIntent, width: number): void {
+    if (this.mode === "browse" && intent.kind === "activate") return;
     if (intent.kind === "dismiss") {
       this.handleInput("\u001b");
     } else if (intent.kind === "scroll") {
@@ -496,6 +497,7 @@ export class BrowserRuntimeBoard implements Component {
       row: 0,
       width: Math.max(1, width),
       height: Math.max(1, lines.length),
+      ...(this.mode === "browse" ? { wheelOnly: true } : {}),
       handlePointer: (intent) => this.footerPointer(intent, width),
     });
     return this.mode === "browse" ? this.actions.render(width, context) : lines;

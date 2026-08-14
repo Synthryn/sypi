@@ -368,6 +368,22 @@ describe("browser fallback settings", () => {
     });
     const lines = board.render(20);
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+
+    const footerRegions: RenderedRegion[] = [];
+    board.render(100, pointerContext(footerRegions));
+    const footer = footerRegions.find((region) => region.id === "browser-runtime-actions");
+    const primary = footerRegions.find((region) => region.id === "browser-runtime-action-primary");
+    if (footer === undefined || primary === undefined) {
+      throw new Error("test: browser action regions missing");
+    }
+    expect(footer.wheelOnly).toBe(true);
+    footer.handlePointer({ kind: "activate", column: 99, row: footer.row });
+    expect(harness.scopedSettings.get("web")?.["browserFallbacks"]).toBeUndefined();
+    primary.handlePointer({ kind: "activate", column: primary.column, row: primary.row });
+    expect(harness.scopedSettings.get("web")?.["browserFallbacks"]).toEqual(["system-chrome"]);
+    board.handleInput(" ");
+    expect(harness.scopedSettings.get("web")?.["browserFallbacks"]).toEqual([]);
+
     board.handleInput("\t");
     expect(board.cancelClaim.isActive()).toBe(true);
     expect(board.render(20).join("\n")).toContain("use an installed");
