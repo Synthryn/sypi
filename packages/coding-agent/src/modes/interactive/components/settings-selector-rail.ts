@@ -47,6 +47,7 @@ export function publishRailRegions(
     row,
     width: sidebarWidth,
     height: 1,
+    clickOnly: true,
     handlePointer: (intent: PointerIntent) => {
       if (intent.kind !== "dismiss") onCategoriesFocus();
     },
@@ -57,6 +58,7 @@ export function publishRailRegions(
     row,
     width: contentWidth,
     height: 1,
+    clickOnly: true,
     handlePointer: (intent: PointerIntent) => {
       if (intent.kind !== "dismiss") onContentFocus();
     },

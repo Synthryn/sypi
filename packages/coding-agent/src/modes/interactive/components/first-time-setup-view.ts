@@ -166,6 +166,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
         row: 0,
         width: columns,
         height: this.lastViewportRows,
+        clickOnly: true,
         handlePointer: (intent) => this.handleIntroPointer(intent),
       });
       return;
@@ -178,6 +179,7 @@ export abstract class FirstTimeSetupView extends FirstTimeSetupState {
         row,
         width: columns,
         height: 1,
+        clickOnly: true,
         handlePointer: (intent) => this.handleOptionPointer(scene, option, intent),
       });
     }

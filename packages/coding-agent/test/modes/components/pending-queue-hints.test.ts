@@ -32,15 +32,16 @@ describe("pending queue hints", () => {
       offset: () => context,
     };
     const hints = new PendingQueueHintsComponent({
-      editLabel: "[Ctrl+E] edit newest",
-      removeLabel: "[Ctrl+K] remove newest",
+      editLabel: "[Ctrl+E]/click edit newest",
+      removeLabel: "[Ctrl+K]/click remove newest",
       onEdit: () => actions.push("edit"),
       onRemove: () => actions.push("remove"),
     });
 
     const output = plain(hints.render(80, context));
-    expect(output).toContain("[Ctrl+E] edit newest · [Ctrl+K] remove newest");
+    expect(output).toContain("[Ctrl+E]/click edit newest · [Ctrl+K]/click remove newest");
     expect(regions.map((region) => region.id)).toEqual(["queue-hint-edit", "queue-hint-remove"]);
+    expect(regions.every((region) => region.clickOnly)).toBe(true);
     const activate: PointerIntent = { kind: "activate", column: 0, row: 0 };
     for (const region of regions) region.handlePointer(activate);
     expect(actions).toEqual(["edit", "remove"]);
@@ -53,8 +54,8 @@ describe("pending queue hints", () => {
       offset: () => context,
     };
     const hints = new PendingQueueHintsComponent({
-      editLabel: "[Ctrl+E] edit newest",
-      removeLabel: "[Ctrl+K] remove newest",
+      editLabel: "[Ctrl+E]/click edit newest",
+      removeLabel: "[Ctrl+K]/click remove newest",
       onEdit: () => {},
       onRemove: () => {},
     });

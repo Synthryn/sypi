@@ -189,7 +189,7 @@ describe("core/tui ActionBar", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("[a]");
     expect(regions.find((region) => region.id === "action-bar-apply")).toEqual(
-      expect.objectContaining({ row: 4, column: 3 }),
+      expect.objectContaining({ row: 4, column: 3, clickOnly: true }),
     );
   });
 

@@ -413,6 +413,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
         row: listRow + index - startIndex,
         width: Math.max(1, Math.floor(width)),
         height: 1,
+        clickOnly: true,
         handlePointer: (intent): void => this.handleNarrowPointer(index, intent),
       });
     }

@@ -3575,8 +3575,8 @@ export class InteractiveMode {
       const discardHint = keyDisplayText("app.message.discardQueued");
       this.pendingMessagesContainer.addChild(
         new PendingQueueHintsComponent({
-          editLabel: `${dequeueHint} edit newest`,
-          removeLabel: `${discardHint} remove newest`,
+          editLabel: `${dequeueHint}/click edit newest`,
+          removeLabel: `${discardHint}/click remove newest`,
           onEdit: () => this.handleDequeue(),
           onRemove: () => this.handleDiscardQueued(),
         }),

@@ -1,4 +1,5 @@
 import { getBuiltinModel } from "@synthryn/sypi-ai/providers/all";
+import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   fastModelMarker,
@@ -61,5 +62,47 @@ describe("model selector fast-model warnings", () => {
     expect(stripAnsi(fastModelMarker(fastModel))).not.toBe("");
     expect(fastModelPricingNotice(fastModel)).toBeDefined();
     expect(text).toContain("fast pricing may cost more");
+  });
+
+  it("defers provider and model row activation until matching release", () => {
+    const model = item(baseModel);
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region): void => regions.push(region),
+      offset: () => context,
+    };
+
+    renderModelSelectorWorkspace(
+      120,
+      context,
+      [],
+      {
+        allModels: [model],
+        filteredModels: [model],
+        selectedIndex: 0,
+        currentModel: undefined,
+        providerIndex: 0,
+        paneFocus: "models",
+        errorMessage: undefined,
+        refreshStatusMessage: "",
+        refreshStatusSuccess: false,
+        searchText: "",
+      },
+      {
+        setPaneFocus: () => {},
+        moveProvider: () => {},
+        moveModel: () => {},
+        selectProvider: () => {},
+        selectModel: () => {},
+        activateModel: () => {},
+        dismiss: () => {},
+      },
+    );
+
+    expect(
+      regions
+        .filter((region) => region.id.startsWith("model-"))
+        .every((region) => region.clickOnly),
+    ).toBe(true);
   });
 });
