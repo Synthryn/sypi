@@ -186,6 +186,14 @@ describe("core/tui Form", () => {
     await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce());
   });
 
+  it("advertises pointer focus in its footer legend", () => {
+    const fields = [{ kind: "text", key: "name", label: "name", initialValue: "sypi" }] as const;
+    const form = new Form({ fields, theme: identityTheme });
+
+    expect(form.render(80).join("\n")).toContain("click fields");
+    expect(form.render(20).join("\n")).toContain("click");
+  });
+
   it("keeps focused content and pointer regions safe across narrow resizes", () => {
     const fields = [
       {

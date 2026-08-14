@@ -74,9 +74,9 @@ function defaultAction(severity: ConfirmDialogSeverity): ConfirmDialogAction {
 }
 
 function legend(width: number): string[] {
-  if (width >= 52) return ["tab/arrows move · enter choose · esc/q cancel"];
-  if (width >= 24) return ["tab/arrows · enter · esc/q"];
-  return ["tab ↕ enter esc"];
+  if (width >= 52) return ["tab/arrows · click/enter choose · esc/q cancel"];
+  if (width >= 24) return ["tab/arrows/click · esc/q"];
+  return ["click enter esc"];
 }
 
 class ConfirmDialogBody<Value> {

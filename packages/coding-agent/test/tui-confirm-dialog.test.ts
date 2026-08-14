@@ -169,6 +169,15 @@ describe("core/tui ConfirmDialog", () => {
     }
   });
 
+  it("advertises pointer activation in its responsive legend", () => {
+    const component = dialog({
+      confirmValue: true,
+      onResult: vi.fn<(result: ConfirmDialogResult<true>) => void>(),
+    });
+
+    expect(component.render(80).join("\n")).toContain("click/enter choose");
+  });
+
   it("wraps long message and detail text while remaining safe at 20 columns", () => {
     const component = dialog({
       title: "a confirmation title that cannot fit",

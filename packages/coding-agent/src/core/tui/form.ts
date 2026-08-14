@@ -722,10 +722,10 @@ export class Form<const Fields extends readonly FormFieldDefinition[]>
     const state = this.dirty ? "modified · " : "";
     const legend =
       width >= 52
-        ? `${state}tab/shift+tab fields · enter next/submit · esc cancel`
+        ? `${state}click fields · tab/shift+tab fields · enter next/submit · esc cancel`
         : width >= 24
-          ? `${state}tab fields · enter · esc`
-          : `${state}tab · enter · esc`;
+          ? `${state}click fields · tab · enter · esc`
+          : `${state}click · tab · enter · esc`;
     return truncateToWidth(`${action}  ${this.formTheme.legend(legend)}`, width, "…");
   }
 
