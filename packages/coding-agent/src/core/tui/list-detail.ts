@@ -252,7 +252,7 @@ class DetailPane implements Component {
       row: 0,
       width: dimension(width),
       height,
-      wheelOnly: true,
+      activateOnRelease: true,
       handlePointer: (intent): void => {
         if (intent.kind === "scroll") this.frame.scrollBy(intent.delta);
       },

@@ -13,6 +13,8 @@ import {
   type ListDetailSelection,
 } from "../src/core/tui/list-detail.ts";
 import { ScrollFrame } from "../src/core/tui/scroll-frame.ts";
+import { TUI } from "../../tui/src/tui.ts";
+import { RecordingTerminal } from "../../tui/test/recording-terminal.ts";
 
 const identityTheme: SelectListTheme = {
   selectedPrefix: (text) => text,
@@ -166,7 +168,7 @@ describe("ListDetail", () => {
     const detail = regions.find((region) => region.id === "packages-detail");
     expect(second).toEqual(expect.objectContaining({ row: 4, column: 5 }));
     expect(detail).toEqual(
-      expect.objectContaining({ row: 3, column: 46, height: 4, wheelOnly: true }),
+      expect.objectContaining({ row: 3, column: 46, height: 4, activateOnRelease: true }),
     );
 
     second?.handlePointer({ kind: "hover", column: 0, row: 0 });
@@ -179,6 +181,29 @@ describe("ListDetail", () => {
     expect(inspector.detailScrollOffset).toBe(1);
     second?.handlePointer({ kind: "hover", column: 0, row: 0 });
     expect(inspector.activePane).toBe("list");
+  });
+
+  it("focuses the detail pane only when a left click releases inside its body", async () => {
+    const terminal = new RecordingTerminal(100, 6);
+    const tui = new TUI(terminal);
+    const inspector = new ListDetail({
+      items,
+      listTheme: identityTheme,
+      renderDetail: (selection) => [`detail for ${selection.value}`],
+      onCancel: vi.fn<() => void>(),
+    });
+    tui.addChild(inspector);
+    tui.setFocus(inspector);
+    tui.start();
+    await tui.waitForRenderForTest();
+
+    expect(inspector.activePane).toBe("list");
+    terminal.sendInput("\x1b[<0;60;2M");
+    expect(inspector.activePane).toBe("list");
+    terminal.sendInput("\x1b[<0;60;2m");
+    expect(inspector.activePane).toBe("detail");
+
+    tui.stop();
   });
 
   it("renders both empty states and lets the empty detail pane cancel", () => {
