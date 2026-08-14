@@ -56,7 +56,7 @@ function terminalDimension(value: unknown): number | undefined {
 }
 
 export function isAppleTerminalSession(): boolean {
-  return process.platform === "darwin" && process.env.TERM_PROGRAM === "Apple_Terminal";
+  return process.platform === "darwin" && process.env["TERM_PROGRAM"] === "Apple_Terminal";
 }
 
 export function normalizeAppleTerminalInput(
@@ -128,21 +128,21 @@ export interface Terminal {
  */
 export class ProcessTerminal implements Terminal {
   get supportsAlternateScreen(): boolean {
-    return process.stdout.isTTY && process.env.SYPI_TUI_SAFE_MODE !== "1";
+    return process.stdout.isTTY && process.env["SYPI_TUI_SAFE_MODE"] !== "1";
   }
   private wasRaw = false;
-  private inputHandler?: (data: string) => void;
-  private resizeHandler?: () => void;
+  private inputHandler: ((data: string) => void) | undefined;
+  private resizeHandler: (() => void) | undefined;
   private kittyProtocolActiveState = false;
   private modifyOtherKeysActiveState = false;
   private keyboardProtocolPushed = false;
   private keyboardProtocolNegotiationBuffer = "";
-  private keyboardProtocolBufferFlushTimer?: ReturnType<typeof setTimeout>;
-  private stdinBuffer?: StdinBuffer;
-  private stdinDataHandler?: (data: string) => void;
-  private progressInterval?: ReturnType<typeof setInterval>;
+  private keyboardProtocolBufferFlushTimer: ReturnType<typeof setTimeout> | undefined;
+  private stdinBuffer: StdinBuffer | undefined;
+  private stdinDataHandler: ((data: string) => void) | undefined;
+  private progressInterval: ReturnType<typeof setInterval> | undefined;
   private writeLogPath = (() => {
-    const env = process.env.SYPI_TUI_WRITE_LOG || "";
+    const env = process.env["SYPI_TUI_WRITE_LOG"] || "";
     if (!env) return "";
     try {
       if (fs.statSync(env).isDirectory()) {
@@ -507,12 +507,12 @@ export class ProcessTerminal implements Terminal {
 
   get columns(): number {
     return (
-      terminalDimension(process.stdout.columns) ?? terminalDimension(process.env.COLUMNS) ?? 80
+      terminalDimension(process.stdout.columns) ?? terminalDimension(process.env["COLUMNS"]) ?? 80
     );
   }
 
   get rows(): number {
-    return terminalDimension(process.stdout.rows) ?? terminalDimension(process.env.LINES) ?? 24;
+    return terminalDimension(process.stdout.rows) ?? terminalDimension(process.env["LINES"]) ?? 24;
   }
 
   moveBy(lines: number): void {

@@ -232,7 +232,7 @@ export interface Component {
 type InputListenerResult = { consume?: boolean; data?: string } | undefined;
 type InputListener = (data: string) => InputListenerResult;
 type PendingOsc11BackgroundQuery = {
-  timer: NodeJS.Timeout | undefined;
+  timer: ReturnType<typeof setTimeout> | undefined;
   settle(rgb: RgbColor | undefined): void;
 };
 
@@ -812,7 +812,7 @@ export class TUI extends Container {
   /** Observers of text selection mode, for hosts that mirror it in their own chrome. */
   public onTextSelectionModeChange?: (active: boolean) => void;
   private renderRequested = false;
-  private renderTimer: NodeJS.Timeout | undefined;
+  private renderTimer: ReturnType<typeof setTimeout> | undefined;
   private lastRenderAt = 0;
   private static readonly MIN_RENDER_INTERVAL_MS = 16;
   private static readonly MAX_RENDER_INTERVAL_MS = 250;
@@ -3883,7 +3883,7 @@ export class TUI extends Container {
     });
 
     let settled = false;
-    let timer: NodeJS.Timeout | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let unsubscribe: (() => void) | undefined;
     const cancel = (): void => settle(undefined);
     const settle = (scheme: TerminalColorScheme | undefined) => {

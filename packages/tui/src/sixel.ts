@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { inflateSync } from "node:zlib";
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -19,9 +20,9 @@ interface DecodedPng {
   readonly height: number;
   readonly colorType: 0 | 2 | 3 | 4 | 6;
   readonly bytesPerPixel: number;
-  readonly pixels: Buffer;
-  readonly palette?: Buffer;
-  readonly transparency?: Buffer;
+  readonly pixels: Uint8Array;
+  readonly palette?: Uint8Array;
+  readonly transparency?: Uint8Array;
 }
 
 export interface SixelSize {
@@ -65,11 +66,11 @@ function paeth(left: number, above: number, upperLeft: number): number {
 }
 
 function unfilter(
-  inflated: Buffer,
+  inflated: Uint8Array,
   height: number,
   rowBytes: number,
   bytesPerPixel: number,
-): Buffer | null {
+): Uint8Array | null {
   const pixels = Buffer.alloc(rowBytes * height);
   let sourceOffset = 0;
   for (let row = 0; row < height; row += 1) {
@@ -104,6 +105,10 @@ function unfilter(
   return pixels;
 }
 
+function readUInt16BE(data: Uint8Array, offset: number): number {
+  return (data[offset] ?? 0) * 0x100 + (data[offset + 1] ?? 0);
+}
+
 function decodePng(base64Data: string): DecodedPng | null {
   if (base64Data.length > Math.ceil((MAX_PNG_BYTES * 4) / 3) + 4) return null;
   const compact = base64Data.replace(/\s/gu, "");
@@ -116,9 +121,9 @@ function decodePng(base64Data: string): DecodedPng | null {
   let height: number | undefined;
   let colorType: DecodedPng["colorType"] | undefined;
   let bytesPerPixel: number | undefined;
-  let palette: Buffer | undefined;
-  let transparency: Buffer | undefined;
-  const imageData: Buffer[] = [];
+  let palette: Uint8Array | undefined;
+  let transparency: Uint8Array | undefined;
+  const imageData: Uint8Array[] = [];
   let imageBytes = 0;
   let ended = false;
 
@@ -219,17 +224,20 @@ function sourcePaletteIndex(image: DecodedPng, x: number, y: number): number {
   const offset = (y * image.width + x) * image.bytesPerPixel;
   const first = image.pixels[offset] ?? 0;
   if (image.colorType === 0) {
-    const transparent = image.transparency?.readUInt16BE(0) === first;
+    const transparency = image.transparency;
+    const transparent = transparency !== undefined && readUInt16BE(transparency, 0) === first;
     return transparent ? -1 : paletteIndex(first, first, first);
   }
   if (image.colorType === 2) {
     const red = first;
     const green = image.pixels[offset + 1] ?? 0;
     const blue = image.pixels[offset + 2] ?? 0;
+    const transparency = image.transparency;
     const transparent =
-      image.transparency?.readUInt16BE(0) === red &&
-      image.transparency.readUInt16BE(2) === green &&
-      image.transparency.readUInt16BE(4) === blue;
+      transparency !== undefined &&
+      readUInt16BE(transparency, 0) === red &&
+      readUInt16BE(transparency, 2) === green &&
+      readUInt16BE(transparency, 4) === blue;
     return transparent ? -1 : paletteIndex(red, green, blue);
   }
   if (image.colorType === 3) {

@@ -59,6 +59,9 @@ export function renderUsageLines(snapshot) {
   }
   return lines;
 }
+function publishReleaseRegion(context, region) {
+  context.publish(region);
+}
 /**
  * The interactive composition view: arrows or wheel move the legend cursor;
  * Enter or click opens a preview; arrows or wheel scroll it; Esc returns.
@@ -266,11 +269,10 @@ export function createUsageView(deps) {
     selected = index;
     if (intent.kind === "activate") openPreview();
   };
-  const handlePreviewPointer = (intent) => {
-    if (intent.kind === "dismiss") {
-      preview = undefined;
-      return;
-    }
+  const handlePreviewDismiss = (intent) => {
+    if (intent.kind === "dismiss") preview = undefined;
+  };
+  const handlePreviewScroll = (intent) => {
     if (intent.kind === "scroll") {
       previewOffset = Math.max(0, previewOffset + intent.delta);
     }
@@ -283,6 +285,7 @@ export function createUsageView(deps) {
       row: 0,
       width: Math.max(1, width),
       height: Math.max(1, height),
+      clickOnly: true,
       handlePointer: (intent) => {
         if (intent.kind === "dismiss") deps.done();
       },
@@ -299,12 +302,23 @@ export function createUsageView(deps) {
       },
     });
     for (const span of legendPointerSpans) {
-      context.publish({
+      publishReleaseRegion(context, {
+        id: `context-usage-row-${span.index}-click`,
+        column: legendPointerColumn,
+        row: span.row + 1,
+        width: legendPointerWidth,
+        height: Math.max(1, span.height),
+        clickOnly: true,
+        activateOnRelease: true,
+        handlePointer: (intent) => handleLegendPointer(span.index, intent),
+      });
+      publishReleaseRegion(context, {
         id: `context-usage-row-${span.index}`,
         column: legendPointerColumn,
         row: span.row + 1,
         width: legendPointerWidth,
         height: Math.max(1, span.height),
+        activateOnRelease: true,
         handlePointer: (intent) => handleLegendPointer(span.index, intent),
       });
     }
@@ -321,7 +335,17 @@ export function createUsageView(deps) {
           row: 0,
           width: Math.max(1, width),
           height: Math.max(1, lines.length),
-          handlePointer: handlePreviewPointer,
+          clickOnly: true,
+          handlePointer: handlePreviewDismiss,
+        });
+        context.publish({
+          id: "context-preview-wheel",
+          column: 0,
+          row: 0,
+          width: Math.max(1, width),
+          height: Math.max(1, lines.length),
+          wheelOnly: true,
+          handlePointer: handlePreviewScroll,
         });
       }
       return clampLines(lines, width);

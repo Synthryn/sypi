@@ -18,6 +18,7 @@
  */
 
 import { EventEmitter } from "node:events";
+import { Buffer } from "node:buffer";
 
 const ESC = "\x1b";
 const BRACKETED_PASTE_START = "\x1b[200~";
@@ -102,6 +103,7 @@ function isCompleteCsiSequence(data: string): "complete" | "incomplete" {
   // CSI sequences end with a byte in the range 0x40-0x7E (@-~)
   // This includes all letters and several special characters
   const lastChar = payload[payload.length - 1];
+  if (lastChar === undefined) return "incomplete";
   const lastCharCode = lastChar.charCodeAt(0);
 
   if (lastCharCode >= 0x40 && lastCharCode <= 0x7e) {
@@ -275,7 +277,7 @@ function consumeTimedOutSgrPointerTail(
   if (data.startsWith(ESC)) return { data, active: false };
 
   for (let index = 0; index < data.length; index += 1) {
-    const character = data[index];
+    const character = data.charAt(index);
     if (character === "M" || character === "m") {
       return { data: data.slice(index + 1), active: false };
     }
@@ -350,7 +352,7 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
     this.pasteTail = "";
   }
 
-  public process(data: string | Buffer): void {
+  public process(data: string | Uint8Array): void {
     const bufferedStandaloneEscape = this.buffer === ESC;
     // Clear any pending timeout
     if (this.timeout) {
@@ -361,16 +363,17 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
     // Handle high-byte conversion (for compatibility with parseKeypress)
     // If buffer has single byte > 127, convert to ESC + (byte - 128)
     let str: string;
-    if (Buffer.isBuffer(data)) {
-      if (data.length === 1) {
-        const byte = data[0];
+    if (typeof data !== "string") {
+      const bytes = Buffer.from(data);
+      if (bytes.length === 1) {
+        const byte = bytes[0];
         if (byte !== undefined && byte > 127) {
           str = `\x1b${String.fromCharCode(byte - 128)}`;
         } else {
-          str = data.toString();
+          str = bytes.toString();
         }
       } else {
-        str = data.toString();
+        str = bytes.toString();
       }
     } else {
       str = data;
