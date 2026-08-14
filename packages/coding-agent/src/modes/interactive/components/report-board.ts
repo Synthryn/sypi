@@ -43,7 +43,9 @@ export const ARCHIVED_REPORTS_HINT =
   "↑↓/wheel move · enter/click view · d delete · a open · q/esc/click outside close";
 /** Legend while a delete is armed: only `y` destroys, so every other key is safe. */
 export const DELETE_REPORT_HINT = "y delete for good · n/esc/click outside keep";
-const DELETE_ACTIONS = "[ delete ]  [ keep ]";
+const DELETE_CONFIRM_ACTION = "[ delete ]";
+const DELETE_KEEP_ACTION = "[ keep ]";
+const DELETE_ACTIONS = `${DELETE_CONFIRM_ACTION}  ${DELETE_KEEP_ACTION}`;
 const MAX_LABEL = 60;
 
 function collapse(text: string): string {
@@ -64,6 +66,10 @@ function reportLocation(record: ReportBoardRecord): string {
   if (isStructuredReportRecord(record)) return "structured draft";
   if (record.repo === undefined) return basename(record.cwd);
   return record.branch === undefined ? record.repo : `${record.repo}@${record.branch}`;
+}
+
+function displayWidth(value: number): number {
+  return Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 1;
 }
 
 export function buildReportBoardRows(
@@ -136,14 +142,22 @@ export function createReportBoard(
     },
     render(width: number, context?: RenderContext): string[] {
       const listLines = list.render(width, armed === undefined ? context : undefined);
-      const prompt = armed === undefined ? [] : [`delete "${armed.label}"?`, DELETE_ACTIONS];
+      const columns = displayWidth(width);
+      const inlineActions = columns >= DELETE_ACTIONS.length;
+      const prompt =
+        armed === undefined
+          ? []
+          : [
+              `delete "${armed.label}"?`,
+              ...(inlineActions ? [DELETE_ACTIONS] : [DELETE_CONFIRM_ACTION, DELETE_KEEP_ACTION]),
+            ];
       if (armed !== undefined) {
         const row = listLines.length + 1;
         context?.publish({
           id: "report-delete-confirm",
           column: 0,
           row,
-          width: 10,
+          width: Math.min(columns, DELETE_CONFIRM_ACTION.length),
           height: 1,
           clickOnly: true,
           handlePointer: (intent) => {
@@ -153,9 +167,9 @@ export function createReportBoard(
         });
         context?.publish({
           id: "report-delete-keep",
-          column: 12,
-          row,
-          width: 8,
+          column: inlineActions ? DELETE_CONFIRM_ACTION.length + 2 : 0,
+          row: inlineActions ? row : row + 1,
+          width: Math.min(columns, DELETE_KEEP_ACTION.length),
           height: 1,
           clickOnly: true,
           handlePointer: (intent) => {
