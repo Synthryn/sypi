@@ -300,6 +300,7 @@ function runBoard(ctx, questions, signal) {
     },
     {
       title: "questions",
+      size: "medium",
       legend: () => [askLegend(state, questions.length)],
       cancelValue: () => ({ cancelled: true }),
     },

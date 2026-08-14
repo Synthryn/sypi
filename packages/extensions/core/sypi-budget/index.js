@@ -437,6 +437,7 @@ export function registerBudget(api, deps = {}) {
         },
         frame: {
           title: "budget",
+          size: "medium",
           legend: (width) => boardLegend?.(width) ?? [],
           cancelValue: () => undefined,
         },

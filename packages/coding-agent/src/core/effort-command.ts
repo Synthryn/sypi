@@ -169,6 +169,7 @@ export async function runBuiltinEffort(host: BuiltinEffortHost, raw: string): Pr
       modalComponent(createEffortPicker(menu.items, menu.activeIndex, host.getListTheme(), done), {
         title: "effort",
         theme,
+        size: "small",
         legend: legend({
           bindings: PICKER_BINDINGS,
           style: (text): string => theme.fg("dim", text),
@@ -177,7 +178,7 @@ export async function runBuiltinEffort(host: BuiltinEffortHost, raw: string): Pr
     {
       overlay: true,
       overlayOptions: (): ReturnType<typeof modalOverlayOptions> =>
-        modalOverlayOptions("normal", {
+        modalOverlayOptions("small", {
           columns: process.stdout.columns,
           rows: process.stdout.rows,
         }),

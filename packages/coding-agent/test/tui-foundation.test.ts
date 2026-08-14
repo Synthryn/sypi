@@ -455,24 +455,32 @@ describe("mountFramedOverlay", () => {
 
   it("maps semantic modal sizes to responsive centered geometry", () => {
     const expectedWidths = {
-      normal: [20, 56, 90],
+      small: [20, 36, 60],
+      medium: [20, 56, 90],
       large: [20, 72, 120],
-      fullscreen: [20, 80, 160],
+      full: [20, 80, 160],
     } as const;
     const columns = [20, 80, 160] as const;
-    for (const size of ["normal", "large", "fullscreen"] as const) {
+    for (const size of ["small", "medium", "large", "full"] as const) {
       for (const [index, width] of columns.entries()) {
         expect(modalOverlayWidth(size, width)).toBe(expectedWidths[size][index]);
         expect(modalOverlayOptions(size, { columns: width, rows: 24 })).toEqual({
           anchor: "center",
           width: expectedWidths[size][index],
-          maxHeight: size === "normal" ? "80%" : size === "large" ? "90%" : "100%",
+          maxHeight:
+            size === "small"
+              ? "60%"
+              : size === "medium"
+                ? "80%"
+                : size === "large"
+                  ? "90%"
+                  : "100%",
           dimBackground: true,
-          ...(size === "fullscreen" ? { fullscreen: true } : {}),
+          ...(size === "full" ? { fullscreen: true } : {}),
         });
       }
     }
-    expect(modalOverlayMaxHeight("normal", 24)).toBe("80%");
+    expect(modalOverlayMaxHeight("medium", 24)).toBe("80%");
     expect(modalOverlayOptions("large", { columns: 20, rows: 10 })).toEqual({
       anchor: "center",
       width: 20,
@@ -483,9 +491,10 @@ describe("mountFramedOverlay", () => {
 
   it("keeps keyboard and pointer focus through every modal footprint", async () => {
     for (const [size, columns] of [
-      ["normal", 20],
+      ["small", 20],
+      ["medium", 80],
       ["large", 80],
-      ["fullscreen", 160],
+      ["full", 160],
     ] as const) {
       let mounted: OverlayComponent | undefined;
       let options: (OverlayHostOptions & { overlay?: boolean }) | undefined;
@@ -561,13 +570,13 @@ describe("mountFramedOverlay", () => {
   });
 
   it("derives responsive centered dimensions", () => {
-    expect(modalOverlayWidth("normal", undefined)).toBe("70%");
-    expect(modalOverlayWidth("normal", 20)).toBe(20);
-    expect(modalOverlayWidth("normal", 80)).toBe(56);
-    expect(modalOverlayWidth("normal", 200)).toBe(90);
-    expect(modalOverlayMaxHeight("normal", 19)).toBe("100%");
-    expect(modalOverlayMaxHeight("normal", 20)).toBe("80%");
-    expect(modalOverlayOptions("normal", { columns: 80, rows: 24 })).toEqual({
+    expect(modalOverlayWidth("small", undefined)).toBe("45%");
+    expect(modalOverlayWidth("small", 20)).toBe(20);
+    expect(modalOverlayWidth("small", 80)).toBe(36);
+    expect(modalOverlayWidth("small", 200)).toBe(60);
+    expect(modalOverlayMaxHeight("small", 19)).toBe("100%");
+    expect(modalOverlayMaxHeight("small", 20)).toBe("60%");
+    expect(modalOverlayOptions("medium", { columns: 80, rows: 24 })).toEqual({
       anchor: "center",
       width: 56,
       maxHeight: "80%",

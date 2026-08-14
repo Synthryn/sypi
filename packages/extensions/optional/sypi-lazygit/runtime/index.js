@@ -64,7 +64,7 @@ function lazygitLayout(rows) {
 }
 function lazygitViewportRows(terminalRows) {
   const rows = Math.max(1, Math.floor(terminalRows));
-  const size = lazygitLayout(rows) === "framed" ? "large" : "fullscreen";
+  const size = lazygitLayout(rows) === "framed" ? "large" : "full";
   const maxHeight = modalOverlayMaxHeight(size, rows);
   const modalRows =
     typeof maxHeight === "number"

@@ -49,7 +49,7 @@ export interface OverlayViewport {
 
 export interface FramedOverlayOptions<T> {
   readonly title: string;
-  /** Semantic modal footprint. Normal is the default comfortable board. */
+  /** Semantic modal footprint. Medium is the default comfortable board. */
   readonly size?: ModalSize;
   /** Optional host lease for surfaces whose pointer policy differs by mode. */
   readonly pointerPolicy?: OverlayOptions["pointerPolicy"];
@@ -60,7 +60,7 @@ export interface FramedOverlayOptions<T> {
 }
 
 /** Shared modal footprints. Callers name intent; this module owns terminal geometry. */
-export type ModalSize = "normal" | "large" | "fullscreen";
+export type ModalSize = "small" | "medium" | "large" | "full";
 
 export type BoardRoute = "overlay" | "dialog" | "headless";
 
@@ -83,15 +83,19 @@ export interface BoardRun<T> {
   readonly value: T;
 }
 
-const NORMAL_WIDTH_CAP = 90;
-const NORMAL_WIDTH_FRACTION = 0.7;
-const NORMAL_MIN_WIDTH = 40;
+const SMALL_WIDTH_CAP = 60;
+const SMALL_WIDTH_FRACTION = 0.45;
+const SMALL_MIN_WIDTH = 32;
+const MEDIUM_WIDTH_CAP = 90;
+const MEDIUM_WIDTH_FRACTION = 0.7;
+const MEDIUM_MIN_WIDTH = 40;
 const LARGE_WIDTH_CAP = 120;
 const LARGE_WIDTH_FRACTION = 0.9;
 const LARGE_MIN_WIDTH = 60;
 const NARROW_COLUMNS = 60;
 const SHORT_ROWS = 20;
-const NORMAL_MAX_HEIGHT: SizeValue = "80%";
+const SMALL_MAX_HEIGHT: SizeValue = "60%";
+const MEDIUM_MAX_HEIGHT: SizeValue = "80%";
 const LARGE_MAX_HEIGHT: SizeValue = "90%";
 const CENTERED_BODY_PADDING = 2;
 const CENTERED_CHROME_ROWS = 5;
@@ -112,15 +116,21 @@ export function rowBudget(rows: number | undefined = process.stdout.rows): numbe
 }
 
 /**
- * Rows a normal centered modal's inner component may render before the
+ * Rows a medium centered modal's inner component may render before the
  * overlay clips the card's bottom border: the overlay caps the whole card at
  * `modalOverlayMaxHeight`, and the frame spends the chrome rows around the
  * body. A component that sizes itself to the raw viewport always overflows.
  */
-export function modalBodyRows(rows: number | undefined = process.stdout.rows): number {
+export function modalBodyRows(rows?: number): number;
+export function modalBodyRows(size: ModalSize, rows?: number): number;
+export function modalBodyRows(sizeOrRows: ModalSize | number = "medium", rows?: number): number {
+  const size = typeof sizeOrRows === "number" ? "medium" : sizeOrRows;
+  const viewportRows = typeof sizeOrRows === "number" ? sizeOrRows : rows;
   const viewport =
-    typeof rows === "number" && Number.isFinite(rows) && rows > 0 ? Math.floor(rows) : 40;
-  const cap = modalOverlayMaxHeight("normal", viewport);
+    typeof viewportRows === "number" && Number.isFinite(viewportRows) && viewportRows > 0
+      ? Math.floor(viewportRows)
+      : 40;
+  const cap = modalOverlayMaxHeight(size, viewport);
   const capRows =
     typeof cap === "number" ? cap : Math.floor((viewport * Number.parseInt(cap, 10)) / 100);
   return Math.max(ROW_BUDGET_FLOOR, capRows - CENTERED_CHROME_ROWS);
@@ -128,28 +138,34 @@ export function modalBodyRows(rows: number | undefined = process.stdout.rows): n
 
 /** Resolve shared modal width without leaking terminal-capability variants to callers. */
 export function modalOverlayWidth(size: ModalSize, columns: number | undefined): SizeValue {
-  if (size === "fullscreen") {
+  if (size === "full") {
     return columns === undefined || !Number.isFinite(columns) || columns <= 0
       ? "100%"
       : Math.floor(columns);
   }
   if (columns === undefined || !Number.isFinite(columns) || columns <= 0) {
-    return size === "large" ? "90%" : "70%";
+    return size === "small" ? "45%" : size === "large" ? "90%" : "70%";
   }
   const available = Math.floor(columns);
   if (available < NARROW_COLUMNS) return available;
   const [minimum, cap, fraction] =
-    size === "large"
-      ? [LARGE_MIN_WIDTH, LARGE_WIDTH_CAP, LARGE_WIDTH_FRACTION]
-      : [NORMAL_MIN_WIDTH, NORMAL_WIDTH_CAP, NORMAL_WIDTH_FRACTION];
+    size === "small"
+      ? [SMALL_MIN_WIDTH, SMALL_WIDTH_CAP, SMALL_WIDTH_FRACTION]
+      : size === "large"
+        ? [LARGE_MIN_WIDTH, LARGE_WIDTH_CAP, LARGE_WIDTH_FRACTION]
+        : [MEDIUM_MIN_WIDTH, MEDIUM_WIDTH_CAP, MEDIUM_WIDTH_FRACTION];
   return Math.min(available, Math.max(minimum, Math.min(cap, Math.floor(available * fraction))));
 }
 
 /** Resolve shared modal maximum height, expanding only when viewport requires it. */
 export function modalOverlayMaxHeight(size: ModalSize, rows: number | undefined): SizeValue {
-  if (size === "fullscreen") return "100%";
+  if (size === "full") return "100%";
   if (rows !== undefined && Number.isFinite(rows) && rows > 0 && rows < SHORT_ROWS) return "100%";
-  return size === "large" ? LARGE_MAX_HEIGHT : NORMAL_MAX_HEIGHT;
+  return size === "small"
+    ? SMALL_MAX_HEIGHT
+    : size === "large"
+      ? LARGE_MAX_HEIGHT
+      : MEDIUM_MAX_HEIGHT;
 }
 
 /** Build centered overlay options from semantic modal size and current viewport. */
@@ -157,15 +173,24 @@ export function modalOverlayOptions(
   size: ModalSize,
   viewport: OverlayViewport = {},
 ): OverlayOptions {
-  const minWidth = viewport.columns === undefined && size === "large" ? LARGE_MIN_WIDTH : undefined;
+  const minWidth =
+    viewport.columns === undefined
+      ? size === "small"
+        ? SMALL_MIN_WIDTH
+        : size === "medium"
+          ? MEDIUM_MIN_WIDTH
+          : size === "large"
+            ? LARGE_MIN_WIDTH
+            : undefined
+      : undefined;
   return {
     anchor: "center",
     width: modalOverlayWidth(size, viewport.columns),
     maxHeight: modalOverlayMaxHeight(size, viewport.rows),
     dimBackground: true,
     ...(minWidth === undefined ? {} : { minWidth }),
-    // Fullscreen is the fallback; a mode-switching component may still opt out.
-    ...(size === "fullscreen" ? { fullscreen: true } : {}),
+    // Full is the fallback; a mode-switching component may still opt out.
+    ...(size === "full" ? { fullscreen: true } : {}),
   };
 }
 
@@ -213,8 +238,8 @@ function framedOverlay(
   };
   const framed: OverlayComponent = {
     render(width: number, context?: RenderContext): string[] {
-      if (options.size === "fullscreen") {
-        // Fullscreen destinations own the whole viewport; a card frame
+      if (options.size === "full") {
+        // Full destinations own the whole viewport; a card frame
         // around short content reads as a centered modal on a tall
         // terminal. The board paints edge to edge with unshifted pointer
         // rows, so mouse coordinates map 1:1 from screen row 0.
@@ -223,7 +248,7 @@ function framedOverlay(
       return renderCard(width, undefined, context);
     },
     renderViewport(width: number, rows: number, context?: RenderContext): string[] {
-      if (options.size === "fullscreen") {
+      if (options.size === "full") {
         return renderInner(width, rows, context);
       }
       return renderCard(width, rows, context);
@@ -351,7 +376,7 @@ export function mountFramedOverlay<T>(
         ...(overlay
           ? {
               overlayOptions: () => ({
-                ...modalOverlayOptions(options.size ?? "normal", options.viewport?.() ?? {}),
+                ...modalOverlayOptions(options.size ?? "medium", options.viewport?.() ?? {}),
                 ...(options.pointerPolicy === undefined
                   ? {}
                   : { pointerPolicy: options.pointerPolicy }),

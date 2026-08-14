@@ -3954,6 +3954,7 @@ export class InteractiveMode {
         }),
       frame: {
         title: "local usage",
+        size: "large",
         legend: usageHistoryLegend,
         pointerPolicy: "full",
         cancelValue: () => undefined,
@@ -4190,7 +4191,7 @@ export class InteractiveMode {
         }),
       {
         title: "project trust",
-        size: "normal",
+        size: "small",
         legend: () => ["↑↓/wheel move · enter/click save · esc close"],
         cancelValue: () => undefined,
       },
@@ -4232,7 +4233,7 @@ export class InteractiveMode {
         ),
       {
         title: "model",
-        size: "normal",
+        size: "large",
         legend: () => [
           "↑↓/wheel move · tab/←→/click panes · enter/click select · type to filter · esc close",
         ],

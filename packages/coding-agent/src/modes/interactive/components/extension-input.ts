@@ -135,7 +135,7 @@ export class ExtensionInputComponent extends Container implements Focusable {
     return modalComponent(this.focusScope, {
       title: this.displayTitle,
       theme: MODAL_THEME,
-      size: "normal",
+      size: "small",
     });
   }
 }

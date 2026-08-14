@@ -54,7 +54,7 @@ function renderDimension(value: number): number {
 
 /** Resolve a semantic modal footprint without reading process terminal state. */
 export function resolveModalGeometry(
-  size: ModalSize = "normal",
+  size: ModalSize = "medium",
   viewport: ModalViewport = {},
 ): ModalGeometry {
   const columns = viewportDimension(viewport.columns);
@@ -62,16 +62,18 @@ export function resolveModalGeometry(
   const width = modalOverlayWidth(size, columns);
   return {
     width,
-    ...(columns === undefined && size === "large" ? { minWidth: 60 } : {}),
+    ...(columns === undefined && size !== "full"
+      ? { minWidth: size === "small" ? 32 : size === "large" ? 60 : 40 }
+      : {}),
     maxHeight: modalOverlayMaxHeight(size, rows),
-    ...(size === "fullscreen" ? { fullscreen: true } : {}),
+    ...(size === "full" ? { fullscreen: true } : {}),
   };
 }
 
 /** Add shared modal chrome while preserving the wrapped component's input authority. */
 export function modalComponent(inner: Component, options: ModalComponentOptions): ModalComponent {
   const theme = bindTheme(options.theme);
-  const fullscreen = options.size === "fullscreen";
+  const fullscreen = options.size === "full";
   let disposed = false;
 
   const renderInner = (

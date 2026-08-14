@@ -74,6 +74,7 @@ async function pickValue(ctx, items, listTheme, title) {
     },
     {
       height: "centered",
+      size: "medium",
       title,
       // SearchablePicker owns its responsive legend; suppress the board's
       // list default because printable keys filter instead of dismissing.
@@ -121,6 +122,7 @@ async function askInput(ctx, title, placeholder, prefill = false) {
     },
     {
       height: "centered",
+      size: "small",
       title,
       // Form owns field focus, validation, and its responsive legend.
       legend: EMPTY_MODAL_LEGEND,
@@ -300,6 +302,7 @@ async function openTaskModal(store, ctx, id) {
     },
     {
       height: "centered",
+      size: "large",
       title: `tasks · ${doc.meta.id}`,
       legend: TASK_MODAL_LEGEND,
       cancelValue: () => undefined,
@@ -383,7 +386,7 @@ export async function runBoard(store, ctx) {
                 ),
               frame: {
                 title: "tasks",
-                size: "fullscreen",
+                size: "full",
                 legend: () => [TASK_KANBAN_HINT],
                 cancelValue: () => undefined,
               },
@@ -417,7 +420,7 @@ export async function runBoard(store, ctx) {
             {
               overlay: true,
               overlayOptions: () =>
-                modalOverlayOptions("fullscreen", {
+                modalOverlayOptions("full", {
                   columns: process.stdout.columns,
                   rows: process.stdout.rows,
                 }),

@@ -47,22 +47,23 @@ function renderContext(
 }
 
 describe("modal geometry", () => {
-  it("resolves normal, large, and fullscreen widths across standard viewports", () => {
+  it("resolves four modal widths across standard viewports", () => {
     const columns = [20, 80, 120, 200] as const;
     const expected = {
-      normal: [20, 56, 84, 90],
+      small: [20, 36, 54, 60],
+      medium: [20, 56, 84, 90],
       large: [20, 72, 108, 120],
-      fullscreen: [20, 80, 120, 200],
+      full: [20, 80, 120, 200],
     } as const;
 
-    for (const size of ["normal", "large", "fullscreen"] as const) {
+    for (const size of ["small", "medium", "large", "full"] as const) {
       expect(columns.map((width) => geometry(size, width).width)).toEqual(expected[size]);
     }
-    expect(geometry("normal", 20).minWidth).toBeUndefined();
-    expect(geometry("normal", 80).minWidth).toBeUndefined();
+    expect(geometry("small", 20).minWidth).toBeUndefined();
+    expect(geometry("medium", 80).minWidth).toBeUndefined();
     expect(geometry("large", 20).minWidth).toBeUndefined();
     expect(geometry("large", 80).minWidth).toBeUndefined();
-    expect(geometry("fullscreen", 80)).toEqual({
+    expect(geometry("full", 80)).toEqual({
       width: 80,
       maxHeight: "100%",
       fullscreen: true,
@@ -70,19 +71,19 @@ describe("modal geometry", () => {
   });
 
   it("expands short modals and normalizes unavailable dimensions", () => {
-    expect(resolveModalGeometry("normal", { rows: 19 }).maxHeight).toBe("100%");
-    expect(resolveModalGeometry("normal", { rows: 20 }).maxHeight).toBe("80%");
+    expect(resolveModalGeometry("medium", { rows: 19 }).maxHeight).toBe("100%");
+    expect(resolveModalGeometry("medium", { rows: 20 }).maxHeight).toBe("80%");
     expect(resolveModalGeometry("large", { rows: 12 }).maxHeight).toBe("100%");
     expect(resolveModalGeometry("large", { rows: 60 }).maxHeight).toBe("90%");
     expect(
-      resolveModalGeometry("normal", { columns: Number.NaN, rows: Number.POSITIVE_INFINITY }),
-    ).toEqual({ width: "70%", maxHeight: "80%" });
+      resolveModalGeometry("medium", { columns: Number.NaN, rows: Number.POSITIVE_INFINITY }),
+    ).toEqual({ width: "70%", minWidth: 40, maxHeight: "80%" });
     expect(resolveModalGeometry("large", { columns: 0, rows: -1 })).toEqual({
       width: "90%",
       minWidth: 60,
       maxHeight: "90%",
     });
-    expect(resolveModalGeometry("fullscreen", {})).toEqual({
+    expect(resolveModalGeometry("full", {})).toEqual({
       width: "100%",
       maxHeight: "100%",
       fullscreen: true,
@@ -190,7 +191,7 @@ describe("modal component", () => {
         renderViewport,
         invalidate: () => {},
       },
-      { title: "hidden title", size: "fullscreen", theme, legend: () => ["hidden legend"] },
+      { title: "hidden title", size: "full", theme, legend: () => ["hidden legend"] },
     );
 
     const lines = modal.renderViewport(20, 6, renderContext(regions));

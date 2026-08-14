@@ -1026,7 +1026,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
           }),
         frame: {
           title: "agents",
-          size: "large",
+          size: "medium",
           legend: () => [PICKER_HINT, "right pane: the selected agent's settings"],
           cancelValue: () => undefined,
         },
@@ -1054,8 +1054,8 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
         }
         return;
       }
-      // The spawn-task prompt is a small card modal, matching the picker it
-      // drills in from — escape aborts cleanly (no spawn), same as an empty
+      // The spawn-task prompt is a small card modal for the single text field;
+      // escape aborts cleanly (no spawn), same as an empty
       // submission.
       const taskRun = await ctx.ui.runBoard<string | undefined>({
         factory: (tui, theme, _keybindings, done) =>
@@ -1071,7 +1071,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
           }),
         frame: {
           title: `background task for ${action.name}`,
-          size: "normal",
+          size: "small",
           // No `q` here: the surface is a text field, so `q` types a literal
           // character rather than closing anything.
           legend: () => ["type the task · enter spawn · esc close"],

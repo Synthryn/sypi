@@ -70,28 +70,28 @@ describe("core/tui/board rowBudget", () => {
 
 describe("core/tui/overlay centered sizing", () => {
   it("goes (near-)full-width on a narrow terminal, guarded to never exceed cols", () => {
-    expect(modalOverlayWidth("normal", 40)).toBe(40);
-    expect(modalOverlayWidth("normal", 50)).toBe(50);
-    expect(modalOverlayWidth("normal", 32)).toBe(32);
+    expect(modalOverlayWidth("medium", 40)).toBe(40);
+    expect(modalOverlayWidth("medium", 50)).toBe(50);
+    expect(modalOverlayWidth("medium", 32)).toBe(32);
   });
 
   it("keeps the historical modal on a wide terminal (byte-identical desktop)", () => {
-    expect(modalOverlayWidth("normal", 60)).toBe(42); // floor(60 * 0.7)
-    expect(modalOverlayWidth("normal", 90)).toBe(62); // floor(90 * 0.7), 62.999… in IEEE754
-    expect(modalOverlayWidth("normal", 200)).toBe(90); // capped at 90
+    expect(modalOverlayWidth("medium", 60)).toBe(42); // floor(60 * 0.7)
+    expect(modalOverlayWidth("medium", 90)).toBe(62); // floor(90 * 0.7), 62.999… in IEEE754
+    expect(modalOverlayWidth("medium", 200)).toBe(90); // capped at 90
   });
 
   it("falls back to a percentage when the column count is unknown", () => {
-    expect(modalOverlayWidth("normal", undefined)).toBe("70%");
-    expect(modalOverlayWidth("normal", 0)).toBe("70%");
+    expect(modalOverlayWidth("medium", undefined)).toBe("70%");
+    expect(modalOverlayWidth("medium", 0)).toBe("70%");
   });
 
   it("goes full-height on a short terminal, keeps the 80% cap on a tall one", () => {
-    expect(modalOverlayMaxHeight("normal", 12)).toBe("100%"); // phone rows
-    expect(modalOverlayMaxHeight("normal", 15)).toBe("100%");
-    expect(modalOverlayMaxHeight("normal", 20)).toBe("80%"); // at the breakpoint, still capped
-    expect(modalOverlayMaxHeight("normal", 40)).toBe("80%");
-    expect(modalOverlayMaxHeight("normal", undefined)).toBe("80%");
+    expect(modalOverlayMaxHeight("medium", 12)).toBe("100%"); // phone rows
+    expect(modalOverlayMaxHeight("medium", 15)).toBe("100%");
+    expect(modalOverlayMaxHeight("medium", 20)).toBe("80%"); // at the breakpoint, still capped
+    expect(modalOverlayMaxHeight("medium", 40)).toBe("80%");
+    expect(modalOverlayMaxHeight("medium", undefined)).toBe("80%");
   });
 });
 

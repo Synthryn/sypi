@@ -22,7 +22,7 @@ import {
   type ConfirmDialogResult,
   type ConfirmDialogSeverity,
 } from "./confirm-dialog.ts";
-import { modalOverlayOptions } from "./overlay.ts";
+import { modalOverlayOptions, type ModalSize } from "./overlay.ts";
 import { forwardInteractionContracts } from "./interaction.ts";
 import { Picker } from "./picker.ts";
 import { bindTheme, span, type BoundTheme } from "./span.ts";
@@ -42,6 +42,8 @@ export interface BoardHost {
 export interface BoardOptions {
   readonly height?: BoardHeight;
   readonly title?: string;
+  /** Semantic footprint for centered boards; medium is the compatibility default. */
+  readonly size?: ModalSize;
   /**
    * Optional key-legend row. Anchored/full render it below the content;
    * `"centered"` draws it as the frame's bottom-rule footer. Absent on a
@@ -180,6 +182,7 @@ export function mountBoard<T>(
         factory: (tui, theme, _keybindings, done) => build(done, hostFor(tui, theme)),
         frame: {
           title: options.title ?? "sypi",
+          size: options.size ?? "medium",
           ...(options.legend === undefined ? {} : { legend: options.legend }),
           cancelValue,
         },
@@ -201,7 +204,7 @@ export function mountBoard<T>(
       ? {
           overlay: true,
           overlayOptions: (): ReturnType<typeof modalOverlayOptions> =>
-            modalOverlayOptions("normal", {
+            modalOverlayOptions(options.size ?? "medium", {
               columns: process.stdout.columns,
               rows: process.stdout.rows,
             }),
@@ -520,7 +523,7 @@ export function runConfirm<Value>(
       ? {
           overlay: true,
           overlayOptions: (): ReturnType<typeof modalOverlayOptions> =>
-            modalOverlayOptions("normal", {
+            modalOverlayOptions("small", {
               columns: process.stdout.columns,
               rows: process.stdout.rows,
             }),

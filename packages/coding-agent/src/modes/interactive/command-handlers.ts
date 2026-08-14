@@ -184,6 +184,7 @@ export class CommandHandlers {
         }),
       {
         title: "name this session",
+        size: "small",
         pointerPolicy: "full",
         legend: () => ["enter/click save · esc close"],
         cancelValue: () => undefined,
@@ -306,6 +307,7 @@ export class CommandHandlers {
       },
       {
         title: `${action} session`,
+        size: "small",
         legend: () => [`enter ${action} · esc close`],
         cancelValue: () => undefined,
         viewport: () => ({

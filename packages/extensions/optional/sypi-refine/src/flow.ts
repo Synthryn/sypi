@@ -126,6 +126,7 @@ async function invokeWithProgress(
     },
     {
       title: "refine draft",
+      size: "small",
       legend: (): string[] => ["esc cancel"],
       cancelValue: (): RefineCallResult => ({ status: "cancelled" }),
       viewport: (): { columns?: number; rows?: number } => ({

@@ -333,6 +333,7 @@ export async function openDiagnosticsWorkspace(
     },
     frame: {
       title: "health check",
+      size: "large",
       legend: (width) => [board?.currentHint(width) ?? legendLine(BOARD_BINDINGS, width)],
       cancelValue: () => undefined,
     },

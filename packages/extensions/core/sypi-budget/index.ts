@@ -540,6 +540,7 @@ export function registerBudget(api: ExtensionAPI, deps: BudgetDeps = {}): void {
         },
         frame: {
           title: "budget",
+          size: "medium",
           legend: (width: number): string[] => boardLegend?.(width) ?? [],
           cancelValue: (): undefined => undefined,
         },

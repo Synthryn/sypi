@@ -36,6 +36,7 @@ export async function pickRow(ctx, rows, title, activeIndex) {
     },
     frame: {
       title,
+      size: "medium",
       legend: () => [PICKER_HINT],
       cancelValue: () => undefined,
     },

@@ -55,6 +55,7 @@ export async function pickRow(
     },
     frame: {
       title,
+      size: "medium",
       legend: () => [PICKER_HINT],
       cancelValue: (): undefined => undefined,
     },

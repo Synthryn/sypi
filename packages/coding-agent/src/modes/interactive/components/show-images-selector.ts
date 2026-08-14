@@ -44,7 +44,7 @@ export class ShowImagesSelectorComponent implements Component {
         bold: (text) => theme.bold(text),
         surface: (color, text, width) => theme.surface(color, text, width),
       },
-      size: "normal",
+      size: "small",
       legend: (width) => [
         theme.fg("dim", width < SHOW_IMAGES_LEGEND.length ? "esc close" : SHOW_IMAGES_LEGEND),
       ],

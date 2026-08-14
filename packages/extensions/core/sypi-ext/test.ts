@@ -1397,7 +1397,7 @@ describe("sypi-ext command and settings route", () => {
     expect(h.notifications.at(-1)?.message).toBe("ext added npm:sypi-extra@0.2.0");
     expect(h.notifications.at(-1)?.level).toBe("info");
     expect(h.boardFrames.at(-1)).toEqual({
-      size: "fullscreen",
+      size: "full",
       title: "extensions",
       legend: [],
     });
