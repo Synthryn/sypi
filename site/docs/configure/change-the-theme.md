@@ -20,13 +20,13 @@ theme: applied slate
 
 ## Dark catalog
 
-The dark catalog keeps `synthryn` as the default and gives each identity a recognizable palette
+The dark catalog keeps the SyPi theme as the default and gives each identity a recognizable palette
 voice. All of them stay on the shared dark canvas; the editor, messages, tools, diffs, markdown, and
 syntax change with the identity without ever turning the screen white.
 
 | Identity           | What it looks like                        |
 | ------------------ | ----------------------------------------- |
-| `synthryn`         | dark graphite with indigo and coral       |
+| SyPi (`synthryn`)  | dark graphite with indigo and coral       |
 | `maple`            | deep warm ambers                          |
 | `slate`            | cool, low-chroma blue-gray                |
 | `dracula`          | saturated purple, pink, and cyan          |
@@ -41,7 +41,7 @@ syntax change with the identity without ever turning the screen white.
 | `github-dark`      | familiar cool blue-gray contrast          |
 | `ayu-mirage`       | warm orange against deep blue             |
 
-`synthryn` is the default. 256-colour and 16-colour variants are selected automatically when the
+The SyPi theme (`synthryn`) is the default. 256-colour and 16-colour variants are selected automatically when the
 terminal cannot carry the full palette.
 
 ## Pin a theme

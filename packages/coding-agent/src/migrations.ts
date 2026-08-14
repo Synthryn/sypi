@@ -28,6 +28,35 @@ export function formatExtensionMigrationGuidance(): readonly string[] {
   ];
 }
 
+/** A legacy-state migration must identify its source instead of silently skipping it. */
+export class MigrationError extends Error {
+  readonly code = "migration" as const;
+  readonly path: string;
+
+  constructor(path: string, message: string, cause?: unknown) {
+    super(`sypi-migration: ${message}: ${path}`, cause === undefined ? undefined : { cause });
+    this.name = "MigrationError";
+    this.path = path;
+  }
+}
+
+function isMissingError(error: unknown): boolean {
+  return errorCode(error) === "ENOENT";
+}
+
+function errorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const code = Reflect.get(error, "code");
+  return typeof code === "string" ? code : undefined;
+}
+
+function asObject(value: unknown, path: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new MigrationError(path, "legacy state must be a JSON object");
+  }
+  return value as Record<string, unknown>;
+}
+
 /**
  * Migrate legacy oauth.json and settings.json apiKeys to auth.json.
  *
@@ -48,14 +77,20 @@ export function migrateAuthToAuthJson(): string[] {
   // Migrate oauth.json
   if (existsSync(oauthPath)) {
     try {
-      const oauth = JSON.parse(readFileSync(oauthPath, "utf-8"));
+      const oauth = asObject(JSON.parse(readFileSync(oauthPath, "utf-8")), oauthPath);
       for (const [provider, cred] of Object.entries(oauth)) {
+        if (typeof cred !== "object" || cred === null || Array.isArray(cred)) {
+          throw new MigrationError(oauthPath, `oauth credential ${provider} is malformed`);
+        }
         migrated[provider] = { type: "oauth", ...(cred as object) };
         providers.push(provider);
       }
       renameSync(oauthPath, `${oauthPath}.migrated`);
-    } catch {
-      // Skip on error
+    } catch (error) {
+      if (!isMissingError(error)) {
+        if (error instanceof MigrationError) throw error;
+        throw new MigrationError(oauthPath, "could not migrate legacy oauth state", error);
+      }
     }
   }
 
@@ -63,10 +98,19 @@ export function migrateAuthToAuthJson(): string[] {
   if (existsSync(settingsPath)) {
     try {
       const content = readFileSync(settingsPath, "utf-8");
-      const settings = JSON.parse(content);
-      if (settings.apiKeys && typeof settings.apiKeys === "object") {
+      const settings = asObject(JSON.parse(content), settingsPath);
+      if (settings.apiKeys !== undefined) {
+        if (
+          typeof settings.apiKeys !== "object" ||
+          settings.apiKeys === null ||
+          Array.isArray(settings.apiKeys)
+        ) {
+          throw new MigrationError(settingsPath, "settings apiKeys is malformed");
+        }
         for (const [provider, key] of Object.entries(settings.apiKeys)) {
-          if (!migrated[provider] && typeof key === "string") {
+          if (!migrated[provider]) {
+            if (typeof key !== "string")
+              throw new MigrationError(settingsPath, `api key ${provider} is malformed`);
             migrated[provider] = { type: "api_key", key };
             providers.push(provider);
           }
@@ -74,14 +118,24 @@ export function migrateAuthToAuthJson(): string[] {
         delete settings.apiKeys;
         writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
       }
-    } catch {
-      // Skip on error
+    } catch (error) {
+      if (!isMissingError(error)) {
+        if (error instanceof MigrationError) throw error;
+        throw new MigrationError(settingsPath, "could not migrate legacy settings state", error);
+      }
     }
   }
 
   if (Object.keys(migrated).length > 0) {
     mkdirSync(dirname(authPath), { recursive: true });
     writeFileSync(authPath, JSON.stringify(migrated, null, 2), { mode: 0o600 });
+    try {
+      const written = JSON.parse(readFileSync(authPath, "utf-8"));
+      asObject(written, authPath);
+    } catch (error) {
+      if (error instanceof MigrationError) throw error;
+      throw new MigrationError(authPath, "could not verify migrated auth state", error);
+    }
   }
 
   return providers;
@@ -172,16 +226,33 @@ function migrateKeybindingsConfigFile(): void {
   const configPath = join(getAgentDir(), "keybindings.json");
   if (!existsSync(configPath)) return;
 
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(readFileSync(configPath, "utf-8")) as unknown;
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return;
-    }
-    const { config, migrated } = migrateKeybindingsConfig(parsed as Record<string, unknown>);
-    if (!migrated) return;
-    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
-  } catch {
-    // Ignore malformed files during migration
+    parsed = JSON.parse(readFileSync(configPath, "utf-8"));
+  } catch (error) {
+    if (isMissingError(error)) return;
+    throw new MigrationError(configPath, "could not read legacy keybindings state", error);
+  }
+
+  const config = asObject(parsed, configPath);
+  let migratedConfig: Record<string, unknown>;
+  let migrated: boolean;
+  try {
+    const result = migrateKeybindingsConfig(config);
+    migratedConfig = asObject(result.config, configPath);
+    migrated = result.migrated;
+  } catch (error) {
+    if (error instanceof MigrationError) throw error;
+    throw new MigrationError(configPath, "could not migrate legacy keybindings state", error);
+  }
+  if (!migrated) return;
+
+  try {
+    writeFileSync(configPath, `${JSON.stringify(migratedConfig, null, 2)}\n`, "utf-8");
+    asObject(JSON.parse(readFileSync(configPath, "utf-8")), configPath);
+  } catch (error) {
+    if (error instanceof MigrationError) throw error;
+    throw new MigrationError(configPath, "could not verify migrated keybindings state", error);
   }
 }
 
@@ -203,23 +274,23 @@ function migrateToolsToBin(): void {
     const newPath = join(binDir, bin);
 
     if (existsSync(oldPath)) {
-      if (!existsSync(binDir)) {
-        mkdirSync(binDir, { recursive: true });
-      }
-      if (!existsSync(newPath)) {
-        try {
+      try {
+        if (!existsSync(binDir)) {
+          mkdirSync(binDir, { recursive: true });
+        }
+        if (!existsSync(newPath)) {
           renameSync(oldPath, newPath);
+          if (!existsSync(newPath) || existsSync(oldPath)) {
+            throw new Error("destination verification failed");
+          }
           movedAny = true;
-        } catch {
-          // Ignore errors
+        } else {
+          // Target exists, so remove only the legacy duplicate and verify it is gone.
+          rmSync(oldPath, { force: true });
+          if (existsSync(oldPath)) throw new Error("legacy duplicate could not be removed");
         }
-      } else {
-        // Target exists, just delete the old one
-        try {
-          rmSync?.(oldPath, { force: true });
-        } catch {
-          // Ignore
-        }
+      } catch (error) {
+        throw new MigrationError(oldPath, "could not migrate managed binary", error);
       }
     }
   }

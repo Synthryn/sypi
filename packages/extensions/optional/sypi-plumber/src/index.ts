@@ -63,9 +63,7 @@ function readSource(
     }
     if (!stat.isFile()) throw new PlumberError("source path is not a file");
     if (stat.size > LIMITS.maxInputBytes) {
-      throw new PlumberError(
-        `source exceeds the ${LIMITS.maxInputBytes}-byte cap`,
-      );
+      throw new PlumberError(`source exceeds the ${LIMITS.maxInputBytes}-byte cap`);
     }
     return { text: readFileSync(canonical, "utf8"), source: canonical };
   }

@@ -39,7 +39,7 @@ const loader = new DefaultResourceLoader({
 });
 await loader.reload();
 
-// Discover all skills from cwd/.pi/skills, ~/.sypi/skills, etc.
+// Discover all skills from cwd/.sypi/skills, ~/.sypi/skills, etc.
 const { skills: allSkills, diagnostics } = loader.getSkills();
 process.stdout.write(`Discovered skills: ${JSON.stringify(allSkills.map((s) => s.name))}\n`);
 if (diagnostics.length > 0) {

@@ -60,18 +60,18 @@ try {
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 
 export default function (api: ExtensionAPI) {
-	api.on("agent_start", async () => {
-		console.log("[Extension] Agent starting");
+	api.on("agent_start", async (_event, ctx) => {
+		ctx.ui.notify("extension: agent starting", "info");
 	});
 
-	api.on("tool_call", async (event) => {
-		console.log(\`[Extension] Tool: \${event.toolName}\`);
+	api.on("tool_call", async (event, ctx) => {
+		ctx.ui.notify(\`extension: tool \${event.toolName}\`, "info");
 		// Return { block: true, reason: "..." } to block execution
 		return undefined;
 	});
 
-	api.on("agent_end", async (event) => {
-		console.log(\`[Extension] Done, \${event.messages.length} messages\`);
+	api.on("agent_end", async (event, ctx) => {
+		ctx.ui.notify(\`extension: done, \${event.messages.length} messages\`, "info");
 	});
 
 	// Register a custom tool
