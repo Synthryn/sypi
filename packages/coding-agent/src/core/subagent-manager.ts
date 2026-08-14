@@ -15,17 +15,25 @@ import type {
 } from "./subagent-facade.ts";
 import {
   type ChildControl,
-  type ChildMessage,
   messageReply,
   NOTE_FILE_PREFIX,
   parentNote,
   PERM_REQUEST,
   type PermDecision,
   permReply,
-  type PermQuery,
 } from "./subagent-channel.ts";
 import { parseHandoff } from "./subagent-handoff.ts";
+import {
+  isActiveAgent,
+  renderPill,
+  type AgentActivitySnapshot,
+  type AgentHandle,
+  type ManagerDeps,
+} from "./subagent-manager-types.ts";
 import { TAIL_BULLET } from "./subagent-stream.ts";
+
+export type { AgentActivitySnapshot, AgentHandle, ManagerDeps } from "./subagent-manager-types.ts";
+export { isActiveAgent, renderPill } from "./subagent-manager-types.ts";
 
 /** Recent activity lines kept per agent (the drill-in's live tail). */
 const TAIL_MAX = 40;
@@ -48,84 +56,6 @@ interface SettleWaiter {
 function summaryLine(text: string): string {
   const flat = (text.split("\n", 1)[0] ?? "").replace(/\s+/g, " ").trim();
   return flat.length > SUMMARY_MAX ? `${flat.slice(0, SUMMARY_MAX - 1)}…` : flat;
-}
-
-/** One read of manager-owned activity. `current` is every record still on the
- * live board, `active` is the running subset that feeds the persistent strip,
- * and `timeline` adds settled history without duplicating an id. */
-export interface AgentActivitySnapshot {
-  readonly current: readonly SubagentAgentRecord[];
-  readonly active: readonly SubagentAgentRecord[];
-  readonly timeline: readonly SubagentAgentRecord[];
-}
-
-/** Running states shared by the strip, details board, and lifecycle controls. */
-export function isActiveAgent(record: SubagentAgentRecord): boolean {
-  return record.status === "running" || record.status === "needs-approval";
-}
-
-/** A launched child; `wait` resolves when it exits, carrying the captured
- *  final assistant answer when one was seen. */
-export interface AgentHandle {
-  wait: Promise<{ ok: boolean; result?: string }>;
-  cancel: () => void;
-  /** Write a JSON-line message down the child's kept-open stdin. Absent
-   *  on fakes / low-level launches with no reply pipe. */
-  reply?: (message: unknown) => void;
-}
-
-export interface ManagerDeps {
-  /** The git repo the worktrees branch from (git commands run here). */
-  repoRoot: string;
-  /** Root the worktrees are created under. */
-  worktreeRoot: string;
-  /** Run a git command in `cwd` (worktree add/remove). */
-  git: (args: readonly string[], cwd: string) => Promise<void>;
-  /** Launch the subagent child; `onTail` receives readable activity lines and
-   *  `onControl` the typed child→parent control envelopes. */
-  launch: (
-    record: SubagentAgentRecord,
-    def: SubagentAgentDef,
-    onTail: (lines: readonly string[]) => void,
-    onControl: (message: ChildControl) => void,
-  ) => AgentHandle;
-  /** Fork the subagent's context for a short progress summary. */
-  summarize: (record: SubagentAgentRecord) => Promise<string>;
-  now: () => number;
-  /** Deterministic id from the spawn ordinal (test seam). */
-  idFor: (ordinal: number) => string;
-  /** Short random token appended to an isolated worktree's dir name, so `agent-N`
-   *  never collides across sessions. Optional test seam — a monotonic
-   *  fallback is used when absent. */
-  token?: () => string;
-  /** Merge an isolated agent's worktree edits into the working tree; the manager
-   *  prunes on success. Optional — absent ⇒ merge reports unavailable. */
-  mergeWorktree?: (record: SubagentAgentRecord) => Promise<SubagentMergeResult>;
-  /** Remove an isolated agent's worktree (best-effort). Optional. */
-  pruneWorktree?: (record: SubagentAgentRecord) => Promise<void>;
-  /** Called whenever the record set changes (drives the pill). */
-  onChange: (records: readonly SubagentAgentRecord[]) => void;
-  /** Escalate a child's permission ask to the owner UI; resolves to the
-   *  decision. Absent = fail closed (deny) — the owner never saw it. */
-  onPermissionRequest?: (record: SubagentAgentRecord, query: PermQuery) => Promise<PermDecision>;
-  /** Deliver a general child→parent message. Blocking kinds (question/confirm)
-   *  return the answer sent back down the child's stdin; progress returns void. */
-  onMessage?: (
-    record: SubagentAgentRecord,
-    message: ChildMessage,
-  ) => Promise<string | void> | string | void;
-  /** Maximum number of running or approval-blocked children. */
-  maxConcurrent?: number;
-  /** Bound shutdown when a child ignores cancellation. */
-  shutdownWaitMs?: number;
-}
-
-/** Footer-pill text, or undefined when no agents are active. */
-export function renderPill(records: readonly SubagentAgentRecord[]): string | undefined {
-  const active = records.filter(isActiveAgent);
-  if (active.length === 0) return undefined;
-  const glyph = active.some((r) => r.status === "needs-approval") ? "" : "";
-  return `${glyph} ${active.length} agent${active.length === 1 ? "" : "s"}`;
 }
 
 export class AgentManager {
