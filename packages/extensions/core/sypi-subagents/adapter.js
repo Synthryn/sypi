@@ -16,7 +16,7 @@ import {
   pruneSubagentWorktree,
   readSubagentAuthMap,
   renderPill,
-  resolveSubagentDefinition,
+  resolveSpawnDef,
   describeSubagentCatalogMiss,
   runSubagentGit,
   subagentRosterDir,
@@ -40,7 +40,7 @@ export function effectiveModelFor(ctx, def) {
   if (def.model === undefined || def.model === "") return "";
   let resolved;
   try {
-    resolved = resolveSubagentDefinition(def, {
+    resolved = resolveSpawnDef(def, {
       auth: readSubagentAuthMap(),
       routing: activeSubagentRouting(ctx.cwd, ctx.isProjectTrusted()),
       sessionProvider: ctx.model?.provider ?? "",
@@ -91,7 +91,7 @@ export const realWiring = {
     return loadSubagentDefinitions(dirs).diagnostics;
   },
   resolveDef: (def, ctx) =>
-    resolveSubagentDefinition(def, {
+    resolveSpawnDef(def, {
       auth: readSubagentAuthMap(),
       routing: activeSubagentRouting(ctx.cwd, ctx.isProjectTrusted()),
       sessionProvider: ctx.model?.provider ?? "",
