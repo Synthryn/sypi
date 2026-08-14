@@ -373,8 +373,7 @@ export interface ToolCall {
   type: "toolCall";
   id: string;
   name: string;
-  // oxlint-disable-next-line typescript/no-explicit-any -- free-form tool-argument JSON boundary; out-of-package consumers destructure arbitrary properties
-  arguments: Record<string, any>;
+  arguments: Record<string, unknown>;
   thoughtSignature?: string; // Google-specific: opaque signature for reusing thought context
 }
 
@@ -425,7 +424,7 @@ export interface AssistantMessage {
 }
 
 // oxlint-disable-next-line typescript/no-explicit-any -- tool-result details boundary; out-of-package consumers read arbitrary details properties
-export interface ToolResultMessage<TDetails = any> {
+export interface ToolResultMessage<TDetails = unknown> {
   role: "toolResult";
   toolCallId: string;
   toolName: string;

@@ -527,6 +527,9 @@ export class ModelRuntime implements Models {
     for (const error of this.compositionErrors.values()) errors.push(`models: ${error}`);
     if (this.availabilityError) errors.push(`models: availability - ${this.availabilityError}`);
     if (this.modelRefreshError) errors.push(`models: catalog refresh - ${this.modelRefreshError}`);
+    for (const diagnostic of this.models.getModelDiagnostics()) {
+      errors.push(`models: catalog - ${diagnostic.provider}: ${diagnostic.message}`);
+    }
     return errors.length > 0 ? errors.join("\n\n") : undefined;
   }
 

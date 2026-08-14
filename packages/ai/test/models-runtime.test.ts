@@ -266,6 +266,8 @@ describe("Models runtime", () => {
 
     expect(models.getModels().map((m) => m.id)).toEqual(["m1"]);
     expect(models.getModels("broken")).toEqual([]);
+    expect(models.getModelDiagnostics()).toEqual([{ provider: "broken", message: "boom" }]);
+    expect(models.getModelDiagnostics("ok")).toEqual([]);
     // precise failures come from the provider directly
     expect(() => models.getProvider("broken")?.getModels()).toThrow("boom");
   });
