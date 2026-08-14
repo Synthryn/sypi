@@ -114,8 +114,9 @@ with its reason so the next operation is clear.
 settled child can be merged or pruned from the board. A merge conflict keeps
 both the worktree and the result available for resolution.
 
-Explicit cancellation discards the cancelled isolated worktree after the
-child settles. Session shutdown is different: it cancels live children and
+By default, explicit cancellation discards the cancelled isolated worktree
+after the child settles; enable `preserveCancelledWorktrees` when cancelled
+edits need review. Session shutdown is different: it cancels live children and
 waits briefly for them to report, but preserves isolated worktrees. Unreviewed
 edits must never disappear merely because the parent session closed.
 
