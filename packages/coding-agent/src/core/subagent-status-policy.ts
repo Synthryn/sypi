@@ -1,6 +1,7 @@
 /** Model-facing subagent messages and lifecycle presentation. */
 import type { SubagentAgentDef, SubagentAgentRecord } from "./subagent-facade.ts";
 import { renderHandoff } from "./subagent-handoff.ts";
+import { DEFAULT_SUBAGENT_SETTINGS } from "./subagent-settings.ts";
 
 export function subagentPersonaBlock(definition: SubagentAgentDef): string {
   return `<sypi-active-agent name="${definition.name}">\nYou are now acting as the "${definition.name}" agent for this session.\n${definition.prompt}\n</sypi-active-agent>`;
@@ -38,7 +39,7 @@ export function subagentStatusText(record: SubagentAgentRecord): string {
     : `${renderSubagentRecord(record)}\n${tail.join("\n")}`;
 }
 
-export const SUBAGENT_WAIT_TIMEOUT_MS = 600_000;
+export const SUBAGENT_WAIT_TIMEOUT_MS = DEFAULT_SUBAGENT_SETTINGS.waitTimeoutMs;
 export async function waitForSubagentSettle(
   manager: {
     readonly waitFor: (

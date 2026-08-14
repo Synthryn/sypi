@@ -119,6 +119,28 @@ child settles. Session shutdown is different: it cancels live children and
 waits briefly for them to report, but preserves isolated worktrees. Unreviewed
 edits must never disappear merely because the parent session closed.
 
+## Customize orchestration
+
+Open `/settings`, choose `Agent`, and edit the `orchestration`, `lifecycle`,
+`monitor`, and `safety` rows. These settings are stored with the active profile
+and are read when a child starts, so changing them does not require a restart:
+
+| Setting                      |  Default | Effect                                              |
+| ---------------------------- | -------: | --------------------------------------------------- |
+| `maxConcurrent`              |      `8` | Maximum running or approval-blocked children        |
+| `defaultWorktree`            |  `false` | Use an isolated worktree when `worktree` is omitted |
+| `shutdownWaitMs`             |   `5000` | Grace period for children during shutdown           |
+| `waitTimeoutMs`              | `600000` | Default and maximum `agent op:wait` duration        |
+| `monitorRefreshMs`           |    `500` | Live monitor repaint interval                       |
+| `preserveCancelledWorktrees` |  `false` | Keep cancelled isolated edits for review            |
+| `activityTailLines`          |     `40` | Recent activity lines retained per child            |
+
+The Settings board offers safe presets; advanced users can use the same keys in
+the active profile's `subagents` settings block. Values are clamped to safe
+bounds, and malformed values fall back to defaults. An explicit
+`worktree:true` or `worktree:false` on `agent op:spawn` always overrides the
+default workspace setting.
+
 ## Model routing
 
 The roster has two seeded presets:

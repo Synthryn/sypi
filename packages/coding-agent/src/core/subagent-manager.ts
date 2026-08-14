@@ -23,7 +23,9 @@ import {
   permReply,
 } from "./subagent-channel.ts";
 import { parseHandoff } from "./subagent-handoff.ts";
+import { DEFAULT_SUBAGENT_SETTINGS } from "./subagent-settings.ts";
 import {
+  type DynamicSetting,
   isActiveAgent,
   renderPill,
   type AgentActivitySnapshot,
@@ -32,20 +34,25 @@ import {
 } from "./subagent-manager-types.ts";
 import { TAIL_BULLET } from "./subagent-stream.ts";
 
-export type { AgentActivitySnapshot, AgentHandle, ManagerDeps } from "./subagent-manager-types.ts";
+export type {
+  AgentActivitySnapshot,
+  AgentHandle,
+  DynamicSetting,
+  ManagerDeps,
+} from "./subagent-manager-types.ts";
 export { isActiveAgent, renderPill } from "./subagent-manager-types.ts";
 
 /** Recent activity lines kept per agent (the drill-in's live tail). */
-const TAIL_MAX = 40;
+const TAIL_MAX = DEFAULT_SUBAGENT_SETTINGS.activityTailLines;
 
 /** Longest rolling summary kept on a record (the list/widget one-liner). */
 const SUMMARY_MAX = 48;
 
 /** Fail fast before an unbounded batch can exhaust the host or provider. */
-const DEFAULT_MAX_CONCURRENT = 8;
+const DEFAULT_MAX_CONCURRENT = DEFAULT_SUBAGENT_SETTINGS.maxConcurrent;
 
 /** Give a well-behaved child time to report its final outcome on shutdown. */
-const DEFAULT_SHUTDOWN_WAIT_MS = 5_000;
+const DEFAULT_SHUTDOWN_WAIT_MS = DEFAULT_SUBAGENT_SETTINGS.shutdownWaitMs;
 
 interface SettleWaiter {
   readonly resolve: (record: SubagentAgentRecord | undefined) => void;
@@ -56,6 +63,12 @@ interface SettleWaiter {
 function summaryLine(text: string): string {
   const flat = (text.split("\n", 1)[0] ?? "").replace(/\s+/g, " ").trim();
   return flat.length > SUMMARY_MAX ? `${flat.slice(0, SUMMARY_MAX - 1)}…` : flat;
+}
+
+function resolveSetting<T extends number | boolean>(
+  value: DynamicSetting<T> | undefined,
+): T | undefined {
+  return typeof value === "function" ? value() : value;
 }
 
 export class AgentManager {
@@ -128,7 +141,7 @@ export class AgentManager {
     opts?: { worktree?: boolean; ticket?: string },
   ): Promise<SubagentAgentRecord> {
     if (this.shuttingDown) throw new Error("subagents: manager is shutting down");
-    const configuredMax = this.deps.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
+    const configuredMax = resolveSetting(this.deps.maxConcurrent) ?? DEFAULT_MAX_CONCURRENT;
     const maxConcurrent = Number.isFinite(configuredMax)
       ? Math.max(1, Math.floor(configuredMax))
       : DEFAULT_MAX_CONCURRENT;
@@ -235,9 +248,10 @@ export class AgentManager {
         waiter.resolve(record);
       }
     }
-    // Cancel prunes immediately: a cancelled isolated agent's worktree is
-    // discarded — its edits were abandoned, so there's nothing to merge.
-    if (cancelled) this.pruneAfterCancel(record);
+    // Cancellation prunes isolated edits by default; the profile can preserve
+    // them for review when a run needs forensic recovery.
+    if (cancelled && !resolveSetting(this.deps.preserveCancelledWorktrees))
+      this.pruneAfterCancel(record);
   }
 
   /** Flip an agent's status WITHOUT touching its handle — the child is still
@@ -420,7 +434,7 @@ export class AgentManager {
         new Promise<void>((resolve) => {
           timer = setTimeout(
             resolve,
-            Math.max(0, this.deps.shutdownWaitMs ?? DEFAULT_SHUTDOWN_WAIT_MS),
+            Math.max(0, resolveSetting(this.deps.shutdownWaitMs) ?? DEFAULT_SHUTDOWN_WAIT_MS),
           );
           timer.unref?.();
         }),
@@ -436,8 +450,8 @@ export class AgentManager {
     record.lastBeatAt = this.deps.now();
   }
 
-  /** Append readable activity lines to an agent's rolling tail, capped at
-   *  TAIL_MAX. Does not emit — the drill-in overlay polls instead. */
+  /** Append readable activity lines to an agent's rolling tail. Does not emit
+   *  — the drill-in overlay polls instead. */
   appendTail(id: string, lines: readonly string[]): void {
     if (lines.length === 0) return;
     const record = this.records.get(id);
@@ -450,8 +464,13 @@ export class AgentManager {
     if (calls > 0) record.toolCalls = (record.toolCalls ?? 0) + calls;
     record.tail ??= [];
     record.tail.push(...lines);
-    if (record.tail.length > TAIL_MAX) {
-      record.tail.splice(0, record.tail.length - TAIL_MAX);
+    const configuredTailMax = resolveSetting(this.deps.activityTailLines);
+    const tailMax =
+      configuredTailMax === undefined || !Number.isFinite(configuredTailMax)
+        ? TAIL_MAX
+        : Math.max(1, Math.floor(configuredTailMax));
+    if (record.tail.length > tailMax) {
+      record.tail.splice(0, record.tail.length - tailMax);
     }
     const latest = record.tail[record.tail.length - 1];
     if (latest !== undefined) {

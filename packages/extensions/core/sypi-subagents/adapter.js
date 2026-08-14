@@ -17,6 +17,7 @@ import {
   readSubagentAuthMap,
   renderPill,
   resolveSpawnDef,
+  DEFAULT_SUBAGENT_SETTINGS,
   describeSubagentCatalogMiss,
   runSubagentGit,
   subagentRosterDir,
@@ -98,8 +99,9 @@ export const realWiring = {
       quirks,
       cooldowns,
     }),
-  managerFor: (cwd, onPill, report, hooks, projectTrusted = false) =>
-    new AgentManager({
+  managerFor: (cwd, onPill, report, hooks, projectTrusted = false, settingsFor) => {
+    const settings = () => settingsFor?.() ?? DEFAULT_SUBAGENT_SETTINGS;
+    return new AgentManager({
       repoRoot: cwd,
       worktreeRoot: join(projectStateDir("subagents", cwd), "worktrees"),
       git: runSubagentGit,
@@ -128,10 +130,15 @@ export const realWiring = {
       mergeWorktree: (record) => mergeSubagentWorktree(record, cwd),
       pruneWorktree: (record) => pruneSubagentWorktree(record, cwd),
       onChange: (records) => onPill(renderPill(records)),
+      maxConcurrent: () => settings().maxConcurrent,
+      shutdownWaitMs: () => settings().shutdownWaitMs,
+      preserveCancelledWorktrees: () => settings().preserveCancelledWorktrees,
+      activityTailLines: () => settings().activityTailLines,
       // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
       ...(hooks === undefined
         ? {}
         : { onPermissionRequest: hooks.onPermissionRequest, onMessage: hooks.onMessage }),
-    }),
+    });
+  },
   applyPersona: applyPersonaReal,
 };

@@ -157,6 +157,8 @@ export interface SubagentMonitorDeps {
   /** Prompt for then apply a live-run label. */
   readonly rename?: (id: string) => Promise<SubagentMergeResult>;
   readonly settings?: (name: string) => string | undefined;
+  /** Refresh interval for the live board; bounded by the settings parser. */
+  readonly refreshMs?: number;
   readonly fg: SubagentMonitorForeground;
   readonly listTheme: SelectListTheme;
   readonly requestRender: () => void;
@@ -256,7 +258,11 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
     table.setSelectedIndex(selected);
     return nextRows;
   };
-  const timer = deps.records.length === 0 ? undefined : setInterval(deps.requestRender, TICK_MS);
+  const refreshMs =
+    deps.refreshMs === undefined || !Number.isFinite(deps.refreshMs)
+      ? TICK_MS
+      : Math.max(100, Math.floor(deps.refreshMs));
+  const timer = deps.records.length === 0 ? undefined : setInterval(deps.requestRender, refreshMs);
   timer?.unref?.();
   const select = (index: number): void => {
     const count = rows().length;

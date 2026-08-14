@@ -25,6 +25,8 @@
     "orchestrator-model-selection.js",
     "roster-diagnostics.ts",
     "roster-diagnostics.js",
+    "settings.ts",
+    "settings.js",
     "ui.ts",
     "ui.js",
     "ultracode.ts",

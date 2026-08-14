@@ -46,6 +46,7 @@ import {
   type SubagentRuntimeSession,
   type SubagentToolDetails,
   type SubagentUsageReporter,
+  type SubagentSettings,
   describeSubagentStep,
   resolveSubagentProfile,
   rule,
@@ -75,12 +76,12 @@ import {
   subagentStatusText,
   SUBAGENT_ASK_NO_PARENT,
   SUBAGENT_ASK_TIMED_OUT,
-  SUBAGENT_WAIT_TIMEOUT_MS,
   validateSubagentRoleOverrides,
   waitForSubagentSettle,
   closeTicket,
   collisionReport,
   renderCollisionReport,
+  normalizeSubagentSettings,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
 import type { SelectItem } from "@synthryn/sypi-tui";
@@ -107,6 +108,7 @@ import {
   requestAgentPermission,
 } from "./remote.ts";
 import { type AgentSettingsInput, agentSettingsSummary, formatToolList } from "./widget.ts";
+import { registerSubagentSettings } from "./settings.ts";
 
 export {
   createAgentPicker,
@@ -147,6 +149,7 @@ export interface SubagentWiring {
     report: SubagentUsageReporter,
     hooks?: SubagentControlHooks,
     projectTrusted?: boolean,
+    settingsFor?: () => SubagentSettings,
   ) => AgentManager;
   /** Spawn-time model resolution (auth walk + reviewer rule); string = error. */
   resolveDef?: (def: SubagentAgentDef, ctx: ExtensionContext) => SubagentAgentDef | string;
@@ -371,6 +374,7 @@ function managerKey(ctx: ExtensionContext): string {
 
 /** Wire the `agent` tool + `/agents` command using injected seams. */
 export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): void {
+  registerSubagentSettings(api);
   const transactions = createInteractiveToolRegistration();
   const managers = new Map<string, AgentManager>();
   const managerStops = new Map<string, () => void>();
@@ -486,6 +490,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
       accountant,
       controlHooks,
       ctx.isProjectTrusted(),
+      () => normalizeSubagentSettings(ctx.readScopedSettings("subagents")),
     );
     managers.set(key, created);
     providerStops.set(
@@ -620,8 +625,9 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
         confirmSubagentModelCost(profile, spawnDef.model);
       }
     }
+    const settings = normalizeSubagentSettings(ctx.readScopedSettings("subagents"));
     const record = await managerFor(ctx).spawn(spawnDef, task, {
-      worktree: options.worktree === true,
+      worktree: options.worktree ?? settings.defaultWorktree,
       ...(options.ticket !== undefined && options.ticket !== "" ? { ticket: options.ticket } : {}),
     });
     // No spawn card — the live widget already shows the new agent; a card
@@ -854,12 +860,15 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
       if (params.op === "wait") {
         if (params.id === undefined || params.id === "") return fail("op:wait requires an id");
         if (manager.status(params.id) === undefined) return fail(`no agent ${params.id}`);
+        const waitTimeoutMs = normalizeSubagentSettings(
+          ctx.readScopedSettings("subagents"),
+        ).waitTimeoutMs;
         // A caller-supplied timeoutS bounds the block for a recheck (live
         // status on expiry, never an error); junk values fall back to the default.
         const timeoutMs =
           params.timeoutS !== undefined && Number.isFinite(params.timeoutS) && params.timeoutS > 0
-            ? Math.min(params.timeoutS * 1_000, SUBAGENT_WAIT_TIMEOUT_MS)
-            : SUBAGENT_WAIT_TIMEOUT_MS;
+            ? Math.min(params.timeoutS * 1_000, waitTimeoutMs)
+            : waitTimeoutMs;
         const settled = await waitForSubagentSettle(
           manager,
           params.id,
@@ -950,7 +959,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
       if (params.name === undefined || params.name === "") return fail("op:spawn requires a name");
       if (params.task === undefined || params.task === "") return fail("op:spawn requires a task");
       const result = await spawnAgent(params.name, params.task, ctx, {
-        worktree: params.worktree === true,
+        ...(params.worktree === undefined ? {} : { worktree: params.worktree }),
         ...(params.ticket !== undefined ? { ticket: params.ticket } : {}),
       });
       if (typeof result === "string") return fail(result);
@@ -1113,6 +1122,8 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
               : manager.rename(id, name);
           },
           settings: (name) => summaries.get(name),
+          refreshMs: normalizeSubagentSettings(ctx.readScopedSettings("subagents"))
+            .monitorRefreshMs,
           fg: bindTheme(ctx.ui.theme).fg,
           listTheme: getSelectListTheme(),
           requestRender: (): void => tui.requestRender(),

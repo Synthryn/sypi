@@ -70,6 +70,10 @@ export type {
 
 // ── facade ──
 
+/** Defaults and validation for user-configurable subagent orchestration. */
+export { DEFAULT_SUBAGENT_SETTINGS, normalizeSubagentSettings } from "../core/subagent-settings.ts";
+export type { SubagentSettings } from "../core/subagent-settings.ts";
+
 /** Keep a settled agent visible long enough for its result to be noticed. */
 export { SUBAGENT_FINISHED_TTL_MS } from "../core/subagent-facade.ts";
 /** A human-readable miss naming every catalog consulted. */

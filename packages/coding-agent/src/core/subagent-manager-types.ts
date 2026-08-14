@@ -21,6 +21,8 @@ export interface AgentHandle {
   reply?: (message: unknown) => void;
 }
 
+export type DynamicSetting<T> = T | (() => T);
+
 export interface ManagerDeps {
   readonly repoRoot: string;
   readonly worktreeRoot: string;
@@ -46,8 +48,10 @@ export interface ManagerDeps {
     record: SubagentAgentRecord,
     message: ChildMessage,
   ) => Promise<string | void> | string | void;
-  readonly maxConcurrent?: number;
-  readonly shutdownWaitMs?: number;
+  readonly maxConcurrent?: DynamicSetting<number>;
+  readonly shutdownWaitMs?: DynamicSetting<number>;
+  readonly preserveCancelledWorktrees?: DynamicSetting<boolean>;
+  readonly activityTailLines?: DynamicSetting<number>;
 }
 
 export function renderPill(records: readonly SubagentAgentRecord[]): string | undefined {

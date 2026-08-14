@@ -416,8 +416,14 @@ export {
   renderPill,
   type AgentActivitySnapshot,
   type AgentHandle,
+  type DynamicSetting,
   type ManagerDeps,
 } from "./core/subagent-manager.ts";
+export {
+  DEFAULT_SUBAGENT_SETTINGS,
+  normalizeSubagentSettings,
+  type SubagentSettings,
+} from "./core/subagent-settings.ts";
 export {
   SUBAGENT_ASK_NO_PARENT,
   SUBAGENT_ASK_TIMED_OUT,
