@@ -188,6 +188,10 @@ void describe("SettingsList", () => {
     assert.equal(lines[3], "GROUP:  ── media");
     assert.equal(regions.find((region) => region.id === "settings-item-motion")?.row, 2);
     assert.equal(regions.find((region) => region.id === "settings-item-images")?.row, 4);
+    assert.equal(
+      regions.every((region) => region.clickOnly),
+      true,
+    );
   });
 
   void it("can give groups breathing room without breaking pointer rows", () => {

@@ -268,7 +268,9 @@ void describe("TUI rendered pointer regions", () => {
     terminal.sendInput("\x1b[<32;1;3M");
     terminal.sendInput("\x1b[<64;1;3M");
     terminal.sendInput("\x1b[<0;1;2M");
+    terminal.sendInput("\x1b[<0;1;2m");
     terminal.sendInput("\x1b[<0;1;3M");
+    terminal.sendInput("\x1b[<0;1;3m");
     terminal.sendInput("\x1b[<2;1;1M");
 
     assert.deepStrictEqual(selected, ["second", "second"]);
@@ -292,6 +294,7 @@ void describe("TUI rendered pointer regions", () => {
     await settleFrame();
 
     terminal.sendInput("\x1b[<0;1;2M");
+    terminal.sendInput("\x1b[<0;1;2m");
     terminal.sendInput("x");
 
     assert.deepStrictEqual(selected, ["second"]);
@@ -314,6 +317,7 @@ void describe("TUI rendered pointer regions", () => {
     assert.deepStrictEqual(selected, []);
     await settleFrame();
     terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
     assert.deepStrictEqual(selected, ["first"]);
 
     const cover = tui.showOverlay(new Text("cover", 0, 0), {
@@ -328,6 +332,7 @@ void describe("TUI rendered pointer regions", () => {
     cover.hide();
     await settleFrame();
     terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
     assert.deepStrictEqual(selected, ["first", "first"]);
     tui.stop();
   });
@@ -781,6 +786,7 @@ void describe("TUI rendered pointer regions", () => {
     assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
     terminal.sendInput("\x1b[<64;1;6M");
     terminal.sendInput("\x1b[<0;1;6M");
+    terminal.sendInput("\x1b[<0;1;6m");
     assert.deepStrictEqual(selected, ["first"]);
     tui.stop();
     tui.stop();
@@ -851,6 +857,7 @@ void describe("TUI rendered pointer regions", () => {
     // The palette floats as a centered board above the editor instead of
     // growing its layout: the item row lands at terminal row 6 (0-based).
     terminal.sendInput("\x1b[<0;5;7M");
+    terminal.sendInput("\x1b[<0;5;7m");
     assert.deepStrictEqual(submitted, ["/help"]);
     tui.stop();
   });

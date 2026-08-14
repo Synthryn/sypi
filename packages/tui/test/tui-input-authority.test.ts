@@ -534,8 +534,10 @@ void describe("SettingsList pointer interaction", () => {
     await terminal.waitForRender();
 
     terminal.sendInput("\x1b[<0;1;2M");
+    terminal.sendInput("\x1b[<0;1;2m");
     terminal.sendInput("\x1b[<64;1;1M");
     terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
     terminal.sendInput("\x1b[<2;1;1M");
 
     assert.deepStrictEqual(changes, [

@@ -265,6 +265,7 @@ export class SettingsList implements Component {
         row: lines.length - 1,
         width: Math.max(1, width),
         height: 1,
+        clickOnly: true,
         handlePointer: (intent) => this.handlePointerIntent(i, intent),
       });
     }
