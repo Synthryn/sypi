@@ -558,11 +558,15 @@ export interface ArtifactFixture {
  * copy in beforeAll, so no state crosses file boundaries.
  */
 export async function bootArtifacts(): Promise<ArtifactFixture> {
-  const mock = await startMockModel(() => ({
-    text: "trace-42",
-    firstTextDeltaDelayMs: 650,
-    stopReason: "end_turn",
-  }));
+  const mock = await startMockModel((body) => {
+    const streamingProof = JSON.stringify(body).includes("streaming proof");
+    return {
+      text: "trace-42",
+      firstTextDeltaDelayMs: streamingProof ? 100 : 650,
+      stream: streamingProof ? { textChunks: ["trace-", "42"], paceMs: 1_500 } : undefined,
+      stopReason: "end_turn",
+    };
+  });
   let npmArtifact: RuntimeArtifact;
   try {
     npmArtifact = packNpmArtifact();
