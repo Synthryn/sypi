@@ -5,7 +5,7 @@ import { waitForChildProcess } from "../../utils/child-process.ts";
 import {
   getShellConfig,
   getShellEnv,
-  killProcessTree,
+  terminateProcessTree,
   trackDetachedChildPid,
   untrackDetachedChildPid,
 } from "../../utils/shell.ts";
@@ -91,9 +91,18 @@ export function createLocalBashOperations(options?: {
       }
       if (child.pid) trackDetachedChildPid(child.pid);
       let timedOut = false;
+      let terminationFailed = false;
+      let terminationPromise: Promise<void> | undefined;
       let timeoutHandle: NodeJS.Timeout | undefined;
+      const requestTermination = () => {
+        if (child.pid === undefined) return;
+        terminationPromise ??= terminateProcessTree(child.pid).catch((error: unknown) => {
+          terminationFailed = true;
+          throw error;
+        });
+      };
       const onAbort = () => {
-        if (child.pid) killProcessTree(child.pid);
+        requestTermination();
       };
 
       try {
@@ -101,7 +110,7 @@ export function createLocalBashOperations(options?: {
         if (timeoutMs !== undefined) {
           timeoutHandle = setTimeout(() => {
             timedOut = true;
-            if (child.pid) killProcessTree(child.pid);
+            requestTermination();
           }, timeoutMs);
         }
         // Stream stdout and stderr.
@@ -115,6 +124,7 @@ export function createLocalBashOperations(options?: {
         // Handle shell spawn errors and wait for the process to terminate without hanging
         // on inherited stdio handles held by detached descendants.
         const exitCode = await waitForChildProcess(child);
+        if (terminationPromise !== undefined) await terminationPromise;
         if (signal?.aborted) {
           throw new Error("aborted");
         }
@@ -123,7 +133,7 @@ export function createLocalBashOperations(options?: {
         }
         return { exitCode };
       } finally {
-        if (child.pid) untrackDetachedChildPid(child.pid);
+        if (child.pid && !terminationFailed) untrackDetachedChildPid(child.pid);
         if (timeoutHandle) clearTimeout(timeoutHandle);
         if (signal) signal.removeEventListener("abort", onAbort);
       }

@@ -54,6 +54,12 @@ export interface BashSpawnContext {
 
 export type BashSpawnHook = (context: BashSpawnContext) => BashSpawnContext;
 
+function hasEnvironmentOverride(environment: Readonly<NodeJS.ProcessEnv>, key: string): boolean {
+  return process.platform === "win32"
+    ? Object.keys(environment).some((candidate) => candidate.toLowerCase() === key.toLowerCase())
+    : Object.hasOwn(environment, key);
+}
+
 function resolveSpawnContext(
   command: string,
   cwd: string,
@@ -62,22 +68,30 @@ function resolveSpawnContext(
   exposeSessionEnvironment: boolean,
   ctx: ExtensionContext | undefined,
 ): BashSpawnContext {
-  const env = { ...getShellEnv(), ...executionEnvironment };
-  delete env["SYPI_SESSION_ID"];
-  delete env["SYPI_SESSION_FILE"];
-  delete env["SYPI_PROVIDER"];
-  delete env["SYPI_MODEL"];
-  delete env["SYPI_REASONING_LEVEL"];
+  const env = getShellEnv(executionEnvironment);
   if (exposeSessionEnvironment && ctx) {
     const model = ctx.model;
-    env["SYPI_SESSION_ID"] = ctx.sessionManager.getSessionId();
-    const sessionFile = ctx.sessionManager.getSessionFile();
-    if (sessionFile) env["SYPI_SESSION_FILE"] = sessionFile;
-    if (model) {
-      env["SYPI_PROVIDER"] = model.provider;
-      env["SYPI_MODEL"] = model.id;
+    if (!hasEnvironmentOverride(executionEnvironment, "SYPI_SESSION_ID")) {
+      env["SYPI_SESSION_ID"] = ctx.sessionManager.getSessionId();
     }
-    if (ctx.thinkingLevel) env["SYPI_REASONING_LEVEL"] = ctx.thinkingLevel;
+    const sessionFile = ctx.sessionManager.getSessionFile();
+    if (sessionFile && !hasEnvironmentOverride(executionEnvironment, "SYPI_SESSION_FILE")) {
+      env["SYPI_SESSION_FILE"] = sessionFile;
+    }
+    if (model) {
+      if (!hasEnvironmentOverride(executionEnvironment, "SYPI_PROVIDER")) {
+        env["SYPI_PROVIDER"] = model.provider;
+      }
+      if (!hasEnvironmentOverride(executionEnvironment, "SYPI_MODEL")) {
+        env["SYPI_MODEL"] = model.id;
+      }
+    }
+    if (
+      ctx.thinkingLevel &&
+      !hasEnvironmentOverride(executionEnvironment, "SYPI_REASONING_LEVEL")
+    ) {
+      env["SYPI_REASONING_LEVEL"] = ctx.thinkingLevel;
+    }
   }
   const baseContext: BashSpawnContext = { command, cwd, env };
   return spawnHook ? spawnHook(baseContext) : baseContext;

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { delimiter } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { getBinDir } from "../config.ts";
@@ -140,20 +140,55 @@ export function getShellConfig(customShellPath?: string): ShellConfig {
   };
 }
 
-export function getShellEnv(): NodeJS.ProcessEnv {
+const SENSITIVE_ENV_PATTERN = /KEY|PASSWORD|SECRET|TOKEN/i;
+
+function mergeShellEnv(
+  base: NodeJS.ProcessEnv,
+  overrides: Readonly<NodeJS.ProcessEnv> | undefined,
+): NodeJS.ProcessEnv {
+  if (overrides === undefined) return base;
+  if (process.platform !== "win32") {
+    for (const [key, value] of Object.entries(overrides)) {
+      if (value === undefined) Reflect.deleteProperty(base, key);
+      else base[key] = value;
+    }
+    return base;
+  }
+
+  for (const [key, value] of Object.entries(overrides)) {
+    for (const inheritedKey of Object.keys(base)) {
+      if (inheritedKey.toLowerCase() === key.toLowerCase()) {
+        Reflect.deleteProperty(base, inheritedKey);
+      }
+    }
+    if (value !== undefined) base[key] = value;
+  }
+  return base;
+}
+
+export function getShellEnv(overrides?: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv {
   const binDir = getBinDir();
   const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === "path") ?? "PATH";
-  const currentPath = process.env[pathKey] ?? "";
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (
+      value !== undefined &&
+      !SENSITIVE_ENV_PATTERN.test(key) &&
+      !key.toUpperCase().startsWith("SYPI_")
+    ) {
+      env[key] = value;
+    }
+  }
+
+  const currentPath = env[pathKey] ?? "";
   const pathEntries = currentPath.split(delimiter).filter(Boolean);
   const hasBinDir = pathEntries.includes(binDir);
   const updatedPath = hasBinDir
     ? currentPath
     : [binDir, currentPath].filter(Boolean).join(delimiter);
+  env[pathKey] = updatedPath;
 
-  return {
-    ...process.env,
-    [pathKey]: updatedPath,
-  };
+  return mergeShellEnv(env, overrides);
 }
 
 /**
@@ -202,6 +237,16 @@ export function sanitizeBinaryOutput(str: string): string {
  */
 const trackedDetachedChildPids = new Set<number>();
 
+export const PROCESS_TREE_TERMINATION_GRACE_MS = 250;
+
+export interface ProcessTreeTerminationOptions {
+  graceMs?: number;
+  platform?: NodeJS.Platform;
+  isAlive?: (pid: number) => boolean;
+  sendSignal?: (pid: number, signal: NodeJS.Signals) => void;
+  sleep?: (ms: number) => Promise<void>;
+}
+
 export function trackDetachedChildPid(pid: number): void {
   trackedDetachedChildPids.add(pid);
 }
@@ -215,6 +260,114 @@ export function killTrackedDetachedChildren(): void {
     killProcessTree(pid);
   }
   trackedDetachedChildPids.clear();
+}
+
+function isProcessTreeAlive(pid: number, platform: NodeJS.Platform): boolean {
+  if (pid <= 0) return false;
+  if (platform === "win32") {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  try {
+    process.kill(-pid, 0);
+    if (platform === "linux" && linuxGroupHasLiveMembers(pid) === false) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function linuxGroupHasLiveMembers(processGroupId: number): boolean | undefined {
+  let entries: string[];
+  try {
+    entries = readdirSync("/proc");
+  } catch {
+    return undefined;
+  }
+
+  let matched = false;
+  for (const entry of entries) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const stat = readFileSync(`/proc/${entry}/stat`, "utf8");
+      const close = stat.lastIndexOf(")");
+      if (close < 0) continue;
+      const fields = stat
+        .slice(close + 2)
+        .trim()
+        .split(/\s+/);
+      if (fields[2] !== String(processGroupId)) continue;
+      matched = true;
+      if (fields[0] !== "Z" && fields[0] !== "X") return true;
+    } catch {
+      // A process can disappear between the directory read and stat read.
+    }
+  }
+  return matched ? false : undefined;
+}
+
+async function waitForProcessTreeExit(
+  pid: number,
+  graceMs: number,
+  isAlive: (pid: number) => boolean,
+  sleep: (ms: number) => Promise<void>,
+): Promise<boolean> {
+  const deadline = Date.now() + graceMs;
+  while (isAlive(pid)) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return false;
+    await sleep(Math.min(15, remaining));
+  }
+  return true;
+}
+
+/** Terminate a detached process tree and wait until no tree member remains. */
+export async function terminateProcessTree(
+  pid: number,
+  options: ProcessTreeTerminationOptions = {},
+): Promise<void> {
+  const platform = options.platform ?? process.platform;
+  const graceMs = options.graceMs ?? PROCESS_TREE_TERMINATION_GRACE_MS;
+  const isAlive =
+    options.isAlive ?? ((candidatePid: number) => isProcessTreeAlive(candidatePid, platform));
+  const sendSignal =
+    options.sendSignal ??
+    ((candidatePid: number, signal: NodeJS.Signals) =>
+      signalProcessTree(candidatePid, signal, platform));
+  const sleep =
+    options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+  if (!isAlive(pid)) return;
+  sendSignal(pid, "SIGTERM");
+  if (await waitForProcessTreeExit(pid, graceMs, isAlive, sleep)) return;
+
+  sendSignal(pid, "SIGKILL");
+  if (!(await waitForProcessTreeExit(pid, graceMs, isAlive, sleep))) {
+    throw new Error("process tree did not quiesce after SIGKILL");
+  }
+}
+
+function signalProcessTree(pid: number, signal: NodeJS.Signals, platform: NodeJS.Platform): void {
+  if (pid <= 0) return;
+  if (platform === "win32") {
+    killProcessTree(pid);
+    return;
+  }
+
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // The process tree already exited.
+    }
+  }
 }
 
 /**
