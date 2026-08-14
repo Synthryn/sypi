@@ -60,6 +60,31 @@ describe("ScrollFrame", () => {
     tui.stop();
   });
 
+  it("keeps the scrollbar grab aligned when its thumb shrinks across resize", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const frame = new ScrollFrame({
+      columns: 20,
+      rows: 8,
+      id: "history",
+      lines: Array.from({ length: 12 }, (_, index) => `row ${index}`),
+    });
+    tui.addChild(frame);
+    tui.setFocus(frame);
+    tui.start();
+    await tui.waitForRenderForTest();
+
+    terminal.sendInput("\x1b[<0;20;5M");
+    expect(frame.scrollOffset).toBe(0);
+    terminal.resize(20, 4);
+    await tui.waitForRenderForTest();
+    terminal.sendInput("\x1b[<32;20;4M");
+
+    expect(frame.scrollOffset).toBe(frame.maxScrollOffset);
+    terminal.sendInput("\x1b[<0;20;4m");
+    tui.stop();
+  });
+
   it("owns standard keyboard navigation and clamps every boundary", () => {
     const frame = new ScrollFrame({
       columns: 20,

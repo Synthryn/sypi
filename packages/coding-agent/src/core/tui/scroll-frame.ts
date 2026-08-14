@@ -446,6 +446,10 @@ export class ScrollFrame implements Component {
     const geometry = scrollbarGeometry(layout.contentRows, layout.viewportRows);
     const thumbStart = thumbStartForTopOffset(this.offsetValue, geometry);
     const moveScrollbar = (row: number): void => {
+      this.scrollbarGrabOffset = Math.min(
+        this.scrollbarGrabOffset,
+        Math.max(0, geometry.thumbSize - 1),
+      );
       this.setScrollOffset(topOffsetForThumbStart(row - this.scrollbarGrabOffset, geometry));
     };
     context.publish({
