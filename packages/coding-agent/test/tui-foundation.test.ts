@@ -271,6 +271,38 @@ describe("tuiComponent", () => {
     expect(input).toHaveBeenCalledWith("x");
     expect(dispose).toHaveBeenCalledOnce();
   });
+
+  it("republishes pointer regions into each contextual frame", () => {
+    const contextFor = (regions: RenderedRegion[], row = 0, column = 0): RenderContext => ({
+      publish: (region): void => {
+        regions.push({ ...region, row: row + region.row, column: column + region.column });
+      },
+      offset: (rows, columns = 0): RenderContext => contextFor(regions, row + rows, column + columns),
+    });
+    const render = vi.fn<(width: number, context?: RenderContext) => string[]>(
+      (_width, context): string[] => {
+        context?.publish({
+          id: "cached-action",
+          column: 0,
+          row: 0,
+          width: 4,
+          height: 1,
+          handlePointer: (): void => {},
+        });
+        return ["okay"];
+      },
+    );
+    const component = tuiComponent({ render });
+    const first: RenderedRegion[] = [];
+    const second: RenderedRegion[] = [];
+
+    component.render(8, contextFor(first));
+    component.render(8, contextFor(second));
+
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(first).toEqual([expect.objectContaining({ id: "cached-action" })]);
+    expect(second).toEqual([expect.objectContaining({ id: "cached-action" })]);
+  });
 });
 
 describe("mountOverlay", () => {
