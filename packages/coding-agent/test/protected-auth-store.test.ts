@@ -10,8 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AuthStorageCorruptionError } from "../src/core/auth-storage.ts";
 import {
-  AuthStorageCorruptionError,
   createProtectedAuthStore,
   PROTECTED_AUTH_DATABASE,
   ProtectedAuthStore,

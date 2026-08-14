@@ -68,15 +68,19 @@ describe("sypi-digest", () => {
     await harness.emit("session_start", { type: "session_start" });
     writeFileSync(fakeMode ?? "", "second", "utf8");
     const before = readFileSync(digestStatePath(harness.cwd), "utf8");
-    const notify = harness.ctx.ui.notify;
-    harness.ctx.ui.notify = () => {
-      throw new Error("render failed");
+    const failingContext = {
+      ...harness.ctx,
+      ui: {
+        ...harness.ctx.ui,
+        notify: () => {
+          throw new Error("render failed");
+        },
+      },
     };
 
-    await expect(runDigest(harness.pi, harness.ctx)).rejects.toThrow("render failed");
+    await expect(runDigest(harness.pi, failingContext)).rejects.toThrow("render failed");
 
     expect(readFileSync(digestStatePath(harness.cwd), "utf8")).toBe(before);
-    harness.ctx.ui.notify = notify;
   });
 
   it("formats only valid commits and exact overflow", () => {
