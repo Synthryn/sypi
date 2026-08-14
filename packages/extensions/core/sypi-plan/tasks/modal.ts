@@ -148,6 +148,7 @@ export function createTaskModal(
           row: actionRow,
           width: Math.min(labelWidth, inner - column),
           height: 1,
+          clickOnly: true,
           handlePointer: (intent): void => {
             if (intent.kind === "activate") finish({ kind: action.kind });
           },

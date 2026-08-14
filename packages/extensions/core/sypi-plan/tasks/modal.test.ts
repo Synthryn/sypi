@@ -1,5 +1,6 @@
-import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
+import { TUI, type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
+import { RecordingTerminal } from "../../../../tui/test/recording-terminal.ts";
 import type { TaskDoc } from "./frontmatter.ts";
 import { createTaskModal } from "./modal.ts";
 
@@ -72,6 +73,48 @@ describe("task detail modal body", () => {
       expect(results).toEqual([{ kind: "edit" }]);
     } finally {
       process.stdout.rows = originalRows;
+    }
+  });
+
+  it("defers action clicks until release while keeping the body wheel-only", async () => {
+    const results: Array<{ readonly kind: "edit" | "move" | "assign" } | undefined> = [];
+    const modal = createTaskModal(
+      task(Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join("\n")),
+      [],
+      (result) => results.push(result),
+      (_color, text) => text,
+    );
+    const regions: RenderedRegion[] = [];
+    modal.renderViewport?.(40, 20, contextInto(regions));
+
+    const body = regions.find((region) => region.id === "task-modal-body");
+    const actionRegions = regions.filter((region) => region.id.startsWith("task-modal-"));
+    const edit = regions.find((region) => region.id === "task-modal-edit");
+    expect(body?.wheelOnly).toBe(true);
+    expect(actionRegions).toHaveLength(4);
+    expect(actionRegions.filter((region) => region.id !== "task-modal-body")).toHaveLength(3);
+    expect(
+      actionRegions
+        .filter((region) => region.id !== "task-modal-body")
+        .every((region) => region.clickOnly),
+    ).toBe(true);
+    expect(edit).toBeDefined();
+
+    const terminal = new RecordingTerminal(40, 20);
+    const tui = new TUI(terminal);
+    tui.addChild(modal);
+    tui.setFocus(modal);
+    tui.start();
+    try {
+      await tui.waitForRenderForTest();
+      const column = (edit?.column ?? 0) + 1;
+      const row = (edit?.row ?? 0) + 1;
+      terminal.sendInput(`\x1b[<0;${column};${row}M`);
+      expect(results).toEqual([]);
+      terminal.sendInput(`\x1b[<0;${column};${row}m`);
+      expect(results).toEqual([{ kind: "edit" }]);
+    } finally {
+      tui.stop();
     }
   });
 
