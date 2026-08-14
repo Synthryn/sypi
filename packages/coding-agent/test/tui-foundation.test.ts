@@ -695,18 +695,20 @@ describe("mountFramedOverlay", () => {
           ): Promise<T> =>
             new Promise<T>((resolve) => {
               let handle: OverlayHandle | undefined;
-              void factory(
-                runtime,
-                {
-                  fg: (_color: string, text: string): string => text,
-                  bg: (_color: string, text: string): string => text,
-                  bold: (text: string): string => text,
-                } as Theme,
-                {} as KeybindingsManager,
-                (value): void => {
-                  handle?.hide();
-                  resolve(value);
-                },
+              void Promise.resolve(
+                factory(
+                  runtime,
+                  {
+                    fg: (_color: string, text: string): string => text,
+                    bg: (_color: string, text: string): string => text,
+                    bold: (text: string): string => text,
+                  } as Theme,
+                  {} as KeybindingsManager,
+                  (value): void => {
+                    handle?.hide();
+                    resolve(value);
+                  },
+                ),
               ).then((component) => {
                 mounted = component;
                 const overlayOptions =
