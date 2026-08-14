@@ -173,6 +173,61 @@ describe("session selector path/delete interactions", () => {
     expect(selectedPaths).toEqual([sessions[1]?.path]);
   });
 
+  it("publishes clickable scope, name, and sort header controls", async () => {
+    const sessions = [makeSession({ id: "first", modified: new Date(2) })];
+    const selector = new SessionSelectorComponent(
+      async () => sessions,
+      async () => sessions,
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      { keybindings },
+    );
+    await flushPromises();
+
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    selector.render(120, context);
+
+    regions
+      .find((region) => region.id === "session-header-scope")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    expect(stripAnsi(selector.render(120).join("\n"))).toContain("resume session (all)");
+
+    const allRegions: RenderedRegion[] = [];
+    const allContext: RenderContext = {
+      publish: (region) => allRegions.push(region),
+      offset: () => allContext,
+    };
+    selector.render(120, allContext);
+    allRegions
+      .find((region) => region.id === "session-header-name")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    allRegions
+      .find((region) => region.id === "session-header-sort")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+
+    const output = stripAnsi(selector.render(120).join("\n"));
+    expect(output).toContain("name: named");
+    expect(output).toContain("sort: recent");
+  });
+
   it("preserves regex query semantics through the shared searchable picker", async () => {
     const alpha = makeSession({ id: "alpha", name: "Alpha session" });
     const beta = makeSession({ id: "beta", name: "Beta session" });

@@ -40,6 +40,12 @@ import {
 
 type SessionScope = "current" | "all";
 
+interface SessionHeaderActions {
+  readonly onToggleScope: () => void;
+  readonly onToggleSort: () => void;
+  readonly onToggleNameFilter: () => void;
+}
+
 function shortenPath(path: string): string {
   const home = os.homedir();
   if (!path) return path;
@@ -71,6 +77,7 @@ function canonicalizePath(path: string | undefined): string | undefined {
 }
 
 class SessionSelectorHeader implements Component {
+  private readonly actions: SessionHeaderActions;
   private scope: SessionScope;
   private sortMode: SortMode;
   private nameFilter: NameFilter;
@@ -88,7 +95,9 @@ class SessionSelectorHeader implements Component {
     sortMode: SortMode,
     nameFilter: NameFilter,
     requestRender: () => void,
+    actions: SessionHeaderActions,
   ) {
+    this.actions = actions;
     this.scope = scope;
     this.sortMode = sortMode;
     this.nameFilter = nameFilter;
@@ -152,7 +161,7 @@ class SessionSelectorHeader implements Component {
 
   invalidate(): void {}
 
-  render(width: number): string[] {
+  render(width: number, context?: RenderContext): string[] {
     const title =
       this.scope === "current" ? "resume session (current folder)" : "resume session (all)";
     const leftText = theme.bold(title);
@@ -180,6 +189,30 @@ class SessionSelectorHeader implements Component {
     const availableLeft = Math.max(0, width - visibleWidth(rightText) - 1);
     const left = truncateToWidth(leftText, availableLeft, "");
     const spacing = Math.max(0, width - visibleWidth(left) - visibleWidth(rightText));
+    const rightColumn = visibleWidth(left) + spacing;
+    const rightWidth = visibleWidth(rightText);
+    const publishAction = (id: string, column: number, label: string, action: () => void): void => {
+      const start = Math.max(0, column);
+      const end = Math.min(width, rightColumn + rightWidth, column + visibleWidth(label));
+      if (end <= start) return;
+      context?.publish({
+        id,
+        column: start,
+        row: 0,
+        width: end - start,
+        height: 1,
+        clickOnly: true,
+        handlePointer: (intent): void => {
+          if (intent.kind === "activate" && this.confirmingDeletePath === null) action();
+        },
+      });
+    };
+    const scopeColumn = rightColumn;
+    const nameColumn = scopeColumn + visibleWidth(scopeText) + 2;
+    const sortColumn = nameColumn + visibleWidth(nameText) + 2;
+    publishAction("session-header-scope", scopeColumn, scopeText, this.actions.onToggleScope);
+    publishAction("session-header-name", nameColumn, nameText, this.actions.onToggleNameFilter);
+    publishAction("session-header-sort", sortColumn, sortText, this.actions.onToggleSort);
 
     // Build hint lines - changes based on state (all branches truncate to width)
     let hintLine1: string;
@@ -910,6 +943,11 @@ export class SessionSelectorComponent extends Container implements Focusable {
       this.sortMode,
       this.nameFilter,
       this.requestRender,
+      {
+        onToggleScope: () => this.toggleScope(),
+        onToggleSort: () => this.toggleSortMode(),
+        onToggleNameFilter: () => this.toggleNameFilter(),
+      },
     );
     const renameSession = options?.renameSession;
     this.renameSession = renameSession;
