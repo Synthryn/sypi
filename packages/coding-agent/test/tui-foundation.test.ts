@@ -58,6 +58,16 @@ const theme: BoundTheme = {
   bold: (text) => `*${text}*`,
 };
 
+function contextForRegions(regions: RenderedRegion[], row = 0, column = 0): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push({ ...region, row: row + region.row, column: column + region.column });
+    },
+    offset: (rows, columns = 0): RenderContext =>
+      contextForRegions(regions, row + rows, column + columns),
+  };
+}
+
 const identityTheme: BoundTheme = {
   fg: (_color, text) => text,
   bg: (_color, text) => text,
@@ -273,12 +283,6 @@ describe("tuiComponent", () => {
   });
 
   it("republishes pointer regions into each contextual frame", () => {
-    const contextFor = (regions: RenderedRegion[], row = 0, column = 0): RenderContext => ({
-      publish: (region): void => {
-        regions.push({ ...region, row: row + region.row, column: column + region.column });
-      },
-      offset: (rows, columns = 0): RenderContext => contextFor(regions, row + rows, column + columns),
-    });
     const render = vi.fn<(width: number, context?: RenderContext) => string[]>(
       (_width, context): string[] => {
         context?.publish({
@@ -296,8 +300,8 @@ describe("tuiComponent", () => {
     const first: RenderedRegion[] = [];
     const second: RenderedRegion[] = [];
 
-    component.render(8, contextFor(first));
-    component.render(8, contextFor(second));
+    component.render(8, contextForRegions(first));
+    component.render(8, contextForRegions(second));
 
     expect(render).toHaveBeenCalledTimes(2);
     expect(first).toEqual([expect.objectContaining({ id: "cached-action" })]);
