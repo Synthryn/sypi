@@ -603,6 +603,7 @@ class ResourceList implements Component, Focusable {
           row: lines.length - 1,
           width: Math.max(1, width),
           height: 1,
+          activateOnRelease: true,
           handlePointer: (intent) => this.handleResourcePointer(index, intent),
         });
       }

@@ -119,6 +119,8 @@ describe("config selector", () => {
     expect(list.pointerPolicy).toBe("full");
     expect(alphaRegion).toBeDefined();
     expect(betaRegion).toBeDefined();
+    expect(alphaRegion?.activateOnRelease).toBe(true);
+    expect(betaRegion?.activateOnRelease).toBe(true);
 
     alphaRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
     expect(stripAnsi(selector.render(80).join("\n"))).toContain(">     [x] alpha.json");
