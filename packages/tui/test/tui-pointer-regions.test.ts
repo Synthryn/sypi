@@ -448,6 +448,24 @@ void describe("TUI rendered pointer regions", () => {
     tui.stop();
   });
 
+  void it("keeps passive chrome inert while copy mode owns the pointer", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const action = new PassiveClickAction();
+    tui.addChild(action);
+    tui.start();
+    await settleFrame();
+
+    tui.setTextSelectionMode(true);
+    await settleFrame();
+    terminal.sendInput("\x1b[<32;1;1M");
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+
+    assert.deepStrictEqual(action.intents, []);
+    tui.stop();
+  });
+
   void it("drops a passive click when release lands outside the captured region", async () => {
     const terminal = new RecordingTerminal();
     const tui = new TUI(terminal);

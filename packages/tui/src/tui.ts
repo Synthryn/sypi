@@ -1912,6 +1912,15 @@ export class TUI extends Container {
     }
     const intent = this.toPointerIntent(event, region);
     if (intent === undefined) return "filtered";
+    if (
+      intent.copyMode === true &&
+      (intent.kind === "activate" || intent.kind === "hover") &&
+      region.supportsDrag !== true &&
+      region.textSelectionSurface !== true
+    ) {
+      if (intent.kind === "hover") this.pointerHoverTarget = undefined;
+      return "filtered";
+    }
     if (intent.kind === "scroll") {
       // Scrolling can replace the item under a stationary pointer. Do not
       // suppress its next motion just because the rectangle stayed stable.
