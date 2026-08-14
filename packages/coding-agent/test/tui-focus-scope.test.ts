@@ -186,6 +186,32 @@ describe("FocusScope", () => {
     expect(scope.activeIndex).toBe(1);
   });
 
+  it("keeps a rendered inactive child's stronger pointer route available for focus transfer", () => {
+    const regions: RenderedRegion[] = [];
+    const first = component("keyboard", { pointerPolicy: "none" });
+    const second = component("pointer", {
+      pointerPolicy: "full",
+      render: (_width, context): string[] => {
+        context?.publish({
+          id: "pointer-child",
+          column: 0,
+          row: 0,
+          width: 1,
+          height: 1,
+          handlePointer: () => {},
+        });
+        return ["pointer"];
+      },
+    });
+    const scope = new FocusScope([first, second], { childOwnership: "borrowed" });
+    scope.focused = true;
+    scope.render(8, renderContext(regions));
+
+    expect(scope.pointerPolicy).toBe("full");
+    regions[0]?.handlePointer({ kind: "hover", column: 0, row: 1 });
+    expect(scope.activeIndex).toBe(1);
+  });
+
   it("keeps render hooks and nested pointer regions on structural context offsets", () => {
     const regions: RenderedRegion[] = [];
     const scope = new FocusScope([renderingChild("one", 2), renderingChild("two", 1)], {

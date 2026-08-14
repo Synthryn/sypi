@@ -100,6 +100,7 @@ function windowedContext(
   start: number,
   end: number,
   relativeRow = 0,
+  onDragEdge?: (direction: -1 | 1) => void,
 ): RenderContext {
   return {
     publish: (region): void => {
@@ -109,18 +110,25 @@ function windowedContext(
       const clippedEnd = Math.min(end, regionEnd);
       if (clippedEnd <= clippedStart) return;
       const clippedRows = clippedStart - regionStart;
+      const visibleRegionRow = clippedStart - start;
       context.publish({
         ...region,
         row: clippedStart - start,
         height: clippedEnd - clippedStart,
-        handlePointer:
-          clippedRows === 0
-            ? (intent): void => region.handlePointer(intent)
-            : (intent): void => region.handlePointer(shiftPointerIntent(intent, clippedRows)),
+        handlePointer: (intent): void => {
+          if (intent.kind === "drag" && intent.phase === "move") {
+            const viewportRow = visibleRegionRow + intent.row;
+            if (viewportRow < 0) onDragEdge?.(-1);
+            else if (viewportRow >= end - start) onDragEdge?.(1);
+          }
+          region.handlePointer(
+            clippedRows === 0 ? intent : shiftPointerIntent(intent, clippedRows),
+          );
+        },
       });
     },
     offset: (rows, columns = 0): RenderContext =>
-      windowedContext(context.offset(0, columns), start, end, relativeRow + rows),
+      windowedContext(context.offset(0, columns), start, end, relativeRow + rows, onDragEdge),
     setBounds: (bounds, anchor): void =>
       context.offset(relativeRow - start).setBounds?.(bounds, anchor),
   };
@@ -355,7 +363,11 @@ export class ScrollFrame implements Component {
     if (child === undefined) return virtualizedLinesFromArray([]);
     const end = this.offsetValue + layout.viewportRows;
     const childContext =
-      context === undefined ? undefined : windowedContext(context, this.offsetValue, end);
+      context === undefined
+        ? undefined
+        : windowedContext(context, this.offsetValue, end, 0, (direction) =>
+            this.scrollBy(direction),
+          );
     const rendered =
       child.renderViewport === undefined
         ? context === undefined && layout.materialized !== undefined

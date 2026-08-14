@@ -115,6 +115,30 @@ describe("package list-surface input runtime", () => {
     mount.dispose();
   });
 
+  it("does not reflow an expanded list between a captured press and release", () => {
+    const activated: number[] = [];
+    const target = new ListSurface({
+      id: "picker",
+      pointer: "full",
+      fg: (role, text) => `<${role}>${text}</${role}>`,
+      emptyState: "empty",
+      density: "dense",
+      showLegend: false,
+      onActivate: (index) => activated.push(index),
+    });
+    target.setItems([
+      { header: "first", detail: () => ["detail a", "detail b", "detail c"] },
+      { header: "second" },
+    ]);
+    const mount = mountSurface(target);
+    mount.component.render(40);
+
+    expect(mount.handle("\x1b[<0;1;5M")).toBe(true);
+    expect(mount.handle("\x1b[<0;1;5m")).toBe(true);
+    expect(activated).toEqual([1]);
+    mount.dispose();
+  });
+
   it("handles press and release reports delivered in one terminal chunk", () => {
     const activated: number[] = [];
     const target = new ListSurface({

@@ -281,6 +281,11 @@ interface PointerClickCapture {
   readonly region: PublishedPointerRegion;
 }
 
+interface PointerOutsideClickCapture {
+  readonly owner: Component | null;
+  readonly overlay: OverlayStackEntry;
+}
+
 interface PointerCoverage {
   readonly owner: Component;
   readonly column: number;
@@ -791,8 +796,16 @@ export class TUI extends Container {
   private pointerDragCapture: PointerDragCapture | undefined;
   private pointerDragCaptureSuspended = false;
   private pointerClickCapture: PointerClickCapture | undefined;
+  private pointerOutsideClickCapture: PointerOutsideClickCapture | undefined;
+  private pointerDragRepeatEvent:
+    | Extract<TuiPointerInputEvent, { readonly action: "move" }>
+    | undefined;
+  private pointerDragRepeatTimer: ReturnType<typeof setTimeout> | undefined;
   private pointerHoverTarget:
-    | (Pick<PublishedPointerRegion, "owner" | "id" | "column" | "row" | "width" | "height"> & {
+    | (Pick<
+        PublishedPointerRegion,
+        "owner" | "id" | "captureKey" | "column" | "row" | "width" | "height"
+      > & {
         readonly pointerColumn: number;
         readonly pointerRow: number;
       })
@@ -816,6 +829,7 @@ export class TUI extends Container {
   private lastRenderAt = 0;
   private static readonly MIN_RENDER_INTERVAL_MS = 16;
   private static readonly MAX_RENDER_INTERVAL_MS = 250;
+  private static readonly POINTER_DRAG_REPEAT_INTERVAL_MS = 50;
   private renderIntervalMs = TUI.MIN_RENDER_INTERVAL_MS;
   private slowRenderStreak = 0;
   private cursorRow = 0; // Logical cursor row (end of rendered content)
@@ -908,6 +922,12 @@ export class TUI extends Container {
       this.clearPointerDragCapture();
     }
     if (this.pointerClickCapture !== undefined && owned(this.pointerClickCapture.region.owner)) {
+      this.clearPointerClickCapture();
+    }
+    if (
+      this.pointerOutsideClickCapture !== undefined &&
+      owned(this.pointerOutsideClickCapture.overlay.component)
+    ) {
       this.clearPointerClickCapture();
     }
   }
@@ -1161,7 +1181,11 @@ export class TUI extends Container {
     if (this.pointerDragCapture?.owner !== nextFocus) {
       this.clearPointerDragCapture();
     }
-    if (this.pointerClickCapture?.owner !== nextFocus) {
+    if (
+      (this.pointerClickCapture !== undefined && this.pointerClickCapture.owner !== nextFocus) ||
+      (this.pointerOutsideClickCapture !== undefined &&
+        this.pointerOutsideClickCapture.owner !== nextFocus)
+    ) {
       this.clearPointerClickCapture();
     }
 
@@ -1502,10 +1526,51 @@ export class TUI extends Container {
   private clearPointerDragCapture(): void {
     this.pointerDragCapture = undefined;
     this.pointerDragCaptureSuspended = false;
+    this.clearPointerDragRepeat();
   }
 
   private clearPointerClickCapture(): void {
     this.pointerClickCapture = undefined;
+    this.pointerOutsideClickCapture = undefined;
+  }
+
+  private clearPointerDragRepeat(): void {
+    if (this.pointerDragRepeatTimer !== undefined) {
+      clearTimeout(this.pointerDragRepeatTimer);
+      this.pointerDragRepeatTimer = undefined;
+    }
+    this.pointerDragRepeatEvent = undefined;
+  }
+
+  private armPointerDragRepeat(
+    event: Extract<TuiPointerInputEvent, { readonly action: "move" }>,
+    region: PublishedPointerRegion,
+  ): void {
+    if (event.row >= region.row && event.row < region.row + region.height) {
+      this.clearPointerDragRepeat();
+      return;
+    }
+    this.pointerDragRepeatEvent = event;
+    if (this.pointerDragRepeatTimer !== undefined) return;
+    this.pointerDragRepeatTimer = setTimeout(() => {
+      this.pointerDragRepeatTimer = undefined;
+      const repeatEvent = this.pointerDragRepeatEvent;
+      if (
+        this.lifecycle !== "running" ||
+        repeatEvent === undefined ||
+        this.pointerDragCapture === undefined ||
+        this.pointerDragCaptureSuspended
+      ) {
+        this.clearPointerDragRepeat();
+        return;
+      }
+      if (this.routePointer(repeatEvent) !== "delivered") {
+        this.clearPointerDragRepeat();
+        return;
+      }
+      this.syncPointerTracking();
+      this.requestRender();
+    }, TUI.POINTER_DRAG_REPEAT_INTERVAL_MS);
   }
 
   private getPointerPolicy(owner: Component | null): EffectivePointerPolicy {
@@ -1752,6 +1817,9 @@ export class TUI extends Container {
         this.syncPointerTracking();
         throw error;
       }
+      if (event.action === "move" && this.pointerDragCapture !== undefined) {
+        this.armPointerDragRepeat(event, this.pointerDragCapture.region);
+      }
       return "delivered";
     }
     // A null focus owner has no input layer to fall back to, so the raw
@@ -1778,6 +1846,24 @@ export class TUI extends Container {
       this.clearPointerDragCapture();
       this.syncPointerTracking();
       return "filtered";
+    }
+
+    const outsideClickCapture = this.pointerOutsideClickCapture;
+    if (outsideClickCapture !== undefined && event.action === "release" && event.button === 0) {
+      this.clearPointerClickCapture();
+      if (capturingOverlay !== outsideClickCapture.overlay) return "delivered";
+      if (this.isInsideCapturingOverlay(outsideClickCapture.overlay, event.column, event.row))
+        return "delivered";
+      this.resolveCancel(
+        {
+          kind: "pointer",
+          data: event.data,
+          column: event.column,
+          row: event.row,
+        },
+        () => this.dispatchKeyToComponent(outsideClickCapture.overlay.component, "\x1b"),
+      );
+      return "delivered";
     }
 
     const clickCapture = this.pointerClickCapture;
@@ -1851,7 +1937,22 @@ export class TUI extends Container {
       if (
         capturingOverlay !== undefined &&
         event.action === "press" &&
-        (event.button === 0 || event.button === 2) &&
+        event.button === 0 &&
+        this.isInsideCapturingOverlay(capturingOverlay, event.column, event.row)
+      ) {
+        this.pointerHoverTarget = undefined;
+        return "delivered";
+      }
+      if (capturingOverlay !== undefined && event.action === "press" && event.button === 0) {
+        this.clearPointerClickCapture();
+        this.pointerOutsideClickCapture = { owner, overlay: capturingOverlay };
+        this.pointerHoverTarget = undefined;
+        return "delivered";
+      }
+      if (
+        capturingOverlay !== undefined &&
+        event.action === "press" &&
+        event.button === 2 &&
         this.isInsideCapturingOverlay(capturingOverlay, event.column, event.row)
       ) {
         this.pointerHoverTarget = undefined;
@@ -1860,7 +1961,7 @@ export class TUI extends Container {
       if (
         capturingOverlay !== undefined &&
         event.action === "press" &&
-        (event.button === 0 || event.button === 2) &&
+        event.button === 2 &&
         this.resolveCancel(
           {
             kind: "pointer",
@@ -1890,6 +1991,7 @@ export class TUI extends Container {
       if (
         previous?.owner === region.owner &&
         previous.id === region.id &&
+        previous.captureKey === region.captureKey &&
         previous.column === region.column &&
         previous.row === region.row &&
         previous.width === region.width &&
@@ -1902,6 +2004,7 @@ export class TUI extends Container {
       this.pointerHoverTarget = {
         owner: region.owner,
         id: region.id,
+        captureKey: region.captureKey,
         column: region.column,
         row: region.row,
         width: region.width,
@@ -1953,6 +2056,7 @@ export class TUI extends Container {
       region.activateOnRelease === true &&
       region.supportsDrag !== true
     ) {
+      this.clearPointerClickCapture();
       this.pointerClickCapture = { owner, region };
       this.pointerHoverTarget = undefined;
       return "delivered";
@@ -1966,6 +2070,7 @@ export class TUI extends Container {
       event.button === 0 &&
       region.supportsDrag === true
     ) {
+      this.clearPointerDragCapture();
       this.pointerDragCapture = { owner, region };
       this.pointerDragCaptureSuspended = false;
       this.syncPointerTracking();
@@ -2665,10 +2770,14 @@ export class TUI extends Container {
       typeof opt.margin === "number"
         ? { top: opt.margin, right: opt.margin, bottom: opt.margin, left: opt.margin }
         : (opt.margin ?? {});
-    const marginTop = Math.max(0, margin.top ?? 0);
-    const marginRight = Math.max(0, margin.right ?? 0);
-    const marginBottom = Math.max(0, margin.bottom ?? 0);
-    const marginLeft = Math.max(0, margin.left ?? 0);
+    const marginTop = Number.isFinite(margin.top) ? Math.max(0, Math.floor(margin.top ?? 0)) : 0;
+    const marginRight = Number.isFinite(margin.right)
+      ? Math.max(0, Math.floor(margin.right ?? 0))
+      : 0;
+    const marginBottom = Number.isFinite(margin.bottom)
+      ? Math.max(0, Math.floor(margin.bottom ?? 0))
+      : 0;
+    const marginLeft = Number.isFinite(margin.left) ? Math.max(0, Math.floor(margin.left ?? 0)) : 0;
 
     // Available space after margins
     const availWidth = Math.max(1, termWidth - marginLeft - marginRight);
@@ -2681,7 +2790,9 @@ export class TUI extends Container {
       width = Math.max(width, opt.minWidth);
     }
     // Clamp to available space
-    width = Math.max(1, Math.min(width, availWidth));
+    width = Number.isFinite(width)
+      ? Math.max(1, Math.floor(Math.min(width, availWidth)))
+      : availWidth;
 
     const anchorGap = Number.isFinite(opt.anchorGap)
       ? Math.max(0, Math.floor(opt.anchorGap ?? 0))
@@ -2696,7 +2807,9 @@ export class TUI extends Container {
     }
     // Clamp to available space
     if (maxHeight !== undefined) {
-      maxHeight = Math.max(hasComponentAnchor ? 0 : 1, Math.min(maxHeight, availHeight));
+      maxHeight = Number.isFinite(maxHeight)
+        ? Math.max(hasComponentAnchor ? 0 : 1, Math.floor(Math.min(maxHeight, availHeight)))
+        : availHeight;
     }
 
     // Effective overlay height (may be clamped by maxHeight)
@@ -2757,9 +2870,20 @@ export class TUI extends Container {
     if (!hasComponentAnchor && opt.offsetY !== undefined) row += opt.offsetY;
     if (opt.offsetX !== undefined) col += opt.offsetX;
 
+    row = Number.isFinite(row) ? Math.floor(row) : marginTop;
+    col = Number.isFinite(col) ? Math.floor(col) : marginLeft;
+
     // Clamp to terminal bounds (respecting margins)
     row = Math.max(marginTop, Math.min(row, termHeight - marginBottom - effectiveHeight));
     col = Math.max(marginLeft, Math.min(col, termWidth - marginRight - width));
+
+    // Oversized margins can no longer be honored after a terminal shrinks.
+    // Keep the painted and pointer geometry reachable inside the real frame.
+    row = Math.max(
+      0,
+      Math.min(row, Math.max(0, termHeight - Math.min(effectiveHeight, termHeight))),
+    );
+    col = Math.max(0, Math.min(col, Math.max(0, termWidth - width)));
 
     return { width, row, col, maxHeight };
   }

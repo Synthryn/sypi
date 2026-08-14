@@ -12,6 +12,12 @@ import type { ComponentOwnership } from "./interaction.ts";
 const KEY_TAB = "\t";
 const KEY_BACKTAB = "\u001b[Z";
 
+function pointerPolicyRank(policy: PointerPolicy | undefined): number {
+  if (policy === "full") return 2;
+  if (policy === "click-only") return 1;
+  return policy === "none" ? 0 : -1;
+}
+
 export interface FocusScopeRenderState {
   readonly index: number;
   readonly active: boolean;
@@ -40,6 +46,7 @@ export class FocusScope implements Component {
   private active = -1;
   private hasFocus = false;
   private disposed = false;
+  private renderedChildIndices: readonly number[] | undefined;
   private readonly scopedInputLayer: TuiInputLayer;
   private readonly inactiveCancelClaim: CancelClaim = {
     rung: "focused-layer",
@@ -58,7 +65,7 @@ export class FocusScope implements Component {
     Object.defineProperties(scopedInputLayer, {
       pointerPolicy: {
         enumerable: true,
-        get: (): PointerPolicy => this.activeInputLayer?.pointerPolicy ?? "none",
+        get: (): PointerPolicy => this.renderedPointerPolicy() ?? "none",
       },
       wantsKeyRelease: {
         enumerable: true,
@@ -97,7 +104,7 @@ export class FocusScope implements Component {
   }
 
   get pointerPolicy(): PointerPolicy | undefined {
-    return this.activeInputLayer?.pointerPolicy ?? this.activeChild?.pointerPolicy;
+    return this.renderedPointerPolicy();
   }
 
   get cancelClaim(): CancelClaim {
@@ -132,7 +139,9 @@ export class FocusScope implements Component {
   render(width: number, context?: RenderContext): string[] {
     const available = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
     const lines: string[] = [];
+    const renderedChildIndices: number[] = [];
     this.children.forEach((child, index) => {
+      renderedChildIndices.push(index);
       const active = index === this.active;
       const state: FocusScopeRenderState = {
         index,
@@ -147,6 +156,7 @@ export class FocusScope implements Component {
         ...(hook?.(child, state, available, childContext) ?? child.render(available, childContext)),
       );
     });
+    this.renderedChildIndices = renderedChildIndices;
     return lines;
   }
 
@@ -154,8 +164,10 @@ export class FocusScope implements Component {
     const available = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
     const budget = Number.isFinite(rows) ? Math.max(0, Math.floor(rows)) : 0;
     const lines: string[] = [];
+    const renderedChildIndices: number[] = [];
     this.children.forEach((child, index) => {
       if (lines.length >= budget) return;
+      renderedChildIndices.push(index);
       const active = index === this.active;
       const state: FocusScopeRenderState = {
         index,
@@ -172,6 +184,7 @@ export class FocusScope implements Component {
         child.render(available, childContext);
       lines.push(...childLines.slice(0, Math.max(0, budget - lines.length)));
     });
+    this.renderedChildIndices = renderedChildIndices;
     return lines;
   }
 
@@ -187,6 +200,7 @@ export class FocusScope implements Component {
     if (this.disposed) return;
     this.disposed = true;
     this.hasFocus = false;
+    this.renderedChildIndices = [];
     this.syncFocusableChildren();
     if (this.options.childOwnership !== "owned") return;
     for (const child of new Set(this.children)) child.dispose?.();
@@ -194,6 +208,17 @@ export class FocusScope implements Component {
 
   private get activeInputLayer(): TuiInputLayer | undefined {
     return this.activeChild?.inputLayer;
+  }
+
+  private renderedPointerPolicy(): PointerPolicy | undefined {
+    const indices = this.renderedChildIndices ?? (this.active < 0 ? [] : [this.active]);
+    let strongest: PointerPolicy | undefined;
+    for (const index of indices) {
+      const child = this.children[index];
+      const policy = child?.inputLayer?.pointerPolicy ?? child?.pointerPolicy;
+      if (pointerPolicyRank(policy) > pointerPolicyRank(strongest)) strongest = policy;
+    }
+    return strongest;
   }
 
   private handleTuiInput(event: TuiInputEvent): void {

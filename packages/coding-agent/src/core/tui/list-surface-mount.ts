@@ -493,10 +493,6 @@ export function mountSurface(
     if (!canCapture) return false;
     capture = hit;
     hovered = hit;
-    if (hit.index !== undefined) {
-      const focus = surface.table.pointer({ ...mouse, motion: true, leftClick: false }, hit);
-      if (focus?.kind === "point") applyIntent(focus);
-    }
     return true;
   };
 
