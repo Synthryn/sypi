@@ -34,8 +34,8 @@ const LOGOUT_BINDING = {
   capability: "commit",
   keys: [["l", 0]],
   keyHint: "l",
-  pointers: [],
-  pointerHint: "",
+  pointers: ["click"],
+  pointerHint: "click",
   action: "logout",
 };
 const CLOSE_BINDING = {
@@ -46,8 +46,8 @@ const CLOSE_BINDING = {
     ["\x1b", 0],
   ],
   keyHint: "q/esc",
-  pointers: [],
-  pointerHint: "",
+  pointers: ["outside"],
+  pointerHint: "click outside",
   action: "close",
 };
 const BACK_BINDING = { ...CLOSE_BINDING, action: "back" };
@@ -89,6 +89,13 @@ export function buildMainRows(auth, readOnly) {
       value: "stepup",
       label: "Step up to read-write",
       description: "Enter to request write scopes",
+    });
+  }
+  if (auth !== undefined) {
+    rows.push({
+      value: "logout",
+      label: "log out",
+      description: `end the session for ${auth.siteName}`,
     });
   }
   return rows;
@@ -156,6 +163,12 @@ export function createAtlassianBoard(deps) {
       if (auth === undefined) void performLogin(false);
       return;
     }
+    if (value === "logout") {
+      deps.logout();
+      switchTo("main");
+      deps.requestRender();
+      return;
+    }
     if (value === "scopes") {
       switchTo("scopes");
       return;
@@ -200,7 +213,13 @@ export function createAtlassianBoard(deps) {
   }
   let list = makeList("main");
   function hintFor(width) {
-    if (view === "main") return legendLine(MAIN_BINDINGS, width);
+    if (view === "main") {
+      const bindings =
+        deps.readState().auth === undefined
+          ? MAIN_BINDINGS.filter((binding) => binding !== LOGOUT_BINDING)
+          : MAIN_BINDINGS;
+      return legendLine(bindings, width);
+    }
     if (BOARD_HINT_SUB.length <= width) return BOARD_HINT_SUB;
     return legendLine([BACK_BINDING], width);
   }
@@ -219,6 +238,7 @@ export function createAtlassianBoard(deps) {
         if (auth !== undefined) {
           deps.logout();
           switchTo("main");
+          deps.requestRender();
         }
         return;
       }

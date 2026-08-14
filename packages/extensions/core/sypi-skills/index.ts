@@ -28,6 +28,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  ActionBar,
+  BoardShell,
   clampLines,
   getAgentDir,
   getSelectListTheme,
@@ -112,8 +114,8 @@ const SKILLS_PICKER_LEGEND = legend({
       capability: "pin",
       keys: [["u", 0]],
       keyHint: "u",
-      pointers: [],
-      pointerHint: "",
+      pointers: ["click"],
+      pointerHint: "click",
       action: "update",
     },
     {
@@ -124,8 +126,8 @@ const SKILLS_PICKER_LEGEND = legend({
         ["\u001b", 0],
       ],
       keyHint: "q/esc",
-      pointers: [],
-      pointerHint: "",
+      pointers: ["outside"],
+      pointerHint: "click outside",
       action: "close",
     },
   ],
@@ -208,25 +210,58 @@ export function createSkillsPicker(
     onSelect: ({ value }): void => done(actionForValue(value)),
     onCancel: (): void => done(undefined),
   });
+  const actions = new ActionBar<"update", string | undefined>({
+    actions: [
+      {
+        id: "update",
+        value: "update",
+        keys: ["u"],
+        keyHint: "u",
+        label: "update selected",
+        enabled: (value): boolean =>
+          value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE,
+      },
+    ],
+    getState: (): string | undefined => {
+      const value = picker.getSelection()?.value;
+      return value === undefined || value === INSTALL_VALUE || value === SEARCH_VALUE
+        ? undefined
+        : value;
+    },
+    onAction: ({ state }): void => {
+      if (state !== undefined) done({ kind: "update", name: state });
+    },
+    onCancel: (): void => done(undefined),
+    regionIdPrefix: "skills-action",
+    legend: false,
+    theme: {
+      action: (text): string => text,
+      focused: (text): string => text,
+      disabled: (text): string => text,
+    },
+  });
+  const shell = new BoardShell({
+    body: picker,
+    footer: (width, context): string[] => actions.render(width, context),
+    ...(framed ? {} : { legend: (width): string[] => SKILLS_PICKER_LEGEND(width) }),
+    childOwnership: "borrowed",
+  });
   const handleKey = (data: string): void => {
     if (data === "q") {
       done(undefined);
       return;
     }
     if (data === "u") {
-      const value = picker.getSelection()?.value;
-      if (value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE) {
-        done({ kind: "update", name: value });
-      }
+      actions.handleInput(data);
       return;
     }
-    picker.handleInput(data);
+    shell.handleInput(data);
   };
   const inputLayer: TuiInputLayer = {
     pointerPolicy: "full",
     handleInput: (event): void => {
       if (event.type === "key") handleKey(event.data);
-      else picker.inputLayer.handleInput(event);
+      else shell.inputLayer?.handleInput(event);
     },
   };
   return {
@@ -234,18 +269,22 @@ export function createSkillsPicker(
     inputLayer,
     pointerPolicy: "full",
     render(width: number, context?: RenderContext): string[] {
-      const lines = framed
-        ? picker.render(width, context)
-        : [...picker.render(width, context), ...SKILLS_PICKER_LEGEND(width)];
-      return clampLines(lines, width);
+      return clampLines(shell.render(width, context), width);
+    },
+    renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+      return clampLines(shell.renderViewport(width, rows, context), width);
     },
     handleInput(data: string): void {
       handleKey(data);
     },
     invalidate(): void {
-      picker.invalidate();
+      shell.invalidate();
+      actions.invalidate();
     },
-    dispose: (): void => picker.dispose(),
+    dispose: (): void => {
+      shell.dispose();
+      actions.dispose();
+    },
   };
 }
 

@@ -847,6 +847,12 @@ describe("sypi-skills /skills toggle picker", () => {
     expect(resolved).toEqual({ kind: "toggle", name: "demo" });
 
     resolved = undefined;
+    const updateAction = regions.find((region) => region.id === "skills-action-update");
+    expect(updateAction).toBeDefined();
+    updateAction?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(resolved).toEqual({ kind: "update", name: "demo" });
+
+    resolved = undefined;
     picker.handleInput?.("u"); // u over a skill row -> update
     expect(resolved).toEqual({ kind: "update", name: "demo" });
 

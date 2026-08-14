@@ -28,6 +28,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  ActionBar,
+  BoardShell,
   clampLines,
   getAgentDir,
   getSelectListTheme,
@@ -96,8 +98,8 @@ const SKILLS_PICKER_LEGEND = legend({
       capability: "pin",
       keys: [["u", 0]],
       keyHint: "u",
-      pointers: [],
-      pointerHint: "",
+      pointers: ["click"],
+      pointerHint: "click",
       action: "update",
     },
     {
@@ -108,8 +110,8 @@ const SKILLS_PICKER_LEGEND = legend({
         ["\u001b", 0],
       ],
       keyHint: "q/esc",
-      pointers: [],
-      pointerHint: "",
+      pointers: ["outside"],
+      pointerHint: "click outside",
       action: "close",
     },
   ],
@@ -173,25 +175,58 @@ export function createSkillsPicker(items, activeIndex, listTheme, done, framed =
     onSelect: ({ value }) => done(actionForValue(value)),
     onCancel: () => done(undefined),
   });
+  const actions = new ActionBar({
+    actions: [
+      {
+        id: "update",
+        value: "update",
+        keys: ["u"],
+        keyHint: "u",
+        label: "update selected",
+        enabled: (value) =>
+          value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE,
+      },
+    ],
+    getState: () => {
+      const value = picker.getSelection()?.value;
+      return value === undefined || value === INSTALL_VALUE || value === SEARCH_VALUE
+        ? undefined
+        : value;
+    },
+    onAction: ({ state }) => {
+      if (state !== undefined) done({ kind: "update", name: state });
+    },
+    onCancel: () => done(undefined),
+    regionIdPrefix: "skills-action",
+    legend: false,
+    theme: {
+      action: (text) => text,
+      focused: (text) => text,
+      disabled: (text) => text,
+    },
+  });
+  const shell = new BoardShell({
+    body: picker,
+    footer: (width, context) => actions.render(width, context),
+    ...(framed ? {} : { legend: (width) => SKILLS_PICKER_LEGEND(width) }),
+    childOwnership: "borrowed",
+  });
   const handleKey = (data) => {
     if (data === "q") {
       done(undefined);
       return;
     }
     if (data === "u") {
-      const value = picker.getSelection()?.value;
-      if (value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE) {
-        done({ kind: "update", name: value });
-      }
+      actions.handleInput(data);
       return;
     }
-    picker.handleInput(data);
+    shell.handleInput(data);
   };
   const inputLayer = {
     pointerPolicy: "full",
     handleInput: (event) => {
       if (event.type === "key") handleKey(event.data);
-      else picker.inputLayer.handleInput(event);
+      else shell.inputLayer?.handleInput(event);
     },
   };
   return {
@@ -199,18 +234,22 @@ export function createSkillsPicker(items, activeIndex, listTheme, done, framed =
     inputLayer,
     pointerPolicy: "full",
     render(width, context) {
-      const lines = framed
-        ? picker.render(width, context)
-        : [...picker.render(width, context), ...SKILLS_PICKER_LEGEND(width)];
-      return clampLines(lines, width);
+      return clampLines(shell.render(width, context), width);
+    },
+    renderViewport(width, rows, context) {
+      return clampLines(shell.renderViewport(width, rows, context), width);
     },
     handleInput(data) {
       handleKey(data);
     },
     invalidate() {
-      picker.invalidate();
+      shell.invalidate();
+      actions.invalidate();
     },
-    dispose: () => picker.dispose(),
+    dispose: () => {
+      shell.dispose();
+      actions.dispose();
+    },
   };
 }
 /** Flip one skill for the active trusted-profile target. */

@@ -1178,6 +1178,26 @@ describe("sypi-atlassian", () => {
       expect(state.auth).toBeUndefined();
       expect(board.render(60).join("\n")).toContain("Not logged in");
     });
+
+    it("clicking the logout row logs out and refreshes the auth row", () => {
+      const state = { auth: { ...baseAuth() } as StoredAuth | undefined, readOnly: false };
+      const { deps } = boardDeps(state);
+      const board = createAtlassianBoard(deps);
+      const regions: RenderedRegion[] = [];
+      const context: RenderContext = {
+        publish: (region): void => {
+          regions.push(region);
+        },
+        offset: () => context,
+      };
+
+      board.render(60, context);
+      const logoutRow = regions.find((region) => region.id === "select-item-3");
+      expect(logoutRow).toBeDefined();
+      logoutRow?.handlePointer({ kind: "activate", column: 1, row: 3 });
+      expect(state.auth).toBeUndefined();
+      expect(board.render(60).join("\n")).toContain("Not logged in");
+    });
   });
 
   describe("withdrawn client-id login path", () => {
