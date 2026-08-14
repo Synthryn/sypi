@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createRuntimeSqliteFactory,
   SqliteBindError,
+  SqliteIntegerRangeError,
   SqliteTransactionError,
   type RuntimeSqliteDatabase,
   type RuntimeSqliteStatement,
@@ -10,13 +11,15 @@ import {
 
 class FakeStatement implements RuntimeSqliteStatement {
   readonly calls: RuntimeSqliteValue[][] = [];
+  changes: number | bigint = 2;
+  lastInsertRowid: number | bigint = 7n;
 
   run(...params: readonly RuntimeSqliteValue[]): {
-    readonly changes: number;
-    readonly lastInsertRowid: bigint;
+    readonly changes: number | bigint;
+    readonly lastInsertRowid: number | bigint;
   } {
     this.calls.push([...params]);
-    return { changes: 2, lastInsertRowid: 7n };
+    return { changes: this.changes, lastInsertRowid: this.lastInsertRowid };
   }
 
   get(...params: readonly RuntimeSqliteValue[]): Record<string, unknown> | undefined {
@@ -100,6 +103,20 @@ describe("runtime sqlite storage adapter", () => {
     expect(database.statement.calls).toEqual([["session", 4n]]);
     await expect(statement.run({ id: "session" })).rejects.toThrow(SqliteBindError);
     await expect(statement.run(undefined)).rejects.toThrow(/parameter 1 is undefined/u);
+  });
+
+  it("rejects runtime integers that cannot be represented without precision loss", async () => {
+    const { database, factory } = setup();
+    const statement = (await factory.open("sessions.sqlite")).prepare("INSERT");
+    database.statement.lastInsertRowid = BigInt(Number.MAX_SAFE_INTEGER) + 1n;
+
+    await expect(statement.run()).rejects.toThrow(SqliteIntegerRangeError);
+
+    database.statement.lastInsertRowid = 1n;
+    database.statement.changes = Number.MAX_SAFE_INTEGER + 1;
+    await expect(statement.run()).rejects.toThrow(
+      /SQLite changes is outside the safe integer range/u,
+    );
   });
 
   it("reuses prepared statements by SQL text", async () => {

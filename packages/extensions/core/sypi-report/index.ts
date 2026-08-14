@@ -39,7 +39,6 @@ import {
   appendReport,
   archivedReports,
   openReports,
-  readReports,
   readStoredReports,
   type ReportRecord,
   type StoredReportRecord,
@@ -308,7 +307,7 @@ async function captureText(ctx: ExtensionContext, deps: ReportDeps): Promise<voi
     return;
   }
   await appendLegacy(ctx, git, text);
-  ctx.ui.notify(`report filed (${openReports(readReports()).length} open)`, "info");
+  ctx.ui.notify(`report filed (${openReports(readLegacyReports(ctx)).length} open)`, "info");
 }
 
 const VIEW_REPORT_LEGEND = legend({
@@ -413,11 +412,23 @@ async function appendLegacy(ctx: ExtensionContext, git: GitInfo, text: string): 
   appendReport(record);
 }
 
+function readStoredReportsForCommand(ctx: ExtensionContext): StoredReportRecord[] {
+  return readStoredReports((diagnostic) => {
+    ctx.ui.notify(`report: malformed line ${diagnostic.line} — ${diagnostic.reason}`, "warning");
+  });
+}
+
+function readLegacyReports(ctx: ExtensionContext): ReportRecord[] {
+  return readStoredReportsForCommand(ctx).filter(
+    (record): record is ReportRecord => !isStructuredReportRecord(record),
+  );
+}
+
 export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
   async function capture(text: string, ctx: ExtensionContext): Promise<void> {
     const git = await deps.git(ctx.cwd);
     await appendLegacy(ctx, git, text);
-    const count = openReports(readReports()).length;
+    const count = openReports(readLegacyReports(ctx)).length;
     ctx.ui.notify(`report filed (${count} open)`, "info");
   }
 
@@ -430,7 +441,7 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
         return;
       }
       if (ctx.mode !== "tui" || !ctx.hasUI) {
-        const rows = openReports(readReports()).toSorted(byNewest);
+        const rows = openReports(readLegacyReports(ctx)).toSorted(byNewest);
         ctx.ui.notify(
           rows.length === 0 ? "no open reports" : rows.map(formatReportLine).join("\n"),
           "info",
@@ -439,7 +450,7 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
       }
       let archivedView = false;
       for (;;) {
-        const all = readStoredReports();
+        const all = readStoredReportsForCommand(ctx);
         const rows = (archivedView ? archivedReports(all) : openReports(all)).toSorted(byNewest);
         if (rows.length === 0 && !archivedView) {
           await captureText(ctx, deps);
@@ -481,7 +492,7 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
           if (row === undefined) continue;
           const label = buildReportBoardRows([row], Date.now())[0]?.label ?? "report";
           if (await confirmReportDelete(ctx, label)) {
-            writeReports(readStoredReports().filter((record) => record.id !== action.id));
+            writeReports((records) => records.filter((record) => record.id !== action.id));
           }
           continue;
         }
@@ -495,16 +506,21 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
         }
         // copy: flush every open report, oldest first, then archive the batch —
         // but only after the clipboard actually took it.
-        const open = openReports(readStoredReports()).toSorted((a, b) => a.createdAt - b.createdAt);
+        const open = openReports(readStoredReportsForCommand(ctx)).toSorted(
+          (a, b) => a.createdAt - b.createdAt,
+        );
         const ok = await deps.copy(formatStoredReports(open));
         if (!ok) {
           ctx.ui.notify("clipboard copy failed — reports kept open", "error");
           continue;
         }
         const stamp = Date.now();
-        writeReports(
-          readStoredReports().map((record) =>
-            record.archivedAt === undefined ? { ...record, archivedAt: stamp } : record,
+        const copiedIds = new Set(open.map((record) => record.id));
+        writeReports((records) =>
+          records.map((record) =>
+            record.archivedAt === undefined && copiedIds.has(record.id)
+              ? { ...record, archivedAt: stamp }
+              : record,
           ),
         );
         ctx.ui.notify(

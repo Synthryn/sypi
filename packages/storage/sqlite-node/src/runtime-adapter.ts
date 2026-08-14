@@ -52,6 +52,29 @@ export class SqliteTransactionError extends Error {
   }
 }
 
+/** Raised instead of rounding an integer returned by a runtime SQLite driver. */
+export class SqliteIntegerRangeError extends RangeError {
+  override name = "SqliteIntegerRangeError";
+
+  constructor(field: "changes" | "lastInsertRowid", value: number | bigint) {
+    super(`SQLite ${field} is outside the safe integer range: ${String(value)}`);
+  }
+}
+
+export function toSafeSqliteInteger(
+  value: number | bigint,
+  field: "changes" | "lastInsertRowid",
+): number {
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value)) throw new SqliteIntegerRangeError(field, value);
+    return value;
+  }
+  if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
+    throw new SqliteIntegerRangeError(field, value);
+  }
+  return Number(value);
+}
+
 function assertBindable(
   params: readonly unknown[],
 ): asserts params is readonly RuntimeSqliteValue[] {
@@ -121,8 +144,8 @@ class RuntimeStatementAdapter implements SqliteStatement {
     assertBindable(params);
     const result = this.statement.run(...params);
     return {
-      changes: Number(result.changes),
-      lastInsertRowid: Number(result.lastInsertRowid),
+      changes: toSafeSqliteInteger(result.changes, "changes"),
+      lastInsertRowid: toSafeSqliteInteger(result.lastInsertRowid, "lastInsertRowid"),
     };
   }
 
