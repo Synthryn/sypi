@@ -136,6 +136,7 @@ describe("settings shared component migrations", () => {
     const regions: RenderedRegion[] = [];
     const lines = rail.render(20, renderContext(regions));
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(lines).toHaveLength(5);
     expect(regions.some((region) => region.id === "settings-item-category:appearance")).toBe(true);
 
     regions

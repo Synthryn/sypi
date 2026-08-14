@@ -3,8 +3,8 @@ import type {
   SettingsContentComponent,
   SettingsContribution,
 } from "../../../core/tui/settings-contributions.ts";
-import { FocusScope, SettingsPanel } from "../../../core/tui/index.ts";
-import { getSettingsListTheme, theme } from "../theme/theme.ts";
+import { FocusScope, Picker, SettingsPanel, type PickerTheme } from "../../../core/tui/index.ts";
+import { getSelectListTheme, getSettingsListTheme, theme } from "../theme/theme.ts";
 import type { SettingsCategory } from "./settings-catalog.ts";
 import { formatSettingValue } from "./settings-selector-presentation.ts";
 
@@ -24,20 +24,128 @@ interface SettingsCategoryPanelOptions {
   readonly cancel: () => void;
 }
 
-export function createSettingsCategoryPanel(options: SettingsCategoryPanelOptions): SettingsPanel {
-  return new SettingsPanel({
-    items: options.categories.map((category) => ({
+/** Category rail with the wider, spaced rows used by the pre-panel settings board. */
+class SettingsCategoryPanel extends SettingsPanel {
+  private readonly categories: readonly SettingsCategory[];
+  private readonly picker: Picker<SettingsCategory>;
+  private pickerMaxVisible: number;
+  private categoryPanelDisposed = false;
+
+  constructor(options: SettingsCategoryPanelOptions) {
+    const items = options.categories.map((category) => ({
       id: `category:${category}`,
       label: options.label(category),
       currentValue: options.description(category),
-    })),
-    initialItemId: `category:${options.selected}`,
-    theme: getSettingsListTheme(),
-    onCancel: options.cancel,
-    showDescription: false,
-    showHint: false,
-    emptyStateMessage: "no settings categories available",
-  });
+    }));
+    super({
+      items,
+      initialItemId: `category:${options.selected}`,
+      theme: getSettingsListTheme(),
+      onCancel: options.cancel,
+      showDescription: false,
+      showHint: false,
+      emptyStateMessage: "no settings categories available",
+    });
+    this.categories = [...options.categories];
+    this.pickerMaxVisible = Math.max(1, this.categories.length * 2 - 1);
+    const selectTheme = getSelectListTheme();
+    const pickerTheme: PickerTheme = {
+      selectedPrefix: (text) => (this.focused ? selectTheme.selectedPrefix(text) : text),
+      selectedText: (text) =>
+        this.focused ? theme.bold(theme.fg("accent", text)) : text.replace(/^→ /u, "  "),
+      description: selectTheme.description,
+      scrollInfo: selectTheme.scrollInfo,
+      noMatch: selectTheme.noMatch,
+    };
+    this.picker = new Picker({
+      items: this.categories.map((category, index) => ({
+        value: category,
+        label: items[index]?.label ?? category,
+        description: items[index]?.currentValue,
+      })),
+      selectedValue: options.selected,
+      theme: pickerTheme,
+      legend: false,
+      maxVisibleRows: this.pickerMaxVisible,
+      layout: { itemGap: 1, regionIdPrefix: "select-item" },
+      onSelectionChange: (): void => undefined,
+      onSelect: (): void => undefined,
+      onCancel: options.cancel,
+    });
+  }
+
+  override selectedItemId(): string | undefined {
+    const selection = this.picker.getSelection();
+    return selection === undefined ? undefined : `category:${selection.value}`;
+  }
+
+  override setMaxVisible(rows: number): void {
+    if (this.categoryPanelDisposed) return;
+    this.pickerMaxVisible = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : 1;
+    super.setMaxVisible(rows);
+  }
+
+  override handleInput(data: string): void {
+    if (this.categoryPanelDisposed || !this.focused) return;
+    this.picker.handleInput(data);
+  }
+
+  override render(width: number, context?: RenderContext): string[] {
+    if (this.categoryPanelDisposed) return [];
+    return this.picker.renderViewport(width, this.pickerMaxVisible, this.pickerContext(context));
+  }
+
+  override renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    if (this.categoryPanelDisposed) return [];
+    return this.picker.renderViewport(width, rows, this.pickerContext(context));
+  }
+
+  override invalidate(): void {
+    if (this.categoryPanelDisposed) return;
+    super.invalidate();
+    this.picker.invalidate();
+  }
+
+  override dispose(): void {
+    if (this.categoryPanelDisposed) return;
+    this.categoryPanelDisposed = true;
+    super.dispose();
+  }
+
+  private pickerContext(context: RenderContext | undefined): RenderContext | undefined {
+    if (context === undefined) return undefined;
+    const remap = (source: RenderContext): RenderContext => ({
+      publish: (region): void => {
+        const match = /^select-item-(\d+)$/u.exec(region.id);
+        const index = match === null ? undefined : Number.parseInt(match[1] ?? "", 10);
+        const category = index === undefined ? undefined : this.categories[index];
+        source.publish({
+          ...region,
+          ...(category === undefined ? {} : { id: `settings-item-category:${category}` }),
+          handlePointer: (intent): void => {
+            if (intent.kind !== "dismiss" && intent.copyMode !== true) this.focused = true;
+            region.handlePointer(intent);
+          },
+        });
+      },
+      offset: (rows, columns = 0): RenderContext => remap(source.offset(rows, columns)),
+      ...(source.setBounds === undefined
+        ? {}
+        : {
+            setBounds: (
+              bounds: Parameters<NonNullable<RenderContext["setBounds"]>>[0],
+              anchor: Parameters<NonNullable<RenderContext["setBounds"]>>[1],
+            ): void => {
+              source.setBounds?.(bounds, anchor);
+            },
+          }),
+    });
+    return remap(context);
+  }
+}
+
+export function createSettingsCategoryPanel(options: SettingsCategoryPanelOptions): SettingsPanel {
+  return new SettingsCategoryPanel(options);
 }
 
 export function createCategorySettingsPanel(options: CategorySettingsPanelOptions): SettingsPanel {

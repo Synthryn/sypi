@@ -1,10 +1,75 @@
 import { Container, SettingsList, Spacer, Text, type SettingItem } from "@synthryn/sypi-tui";
+import { readSeedCatalog, type IndexEntry } from "../../../core/catalog/index.ts";
 import type { PackageSource } from "../../../core/settings-manager.ts";
 import type { ExtensionSummary } from "../../../core/extensions/runner.ts";
 import { getSettingsListTheme, theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { ExtensionEditorComponent } from "./extension-editor.ts";
 import type { SettingsConfig } from "./settings-config.ts";
+
+type ExtensionTier = "core" | "optional" | "third-party";
+
+const EXTENSION_CATALOG_BY_NAME = new Map<string, IndexEntry>(
+  readSeedCatalog().extensions.flatMap((entry) => {
+    const packageBaseName = entry.extension.split("/").at(-1);
+    return [
+      [entry.extension, entry] as const,
+      [entry.name, entry] as const,
+      ...(packageBaseName === undefined ? [] : [[packageBaseName, entry] as const]),
+    ];
+  }),
+);
+
+function hasPathSegment(value: string, ...segments: string[]): boolean {
+  const normalized = `/${value.replaceAll("\\", "/").replace(/^\/+|\/+$/gu, "")}/`.toLowerCase();
+  return normalized.includes(`/${segments.map((segment) => segment.toLowerCase()).join("/")}/`);
+}
+
+function extensionTier(summary: ExtensionSummary): ExtensionTier {
+  const catalogEntry = EXTENSION_CATALOG_BY_NAME.get(summary.name);
+  if (
+    catalogEntry?.core === true ||
+    summary.path.startsWith("<inline:") ||
+    hasPathSegment(summary.path, "bundled-extensions") ||
+    hasPathSegment(summary.source, "bundled-extensions") ||
+    hasPathSegment(summary.path, "packages", "extensions", "core")
+  ) {
+    return "core";
+  }
+  if (
+    catalogEntry?.official === true ||
+    hasPathSegment(summary.path, "packages", "extensions", "optional")
+  ) {
+    return "optional";
+  }
+  return "third-party";
+}
+
+const EXTENSION_TIERS: readonly ExtensionTier[] = ["core", "optional", "third-party"];
+
+function groupedExtensionItems(installed: readonly ExtensionSummary[]): SettingItem[] {
+  const groups = new Map<ExtensionTier, ExtensionSummary[]>();
+  for (const summary of installed) {
+    const tier = extensionTier(summary);
+    const entries = groups.get(tier) ?? [];
+    entries.push(summary);
+    groups.set(tier, entries);
+  }
+
+  return EXTENSION_TIERS.flatMap((tier) => {
+    const entries = groups.get(tier) ?? [];
+    return entries.map((summary, index) => ({
+      id: `installed-extension-${tier}-${index}`,
+      label: summary.name,
+      description: [summary.description, summary.source]
+        .filter((part): part is string => part !== "")
+        .join(" · "),
+      currentValue: "loaded",
+      group: tier,
+      searchTerms: `${tier} ${summary.source} ${summary.path}`,
+    }));
+  });
+}
 
 /** Registry view of the extensions loaded in this session. */
 class InstalledExtensionsSubmenu extends Container {
@@ -20,18 +85,17 @@ class InstalledExtensionsSubmenu extends Container {
       this.addChild(new Text(theme.fg("dim", "no extensions loaded"), 1, 0));
       this.list = undefined;
     } else {
-      const items = installed.map((summary, index) => ({
-        id: `installed-extension-${index}`,
-        label: summary.name,
-        description: [summary.description, summary.source]
-          .filter((part): part is string => part !== "")
-          .join(" · "),
-        currentValue: "loaded",
-        searchTerms: `${summary.source} ${summary.path}`,
-      }));
-      this.list = new SettingsList(items, 6, getSettingsListTheme(), () => undefined, done, {
-        enableSearch: true,
-      });
+      this.list = new SettingsList(
+        groupedExtensionItems(installed),
+        6,
+        getSettingsListTheme(),
+        () => undefined,
+        done,
+        {
+          enableSearch: true,
+          groupSpacing: 1,
+        },
+      );
       this.addChild(this.list);
     }
     this.addChild(new Spacer(1));
@@ -116,7 +180,7 @@ export function extensionSettingRows(
     {
       id: "installed-extensions",
       label: "loaded extensions",
-      description: "extension packages loaded in this session, including bundled core packages",
+      description: "extension packages loaded in this session, grouped by ownership",
       currentValue: `${extensions.installed.length} loaded`,
       submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
         new InstalledExtensionsSubmenu(extensions.installed, () => done()),

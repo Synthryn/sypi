@@ -207,6 +207,39 @@ describe("Settings extensions surface", () => {
     expect(text).not.toContain("/tmp/second");
   });
 
+  it("separates loaded extensions by ownership", () => {
+    const { seam } = extensionsSeam({
+      installed: [
+        { path: "/tmp/notify", name: "notify", description: "core", source: "npm:notify" },
+        {
+          path: "/tmp/swagger",
+          name: "swagger",
+          description: "optional",
+          source: "npm:swagger",
+        },
+        {
+          path: "/tmp/community",
+          name: "community-extension",
+          description: "third party",
+          source: "npm:community-extension",
+        },
+      ],
+    });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), extensions: seam, settingsDeepLink: "extensions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(100, context(regions));
+    activate(selector, regions, "settings-item-installed-extensions");
+    expect(selector.render(100).join("\n")).toContain("── core");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\u001b[B");
+    const text = selector.render(100).join("\n");
+    expect(text).toContain("── optional");
+    expect(text).toContain("── third-party");
+  });
+
   it("persists the package sources document through the host seam", () => {
     const { seam, saved, notices } = extensionsSeam();
     const selector = new SettingsSelectorComponent(
