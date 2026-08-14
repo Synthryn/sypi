@@ -120,6 +120,12 @@ function inputPolicy(component: Component): PointerPolicy {
   return component.inputLayer?.pointerPolicy ?? component.pointerPolicy ?? "none";
 }
 
+function pointerPolicyRank(policy: PointerPolicy): number {
+  if (policy === "full") return 2;
+  if (policy === "click-only") return 1;
+  return 0;
+}
+
 function renderChild(
   component: Component,
   width: number,
@@ -143,6 +149,7 @@ class ResponsiveSplitPane implements SplitPaneComponent {
   readonly #cancelClaim: CancelClaim;
   readonly #inputLayer: TuiInputLayer;
   #activePaneIndex: number;
+  #renderedPaneIndices: readonly number[] | undefined;
   #disposed = false;
 
   constructor(panes: SplitPaneChildren, options: SplitPaneOptions) {
@@ -153,6 +160,7 @@ class ResponsiveSplitPane implements SplitPaneComponent {
     this.#onActivePaneChange = options.onActivePaneChange;
     this.#activePaneIndex = this.clampPane(options.activePane ?? 0);
     const activeComponent = (): Component => this.activeComponent();
+    const renderedPointerPolicy = (): PointerPolicy => this.renderedPointerPolicy();
     this.#cancelClaim = {
       get rung() {
         return activeComponent().cancelClaim?.rung ?? "focused-layer";
@@ -162,7 +170,7 @@ class ResponsiveSplitPane implements SplitPaneComponent {
     };
     this.#inputLayer = {
       get pointerPolicy(): PointerPolicy {
-        return inputPolicy(activeComponent());
+        return renderedPointerPolicy();
       },
       get wantsKeyRelease(): boolean {
         const component = activeComponent();
@@ -191,7 +199,7 @@ class ResponsiveSplitPane implements SplitPaneComponent {
   }
 
   get pointerPolicy(): PointerPolicy {
-    return inputPolicy(this.activeComponent());
+    return this.renderedPointerPolicy();
   }
 
   get wantsKeyRelease(): boolean {
@@ -240,7 +248,10 @@ class ResponsiveSplitPane implements SplitPaneComponent {
   renderViewport(rawWidth: number, rawRows: number, context?: RenderContext): string[] {
     const width = extent(rawWidth, 1, 1);
     const rows = extent(rawRows, 0, 0);
-    if (rows === 0) return [];
+    if (rows === 0) {
+      this.#renderedPaneIndices = [];
+      return [];
+    }
     return this.renderLayout(width, rows, context).slice(0, rows);
   }
 
@@ -255,6 +266,7 @@ class ResponsiveSplitPane implements SplitPaneComponent {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.#renderedPaneIndices = [];
     const disposed = new Set<Component>();
     const failures: unknown[] = [];
     for (const pane of this.#panes) {
@@ -280,6 +292,18 @@ class ResponsiveSplitPane implements SplitPaneComponent {
 
   private activeComponent(): Component {
     return this.#panes[this.#activePaneIndex]?.component ?? this.#panes[0].component;
+  }
+
+  private renderedPointerPolicy(): PointerPolicy {
+    const indices = this.#renderedPaneIndices ?? [this.#activePaneIndex];
+    let strongest: PointerPolicy = "none";
+    for (const index of indices) {
+      const component = this.#panes[index]?.component;
+      if (component === undefined) continue;
+      const policy = inputPolicy(component);
+      if (pointerPolicyRank(policy) > pointerPolicyRank(strongest)) strongest = policy;
+    }
+    return strongest;
   }
 
   private clampPane(index: number): number {
@@ -337,16 +361,25 @@ class ResponsiveSplitPane implements SplitPaneComponent {
     context: RenderContext | undefined,
   ): string[] {
     const mode = this.layoutMode(width, rows);
-    if (mode === "split") return this.renderSplit(width, rows, context);
-    if (mode === "active") {
-      return renderChild(
+    let rendered: string[];
+    let renderedPaneIndices: readonly number[];
+    if (mode === "split") {
+      rendered = this.renderSplit(width, rows, context);
+      renderedPaneIndices = this.#panes.map((_, index) => index);
+    } else if (mode === "active") {
+      rendered = renderChild(
         this.activeComponent(),
         width,
         rows,
         this.paneContext(context, this.#activePaneIndex),
       );
+      renderedPaneIndices = [this.#activePaneIndex];
+    } else {
+      rendered = this.renderStack(width, rows, context);
+      renderedPaneIndices = this.#panes.map((_, index) => index);
     }
-    return this.renderStack(width, rows, context);
+    this.#renderedPaneIndices = renderedPaneIndices;
+    return rendered;
   }
 
   private renderSplit(

@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import type { AutocompleteProvider } from "../src/autocomplete.ts";
+import type { CancelClaim } from "../src/cancel-resolver.ts";
 import { Editor } from "../src/components/editor.ts";
 import { SelectList, type SelectItem } from "../src/components/select-list.ts";
 import { Text } from "../src/components/text.ts";
@@ -224,6 +225,101 @@ class FocusTransferTarget implements Component {
 
   render(): string[] {
     return [];
+  }
+
+  invalidate(): void {}
+}
+
+class RekeyedHoverSurface implements Component {
+  readonly hoveredGenerations: number[] = [];
+  readonly inputLayer = {
+    pointerPolicy: "full" as const,
+    handleInput: (): void => {},
+  };
+  private generation = 0;
+
+  render(width: number, context?: RenderContext): string[] {
+    const generation = this.generation;
+    context?.publish({
+      id: "stable-hover-row",
+      captureKey: `hover-generation-${generation}`,
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 1,
+      handlePointer: (intent) => {
+        if (intent.kind !== "hover") return;
+        this.hoveredGenerations.push(generation);
+        this.generation += 1;
+      },
+    });
+    return [`hover ${generation}`];
+  }
+
+  invalidate(): void {}
+}
+
+class DismissibleOverlay implements Component {
+  cancels = 0;
+  readonly cancelClaim: CancelClaim = {
+    rung: "focused-layer",
+    isActive: () => true,
+    settle: () => {
+      this.cancels += 1;
+    },
+  };
+
+  render(): string[] {
+    return ["modal"];
+  }
+
+  invalidate(): void {}
+}
+
+class RepeatingDragSurface implements Component {
+  readonly intents: PointerIntent[] = [];
+  readonly inputLayer = {
+    pointerPolicy: "full" as const,
+    handleInput: (): void => {},
+  };
+
+  render(width: number, context?: RenderContext): string[] {
+    context?.publish({
+      id: "repeating-drag",
+      captureKey: "repeating-drag",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 1,
+      supportsDrag: true,
+      handlePointer: (intent) => this.intents.push(intent),
+    });
+    return ["drag here", "hold here"];
+  }
+
+  invalidate(): void {}
+}
+
+class ResizableOverlayAction implements Component {
+  activations = 0;
+  readonly inputLayer = {
+    pointerPolicy: "full" as const,
+    handleInput: (): void => {},
+  };
+
+  render(width: number, context?: RenderContext): string[] {
+    context?.publish({
+      id: "resizable-overlay-action",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 1,
+      activateOnRelease: true,
+      handlePointer: (intent) => {
+        if (intent.kind === "activate") this.activations += 1;
+      },
+    });
+    return ["resize action"];
   }
 
   invalidate(): void {}
@@ -523,6 +619,85 @@ void describe("TUI rendered pointer regions", () => {
     handle.hide();
     await settleFrame();
     assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
+    tui.stop();
+  });
+
+  void it("replays hover when a painted row keeps its rectangle but changes target identity", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const surface = new RekeyedHoverSurface();
+    tui.addChild(surface);
+    tui.setFocus(surface);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<32;1;1M");
+    await settleFrame();
+    terminal.sendInput("\x1b[<32;1;1M");
+
+    assert.deepStrictEqual(surface.hoveredGenerations, [0, 1]);
+    tui.stop();
+  });
+
+  void it("settles a modal outside click on matching release, not press or drag-in", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const overlay = new DismissibleOverlay();
+    tui.addChild(new Text("base"));
+    tui.showOverlay(overlay, { col: 5, row: 2, width: 10 });
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    assert.strictEqual(overlay.cancels, 0);
+    terminal.sendInput("\x1b[<0;6;3m");
+    assert.strictEqual(overlay.cancels, 0);
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+    assert.strictEqual(overlay.cancels, 1);
+    tui.stop();
+  });
+
+  void it("repeats an edge drag until release so scroll owners can autoscroll", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const surface = new RepeatingDragSurface();
+    tui.addChild(surface);
+    tui.setFocus(surface);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<32;1;2M");
+    await new Promise<void>((resolve) => setTimeout(resolve, 180));
+    const repeatedMoves = surface.intents.filter(
+      (intent) => intent.kind === "drag" && intent.phase === "move",
+    ).length;
+    assert.ok(repeatedMoves >= 2, `expected repeated drag moves, received ${repeatedMoves}`);
+
+    terminal.sendInput("\x1b[<0;1;2m");
+    const settledCount = surface.intents.length;
+    await new Promise<void>((resolve) => setTimeout(resolve, 120));
+    assert.strictEqual(surface.intents.length, settledCount);
+    tui.stop();
+  });
+
+  void it("keeps a margin-constrained overlay clickable after a smaller resize", async () => {
+    const terminal = new RecordingTerminal(20, 12);
+    const tui = new TUI(terminal);
+    const overlay = new ResizableOverlayAction();
+    tui.addChild(new Text("base"));
+    tui.showOverlay(overlay, { margin: 5, width: 5, pointerPolicy: "full" });
+    tui.start();
+    await settleFrame();
+
+    terminal.resize(4, 3);
+    await settleFrame();
+    terminal.sendInput("\x1b[<0;4;2M");
+    terminal.sendInput("\x1b[<0;4;2m");
+
+    assert.strictEqual(overlay.activations, 1);
     tui.stop();
   });
 

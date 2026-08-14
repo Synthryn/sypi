@@ -287,6 +287,24 @@ describe("responsive split pane interaction", () => {
       expect.objectContaining({ id: "right", row: 5, column: 4, width: 20 }),
     ]);
   });
+
+  it("advertises the strongest rendered pane policy until pointer focus transfers", () => {
+    const regions: RenderedRegion[] = [];
+    const left = recorded("left", { pointerPolicy: "none" });
+    const right = recorded("right", { pointerPolicy: "full" });
+    const layout = splitPane(children({ component: left }, { component: right }), {
+      narrowMode: "active",
+    });
+
+    layout.render(80, regionsAt(regions));
+    expect(layout.pointerPolicy).toBe("full");
+    regions[1]?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    expect(layout.activePaneIndex).toBe(1);
+
+    layout.setActivePane(0);
+    layout.render(20);
+    expect(layout.pointerPolicy).toBe("none");
+  });
 });
 
 describe("responsive split pane viewport and lifecycle", () => {

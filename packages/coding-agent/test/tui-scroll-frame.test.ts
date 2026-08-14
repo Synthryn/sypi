@@ -237,6 +237,50 @@ describe("ScrollFrame", () => {
     expect(received).toEqual([expect.objectContaining({ row: 2 })]);
   });
 
+  it("autoscrolls a clipped child drag beyond either viewport edge", () => {
+    const regions: PublishedRegion[] = [];
+    const received: PointerIntent[] = [];
+    const child: Component = {
+      render: () => [],
+      renderViewport: (_width, rows, context): string[] => {
+        context?.publish({
+          id: "drag-selection",
+          captureKey: "drag-selection",
+          column: 0,
+          row: 0,
+          width: 10,
+          height: rows,
+          supportsDrag: true,
+          handlePointer: (intent): void => {
+            received.push(intent);
+          },
+        });
+        return Array.from({ length: rows }, (_, index) => `${index}`);
+      },
+      getContentRows: () => 10,
+      invalidate: () => {},
+    };
+    const frame = new ScrollFrame({
+      columns: 10,
+      rows: 3,
+      child,
+      childOwnership: "borrowed",
+      scrollbar: "never",
+    });
+    frame.setScrollOffset(3);
+    frame.renderViewport(10, 3, renderContext(regions));
+    const selection = regions.find((region) => region.id === "drag-selection");
+
+    selection?.handlePointer({ kind: "drag", phase: "move", column: 0, row: -1 });
+    expect(frame.scrollOffset).toBe(2);
+    selection?.handlePointer({ kind: "drag", phase: "move", column: 0, row: 3 });
+    expect(frame.scrollOffset).toBe(3);
+    expect(received).toEqual([
+      expect.objectContaining({ kind: "drag", row: 2 }),
+      expect.objectContaining({ kind: "drag", row: 6 }),
+    ]);
+  });
+
   it("keeps ANSI content, hints, and scrollbars safe at narrow widths and short rows", () => {
     const frame = new ScrollFrame({
       columns: 20,
