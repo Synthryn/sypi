@@ -337,7 +337,11 @@ async function runLoop(
       await emit({ type: "turn_end", message, toolResults });
 
       if (signal?.aborted) {
-        await emit({ type: "agent_end", messages: newMessages });
+        if (toolResults.length > 0) {
+          await endAbortedTurn(currentContext, newMessages, config, emit);
+        } else {
+          await emit({ type: "agent_end", messages: newMessages });
+        }
         return;
       }
 
@@ -895,12 +899,12 @@ async function executeToolCallsParallel(
     while (!aborted && nextToStart < toolCalls.length && inFlight.size < maxParallelToolCalls) {
       const index = nextToStart++;
       await startCall(index);
-      await commitReady();
       if (signal?.aborted) aborted = true;
     }
   };
   try {
     await fillPool();
+    await commitReady();
     while (inFlight.size > 0) {
       const settledIndex = await Promise.race(inFlight.values());
       inFlight.delete(settledIndex);
