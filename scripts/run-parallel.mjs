@@ -8,7 +8,7 @@
  * and each child's output is line-prefixed with its script name so a
  * failing phase is attributable from the log.
  *
- * Usage: node scripts/run-parallel.mjs [--limit N] <script> [<script>...]
+ * Usage: node scripts/run-parallel.mjs [--limit N] [--needs script=dependency[,dependency...]] <script> [<script>...]
  *
  * With no --limit, all scripts start at once. Exit code is 1 when any
  * child fails, 0 otherwise.
@@ -29,8 +29,71 @@ if (args[0] === "--limit") {
   args.splice(0, 2);
 }
 
+const needsByName = new Map();
+while (args[0] === "--needs") {
+  const definition = args[1];
+  if (typeof definition !== "string") {
+    console.error("run-parallel: --needs requires script=dependency[,dependency...]");
+    process.exit(2);
+  }
+  const separator = definition.indexOf("=");
+  const name = definition.slice(0, separator);
+  const needs = definition
+    .slice(separator + 1)
+    .split(",")
+    .filter((dependency) => dependency.length > 0);
+  if (separator < 1 || needs.length === 0 || needsByName.has(name)) {
+    console.error(`run-parallel: invalid --needs ${definition}`);
+    process.exit(2);
+  }
+  needsByName.set(name, needs);
+  args.splice(0, 2);
+}
+
 if (args.length === 0) {
   console.error("run-parallel: no scripts given");
+  process.exit(2);
+}
+
+const scriptNames = new Set(args);
+for (const [name, needs] of needsByName) {
+  if (!scriptNames.has(name)) {
+    console.error(`run-parallel: --needs names unknown script ${name}`);
+    process.exit(2);
+  }
+  for (const dependency of needs) {
+    if (!scriptNames.has(dependency)) {
+      console.error(`run-parallel: ${name} needs unknown script ${dependency}`);
+      process.exit(2);
+    }
+  }
+}
+
+function dependencyCycle() {
+  const visiting = new Set();
+  const visited = new Set();
+  const visit = (name, trail) => {
+    if (visiting.has(name)) return [...trail, name];
+    if (visited.has(name)) return undefined;
+    visiting.add(name);
+    for (const dependency of needsByName.get(name) ?? []) {
+      const cycle = visit(dependency, [...trail, name]);
+      if (cycle !== undefined) return cycle;
+    }
+    visiting.delete(name);
+    visited.add(name);
+    return undefined;
+  };
+  for (const name of args) {
+    const cycle = visit(name, []);
+    if (cycle !== undefined) return cycle;
+  }
+  return undefined;
+}
+
+const cycle = dependencyCycle();
+if (cycle !== undefined) {
+  console.error(`run-parallel: dependency cycle ${cycle.join(" -> ")}`);
   process.exit(2);
 }
 
@@ -95,13 +158,31 @@ function runChild(name) {
   });
 }
 
-const queue = [...args];
+const pending = new Set(args);
 const active = new Set();
 const results = [];
 
 async function pump() {
-  while (queue.length > 0) {
-    const name = queue.shift();
+  while (pending.size > 0) {
+    const name = [...pending].find((candidate) => {
+      const dependencies = needsByName.get(candidate) ?? [];
+      return dependencies.every((dependency) =>
+        results.some((result) => result.name === dependency),
+      );
+    });
+    if (name === undefined) return;
+    pending.delete(name);
+    const dependencies = needsByName.get(name) ?? [];
+    const failedDependencies = dependencies.filter(
+      (dependency) => results.find((result) => result.name === dependency)?.code !== 0,
+    );
+    if (failedDependencies.length > 0) {
+      results.push({ name, code: null, seconds: 0, skippedBy: failedDependencies });
+      console.error(
+        `run-parallel: ${name} skipped; dependency failed: ${failedDependencies.join(", ")}`,
+      );
+      continue;
+    }
     active.add(name);
     const result = await runChild(name);
     active.delete(name);
@@ -115,7 +196,7 @@ await Promise.all(workers);
 
 const failed = results.filter((r) => r.code !== 0);
 for (const r of results) {
-  const outcome = r.code === 0 ? "ok" : `failed (exit ${r.code})`;
+  const outcome = r.code === 0 ? "ok" : r.code === null ? "skipped" : `failed (exit ${r.code})`;
   console.log(`run-parallel: ${r.name} ${outcome} in ${r.seconds.toFixed(1)}s`);
 }
 if (failed.length > 0) {

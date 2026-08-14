@@ -28,6 +28,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assertCompiledBinaryManifest } from "../tooling/release/compiled-binary-manifest.ts";
+import { PUBLISHED_PACKAGES } from "../tooling/release/published-packages.ts";
 import { TerminalSession } from "./bench/harness/driver.ts";
 import { mockModels, seedAgentDir, type AgentEnv } from "./bench/harness/fixtures.ts";
 import { startMockModel, type MockModel } from "./bench/harness/mock-model.ts";
@@ -268,6 +269,62 @@ function packNpmArtifact(): PackedNpmArtifact {
     if (!existsSync(cli)) throw new Error("packed npm artifact is missing its CLI");
     sharedNpmArtifact = { root, cli };
     return sharedNpmArtifact;
+  } catch (error: unknown) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+const PACKED_CONSUMER_NAMES = new Set([
+  "@synthryn/sypi-ai",
+  "@synthryn/sypi-agent-core",
+  "@synthryn/sypi-storage-sqlite-node",
+  "@synthryn/sypi-tui",
+  "@synthryn/sypi-coding-agent",
+]);
+
+/** Install tarballs into a consumer so a workspace link cannot hide a missing payload. */
+function installPackedConsumer(): PackedNpmArtifact {
+  const root = mkdtempSync(join(tmpdir(), "sypi-packed-consumer-"));
+  const archiveDir = join(root, "archives");
+  const consumer = join(root, "consumer");
+  const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+  try {
+    mkdirSync(archiveDir);
+    mkdirSync(consumer);
+    const dependencies: Record<string, string> = {};
+    for (const pkg of PUBLISHED_PACKAGES) {
+      if (!PACKED_CONSUMER_NAMES.has(pkg.name)) continue;
+      dependencies[pkg.name] = packPackageArchive(npm, join(ROOT, pkg.path), archiveDir);
+    }
+    writeFileSync(
+      join(consumer, "package.json"),
+      `${JSON.stringify({ name: "sypi-packed-consumer", private: true, dependencies })}\n`,
+    );
+    const installed = spawnSync(
+      npm,
+      [
+        "install",
+        "--offline",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        "--omit=optional",
+        "--package-lock=false",
+      ],
+      {
+        cwd: consumer,
+        encoding: "utf8",
+        env: { ...process.env, npm_config_cache: join(root, "npm-cache") },
+        timeout: 180_000,
+      },
+    );
+    if (installed.status !== 0) {
+      throw new Error(`packed consumer install failed: ${installed.stderr.trim()}`);
+    }
+    const cli = join(consumer, "node_modules", "@synthryn", "sypi-coding-agent", "dist", "cli.js");
+    if (!existsSync(cli)) throw new Error("packed consumer is missing its CLI");
+    return { root, cli };
   } catch (error: unknown) {
     rmSync(root, { recursive: true, force: true });
     throw error;
@@ -819,6 +876,26 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
 });
 
 describe("packed npm artifact", { timeout: 300_000 }, () => {
+  it.skipIf(!RELEASE_SMOKE)(
+    "installs packed packages into a throwaway consumer and launches its CLI",
+    () => {
+      const consumer = installPackedConsumer();
+      try {
+        const probe = spawnSync(process.execPath, [consumer.cli, "--version"], {
+          cwd: dirname(consumer.cli),
+          encoding: "utf8",
+          env: { ...process.env, HOME: consumer.root, SYPI_OFFLINE: "1" },
+          timeout: 60_000,
+        });
+        expect(probe.status, probe.stderr).toBe(0);
+        expect(probe.stdout.trim()).toBe(PACKAGE_VERSION);
+        expect(consumer.cli).not.toContain(`${ROOT}/packages/`);
+      } finally {
+        rmSync(consumer.root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("ships an overview with owned web documentation links", () => {
     const artifact = packNpmArtifact();
     const packageRoot = dirname(dirname(artifact.cli));
