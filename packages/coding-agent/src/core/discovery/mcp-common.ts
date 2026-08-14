@@ -3,10 +3,9 @@
  * canonical mcpServers shape plus per-harness aliases: codex env_vars /
  * http_headers / bearer_token_env_var, opencode environment and
  * string-or-list command. ${VAR} references in command/args/env/cwd are
- * expanded via the scan environment. A bearer_token_env_var whose variable
- * resolves in the scan environment becomes an Authorization header; when the
- * variable is not resolvable at scan time the header is omitted so the later
- * wiring lane can inject it at runtime. Malformed entries become
+ * expanded via the scan environment. bearer_token_env_var is retained as a
+ * variable name only; the value is resolved at request time by the MCP
+ * transport, never retained in scan or registry data. Malformed entries become
  * unparsable-entry issues — never throws.
  */
 import { isRecord, type FinderContext } from "./context.ts";
@@ -38,16 +37,22 @@ export function normalizeMcpEntry(
     });
   };
 
+  if (
+    (Array.isArray(raw["command"]) && !raw["command"].every((item) => typeof item === "string")) ||
+    (Array.isArray(raw["args"]) && !raw["args"].every((item) => typeof item === "string"))
+  ) {
+    recordIssue("unparsable-entry", `mcp server "${name}" has a non-string command or argument`);
+    return undefined;
+  }
+
   const { command, args } = collectCommand(raw, ctx.expand);
   const env = collectEnvMap(raw, ctx.expand);
   const cwd = typeof raw["cwd"] === "string" ? ctx.expand(raw["cwd"]) : undefined;
   const url = typeof raw["url"] === "string" ? raw["url"] : undefined;
   const headers = collectHeaders(raw);
   const bearerVar = raw["bearer_token_env_var"];
-  if (typeof bearerVar === "string" && bearerVar !== "") {
-    const token = ctx.env[bearerVar];
-    if (token !== undefined && token !== "") headers["Authorization"] = `Bearer ${token}`;
-  }
+  const bearerTokenEnvVar =
+    typeof bearerVar === "string" && bearerVar !== "" ? bearerVar : undefined;
 
   const rawType = raw["type"];
   const explicitType = isTransportType(rawType)
@@ -76,6 +81,10 @@ export function normalizeMcpEntry(
     recordIssue("unparsable-entry", `mcp server "${name}" is stdio but has no command`);
     return undefined;
   }
+  if (transportType !== "stdio" && (url === undefined || !isHttpUrl(url))) {
+    recordIssue("unparsable-entry", `mcp server "${name}" url must use http or https`);
+    return undefined;
+  }
 
   const transport: McpTransport = { type: transportType };
   if (command !== undefined) transport.command = command;
@@ -84,6 +93,7 @@ export function normalizeMcpEntry(
   if (cwd !== undefined) transport.cwd = cwd;
   if (url !== undefined) transport.url = url;
   if (Object.keys(headers).length > 0) transport.headers = headers;
+  if (bearerTokenEnvVar !== undefined) transport.bearerTokenEnvVar = bearerTokenEnvVar;
 
   const enabled = raw["enabled"];
   return {
@@ -101,6 +111,15 @@ export function normalizeMcpEntry(
 
 function isTransportType(value: unknown): value is "stdio" | "sse" | "http" {
   return value === "stdio" || value === "sse" || value === "http";
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function collectCommand(

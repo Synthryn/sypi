@@ -614,7 +614,9 @@ export class ExtensionRunner {
     this.cheapQueryHost = contextActions.cheapQuery ?? unavailableCheapQueryHost;
 
     // Flush provider registrations queued during extension loading
-    for (const { name, config, extensionPath } of this.runtime.pendingProviderRegistrations) {
+    const failedProviderRegistrations: typeof this.runtime.pendingProviderRegistrations = [];
+    for (const registration of this.runtime.pendingProviderRegistrations) {
+      const { name, config, extensionPath } = registration;
       try {
         if (providerActions?.registerProvider) {
           providerActions.registerProvider(name, config);
@@ -622,6 +624,7 @@ export class ExtensionRunner {
           this.modelRegistry.registerProvider(name, config);
         }
       } catch (err) {
+        failedProviderRegistrations.push(registration);
         this.emitError({
           extensionPath,
           event: "register_provider",
@@ -630,8 +633,11 @@ export class ExtensionRunner {
         });
       }
     }
-    this.runtime.pendingProviderRegistrations = [];
-    for (const { provider, extensionPath } of this.runtime.pendingNativeProviderRegistrations) {
+    this.runtime.pendingProviderRegistrations = failedProviderRegistrations;
+    const failedNativeProviderRegistrations: typeof this.runtime.pendingNativeProviderRegistrations =
+      [];
+    for (const registration of this.runtime.pendingNativeProviderRegistrations) {
+      const { provider, extensionPath } = registration;
       try {
         if (providerActions?.registerNativeProvider) {
           providerActions.registerNativeProvider(provider);
@@ -639,6 +645,7 @@ export class ExtensionRunner {
           this.modelRegistry.registerProvider(provider);
         }
       } catch (err) {
+        failedNativeProviderRegistrations.push(registration);
         this.emitError({
           extensionPath,
           event: "register_provider",
@@ -647,7 +654,7 @@ export class ExtensionRunner {
         });
       }
     }
-    this.runtime.pendingNativeProviderRegistrations = [];
+    this.runtime.pendingNativeProviderRegistrations = failedNativeProviderRegistrations;
 
     // From this point on, provider registration/unregistration takes effect immediately
     // without requiring a /reload.

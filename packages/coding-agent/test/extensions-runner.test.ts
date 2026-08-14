@@ -2481,6 +2481,29 @@ describe("ExtensionRunner", () => {
       await expect(modelRegistry.refresh()).resolves.toBeUndefined();
     });
 
+    it("keeps failed queued registrations observable and retries them on a later bind", () => {
+      const runtime = createExtensionRuntime();
+      runtime.registerProvider("retry-provider", providerModelConfig, "/tmp/retry-extension.ts");
+      const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
+      let attempts = 0;
+      const errors: string[] = [];
+      runner.onError((error) => errors.push(error.error));
+      const providerActions = {
+        registerProvider: (): void => {
+          attempts += 1;
+          if (attempts === 1) throw new Error("transient registration failure");
+        },
+      };
+
+      runner.bindCore(extensionActions, extensionContextActions, providerActions);
+      expect(errors).toEqual(["transient registration failure"]);
+      expect(runtime.pendingProviderRegistrations).toHaveLength(1);
+
+      runner.bindCore(extensionActions, extensionContextActions, providerActions);
+      expect(attempts).toBe(2);
+      expect(runtime.pendingProviderRegistrations).toEqual([]);
+    });
+
     it("pre-bind unregister removes all queued registrations for a provider", () => {
       const runtime = createExtensionRuntime();
 

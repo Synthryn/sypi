@@ -154,6 +154,8 @@ async function loadExtensionModule(
     }
   }
 
+  const containmentError = extensionRealpathContainmentError(extensionPath);
+  if (containmentError !== undefined) throw new Error(containmentError);
   const module = await jiti.import(extensionPath, { default: true });
   const factory = module as ExtensionFactory;
   if (typeof factory !== "function") {
@@ -263,6 +265,33 @@ async function loadExtension(
       }
     });
   });
+}
+
+/**
+ * An extension entry is authorized by the nearest package manifest found from
+ * its lexical path. Resolve both immediately before import so a symlinked
+ * manifest entry cannot escape that package, including after discovery.
+ */
+function extensionRealpathContainmentError(entryPath: string): string | undefined {
+  let packageDir = path.dirname(entryPath);
+  for (;;) {
+    if (fs.existsSync(path.join(packageDir, "package.json"))) break;
+    const parent = path.dirname(packageDir);
+    if (parent === packageDir) return "Extension package manifest not found";
+    packageDir = parent;
+  }
+
+  try {
+    const realPackageDir = fs.realpathSync(packageDir);
+    const realEntryPath = fs.realpathSync(entryPath);
+    const relative = path.relative(realPackageDir, realEntryPath);
+    if (relative !== "" && !relative.startsWith(`..${path.sep}`) && relative !== "..") {
+      return undefined;
+    }
+    return "Extension entry escapes its package directory";
+  } catch {
+    return "Extension entry could not be resolved safely";
+  }
 }
 
 /**
@@ -408,7 +437,9 @@ function resolveExtensionEntries(dir: string): string[] | null {
   const packageJsonPath = path.join(dir, "package.json");
   if (fs.existsSync(packageJsonPath)) {
     const manifest = readSypiExtensionManifest(packageJsonPath);
-    if (manifest?.extensions?.length) {
+    // A valid declared list owns this package's entrypoints. Missing declared
+    // files are skipped, but must never cause an undeclared index to load.
+    if (manifest?.extensions !== undefined) {
       const entries: string[] = [];
       for (const extPath of manifest.extensions) {
         const resolvedExtPath = path.resolve(dir, extPath);
