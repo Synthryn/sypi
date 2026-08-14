@@ -1,6 +1,6 @@
 # Browser runtime artifact contract
 
-Revision 1 defines the external browser binaries that the bundled web
+Revision 2 defines the external browser binaries that the bundled web
 extension may recognize, download, or run. The core web path remains plain
 HTTP and requires none of them.
 

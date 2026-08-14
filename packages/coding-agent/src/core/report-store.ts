@@ -112,11 +112,12 @@ function withReportLock<T>(path: string, body: () => T): T {
     release();
   } catch (releaseError) {
     if (!result.ok) {
-      throw new AggregateError(
+      const aggregate = new AggregateError(
         [result.error, releaseError],
         `report operation and lock release failed for ${path}`,
-        { cause: result.error },
+        { cause: releaseError },
       );
+      throw aggregate;
     }
     throw releaseError;
   }
@@ -260,11 +261,12 @@ export class ReportStore {
       try {
         this.#remove(temporary);
       } catch (cleanupError) {
-        throw new AggregateError(
+        const aggregate = new AggregateError(
           [operationError, cleanupError],
           `report rewrite and temporary cleanup failed for ${path}`,
-          { cause: operationError },
+          { cause: cleanupError },
         );
+        throw aggregate;
       }
       throw operationError;
     }

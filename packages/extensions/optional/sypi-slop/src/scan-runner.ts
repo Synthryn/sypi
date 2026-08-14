@@ -171,13 +171,15 @@ export async function runScan(
     const canonical =
       deps.realpath === undefined ? resolve(file) : containedPath(cwd, resolve(file), deps);
     if (canonical === undefined || shouldSkipPath(canonical)) continue;
-    const size = deps.fileSize?.(canonical) ?? (() => {
-      try {
-        return statSync(canonical).size;
-      } catch {
-        return undefined;
-      }
-    })();
+    const size =
+      deps.fileSize?.(canonical) ??
+      (() => {
+        try {
+          return statSync(canonical).size;
+        } catch {
+          return undefined;
+        }
+      })();
     if (size !== undefined && size > DEFAULT_MAX_FILE_BYTES) {
       skippedLarge++;
       continue;

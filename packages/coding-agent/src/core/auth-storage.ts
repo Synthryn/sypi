@@ -80,6 +80,16 @@ export interface AuthStorageOptions {
   onCorrupt?: (message: string) => void;
 }
 
+/** Raised when the active credential document cannot be trusted as a store. */
+export class AuthStorageCorruptionError extends Error {
+  readonly code = "auth_corrupt" as const;
+
+  constructor(message: string, options?: { readonly cause?: unknown }) {
+    super(message, options);
+    this.name = "AuthStorageCorruptionError";
+  }
+}
+
 type LockResult<T> = {
   result: T;
   next?: string;
