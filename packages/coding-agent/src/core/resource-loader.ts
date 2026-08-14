@@ -23,12 +23,12 @@ import { createScopedSettingsReader, readExtensionGate } from "./profile.ts";
 import { SettingsManager, type PackageSource } from "./settings-manager.ts";
 import type { Skill } from "./skills.ts";
 import { resetTimings } from "./timings.ts";
-import { loadProjectContextFiles } from "./context-files.ts";
+import { loadProjectContextFiles } from "./context-file-loader.ts";
 import { ResourceLoaderExtensions } from "./resource-loader-extensions.ts";
 import { ResourceLoaderResources } from "./resource-loader-resources.ts";
 
 export type { ResourceCollision, ResourceDiagnostic } from "./diagnostics.ts";
-export { loadProjectContextFiles } from "./context-files.ts";
+export { loadProjectContextFiles } from "./context-file-loader.ts";
 
 export interface ResourceExtensionPaths {
   skillPaths?: Array<{ path: string; metadata: PathMetadata }>;

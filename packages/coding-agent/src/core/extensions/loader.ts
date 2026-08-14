@@ -4,11 +4,8 @@
  */
 
 import * as fs from "node:fs";
-import { createRequire } from "node:module";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti/static";
-import { CONFIG_DIR_NAME, getAgentDir, isBunBinary } from "../../config.ts";
+import { CONFIG_DIR_NAME, getAgentDir } from "../../config.ts";
 import { resolvePath } from "../../utils/paths.ts";
 import { createEventBus, type EventBus } from "../event-bus.ts";
 import { clearExtensionApiCache, extensionApiRefusal } from "../extension-api-gate.ts";
@@ -23,91 +20,25 @@ import type {
   ExtensionRuntime,
   LoadExtensionsResult,
 } from "./types.ts";
-import { BUNDLED_EXTENSION_MODULES } from "./bundled-modules.ts";
+import { createExtensionJiti } from "./jiti.ts";
 import { createExtensionAPI } from "./loader-api.ts";
+import {
+  createExtensionRuntimeScope,
+  deduplicateExtensionActivation,
+  restoreFailedExtensionRuntime,
+  type ExtensionLoadResult,
+} from "./activation.ts";
 import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./runtime-types.ts";
 
-const require = createRequire(import.meta.url);
-
-/**
- * Get aliases for jiti (used in Node.js/development mode).
- * In Bun binary mode, virtualModules is used instead.
- */
-let aliasesCache: Record<string, string> | null = null;
-
-function getAliases(): Record<string, string> {
-  if (aliasesCache) return aliasesCache;
-
-  const dir = path.dirname(fileURLToPath(import.meta.url));
-  const packageIndex = path.resolve(dir, "../..", "index.js");
-  const extensionApiEntry = path.resolve(dir, "../..", "extension-api.js");
-  const sessionUsageEntry = path.resolve(dir, "..", "session-usage.js");
-  const discoveryEntry = path.resolve(dir, "..", "discovery", "external.js");
-
-  const typeboxEntry = require.resolve("typebox");
-  const typeboxCompileEntry = require.resolve("typebox/compile");
-  const typeboxValueEntry = require.resolve("typebox/value");
-
-  const piCodingAgentEntry = packageIndex;
-  const piAgentCoreEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-agent-core"));
-  const piTuiEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-tui"));
-  // Extensions resolve the SyPi AI root to the compat entrypoint (a strict
-  // superset of the core entrypoint): existing extensions using the old
-  // global API keep working at runtime until compat is removed.
-  const piAiCompatEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-ai/compat"));
-  const piAiGoogleSharedEntry = fileURLToPath(
-    import.meta.resolve("@synthryn/sypi-ai/api/google-shared"),
-  );
-  const piAiOauthEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-ai/oauth"));
-  const piAiProvidersEntry = fileURLToPath(import.meta.resolve("@synthryn/sypi-ai/providers/all"));
-
-  aliasesCache = {
-    "@synthryn/sypi-coding-agent": piCodingAgentEntry,
-    "@synthryn/sypi-coding-agent/extension-api": extensionApiEntry,
-    "@synthryn/sypi-coding-agent/extension-report": path.resolve(
-      dir,
-      "../..",
-      "extension-report.js",
-    ),
-    "@synthryn/sypi-coding-agent/extension-ui": path.resolve(dir, "../..", "extension-ui.js"),
-    "@synthryn/sypi-coding-agent/session-usage": sessionUsageEntry,
-    "@synthryn/sypi-coding-agent/discovery": discoveryEntry,
-    "@synthryn/sypi-agent-core": piAgentCoreEntry,
-    "@synthryn/sypi-tui": piTuiEntry,
-    "@synthryn/sypi-ai/api/google-shared": piAiGoogleSharedEntry,
-    "@synthryn/sypi-ai/providers/all": piAiProvidersEntry,
-    "@synthryn/sypi-ai/compat": piAiCompatEntry,
-    "@synthryn/sypi-ai/oauth": piAiOauthEntry,
-    "@synthryn/sypi-ai": piAiCompatEntry,
-    typebox: typeboxEntry,
-    "typebox/compile": typeboxCompileEntry,
-    "typebox/value": typeboxValueEntry,
-    "@sinclair/typebox": typeboxEntry,
-    "@sinclair/typebox/compile": typeboxCompileEntry,
-    "@sinclair/typebox/value": typeboxValueEntry,
-  };
-
-  return aliasesCache;
-}
+export { createExtensionModuleImporter } from "./jiti.ts";
 
 let extensionCacheCwd: string | undefined;
 let extensionCacheGeneration = 0;
 const extensionCache = new Map<string, ExtensionFactory>();
-const extensionActivations = new WeakMap<
-  ExtensionRuntime,
-  Map<string, Promise<ExtensionLoadResult>>
->();
-const extensionActivationQueues = new WeakMap<ExtensionRuntime, Promise<void>>();
 
 interface ExtensionCacheToken {
   cwd: string;
   generation: number;
-}
-
-interface ExtensionLoadResult {
-  extension: Extension | null;
-  error: string | null;
-  stale?: boolean;
 }
 
 export function clearExtensionCache(): void {
@@ -211,154 +142,9 @@ function isCurrentLoadGeneration(token: ExtensionCacheToken): boolean {
   return extensionCacheGeneration === token.generation;
 }
 
-function activationMapFor(runtime: ExtensionRuntime): Map<string, Promise<ExtensionLoadResult>> {
-  const existing = extensionActivations.get(runtime);
-  if (existing !== undefined) return existing;
-  const created = new Map<string, Promise<ExtensionLoadResult>>();
-  extensionActivations.set(runtime, created);
-  return created;
-}
-
-function queueExtensionActivation<T>(
-  runtime: ExtensionRuntime,
-  activation: () => Promise<T>,
-): Promise<T> {
-  const previous = extensionActivationQueues.get(runtime) ?? Promise.resolve();
-  const current = previous.then(activation, activation);
-  const settled = current.then(
-    () => undefined,
-    () => undefined,
-  );
-  extensionActivationQueues.set(runtime, settled);
-  void settled.then(() => {
-    if (extensionActivationQueues.get(runtime) === settled) {
-      extensionActivationQueues.delete(runtime);
-    }
-    return undefined;
-  });
-  return current;
-}
-
-function deduplicateExtensionActivation(
-  runtime: ExtensionRuntime,
-  key: string,
-  activation: () => Promise<ExtensionLoadResult>,
-): Promise<ExtensionLoadResult> {
-  const activations = activationMapFor(runtime);
-  const existing = activations.get(key);
-  if (existing !== undefined) return existing;
-
-  const current = queueExtensionActivation(runtime, activation);
-  activations.set(key, current);
-  void current.then(
-    () => {
-      if (activations.get(key) === current) activations.delete(key);
-      return undefined;
-    },
-    () => {
-      if (activations.get(key) === current) activations.delete(key);
-      return undefined;
-    },
-  );
-  return current;
-}
-
-function createExtensionRuntimeScope(
-  runtime: ExtensionRuntime,
-  eventBus: EventBus,
-): {
-  runtime: ExtensionRuntime;
-  eventBus: EventBus;
-  close: () => void;
-} {
-  let closed = false;
-  const disposers: Array<() => void> = [];
-  const scopedRuntime = new Proxy(runtime, {
-    get(target, property, receiver) {
-      if (property === "assertActive") {
-        return (): void => {
-          if (closed) throw new Error(STALE_EXTENSION_CONTEXT_MESSAGE);
-          target.assertActive();
-        };
-      }
-      return Reflect.get(target, property, receiver);
-    },
-  });
-  const scopedEventBus: EventBus = {
-    emit: (channel, data) => eventBus.emit(channel, data),
-    on: (channel, handler) => {
-      const dispose = eventBus.on(channel, handler);
-      const trackedDispose = (): void => {
-        const index = disposers.indexOf(trackedDispose);
-        if (index !== -1) disposers.splice(index, 1);
-        dispose();
-      };
-      disposers.push(trackedDispose);
-      return trackedDispose;
-    },
-  };
-  return {
-    runtime: scopedRuntime,
-    eventBus: scopedEventBus,
-    close: () => {
-      closed = true;
-      for (const dispose of disposers.splice(0)) dispose();
-    },
-  };
-}
-
-function restoreFailedExtensionRuntime(
-  runtime: ExtensionRuntime,
-  pendingProviderRegistrations: ExtensionRuntime["pendingProviderRegistrations"],
-  pendingNativeProviderRegistrations: ExtensionRuntime["pendingNativeProviderRegistrations"],
-  flagValues: ReadonlyMap<string, boolean | string>,
-): void {
-  runtime.pendingProviderRegistrations = pendingProviderRegistrations;
-  runtime.pendingNativeProviderRegistrations = pendingNativeProviderRegistrations;
-  runtime.flagValues.clear();
-  for (const [name, value] of flagValues) runtime.flagValues.set(name, value);
-}
-
-/**
- * This product's own subtree of the agent home. The agent home is shared with
- * whatever else writes there, so generated state goes inside this one directory
- * rather than beside the host's files. Mirrors `core/paths`.
- */
-const STATE_DIR_NAME = "sypi";
-
-/**
- * One jiti instance per load pass, NOT per extension. Extensions share a heavy
- * dependency graph (the core barrel and the aliased packages below); a fresh
- * instance per extension re-evaluates that whole graph once per extension.
- * A pass-scoped instance evaluates it once and keeps reload semantics intact,
- * since every load pass builds its own.
- */
-function createExtensionJiti(): ReturnType<typeof createJiti> {
-  return createJiti(import.meta.url, {
-    moduleCache: false,
-    // jiti's default transpile cache is the OS temp directory, which macOS
-    // reaps: the next start after a reap re-transpiles every extension and
-    // costs seconds. Keeping it in this product's own state subtree makes a
-    // cold start something the user causes, not something the OS schedules.
-    fsCache: path.join(getAgentDir(), STATE_DIR_NAME, "cache", "transpile"),
-    // In Bun binary: use virtualModules for bundled packages (no filesystem resolution)
-    // Also disable tryNative so jiti handles ALL imports (not just the entry point)
-    // In Node.js/dev: use aliases to resolve to node_modules paths
-    ...(isBunBinary
-      ? { virtualModules: BUNDLED_EXTENSION_MODULES, tryNative: false }
-      : { alias: getAliases() }),
-  });
-}
-
-/** Create one pass-scoped importer for restricted package declaration loaders. */
-export function createExtensionModuleImporter(): (specifier: string) => Promise<unknown> {
-  const jiti = createExtensionJiti();
-  return (specifier) => jiti.import(specifier);
-}
-
 async function loadExtensionModule(
   extensionPath: string,
-  jiti: ReturnType<typeof createJiti>,
+  jiti: ReturnType<typeof createExtensionJiti>,
   cacheToken?: ExtensionCacheToken,
 ) {
   if (isCurrentCacheToken(cacheToken)) {
@@ -414,7 +200,7 @@ async function loadExtension(
   cwd: string,
   eventBus: EventBus,
   runtime: ExtensionRuntime,
-  jiti: ReturnType<typeof createJiti>,
+  jiti: ReturnType<typeof createExtensionJiti>,
   cacheToken?: ExtensionCacheToken,
 ): Promise<ExtensionLoadResult> {
   const resolvedPath = resolvePath(extensionPath, cwd, { normalizeUnicodeSpaces: true });
