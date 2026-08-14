@@ -74,8 +74,16 @@ export class StartupDiagnosticsInboxComponent implements Component {
   }
 
   setDiagnostics(diagnostics: readonly StartupDiagnostic[]): void {
+    const selectedId = this.diagnostics[this.selectedIndex]?.id;
     this.diagnostics = diagnostics;
-    this.selectedIndex = Math.min(this.selectedIndex, Math.max(0, diagnostics.length - 1));
+    const preservedIndex =
+      selectedId === undefined
+        ? -1
+        : diagnostics.findIndex((diagnostic) => diagnostic.id === selectedId);
+    this.selectedIndex =
+      preservedIndex >= 0
+        ? preservedIndex
+        : Math.min(this.selectedIndex, Math.max(0, diagnostics.length - 1));
     if (diagnostics.length === 0) this.expanded = false;
   }
 
@@ -175,7 +183,7 @@ export class StartupDiagnosticsInboxComponent implements Component {
     const lines = [
       theme.bold(theme.fg("accent", `diagnostics · ${compactSummary(this.diagnostics)}`)),
     ];
-    const pointerSpans: Array<{ index: number; row: number; height: number }> = [];
+    const pointerSpans: Array<{ id: string; index: number; row: number; height: number }> = [];
     for (let index = 0; index < this.diagnostics.length; index += 1) {
       const diagnostic = this.diagnostics[index];
       if (!diagnostic) continue;
@@ -194,7 +202,7 @@ export class StartupDiagnosticsInboxComponent implements Component {
         const action = `  ${diagnostic.action.label}`;
         lines.push(theme.fg("accent", truncateToWidth(action, columns, "…")));
       }
-      pointerSpans.push({ index, row: start, height: lines.length - start });
+      pointerSpans.push({ id: diagnostic.id, index, row: start, height: lines.length - start });
     }
     const legend = `${keyHint("tui.select.up", "select")} · wheel select · ${keyHint("tui.select.confirm", "open remedy")} · click open remedy · ${keyHint("tui.select.cancel", "close")}`;
     lines.push(truncateToWidth(legend, columns, "…"));
@@ -224,6 +232,7 @@ export class StartupDiagnosticsInboxComponent implements Component {
         height: Math.max(1, span.height),
         clickOnly: true,
         activateOnRelease: true,
+        captureKey: `startup-diagnostic:${span.id}`,
         handlePointer: (intent) => this.handlePointer(span.index, intent),
       });
       context?.publish({
