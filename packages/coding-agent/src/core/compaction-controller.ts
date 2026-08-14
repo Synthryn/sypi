@@ -139,10 +139,11 @@ export class CompactionController {
           customInstructions,
           this.compactionAbortController.signal,
           this.host.thinkingLevel(),
-          this.host.agent.streamFunction,
+          this.host.summarizationStreamFunction(),
           env,
           this.host.settingsManager.getRetrySettings(),
           this.host.summarizationRetryCallbacks({ source: "compaction", reason: "manual" }),
+          this.host.summarizationPrefix(),
         );
         summary = result.summary;
         firstKeptEntryId = result.firstKeptEntryId;
@@ -453,10 +454,11 @@ export class CompactionController {
           undefined,
           this.autoCompactionAbortController.signal,
           this.host.thinkingLevel(),
-          this.host.agent.streamFunction,
+          this.host.summarizationStreamFunction(),
           env,
           this.host.settingsManager.getRetrySettings(),
           this.host.summarizationRetryCallbacks({ source: "compaction", reason }),
+          this.host.summarizationPrefix(),
         );
         summary = compactResult.summary;
         firstKeptEntryId = compactResult.firstKeptEntryId;

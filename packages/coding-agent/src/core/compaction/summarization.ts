@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@synthryn/sypi-agent-core";
 import {
   contentText,
+  modelsAreEqual,
   type Api,
   type RetryCallbacks,
   type RetryPolicy,
@@ -16,6 +18,7 @@ import {
   completeSimple,
 } from "@synthryn/sypi-ai/compat";
 import { convertToLlm } from "../messages.ts";
+import type { LiveSideRequestPrefix } from "../side-request.ts";
 import { SUMMARIZATION_SYSTEM_PROMPT, serializeConversation } from "./utils.ts";
 
 const SUMMARIZATION_PROMPT = `The messages above are a conversation to summarize. Create a structured context checkpoint summary that another LLM will use to continue the work.
@@ -126,18 +129,60 @@ export async function completeSummarization(
   streamFn?: StreamFn,
   retry?: RetryPolicy,
   callbacks?: RetryCallbacks,
+  prefix?: LiveSideRequestPrefix,
 ): Promise<AssistantMessage> {
-  // Summaries are standalone requests, so isolate routing and avoid cache writes that cannot be reused.
   const requestOptions: SimpleStreamOptions = {
     ...options,
-    cacheRetention: "none",
-    sessionId: uuidv7(),
+    ...(prefix === undefined
+      ? { cacheRetention: "none" as const, sessionId: uuidv7() }
+      : {
+          cacheRetention: prefix.cacheRetention,
+          sessionId: prefix.providerCacheKey,
+          ...(prefix.transport === undefined ? {} : { transport: prefix.transport }),
+        }),
   };
   const produce = async (): Promise<AssistantMessage> =>
     streamFn
       ? (await streamFn(model, context, requestOptions)).result()
       : completeSimple(model, context, requestOptions);
   return retryAssistantCall(produce, retry, requestOptions.signal, callbacks);
+}
+
+function alignedSummarizationContext(
+  model: Model<Api>,
+  messages: Context["messages"],
+  promptText: string,
+  timestamp: number,
+  prefix: LiveSideRequestPrefix | undefined,
+  allowLeadingMessages: boolean,
+): { context: Context; prefix: LiveSideRequestPrefix } | undefined {
+  if (prefix === undefined || !modelsAreEqual(prefix.model, model) || messages.length === 0) {
+    return undefined;
+  }
+  const prefixMessages = prefix.context.messages;
+  const lastStart = prefixMessages.length - messages.length;
+  if (lastStart < 0) return undefined;
+  let end: number | undefined;
+  const maximumStart = allowLeadingMessages ? lastStart : 0;
+  for (let start = 0; start <= maximumStart; start += 1) {
+    if (
+      messages.every((message, index) => isDeepStrictEqual(prefixMessages[start + index], message))
+    ) {
+      end = start + messages.length;
+      break;
+    }
+  }
+  if (end === undefined) return undefined;
+  return {
+    context: {
+      ...prefix.context,
+      messages: [
+        ...prefixMessages.slice(0, end),
+        { role: "user", content: [{ type: "text", text: promptText }], timestamp },
+      ],
+    },
+    prefix,
+  };
 }
 
 /**
@@ -158,6 +203,7 @@ export async function generateSummary(
   env?: Record<string, string>,
   retry?: RetryPolicy,
   callbacks?: RetryCallbacks,
+  prefix?: LiveSideRequestPrefix,
 ): Promise<string> {
   return (
     await generateSummaryWithUsage(
@@ -174,6 +220,7 @@ export async function generateSummary(
       env,
       retry,
       callbacks,
+      prefix,
     )
   ).text;
 }
@@ -193,6 +240,7 @@ export async function generateSummaryWithUsage(
   env?: Record<string, string>,
   retry?: RetryPolicy,
   callbacks?: RetryCallbacks,
+  prefix?: LiveSideRequestPrefix,
 ): Promise<{ text: string; usage: Usage }> {
   const maxTokens = Math.min(
     Math.floor(0.8 * reserveTokens),
@@ -205,25 +253,39 @@ export async function generateSummaryWithUsage(
     basePrompt = `${basePrompt}\n\nAdditional focus: ${customInstructions}`;
   }
 
-  // Serialize conversation to text so model doesn't try to continue it
-  // Convert to LLM messages first (handles custom types like bashExecution, custom, etc.)
   const llmMessages = convertToLlm(currentMessages);
-  const conversationText = serializeConversation(llmMessages);
-
-  // Build the prompt with conversation wrapped in tags
-  let promptText = `<conversation>\n${conversationText}\n</conversation>\n\n`;
+  let summaryInstruction = "";
   if (previousSummary) {
-    promptText += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
+    summaryInstruction += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
   }
-  promptText += basePrompt;
+  summaryInstruction += basePrompt;
 
-  const summarizationMessages = [
-    {
-      role: "user" as const,
-      content: [{ type: "text" as const, text: promptText }],
-      timestamp: Date.now(),
-    },
-  ];
+  const timestamp = Date.now();
+  const aligned = alignedSummarizationContext(
+    model,
+    llmMessages,
+    summaryInstruction,
+    timestamp,
+    prefix,
+    previousSummary !== undefined,
+  );
+  const context =
+    aligned?.context ??
+    ({
+      systemPrompt: SUMMARIZATION_SYSTEM_PROMPT,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: `<conversation>\n${serializeConversation(llmMessages)}\n</conversation>\n\n${summaryInstruction}`,
+            },
+          ],
+          timestamp,
+        },
+      ],
+    } satisfies Context);
 
   const completionOptions = createSummarizationOptions(
     model,
@@ -237,11 +299,12 @@ export async function generateSummaryWithUsage(
 
   const response = await completeSummarization(
     model,
-    { systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages },
+    context,
     completionOptions,
     streamFn,
     retry,
     callbacks,
+    aligned?.prefix,
   );
 
   if (response.stopReason === "error") {
@@ -292,6 +355,7 @@ export async function generateTurnPrefixSummary(
   streamFn?: StreamFn,
   retry?: RetryPolicy,
   callbacks?: RetryCallbacks,
+  prefix?: LiveSideRequestPrefix,
 ): Promise<{ text: string; usage: Usage }> {
   const maxTokens = Math.min(
     Math.floor(0.5 * reserveTokens),
@@ -300,21 +364,33 @@ export async function generateTurnPrefixSummary(
   const llmMessages = convertToLlm(messages);
   const conversationText = serializeConversation(llmMessages);
   const promptText = `<conversation>\n${conversationText}\n</conversation>\n\n${TURN_PREFIX_SUMMARIZATION_PROMPT}`;
-  const summarizationMessages = [
-    {
-      role: "user" as const,
-      content: [{ type: "text" as const, text: promptText }],
-      timestamp: Date.now(),
-    },
-  ];
+  const timestamp = Date.now();
+  const aligned = alignedSummarizationContext(
+    model,
+    llmMessages,
+    TURN_PREFIX_SUMMARIZATION_PROMPT,
+    timestamp,
+    prefix,
+    false,
+  );
 
   const response = await completeSummarization(
     model,
-    { systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages },
+    aligned?.context ?? {
+      systemPrompt: SUMMARIZATION_SYSTEM_PROMPT,
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: promptText }],
+          timestamp,
+        },
+      ],
+    },
     createSummarizationOptions(model, maxTokens, apiKey, headers, env, signal, thinkingLevel),
     streamFn,
     retry,
     callbacks,
+    aligned?.prefix,
   );
 
   if (response.stopReason === "error") {

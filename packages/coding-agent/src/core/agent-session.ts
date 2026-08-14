@@ -22,6 +22,7 @@ import type {
   AgentState,
   AgentTool,
   PrepareNextTurnContext,
+  StreamFn,
   ThinkingLevel,
 } from "@synthryn/sypi-agent-core";
 import {
@@ -122,6 +123,15 @@ import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./extensions/runtime-types.ts";
 import type { CheapQueryHost, ProviderAuthHost } from "./extensions/types.ts";
 import { createExtensionOAuthHost } from "./extension-oauth-host.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
+import {
+  CONTEXT_INSTRUCTION_ENTRY_TYPE,
+  ContextInstructionReconciler,
+  contextInstructionDetails,
+  parseContextInstructionDetails,
+  renderContextInstructionChanges,
+  type ContextInstructionChange,
+  type PersistedContextInstructionChange,
+} from "./context-files.ts";
 import type { PermissionApprovalHost } from "./permission-approval-host.ts";
 import {
   AgentSessionLifecycle,
@@ -212,6 +222,31 @@ function withoutDeletedHeaders(
 
 function isCheckpointMutation(toolName: string): boolean {
   return toolName === "write" || toolName === "edit" || toolName === "bash";
+}
+
+function contextInstructionTouchPaths(
+  toolName: string,
+  input: Record<string, unknown>,
+  details: unknown,
+): string[] {
+  if (toolName !== "read" && toolName !== "write" && toolName !== "edit") return [];
+  const paths: string[] = [];
+  const add = (value: unknown): void => {
+    if (typeof value !== "string") return;
+    const path = value.trim();
+    if (path !== "") paths.push(path);
+  };
+  add(input["path"]);
+  add(input["file_path"]);
+  if (toolName === "edit" && typeof details === "object" && details !== null) {
+    const changes = Reflect.get(details, "changes");
+    if (Array.isArray(changes)) {
+      for (const change of changes) {
+        if (typeof change === "object" && change !== null) add(Reflect.get(change, "path"));
+      }
+    }
+  }
+  return [...new Set(paths)];
 }
 
 export interface AgentSessionConfig {
@@ -421,6 +456,8 @@ export class AgentSession {
   private liveSideRequestPrefix: LiveSideRequestPrefix | undefined;
   private contextRuntimeSnapshot: ContextRuntimeSnapshot | undefined;
   private readonly checkpointLifecycle?: CheckpointLifecycle | undefined;
+  private readonly contextInstructionReconciler: ContextInstructionReconciler;
+  private readonly pendingContextInstructionTouches = new Set<string>();
 
   // Tool registry for extension getTools/setTools
   private toolRegistry: Map<string, AgentTool> = new Map();
@@ -442,6 +479,19 @@ export class AgentSession {
     this.cwd = config.cwd;
     this.modelRuntimeValue = config.modelRuntime;
     this.agentDir = config.agentDir ?? getAgentDir();
+    const restoredContextInstructions: PersistedContextInstructionChange[] = [];
+    for (const entry of this.sessionManager.getBranch()) {
+      if (entry.type !== "custom_message" || entry.customType !== CONTEXT_INSTRUCTION_ENTRY_TYPE) {
+        continue;
+      }
+      const details = parseContextInstructionDetails(entry.details);
+      if (details !== undefined) restoredContextInstructions.push(...details.changes);
+    }
+    this.contextInstructionReconciler = new ContextInstructionReconciler({
+      cwd: this.cwd,
+      baseline: this.resourceLoaderValue.getAgentsFiles().agentsFiles,
+      restored: restoredContextInstructions,
+    });
     this.lifecycle = new AgentSessionLifecycle({
       agent: this.agent,
       sessionManager: this.sessionManager,
@@ -571,6 +621,8 @@ export class AgentSession {
       setModel: (model) => this.setModel(model),
       getRequiredRequestAuth: (model) => this.getRequiredRequestAuth(model),
       getSummarizationRequestAuth: (model) => this.getSummarizationRequestAuth(model),
+      summarizationPrefix: () => this.resolveLiveSideRequestPrefix(),
+      summarizationStreamFunction: () => this.summarizationStreamFunction(),
       summarizationRetryCallbacks: (source) => this.summarizationRetryCallbacks(source),
       sendCustomMessage: (message) => this.sendCustomMessage(message),
       notify: (message, type) => this.extensionUIContext?.notify(message, type),
@@ -677,6 +729,19 @@ export class AgentSession {
       cacheRetention: prefix.cacheRetention,
       transport: prefix.transport,
     });
+  }
+
+  private summarizationStreamFunction(): StreamFn {
+    const stream = this.agent.streamFunction;
+    return async (model, context, options) => {
+      try {
+        return await stream(model, context, options);
+      } finally {
+        // Compaction changes the resident context; neither the old conversation nor
+        // the auxiliary summary request is a valid prefix for later side requests.
+        this.liveSideRequestPrefix = undefined;
+      }
+    };
   }
 
   /** SDK context assembly calls this only after extension transforms and pair sanitization. */
@@ -903,6 +968,16 @@ export class AgentSession {
         });
       }
 
+      if (!isError && authorityContext.isProjectTrusted()) {
+        for (const path of contextInstructionTouchPaths(
+          toolCall.name,
+          args as Record<string, unknown>,
+          result.details,
+        )) {
+          this.pendingContextInstructionTouches.add(path);
+        }
+      }
+
       const terminate = this.lifecycle.hasPendingConversationRewind;
       if (!hookResult && !finalResult.changed && !terminate) return undefined;
 
@@ -926,18 +1001,61 @@ export class AgentSession {
     this.agent.prepareNextTurnWithContext = async (turn, signal) => {
       const previousSnapshot = await previousPrepareNextTurnWithContext?.(turn, signal);
       const previousContext = previousSnapshot?.context ?? turn.context;
+      let contextInstructionMessage: CustomMessage | undefined;
+      if (signal?.aborted !== true) {
+        const changes = this.contextInstructionReconciler.takeInitialChanges();
+        if (this.pendingContextInstructionTouches.size > 0) {
+          const touchedPaths = [...this.pendingContextInstructionTouches];
+          this.pendingContextInstructionTouches.clear();
+          changes.push(
+            ...this.contextInstructionReconciler.reconcileTouched(
+              touchedPaths,
+              this.settingsManager.isProjectTrusted(),
+            ),
+          );
+        }
+        contextInstructionMessage = this.appendContextInstructionChanges(changes);
+      }
 
       return {
         ...previousSnapshot,
         context: {
           ...previousContext,
           systemPrompt: this.systemPromptOverride ?? this.baseSystemPrompt,
+          messages:
+            contextInstructionMessage === undefined
+              ? previousContext.messages
+              : [...previousContext.messages, contextInstructionMessage],
           tools: this.agent.state.tools.slice(),
         },
         model: this.agent.state.model,
         thinkingLevel: this.agent.state.thinkingLevel,
       };
     };
+  }
+
+  private appendContextInstructionChanges(
+    changes: readonly ContextInstructionChange[],
+  ): CustomMessage | undefined {
+    if (changes.length === 0) return undefined;
+    const details = contextInstructionDetails(changes);
+    this.liveSideRequestPrefix = undefined;
+    const message = {
+      role: "custom" as const,
+      customType: CONTEXT_INSTRUCTION_ENTRY_TYPE,
+      content: renderContextInstructionChanges(changes, this.cwd),
+      display: false,
+      details,
+      timestamp: Date.now(),
+    } satisfies CustomMessage;
+    this.agent.state.messages.push(message);
+    this.sessionManager.appendCustomMessageEntry(
+      message.customType,
+      message.content,
+      message.display,
+      message.details,
+    );
+    return message;
   }
 
   /** Emit an event to all listeners */
@@ -2702,6 +2820,12 @@ export class AgentSession {
       flagValues: previousFlagValues,
       includeAllExtensionTools: true,
     });
+    this.appendContextInstructionChanges([
+      ...this.contextInstructionReconciler.takeInitialChanges(),
+      ...this.contextInstructionReconciler.reconcileBaseline(
+        this.resourceLoaderValue.getAgentsFiles().agentsFiles,
+      ),
+    ]);
     // A provider whose extension did not come back after the reload would stay
     // selectable while holding closures from the invalidated runner.
     let orphanRemoved = false;

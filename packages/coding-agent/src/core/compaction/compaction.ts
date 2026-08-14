@@ -8,6 +8,7 @@
 import type { StreamFn, ThinkingLevel } from "@synthryn/sypi-agent-core";
 import type { Api, RetryCallbacks, RetryPolicy } from "@synthryn/sypi-ai";
 import type { Model, Usage } from "@synthryn/sypi-ai/compat";
+import type { LiveSideRequestPrefix } from "../side-request.ts";
 import { buildPromotedRequests } from "./promote.ts";
 import { combineUsage, computeFileLists, formatFileOperations } from "./utils.ts";
 import { generateSummaryWithUsage, generateTurnPrefixSummary } from "./summarization.ts";
@@ -57,6 +58,7 @@ export async function compact(
   env?: Record<string, string>,
   retry?: RetryPolicy,
   callbacks?: RetryCallbacks,
+  prefix?: LiveSideRequestPrefix,
 ): Promise<CompactionResult> {
   const {
     firstKeptEntryId,
@@ -91,6 +93,7 @@ export async function compact(
         env,
         retry,
         callbacks,
+        prefix,
       );
       historyText = historyResult.text;
       historyUsage = historyResult.usage;
@@ -107,6 +110,7 @@ export async function compact(
       streamFn,
       retry,
       callbacks,
+      prefix,
     );
     // Merge into single summary
     summary = `${historyText}\n\n---\n\n**Turn Context (split turn):**\n\n${turnPrefixResult.text}`;
@@ -129,6 +133,7 @@ export async function compact(
       env,
       retry,
       callbacks,
+      prefix,
     );
     summary = result.text;
     summaryUsage = result.usage;
