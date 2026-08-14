@@ -514,7 +514,7 @@ export function registerBrowserSettings(api, runtimes, crawl4aiInstalled) {
           }),
         frame: {
           title: "browser runtimes",
-          size: "fullscreen",
+          size: "full",
           cancelValue: () => undefined,
         },
         dialog: async () => undefined,

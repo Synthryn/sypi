@@ -93,6 +93,7 @@ async function invokeWithProgress(ctx, draft, resolved, dependencies) {
     },
     {
       title: "refine draft",
+      size: "small",
       legend: () => ["esc cancel"],
       cancelValue: () => ({ status: "cancelled" }),
       viewport: () => ({

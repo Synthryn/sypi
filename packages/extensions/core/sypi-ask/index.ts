@@ -379,6 +379,7 @@ function runBoard(
     },
     {
       title: "questions",
+      size: "medium",
       legend: () => [askLegend(state, questions.length)],
       cancelValue: () => ({ cancelled: true }),
     },

@@ -45,7 +45,7 @@ export function openComposerQuickPalette(options: OpenComposerQuickPaletteOption
       }),
     {
       title: options.title,
-      size: "normal",
+      size: "medium",
       legend: () => ["type filter · up/down move · enter/click select · esc close"],
       cancelValue: () => undefined,
     },

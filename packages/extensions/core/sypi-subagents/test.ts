@@ -2137,7 +2137,7 @@ describe("subagents roster editor (folded into /agents e)", () => {
       strong: "vendor/strong",
     });
     expect(h.boardFrames).toContainEqual({
-      size: undefined,
+      size: "medium",
       title: "orchestrator setup",
       legend: ["↑↓/wheel move · enter/click choose · esc/q back"],
     });
@@ -4210,7 +4210,7 @@ describe("subagents /agents picker", () => {
     h.queueCustom("review the diff");
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "task", name: "reviewer" }));
     expect(h.boardFrames.at(-1)).toEqual({
-      size: "normal",
+      size: "small",
       title: "background task for reviewer",
       legend: ["type the task · enter spawn · esc close"],
     });

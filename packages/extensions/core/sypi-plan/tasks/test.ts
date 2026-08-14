@@ -1901,7 +1901,7 @@ describe("/tasks board", () => {
         if (size !== undefined) frames.push(size);
       }),
     );
-    expect(frames).toEqual(["fullscreen"]);
+    expect(frames).toEqual(["full"]);
   });
 
   it("uses shared Form and SearchablePicker components for task creation", async () => {

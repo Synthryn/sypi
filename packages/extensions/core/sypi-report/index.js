@@ -344,7 +344,7 @@ async function confirmReportDelete(ctx, label) {
     {
       overlay: true,
       overlayOptions: () =>
-        resolveModalGeometry("normal", {
+        resolveModalGeometry("medium", {
           columns: process.stdout.columns,
           rows: process.stdout.rows,
         }),

@@ -62,7 +62,7 @@ function sharedTuiAvailable(ctx: ExtensionContext): boolean {
 }
 
 function sharedModalOverlay() {
-  return modalOverlayOptions("normal", {
+  return modalOverlayOptions("small", {
     columns: process.stdout.columns,
     rows: process.stdout.rows,
   });
@@ -89,6 +89,7 @@ async function selectPermission(
       return modalComponent(picker, {
         title,
         theme,
+        size: "small",
         legend: legend({
           bindings: PICKER_BINDINGS,
           style: (text): string => theme.fg("dim", text),
@@ -142,7 +143,7 @@ async function inputResponse(ctx: ExtensionContext, title: string): Promise<stri
         onSubmit: (values): void => done(values.response),
         onCancel: (): void => done(undefined),
       });
-      return modalComponent(form, { title, theme });
+      return modalComponent(form, { title, theme, size: "small" });
     },
     { overlay: true, overlayOptions: sharedModalOverlay },
   );

@@ -937,10 +937,10 @@ describe("Settings Diagnostics facts", () => {
     const h = createHarness();
     await h.load((api) => registerDoctor(api, () => makeSeams()));
     await h.runCommand("doctor");
-    // No size = the host's centered frame; the title and legend prove the
-    // frame is described by the package rather than opened bare.
+    // The large frame gives the dense diagnostics surface room for its detail
+    // rows while the title and legend prove it is still a centered board.
     expect(h.boardFrames).toHaveLength(1);
-    expect(h.boardFrames[0]?.size).toBeUndefined();
+    expect(h.boardFrames[0]?.size).toBe("large");
     expect(h.boardFrames[0]?.title).toBe("health check");
     expect(h.boardFrames[0]?.legend?.[0]).toContain("q/esc");
   });

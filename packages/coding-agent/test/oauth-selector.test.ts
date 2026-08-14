@@ -206,6 +206,11 @@ describe("OAuthSelectorComponent", () => {
     expect(stripAnsi(provider.render(80).join("\n"))).toContain("select provider to configure");
     expect(stripAnsi(provider.render(80).join("\n"))).toContain("OpenAI Codex");
     expect(overlay.options[1]?.overlay).toBe(true);
+    const providerOverlayOptions = overlay.options[1]?.overlayOptions;
+    const providerGeometry =
+      typeof providerOverlayOptions === "function" ? providerOverlayOptions() : undefined;
+    expect(providerGeometry).toMatchObject({ width: "90%", maxHeight: "90%" });
+    expect(providerGeometry).not.toHaveProperty("fullscreen");
     expect(mountEditorSurface).not.toHaveBeenCalled();
 
     provider.handleInput?.("\u001b");

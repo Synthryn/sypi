@@ -221,7 +221,7 @@ async function runBoard(
             ),
           frame: {
             title: "extensions",
-            size: "fullscreen",
+            size: "full",
             legend: EMPTY_FRAME_LEGEND,
             cancelValue: (): undefined => undefined,
           },

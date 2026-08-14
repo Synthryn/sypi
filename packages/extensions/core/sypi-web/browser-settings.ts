@@ -587,7 +587,7 @@ export function registerBrowserSettings(
           }),
         frame: {
           title: "browser runtimes",
-          size: "fullscreen",
+          size: "full",
           cancelValue: (): void => undefined,
         },
         dialog: async (): Promise<void> => undefined,

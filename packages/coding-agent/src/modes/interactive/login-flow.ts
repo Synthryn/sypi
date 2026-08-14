@@ -243,7 +243,7 @@ export class LoginFlow {
         ),
       {
         title: "login",
-        size: "normal",
+        size: "medium",
         legend: loginMethodLegend,
         cancelValue: () => undefined,
       },
@@ -300,11 +300,10 @@ export class LoginFlow {
             }
           },
           initialSearchInput,
-          { fullscreen: true },
         ),
       {
         title: "login",
-        size: "fullscreen",
+        size: "large",
         legend: () => ["↑↓/wheel move · type to filter · enter/click configure · esc close"],
         cancelValue: () => undefined,
       },
@@ -361,7 +360,7 @@ export class LoginFlow {
         ),
       {
         title: "logout",
-        size: "normal",
+        size: "medium",
         legend: () => ["↑↓/wheel move · enter/click remove · esc close"],
         cancelValue: () => undefined,
       },
@@ -493,7 +492,7 @@ export class LoginFlow {
         ),
       {
         title: "login",
-        size: "normal",
+        size: "medium",
         legend: loginMethodLegend,
         cancelValue: () => undefined,
       },

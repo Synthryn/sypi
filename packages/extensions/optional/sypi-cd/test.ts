@@ -38,7 +38,7 @@ describe("sypi-cd", () => {
 
     expect(harness.cwd).toBe(target);
     expect(harness.boardFrames).toEqual([
-      { size: undefined, title: "cd", legend: [cdBoardLegend(80)] },
+      { size: "medium", title: "cd", legend: [cdBoardLegend(80)] },
     ]);
   });
 

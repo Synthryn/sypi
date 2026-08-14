@@ -49,7 +49,7 @@ function sharedTuiAvailable(ctx) {
   return ctx.hasUI && ctx.mode === "tui";
 }
 function sharedModalOverlay() {
-  return modalOverlayOptions("normal", {
+  return modalOverlayOptions("small", {
     columns: process.stdout.columns,
     rows: process.stdout.rows,
   });
@@ -70,6 +70,7 @@ async function selectPermission(ctx, title, options) {
       return modalComponent(picker, {
         title,
         theme,
+        size: "small",
         legend: legend({
           bindings: PICKER_BINDINGS,
           style: (text) => theme.fg("dim", text),
@@ -117,7 +118,7 @@ async function inputResponse(ctx, title) {
         onSubmit: (values) => done(values.response),
         onCancel: () => done(undefined),
       });
-      return modalComponent(form, { title, theme });
+      return modalComponent(form, { title, theme, size: "small" });
     },
     { overlay: true, overlayOptions: sharedModalOverlay },
   );

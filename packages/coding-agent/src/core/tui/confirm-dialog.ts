@@ -294,7 +294,7 @@ export class ConfirmDialog<Value> implements ModalComponent {
     this.modal = modalComponent(this.body, {
       title: options.title,
       theme: options.theme,
-      ...(options.size === undefined ? {} : { size: options.size }),
+      size: options.size ?? "small",
       legend,
     });
   }

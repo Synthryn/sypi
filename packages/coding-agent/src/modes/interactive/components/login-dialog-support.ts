@@ -79,7 +79,7 @@ export class LoginDialogBody implements Component, Focusable {
   }
 
   render(width: number, context?: RenderContext): string[] {
-    return this.host.render(width, modalBodyRows(), context);
+    return this.host.render(width, modalBodyRows("large"), context);
   }
 
   renderViewport(width: number, rows: number, context?: RenderContext): string[] {

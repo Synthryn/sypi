@@ -136,7 +136,7 @@ async function selectProjectTrustOption(
         modalComponent(projectTrustBoard(cwd, options, theme, done), {
           title: PROJECT_TRUST_TITLE,
           theme,
-          size: "large",
+          size: "medium",
           legend: legend({
             bindings: PROJECT_TRUST_BINDINGS,
             style: (text): string => theme.fg("dim", text),
@@ -145,7 +145,7 @@ async function selectProjectTrustOption(
       {
         overlay: true,
         overlayOptions: (): ReturnType<typeof modalOverlayOptions> =>
-          modalOverlayOptions("large", {
+          modalOverlayOptions("medium", {
             columns: process.stdout.columns,
             rows: process.stdout.rows,
           }),

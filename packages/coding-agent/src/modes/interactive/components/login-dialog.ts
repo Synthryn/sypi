@@ -111,7 +111,7 @@ export class LoginDialogComponent extends Container implements Focusable {
       child: this.contentContainer,
       childOwnership: "borrowed",
       columns: 1,
-      rows: modalBodyRows(),
+      rows: modalBodyRows("large"),
       id: "login-dialog-body",
       overflowHint: (state): string => this.scrollHint(state),
     });
@@ -140,7 +140,7 @@ export class LoginDialogComponent extends Container implements Focusable {
     this.modal = modalComponent(this.focusScope, {
       title,
       theme: MODAL_THEME,
-      size: "normal",
+      size: "large",
     });
   }
 

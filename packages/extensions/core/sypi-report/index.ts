@@ -389,7 +389,7 @@ async function confirmReportDelete(ctx: ExtensionContext, label: string): Promis
     {
       overlay: true,
       overlayOptions: (): ReturnType<typeof resolveModalGeometry> =>
-        resolveModalGeometry("normal", {
+        resolveModalGeometry("medium", {
           columns: process.stdout.columns,
           rows: process.stdout.rows,
         }),
