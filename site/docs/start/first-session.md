@@ -14,7 +14,7 @@ node ~/code/sypi/packages/coding-agent/dist/cli.js
 The first start opens setup:
 
 ```
-                                      sypi by synthryn
+                                      SyPi
 ```
 
 Press `enter`.
@@ -89,7 +89,7 @@ A completed setup asks before it replays your choices.
 After setup, SyPi opens on the home screen:
 
 ```
-                                          sypi
+                                          SyPi
                                          v0.4.0
 
                                 type a request to start

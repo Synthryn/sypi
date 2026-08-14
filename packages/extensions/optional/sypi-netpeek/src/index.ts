@@ -120,7 +120,9 @@ function loopback(hostname: string): boolean {
 function targetSocketAllowed(url: string, hostname: string, port: number): boolean {
   try {
     const parsed = new URL(url);
-    return parsed.protocol === "ws:" && parsed.hostname === hostname && parsed.port === String(port);
+    return (
+      parsed.protocol === "ws:" && parsed.hostname === hostname && parsed.port === String(port)
+    );
   } catch {
     return false;
   }
@@ -169,7 +171,10 @@ async function opAttach(
   }
   if (!loopback(hostname)) {
     if (!ctx.isProjectTrusted() || !ctx.hasUI) {
-      return text("netpeek: remote CDP requires a trusted project and interactive confirmation", true);
+      return text(
+        "netpeek: remote CDP requires a trusted project and interactive confirmation",
+        true,
+      );
     }
     if (
       !(await ctx.ui.confirm(

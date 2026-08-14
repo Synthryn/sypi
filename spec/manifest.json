@@ -4,7 +4,7 @@
   "files": {
     "browser-runtimes.md": {
       "revision": 2,
-      "hash": "sha256:c447aac9e508315fee3676c9130cf9b13f4fa6ab1b6b731d2a4a8dd90e9aca8e",
+      "hash": "sha256:2b49c5e6685fb11e3a346efbc99fcacf7ee9f4ef38a758dd6bed5c61a0827003",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -13,6 +13,12 @@
           "from": "sha256:a0ee77a132b541b8f0fb3c99d573b9c0bd88c174620205987ffc3a689669d945",
           "to": "sha256:c447aac9e508315fee3676c9130cf9b13f4fa6ab1b6b731d2a4a8dd90e9aca8e",
           "reason": "normalize the artifact table after formatting"
+        },
+        {
+          "revision": 2,
+          "from": "sha256:c447aac9e508315fee3676c9130cf9b13f4fa6ab1b6b731d2a4a8dd90e9aca8e",
+          "to": "sha256:2b49c5e6685fb11e3a346efbc99fcacf7ee9f4ef38a758dd6bed5c61a0827003",
+          "reason": "align the document heading with its recorded revision"
         }
       ]
     },

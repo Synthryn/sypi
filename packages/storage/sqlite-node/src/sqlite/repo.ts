@@ -1,7 +1,6 @@
 import {
   type Session,
   type SessionStorage,
-  type SessionTreeEntry,
   createSessionId,
   getEntriesToFork,
   getFileSystemResultOrThrow,

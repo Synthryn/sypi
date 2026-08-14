@@ -36,7 +36,7 @@ const loader = new DefaultResourceLoader({
 });
 await loader.reload();
 
-// Discover templates from cwd/.pi/prompts/ and ~/.sypi/prompts/
+// Discover templates from cwd/.sypi/prompts/ and ~/.sypi/prompts/
 const discovered = loader.getPrompts().prompts;
 process.stdout.write("Discovered prompt templates:\n");
 for (const template of discovered) {
