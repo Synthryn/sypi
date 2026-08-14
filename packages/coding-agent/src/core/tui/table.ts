@@ -241,12 +241,13 @@ export class Table<Row> implements Component {
           row: lines.length - 1,
           width,
           height: 1,
+          activateOnRelease: true,
           handlePointer: (intent: PointerIntent): void => {
             if (intent.kind === "hover") this.setIndex(index, true);
             else if (intent.kind === "activate") {
               this.setIndex(index, true);
               this.select();
-            }
+            } else if (intent.kind === "scroll") this.move(intent.delta);
           },
         });
         if (this.gap > 0 && index < range.end - 1) {

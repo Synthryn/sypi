@@ -113,6 +113,7 @@ function renderSelector(
       row: lines.length - 1,
       width: Math.max(1, width),
       height: 1,
+      activateOnRelease: true,
       handlePointer: (intent) => options.onPointer(selector.focus, index, selector.rows, intent),
     });
   }

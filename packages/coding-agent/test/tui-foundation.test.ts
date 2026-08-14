@@ -231,6 +231,9 @@ describe("Tabs", () => {
     expect(tabs.handleInput("\u001b[C")).toBe("moved");
     expect(tabs.onReview).toBe(true);
     expect(tabs.render(40)).toContain("summary");
+    const regions: RenderedRegion[] = [];
+    tabs.render(40, contextForRegions(regions));
+    expect(regions.every((region) => region.activateOnRelease)).toBe(true);
     expect(tabs.handleInput("\u001b[D")).toBe("moved");
     expect(tabs.activeIndex).toBe(1);
     expect(tabs.handleInput("\u001b")).toBe("cancel");

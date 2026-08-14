@@ -54,6 +54,26 @@ describe("core/tui component library", () => {
     expect(regions).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: "table-row-1" })]),
     );
+    expect(
+      regions
+        .filter((region) => region.id.startsWith("table-row-"))
+        .every((region) => region.activateOnRelease),
+    ).toBe(true);
+    const scrollTable = new Table({
+      columns: [{ id: "name", header: "Name", size: "grow", render: (row) => row.name }],
+      rows: [{ name: "alpha" }, { name: "beta" }, { name: "gamma" }],
+    });
+    const scrollRegions: RenderedRegion[] = [];
+    scrollTable.renderViewport(24, 4, regionsInto(scrollRegions));
+    scrollRegions
+      .find((region) => region.id === "table-row-0")
+      ?.handlePointer({
+        kind: "scroll",
+        column: 0,
+        row: 0,
+        delta: 1,
+      });
+    expect(scrollTable.activeIndex).toBe(1);
     for (const width of [1, 7, 24, 80]) {
       for (const line of table.render(width)) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
     }
@@ -125,6 +145,7 @@ describe("core/tui component library", () => {
     const regions: RenderedRegion[] = [];
     const lines = view.renderViewport(24, 3, regionsInto(regions));
     expect(lines[0]).toContain("network unavailable");
+    expect(regions[0]).toEqual(expect.objectContaining({ clickOnly: true }));
     view.handleInput("r");
     regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(onRetry).toHaveBeenCalledTimes(2);

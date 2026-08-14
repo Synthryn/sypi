@@ -260,6 +260,7 @@ class ConfirmDialogBody<Value> {
       row,
       width,
       height: 1,
+      activateOnRelease: true,
       handlePointer: (intent) => this.handlePointer(action, intent),
     });
   }

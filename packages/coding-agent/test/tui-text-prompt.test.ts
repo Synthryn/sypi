@@ -90,6 +90,7 @@ describe("core/tui TextPrompt", () => {
       "text-prompt-submit",
       "text-prompt-cancel",
     ]);
+    expect(regions.every((region) => region.activateOnRelease)).toBe(true);
     expect(regions[0]).toEqual(expect.objectContaining({ row: 2, column: 3, width: 20 }));
 
     const cancel = regions.find((region) => region.id === "text-prompt-cancel");

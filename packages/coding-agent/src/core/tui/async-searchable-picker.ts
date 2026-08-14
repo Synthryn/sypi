@@ -388,6 +388,7 @@ export class AsyncSearchablePicker<Value> implements Component {
         row: actionRow,
         width: Math.min(region.width, Math.max(0, width - region.column)),
         height: 1,
+        clickOnly: true,
         handlePointer: (intent): void => this.handleActionPointer(region.id, intent),
       });
     }

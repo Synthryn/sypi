@@ -153,6 +153,7 @@ export class Tabs {
           row: 0,
           width: Math.max(1, chipWidth),
           height: 1,
+          activateOnRelease: true,
           handlePointer: (intent) => {
             if (intent.kind === "hover" || intent.kind === "activate") this.setActive(index);
             else if (intent.kind === "scroll") this.setActive(this.active + intent.delta);

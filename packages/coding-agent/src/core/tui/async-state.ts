@@ -149,6 +149,7 @@ export class AsyncStateView<Value> implements Component {
         row: lines.length - 1,
         width,
         height: 1,
+        clickOnly: true,
         handlePointer: (intent: PointerIntent): void => {
           if (intent.kind === "activate") this.onRetry?.();
         },

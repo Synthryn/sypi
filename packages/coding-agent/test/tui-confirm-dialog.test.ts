@@ -226,8 +226,12 @@ describe("core/tui ConfirmDialog", () => {
     component.renderViewport(44, 10, regionsInto(regions));
     const cancel = regions.find((region) => region.id === "confirm-dialog-action-cancel");
     const confirm = regions.find((region) => region.id === "confirm-dialog-action-confirm");
-    expect(cancel).toEqual(expect.objectContaining({ column: 4, width: 38, height: 1 }));
-    expect(confirm).toEqual(expect.objectContaining({ column: 4, width: 38, height: 1 }));
+    expect(cancel).toEqual(
+      expect.objectContaining({ column: 4, width: 38, height: 1, activateOnRelease: true }),
+    );
+    expect(confirm).toEqual(
+      expect.objectContaining({ column: 4, width: 38, height: 1, activateOnRelease: true }),
+    );
 
     confirm?.handlePointer({ kind: "hover", column: 0, row: 0 });
     expect(component.getFocusedAction()).toBe("confirm");

@@ -345,6 +345,7 @@ export class TextPrompt implements Component, Focusable {
       row: 0,
       width,
       height: 1,
+      activateOnRelease: true,
       handlePointer: (intent) => this.handlePointer("input", intent),
     });
   }
@@ -364,6 +365,7 @@ export class TextPrompt implements Component, Focusable {
         row: line,
         width: Math.max(1, submitWidth),
         height: 1,
+        activateOnRelease: true,
         handlePointer: (intent) => this.handlePointer("submit", intent),
       });
       if (cancelColumn < width) {
@@ -376,6 +378,7 @@ export class TextPrompt implements Component, Focusable {
             Math.min(width - cancelColumn, visibleWidth(` [${this.cancelLabel}]`)),
           ),
           height: 1,
+          activateOnRelease: true,
           handlePointer: (intent) => this.handlePointer("cancel", intent),
         });
       }
@@ -387,6 +390,7 @@ export class TextPrompt implements Component, Focusable {
       row: line,
       width: Math.max(1, Math.min(width, row.rawWidth)),
       height: 1,
+      activateOnRelease: true,
       handlePointer: (intent) => this.handlePointer(row.action, intent),
     });
   }

@@ -165,6 +165,7 @@ describe("core/tui AsyncSearchablePicker", () => {
     const errorLines = pointerPicker.renderViewport(30, 3, regionsInto(pointerRegions));
     expect(errorLines.join("\n")).toContain("r retry");
     expect(errorLines.join("\n")).toContain("esc cancel");
+    expect(pointerRegions.every((region) => region.clickOnly)).toBe(true);
     pointerRegions
       .find((region) => region.id === "async-searchable-picker-retry")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });

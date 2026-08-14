@@ -183,13 +183,13 @@ describe("review workspace component", () => {
       const regions: RenderedRegion[] = [];
       const pointerLines = pointer.render(width, pointerContext(regions));
       const destination = regions.find((region) => region.id === "review-destination-main");
-      expect(destination).toBeDefined();
+      expect(destination).toEqual(expect.objectContaining({ activateOnRelease: true }));
       expect(pointerLines[destination?.row ?? -1]).toContain("main");
       destination?.handlePointer({ kind: "activate", column: 0, row: 0 });
       const sourceRegions: RenderedRegion[] = [];
       const sourceLines = pointer.render(width, pointerContext(sourceRegions));
       const source = sourceRegions.find((region) => region.id === "review-source-release/next");
-      expect(source).toBeDefined();
+      expect(source).toEqual(expect.objectContaining({ activateOnRelease: true }));
       expect(sourceLines[source?.row ?? -1]).toContain("release/next");
       source?.handlePointer({ kind: "activate", column: 0, row: 0 });
       expect(pointer.render(width).join("\n")).toBe(keyboardView);
