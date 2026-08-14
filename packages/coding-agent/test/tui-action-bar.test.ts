@@ -113,11 +113,16 @@ describe("core/tui ActionBar", () => {
     expect(bar.inputLayer.pointerPolicy).toBe("full");
 
     const deleteRegion = regions.find((region) => region.id === "board-action-delete");
-    deleteRegion?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    expect(deleteRegion).toEqual(expect.objectContaining({ activateOnRelease: true }));
+    if (deleteRegion === undefined) throw new Error("test: missing delete action region");
+
+    deleteRegion.handlePointer({ kind: "hover", column: 0, row: 0 });
     expect(bar.activeIndex).toBe(1);
-    deleteRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    expect(onAction).not.toHaveBeenCalled();
+    deleteRegion.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
     expect(bar.activeIndex).toBe(2);
-    deleteRegion?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(onAction).not.toHaveBeenCalled();
+    deleteRegion.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(onAction.mock.lastCall?.[0]).toEqual(
       expect.objectContaining({
         value: "delete",
@@ -189,7 +194,7 @@ describe("core/tui ActionBar", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("[a]");
     expect(regions.find((region) => region.id === "action-bar-apply")).toEqual(
-      expect.objectContaining({ row: 4, column: 3, clickOnly: true }),
+      expect.objectContaining({ row: 4, column: 3, activateOnRelease: true }),
     );
   });
 

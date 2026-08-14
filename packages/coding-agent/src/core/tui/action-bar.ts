@@ -486,7 +486,7 @@ export class ActionBar<Value, State> implements Component {
         row: placement.row - startRow,
         width: placement.width,
         height: 1,
-        clickOnly: true,
+        activateOnRelease: true,
         handlePointer: (intent) => this.handlePointer(placement.index, intent),
       });
     }
