@@ -184,6 +184,7 @@ export class CommandHandlers {
         }),
       {
         title: "name this session",
+        pointerPolicy: "full",
         legend: () => ["enter/click save · esc close"],
         cancelValue: () => undefined,
       },

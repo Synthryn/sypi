@@ -1,7 +1,12 @@
-import type { Component, TUI } from "@synthryn/sypi-tui";
+import type { Component, RenderContext, RenderedRegion, TUI } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
-import type { OverlayComponent, OverlayFactory, OverlayHost } from "../src/core/tui/overlay.ts";
+import type {
+  OverlayComponent,
+  OverlayFactory,
+  OverlayHost,
+  OverlayHostOptions,
+} from "../src/core/tui/overlay.ts";
 import {
   CommandHandlers,
   type CommandHandlersHost,
@@ -11,6 +16,7 @@ import { initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
 /** Mounts one overlay and hands the framed component back so a test can drive it. */
 class RecordingOverlayHost {
   mounted: OverlayComponent | undefined;
+  options: OverlayHostOptions | undefined;
   readonly ready: Promise<void>;
   private announce!: () => void;
 
@@ -20,9 +26,10 @@ class RecordingOverlayHost {
     });
   }
 
-  custom<T>(factory: OverlayFactory<T>): Promise<T> {
+  custom<T>(factory: OverlayFactory<T>, options?: OverlayHostOptions): Promise<T> {
     return new Promise<T>((resolve) => {
       void (async () => {
+        this.options = options;
         this.mounted = await factory(
           {} as TUI,
           theme,
@@ -85,6 +92,15 @@ function type(component: OverlayComponent, text: string): void {
   for (const character of text) component.handleInput?.(character);
 }
 
+function regionsInto(regions: RenderedRegion[]): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push(region);
+    },
+    offset: (): RenderContext => regionsInto(regions),
+  };
+}
+
 describe("CommandHandlers /name", () => {
   it("keeps the fast path for /name <value> without mounting a modal", async () => {
     const { handlers, overlay, named, statuses, rows } = harness(undefined);
@@ -114,6 +130,33 @@ describe("CommandHandlers /name", () => {
 
     component?.handleInput?.("");
     await done;
+  });
+
+  it("keeps narrow prompt actions pointer-complete", async () => {
+    const { handlers, named, overlay } = harness(undefined);
+
+    const done = handlers.handleNameCommand("/name");
+    await overlay.ready;
+    const options = overlay.options?.overlayOptions;
+    const overlayOptions = typeof options === "function" ? options() : options;
+    expect(overlayOptions?.pointerPolicy).toBe("full");
+
+    const component = overlay.mounted;
+    expect(component).toBeDefined();
+    if (component === undefined) throw new Error("name prompt did not mount");
+    type(component, "narrow-name");
+    const regions: RenderedRegion[] = [];
+    component.render(20, regionsInto(regions));
+    const submit = regions.find((region) => region.id === "session-name-submit");
+    const cancel = regions.find((region) => region.id === "session-name-cancel");
+
+    expect(submit).toBeDefined();
+    expect(cancel).toBeDefined();
+    expect(submit?.row).not.toBe(cancel?.row);
+    submit?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    await done;
+
+    expect(named).toEqual(["narrow-name"]);
   });
 
   it("submits a typed name and leaves the session untouched on cancel", async () => {
