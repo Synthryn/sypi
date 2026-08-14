@@ -454,27 +454,29 @@ async function failToolCallsFromTruncatedMessage(
   toolCalls: AgentToolCall[],
   emit: AgentEventSink,
 ): Promise<ExecutedToolCallBatch> {
-  const messages: ToolResultMessage[] = [];
-  for (const toolCall of toolCalls) {
-    await emit({
-      type: "tool_execution_start",
-      toolCallId: toolCall.id,
-      toolName: toolCall.name,
-      args: toolCall.arguments,
-    });
-    const finalized: FinalizedToolCallOutcome = {
-      toolCall,
-      result: createErrorToolResult(
-        `Tool call "${toolCall.name}" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments.`,
-      ),
-      isError: true,
-    };
-    await emitToolExecutionEnd(finalized, emit);
-    const toolResultMessage = createToolResultMessage(finalized);
-    await emitToolResultMessage(toolResultMessage, emit);
-    messages.push(toolResultMessage);
+  const ledger = new ToolCallSettlementLedger(toolCalls, emit);
+  try {
+    for (const admitted of ledger.calls) {
+      await ledger.start(admitted);
+      await ledger.settle(admitted, createTruncatedToolCallOutcome(admitted.toolCall));
+    }
+  } catch (error) {
+    ledger.recordInfrastructureFailure(error);
   }
+  await ledger.settleUnresolved(createTruncatedToolCallOutcome);
+  const messages = await ledger.emitResultMessages();
+  ledger.throwIfInfrastructureFailed();
   return { messages, terminate: false };
+}
+
+function createTruncatedToolCallOutcome(toolCall: AgentToolCall): FinalizedToolCallOutcome {
+  return {
+    toolCall,
+    result: createErrorToolResult(
+      `Tool call "${toolCall.name}" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments.`,
+    ),
+    isError: true,
+  };
 }
 
 /**
@@ -528,145 +530,6 @@ type ExecutedToolCallBatch = {
   terminate: boolean;
 };
 
-async function executeToolCallsSequential(
-  currentContext: AgentContext,
-  assistantMessage: AssistantMessage,
-  toolCalls: AgentToolCall[],
-  toolsByName: ReadonlyMap<string, AgentTool>,
-  config: AgentLoopConfig,
-  signal: AbortSignal | undefined,
-  emit: AgentEventSink,
-): Promise<ExecutedToolCallBatch> {
-  const finalizedCalls: FinalizedToolCallOutcome[] = [];
-  const messages: ToolResultMessage[] = [];
-
-  for (const toolCall of toolCalls) {
-    await emit({
-      type: "tool_execution_start",
-      toolCallId: toolCall.id,
-      toolName: toolCall.name,
-      args: toolCall.arguments,
-    });
-
-    const preparation = await prepareToolCall(
-      currentContext,
-      assistantMessage,
-      toolCall,
-      toolsByName,
-      config,
-      signal,
-    );
-    let finalized: FinalizedToolCallOutcome;
-    if (preparation.kind === "immediate") {
-      finalized = {
-        toolCall,
-        result: preparation.result,
-        isError: preparation.isError,
-      };
-    } else {
-      const executed = await executePreparedToolCall(preparation, signal, emit);
-      finalized = await finalizeExecutedToolCall(
-        currentContext,
-        assistantMessage,
-        preparation,
-        executed,
-        config,
-        signal,
-      );
-    }
-
-    await emitToolExecutionEnd(finalized, emit);
-    const toolResultMessage = createToolResultMessage(finalized);
-    await emitToolResultMessage(toolResultMessage, emit);
-    finalizedCalls.push(finalized);
-    messages.push(toolResultMessage);
-
-    if (signal?.aborted) {
-      break;
-    }
-  }
-
-  return {
-    messages,
-    terminate: shouldTerminateToolBatch(finalizedCalls),
-  };
-}
-
-async function executeToolCallsParallel(
-  currentContext: AgentContext,
-  assistantMessage: AssistantMessage,
-  toolCalls: AgentToolCall[],
-  toolsByName: ReadonlyMap<string, AgentTool>,
-  config: AgentLoopConfig,
-  signal: AbortSignal | undefined,
-  emit: AgentEventSink,
-): Promise<ExecutedToolCallBatch> {
-  const finalizedCalls: FinalizedToolCallEntry[] = [];
-
-  for (const toolCall of toolCalls) {
-    await emit({
-      type: "tool_execution_start",
-      toolCallId: toolCall.id,
-      toolName: toolCall.name,
-      args: toolCall.arguments,
-    });
-
-    const preparation = await prepareToolCall(
-      currentContext,
-      assistantMessage,
-      toolCall,
-      toolsByName,
-      config,
-      signal,
-    );
-    if (preparation.kind === "immediate") {
-      const finalized = {
-        toolCall,
-        result: preparation.result,
-        isError: preparation.isError,
-      } satisfies FinalizedToolCallOutcome;
-      await emitToolExecutionEnd(finalized, emit);
-      finalizedCalls.push(finalized);
-      if (signal?.aborted) {
-        break;
-      }
-      continue;
-    }
-
-    finalizedCalls.push(async () => {
-      const executed = await executePreparedToolCall(preparation, signal, emit);
-      const finalized = await finalizeExecutedToolCall(
-        currentContext,
-        assistantMessage,
-        preparation,
-        executed,
-        config,
-        signal,
-      );
-      await emitToolExecutionEnd(finalized, emit);
-      return finalized;
-    });
-    if (signal?.aborted) {
-      break;
-    }
-  }
-
-  const orderedFinalizedCalls = await Promise.all(
-    finalizedCalls.map((entry) => (typeof entry === "function" ? entry() : Promise.resolve(entry))),
-  );
-  const messages: ToolResultMessage[] = [];
-  for (const finalized of orderedFinalizedCalls) {
-    const toolResultMessage = createToolResultMessage(finalized);
-    await emitToolResultMessage(toolResultMessage, emit);
-    messages.push(toolResultMessage);
-  }
-
-  return {
-    messages,
-    terminate: shouldTerminateToolBatch(orderedFinalizedCalls),
-  };
-}
-
 type PreparedToolCall = {
   kind: "prepared";
   toolCall: AgentToolCall;
@@ -684,6 +547,7 @@ type ImmediateToolCallOutcome = {
 type ExecutedToolCallOutcome = {
   result: AgentToolResult<unknown>;
   isError: boolean;
+  infrastructureFailure?: { error: unknown };
 };
 
 type FinalizedToolCallOutcome = {
@@ -692,7 +556,249 @@ type FinalizedToolCallOutcome = {
   isError: boolean;
 };
 
-type FinalizedToolCallEntry = FinalizedToolCallOutcome | (() => Promise<FinalizedToolCallOutcome>);
+type AdmittedToolCall = {
+  readonly toolCall: AgentToolCall;
+  started: boolean;
+  outcome?: FinalizedToolCallOutcome;
+};
+
+class ToolCallSettlementLedger {
+  public readonly calls: AdmittedToolCall[];
+  private readonly emit: AgentEventSink;
+  private infrastructureFailure?: { error: unknown };
+
+  constructor(toolCalls: AgentToolCall[], emit: AgentEventSink) {
+    this.calls = toolCalls.map((toolCall) => ({ toolCall, started: false }));
+    this.emit = emit;
+  }
+
+  async start(admitted: AdmittedToolCall): Promise<void> {
+    if (admitted.started) {
+      this.recordInfrastructureFailure(
+        new Error(`Tool call ${admitted.toolCall.id} was admitted more than once`),
+      );
+      return;
+    }
+    admitted.started = true;
+    await this.emit({
+      type: "tool_execution_start",
+      toolCallId: admitted.toolCall.id,
+      toolName: admitted.toolCall.name,
+      args: admitted.toolCall.arguments,
+    });
+  }
+
+  async settle(admitted: AdmittedToolCall, outcome: FinalizedToolCallOutcome): Promise<void> {
+    if (admitted.outcome) {
+      this.recordInfrastructureFailure(
+        new Error(`Tool call ${admitted.toolCall.id} reached more than one terminal state`),
+      );
+      return;
+    }
+    admitted.outcome = outcome;
+    await emitToolExecutionEnd(outcome, this.emit);
+  }
+
+  recordInfrastructureFailure(error: unknown): void {
+    this.infrastructureFailure ??= { error };
+  }
+
+  async settleUnresolved(
+    createOutcome: (toolCall: AgentToolCall) => FinalizedToolCallOutcome,
+  ): Promise<void> {
+    for (const admitted of this.calls) {
+      if (admitted.outcome) continue;
+      if (!admitted.started) {
+        try {
+          await this.start(admitted);
+        } catch (error) {
+          this.recordInfrastructureFailure(error);
+        }
+      }
+      try {
+        await this.settle(admitted, createOutcome(admitted.toolCall));
+      } catch (error) {
+        this.recordInfrastructureFailure(error);
+      }
+    }
+  }
+
+  finalizedCalls(): FinalizedToolCallOutcome[] {
+    return this.calls.map((admitted) => {
+      const outcome = admitted.outcome;
+      if (!outcome) {
+        throw new Error(`Tool call ${admitted.toolCall.id} did not reach a terminal state`);
+      }
+      return outcome;
+    });
+  }
+
+  async emitResultMessages(): Promise<ToolResultMessage[]> {
+    const messages: ToolResultMessage[] = [];
+    for (const finalized of this.finalizedCalls()) {
+      const message = createToolResultMessage(finalized);
+      try {
+        await emitToolResultMessage(message, this.emit);
+      } catch (error) {
+        this.recordInfrastructureFailure(error);
+      }
+      messages.push(message);
+    }
+    return messages;
+  }
+
+  throwIfInfrastructureFailed(): void {
+    if (this.infrastructureFailure) throw this.infrastructureFailure.error;
+  }
+}
+
+function createUnsettledToolCallOutcome(
+  toolCall: AgentToolCall,
+  aborted: boolean,
+): FinalizedToolCallOutcome {
+  return {
+    toolCall,
+    result: createErrorToolResult(aborted ? "Operation aborted" : "Tool call did not complete"),
+    isError: true,
+  };
+}
+
+async function executeToolCallsSequential(
+  currentContext: AgentContext,
+  assistantMessage: AssistantMessage,
+  toolCalls: AgentToolCall[],
+  toolsByName: ReadonlyMap<string, AgentTool>,
+  config: AgentLoopConfig,
+  signal: AbortSignal | undefined,
+  emit: AgentEventSink,
+): Promise<ExecutedToolCallBatch> {
+  const ledger = new ToolCallSettlementLedger(toolCalls, emit);
+
+  try {
+    for (const admitted of ledger.calls) {
+      await ledger.start(admitted);
+      const preparation = await prepareToolCall(
+        currentContext,
+        assistantMessage,
+        admitted.toolCall,
+        toolsByName,
+        config,
+        signal,
+      );
+      let finalized: FinalizedToolCallOutcome;
+      if (preparation.kind === "immediate") {
+        finalized = {
+          toolCall: admitted.toolCall,
+          result: preparation.result,
+          isError: preparation.isError,
+        };
+      } else {
+        const executed = await executePreparedToolCall(preparation, signal, emit);
+        if (executed.infrastructureFailure) {
+          ledger.recordInfrastructureFailure(executed.infrastructureFailure.error);
+        }
+        finalized = await finalizeExecutedToolCall(
+          currentContext,
+          assistantMessage,
+          preparation,
+          executed,
+          config,
+          signal,
+        );
+      }
+      await ledger.settle(admitted, finalized);
+    }
+  } catch (error) {
+    ledger.recordInfrastructureFailure(error);
+  }
+
+  await ledger.settleUnresolved((toolCall) =>
+    createUnsettledToolCallOutcome(toolCall, signal?.aborted === true),
+  );
+  const finalizedCalls = ledger.finalizedCalls();
+  const messages = await ledger.emitResultMessages();
+  ledger.throwIfInfrastructureFailed();
+  return {
+    messages,
+    terminate: shouldTerminateToolBatch(finalizedCalls),
+  };
+}
+
+async function executeToolCallsParallel(
+  currentContext: AgentContext,
+  assistantMessage: AssistantMessage,
+  toolCalls: AgentToolCall[],
+  toolsByName: ReadonlyMap<string, AgentTool>,
+  config: AgentLoopConfig,
+  signal: AbortSignal | undefined,
+  emit: AgentEventSink,
+): Promise<ExecutedToolCallBatch> {
+  const ledger = new ToolCallSettlementLedger(toolCalls, emit);
+  const preparedCalls: Array<{
+    admitted: AdmittedToolCall;
+    preparation: PreparedToolCall;
+  }> = [];
+
+  try {
+    for (const admitted of ledger.calls) {
+      await ledger.start(admitted);
+      const preparation = await prepareToolCall(
+        currentContext,
+        assistantMessage,
+        admitted.toolCall,
+        toolsByName,
+        config,
+        signal,
+      );
+      if (preparation.kind === "immediate") {
+        await ledger.settle(admitted, {
+          toolCall: admitted.toolCall,
+          result: preparation.result,
+          isError: preparation.isError,
+        });
+        continue;
+      }
+      preparedCalls.push({ admitted, preparation });
+    }
+
+    const settlements = await Promise.allSettled(
+      preparedCalls.map(async ({ admitted, preparation }) => {
+        const executed = await executePreparedToolCall(preparation, signal, emit);
+        if (executed.infrastructureFailure) {
+          ledger.recordInfrastructureFailure(executed.infrastructureFailure.error);
+        }
+        const finalized = await finalizeExecutedToolCall(
+          currentContext,
+          assistantMessage,
+          preparation,
+          executed,
+          config,
+          signal,
+        );
+        await ledger.settle(admitted, finalized);
+      }),
+    );
+    for (const settlement of settlements) {
+      if (settlement.status === "rejected") {
+        const reason: unknown = settlement.reason;
+        ledger.recordInfrastructureFailure(reason);
+      }
+    }
+  } catch (error) {
+    ledger.recordInfrastructureFailure(error);
+  }
+
+  await ledger.settleUnresolved((toolCall) =>
+    createUnsettledToolCallOutcome(toolCall, signal?.aborted === true),
+  );
+  const finalizedCalls = ledger.finalizedCalls();
+  const messages = await ledger.emitResultMessages();
+  ledger.throwIfInfrastructureFailed();
+  return {
+    messages,
+    terminate: shouldTerminateToolBatch(finalizedCalls),
+  };
+}
 
 function shouldTerminateToolBatch(finalizedCalls: FinalizedToolCallOutcome[]): boolean {
   return (
@@ -831,54 +937,62 @@ async function executePreparedToolCall(
   emit: AgentEventSink,
 ): Promise<ExecutedToolCallOutcome> {
   const updateEvents: Promise<void>[] = [];
+  const updateFailures: Array<{ error: unknown }> = [];
   let acceptingUpdates = true;
+  let executed: ExecutedToolCallOutcome = {
+    result: createErrorToolResult("Operation aborted"),
+    isError: true,
+  };
 
   try {
-    if (signal?.aborted) {
-      return { result: createErrorToolResult("Operation aborted"), isError: true };
-    }
-    const executionInput =
-      prepared.sealedAuthorizationArgs || prepared.tool.prepareExecutionArguments
-        ? structuredClone(prepared.args)
-        : prepared.args;
-    const executionArgs = prepared.tool.prepareExecutionArguments
-      ? await prepared.tool.prepareExecutionArguments(executionInput, signal)
-      : executionInput;
-    if (signal?.aborted) {
-      return { result: createErrorToolResult("Operation aborted"), isError: true };
-    }
-    const result = await prepared.tool.execute(
-      prepared.toolCall.id,
-      executionArgs as never,
-      signal,
-      (partialResult) => {
-        if (!acceptingUpdates) return;
-        updateEvents.push(
-          Promise.resolve(
-            emit({
-              type: "tool_execution_update",
-              toolCallId: prepared.toolCall.id,
-              toolName: prepared.toolCall.name,
-              args: prepared.toolCall.arguments,
-              partialResult,
-            }),
-          ),
+    if (!signal?.aborted) {
+      const executionInput =
+        prepared.sealedAuthorizationArgs || prepared.tool.prepareExecutionArguments
+          ? structuredClone(prepared.args)
+          : prepared.args;
+      const executionArgs = prepared.tool.prepareExecutionArguments
+        ? await prepared.tool.prepareExecutionArguments(executionInput, signal)
+        : executionInput;
+      if (!signal?.aborted) {
+        const result = await prepared.tool.execute(
+          prepared.toolCall.id,
+          executionArgs as never,
+          signal,
+          (partialResult) => {
+            if (!acceptingUpdates) return;
+            try {
+              const update = emit({
+                type: "tool_execution_update",
+                toolCallId: prepared.toolCall.id,
+                toolName: prepared.toolCall.name,
+                args: prepared.toolCall.arguments,
+                partialResult,
+              });
+              updateEvents.push(
+                Promise.resolve(update).catch((error: unknown) => {
+                  updateFailures.push({ error });
+                }),
+              );
+            } catch (error) {
+              updateFailures.push({ error });
+            }
+          },
         );
-      },
-    );
-    acceptingUpdates = false;
-    await Promise.all(updateEvents);
-    return { result, isError: false };
+        executed = { result, isError: false };
+      }
+    }
   } catch (error) {
-    acceptingUpdates = false;
-    await Promise.all(updateEvents);
-    return {
+    executed = {
       result: createErrorToolResult(error instanceof Error ? error.message : String(error)),
       isError: true,
     };
   } finally {
     acceptingUpdates = false;
   }
+
+  await Promise.all(updateEvents);
+  const updateFailure = updateFailures[0];
+  return updateFailure ? { ...executed, infrastructureFailure: updateFailure } : executed;
 }
 
 async function finalizeExecutedToolCall(

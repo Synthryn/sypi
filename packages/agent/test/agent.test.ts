@@ -291,6 +291,136 @@ describe("Agent", () => {
     expect(agent.state.isStreaming).toBe(false);
   });
 
+  it("coalesces queue wakes admitted by terminal listeners before becoming idle", async () => {
+    const lateRunStarted = createDeferred();
+    const releaseLateRun = createDeferred();
+    let requestCount = 0;
+    let agentEndCount = 0;
+    const eventTypes: string[] = [];
+    const agent = new Agent({
+      streamFn: () => {
+        requestCount++;
+        const currentRequest = requestCount;
+        const stream = new MockAssistantStream();
+        if (currentRequest === 1) {
+          queueMicrotask(() => {
+            stream.push({
+              type: "done",
+              reason: "stop",
+              message: createAssistantMessage("initial"),
+            });
+          });
+        } else {
+          lateRunStarted.resolve();
+          void releaseLateRun.promise.then(() => {
+            stream.push({
+              type: "done",
+              reason: "stop",
+              message: createAssistantMessage(`late ${currentRequest}`),
+            });
+            return undefined;
+          });
+        }
+        return stream;
+      },
+    });
+    agent.subscribe((event) => {
+      eventTypes.push(event.type);
+      if (event.type !== "agent_end") return;
+      agentEndCount++;
+      if (agentEndCount !== 1) return;
+      agent.followUp({ role: "user", content: "late one", timestamp: Date.now() });
+      agent.followUp({ role: "user", content: "late two", timestamp: Date.now() + 1 });
+    });
+
+    const promptPromise = agent.prompt("initial");
+    let idleResolved = false;
+    const idlePromise = agent.awaitIdle().then(() => {
+      idleResolved = true;
+      return undefined;
+    });
+
+    expect(agent.active).toBe(true);
+    await lateRunStarted.promise;
+    expect(idleResolved).toBe(false);
+    expect(requestCount).toBe(2);
+
+    releaseLateRun.resolve();
+    await Promise.all([promptPromise, idlePromise]);
+
+    expect(agent.active).toBe(false);
+    expect(idleResolved).toBe(true);
+    expect(requestCount).toBe(3);
+    expect(eventTypes.filter((type) => type === "agent_start")).toHaveLength(2);
+    expect(eventTypes.filter((type) => type === "agent_end")).toHaveLength(2);
+    expect(agent.hasQueuedMessages()).toBe(false);
+  });
+
+  it("wakes queued idle work explicitly", async () => {
+    let requestCount = 0;
+    const agent = new Agent({
+      streamFn: () => {
+        requestCount++;
+        const stream = new MockAssistantStream();
+        queueMicrotask(() => {
+          stream.push({
+            type: "done",
+            reason: "stop",
+            message: createAssistantMessage("awake"),
+          });
+        });
+        return stream;
+      },
+    });
+    agent.steer({ role: "user", content: "queued", timestamp: Date.now() });
+
+    expect(agent.active).toBe(false);
+    expect(requestCount).toBe(0);
+    await agent.wake();
+
+    expect(agent.active).toBe(false);
+    expect(requestCount).toBe(1);
+    expect(agent.hasQueuedMessages()).toBe(false);
+  });
+
+  it("interrupts with a reason and waits for owned cleanup", async () => {
+    const started = createDeferred();
+    let receivedSignal: AbortSignal | undefined;
+    const agent = new Agent({
+      streamFn: (_model, _context, options) => {
+        const stream = new MockAssistantStream();
+        receivedSignal = options?.signal;
+        receivedSignal?.addEventListener(
+          "abort",
+          () => {
+            stream.push({
+              type: "error",
+              reason: "aborted",
+              error: {
+                ...createAssistantMessage("aborted"),
+                stopReason: "aborted",
+                errorMessage: "interrupted",
+              },
+            });
+          },
+          { once: true },
+        );
+        started.resolve();
+        return stream;
+      },
+    });
+
+    const promptPromise = agent.prompt("wait");
+    await started.promise;
+    const reason = new Error("stop requested");
+    await agent.interrupt(reason);
+    await promptPromise;
+
+    expect(receivedSignal?.aborted).toBe(true);
+    expect(receivedSignal?.reason).toBe(reason);
+    expect(agent.active).toBe(false);
+  });
+
   it("should pass the active abort signal to subscribers", async () => {
     let receivedSignal: AbortSignal | undefined;
     const agent = new Agent({
@@ -472,6 +602,80 @@ describe("Agent", () => {
     releaseSlow.resolve();
     await promptPromise;
     expect(events.filter((event) => event.type === "tool_execution_update")).toHaveLength(0);
+  });
+
+  it("settles every parallel tool before reporting a terminal listener failure", async () => {
+    const toolSchema = Type.Object({});
+    const slowStarted = createDeferred();
+    const firstTerminal = createDeferred();
+    const releaseSlow = createDeferred();
+    const fastTool: AgentTool<typeof toolSchema, undefined> = {
+      name: "fast_tool",
+      label: "Fast Tool",
+      description: "Completes immediately",
+      parameters: toolSchema,
+      async execute() {
+        return { content: [{ type: "text", text: "fast" }], details: undefined };
+      },
+    };
+    const slowTool: AgentTool<typeof toolSchema, undefined> = {
+      name: "slow_tool",
+      label: "Slow Tool",
+      description: "Waits for release",
+      parameters: toolSchema,
+      async execute() {
+        slowStarted.resolve();
+        await releaseSlow.promise;
+        return { content: [{ type: "text", text: "slow" }], details: undefined };
+      },
+    };
+    const events: AgentEvent[] = [];
+    const agent = new Agent({
+      initialState: { tools: [fastTool, slowTool] },
+      streamFn: () => {
+        const stream = new MockAssistantStream();
+        queueMicrotask(() => {
+          stream.push({
+            type: "done",
+            reason: "toolUse",
+            message: createAssistantToolUseMessage([
+              { type: "toolCall", id: "call-fast", name: "fast_tool", arguments: {} },
+              { type: "toolCall", id: "call-slow", name: "slow_tool", arguments: {} },
+            ]),
+          });
+        });
+        return stream;
+      },
+    });
+    let shouldThrow = true;
+    agent.subscribe((event) => {
+      events.push(event);
+      if (shouldThrow && event.type === "tool_execution_end" && event.toolCallId === "call-fast") {
+        shouldThrow = false;
+        firstTerminal.resolve();
+        throw new Error("terminal listener failed");
+      }
+    });
+
+    const promptPromise = agent.prompt("run tools");
+    await Promise.all([slowStarted.promise, firstTerminal.promise]);
+
+    expect(events.some((event) => event.type === "agent_end")).toBe(false);
+    expect(agent.active).toBe(true);
+    releaseSlow.resolve();
+    await promptPromise;
+
+    const terminalEvents = events.filter(
+      (event): event is Extract<AgentEvent, { type: "tool_execution_end" }> =>
+        event.type === "tool_execution_end",
+    );
+    expect(terminalEvents.map((event) => event.toolCallId)).toEqual(["call-fast", "call-slow"]);
+    expect(terminalEvents.map((event) => event.isError)).toEqual([false, false]);
+    const agentEndIndex = events.findIndex((event) => event.type === "agent_end");
+    const lastTerminalIndex = events.findLastIndex((event) => event.type === "tool_execution_end");
+    expect(lastTerminalIndex).toBeLessThan(agentEndIndex);
+    expect(agent.state.pendingToolCalls).toEqual(new Set());
+    expect(agent.state.errorMessage).toBe("terminal listener failed");
   });
 
   it("should update state with mutators", () => {

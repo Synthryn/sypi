@@ -105,6 +105,7 @@ async function runToolCalls(
   toolCalls: AgentToolCall[],
   config: Partial<AgentLoopConfig> = {},
   signal?: AbortSignal,
+  events: AgentEvent[] = [],
 ): Promise<AgentMessage[]> {
   const stream = agentLoop(
     [createUserMessage("run")],
@@ -113,8 +114,8 @@ async function runToolCalls(
     signal,
     createToolCallStream(toolCalls),
   );
-  for await (const _ of stream) {
-    // consume
+  for await (const event of stream) {
+    events.push(event);
   }
   return stream.result();
 }
@@ -740,6 +741,7 @@ describe("agentLoop with AgentMessage", () => {
     let authorizations = 0;
     let executionPreparations = 0;
     let executions = 0;
+    const events: AgentEvent[] = [];
     const tool: AgentTool<typeof toolSchema, undefined> = {
       name: "shell",
       label: "Shell",
@@ -759,6 +761,7 @@ describe("agentLoop with AgentMessage", () => {
       [
         { id: "tool-1", name: "shell", type: "toolCall", arguments: { command: "echo safe" } },
         { id: "tool-2", name: "shell", type: "toolCall", arguments: { command: "echo second" } },
+        { id: "tool-3", name: "shell", type: "toolCall", arguments: { command: "echo third" } },
       ],
       {
         authorizeToolCall: async () => {
@@ -768,12 +771,67 @@ describe("agentLoop with AgentMessage", () => {
         },
       },
       controller.signal,
+      events,
     );
 
     expect(authorizations).toBe(2);
     expect(executionPreparations).toBe(0);
     expect(executions).toBe(0);
     expect(JSON.stringify(messages)).toContain("Operation aborted");
+    const terminalIds = events.flatMap((event) =>
+      event.type === "tool_execution_end" ? [event.toolCallId] : [],
+    );
+    expect(terminalIds.toSorted()).toEqual(["tool-1", "tool-2", "tool-3"]);
+    expect(new Set(terminalIds).size).toBe(3);
+    const firstTurnEnd = events.findIndex((event) => event.type === "turn_end");
+    const lastTerminal = events.findLastIndex((event) => event.type === "tool_execution_end");
+    expect(lastTerminal).toBeLessThan(firstTurnEnd);
+  });
+
+  it("settles unstarted sequential calls after interruption", async () => {
+    const controller = new AbortController();
+    const toolSchema = Type.Object({ value: Type.String() });
+    const executed: string[] = [];
+    const events: AgentEvent[] = [];
+    const tool: AgentTool<typeof toolSchema, { value: string }> = {
+      name: "echo",
+      label: "Echo",
+      description: "Echo tool",
+      parameters: toolSchema,
+      async execute(_toolCallId, params) {
+        executed.push(params.value);
+        controller.abort();
+        return {
+          content: [{ type: "text", text: params.value }],
+          details: { value: params.value },
+        };
+      },
+    };
+    const messages = await runToolCalls(
+      [tool],
+      [
+        { id: "tool-1", name: "echo", type: "toolCall", arguments: { value: "first" } },
+        { id: "tool-2", name: "echo", type: "toolCall", arguments: { value: "second" } },
+        { id: "tool-3", name: "echo", type: "toolCall", arguments: { value: "third" } },
+      ],
+      { toolExecution: "sequential" },
+      controller.signal,
+      events,
+    );
+
+    expect(executed).toEqual(["first"]);
+    const terminalEvents = events.filter(
+      (event): event is Extract<AgentEvent, { type: "tool_execution_end" }> =>
+        event.type === "tool_execution_end",
+    );
+    expect(terminalEvents.map((event) => event.toolCallId)).toEqual(["tool-1", "tool-2", "tool-3"]);
+    expect(terminalEvents.map((event) => event.isError)).toEqual([false, true, true]);
+    const firstTurnEnd = events.findIndex((event) => event.type === "turn_end");
+    const lastTerminal = events.findLastIndex((event) => event.type === "tool_execution_end");
+    expect(lastTerminal).toBeLessThan(firstTurnEnd);
+    expect(
+      messages.flatMap((message) => (message.role === "toolResult" ? [message.toolCallId] : [])),
+    ).toEqual(["tool-1", "tool-2", "tool-3"]);
   });
 
   it("does not execute when cancellation happens during argument preparation", async () => {
