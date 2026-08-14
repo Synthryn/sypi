@@ -8,13 +8,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { Type } from "typebox";
 import {
+  ActionBar,
+  BoardShell,
   CredentialStoreUnavailableError,
   getSelectListTheme,
   keyringStore,
+  legendLine,
   mountBoard,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { SelectList } from "@synthryn/sypi-tui";
 import { audit } from "./audit.js";
 import {
   ConfigError,
@@ -52,7 +54,7 @@ import {
   ADD_TABLE,
   BACK,
   CANCEL,
-  CONNECTION_BOARD_LEGEND,
+  connectionBoardLegend,
   connectionBoardRows,
   createConnectionBoard,
   createMysqlBoard,
@@ -68,12 +70,12 @@ import {
   keyDirLabel,
   LOCK_ALL,
   LOCK_ONE,
-  MAIN_BOARD_LEGEND,
+  mainBoardLegend,
   mysqlCardSpec,
   mainBoardRows,
   PROD_TABLES,
   REMOVE,
-  SCHEMA_BOARD_LEGEND,
+  schemaBoardLegend,
   SCHEMA_NONE,
   SET_PASSWORD,
   SET_SCHEMA,
@@ -81,12 +83,14 @@ import {
   TEST,
   UNLOCK,
 } from "./render.js";
+import { SERVICE, sshAccount, UNLOCK_TTL_MS } from "./security-constants.js";
 export {
   ADD,
   ADD_TABLE,
   BACK,
   CANCEL,
   connectionBoardRows,
+  connectionBoardLegend,
   createConnectionBoard,
   createMysqlBoard,
   createSchemaBoard,
@@ -102,9 +106,11 @@ export {
   LOCK_ALL,
   LOCK_ONE,
   mainBoardRows,
+  mainBoardLegend,
   PROD_TABLES,
   REMOVE,
   SCHEMA_NONE,
+  schemaBoardLegend,
   SET_PASSWORD,
   SET_SCHEMA,
   TABLES,
@@ -112,15 +118,6 @@ export {
   UNLOCK,
 };
 export { expandTilde, isPlainIdent, orderSchemas, quoteIdent };
-/** Credential-store service name. Also the keyring "service" for every entry. */
-const SERVICE = "sypi-mysql";
-/** Credential-store account for a connection's optional SSH password, distinct
- * from its MySQL password. Never touches disk. */
-function sshAccount(name) {
-  return `${name}#ssh`;
-}
-/** How long a prod unlock lasts. Short on purpose. */
-const UNLOCK_TTL_MS = 30 * 60 * 1000;
 const parseByDialect = new Map();
 /** Load node-sql-parser lazily and adapt it to the gate's plain-data shape,
  * pinned to `dialect`'s grammar. The package is CommonJS, so the constructor
@@ -259,11 +256,44 @@ function notifyStatus(c) {
   c.ui.notify(`MySQL connections:\n${lines.join("\n")}`, "info");
 }
 function centeredBoard(c, build, spec) {
-  return mountBoard(c, build, {
-    height: "centered",
-    title: spec.title,
-    legend: () => [spec.legend],
-  });
+  return mountBoard(
+    c,
+    (done) =>
+      new BoardShell({
+        body: build(done),
+      }),
+    {
+      height: "centered",
+      title: spec.title,
+      legend: (width) => [spec.legend(width)],
+    },
+  );
+}
+const CANCEL_BOARD_BINDINGS = [
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "cancel",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [
+      ["q", 0],
+      ["\x1b", 0],
+    ],
+    keyHint: "q/esc",
+    pointers: ["outside"],
+    pointerHint: "click outside",
+    action: "cancel",
+  },
+];
+function cancelBoardLegend(width) {
+  return legendLine(CANCEL_BOARD_BINDINGS, width);
 }
 /** Edit the SSH key directory used as a fallback for stale `ssh.keyFile`
  * paths. Blank clears it. Stored in the mysql config, never an env var. */
@@ -296,15 +326,23 @@ async function cancellableFlow(c, label, run) {
     c,
     (done) => {
       closeBoard = done;
-      const list = new SelectList([{ value: "cancel", label: "cancel" }], 1, getSelectListTheme(), {
-        minPrimaryColumnWidth: 12,
-        maxPrimaryColumnWidth: 72,
+      return new ActionBar({
+        actions: [
+          {
+            id: "cancel",
+            value: "cancel",
+            keys: ["\u0000"],
+            keyHint: "enter",
+            label: "cancel",
+          },
+        ],
+        getState: () => undefined,
+        onAction: () => done("cancel"),
+        legend: false,
+        onCancel: () => done("cancel"),
       });
-      list.onSelect = () => done("cancel");
-      list.onCancel = () => done("cancel");
-      return list;
     },
-    { title: label, legend: "enter/q/esc cancel" },
+    { title: label, legend: cancelBoardLegend },
   );
   const first = await Promise.race([
     flow.then(() => "flow"),
@@ -588,7 +626,7 @@ export default function sypiMysql(api, deps = {}) {
     const picked = await centeredBoard(
       c,
       (done) => createSchemaBoard(values, getSelectListTheme(), done),
-      { title: `Default schema for ${name}`, legend: SCHEMA_BOARD_LEGEND },
+      { title: `Default schema for ${name}`, legend: schemaBoardLegend },
     );
     if (picked === undefined) {
       return c.ui.notify(`'${name}' left schema-less; you'll be asked again next time.`, "info");
@@ -815,7 +853,7 @@ export default function sypiMysql(api, deps = {}) {
       const action = await centeredBoard(
         c,
         (done) => createMysqlBoard(rows, getSelectListTheme(), done),
-        { title: "MySQL connections", legend: MAIN_BOARD_LEGEND },
+        { title: "MySQL connections", legend: mainBoardLegend },
       );
       if (action === undefined || action.kind === "done") return;
       if (action.kind === "add") {
@@ -861,7 +899,7 @@ export default function sypiMysql(api, deps = {}) {
         (done) => createConnectionBoard(rows, getSelectListTheme(), done),
         {
           title: `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema ?? "(no schema)"}`,
-          legend: CONNECTION_BOARD_LEGEND,
+          legend: connectionBoardLegend,
         },
       );
       if (action === undefined || action.kind === "back") return;

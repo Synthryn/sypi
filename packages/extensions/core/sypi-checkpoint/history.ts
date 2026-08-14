@@ -1,4 +1,4 @@
-import { type Component, type TuiInputLayer } from "@synthryn/sypi-tui";
+import type { Component, TuiInputLayer } from "@synthryn/sypi-tui";
 import {
   legend,
   mountBoard,

@@ -40,6 +40,12 @@ import { normalizeSubagentSettings, type SubagentSettings } from "./subagent-set
 
 const noUsage: SubagentUsageReporter = { begin: () => ({ observe: () => {}, end: () => {} }) };
 
+type ScopedSettingsReader = (name: string) => Readonly<Record<string, unknown>> | undefined;
+
+function isScopedSettingsReader(value: unknown): value is ScopedSettingsReader {
+  return typeof value === "function";
+}
+
 function ok(text: string, details: SubagentToolDetails): SubagentToolResult {
   return { content: [{ type: "text", text }], details };
 }
@@ -58,7 +64,10 @@ function summary(record: SubagentAgentRecord): Promise<string> {
 }
 
 function settingsFor(ctx: ExtensionContext): SubagentSettings {
-  return normalizeSubagentSettings(ctx.readScopedSettings("subagents"));
+  const reader: unknown = Reflect.get(ctx, "readScopedSettings");
+  return normalizeSubagentSettings(
+    isScopedSettingsReader(reader) ? reader("subagents") : undefined,
+  );
 }
 
 /**

@@ -419,7 +419,7 @@ describe("sypi-permissions", () => {
         input: { command: "cd /tmp && rm -rf /" },
       });
       expect(result?.block).toBe(true);
-      expect(result?.reason).toContain("no interactive UI");
+      expect(result?.reason).toContain("safety floor");
       expect(result?.reason).toContain("rm -rf");
     });
 
@@ -442,8 +442,8 @@ describe("sypi-permissions", () => {
         input: { command: "git push --force" },
       });
       expect(headless?.block).toBe(true);
-      expect(headless?.reason).toContain("dangerous");
-      expect(headless?.reason).toContain("git-force-push");
+      expect(headless?.reason).toContain("safety floor");
+      expect(headless?.reason).toContain("git push --force");
       h.hasUI = true;
       h.queueSelect("allow once");
       const overridden = await h.runToolCall({
@@ -451,24 +451,25 @@ describe("sypi-permissions", () => {
         toolCallId: "t2",
         input: { command: "git push --force" },
       });
-      expect(overridden).toBeUndefined();
+      expect(overridden?.block).toBe(true);
+      expect(overridden?.reason).toContain("safety floor");
     });
 
-    it("'always deny' on a guard-flagged command persists and hard-denies next time", async () => {
+    it("'always deny' on an ordinary ask persists and hard-denies next time", async () => {
       writeRules([]);
       h.queueSelect("always deny");
       const first = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t1",
-        input: { command: "rm -rf /" },
+        input: { command: "git push origin main" },
       });
       expect(first?.block).toBe(true);
-      expect(loadRuleset("trusted")).toEqual([{ action: "deny", tool: "bash", command: "rm*" }]);
+      expect(loadRuleset("trusted")).toEqual([{ action: "deny", tool: "bash", command: "git*" }]);
       // Now a hard rule: blocks without any prompt (no select queued).
       const second = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t2",
-        input: { command: "rm -rf /" },
+        input: { command: "git push origin main" },
       });
       expect(second?.block).toBe(true);
       expect(second?.reason).toContain('"trusted" approval policy');
@@ -505,7 +506,7 @@ describe("sypi-permissions", () => {
         input: { command: "rm -rf /" },
       });
       expect(result?.block).toBe(true);
-      expect(result?.reason).toContain("no interactive UI");
+      expect(result?.reason).toContain("safety floor");
       expect(result?.reason).not.toContain("dangerous");
     });
   });
@@ -691,7 +692,7 @@ describe("sypi-permissions", () => {
         input: { command: "rm -rf /" },
       });
       expect(result?.block).toBe(true);
-      expect(result?.reason).toContain("no interactive UI");
+      expect(result?.reason).toContain("safety floor");
     });
   });
 
@@ -758,7 +759,7 @@ describe("sypi-permissions", () => {
         input: { command: "git reset --hard HEAD~2" },
       });
       expect(reset?.block).toBe(true);
-      expect(reset?.reason).toContain("no interactive UI");
+      expect(reset?.reason).toContain("safety floor");
       // `rm -rf /` is not allowlisted either — same guarded ask.
       const headless = await h.runToolCall({
         toolName: "bash",
@@ -766,7 +767,7 @@ describe("sypi-permissions", () => {
         input: { command: "rm -rf /" },
       });
       expect(headless?.block).toBe(true);
-      expect(headless?.reason).toContain("no interactive UI");
+      expect(headless?.reason).toContain("safety floor");
     });
   });
 
@@ -952,8 +953,8 @@ describe("sypi-permissions", () => {
         input: { command: "git push --force" },
       });
       expect(blocked?.block).toBe(true);
-      expect(blocked?.reason).toContain("dangerous");
-      expect(blocked?.reason).toContain("git-force-push");
+      expect(blocked?.reason).toContain("safety floor");
+      expect(blocked?.reason).toContain("git push --force");
     });
 
     it("still hard-blocks an explicit deny rule for a subagent", async () => {
@@ -1434,8 +1435,9 @@ describe("sypi-permissions subagent escalation", () => {
       toolCallId: "t1",
       input: { command: "git push --force" },
     });
-    expect(result).toBeUndefined();
-    expect(requests[0]).toMatchObject({ tool: "bash", command: "git push --force" });
+    expect(result?.block).toBe(true);
+    expect(result?.reason).toContain("safety floor");
+    expect(requests).toHaveLength(0);
   });
 
   it("blocks the child's tool call on the owner's deny", async () => {
@@ -1478,7 +1480,7 @@ describe("sypi-permissions subagent escalation", () => {
       input: { command: "git push --force" },
     });
     expect(result?.block).toBe(true);
-    expect(result?.reason).toContain("dangerous");
+    expect(result?.reason).toContain("safety floor");
   });
 });
 

@@ -508,7 +508,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-lazygit@0.5.0",
-        "integrity": "sha512-ClV6xlvl782BO6/4Ct9mltUc1WJSzAt0/XbcIjXKprg5q7lm6nr0ZOKJGpy21Ta+4JlXIz1MV9m6AdGXxni44w=="
+        "integrity": "sha512-oeIeMcMjeNCzP4WNbFh9bvgH3/yyFBmQVN21SEMZMljmYKw8CJan2+wEgg50ot/TApWaWedtqJ8Erwqh5JgdcQ=="
       },
       "requirements": [
         {
@@ -539,7 +539,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-cd@0.5.0",
-        "integrity": "sha512-m+w432zNd8p4un6bmBFv0FblnSAblLExEy2PwO2E96FvqXwANSCsyQC0EECTl4aLHAnPybCkQr8rn9SLIhLIOw=="
+        "integrity": "sha512-/QRZvevuLEHqwCLvw00IormXWS4ejCEh51iXlSXYHmplU+j2lmjry5M8XpnZOKr0rc0M0P4ZkIUVpmO1RTnQOQ=="
       },
       "requirements": [
         {

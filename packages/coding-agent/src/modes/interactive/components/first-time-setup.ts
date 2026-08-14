@@ -9,12 +9,8 @@ import {
   firstRunProviderAuthorizations,
   type FirstRunProvider,
   type FirstRunProviderModel,
-  type FirstRunProviderRoute,
 } from "../../../core/first-run-provider-route.ts";
-import type { FirstRunModelSelection } from "../../../core/settings-manager.ts";
-import { type MotionLevel } from "../../../core/tui/index.ts";
 import { authorizationFailedNotice, authorizedNotice, conciseError } from "./first-run-notices.ts";
-import type { MotionSchedule } from "./first-time-setup-motion.ts";
 import {
   ANALYTICS_OPTIONS,
   EXIT_OPTIONS,
@@ -26,20 +22,11 @@ import {
   filterFirstRunModels,
   filterFirstRunProviders,
   searchableSetupScene,
-  type FirstRunExtension,
   type SearchScene,
 } from "./first-time-setup-search.ts";
 import { FirstTimeSetupView } from "./first-time-setup-view.ts";
 
-export type FirstTimeSetupResult =
-  | {
-      readonly kind: "completed";
-      readonly theme: string;
-      readonly shareAnalytics: boolean;
-      readonly modelSelection?: FirstRunModelSelection;
-      readonly extensionSources?: readonly string[];
-    }
-  | { readonly kind: "skipped" };
+export type { FirstTimeSetupOptions, FirstTimeSetupResult } from "./first-time-setup-types.ts";
 
 export type { FirstRunExtension } from "./first-time-setup-search.ts";
 export type { MotionSchedule } from "./first-time-setup-motion.ts";
@@ -50,28 +37,6 @@ export type {
   FirstRunProviderModel,
   FirstRunProviderRoute,
 } from "../../../core/first-run-provider-route.ts";
-
-export interface FirstTimeSetupOptions {
-  readonly detectedTheme: string;
-  readonly motionLevel?: MotionLevel;
-  readonly now?: () => number;
-  readonly schedule?: MotionSchedule;
-  /** Optional host-owned readiness gate used while settings are being restored. */
-  readonly isReady?: () => boolean;
-  /** Status shown on the intro while the host-owned readiness gate is closed. */
-  readonly readinessMessage?: () => string | undefined;
-  /** Live terminal height; injected so fullscreen centering follows the TUI viewport. */
-  readonly viewportRows?: () => number;
-  readonly providerRoute?: FirstRunProviderRoute;
-  /** Optional catalog of installable add-ons shown as a final, skippable step. */
-  readonly extensions?: readonly FirstRunExtension[];
-  readonly copyText?: (text: string) => Promise<void>;
-  readonly openUrl?: (url: string) => Promise<void>;
-  readonly onThemePreview: (themeName: string) => void;
-  readonly onRequestRender?: () => void;
-  readonly onSubmit: (result: FirstTimeSetupResult) => void;
-  readonly onCancel: () => void;
-}
 
 /** Package-owned first-run flow with a credentialless provider and model route. */
 export class FirstTimeSetupComponent extends FirstTimeSetupView implements Component {

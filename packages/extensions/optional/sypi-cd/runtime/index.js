@@ -2,17 +2,100 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import {
-  clampLines,
-  getSelectListTheme,
+  ActionBar,
+  BoardShell,
+  legendLine,
+  ListDetail,
   mountBoard,
-  padTo,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { getKeybindings, SelectList, truncateToWidth } from "@synthryn/sypi-tui";
+import { getKeybindings, truncateToWidth } from "@synthryn/sypi-tui";
 const DIRECTORY_LIST_MAX_VISIBLE = 8;
 const DIRECTORY_PREVIEW_MAX_VISIBLE = 6;
 const DIRECTORY_SPLIT_MIN_WIDTH = 72;
-export const CD_BOARD_HINT =
-  "↑↓/jk move · enter choose · ←/h parent · →/l open · c current · esc close";
+const DIRECTORY_ACTION_KEYS = new Set(["c", "h", "l", "r"]);
+const CD_BOARD_BINDINGS = [
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      ["\x1b[A", -1],
+      ["\x1b[B", 1],
+      ["k", -1],
+      ["j", 1],
+    ],
+    keyHint: "↑↓/jk",
+    pointers: ["wheel", "hover"],
+    pointerHint: "wheel",
+    action: "move",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "choose",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [
+      ["\x1b[D", 0],
+      ["h", 0],
+    ],
+    keyHint: "←/h",
+    pointers: [],
+    pointerHint: "",
+    action: "parent",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [
+      ["\x1b[C", 0],
+      ["l", 0],
+    ],
+    keyHint: "→/l",
+    pointers: [],
+    pointerHint: "",
+    action: "open",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["c", 0]],
+    keyHint: "c",
+    pointers: [],
+    pointerHint: "",
+    action: "current",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["r", 0]],
+    keyHint: "r",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "refresh",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [
+      ["q", 0],
+      ["\x1b", 0],
+    ],
+    keyHint: "q/esc",
+    pointers: ["outside"],
+    pointerHint: "click outside",
+    action: "close",
+  },
+];
+export function cdBoardLegend(width) {
+  return legendLine(CD_BOARD_BINDINGS, width);
+}
+export const CD_BOARD_HINT = cdBoardLegend(Number.MAX_SAFE_INTEGER);
 function compareEntryNames(left, right) {
   if (left.kind !== right.kind) return left.kind === "directory" ? -1 : 1;
   const leftLower = left.name.toLowerCase();
@@ -66,9 +149,11 @@ function errorMessage(error) {
 function previewError(error) {
   return errorMessage(error).replace(/[\r\n]+/gu, " ");
 }
+function compactActionLabel(text) {
+  return text.replace(/^(?:> | {2})\[([^\]]+)\]\s+/u, "$1 ");
+}
 export function createDirectoryPicker(options) {
   const listDirectory = options.listDirectory ?? readDirectory;
-  const listTheme = options.listTheme ?? getSelectListTheme();
   const keybindings = getKeybindings();
   let currentPath = resolve(options.initialDirectory);
   let items = [];
@@ -87,8 +172,7 @@ export function createDirectoryPicker(options) {
     options.done(directory);
   };
   const selectedItem = () => {
-    const value = list?.getSelectedItem()?.value;
-    return value === undefined ? undefined : items.find((item) => item.path === value);
+    return list?.getSelection()?.value;
   };
   const loadPreview = () => {
     const selected = selectedItem();
@@ -115,36 +199,51 @@ export function createDirectoryPicker(options) {
   };
   const buildList = (nextEntries) => {
     items = pickerItems(currentPath, nextEntries);
-    const choices = items.map((item, index) => ({
-      value: item.path,
-      label: treeLabel(item, index, items.length),
-      description: item.parent ? "parent directory" : item.kind,
-      ...(item.kind === "file" ? { disabled: true } : {}),
-    }));
-    const nextList = new SelectList(choices, DIRECTORY_LIST_MAX_VISIBLE, listTheme, {
-      minPrimaryColumnWidth: 24,
-      maxPrimaryColumnWidth: 44,
-    });
-    nextList.onSelect = (item) => finish(item.value);
-    nextList.onCancel = () => finish(undefined);
-    nextList.onSelectionChange = () => {
-      status = undefined;
-      loadPreview();
-    };
     const firstDirectory = items.findIndex((item) => item.kind === "directory" && !item.parent);
     const fallbackDirectory = items.findIndex((item) => item.kind === "directory");
-    nextList.setSelectedIndex(firstDirectory >= 0 ? firstDirectory : fallbackDirectory);
-    return nextList;
+    return new ListDetail({
+      items: items.map((item, index) => ({
+        value: item,
+        label: treeLabel(item, index, items.length),
+        description: item.parent ? "parent directory" : item.kind,
+        ...(item.kind === "file" ? { disabled: true } : {}),
+      })),
+      maxVisibleRows: DIRECTORY_LIST_MAX_VISIBLE,
+      ...(options.listTheme === undefined ? {} : { listTheme: options.listTheme }),
+      listLayout: {
+        minPrimaryColumnWidth: 24,
+        maxPrimaryColumnWidth: 44,
+        regionIdPrefix: "select-item",
+      },
+      listLegend: false,
+      listEmptyState: "(empty directory)",
+      selectedIndex: firstDirectory >= 0 ? firstDirectory : fallbackDirectory,
+      breakpoint: DIRECTORY_SPLIT_MIN_WIDTH,
+      gap: 3,
+      narrowMode: "active",
+      listSize: { kind: "fraction", fraction: 56, minimum: 24 },
+      detailSize: { kind: "fraction", fraction: 44, minimum: 1 },
+      detailEmptyState: "select a directory to preview",
+      renderDetail: (selection, context) => renderPreview(selection.value, context.columns),
+      onSelect: (selection) => finish(selection.value.path),
+      onCancel: () => finish(undefined),
+      onSelectionChange: () => {
+        status = undefined;
+        loadPreview();
+      },
+    });
   };
   const loadDirectory = (directory) => {
     const sequence = ++loadSequence;
     currentPath = resolve(directory);
     items = [];
-    list = undefined;
     loading = true;
     error = undefined;
     status = undefined;
     preview = undefined;
+    previewSequence += 1;
+    list?.dispose();
+    list = undefined;
     options.host.requestRender();
     void listDirectory(currentPath)
       .then((nextEntries) => {
@@ -181,9 +280,7 @@ export function createDirectoryPicker(options) {
     }
     loadDirectory(parent);
   };
-  const renderPreview = (width) => {
-    const selected = selectedItem();
-    if (selected === undefined) return [options.host.fg("dim", "select a directory to preview")];
+  function renderPreview(selected, width) {
     if (selected.kind !== "directory") return [options.host.fg("dim", "files cannot be opened")];
     if (preview === undefined || preview.path !== selected.path || preview.loading === true) {
       return [options.host.fg("dim", "loading preview …")];
@@ -203,57 +300,86 @@ export function createDirectoryPicker(options) {
       }
     }
     return lines.map((line) => truncateToWidth(line, width, "…"));
+  }
+  const listSurface = {
+    pointerPolicy: "full",
+    render(width, context) {
+      return list?.render(width, context) ?? [];
+    },
+    renderViewport(width, rows, context) {
+      return list?.renderViewport(width, rows, context) ?? [];
+    },
+    handleInput(data) {
+      list?.handleInput(data);
+    },
+    invalidate() {
+      list?.invalidate();
+    },
   };
-  const renderBody = (width, context) => {
-    const pathLine = `${options.host.fg("accent", "current")} ${options.host.fg("muted", formatDirectoryPath(currentPath))}`;
-    const lines = [pathLine];
-    if (status !== undefined) lines.push(options.host.fg("warning", status));
-    if (loading) {
-      lines.push("", options.host.fg("dim", "loading directory …"));
-      return lines;
-    }
-    if (error !== undefined) {
-      lines.push("", options.host.fg("warning", `cd: ${error}`));
-      return lines;
-    }
-    lines.push("");
-    if (list === undefined || items.length === 0) {
-      lines.push(options.host.fg("dim", "(empty directory)"));
-      return lines;
-    }
-    const listContext = context?.offset(2 + (status === undefined ? 0 : 1));
-    if (width < DIRECTORY_SPLIT_MIN_WIDTH) {
-      lines.push(...list.render(width, listContext));
-      return lines;
-    }
-    const gap = 3;
-    const listWidth = Math.max(24, Math.floor((width - gap) * 0.56));
-    const previewWidth = Math.max(1, width - gap - listWidth);
-    const left = list.render(listWidth, listContext);
-    const right = renderPreview(previewWidth);
-    const rowCount = Math.max(left.length, right.length);
-    for (let row = 0; row < rowCount; row += 1) {
-      const leftLine = padTo(left[row] ?? "", listWidth);
-      const rightLine = right[row] ?? "";
-      lines.push(`${leftLine}  ${options.host.fg("dim", "│")} ${rightLine}`);
-    }
-    return lines;
-  };
+  const actions = new ActionBar({
+    actions: [
+      { id: "parent", value: "parent", keys: ["h"], label: "parent" },
+      {
+        id: "open",
+        value: "open",
+        keys: ["l"],
+        label: "open",
+        enabled: (selected) => selected !== undefined,
+      },
+      { id: "current", value: "current", keys: ["c"], label: "current" },
+      { id: "refresh", value: "refresh", keys: ["r"], label: "refresh" },
+    ],
+    getState: selectedItem,
+    onAction: ({ value }) => {
+      if (value === "parent") goParent();
+      else if (value === "open") openSelected();
+      else if (value === "current") finish(currentPath);
+      else loadDirectory(currentPath);
+    },
+    onCancel: () => finish(undefined),
+    onFocusChange: () => options.host.requestRender(),
+    regionIdPrefix: "cd-action",
+    legend: false,
+    theme: {
+      action: (text) => options.host.fg("dim", compactActionLabel(text)),
+      focused: (text) => options.host.fg("accent", text),
+      disabled: (text) => options.host.fg("dim", text),
+    },
+  });
+  const shell = new BoardShell({
+    childOwnership: "borrowed",
+    header: () => [
+      `${options.host.fg("accent", "current")} ${options.host.fg("muted", formatDirectoryPath(currentPath))}`,
+      ...(status === undefined ? [] : [options.host.fg("warning", status)]),
+      "",
+    ],
+    body: listSurface,
+    footer: (width, context) => actions.render(width, context),
+    state: () => {
+      if (loading) return { kind: "loading", message: "loading directory …" };
+      if (error !== undefined) return { kind: "error", message: `cd: ${error}` };
+      return items.length === 0
+        ? { kind: "empty", message: "(empty directory)" }
+        : { kind: "ready" };
+    },
+    loading: () => [options.host.fg("dim", "loading directory …")],
+    error: () => [options.host.fg("warning", `cd: ${error ?? "directory unavailable"}`)],
+    empty: () => [options.host.fg("dim", "(empty directory)")],
+    minimumBodyRows: 1,
+  });
   loadDirectory(currentPath);
   return {
     pointerPolicy: "full",
     render(width, context) {
-      const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-      return clampLines(renderBody(columns, context), columns);
+      return shell.render(width, context);
+    },
+    renderViewport(width, rows, context) {
+      return shell.renderViewport(width, rows, context);
     },
     handleInput(data) {
       if (settled || disposed) return;
       if (data === "q" || keybindings.matches(data, "tui.select.cancel")) {
-        finish(undefined);
-        return;
-      }
-      if (data === "c") {
-        finish(currentPath);
+        actions.handleInput(data);
         return;
       }
       if (
@@ -268,6 +394,10 @@ export function createDirectoryPicker(options) {
         openSelected();
         return;
       }
+      if (DIRECTORY_ACTION_KEYS.has(data)) {
+        actions.handleInput(data);
+        return;
+      }
       if (list === undefined) return;
       if (data === "j") {
         list.handleInput("down");
@@ -280,12 +410,17 @@ export function createDirectoryPicker(options) {
       list.handleInput(data);
     },
     invalidate() {
-      list?.invalidate();
+      shell.invalidate();
+      actions.invalidate();
     },
     dispose() {
+      if (disposed) return;
       disposed = true;
       loadSequence += 1;
       previewSequence += 1;
+      shell.dispose();
+      list?.dispose();
+      actions.dispose();
     },
   };
 }
@@ -321,7 +456,7 @@ async function requestedDirectory(args, ctx) {
       {
         height: "centered",
         title: "cd",
-        legend: () => [CD_BOARD_HINT],
+        legend: (width) => [cdBoardLegend(width)],
         cancelValue: () => undefined,
         dialog: () => ctx.ui.input("cd: change directory", ctx.cwd),
         headless: () => undefined,

@@ -9,123 +9,44 @@ import {
   visibleWidth,
 } from "@synthryn/sypi-tui";
 import { fitLine } from "./layout.ts";
+import {
+  MAX_ANCHOR_CONTEXT_WIDTH,
+  MAX_VISIBLE_ANCHOR_CONTENT_WIDTH,
+  MIN_ANCHOR_CONTEXT_WIDTH,
+  MIN_VISIBLE_ANCHOR_CONTENT_WIDTH,
+  rowsOf,
+  widthOf,
+  type FlatNode,
+  type RenderedTreeRow,
+  type TreeHierarchy,
+  type TreeNode,
+  type TreeOptions,
+  type TreeRenderItem,
+  type TreeRenderedRow,
+  type TreeSelection,
+  type TreeSetNodesOptions,
+  type TreeTheme,
+  type TreeViewportRenderState,
+} from "./tree-support.ts";
+import {
+  branchSegmentStart,
+  runTreeCallback,
+  treeRenderItem,
+  treeSelectionFromItem,
+  treeViewportStart,
+} from "./tree-runtime.ts";
 import { clampLines } from "./width.ts";
 
-export interface TreeNode<Value> {
-  readonly id: string;
-  readonly label: string;
-  readonly value?: Value;
-  readonly description?: string;
-  readonly children?: readonly TreeNode<Value>[];
-  readonly parentId?: string | null;
-  readonly expanded?: boolean;
-  readonly disabled?: boolean;
-}
-
-export interface TreeSelection<Value> {
-  readonly node: TreeNode<Value>;
-  readonly value: Value | undefined;
-  readonly index: number;
-}
-
-export interface TreeRenderItem<Value> extends TreeSelection<Value> {
-  readonly depth: number;
-  readonly parentId: string | undefined;
-  readonly hasChildren: boolean;
-  readonly expanded: boolean;
-  readonly foldable: boolean;
-  readonly selected: boolean;
-}
-
-export interface TreeRenderedRow {
-  readonly fixed?: string;
-  readonly body: string;
-  readonly anchorColumn?: number;
-}
-
-export interface TreeViewportRenderState<Value> {
-  readonly items: readonly TreeRenderItem<Value>[];
-  readonly selectedIndex: number;
-  readonly startIndex: number;
-  readonly endIndex: number;
-  readonly viewportRows: number;
-  readonly collapsedIds: ReadonlySet<string>;
-  readonly isFoldable: (id: string) => boolean;
-}
-
-export interface TreeTheme {
-  readonly selected?: (text: string) => string;
-  readonly disabled?: (text: string) => string;
-  readonly description?: (text: string) => string;
-  readonly empty?: (text: string) => string;
-}
-
-export interface TreeOptions<Value> {
-  readonly nodes: readonly TreeNode<Value>[];
-  readonly hierarchy?: "nested" | "parent";
-  readonly initialIndex?: number;
-  readonly initialId?: string;
-  readonly expandedIds?: readonly string[];
-  readonly defaultExpanded?: boolean;
-  readonly pageRows?: number;
-  readonly viewportAlignment?: "center" | "end";
-  readonly wrapNavigation?: boolean;
-  readonly horizontalViewport?: boolean;
-  readonly emptyState?: string;
-  readonly theme?: TreeTheme;
-  readonly renderRow?: (item: TreeRenderItem<Value>) => TreeRenderedRow;
-  readonly renderViewport?: (
-    state: TreeViewportRenderState<Value>,
-    width: number,
-  ) => readonly string[];
-  readonly pointerRegionId?: (selection: TreeSelection<Value>) => string;
-  readonly onSelect?: (selection: TreeSelection<Value>) => void | Promise<void>;
-  readonly onSelectionChange?: (selection: TreeSelection<Value>) => void;
-  readonly onCopy?: (selection: TreeSelection<Value>) => void | Promise<void>;
-  readonly onEdit?: (selection: TreeSelection<Value>) => void | Promise<void>;
-  readonly onDismiss?: () => void;
-  readonly onCancel?: () => void;
-  readonly onError?: (error: unknown) => void;
-}
-
-export interface TreeSetNodesOptions {
-  readonly selectedId?: string;
-}
-
-interface FlatNode<Value> {
-  readonly node: TreeNode<Value>;
-  readonly depth: number;
-  readonly parentId: string | undefined;
-  readonly hasChildren: boolean;
-  readonly expanded: boolean;
-}
-
-interface TreeHierarchy<Value> {
-  readonly roots: readonly TreeNode<Value>[];
-  readonly nodesById: ReadonlyMap<string, TreeNode<Value>>;
-  readonly parentById: ReadonlyMap<string, string | undefined>;
-  readonly childrenById: ReadonlyMap<string, readonly TreeNode<Value>[]>;
-}
-
-interface RenderedTreeRow {
-  readonly fixed: string;
-  readonly body: string;
-  readonly anchorColumn: number;
-  readonly selected: boolean;
-}
-
-const MIN_VISIBLE_ANCHOR_CONTENT_WIDTH = 4;
-const MAX_VISIBLE_ANCHOR_CONTENT_WIDTH = 20;
-const MIN_ANCHOR_CONTEXT_WIDTH = 2;
-const MAX_ANCHOR_CONTEXT_WIDTH = 12;
-
-function widthOf(value: number): number {
-  return Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 1;
-}
-
-function rowsOf(value: number): number {
-  return Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 1;
-}
+export type {
+  TreeNode,
+  TreeOptions,
+  TreeRenderItem,
+  TreeRenderedRow,
+  TreeSelection,
+  TreeSetNodesOptions,
+  TreeTheme,
+  TreeViewportRenderState,
+} from "./tree-support.ts";
 
 /** A keyboard and pointer navigable hierarchical list with replaceable domain rendering. */
 export class Tree<Value> implements Component {
@@ -291,26 +212,26 @@ export class Tree<Value> implements Component {
       this.toggleExpanded(current.node.id);
       return;
     }
-    const target = this.findBranchSegmentStart(direction, flat);
+    const target = branchSegmentStart(direction, flat, this.index);
     this.setIndex(target, true);
   }
 
   selectSelected(): void {
     const selection = this.getSelection();
     if (selection !== undefined && !selection.node.disabled) {
-      this.runCallback(() => this.onSelect?.(selection));
+      runTreeCallback(() => this.onSelect?.(selection), this.onError);
     }
   }
 
   copySelected(): void {
     const selection = this.getSelection();
-    if (selection !== undefined) this.runCallback(() => this.onCopy?.(selection));
+    if (selection !== undefined) runTreeCallback(() => this.onCopy?.(selection), this.onError);
   }
 
   editSelected(): void {
     const selection = this.getSelection();
     if (selection !== undefined && !selection.node.disabled) {
-      this.runCallback(() => this.onEdit?.(selection));
+      runTreeCallback(() => this.onEdit?.(selection), this.onError);
     }
   }
 
@@ -370,9 +291,16 @@ export class Tree<Value> implements Component {
       return clampLines([fitLine(empty, width)], width);
     }
 
-    const startIndex = this.viewportStart(flat.length, viewportRows);
+    const startIndex = treeViewportStart(
+      this.viewportAlignment,
+      this.index,
+      flat.length,
+      viewportRows,
+    );
     const endIndex = Math.min(flat.length, startIndex + viewportRows);
-    const items = flat.map((item, index) => this.toRenderItem(item, index));
+    const items = flat.map((item, index) =>
+      treeRenderItem(item, index, this.index, this.isBranchFoldable(item.node.id)),
+    );
     let lines: readonly string[];
     if (this.renderViewportRows !== undefined) {
       lines = this.renderViewportRows(
@@ -487,7 +415,7 @@ export class Tree<Value> implements Component {
     for (let index = startIndex; index < endIndex; index += 1) {
       const item = items[index];
       if (item === undefined) continue;
-      const selection = this.selectionFromItem(item);
+      const selection = treeSelectionFromItem(item);
       context?.publish({
         id: this.pointerRegionId?.(selection) ?? `tree-node-${item.node.id}`,
         column: 0,
@@ -602,42 +530,6 @@ export class Tree<Value> implements Component {
     return (hierarchy.childrenById.get(parentId)?.length ?? 0) > 1;
   }
 
-  private findBranchSegmentStart(
-    direction: "up" | "down",
-    flat: readonly FlatNode<Value>[],
-  ): number {
-    const selected = flat[this.index];
-    if (selected === undefined) return this.index;
-    const indexById = new Map(flat.map((item, index) => [item.node.id, index]));
-    const parentById = new Map(flat.map((item) => [item.node.id, item.parentId]));
-    const childrenById = new Map<string | undefined, string[]>();
-    for (const item of flat) {
-      const siblings = childrenById.get(item.parentId) ?? [];
-      siblings.push(item.node.id);
-      childrenById.set(item.parentId, siblings);
-    }
-    let currentId = selected.node.id;
-    if (direction === "down") {
-      while (true) {
-        const children = childrenById.get(currentId) ?? [];
-        const firstChild = children[0];
-        if (firstChild === undefined) return indexById.get(currentId) ?? this.index;
-        if (children.length > 1) return indexById.get(firstChild) ?? this.index;
-        currentId = firstChild;
-      }
-    }
-    while (true) {
-      const parentId = parentById.get(currentId);
-      if (parentId === undefined) return indexById.get(currentId) ?? this.index;
-      const children = childrenById.get(parentId) ?? [];
-      if (children.length > 1) {
-        const segmentStart = indexById.get(currentId);
-        if (segmentStart !== undefined && segmentStart < this.index) return segmentStart;
-      }
-      currentId = parentId;
-    }
-  }
-
   private expandOrDescend(current: FlatNode<Value> | undefined): void {
     if (current === undefined || !current.hasChildren) return;
     if (!current.expanded) {
@@ -689,39 +581,5 @@ export class Tree<Value> implements Component {
     const count = this.flatten().length;
     if (count === 0) return 0;
     return Math.max(0, Math.min(Number.isFinite(index) ? Math.floor(index) : 0, count - 1));
-  }
-
-  private viewportStart(count: number, rows: number): number {
-    const requested =
-      this.viewportAlignment === "center"
-        ? this.index - Math.floor(rows / 2)
-        : this.index - rows + 1;
-    return Math.max(0, Math.min(requested, count - rows));
-  }
-
-  private toRenderItem(item: FlatNode<Value>, index: number): TreeRenderItem<Value> {
-    return {
-      node: item.node,
-      value: item.node.value,
-      index,
-      depth: item.depth,
-      parentId: item.parentId,
-      hasChildren: item.hasChildren,
-      expanded: item.expanded,
-      foldable: this.isBranchFoldable(item.node.id),
-      selected: index === this.index,
-    };
-  }
-
-  private selectionFromItem(item: TreeRenderItem<Value>): TreeSelection<Value> {
-    return { node: item.node, value: item.value, index: item.index };
-  }
-
-  private runCallback(callback: () => void | Promise<void> | undefined): void {
-    try {
-      void Promise.resolve(callback()).catch((error: unknown) => this.onError?.(error));
-    } catch (error: unknown) {
-      this.onError?.(error);
-    }
   }
 }

@@ -1,4 +1,5 @@
 import { clampLines, visibleWidth } from "@synthryn/sypi-tui";
+import { ScrollFrame } from "@synthryn/sypi-coding-agent/extension-api";
 import { MODAL_VIEWPORT_FRACTION, priorityLabel, truncateTaskText } from "./surface-shared.js";
 function taskModalBodyViewport() {
   const rows =
@@ -10,7 +11,6 @@ function taskModalBodyViewport() {
 /** Centered ticket detail surface; actions return to the board's existing flows. */
 export function createTaskModal(doc, blocking, done, fg, options = {}) {
   let closed = false;
-  let scrollOffset = 0;
   const requestRender = options.requestRender ?? (() => undefined);
   const finish = (action) => {
     if (action === undefined) {
@@ -25,12 +25,44 @@ export function createTaskModal(doc, blocking, done, fg, options = {}) {
     { kind: "assign", label: "a assign" },
   ];
   const bodyLines = doc.body.trim() === "" ? ["(no description)"] : doc.body.split("\n");
-  const scroll = (delta) => {
-    const maximum = Math.max(0, bodyLines.length - taskModalBodyViewport());
-    const next = Math.max(0, Math.min(scrollOffset + delta, maximum));
-    if (next === scrollOffset) return;
-    scrollOffset = next;
-    requestRender();
+  const body = {
+    getContentRows: () => bodyLines.length,
+    render: (width) =>
+      clampLines(
+        bodyLines.map((raw) =>
+          raw.trim() === "" ? "" : fg("text", truncateTaskText(raw, width, "…")),
+        ),
+        width,
+      ),
+    invalidate: () => undefined,
+  };
+  const scrollHint = (state) => {
+    const remaining = Math.max(0, state.contentRows - state.offset - state.viewportRows);
+    const hints = [
+      state.canScrollUp ? `↑ ${state.offset} more lines` : "",
+      state.canScrollDown ? `↓ ${remaining} more lines` : "",
+    ].filter((hint) => hint !== "");
+    return fg("dim", hints.join(" · "));
+  };
+  const bodyScroll = new ScrollFrame({
+    child: body,
+    childOwnership: "borrowed",
+    columns: 1,
+    rows: 1,
+    id: "task-modal-body",
+    scrollbar: false,
+    overflowHint: scrollHint,
+  });
+  const scrollBy = (delta) => {
+    const before = bodyScroll.scrollOffset;
+    bodyScroll.scrollBy(delta);
+    if (bodyScroll.scrollOffset !== before) requestRender();
+  };
+  const scrollKey = (data) => {
+    const before = bodyScroll.scrollOffset;
+    const handled = bodyScroll.handleKey(data);
+    if (bodyScroll.scrollOffset !== before) requestRender();
+    return handled;
   };
   const render = (width, context) => {
     const inner = Math.max(1, width);
@@ -51,31 +83,29 @@ export function createTaskModal(doc, blocking, done, fg, options = {}) {
     }
     lines.push("", fg("dim", "-".repeat(inner)), fg("muted", "description"));
     const maxBody = taskModalBodyViewport();
-    const start = Math.max(0, Math.min(scrollOffset, Math.max(0, bodyLines.length - maxBody)));
-    scrollOffset = start;
-    const end = Math.min(bodyLines.length, start + maxBody);
-    const scrollHint = [
-      start > 0 ? `↑ ${start} more lines` : "",
-      end < bodyLines.length ? `↓ ${bodyLines.length - end} more lines` : "",
-    ]
-      .filter((hint) => hint !== "")
-      .join(" · ");
-    lines.push(fg("dim", scrollHint));
     const bodyStart = lines.length;
-    for (let index = start; index < end; index += 1) {
-      const raw = bodyLines[index] ?? "";
-      lines.push(raw.trim() === "" ? "" : fg("text", truncateTaskText(raw, inner, "…")));
-    }
-    context?.publish({
-      id: "task-modal-body",
-      column: 0,
-      row: bodyStart,
-      width: inner,
-      height: Math.max(1, end - start),
-      handlePointer: (intent) => {
-        if (intent.kind === "scroll") scroll(intent.delta);
-      },
-    });
+    const scrollRows =
+      bodyLines.length > maxBody ? maxBody + 1 : Math.max(1, Math.min(bodyLines.length, maxBody));
+    bodyScroll.setViewport(inner, scrollRows);
+    const scrollContext =
+      context === undefined
+        ? undefined
+        : {
+            publish: (region) => {
+              context.publish({
+                ...region,
+                id: region.id === "task-modal-body-viewport" ? "task-modal-body" : region.id,
+                row: region.row + bodyStart,
+                handlePointer: (intent) => {
+                  const before = bodyScroll.scrollOffset;
+                  region.handlePointer(intent);
+                  if (bodyScroll.scrollOffset !== before) requestRender();
+                },
+              });
+            },
+            offset: (rows, columns = 0) => context.offset(bodyStart + rows, columns),
+          };
+    lines.push(...bodyScroll.render(inner, scrollContext));
     lines.push("", fg("muted", truncateTaskText("e edit  m move  a assign", inner, "…")));
     const actionRow = lines.length - 1;
     let column = 0;
@@ -107,12 +137,11 @@ export function createTaskModal(doc, blocking, done, fg, options = {}) {
     handleInput: (event) => {
       if (event.type === "key") {
         if (event.data === "q" || event.data === "\x1b") finish(undefined);
-        else if (event.data === "\x1b[A" || event.data === "\x1b[OA" || event.data === "k")
-          scroll(-1);
-        else if (event.data === "\x1b[B" || event.data === "\x1b[OB" || event.data === "j")
-          scroll(1);
-        else if (event.data === "\x1b[5~") scroll(-taskModalBodyViewport());
-        else if (event.data === "\x1b[6~") scroll(taskModalBodyViewport());
+        else if (event.data === "k") scrollBy(-1);
+        else if (event.data === "j") scrollBy(1);
+        else if (event.data === "\x1b[5~") scrollBy(-taskModalBodyViewport());
+        else if (event.data === "\x1b[6~") scrollBy(taskModalBodyViewport());
+        else if (scrollKey(event.data)) return;
         else if (event.data === "e" || event.data === "m" || event.data === "a") {
           finish({
             kind: event.data === "e" ? "edit" : event.data === "m" ? "move" : "assign",
@@ -130,7 +159,11 @@ export function createTaskModal(doc, blocking, done, fg, options = {}) {
     render,
     handleInput,
     invalidate() {
+      bodyScroll.invalidate();
       requestRender();
+    },
+    dispose() {
+      bodyScroll.dispose();
     },
   };
 }

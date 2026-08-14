@@ -118,6 +118,7 @@ const PUBLIC_OPTIONAL_COMMANDS = [
   ["context", "context"],
   ["discovery", "discovery"],
   ["goal", "goal"],
+  ["lazygit", "lazygit"],
   ["git", "lazygit"],
   ["mcp", "mcp"],
   ["md", "view"],

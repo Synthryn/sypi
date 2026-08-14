@@ -32,6 +32,7 @@ const COMPACT_COLUMNS = 96;
 const NARROW_COLUMNS = 20;
 const INLINE_SOFT_IDS = new Set(["plan", "elapsed", "dir"]);
 const INLINE_SOFT_ORDER = ["plan", "elapsed", "dir"] as const;
+const DEFAULT_RENDER_SOFT_ORDER = SOFT_ORDER_DEFAULT.filter((id) => id !== "goal");
 
 interface SoftGroup {
   readonly id: string;
@@ -117,7 +118,7 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   const l1 = cellSegments.length > 0 ? [truncateSpans(joinCells(cellSegments), columns)] : [];
 
   const softOrder =
-    state.order === undefined || state.order.length === 0 ? SOFT_ORDER_DEFAULT : state.order;
+    state.order === undefined || state.order.length === 0 ? DEFAULT_RENDER_SOFT_ORDER : state.order;
   const usingDefaultOrder = state.order === undefined || state.order.length === 0;
   const buildSoftGroups = (compact: boolean): SoftGroup[] =>
     softOrder

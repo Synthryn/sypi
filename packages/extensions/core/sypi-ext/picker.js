@@ -1,33 +1,34 @@
-/** Settings extensions board with grouped state, selected details, and inline install progress. */
-import { getKeybindings } from "@synthryn/sypi-tui";
-import { searchIndex } from "./catalog.js";
+import { getKeybindings, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+import { PickerSurface } from "./picker-layout.js";
 import {
   authorText,
   batchInstallSourceForRow,
   comparePickerRows,
-  HEADER_ROWS,
   INSTALL_TICK_MS,
   installSourceForRow,
-  isSearchCharacter,
   licenseText,
   measureTokenFacts,
   pickerHeader,
+  pickerItemMatchesQuery,
+  pickerItems,
   pickerViewportRows,
   requirementDisclosure,
   rowAction,
-  SQ,
   toolWireTokens,
   trustDisclosure,
   trustLine,
 } from "./picker-support.js";
-import { renderPickerSurface } from "./picker-layout.js";
+import { buildInstallResult, renderPickerFooter, renderPickerPane } from "./picker-render.js";
 import {
-  buildInstallResult,
-  renderPickerFooter,
-  renderPickerList,
-  renderPickerPane,
-} from "./picker-render.js";
-import { createPickerCancelClaim, createPickerInputLayer } from "./picker-input.js";
+  createBrowseActionBar,
+  createBulkConfirmActionBar,
+  createInstallConfirmActionBar,
+  createPickerCancelClaim,
+  createPickerInputLayer,
+  createRemoveConfirmActionBar,
+  createResultActionBar,
+  isBrowseActionKey,
+} from "./picker-input.js";
 export {
   authorText,
   licenseText,
@@ -38,36 +39,35 @@ export {
   trustLine,
 };
 export class ExtensionPicker {
-  /** All rows in stable scan order; `items` is the search-filtered view. */
   rows;
-  items = [];
-  selected = 0;
   tokenFacts;
   fg;
+  bold;
   requestRender;
   done;
   performInstall;
   performRemove;
+  loadCatalog;
   catalogNote;
   now;
   mode = "browse";
   confirmKind = "install";
   debugInstallAll;
   selectedName;
-  searchQuery = "";
-  detailFocused = false;
-  detailScrollTop = 0;
-  pointerSelectionReady = false;
-  confirmAction = 0;
+  selectedNames = new Set();
   installStage = "check";
   installStartedAt = 0;
   ticker;
-  selectedNames = new Set();
   installQueue = [];
   installAllTargets = [];
   installIndex = 0;
   installResults = [];
   viewportRows;
+  browseActions;
+  confirmActions;
+  bulkConfirmActions;
+  resultActions;
+  surface;
   inputLayer = createPickerInputLayer((data) => this.handleInput(data));
   cancelClaim = createPickerCancelClaim(
     () => this.mode === "confirm" || this.mode === "bulk-confirm" || this.mode === "result",
@@ -77,68 +77,193 @@ export class ExtensionPicker {
     this.rows = [...options.rows].toSorted(comparePickerRows);
     this.tokenFacts = options.tokenFacts;
     this.fg = options.fg;
+    this.bold = options.bold ?? ((text) => text);
     this.requestRender = options.requestRender;
     this.done = options.done;
     this.performInstall = options.performInstall;
     this.performRemove = options.performRemove;
+    this.loadCatalog = options.loadCatalog;
     this.catalogNote = options.catalogNote;
     this.debugInstallAll = options.debugInstallAll === true;
     this.now = options.now ?? Date.now;
-    this.selectedName = "";
-    this.rebuildList();
+    this.selectedName = this.rows[0]?.entry.name ?? "";
+    this.browseActions = createBrowseActionBar({
+      getState: () => this.browseState(),
+      includeRefresh: this.loadCatalog !== undefined,
+      includeInstallAll: this.debugInstallAll || this.loadCatalog !== undefined,
+      theme: this.actionTheme(),
+      onAction: (action) => this.handleBrowseAction(action),
+      onCancel: () => this.done(undefined),
+    });
+    this.surface = new PickerSurface({
+      items: pickerItems(this.rows, this.selectedNames),
+      loadItems: (signal) => this.loadPickerItems(signal),
+      matchesQuery: (item, query) => pickerItemMatchesQuery(this.rows, item, query),
+      theme: { fg: this.fg, bg: (_color, text) => text, bold: this.bold },
+      requestRender: this.requestRender,
+      onSelect: (selection) => this.selectRow(selection, true),
+      onSelectionChange: (selection) => this.selectRow(selection, false),
+      onCancel: () => this.cancelBrowse(),
+      renderDetail: (selection, context) =>
+        this.renderPane(selection.value, context.columns, context.focused),
+      header: (width) =>
+        pickerHeader(this.fg, this.surface.query, this.selectedName, width, this.catalogNote),
+      footer: (width, context) => this.renderFooter(width, context),
+      promptVisible: () => this.mode === "browse",
+      promptPlaceholder: "search extensions",
+      emptyState: "no installable extensions",
+      noMatches: "no extensions match",
+      detailEmptyState: "no extension details",
+      detailOverflowHint: "↓ more details · tab to inspect",
+      viewportRows: () => this.viewportRows ?? pickerViewportRows(),
+    });
   }
-  /** Rebuild the visible rows for the current search query, in stable group order. */
-  rebuildList() {
-    const previousName = this.selectedName;
-    const query = this.searchQuery.trim();
-    const entries = searchIndex(
-      { version: 2, extensions: this.rows.map((row) => row.entry) },
-      query,
-    );
-    const matches = new Set(entries.map((entry) => entry.name));
-    this.items = this.rows.filter((row) => matches.has(row.entry.name));
-    const preservedIndex = this.items.findIndex((row) => row.entry.name === previousName);
-    this.selected = preservedIndex >= 0 ? preservedIndex : 0;
-    this.selectedName = this.items[this.selected]?.entry.name ?? "";
-    this.detailScrollTop = 0;
+  handleInput(data) {
+    switch (this.mode) {
+      case "installing":
+        return;
+      case "result":
+        this.resultActions?.handleInput(data);
+        return;
+      case "confirm":
+        this.handleConfirmInput(data);
+        return;
+      case "bulk-confirm":
+        this.handleBulkConfirmInput(data);
+        return;
+      case "browse":
+        this.handleBrowseInput(data);
+        return;
+    }
+  }
+  invalidate() {
+    this.surface.invalidate();
+  }
+  dispose() {
+    this.stopTicker();
+    this.browseActions.dispose();
+    this.confirmActions?.dispose();
+    this.bulkConfirmActions?.dispose();
+    this.resultActions?.dispose();
+    this.surface.dispose();
+  }
+  setViewportRows(rows) {
+    this.viewportRows = Math.max(1, Math.floor(rows));
+  }
+  render(width, context) {
+    return this.surface.render(width, context);
   }
   selectedRow() {
     return this.rows.find((row) => row.entry.name === this.selectedName);
   }
-  /** Move the cursor one row, wrapping at the ends like the rest of the surface. */
-  moveSelection(delta) {
-    if (this.items.length === 0) return;
-    const last = this.items.length - 1;
-    const next = this.selected + delta;
-    this.selected = next < 0 ? last : next > last ? 0 : next;
-    this.selectedName = this.items[this.selected]?.entry.name ?? "";
-    this.detailScrollTop = 0;
+  selectRow(selection, activate) {
+    this.selectedName = selection?.value ?? "";
+    if (activate && selection !== undefined) {
+      const row = this.selectedRow();
+      if (row !== undefined) this.beginAction(row);
+    }
+    this.requestRender();
   }
-  selectItem(index) {
-    const clamped = Math.max(0, Math.min(index, this.items.length - 1));
-    if (clamped === this.selected) return;
-    this.selected = clamped;
-    this.selectedName = this.items[clamped]?.entry.name ?? "";
-    this.detailScrollTop = 0;
+  handleBrowseInput(key) {
+    const keybindings = getKeybindings();
+    if (key === "\t" || key === "\u001b[Z") {
+      if (key === "\t") this.surface.focusNext();
+      else this.surface.focusPrevious();
+      this.requestRender();
+      return;
+    }
+    const cancel =
+      keybindings.matches(key, "tui.select.cancel") || (key === "q" && this.surface.query === "");
+    if (cancel) {
+      if (this.surface.activePaneIndex === 1) {
+        this.surface.setActivePane(0);
+        this.requestRender();
+      } else {
+        this.cancelBrowse();
+      }
+      return;
+    }
+    if (isBrowseActionKey(key) && this.surface.query === "") {
+      const signal = this.browseActions.handleInput(key);
+      if (signal !== "ignored") this.requestRender();
+      return;
+    }
+    if (
+      keybindings.matches(key, "tui.select.up") ||
+      keybindings.matches(key, "tui.select.down") ||
+      keybindings.matches(key, "tui.select.pageUp") ||
+      keybindings.matches(key, "tui.select.pageDown") ||
+      keybindings.matches(key, "tui.select.confirm") ||
+      key === "\n"
+    ) {
+      this.surface.handlePaneInput(key);
+      return;
+    }
+    this.surface.handleSearchInput(key);
   }
-  activateSelected() {
-    const row = this.items[this.selected];
-    if (row !== undefined) this.beginAction(row);
+  cancelBrowse() {
+    if (this.surface.query !== "") {
+      this.surface.setQuery("");
+      this.requestRender();
+      return;
+    }
+    this.done(undefined);
+  }
+  beginAction(row) {
+    const action = rowAction(row);
+    if (action === "none") return;
+    this.confirmKind = action;
+    this.mode = "confirm";
+    this.surface.setActivePane(1);
+    this.confirmActions?.dispose();
+    this.confirmActions =
+      action === "install"
+        ? createInstallConfirmActionBar({
+            getState: () => ({ row: this.selectedRow() }),
+            theme: this.actionTheme(),
+            onAction: (choice) => this.handleInstallConfirmAction(choice),
+            onCancel: () => this.leaveConfirm(),
+            onFocusChange: () => this.refreshSurface(),
+          })
+        : createRemoveConfirmActionBar({
+            getState: () => ({ row: this.selectedRow() }),
+            theme: this.actionTheme(),
+            onAction: (choice) => this.handleRemoveConfirmAction(choice),
+            onCancel: () => this.leaveConfirm(),
+            onFocusChange: () => this.refreshSurface(),
+          });
+    this.refreshSurface();
+  }
+  handleConfirmInput(key) {
+    if (key === "\t" || key === "\u001b[Z") {
+      this.leaveConfirm();
+      return;
+    }
+    this.confirmActions?.handleInput(key);
+    this.refreshSurface();
+  }
+  handleBulkConfirmInput(key) {
+    this.bulkConfirmActions?.handleInput(key);
+    this.refreshSurface();
+  }
+  leaveConfirm() {
+    this.mode = "browse";
+    this.installAllTargets = [];
+    this.surface.setActivePane(0);
+    this.refreshSurface();
   }
   toggleSelected() {
-    const row = this.items[this.selected];
+    const row = this.selectedRow();
     if (row === undefined || rowAction(row) !== "install") return;
     if (this.selectedNames.has(row.entry.name)) this.selectedNames.delete(row.entry.name);
     else this.selectedNames.add(row.entry.name);
-    this.requestRender();
+    this.surface.updateItems(() => pickerItems(this.rows, this.selectedNames));
+    this.refreshSurface();
   }
   beginBatchInstall() {
     const targets = this.rows
       .filter((row) => this.selectedNames.has(row.entry.name) && rowAction(row) === "install")
-      .map((row) => ({
-        row,
-        source: batchInstallSourceForRow(row),
-      }));
+      .map((row) => ({ row, source: batchInstallSourceForRow(row) }));
     if (targets.length === 0) return;
     this.selectedNames.clear();
     this.startInstallQueue(targets);
@@ -153,23 +278,20 @@ export class ExtensionPicker {
       });
     if (targets.length === 0) return;
     this.installAllTargets = targets;
-    this.confirmAction = 0;
     this.mode = "bulk-confirm";
-    this.detailFocused = false;
-    this.requestRender();
-  }
-  /**
-   * Open the confirm step for whichever way this row goes. Removal confirms
-   * on the same surface as installation: one enter is not a mandate to drop
-   * an extension the user still relies on. A core row acts on nothing.
-   */
-  beginAction(row) {
-    const action = rowAction(row);
-    if (action === "none") return;
-    this.confirmKind = action;
-    this.mode = "confirm";
-    this.detailFocused = false;
-    this.confirmAction = 0;
+    this.surface.setActivePane(1);
+    this.bulkConfirmActions?.dispose();
+    this.bulkConfirmActions = createBulkConfirmActionBar({
+      getState: () => ({ row: this.selectedRow() }),
+      theme: this.actionTheme(),
+      onAction: (choice) => {
+        if (choice === 1) this.leaveConfirm();
+        else this.startInstallQueue(this.installAllTargets);
+      },
+      onCancel: () => this.leaveConfirm(),
+      onFocusChange: () => this.refreshSurface(),
+    });
+    this.refreshSurface();
   }
   completeRemove(row) {
     const result = this.performRemove(row);
@@ -187,13 +309,12 @@ export class ExtensionPicker {
     this.installIndex = 0;
     this.installResults = [];
     this.selectedName = first.row.entry.name;
-    const visibleIndex = this.items.findIndex((row) => row.entry.name === this.selectedName);
-    if (visibleIndex >= 0) this.selected = visibleIndex;
     this.mode = "installing";
     this.installStage = "check";
     this.installStartedAt = this.now();
     this.ticker = setInterval(() => this.requestRender(), INSTALL_TICK_MS);
     this.ticker.unref?.();
+    this.refreshSurface();
     void this.runInstallQueue();
   }
   async runInstallQueue() {
@@ -201,11 +322,9 @@ export class ExtensionPicker {
       const target = this.installQueue[this.installIndex];
       if (target === undefined) break;
       this.selectedName = target.row.entry.name;
-      const visibleIndex = this.items.findIndex((row) => row.entry.name === this.selectedName);
-      if (visibleIndex >= 0) this.selected = visibleIndex;
       this.installStage = "check";
       this.installStartedAt = this.now();
-      this.requestRender();
+      this.refreshSurface();
       let result;
       try {
         const installRow =
@@ -214,7 +333,7 @@ export class ExtensionPicker {
             : { ...target.row, source: target.source };
         result = await this.performInstall(installRow, (stage) => {
           this.installStage = stage;
-          this.requestRender();
+          this.refreshSurface();
         });
       } catch (error) {
         result = {
@@ -232,7 +351,12 @@ export class ExtensionPicker {
     }
     this.stopTicker();
     this.mode = "result";
-    this.requestRender();
+    this.resultActions?.dispose();
+    this.resultActions = createResultActionBar({
+      theme: this.actionTheme(),
+      onClose: () => this.done(this.installResult()),
+    });
+    this.refreshSurface();
   }
   showInstallResult(result) {
     this.stopTicker();
@@ -240,285 +364,50 @@ export class ExtensionPicker {
     this.installIndex = 0;
     this.installResults = [result];
     this.mode = "result";
-    this.requestRender();
+    this.resultActions?.dispose();
+    this.resultActions = createResultActionBar({
+      theme: this.actionTheme(),
+      onClose: () => this.done(this.installResult()),
+    });
+    this.refreshSurface();
   }
   stopTicker() {
     if (this.ticker !== undefined) clearInterval(this.ticker);
     this.ticker = undefined;
   }
-  handleInput(data) {
-    // Bare "q" closes the board from an empty search; with a search active it
-    // is an ordinary search character.
-    const key = data === "q" && this.searchQuery === "" ? "\u001b" : data;
-    switch (this.mode) {
-      case "installing":
-        return;
-      case "result":
-        this.handleResultKey(key);
-        return;
-      case "confirm":
-        this.handleConfirmKey(key);
-        return;
-      case "bulk-confirm":
-        this.handleBulkConfirmKey(key);
-        return;
-      case "browse":
-        this.handleBrowseKey(key);
-        return;
+  async loadPickerItems(signal) {
+    if (this.loadCatalog === undefined) return pickerItems(this.rows, this.selectedNames);
+    const snapshot = await this.loadCatalog(signal);
+    if (signal.aborted) return pickerItems(this.rows, this.selectedNames);
+    this.rows = [...snapshot.rows].toSorted(comparePickerRows);
+    this.tokenFacts = snapshot.tokenFacts;
+    this.catalogNote = snapshot.catalogNote;
+    this.debugInstallAll = snapshot.debugInstallAll;
+    const availableNames = new Set(this.rows.map((row) => row.entry.name));
+    for (const name of this.selectedNames) {
+      if (!availableNames.has(name)) this.selectedNames.delete(name);
     }
+    return pickerItems(this.rows, this.selectedNames);
   }
-  handleResultKey(key) {
-    const kb = getKeybindings();
-    if (kb.matches(key, "tui.select.confirm") || kb.matches(key, "tui.select.cancel")) {
-      this.done(this.installResult());
-    }
+  async refreshCatalog() {
+    await this.surface.refresh();
+    this.selectedName = this.surface.getSelection()?.value ?? "";
+    this.refreshSurface();
   }
-  handleConfirmKey(key) {
-    const kb = getKeybindings();
-    if (key === "\t" || key === "\u001b[Z" || kb.matches(key, "tui.select.cancel")) {
-      this.mode = "browse";
-      return;
-    }
-    const optionCount = this.confirmKind === "install" ? 4 : 2;
-    if (kb.matches(key, "tui.select.up") || kb.matches(key, "tui.select.down")) {
-      const delta = kb.matches(key, "tui.select.up") ? -1 : 1;
-      const next = (this.confirmAction + delta + optionCount) % optionCount;
-      this.confirmAction = next;
-      this.requestRender();
-      return;
-    }
-    if (kb.matches(key, "tui.select.confirm")) {
-      const row = this.selectedRow();
-      if (row === undefined) return;
-      if (this.confirmAction === (this.confirmKind === "install" ? 3 : 1)) {
-        this.mode = "browse";
-        this.requestRender();
-        return;
-      }
-      if (this.confirmKind === "remove") this.completeRemove(row);
-      else {
-        const method =
-          this.confirmAction === 1 ? "git" : this.confirmAction === 2 ? "local" : "npm";
-        const source = installSourceForRow(row, method);
-        if (source === undefined) {
-          this.showInstallResult({
-            name: row.entry.name,
-            source: row.source,
-            message: `ext cannot install ${row.entry.name} - catalog has no ${method} source`,
-            ok: false,
-          });
-          return;
-        }
-        this.startInstall(row, source);
-      }
-    }
-  }
-  handleBulkConfirmKey(key) {
-    const kb = getKeybindings();
-    if (kb.matches(key, "tui.select.cancel")) {
-      this.installAllTargets = [];
-      this.mode = "browse";
-      this.requestRender();
-      return;
-    }
-    if (kb.matches(key, "tui.select.up") || kb.matches(key, "tui.select.down")) {
-      this.confirmAction = this.confirmAction === 0 ? 1 : 0;
-      this.requestRender();
-      return;
-    }
-    if (kb.matches(key, "tui.select.confirm")) {
-      if (this.confirmAction === 1) {
-        this.installAllTargets = [];
-        this.mode = "browse";
-        this.requestRender();
-        return;
-      }
-      const targets = this.installAllTargets;
-      this.startInstallQueue(targets);
-    }
-  }
-  handleBrowseKey(key) {
-    const kb = getKeybindings();
-    if (key === "\t" || key === "\u001b[Z") {
-      this.detailFocused = !this.detailFocused;
-      this.requestRender();
-      return;
-    }
-    if (this.detailFocused) {
-      if (kb.matches(key, "tui.select.cancel")) {
-        this.detailFocused = false;
-        this.detailScrollTop = 0;
-        this.requestRender();
-        return;
-      }
-      if (kb.matches(key, "tui.select.up")) {
-        this.detailScrollTop = Math.max(0, this.detailScrollTop - 1);
-        this.requestRender();
-        return;
-      }
-      if (kb.matches(key, "tui.select.down")) {
-        this.detailScrollTop += 1;
-        this.requestRender();
-        return;
-      }
-      return;
-    }
-    if (kb.matches(key, "tui.select.cancel")) {
-      if (this.searchQuery !== "") {
-        this.searchQuery = "";
-        this.rebuildList();
-        this.requestRender();
-        return;
-      }
-      this.done(undefined);
-      return;
-    }
-    if (key === "\b" || key === "\u007f") {
-      if (this.searchQuery !== "") {
-        this.searchQuery = this.searchQuery.slice(0, -1);
-        this.rebuildList();
-        this.requestRender();
-      }
-      return;
-    }
-    if (key === " ") {
-      this.toggleSelected();
-      return;
-    }
-    if (this.searchQuery === "" && key === "A") {
-      this.beginInstallAll();
-      return;
-    }
-    if (this.searchQuery === "" && (key === "i" || key === "I")) {
-      this.beginBatchInstall();
-      return;
-    }
-    if (isSearchCharacter(key)) {
-      this.searchQuery += key;
-      this.rebuildList();
-      this.requestRender();
-      return;
-    }
-    if (kb.matches(key, "tui.select.up")) {
-      this.moveSelection(-1);
-      this.requestRender();
-      return;
-    }
-    if (kb.matches(key, "tui.select.down")) {
-      this.moveSelection(1);
-      this.requestRender();
-      return;
-    }
-    if (kb.matches(key, "tui.select.confirm")) this.activateSelected();
-  }
-  invalidate() {}
-  dispose() {
-    this.stopTicker();
-  }
-  setViewportRows(rows) {
-    this.viewportRows = Math.max(1, Math.floor(rows));
-  }
-  render(width, context) {
-    const viewport = this.viewportRows ?? pickerViewportRows();
-    const footer = renderPickerFooter({
-      fg: this.fg,
-      width,
-      mode: this.mode,
-      searchQuery: this.searchQuery,
-      detailFocused: this.detailFocused,
-      row: this.selectedRow(),
-      selectedCount: this.selectedNames.size,
-      debugInstallAll:
-        this.debugInstallAll &&
-        this.rows.some((row) => rowAction(row) === "install" && row.localSource !== undefined),
-    });
-    const header = pickerHeader(
-      this.fg,
-      this.searchQuery,
-      this.selectedName,
-      width,
-      this.catalogNote,
-    );
-    return renderPickerSurface({
-      width,
-      viewport,
-      headerRows: HEADER_ROWS,
-      splitHeaderRows: header.length,
-      header,
-      footer,
-      divider: SQ.h,
-      fg: this.fg,
-      context,
-      browse: this.mode === "browse",
-      renderList: (listWidth, budget, listContext) =>
-        this.renderList(listWidth, budget, listContext),
-      renderPane: (paneWidth, budget) => this.renderPane(paneWidth, budget),
-    });
-  }
-  renderList(width, budget, context) {
-    return renderPickerList({
-      items: this.items,
-      selected: this.selected,
-      selectedNames: this.selectedNames,
-      searchQuery: this.searchQuery,
-      width,
-      budget,
-      fg: this.fg,
-      publishRowRegion: (row, index, height, rowWidth) =>
-        this.publishRowRegion(context, row, index, height, rowWidth),
-    });
-  }
-  publishRowRegion(context, row, index, height, width) {
-    if (context === undefined) return;
-    context.publish({
-      id: `select-item-${index}`,
-      column: 0,
-      row,
-      width: Math.max(1, width),
-      height,
-      handlePointer: (intent) => this.handlePointerIntent(index, intent),
-    });
-  }
-  handlePointerIntent(index, intent) {
-    switch (intent.kind) {
-      case "hover":
-        this.selectItem(index);
-        this.requestRender();
-        return;
-      case "activate":
-        if (!this.pointerSelectionReady || this.selected !== index) {
-          this.selectItem(index);
-          this.pointerSelectionReady = true;
-          this.requestRender();
-          return;
-        }
-        this.pointerSelectionReady = false;
-        this.activateSelected();
-        return;
-      case "dismiss":
-        this.done(undefined);
-        return;
-      case "scroll":
-        this.moveSelection(intent.delta);
-        this.requestRender();
-        return;
-    }
-  }
-  renderPane(width, budget) {
-    const state = {
-      detailFocused: this.detailFocused,
-      detailScrollTop: this.detailScrollTop,
-    };
+  renderPane(name, width, focused) {
+    const row = this.rows.find((candidate) => candidate.entry.name === name);
+    const detailState = { detailFocused: focused, detailScrollTop: 0 };
+    const renderWidth = this.mode === "browse" ? width : Math.max(width, 240);
     const lines = renderPickerPane({
       mode: this.mode,
-      row: this.selectedRow(),
-      width,
-      budget,
+      row,
+      width: renderWidth,
+      budget: Math.max(20, this.viewportRows ?? pickerViewportRows()),
       fg: this.fg,
       tokenFacts: this.tokenFacts,
-      detailState: state,
+      detailState,
       confirmKind: this.confirmKind,
-      confirmAction: this.confirmAction,
+      confirmAction: this.confirmActionIndex(),
       installStage: this.installStage,
       elapsedMs: this.now() - this.installStartedAt,
       installQueueLength: this.installQueue.length,
@@ -526,8 +415,107 @@ export class ExtensionPicker {
       installResults: this.installResults,
       installAllCount: this.installAllTargets.length,
     });
-    this.detailScrollTop = state.detailScrollTop;
-    return lines;
+    const actionRows =
+      this.mode === "confirm"
+        ? this.confirmKind === "install"
+          ? 4
+          : 2
+        : this.mode === "bulk-confirm"
+          ? 2
+          : this.mode === "result"
+            ? 1
+            : 0;
+    const content =
+      actionRows === 0 ? lines : lines.slice(0, Math.max(0, lines.length - actionRows));
+    return content.flatMap((line) => wrapTextWithAnsi(line, Math.max(1, width)));
+  }
+  renderFooter(width, context) {
+    const actions = this.footerActions();
+    const actionLines = actions?.render(width, context) ?? [];
+    return [
+      ...actionLines,
+      ...renderPickerFooter({
+        fg: this.fg,
+        width,
+        mode: this.mode,
+        searchQuery: this.surface.query,
+        detailFocused: this.surface?.activePaneIndex === 1,
+        row: this.selectedRow(),
+        selectedCount: this.selectedNames.size,
+        debugInstallAll:
+          this.debugInstallAll &&
+          this.rows.some((row) => rowAction(row) === "install" && row.localSource !== undefined),
+      }),
+    ];
+  }
+  footerActions() {
+    if (this.mode === "browse") return this.browseActions;
+    if (this.mode === "confirm") return this.confirmActions;
+    if (this.mode === "bulk-confirm") return this.bulkConfirmActions;
+    if (this.mode === "result") return this.resultActions;
+    return undefined;
+  }
+  confirmActionIndex() {
+    const index =
+      this.mode === "bulk-confirm"
+        ? this.bulkConfirmActions?.activeIndex
+        : this.confirmActions?.activeIndex;
+    return index === 1 || index === 2 || index === 3 ? index : 0;
+  }
+  refreshSurface() {
+    this.surface.invalidate();
+    this.requestRender();
+  }
+  actionTheme() {
+    return {
+      action: (text) => this.fg("dim", text),
+      focused: (text) => this.fg("accent", text),
+      disabled: (text) => this.fg("muted", text),
+      legend: (text) => this.fg("dim", text),
+      emptyState: (text) => this.fg("muted", text),
+    };
+  }
+  browseState() {
+    const row = this.selectedRow();
+    return {
+      action: row === undefined ? "none" : rowAction(row),
+      selectedCount: this.selectedNames.size,
+      debugInstallAll: this.debugInstallAll,
+    };
+  }
+  handleBrowseAction(action) {
+    if (action === "toggle") this.toggleSelected();
+    else if (action === "install-selected") this.beginBatchInstall();
+    else if (action === "refresh") void this.refreshCatalog();
+    else this.beginInstallAll();
+  }
+  handleInstallConfirmAction(action) {
+    if (action === 3) {
+      this.leaveConfirm();
+      return;
+    }
+    const row = this.selectedRow();
+    if (row === undefined) return;
+    const method = action === 1 ? "git" : action === 2 ? "local" : "npm";
+    const source = installSourceForRow(row, method);
+    if (source === undefined) {
+      this.showInstallResult({
+        name: row.entry.name,
+        source: row.source,
+        message: `ext cannot install ${row.entry.name} - catalog has no ${method} source`,
+        ok: false,
+      });
+      return;
+    }
+    this.startInstall(row, source);
+  }
+  handleRemoveConfirmAction(action) {
+    if (action === 1) {
+      this.leaveConfirm();
+      return;
+    }
+    const row = this.selectedRow();
+    if (row !== undefined) this.completeRemove(row);
   }
   installResult() {
     return buildInstallResult(this.installResults);

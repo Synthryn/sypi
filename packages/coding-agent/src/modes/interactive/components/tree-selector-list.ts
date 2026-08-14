@@ -12,6 +12,12 @@ import {
   type ToolCallInfo,
 } from "./tree-selector-render.ts";
 import { flattenTree, recalculateVisualStructure } from "./tree-selector-structure.ts";
+import {
+  extractContent,
+  extractFullContent,
+  hasTextContent,
+} from "./tree-selector-list-content.ts";
+import { runTreeCallback } from "./tree-selector-list-events.ts";
 
 export class TreeList implements Component {
   private flatNodes: FlatNode[] = [];
@@ -131,7 +137,7 @@ export class TreeList implements Component {
       // Always show current leaf so active position is visible
       if (entry.type === "message" && entry.message.role === "assistant" && !isCurrentLeaf) {
         const msg = entry.message as { stopReason?: string; content?: unknown };
-        const hasText = this.hasTextContent(msg.content);
+        const hasText = hasTextContent(msg.content);
         const isErrorOrAborted =
           msg.stopReason && msg.stopReason !== "stop" && msg.stopReason !== "toolUse";
         // Only hide if no text AND not an error/aborted message
@@ -238,7 +244,7 @@ export class TreeList implements Component {
         const msg = entry.message;
         parts.push(msg.role);
         if ("content" in msg && msg.content) {
-          parts.push(this.extractContent(msg.content));
+          parts.push(extractContent(msg.content));
         }
         if (msg.role === "bashExecution") {
           const bashMsg = msg as { command?: string };
@@ -251,7 +257,7 @@ export class TreeList implements Component {
         if (typeof entry.content === "string") {
           parts.push(entry.content);
         } else {
-          parts.push(this.extractContent(entry.content));
+          parts.push(extractContent(entry.content));
         }
         break;
       }
@@ -294,7 +300,10 @@ export class TreeList implements Component {
 
   copySelected(): void {
     const node = this.getSelectedNode();
-    this.runCallback(() => this.onCopy?.(node ? this.getEntryCopyText(node) : undefined));
+    runTreeCallback(
+      () => this.onCopy?.(node ? this.getEntryCopyText(node) : undefined),
+      this.onError,
+    );
   }
 
   updateNodeLabel(entryId: string, label: string | undefined, labelTimestamp?: string): void {
@@ -328,7 +337,7 @@ export class TreeList implements Component {
         foldedNodes: this.foldedNodes,
         multipleRoots: this.multipleRoots,
         toolCallMap: this.toolCallMap,
-        extractContent: (content) => this.extractContent(content),
+        extractContent,
         isFoldable: (entryId) => this.isFoldable(entryId),
       },
       width,
@@ -384,25 +393,8 @@ export class TreeList implements Component {
     if (intent.kind !== "activate") return;
     const selected = this.filteredNodes[index];
     if (selected !== undefined) {
-      this.runCallback(() => this.onSelect?.(selected.node.entry.id));
+      runTreeCallback(() => this.onSelect?.(selected.node.entry.id), this.onError);
     }
-  }
-
-  private extractContent(content: unknown): string {
-    return this.extractFullContent(content).slice(0, 200);
-  }
-
-  private extractFullContent(content: unknown): string {
-    if (typeof content === "string") return content;
-    if (!Array.isArray(content)) return "";
-
-    let result = "";
-    for (const block of content) {
-      if (typeof block === "object" && block !== null && "type" in block && block.type === "text") {
-        result += (block as { text: string }).text;
-      }
-    }
-    return result;
   }
 
   private getEntryCopyText(node: SessionTreeNode): string | undefined {
@@ -414,14 +406,14 @@ export class TreeList implements Component {
         if (entry.message.role === "bashExecution") {
           text = entry.message.command;
         } else if ("content" in entry.message) {
-          text = this.extractFullContent(entry.message.content);
+          text = extractFullContent(entry.message.content);
           if (!text && entry.message.role === "assistant") {
             text = entry.message.errorMessage;
           }
         }
         break;
       case "custom_message":
-        text = this.extractFullContent(entry.content);
+        text = extractFullContent(entry.content);
         break;
       case "compaction":
         text = entry.summary;
@@ -432,27 +424,6 @@ export class TreeList implements Component {
     }
 
     return text?.trim() ? text : undefined;
-  }
-
-  private hasTextContent(content: unknown): boolean {
-    if (typeof content === "string") return content.trim().length > 0;
-    if (Array.isArray(content)) {
-      for (const c of content) {
-        if (typeof c === "object" && c !== null && "type" in c && c.type === "text") {
-          const text = (c as { text?: string }).text;
-          if (text && text.trim().length > 0) return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  private runCallback(callback: () => void | Promise<void>): void {
-    try {
-      void Promise.resolve(callback()).catch((error: unknown) => this.onError?.(error));
-    } catch (error: unknown) {
-      this.onError?.(error);
-    }
   }
 
   handleInput(keyData: string): void {
@@ -495,7 +466,7 @@ export class TreeList implements Component {
     } else if (kb.matches(keyData, "tui.select.confirm")) {
       const selected = this.filteredNodes[this.selectedIndex];
       if (selected && this.onSelect) {
-        this.runCallback(() => this.onSelect?.(selected.node.entry.id));
+        runTreeCallback(() => this.onSelect?.(selected.node.entry.id), this.onError);
       }
     } else if (kb.matches(keyData, "app.message.copy")) {
       this.copySelected();

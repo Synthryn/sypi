@@ -10,7 +10,6 @@ import {
   type ExtensionCommandContext,
   type ListDetailPane,
   type ListDetailSelection,
-  type SettingsRouteRegistration,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   type CancelClaim,
@@ -18,13 +17,11 @@ import {
   wrapTextWithAnsi,
   type PointerIntent,
   type RenderContext,
-  type TuiInputLayer,
 } from "@synthryn/sypi-tui";
 
 import {
   BROWSER_RUNTIMES,
   browserRuntimeDefinition,
-  normalizeBrowserRuntimeChain,
   type BrowserRuntimeDefinition,
   type BrowserRuntimeId,
 } from "./browser-catalog.ts";
@@ -41,121 +38,18 @@ import {
   stateColor,
   stateLabel,
 } from "./browser-settings-support.ts";
+import {
+  BrowserRuntimeSurface,
+  browserFallbacksFromSettings,
+  browserFallbackSummary,
+  createInputLayer,
+  type BrowserBoardAction,
+  type BrowserBoardActionState,
+  type DirectSettingsRoute,
+  type BrowserRuntimeBoardOptions,
+} from "./browser-settings-board.ts";
 
-interface DirectSettingsHost {
-  readonly foreground: Fg;
-  requestRender(): void;
-  close(): void;
-}
-
-interface DirectSettingsRoute extends SettingsRouteRegistration {
-  readonly content: (ctx: ExtensionCommandContext, host: DirectSettingsHost) => BrowserRuntimeBoard;
-}
-
-interface BrowserRuntimeBoardOptions {
-  readonly ctx: ExtensionCommandContext;
-  readonly foreground: Fg;
-  readonly requestRender: () => void;
-  readonly close: () => void;
-  readonly runtimes: BrowserRuntimeManager;
-  readonly crawl4aiInstalled: () => boolean;
-}
-
-function asRecord(value: unknown): Readonly<Record<string, unknown>> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Readonly<Record<string, unknown>>)
-    : undefined;
-}
-
-export function browserFallbacksFromSettings(value: unknown): readonly BrowserRuntimeId[] {
-  return normalizeBrowserRuntimeChain(asRecord(value)?.["browserFallbacks"]);
-}
-
-export function browserFallbackSummary(chain: readonly BrowserRuntimeId[]): string {
-  if (chain.length === 0) return "plain HTTP only";
-  return `${chain.length} enabled`;
-}
-
-function createInputLayer(onKey: (data: string) => void): TuiInputLayer {
-  return {
-    pointerPolicy: "full",
-    handleInput: (event) => {
-      if (event.type === "key") onKey(event.data);
-    },
-  };
-}
-
-type BrowserBoardAction = "primary" | "toggle" | "earlier" | "later" | "remove";
-
-interface BrowserBoardActionState {
-  readonly enabledIndex: number;
-  readonly enabledCount: number;
-  readonly ready: boolean;
-  readonly removable: boolean;
-  readonly selectedEnabled: boolean;
-  readonly state: BrowserRuntimeStatus["state"];
-}
-
-class BrowserRuntimeSurface implements Component {
-  private current: ListDetail<BrowserRuntimeId>;
-  private disposed = false;
-
-  constructor(current: ListDetail<BrowserRuntimeId>) {
-    this.current = current;
-  }
-
-  get inputLayer(): TuiInputLayer {
-    return this.current.inputLayer;
-  }
-
-  get cancelClaim(): CancelClaim {
-    return this.current.cancelClaim;
-  }
-
-  get pointerPolicy() {
-    return this.current.pointerPolicy;
-  }
-
-  get activePane(): ListDetailPane {
-    return this.current.activePane;
-  }
-
-  replace(next: ListDetail<BrowserRuntimeId>): void {
-    if (this.disposed) {
-      next.dispose();
-      return;
-    }
-    const previous = this.current;
-    this.current = next;
-    previous.dispose();
-  }
-
-  setActivePane(pane: ListDetailPane): boolean {
-    return this.current.setActivePane(pane);
-  }
-
-  handleInput(data: string): void {
-    this.current.handleInput(data);
-  }
-
-  render(width: number, context?: RenderContext): string[] {
-    return this.current.render(width, context);
-  }
-
-  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
-    return this.current.renderViewport(width, rows, context);
-  }
-
-  invalidate(): void {
-    this.current.invalidate();
-  }
-
-  dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.current.dispose();
-  }
-}
+export { browserFallbacksFromSettings };
 
 export class BrowserRuntimeBoard implements Component {
   private readonly ctx: ExtensionCommandContext;

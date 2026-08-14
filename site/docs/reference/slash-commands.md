@@ -5,7 +5,7 @@ Every command you can type in a session, what it does, and which extension owns 
 Type `/` at the start of a message to open the palette. It filters as you type. `tab` completes the
 highlighted match, `enter` accepts it, `esc` closes the palette and keeps your text.
 
-SyPi registers 47 commands and 17 aliases. A command whose owner is an optional extension appears
+SyPi registers 47 commands and 18 aliases. A command whose owner is an optional extension appears
 only after you install that extension.
 
 ## Every command
@@ -26,7 +26,7 @@ only after you install that extension.
 | `/exit`                                                  | leaves SyPi                                                                       | built in                     |
 | `/extensions <install\|remove> <name-or-source>`         | hidden script route for installing or removing optional extensions                | `sypi-ext`                   |
 | `/fork`                                                  | opens the history board with fork as the default; hidden compatibility route      | built in                     |
-| `/git`                                                   | opens the installed lazygit workspace over SyPi for the current project           | `sypi-lazygit` (optional)    |
+| `/lazygit`                                               | opens the installed lazygit workspace over SyPi for the current project           | `sypi-lazygit` (optional)    |
 | `/goal [<text> \| clear \| done]`                        | shows, sets, or clears the standing goal                                          | `sypi-goal`                  |
 | `/history [files\|tree\|fork]`                           | browses recent turns; `t` navigates, `f` forks, and `r` restores files            | `sypi-checkpoint`            |
 | `/login [<provider>]`                                    | signs in to a model provider                                                      | built in                     |
@@ -78,6 +78,7 @@ Bare `/usage` opens read-only local run history from `~/.sypi/telemetry/telemetr
 | `/cost`         | `/usage provider`                     |
 | `/export`       | `/session`                            |
 | `/ext`          | `/extensions`                         |
+| `/git`          | `/lazygit`                            |
 | `/import`       | `/session`                            |
 | `/models`       | `/model`                              |
 | `/presentation` | `/settings`, on the presentation row  |

@@ -37,7 +37,7 @@ import {
   type AsyncSearchablePickerLoadContext,
   type PickerItem,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { type SelectListLayoutOptions } from "@synthryn/sypi-tui";
+import type { SelectListLayoutOptions } from "@synthryn/sypi-tui";
 
 import { Type } from "typebox";
 import { Check } from "typebox/value";

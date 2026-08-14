@@ -54,7 +54,7 @@ The machine-readable schema is `profile.schema.json` at the repository root.
 It is generated from the source of truth in core and guarded against drift by
 a test.
 
-Schema SHA-256: `sha256:29aeb9d8b3742769a97a55d41b0b3b0b138fa34b0b91e7a81cd81c8fa691c85d`.
+Schema SHA-256: `sha256:de3ba9ef6fba72de5cf4c780e23c548557749403fcc281ab8ee70d30ff6e135f`.
 
 The digest binds that generated artifact to this normative file. Changing the
 schema requires a classified profile-spec revision as well as schema

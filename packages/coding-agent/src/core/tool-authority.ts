@@ -17,7 +17,6 @@
  * - A denial that carries a class contract of `retryStable` is replayed from the session ledger, so
  *   the model asking again gets the same answer rather than another chance at a prompt.
  */
-
 import { AsyncLocalStorage } from "node:async_hooks";
 import { auditGateDecision, auditPostureChange } from "./audit-log.ts";
 import { ceilingRejection, requestForPolicy } from "./tool-authority-guards.ts";
@@ -29,6 +28,12 @@ import type { PermissionAuthorityService } from "./permission-authority-service.
 import type { QuarantineState } from "./permission-quarantine.ts";
 import { isMutatingTool, nextSessionMode, type SessionMode } from "./session-mode.ts";
 import {
+  getAuthorityState,
+  permissionPromptMode,
+  replaceMandatoryDecider,
+  type AuthorityState,
+} from "./tool-authority-state.ts";
+import {
   clampPostureWithin,
   grantChildCeiling,
   POSTURE_ORDER,
@@ -37,12 +42,12 @@ import {
 } from "./tool-authority-ceiling.ts";
 import {
   GATE_CLASS_CONTRACT,
+  type CorrectnessRejection,
   rejectionText,
   type AuthorityDecider,
   type AuthorityDecision,
   type AuthorityRequest,
   type AuthorityVerdict,
-  type CorrectnessRejection,
 } from "./tool-authority-contract.ts";
 import {
   askToLiftRejection,
@@ -52,7 +57,6 @@ import {
   type EscalationOutcome,
   type LedgerEntry,
 } from "./tool-authority-ledger.ts";
-
 export {
   AUTHORITY_CEILING_ENV,
   POSTURE_ORDER,
@@ -68,52 +72,9 @@ export {
   type GateClassContract,
 } from "./tool-authority-contract.ts";
 export type { SessionMode } from "./session-mode.ts";
-
-function deciderFailureVerdict(name: string, error: unknown): CorrectnessRejection {
-  const message = error instanceof Error ? error.message : String(error);
-  return {
-    outcome: "reject",
-    gate: "correctness",
-    reason: `sypi authority: the "${name}" policy source failed - ${message}`,
-    remedy: `repair or remove this policy source, then retry the call (source: "${name}")`,
-  };
-}
-
-interface AuthorityState {
-  readonly mandatoryFloor: AuthorityDecider[];
-  readonly deciders: AuthorityDecider[];
-  readonly ledger: Map<string, LedgerEntry>;
-  /**
-   * Refusals indexed by what the call does rather than by its exact arguments, so respacing a
-   * command or adding a field the tool ignores replays the refusal instead of asking again.
-   */
-  readonly coarseRefusals: Map<string, LedgerEntry>;
-  /**
-   * The escalation currently open for one action, keyed as {@link escalateOnce} describes. Tool
-   * calls run in parallel, so an assistant message holding the same call twice would otherwise put
-   * the same question twice and let whichever answer settled last stand - erasing a refusal with a
-   * duplicate's yes.
-   */
-  readonly openEscalations: Map<string, Promise<EscalationOutcome>>;
-  bypass: boolean;
-  ceiling: AuthorityCeiling | undefined;
-  sessionMode: SessionMode | undefined;
-  sessionPosture: string;
-  permissionApprovalHost: PermissionApprovalHost | undefined;
-  permissionAuthorityService: PermissionAuthorityService | undefined;
-  compatibilityDeciders: Set<AuthorityDecider>;
-}
-
-type PermissionPromptMode = "allow" | "deny" | "forward";
-
 const authorityStates = new WeakMap<ToolAuthority, AuthorityState>();
-
-function stateOf(authority: ToolAuthority): AuthorityState {
-  const state = authorityStates.get(authority);
-  if (state === undefined) throw new Error("tool authority is not initialized");
-  return state;
-}
-
+const stateOf = (authority: ToolAuthority): AuthorityState =>
+  getAuthorityState(authority, authorityStates);
 /** Session-owned tool authority. Deciders and mutable decisions never cross instances. */
 export class ToolAuthority {
   /**
@@ -322,10 +283,7 @@ export function registerMandatoryAuthorityDecider(
   authority: ToolAuthority,
   decider: AuthorityDecider,
 ): void {
-  const floor = stateOf(authority).mandatoryFloor;
-  const existing = floor.findIndex((candidate) => candidate.name === decider.name);
-  if (existing === -1) floor.push(decider);
-  else floor[existing] = decider;
+  replaceMandatoryDecider(stateOf(authority), decider);
 }
 
 const authorityContext = new AsyncLocalStorage<ToolAuthority>();
@@ -432,13 +390,16 @@ export function clearAuthorityLedger(reason: string): void {
   activeAuthority().clearLedger(reason);
 }
 
-export function permissionPromptMode(authority: ToolAuthority, tool: string): PermissionPromptMode {
-  // Delegation is an internal capability: explicit rules and safety floors still decide first,
-  // but an unmatched `agent` call never needs user consent. A child may not escalate any other
-  // unmatched tool call because its parent already fixed the child's grant in the ceiling.
-  if (tool === "agent") return "allow";
-  if (authority.currentSessionMode() === "auto") return "allow";
-  return authority.ceiling().tools === undefined ? "forward" : "deny";
+export { permissionPromptMode, type PermissionPromptMode } from "./tool-authority-state.ts";
+
+function deciderFailureVerdict(name: string, error: unknown): CorrectnessRejection {
+  const message = error instanceof Error ? error.message : String(error);
+  return {
+    outcome: "reject" as const,
+    gate: "correctness" as const,
+    reason: `sypi authority: the "${name}" policy source failed - ${message}`,
+    remedy: `repair or remove this policy source, then retry the call (source: "${name}")`,
+  };
 }
 
 /**
@@ -633,7 +594,6 @@ async function authorizeWith(
   auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "allow", detail });
   return { authorized: true };
 }
-
 export function authorizeToolCall(request: AuthorityRequest): Promise<AuthorityDecision> {
   return activeAuthority().authorize(request);
 }

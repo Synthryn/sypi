@@ -91,7 +91,7 @@ export const KEYBINDINGS = {
     description: "Cycle to previous model",
   },
   "app.model.select": { defaultKeys: "ctrl+l", description: "Open model selector" },
-  "app.tools.expand": { defaultKeys: [], description: "Expand a tool card with click" },
+  "app.tools.expand": { defaultKeys: "ctrl+o", description: "Expand or collapse tool output" },
   "app.thinking.toggle": {
     defaultKeys: "ctrl+t",
     description: "Toggle thinking blocks",

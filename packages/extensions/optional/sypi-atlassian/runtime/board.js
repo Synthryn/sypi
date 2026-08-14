@@ -1,17 +1,4 @@
-/**
- * sypi-atlassian/board: the `/atlassian` Convention-A board.
- *
- * Bare `/atlassian` mounts one `SelectList`-backed overlay. Its rows show
- * auth/login state, granted scopes, and the live tool catalogue. Scope and tool
- * views drill in and fetch their data lazily. A write step-up row appears when
- * the stored token cannot write. Login and logout re-render the same overlay.
- * `Esc` backs out of a drill-in before closing the board.
- *
- * {@link AtlassianBoardDeps} injects every side effect. Tests for
- * `createAtlassianBoard` run offline without a real TUI.
- */
-import { SelectList } from "@synthryn/sypi-tui";
-import { clampLines } from "@synthryn/sypi-coding-agent/extension-api";
+import { clampLines, legendLine, Picker } from "@synthryn/sypi-coding-agent/extension-api";
 import { tokenAllowsWrite } from "./api.js";
 const BOARD_MAX_VISIBLE = 8;
 const BOARD_LAYOUT = {
@@ -19,11 +6,57 @@ const BOARD_LAYOUT = {
   // Wider label column so the auth-row description (site, mode, expiry) breathes
   // in the centered frame instead of crowding the primary column.
   maxPrimaryColumnWidth: 40,
+  regionIdPrefix: "select-item",
 };
+const MOVE_BINDING = {
+  kind: "move",
+  capability: "cursor",
+  keys: [
+    ["\x1b[A", -1],
+    ["\x1b[B", 1],
+  ],
+  keyHint: "↑↓",
+  pointers: ["wheel", "hover"],
+  pointerHint: "wheel",
+  action: "move",
+};
+const ACT_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["\r", 0]],
+  keyHint: "enter",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "act",
+};
+const LOGOUT_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["l", 0]],
+  keyHint: "l",
+  pointers: [],
+  pointerHint: "",
+  action: "logout",
+};
+const CLOSE_BINDING = {
+  kind: "cancel",
+  capability: "dismiss",
+  keys: [
+    ["q", 0],
+    ["\x1b", 0],
+  ],
+  keyHint: "q/esc",
+  pointers: [],
+  pointerHint: "",
+  action: "close",
+};
+const BACK_BINDING = { ...CLOSE_BINDING, action: "back" };
+const MAIN_BINDINGS = [MOVE_BINDING, ACT_BINDING, LOGOUT_BINDING, CLOSE_BINDING];
+const SUB_BINDINGS = [MOVE_BINDING, BACK_BINDING];
 /** One-line key hint shown under the main view. */
-export const BOARD_HINT_MAIN = "enter act · l logout · q/esc close";
+export const BOARD_HINT_MAIN = legendLine(MAIN_BINDINGS, Number.MAX_SAFE_INTEGER);
 /** One-line key hint shown under a drill-in view. */
-export const BOARD_HINT_SUB = "q/esc back";
+export const BOARD_HINT_SUB = legendLine(SUB_BINDINGS, Number.MAX_SAFE_INTEGER);
 /** Shown while an async action (login/tool fetch) is in flight. */
 export const BOARD_WORKING = "Atlassian: working…";
 /**
@@ -77,7 +110,7 @@ export function buildToolRows(tools) {
   }));
 }
 /**
- * The board: a `SelectList` of the current view's rows (main/scopes/tools),
+ * The board: a shared picker of the current view's rows (main/scopes/tools),
  * with row actions performed in place: login/logout/tool-fetch re-render the
  * same overlay instead of closing it. Esc backs out one view, then closes.
  */
@@ -93,15 +126,25 @@ export function createAtlassianBoard(deps) {
         : next === "scopes"
           ? buildScopeRows(auth)
           : buildToolRows(toolsCache ?? []);
-    const created = new SelectList(items, BOARD_MAX_VISIBLE, deps.listTheme, BOARD_LAYOUT);
-    created.onCancel = () => {
-      if (next === "main") deps.done(undefined);
-      else switchTo("main");
-    };
-    created.onSelect = (item) => {
-      if (next === "main") handleMainSelect(item.value);
-    };
-    return created;
+    return new Picker({
+      items: items.map((item) => ({
+        value: item.value,
+        label: item.label,
+        ...(item.description === undefined ? {} : { description: item.description }),
+        ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
+      })),
+      theme: deps.listTheme,
+      layout: BOARD_LAYOUT,
+      maxVisibleRows: BOARD_MAX_VISIBLE,
+      legend: false,
+      onCancel: () => {
+        if (next === "main") deps.done(undefined);
+        else switchTo("main");
+      },
+      onSelect: ({ value }) => {
+        if (next === "main") handleMainSelect(value);
+      },
+    });
   }
   function switchTo(next) {
     view = next;
@@ -156,11 +199,18 @@ export function createAtlassianBoard(deps) {
     deps.requestRender();
   }
   let list = makeList("main");
+  function hintFor(width) {
+    if (view === "main") return legendLine(MAIN_BINDINGS, width);
+    if (BOARD_HINT_SUB.length <= width) return BOARD_HINT_SUB;
+    return legendLine([BACK_BINDING], width);
+  }
   return {
-    render(width) {
+    get pointerPolicy() {
+      return busy ? "none" : "full";
+    },
+    render(width, context) {
       if (busy) return clampLines([BOARD_WORKING], width);
-      const hint = view === "main" ? BOARD_HINT_MAIN : BOARD_HINT_SUB;
-      return clampLines([...list.render(width), hint], width);
+      return clampLines([...list.render(width, context), hintFor(width)], width);
     },
     handleInput(data) {
       if (busy) return;

@@ -6,13 +6,13 @@
  * resolves `view` for a selected note or `add` for the action. `f` resolves
  * `forget` without retyping the ID.
  */
-import {
-  type Component,
-  type RenderContext,
-  type SelectItem,
-  type SelectListLayoutOptions,
-  type SelectListTheme,
-  type TuiInputLayer,
+import type {
+  Component,
+  RenderContext,
+  SelectItem,
+  SelectListLayoutOptions,
+  SelectListTheme,
+  TuiInputLayer,
 } from "@synthryn/sypi-tui";
 
 import { clampLines, Picker } from "@synthryn/sypi-coding-agent/extension-api";

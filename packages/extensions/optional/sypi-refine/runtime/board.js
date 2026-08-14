@@ -1,47 +1,45 @@
-import { frameCard, hstack, Tabs } from "@synthryn/sypi-coding-agent/extension-api";
-import { clampLines, getKeybindings, SelectList, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+import { frameCard, hstack, Picker, Tabs } from "@synthryn/sypi-coding-agent/extension-api";
+import { clampLines, getKeybindings, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { sanitizePromptText } from "./model.js";
 export const HOME_HINT = "up/down move · enter/click select · q/esc close";
 export const REVIEW_HINT =
   "up/down move · enter/click choose · left/right/tab compare · a accept · e edit · r retry · q/esc keep";
-function reviewAction(value) {
-  switch (value) {
-    case "accept":
-    case "edit":
-    case "retry":
-    case "keep":
-      return value;
-    default:
-      return "keep";
-  }
+function pickerTheme(theme) {
+  return {
+    selectedPrefix: (text) => theme.fg("accent", text),
+    selectedText: (text) => theme.fg("accent", text),
+    description: (text) => theme.fg("muted", text),
+    scrollInfo: (text) => theme.fg("muted", text),
+    noMatch: (text) => theme.fg("muted", text),
+    emptyState: (text) => theme.fg("muted", text),
+  };
 }
 export function createHomeBoard(theme, done) {
-  const list = new SelectList(
-    [
-      {
-        value: "draft",
-        label: "refine a draft",
-        description: "write or paste text, then review the rewrite",
-      },
-      {
-        value: "model",
-        label: "choose model",
-        description: "use the session model or pin a configured model",
-      },
-    ],
-    2,
+  const items = [
     {
-      selectedPrefix: (text) => theme.fg("accent", text),
-      selectedText: (text) => theme.fg("accent", text),
-      description: (text) => theme.fg("muted", text),
-      scrollInfo: (text) => theme.fg("muted", text),
-      noMatch: (text) => theme.fg("muted", text),
+      value: "draft",
+      label: "refine a draft",
+      description: "write or paste text, then review the rewrite",
     },
-    { minPrimaryColumnWidth: 18, maxPrimaryColumnWidth: 32, regionIdPrefix: "refine-home" },
-  );
-  list.onSelect = (item) => done(item.value === "model" ? "model" : "draft");
-  list.onCancel = () => done(undefined);
-  return list;
+    {
+      value: "model",
+      label: "choose model",
+      description: "use the session model or pin a configured model",
+    },
+  ];
+  return new Picker({
+    items,
+    theme: pickerTheme(theme),
+    layout: {
+      minPrimaryColumnWidth: 18,
+      maxPrimaryColumnWidth: 32,
+      regionIdPrefix: "refine-home",
+    },
+    maxVisibleRows: 2,
+    legend: false,
+    onSelect: ({ value }) => done(value),
+    onCancel: () => done(undefined),
+  });
 }
 function previewLines(value, width, limit = 7) {
   const wrapped = sanitizePromptText(value)
@@ -75,33 +73,31 @@ function comparison(content, width, theme, tabs, context) {
 }
 export function createReviewBoard(content, theme, requestRender, done) {
   const issueCount = content.missing.length;
-  const list = new SelectList(
-    [
-      {
-        value: "accept",
-        label: issueCount === 0 ? "use rewrite" : "use rewrite anyway",
-        description:
-          issueCount === 0
-            ? "place it in the prompt editor"
-            : `${issueCount} exact anchors missing`,
-      },
-      { value: "edit", label: "edit rewrite", description: "adjust it before another review" },
-      { value: "retry", label: "retry", description: "make one more bounded model call" },
-      { value: "keep", label: "keep original", description: "restore the draft unchanged" },
-    ],
-    4,
+  const items = [
     {
-      selectedPrefix: (text) => theme.fg("accent", text),
-      selectedText: (text) => theme.fg("accent", text),
-      description: (text) => theme.fg("muted", text),
-      scrollInfo: (text) => theme.fg("muted", text),
-      noMatch: (text) => theme.fg("muted", text),
+      value: "accept",
+      label: issueCount === 0 ? "use rewrite" : "use rewrite anyway",
+      description:
+        issueCount === 0 ? "place it in the prompt editor" : `${issueCount} exact anchors missing`,
     },
-    { minPrimaryColumnWidth: 18, maxPrimaryColumnWidth: 30, regionIdPrefix: "refine-review" },
-  );
-  if (issueCount > 0) list.setSelectedIndex(1);
-  list.onSelect = (item) => done(reviewAction(item.value));
-  list.onCancel = () => done("keep");
+    { value: "edit", label: "edit rewrite", description: "adjust it before another review" },
+    { value: "retry", label: "retry", description: "make one more bounded model call" },
+    { value: "keep", label: "keep original", description: "restore the draft unchanged" },
+  ];
+  const picker = new Picker({
+    items,
+    selectedValue: issueCount > 0 ? "edit" : "accept",
+    theme: pickerTheme(theme),
+    layout: {
+      minPrimaryColumnWidth: 18,
+      maxPrimaryColumnWidth: 30,
+      regionIdPrefix: "refine-review",
+    },
+    maxVisibleRows: 4,
+    legend: false,
+    onSelect: ({ value }) => done(value),
+    onCancel: () => done("keep"),
+  });
   const pane = (label, value) => ({
     label,
     valid: true,
@@ -128,21 +124,21 @@ export function createReviewBoard(content, theme, requestRender, done) {
     else if (data === "r") done("retry");
     else if (data === "q" || keybindings.matches(data, "tui.select.cancel")) done("keep");
     else if (narrow && tabs.handleInput(data) === "moved") requestRender();
-    else list.handleInput(data);
+    else picker.handleInput(data);
   };
   const inputLayer = {
-    pointerPolicy: list.inputLayer.pointerPolicy,
+    pointerPolicy: picker.inputLayer.pointerPolicy,
     handleInput: (event) => {
       if (event.type === "key") handleKey(event.data);
-      else list.inputLayer.handleInput(event);
+      else picker.inputLayer.handleInput(event);
     },
   };
   return {
-    cancelClaim: list.cancelClaim,
+    cancelClaim: picker.cancelClaim,
     inputLayer,
     handleInput: handleKey,
     invalidate() {
-      list.invalidate();
+      picker.invalidate();
     },
     render(width, context) {
       narrow = width < 72;
@@ -160,7 +156,7 @@ export function createReviewBoard(content, theme, requestRender, done) {
         ...wrapTextWithAnsi(exact, Math.max(1, width)),
         "",
       ];
-      const actions = list.render(width, context?.offset(header.length));
+      const actions = picker.render(width, context?.offset(header.length));
       const previewOffset = header.length + actions.length + 1;
       return clampLines(
         [

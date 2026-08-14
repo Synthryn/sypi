@@ -16,121 +16,33 @@
  */
 import { type Static, Type } from "typebox";
 import {
-  Form,
-  SearchablePicker,
-  createFormTheme,
-  createPickerTheme,
-  legend,
   mountBoard,
-  type BoardHost,
   type ExtensionAPI,
   type ExtensionContext,
-  type PickerItem,
-  type SearchablePickerTheme,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { type Component, type RenderContext, truncateToWidth } from "@synthryn/sypi-tui";
 
-import { materializeTasks } from "./tasks/store.ts";
 import { type DraftBlock, gateDraftToolCall } from "./gate.ts";
+import {
+  approvePlan,
+  buildReviewBoard,
+  normalizeSteps,
+  pickerTheme,
+  promptIndex,
+  promptInput,
+  promptText,
+  renderPlan,
+  REVIEW_LEGEND,
+  taskGroupForPlan,
+  type PlanState,
+} from "./review.ts";
 import { registerPlanSettings } from "./settings.ts";
-
-export interface PlanState {
-  title?: string;
-  steps: string[];
-  approved: boolean;
-  taskIds?: string[];
-  /** Existing task-board tag shared by every task seeded from this draft. */
-  taskGroup?: string;
-}
-
-const BOARD_MAX_VISIBLE = 12;
-const BOARD_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 } as const;
-const TASK_GROUP_SLUG_LENGTH = 48;
-const EMPTY_MODAL_LEGEND = (): string[] => [""];
-
-function pickerTheme(host: BoardHost): SearchablePickerTheme {
-  return {
-    ...createPickerTheme(host),
-    match: (text): string => host.fg("accent", host.bold(text)),
-  };
-}
-
-const REVIEW_LEGEND = legend({
-  bindings: [
-    {
-      kind: "move",
-      capability: "cursor",
-      keys: [
-        ["\x1b[A", -1],
-        ["\x1b[B", 1],
-      ],
-      keyHint: "↑↓",
-      pointers: ["wheel", "hover"],
-      pointerHint: "wheel",
-      action: "move",
-    },
-    {
-      kind: "activate",
-      capability: "commit",
-      keys: [["\r", 0]],
-      keyHint: "enter",
-      pointers: ["click"],
-      pointerHint: "click",
-      action: "select",
-    },
-    {
-      kind: "cancel",
-      capability: "dismiss",
-      keys: [
-        ["q", 0],
-        ["\x1b", 0],
-      ],
-      keyHint: "q/esc",
-      pointers: ["outside"],
-      pointerHint: "click outside",
-      action: "close",
-    },
-  ],
-});
-
-export function normalizeSteps(raw: readonly string[]): string[] {
-  return raw.map((step) => step.trim().replace(/\s+/g, " ")).filter((step) => step !== "");
-}
-
-/** Stable, human-readable tag for the task group created by a plan. */
-export function taskGroupForPlan(plan: Pick<PlanState, "title" | "steps">): string {
-  const basis = plan.title?.trim() || plan.steps[0]?.trim() || "untitled";
-  const slug = basis
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, TASK_GROUP_SLUG_LENGTH);
-  return `plan:${slug || "untitled"}`;
-}
-
-export function renderPlan(plan: PlanState): string {
-  const lines: string[] = [];
-  if (plan.title !== undefined && plan.title !== "") lines.push(`plan: ${plan.title}`);
-  plan.steps.forEach((step, index) => {
-    lines.push(`${index + 1}. ${step}`);
-  });
-  if (plan.steps.length === 0) lines.push("(no steps)");
-  if (plan.taskGroup !== undefined) lines.push(`task group: ${plan.taskGroup}`);
-  if (plan.approved && plan.taskIds !== undefined && plan.taskIds.length > 0) {
-    lines.push(`approved -> ${plan.taskIds.join(", ")}`);
-  }
-  return lines.join("\n");
-}
-
-function approvePlan(plan: PlanState, cwd: string): string[] {
-  if (plan.approved && plan.taskIds !== undefined) return plan.taskIds;
-  const taskGroup = plan.taskGroup ?? taskGroupForPlan(plan);
-  const ids = materializeTasks(cwd, plan.steps, { tags: [taskGroup] });
-  plan.approved = true;
-  plan.taskIds = ids;
-  plan.taskGroup = taskGroup;
-  return ids;
-}
+export {
+  buildReviewBoard,
+  normalizeSteps,
+  renderPlan,
+  taskGroupForPlan,
+  type PlanState,
+} from "./review.ts";
 
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(Buffer.byteLength(text, "utf8") / 4));
@@ -139,54 +51,6 @@ function estimateTokens(text: string): number {
 function planMinSteps(ctx: ExtensionContext): number {
   const raw = ctx.readScopedSettings("plan")?.["minSteps"];
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 3;
-}
-
-async function promptInput(
-  ctx: ExtensionContext,
-  title: string,
-  placeholder?: string,
-  validate?: (value: string) => string | undefined,
-): Promise<string | undefined> {
-  return mountBoard(
-    ctx,
-    (done, host) => {
-      const fields = [
-        {
-          kind: "text",
-          key: "value",
-          label: "value",
-          initialValue: "",
-          ...(placeholder === undefined ? {} : { placeholder }),
-          ...(validate === undefined ? {} : { validate }),
-        },
-      ] as const;
-      return new Form({
-        fields,
-        theme: createFormTheme(host),
-        requestRender: host.requestRender,
-        onSubmit: ({ value }): void => {
-          done(value);
-        },
-        onCancel: (): void => {
-          done(undefined);
-        },
-      });
-    },
-    {
-      height: "centered",
-      title,
-      // The Form renders its own responsive interaction legend. Suppress the
-      // centered board's list default because `q` is valid text here.
-      legend: EMPTY_MODAL_LEGEND,
-      cancelValue: (): undefined => undefined,
-      dialog: async (): Promise<string | undefined> => {
-        for (;;) {
-          const value = await ctx.ui.input(title, placeholder);
-          if (value === undefined || validate?.(value) === undefined) return value;
-        }
-      },
-    },
-  );
 }
 
 const ENTRY_TYPE = "sypi.plan";
@@ -219,114 +83,6 @@ const parameters = Type.Object({
 });
 
 type Params = Static<typeof parameters>;
-
-/**
- * Prompt for a 1-based step number in a centered form and return its 0-based
- * index, or undefined when the user escapes. An out-of-range/non-numeric entry
- * re-prompts (form `validate`) rather than silently cancelling.
- */
-async function promptIndex(
-  ctx: ExtensionContext,
-  title: string,
-  count: number,
-): Promise<number | undefined> {
-  const value = await promptInput(
-    ctx,
-    title,
-    `1-${count}`,
-    (candidate: string): string | undefined => {
-      const n = Number.parseInt(candidate.trim(), 10);
-      if (!Number.isInteger(n) || n < 1 || n > count) return `enter a number 1-${count}`;
-      return undefined;
-    },
-  );
-  if (value === undefined) return undefined;
-  const n = Number.parseInt(value.trim(), 10);
-  return n - 1;
-}
-
-/**
- * Prompt for a line of free text in a centered form; undefined on escape or an
- * empty entry. Used for the edit-step and add-step text inputs.
- */
-async function promptText(ctx: ExtensionContext, title: string): Promise<string | undefined> {
-  const text = (await promptInput(ctx, title))?.trim();
-  if (text === undefined) return undefined;
-  return text === "" ? undefined : text;
-}
-
-/** The review board's action rows; plan steps shown above, these are the choices. */
-const REVIEW_ITEMS: readonly PickerItem<string>[] = [
-  { value: "approve", label: "approve", description: "add this task group to /tasks" },
-  { value: "edit", label: "edit step", description: "change a step's text" },
-  { value: "add", label: "add step", description: "append a new step" },
-  { value: "delete", label: "delete step", description: "remove a step" },
-];
-
-/** Body lines truncate to the render width so the card can never wrap. */
-export function buildReviewBoard(
-  current: PlanState,
-  listTheme: SearchablePickerTheme,
-  done: (action: string | undefined) => void,
-): Component {
-  const picker = new SearchablePicker({
-    items: REVIEW_ITEMS,
-    theme: listTheme,
-    layout: BOARD_LAYOUT,
-    maxVisibleRows: BOARD_MAX_VISIBLE,
-    legend: false,
-    onSelect: ({ value }): void => done(value),
-    onCancel: (): void => done(undefined),
-  });
-  const bodyLines = renderPlan(current).split("\n");
-  // The generated task list is the step list itself: tell the reviewer what
-  // approve does with it before they confirm.
-  const footer =
-    current.approved || current.steps.length === 0
-      ? []
-      : [
-          `— approve adds ${current.steps.length} task${current.steps.length === 1 ? "" : "s"} to shared /tasks (group: ${current.taskGroup ?? taskGroupForPlan(current)}) —`,
-        ];
-  return {
-    pointerPolicy: "full",
-    render: (width: number, context?: RenderContext): string[] => {
-      const introduction = [
-        ...bodyLines.map((line) => truncateToWidth(line, width, "…")),
-        "",
-        ...footer.map((line) => truncateToWidth(line, width, "…")),
-      ];
-      return [...introduction, ...picker.render(width, context?.offset(introduction.length))];
-    },
-    invalidate: (): void => {
-      picker.invalidate();
-    },
-    handleInput: (data: string): void => {
-      // `q` dismisses alongside Esc, matching the host's DISMISS_BINDING: a
-      // soft keyboard has no Esc. Safe here because the surface is a list,
-      // not a text field.
-      if (data === "q") {
-        done(undefined);
-        return;
-      }
-      picker.handleInput(data);
-    },
-    inputLayer: {
-      pointerPolicy: "full",
-      handleInput: (event): void => {
-        if (event.type === "key") {
-          if (event.data === "q") done(undefined);
-          else picker.inputLayer.handleInput(event);
-          return;
-        }
-        picker.inputLayer.handleInput(event);
-      },
-    },
-    cancelClaim: picker.cancelClaim,
-    dispose: (): void => {
-      picker.dispose();
-    },
-  };
-}
 
 const DRAFT_HINT =
   "Awaiting the user's review — nothing has been written, and file-mutating tool calls are " +

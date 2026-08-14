@@ -4,12 +4,7 @@
  * Mounted anchored (never fullscreen); map cells use Block Elements only
  * (glyph-gate legal). Theme access is the injected `Fg` seam for headless tests.
  */
-import {
-  type ThemeColor,
-  clampLines,
-  hstack,
-  rowBudget,
-} from "@synthryn/sypi-coding-agent/extension-api";
+import { type ThemeColor, clampLines, hstack } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   type Component,
   Key,
@@ -30,6 +25,31 @@ import {
   type UsageMapCell,
   type UsageSnapshot,
 } from "./usage.ts";
+import {
+  buildLegendRows,
+  categoryColor,
+  COMPACTED_CELL,
+  controlledBy,
+  FREE_CELL,
+  FULL_CELL,
+  legendLabel,
+  legendMarker,
+  legendTokens,
+  MAP_GAP,
+  MAP_MIN_WIDTH,
+  PART_CELL,
+  PREVIEW_ENTRY_MAX_LINES,
+  PREVIEW_HINT,
+  rowDepth,
+  type LegendRow,
+  USAGE_HINT,
+  usageHeaderLine,
+  visibleRows,
+  WIDE_MAP_COLUMNS,
+  WIDE_MAP_MIN,
+} from "./view-support.ts";
+
+export { USAGE_HINT, usageHeaderLine } from "./view-support.ts";
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;
@@ -42,149 +62,6 @@ export type Fg = (color: ThemeColor, text: string) => string;
  */
 export interface HintRef {
   text: string;
-}
-
-const FULL_CELL = "█"; // full block
-const PART_CELL = "▓"; // dark shade
-const COMPACTED_CELL = "▒"; // medium shade
-const FREE_CELL = "░"; // light shade
-
-/**
- * Rows visible at once in the legend (the map is the same height) and in the
- * preview body. Sized from the terminal height via core's `rowBudget()` — 12
- * on a desktop/unknown terminal, fewer on a short phone viewport where a fixed
- * window would overrun the few rows there are. Read per use rather than
- * captured at load: a terminal resized mid-session has to re-window, which is
- * the case this sizing exists for.
- */
-const visibleRows = rowBudget;
-/** Content lines kept per preview entry before eliding. */
-const PREVIEW_ENTRY_MAX_LINES = 14;
-/** Minimum width for the side-by-side map + legend layout. */
-const MAP_MIN_WIDTH = 48;
-/** At/above this frame width the map widens to fill the roomier layout. */
-const WIDE_MAP_MIN = 68;
-/** Map columns in a wide frame (a finer proportional picture than the base). */
-const WIDE_MAP_COLUMNS = 16;
-const MAP_GAP = 2;
-
-export const USAGE_HINT =
-  "↑↓/wheel move · pgup/pgdn page · enter/click preview · v cycle view · esc close";
-const PREVIEW_HINT = "↑↓/wheel scroll · pgup/pgdn page · esc back";
-
-/**
- * What controls each expensive section, so the /tokens screen says where to
- * change what it shows. Lowercase, no trailing period; message categories all
- * drain with a fresh session.
- */
-function controlledBy(categoryId: string | undefined): string | undefined {
-  switch (categoryId) {
-    case "system-prompt":
-      return "edit the profile in /settings → profiles";
-    case "system-tools":
-      return "builtin tools ship with the agent; toggle extension tools in /extensions";
-    case "custom-tools":
-      return "toggle extension tools in /extensions";
-    case "mcp-tools":
-      return "remove or disable servers in /settings → integrations";
-    case "context-files":
-      return "edit the listed files";
-    case "skills":
-      return "edit or remove the listed skill files";
-    case "user-messages":
-    case "agent-text":
-    case "agent-thinking":
-    case "agent-tool-calls":
-    case "tool-output":
-    case "extension-messages":
-    case "compacted":
-      return "start a fresh session to drop conversation tokens";
-    default:
-      return undefined;
-  }
-}
-
-/** One legend line: a category at a depth, or the trailing free-space row. */
-type LegendRow =
-  | { kind: "category"; category: UsageCategory; depth: number; rootId: string }
-  | { kind: "free"; tokens: number };
-
-/** Stable theme colour for one top-level category across map and legend. */
-function categoryColor(categoryId: string | undefined): ThemeColor {
-  switch (categoryId) {
-    case "system-prompt":
-    case "system-tools":
-      return "mdHeading";
-    case "custom-tools":
-      return "accent";
-    case "mcp-tools":
-      return "mdLink";
-    case "context-files":
-      return "mdCodeBlock";
-    case "skills":
-      return "customMessageLabel";
-    case "user-messages":
-      return "syntaxString";
-    case "agent-text":
-      return "syntaxFunction";
-    case "agent-thinking":
-      return "thinkingHigh";
-    case "agent-tool-calls":
-      return "syntaxKeyword";
-    case "tool-output":
-      return "toolOutput";
-    case "extension-messages":
-      return "syntaxType";
-    case "compacted":
-      return "warning";
-    default:
-      return "muted";
-  }
-}
-
-/** Top-level categories plus tool-output's per-tool children, free space last. */
-function buildLegendRows(snapshot: UsageSnapshot): LegendRow[] {
-  const rows: LegendRow[] = [];
-  for (const category of snapshot.categories) {
-    rows.push({ kind: "category", category, depth: 0, rootId: category.id });
-    if (category.id !== "tool-output") continue;
-    for (const child of category.children ?? []) {
-      rows.push({ kind: "category", category: child, depth: 1, rootId: category.id });
-    }
-  }
-  const window = snapshot.reported?.contextWindow;
-  if (window !== undefined && window > 0) {
-    rows.push({ kind: "free", tokens: Math.max(0, window - snapshot.estimatedTokens) });
-  }
-  return rows;
-}
-
-/** Header: host total verbatim beside the honest per-item sum. */
-export function usageHeaderLine(snapshot: UsageSnapshot): string {
-  const est = `≈${fmtTokens(snapshot.estimatedTokens)} itemised`;
-  const reported = snapshot.reported;
-  if (reported === undefined) return `context — ${est} (no usage data yet)`;
-  if (reported.tokens === null) {
-    return `context — ?/${fmtTokens(reported.contextWindow)} · ${est}`;
-  }
-  const percent = reported.percent === null ? "" : ` (${Math.round(reported.percent)}%)`;
-  return `context — ${fmtTokens(reported.tokens)}/${fmtTokens(reported.contextWindow)}${percent} · ${est}`;
-}
-
-/** Plain (uncoloured) legend label without the marker glyph. */
-function legendLabel(row: LegendRow): string {
-  if (row.kind === "free") return "free space";
-  return row.category.label;
-}
-
-function legendMarker(row: LegendRow): string {
-  if (row.kind === "free") return FREE_CELL;
-  if (row.depth > 0) return "·";
-  return row.rootId === "compacted" ? COMPACTED_CELL : FULL_CELL;
-}
-
-function legendTokens(row: LegendRow): number {
-  return row.kind === "free" ? row.tokens : row.category.tokens;
 }
 
 /** Plain text legend lines (tool result + non-TUI fallback), dotted leaders included. */
@@ -209,10 +86,6 @@ export function renderUsageLines(snapshot: UsageSnapshot): string[] {
     lines.push(`  ${label} ${dots} ${tokens}${pct}`);
   }
   return lines;
-}
-
-function rowDepth(row: LegendRow): number {
-  return row.kind === "category" ? row.depth : 0;
 }
 
 export interface UsageViewDeps {

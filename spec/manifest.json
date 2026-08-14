@@ -150,7 +150,7 @@
     },
     "profile.md": {
       "revision": 11,
-      "hash": "sha256:3b5b82881b2a507b31ba42439e71bd63f6de9fc76d1a85887508641f9295675c",
+      "hash": "sha256:73098ad2405c0e4b84f967653d92b81e99d26acfdf3d8e19e962f9ce8292b48c",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -183,6 +183,12 @@
           "from": "sha256:c485fd7b08ce52a0608e039017cc3e8f7eaa8ab982699aeb6e365c065acac96d",
           "to": "sha256:4839ae4e7f0edeb6b04cf99b5c2b9f3d07a0154dbf5be12a1047890bd75175eb",
           "reason": "add familiar labels and clearer descriptions for the four bundled profiles"
+        },
+        {
+          "revision": 11,
+          "from": "sha256:3b5b82881b2a507b31ba42439e71bd63f6de9fc76d1a85887508641f9295675c",
+          "to": "sha256:73098ad2405c0e4b84f967653d92b81e99d26acfdf3d8e19e962f9ce8292b48c",
+          "reason": "refresh the generated profile schema digest"
         }
       ]
     },

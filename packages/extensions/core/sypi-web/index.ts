@@ -12,7 +12,8 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { BrowserRuntimeId } from "./browser-catalog.ts";
 import { BrowserFetcher } from "./browser-runtime.ts";
-import { browserFallbacksFromSettings, registerBrowserSettings } from "./browser-settings.ts";
+import { registerBrowserSettings } from "./browser-settings.ts";
+import { browserFallbacksFromSettings } from "./browser-settings-board.ts";
 import { runSearchChain, type ChainEntry } from "./chain.ts";
 import {
   DEFAULT_MAX_CHARS,

@@ -12,7 +12,7 @@ import { estimateTokens } from "@synthryn/sypi-ai/compat";
 import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
 import { truncateToWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
-import { installSourceForEntry, isRemoteSource } from "./catalog.js";
+import { installSourceForEntry, isRemoteSource, searchIndex } from "./catalog.js";
 const { FRAME_GLYPHS, keyValue, span, spinnerFrame } = ExtensionApi;
 export const HEADER_ROWS = 2;
 export const TOOL_NAMES_SHOWN = 6;
@@ -96,6 +96,19 @@ export function comparePickerRows(a, b) {
   if (a.entry.name > b.entry.name) return 1;
   return 0;
 }
+export function pickerItems(rows, selectedNames) {
+  return rows.map((row) => ({
+    value: row.entry.name,
+    label: `${row.entry.name}${selectedNames.has(row.entry.name) ? " *" : ""} [${isPresentRow(row) ? "installed" : "available"}] · ${presentGroup(row)}`,
+  }));
+}
+export function pickerItemMatchesQuery(rows, item, query) {
+  const row = rows.find((candidate) => candidate.entry.name === item.value);
+  if (row === undefined) return false;
+  return searchIndex({ version: 2, extensions: [row.entry] }, query).some(
+    (entry) => entry.name === row.entry.name,
+  );
+}
 /** Fullscreen board row fallback. */
 export function pickerViewportRows() {
   const rows = process.stdout.rows;
@@ -112,7 +125,6 @@ export function pickerHeader(fg, searchQuery, selectedName, width, catalogNote) 
     "",
   ];
 }
-export { renderSplitPickerBody } from "./picker-layout.js";
 export function rowAction(row) {
   if (row.installed) return "remove";
   return isCoreRow(row) ? "none" : "install";
@@ -131,7 +143,7 @@ export function batchInstallSourceForRow(row) {
 export function pickerActionLine(fg, row) {
   const action = rowAction(row);
   if (action === "none") return fg("dim", "action  ships in product - nothing to install");
-  return fg("dim", `action  enter to ${action}`);
+  return fg("dim", `action  enter/click to ${action}`);
 }
 /** The install method chooser, including the indexed trust and integrity facts. */
 export function installConfirmLines(fg, row, width, selectedAction) {
@@ -202,12 +214,6 @@ export function installConfirmLines(fg, row, width, selectedAction) {
   );
   lines.push(confirmLine("cancel", 3));
   return lines;
-}
-/** A printable character appends to the search; control sequences pass on. */
-export function isSearchCharacter(key) {
-  if (key.length !== 1) return false;
-  const code = key.charCodeAt(0);
-  return code > 31 && code !== 127;
 }
 /**
  * The requirement disclosure shown at install time. Kept here, not as a

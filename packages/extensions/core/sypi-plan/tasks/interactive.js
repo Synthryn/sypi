@@ -1,10 +1,13 @@
 import {
-  frameCard,
-  getSelectListTheme,
+  Form,
+  SearchablePicker,
+  createFormTheme,
+  createPickerTheme,
+  legend,
   mountBoard,
+  modalComponent,
   modalOverlayOptions,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { Input, SelectList } from "@synthryn/sypi-tui";
 import {
   assignTask,
   blockingDeps,
@@ -25,6 +28,13 @@ const BOARD_LAYOUT = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 48,
 };
+const EMPTY_MODAL_LEGEND = () => [""];
+function pickerTheme(host) {
+  return {
+    ...createPickerTheme(host),
+    match: (text) => host.fg("accent", host.bold(text)),
+  };
+}
 const PRIORITY_ITEMS = [
   { value: "high", label: "!! high" },
   { value: "medium", label: "! medium" },
@@ -42,22 +52,32 @@ const EDIT_FIELDS = [
 function statusItems(store) {
   return store.config.statuses.map((status) => ({ value: status, label: status }));
 }
-async function pickValue(ctx, items, listTheme = getSelectListTheme(), title) {
+async function pickValue(ctx, items, listTheme, title) {
   return mountBoard(
     ctx,
-    (done) => {
-      const list = new SelectList([...items], BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
-      list.onSelect = (item) => {
-        done(item.value);
-      };
-      list.onCancel = () => {
-        done(undefined);
-      };
-      return list;
+    (done, host) => {
+      return new SearchablePicker({
+        items,
+        theme: listTheme ?? pickerTheme(host),
+        layout: BOARD_LAYOUT,
+        maxVisibleRows: BOARD_MAX_VISIBLE,
+        onSelect: ({ value }) => {
+          done(value);
+        },
+        onCancel: () => {
+          done(undefined);
+        },
+        onSelectionChange: () => {
+          host.requestRender();
+        },
+      });
     },
     {
       height: "centered",
       title,
+      // SearchablePicker owns its responsive legend; suppress the board's
+      // list default because printable keys filter instead of dismissing.
+      legend: EMPTY_MODAL_LEGEND,
       cancelValue: () => undefined,
       dialog: async () => {
         const label = await ctx.ui.select(
@@ -78,35 +98,32 @@ async function askInput(ctx, title, placeholder, prefill = false) {
   return mountBoard(
     ctx,
     (done, host) => {
-      const input = new Input();
-      if (prefill && placeholder !== undefined) input.setValue(placeholder);
-      input.focused = true;
-      input.onSubmit = (value) => {
-        done(value);
-      };
-      input.onEscape = () => {
-        done(undefined);
-      };
-      return {
-        render: (width) => {
-          const lines = input.render(width);
-          if (prefill || placeholder === undefined || input.getValue() !== "") return lines;
-          return [...lines, host.fg("dim", placeholder)];
+      const fields = [
+        {
+          kind: "text",
+          key: "value",
+          label: "value",
+          initialValue: prefill ? (placeholder ?? "") : "",
+          ...(!prefill && placeholder !== undefined ? { placeholder } : {}),
         },
-        invalidate: () => {
-          input.invalidate();
+      ];
+      return new Form({
+        fields,
+        theme: createFormTheme(host),
+        requestRender: host.requestRender,
+        onSubmit: ({ value }) => {
+          done(value);
         },
-        handleInput: (data) => {
-          input.handleInput(data);
+        onCancel: () => {
+          done(undefined);
         },
-      };
+      });
     },
     {
       height: "centered",
       title,
-      // No `q` here: the surface is a text field, so `q` types a literal
-      // character rather than closing anything.
-      legend: () => ["enter submit · esc cancel"],
+      // Form owns field focus, validation, and its responsive legend.
+      legend: EMPTY_MODAL_LEGEND,
       cancelValue: () => undefined,
       dialog: async () => ctx.ui.input(title, placeholder),
     },
@@ -201,27 +218,35 @@ function buildInteractiveTaskBoard(store, done, requestRender, fg, openTicket) {
     readData: () => buildBoard(store),
   });
 }
-const TASK_MODAL_HINT = "↑↓/wheel scroll · q/esc close";
-function frameTaskModal(inner, title, fg) {
-  return {
-    render: (width, context) =>
-      frameCard(
-        title,
-        inner.render(Math.max(1, width - 4), context?.offset(1, 2)),
-        TASK_MODAL_HINT,
-        width,
-        fg,
-      ),
-    invalidate: () => inner.invalidate(),
-    ...(inner.handleInput === undefined
-      ? {}
-      : { handleInput: (data) => inner.handleInput?.(data) }),
-    ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
-    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
-    ...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
-  };
-}
-function openNestedTaskModal(store, tui, fg, id) {
+const TASK_MODAL_LEGEND = legend({
+  bindings: [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\x1b[A", -1],
+        ["\x1b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel"],
+      pointerHint: "wheel",
+      action: "scroll",
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\x1b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: ["outside"],
+      pointerHint: "click outside",
+      action: "close",
+    },
+  ],
+});
+function openNestedTaskModal(store, tui, theme, id) {
   const doc = readTask(store, id);
   const docs = listTasks(store);
   const blocking = blockingDeps(doc, docs, terminalStatus(store));
@@ -236,11 +261,17 @@ function openNestedTaskModal(store, tui, fg, id) {
       hideOverlay?.();
       resolve(action);
     };
+    const fg = (color, text) => theme.fg(color, text);
     const inner = createTaskModal(doc, blocking, finish, fg, {
       requestRender: () => tui.requestRender(),
       showIdentity: false,
     });
-    const overlay = frameTaskModal(inner, `tasks · ${doc.meta.id}`, fg);
+    const overlay = modalComponent(inner, {
+      title: `tasks · ${doc.meta.id}`,
+      theme,
+      size: "large",
+      legend: TASK_MODAL_LEGEND,
+    });
     const handle = tui.showOverlay(overlay, {
       ...modalOverlayOptions("large", {
         columns: process.stdout.columns,
@@ -270,7 +301,7 @@ async function openTaskModal(store, ctx, id) {
     {
       height: "centered",
       title: `tasks · ${doc.meta.id}`,
-      legend: () => [TASK_MODAL_HINT],
+      legend: TASK_MODAL_LEGEND,
       cancelValue: () => undefined,
       dialog: async () => {
         fallbackNotified = true;
@@ -338,12 +369,7 @@ export async function runBoard(store, ctx) {
                     const modalPromise =
                       mode === "edit"
                         ? Promise.resolve({ kind: "edit" })
-                        : openNestedTaskModal(
-                            store,
-                            tui,
-                            (color, text) => theme.fg(color, text),
-                            id,
-                          );
+                        : openNestedTaskModal(store, tui, theme, id);
                     void modalPromise
                       .then((modalAction) => applyTaskModalAction(store, ctx, id, modalAction))
                       .then(() => tui.requestRender())
@@ -376,7 +402,7 @@ export async function runBoard(store, ctx) {
                   const modalPromise =
                     mode === "edit"
                       ? Promise.resolve({ kind: "edit" })
-                      : openNestedTaskModal(store, tui, (color, text) => theme.fg(color, text), id);
+                      : openNestedTaskModal(store, tui, theme, id);
                   void modalPromise
                     .then((modalAction) => applyTaskModalAction(store, ctx, id, modalAction))
                     .then(() => tui.requestRender())
