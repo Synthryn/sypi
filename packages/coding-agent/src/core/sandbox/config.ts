@@ -2,7 +2,8 @@
  * sypi-core/sandbox/config — resolves the profile's `sandbox` field: mode
  * (off/shadow/enforce, the fs write boundary) x approval (never/on-request/
  * untrusted, when to prompt), plus a `trustedFolders` write allowlist. Read
- * defensively; malformed input fails CLOSED to a shadow config, never to no sandbox.
+ * defensively; malformed input fails closed to an enforcing config, never to
+ * observation or no sandbox.
  *
  * Profile reads use the product `resolveEffectiveProfile` (global + trusted
  * project layer) rather than `readProfileBlock`: the block reader collapses a
@@ -29,8 +30,8 @@ export interface SandboxConfig {
   trustedFolders: string[];
 }
 
-/** `off`: inert. `invalid`: malformed, fails CLOSED to a shadow config (caller
- * warns once). `active`: a usable config to observe or enforce with. */
+/** `off`: inert. `invalid`: malformed, carries enforcing defaults for callers
+ * that do not block it outright. `active`: a usable config to observe or enforce with. */
 export type SandboxResolution =
   | { kind: "off" }
   | { kind: "invalid"; config: SandboxConfig }
@@ -76,14 +77,14 @@ export function resolveConfig(raw: RawSandbox): SandboxResolution {
   };
 }
 
-/** Fail-closed fallback for a malformed `sandbox` field: observe + report, never block. */
-const SHADOW_FALLBACK: SandboxConfig = {
-  mode: "shadow",
+/** Fail-closed fallback for a malformed `sandbox` field. */
+const ENFORCE_FALLBACK: SandboxConfig = {
+  mode: "enforce",
   approval: "never",
   trustedFolders: [],
 };
 
-/** Absent `sandbox` means `off`; malformed fails CLOSED to the shadow fallback. */
+/** Absent `sandbox` means `off`; malformed fails closed to enforcing defaults. */
 export function readSandboxConfig(cwd?: string, projectTrusted = false): SandboxResolution {
   const options: EffectiveProfileOptions = {
     cwd: cwd ?? "",
@@ -93,6 +94,6 @@ export function readSandboxConfig(cwd?: string, projectTrusted = false): Sandbox
   const body = resolveEffectiveProfile(options).body;
   const raw = body["sandbox"];
   if (raw === undefined) return { kind: "off" };
-  if (!Check(SANDBOX_SCHEMA, raw)) return { kind: "invalid", config: SHADOW_FALLBACK };
+  if (!Check(SANDBOX_SCHEMA, raw)) return { kind: "invalid", config: ENFORCE_FALLBACK };
   return resolveConfig(raw as RawSandbox);
 }

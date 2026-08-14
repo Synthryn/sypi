@@ -121,7 +121,10 @@ describe("the two-axis profile field", () => {
   it("reports a malformed field as invalid, not off", () => {
     createHarness();
     setSandbox({ mode: "bogus" });
-    expect(readSandboxConfig().kind).toBe("invalid");
+    expect(readSandboxConfig()).toEqual({
+      kind: "invalid",
+      config: { mode: "enforce", approval: "never", trustedFolders: [] },
+    });
   });
 
   it("uses trusted project sandbox fields and ignores them without trust", () => {

@@ -75,14 +75,21 @@ export function registerSandbox(api: ExtensionAPI, options?: SandboxOptions): vo
     const c = ctx as unknown as SandboxCtx;
     const resolution = readSandboxConfig(c.cwd, c.isProjectTrusted());
     if (resolution.kind === "off") return undefined;
-    // Malformed config fails CLOSED to shadow — warn once, then run the shadow path below.
+    // Malformed config must not silently turn an intended boundary into observe-only mode.
     if (resolution.kind === "invalid" && !notifiedInvalid) {
       notifiedInvalid = true;
       c.ui.notify(
-        "sypi-sandbox: the profile's `sandbox` field is malformed — falling back to SHADOW mode" +
-          " (observe + report, not blocking). Fix mode/approval/trustedFolders to restore your intended sandbox.",
+        "sypi-sandbox: profile sandbox config malformed; command blocked until repaired",
         "warning",
       );
+    }
+    if (resolution.kind === "invalid") {
+      return {
+        block: true,
+        reason:
+          "sypi-sandbox: profile sandbox config malformed; command not run; " +
+          "repair the sandbox mode, approval, or trusted folders and retry",
+      };
     }
 
     const support =

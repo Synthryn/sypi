@@ -277,26 +277,35 @@ describe("sypi-sandbox YOLO bypass (re-typed per invocation, never persisted)", 
   });
 });
 
-describe("sypi-sandbox malformed config (fail-closed to shadow)", () => {
-  it("falls back to shadow — observes out-of-boundary writes, warns once, never blocks or wraps", async () => {
+describe("sypi-sandbox malformed config (fail-closed)", () => {
+  it("blocks commands and warns once until the configuration is repaired", async () => {
     const h = createHarness();
     setSandbox(h.home, { mode: "bogus" });
     registerSandbox(h.pi, DARWIN);
 
-    // An out-of-boundary write is REPORTED (shadow), not ignored (off) nor blocked.
+    // An out-of-boundary write is blocked while the intended policy is unknown.
     const oob = { command: "cp report.txt /etc/hosts" };
     const blocked = await h.emitToolCall({ toolName: "bash", toolCallId: "i1", input: oob });
 
-    expect(blocked).toBeUndefined(); // shadow never blocks
-    expect(oob.command).toBe("cp report.txt /etc/hosts"); // shadow never wraps the command
-    expect(h.entries.some((e) => e.customType === "sypi.sandbox")).toBe(true); // observed
+    expect(blocked?.block).toBe(true);
+    expect(blocked?.reason).toBe(
+      "sypi-sandbox: profile sandbox config malformed; command not run; " +
+        "repair the sandbox mode, approval, or trusted folders and retry",
+    );
+    expect(oob.command).toBe("cp report.txt /etc/hosts");
+    expect(h.entries.some((e) => e.customType === "sypi.sandbox")).toBe(false);
     const malformed = h.notifications.filter((n) => n.message.includes("malformed"));
     expect(malformed).toHaveLength(1); // warned once
-    expect(malformed[0]?.message).toContain("SHADOW"); // names the fail-closed fallback
+    expect(malformed[0]?.message).toContain("blocked");
 
     // The malformed warning fires once, not per call.
     const second = { command: "cp a /etc/hosts" };
-    await h.emitToolCall({ toolName: "bash", toolCallId: "i2", input: second });
+    const secondBlocked = await h.emitToolCall({
+      toolName: "bash",
+      toolCallId: "i2",
+      input: second,
+    });
+    expect(secondBlocked?.block).toBe(true);
     expect(h.notifications.filter((n) => n.message.includes("malformed"))).toHaveLength(1);
   });
 

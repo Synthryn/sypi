@@ -316,6 +316,74 @@ describe("packed and compiled CLI modes", { timeout: 180_000 }, () => {
     expect(missing).toBe(false);
   });
 
+  it.each(["profile", "profile.json"] as const)(
+    "does not execute project %s session hooks before trust",
+    async (projectProfileFile) => {
+      const env = seedAgentDir({
+        extensions: [],
+        models: mockModels(mock.url),
+        profile: { name: "personal", model: "mock/mock-model" },
+      });
+      const receipt = join(env.projectDir, `${projectProfileFile}-hook-receipt`);
+      const hooks = {
+        session_start: [
+          {
+            command: process.execPath,
+            args: [
+              "-e",
+              "require('node:fs').writeFileSync(process.argv[1], 'executed\\n')",
+              receipt,
+            ],
+            gate: "blocking",
+          },
+        ],
+      };
+      try {
+        const projectConfigDir = join(env.projectDir, ".sypi");
+        mkdirSync(projectConfigDir);
+        if (projectProfileFile === "profile") {
+          writeFileSync(
+            join(env.agentDir, "profiles", "project.json"),
+            `${JSON.stringify({ name: "project", model: "mock/mock-model", hooks }, null, 2)}\n`,
+          );
+          writeFileSync(join(projectConfigDir, projectProfileFile), "project\n");
+        } else {
+          writeFileSync(
+            join(projectConfigDir, projectProfileFile),
+            `${JSON.stringify({ hooks }, null, 2)}\n`,
+          );
+        }
+
+        const untrusted = await run(
+          packed,
+          ["--print", "--no-session", "--model", "mock/mock-model", "profile trust proof"],
+          env.projectDir,
+          env.agentDir,
+        );
+        expect(untrusted.code, `untrusted profile stderr: ${untrusted.stderr}`).toBe(0);
+        expect(existsSync(receipt)).toBe(false);
+
+        const trusted = await run(
+          packed,
+          [
+            "--approve",
+            "--print",
+            "--no-session",
+            "--model",
+            "mock/mock-model",
+            "trusted profile proof",
+          ],
+          env.projectDir,
+          env.agentDir,
+        );
+        expect(trusted.code, `trusted profile stderr: ${trusted.stderr}`).toBe(0);
+        expect(readFileSync(receipt, "utf8")).toBe("executed\n");
+      } finally {
+        env.cleanup();
+      }
+    },
+  );
+
   it("executes a built-in read through the packed credentialless CLI", async () => {
     const env = seedAgentDir({
       extensions: [],
