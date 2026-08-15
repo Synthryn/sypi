@@ -86,7 +86,8 @@ export function scratchDir(session: string): string {
   const safe = basename(session).replace(/[^a-zA-Z0-9._-]/g, "_");
   const segment = safe === "" || safe === "." || safe === ".." ? "default" : safe;
   const dir = join(scratchRoot(), segment);
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
   return dir;
 }
 
