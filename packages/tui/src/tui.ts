@@ -62,8 +62,23 @@ function cappedLogContent(content: string): string {
   return bytes.subarray(bytes.byteLength - DEBUG_LOG_MAX_BYTES).toString("utf8");
 }
 
+function readCappedLogTail(filePath: string): string {
+  if (!fs.existsSync(filePath)) return "";
+  const size = fs.statSync(filePath).size;
+  const length = Math.min(size, DEBUG_LOG_MAX_BYTES);
+  const offset = Math.max(0, size - length);
+  const descriptor = fs.openSync(filePath, "r");
+  try {
+    const buffer = Buffer.alloc(length);
+    const bytesRead = fs.readSync(descriptor, buffer, 0, length, offset);
+    return buffer.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
 function writeCappedLog(filePath: string, content: string, append: boolean): void {
-  const previous = append && fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
+  const previous = append ? readCappedLogTail(filePath) : "";
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, cappedLogContent(`${previous}${content}`), "utf8");
 }

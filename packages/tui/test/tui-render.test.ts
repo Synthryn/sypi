@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -121,6 +121,29 @@ void describe("TUI debug logging", () => {
       });
     } finally {
       rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  void it("bounds the read and output when an existing redraw log is oversized", async () => {
+    const logDir = mkdtempSync(join(tmpdir(), "sypi-tui-oversized-log-"));
+    try {
+      const logPath = join(logDir, "sypi-debug.log");
+      writeFileSync(logPath, "x".repeat(600 * 1024), "utf8");
+      await withEnv({ SYPI_DEBUG_REDRAW: "1" }, async () => {
+        const terminal = new VirtualTerminal(40, 10);
+        const tui = new TUI(terminal, undefined, logDir);
+        const component = new TestComponent();
+        tui.addChild(component);
+        component.lines = ["test"];
+        tui.start();
+        await terminal.waitForRender();
+
+        assert.ok(statSync(logPath).size <= 512 * 1024);
+        assert.match(readFileSync(logPath, "utf8"), /fullRender: first render/);
+        tui.stop();
+      });
+    } finally {
+      rmSync(logDir, { recursive: true, force: true });
     }
   });
 });
