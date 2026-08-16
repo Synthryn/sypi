@@ -618,9 +618,10 @@ function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
   const digests = {};
   const mustMatch = requiredDigestNames ?? digestNames;
   for (const name of digestNames) {
-    const file = COMMON_ARTIFACTS.includes(name) || name === basename(diffPath)
-      ? join(directory, name)
-      : artifactPath(ticket, packet, name, context);
+    const file =
+      COMMON_ARTIFACTS.includes(name) || name === basename(diffPath)
+        ? join(directory, name)
+        : artifactPath(ticket, packet, name, context);
     const digest = artifactDigest(file);
     digests[name] = digest;
     const expected = result.artifactDigests[name];
