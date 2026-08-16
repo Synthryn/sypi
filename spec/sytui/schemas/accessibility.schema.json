@@ -1,0 +1,407 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sytui.dev/spec/0.1/accessibility.schema.json",
+  "title": "SyTUI accessibility projection contract",
+  "$ref": "#/$defs/AccessibilitySnapshot",
+  "$defs": {
+    "Uint64": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$"
+    },
+    "Sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$"
+    },
+    "ContractIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "sytui.core"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "Viewport": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "required": ["columns", "rows"],
+      "additionalProperties": false
+    },
+    "SemanticState": {
+      "type": "object",
+      "properties": {
+        "checked": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "expanded": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selected": {
+          "type": "boolean"
+        }
+      },
+      "required": ["checked", "disabled", "expanded", "selected"],
+      "additionalProperties": false
+    },
+    "AccessibilityIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "accessibility"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "AccessibilityNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "parentId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "application",
+            "button",
+            "chart",
+            "dialog",
+            "document",
+            "grid",
+            "heading",
+            "link",
+            "list",
+            "listitem",
+            "log",
+            "menu",
+            "menuitem",
+            "progressbar",
+            "region",
+            "status",
+            "tab",
+            "tablist",
+            "tabpanel",
+            "textbox",
+            "tree",
+            "treeitem"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4096
+        },
+        "description": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 16384
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 65536
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/SemanticState"
+        },
+        "relationships": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Uint64"
+          },
+          "minItems": 0,
+          "maxItems": 65536,
+          "uniqueItems": true
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["activate", "decrement", "focus", "increment", "set-value"]
+          },
+          "minItems": 0,
+          "maxItems": 5,
+          "uniqueItems": true
+        },
+        "textRange": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "end": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["start", "end"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bounds": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                "row": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                "coordinateSpace": {
+                  "const": "surface-cells"
+                }
+              },
+              "required": ["column", "row", "width", "height", "coordinateSpace"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "redacted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "parentId",
+        "role",
+        "name",
+        "description",
+        "value",
+        "state",
+        "relationships",
+        "actions",
+        "textRange",
+        "bounds",
+        "redacted"
+      ],
+      "additionalProperties": false
+    },
+    "AccessibilitySnapshot": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/AccessibilityIdentity"
+        },
+        "sessionGeneration": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "revision": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "focusedNodeId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccessibilityNode"
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "textualProjection": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "nodeId": {
+                "$ref": "#/$defs/Uint64"
+              },
+              "order": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "text": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 1048576
+              }
+            },
+            "required": ["nodeId", "order", "text"],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "liveUpdates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "nodeId": {
+                "$ref": "#/$defs/Uint64"
+              },
+              "politeness": {
+                "type": "string",
+                "enum": ["assertive", "polite"]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 16384
+              }
+            },
+            "required": ["nodeId", "politeness", "text"],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "fullResync": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "spec",
+        "sessionGeneration",
+        "revision",
+        "focusedNodeId",
+        "nodes",
+        "textualProjection",
+        "liveUpdates",
+        "fullResync"
+      ],
+      "additionalProperties": false
+    },
+    "BridgeAction": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/AccessibilityIdentity"
+        },
+        "sessionGeneration": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "revision": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "nodeId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "action": {
+          "type": "string",
+          "enum": ["activate", "decrement", "focus", "increment", "set-value"]
+        },
+        "value": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 65536
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["spec", "sessionGeneration", "revision", "nodeId", "action", "value"],
+      "additionalProperties": false
+    }
+  }
+}

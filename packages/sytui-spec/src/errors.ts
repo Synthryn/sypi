@@ -1,15 +1,26 @@
 export type ContractErrorCode =
   | "SYTUI_ADAPTER_REVISION_UNSUPPORTED"
   | "SYTUI_AXIS_LIMIT_EXCEEDED"
+  | "SYTUI_BOUNDARY_CYCLE"
+  | "SYTUI_BOUNDARY_DUPLICATE_KEY"
+  | "SYTUI_BOUNDARY_INVALID_UNICODE"
+  | "SYTUI_BOUNDARY_LIMIT_EXCEEDED"
+  | "SYTUI_BOUNDARY_MALFORMED_JSON"
+  | "SYTUI_BOUNDARY_MALFORMED_VALUE"
+  | "SYTUI_BOUNDARY_UNSAFE_NUMBER"
+  | "SYTUI_CROSS_REFERENCE_INVALID"
   | "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
   | "SYTUI_FEATURE_REVISION_UNSUPPORTED"
+  | "SYTUI_GRAPH_CYCLE"
   | "SYTUI_HASH_MISMATCH"
+  | "SYTUI_ID_OUT_OF_RANGE"
   | "SYTUI_MANIFEST_MALFORMED"
   | "SYTUI_NEGOTIATION_MALFORMED"
   | "SYTUI_PACKAGE_VERSION_UNSUPPORTED"
   | "SYTUI_PROFILE_UNSUPPORTED"
   | "SYTUI_REQUIRED_FEATURE_UNAVAILABLE"
   | "SYTUI_REVISION_MALFORMED"
+  | "SYTUI_SCHEMA_VALIDATION_FAILED"
   | "SYTUI_STALE_GENERATION"
   | "SYTUI_UNKNOWN_CRITICAL_FEATURE";
 
@@ -20,7 +31,13 @@ export type ContractErrorClass =
   | "stale-generation"
   | "unavailable-capability";
 
-export type ContractOperation = "compatibility.negotiate" | "manifest.verify" | "revision.parse";
+export type ContractOperation =
+  | "boundary.parse"
+  | "compatibility.negotiate"
+  | "manifest.verify"
+  | "revision.parse"
+  | "schema.validate"
+  | "value.canonicalize";
 
 export interface ContractError {
   readonly code: ContractErrorCode;

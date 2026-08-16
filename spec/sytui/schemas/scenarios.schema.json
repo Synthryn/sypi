@@ -1,0 +1,400 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sytui.dev/spec/0.1/scenarios.schema.json",
+  "title": "SyTUI deterministic scenario contract",
+  "$ref": "#/$defs/Scenario",
+  "$defs": {
+    "Uint64": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$"
+    },
+    "Sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$"
+    },
+    "ContractIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "sytui.core"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "Viewport": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "required": ["columns", "rows"],
+      "additionalProperties": false
+    },
+    "ScenarioIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "scenarios"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "RouteHop": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["conpty", "screen", "ssh", "terminal", "tmux", "zellij"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "version": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "configurationHash": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["kind", "name", "version", "configurationHash"],
+      "additionalProperties": false
+    },
+    "RouteEvidence": {
+      "type": "object",
+      "properties": {
+        "routeId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "routeGeneration": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "topology": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RouteHop"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        }
+      },
+      "required": ["routeId", "routeGeneration", "observedAt", "topology"],
+      "additionalProperties": false
+    },
+    "CapabilityEvidence": {
+      "type": "object",
+      "properties": {
+        "feature": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["disabled", "observed", "unknown", "unsupported"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["configuration", "environment", "probe", "route-observation", "user"]
+        },
+        "routeGeneration": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "recognition": {
+          "type": "string",
+          "enum": ["confirmed", "unknown"]
+        },
+        "conflict": {
+          "type": "boolean"
+        }
+      },
+      "required": ["feature", "state", "source", "routeGeneration", "recognition", "conflict"],
+      "additionalProperties": false
+    },
+    "CapabilitySnapshot": {
+      "type": "object",
+      "properties": {
+        "routeGeneration": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CapabilityEvidence"
+          },
+          "minItems": 0,
+          "maxItems": 65536,
+          "uniqueItems": true
+        }
+      },
+      "required": ["routeGeneration", "evidence"],
+      "additionalProperties": false
+    },
+    "ScenarioEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "input"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "virtualTimeMicros": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "inputId": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "route": {
+              "type": "string",
+              "enum": ["keyboard", "pointer"]
+            },
+            "commandId": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": ["kind", "sequence", "virtualTimeMicros", "inputId", "route", "commandId"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "resize"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "virtualTimeMicros": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "routeGeneration": {
+              "$ref": "#/$defs/Uint64"
+            }
+          },
+          "required": [
+            "kind",
+            "sequence",
+            "virtualTimeMicros",
+            "columns",
+            "rows",
+            "routeGeneration"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "output-capacity"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "virtualTimeMicros": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": ["kind", "sequence", "virtualTimeMicros", "bytes"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "external-result"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "virtualTimeMicros": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "resultId": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "outcome": {
+              "type": "string",
+              "enum": ["cancelled", "completed", "failed", "unavailable"]
+            }
+          },
+          "required": ["kind", "sequence", "virtualTimeMicros", "resultId", "outcome"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "fault"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "virtualTimeMicros": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "faultId": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "boundary": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "atOffset": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["kind", "sequence", "virtualTimeMicros", "faultId", "boundary", "atOffset"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "close"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "virtualTimeMicros": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "reason": {
+              "type": "string",
+              "enum": ["cancelled", "failure", "normal"]
+            }
+          },
+          "required": ["kind", "sequence", "virtualTimeMicros", "reason"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Scenario": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/ScenarioIdentity"
+        },
+        "scenarioId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "contractHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "seed": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "initialViewport": {
+          "$ref": "#/$defs/Viewport"
+        },
+        "unicodeProfileHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "themeHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "routeEvidence": {
+          "$ref": "#/$defs/RouteEvidence"
+        },
+        "capabilitySnapshot": {
+          "$ref": "#/$defs/CapabilitySnapshot"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScenarioEvent"
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "expectedOutcome": {
+          "type": "string",
+          "enum": ["closed", "completed", "desynchronized", "failed", "unavailable"]
+        }
+      },
+      "required": [
+        "spec",
+        "scenarioId",
+        "contractHash",
+        "seed",
+        "initialViewport",
+        "unicodeProfileHash",
+        "themeHash",
+        "routeEvidence",
+        "capabilitySnapshot",
+        "events",
+        "expectedOutcome"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sytui.dev/spec/0.1/CellFrame.schema.json",
+  "title": "SyTUI complete cell frame contract",
+  "$ref": "#/$defs/CellFrame",
+  "$defs": {
+    "Uint64": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$"
+    },
+    "Sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$"
+    },
+    "ContractIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "sytui.core"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "Viewport": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "required": ["columns", "rows"],
+      "additionalProperties": false
+    },
+    "CellFrameIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "CellFrame"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "CellStyle": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "foreground": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "background": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["bold", "dim", "inverse", "italic", "underline"]
+          },
+          "minItems": 0,
+          "maxItems": 5,
+          "uniqueItems": true
+        }
+      },
+      "required": ["id", "foreground", "background", "attributes"],
+      "additionalProperties": false
+    },
+    "CellLink": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      },
+      "required": ["id", "uri"],
+      "additionalProperties": false
+    },
+    "OwnerSpan": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "startColumn": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1048576
+        },
+        "styleId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "linkId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "semanticOwner": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "hitOwner": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourceStart": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourceEnd": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "row",
+        "startColumn",
+        "width",
+        "text",
+        "styleId",
+        "linkId",
+        "semanticOwner",
+        "hitOwner",
+        "sourceStart",
+        "sourceEnd"
+      ],
+      "additionalProperties": false
+    },
+    "FrameCell": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "empty"
+            },
+            "styleId": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "linkId": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Uint64"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["kind", "styleId", "linkId"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "head"
+            },
+            "spanId": {
+              "$ref": "#/$defs/Uint64"
+            }
+          },
+          "required": ["kind", "spanId"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "continuation"
+            },
+            "spanId": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "headOffset": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          },
+          "required": ["kind", "spanId", "headOffset"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CursorIntent": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "shape": {
+          "type": "string",
+          "enum": ["bar", "block", "underline"]
+        }
+      },
+      "required": ["column", "row", "visible", "shape"],
+      "additionalProperties": false
+    },
+    "CellFrame": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/CellFrameIdentity"
+        },
+        "frameId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "sceneRevision": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "unicodeProfileHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "themeProfileHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "cursor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CursorIntent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "styles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CellStyle"
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CellLink"
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OwnerSpan"
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FrameCell"
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "frameHash": {
+          "$ref": "#/$defs/Sha256"
+        }
+      },
+      "required": [
+        "spec",
+        "frameId",
+        "sceneRevision",
+        "columns",
+        "rows",
+        "unicodeProfileHash",
+        "themeProfileHash",
+        "cursor",
+        "styles",
+        "links",
+        "spans",
+        "cells",
+        "frameHash"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

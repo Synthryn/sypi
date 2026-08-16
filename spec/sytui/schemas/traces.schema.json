@@ -1,0 +1,430 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sytui.dev/spec/0.1/traces.schema.json",
+  "title": "SyTUI trace and benchmark evidence contract",
+  "$ref": "#/$defs/TraceRecord",
+  "$defs": {
+    "Uint64": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$"
+    },
+    "Sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$"
+    },
+    "ContractIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "sytui.core"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "Viewport": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "required": ["columns", "rows"],
+      "additionalProperties": false
+    },
+    "TracesIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "traces"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "TraceRecord": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/TracesIdentity"
+        },
+        "traceSchema": {
+          "const": "0.1"
+        },
+        "contractHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "buildHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "runId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "sequence": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "monotonicMicros": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "semanticRevision": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "frameId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "routeGeneration": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "boundary": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["in", "internal", "out"]
+        },
+        "eventKind": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "phase": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "result": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "errorCode": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "viewport": {
+          "$ref": "#/$defs/Viewport"
+        },
+        "capabilityProfileHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "unicodeProfileHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "themeHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "queueDepth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
+        "bytesAttempted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "bytesAccepted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "droppedTraceRecords": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "spec",
+        "traceSchema",
+        "contractHash",
+        "buildHash",
+        "sessionId",
+        "runId",
+        "sequence",
+        "monotonicMicros",
+        "semanticRevision",
+        "frameId",
+        "routeGeneration",
+        "boundary",
+        "direction",
+        "eventKind",
+        "phase",
+        "result",
+        "errorCode",
+        "viewport",
+        "capabilityProfileHash",
+        "unicodeProfileHash",
+        "themeHash",
+        "queueDepth",
+        "bytesAttempted",
+        "bytesAccepted",
+        "droppedTraceRecords"
+      ],
+      "additionalProperties": false
+    },
+    "TraceGap": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/TracesIdentity"
+        },
+        "traceSchema": {
+          "const": "0.1"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "runId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "fromSequence": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "toSequence": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "droppedRecords": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "reason": {
+          "type": "string",
+          "enum": ["buffer-overflow", "disabled", "sampling"]
+        }
+      },
+      "required": [
+        "spec",
+        "traceSchema",
+        "sessionId",
+        "runId",
+        "fromSequence",
+        "toSequence",
+        "droppedRecords",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "BenchmarkEnvironment": {
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "os": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "architecture": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "cpu": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "memoryBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "runtime": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "compiler": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "powerPolicy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "routeHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "artifactHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "clock": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "environmentId",
+        "os",
+        "architecture",
+        "cpu",
+        "memoryBytes",
+        "runtime",
+        "compiler",
+        "powerPolicy",
+        "routeHash",
+        "artifactHash",
+        "clock"
+      ],
+      "additionalProperties": false
+    },
+    "BenchmarkResult": {
+      "type": "object",
+      "properties": {
+        "benchmarkRevision": {
+          "const": "0.1"
+        },
+        "workloadId": {
+          "type": "string",
+          "enum": [
+            "W00",
+            "W01",
+            "W02",
+            "W03",
+            "W04",
+            "W05",
+            "W06",
+            "W07",
+            "W08",
+            "W09",
+            "W10",
+            "W11"
+          ]
+        },
+        "environmentId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "artifactHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "correctnessHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "failed", "unavailable"]
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "p50Micros": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "p95Micros": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "p99Micros": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxMicros": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cpuMicros": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "allocations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "rssBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "queuePeak": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "writeCalls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "changedCells": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "benchmarkRevision",
+        "workloadId",
+        "environmentId",
+        "artifactHash",
+        "correctnessHash",
+        "status",
+        "samples",
+        "p50Micros",
+        "p95Micros",
+        "p99Micros",
+        "maxMicros",
+        "cpuMicros",
+        "allocations",
+        "rssBytes",
+        "queuePeak",
+        "bytes",
+        "writeCalls",
+        "changedCells"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

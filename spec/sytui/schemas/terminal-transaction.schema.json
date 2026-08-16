@@ -1,0 +1,501 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sytui.dev/spec/0.1/TerminalTransaction.schema.json",
+  "title": "SyTUI terminal transaction contract",
+  "$ref": "#/$defs/TerminalTransaction",
+  "$defs": {
+    "Uint64": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$"
+    },
+    "Sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$"
+    },
+    "ContractIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "sytui.core"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "Viewport": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "required": ["columns", "rows"],
+      "additionalProperties": false
+    },
+    "TerminalIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "TerminalTransaction"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "RouteHop": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["conpty", "screen", "ssh", "terminal", "tmux", "zellij"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "version": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "configurationHash": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["kind", "name", "version", "configurationHash"],
+      "additionalProperties": false
+    },
+    "RouteEvidence": {
+      "type": "object",
+      "properties": {
+        "routeId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "routeGeneration": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "topology": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RouteHop"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        }
+      },
+      "required": ["routeId", "routeGeneration", "observedAt", "topology"],
+      "additionalProperties": false
+    },
+    "CapabilityEvidence": {
+      "type": "object",
+      "properties": {
+        "feature": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["disabled", "observed", "unknown", "unsupported"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["configuration", "environment", "probe", "route-observation", "user"]
+        },
+        "routeGeneration": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "recognition": {
+          "type": "string",
+          "enum": ["confirmed", "unknown"]
+        },
+        "conflict": {
+          "type": "boolean"
+        }
+      },
+      "required": ["feature", "state", "source", "routeGeneration", "recognition", "conflict"],
+      "additionalProperties": false
+    },
+    "CapabilitySnapshot": {
+      "type": "object",
+      "properties": {
+        "routeGeneration": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CapabilityEvidence"
+          },
+          "minItems": 0,
+          "maxItems": 65536,
+          "uniqueItems": true
+        }
+      },
+      "required": ["routeGeneration", "evidence"],
+      "additionalProperties": false
+    },
+    "ResourceProfile": {
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "revision": {
+          "const": "0.1"
+        },
+        "memoryBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "stackBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "executionMicros": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "hostCallMicros": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "messageBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "sceneNodes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "sceneDepth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "pendingTasks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
+        "eventsPerSecond": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "outputBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "persistentStateBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "restartsPerMinute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        }
+      },
+      "required": [
+        "profileId",
+        "revision",
+        "memoryBytes",
+        "stackBytes",
+        "executionMicros",
+        "hostCallMicros",
+        "messageBytes",
+        "sceneNodes",
+        "sceneDepth",
+        "pendingTasks",
+        "eventsPerSecond",
+        "outputBytes",
+        "persistentStateBytes",
+        "restartsPerMinute"
+      ],
+      "additionalProperties": false
+    },
+    "ModeLease": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["alternate-screen", "bracketed-paste", "cursor", "focus", "mouse", "raw"]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
+        "priorState": {
+          "type": "string",
+          "enum": ["disabled", "enabled", "unknown"]
+        },
+        "targetState": {
+          "type": "string",
+          "enum": ["disabled", "enabled"]
+        },
+        "state": {
+          "type": "string",
+          "enum": ["acquired", "released", "restoring"]
+        }
+      },
+      "required": ["mode", "count", "priorState", "targetState", "state"],
+      "additionalProperties": false
+    },
+    "TerminalOperation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "cursor"
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "row": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            }
+          },
+          "required": ["kind", "column", "row"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "style"
+            },
+            "styleId": {
+              "$ref": "#/$defs/Uint64"
+            }
+          },
+          "required": ["kind", "styleId"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 1048576
+            }
+          },
+          "required": ["kind", "text"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "erase"
+            },
+            "cells": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            }
+          },
+          "required": ["kind", "cells"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "link"
+            },
+            "linkId": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Uint64"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["kind", "linkId"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "feature"
+            },
+            "feature": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": ["kind", "feature", "enabled"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "TerminalTransaction": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/TerminalIdentity"
+        },
+        "transactionId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "baselineFrameId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "targetFrameId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "routeEvidence": {
+          "$ref": "#/$defs/RouteEvidence"
+        },
+        "capabilitySnapshot": {
+          "$ref": "#/$defs/CapabilitySnapshot"
+        },
+        "resourceProfile": {
+          "$ref": "#/$defs/ResourceProfile"
+        },
+        "modeEpoch": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TerminalOperation"
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "encodedBase64": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1048576,
+          "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+        },
+        "writeBoundaries": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "acceptedByteOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "writerState": {
+          "type": "string",
+          "enum": ["desynchronized", "failed", "idle", "recovering", "writerAccepted", "writing"]
+        },
+        "recoveryState": {
+          "type": "string",
+          "enum": ["full-frame-required", "none", "reconciling", "restored"]
+        },
+        "modeLeases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModeLease"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["completed", "desynchronized", "failed", "pending"]
+        }
+      },
+      "required": [
+        "spec",
+        "transactionId",
+        "baselineFrameId",
+        "targetFrameId",
+        "routeEvidence",
+        "capabilitySnapshot",
+        "resourceProfile",
+        "modeEpoch",
+        "operations",
+        "encodedBase64",
+        "writeBoundaries",
+        "acceptedByteOffset",
+        "writerState",
+        "recoveryState",
+        "modeLeases",
+        "outcome"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

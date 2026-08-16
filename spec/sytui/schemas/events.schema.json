@@ -1,0 +1,431 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sytui.dev/spec/0.1/events.schema.json",
+  "title": "SyTUI semantic event contract",
+  "$ref": "#/$defs/SemanticSnapshot",
+  "$defs": {
+    "Uint64": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$"
+    },
+    "Sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$"
+    },
+    "ContractIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "sytui.core"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "Viewport": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "required": ["columns", "rows"],
+      "additionalProperties": false
+    },
+    "SemanticState": {
+      "type": "object",
+      "properties": {
+        "checked": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "expanded": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selected": {
+          "type": "boolean"
+        }
+      },
+      "required": ["checked", "disabled", "expanded", "selected"],
+      "additionalProperties": false
+    },
+    "SemanticInput": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "application",
+            "button",
+            "chart",
+            "dialog",
+            "document",
+            "grid",
+            "heading",
+            "link",
+            "list",
+            "listitem",
+            "log",
+            "menu",
+            "menuitem",
+            "progressbar",
+            "region",
+            "status",
+            "tab",
+            "tablist",
+            "tabpanel",
+            "textbox",
+            "tree",
+            "treeitem"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4096
+        },
+        "description": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 16384
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 65536
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/SemanticState"
+        },
+        "relationships": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Uint64"
+          },
+          "minItems": 0,
+          "maxItems": 65536,
+          "uniqueItems": true
+        },
+        "live": {
+          "type": "string",
+          "enum": ["assertive", "off", "polite"]
+        },
+        "sensitive": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "role",
+        "name",
+        "description",
+        "value",
+        "state",
+        "relationships",
+        "live",
+        "sensitive"
+      ],
+      "additionalProperties": false
+    },
+    "EventsIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "events"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "SemanticNodeProjection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "parentId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "semantics": {
+          "$ref": "#/$defs/SemanticInput"
+        },
+        "actionIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Uint64"
+          },
+          "minItems": 0,
+          "maxItems": 65536,
+          "uniqueItems": true
+        }
+      },
+      "required": ["id", "parentId", "semantics", "actionIds"],
+      "additionalProperties": false
+    },
+    "SemanticEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "keyboard"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "targetId": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "modifiers": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["alt", "control", "meta", "shift"]
+              },
+              "minItems": 0,
+              "maxItems": 4,
+              "uniqueItems": true
+            }
+          },
+          "required": ["kind", "sequence", "targetId", "key", "modifiers"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "pointer"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "targetId": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "gesture": {
+              "type": "string",
+              "enum": ["activate", "context", "drag", "scroll"]
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "row": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            }
+          },
+          "required": ["kind", "sequence", "targetId", "gesture", "column", "row"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "action"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "targetId": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "actionId": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "commandId": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "inputRoute": {
+              "type": "string",
+              "enum": ["keyboard", "pointer", "programmatic"]
+            },
+            "outcome": {
+              "type": "string",
+              "enum": ["cancelled", "completed", "failed", "rejected"]
+            }
+          },
+          "required": [
+            "kind",
+            "sequence",
+            "targetId",
+            "actionId",
+            "commandId",
+            "inputRoute",
+            "outcome"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "lifecycle"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["active", "closed", "closing", "desynchronized", "opening", "recovering"]
+            },
+            "outcome": {
+              "type": "string",
+              "enum": ["completed", "failed", "pending"]
+            }
+          },
+          "required": ["kind", "sequence", "state", "outcome"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "capability"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "feature": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["disabled", "observed", "unknown", "unsupported"]
+            },
+            "routeGeneration": {
+              "$ref": "#/$defs/Uint64"
+            }
+          },
+          "required": ["kind", "sequence", "feature", "state", "routeGeneration"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "SemanticSnapshot": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/EventsIdentity"
+        },
+        "sessionGeneration": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "revision": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "focusedNodeId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selectedNodeIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Uint64"
+          },
+          "minItems": 0,
+          "maxItems": 65536,
+          "uniqueItems": true
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SemanticNodeProjection"
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "trace": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SemanticEvent"
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        }
+      },
+      "required": [
+        "spec",
+        "sessionGeneration",
+        "revision",
+        "focusedNodeId",
+        "selectedNodeIds",
+        "nodes",
+        "trace"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

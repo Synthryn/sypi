@@ -1,0 +1,1212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sytui.dev/spec/0.1/sytui.core.schema.json",
+  "title": "SyTUI scene contract",
+  "$ref": "#/$defs/SceneSnapshot",
+  "$defs": {
+    "Uint64": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$"
+    },
+    "Sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$"
+    },
+    "ContractIdentity": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "sytui.core"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["contractId", "revision"],
+      "additionalProperties": false
+    },
+    "Viewport": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "required": ["columns", "rows"],
+      "additionalProperties": false
+    },
+    "SemanticState": {
+      "type": "object",
+      "properties": {
+        "checked": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "expanded": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selected": {
+          "type": "boolean"
+        }
+      },
+      "required": ["checked", "disabled", "expanded", "selected"],
+      "additionalProperties": false
+    },
+    "SemanticInput": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "application",
+            "button",
+            "chart",
+            "dialog",
+            "document",
+            "grid",
+            "heading",
+            "link",
+            "list",
+            "listitem",
+            "log",
+            "menu",
+            "menuitem",
+            "progressbar",
+            "region",
+            "status",
+            "tab",
+            "tablist",
+            "tabpanel",
+            "textbox",
+            "tree",
+            "treeitem"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4096
+        },
+        "description": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 16384
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 65536
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/SemanticState"
+        },
+        "relationships": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Uint64"
+          },
+          "minItems": 0,
+          "maxItems": 65536,
+          "uniqueItems": true
+        },
+        "live": {
+          "type": "string",
+          "enum": ["assertive", "off", "polite"]
+        },
+        "sensitive": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "role",
+        "name",
+        "description",
+        "value",
+        "state",
+        "relationships",
+        "live",
+        "sensitive"
+      ],
+      "additionalProperties": false
+    },
+    "LengthValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "auto"
+            }
+          },
+          "required": ["kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "cells"
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            }
+          },
+          "required": ["kind", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "percent"
+            },
+            "basisPoints": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          "required": ["kind", "basisPoints"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "fraction"
+            },
+            "weight": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          },
+          "required": ["kind", "weight"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "DeclaredStyle": {
+      "type": "object",
+      "properties": {
+        "layout": {
+          "type": "object",
+          "properties": {
+            "direction": {
+              "type": "string",
+              "enum": ["column", "row"]
+            },
+            "width": {
+              "$ref": "#/$defs/LengthValue"
+            },
+            "height": {
+              "$ref": "#/$defs/LengthValue"
+            },
+            "gap": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "padding": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "overflow": {
+              "type": "string",
+              "enum": ["clip", "scroll", "visible"]
+            }
+          },
+          "required": ["direction", "width", "height", "gap", "padding", "overflow"],
+          "additionalProperties": false
+        },
+        "paint": {
+          "type": "object",
+          "properties": {
+            "foreground": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "background": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "emphasis": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["bold", "dim", "inverse", "italic", "underline"]
+              },
+              "minItems": 0,
+              "maxItems": 5,
+              "uniqueItems": true
+            }
+          },
+          "required": ["foreground", "background", "emphasis"],
+          "additionalProperties": false
+        },
+        "interaction": {
+          "type": "object",
+          "properties": {
+            "disabled": {
+              "type": "boolean"
+            },
+            "focusable": {
+              "type": "boolean"
+            },
+            "pointerEvents": {
+              "type": "string",
+              "enum": ["auto", "none"]
+            }
+          },
+          "required": ["disabled", "focusable", "pointerEvents"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["layout", "paint", "interaction"],
+      "additionalProperties": false
+    },
+    "ActionBinding": {
+      "type": "object",
+      "properties": {
+        "actionId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "commandId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "keyboardRoutes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "minItems": 1,
+                "maxItems": 8
+              }
+            },
+            "required": ["keys"],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "pointerRoutes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "gesture": {
+                "type": "string",
+                "enum": ["activate", "context", "drag", "scroll"]
+              },
+              "button": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "enum": ["auxiliary", "primary", "secondary"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["gesture", "button"],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      },
+      "required": ["actionId", "commandId", "title", "disabled", "keyboardRoutes", "pointerRoutes"],
+      "additionalProperties": false
+    },
+    "PrimitiveProps": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "view"
+            },
+            "label": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 4096
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["kind", "label"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 1048576
+            },
+            "selectable": {
+              "type": "boolean"
+            }
+          },
+          "required": ["kind", "text", "selectable"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "input"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 1048576
+            },
+            "placeholder": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 4096
+            },
+            "multiline": {
+              "type": "boolean"
+            }
+          },
+          "required": ["kind", "value", "placeholder", "multiline"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "scroll-area"
+            },
+            "offsetColumn": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "offsetRow": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            }
+          },
+          "required": ["kind", "offsetColumn", "offsetRow"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "portal"
+            }
+          },
+          "required": ["kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "overlay"
+            },
+            "layer": {
+              "type": "string",
+              "enum": ["chrome", "modal", "popover", "system"]
+            }
+          },
+          "required": ["kind", "layer"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "custom-surface"
+            },
+            "protocol": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "alt": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16384
+            }
+          },
+          "required": ["kind", "protocol", "alt"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "SceneSurface": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["fixed", "fullscreen", "inline", "virtual"]
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "ownership": {
+          "type": "string",
+          "enum": ["entire-viewport", "owned-region"]
+        }
+      },
+      "required": ["id", "kind", "columns", "rows", "ownership"],
+      "additionalProperties": false
+    },
+    "SurfaceRoot": {
+      "type": "object",
+      "properties": {
+        "surfaceId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "nodeId": {
+          "$ref": "#/$defs/Uint64"
+        }
+      },
+      "required": ["surfaceId", "nodeId"],
+      "additionalProperties": false
+    },
+    "SceneNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["CustomSurface", "Input", "Overlay", "Portal", "ScrollArea", "Text", "View"]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Uint64"
+          },
+          "minItems": 0,
+          "maxItems": 65536,
+          "uniqueItems": true
+        },
+        "props": {
+          "$ref": "#/$defs/PrimitiveProps"
+        },
+        "style": {
+          "$ref": "#/$defs/DeclaredStyle"
+        },
+        "semantics": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SemanticInput"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ActionBinding"
+          },
+          "minItems": 0,
+          "maxItems": 65536
+        },
+        "portalTarget": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "children",
+        "props",
+        "style",
+        "semantics",
+        "bindings",
+        "portalTarget"
+      ],
+      "additionalProperties": false
+    },
+    "SceneSnapshot": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/ContractIdentity"
+        },
+        "sessionGeneration": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "baseRevision": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "surfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SceneSurface"
+          },
+          "minItems": 1,
+          "maxItems": 65536
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SurfaceRoot"
+          },
+          "minItems": 1,
+          "maxItems": 65536
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SceneNode"
+          },
+          "minItems": 1,
+          "maxItems": 65536
+        }
+      },
+      "required": [
+        "spec",
+        "sessionGeneration",
+        "baseRevision",
+        "revision",
+        "surfaces",
+        "roots",
+        "nodes"
+      ],
+      "additionalProperties": false
+    },
+    "ResourceProfile": {
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "revision": {
+          "const": "0.1"
+        },
+        "memoryBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "stackBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "executionMicros": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "hostCallMicros": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "messageBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "sceneNodes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "sceneDepth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "pendingTasks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
+        "eventsPerSecond": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "outputBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "persistentStateBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "restartsPerMinute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        }
+      },
+      "required": [
+        "profileId",
+        "revision",
+        "memoryBytes",
+        "stackBytes",
+        "executionMicros",
+        "hostCallMicros",
+        "messageBytes",
+        "sceneNodes",
+        "sceneDepth",
+        "pendingTasks",
+        "eventsPerSecond",
+        "outputBytes",
+        "persistentStateBytes",
+        "restartsPerMinute"
+      ],
+      "additionalProperties": false
+    },
+    "CapabilityRequest": {
+      "type": "object",
+      "properties": {
+        "capability": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "scope": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": ["capability", "required", "scope"],
+      "additionalProperties": false
+    },
+    "FeatureRevision": {
+      "type": "object",
+      "properties": {
+        "featureId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "revision": {
+          "const": "0.1"
+        }
+      },
+      "required": ["featureId", "revision"],
+      "additionalProperties": false
+    },
+    "ContractRevisionRecord": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "type": "string",
+          "enum": [
+            "sytui.core",
+            "events",
+            "CellFrame",
+            "TerminalTransaction",
+            "accessibility",
+            "scenarios",
+            "traces"
+          ]
+        },
+        "revision": {
+          "const": "0.1"
+        },
+        "semanticHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "schemaHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "vectorSetDigest": {
+          "$ref": "#/$defs/Sha256"
+        }
+      },
+      "required": ["contractId", "revision", "semanticHash", "schemaHash", "vectorSetDigest"],
+      "additionalProperties": false
+    },
+    "CompatibilityAxes": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "const": "exact-semver-independent"
+        },
+        "spec": {
+          "const": "exact-v0"
+        },
+        "adapter": {
+          "const": "exact-v0"
+        },
+        "feature": {
+          "const": "required-refuses-optional-degrades"
+        },
+        "profile": {
+          "const": "exact-profile-id"
+        },
+        "capability": {
+          "const": "observed-route-evidence"
+        }
+      },
+      "required": ["package", "spec", "adapter", "feature", "profile", "capability"],
+      "additionalProperties": false
+    },
+    "ContractManifest": {
+      "type": "object",
+      "properties": {
+        "contractId": {
+          "const": "sytui.core"
+        },
+        "revision": {
+          "const": "0.1"
+        },
+        "hashAlgorithm": {
+          "const": "sha256"
+        },
+        "semanticHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "schemaHashes": {
+          "type": "object",
+          "properties": {
+            "sytui.core": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "events": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "CellFrame": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "TerminalTransaction": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "accessibility": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "scenarios": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "traces": {
+              "$ref": "#/$defs/Sha256"
+            }
+          },
+          "required": [
+            "sytui.core",
+            "events",
+            "CellFrame",
+            "TerminalTransaction",
+            "accessibility",
+            "scenarios",
+            "traces"
+          ],
+          "additionalProperties": false
+        },
+        "vectorSetDigest": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "requiredFeatures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FeatureRevision"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "optionalFeatures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FeatureRevision"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "revisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContractRevisionRecord"
+          },
+          "minItems": 7,
+          "maxItems": 7
+        },
+        "compatibilityAxes": {
+          "$ref": "#/$defs/CompatibilityAxes"
+        },
+        "manifestDigest": {
+          "$ref": "#/$defs/Sha256"
+        }
+      },
+      "required": [
+        "contractId",
+        "revision",
+        "hashAlgorithm",
+        "semanticHash",
+        "schemaHashes",
+        "vectorSetDigest",
+        "requiredFeatures",
+        "optionalFeatures",
+        "revisions",
+        "compatibilityAxes",
+        "manifestDigest"
+      ],
+      "additionalProperties": false
+    },
+    "ExtensionManifest": {
+      "type": "object",
+      "properties": {
+        "manifestRevision": {
+          "const": "0.1"
+        },
+        "packageId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "artifactVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "artifactDigest": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "contractId": {
+          "const": "sytui.core"
+        },
+        "contractRevision": {
+          "const": "0.1"
+        },
+        "semanticHash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "contributionId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "extensionClass": {
+          "type": "string",
+          "enum": ["backend", "component", "declarative", "library"]
+        },
+        "capabilityRequests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CapabilityRequest"
+          },
+          "minItems": 0,
+          "maxItems": 256
+        },
+        "resourceProfile": {
+          "$ref": "#/$defs/ResourceProfile"
+        },
+        "stateSchemaRevision": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "platforms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "minItems": 0,
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "licenseExpression": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "publisher": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            }
+          },
+          "required": ["name", "source"],
+          "additionalProperties": false
+        },
+        "provenanceDigest": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "manifestRevision",
+        "packageId",
+        "artifactVersion",
+        "artifactDigest",
+        "contractId",
+        "contractRevision",
+        "semanticHash",
+        "contributionId",
+        "displayName",
+        "extensionClass",
+        "capabilityRequests",
+        "resourceProfile",
+        "stateSchemaRevision",
+        "platforms",
+        "licenseExpression",
+        "publisher",
+        "provenanceDigest"
+      ],
+      "additionalProperties": false
+    },
+    "FailureRecord": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "class": {
+          "type": "string",
+          "enum": [
+            "cancelled",
+            "contract-mismatch",
+            "host-failure",
+            "internal-invariant",
+            "invalid-input",
+            "resource-limit",
+            "security-refusal",
+            "stale-generation",
+            "terminal-desynchronized",
+            "unavailable-capability"
+          ]
+        },
+        "operation": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["error", "fatal", "warning"]
+        },
+        "retryability": {
+          "type": "string",
+          "enum": ["after-correction", "bounded", "never"]
+        },
+        "remedy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "terminalOutcome": {
+          "type": "string",
+          "enum": ["cancelled", "completed", "desynchronized", "failed", "rejected", "unavailable"]
+        },
+        "correlationId": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "generation": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "revision": {
+          "$ref": "#/$defs/Uint64"
+        },
+        "causeClass": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "redacted": {
+          "const": true
+        }
+      },
+      "required": [
+        "code",
+        "class",
+        "operation",
+        "severity",
+        "retryability",
+        "remedy",
+        "terminalOutcome",
+        "correlationId",
+        "generation",
+        "revision",
+        "causeClass",
+        "redacted"
+      ],
+      "additionalProperties": false
+    },
+    "TaskOutcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "completed"
+            },
+            "taskId": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "resultId": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": ["kind", "taskId", "resultId"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "cancelled"
+            },
+            "taskId": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          "required": ["kind", "taskId", "reason"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "unavailable"
+            },
+            "taskId": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "capability": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": ["kind", "taskId", "capability"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "failed"
+            },
+            "taskId": {
+              "$ref": "#/$defs/Uint64"
+            },
+            "failure": {
+              "$ref": "#/$defs/FailureRecord"
+            }
+          },
+          "required": ["kind", "taskId", "failure"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
