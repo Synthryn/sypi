@@ -256,6 +256,22 @@ test("hashes repository artifacts and registers the P0-02 package test", () => {
   assert.equal(result.artifactDigests[artifact], hash("manifest\n"));
 });
 
+test("excludes the receipt from artifact digests after recording", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
+  assert.match(
+    runAction("artifacts", ["--ticket", "P0-01"], options(value)),
+    /artifacts and digests verified/,
+  );
+  const directory = join(value.controlRoot, "artifacts", "P0-01");
+  const result = JSON.parse(readFileSync(join(directory, "result.json"), "utf8"));
+  assert.equal(Object.hasOwn(result.artifactDigests, "result.json"), false);
+  for (const [name, digest] of Object.entries(result.artifactDigests)) {
+    assert.equal(digest, hash(readFileSync(join(directory, name), "utf8")));
+  }
+});
+
 test("rejects a repository artifact symlink that escapes the registered root", () => {
   const value = fixture({ includeP002: true });
   writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });

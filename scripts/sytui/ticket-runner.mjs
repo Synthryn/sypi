@@ -16,7 +16,8 @@ const TICKET_PATTERN = /^P[0-5]-[0-9]{2}$/;
 const PHASE_PATTERN = /^P[0-5]$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const COMMIT_PATTERN = /^[a-f0-9]{40}$/;
-const COMMON_ARTIFACTS = ["entry.json", "result.json", "commands.txt", "handoff.md"];
+const RECEIPT_ARTIFACT = "result.json";
+const COMMON_ARTIFACTS = ["entry.json", RECEIPT_ARTIFACT, "commands.txt", "handoff.md"];
 const FOCUSED_COMMANDS = new Map([
   ["P0-01", [process.execPath, "--test", "scripts/sytui/ticket-runner.test.mjs"]],
   ["P0-02", ["npm", "--prefix", "packages/sytui-spec", "run", "test"]],
@@ -531,7 +532,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
   );
   const commonDigests = Object.fromEntries(
     [
-      ...COMMON_ARTIFACTS.filter((name) => name !== "result.json"),
+      ...COMMON_ARTIFACTS.filter((name) => name !== RECEIPT_ARTIFACT),
       diff.length > 0 ? "diff.patch" : "diff.txt",
     ].map((name) => [name, artifactDigest(join(directory, name))]),
   );
@@ -613,15 +614,15 @@ function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
     ? join(directory, "diff.patch")
     : join(directory, "diff.txt");
   required.push(basename(diffPath));
+  const digestNames = required.filter((name) => name !== RECEIPT_ARTIFACT);
   const digests = {};
-  const mustMatch = requiredDigestNames ?? required;
-  for (const name of required) {
+  const mustMatch = requiredDigestNames ?? digestNames;
+  for (const name of digestNames) {
     const file = COMMON_ARTIFACTS.includes(name) || name === basename(diffPath)
       ? join(directory, name)
       : artifactPath(ticket, packet, name, context);
     const digest = artifactDigest(file);
     digests[name] = digest;
-    if (name === "result.json") continue;
     const expected = result.artifactDigests[name];
     if (mustMatch.includes(name) && expected !== digest) {
       fail(
@@ -643,7 +644,7 @@ function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
 
 function recordArtifactDigests(ticketId, context) {
   const commonDigestNames = [
-    ...COMMON_ARTIFACTS.filter((name) => name !== "result.json"),
+    ...COMMON_ARTIFACTS.filter((name) => name !== RECEIPT_ARTIFACT),
     "diff.patch",
     "diff.txt",
   ];
