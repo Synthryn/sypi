@@ -1,0 +1,717 @@
+#!/usr/bin/env node
+
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+
+const TICKET_PATTERN = /^P[0-5]-[0-9]{2}$/;
+const PHASE_PATTERN = /^P[0-5]$/;
+const SHA256_PATTERN = /^[a-f0-9]{64}$/;
+const COMMIT_PATTERN = /^[a-f0-9]{40}$/;
+const COMMON_ARTIFACTS = ["entry.json", "result.json", "commands.txt", "handoff.md"];
+const FOCUSED_COMMANDS = new Map([
+  ["P0-01", [process.execPath, "--test", "scripts/sytui/ticket-runner.test.mjs"]],
+]);
+
+export class TicketRunnerError extends Error {
+  constructor(code, message, remedy) {
+    super(message);
+    this.code = code;
+    this.remedy = remedy;
+  }
+}
+
+function fail(code, message, remedy) {
+  throw new TicketRunnerError(code, message, remedy);
+}
+
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readText(file, label) {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    fail(
+      "AUTH",
+      `${label} is unavailable at ${file}: ${detail}`,
+      "restore the registered control file",
+    );
+  }
+}
+
+function readJson(file, label) {
+  const text = readText(file, label);
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    fail(
+      "AUTH",
+      `${label} is malformed at ${file}: ${detail}`,
+      "repair the control JSON and rerun the entry command",
+    );
+  }
+}
+
+function sha256(file, label) {
+  return createHash("sha256").update(readText(file, label)).digest("hex");
+}
+
+function requireString(value, label, code = "AUTH") {
+  if (typeof value !== "string" || value.length === 0) {
+    fail(code, `${label} must be a non-empty string`, "repair the registered control data");
+  }
+  return value;
+}
+
+function requireSha256(value, label) {
+  const hash = requireString(value, label);
+  if (!SHA256_PATTERN.test(hash)) {
+    fail(
+      "AUTH",
+      `${label} must be a lowercase SHA-256 digest`,
+      "record a valid SHA-256 digest in the control data",
+    );
+  }
+  return hash;
+}
+
+function controlFile(controlRoot, name, label) {
+  if (!isAbsolute(controlRoot)) {
+    fail(
+      "AUTH",
+      "SYTUI_CONTROL_ROOT must be an absolute path",
+      "set SYTUI_CONTROL_ROOT to the registered control root",
+    );
+  }
+  return join(controlRoot, name ?? label);
+}
+
+function parseTicketArguments(args) {
+  if (args.length !== 2 || args[0] !== "--ticket" || !TICKET_PATTERN.test(args[1] ?? "")) {
+    fail(
+      "AUTH",
+      "ticket command requires exactly --ticket Pn-nn",
+      "run with --ticket followed by a registered ticket ID",
+    );
+  }
+  return args[1];
+}
+
+function parsePhaseArguments(args) {
+  if (args.length !== 2 || args[0] !== "--phase" || !PHASE_PATTERN.test(args[1] ?? "")) {
+    fail(
+      "AUTH",
+      "phase command requires exactly --phase Pn",
+      "run with --phase followed by a registered phase ID",
+    );
+  }
+  return args[1];
+}
+
+function defaultCommand(command, args, cwd) {
+  const result = spawnSync(command, args, { cwd, encoding: "utf8" });
+  if (result.error !== undefined) {
+    fail(
+      "AUTH",
+      `could not run ${command}: ${result.error.message}`,
+      "restore the required local command and rerun",
+    );
+  }
+  if (result.status !== 0) {
+    fail(
+      "AUTH",
+      `${command} ${args.join(" ")} failed: ${result.stderr.trim()}`,
+      "repair the registered repository state and rerun",
+    );
+  }
+  return result.stdout.trim();
+}
+
+function git(command, args, context) {
+  return context.command("git", [command, ...args], context.repoRoot);
+}
+
+function getTicket(control, ticketId) {
+  if (!Array.isArray(control.tickets)) {
+    fail("AUTH", "tickets.json tickets must be an array", "repair the ticket register");
+  }
+  const ticket = control.tickets.find(
+    (candidate) => isRecord(candidate) && candidate.ticket === ticketId,
+  );
+  if (!isRecord(ticket)) {
+    fail(
+      "AUTH",
+      `ticket ${ticketId} is not registered`,
+      "reserve the ticket in tickets.json before dispatch",
+    );
+  }
+  return ticket;
+}
+
+function loadPacket(planPath, ticketId) {
+  const plan = readText(planPath, "PLAN.md");
+  const heading = new RegExp(`^#### ${ticketId.replace("-", "\\-")} - .+$`, "m");
+  const match = heading.exec(plan);
+  if (match === null) {
+    fail(
+      "CONTRACT",
+      `PLAN.md has no packet for ${ticketId}`,
+      "restore the matching ticket packet before dispatch",
+    );
+  }
+  const afterHeading = plan.slice(match.index + match[0].length);
+  const nextHeading = afterHeading.search(/^#### P[0-5]-[0-9]{2} - /m);
+  const packet = nextHeading === -1 ? afterHeading : afterHeading.slice(0, nextHeading);
+  const artifacts = packet.match(/^- `artifacts`: (.+)$/m)?.[1];
+  if (artifacts === undefined) {
+    fail(
+      "CONTRACT",
+      `packet ${ticketId} does not declare artifacts`,
+      "add the packet artifact list before dispatch",
+    );
+  }
+  const names = [...artifacts.matchAll(/`([^`]+)`/g)].map((entry) => entry[1]);
+  if (
+    names.length === 0 ||
+    names.some((name) => name.length === 0 || isAbsolute(name) || name.split("/").includes(".."))
+  ) {
+    fail(
+      "CONTRACT",
+      `packet ${ticketId} has an invalid artifact list`,
+      "declare safe relative artifact paths in the packet",
+    );
+  }
+  const source = packet.match(/^- `source`: (.+)$/m)?.[1];
+  if (source === undefined) {
+    fail(
+      "CONTRACT",
+      `packet ${ticketId} does not declare source scope`,
+      "restore the packet source field before dispatch",
+    );
+  }
+  return { artifacts: names, source };
+}
+
+function loadContext(options = {}) {
+  const repoRoot = resolve(options.repoRoot ?? process.env.SYTUI_REPO_ROOT ?? process.cwd());
+  const controlRoot = resolve(
+    options.controlRoot ??
+      process.env.SYTUI_CONTROL_ROOT ??
+      "/Users/dev/Projects/SyTUI/orchestration",
+  );
+  const control = readJson(
+    controlFile(controlRoot, "tickets.json", "ticket register"),
+    "tickets.json",
+  );
+  if (!isRecord(control) || control.schemaVersion !== 1) {
+    fail(
+      "AUTH",
+      "tickets.json has an unsupported schema version",
+      "restore schemaVersion 1 control data",
+    );
+  }
+  const authorityName = requireString(control.authority, "tickets.json authority");
+  const baselineName = requireString(control.baseline, "tickets.json baseline");
+  const authority = readJson(controlFile(controlRoot, authorityName, "authority"), authorityName);
+  const baseline = readJson(controlFile(controlRoot, baselineName, "baseline"), baselineName);
+  const schemaName = requireString(
+    control.registerSchema ?? "register-schema.json",
+    "tickets.json registerSchema",
+  );
+  const schema = readJson(controlFile(controlRoot, schemaName, "register schema"), schemaName);
+  if (
+    !isRecord(authority) ||
+    !isRecord(authority.documents) ||
+    !isRecord(baseline) ||
+    !isRecord(schema)
+  ) {
+    fail(
+      "AUTH",
+      "control files have an invalid top-level shape",
+      "repair authority, baseline, and register schema files",
+    );
+  }
+  return {
+    authority,
+    baseline,
+    command: options.command ?? defaultCommand,
+    control,
+    controlRoot,
+    now: options.now ?? process.env.SYTUI_NOW ?? new Date().toISOString(),
+    repoRoot,
+    schema,
+  };
+}
+
+function documentKey(name) {
+  return name === "sytuiAgents" ? "agentsSha256" : `${name}Sha256`;
+}
+
+function validateCurrentAuthority(context) {
+  const documents = context.authority.documents;
+  for (const [name, document] of Object.entries(documents)) {
+    if (!isRecord(document)) {
+      fail("AUTH", `authority document ${name} must be an object`, "repair authority.json");
+    }
+    const path = requireString(document.path, `authority document ${name} path`);
+    if (!Object.hasOwn(document, "sha256")) continue;
+    const expectedHash = requireSha256(document.sha256, `authority document ${name} sha256`);
+    const actualHash = sha256(path, `authority document ${name}`);
+    if (actualHash !== expectedHash) {
+      fail(
+        "AUTH",
+        `authority document ${name} hash is stale`,
+        "refresh authority hashes and ticket reservations before dispatch",
+      );
+    }
+  }
+}
+
+function validateAuthority(ticket, context) {
+  validateCurrentAuthority(context);
+  const documents = context.authority.documents;
+  for (const [name, document] of Object.entries(documents)) {
+    if (!isRecord(document)) {
+      fail("AUTH", `authority document ${name} must be an object`, "repair authority.json");
+    }
+    if (!Object.hasOwn(document, "sha256")) continue;
+    const actualHash = sha256(
+      requireString(document.path, `authority document ${name} path`),
+      `authority document ${name}`,
+    );
+    if (!isRecord(ticket.authority)) {
+      fail(
+        "AUTH",
+        `ticket ${ticket.ticket} authority must be an object`,
+        "repair the ticket authority record",
+      );
+    }
+    const ticketHash = requireSha256(
+      ticket.authority[documentKey(name)],
+      `ticket ${ticket.ticket} ${documentKey(name)}`,
+    );
+    if (ticketHash !== actualHash) {
+      fail(
+        "AUTH",
+        `ticket ${ticket.ticket} has a stale ${name} authority hash`,
+        "re-reserve the ticket with the current authority hashes",
+      );
+    }
+  }
+}
+
+function validateLease(ticket, context) {
+  if (ticket.leaseUntil === null) return;
+  const lease = requireString(ticket.leaseUntil, `ticket ${ticket.ticket} leaseUntil`);
+  const expiresAt = Date.parse(lease);
+  const now = Date.parse(context.now);
+  if (Number.isNaN(expiresAt) || Number.isNaN(now)) {
+    fail(
+      "AUTH",
+      `ticket ${ticket.ticket} has an invalid lease timestamp`,
+      "record ISO-8601 lease and clock values",
+    );
+  }
+  if (now > expiresAt) {
+    fail(
+      "AUTH",
+      `ticket ${ticket.ticket} lease expired at ${lease}`,
+      "renew the exclusive lease before dispatch",
+    );
+  }
+}
+
+function validateRepository(ticket, context) {
+  const registeredWorktree = requireString(ticket.worktree, `ticket ${ticket.ticket} worktree`);
+  if (resolve(registeredWorktree) !== context.repoRoot) {
+    fail(
+      "AUTH",
+      `ticket ${ticket.ticket} is registered to ${registeredWorktree}, not ${context.repoRoot}`,
+      "enter the registered worktree before dispatch",
+    );
+  }
+  const expectedBranch = requireString(
+    ticket.authority?.branch,
+    `ticket ${ticket.ticket} authority branch`,
+  );
+  const branch = git("branch", ["--show-current"], context);
+  if (branch !== expectedBranch) {
+    fail(
+      "AUTH",
+      `ticket ${ticket.ticket} requires branch ${expectedBranch}, found ${branch}`,
+      "switch to the registered branch before dispatch",
+    );
+  }
+  const baseCommit = requireString(ticket.baseCommit, `ticket ${ticket.ticket} baseCommit`);
+  if (!COMMIT_PATTERN.test(baseCommit)) {
+    fail(
+      "AUTH",
+      `ticket ${ticket.ticket} baseCommit is invalid`,
+      "record the full base commit hash",
+    );
+  }
+  const mergeBase = git("merge-base", ["HEAD", baseCommit], context);
+  if (mergeBase !== baseCommit) {
+    fail(
+      "AUTH",
+      `ticket ${ticket.ticket} no longer descends from ${baseCommit}`,
+      "recreate the worktree from the registered base commit",
+    );
+  }
+}
+
+function validatePrerequisiteArtifacts(ticket, context) {
+  if (!Array.isArray(ticket.prerequisiteArtifacts)) {
+    fail(
+      "DEP",
+      `ticket ${ticket.ticket} prerequisiteArtifacts must be an array`,
+      "repair the ticket register",
+    );
+  }
+  for (const prerequisiteId of ticket.prerequisiteArtifacts) {
+    if (typeof prerequisiteId !== "string") {
+      fail(
+        "DEP",
+        `ticket ${ticket.ticket} has an invalid prerequisite`,
+        "repair the prerequisite list",
+      );
+    }
+    const prerequisite = getTicket(context.control, prerequisiteId);
+    if (prerequisite.state !== "accepted") {
+      fail(
+        "DEP",
+        `prerequisite ${prerequisiteId} is ${prerequisite.state}, not accepted`,
+        "wait for accepted prerequisite evidence",
+      );
+    }
+    try {
+      validateArtifactDirectory(prerequisiteId, context);
+    } catch (error) {
+      if (error instanceof TicketRunnerError) {
+        fail(
+          "DEP",
+          `prerequisite ${prerequisiteId} artifact receipt is invalid: ${error.message}`,
+          "repair the accepted prerequisite artifacts before dispatch",
+        );
+      }
+      throw error;
+    }
+  }
+}
+
+function allowedSourcePath(path, source) {
+  if (
+    source.includes("root workspace manifests/scripts") &&
+    (path.startsWith("scripts/") || !path.includes("/"))
+  )
+    return true;
+  const paths = [...source.matchAll(/`([^`]+)`/g)].map((entry) => entry[1]);
+  return paths.some((allowed) => {
+    if (allowed.endsWith("/**")) return path.startsWith(allowed.slice(0, -2));
+    if (allowed.includes("*")) {
+      const expression = new RegExp(
+        `^${allowed.replace(/[.+^${}()|[\]\\]/g, "\\$&").replaceAll("*", "[^/]*")}(?:/.*)?$`,
+      );
+      return expression.test(path);
+    }
+    return path === allowed;
+  });
+}
+
+function validateScope(ticket, packet, context) {
+  if (
+    !Array.isArray(ticket.allowedScopes) ||
+    ticket.allowedScopes.length === 0 ||
+    ticket.allowedScopes.some((scope) => typeof scope !== "string")
+  ) {
+    fail(
+      "SCOPE",
+      `ticket ${ticket.ticket} has no valid allowed scopes`,
+      "record the ticket scope before dispatch",
+    );
+  }
+  const changed = git("diff", ["--name-only", ticket.baseCommit], context)
+    .split("\n")
+    .filter((path) => path.length > 0);
+  const forbidden = changed.filter((path) => !allowedSourcePath(path, packet.source));
+  if (forbidden.length > 0) {
+    fail(
+      "SCOPE",
+      `ticket ${ticket.ticket} changes paths outside its packet scope: ${forbidden.join(", ")}`,
+      "revert the out-of-scope files or repair the ticket packet",
+    );
+  }
+}
+
+function validateTicketForEntry(ticketId, context) {
+  const ticket = getTicket(context.control, ticketId);
+  if (ticket.phase !== ticketId.slice(0, 2)) {
+    fail(
+      "AUTH",
+      `ticket ${ticketId} phase does not match its ticket ID`,
+      "repair the ticket phase field",
+    );
+  }
+  if (!["reserved", "in_progress", "review"].includes(ticket.state)) {
+    fail(
+      "AUTH",
+      `ticket ${ticketId} is ${ticket.state} and cannot be dispatched`,
+      "reserve an eligible ticket before dispatch",
+    );
+  }
+  validateAuthority(ticket, context);
+  validateLease(ticket, context);
+  validateRepository(ticket, context);
+  validatePrerequisiteArtifacts(ticket, context);
+  const packet = loadPacket(context.authority.documents.plan.path, ticketId);
+  validateScope(ticket, packet, context);
+  return { packet, ticket };
+}
+
+function artifactDirectory(ticketId, context) {
+  return join(context.controlRoot, "artifacts", ticketId);
+}
+
+function writeArtifact(file, value) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, value);
+}
+
+function gitDiff(ticket, context) {
+  return git("diff", ["--binary", ticket.baseCommit], context);
+}
+
+function writeCommonArtifacts(ticket, packet, context, commandName, result) {
+  const directory = artifactDirectory(ticket.ticket, context);
+  mkdirSync(directory, { recursive: true });
+  const entry = {
+    authority: Object.fromEntries(
+      Object.entries(context.authority.documents).map(([name, document]) => [
+        name,
+        document.sha256,
+      ]),
+    ),
+    baseCommit: ticket.baseCommit,
+    branch: ticket.authority.branch,
+    packetArtifacts: packet.artifacts,
+    ticket: ticket.ticket,
+    worktree: ticket.worktree,
+  };
+  writeArtifact(join(directory, "entry.json"), `${JSON.stringify(entry, null, 2)}\n`);
+  writeArtifact(
+    join(directory, "commands.txt"),
+    `npm run sytui:${commandName} -- --ticket ${ticket.ticket}\n`,
+  );
+  writeArtifact(
+    join(directory, "handoff.md"),
+    `# ${ticket.ticket} runner handoff\n\nStatus: ${result.status}\nBase commit: ${ticket.baseCommit}\n`,
+  );
+  const diff = gitDiff(ticket, context);
+  writeArtifact(
+    join(directory, diff.length > 0 ? "diff.patch" : "diff.txt"),
+    diff.length > 0 ? diff : "no diff\n",
+  );
+  const commonDigests = Object.fromEntries(
+    [
+      ...COMMON_ARTIFACTS.filter((name) => name !== "result.json"),
+      diff.length > 0 ? "diff.patch" : "diff.txt",
+    ].map((name) => [name, artifactDigest(join(directory, name))]),
+  );
+  writeArtifact(
+    join(directory, "result.json"),
+    `${JSON.stringify({ ...result, artifactDigests: { ...result.artifactDigests, ...commonDigests } }, null, 2)}\n`,
+  );
+}
+
+function artifactDigest(file) {
+  if (!existsSync(file) || !statSync(file).isFile()) {
+    fail(
+      "GATE",
+      `required artifact is missing: ${file}`,
+      "write the named artifact before running sytui:artifacts",
+    );
+  }
+  return sha256(file, "artifact");
+}
+
+function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
+  const ticket = getTicket(context.control, ticketId);
+  const packet = loadPacket(context.authority.documents.plan.path, ticketId);
+  const directory = artifactDirectory(ticketId, context);
+  const resultPath = join(directory, "result.json");
+  const result = readJson(resultPath, `${ticketId} result`);
+  if (
+    !isRecord(result) ||
+    result.ticket !== ticketId ||
+    result.status !== "passed" ||
+    !isRecord(result.artifactDigests)
+  ) {
+    fail(
+      "GATE",
+      `${ticketId} result.json is incomplete or not passed`,
+      "run the focused ticket test and record its artifact digests",
+    );
+  }
+  const required = [...COMMON_ARTIFACTS, ...packet.artifacts];
+  const diffPath = existsSync(join(directory, "diff.patch"))
+    ? join(directory, "diff.patch")
+    : join(directory, "diff.txt");
+  required.push(basename(diffPath));
+  const digests = {};
+  const mustMatch = requiredDigestNames ?? required;
+  for (const name of required) {
+    const digest = artifactDigest(join(directory, name));
+    digests[name] = digest;
+    if (name === "result.json") continue;
+    const expected = result.artifactDigests[name];
+    if (mustMatch.includes(name) && expected !== digest) {
+      fail(
+        "GATE",
+        `${ticketId} artifact digest is stale for ${name}`,
+        "regenerate result.json after writing the artifact",
+      );
+    }
+  }
+  if (ticket.state === "planned") {
+    fail(
+      "GATE",
+      `${ticketId} is planned and has no runnable acceptance state`,
+      "reserve the ticket before running its artifact gate",
+    );
+  }
+  return { digests, packet, result, ticket };
+}
+
+function recordArtifactDigests(ticketId, context) {
+  const commonDigestNames = [
+    ...COMMON_ARTIFACTS.filter((name) => name !== "result.json"),
+    "diff.patch",
+    "diff.txt",
+  ];
+  const { digests, result } = validateArtifactDirectory(ticketId, context, commonDigestNames);
+  writeArtifact(
+    join(artifactDirectory(ticketId, context), "result.json"),
+    `${JSON.stringify({ ...result, artifactDigests: { ...result.artifactDigests, ...digests } }, null, 2)}\n`,
+  );
+}
+
+function runFocusedTest(ticket, context) {
+  const command = FOCUSED_COMMANDS.get(ticket.ticket);
+  if (command === undefined) {
+    fail(
+      "GATE",
+      `ticket ${ticket.ticket} has no registered focused test command`,
+      "add a focused deterministic test command to the P0-01 runner before dispatch",
+    );
+  }
+  const [executable, ...arguments_] = command;
+  const result = spawnSync(executable, arguments_, { cwd: context.repoRoot, encoding: "utf8" });
+  if (result.error !== undefined || result.status !== 0) {
+    const detail = result.error?.message ?? result.stderr.trim() ?? "unknown test failure";
+    fail(
+      "GATE",
+      `focused test for ${ticket.ticket} failed: ${detail}`,
+      "repair the focused test failure before handoff",
+    );
+  }
+  return { command: [executable, ...arguments_], output: result.stdout.trim() };
+}
+
+function actionEntry(args, context) {
+  const ticketId = parseTicketArguments(args);
+  const { packet, ticket } = validateTicketForEntry(ticketId, context);
+  writeCommonArtifacts(ticket, packet, context, "entry", {
+    artifactDigests: {},
+    status: "not-run",
+    ticket: ticketId,
+  });
+  return `sytui-entry: ${ticketId} accepted for focused work`;
+}
+
+function actionTest(args, context) {
+  const ticketId = parseTicketArguments(args);
+  const { packet, ticket } = validateTicketForEntry(ticketId, context);
+  const focused = runFocusedTest(ticket, context);
+  writeCommonArtifacts(ticket, packet, context, "test", {
+    artifactDigests: {},
+    focused,
+    status: "passed",
+    ticket: ticketId,
+  });
+  return `sytui-test: ${ticketId} focused checks passed`;
+}
+
+function actionArtifacts(args, context) {
+  const ticketId = parseTicketArguments(args);
+  validateTicketForEntry(ticketId, context);
+  recordArtifactDigests(ticketId, context);
+  validateArtifactDirectory(ticketId, context);
+  return `sytui-artifacts: ${ticketId} artifacts and digests verified`;
+}
+
+function actionPhase(args, context) {
+  const phase = parsePhaseArguments(args);
+  validateCurrentAuthority(context);
+  const tickets = context.control.tickets.filter(
+    (ticket) => isRecord(ticket) && ticket.phase === phase,
+  );
+  if (tickets.length === 0) {
+    fail(
+      "AUTH",
+      `no tickets are registered for ${phase}`,
+      "repair the ticket register before running the phase gate",
+    );
+  }
+  for (const ticket of tickets) {
+    if (ticket.state !== "accepted") {
+      fail(
+        "GATE",
+        `${ticket.ticket} is ${ticket.state}, so ${phase} cannot pass`,
+        "accept or block every phase ticket before the phase gate",
+      );
+    }
+    validateArtifactDirectory(ticket.ticket, context);
+  }
+  return `sytui-phase: ${phase} accepted`;
+}
+
+export function runAction(action, args, options = {}) {
+  const context = loadContext(options);
+  if (action === "entry") return actionEntry(args, context);
+  if (action === "test") return actionTest(args, context);
+  if (action === "artifacts") return actionArtifacts(args, context);
+  if (action === "phase") return actionPhase(args, context);
+  fail("AUTH", `unknown SyTUI runner action ${action}`, "use entry, test, artifacts, or phase");
+}
+
+function main() {
+  const [action, ...args] = process.argv.slice(2);
+  try {
+    process.stdout.write(`${runAction(action, args)}\n`);
+  } catch (error) {
+    if (error instanceof TicketRunnerError) {
+      process.stderr.write(`sytui-runner ${error.code}: ${error.message}; ${error.remedy}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    throw error;
+  }
+}
+
+if (
+  process.argv[1] !== undefined &&
+  realpathSync(process.argv[1]) === realpathSync(import.meta.filename)
+)
+  main();
