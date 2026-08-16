@@ -1,0 +1,598 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  computeManifestDigest,
+  computeRevisionDigest,
+  CONTRACT_IDS,
+  negotiateCompatibility,
+  parseRevision,
+  sha256Text,
+  TRUSTED_REVISION_LEDGER,
+  verifyManifest,
+  type CanonicalJsonValue,
+  type CompatibilityRequest,
+  type CompatibilitySupport,
+  type ContractId,
+  type ContractManifest,
+  type ContractResult,
+  type FeatureRevision,
+  type RevisionIdentityRecord,
+} from "../src/index.ts";
+
+const manifestUrl = new URL("../../../spec/sytui/manifest.json", import.meta.url);
+const vectorsUrl = new URL("../../../spec/sytui/revision-vectors.json", import.meta.url);
+const matrixUrl = new URL("../../../spec/sytui/compatibility-matrix.json", import.meta.url);
+const ledgerUrl = new URL("../../../spec/sytui/revision-ledger.json", import.meta.url);
+
+interface UnknownObject {
+  readonly [key: string]: unknown;
+}
+
+interface FixtureMutation {
+  readonly kind: string;
+  readonly value: string;
+}
+
+interface FixtureCase {
+  readonly id: string;
+  readonly mutation: FixtureMutation;
+  readonly outcome: string;
+}
+
+interface IdentityDigestInput {
+  readonly contractId: ContractId;
+  readonly revision: string;
+  readonly semanticHash: string;
+  readonly schemaHash: string;
+}
+
+interface RevisionVectors {
+  readonly cases: readonly FixtureCase[];
+  readonly identityDigests: readonly IdentityDigestInput[];
+  readonly schemaArtifactUrl: URL;
+  readonly semanticArtifactUrl: URL;
+}
+
+function readJson(url: URL): unknown {
+  return JSON.parse(readFileSync(url, "utf8"));
+}
+
+function requireSuccess<Value>(result: ContractResult<Value>): Value {
+  if (!result.ok) throw new Error(`expected success, received ${result.error.code}`);
+  return result.value;
+}
+
+function requireFailureCode<Value>(result: ContractResult<Value>): string {
+  if (result.ok) throw new Error("expected a typed contract failure");
+  expect(result.error.expected.length).toBeGreaterThan(0);
+  expect(result.error.received.length).toBeGreaterThan(0);
+  expect(result.error.remedy.length).toBeGreaterThan(0);
+  return result.error.code;
+}
+
+function loadManifest(): ContractManifest {
+  return requireSuccess(verifyManifest(readJson(manifestUrl)));
+}
+
+function support(): CompatibilitySupport {
+  return {
+    generation: "7",
+    package: { packageId: "@sytui/spec", version: "0.0.0" },
+    adapters: [{ contractId: "native-tsx", revision: "0.1" }],
+    features: [
+      { featureId: "complete-scene-replacement", revision: "0.1" },
+      { featureId: "accessibility-bridge", revision: "0.1" },
+    ],
+    profiles: ["sytui-unicode-17-narrow-v1", "default:0.1"],
+    capabilities: [{ capabilityId: "mouse", routeGeneration: "7", state: "observed" }],
+  };
+}
+
+function request(manifest: ContractManifest): CompatibilityRequest {
+  return {
+    generation: "7",
+    package: { packageId: "@sytui/spec", version: "0.0.0" },
+    spec: {
+      contractId: manifest.contractId,
+      revision: manifest.revision,
+      semanticHash: manifest.semanticHash,
+    },
+    adapters: [{ contractId: "native-tsx", revision: "0.1" }],
+    requiredFeatures: [],
+    optionalFeatures: [{ featureId: "accessibility-bridge", revision: "0.1" }],
+    profiles: ["sytui-unicode-17-narrow-v1"],
+    capabilities: ["mouse", "kitty-keyboard"],
+  };
+}
+
+function isUnknownObject(value: unknown): value is UnknownObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isContractId(value: unknown): value is ContractId {
+  return typeof value === "string" && CONTRACT_IDS.some((contractId) => contractId === value);
+}
+
+function isCanonicalJsonValue(value: unknown): value is CanonicalJsonValue {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return true;
+  if (Array.isArray(value)) return value.every(isCanonicalJsonValue);
+  return isUnknownObject(value) && Object.values(value).every(isCanonicalJsonValue);
+}
+
+function loadIdentityRecords(url: URL, identityKind: "schema" | "semantic") {
+  const artifact = readJson(url);
+  if (
+    !isUnknownObject(artifact) ||
+    artifact.artifactRevision !== "0.1" ||
+    artifact.canonicalization !== "RFC8785" ||
+    !Array.isArray(artifact.records)
+  ) {
+    throw new Error(`${identityKind} identity artifact is malformed`);
+  }
+  const records: RevisionIdentityRecord[] = [];
+  for (const value of artifact.records) {
+    if (
+      !isUnknownObject(value) ||
+      !isContractId(value.contractId) ||
+      value.identityKind !== identityKind ||
+      typeof value.revision !== "string" ||
+      !isUnknownObject(value.identity) ||
+      !isCanonicalJsonValue(value.identity)
+    ) {
+      throw new Error(`${identityKind} identity record is malformed`);
+    }
+    records.push({
+      contractId: value.contractId,
+      identity: value.identity,
+      identityKind,
+      revision: value.revision,
+    });
+  }
+  return Object.freeze(records);
+}
+
+function loadFixtureCases(value: unknown, outcomeKey: "expected" | "outcome") {
+  if (!isUnknownObject(value) || !Array.isArray(value.cases)) {
+    throw new Error("fixture cases are missing");
+  }
+  const cases: FixtureCase[] = [];
+  for (const candidate of value.cases) {
+    if (
+      !isUnknownObject(candidate) ||
+      typeof candidate.id !== "string" ||
+      !isUnknownObject(candidate.mutation) ||
+      typeof candidate.mutation.kind !== "string" ||
+      typeof candidate.mutation.value !== "string" ||
+      typeof candidate[outcomeKey] !== "string"
+    ) {
+      throw new Error("fixture case is malformed");
+    }
+    cases.push({
+      id: candidate.id,
+      mutation: { kind: candidate.mutation.kind, value: candidate.mutation.value },
+      outcome: candidate[outcomeKey],
+    });
+  }
+  if (new Set(cases.map((candidate) => candidate.id)).size !== cases.length) {
+    throw new Error("fixture case IDs must be unique");
+  }
+  return Object.freeze(cases);
+}
+
+function loadRevisionVectors(): RevisionVectors {
+  const vectors = readJson(vectorsUrl);
+  if (
+    !isUnknownObject(vectors) ||
+    !Array.isArray(vectors.identityDigests) ||
+    !isUnknownObject(vectors.identityArtifacts) ||
+    typeof vectors.identityArtifacts.schema !== "string" ||
+    typeof vectors.identityArtifacts.semantic !== "string" ||
+    !/^[a-z-]+\.json$/.test(vectors.identityArtifacts.schema) ||
+    !/^[a-z-]+\.json$/.test(vectors.identityArtifacts.semantic)
+  ) {
+    throw new Error("revision vectors are malformed");
+  }
+  const identityDigests: IdentityDigestInput[] = [];
+  for (const value of vectors.identityDigests) {
+    if (
+      !isUnknownObject(value) ||
+      !isContractId(value.contractId) ||
+      typeof value.revision !== "string" ||
+      typeof value.semanticHash !== "string" ||
+      typeof value.schemaHash !== "string"
+    ) {
+      throw new Error("revision vector identity digest is malformed");
+    }
+    identityDigests.push({
+      contractId: value.contractId,
+      revision: value.revision,
+      semanticHash: value.semanticHash,
+      schemaHash: value.schemaHash,
+    });
+  }
+  return {
+    cases: loadFixtureCases(vectors, "expected"),
+    identityDigests: Object.freeze(identityDigests),
+    schemaArtifactUrl: new URL(vectors.identityArtifacts.schema, vectorsUrl),
+    semanticArtifactUrl: new URL(vectors.identityArtifacts.semantic, vectorsUrl),
+  };
+}
+
+function parseFeature(value: string): FeatureRevision {
+  const parts = value.split(":");
+  const featureId = parts[0];
+  const revision = parts[1];
+  if (parts.length !== 2 || featureId === undefined || revision === undefined) {
+    throw new Error(`invalid feature fixture ${value}`);
+  }
+  return { featureId, revision };
+}
+
+function resultOutcome<Value>(result: ContractResult<Value>): string {
+  return result.ok ? "accepted" : result.error.code;
+}
+
+function unavailableOptionalOutcome(
+  result: ContractResult<ReturnType<typeof requireNegotiated>>,
+  feature: FeatureRevision,
+): string {
+  if (!result.ok) return result.error.code;
+  const selected = result.value.features.optional.some(
+    (candidate) =>
+      candidate.featureId === feature.featureId && candidate.revision === feature.revision,
+  );
+  const unavailable = result.value.features.unavailableOptional.some(
+    (candidate) =>
+      candidate.featureId === feature.featureId && candidate.revision === feature.revision,
+  );
+  return !selected && unavailable
+    ? "accepted-unavailable-optional"
+    : "accepted-invalid-optional-result";
+}
+
+function requireNegotiated(manifest: ContractManifest) {
+  return requireSuccess(negotiateCompatibility(manifest, support(), request(manifest)));
+}
+
+function runFixtureCase(manifest: ContractManifest, fixture: FixtureCase): string {
+  const baseSupport = support();
+  const baseRequest = request(manifest);
+  const { kind, value } = fixture.mutation;
+  switch (kind) {
+    case "none":
+      return resultOutcome(negotiateCompatibility(manifest, baseSupport, baseRequest));
+    case "spec-revision":
+      return resultOutcome(
+        negotiateCompatibility(manifest, baseSupport, {
+          ...baseRequest,
+          spec: { ...baseRequest.spec, revision: value },
+        }),
+      );
+    case "remove-manifest-field": {
+      if (value !== "revision") throw new Error(`unsupported manifest field fixture ${value}`);
+      const { revision: omittedRevision, ...malformed } = manifest;
+      if (omittedRevision !== "0.1") throw new Error("fixture removed an unexpected revision");
+      return resultOutcome(verifyManifest(malformed));
+    }
+    case "semantic-hash":
+      return resultOutcome(
+        negotiateCompatibility(manifest, baseSupport, {
+          ...baseRequest,
+          spec: { ...baseRequest.spec, semanticHash: value },
+        }),
+      );
+    case "trusted-baseline-content": {
+      if (value !== "optional-feature") throw new Error(`unsupported baseline fixture ${value}`);
+      const changed: ContractManifest = {
+        ...manifest,
+        optionalFeatures: [
+          ...manifest.optionalFeatures,
+          { featureId: "native-accessibility-host", revision: "0.1" },
+        ],
+      };
+      const selfConsistent: ContractManifest = {
+        ...changed,
+        manifestDigest: computeManifestDigest(changed),
+      };
+      if (computeManifestDigest(selfConsistent) !== selfConsistent.manifestDigest) {
+        throw new Error("mutated fixture must remain self-consistent");
+      }
+      return resultOutcome(verifyManifest(selfConsistent));
+    }
+    case "required-feature": {
+      const feature = parseFeature(value);
+      return resultOutcome(
+        negotiateCompatibility(manifest, baseSupport, {
+          ...baseRequest,
+          requiredFeatures: [feature],
+          optionalFeatures: baseRequest.optionalFeatures.filter(
+            (candidate) => candidate.featureId !== feature.featureId,
+          ),
+        }),
+      );
+    }
+    case "optional-feature": {
+      const feature = parseFeature(value);
+      const result = negotiateCompatibility(manifest, baseSupport, {
+        ...baseRequest,
+        optionalFeatures: [feature],
+      });
+      return unavailableOptionalOutcome(result, feature);
+    }
+    case "generation":
+      return resultOutcome(
+        negotiateCompatibility(manifest, baseSupport, { ...baseRequest, generation: value }),
+      );
+    case "package-and-spec-revision": {
+      const parts = value.split("/");
+      const packageVersion = parts[0];
+      const specRevision = parts[1];
+      if (parts.length !== 2 || packageVersion === undefined || specRevision === undefined) {
+        throw new Error(`invalid package/spec fixture ${value}`);
+      }
+      return resultOutcome(
+        negotiateCompatibility(manifest, baseSupport, {
+          ...baseRequest,
+          package: { ...baseRequest.package, version: packageVersion },
+          spec: { ...baseRequest.spec, revision: specRevision },
+        }),
+      );
+    }
+    case "package-version":
+      return resultOutcome(
+        negotiateCompatibility(manifest, baseSupport, {
+          ...baseRequest,
+          package: { ...baseRequest.package, version: value },
+        }),
+      );
+    case "adapter-revision":
+      return resultOutcome(
+        negotiateCompatibility(manifest, baseSupport, {
+          ...baseRequest,
+          adapters: [{ contractId: "native-tsx", revision: value }],
+        }),
+      );
+    case "required-feature-unavailable": {
+      const unavailable = parseFeature(value);
+      return resultOutcome(
+        negotiateCompatibility(
+          manifest,
+          {
+            ...baseSupport,
+            features: baseSupport.features.filter(
+              (feature) => feature.featureId !== unavailable.featureId,
+            ),
+          },
+          baseRequest,
+        ),
+      );
+    }
+    case "optional-feature-unavailable": {
+      const unavailable = parseFeature(value);
+      const result = negotiateCompatibility(
+        manifest,
+        {
+          ...baseSupport,
+          features: baseSupport.features.filter(
+            (feature) => feature.featureId !== unavailable.featureId,
+          ),
+        },
+        { ...baseRequest, optionalFeatures: [unavailable] },
+      );
+      return unavailableOptionalOutcome(result, unavailable);
+    }
+    case "profile":
+      return resultOutcome(
+        negotiateCompatibility(manifest, baseSupport, {
+          ...baseRequest,
+          profiles: [value],
+        }),
+      );
+    case "capability-not-reported": {
+      const result = requireSuccess(
+        negotiateCompatibility(manifest, baseSupport, {
+          ...baseRequest,
+          capabilities: [value],
+        }),
+      );
+      const evidence = result.capabilities[0];
+      return result.capabilities.length === 1 &&
+        evidence?.capabilityId === value &&
+        evidence.routeGeneration === baseSupport.generation &&
+        evidence.state === "unknown" &&
+        evidence.reason === "not-reported"
+        ? "accepted-unknown-capability"
+        : "accepted-invalid-capability-evidence";
+    }
+    case "capability-stale-observation": {
+      const result = requireSuccess(
+        negotiateCompatibility(
+          manifest,
+          {
+            ...baseSupport,
+            capabilities: [{ capabilityId: value, routeGeneration: "4", state: "observed" }],
+          },
+          { ...baseRequest, capabilities: [value] },
+        ),
+      );
+      const evidence = result.capabilities[0];
+      return result.capabilities.length === 1 &&
+        evidence?.capabilityId === value &&
+        evidence.routeGeneration === "4" &&
+        evidence.state === "unknown" &&
+        evidence.reason === "stale-route-generation"
+        ? "accepted-unknown-stale-capability"
+        : "accepted-invalid-capability-evidence";
+    }
+    default:
+      throw new Error(`unimplemented fixture mutation ${kind}`);
+  }
+}
+
+const revisionVectors = loadRevisionVectors();
+const matrixCases = loadFixtureCases(readJson(matrixUrl), "outcome");
+
+describe("SyTUI contract manifest", () => {
+  it("reproduces canonical identity, manifest, vector, and ledger digests", () => {
+    const manifest = loadManifest();
+    const schemaRecords = loadIdentityRecords(revisionVectors.schemaArtifactUrl, "schema");
+    const semanticRecords = loadIdentityRecords(revisionVectors.semanticArtifactUrl, "semantic");
+
+    expect(computeManifestDigest(manifest)).toBe(manifest.manifestDigest);
+    expect(sha256Text(readFileSync(vectorsUrl, "utf8"))).toBe(manifest.vectorSetDigest);
+    expect(readJson(ledgerUrl)).toEqual(TRUSTED_REVISION_LEDGER);
+    expect(Object.isFrozen(TRUSTED_REVISION_LEDGER.entries)).toBe(true);
+    expect(revisionVectors.identityDigests).toHaveLength(CONTRACT_IDS.length);
+
+    for (const input of revisionVectors.identityDigests) {
+      const schemaRecord = schemaRecords.find(
+        (record) => record.contractId === input.contractId && record.revision === input.revision,
+      );
+      const semanticRecord = semanticRecords.find(
+        (record) => record.contractId === input.contractId && record.revision === input.revision,
+      );
+      const manifestRecord = manifest.revisions.find(
+        (record) => record.contractId === input.contractId && record.revision === input.revision,
+      );
+      expect(schemaRecord, `${input.contractId} schema identity`).toBeDefined();
+      expect(semanticRecord, `${input.contractId} semantic identity`).toBeDefined();
+      expect(manifestRecord, `${input.contractId} manifest revision`).toBeDefined();
+      if (
+        schemaRecord === undefined ||
+        semanticRecord === undefined ||
+        manifestRecord === undefined
+      ) {
+        throw new Error(`missing ${input.contractId} identity record`);
+      }
+      expect(computeRevisionDigest(schemaRecord)).toBe(input.schemaHash);
+      expect(computeRevisionDigest(semanticRecord)).toBe(input.semanticHash);
+      expect(manifestRecord.schemaHash).toBe(input.schemaHash);
+      expect(manifestRecord.semanticHash).toBe(input.semanticHash);
+      expect(manifest.schemaHashes[input.contractId]).toBe(input.schemaHash);
+    }
+  });
+
+  it("keeps keyboard and pointer parity in the accepted identity records", () => {
+    const semanticRecords = loadIdentityRecords(revisionVectors.semanticArtifactUrl, "semantic");
+    const schemaRecords = loadIdentityRecords(revisionVectors.schemaArtifactUrl, "schema");
+    const core = semanticRecords.find((record) => record.contractId === "sytui.core");
+    const events = schemaRecords.find((record) => record.contractId === "events");
+
+    expect(JSON.stringify(core?.identity)).toContain("keyboard-pointer-command-parity");
+    expect(JSON.stringify(events?.identity)).toContain("keyboard-route");
+    expect(JSON.stringify(events?.identity)).toContain("pointer-route");
+    expect(JSON.stringify(events?.identity)).toContain("normalized-command");
+  });
+
+  it.each(revisionVectors.cases)("executes revision vector $id", (fixture) => {
+    const actual = runFixtureCase(loadManifest(), fixture);
+    expect({ id: fixture.id, outcome: actual }).toEqual({
+      id: fixture.id,
+      outcome: fixture.outcome,
+    });
+  });
+
+  it("accepts only immutable major.minor revision syntax", () => {
+    expect(parseRevision("0.1").ok).toBe(true);
+    for (const value of ["latest", "^0.1", "0.1.0", "01.1", "0.01"]) {
+      expect(requireFailureCode(parseRevision(value))).toBe("SYTUI_REVISION_MALFORMED");
+    }
+  });
+});
+
+describe("SyTUI compatibility negotiation", () => {
+  it.each(matrixCases)("executes compatibility matrix $id", (fixture) => {
+    const actual = runFixtureCase(loadManifest(), fixture);
+    expect({ id: fixture.id, outcome: actual }).toEqual({
+      id: fixture.id,
+      outcome: fixture.outcome,
+    });
+  });
+
+  it("keeps package, spec, adapter, feature, profile, and capability axes separate", () => {
+    const manifest = loadManifest();
+    const result = requireNegotiated(manifest);
+
+    expect(result.spec).toEqual({
+      contractId: "sytui.core",
+      revision: "0.1",
+      semanticHash: manifest.semanticHash,
+    });
+    expect(result.package).toEqual({ packageId: "@sytui/spec", version: "0.0.0" });
+    expect(result.adapters).toEqual([{ contractId: "native-tsx", revision: "0.1" }]);
+    expect(result.features.required).toEqual([
+      { featureId: "complete-scene-replacement", revision: "0.1" },
+    ]);
+    expect(result.profiles).toEqual(["sytui-unicode-17-narrow-v1"]);
+    expect(result.capabilities).toEqual([
+      { capabilityId: "mouse", routeGeneration: "7", state: "observed" },
+      {
+        capabilityId: "kitty-keyboard",
+        routeGeneration: "7",
+        state: "unknown",
+        reason: "not-reported",
+      },
+    ]);
+  });
+
+  it.each([
+    { name: "missing support fields", supportValue: {}, requestValue: undefined },
+    {
+      name: "non-array request axis",
+      supportValue: support(),
+      requestValue: { ...request(loadManifest()), adapters: null },
+    },
+    {
+      name: "partial capability evidence",
+      supportValue: {
+        ...support(),
+        capabilities: [{ capabilityId: "mouse", state: "observed" }],
+      },
+      requestValue: request(loadManifest()),
+    },
+    {
+      name: "oversized profile identifier",
+      supportValue: support(),
+      requestValue: { ...request(loadManifest()), profiles: ["p".repeat(129)] },
+    },
+    {
+      name: "malformed feature record",
+      supportValue: support(),
+      requestValue: {
+        ...request(loadManifest()),
+        requiredFeatures: [{ featureId: 7, revision: "0.1" }],
+      },
+    },
+  ])("returns a typed failure for $name", ({ supportValue, requestValue }) => {
+    const manifest = loadManifest();
+    const result = negotiateCompatibility(
+      manifest,
+      supportValue,
+      requestValue ?? request(manifest),
+    );
+    expect(requireFailureCode(result)).toBe("SYTUI_NEGOTIATION_MALFORMED");
+  });
+
+  it("redacts secret-like values from expected and received diagnostics", () => {
+    const manifest = loadManifest();
+    const baseRequest = request(manifest);
+    const receivedSecret = negotiateCompatibility(manifest, support(), {
+      ...baseRequest,
+      spec: { ...baseRequest.spec, contractId: "sk-secret" },
+    });
+    const expectedSecret = negotiateCompatibility(
+      manifest,
+      { ...support(), profiles: ["sk-secret"] },
+      { ...baseRequest, profiles: ["missing-profile"] },
+    );
+
+    expect(requireFailureCode(receivedSecret)).toBe("SYTUI_CONTRACT_REVISION_UNSUPPORTED");
+    expect(requireFailureCode(expectedSecret)).toBe("SYTUI_PROFILE_UNSUPPORTED");
+    expect(JSON.stringify(receivedSecret)).not.toContain("sk-secret");
+    expect(JSON.stringify(expectedSecret)).not.toContain("sk-secret");
+    expect(JSON.stringify(receivedSecret)).toContain("<redacted>");
+    expect(JSON.stringify(expectedSecret)).toContain("<redacted>");
+  });
+});

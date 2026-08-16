@@ -1,0 +1,125 @@
+{
+  "fixtureRevision": "0.1",
+  "hashAlgorithm": "sha256",
+  "identityArtifacts": {
+    "schema": "schema-identities.json",
+    "semantic": "semantic-identities.json"
+  },
+  "identityDigests": [
+    {
+      "contractId": "sytui.core",
+      "revision": "0.1",
+      "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
+      "schemaHash": "e977cc51908a02e40336c1d8cf07a3c7c9fdbb890724935b704b938952962b36"
+    },
+    {
+      "contractId": "events",
+      "revision": "0.1",
+      "semanticHash": "5845a59f79fde2cb4f5eedc89d91461d93ae47b07c330eed8d36cd012dd517eb",
+      "schemaHash": "c8c5114ac42d9ec939c69a348704fb4dc2fe37d598c25b4f9f327914cc0223f9"
+    },
+    {
+      "contractId": "CellFrame",
+      "revision": "0.1",
+      "semanticHash": "5521f70614c0d4da6eef2b01abcca03c32a4090adbeefa6726b106c9615755e0",
+      "schemaHash": "757be056269bf226471a1d512f7c28b12a350c87458403d4db55ea92c06b789e"
+    },
+    {
+      "contractId": "TerminalTransaction",
+      "revision": "0.1",
+      "semanticHash": "cb3dd8ac28ceed09af2335db3aaf829b674b0e82d62e17554c5d3bcb41d0a2d3",
+      "schemaHash": "278e99bc9a50d18f622cf6f765f1f693cf756345620480a7d891c286a43048da"
+    },
+    {
+      "contractId": "accessibility",
+      "revision": "0.1",
+      "semanticHash": "085073e068113acf65ca7167404c3cd18c4c1c1e0e182a81fcf17c43fc7f9695",
+      "schemaHash": "ab94487734706d5a05b99bb6fba4ff5bebbee5a00499213b044dfd5c7b216745"
+    },
+    {
+      "contractId": "scenarios",
+      "revision": "0.1",
+      "semanticHash": "b718ca0cbb5278a92242918ab56e6870ebced64184760a6be317bce11a69f876",
+      "schemaHash": "5f68507780d53f749a994bbec734cbd50da1052db49f6c4d1b65549425b42964"
+    },
+    {
+      "contractId": "traces",
+      "revision": "0.1",
+      "semanticHash": "7f756393c3997294db9eec5e63392bf29ed89306e84bc529fbe2c93c144f5226",
+      "schemaHash": "db28f667608d473a62756c68eb958aa70ffaee23297483d0088720e0f647bbe1"
+    }
+  ],
+  "cases": [
+    {
+      "id": "current-exact",
+      "mutation": { "kind": "none", "value": "0.1" },
+      "expected": "accepted"
+    },
+    {
+      "id": "previous-revision",
+      "mutation": { "kind": "spec-revision", "value": "0.0" },
+      "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "next-revision",
+      "mutation": { "kind": "spec-revision", "value": "0.2" },
+      "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "mutable-latest-revision",
+      "mutation": { "kind": "spec-revision", "value": "latest" },
+      "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "malformed-manifest",
+      "mutation": { "kind": "remove-manifest-field", "value": "revision" },
+      "expected": "SYTUI_MANIFEST_MALFORMED"
+    },
+    {
+      "id": "semantic-hash-mismatch",
+      "mutation": {
+        "kind": "semantic-hash",
+        "value": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "expected": "SYTUI_HASH_MISMATCH"
+    },
+    {
+      "id": "same-revision-content-mutation",
+      "mutation": { "kind": "trusted-baseline-content", "value": "optional-feature" },
+      "expected": "SYTUI_HASH_MISMATCH"
+    },
+    {
+      "id": "unknown-critical-feature",
+      "mutation": { "kind": "required-feature", "value": "future-critical:0.1" },
+      "expected": "SYTUI_UNKNOWN_CRITICAL_FEATURE"
+    },
+    {
+      "id": "unknown-optional-feature",
+      "mutation": { "kind": "optional-feature", "value": "future-optional:0.1" },
+      "expected": "accepted-unavailable-optional"
+    },
+    {
+      "id": "stale-generation",
+      "mutation": { "kind": "generation", "value": "6" },
+      "expected": "SYTUI_STALE_GENERATION"
+    },
+    {
+      "id": "package-version-cannot-substitute",
+      "mutation": { "kind": "package-and-spec-revision", "value": "0.1.0/0.2" },
+      "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "required-feature-unavailable",
+      "mutation": {
+        "kind": "required-feature-unavailable",
+        "value": "complete-scene-replacement:0.1"
+      },
+      "expected": "SYTUI_REQUIRED_FEATURE_UNAVAILABLE"
+    },
+    {
+      "id": "optional-feature-degrades",
+      "mutation": { "kind": "optional-feature-unavailable", "value": "accessibility-bridge:0.1" },
+      "expected": "accepted-unavailable-optional"
+    }
+  ]
+}

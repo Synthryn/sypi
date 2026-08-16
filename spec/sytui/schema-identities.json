@@ -1,0 +1,126 @@
+{
+  "artifactRevision": "0.1",
+  "canonicalization": "RFC8785",
+  "records": [
+    {
+      "contractId": "sytui.core",
+      "identityKind": "schema",
+      "revision": "0.1",
+      "identity": {
+        "closure": "closed",
+        "evolution": "new-major-minor-on-identity-change",
+        "integerEncoding": "canonical-decimal-string",
+        "rootRecords": [
+          "scene-snapshot",
+          "contract-manifest",
+          "revision-record",
+          "feature-negotiation",
+          "compatibility-axes"
+        ],
+        "schemaDialect": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "contractId": "events",
+      "identityKind": "schema",
+      "revision": "0.1",
+      "identity": {
+        "closure": "closed",
+        "evolution": "new-major-minor-on-identity-change",
+        "integerEncoding": "canonical-decimal-string",
+        "rootRecords": [
+          "device-event",
+          "command-event",
+          "lifecycle-event",
+          "capability-event",
+          "keyboard-route",
+          "pointer-route",
+          "normalized-command"
+        ],
+        "schemaDialect": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "contractId": "CellFrame",
+      "identityKind": "schema",
+      "revision": "0.1",
+      "identity": {
+        "closure": "closed",
+        "evolution": "new-major-minor-on-identity-change",
+        "integerEncoding": "canonical-decimal-string",
+        "rootRecords": ["cell-frame", "cell", "owner-span", "cursor-intent"],
+        "schemaDialect": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "contractId": "TerminalTransaction",
+      "identityKind": "schema",
+      "revision": "0.1",
+      "identity": {
+        "closure": "closed",
+        "evolution": "new-major-minor-on-identity-change",
+        "integerEncoding": "canonical-decimal-string",
+        "rootRecords": [
+          "terminal-transaction",
+          "terminal-operation",
+          "mode-lease",
+          "accepted-offset",
+          "terminal-outcome"
+        ],
+        "schemaDialect": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "contractId": "accessibility",
+      "identityKind": "schema",
+      "revision": "0.1",
+      "identity": {
+        "closure": "closed",
+        "evolution": "new-major-minor-on-identity-change",
+        "integerEncoding": "canonical-decimal-string",
+        "rootRecords": [
+          "textual-projection",
+          "native-bridge-action",
+          "generation",
+          "revision",
+          "redacted-error"
+        ],
+        "schemaDialect": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "contractId": "scenarios",
+      "identityKind": "schema",
+      "revision": "0.1",
+      "identity": {
+        "closure": "closed",
+        "evolution": "new-major-minor-on-identity-change",
+        "integerEncoding": "canonical-decimal-string",
+        "rootRecords": [
+          "scenario-event",
+          "virtual-time",
+          "seeded-randomness",
+          "viewport",
+          "route-generation",
+          "capability-evidence",
+          "external-result",
+          "fault",
+          "close"
+        ],
+        "schemaDialect": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "contractId": "traces",
+      "identityKind": "schema",
+      "revision": "0.1",
+      "identity": {
+        "closure": "closed",
+        "evolution": "new-major-minor-on-identity-change",
+        "integerEncoding": "canonical-decimal-string",
+        "rootRecords": ["trace-record", "trace-gap", "phase", "result", "redacted-error"],
+        "schemaDialect": "https://json-schema.org/draft/2020-12/schema"
+      }
+    }
+  ]
+}
