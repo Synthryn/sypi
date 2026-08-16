@@ -200,6 +200,24 @@ describe("StarInvite", () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
+  it("honors a live settings gate without reading or writing state while disabled", () => {
+    let enabled = false;
+    const readFile = vi.fn<(path: string) => string>(() => "");
+    const { invite, writeFile } = makeInvite({
+      isEnabled: () => enabled,
+      readFile,
+    });
+
+    expect(invite.value).toBeUndefined();
+    expect(readFile).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+
+    enabled = true;
+    expect(invite.value).toEqual(NOTICE);
+    enabled = false;
+    expect(invite.value).toBeUndefined();
+  });
+
   it("persists a dismissal and hides the banner immediately", () => {
     const { invite, writeFile } = makeInvite();
     expect(invite.value).toEqual(NOTICE);

@@ -34,23 +34,23 @@ may override most of them from `<repo>/.sypi/settings.json`. See
 
 ## Appearance
 
-| Key                             | Type                    | Default                                          | Changes                                                         |
-| ------------------------------- | ----------------------- | ------------------------------------------------ | --------------------------------------------------------------- |
-| `theme`                         | string                  | unset                                            | the theme applied at session start                              |
-| `ui.motion`                     | `full` `reduced` `none` | resolved from the environment                    | how much animation the interface uses                           |
-| `ui.appearance`                 | `system` `dark` `light` | `system`                                         | whether the interface follows the system, or pins dark or light |
-| `terminal.showImages`           | boolean                 | `true`                                           | render images inline, if the terminal supports them             |
-| `terminal.imageWidthCells`      | number                  | `60`                                             | preferred inline image width in terminal cells                  |
-| `terminal.clearOnShrink`        | boolean                 | `false`, or `true` when `SYPI_CLEAR_ON_SHRINK=1` | clear empty rows when content shrinks                           |
-| `terminal.showTerminalProgress` | boolean                 | `false`                                          | emit terminal progress indicators                               |
-| `images.autoResize`             | boolean                 | `true`                                           | resize an image to 2000×2000 before sending it                  |
-| `images.blockImages`            | boolean                 | `false`                                          | stop every image from reaching a provider                       |
-| `editorPaddingX`                | number                  | `0`                                              | horizontal padding of the input editor; clamped to 0–3          |
-| `outputPad`                     | `0` or `1`              | `1`                                              | horizontal padding of message output                            |
-| `autocompleteMaxVisible`        | number                  | `5`                                              | rows in the autocomplete list; clamped to 3–20                  |
-| `showHardwareCursor`            | boolean                 | `false`, or `true` when `SYPI_HARDWARE_CURSOR=1` | show the terminal cursor as well as positioning it              |
-| `markdown.codeBlockIndent`      | string                  | two spaces                                       | the indent in front of a rendered code block                    |
-| `hideThinkingBlock`             | boolean                 | `false`                                          | hide thinking blocks in agent replies                           |
+| Key                             | Type                    | Default                                          | Changes                                                |
+| ------------------------------- | ----------------------- | ------------------------------------------------ | ------------------------------------------------------ |
+| `theme`                         | string                  | unset                                            | the theme applied at session start                     |
+| `ui.motion`                     | `full` `reduced` `none` | resolved from the environment                    | how much animation the interface uses                  |
+| `ui.appearance`                 | `dark`                  | `dark`                                           | keep every interface surface on SyPi's dark canvas     |
+| `terminal.showImages`           | boolean                 | `true`                                           | render images inline, if the terminal supports them    |
+| `terminal.imageWidthCells`      | number                  | `60`                                             | preferred inline image width in terminal cells         |
+| `terminal.clearOnShrink`        | boolean                 | `false`, or `true` when `SYPI_CLEAR_ON_SHRINK=1` | clear empty rows when content shrinks                  |
+| `terminal.showTerminalProgress` | boolean                 | `false`                                          | emit terminal progress indicators                      |
+| `images.autoResize`             | boolean                 | `true`                                           | resize an image to 2000×2000 before sending it         |
+| `images.blockImages`            | boolean                 | `false`                                          | stop every image from reaching a provider              |
+| `editorPaddingX`                | number                  | `0`                                              | horizontal padding of the input editor; clamped to 0–3 |
+| `outputPad`                     | `0` or `1`              | `1`                                              | horizontal padding of message output                   |
+| `autocompleteMaxVisible`        | number                  | `5`                                              | rows in the autocomplete list; clamped to 3–20         |
+| `showHardwareCursor`            | boolean                 | `false`, or `true` when `SYPI_HARDWARE_CURSOR=1` | show the terminal cursor as well as positioning it     |
+| `markdown.codeBlockIndent`      | string                  | two spaces                                       | the indent in front of a rendered code block           |
+| `hideThinkingBlock`             | boolean                 | `false`                                          | hide thinking blocks in agent replies                  |
 
 ## Extensions, skills, and resources
 
@@ -73,17 +73,17 @@ may override most of them from `<repo>/.sypi/settings.json`. See
 
 ## Trust, privacy, and notices
 
-| Key                            | Type                   | Default  | Changes                                                                                                                                                              |
-| ------------------------------ | ---------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defaultProjectTrust`          | `ask` `always` `never` | `always` | what decides project trust when no saved decision has. **Global only.** SyPi reads any value other than `never` as `always`, so `ask` currently behaves as `always`. |
-| `enableAnalytics`              | boolean                | `false`  | opt in to sharing analytics                                                                                                                                          |
-| `enableInstallTelemetry`       | boolean                | `false`  | send attribution headers to OpenRouter, Cloudflare, and NVIDIA NIM                                                                                                   |
-| `warnings.anthropicExtraUsage` | boolean                | `true`   | show the startup warning `anthropic extra usage is active`                                                                                                           |
-| `showCacheMissNotices`         | boolean                | `false`  | show a transcript notice for a large prompt-cache miss                                                                                                               |
-| `quietStartup`                 | boolean                | `false`  | drop the verbose startup print                                                                                                                                       |
-| `collapseChangelog`            | boolean                | `false`  | show the condensed changelog after an update                                                                                                                         |
-| `lastChangelogVersion`         | string                 | unset    | the version whose changelog you last saw                                                                                                                             |
-| `firstRun`                     | object                 | unset    | the receipt first-run setup writes when it finishes                                                                                                                  |
+| Key                            | Type                   | Default | Changes                                                                                                   |
+| ------------------------------ | ---------------------- | ------- | --------------------------------------------------------------------------------------------------------- |
+| `defaultProjectTrust`          | `ask` `always` `never` | `ask`   | what decides project trust when no saved decision exists. **Global only.**                                |
+| `enableAnalytics`              | boolean                | `false` | opt in to sharing analytics                                                                               |
+| `enableInstallTelemetry`       | boolean                | `false` | send optional attribution headers to Cloudflare and NVIDIA NIM; OpenRouter app attribution is always sent |
+| `warnings.anthropicExtraUsage` | boolean                | `true`  | show the startup warning `anthropic extra usage is active`                                                |
+| `showCacheMissNotices`         | boolean                | `false` | show a transcript notice for a large prompt-cache miss                                                    |
+| `quietStartup`                 | boolean                | `false` | drop the verbose startup print                                                                            |
+| `collapseChangelog`            | boolean                | `false` | show the condensed changelog after an update                                                              |
+| `lastChangelogVersion`         | string                 | unset   | the version whose changelog you last saw                                                                  |
+| `firstRun`                     | object                 | unset   | the receipt first-run setup writes when it finishes                                                       |
 
 ## Nested objects
 
@@ -104,18 +104,21 @@ may override most of them from `<repo>/.sypi/settings.json`. See
 
 ### `retry`
 
-| Key                        | Default | Changes                                                      |
-| -------------------------- | ------- | ------------------------------------------------------------ |
-| `enabled`                  | `true`  | retry a failed provider call at all                          |
-| `maxRetries`               | `3`     | how many times SyPi retries                                  |
-| `baseDelayMs`              | `2000`  | the first backoff, doubling each attempt                     |
-| `provider.timeoutMs`       | unset   | the provider client's own request timeout                    |
-| `provider.maxRetries`      | unset   | the provider client's own retry count                        |
-| `provider.maxRetryDelayMs` | `60000` | the longest server-requested delay SyPi waits before failing |
+| Key                        | Default | Changes                                                            |
+| -------------------------- | ------- | ------------------------------------------------------------------ |
+| `enabled`                  | `true`  | retry a failed provider call at all                                |
+| `maxRetries`               | `3`     | how many times SyPi retries                                        |
+| `baseDelayMs`              | `2000`  | the first backoff, doubling each attempt                           |
+| `failoverModels`           | `[]`    | ordered exact `provider/model` references; empty disables failover |
+| `provider.timeoutMs`       | unset   | the provider client's own request timeout                          |
+| `provider.maxRetries`      | unset   | the provider client's own retry count                              |
+| `provider.maxRetryDelayMs` | `60000` | the longest server-requested delay SyPi waits before failing       |
 
 ## Global-only settings
 
 `defaultProjectTrust` and `httpProxy` are read from the global file even when a project sets them.
+
+Failover is off unless `failoverModels` contains exact, user-supplied `provider/model` references, and it is also disabled when `enabled` is `false`. SyPi tries those entries in order after the normal retry budget is exhausted and never derives a fallback from the available model catalog.
 A checked-out repository must not be able to grant itself trust, and the proxy is applied before
 any project file is read.
 
@@ -135,6 +138,6 @@ install the extension package and use the profile gate instead.
 
 ## Next
 
-- [Change a setting](../configure/change-a-setting.md) — the Settings screen and the two files
-- [Profile fields](profile-fields.md) — the per-profile configuration file
-- [Where SyPi keeps your files](../configure/where-sypi-keeps-your-files.md) — every path SyPi reads or writes
+- [Change a setting](../configure/change-a-setting.md): the Settings screen and the two files
+- [Profile fields](profile-fields.md): the per-profile configuration file
+- [Where SyPi keeps your files](../configure/where-sypi-keeps-your-files.md): every path SyPi reads or writes

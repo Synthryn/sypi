@@ -57,7 +57,7 @@ describe("extension factory cache", () => {
     mkdirSync(agentDir, { recursive: true });
     writeFileSync(
       join(root, "package.json"),
-      JSON.stringify({ sypi: { extensionApi: ">=0.3 <0.4", extensions: ["**/*.ts"] } }),
+      JSON.stringify({ sypi: { extensionApi: ">=0.4 <0.5", extensions: ["**/*.ts"] } }),
     );
     roots.push(root);
     return { root, cwd, agentDir };

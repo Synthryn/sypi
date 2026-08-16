@@ -2,7 +2,7 @@ import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Type, type Static } from "typebox";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
 import type { AuthorizeProjectWriteOptions } from "../project-write-authority.ts";
-import { bindTheme, card, span, tuiComponent } from "../tui/index.ts";
+import { tuiComponent } from "../tui/index.ts";
 import {
   applyPatchTransaction,
   type PatchModel,
@@ -312,21 +312,11 @@ function textResult(result: {
     .join("\n");
 }
 
-function patchCard(
-  title: string,
-  status: string,
+function patchBody(
   body: readonly string[],
   theme: Parameters<NonNullable<ToolDefinition["renderCall"]>>[1],
 ) {
-  const boundTheme = bindTheme(theme);
-  return tuiComponent({
-    render: card({
-      title: span("toolTitle", boundTheme.bold(title)),
-      status: span("muted", status),
-      body,
-      theme: boundTheme,
-    }),
-  });
+  return tuiComponent({ render: () => body.map((line) => theme.fg("toolOutput", line)) });
 }
 
 export function createApplyPatchToolDefinition(
@@ -375,15 +365,16 @@ export function createApplyPatchToolDefinition(
     },
     renderCall(args, theme) {
       const target = patchTarget(args);
-      return patchCard("apply patch", "pending", [target === "" ? "patch" : target], theme);
+      return patchBody([target === "" ? "awaiting patch" : `target ${target}`], theme);
     },
-    renderResult(result, _options, theme, context) {
+    renderResult(result, renderOptions, theme, context) {
       const details = result.details;
-      const body =
+      const lines =
         details !== undefined && "changes" in details
           ? details.changes.map((change) => `${change.op} ${change.path}`)
           : [textResult(result) || (context.isError ? "apply patch failed" : "applied")];
-      return patchCard("apply patch", context.isError ? "error" : "done", body, theme);
+      const body = renderOptions.expanded ? lines : lines.slice(0, 1);
+      return patchBody(body, theme);
     },
   };
 }

@@ -1,6 +1,7 @@
 # Install SyPi
 
-Build SyPi from a source checkout and start it. There is no published release, so a source checkout is the only install path that works today.
+SyPi publishes tagged releases with five platform binaries, npm packages, and a Homebrew formula in
+this repository. A release binary, Homebrew, or a source checkout can provide the installation.
 
 ```bash
 git clone https://github.com/Synthryn/sypi.git
@@ -45,7 +46,9 @@ Start a session from the checkout:
 npm start
 ```
 
-`npm start` runs `npm run build:packages`, then launches `packages/coding-agent/dist/cli.js`. The core extensions are compiled into the product, so nothing else needs installing.
+`npm start` runs `npm run build:packages`, then launches
+`packages/coding-agent/dist/cli.js`. The core extensions are compiled into the
+product. No additional extension install is required.
 
 Pass arguments to SyPi after `--`:
 
@@ -80,7 +83,7 @@ npm start -- --help
 ```
 
 ```
-sypi - AI coding assistant with read, bash, edit, write tools
+sypi - AI coding agent with read, bash, edit, write tools
 
 Usage:
   sypi [options] [@files...] [messages...]
@@ -107,36 +110,41 @@ A clean first start seeds four profiles and records which one is active:
 
 ```
 ~/.sypi/
-~/.sypi/credentials.sqlite
-~/.sypi/profiles/economy.json
-~/.sypi/profiles/frontier.json
-~/.sypi/profiles/personal.json
-~/.sypi/profiles/work.json
+~/.sypi/profiles/cautious.json
+~/.sypi/profiles/focused.json
+~/.sypi/profiles/locked.json
+~/.sypi/profiles/trusted.json
 ~/.sypi/state.json
 ```
 
-Completing setup adds `~/.sypi/settings.json`. Later work adds directories as it needs them, including `permissions/`, `sessions/`, `checkpoints/`, `subagents/`, `ext/`, and `scratch/`.
+Completing setup adds `~/.sypi/settings.json`. Later work adds profile-owned
+directories as it needs them, including `profiles/<name>/permissions/`,
+`profiles/<name>/sessions/`, and the active profile's `auth.json` and
+`models.json` when you connect a provider.
 
-Nothing is written into your repository. SyPi reads a repository's own `.sypi/` directory only when you create one and trust the project.
+Nothing is written into the repository. SyPi reads a repository's own `.sypi/`
+directory only when it exists and the project is trusted.
 
-## Why there is no npm, Homebrew, or installer path
+## Install a release
 
-The repository carries `install.sh`, `install.ps1`, a Homebrew formula renderer, and an npm publish job. All four need a published release, and no release is published.
+The release pipeline ships the npm packages (`@synthryn/sypi-coding-agent` and its siblings), the
+binaries the installers fetch, and the Homebrew formula. Nightly builds from `dev` already publish
+tagged prerelease binaries and npm prereleases; the first stable release cuts the same artifacts
+without the prerelease marker.
 
-Run the shell installer from the checkout today and it stops before it writes anything:
+Run the shell installer:
 
 ```bash
-sh ./install.sh
+curl -fsSL https://synthryn.com/sypi/install | sh
 ```
 
-```
-curl: (56) The requested URL returned error: 404
-install: no published release was found - set SYPI_VERSION to install a specific tag
-```
+It fetches the latest release binary for the platform, verifies it, and writes
+one file. `SYPI_VERSION` installs one specific tag instead of the newest. This
+is the installation path for a nightly beta. Until the first stable release
+exists, a plain install has nothing stable to fetch. Set `SYPI_VERSION` to a
+nightly tag, or install from a checkout.
 
-The npm packages are named `@synthryn/sypi-coding-agent` and its siblings. The publish job is opt-in on the release workflow and has not run.
-
-### What the release installers do, once a release exists
+### What the release installers do
 
 `install.sh` and `install.ps1` write exactly one file and touch nothing else. They edit no shell profile and ask for no privilege.
 
@@ -150,7 +158,16 @@ The npm packages are named `@synthryn/sypi-coding-agent` and its siblings. The p
 
 Both download `checksums.txt` with the binary, refuse to install bytes whose SHA-256 digest does not match, run the staged binary, and compare its reported version against the release tag. Only after all four checks pass do they replace the previous install. A failure at any step leaves the previous install exactly as it was.
 
-The Homebrew path is a tap repository named `homebrew-sypi` under the same owner. The release workflow renders `Formula/sypi.rb` from the release checksums and pushes it only when the owner enables that step. The tap is not published.
+To install the stable release with Homebrew, tap this repository with its explicit Git URL, then install
+the fully qualified formula:
+
+```bash
+brew tap Synthryn/sypi https://github.com/Synthryn/sypi.git
+brew install Synthryn/sypi/sypi
+```
+
+The formula lives at `Formula/sypi.rb` in this repository. The release workflow renders it from the
+release checksums and commits it after the matching GitHub Release assets are published.
 
 ## If `npm ci` fails
 
@@ -174,6 +191,6 @@ Add that directory to your shell profile, then open a new shell.
 
 ## Next
 
-- [Run your first session](first-session.md) — what setup asks, what to type first, and how to stop a turn
-- [Connect a model provider](connect-a-model.md) — sign in so the agent can answer
-- [Update or remove SyPi](update-and-remove.md) — pull a newer checkout without losing your profiles
+- [Run your first session](first-session.md): what setup asks, what to type first, and how to stop a turn
+- [Connect a model provider](connect-a-model.md): sign in so the agent can answer
+- [Update or remove SyPi](update-and-remove.md): pull a newer checkout without losing profiles

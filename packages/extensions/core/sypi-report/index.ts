@@ -15,24 +15,23 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import { truncateToWidth } from "@synthryn/sypi-tui";
+import type { RenderContext, TuiInputLayer } from "@synthryn/sypi-tui";
 import {
-  ARCHIVED_REPORTS_HINT,
   buildReportBoardRows,
   buildReportMarkdown,
-  createReportBoard,
-  getSelectListTheme,
+  ConfirmDialog,
+  Form,
+  createFormTheme,
   isStructuredReportRecord,
+  legend,
   mountBoard,
-  OPEN_REPORTS_HINT,
-  ReportWorkspaceComponent,
+  resolveModalGeometry,
   screenTextSecrets,
+  ScrollFrame,
   VERSION,
   type ExtensionAPI,
   type ExtensionContext,
-  type ReportBoard,
   type ReportBoardAction,
-  type ReportWorkspaceTheme,
   type SafeContextKey,
   type SafeContextSource,
 } from "@synthryn/sypi-coding-agent/extension-api";
@@ -40,12 +39,14 @@ import {
   appendReport,
   archivedReports,
   openReports,
-  readReports,
   readStoredReports,
   type ReportRecord,
   type StoredReportRecord,
   writeReports,
 } from "@synthryn/sypi-coding-agent/extension-report";
+import { createReportPicker } from "./report-picker.ts";
+
+export { createReportPicker } from "./report-picker.ts";
 
 export interface GitInfo {
   repo?: string;
@@ -152,37 +153,152 @@ function safeContextSource(ctx: ExtensionContext, git: GitInfo): SafeContextSour
   return source;
 }
 
-function workspaceTheme(
-  fg: (role: "accent" | "muted" | "warning", text: string) => string,
-): ReportWorkspaceTheme {
-  return {
-    accent: (text) => fg("accent", text),
-    muted: (text) => fg("muted", text),
-    selected: (text) => fg("accent", text),
-    warning: (text) => fg("warning", text),
-  };
+const EMPTY_MODAL_LEGEND = (): string[] => [""];
+const REPORT_FORM_FIELDS = [
+  {
+    kind: "text",
+    key: "details",
+    label: "report / what happened",
+    initialValue: "",
+    placeholder: "describe what happened",
+    validate: (value: string): string | undefined => {
+      if (value.trim() === "") return "write what happened";
+      return screenTextSecrets(value) === undefined ? undefined : "remove likely credential";
+    },
+  },
+] as const;
+
+const MOVE_BINDING = {
+  kind: "move",
+  capability: "cursor",
+  keys: [
+    ["\x1b[A", -1],
+    ["\x1b[B", 1],
+  ],
+  keyHint: "↑↓",
+  pointers: ["wheel", "hover"],
+  pointerHint: "wheel",
+  action: "move",
+} as const;
+const VIEW_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["\r", 0]],
+  keyHint: "enter",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "open",
+} as const;
+const COPY_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [
+    ["y", 0],
+    ["c", 0],
+  ],
+  keyHint: "y/c",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "copy + archive",
+} as const;
+const NEW_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["n", 0]],
+  keyHint: "n",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "new",
+} as const;
+const DELETE_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["d", 0]],
+  keyHint: "d",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "delete",
+} as const;
+const ARCHIVED_VIEW_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["a", 0]],
+  keyHint: "a",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "archived",
+} as const;
+const OPEN_VIEW_BINDING = {
+  ...ARCHIVED_VIEW_BINDING,
+  action: "open",
+} as const;
+const DISMISS_BINDING = {
+  kind: "cancel",
+  capability: "dismiss",
+  keys: [
+    ["q", 0],
+    ["\x1b", 0],
+  ],
+  keyHint: "q/esc",
+  pointers: ["outside"],
+  pointerHint: "click outside",
+  action: "close",
+} as const;
+const OPEN_REPORT_BINDINGS = [
+  MOVE_BINDING,
+  VIEW_BINDING,
+  COPY_BINDING,
+  NEW_BINDING,
+  DELETE_BINDING,
+  ARCHIVED_VIEW_BINDING,
+  DISMISS_BINDING,
+] as const satisfies Parameters<typeof legend>[0]["bindings"];
+const ARCHIVED_REPORT_BINDINGS = [
+  MOVE_BINDING,
+  VIEW_BINDING,
+  DELETE_BINDING,
+  OPEN_VIEW_BINDING,
+  DISMISS_BINDING,
+] as const satisfies Parameters<typeof legend>[0]["bindings"];
+
+function reportLegend(archivedView: boolean): ReturnType<typeof legend> {
+  return legend({ bindings: archivedView ? ARCHIVED_REPORT_BINDINGS : OPEN_REPORT_BINDINGS });
+}
+
+function attachedLine(source: SafeContextSource): string {
+  const values = [source.app, source.platform, source.model, source.repository, source.diagnostic];
+  const attached = values.filter((value): value is string => value !== undefined);
+  return `attached: ${attached.length === 0 ? "none" : attached.join(" · ")}`;
 }
 
 async function captureText(ctx: ExtensionContext, deps: ReportDeps): Promise<void> {
   const git = await deps.git(ctx.cwd);
   const source = safeContextSource(ctx, git);
-  // Centered + cancelValue so the host routes this through its framed modal
-  // lifecycle (and the centered card when it has no runBoard), never inline.
   const text = await mountBoard<string | undefined>(
     ctx,
-    (done, host) =>
-      new ReportWorkspaceComponent({
-        context: source,
-        theme: workspaceTheme(host.fg),
-        onDone: done,
-      }),
+    (done, host) => {
+      const fields = [
+        {
+          ...REPORT_FORM_FIELDS[0],
+          description: `${attachedLine(source)} · nothing else leaves this machine — no code, files, prompts, or credentials`,
+        },
+      ] as const;
+      return new Form({
+        fields,
+        theme: createFormTheme(host),
+        requestRender: host.requestRender,
+        onSubmit: ({ details }): void => done(details),
+        onCancel: (): void => done(undefined),
+      });
+    },
     {
       height: "centered",
       title: "new report",
-      // Only esc closes this modal; the workspace's own handleInput has no
-      // "q" binding, so the legend names only the keys it binds.
-      legend: () => ["enter submit · esc close"],
+      legend: EMPTY_MODAL_LEGEND,
       cancelValue: () => undefined,
+      dialog: (): Promise<string | undefined> =>
+        ctx.ui.input("new report", "describe what happened"),
+      headless: (): undefined => undefined,
     },
   );
   if (text === undefined) return;
@@ -191,8 +307,12 @@ async function captureText(ctx: ExtensionContext, deps: ReportDeps): Promise<voi
     return;
   }
   await appendLegacy(ctx, git, text);
-  ctx.ui.notify(`report filed (${openReports(readReports()).length} open)`, "info");
+  ctx.ui.notify(`report filed (${openReports(readLegacyReports(ctx)).length} open)`, "info");
 }
+
+const VIEW_REPORT_LEGEND = legend({
+  bindings: [MOVE_BINDING, DISMISS_BINDING],
+});
 
 /** Read-only report viewer; closes back to the reports board (never the chat). */
 async function viewReport(ctx: ExtensionContext, text: string): Promise<void> {
@@ -201,28 +321,79 @@ async function viewReport(ctx: ExtensionContext, text: string): Promise<void> {
     return;
   }
   await ctx.ui.runBoard({
-    factory: (_tui, _theme, _keybindings, done) => ({
-      render: (width: number): string[] => {
-        const contentWidth = Math.max(1, Math.floor(width) - 4);
-        return text
-          .split("\n")
-          .slice(0, 200)
-          .map((line) => (line.length === 0 ? "" : truncateToWidth(line, contentWidth, "")));
-      },
-      invalidate: (): void => {},
-      handleInput: (data: string): void => {
-        if (data === "\u001b" || data === "\r" || data === "\n" || data === "q") done(undefined);
-      },
-    }),
+    factory: (_tui, _theme, _keybindings, done) => {
+      const scroll = new ScrollFrame({
+        lines: text.split("\n").slice(0, 200),
+        columns: 1,
+        rows: 1,
+        id: "report-viewer",
+        overflowHint: ({ canScrollUp, canScrollDown }): string => {
+          if (canScrollUp && canScrollDown) return "more above and below";
+          if (canScrollUp) return "more above";
+          return canScrollDown ? "more below" : "";
+        },
+      });
+      const handleInput = (data: string): void => {
+        if (data === "\u001b" || data === "\r" || data === "\n" || data === "q") {
+          done(undefined);
+          return;
+        }
+        scroll.handleInput(data);
+      };
+      const inputLayer: TuiInputLayer = {
+        pointerPolicy: "click-only",
+        directPointer: true,
+        handleInput: (event): void => {
+          if (event.type === "key") handleInput(event.data);
+          else scroll.inputLayer.handleInput(event);
+        },
+      };
+      return {
+        inputLayer,
+        get pointerPolicy() {
+          return scroll.pointerPolicy;
+        },
+        render: (width: number, context?: RenderContext): string[] => scroll.render(width, context),
+        renderViewport: (width: number, rows: number, context?: RenderContext): string[] =>
+          scroll.renderViewport(width, rows, context),
+        invalidate: (): void => scroll.invalidate(),
+        dispose: (): void => scroll.dispose(),
+        handleInput,
+      };
+    },
     frame: {
       title: "report",
       size: "large",
-      legend: () => ["q/esc close"],
+      legend: VIEW_REPORT_LEGEND,
       cancelValue: () => undefined,
     },
     dialog: async (): Promise<undefined> => undefined,
     headless: (): undefined => undefined,
   });
+}
+
+async function confirmReportDelete(ctx: ExtensionContext, label: string): Promise<boolean> {
+  return ctx.ui.custom<boolean>(
+    (_tui, theme, _keybindings, done) =>
+      new ConfirmDialog({
+        title: "delete report",
+        message: `delete "${label}"?`,
+        severity: "destructive",
+        theme,
+        confirmLabel: "delete",
+        cancelLabel: "keep",
+        confirmValue: true,
+        onResult: (result): void => done(result.action === "confirm"),
+      }),
+    {
+      overlay: true,
+      overlayOptions: (): ReturnType<typeof resolveModalGeometry> =>
+        resolveModalGeometry("medium", {
+          columns: process.stdout.columns,
+          rows: process.stdout.rows,
+        }),
+    },
+  );
 }
 
 /** Auto-context legacy report; never carries prompts, files, or credentials. */
@@ -241,11 +412,23 @@ async function appendLegacy(ctx: ExtensionContext, git: GitInfo, text: string): 
   appendReport(record);
 }
 
+function readStoredReportsForCommand(ctx: ExtensionContext): StoredReportRecord[] {
+  return readStoredReports((diagnostic) => {
+    ctx.ui.notify(`report: malformed line ${diagnostic.line} — ${diagnostic.reason}`, "warning");
+  });
+}
+
+function readLegacyReports(ctx: ExtensionContext): ReportRecord[] {
+  return readStoredReportsForCommand(ctx).filter(
+    (record): record is ReportRecord => !isStructuredReportRecord(record),
+  );
+}
+
 export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
   async function capture(text: string, ctx: ExtensionContext): Promise<void> {
     const git = await deps.git(ctx.cwd);
     await appendLegacy(ctx, git, text);
-    const count = openReports(readReports()).length;
+    const count = openReports(readLegacyReports(ctx)).length;
     ctx.ui.notify(`report filed (${count} open)`, "info");
   }
 
@@ -258,7 +441,7 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
         return;
       }
       if (ctx.mode !== "tui" || !ctx.hasUI) {
-        const rows = openReports(readReports()).toSorted(byNewest);
+        const rows = openReports(readLegacyReports(ctx)).toSorted(byNewest);
         ctx.ui.notify(
           rows.length === 0 ? "no open reports" : rows.map(formatReportLine).join("\n"),
           "info",
@@ -267,7 +450,7 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
       }
       let archivedView = false;
       for (;;) {
-        const all = readStoredReports();
+        const all = readStoredReportsForCommand(ctx);
         const rows = (archivedView ? archivedReports(all) : openReports(all)).toSorted(byNewest);
         if (rows.length === 0 && !archivedView) {
           await captureText(ctx, deps);
@@ -280,27 +463,13 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
           );
           return;
         }
-        let board: ReportBoard | undefined;
         const action = await mountBoard<ReportBoardAction | undefined>(
           ctx,
-          (done) => {
-            board = createReportBoard(
-              buildReportBoardRows(rows, Date.now()),
-              getSelectListTheme(),
-              archivedView,
-              done,
-              true,
-            );
-            return board;
-          },
+          (done) => createReportPicker(rows, archivedView, done),
           {
             height: "centered",
             title: archivedView ? "reports (archived)" : "reports",
-            // The board owns its legend because the delete step replaces the
-            // list keys while it is armed.
-            legend: () => [
-              board?.legend() ?? (archivedView ? ARCHIVED_REPORTS_HINT : OPEN_REPORTS_HINT),
-            ],
+            legend: reportLegend(archivedView),
           },
         );
         if (action === undefined) return;
@@ -319,7 +488,12 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
           continue;
         }
         if (action.kind === "delete") {
-          writeReports(readStoredReports().filter((record) => record.id !== action.id));
+          const row = rows.find((record) => record.id === action.id);
+          if (row === undefined) continue;
+          const label = buildReportBoardRows([row], Date.now())[0]?.label ?? "report";
+          if (await confirmReportDelete(ctx, label)) {
+            writeReports((records) => records.filter((record) => record.id !== action.id));
+          }
           continue;
         }
         if (action.kind === "new") {
@@ -332,16 +506,21 @@ export function registerReport(api: ExtensionAPI, deps: ReportDeps): void {
         }
         // copy: flush every open report, oldest first, then archive the batch —
         // but only after the clipboard actually took it.
-        const open = openReports(readStoredReports()).toSorted((a, b) => a.createdAt - b.createdAt);
+        const open = openReports(readStoredReportsForCommand(ctx)).toSorted(
+          (a, b) => a.createdAt - b.createdAt,
+        );
         const ok = await deps.copy(formatStoredReports(open));
         if (!ok) {
           ctx.ui.notify("clipboard copy failed — reports kept open", "error");
           continue;
         }
         const stamp = Date.now();
-        writeReports(
-          readStoredReports().map((record) =>
-            record.archivedAt === undefined ? { ...record, archivedAt: stamp } : record,
+        const copiedIds = new Set(open.map((record) => record.id));
+        writeReports((records) =>
+          records.map((record) =>
+            record.archivedAt === undefined && copiedIds.has(record.id)
+              ? { ...record, archivedAt: stamp }
+              : record,
           ),
         );
         ctx.ui.notify(

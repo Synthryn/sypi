@@ -11,7 +11,7 @@ function segmentsMatch(pathSegment: string, globSegment: string): boolean {
 
 /**
  * UPSTREAM.md forbids ignoring a package root: a blanket `packages`, a
- * `packages/<name>` subtree, or anything the workspace globs derive — a
+ * `packages/<name>` subtree, or anything the workspace globs derive. This includes a
  * workspace package root (`packages/storage/sqlite-node`,
  * `packages/extensions/<tier>/<name>`) and every intermediate directory
  * above one (an extensions tier, the examples tree), whose ignore would

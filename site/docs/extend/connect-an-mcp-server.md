@@ -38,7 +38,7 @@ SyPi splits the command line on whitespace. The first word becomes `command` and
 With no servers configured, `/mcp` skips the board and goes straight to the add form:
 
 ```
-mcp: no servers in profile "personal" — adding one
+mcp: no servers in profile "trusted" — adding one
 ```
 
 ## Where servers are declared
@@ -180,7 +180,7 @@ server, SyPi builds the title ``Allow `mcp call github/create_issue`?``. The cho
 `allow once`, `deny once`, `always allow`, and `always deny`.
 
 `always allow` writes one rule into your active permission ruleset at
-`~/.sypi/permissions/<ruleset>.jsonl`:
+`~/.sypi/profiles/<profile>/permissions/<ruleset>.jsonl`:
 
 ```json
 { "action": "allow", "tool": "mcp" }
@@ -234,18 +234,18 @@ The extension still loads and `/mcp` still works, but the agent gets no `mcp` to
 
 Open the `/mcp` board. An active server reads `stdio · active · 12 tool(s)`, a failed one
 `stdio · failed · spawn nope ENOENT`, and an inactive one
-`inactive · gated — active profile "personal" not in [work]`.
+`inactive · gated — active profile "trusted" not in [work]`.
 
 Outside the full-screen terminal interface, `/mcp` prints the same picture as text:
 
 ```
-mcp — profile "personal":
+mcp — profile "trusted":
 
 active (1):
   github: 12 tool(s)
 
 inactive (2):
-  jira: gated — active profile "personal" not in [work]
+  jira: gated — active profile "trusted" not in [work]
   oops: ignored — missing "command" or "url"
 
 failed to start (1):
@@ -274,7 +274,7 @@ re-reads the profile, and spawns the server again.
 Read the reason on the row.
 
 - `disabled ("enabled": false)` — the entry sets `enabled` to `false`.
-- `gated — active profile "personal" not in [work]` — the entry's `profiles` list does not include
+- `gated — active profile "trusted" not in [work]` — the entry's `profiles` list does not include
   your active profile. Switch profiles, or widen the list.
 - `ignored — missing "command" or "url"` — the entry has neither key with a non-empty string value.
 - `ignored — "env" must map variable names to strings` — a value under `env` is not a string.

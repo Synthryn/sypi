@@ -23,6 +23,8 @@ const FULL_BAR = { b1: true, b2: true, b3: true, b4: true };
 describe("command map", () => {
   it.each([
     ["config", "settings"],
+    ["export", "session"],
+    ["import", "session"],
     ["quit", "exit"],
     ["presentation", "settings"],
     ["profile", "settings"],
@@ -46,9 +48,10 @@ describe("command map", () => {
     });
   });
 
-  it("declares /quit as a plain alias of /exit", () => {
+  it("declares /quit alongside the compact /q alias of /exit", () => {
     const exit = COMMAND_MANIFEST.find((command) => command.slash?.name === "exit");
-    expect(exit?.slash).toMatchObject({ aliases: ["quit"] });
+    expect(exit?.slash?.aliases).toContain("quit");
+    expect(exit?.slash?.aliases).toContainEqual({ name: "q", bare: true });
   });
 
   it("does not mistake the settings route for a second slash alias", () => {
@@ -61,17 +64,17 @@ describe("command map", () => {
     expect(row("debug")).toMatchObject({ kind: "command", surface: "builtin", bar: FULL_BAR });
   });
 
-  it("does not retain the retired usage command", () => {
-    expect(COMMAND_MANIFEST.some((command) => command.slash?.name === "usage")).toBe(false);
-    expect(registry.commands.some((command) => command.name === "usage")).toBe(false);
+  it("keeps the hidden usage command and its cost alias in the registry", () => {
+    expect(COMMAND_MANIFEST.some((command) => command.slash?.name === "usage")).toBe(true);
+    expect(registry.commands).toContainEqual(
+      expect.objectContaining({ name: "usage", kind: "command", surface: "builtin" }),
+    );
+    expect(row("cost")).toMatchObject({ kind: "alias", aliasOf: "usage" });
   });
 
-  it.each([
-    ["minimax", "packages/extensions/optional/sypi-minimax-provider"],
-    ["ast-edit", "packages/extensions/optional/sypi-ast-edit"],
-  ])("records optional command /%s under its package surface", (name, surface) => {
-    expect(discovered.commands.get(name)).toBe(surface);
-    expect(row(name)).toMatchObject({ kind: "command", optional: true, surface, bar: FULL_BAR });
+  it("keeps ast-edit tool-only", () => {
+    expect(discovered.commands.has("ast-edit")).toBe(false);
+    expect(row("ast-edit")).toBeUndefined();
   });
 });
 

@@ -1,0 +1,36 @@
+.terminal-state[data-state="paused"] {
+  color: var(--sypi-coral-dark);
+}
+
+.terminal-capability-note {
+  margin: 0;
+  color: var(--sypi-muted);
+  font-size: 0.7rem;
+  line-height: 1.45;
+}
+
+.terminal-output:focus-visible {
+  outline: 2px solid var(--sypi-coral);
+  outline-offset: -3px;
+}
+
+@media (max-width: 760px) {
+  .module-root[data-module="project:terminal"] {
+    padding-bottom: calc(var(--sypi-bottom-nav-height) + env(safe-area-inset-bottom) + 12px);
+  }
+
+  .terminal-surface {
+    grid-template-rows: auto minmax(15rem, 1fr) auto;
+  }
+
+  .terminal-input-dock {
+    position: sticky;
+    z-index: 2;
+    bottom: calc(var(--sypi-bottom-nav-height) + env(safe-area-inset-bottom));
+    box-shadow: 0 -8px 16px rgb(32 29 59 / 8%);
+  }
+
+  .terminal-key-primary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Credential, CredentialInfo, CredentialStore } from "@synthryn/sypi-ai";
 import { getAgentDir } from "../config.ts";
 import { normalizePath } from "../utils/paths.ts";
-import { AuthStorage } from "./auth-storage.ts";
+import { AuthStorage, AuthStorageCorruptionError } from "./auth-storage.ts";
 import { openSqlite, type SqliteDatabase } from "./sqlite.ts";
 
 export const PROTECTED_AUTH_DATABASE = "credentials.sqlite";
@@ -25,15 +25,26 @@ function currentAuthDocument(path: string): Readonly<Record<string, Credential>>
   if (!existsSync(path)) return undefined;
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf-8"));
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new AuthStorageCorruptionError("sypi-auth: auth.json must contain a credential object");
+    }
     const credentials: Record<string, Credential> = {};
     for (const [providerId, value] of Object.entries(parsed)) {
       const credential = credentialFromJson(JSON.stringify(value));
-      if (credential !== undefined) credentials[providerId] = credential;
+      if (credential === undefined) {
+        throw new AuthStorageCorruptionError(
+          `sypi-auth: auth.json credential for ${providerId} is malformed`,
+        );
+      }
+      credentials[providerId] = credential;
     }
     return credentials;
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (error instanceof AuthStorageCorruptionError) throw error;
+    throw new AuthStorageCorruptionError(
+      `sypi-auth: auth.json is unreadable (${error instanceof Error ? error.message : String(error)})`,
+      { cause: error },
+    );
   }
 }
 
@@ -175,13 +186,21 @@ export async function createProtectedAuthStore(authPath?: string): Promise<Crede
   const agentDir = getAgentDir();
   const defaultPath = join(agentDir, "auth.json");
   if (authPath !== undefined && normalizePath(authPath) !== normalizePath(defaultPath)) {
-    return AuthStorage.create(authPath);
+    return AuthStorage.create(authPath, {
+      onCorrupt: (message) => {
+        throw new AuthStorageCorruptionError(`sypi-auth: ${message}`);
+      },
+    });
   }
   try {
     return await ProtectedAuthStore.open(agentDir);
   } catch {
     // A runtime with neither SQLite builtin, or a state root the database
     // cannot be created in, must still be able to hold a login.
-    return AuthStorage.create(defaultPath);
+    return AuthStorage.create(defaultPath, {
+      onCorrupt: (message) => {
+        throw new AuthStorageCorruptionError(`sypi-auth: ${message}`);
+      },
+    });
   }
 }

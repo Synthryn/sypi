@@ -131,7 +131,18 @@ void describe("StdinBuffer", () => {
       // Wait for timeout
       await wait(15);
 
-      assert.deepStrictEqual(emittedSequences, ["\x1b[<35"]);
+      assert.deepStrictEqual(emittedSequences, []);
+    });
+
+    void it("does not leak the tail of a timed-out mouse report into text input", async () => {
+      processInput("\x1b[<35");
+      await wait(15);
+
+      processInput(";20;5m");
+      assert.deepStrictEqual(emittedSequences, []);
+
+      processInput("a");
+      assert.deepStrictEqual(emittedSequences, ["a"]);
     });
   });
 
@@ -218,7 +229,7 @@ void describe("StdinBuffer", () => {
     });
 
     void it("should still emit ESC+ESC as a single sequence when not followed by a new escape", () => {
-      // \x1b\x1b alone (no following CSI) stays as-is — e.g. ctrl+alt+[
+      // \x1b\x1b alone (no following CSI) stays as-is, such as ctrl+alt+[
       processInput("\x1b\x1b");
       assert.deepStrictEqual(emittedSequences, ["\x1b\x1b"]);
     });
@@ -381,7 +392,7 @@ void describe("StdinBuffer", () => {
     void it("should flush incomplete sequences", () => {
       processInput("\x1b[<35");
       const flushed = buffer.flush();
-      assert.deepStrictEqual(flushed, ["\x1b[<35"]);
+      assert.deepStrictEqual(flushed, []);
       assert.strictEqual(buffer.getBuffer(), "");
     });
 
@@ -397,7 +408,7 @@ void describe("StdinBuffer", () => {
       // Wait for timeout to flush
       await wait(15);
 
-      assert.deepStrictEqual(emittedSequences, ["\x1b[<35"]);
+      assert.deepStrictEqual(emittedSequences, []);
     });
   });
 
@@ -452,6 +463,14 @@ void describe("StdinBuffer", () => {
       processInput("world\x1b[201~");
       assert.deepStrictEqual(emittedPaste, ["hello world"]);
       assert.deepStrictEqual(emittedSequences, []);
+    });
+
+    void it("should detect a paste terminator split across chunks", () => {
+      processInput("\x1b[200~hello\x1b[20");
+      processInput("1~after");
+
+      assert.deepStrictEqual(emittedPaste, ["hello"]);
+      assert.deepStrictEqual(emittedSequences, ["a", "f", "t", "e", "r"]);
     });
 
     void it("should handle paste with input before and after", () => {

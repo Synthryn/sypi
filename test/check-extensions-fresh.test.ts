@@ -102,9 +102,11 @@ function buildCount(root: string): number {
 function runChecker(
   root: string,
   env: Record<string, string> = {},
+  write = false,
 ): { status: number; output: string } {
   try {
-    const output = execFileSync(process.execPath, [SCRIPT, join(root, "pkg")], {
+    const args = [SCRIPT, ...(write ? ["--write"] : []), join(root, "pkg")];
+    const output = execFileSync(process.execPath, args, {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -144,6 +146,20 @@ describe("check-extensions-fresh", () => {
     expect(result.status).toBe(1);
     expect(result.output).toContain("stale committed runtime");
     expect(result.output).toContain("index.js");
+  });
+
+  it("accepts changed runtime output in local development mode", () => {
+    const root = fixturePackage("export const answer = 42;\n", "export const answer = 43;\n");
+    const result = runChecker(root, {}, true);
+    expect(result.status).toBe(0);
+    expect(result.output).toContain("updated runtime");
+    expect(result.output).toContain("rebuilt for development");
+    expect(readFileSync(join(root, "pkg", "index.js"), "utf8")).toBe("export const answer = 43;\n");
+
+    const cached = runChecker(root);
+    expect(cached.status).toBe(0);
+    expect(cached.output).toContain("inputs unchanged since the last verified run");
+    expect(buildCount(root)).toBe(1);
   });
 
   it("skips the rebuild locally while inputs are unchanged, but never in CI", () => {

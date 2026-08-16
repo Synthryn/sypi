@@ -288,8 +288,8 @@ async function main(): Promise<void> {
   lines.push(countRow("pi tools block", result.pi.counts.toolsBlock));
   lines.push(countRow("standing rules (5) + model preset", result.decomposition.standingRules));
   lines.push(countRow("guideline rules (2)", result.decomposition.guidelineRules));
-  lines.push(countRow("terse output style block", result.decomposition.terseStyle));
-  lines.push(countRow("minimal solution style block", result.decomposition.minimalStyle));
+  lines.push(countRow("direct output style block", result.decomposition.terseStyle));
+  lines.push(countRow("minimum correct change block", result.decomposition.minimalStyle));
   lines.push(countRow("package policy total", result.decomposition.packagePolicyTotal));
   lines.push(countRow("project context files", result.decomposition.contextFiles));
   lines.push(countRow("skills section", result.decomposition.skills));

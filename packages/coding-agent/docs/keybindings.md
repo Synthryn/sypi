@@ -60,11 +60,12 @@ Modifier combinations: `ctrl+shift+x`, `alt+ctrl+x`, `ctrl+shift+alt+x`, `ctrl+1
 
 ### TUI Kill Ring
 
-| Keybinding id        | Default  | Description                           |
-| -------------------- | -------- | ------------------------------------- |
-| `tui.editor.yank`    | `ctrl+y` | Paste most recently deleted text      |
-| `tui.editor.yankPop` | `alt+y`  | Cycle through deleted text after yank |
-| `tui.editor.undo`    | `ctrl+-` | Undo last edit                        |
+| Keybinding id        | Default        | Description                           |
+| -------------------- | -------------- | ------------------------------------- |
+| `tui.editor.yank`    | `ctrl+y`       | Paste most recently deleted text      |
+| `tui.editor.yankPop` | `alt+y`        | Cycle through deleted text after yank |
+| `tui.editor.undo`    | `ctrl+-`       | Undo last edit                        |
+| `tui.editor.redo`    | `ctrl+shift+z` | Redo last undone edit                 |
 
 ### TUI Clipboard and Selection
 
@@ -88,21 +89,24 @@ Modifier combinations: `ctrl+shift+x`, `alt+ctrl+x`, `ctrl+shift+alt+x`, `ctrl+1
 | `app.suspend`              | `ctrl+z` (none on Windows)    | Suspend to background                                                                                     |
 | `app.editor.external`      | `ctrl+g`                      | Open in external editor (`externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere) |
 | `app.clipboard.pasteImage` | `ctrl+v` (`alt+v` on Windows) | Paste image from clipboard                                                                                |
+| `app.composer.help`        | `?`                           | Open composer help when input is empty                                                                    |
+| `app.composer.controls`    | `=`                           | Open quick controls when input is empty                                                                   |
+| `app.history.search`       | `ctrl+r`                      | Fuzzy-search prompt or shell history                                                                      |
 
 ### Sessions
 
-| Keybinding id                   | Default          | Description                            |
-| ------------------------------- | ---------------- | -------------------------------------- |
-| `app.session.new`               | _(none)_         | Start a new session (`/new`)           |
-| `app.session.tree`              | _(none)_         | Open session tree navigator (`/tree`)  |
-| `app.session.fork`              | _(none)_         | Fork current session (`/fork`)         |
-| `app.session.resume`            | _(none)_         | Open session resume picker (`/resume`) |
-| `app.session.togglePath`        | `ctrl+p`         | Toggle path display                    |
-| `app.session.toggleSort`        | `ctrl+s`         | Toggle sort mode                       |
-| `app.session.toggleNamedFilter` | `ctrl+n`         | Toggle named-only filter               |
-| `app.session.rename`            | `ctrl+r`         | Rename session                         |
-| `app.session.delete`            | `ctrl+d`         | Delete session                         |
-| `app.session.deleteNoninvasive` | `ctrl+backspace` | Delete session when query is empty     |
+| Keybinding id                   | Default          | Description                                                  |
+| ------------------------------- | ---------------- | ------------------------------------------------------------ |
+| `app.session.new`               | _(none)_         | Start a new session (`/new`)                                 |
+| `app.session.tree`              | _(none)_         | Open history board with navigation default (`/history tree`) |
+| `app.session.fork`              | _(none)_         | Open history board with fork default (`/history fork`)       |
+| `app.session.resume`            | _(none)_         | Open session resume picker (`/resume`)                       |
+| `app.session.togglePath`        | `ctrl+p`         | Toggle path display                                          |
+| `app.session.toggleSort`        | `ctrl+s`         | Toggle sort mode                                             |
+| `app.session.toggleNamedFilter` | `ctrl+n`         | Toggle named-only filter                                     |
+| `app.session.rename`            | `ctrl+r`         | Rename session                                               |
+| `app.session.delete`            | `ctrl+d`         | Delete session                                               |
+| `app.session.deleteNoninvasive` | `ctrl+backspace` | Delete session when query is empty                           |
 
 ### Models and Thinking
 
@@ -111,18 +115,19 @@ Modifier combinations: `ctrl+shift+x`, `alt+ctrl+x`, `ctrl+shift+alt+x`, `ctrl+1
 | `app.model.select`        | `ctrl+l`       | Open model selector                |
 | `app.model.cycleForward`  | `ctrl+p`       | Cycle to next model                |
 | `app.model.cycleBackward` | `shift+ctrl+p` | Cycle to previous model            |
-| `app.thinking.cycle`      | `shift+tab`    | Cycle thinking level               |
+| `app.thinking.cycle`      | _(none)_       | Cycle thinking level               |
 | `app.thinking.toggle`     | `ctrl+t`       | Collapse or expand thinking blocks |
+| `app.planMode`            | `shift+tab`    | Toggle plan (read-only) mode       |
 
 ### Display and Message Queue
 
-| Keybinding id               | Default     | Description                                                         |
-| --------------------------- | ----------- | ------------------------------------------------------------------- |
-| `app.tools.expand`          | `ctrl+o`    | Collapse or expand tool output                                      |
-| `app.message.copy`          | `ctrl+x`    | Copy the last assistant message, or the selected message in `/tree` |
-| `app.message.followUp`      | `alt+enter` | Queue follow-up message                                             |
-| `app.message.dequeue`       | `alt+up`    | Edit the newest queued message                                      |
-| `app.message.discardQueued` | `alt+down`  | Remove the newest queued message                                    |
+| Keybinding id               | Default     | Description                      |
+| --------------------------- | ----------- | -------------------------------- |
+| `app.tools.expand`          | `ctrl+o`    | Collapse or expand tool output   |
+| `app.message.copy`          | `ctrl+x`    | Copy the last assistant message  |
+| `app.message.followUp`      | `alt+enter` | Queue follow-up message          |
+| `app.message.dequeue`       | `alt+up`    | Edit the newest queued message   |
+| `app.message.discardQueued` | `alt+down`  | Remove the newest queued message |
 
 ### Tree Navigation
 

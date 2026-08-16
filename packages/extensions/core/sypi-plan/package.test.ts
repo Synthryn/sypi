@@ -20,15 +20,23 @@ const temporaryRoots: string[] = [];
 const initialStateRoot = process.env["SYPI_CODING_AGENT_DIR"];
 
 /** Runtime modules: source plus adjacent compiled .js/.d.ts, no tests. */
-const RUNTIME_MODULES = ["gate", "index"] as const;
+const RUNTIME_MODULES = ["gate", "index", "settings"] as const;
 const TASK_MODULES = [
   "board",
+  "board-surface",
   "command",
   "config",
   "frontmatter",
   "index",
+  "interactive",
+  "kanban-controls",
+  "kanban-layout",
+  "kanban-support",
+  "kanban",
+  "modal",
   "reconcile",
   "store",
+  "surface-shared",
   "task-id",
   "task-operations",
   "yaml",
@@ -180,9 +188,9 @@ describe("sypi-plan package", () => {
     expect(manifest).toMatchObject({
       name: "@synthryn/sypi-plan",
       main: "./index.js",
-      sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.js", "tasks/index.js"] },
+      sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.js", "tasks/index.js"] },
     });
-    expect(manifest).not.toMatchObject({ peerDependencies: { "@synthryn/sypi-tasks": "0.4.0" } });
+    expect(manifest).not.toMatchObject({ peerDependencies: { "@synthryn/sypi-tasks": "0.5.0" } });
 
     process.env["SYPI_CODING_AGENT_DIR"] = root;
     const planHarness = createIsolatedHarness(root);

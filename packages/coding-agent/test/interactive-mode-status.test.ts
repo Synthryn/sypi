@@ -5,13 +5,17 @@ import {
 } from "@synthryn/sypi-tui";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { type Component, Container, type Focusable, TUI } from "../../tui/src/tui.ts";
-import type { Spacer, Text } from "../../tui/src/index.ts";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
-import type { ExtensionUIContext } from "../src/core/extensions/types.ts";
+import type {
+  AutocompleteProviderFactory,
+  ExtensionUIContext,
+} from "../src/core/extensions/types.ts";
 import type { EffectiveProfileOptions } from "../src/core/profile.ts";
 import type { ResourceDiagnostic } from "../src/core/resource-loader.ts";
-import type { AutocompleteProviderFactory } from "../src/core/extensions/types.ts";
-import type { AuthSelectorProvider } from "../src/modes/interactive/components/oauth-selector.ts";
+import {
+  createInteractiveAutocompleteProvider,
+  type InteractiveAutocompleteProviderOptions,
+} from "../src/modes/interactive/autocomplete-provider.ts";
 import { HomeSurfaceComponent } from "../src/modes/interactive/components/home-surface.ts";
 import { SESSION_HINTS } from "../src/modes/interactive/components/session-hints.ts";
 import {
@@ -20,12 +24,6 @@ import {
 } from "../src/modes/interactive/components/startup-diagnostics-inbox.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
-
-function renderLastLine(container: Container, width = 120): string {
-  const last = container.children[container.children.length - 1];
-  if (!last) return "";
-  return last.render(width).join("\n");
-}
 
 function renderAll(container: Container, width = 120): string {
   return container.children.flatMap((child) => child.render(width)).join("\n");
@@ -71,13 +69,6 @@ const usageRuntimeHost = {
     agentDir: "/tmp/sypi-test",
     modelRuntime: { getAuth: async () => undefined },
   },
-};
-
-type ShowStatusThis = {
-  chatContainer: Container;
-  ui: { requestRender(): void };
-  lastStatusSpacer: Spacer | undefined;
-  lastStatusText: Text | undefined;
 };
 
 type ShowLoadedResourcesOptions = {
@@ -130,6 +121,14 @@ type SetToolsExpandedThis = {
   showStatus(message: string): void;
 };
 
+type SetWorkingVisibleThis = {
+  workingVisible: boolean;
+  session: { isStreaming: boolean };
+  activeStatusIndicator: { kind: string } | undefined;
+  clearStatusIndicator(kind?: string): void;
+  ui: { requestRender(): void };
+};
+
 type CreateExtensionUIContextThis = {
   runtimeHost: typeof usageRuntimeHost;
   session: { settingsManager: { getTheme(): string | undefined; setTheme(theme: string): void } };
@@ -164,7 +163,6 @@ type SetupAutocompleteThis = {
 };
 
 const interactivePrototype = InteractiveMode.prototype as unknown as {
-  showStatus(this: ShowStatusThis, message: string): void;
   showLoadedResources(this: StartupSurfaceThis, options?: ShowLoadedResourcesOptions): void;
   collectResourceDiagnostics(this: StartupSurfaceThis): StartupDiagnostic[];
   replaceResourceDiagnostics(
@@ -173,6 +171,7 @@ const interactivePrototype = InteractiveMode.prototype as unknown as {
   ): void;
   renderStartupSurface(this: StartupSurfaceThis): void;
   setToolsExpanded(this: SetToolsExpandedThis, expanded: boolean): void;
+  setWorkingVisible(this: SetWorkingVisibleThis, visible: boolean): void;
   createExtensionUIContext(this: CreateExtensionUIContextThis): ExtensionUIContext;
   showExtensionCustom<T>(
     this: ShowExtensionCustomThis,
@@ -186,53 +185,6 @@ const interactivePrototype = InteractiveMode.prototype as unknown as {
   ): Promise<T>;
   setupAutocompleteProvider(this: SetupAutocompleteThis): void;
 };
-
-describe("InteractiveMode.showStatus", () => {
-  beforeAll(() => {
-    // showStatus uses the global theme instance
-    initTheme("dark");
-  });
-
-  test("coalesces immediately-sequential status messages", () => {
-    const fakeThis: ShowStatusThis = {
-      chatContainer: new Container(),
-      ui: { requestRender: vi.fn<() => void>() },
-      lastStatusSpacer: undefined,
-      lastStatusText: undefined,
-    };
-
-    interactivePrototype.showStatus.call(fakeThis, "STATUS_ONE");
-    expect(fakeThis.chatContainer.children).toHaveLength(2);
-    expect(renderLastLine(fakeThis.chatContainer)).toContain("STATUS_ONE");
-
-    interactivePrototype.showStatus.call(fakeThis, "STATUS_TWO");
-    // second status updates the previous line instead of appending
-    expect(fakeThis.chatContainer.children).toHaveLength(2);
-    expect(renderLastLine(fakeThis.chatContainer)).toContain("STATUS_TWO");
-    expect(renderLastLine(fakeThis.chatContainer)).not.toContain("STATUS_ONE");
-  });
-
-  test("appends a new status line if something else was added in between", () => {
-    const fakeThis: ShowStatusThis = {
-      chatContainer: new Container(),
-      ui: { requestRender: vi.fn<() => void>() },
-      lastStatusSpacer: undefined,
-      lastStatusText: undefined,
-    };
-
-    interactivePrototype.showStatus.call(fakeThis, "STATUS_ONE");
-    expect(fakeThis.chatContainer.children).toHaveLength(2);
-
-    // Something else gets added to the chat in between status updates
-    fakeThis.chatContainer.addChild({ render: () => ["OTHER"], invalidate: () => {} });
-    expect(fakeThis.chatContainer.children).toHaveLength(3);
-
-    interactivePrototype.showStatus.call(fakeThis, "STATUS_TWO");
-    // adds spacer + text
-    expect(fakeThis.chatContainer.children).toHaveLength(5);
-    expect(renderLastLine(fakeThis.chatContainer)).toContain("STATUS_TWO");
-  });
-});
 
 describe("InteractiveMode startup surface", () => {
   beforeAll(() => {
@@ -391,6 +343,7 @@ describe("InteractiveMode cancellation claims", () => {
         setCancelKeyMatcher(next: (data: string) => boolean): void;
         registerCancelClaim(claim: CancelClaim): () => void;
       };
+      readonly chatContainer: { readonly cancelClaim: CancelClaim };
       readonly keybindings: { matches(data: string, action: string): boolean };
       readonly defaultEditor: { onEscape(): void };
       restoreQueuedMessagesToEditor(options: { abort: true }): number;
@@ -414,8 +367,16 @@ describe("InteractiveMode cancellation claims", () => {
       abortRetry: vi.fn<() => void>(),
     };
     const privatePrototype = InteractiveMode.prototype as unknown as CancellationPrivate;
+    const restoreQueuedMessagesToEditor = vi.fn<() => number>(() => 0);
     const context: CancellationContext = {
       session,
+      chatContainer: {
+        cancelClaim: {
+          rung: "request",
+          isActive: () => false,
+          settle: () => {},
+        },
+      },
       ui: {
         setCancelKeyMatcher: (next: (data: string) => boolean) => {
           matcher = next;
@@ -429,7 +390,7 @@ describe("InteractiveMode cancellation claims", () => {
         matches: (data: string, action: string) => action === "app.interrupt" && data === "cancel",
       },
       defaultEditor: { onEscape },
-      restoreQueuedMessagesToEditor: vi.fn<() => number>(() => 0),
+      restoreQueuedMessagesToEditor,
       abortLiveOperation: () => privatePrototype.abortLiveOperation.call(context),
       isBashMode: false,
       retryEscapeHandler: undefined,
@@ -437,17 +398,17 @@ describe("InteractiveMode cancellation claims", () => {
 
     privatePrototype.configureCancellation.call(context);
     expect(matcher?.("cancel")).toBe(true);
-    expect(claims.map((claim) => claim.rung)).toEqual(["live-operation", "shell-mode"]);
+    expect(claims.map((claim) => claim.rung)).toEqual(["request", "live-operation", "shell-mode"]);
 
-    const live = claims[0];
-    const shell = claims[1];
+    const live = claims[1];
+    const shell = claims[2];
     expect(live?.isActive()).toBe(false);
     session.isStreaming = true;
     expect(live?.isActive()).toBe(true);
     live?.settle({ kind: "keyboard", data: "cancel" });
     context.isBashMode = true;
     expect(shell?.isActive()).toBe(true);
-    expect(context.restoreQueuedMessagesToEditor).toHaveBeenCalledWith({ abort: true });
+    expect(restoreQueuedMessagesToEditor).toHaveBeenCalledWith({ abort: true });
     expect(onEscape).not.toHaveBeenCalled();
   });
 
@@ -472,9 +433,10 @@ describe("InteractiveMode cancellation claims", () => {
       abortCompaction: vi.fn<() => void>(),
       abortRetry: vi.fn<() => void>(),
     };
+    const restoreQueuedMessagesToEditor = vi.fn<() => number>(() => 0);
     const context: CancellationContext = {
       session,
-      restoreQueuedMessagesToEditor: vi.fn<() => number>(() => 0),
+      restoreQueuedMessagesToEditor,
       retryEscapeHandler: () => {},
     };
     const privatePrototype = InteractiveMode.prototype as unknown as {
@@ -483,7 +445,7 @@ describe("InteractiveMode cancellation claims", () => {
 
     privatePrototype.abortLiveOperation.call(context);
 
-    expect(context.restoreQueuedMessagesToEditor).toHaveBeenCalledWith({ abort: true });
+    expect(restoreQueuedMessagesToEditor).toHaveBeenCalledWith({ abort: true });
     expect(session.abortBash).toHaveBeenCalledOnce();
     expect(session.abortCompaction).toHaveBeenCalledOnce();
     expect(session.abortRetry).toHaveBeenCalledOnce();
@@ -495,6 +457,7 @@ describe("InteractiveMode.setToolsExpanded", () => {
     const header = { setExpanded: vi.fn<(expanded: boolean) => void>() };
     const loadedResourcesChild = { setExpanded: vi.fn<(expanded: boolean) => void>() };
     const chatChild = { setExpanded: vi.fn<(expanded: boolean) => void>() };
+    const showStatus = vi.fn<(message: string) => void>();
     const fakeThis: SetToolsExpandedThis = {
       toolOutputExpanded: false,
       customHeader: undefined,
@@ -502,7 +465,7 @@ describe("InteractiveMode.setToolsExpanded", () => {
       loadedResourcesContainer: { children: [loadedResourcesChild] },
       chatContainer: { children: [chatChild] },
       ui: { requestRender: vi.fn<() => void>() },
-      showStatus: vi.fn<(message: string) => void>(),
+      showStatus,
     };
 
     interactivePrototype.setToolsExpanded.call(fakeThis, true);
@@ -511,7 +474,27 @@ describe("InteractiveMode.setToolsExpanded", () => {
     expect(header.setExpanded).toHaveBeenCalledWith(true);
     expect(loadedResourcesChild.setExpanded).toHaveBeenCalledWith(true);
     expect(chatChild.setExpanded).toHaveBeenCalledWith(true);
-    expect(fakeThis.showStatus).toHaveBeenCalledWith("tool output: expanded");
+    expect(showStatus).toHaveBeenCalledWith("tool output: expanded");
+  });
+});
+
+describe("InteractiveMode.setWorkingVisible", () => {
+  test("hides an active working indicator immediately", () => {
+    const clearStatusIndicator = vi.fn<(kind?: string) => void>();
+    const requestRender = vi.fn<() => void>();
+    const fakeThis: SetWorkingVisibleThis = {
+      workingVisible: true,
+      session: { isStreaming: true },
+      activeStatusIndicator: { kind: "working" },
+      clearStatusIndicator,
+      ui: { requestRender },
+    };
+
+    interactivePrototype.setWorkingVisible.call(fakeThis, false);
+
+    expect(fakeThis.workingVisible).toBe(false);
+    expect(clearStatusIndicator).toHaveBeenCalledWith("working");
+    expect(requestRender).toHaveBeenCalledOnce();
   });
 });
 
@@ -526,6 +509,11 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
         currentTheme = theme;
       }),
     };
+    const requestRender = vi.fn<() => void>();
+    const setThemeName = vi.fn<(name: string) => { success: boolean; error?: string }>(() => {
+      requestRender();
+      return { success: true };
+    });
     const fakeThis: CreateExtensionUIContextThis = {
       runtimeHost: usageRuntimeHost,
       session: { settingsManager },
@@ -534,12 +522,9 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
         setThemeInstance: vi.fn<(theme: unknown) => { success: boolean; error?: string }>(() => ({
           success: true,
         })),
-        setThemeName: vi.fn<(name: string) => { success: boolean; error?: string }>(() => {
-          fakeThis.ui.requestRender();
-          return { success: true };
-        }),
+        setThemeName,
       },
-      ui: { requestRender: vi.fn<() => void>() },
+      ui: { requestRender },
       profileOptions: fakeProfileOptions,
     };
 
@@ -547,10 +532,10 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
     const result = uiContext.setTheme("light");
 
     expect(result.success).toBe(true);
-    expect(fakeThis.themeController.setThemeName).toHaveBeenCalledWith("light");
+    expect(setThemeName).toHaveBeenCalledWith("light");
     expect(settingsManager.setTheme).toHaveBeenCalledWith("light");
     expect(currentTheme).toBe("light");
-    expect(fakeThis.ui.requestRender).toHaveBeenCalledTimes(1);
+    expect(requestRender).toHaveBeenCalledTimes(1);
   });
 
   test("does not persist invalid theme names", () => {
@@ -560,6 +545,11 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
       getTheme: vi.fn<() => string | undefined>(() => "dark"),
       setTheme: vi.fn<(theme: string) => void>(),
     };
+    const requestRender = vi.fn<() => void>();
+    const setThemeName = vi.fn<(name: string) => { success: boolean; error?: string }>(() => ({
+      success: false,
+      error: "Theme not found",
+    }));
     const fakeThis: CreateExtensionUIContextThis = {
       runtimeHost: usageRuntimeHost,
       session: { settingsManager },
@@ -568,12 +558,9 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
         setThemeInstance: vi.fn<(theme: unknown) => { success: boolean; error?: string }>(() => ({
           success: true,
         })),
-        setThemeName: vi.fn<(name: string) => { success: boolean; error?: string }>(() => ({
-          success: false,
-          error: "Theme not found",
-        })),
+        setThemeName,
       },
-      ui: { requestRender: vi.fn<() => void>() },
+      ui: { requestRender },
       profileOptions: fakeProfileOptions,
     };
 
@@ -581,9 +568,9 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
     const result = uiContext.setTheme("__missing_theme__");
 
     expect(result.success).toBe(false);
-    expect(fakeThis.themeController.setThemeName).toHaveBeenCalledWith("__missing_theme__");
+    expect(setThemeName).toHaveBeenCalledWith("__missing_theme__");
     expect(settingsManager.setTheme).not.toHaveBeenCalled();
-    expect(fakeThis.ui.requestRender).not.toHaveBeenCalled();
+    expect(requestRender).not.toHaveBeenCalled();
   });
 });
 
@@ -670,6 +657,7 @@ describe("InteractiveMode.showExtensionCustom", () => {
 
 describe("InteractiveMode.createExtensionUIContext addAutocompleteProvider", () => {
   test("stores wrapper factories and rebuilds autocomplete immediately", () => {
+    const setupAutocompleteProvider = vi.fn<() => void>();
     const fakeThis: CreateExtensionUIContextThis & {
       autocompleteProviderWrappers: AutocompleteProviderFactory[];
       setupAutocompleteProvider(): void;
@@ -684,14 +672,14 @@ describe("InteractiveMode.createExtensionUIContext addAutocompleteProvider", () 
       ui: { requestRender: vi.fn<() => void>() },
       profileOptions: fakeProfileOptions,
       autocompleteProviderWrappers: [],
-      setupAutocompleteProvider: vi.fn<() => void>(),
+      setupAutocompleteProvider,
     };
 
     const uiContext = interactivePrototype.createExtensionUIContext.call(fakeThis);
     uiContext.addAutocompleteProvider(identityWrapper);
 
     expect(fakeThis.autocompleteProviderWrappers).toEqual([identityWrapper]);
-    expect(fakeThis.setupAutocompleteProvider).toHaveBeenCalledTimes(1);
+    expect(setupAutocompleteProvider).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -784,49 +772,67 @@ describe("InteractiveMode.setupAutocompleteProvider", () => {
       .calls[0]?.[0] as AutocompleteProvider;
     expect(provider.triggerCharacters).toEqual(["$", "!"]);
   });
-});
 
-describe("InteractiveMode.createBaseAutocompleteProvider", () => {
-  test("matches model command arguments across provider/model order", async () => {
-    type TestModel = { id: string; provider: string; name: string };
-    type FakeInteractiveMode = {
-      session: {
-        modelRuntime: { getAvailable: () => TestModel[] };
-        promptTemplates: [];
-        extensionRunner: { getRegisteredCommands: () => [] };
-        resourceLoader: { getSkills: () => { skills: [] } };
-      };
-      settingsManager: { getEnableSkillCommands: () => boolean };
-      skillCommands: Map<string, string>;
-      sessionManager: { getCwd: () => string };
-      fdPath: null;
+  test("preserves base launcher triggerCharacters when wrappers are installed", () => {
+    const defaultEditor = {
+      setAutocompleteProvider: vi.fn<(provider: AutocompleteProvider) => void>(),
+    };
+    const customEditor = {
+      setAutocompleteProvider: vi.fn<(provider: AutocompleteProvider) => void>(),
+    };
+    const base = new CombinedAutocompleteProvider([], "/tmp/project", undefined);
+    const baseProvider: AutocompleteProvider = {
+      triggerCharacters: ["!", ":", ">", "$"],
+      getSuggestions: (lines, cursorLine, cursorCol, options) =>
+        base.getSuggestions(lines, cursorLine, cursorCol, options),
+      applyCompletion: (lines, cursorLine, cursorCol, item, prefix) =>
+        base.applyCompletion(lines, cursorLine, cursorCol, item, prefix),
+    };
+    const fakeThis: SetupAutocompleteThis = {
+      createBaseAutocompleteProvider: () => baseProvider,
+      defaultEditor,
+      editor: customEditor,
+      autocompleteProviderWrappers: [withTriggerCharacters(["@"])],
     };
 
-    const createBaseAutocompleteProvider = (
-      InteractiveMode as unknown as {
-        prototype: {
-          createBaseAutocompleteProvider(this: FakeInteractiveMode): AutocompleteProvider;
-        };
-      }
-    ).prototype.createBaseAutocompleteProvider;
+    interactivePrototype.setupAutocompleteProvider.call(fakeThis);
+
+    const provider = defaultEditor.setAutocompleteProvider.mock
+      .calls[0]?.[0] as AutocompleteProvider;
+    expect(provider.triggerCharacters).toEqual(["!", ":", ">", "$", "@"]);
+  });
+});
+
+function createAutocompleteProviderOptions(
+  overrides: Partial<InteractiveAutocompleteProviderOptions> = {},
+): InteractiveAutocompleteProviderOptions {
+  return {
+    getModels: async () => [],
+    getLoginProviderOptions: () => [],
+    getProfileNames: () => [],
+    promptTemplates: [],
+    extensionCommands: [],
+    skills: [],
+    enableSkillCommands: false,
+    skillCommands: new Map(),
+    getComposerHistory: () => [],
+    getShellCommands: () => [],
+    getSettingValue: () => undefined,
+    cwd: "/tmp",
+    fdPath: undefined,
+    ...overrides,
+  };
+}
+
+describe("createInteractiveAutocompleteProvider", () => {
+  test("matches model command arguments across provider/model order", async () => {
     const models = [
       { id: "gpt-5.2-codex", provider: "github-copilot", name: "GPT-5.2 Codex" },
       { id: "gpt-5.5", provider: "openai-codex", name: "GPT-5.5" },
     ];
-    const fakeThis: FakeInteractiveMode = {
-      session: {
-        modelRuntime: { getAvailable: () => models },
-        promptTemplates: [],
-        extensionRunner: { getRegisteredCommands: () => [] },
-        resourceLoader: { getSkills: () => ({ skills: [] }) },
-      },
-      settingsManager: { getEnableSkillCommands: () => false },
-      skillCommands: new Map(),
-      sessionManager: { getCwd: () => "/tmp" },
-      fdPath: null,
-    };
-
-    const provider = createBaseAutocompleteProvider.call(fakeThis);
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({ getModels: async () => models }),
+    );
     const line = "/model codexgpt";
     const suggestions = await provider.getSuggestions([line], 0, line.length, {
       signal: new AbortController().signal,
@@ -839,48 +845,15 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
   });
 
   test("matches login command arguments by provider id and name", async () => {
-    type FakeInteractiveMode = {
-      session: {
-        modelRuntime: { getAvailable: () => [] };
-        promptTemplates: [];
-        extensionRunner: { getRegisteredCommands: () => [] };
-        resourceLoader: { getSkills: () => { skills: [] } };
-      };
-      settingsManager: { getEnableSkillCommands: () => boolean };
-      skillCommands: Map<string, string>;
-      sessionManager: { getCwd: () => string };
-      fdPath: null;
-      loginFlow: { getLoginProviderOptions: () => AuthSelectorProvider[] };
-    };
-
-    const createBaseAutocompleteProvider = (
-      InteractiveMode as unknown as {
-        prototype: {
-          createBaseAutocompleteProvider(this: FakeInteractiveMode): AutocompleteProvider;
-        };
-      }
-    ).prototype.createBaseAutocompleteProvider;
-    const fakeThis: FakeInteractiveMode = {
-      session: {
-        modelRuntime: { getAvailable: () => [] },
-        promptTemplates: [],
-        extensionRunner: { getRegisteredCommands: () => [] },
-        resourceLoader: { getSkills: () => ({ skills: [] }) },
-      },
-      settingsManager: { getEnableSkillCommands: () => false },
-      skillCommands: new Map(),
-      sessionManager: { getCwd: () => "/tmp" },
-      fdPath: null,
-      loginFlow: {
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({
         getLoginProviderOptions: () => [
           { id: "anthropic", name: "Anthropic", authType: "oauth" },
           { id: "anthropic", name: "Anthropic", authType: "api_key" },
           { id: "openai", name: "OpenAI", authType: "api_key" },
         ],
-      },
-    };
-
-    const provider = createBaseAutocompleteProvider.call(fakeThis);
+      }),
+    );
     const line = "/login subscription anthrop";
     const suggestions = await provider.getSuggestions([line], 0, line.length, {
       signal: new AbortController().signal,
@@ -900,5 +873,139 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
         },
       },
     ]);
+  });
+
+  test("keeps skills out of the slash palette and routes them through $", async () => {
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({
+        enableSkillCommands: true,
+        skills: [
+          {
+            name: "review-code",
+            description: "review code changes",
+            filePath: "/tmp/review-code/SKILL.md",
+            sourceInfo: {
+              path: "/tmp/review-code/SKILL.md",
+              source: "npm:@sypi/review@1.0.0",
+              scope: "project",
+              origin: "package",
+            },
+          },
+        ],
+      }),
+    );
+    const signal = new AbortController().signal;
+
+    expect(provider.triggerCharacters).toEqual(["@", "$", ":", "!"]);
+    const slash = await provider.getSuggestions(["/skill"], 0, 6, { signal });
+    expect(slash?.items.some((item) => item.value === "skill:review-code") ?? false).toBe(false);
+    const slashArgument = "/model $review";
+    const slashArgumentSuggestions = await provider.getSuggestions(
+      [slashArgument],
+      0,
+      slashArgument.length,
+      { signal },
+    );
+    expect(
+      slashArgumentSuggestions?.items.some((item) => item.value === "review-code") ?? false,
+    ).toBe(false);
+
+    const launcher = await provider.getSuggestions(["$review"], 0, 7, { signal });
+    expect(launcher?.items[0]).toMatchObject({
+      value: "review-code",
+      label: "review-code",
+      description: "review code changes",
+      candidate: {
+        source: "p:npm:@sypi/review@1.0.0",
+      },
+    });
+    const item = launcher?.items[0];
+    if (item === undefined || launcher === null)
+      throw new Error("skill launcher suggestion missing");
+    expect(provider.applyCompletion(["$review"], 0, 7, item, launcher.prefix).lines[0]).toBe(
+      "$review-code",
+    );
+  });
+
+  test("searches settings rows from the colon palette and shows current values", async () => {
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({
+        getSettingValue: (id) => (id === "cache-miss-notices" ? "on" : undefined),
+      }),
+    );
+    const line = ":cache";
+    const suggestions = await provider.getSuggestions([line], 0, line.length, {
+      signal: new AbortController().signal,
+    });
+    const item = suggestions?.items.find(
+      (candidate) => candidate.candidate?.id === "settings:cache-miss-notices",
+    );
+
+    expect(item).toMatchObject({
+      value: "interaction/cache-miss-notices",
+      description: expect.stringContaining("current on"),
+    });
+    if (suggestions === null || item === undefined) throw new Error("settings row missing");
+    expect(provider.applyCompletion([line], 0, line.length, item, suggestions.prefix)).toEqual({
+      lines: ["/settings interaction/cache-miss-notices"],
+      cursorLine: 0,
+      cursorCol: "/settings interaction/cache-miss-notices".length,
+    });
+
+    const slash = await provider.getSuggestions(["/cache"], 0, 6, {
+      signal: new AbortController().signal,
+    });
+    expect(
+      slash?.items.some((candidate) => candidate.candidate?.id.startsWith("settings:")) ?? false,
+    ).toBe(false);
+  });
+
+  test("merges virtual context references with @file completion", async () => {
+    const provider = createInteractiveAutocompleteProvider(createAutocompleteProviderOptions());
+    const line = "review @diag";
+    const suggestions = await provider.getSuggestions([line], 0, line.length, {
+      signal: new AbortController().signal,
+    });
+
+    expect(suggestions?.items).toContainEqual(
+      expect.objectContaining({ value: "@diagnostics", label: "diagnostics" }),
+    );
+  });
+
+  test("offers recent and project shell commands while preserving !!", async () => {
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({
+        getComposerHistory: () => ["!npm test", "!!git status"],
+        getShellCommands: () => [
+          { command: "npm run check", label: "check", description: "project script" },
+        ],
+      }),
+    );
+    const line = "!!check";
+    const suggestions = await provider.getSuggestions([line], 0, line.length, {
+      signal: new AbortController().signal,
+    });
+    const item = suggestions?.items.find((candidate) => candidate.value === "npm run check");
+
+    expect(suggestions?.prefix).toBe("!!check");
+    expect(item).toMatchObject({
+      label: "check",
+      description: "project script",
+      candidate: {
+        kind: "shell",
+        invocationText: "!!npm run check",
+      },
+    });
+    if (suggestions === null || item === undefined) throw new Error("shell command missing");
+    expect(
+      provider.applyCompletion([line], 0, line.length, item, suggestions.prefix).lines,
+    ).toEqual(["!!npm run check"]);
+
+    const shellText = "!!echo $HOME";
+    expect(
+      await provider.getSuggestions([shellText], 0, shellText.length, {
+        signal: new AbortController().signal,
+      }),
+    ).toBeNull();
   });
 });

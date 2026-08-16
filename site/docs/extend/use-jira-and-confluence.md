@@ -3,18 +3,15 @@
 Give the agent read access to your Jira issues and Confluence pages, and let it write when you step
 the sign-in up.
 
-```
-/extensions install atlassian
-```
+Open Settings > Extensions and select `atlassian`.
 
 `atlassian` is an optional extension. Nothing reaches Atlassian until you install it and sign in.
 
-Install by name resolves to an npm package that is not published yet. Install from the path in your
-checkout until a release exists:
+Install by name resolves to `@synthryn/sypi-atlassian` on npm (published as nightly
+prereleases and at release). The path in your checkout installs the same package:
 
-```
-/extensions install ./packages/extensions/optional/sypi-atlassian
-```
+When working from a checkout, select the local
+`./packages/extensions/optional/sypi-atlassian` source in Settings > Extensions.
 
 ## Sign in
 

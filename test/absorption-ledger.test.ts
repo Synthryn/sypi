@@ -8,9 +8,6 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUTCOMES = ["target-core-seam", "optional-package", "merge-survivor", "deletion"] as const;
 type Outcome = (typeof OUTCOMES)[number];
 
-/** The one absorbed root whose package took a different name; the rest kept theirs. */
-const RENAMED = new Map([["sypi-minimax-oauth", "sypi-minimax-provider"]]);
-
 interface LedgerEntry {
   readonly formerRoot: string;
   readonly outcome: Outcome;
@@ -94,9 +91,9 @@ describe("root runtime absorption ledger", () => {
     };
     for (const entry of entries) counts[entry.outcome] += 1;
     expect(counts).toEqual({
-      "target-core-seam": 24,
-      "optional-package": 34,
-      "merge-survivor": 12,
+      "target-core-seam": 26,
+      "optional-package": 30,
+      "merge-survivor": 14,
       deletion: 3,
     });
   });
@@ -146,9 +143,7 @@ describe("root runtime absorption ledger", () => {
           (entry) =>
             entry.survivors.length === 1 &&
             /^packages\/extensions\/(?:core|optional)\//u.test(entry.survivors[0] ?? "") &&
-            (entry.survivors[0] ?? "").endsWith(
-              `/${RENAMED.get(entry.formerRoot) ?? entry.formerRoot}`,
-            ),
+            (entry.survivors[0] ?? "").endsWith(`/${entry.formerRoot}`),
         ),
     ).toBe(true);
     expect(

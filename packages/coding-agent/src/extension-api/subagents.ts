@@ -10,8 +10,6 @@
 export { SEED_EDITED } from "../core/subagent-roster-seed.ts";
 /** Options for seedSubagentRoster: target dir plus deterministic test seams. */
 export type { SeedRosterOptions } from "../core/subagent-roster-seed.ts";
-/** Known prior bundled file-content hashes, proving an untouched old bundle. */
-export { PRIOR_ROSTER_FILE_HASHES } from "../core/subagent-roster-seed.ts";
 /** Seed bundled roster defs without following linked roster state. */
 export { seedSubagentRoster } from "../core/subagent-roster-seed.ts";
 /** Mark a roster file hand-edited under the same lock used by seeding. */
@@ -27,9 +25,7 @@ export { vendorOf } from "../core/subagent-host-policy.ts";
 export { enforceReviewerRule } from "../core/subagent-host-policy.ts";
 /** The reviewer rule: cross-vendor always, never `max` effort. */
 export { pickReviewer } from "../core/subagent-host-policy.ts";
-/** With only a Claude sub authed, roster roles collapse to Claude models. */
-export { CLAUDE_COLLAPSE } from "../core/subagent-host-policy.ts";
-/** The final resort when a def's whole fallback chain is exhausted. */
+/** Return an explicitly configured OpenRouter fallback, if one exists. */
 export { openrouterBackstop } from "../core/subagent-host-policy.ts";
 /** Options for resolveSpawnDef. */
 export type { SubagentResolveSpawnOptions } from "../core/subagent-host-policy.ts";
@@ -73,6 +69,10 @@ export type {
 } from "../core/subagent-facade.ts";
 
 // ── facade ──
+
+/** Defaults and validation for user-configurable subagent orchestration. */
+export { DEFAULT_SUBAGENT_SETTINGS, normalizeSubagentSettings } from "../core/subagent-settings.ts";
+export type { SubagentSettings } from "../core/subagent-settings.ts";
 
 /** Keep a settled agent visible long enough for its result to be noticed. */
 export { SUBAGENT_FINISHED_TTL_MS } from "../core/subagent-facade.ts";
@@ -146,7 +146,7 @@ export { lintRosterTools } from "../core/subagent-roster-policy.ts";
 
 /** Built-in roster role ids. */
 export { SUBAGENT_ROLE_IDS } from "../core/subagent-roster-preferences.ts";
-/** Hard-tier roster roles — the work preset upgrades these to DeepSeek v4 Pro. */
+/** Strongest recommendation tier: deep work, end-to-end work, and coordination. */
 export { SUBAGENT_HARD_ROLES } from "../core/subagent-roster-preferences.ts";
 /** Default per-profile roster prefs (seeded once, independently of the store). */
 export { seedSubagentRosterPrefs } from "../core/subagent-roster-preferences.ts";
@@ -168,6 +168,10 @@ export { readResolvedSubagentRosterPrefs } from "../core/subagent-roster-prefere
 export { confirmSubagentModel } from "../core/subagent-roster-preferences.ts";
 /** Has the user already cost-confirmed this model for the profile? */
 export { isSubagentModelConfirmed } from "../core/subagent-roster-preferences.ts";
+/** Persist the one-time orchestrator model-level selection. */
+export { confirmSubagentModelSelection } from "../core/subagent-roster-preferences.ts";
+/** Has the profile completed the one-time orchestrator model-level selection? */
+export { isSubagentModelSelectionConfirmed } from "../core/subagent-roster-preferences.ts";
 /** Roster prefs and override types. */
 export type {
   SubagentRosterPrefs,
@@ -320,6 +324,19 @@ export { isActiveAgent } from "../core/subagent-manager.ts";
 export { renderPill } from "../core/subagent-manager.ts";
 /** Manager types. */
 export type { AgentActivitySnapshot, AgentHandle, ManagerDeps } from "../core/subagent-manager.ts";
+/** Shared multi-agent activity and decision seam for optional operator surfaces. */
+export { RemoteAgentRegistry, remoteAgentRegistry } from "../core/remote-agent-registry.ts";
+/** Remote multi-agent provider, command, snapshot, event, and decision contracts. */
+export type {
+  RemoteAgentCommand,
+  RemoteAgentProvider,
+  RemoteAgentRegistryEvent,
+  RemoteAgentSnapshot,
+  RemoteDecisionKind,
+  RemoteDecisionRequest,
+  RemoteDecisionResponder,
+  RemoteDecisionResponse,
+} from "../core/remote-agent-registry.ts";
 /** Default child tool allowlist. */
 export { DEFAULT_CHILD_TOOLS } from "../core/subagent-child.ts";
 /** Effective tool allowlist for a def under a profile. */
@@ -435,9 +452,9 @@ export { SUBAGENT_MONITOR_HINT } from "../core/subagent-monitor.ts";
 /** The monitor's read-pane hint. */
 export { SUBAGENT_MONITOR_READ_HINT } from "../core/subagent-monitor.ts";
 /** One record's accumulated output text. */
-export { subagentMonitorOutput } from "../core/subagent-monitor.ts";
+export { subagentMonitorOutput } from "../core/subagent-monitor-view.ts";
 /** Render one monitor record's detail pane. */
-export { renderSubagentMonitorDetail } from "../core/subagent-monitor.ts";
+export { renderSubagentMonitorDetail } from "../core/subagent-monitor-view.ts";
 /** Monitor types. */
 export type {
   SubagentMonitorComponent,

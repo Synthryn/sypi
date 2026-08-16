@@ -1,6 +1,6 @@
 /**
- * Suggest a formatter pass in the receipt, but only when sypi-survey
- * detected one for the touched repo and it has not already run this session.
+ * Suggest a formatter pass in the receipt when sypi-survey detected one for the
+ * touched repository and it has not run during the session.
  * sypi-survey's artifact is read as a documented `~/.sypi` file contract
  * through an injectable provider. Every failure mode (not installed, no
  * survey yet, malformed JSON, no match) reads as "say nothing".

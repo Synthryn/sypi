@@ -1,20 +1,20 @@
 /**
- * check-boundaries — static boundary linter for the gate. One rule: extension
+ * check-boundaries: static boundary linter for the gate. One rule: extension
  * packages import only the public API surface. Enforced for
  * packages/extensions/** runtime sources, plus the OS-keyring / credential-
  * store access ban, the workspace-glob declaration, and an oversize advisory.
  * The oversize ratchet additionally covers the product core sources under
- * packages/coding-agent/src — no import rules there, growth-block only.
+ * packages/coding-agent/src: no import rules there, growth-block only.
  * Pure line/regex scan, no TS compile.
  *
- * SCOPE — the legacy kit (root core/ + extensions/) is deleted; residual
+ * SCOPE: the legacy kit (root core/ + extensions/) is deleted; residual
  * root trees in a stale checkout get no special casing. Imports resolving
  * into them escape the owning package directory and are judged by that rule
  * like any other out-of-package import.
  * The import rule covers packages/extensions runtime files only; extension
  * test suites (`.test.ts` and `test.ts` files) are exempt so they can drive
  * the shared test harness (test/harness.ts -> packages/coding-agent/test/harness.ts)
- * and product internals for fixtures — the documented test-helper precedent.
+ * and product internals for fixtures: the documented test-helper precedent.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -46,6 +46,10 @@ const PUBLIC_EXTENSION_SDK = new Set([
   "@synthryn/sypi-coding-agent/extension-api",
   "@synthryn/sypi-coding-agent/extension-ui",
   "@synthryn/sypi-coding-agent/extension-report",
+  // The external-capability discovery lane (sypi-discovery) scans harness
+  // dirs and feeds the process registry through this dedicated subpath; it is
+  // a documented capability surface like extension-report, not a deep import.
+  "@synthryn/sypi-coding-agent/discovery",
 ]);
 // Host packages and their documented subpaths; anything else under
 // @synthryn/ is product-internal (main barrel, deep paths, other extensions).

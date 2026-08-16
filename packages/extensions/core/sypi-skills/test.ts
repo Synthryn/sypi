@@ -1,6 +1,6 @@
 import type * as NodeFs from "node:fs";
-import type { PathLike } from "node:fs";
 import {
+  type PathLike,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -8,31 +8,40 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type {
-  ExtensionCommandContext,
-  ExtensionContext,
-} from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type ExtensionContext,
   formatSkillsForPrompt,
   loadSkillsFromDir,
   type Skill,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectItem,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanupActiveHarnesses, createHarness, Harness } from "../../../../test/harness.ts";
 import extension, {
   buildSkillsMenu,
   createSkillsPicker,
+  formatSearchHitDescription,
   PICKER_HINT,
   type SkillsAction,
 } from "./index.ts";
 import type * as InstallModule from "./install.ts";
-import type { ExecFn } from "./install.ts";
 import {
+  type ExecFn,
   cloneRepo,
   discoverSkills,
+  formatInstallCount,
   installPreview,
   installSkill,
   parseGitHubUrl,
@@ -40,6 +49,8 @@ import {
   recordOrigin,
   sanitizeSkillName,
   searchGitHub,
+  searchSkills,
+  searchSkillsSh,
   seedBundledSkills,
 } from "./install.ts";
 
@@ -100,6 +111,38 @@ function writeProjectProfile(cwd: string, body: string): string {
   return path;
 }
 
+interface SkillCommandFixture {
+  readonly name: string;
+  readonly filePath: string;
+}
+
+async function loadWithSkillCommands(
+  h: Harness,
+  fixtures: readonly SkillCommandFixture[],
+): Promise<void> {
+  const api = h.pi;
+  const decorated = new Proxy(api, {
+    get(target, property, receiver): unknown {
+      if (property !== "getCommands") return Reflect.get(target, property, receiver);
+      return (): ReturnType<ExtensionAPI["getCommands"]> => [
+        ...target.getCommands(),
+        ...fixtures.map((fixture) => ({
+          name: `skill:${fixture.name}`,
+          description: `${fixture.name} fixture`,
+          source: "skill" as const,
+          sourceInfo: {
+            path: fixture.filePath,
+            source: "test",
+            scope: "user" as const,
+            origin: "top-level" as const,
+          },
+        })),
+      ];
+    },
+  });
+  extension(decorated);
+}
+
 /** A minimal Pi `Skill` object, as Pi's native loader would produce. */
 function nativeSkill(name: string, description: string, filePath: string): Skill {
   return {
@@ -157,8 +200,20 @@ async function emitBeforeAgentStart(h: Harness, systemPrompt: string): Promise<s
 }
 
 async function emitInput(h: Harness, text: string): Promise<unknown> {
-  const [result] = await h.emit("input", { type: "input", text, source: "interactive" });
-  return result;
+  const results = await h.emit("input", { type: "input", text, source: "interactive" });
+  return results.find((result) => {
+    if (typeof result !== "object" || result === null || !("action" in result)) return false;
+    const action = (result as { action?: unknown }).action;
+    return action === "handled" || action === "transform";
+  });
+}
+
+async function emitInlineInputThroughVerifiedExpansion(h: Harness, text: string): Promise<unknown> {
+  const identified = (await emitInput(h, text)) as { action?: unknown; text?: unknown } | undefined;
+  if (identified?.action !== "transform" || typeof identified.text !== "string") {
+    return identified;
+  }
+  return emitInput(h, identified.text);
 }
 
 /** An expanded skill block in the exact shape Pi's `_expandSkillCommand` produces. */
@@ -192,7 +247,7 @@ describe("sypi-skills", () => {
     h.hasUI = false;
     demoPath = join(h.home, "skills", "demo", "SKILL.md");
     writeSkill(dirname(demoPath), DEMO_SKILL);
-    await h.load(extension);
+    await loadWithSkillCommands(h, [{ name: "demo", filePath: demoPath }]);
   });
 
   it("resources_discover hands Pi's native loader the sypi-root SKILL.md paths", async () => {
@@ -385,6 +440,44 @@ describe("sypi-skills", () => {
     expect(result.text).toContain(`location="${demoPath}"`);
     expect(result.text).toContain("do the thing");
     expect(result.text).not.toContain("rm -rf");
+  });
+
+  it("expands an enabled inline alias through the verified sypi skill path", async () => {
+    const result = (await emitInlineInputThroughVerifiedExpansion(
+      h,
+      "Use $demo to inspect this",
+    )) as { action: string; text?: string };
+
+    expect(result.action).toBe("transform");
+    expect(result.text).toContain(`location="${demoPath}"`);
+    expect(result.text).toContain("Do the demo steps.");
+    expect(result.text).toContain("Use $demo to inspect this");
+  });
+
+  it("declines an inline alias when its verified sypi skill is disabled", async () => {
+    await runSkills(h, "disable demo");
+
+    const result = (await emitInlineInputThroughVerifiedExpansion(h, "Use $demo")) as {
+      action: string;
+    };
+    expect(result.action).toBe("handled");
+    expect(h.notifications.at(-1)?.message).toContain("not an enabled sypi skill");
+  });
+
+  it("declines an inline alias whose registered command points outside sypi roots", async () => {
+    const foreign = createHarness();
+    const foreignPath = join(foreign.cwd, ".agents", "skills", "foreign", "SKILL.md");
+    writeSkill(
+      dirname(foreignPath),
+      "---\nname: foreign\ndescription: foreign fixture\n---\nDo foreign things.\n",
+    );
+    await loadWithSkillCommands(foreign, [{ name: "foreign", filePath: foreignPath }]);
+
+    const result = (await emitInlineInputThroughVerifiedExpansion(foreign, "Use $foreign")) as {
+      action: string;
+    };
+    expect(result.action).toBe("handled");
+    expect(foreign.notifications.at(-1)?.message).toContain("not an enabled sypi skill");
   });
 
   it("input hook still expands disable-model-invocation skills (explicit-only)", async () => {
@@ -701,20 +794,17 @@ const FAKE_LIST_THEME: SelectListTheme = {
  */
 async function runSkillsPicker(
   h: Harness,
-  overlays: Array<SkillsAction | string | undefined>,
+  overlays: Array<SkillsAction | string | boolean | undefined>,
 ): Promise<number> {
   const command = h.commands.get("skills");
   if (command === undefined) throw new Error("skills command not registered");
   let reloads = 0;
+  for (const overlay of overlays) h.queueCustom(overlay);
   const base = h.ctx as unknown as Record<string, unknown>;
   const ctx = {
     ...base,
     reload: async (): Promise<void> => {
       reloads += 1;
-    },
-    ui: {
-      ...(base["ui"] as Record<string, unknown>),
-      custom: async (): Promise<SkillsAction | string | undefined> => overlays.shift(),
     },
   } as unknown as ExtensionCommandContext;
   await command.handler("", ctx);
@@ -744,10 +834,23 @@ describe("sypi-skills /skills toggle picker", () => {
     const picker = createSkillsPicker(items, 0, FAKE_LIST_THEME, (action) => {
       resolved = action;
     });
-    expect(picker.render(40).at(-1)).toBe(PICKER_HINT);
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    expect(picker.render(40, context).at(-1)).toBe("↑↓/wheel · q/esc");
+    expect(picker.render(120).at(-1)).toBe(PICKER_HINT);
+    expect(picker.pointerPolicy).toBe("full");
 
-    picker.handleInput?.("\r"); // enter over a skill row -> toggle
+    regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(resolved).toEqual({ kind: "toggle", name: "demo" });
+
+    resolved = undefined;
+    const updateAction = regions.find((region) => region.id === "skills-action-update");
+    expect(updateAction).toBeDefined();
+    updateAction?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(resolved).toEqual({ kind: "update", name: "demo" });
 
     resolved = undefined;
     picker.handleInput?.("u"); // u over a skill row -> update
@@ -766,10 +869,41 @@ describe("sypi-skills /skills toggle picker", () => {
       calls += 1;
       resolved = action;
     });
-    expect(PICKER_HINT).toContain("q/esc close");
+    expect(PICKER_HINT).toContain("q/esc");
     picker.handleInput?.("q");
     expect(calls).toBe(1);
     expect(resolved).toBeUndefined();
+  });
+
+  it("filters skills live and keeps every row within a narrow terminal", () => {
+    const items: SelectItem[] = [
+      { value: "demo", label: "demo", description: "on · user" },
+      { value: "alpha", label: "alpha", description: "off · project" },
+    ];
+    const picker = createSkillsPicker(items, 0, FAKE_LIST_THEME, (): void => undefined);
+
+    picker.handleInput?.("alpha");
+    const lines = picker.render(20);
+
+    expect(lines.join("\n")).toContain("alpha");
+    expect(lines.join("\n")).not.toContain("demo");
+    expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+  });
+
+  it("keeps search rows compact and preserves install counts", () => {
+    const hit = {
+      id: "expo/skills/react-native",
+      name: "React Native",
+      repository: "expo/skills",
+      description: "A long registry description belongs in the install preview.",
+      installSource: "expo/skills",
+      skillName: "react-native",
+      installs: 3842,
+      provider: "skills.sh" as const,
+    };
+    expect(formatSearchHitDescription(hit)).toBe("expo/skills · 3,842 installs");
+    expect(formatSearchHitDescription({ ...hit, installs: undefined })).toBe("expo/skills");
+    expect(PICKER_HINT).toContain("↑↓/wheel move");
   });
 
   it("toggles the ACTIVE profile per Enter, stays open across toggles, reloads once on Esc", async () => {
@@ -991,6 +1125,8 @@ describe("sypi-skills importer", () => {
       "/skills-root",
     );
     expect(preview).toContain("untrusted source");
+    expect(preview).toContain("skills can be malicious");
+    expect(preview).toContain("only install skills from sources you trust");
     expect(preview).toContain("demo — a demo");
     expect(preview).toContain(join("/skills-root", "demo"));
     expect(preview).toContain("nothing in a skill runs on install");
@@ -1080,6 +1216,98 @@ describe("sypi-skills importer", () => {
     expect(error).toContain("503");
   });
 
+  it("searchSkillsSh parses install counts and keeps GitHub-backed results installable", async () => {
+    let requested = "";
+    const fetchImpl = (async (input: string) => {
+      requested = input;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          skills: [
+            {
+              id: "expo/skills/react-native",
+              skillId: "react-native",
+              name: "React Native",
+              source: "expo/skills",
+              installs: 3842,
+            },
+          ],
+        }),
+      };
+    }) as unknown as typeof fetch;
+
+    const { hits } = await searchSkillsSh("react native", fetchImpl);
+    expect(requested).toBe("https://skills.sh/api/search?q=react%20native&limit=20");
+    expect(hits).toEqual([
+      {
+        id: "expo/skills/react-native",
+        name: "React Native",
+        repository: "expo/skills",
+        description: "",
+        installSource: "expo/skills",
+        skillName: "react-native",
+        installs: 3842,
+        registryUrl: "https://skills.sh/expo/skills/react-native",
+        provider: "skills.sh",
+      },
+    ]);
+  });
+
+  it("searchSkills prefers skills.sh and does not invoke GitHub when it has results", async () => {
+    const calls: string[] = [];
+    const exec: ExecFn = async (cmd) => {
+      calls.push(cmd);
+      return { stdout: "", stderr: "", code: 1, killed: false };
+    };
+    const fetchImpl = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: [
+          {
+            id: "o/r/demo",
+            slug: "demo",
+            name: "Demo",
+            source: "o/r",
+            installs: 12,
+            installUrl: "https://github.com/o/r",
+          },
+        ],
+      }),
+    })) as unknown as typeof fetch;
+
+    const result = await searchSkills("demo", exec, fetchImpl);
+    expect(result.provider).toBe("skills.sh");
+    expect(result.hits[0]?.installs).toBe(12);
+    expect(calls).toEqual([]);
+  });
+
+  it("searchSkills falls back to GitHub when skills.sh is unavailable", async () => {
+    const fetchImpl = (async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({}),
+    })) as unknown as typeof fetch;
+    const result = await searchSkills("skills", ghSearchExec, fetchImpl);
+    expect(result.provider).toBe("github");
+    expect(result.hits).toEqual([
+      {
+        id: "o/r",
+        name: "o/r",
+        repository: "o/r",
+        description: "skills",
+        installSource: "o/r",
+        provider: "github",
+      },
+    ]);
+  });
+
+  it("formats install counts without using the process locale", () => {
+    expect(formatInstallCount(1234567)).toBe("1,234,567 installs");
+    expect(formatInstallCount(undefined)).toBe("install count unavailable");
+  });
+
   it("recordOrigin / readOrigins round-trips the install source", () => {
     createHarness();
     recordOrigin("demo", "owner/repo");
@@ -1096,8 +1324,7 @@ describe("sypi-skills install flows", () => {
     writeSkill(src, DEMO_SKILL);
     await h.load(extension);
 
-    h.queueConfirm(true); // trust-gate confirm
-    const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
+    const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, true, undefined]);
 
     expect(reloads).toBe(1);
     const installed = join(h.home, "skills", "demo", "SKILL.md");
@@ -1112,10 +1339,25 @@ describe("sypi-skills install flows", () => {
     writeSkill(src, DEMO_SKILL);
     await h.load(extension);
 
-    h.queueConfirm(false); // decline
+    const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, false, undefined]);
+
+    expect(reloads).toBe(0);
+    expect(existsSync(join(h.home, "skills", "demo"))).toBe(false);
+  });
+
+  it("board install: non-TUI hosts retain the dialog confirmation fallback", async () => {
+    const h = createHarness();
+    h.mode = "rpc";
+    const src = join(h.home, "src", "demo");
+    writeSkill(src, DEMO_SKILL);
+    await h.load(extension);
+
+    h.queueConfirm(false);
     const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
 
     expect(reloads).toBe(0);
+    expect(h.confirmations).toHaveLength(1);
+    expect(h.confirmations[0]?.title).toBe("install skills");
     expect(existsSync(join(h.home, "skills", "demo"))).toBe(false);
   });
 
@@ -1154,13 +1396,11 @@ describe("sypi-skills install flows", () => {
     writeSkill(src, DEMO_SKILL);
     await h.load(extension);
 
-    h.queueConfirm(true);
-    await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
+    await runSkillsPicker(h, [{ kind: "install" }, src, true, undefined]);
 
     // Change the source, then update from the remembered origin (no re-entry).
     writeSkill(src, "---\nname: demo\ndescription: updated demo\n---\nNew steps.");
-    h.queueConfirm(true);
-    const reloads = await runSkillsPicker(h, [{ kind: "update", name: "demo" }, undefined]);
+    const reloads = await runSkillsPicker(h, [{ kind: "update", name: "demo" }, true, undefined]);
 
     expect(reloads).toBe(1);
     const installed = readFileSync(join(h.home, "skills", "demo", "SKILL.md"), "utf8");
@@ -1173,8 +1413,7 @@ describe("sypi-skills install flows", () => {
     writeSkill(src, DEMO_SKILL);
     await h.load(extension);
 
-    h.queueConfirm(true);
-    await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
+    await runSkillsPicker(h, [{ kind: "install" }, src, true, undefined]);
     // Installed skill is discoverable and enabled by default.
     expect(buildSkillsMenu(h.ctx).map((i) => i.value)).toEqual(["demo"]);
 

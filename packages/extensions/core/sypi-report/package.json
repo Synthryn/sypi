@@ -1,25 +1,40 @@
 {
   "name": "@synthryn/sypi-report",
-  "version": "0.4.0",
-  "description": "Optional on-the-fly bug reports for SyPi sessions",
+  "version": "0.5.0",
+  "description": "Capture an on-the-fly bug report with session context and guide it through the report board. Use it when a reproducible problem should be recorded without leaving the current session. Primary capability: the /report command.",
+  "keywords": [
+    "extension",
+    "report",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
     "THIRD-PARTY-NOTICES",
     "index.ts",
-    "index.js"
+    "index.js",
+    "report-picker.ts",
+    "report-picker.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "scripts": {
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0"
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

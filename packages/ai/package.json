@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-ai",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Unified LLM API with automatic model discovery and provider configuration",
   "keywords": [
     "ai",
@@ -12,6 +12,10 @@
     "openai",
     "unified"
   ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "author": "Synthryn",
   "repository": {

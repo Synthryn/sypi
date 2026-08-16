@@ -132,23 +132,31 @@ Subscription sign-in needs a browser or a device code, so `sypi auth login` cann
 
 ## Where SyPi keeps your credentials
 
-Provider credentials live in one SQLite database that SyPi owns:
+Credentials belong to the active profile. With the shipped default profile,
+the store is:
 
 ```
-~/.sypi/credentials.sqlite
+~/.sypi/profiles/trusted/auth.json
 ```
 
-The facts that matter:
+Each profile has a separate `auth.json` and `models.json`, both created with
+owner-only permissions. Switching profiles therefore changes the credentials
+and model configuration available to the session. Use `--profile <name>` on a
+noninteractive auth command when you want to target a profile explicitly.
 
-- SyPi creates `~/.sypi/` with mode `0700` and `credentials.sqlite` with mode `0600`. Only your account can read either.
-- The database holds one row per provider id. A row holds an API key, or an OAuth access token with its refresh token and expiry time.
-- Credential values are stored as JSON text. SyPi does not encrypt them. File permissions are the protection.
-- Provider credentials never go to the OS keyring. Extensions that need their own secrets, such as a database password, reach the OS keyring through a separate capability.
-- `SYPI_CODING_AGENT_DIR` moves the state directory, and the credential store moves with it.
+Credential values are stored as JSON text and are protected by filesystem
+permissions. Environment credentials are not copied into the profile and do
+not appear in `sypi auth list`. `SYPI_CODING_AGENT_DIR` moves all profile
+stores with the state root.
 
-If SQLite cannot open, SyPi falls back to a JSON file at `~/.sypi/auth.json`. SyPi writes that file with mode `0600` and takes a lock across processes for every write.
+The profile-aware CLI uses the profile `auth.json` path above. SDK callers that
+do not provide an explicit profile path use the state-root protected store at
+`~/.sypi/credentials.sqlite` when SQLite is available; the file is mode `0600`.
 
-An older `~/.sypi/auth.json` is imported into the database the first time SyPi opens the database. SyPi commits the import, then rewrites the file as `{}`. It does not delete the file.
+The legacy root `~/.sypi/auth.json` and `~/.sypi/models.json` are caller-owned
+compatibility paths. They are used only when an SDK or migration caller
+explicitly supplies them; normal sessions and logins do not fall back to
+another profile or to those files.
 
 ## Providers and how each one signs in
 
@@ -158,7 +166,7 @@ SyPi ships 38 providers. `id` is the name you pass to `sypi auth login` and `/lo
 | --------------------- | ------------------------ | ------------------------------------------- | ------------------------- |
 | Amazon Bedrock        | `amazon-bedrock`         | AWS credentials — see below                 | —                         |
 | Ant Ling              | `ant-ling`               | `ANT_LING_API_KEY`                          | —                         |
-| Anthropic             | `anthropic`              | `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` | —                         |
+| Anthropic             | `anthropic`              | `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` | Claude Pro/Max            |
 | Azure OpenAI          | `azure-openai-responses` | `AZURE_OPENAI_API_KEY`                      | —                         |
 | Cerebras              | `cerebras`               | `CEREBRAS_API_KEY`                          | —                         |
 | Cloudflare AI Gateway | `cloudflare-ai-gateway`  | `CLOUDFLARE_API_KEY` — see below            | —                         |
@@ -195,13 +203,15 @@ SyPi ships 38 providers. `id` is the name you pass to `sypi auth login` and `/lo
 | Z.AI                  | `zai`                    | `ZAI_API_KEY`                               | —                         |
 | Z.AI Coding CN        | `zai-coding-cn`          | `ZAI_CODING_CN_API_KEY`                     | —                         |
 
-Six providers offer a subscription sign-in. GitHub Copilot, Kimi For Coding and xAI use a device code: SyPi shows a URL and a code, and you approve on another screen. OpenRouter opens a browser and takes a pasted code. OpenAI Codex asks which it should use — browser login or device code. Radius signs in against its gateway.
+Seven providers offer a subscription sign-in. Anthropic, OpenRouter, and OpenAI Codex use browser flows; GitHub Copilot, Kimi For Coding, and xAI use device codes; Radius signs in against its gateway.
 
-Optional extensions add more. `sypi-google-oauth` adds Gemini CLI and Antigravity, `sypi-kimi-oauth` adds Kimi Code, and `sypi-minimax-provider` adds `/minimax status`, `/minimax login` and `/minimax logout`. Their credentials go to the same store as the built-in providers.
+The built-in Google provider adds Gemini CLI and Antigravity. Its credentials go to the same store as the other built-in providers.
 
 ### Anthropic
 
 `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` do different things. SyPi reads `ANTHROPIC_AUTH_TOKEN` first and sends it as `Authorization: Bearer <token>`. It sends `ANTHROPIC_API_KEY` as an API key.
+
+Choose **Sign in with Claude Pro/Max** from `/login anthropic` to use a Claude subscription. SyPi opens the browser authorization flow and accepts the final redirect URL or code when the loopback callback is unavailable.
 
 ### Amazon Bedrock
 
@@ -236,10 +246,10 @@ sypi models list
 ```
 
 ```
-provider  model                context  max-out  thinking  images
-openai    gpt-4                8.2K     8.2K     no        no
-openai    gpt-4-turbo          128K     4.1K     no        yes
-openai    gpt-4.1              1.0M     32.8K    no        yes
+provider  model     context  max-out  thinking  images
+openai    gpt-5.5   272K     128K     yes       yes
+openai    gpt-4.1   1M       32.8K    no        yes
+openai    gpt-4o    128K     16K      no        yes
 ```
 
 A stored credential owns its provider. SyPi reads the environment variable for a provider only when the credential store holds nothing for it. Sign out of a provider to make its environment variable take effect again.
@@ -248,7 +258,8 @@ A stored credential owns its provider. SyPi reads the environment variable for a
 
 ## Set a key in models.json
 
-`~/.sypi/models.json` can carry a key per provider. SyPi reads this file and never writes it.
+`~/.sypi/profiles/<name>/models.json` can carry a key per provider. SyPi reads
+this active-profile file and never writes it.
 
 ```json
 {
@@ -341,9 +352,9 @@ SYPI_OFFLINE=1 sypi models list
 ```
 
 ```
-provider  model                context  max-out  thinking  images
-openai    gpt-4                8.2K     8.2K     no        no
-openai    gpt-4-turbo          128K     4.1K     no        yes
+provider  model     context  max-out  thinking  images
+openai    gpt-5.5   272K     128K     yes       yes
+openai    gpt-4.1   1M       32.8K    no        yes
 ```
 
 Offline SyPi does not refresh the model catalog over the network at startup or during a session. It uses the catalog it ships with, plus anything it has already saved.
@@ -386,7 +397,9 @@ Amazon Bedrock, Google Vertex AI and both Cloudflare providers ask several quest
 
 **If an OAuth token expires mid-session,** SyPi refreshes it. SyPi refreshes when less than five minutes of validity remain, and takes a lock so two requests cannot refresh the same token twice. A failed refresh fails the request; SyPi does not fall back to an environment variable behind your back. Run `/login <provider>` again.
 
-**If `auth.json` is unreadable,** SyPi reports it rather than showing an empty credential list. Repair the file or remove it, then sign in again.
+**If the active profile's `auth.json` is unreadable,** SyPi reports it rather
+than showing an empty credential list. Repair the file or remove it, then sign
+in again.
 
 ## Next
 

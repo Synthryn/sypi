@@ -1,11 +1,24 @@
 /** Persisted JSONL permission rules behind injectable state and file reads. */
-import { appendFileSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import { Check } from "typebox/value";
 import { extensionStateDir } from "./state-paths.ts";
 import { PERMISSION_RULE_SCHEMA, type PermissionRule } from "./permission-rules.ts";
 
 const NAME = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
+
+export interface ProfilePermissionDirectoryOptions {
+  readonly agentDir: string;
+  readonly profile: string;
+}
 
 /**
  * How far a filesystem timestamp may lag the write that set it. Kernels stamp
@@ -23,6 +36,7 @@ export class PermissionRulesetError extends Error {
 
 export interface PermissionRulesetStoreOptions {
   readonly directory?: () => string;
+  readonly profile?: ProfilePermissionDirectoryOptions;
   readonly readText?: (path: string) => string;
   readonly mtimeMs?: (path: string) => number;
   readonly ctimeMs?: (path: string) => number;
@@ -34,6 +48,28 @@ export interface PermissionRulesetStoreOptions {
 function requireName(name: string): string {
   if (!NAME.test(name)) throw new Error(`invalid permission ruleset name ${JSON.stringify(name)}`);
   return name;
+}
+
+function requireProfileName(profile: string): string {
+  if (!NAME.test(profile)) throw new Error(`invalid profile name ${JSON.stringify(profile)}`);
+  return profile;
+}
+
+/**
+ * Resolve one validated profile's permission directory without creating state.
+ */
+export function profilePermissionDirectory(options: ProfilePermissionDirectoryOptions): string {
+  if (!isAbsolute(options.agentDir))
+    throw new Error(
+      `profile permission agent directory must be absolute: ${JSON.stringify(options.agentDir)}`,
+    );
+  return join(options.agentDir, "profiles", requireProfileName(options.profile), "permissions");
+}
+
+function ensurePermissionDirectory(path: string): void {
+  const directory = dirname(path);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  chmodSync(directory, 0o700);
 }
 
 function defaultDirectory(): string {
@@ -84,16 +120,31 @@ export class PermissionRulesetStore {
   >();
 
   constructor(options: PermissionRulesetStoreOptions = {}) {
-    this.#directory = options.directory ?? defaultDirectory;
+    if (options.directory !== undefined && options.profile !== undefined)
+      throw new Error("permission ruleset directory and profile cannot both be configured");
+    const profile = options.profile;
+    this.#directory =
+      options.directory ??
+      (profile === undefined ? defaultDirectory : () => profilePermissionDirectory(profile));
     this.#readText = options.readText ?? ((path) => readFileSync(path, "utf8"));
     this.#mtimeMs = options.mtimeMs ?? ((path) => statSync(path).mtimeMs);
     // Collapsing the pair onto an injected mtime only reaches a caller that stubs the clock
     // but not the file; nothing in the product injects either, so the two stamps stay
     // independent wherever the staleness check actually runs.
     this.#ctimeMs = options.ctimeMs ?? options.mtimeMs ?? ((path) => statSync(path).ctimeMs);
-    this.#appendText = options.appendText ?? ((path, text) => appendFileSync(path, text));
+    this.#appendText =
+      options.appendText ??
+      ((path, text) => {
+        ensurePermissionDirectory(path);
+        appendFileSync(path, text);
+      });
     this.#listEntries = options.listEntries ?? ((directory) => readdirSync(directory));
-    this.#writeText = options.writeText ?? ((path, text) => writeFileSync(path, text));
+    this.#writeText =
+      options.writeText ??
+      ((path, text) => {
+        ensurePermissionDirectory(path);
+        writeFileSync(path, text);
+      });
   }
 
   path(name: string): string {
@@ -137,6 +188,8 @@ export class PermissionRulesetStore {
 
   /** Replace one ruleset and invalidate cached authorization state. */
   write(name: string, rules: readonly PermissionRule[]): void {
+    if (!rules.every((rule) => Check(PERMISSION_RULE_SCHEMA, rule)))
+      throw new PermissionRulesetError("permission rule is invalid");
     const body = rules.map((rule) => JSON.stringify(rule)).join("\n");
     this.#writeText(this.path(name), rules.length === 0 ? "" : `${body}\n`);
     this.reset();

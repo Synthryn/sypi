@@ -1,11 +1,11 @@
 /**
- * sypi-memory/natives — package-owned native capability selection.
+ * sypi-memory/natives: package-owned native capability selection.
  *
- * The probes themselves come from the extension API (`probeSqliteVec`,
- * `probeOnnxRuntime`); the sqlite driver seam and the probe-once selection stay
- * package-owned because the host does not expose openSqlite/selectNative.
- * `selectNative` remembers the settled answer per process so every caller
- * chooses the same way, and `resetNativeSelections` forgets it for tests that
+ * The probes come from the extension API (`probeSqliteVec`,
+ * `probeOnnxRuntime`). The sqlite driver seam and probe-once selection remain
+ * package-owned because the host does not expose `openSqlite` or `selectNative`.
+ * `selectNative` stores the settled answer per process. Every caller therefore
+ * uses the same selection. `resetNativeSelections` clears it for tests that
  * re-probe under changed conditions.
  */
 import { existsSync } from "node:fs";

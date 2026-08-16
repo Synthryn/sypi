@@ -6,9 +6,9 @@
  * Named `sypi-<platform>-<arch>` so a release can carry all five side by side,
  * with `process.platform`/`process.arch` as the naming vocabulary an installer
  * already speaks. Pass target names to build a subset; pass `--release` to
- * make a missing vendored tool fatal instead of a warning. Set
- * `SYPI_BUILD_VERSION` to build under a version other than the manifest's —
- * the nightly workflow uses it, so dev binaries can never report a stable
+ * make a missing vendored tool fatal instead of a warning. The nightly workflow
+ * uses `SYPI_BUILD_VERSION` to build under a version other than the manifest's,
+ * so development binaries cannot report a stable
  * version.
  */
 import { execFileSync } from "node:child_process";
@@ -82,8 +82,8 @@ const INTERACTIVE_IMAGE_ASSETS = [
     source: ["src", "modes", "interactive", "assets", "clankolas.png"],
   },
   {
-    name: "startup-synthryn-logo-png.asset",
-    source: ["src", "modes", "interactive", "assets", "synthryn-logo.png"],
+    name: "startup-sypi-logo-png.asset",
+    source: ["src", "modes", "interactive", "assets", "sypi-logo.png"],
   },
 ] as const;
 
@@ -324,12 +324,10 @@ function main(): void {
       requested.length > 0 ? TARGETS.filter((target) => requested.includes(target.name)) : TARGETS;
   }
 
-  // Refresh the JavaScript bundle every target compiles from.
+  // Refresh the JavaScript bundle every target compiles from. The package
+  // build is freshness-aware, so already-fresh nightly outputs are reused.
   console.log("binaries: building the host bundle and assets");
-  run(npm, ["--prefix", join(ROOT, "packages", "tui"), "run", "build"], ROOT);
-  run(npm, ["--prefix", join(ROOT, "packages", "ai"), "run", "build:offline"], ROOT);
-  run(npm, ["--prefix", join(ROOT, "packages", "agent"), "run", "build"], ROOT);
-  run(npm, ["--prefix", PACKAGE, "run", "build"], ROOT);
+  run(npm, ["run", "build:packages"], ROOT);
 
   let packageMetadata = requireSypiProductPackageMetadata(
     readFileSync(join(PACKAGE, "package.json"), "utf8"),
@@ -379,6 +377,9 @@ function main(): void {
           "--compile",
           `--target=${target.triple}`,
           "--loader=.asset:file",
+          // ssh2 treats cpu-features as optional, but Bun resolves its native
+          // require even when the runtime catch would safely disable it.
+          "--external=cpu-features",
           "--env=SYPI_BUILD_*",
           ...inputs.map((input) => resolve(PACKAGE, input)),
           "--outfile",
@@ -415,4 +416,4 @@ function main(): void {
   );
 }
 
-if (import.meta.main) await main();
+if (import.meta.main) main();

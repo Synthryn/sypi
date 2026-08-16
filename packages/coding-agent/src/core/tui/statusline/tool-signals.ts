@@ -8,14 +8,14 @@
 import { basename } from "node:path";
 import { activityMessage, toolActivity, type ThemeColor } from "../../../extension-api.ts";
 
-/** Amber pulse for `ctx.ui.setWorkingIndicator`: one NF glyph stepped through
- *  theme tokens (frames are rendered verbatim, so we add our own colors). */
+/** Active-theme pulse for `ctx.ui.setWorkingIndicator`: one NF glyph stepped
+ *  through interaction tokens (frames render verbatim, so they carry color). */
 export const WORKING_FRAME_TOKENS: readonly ThemeColor[] = [
   "dim",
   "muted",
-  "warning",
+  "borderAccent",
   "accent",
-  "warning",
+  "borderAccent",
   "muted",
 ];
 

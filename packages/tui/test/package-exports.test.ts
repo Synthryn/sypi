@@ -1,0 +1,147 @@
+import assert from "node:assert";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
+const REPOSITORY_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+const TSGO = join(
+  REPOSITORY_ROOT,
+  "node_modules",
+  ".bin",
+  process.platform === "win32" ? "tsgo.cmd" : "tsgo",
+);
+const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
+const TAR = process.platform === "win32" ? "tar.exe" : "tar";
+
+function commandError(name: string, stderr: string | null, stdout: string | null): Error {
+  const details = stderr?.trim() || stdout?.trim() || "command failed without output";
+  return new Error(`package exports: ${name} failed: ${details}`);
+}
+
+function packFilename(output: string): string {
+  const parsed: unknown = JSON.parse(output);
+  if (!Array.isArray(parsed) || parsed.length !== 1) {
+    throw new Error("package exports: npm pack did not report one artifact");
+  }
+  const entry: unknown = parsed[0];
+  if (
+    entry === null ||
+    typeof entry !== "object" ||
+    !("filename" in entry) ||
+    typeof entry.filename !== "string"
+  ) {
+    throw new Error("package exports: npm pack reported an invalid artifact");
+  }
+  return entry.filename;
+}
+
+function copyPackageMetadata(stage: string): void {
+  for (const name of ["package.json", "README.md", "LICENSE", "THIRD-PARTY-NOTICES"]) {
+    cpSync(join(PACKAGE_ROOT, name), join(stage, name));
+  }
+}
+
+function linkRuntimeDependencies(nodeModules: string): void {
+  for (const name of ["get-east-asian-width", "marked"]) {
+    symlinkSync(
+      join(REPOSITORY_ROOT, "node_modules", name),
+      join(nodeModules, name),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+  }
+}
+
+void describe("published package exports", () => {
+  void it(
+    "imports the package root and a component subpath without output",
+    { timeout: 120_000 },
+    () => {
+      const workspace = mkdtempSync(join(tmpdir(), "sypi-tui-exports-"));
+      try {
+        const stage = join(workspace, "stage");
+        const artifacts = join(workspace, "artifacts");
+        const installRoot = join(workspace, "install");
+        const packageParent = join(installRoot, "node_modules", "@synthryn");
+        mkdirSync(stage, { recursive: true });
+        mkdirSync(artifacts, { recursive: true });
+        mkdirSync(packageParent, { recursive: true });
+
+        const build = spawnSync(
+          TSGO,
+          [
+            "-p",
+            join(PACKAGE_ROOT, "tsconfig.build.json"),
+            "--outDir",
+            join(stage, "dist"),
+            "--declarationMap",
+            "false",
+            "--sourceMap",
+            "false",
+            "--pretty",
+            "false",
+          ],
+          { encoding: "utf8" },
+        );
+        if (build.status !== 0) throw commandError("build", build.stderr, build.stdout);
+        copyPackageMetadata(stage);
+
+        const npmEnv = { ...process.env, NO_COLOR: "1" };
+        Reflect.deleteProperty(npmEnv, "FORCE_COLOR");
+        const packed = spawnSync(
+          NPM,
+          [
+            "pack",
+            "--json",
+            "--ignore-scripts",
+            "--offline",
+            "--cache",
+            join(workspace, "npm-cache"),
+            "--pack-destination",
+            artifacts,
+          ],
+          { cwd: stage, encoding: "utf8", env: npmEnv },
+        );
+        if (packed.status !== 0) throw commandError("npm pack", packed.stderr, packed.stdout);
+        const tarball = join(artifacts, packFilename(packed.stdout));
+
+        const extracted = join(workspace, "extracted");
+        mkdirSync(extracted, { recursive: true });
+        const unpacked = spawnSync(TAR, ["-xzf", tarball, "-C", extracted], {
+          encoding: "utf8",
+        });
+        if (unpacked.status !== 0) throw commandError("tar", unpacked.stderr, unpacked.stdout);
+
+        renameSync(join(extracted, "package"), join(packageParent, "sypi-tui"));
+        linkRuntimeDependencies(join(installRoot, "node_modules"));
+
+        const imported = spawnSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "--eval",
+            [
+              'const root = await import("@synthryn/sypi-tui");',
+              'const component = await import("@synthryn/sypi-tui/components/text");',
+              'if (typeof root.TUI !== "function") throw new Error("missing TUI export");',
+              'if (typeof component.Text !== "function") throw new Error("missing Text export");',
+              'process.stdout.write("exports-ok\\n");',
+            ].join("\n"),
+          ],
+          { cwd: installRoot, encoding: "utf8", env: npmEnv },
+        );
+        if (imported.status !== 0) {
+          throw commandError("import smoke", imported.stderr, imported.stdout);
+        }
+        assert.strictEqual(imported.stdout, "exports-ok\n");
+        assert.strictEqual(imported.stderr, "");
+        assert.ok(!imported.stdout.includes(`${String.fromCharCode(27)}[`));
+      } finally {
+        rmSync(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+});

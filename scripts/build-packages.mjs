@@ -3,8 +3,8 @@
  * Build the workspace packages, skipping a package only when its outputs
  * are provably fresh: every required dist output exists and no input (src,
  * package.json, build config, copied assets, dependency dist) is newer than
- * the newest required output. Anything else — missing output, touched
- * input, unknown state — builds, so a stale gate can never go green by
+ * the newest required output. Missing output, touched input, or unknown state
+ * triggers a build, so a stale gate cannot pass by accident.
  * accident. The dependency dist inputs make a rebuilt dependency cascade
  * into its dependents, mirroring what an unconditional full build does.
  *

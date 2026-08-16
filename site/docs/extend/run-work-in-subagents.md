@@ -1,261 +1,194 @@
 # Run work in subagents
 
-A subagent is a background child session that does one piece of work with its own model, effort, and tool list. Type `/agents` to pick one and start it.
+A subagent is a background child session with its own model, effort, prompt,
+tool ceiling, and optional git worktree. Type `/agents` to open the shared
+roster board.
 
 ```
 /agents
 ```
 
-The roster board opens over the transcript. The left pane lists every agent. The right pane shows the selected agent's description, model, effort, tools, and source. The legend reads:
-
-```
-enter use · b task · e edit · q/esc close
-```
-
-`/agents` comes from `sypi-subagents`, a core extension. It is already loaded. Do not install it.
+The board is the control surface for the session. Select a role to adopt it,
+press `b` to start a background task, or press `e` to edit its model and
+effort. The board keeps one list, one detail pane, and one legend across
+keyboard and pointer input. On narrow terminals it stacks the detail below
+the list.
 
 ## What a subagent is
 
-SyPi starts a second `sypi` run for each subagent. The child runs with this command line, filled in from the agent definition:
+SyPi starts a child session using the selected role's definition. The child
+inherits the calling profile and receives only the tools named by that
+definition. The host enforces that ceiling; a prompt or repository file cannot
+grant the child another tool.
+
+A child runs in the repository by default. Set `worktree:true` when the child
+will edit files that should be reviewed or merged separately:
 
 ```
-sypi --mode json -p --no-session --model <model> --thinking <effort> --tools <list>
+agent({
+  op: "spawn",
+  name: "builder",
+  task: "implement the parser change and add focused tests",
+  worktree: true,
+  ticket: "PARSER-42"
+})
 ```
 
-The `--tools` list is the child's whole tool surface. The host enforces it. The child's system prompt also states the list and tells the child to ignore any other tool a note in the repository offers.
+Use one ticket per active child. SyPi rejects duplicate ticket ownership and
+limits the default active batch to eight children. Both limits are safeguards
+against overlapping edits, provider exhaustion, and an unreviewable board.
 
-A child runs in the repository by default. Pass `worktree:true` on a spawn to give it a dedicated `git worktree` instead.
+## The built-in roles
 
-## When to use a subagent
+The built-in roster has five roles. Their definitions are deliberately small;
+the role describes the job and the tool ceiling, while the active profile
+chooses the model and effort.
 
-Use one when the work is separable from the turn you are in:
+| Role           | Use it for                                              | Default tool shape                            |
+| -------------- | ------------------------------------------------------- | --------------------------------------------- |
+| `scout`        | Locate symbols, trace callers, or make a tiny safe edit | read/search and small edits                   |
+| `builder`      | Make one focused change and prove it                    | read/search, edit, and shell checks           |
+| `specialist`   | Solve one hard or risky problem end to end              | broad code inspection, edit, and shell checks |
+| `generalist`   | Own ordinary work across the codebase                   | broad code inspection, edit, and shell checks |
+| `orchestrator` | Split independent work, delegate, and verify            | read/search, `agent`, task board, and memory  |
 
-- Independent pieces you want to run at the same time.
-- A search or an analysis whose output you want, not its transcript.
-- A review of a change by a different model than the one that wrote it.
+Only `orchestrator` can delegate. It can spawn `scout`, `builder`,
+`specialist`, or `generalist`, but it still owns the final verification. A
+child cannot silently create another delegation path by editing its own
+prompt.
 
-Stay inline for a one-line fix. The spawn costs a process start and a fresh context.
+## When to use one
 
-## The agents that ship
+Use a child when the work is separable from the current turn:
 
-Fourteen roles ship with SyPi. Each is a Markdown file with frontmatter and a prompt.
+- independent investigations or implementation lanes;
+- a focused change that benefits from a fresh context;
+- a cross-model review of work another child produced.
 
-| Agent             | What it does                                               | Tools                                                                                                                                            |
-| ----------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `general`         | Answer, investigate, or change code — the everyday default | `read`, `grep`, `find`, `ls`, `bash`, `edit`, `write`, `web`, `tasks`, `code_intel`, `codegraph`, `ast_edit`, `memory`, `scratch`, `apply_patch` |
-| `orchestrator`    | Coordinate a multi-step job by delegating the pieces       | `read`, `grep`, `find`, `agent`, `tasks`, `memory`                                                                                               |
-| `planner`         | Break a hard task into an ordered plan before building     | `read`, `grep`, `find`, `ls`, `codegraph`                                                                                                        |
-| `execution`       | Build or change code end-to-end                            | `read`, `grep`, `find`, `ls`, `edit`, `write`, `bash`, `code_intel`, `ast_edit`, `apply_patch`                                                   |
-| `deep-frontend`   | Hard UI work where layout and interaction matter           | `read`, `grep`, `find`, `ls`, `edit`, `write`, `bash`, `code_intel`, `ast_edit`, `apply_patch`                                                   |
-| `deep-backend`    | Hard backend work with tricky invariants                   | `read`, `grep`, `find`, `ls`, `edit`, `write`, `bash`, `code_intel`, `ast_edit`, `apply_patch`, `debug`                                          |
-| `reviewer`        | Cross-vendor review gate before merging a diff             | `read`, `grep`, `find`, `bash`, `slop`, `code_intel`                                                                                             |
-| `quick`           | One small, obvious edit                                    | `read`, `edit`, `apply_patch`                                                                                                                    |
-| `bulk`            | Apply one repetitive pattern across many files             | `read`, `grep`, `find`, `ls`, `edit`, `write`, `bash`, `ast_edit`, `apply_patch`                                                                 |
-| `codebase-search` | Locate a symbol, file, or definition                       | `read`, `grep`, `find`, `codegraph`                                                                                                              |
-| `repo-analyst`    | Architecture and data-flow questions spanning files        | `read`, `grep`, `find`, `ls`, `codegraph`, `code_intel`                                                                                          |
-| `docs-research`   | Look up external docs the codebase cannot answer           | `read`, `web`, `swagger`                                                                                                                         |
-| `debug-oracle`    | Last-resort deep debugging for a stubborn bug              | `read`, `grep`, `find`, `bash`, `debug`, `code_intel`, `codegraph`, `netpeek`                                                                    |
-| `git-glue`        | Write commit messages, PR descriptions, or changelogs      | `bash`                                                                                                                                           |
+Stay inline for a one-line fix. A child has a process and context cost, so
+parallelism should buy independent progress rather than duplicate ownership.
 
-`general`, `orchestrator`, and `deep-backend` declare a second tool list for the `work` profile. That list adds the tools that profile turns on, such as `atlassian`, `mysql`, and `swagger`.
+For a deliberate three-model review, assign distinct tickets to Sol, Terra,
+and Luna-backed roles, give each one a different question, then let the
+orchestrator consolidate only after all three return evidence. Model aliases
+are resolved at launch: `Sol`, `Terra`, and `Luna` map to the configured
+OpenAI-compatible models and still follow the active profile's authentication
+and fallback policy.
 
-Only `orchestrator` carries `delegate: true`, so only `orchestrator` keeps the `agent` tool. Every other definition has `agent` stripped from its list.
+## Adopt a role
 
-## Adopt an agent for your session
+Select a role and press `enter`. SyPi applies that role's model, effort, prompt,
+and tool ceiling to the current session. The roster remains the source of
+truth; adopting a role does not create a second copy of the board.
 
-Move to a row and press `enter`. The session adopts that agent:
+The active role is shown in the session status line. To return to ordinary
+session behavior, select the role that matches the profile's normal default.
 
-- It sets the session model and effort to the agent's own.
-- It appends the agent's prompt to every turn for the rest of the session.
-- It restricts your tools to the agent's list, and says so.
+## Start and monitor background work
 
-SyPi confirms with two notices:
+Move to a role and press `b`, enter a task, and confirm. The child appears in
+the session's live strip. Open the child board with `alt+a`.
 
-```
-persona execution: tools restricted to read, grep, find, ls, edit, write, bash, code_intel, ast_edit, apply_patch
-agent: now acting as execution (model xai/grok-4.5, effort high)
-```
+| Key                       | Action                                |
+| ------------------------- | ------------------------------------- |
+| `up` / `down`             | Move focus                            |
+| `enter`                   | Open the selected child's output      |
+| `x`                       | Stop a running child                  |
+| `m`                       | Merge a settled isolated worktree     |
+| `p`                       | Prune a settled isolated worktree     |
+| `r`                       | Rename a child for the current board  |
+| `shift+up` / `shift+down` | Reorder the board                     |
+| `q` / `esc`               | Close the board or return from output |
 
-The statusline's active-subagent segment then shows the name. `general` is the neutral default. Adopting `general` injects no prompt. Every new session starts on `general`.
+The same actions are available through pointer targets. A child that needs
+permission is visibly marked as waiting for approval. If the permission hook
+fails, SyPi denies the request rather than leaving the child blocked.
 
-## Start a background task
+The monitor shows the latest activity, tool-call count, task, elapsed time,
+terminal result, and a truthful empty state. A failed action remains visible
+with its reason so the next operation is clear.
 
-Move to a row and press `b`. A prompt card opens with the legend `type the task · enter spawn · q/esc close`. Type the task and press `enter`.
+## Worktrees, tickets, and shutdown
 
-```
-spawned agent-1 (execution) — background
-```
+`worktree:true` creates a detached worktree below the SyPi state directory. A
+settled child can be merged or pruned from the board. A merge conflict keeps
+both the worktree and the result available for resolution.
 
-The agent runs while you keep working. A live strip in the session counts the running children and names the agent you are acting as:
+By default, explicit cancellation discards the cancelled isolated worktree
+after the child settles; enable `preserveCancelledWorktrees` when cancelled
+edits need review. Session shutdown is different: it cancels live children and
+waits briefly for them to report, but preserves isolated worktrees. Unreviewed
+edits must never disappear merely because the parent session closed.
 
-```
-you · general · subagents · 2 agents active · alt+a details
-```
+## Customize orchestration
 
-On a narrow terminal the strip shortens to `you · general · 2 · alt+a open`.
+Open `/settings`, choose `profiles`, and edit the `orchestration`, `lifecycle`,
+`monitor`, and `safety` rows. These settings are stored with the active profile
+and are read when a child starts, so changing them does not require a restart:
 
-## Watch and control running subagents
+| Setting                      |  Default | Effect                                              |
+| ---------------------------- | -------: | --------------------------------------------------- |
+| `maxConcurrent`              |      `8` | Maximum running or approval-blocked children        |
+| `defaultWorktree`            |  `false` | Use an isolated worktree when `worktree` is omitted |
+| `shutdownWaitMs`             |   `5000` | Grace period for children during shutdown           |
+| `waitTimeoutMs`              | `600000` | Default and maximum `agent op:wait` duration        |
+| `monitorRefreshMs`           |    `500` | Live monitor repaint interval                       |
+| `preserveCancelledWorktrees` |  `false` | Keep cancelled isolated edits for review            |
+| `activityTailLines`          |     `40` | Recent activity lines retained per child            |
 
-Press `alt+a` to open the subagent board. It lists every child of this session, live and settled.
+The Settings board offers safe presets; advanced users can use the same keys in
+the active profile's `subagents` settings block. Values are clamped to safe
+bounds, and malformed values fall back to defaults. An explicit
+`worktree:true` or `worktree:false` on `agent op:spawn` always overrides the
+default workspace setting.
 
-| Key                 | What it does                       |
-| ------------------- | ---------------------------------- |
-| `↑` `↓`             | Move the focus                     |
-| `enter`             | Expand the selected child's output |
-| `x`                 | Stop a running child               |
-| `m`                 | Merge a settled child's worktree   |
-| `p`                 | Prune a settled child's worktree   |
-| `r`                 | Rename a child                     |
-| `shift+↑` `shift+↓` | Reorder the list                   |
-| `q` `esc`           | Close                              |
+## Model routing
 
-`m` and `p` refuse while the child still runs:
+The roster has two seeded presets:
 
-```
-agent still running — merge after it settles
-```
+- `personal` uses `openrouter-last`, so direct providers are tried before an
+  OpenRouter fallback;
+- `work` uses `openrouter-direct`, preserving the declared fallback order for
+  work sessions.
 
-## Isolate a subagent in a git worktree
+At launch SyPi resolves aliases, authentication, cooldowns, and fallbacks in
+one path. A reviewer is always cross-vendor with the calling session and its
+effort is capped at `high`. If no step is available, the spawn fails with each
+candidate's reason instead of silently switching to an unrelated model.
 
-Ask the agent to spawn with `worktree:true` when two children would edit the same files, or when a change is risky. SyPi runs `git worktree add --detach` under:
-
-```
-~/.sypi/subagents/<project-slug>/worktrees/<agent-id>-<token>
-```
-
-A merge stages everything in the worktree, drops any `node_modules` path, and applies the resulting patch to your repository root. A merge that finds no change reports `merged — no changes`.
-
-If the patch does not apply, SyPi reports `merge conflict — resolve in the worktree, or prune to discard`.
-
-## Bind a subagent to a ticket
-
-Pass `ticket:<id>` on a spawn to bind the child to a task-board ticket. A merge that lands a real change moves that ticket to the board's terminal status. A merge with no change never closes the ticket.
-
-## Turn on orchestration mode
-
-```
-/agents ultra
-```
-
-Orchestration mode is a session switch. It starts off and resets to off at every session start. While it is on, SyPi appends a directive that tells the model to split substantive requests and fan them out through the `agent` tool, and to run an implement-then-review chain for risky work. It also raises effort to `xhigh`, and restores the previous effort when you turn it off.
-
-```
-/agents ultra on
-/agents ultra off
-/agents ultra status
-```
-
-The command is `/agents ultra`. There is no `ultracode` command.
+The active profile may override a role's model and effort. Provider credentials
+remain optional for the core product; an unavailable provider produces a
+diagnostic and does not prevent the rest of SyPi from starting.
 
 ## The `agent` tool
 
-The model reaches subagents through one tool named `agent`. It takes an `op`:
+The model-facing surface is one `agent` tool with a discriminated `op`:
 
-| `op`         | What it does                                                         |
-| ------------ | -------------------------------------------------------------------- |
-| `spawn`      | Start a child from `name` and `task`. Accepts `worktree`, `ticket`.  |
-| `list`       | List the active children.                                            |
-| `status`     | Report one child by `id`, with its full answer once it is done.      |
-| `wait`       | Block for one child's result. Takes `timeoutS`, default 600.         |
-| `cancel`     | Abort one child. It settles as failed and its worktree is discarded. |
-| `send`       | Deliver a note the child reads next turn.                            |
-| `merge`      | Fold a finished worktree back and prune it.                          |
-| `collisions` | Preview which tickets in a batch touch the same files.               |
-| `ask`        | Route one clarifying question from a child up to its parent.         |
+| Operation    | Purpose                                                 |
+| ------------ | ------------------------------------------------------- |
+| `spawn`      | Start a role with a task, optional worktree, and ticket |
+| `list`       | List the current board                                  |
+| `status`     | Read one child and its result when settled              |
+| `wait`       | Wait for a child with a bounded timeout                 |
+| `cancel`     | Stop one running child                                  |
+| `send`       | Deliver a note to a live child                          |
+| `merge`      | Merge a finished isolated worktree                      |
+| `collisions` | Check ticket/file overlap before a batch                |
+| `ask`        | Route a child question to the parent                    |
 
-There is no `prune` op. Prune an abandoned worktree yourself, from the `alt+a` board.
+Merge and prune are serialized per child. A second finalization request is
+rejected while the first is in progress, so two UI paths cannot race a
+worktree into a half-merged state.
 
-## How SyPi picks a subagent's model
+## Roster files
 
-Each definition names a primary `model` and an ordered `fallback` chain. At spawn time SyPi walks that chain and takes the first step whose provider you are signed in to and which is not cooling down after a rate limit.
-
-The roster ships two presets, and each sets a routing policy. The preset named `personal` uses `openrouter-last`, which moves every OpenRouter step to the end of the chain. The preset named `work` uses `openrouter-direct`, which keeps the declared order and points every role at DeepSeek through OpenRouter.
-
-These rules sit on top of the chain:
-
-- **The reviewer rule.** `reviewer` never runs on the same vendor as your session. If your session runs on Anthropic, the reviewer runs on `openai-codex/gpt-5.6-sol`. Otherwise it runs on `anthropic/claude-sonnet-5`. Effort is clamped from `max` down to `high`.
-- **The Claude collapse.** If the chain runs out and you are signed in to Anthropic, each role falls back to a fixed Claude model. `reviewer` is excluded, because cross-vendor outranks never failing.
-- **The OpenRouter backstop.** If that also fails and OpenRouter is authenticated, the role runs on `openrouter/deepseek/deepseek-v4-flash`, or `deepseek/deepseek-v4-pro` for `deep-frontend`, `deep-backend`, and `debug-oracle`. `reviewer` is excluded here too.
-
-If nothing resolves, the spawn fails with the reason for each step:
-
-```
-no available provider for agent "planner" — kimi-coding/k3: not-authed, ...
-```
-
-## Change one agent's model or effort
-
-Press `e` on a roster row. The editor writes the per-agent model and effort into the active profile's `subagents` block:
-
-```json
-{
-  "subagents": {
-    "execution": { "model": "anthropic/claude-sonnet-5", "effort": "high" }
-  }
-}
-```
-
-A model naming a provider you are not signed in to is ignored, with a warning, and the role keeps its own default.
-
-Set `subagentPreset` in a profile to pin which roster preset that profile uses. The presets themselves live in `~/.sypi/subagents.json`, keyed by profile name.
-
-## Read the roster without a terminal interface
-
-Outside a terminal interface, `/agents` prints the active agent and the roster instead of opening the board:
-
-```
-active agent: general
-subagents roster (profile personal · preset personal · routing openrouter-last)
-general: openai-codex/gpt-5.6-terra@medium  fb: minimax/MiniMax-M3 -> kimi-coding/k3 -> ...
-orchestrator: openai-codex/gpt-5.6-terra@medium  fb: kimi-coding/k3 -> minimax/MiniMax-M3 -> ...
-planner: kimi-coding/k3@xhigh  fb: openai-codex/gpt-5.6-sol@high -> ...
-```
-
-`fb:` is the fallback chain, in the order SyPi walks it.
-
-## Where agent definitions live
-
-SyPi reads three places, in this order. Later wins.
-
-1. The bundled roles, compiled into the product.
-2. `~/.sypi/subagents/roster/<name>.md` — your own copies, seeded on first run.
-3. `<project>/.sypi/agents/<name>.md` — a trusted project's own definitions.
-
-A project supplies definitions only while you trust the project. The tool allowlist is enforced for a project definition exactly as it is for your own.
-
-## A subagent is not a skill
-
-A subagent is a separate session with its own model and its own tools. A skill is a file of instructions that the agent in your session reads when the task matches. Use a subagent to move work off your turn. Use a skill to change how the work is done.
-
-## If a spawned child asks for permission
-
-The child's permission request comes to you as a four-choice prompt:
-
-```
-Subagent execution — allow `npm test`?
-allow once · deny once · always allow · always deny
-```
-
-`always allow` and `always deny` collapse to a one-shot decision here. They do not write a permission rule.
-
-The child's status becomes `needs-approval` while it waits. Every failure path denies. If SyPi cannot reach your session to ask, the answer is deny.
-
-## If a roster file names a tool that does not exist
-
-SyPi prints a diagnostic and keeps going:
-
-```
-roster: execution.md — unknown tool "edti"
-```
-
-Fix the `tools:` line in the file. A malformed definition is skipped, never fatal.
-
-## If your edits to a roster file get overwritten
-
-They do not. SyPi records the bytes it seeded in `~/.sypi/subagents/roster/.seed-hashes.json`. Once a file differs from what was seeded, SyPi marks it `edited` and never writes it again. Delete the file to get the bundled version back on the next start.
+SyPi loads bundled role definitions, then global user overrides, then a trusted
+project override. Project definitions are ignored when the project is not
+trusted. The tool allowlist is validated before launch, and malformed roster
+files are reported without making the core unavailable.
 
 ## Next
 
-- [Write a subagent](../build/write-a-subagent.md) — the frontmatter fields and how to add your own definition
-- [Add a skill](add-a-skill.md) — reusable instructions for a recurring task
-- [Change how hard the model thinks](../session/change-the-effort.md) — what the seven effort levels mean
+- [Write a subagent](../build/write-a-subagent.md) — frontmatter and prompt fields
+- [Add a skill](add-a-skill.md) — reusable instructions for recurring work
+- [Change how hard the model thinks](../session/change-the-effort.md) — effort levels

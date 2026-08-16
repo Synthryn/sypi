@@ -1,11 +1,11 @@
 /**
- * sypi-plumber/types — the shared vocabulary of the mini query engine.
+ * sypi-plumber/types: shared vocabulary for the query engine.
  *
  * A loaded blob is normalized to a rectangular `Table`: every cell is a scalar
  * (`Cell`), nested objects are flattened to dotted columns, and arrays / deep
  * objects are JSON-encoded into a string cell so a row never fans out. That
- * keeps the query surface tiny and deterministic, so only queried rows —
- * never the whole source — enter context.
+ * keeps the query surface small and deterministic. Only queried rows enter
+ * context, not the whole source.
  */
 /**
  * Every failure the tool raises is a `PlumberError` — a bad path, an oversized

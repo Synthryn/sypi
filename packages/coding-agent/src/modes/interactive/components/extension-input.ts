@@ -3,41 +3,67 @@
  */
 
 import {
+  type CancelClaim,
   Container,
   type Focusable,
-  getKeybindings,
-  Input,
+  type PointerPolicy,
   type RenderContext,
-  Spacer,
-  Text,
+  type TuiInputLayer,
   type TUI,
 } from "@synthryn/sypi-tui";
+import {
+  FocusScope,
+  Form,
+  modalComponent,
+  type ModalComponent,
+  type TextFormField,
+} from "../../../core/tui/index.ts";
 import { theme } from "../theme/theme.ts";
 import { CountdownTimer } from "./countdown-timer.ts";
-import { DynamicBorder } from "./dynamic-border.ts";
-import { keyHint } from "./keybinding-hints.ts";
+
+const MODAL_THEME = {
+  fg: (color: Parameters<typeof theme.fg>[0], text: string): string => theme.fg(color, text),
+  bg: (color: Parameters<typeof theme.bg>[0], text: string): string => theme.bg(color, text),
+  bold: (text: string): string => theme.bold(text),
+  surface: (color: Parameters<typeof theme.surface>[0], text: string, width?: number): string =>
+    theme.surface(color, text, width),
+};
 
 export interface ExtensionInputOptions {
   tui?: TUI;
   timeout?: number;
+  initialValue?: string;
+  initialCursor?: "start" | "end";
 }
 
-export class ExtensionInputComponent extends Container implements Focusable {
-  private input: Input;
-  private onSubmitCallback: (value: string) => void;
-  private onCancelCallback: () => void;
-  private titleText: Text;
-  private baseTitle: string;
-  private countdown: CountdownTimer | undefined;
+type ExtensionInputFields = readonly [TextFormField<"value">];
 
-  // Focusable implementation - propagate to input for IME cursor positioning
-  private isFocused = false;
+export class ExtensionInputComponent extends Container implements Focusable {
+  private readonly form: Form<ExtensionInputFields>;
+  private readonly focusScope: FocusScope;
+  private modal: ModalComponent;
+  private countdown: CountdownTimer | undefined;
+  private displayTitle: string;
+  private disposed = false;
+
   get focused(): boolean {
-    return this.isFocused;
+    return this.focusScope.focused;
   }
+
   set focused(value: boolean) {
-    this.isFocused = value;
-    this.input.focused = value;
+    this.focusScope.focused = value;
+  }
+
+  get cancelClaim(): CancelClaim | undefined {
+    return this.modal.cancelClaim;
+  }
+
+  get inputLayer(): TuiInputLayer | undefined {
+    return this.modal.inputLayer;
+  }
+
+  get pointerPolicy(): PointerPolicy | undefined {
+    return this.modal.pointerPolicy;
   }
 
   constructor(
@@ -48,62 +74,68 @@ export class ExtensionInputComponent extends Container implements Focusable {
     opts?: ExtensionInputOptions,
   ) {
     super();
-
-    this.onSubmitCallback = onSubmit;
-    this.onCancelCallback = onCancel;
-    this.baseTitle = title;
-
-    this.addChild(new DynamicBorder());
-    this.addChild(new Spacer(1));
-
-    this.titleText = new Text(theme.fg("accent", title), 1, 0);
-    this.addChild(this.titleText);
-    // Input carries no ghost text, so the caller's placeholder is drawn as its
-    // own hint row rather than being dropped.
-    if (placeholder !== undefined && placeholder !== "") {
-      this.addChild(new Text(theme.fg("muted", placeholder), 1, 0));
-    }
-    this.addChild(new Spacer(1));
+    this.displayTitle = title;
+    const field: TextFormField<"value"> = {
+      kind: "text",
+      key: "value",
+      label: "value",
+      initialValue: opts?.initialValue ?? "",
+      ...(opts?.initialCursor === undefined ? {} : { initialCursor: opts.initialCursor }),
+      ...(placeholder === undefined || placeholder === ""
+        ? {}
+        : { placeholder, description: placeholder }),
+    };
+    this.form = new Form({
+      fields: [field],
+      requestRender: (): void => opts?.tui?.requestRender(),
+      onSubmit: (values): void => onSubmit(values.value),
+      onCancel,
+    });
+    this.focusScope = new FocusScope([this.form], { childOwnership: "owned" });
+    this.modal = this.createModal();
 
     if (opts?.timeout && opts.timeout > 0 && opts.tui) {
       this.countdown = new CountdownTimer(
         opts.timeout,
         opts.tui,
-        (s) => this.titleText.setText(theme.fg("accent", `${this.baseTitle} (${s}s)`)),
-        () => this.onCancelCallback(),
+        (seconds) => {
+          this.displayTitle = `${title} (${seconds}s)`;
+          this.modal = this.createModal();
+        },
+        onCancel,
       );
     }
-
-    this.input = new Input();
-    this.addChild(this.input);
-    this.addChild(new Spacer(1));
-    this.addChild(
-      new Text(
-        `${keyHint("tui.select.confirm", "submit")}  ${keyHint("tui.select.cancel", "cancel")}`,
-        1,
-        0,
-      ),
-    );
-    this.addChild(new Spacer(1));
-    this.addChild(new DynamicBorder());
   }
 
   handleInput(keyData: string): void {
-    const kb = getKeybindings();
-    if (kb.matches(keyData, "tui.select.confirm") || keyData === "\n") {
-      this.onSubmitCallback(this.input.getValue());
-    } else if (kb.matches(keyData, "tui.select.cancel")) {
-      this.onCancelCallback();
-    } else {
-      this.input.handleInput(keyData);
-    }
+    this.modal.handleInput?.(keyData);
   }
 
   override render(width: number, context?: RenderContext): string[] {
-    return super.render(width, context).map((line) => theme.surfaceFor("input", line, width));
+    return this.modal.render(width, context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    return this.modal.renderViewport(width, rows, context);
+  }
+
+  override invalidate(): void {
+    this.modal.invalidate();
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.countdown?.dispose();
+    this.countdown = undefined;
+    this.modal.dispose?.();
+  }
+
+  private createModal(): ModalComponent {
+    return modalComponent(this.focusScope, {
+      title: this.displayTitle,
+      theme: MODAL_THEME,
+      size: "small",
+    });
   }
 }

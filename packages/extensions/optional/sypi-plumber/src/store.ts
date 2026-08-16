@@ -1,16 +1,16 @@
 /**
- * sypi-plumber/store — the loaded table, cached out of context.
+ * sypi-plumber/store: the loaded table, cached outside context.
  *
  * op:'load' normalizes a blob once and persists it to
  * product-state `plumber/current.json` (never the repo); op:'query' and
- * op:'schema' read it back. One current table at a time — this tool exists to
- * dissect a single huge response, not to run a warehouse — so a fresh load
+ * op:'schema' read it back. One current table exists at a time. The tool
+ * dissects one large response rather than running a warehouse, so a fresh load
  * simply replaces it. A corrupt/absent file is "nothing loaded", not a crash.
  */
 import { join } from "node:path";
 import { Type } from "typebox";
 import {
-  extensionStateDir,
+  projectStateDir,
   readAtomicStateObject,
   updateAtomicStateObject,
 } from "@synthryn/sypi-coding-agent/extension-api";
@@ -42,19 +42,32 @@ const TABLE_SCHEMA = Type.Object({
 // `Table | undefined` return, narrowed by the `Check` below, is the
 // compile-time check the two never drift.
 
-function currentPath(): string {
-  return join(extensionStateDir("plumber"), "current.json");
+function currentPath(cwd: string): string {
+  return join(projectStateDir("plumber", cwd), "current.json");
 }
 
-export function writeCurrent(table: Table): void {
-  updateAtomicStateObject(currentPath(), () => ({ ...table }));
+export type CurrentState =
+  | { readonly kind: "absent" }
+  | { readonly kind: "corrupt"; readonly message: string }
+  | { readonly kind: "loaded"; readonly table: Table };
+
+export function writeCurrent(cwd: string, table: Table): void {
+  updateAtomicStateObject(currentPath(cwd), () => ({ ...table }));
 }
 
-export function readCurrent(): Table | undefined {
+export function readCurrentState(cwd: string): CurrentState {
   try {
-    const value = readAtomicStateObject(currentPath());
-    return value !== undefined && Check(TABLE_SCHEMA, value) ? value : undefined;
-  } catch {
-    return undefined;
+    const value = readAtomicStateObject(currentPath(cwd));
+    if (value === undefined) return { kind: "absent" };
+    return Check(TABLE_SCHEMA, value)
+      ? { kind: "loaded", table: value }
+      : { kind: "corrupt", message: "state does not match the saved table schema" };
+  } catch (error) {
+    return { kind: "corrupt", message: error instanceof Error ? error.message : "invalid state" };
   }
+}
+
+export function readCurrent(cwd: string): Table | undefined {
+  const state = readCurrentState(cwd);
+  return state.kind === "loaded" ? state.table : undefined;
 }

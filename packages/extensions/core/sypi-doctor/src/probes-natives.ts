@@ -47,34 +47,25 @@ function sandboxCoverage(support: SandboxSupport): string[] {
 
 export function probeSandbox(support: SandboxSupport, config: SandboxResolution): ProbeResult {
   const title = "filesystem sandbox";
-  if (!support.enforced) {
-    const requested = config.kind !== "off";
-    return {
-      id: "sandbox",
-      title,
-      health: requested ? "warn" : "ok",
-      summary: requested
-        ? "profile asks for a sandbox this platform does not provide — nothing is enforced"
-        : "unavailable on this platform — nothing is enforced",
-      detail: requested
-        ? [
-            support.detail,
-            SANDBOX_SCOPE_NOTE,
-            "next: use a supported platform or set sandbox.mode to off",
-          ]
-        : [support.detail, SANDBOX_SCOPE_NOTE],
-    };
-  }
   if (config.kind === "off") {
+    if (support.enforcement === "full") {
+      return {
+        id: "sandbox",
+        title,
+        health: "ok",
+        summary: "off — bash writes run with no kernel boundary (no `sandbox` block, or mode off)",
+        detail: [
+          ...sandboxCoverage(support),
+          "opt in with profile sandbox.mode shadow (report-only) or enforce",
+        ],
+      };
+    }
     return {
       id: "sandbox",
       title,
       health: "ok",
-      summary: "off — bash writes run with no kernel boundary (no `sandbox` block, or mode off)",
-      detail: [
-        ...sandboxCoverage(support),
-        "opt in with profile sandbox.mode shadow (report-only) or enforce",
-      ],
+      summary: `${support.enforcement} on this platform — nothing is enforced while mode is off`,
+      detail: [support.detail, SANDBOX_SCOPE_NOTE],
     };
   }
   if (config.kind === "invalid") {
@@ -87,14 +78,33 @@ export function probeSandbox(support: SandboxSupport, config: SandboxResolution)
       detail: sandboxCoverage(support),
     };
   }
+  if (config.config.mode === "shadow") {
+    return {
+      id: "sandbox",
+      title,
+      health: "ok",
+      summary: "shadow (report-only) — out-of-boundary bash writes are reported, never denied",
+      detail: sandboxCoverage(support),
+    };
+  }
+  if (support.enforcement !== "full") {
+    return {
+      id: "sandbox",
+      title,
+      health: "warn",
+      summary: `enforce blocked — backend enforcement is ${support.enforcement}`,
+      detail: [
+        support.detail,
+        SANDBOX_SCOPE_NOTE,
+        "next: use a host with full enforcement, set sandbox.mode to off, or use an explicit one-command bypass",
+      ],
+    };
+  }
   return {
     id: "sandbox",
     title,
     health: "ok",
-    summary:
-      config.config.mode === "enforce"
-        ? "enforce — the kernel denies bash writes outside the workspace boundary"
-        : "shadow (report-only) — out-of-boundary bash writes are reported, never denied",
+    summary: "enforce — the kernel denies bash writes outside the workspace boundary",
     detail: sandboxCoverage(support),
   };
 }

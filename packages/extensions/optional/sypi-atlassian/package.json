@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-atlassian",
-  "version": "0.4.0",
-  "description": "Optional hosted Jira and Confluence integration for SyPi",
+  "version": "0.5.0",
+  "description": "Optional extension: Read Jira and Confluence through Atlassian's hosted MCP endpoint and host-owned OAuth. Use it when a task needs issue or document context from an Atlassian account. Primary capability: the atlassian tool and /atlassian account board; an Atlassian account is required for access.",
+  "keywords": [
+    "atlassian",
+    "extension",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -9,18 +18,22 @@
     "runtime"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./runtime/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && oxfmt runtime",
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "runtime/index.js"
     ]

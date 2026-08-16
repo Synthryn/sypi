@@ -46,11 +46,14 @@ import {
   probeGate,
   probeMcp,
   probeProfiles,
+  probePromptCacheAudit,
   probeRoster,
   probeRtk,
   probeRuntime,
   probeSandbox,
   probeScratch,
+  probeTerminal,
+  readTerminalEnvironment,
   rollup,
 } from "./src/probes.ts";
 import { GLYPH, renderReport } from "./src/render.ts";
@@ -84,6 +87,9 @@ const FRESH_CODEGRAPH: CodegraphSnapshot = {
   defs: 5,
   refs: 8,
 };
+const FULL_SANDBOX_SUPPORT = sandboxSupport("darwin", {
+  seatbelt: () => ({ enforcement: "full" }),
+});
 
 function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
   return {
@@ -104,7 +110,7 @@ function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
     scratch: { bytes: 1024, sessions: 1, truncated: false },
     configResources: { rulesets: undefined, themes: undefined, extensions: undefined },
     codegraph: FRESH_CODEGRAPH,
-    sandboxSupport: sandboxSupport("darwin"),
+    sandboxSupport: FULL_SANDBOX_SUPPORT,
     sandboxConfig: { kind: "off" },
     runtime: {
       identity: "sypi",
@@ -115,6 +121,15 @@ function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
     },
     extensionNames: ["sypi-doctor", "sypi-tools"],
     roster: { agents: 2, issues: [], toolNames: ["read", "bash"] },
+    terminal: {
+      colorDepth: "truecolor",
+      noColor: false,
+      kitty: true,
+      tty: true,
+      term: "xterm-kitty",
+      colorTerm: "",
+      termProgram: "kitty",
+    },
     ...overrides,
   };
 }
@@ -428,7 +443,7 @@ describe("probeConfig", () => {
 });
 
 describe("probeSandbox", () => {
-  const macos = sandboxSupport("darwin");
+  const macos = FULL_SANDBOX_SUPPORT;
   const shadow: SandboxResolution = {
     kind: "active",
     config: { mode: "shadow", approval: "never", trustedFolders: [] },
@@ -451,7 +466,18 @@ describe("probeSandbox", () => {
   it("warns when the profile asks for a sandbox the platform does not provide", () => {
     const result = probeSandbox(sandboxSupport("linux"), enforce);
     expect(result.health).toBe("warn");
-    expect(result.summary).toContain("nothing is enforced");
+    expect(result.summary).toContain("enforce blocked");
+    expect(result.summary).toContain("unavailable");
+  });
+
+  it("reports partial enforcement without presenting it as full or unavailable", () => {
+    const partial = sandboxSupport("darwin", {
+      seatbelt: () => ({ enforcement: "partial", detail: "test boundary gap" }),
+    });
+    const result = probeSandbox(partial, enforce);
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("partial");
+    expect(result.summary).not.toContain("unavailable");
   });
 
   it("states coverage along its real dimensions on macOS, not a bare boolean", () => {
@@ -567,6 +593,101 @@ describe("runtime, extension, roster, and tool facts", () => {
     expect(result.health).toBe("warn");
     expect(result.summary).toContain("live tool list unavailable");
   });
+
+  it("reports launch-policy failures separately from roster shape", () => {
+    const result = probeRoster({
+      agents: 3,
+      toolNames: ["read", "bash"],
+      issues: [],
+      launchChecked: true,
+      launchIssues: ['launch: builder — no available provider for agent "builder"'],
+    });
+    expect(result.health).toBe("warn");
+    expect(result.detail.join("\n")).toContain("launch policy cannot start every loaded role");
+    expect(result.detail.join("\n")).toContain('no available provider for agent "builder"');
+  });
+});
+
+describe("probeTerminal", () => {
+  it("explains that NO_COLOR=0 still disables colors and gives a relaunch command", () => {
+    const result = probeTerminal({
+      colorDepth: "none",
+      noColor: true,
+      kitty: true,
+      tty: true,
+      term: "xterm-kitty",
+      colorTerm: "",
+      termProgram: "kitty",
+    });
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("kitty · none");
+    expect(result.detail.join("\n")).toContain("including 0");
+    expect(result.detail.join("\n")).toContain("env -u NO_COLOR sypi");
+  });
+
+  it("flags a degraded terminal capability and exposes the raw hints", () => {
+    const result = probeTerminal({
+      colorDepth: "16color",
+      noColor: false,
+      kitty: false,
+      tty: true,
+      term: "xterm",
+      colorTerm: "",
+      termProgram: "",
+    });
+    expect(result.health).toBe("warn");
+    expect(result.detail.join("\n")).toContain("TERM=xterm");
+    expect(result.detail.join("\n")).toContain("check TERM and COLORTERM");
+  });
+
+  it("recognizes Kitty's truecolor hints", () => {
+    const result = probeTerminal(
+      readTerminalEnvironment(
+        { TERM: "xterm-kitty", TERM_PROGRAM: "kitty", KITTY_WINDOW_ID: "42" },
+        true,
+      ),
+    );
+    expect(result.health).toBe("ok");
+    expect(result.summary).toBe("kitty · truecolor · tty");
+  });
+});
+
+describe("prompt cache audit", () => {
+  it("reports byte-free causes and the inspection path", () => {
+    const result = probePromptCacheAudit({
+      turn: 4,
+      findings: 2,
+      high: 1,
+      medium: 0,
+      advisory: 1,
+      worst: "high",
+      issues: [
+        {
+          severity: "high",
+          message:
+            "system prompt contains a calendar date; it can change between turns and reduce prefix-cache reuse",
+        },
+        {
+          severity: "advisory",
+          message:
+            "tool definitions are not name-sorted; serialization order changes cache-prefix bytes",
+        },
+      ],
+    });
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("2 findings on turn 4");
+    expect(result.detail).toContain(
+      "system prompt contains a calendar date; it can change between turns and reduce prefix-cache reuse",
+    );
+    expect(result.detail.at(-1)).toContain("run /tokens");
+  });
+
+  it("gives a useful next action before the first audit", () => {
+    const result = probePromptCacheAudit(undefined);
+    expect(result.health).toBe("ok");
+    expect(result.summary).toBe("not checked this session");
+    expect(result.detail[0]).toContain("run a command");
+  });
 });
 
 describe("buildReport + renderReport (acceptance scenarios)", () => {
@@ -594,7 +715,7 @@ describe("buildReport + renderReport (acceptance scenarios)", () => {
     // both the auth probe and the cheap-provider catalog, so every probe is ok.
     const report = buildReport(makeSeams());
     expect(report.overall).toBe("ok");
-    expect(report.probes).toHaveLength(14);
+    expect(report.probes).toHaveLength(16);
     const text = renderReport(report);
     expect(text.startsWith(`${GLYPH.ok} sypi doctor — OK`)).toBe(true);
     expect(text).toContain(`${GLYPH.ok} runtime: sypi 0.2.0`);
@@ -816,12 +937,12 @@ describe("Settings Diagnostics facts", () => {
     const h = createHarness();
     await h.load((api) => registerDoctor(api, () => makeSeams()));
     await h.runCommand("doctor");
-    // No size = the host's centered frame; the title and legend prove the
-    // frame is described by the package rather than opened bare.
+    // The large frame gives the dense diagnostics surface room for its detail
+    // rows while the title and legend prove it is still a centered board.
     expect(h.boardFrames).toHaveLength(1);
-    expect(h.boardFrames[0]?.size).toBeUndefined();
+    expect(h.boardFrames[0]?.size).toBe("large");
     expect(h.boardFrames[0]?.title).toBe("health check");
-    expect(h.boardFrames[0]?.legend?.[0]).toContain("esc close");
+    expect(h.boardFrames[0]?.legend?.[0]).toContain("q/esc");
   });
 
   it("keeps centered board inspection and recheck reachable by keyboard and pointer", () => {

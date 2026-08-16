@@ -604,7 +604,14 @@ function parseKittySequence(data: string): ParsedKittySequence | null {
     const baseLayoutKey = csiUMatch[3] ? parseInt(csiUMatch[3], 10) : undefined;
     const modValue = csiUMatch[4] ? parseInt(csiUMatch[4], 10) : 1;
     const eventType = parseEventType(csiUMatch[5]);
-    return { codepoint, shiftedKey, baseLayoutKey, modifier: modValue - 1, eventType };
+    const parsed: ParsedKittySequence = {
+      codepoint,
+      modifier: modValue - 1,
+      eventType,
+    };
+    if (shiftedKey !== undefined) parsed.shiftedKey = shiftedKey;
+    if (baseLayoutKey !== undefined) parsed.baseLayoutKey = baseLayoutKey;
+    return parsed;
   }
 
   // Arrow keys with modifier: \x1b[1;<mod>A/B/C/D or \x1b[1;<mod>:<event>A/B/C/D
@@ -689,7 +696,7 @@ function matchesKittySequence(
   if (normalizedCodepoint === normalizedExpectedCodepoint) return true;
 
   // Alternate match: use base layout key for non-Latin keyboard layouts.
-  // This allows Ctrl+С (Cyrillic) to match Ctrl+c (Latin) when terminal reports
+  // This lets Ctrl+С (Cyrillic) match Ctrl+c (Latin) when the terminal reports
   // the base layout key (the key in standard PC-101 layout).
   //
   // Only fall back to base layout key when the codepoint is NOT already a
@@ -738,10 +745,10 @@ function matchesModifyOtherKeys(
 
 function isWindowsTerminalSession(): boolean {
   return (
-    Boolean(process.env.WT_SESSION) &&
-    !process.env.SSH_CONNECTION &&
-    !process.env.SSH_CLIENT &&
-    !process.env.SSH_TTY
+    Boolean(process.env["WT_SESSION"]) &&
+    !process.env["SSH_CONNECTION"] &&
+    !process.env["SSH_CLIENT"] &&
+    !process.env["SSH_TTY"]
   );
 }
 

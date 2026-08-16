@@ -1,10 +1,10 @@
-/**
- * Declarative profile field registry. Every profile key starts here.
- */
+/** Declarative profile field registry. */
 import { Type } from "typebox";
+import { PROFILE_MEMORY_FIELD } from "./profile-registry-memory.ts";
 import { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
+import { PROFILE_SUBAGENT_TOOLS_FIELD, PROFILE_TOOLS_FIELD } from "./profile-registry-tools.ts";
+export { STRICT_FIELDS } from "./profile-registry-strict.ts";
 
-// Fresh Typebox nodes per call (never a shared reference across many properties).
 const optBool = (description: string) => Type.Optional(Type.Boolean({ description }));
 const optNum = (description: string) => Type.Optional(Type.Number({ description }));
 const optStr = (description: string) => Type.Optional(Type.String({ description }));
@@ -54,15 +54,24 @@ const userHookSchema = () =>
 
 const userHookList = () => Type.Optional(Type.Array(userHookSchema()));
 
-/**
- * Every field a profile file may set, keyed by name — the one source of truth
- * both profile schemas and the {@link Profile} type derive from. A field
- * declared here is documented, editor-completed, and typed by that single act.
- */
+/** Every editable profile field, keyed by name. */
 export const PROFILE_FIELDS = {
   description: optStr(
     "one line saying who this profile is for; shown beside its name in the picker",
   ),
+  prompt: Type.Optional(
+    Type.Object(
+      {
+        custom: optStr(
+          "replace sypi's generated base instructions; project context, skills, tools, and the working directory are still appended",
+        ),
+        append: optStr("append these instructions after the selected base prompt"),
+      },
+      { description: "system prompt customization" },
+    ),
+  ),
+  tools: PROFILE_TOOLS_FIELD,
+  subagentTools: PROFILE_SUBAGENT_TOOLS_FIELD,
   extensions: Type.Optional(gateSchema("which extensions load")),
   permissions: optStr("permission ruleset name (sypi/permissions/<name>.jsonl)"),
   mcp: Type.Optional(
@@ -111,6 +120,9 @@ export const PROFILE_FIELDS = {
         promote: optBool("try an authenticated larger-context model before automatic compaction"),
         truncateToolResults: optBool("smart-prune stale or oversized tool output"),
         threshold: optNum("context fraction that triggers compaction"),
+        protectedRecentTokens: optNum(
+          "recent tokens protected from compaction when a profile cut is applied",
+        ),
         maxToolResultChars: optNum("per-tool-result character cap before truncation"),
         segments: optBool("segments recovery mode: per-segment markdown + summary pointers"),
       },
@@ -127,31 +139,7 @@ export const PROFILE_FIELDS = {
       { description: "read-tool structural summary threshold (coding-agent)" },
     ),
   ),
-  memory: Type.Optional(
-    Type.Object(
-      {
-        reSearch: optBool("re-run memory search after a compaction"),
-        autoCapture: optBool("grow the store from transcript facts"),
-        dream: optBool("gated consolidation pass over the store"),
-        localEmbedder: Type.Optional(
-          Type.Union(
-            [
-              Type.Boolean(),
-              Type.Object({
-                module: optStr("module id of the embedder to import"),
-                footprintMb: optNum("resident footprint to budget for, in MiB"),
-              }),
-            ],
-            {
-              description:
-                "offline local embedder: true for the defaults, or the module and footprint to use; absent or too large for free memory falls back to fastembed",
-            },
-          ),
-        ),
-      },
-      { description: "memory tunables (sypi-memory)" },
-    ),
-  ),
+  memory: PROFILE_MEMORY_FIELD,
   rtk: Type.Optional(
     Type.Object(
       {
@@ -193,6 +181,8 @@ export const PROFILE_FIELDS = {
               Type.Literal("tempo"),
               Type.Literal("goal"),
               Type.Literal("dir"),
+              Type.Literal("plan"),
+              Type.Literal("none"),
             ]),
             {
               description:
@@ -233,12 +223,12 @@ export const PROFILE_FIELDS = {
   style: Type.Optional(
     Type.Object(
       {
-        terseOutput: optBool("terse-prose rule in the system prompt (default on)"),
-        minimalSolution: optBool("smallest-change rule in the system prompt (default on)"),
+        terseOutput: optBool("direct-response rule in the system prompt (default on)"),
+        minimalSolution: optBool("minimum-correct-change rule in the system prompt (default on)"),
       },
       {
         description:
-          "standing style rules appended to every system prompt, subagents included; each is independent and on unless set to false",
+          "standing response and change rules appended to every system prompt, subagents included; each is independent and on unless set to false",
       },
     ),
   ),
@@ -428,7 +418,6 @@ export const PROFILE_FIELDS = {
   providers: Type.Optional(
     Type.Object(
       {
-        kimi: Type.Optional(Type.Object({ home: optStr("API home") })),
         google: Type.Optional(
           Type.Object({
             geminiCliVersion: optStr("pin the CLI version reported in the identity headers"),
@@ -560,6 +549,9 @@ export const PROFILE_FIELDS = {
         mcpTailLines: optNum(
           "trailing lines kept when non-JSON MCP output is collapsed (default 5)",
         ),
+        virtualRead: optBool(
+          "allow trusted sessions to re-read spilled tool results through sypi://toolresult paths",
+        ),
         hardResultBytes: optNum("hard byte ceiling on one tool result's text (default 131072)"),
         hardDetailsBytes: optNum(
           "hard byte ceiling on one result's structured details (default 16384)",
@@ -602,19 +594,3 @@ export const PROFILE_FIELDS = {
   ),
   ...PROFILE_TAIL_FIELDS,
 } as const;
-
-export const STRICT_FIELDS = [
-  "extensions",
-  "permissions",
-  "mcp",
-  "model",
-  "theme",
-  "skills",
-  "subagentPreset",
-  "effort",
-  "bashTimeout",
-  "compaction",
-  "memory",
-  "rtk",
-  "inclean",
-] as const;

@@ -135,8 +135,15 @@ export function createExtensionUIContext(
       } as RpcExtensionUIRequest);
     },
 
-    setWorkingMessage(_message?: string): void {
-      // Working message not supported in RPC mode - requires TUI loader access
+    setWorkingMessage(message?: string): void {
+      // Fire and forget - no response needed; a client that does not render
+      // the working indicator simply ignores the frame.
+      output({
+        type: "extension_ui_request",
+        id: crypto.randomUUID(),
+        method: "setWorkingMessage",
+        ...(message === undefined ? {} : { message }),
+      } as RpcExtensionUIRequest);
     },
 
     setWorkingVisible(_visible: boolean): void {

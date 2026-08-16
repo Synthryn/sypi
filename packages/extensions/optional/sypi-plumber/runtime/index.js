@@ -1,18 +1,16 @@
 /**
- * sypi-plumber — query a huge JSON/CSV/tool-response as SQL, get back only
- * the rows you asked for.
+ * sypi-plumber: query a large JSON/CSV/tool response as SQL and return rows.
  *
- * Ingests a blob once into a normalized relational view persisted under
- * `~/.sypi` (never the repo, never context), then runs a small deterministic
- * SQL subset over it and returns the compact result set — the source never
- * enters context, only the queried rows do. Each op re-reads and revalidates
- * that file, so the saving is context, not I/O. One tool, behaviors behind
+ * Ingests a blob once into a normalized relational view under `~/.sypi`. The
+ * source does not enter the repository or context. It runs a small deterministic
+ * SQL subset and returns a compact result set. Each op re-reads and revalidates
+ * the file. The saved resource is context, not I/O. One tool exposes behavior by
  * `op:`.
  * Dependency-free: the parser and engine are hand-rolled, bounded (see
- * LIMITS) for an 8GB-RAM ceiling.
+ * LIMITS) for an 8GB RAM ceiling.
  */
-import { readFileSync, statSync } from "node:fs";
-import { basename } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, resolve, sep } from "node:path";
 import { Type } from "typebox";
 import {
   genericToolCard,
@@ -22,7 +20,7 @@ import {
 import { ingest } from "./ingest.js";
 import { runQuery } from "./engine.js";
 import { parseQuery } from "./sql.js";
-import { readCurrent, writeCurrent } from "./store.js";
+import { readCurrentState, writeCurrent } from "./store.js";
 import { LIMITS, PlumberError } from "./types.js";
 function ok(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }], details: undefined };
@@ -30,27 +28,30 @@ function ok(value) {
 function fail(message) {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
-function readSource(params) {
+function readSource(cwd, params) {
   const path = params.path?.trim();
   if (path !== undefined && path !== "" && params.data !== undefined) {
     throw new PlumberError("pass either `path` or `data`, not both");
   }
   if (path !== undefined && path !== "") {
+    let canonical;
     let stat;
     try {
-      stat = statSync(path);
+      const root = realpathSync(cwd);
+      canonical = realpathSync(resolve(cwd, path));
+      const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
+      if (canonical !== root && !canonical.startsWith(prefix))
+        throw new PlumberError("source file must stay inside the current project");
+      stat = statSync(canonical);
     } catch (error) {
-      throw new PlumberError(
-        `could not read ${path}: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      if (error instanceof PlumberError) throw error;
+      throw new PlumberError("could not read project source file");
     }
-    if (!stat.isFile()) throw new PlumberError(`${path} is not a file`);
+    if (!stat.isFile()) throw new PlumberError("source path is not a file");
     if (stat.size > LIMITS.maxInputBytes) {
-      throw new PlumberError(
-        `${path} is ${stat.size} bytes, over the ${LIMITS.maxInputBytes}-byte cap`,
-      );
+      throw new PlumberError(`source exceeds the ${LIMITS.maxInputBytes}-byte cap`);
     }
-    return { text: readFileSync(path, "utf8"), source: path };
+    return { text: readFileSync(canonical, "utf8"), source: canonical };
   }
   if (params.data !== undefined) {
     const bytes = Buffer.byteLength(params.data, "utf8");
@@ -63,10 +64,12 @@ function readSource(params) {
   }
   throw new PlumberError("op:'load' needs `path` or `data`");
 }
-function requireCurrent() {
-  const table = readCurrent();
-  if (table === undefined) throw new PlumberError("no table loaded — run op:'load' first");
-  return table;
+function requireCurrent(cwd) {
+  const state = readCurrentState(cwd);
+  if (state.kind === "absent") throw new PlumberError("no table loaded — run op:'load' first");
+  if (state.kind === "corrupt")
+    throw new PlumberError("saved table state is corrupt — run op:'load' to replace it");
+  return state.table;
 }
 function schemaView(table) {
   return {
@@ -130,10 +133,10 @@ export function registerPlumber(api) {
         }),
       ),
     }),
-    execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
+    execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       try {
         if (params.op === "load") {
-          const { text, source } = readSource(params);
+          const { text, source } = readSource(ctx.cwd, params);
           const name = params.name ?? (source === "<inline>" ? undefined : basename(source));
           const table = ingest(text, {
             format: params.format ?? "auto",
@@ -141,15 +144,15 @@ export function registerPlumber(api) {
             ...(params.rootPath !== undefined ? { rootPath: params.rootPath } : {}),
             ...(name !== undefined ? { name } : {}),
           });
-          writeCurrent(table);
+          writeCurrent(ctx.cwd, table);
           return Promise.resolve(ok({ loaded: true, ...schemaView(table) }));
         }
         if (params.op === "schema") {
-          return Promise.resolve(ok(schemaView(requireCurrent())));
+          return Promise.resolve(ok(schemaView(requireCurrent(ctx.cwd))));
         }
         const sql = params.sql?.trim();
         if (sql === undefined || sql === "") return Promise.resolve(fail("op:'query' needs `sql`"));
-        const table = requireCurrent();
+        const table = requireCurrent(ctx.cwd);
         const result = runQuery(table, parseQuery(sql));
         return Promise.resolve(
           ok({

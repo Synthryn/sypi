@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CheapQueryResult, ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import {
   createHarness,
   type Harness,
@@ -16,6 +17,20 @@ import extension, {
   type AskQuestion,
   type AskStyle,
 } from "./index.ts";
+import { createBtwBoard, normalizeQuestion, registerBtw, unavailableMessage } from "./btw.ts";
+
+const BTW_RECEIPT = {
+  prefix: { algorithm: "sha256", digest: "0".repeat(64) },
+  sideRequestId: "test-side-request",
+  state: "uncached",
+  cacheRead: 0,
+  cacheWrite: 0,
+  uncachedInput: 0,
+} as const;
+
+function btwAnswer(text: string): CheapQueryResult {
+  return { status: "ok", text, receipt: BTW_RECEIPT };
+}
 
 // ── raw key sequences (legacy + kitty), spelled as escapes on purpose ────────
 
@@ -43,6 +58,7 @@ const SPACE = " ";
 const AUTH = {
   question: "Which auth method should we use?",
   header: "Auth",
+  multiSelect: false,
   options: [
     { label: "OAuth (Recommended)", description: "Standards-based, more setup" },
     { label: "API keys", description: "Simple, less secure" },
@@ -52,6 +68,7 @@ const AUTH = {
 const DB = {
   question: "Which database should we use?",
   header: "Database",
+  multiSelect: false,
   options: [
     { label: "SQLite", description: "Zero-ops, single file" },
     { label: "Postgres", description: "Full server, more power" },
@@ -72,6 +89,7 @@ const MULTI = {
 const PREVIEW = {
   question: "Which config format should we use?",
   header: "Config",
+  multiSelect: false,
   options: [
     { label: "JSON", description: "Strict syntax", preview: '{\n  "a": 1\n}' },
     { label: "TOML", description: "Supports comments", preview: "a = 1" },
@@ -90,10 +108,25 @@ const style: AskStyle = {
   bold: (text) => text,
 };
 
+function pointerContext(regions: RenderedRegion[], rowOffset = 0, columnOffset = 0): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push({
+        ...region,
+        row: region.row + rowOffset,
+        column: region.column + columnOffset,
+      });
+    },
+    offset: (rows, columns = 0): RenderContext =>
+      pointerContext(regions, rowOffset + rows, columnOffset + columns),
+  };
+}
+
 // ── Local scripted `ctx.ui.custom`; the shared harness intentionally stubs it.
 
 interface OverlayComponentLike {
-  render(width: number): string[];
+  readonly pointerPolicy?: "full" | "none";
+  render(width: number, context?: RenderContext): string[];
   handleInput?(data: string): void;
   invalidate(): void;
   dispose?(): void;
@@ -104,7 +137,7 @@ type OverlayFactory = (
   theme: AskStyle,
   keybindings: undefined,
   done: (result: unknown) => void,
-) => OverlayComponentLike;
+) => OverlayComponentLike | Promise<OverlayComponentLike>;
 
 type ToolCardRenderer = {
   renderShell?: "self";
@@ -139,6 +172,7 @@ function overlayCtx(
   frames: string[][],
   width: number,
   mountOptions: unknown[],
+  drivePointer?: (component: OverlayComponentLike) => void,
 ): ExtensionContext {
   const base = h.ctx as unknown as Record<string, unknown>;
   const baseUi = base["ui"] as Record<string, unknown>;
@@ -158,6 +192,14 @@ function overlayCtx(
             },
           );
           frames.push(component.render(width));
+          if (drivePointer !== undefined) {
+            drivePointer(component);
+            frames.push(component.render(width));
+            if (settled) {
+              component.dispose?.();
+              return;
+            }
+          }
           for (const key of keys) {
             component.handleInput?.(key);
             frames.push(component.render(width));
@@ -190,12 +232,13 @@ async function callAsk(
   params: unknown,
   keys: readonly string[],
   width = 90,
+  drivePointer?: (component: OverlayComponentLike) => void,
 ): Promise<{ result: ToolResultLike; frames: string[][]; mountOptions: unknown[] }> {
   const tool = h.tools.get("ask_user");
   if (tool === undefined) throw new Error("ask_user not registered");
   const frames: string[][] = [];
   const mountOptions: unknown[] = [];
-  const ctx = overlayCtx(h, keys, frames, width, mountOptions);
+  const ctx = overlayCtx(h, keys, frames, width, mountOptions, drivePointer);
   const result = await tool.execute("t1", params, undefined, undefined, ctx);
   return { result, frames, mountOptions };
 }
@@ -229,7 +272,7 @@ describe("sypi-ask", () => {
         state,
       })
       .render(80);
-    expect(running.join("\n")).toContain("ask_user");
+    expect(running.join("\n")).toContain("working");
 
     const result: ToolResultLike = { content: [{ type: "text", text: "saved answer" }] };
     const collapsed = renderer
@@ -239,9 +282,7 @@ describe("sypi-ask", () => {
         state,
       })
       .render(80);
-    expect(collapsed.join("\n")).toContain("1 line");
-    expect(collapsed.join("\n")).toContain("ctrl+o expand");
-    expect(collapsed.join("\n")).not.toContain("saved answer");
+    expect(collapsed).toEqual([]);
 
     const expanded = renderer
       .renderResult(result, { expanded: true, isPartial: false }, style, {
@@ -303,8 +344,10 @@ describe("sypi-ask", () => {
     it("treats printable input (including paste) as text and drops the rest", () => {
       expect(keyOf("x")).toEqual({ kind: "text", text: "x" });
       expect(keyOf("pasted words")).toEqual({ kind: "text", text: "pasted words" });
+      expect(keyOf("😀")).toEqual({ kind: "text", text: "😀" });
       expect(keyOf(`${ESC}[5~`)).toBeUndefined();
       expect(keyOf("\u0001")).toBeUndefined();
+      expect(keyOf(`text${DEL}tail`)).toBeUndefined();
       expect(keyOf("")).toBeUndefined();
     });
   });
@@ -381,12 +424,41 @@ describe("sypi-ask", () => {
   });
 
   describe("overlay (tui mode)", () => {
+    it("defers every option-row activation until pointer release", () => {
+      const regions: RenderedRegion[] = [];
+      renderAsk([AUTH], createState([AUTH]), 90, style, true, pointerContext(regions));
+
+      const optionRegions = regions.filter((region) => region.id.startsWith("ask-option-"));
+      expect(optionRegions).toHaveLength(AUTH.options.length + 1);
+      expect(optionRegions.every((region) => region.activateOnRelease === true)).toBe(true);
+    });
+
     it("answers a single-select question with arrows + return", async () => {
       const { result } = await callAsk(h, { questions: [AUTH] }, [DOWN, ENTER]);
       expect(result.isError ?? false).toBe(false);
       expect(details(result).via).toBe("overlay");
       expect(details(result).answers[AUTH.question]).toBe("API keys");
       expect(result.content[0]?.text).toContain("A: API keys");
+    });
+
+    it("gives option rows hover, clamped trackpad, and click parity", async () => {
+      const { result } = await callAsk(h, { questions: [AUTH] }, [], 90, (component) => {
+        const regions: RenderedRegion[] = [];
+        component.render(90, pointerContext(regions));
+        const first = regions.find((region) => region.id === "ask-option-0-0");
+        const second = regions.find((region) => region.id === "ask-option-0-1");
+        expect(component.pointerPolicy).toBe("full");
+        expect(first).toBeDefined();
+        expect(second).toBeDefined();
+        expect(first?.row).toBeGreaterThan(1);
+
+        first?.handlePointer({ kind: "hover", column: 0, row: 0 });
+        first?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+        first?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+        expect(component.render(90).find((line) => line.includes(" "))).toContain("API keys");
+        second?.handlePointer({ kind: "activate", column: 0, row: 0 });
+      });
+      expect(details(result).answers[AUTH.question]).toBe("API keys");
     });
 
     it("mounts as a centered floating overlay with a titled frame", async () => {
@@ -666,5 +738,135 @@ describe("sypi-ask", () => {
       expect(details(result).answers[MULTI.question]).toBe("Alpha");
       expect(result.content[0]?.text).toContain("auto-selected");
     });
+  });
+});
+describe("sypi-ask /btw", () => {
+  let btwHarness: Harness;
+
+  beforeEach(() => {
+    btwHarness = createHarness();
+  });
+
+  afterEach(() => {
+    btwHarness.cleanup();
+  });
+
+  it("asks through the bounded host seam", async () => {
+    const requests: Array<{ readonly prompt: string; readonly system?: string }> = [];
+    await btwHarness.load((api) =>
+      registerBtw(api, {
+        query: async (request) => {
+          requests.push(request);
+          return btwAnswer("Use the narrowest type that describes the value.");
+        },
+      }),
+    );
+
+    await btwHarness.runCommand("btw", "  what type should this value use?  ");
+    expect(requests[0]?.prompt).toBe("what type should this value use?");
+    expect(requests[0]?.system).toContain("SyPi");
+    expect(btwHarness.notifications[0]?.message).toContain("btw: Use the narrowest type");
+    expect(btwHarness.sentMessages).toEqual([]);
+    expect(btwHarness.statuses).toEqual(new Map());
+  });
+  it("opens the shared framed board for a bare command", async () => {
+    const requests: string[] = [];
+    await btwHarness.load((api) =>
+      registerBtw(api, {
+        query: async (request) => {
+          requests.push(request.prompt);
+          return btwAnswer("answer");
+        },
+      }),
+    );
+    btwHarness.queueCustom("where is the setting?");
+    await btwHarness.runCommand("btw");
+    expect(requests).toEqual(["where is the setting?"]);
+    expect(btwHarness.boardFrames).toEqual([
+      expect.objectContaining({
+        title: "btw · anthropic/claude-test",
+        legend: [],
+      }),
+    ]);
+    expect(btwHarness.notifications.at(-1)?.message).toBe("btw: answer");
+  });
+  it("keeps the non-tui dialog fallback for a bare command", async () => {
+    const requests: string[] = [];
+    btwHarness.mode = "rpc";
+    btwHarness.queueInput("where is the setting?");
+    await btwHarness.load((api) =>
+      registerBtw(api, {
+        query: async (request) => {
+          requests.push(request.prompt);
+          return btwAnswer("answer");
+        },
+      }),
+    );
+
+    await btwHarness.runCommand("btw");
+
+    expect(requests).toEqual(["where is the setting?"]);
+    expect(btwHarness.boardFrames).toEqual([]);
+    expect(btwHarness.notifications.at(-1)?.message).toBe("btw: answer");
+  });
+  it("keeps the headless remedy for a bare command", async () => {
+    btwHarness.hasUI = false;
+    await btwHarness.load((api) => registerBtw(api));
+
+    await btwHarness.runCommand("btw");
+
+    expect(btwHarness.notifications.at(-1)).toEqual({
+      message: "btw: provide a question, for example /btw explain this error",
+      level: "warning",
+    });
+  });
+  it("keeps the board width-safe and gives pointer submit the same result as Enter", () => {
+    const keyboardResults: Array<string | undefined> = [];
+    const keyboardBoard = createBtwBoard(style, (question) => keyboardResults.push(question));
+    keyboardBoard.handleInput("where is the setting?");
+    keyboardBoard.handleInput("\r");
+    expect(keyboardResults).toEqual(["where is the setting?"]);
+
+    const pointerResults: Array<string | undefined> = [];
+    const pointerBoard = createBtwBoard(style, (question) => pointerResults.push(question));
+    pointerBoard.handleInput("where is the setting?");
+    const regions: RenderedRegion[] = [];
+    const wide = pointerBoard.render(80, pointerContext(regions));
+    const narrow = pointerBoard.render(20);
+    expect(wide.join("\n")).toContain("ask without changing the main conversation");
+    expect(wide.join("\n")).not.toContain("side question");
+    expect(wide.join("\n")).toContain("question");
+    expect(wide.join("\n")).toContain("[ask]");
+    expect(wide).toHaveLength(5);
+    expect(narrow.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(regions.map((region) => region.id)).toEqual(["btw-question-input", "btw-submit"]);
+    expect(regions[1]?.row).toBeGreaterThan(regions[0]?.row ?? 0);
+    expect(pointerBoard.inputLayer.pointerPolicy).toBe("full");
+    expect(pointerBoard.cancelClaim.isActive()).toBe(true);
+
+    const submit = regions.find((region) => region.id === "btw-submit");
+    submit?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(pointerResults).toEqual(["where is the setting?"]);
+  });
+  it("keeps focused cancellation idempotent", () => {
+    const results: Array<string | undefined> = [];
+    const board = createBtwBoard(style, (question) => results.push(question));
+    board.handleInput("draft");
+    board.cancelClaim.settle({ kind: "keyboard", data: "\u001b" });
+    board.handleInput("\r");
+    board.cancel();
+    expect(results).toEqual([undefined]);
+    expect(board.cancelClaim.isActive()).toBe(false);
+  });
+  it("reports unavailable results", async () => {
+    await btwHarness.load((api) =>
+      registerBtw(api, { query: async () => ({ status: "unavailable", reason: "budget" }) }),
+    );
+    await btwHarness.runCommand("btw", "question");
+    expect(btwHarness.notifications.length).toBe(1);
+  });
+  it("keeps helper behavior deterministic", () => {
+    expect(normalizeQuestion("  a question \n")).toBe("a question");
+    expect(unavailableMessage("cancelled").level).toBe("info");
   });
 });

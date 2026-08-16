@@ -2,7 +2,8 @@
  * Read-only presentation of one profile document for the profile workspace's
  * inspector pane: what a person weighing one profile against another needs —
  * which model runs, how much rope it gets, whether the session is remembered.
- * Machine-facing keys stay behind the raw JSON editor.
+ * Machine-facing keys stay out of the summary and remain available through
+ * their owning typed controls.
  */
 import { visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
@@ -16,29 +17,13 @@ export interface ProfileFacet {
 /** Shown wherever a profile states nothing and the session's own setting stands. */
 const SESSION_DEFAULT = "session default";
 
-/**
- * Keys the facets above already speak for, plus the two keys that are not
- * settings at all. Everything else is counted into the raw-document hint.
- */
-const SUMMARIZED_KEYS: ReadonlySet<string> = new Set([
-  "$schema",
-  "name",
-  "description",
-  "model",
-  "effort",
-  "permissions",
-  "approval",
-  "sandbox",
-  "memory",
-  "scope",
-]);
-
 /** Memory switches in the order a reader cares about them, and what each does. */
 const MEMORY_BEHAVIORS: readonly (readonly [string, string])[] = [
   ["autoCapture", "captures as you go"],
   ["dream", "consolidates in the background"],
   ["reSearch", "re-searches after compaction"],
 ];
+const MEMORY_AGGRESSIVENESS = new Set(["low", "default", "high", "max"]);
 
 function stringField(body: Readonly<Record<string, unknown>>, key: string): string | undefined {
   const value = body[key];
@@ -83,6 +68,10 @@ function permissionsSummary(body: Readonly<Record<string, unknown>>): string {
   const parts: string[] = [];
   const ruleset = stringField(body, "permissions");
   if (ruleset !== undefined) parts.push(`${ruleset} rules`);
+  const subagentTools = body["subagentTools"];
+  if (Array.isArray(subagentTools)) {
+    parts.push(`${subagentTools.length} subagent tool${subagentTools.length === 1 ? "" : "s"}`);
+  }
   const posture = stringField(objectField(body, "approval") ?? {}, "posture");
   if (posture !== undefined) parts.push(`${posture} approvals`);
   const sandbox = stringField(objectField(body, "sandbox") ?? {}, "mode");
@@ -93,10 +82,17 @@ function permissionsSummary(body: Readonly<Record<string, unknown>>): string {
 function memorySummary(body: Readonly<Record<string, unknown>>): string {
   const memory = objectField(body, "memory");
   if (memory === undefined) return SESSION_DEFAULT;
+  const aggressiveness = stringField(memory, "aggressiveness");
+  const level =
+    aggressiveness !== undefined && MEMORY_AGGRESSIVENESS.has(aggressiveness)
+      ? `${aggressiveness} aggressiveness`
+      : undefined;
   const enabled = MEMORY_BEHAVIORS.filter(([key]) => memory[key] === true).map(
     ([, label]) => label,
   );
-  if (enabled.length > 0) return enabled.join(" · ");
+  if (enabled.length > 0)
+    return [level, ...enabled].filter((part): part is string => part !== undefined).join(" · ");
+  if (level !== undefined) return level;
   // Every switch off is a deliberate posture, not an absent one; say so rather
   // than falling through to the session default.
   return MEMORY_BEHAVIORS.some(([key]) => memory[key] === false)
@@ -124,13 +120,6 @@ export function profileFacets(body: Readonly<Record<string, unknown>>): readonly
   const scope = scopeSummary(body);
   if (scope !== undefined) facets.push({ label: "changes", value: scope });
   return facets;
-}
-
-/** Points at the one action that still shows the whole document verbatim. */
-export function rawDocumentHint(body: Readonly<Record<string, unknown>>): string {
-  const rest = Object.keys(body).filter((key) => !SUMMARIZED_KEYS.has(key)).length;
-  const raw = "edit profile shows the raw JSON";
-  return rest === 0 ? raw : `+${rest} more · ${raw}`;
 }
 
 export function profileFacetLines(facets: readonly ProfileFacet[], width: number): string[] {

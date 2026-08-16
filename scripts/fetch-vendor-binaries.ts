@@ -4,17 +4,22 @@
  * The shipped product never downloads a binary: the compiled release carries
  * them, a checkout carries whatever this script placed, and anything else
  * falls back to the in-process search. That property only holds if acquisition
- * happens here, against the versions and digests recorded in the manifest — a
+ * happens here, against the versions and digests recorded in the manifest. A
  * mismatch is a hard failure, not a warning.
  *
  * The manifest pins the digest of the published archive, which says nothing
  * about a binary already sitting in the vendor tree, so each fetch leaves a
  * receipt naming the pin it satisfied and the digest of the file it wrote.
  * A present binary is kept only when that receipt still matches the pin and
- * the bytes on disk; anything else — a corrupt file, a hand-placed one, or one
- * left behind by an earlier pinned version — is re-fetched and re-verified.
+ * the bytes on disk. A corrupt file, a hand-placed file, or a file left behind
+ * by an earlier pinned version is re-fetched and re-verified.
  *
  * `--all` fetches every target a release needs; the default is this host.
+ *
+ * External tools: `tar` (`.tar.gz`) and `unzip` (`.zip`) unpack the archives;
+ * both ship with macOS and are standard on Linux. The manifest sha256 pin is
+ * fail-closed and load-bearing: a digest mismatch aborts the fetch, because an
+ * unverified binary must never ride into the product.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

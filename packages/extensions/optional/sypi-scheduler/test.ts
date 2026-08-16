@@ -103,6 +103,8 @@ describe("interval and once parsing", () => {
     expect(parseInterval("1d")).toBe(86_400_000);
     expect(() => parseInterval("5x")).toThrow(ScheduleParseError);
     expect(() => parseInterval("0m")).toThrow(ScheduleParseError);
+    expect(() => parseInterval("999999999999999999999999d")).toThrow(ScheduleParseError);
+    expect(() => parseInterval("367d")).toThrow(ScheduleParseError);
   });
 
   it("computes next fire per kind, and null for a past once", () => {

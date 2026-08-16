@@ -2,6 +2,9 @@ node_modules
 *.log
 .DS_Store
 dist/
+# credentials and env files are never committed
+.env*
+key.env
 # tsc incremental build info and tool caches (oxfmt/oxlint do not support
 # caching in the pinned versions; this stays reserved for future use)
 .cache/
@@ -21,6 +24,7 @@ tasks/
 # Local planning ledger; kept task-local rather than shipped documentation.
 tasks/core-absorption-ledger.md
 .ordna/
+.sypi/
 QUESTIONS.md
 QUESTIONS-NOW.md
 PLAN.md
@@ -43,6 +47,7 @@ CLAUDE.local.md
 .ai/
 scratchpad/
 *.session.json
+*-last-session-*-socket.txt
 __pycache__/
 
 # reference material and docs about it are never committed
@@ -62,6 +67,8 @@ opencode.jsonc
 test/bench/*
 !test/bench/harness/
 !test/bench/parity.ts
+# Token-overhead reports are generated measurement output; keep them local.
+packages/coding-agent/test/bench/token-overhead/results/
 # The tracked edit-benchmark gate (test/edit-benchmark.test.ts) imports this
 # deterministic six-module chain, so it ships; the corpus fixtures, recorded
 # results, and live-run drivers beside it stay internal per the policy above.
@@ -78,3 +85,6 @@ Dockerfile.bench
 
 # Magic Context plugin working dir
 .cortexkit/
+
+# Private benchmark harness, corpus, and results (never committed)
+benchmarks/

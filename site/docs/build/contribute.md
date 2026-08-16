@@ -29,7 +29,7 @@ npm start
 
 `npm ci` runs the `prepare` script, which points the local `core.hooksPath` at `scripts/git-hooks`. If a different hooks path is already set, the script asks first and leaves it alone when you decline.
 
-`npm start` builds the workspace packages and launches the checkout with its core extensions loaded. Pass arguments after `--`:
+`npm start` refreshes extension runtimes, builds the workspace packages, and launches the checkout with its core extensions loaded. Pass arguments after `--`:
 
 ```bash
 npm start -- --model provider/model
@@ -150,14 +150,15 @@ npm --prefix packages/extensions/core/sypi-doctor run build
 
 ## Regenerate a generated file
 
-Two committed files are generated, and a test fails when either falls out of sync with its source.
+Several committed files are generated, and a test or gate fails when one falls out of sync with its source.
 
-| File                                         | Command              |
-| -------------------------------------------- | -------------------- |
-| `profile.schema.json`                        | `npm run gen:schema` |
-| The derived theme files and the theme schema | `npm run gen:themes` |
+| File                                         | Command                                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `profile.schema.json`                        | `npm run gen:schema`                                                                |
+| The derived theme files and the theme schema | `npm run gen:themes`                                                                |
+| `extend/extension-api-surface.md`            | `npm run api-surface -- --markdown --out site/docs/extend/extension-api-surface.md` |
 
-Do not hand-edit either. Change the source, run the command, commit both.
+Do not hand-edit generated files. Change the source, run the command, and commit the generated output with its source.
 
 To start a new extension package, run `npm run ext:create`.
 
@@ -224,6 +225,6 @@ If the first `npm run ci:local` run is slow, that is the base runner image downl
 
 ## Next
 
-- [Write an extension](write-an-extension.md) — the extension API, the manifest, and what the boundary check enforces.
-- [Authoring built-in providers](../reference/authoring-providers.md) — adding a model provider to the host, which is not an extension API.
-- [Install SyPi](../start/install.md) — the source checkout as a user runs it.
+- [Write an extension](write-an-extension.md): the extension API, the manifest, and what the boundary check enforces.
+- [Authoring built-in providers](../reference/authoring-providers.md): adding a model provider to the host, which is not an extension API.
+- [Install SyPi](../start/install.md): the source checkout as a user runs it.

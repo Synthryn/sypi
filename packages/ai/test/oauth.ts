@@ -8,15 +8,15 @@
  * happens when they type the command.
  */
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
-import { dirname, join } from "path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import type { OAuthCredentials } from "../src/auth/types.ts";
 import { builtinProviders } from "../src/providers/all.ts";
 
 /**
  * Honours the same agent-home override the product does, and otherwise names a
- * per-process path under the system temp directory — never the user's home.
+ * per-process path under the system temp directory. It never uses the user's home.
  * The fallback is deliberately not created here: a missing file reads as no
  * credentials, so an unconfigured live run resolves nothing, its provider cases
  * skip, and nothing is written anywhere.

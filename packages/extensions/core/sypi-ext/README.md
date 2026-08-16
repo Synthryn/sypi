@@ -1,63 +1,63 @@
 # sypi-ext
 
-Installs and removes **optional extensions**. **Domain:** which extensions a
-user has chosen, as distinct from which ones the product ships. Core is the set
-a session cannot sensibly run without — editing, auth, approvals, context,
-profiles, and this installer. Everything else is optional, and an optional
-extension that is not installed is never resolved, never imported, and
-contributes no tool schema and no prompt fragment to the request prefix. That
-is the point: a registered tool costs its schema on every turn forever, so
-bundling functionality a user does not want is a bill they pay for nothing.
+Installs and removes **optional extensions**. The domain tracks extensions a
+user has selected separately from extensions shipped with the product. Core
+contains the extensions required for a session: editing, authentication,
+approvals, context, profiles, and this installer.
 
-**Two install paths, both first class.** A short name resolves through the
-index we publish (the product catalog, `packages/coding-agent/src/core/
-catalog/index.json`, seeded to `sypi/ext/index.json` on first run and
-loaded later-wins: bundle, global state, trust-gated project override). Anything
-else is taken as a source spec and passed through untouched —
+An optional extension that is not installed is not resolved or imported. It
+adds no tool schema or prompt fragment to the request prefix. A registered
+tool costs its schema on every turn, so unselected functionality adds no cost.
+
+**Two install paths.** A short name resolves through the published index. The
+product catalog at `packages/coding-agent/src/core/catalog/index.json` seeds
+`sypi/ext/index.json` on first run. Later loads win in this order: bundled data,
+global state, then a trust-gated project override.
+
+Any other value is passed through as a source spec, such as
 `git:github.com/user/repo@v1`, `npm:@scope/pkg@1.2.3`, `https://…`, or a local
-path. The second path is what keeps the first honest: an index that started
-gatekeeping would be one users route around, and nothing breaks when they do.
+path. The source path remains available when the index does not contain an
+entry.
 
-**Where an install is recorded.** One source string in the `packages` array of
-the host's `settings.json` — the same field the host's own installer writes.
-Every other setting is preserved; an unreadable settings file is reported and
-left exactly as it was rather than rewritten. The product's own manifest is
-never touched, which is what makes the shipped default set and a user's chosen
-extras separate things. After a change the command does a clean `ctx.reload()`,
-since the extension set is resolved only at load time.
+**Where an install is recorded.** The package writes one source string to the
+`packages` array in the host's `settings.json`, the field used by the host
+installer. Every other setting is preserved. An unreadable settings file is
+reported and left unchanged. The product manifest is never modified, so the
+shipped set remains separate from selected extras. The command calls
+`ctx.reload()` after a change because the extension set resolves at load time.
 
-**Installing versus the profile gate.** The install list decides what exists;
-the profile gate decides what runs among what exists. A gate written as a
-whitelist is frozen against the names that existed when it was written, so an
-extension installed later would land disabled with no explanation. Installing
-therefore records the choice in the active profile's gate — added to a
-whitelist, cleared from a blacklist — and the receipt says so. Removing forgets
-the name rather than disabling it, since a blacklist entry left behind would
-silently disable the extension again on reinstall. A profile with no gate is
-left alone: absent already means enabled. Installs performed another way (a
-hand-edited settings file, the host's own installer, a project settings entry)
-miss that bookkeeping, so `session_start` names anything installed but not
-running and says why. That check sees index entries and local-path packages;
-a fetched package's names are not known until it is on disk.
+**Installing versus the profile gate.** The install list determines what exists.
+The profile gate determines what runs. A whitelist is fixed to the names that
+exist when it is written. A later install would otherwise remain disabled
+without an explanation.
 
-**Bounding the transpile cache.** The loader keeps every extension module's
-compiled form under `sypi/cache/transpile/`, keyed by the module's absolute
-path, so recompiling a file overwrites its entry and the directory only grows
-through paths that never come back — a checkout under a temp directory, an
-extension that was removed, an install that moved. `session_start` schedules a
-trim back under `ext.transpileCacheMb` (default 32), oldest write first, after
-the hook returns so no start waits on it. Evicting a live entry costs one
-recompile and makes it the newest entry rather than the oldest, and deleting
-the directory by hand costs one slow start and nothing else.
+Installing adds the name to a whitelist or removes it from a blacklist. The
+receipt reports the change. Removing forgets the name instead of disabling it,
+so a stale blacklist entry cannot disable the extension after reinstall. A
+profile without a gate remains unchanged because an absent gate means enabled.
 
-**Refusals.** Installing a directory that declares no `sypi.extensionApi` range is
-refused with the remedy stated, because install time is the last moment the
-author can still be told what to add. A declared range that excludes the running
-build is refused later, in the loader, before the module is imported — see
-`spec/extension-api.md` for the range grammar and both diagnostics.
+Other install paths can miss this bookkeeping. On `session_start`, the
+extension reports installed packages that are not running and explains why.
+The check sees index entries and local-path packages. A fetched package's names
+are unknown until it is on disk.
 
-**Surface:** one command, `/extensions` (with `/ext` kept as a legacy alias), no
-model-facing tool. Bare `/extensions` opens a centered two-pane board: the
+**Bounding the transpile cache.** The loader stores compiled extension modules
+under `sypi/cache/transpile/`, keyed by absolute module path. Recompilation
+overwrites an entry. The directory grows when paths do not return, such as a
+temporary checkout, a removed extension, or a moved install.
+
+`session_start` schedules a trim below `ext.transpileCacheMb` (default 32),
+oldest write first. The trim runs after the hook returns. Evicting a live entry
+causes one recompile and makes that entry newest. Manual directory removal adds
+one slow start.
+
+**Refusals.** A directory without a `sypi.extensionApi` range is refused with
+the required remedy. A declared range that excludes the running build is
+refused by the loader before import. See `spec/extension-api.md` for the range
+grammar and both diagnostics.
+
+**Surface:** the Settings > extensions catalog, with no model-facing tool. The
+catalog opens a centered two-pane board: the
 extension list on the left, and a description pane on the right with the
 selected entry's status, source, extension-api range, requirements, author,
 license, tools, and its model-context token delta (the always-on provider-tools
@@ -69,8 +69,10 @@ integrity-checked at install" for catalog entries this project publishes, and
 an available entry switches the pane to an inline install confirmation — the
 trust statement, author, license, requirement disclosure, and integrity stay
 visible — and accepting runs the install with a staged progress bar in the
-pane. Enter on an installed entry removes it. `/extensions install
-<name|source>` and `/extensions remove <name|source>` are the fast paths.
+pane. In a SyPi checkout, the footer also exposes a debug-only `A install all
+(debug)` action. It queues every available extension with a local package and
+reloads once the queue finishes, so uncommitted changes can be exercised
+together.
 Sources installed straight through the package layer that the index does not
 cover (a third-party npm or git source) appear in the board as installed rows
 synthesized from the fetched package, so they can be inspected and removed like

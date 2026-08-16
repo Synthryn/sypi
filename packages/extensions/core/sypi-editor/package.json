@@ -1,28 +1,45 @@
 {
   "name": "@synthryn/sypi-editor",
-  "version": "0.4.0",
-  "description": "Optional rounded-box prompt input overriding the host composer editor",
+  "version": "0.5.0",
+  "description": "Replace the prompt composer with SyPi's rounded-box editor while retaining host editing, history, wrapping, autocomplete, and safe paste expansion. Use it when you want a denser visual composer. Primary capability: the interactive prompt editor; it only applies to interactive TUI sessions.",
+  "keywords": [
+    "editor",
+    "extension",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
     "THIRD-PARTY-NOTICES",
+    "double-paste.ts",
+    "double-paste.js",
     "editor.ts",
     "editor.js",
     "index.ts",
-    "index.js"
+    "index.js",
+    "paste.ts",
+    "paste.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "scripts": {
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

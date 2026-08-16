@@ -1,4 +1,10 @@
-import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  setKeybindings,
+  TUI,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import {
   existsSync,
   mkdirSync,
@@ -7,10 +13,10 @@ import {
   readdirSync,
   rmSync,
   writeFileSync,
-} from "fs";
-import { tmpdir } from "os";
-import { join } from "path";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   firstRunStartupAction,
   persistFirstTimeSetup,
@@ -24,12 +30,19 @@ import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { createScopedSettingsReader } from "../src/core/profile.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { InMemorySettingsStorage } from "../src/core/settings-storage.ts";
-import { bootstrapStartupSettings } from "../src/core/startup-bootstrap.ts";
+import { bootstrapStartupSettings, seedStartupProfiles } from "../src/core/startup-bootstrap.ts";
+import {
+  BUNDLED_STARTER_PROFILE_NAMES,
+  BUNDLED_STARTER_PROFILES,
+  DEFAULT_STARTER_PROFILE,
+} from "../src/core/starter-profiles.ts";
+import { ONBOARDING_MOTION } from "../src/core/tui/motion.ts";
 import {
   FirstTimeSetupComponent,
   type FirstTimeSetupResult,
 } from "../src/modes/interactive/components/first-time-setup.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
+import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 
 const ESC = "\u{1b}";
 const ANSI_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "gu");
@@ -53,6 +66,21 @@ function runSetup(keys: readonly string[]): FirstTimeSetupResult | undefined {
   return submitted;
 }
 
+function createSetupAtRows(rows: number): FirstTimeSetupComponent {
+  return new FirstTimeSetupComponent({
+    detectedTheme: "dark",
+    motionLevel: "none",
+    viewportRows: () => rows,
+    onThemePreview: () => undefined,
+    onSubmit: () => undefined,
+    onCancel: () => undefined,
+  });
+}
+
+function firstContentLine(lines: readonly string[]): number {
+  return lines.findIndex((line) => line.trim() !== "");
+}
+
 describe("shouldRunFirstTimeSetup", () => {
   const originalSypiExperimental = process.env.SYPI_EXPERIMENTAL;
   const originalAgentDir = process.env[ENV_AGENT_DIR];
@@ -66,7 +94,7 @@ describe("shouldRunFirstTimeSetup", () => {
     projectDir = join(tempDir, "project");
     mkdirSync(projectDir, { recursive: true });
     delete process.env.SYPI_EXPERIMENTAL;
-    delete process.env[ENV_AGENT_DIR];
+    Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
   });
 
   afterEach(() => {
@@ -77,7 +105,7 @@ describe("shouldRunFirstTimeSetup", () => {
       process.env.SYPI_EXPERIMENTAL = originalSypiExperimental;
     }
     if (originalAgentDir === undefined) {
-      delete process.env[ENV_AGENT_DIR];
+      Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     } else {
       process.env[ENV_AGENT_DIR] = originalAgentDir;
     }
@@ -224,6 +252,29 @@ describe("first-run completion settings", () => {
       outcome: "completed",
       answers: { theme: "dark", shareAnalytics: false },
     });
+  });
+
+  it("persists selected extension sources in global packages", async () => {
+    const manager = SettingsManager.inMemory({
+      packages: [{ source: "npm:@synthryn/sypi-notes@1.0.0" }],
+    });
+
+    persistFirstTimeSetup(
+      manager,
+      {
+        kind: "completed",
+        theme: "dark",
+        shareAnalytics: false,
+        extensionSources: ["npm:@synthryn/sypi-notes@1.0.0", "npm:@synthryn/sypi-calendar@1.0.0"],
+      },
+      () => 123,
+    );
+    await manager.flush();
+
+    expect(manager.getGlobalSettings().packages).toEqual([
+      { source: "npm:@synthryn/sypi-notes@1.0.0" },
+      "npm:@synthryn/sypi-calendar@1.0.0",
+    ]);
   });
 
   it("starts pending with scoped profile defaults and no settings artifact", () => {
@@ -417,7 +468,7 @@ describe("first-run startup bootstrap", () => {
   it("seeds profile and theme before clean-state onboarding without fixture setup", () => {
     const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
 
-    expect(bootstrap.profileName).toBe("trusted");
+    expect(bootstrap.profileName).toBe(DEFAULT_STARTER_PROFILE);
     expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({
       activeProfile: "trusted",
     });
@@ -429,14 +480,14 @@ describe("first-run startup bootstrap", () => {
     ]);
     expect(JSON.parse(readFileSync(join(agentDir, "profiles", "trusted.json"), "utf8"))).toEqual({
       description:
-        "can run shell commands, edit any file, reach the network, and rewrite git history; anything unfamiliar asks before running",
+        "broad personal access: shell, edits, network, and git history changes; unfamiliar actions ask",
       permissions: "trusted",
     });
     expect(bootstrap.settingsManager.getFirstRunState()).toEqual({
       status: "pending",
       defaults: { shareAnalytics: false },
     });
-    expect(resolveStartupTheme(bootstrap.settingsManager, "light")).toBe("light");
+    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("synthryn");
     expect(shouldRunFirstTimeSetup(bootstrap.settingsManager)).toBe(true);
   });
 
@@ -456,8 +507,8 @@ describe("first-run startup bootstrap", () => {
       status: "pending",
       defaults: { theme: "light", shareAnalytics: false },
     });
-    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
-    expect(resolveStartupChoiceTheme(bootstrap.settingsManager, "dark")).toBe("light");
+    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("synthryn");
+    expect(resolveStartupChoiceTheme(bootstrap.settingsManager, "dark")).toBe("synthryn");
     expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
       "cautious.json",
       "focused.json",
@@ -488,7 +539,7 @@ describe("first-run startup bootstrap", () => {
     const bootstrap = bootstrapStartupSettings(projectDir, agentDir, { profileName: "focused" });
 
     expect(bootstrap.profileName).toBe("focused");
-    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
+    expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("synthryn");
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ settings: { theme: "light" } });
   });
 
@@ -527,6 +578,45 @@ describe("first-run startup bootstrap", () => {
     expect(bootstrapStartupSettings(projectDir, agentDir).profileName).toBe("cautious");
   });
 
+  it("exposes the four deterministic bundled starter profile stances", () => {
+    expect(BUNDLED_STARTER_PROFILE_NAMES).toEqual(["trusted", "focused", "cautious", "locked"]);
+    expect(DEFAULT_STARTER_PROFILE).toBe("trusted");
+    expect(Object.keys(BUNDLED_STARTER_PROFILES)).toEqual(BUNDLED_STARTER_PROFILE_NAMES);
+    const displayNames = {
+      trusted: "Personal",
+      focused: "Work",
+      cautious: "Research",
+      locked: "Locked down",
+    } as const;
+
+    for (const name of BUNDLED_STARTER_PROFILE_NAMES) {
+      const profile = BUNDLED_STARTER_PROFILES[name];
+      expect(profile.name).toBe(name);
+      expect(profile.displayName).toBe(displayNames[name]);
+      expect(profile.permissions).toBe(name);
+      expect(
+        `${JSON.stringify({ description: profile.description, permissions: profile.permissions })}\n`,
+      ).toBe(profile.source);
+    }
+  });
+
+  it("seeds the contract idempotently without replacing an edited profile", () => {
+    const profileDirectory = join(agentDir, "profiles");
+    mkdirSync(profileDirectory, { recursive: true });
+    const editedPath = join(profileDirectory, "focused.json");
+    const editedSource = '{"description":"my focused profile","permissions":"focused"}\n';
+    writeFileSync(editedPath, editedSource, "utf8");
+
+    expect(seedStartupProfiles(agentDir)).toEqual([]);
+    expect(seedStartupProfiles(agentDir)).toEqual([]);
+    expect(readFileSync(editedPath, "utf8")).toBe(editedSource);
+    for (const name of BUNDLED_STARTER_PROFILE_NAMES) {
+      const path = join(profileDirectory, `${name}.json`);
+      const expected = name === "focused" ? editedSource : BUNDLED_STARTER_PROFILES[name].source;
+      expect(readFileSync(path, "utf8")).toBe(expected);
+    }
+  });
+
   it("does not overwrite unreadable profile selection during startup", () => {
     mkdirSync(join(agentDir, "profiles"), { recursive: true });
     writeFileSync(
@@ -560,16 +650,60 @@ describe("first-time setup analytics default", () => {
     setKeybindings(new KeybindingsManager());
   });
 
-  it("does not enable analytics when the user confirms through every step", () => {
+  it("selects anonymous diagnostics first and keeps local diagnostics last", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    component.handleInput(CONFIRM);
+    component.handleInput(CONFIRM);
+    const lines = component.render(80).map(plain);
+    const shareIndex = lines.findIndex((line) => line.includes("share anonymous diagnostics"));
+    const localIndex = lines.findIndex((line) => line.includes("keep diagnostics local"));
+
+    expect(shareIndex).toBeGreaterThan(-1);
+    expect(lines[shareIndex]?.trimStart()).toBe("> share anonymous diagnostics");
+    expect(localIndex).toBeGreaterThan(shareIndex);
+    expect(lines[localIndex]?.trimStart()).toBe("keep diagnostics local");
+  });
+
+  it("enables analytics when the user confirms through every step", () => {
     const result = runSetup([CONFIRM, CONFIRM, CONFIRM]);
+
+    expect(result).toMatchObject({ kind: "completed", shareAnalytics: true });
+  });
+
+  it("keeps analytics local after the user moves to the bottom option", () => {
+    const result = runSetup([CONFIRM, CONFIRM, DOWN, CONFIRM]);
 
     expect(result).toMatchObject({ kind: "completed", shareAnalytics: false });
   });
 
-  it("enables analytics only after the user moves off the default option", () => {
-    const result = runSetup([CONFIRM, CONFIRM, DOWN, CONFIRM]);
+  it("keeps persistence off until the selected opt-in is confirmed", () => {
+    const manager = SettingsManager.inMemory();
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: (result) => persistFirstTimeSetup(manager, result, () => 123),
+      onCancel: () => undefined,
+    });
 
-    expect(result).toMatchObject({ kind: "completed", shareAnalytics: true });
+    component.handleInput(CONFIRM);
+    component.handleInput(CONFIRM);
+    expect(manager.getEnableAnalytics()).toBe(false);
+    expect(manager.getFirstRunCompletion()).toBeUndefined();
+
+    component.handleInput(CONFIRM);
+    expect(manager.getEnableAnalytics()).toBe(true);
+    expect(manager.getFirstRunCompletion()).toMatchObject({
+      outcome: "completed",
+      answers: { shareAnalytics: true },
+    });
   });
 
   it("requires confirmation before skip and can leave setup pending", () => {
@@ -587,7 +721,7 @@ describe("first-time setup analytics default", () => {
       },
     });
 
-    component.handleInput("\x1b");
+    component.handleInput("q");
     component.handleInput(DOWN);
     component.handleInput(CONFIRM);
     expect(submitted).toEqual({ kind: "skipped" });
@@ -619,7 +753,7 @@ describe("first-time setup analytics default", () => {
     });
     component.handleInput(CONFIRM);
     component.handleInput(DOWN);
-    component.handleInput("\x1b");
+    component.handleInput("q");
 
     const exitLines = component.render(80).map(plain);
     const highlighted = exitLines.find((line) => line.trimStart().startsWith("> "));
@@ -627,10 +761,8 @@ describe("first-time setup analytics default", () => {
 
     component.handleInput(CONFIRM);
     const resumed = component.render(80).map(plain);
-    expect(resumed.join("\n")).toContain("appearance");
-    expect(resumed.find((line) => line.trimStart().startsWith("> "))).toContain(
-      "light terminal palette",
-    );
+    expect(resumed.join("\n")).toContain("theme");
+    expect(resumed.find((line) => line.trimStart().startsWith("> "))).toContain("Dracula");
   });
 
   it("gives exit options identical pointer and keyboard outcomes", () => {
@@ -690,6 +822,70 @@ describe("first-time setup analytics default", () => {
     }
   });
 
+  it("supports hover and clamped trackpad navigation throughout setup choices", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    component.handleInput(CONFIRM);
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    component.render(80, context);
+    const firstTheme = regions.find((region) => region.id === "setup-option-0");
+    expect(component.inputLayer.pointerPolicy).toBe("full");
+    expect(firstTheme).toBeDefined();
+    expect(firstTheme?.activateOnRelease).toBe(true);
+
+    firstTheme?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    firstTheme?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    expect(
+      component
+        .render(80)
+        .map(plain)
+        .find((line) => line.includes("> ")),
+    ).toContain("Synthryn");
+    firstTheme?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    expect(
+      component
+        .render(80)
+        .map(plain)
+        .find((line) => line.includes("> ")),
+    ).toContain("Dracula");
+    firstTheme?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+    expect(plain(component.render(80).join("\n"))).toContain("sypi");
+  });
+
+  it("uses escape to move backward through onboarding steps", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      providerRoute: {
+        catalog: async () => ({ providers: [] }),
+        authorize: async () => undefined,
+      },
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    component.handleInput(CONFIRM);
+    component.handleInput(CONFIRM);
+    component.handleInput(ESC);
+    expect(plain(component.render(80).join("\n"))).toContain("choose the palette");
+
+    component.handleInput(CONFIRM);
+    component.handleInput(CONFIRM);
+    component.handleInput(ESC);
+    expect(plain(component.render(80).join("\n"))).toContain("optional and off by default");
+    component.dispose();
+  });
+
   it("renders every first-run scene within twenty columns", () => {
     const component = new FirstTimeSetupComponent({
       detectedTheme: "dark",
@@ -711,7 +907,7 @@ describe("first-time setup analytics default", () => {
     assertNarrow();
   });
 
-  it("teaches current settings, model, login, and replay routes without a command dump", () => {
+  it("keeps the intro to the brand line before teaching setup routes", () => {
     const component = new FirstTimeSetupComponent({
       detectedTheme: "dark",
       motionLevel: "none",
@@ -724,15 +920,103 @@ describe("first-time setup analytics default", () => {
       onCancel: () => undefined,
     });
 
-    expect(component.render(80).join("\n")).toContain(
-      "edit choices in /settings; replay with sypi --setup",
+    const intro = component.render(80).join("\n");
+    expect(plain(intro)).toContain("sypi");
+    expect(plain(intro)).toContain("----");
+    expect(plain(intro)).not.toContain("welcome to");
+    expect(plain(intro)).not.toContain("edit choices");
+    expect(plain(intro)).not.toContain("type $<skill>");
+    component.handleInput(CONFIRM);
+    expect(component.render(80).join("\n")).toContain("choose the palette");
+    component.handleInput(CONFIRM);
+    expect(component.render(80).join("\n")).toContain("optional and off by default");
+    component.handleInput(CONFIRM);
+    expect(component.render(80).join("\n")).toContain("model access");
+  });
+
+  it("keeps the onboarding mark compact", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    const rendered = component.render(80).map(plain);
+
+    expect(rendered.filter((line) => line.trim() !== "").length).toBeGreaterThan(2);
+    expect(rendered.join("\n")).toContain("sypi");
+    expect(rendered.join("\n")).toMatch(/[█▀▄]/u);
+    component.dispose();
+  });
+
+  it("keeps each onboarding gem row centered on its canvas", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    const gemRows = component
+      .render(80)
+      .map(plain)
+      .filter((line) => /[█▀▄%+#.]/u.test(line));
+
+    expect(gemRows.length).toBeGreaterThan(8);
+    for (const line of gemRows) {
+      const left = line.search(/\S/u);
+      const right = line.search(/\s+$/u);
+      const end = right === -1 ? line.length : right;
+      expect(Math.abs((left + end - 1) / 2 - 39.5)).toBeLessThanOrEqual(1.5);
+    }
+    component.dispose();
+  });
+
+  it("lets the user opt into extensions after the core setup choices", () => {
+    let result: FirstTimeSetupResult | undefined;
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      extensions: [
+        {
+          name: "calendar",
+          summary: "calendar tools",
+          source: "npm:@synthryn/sypi-calendar@1.0.0",
+          requirements: ["api-key: Calendar API key"],
+        },
+        {
+          name: "notes",
+          summary: "note tools",
+          source: "npm:@synthryn/sypi-notes@1.0.0",
+          requirements: [],
+        },
+      ],
+      onThemePreview: () => undefined,
+      onSubmit: (submitted) => {
+        result = submitted;
+      },
+      onCancel: () => undefined,
+    });
+
+    component.handleInput("\n");
+    component.handleInput("\n");
+    component.handleInput("\n");
+    const extensionLines = component.render(80).map(plain);
+    expect(extensionLines.join("\n")).toContain("setup · official extensions");
+    expect(extensionLines.join("\n")).toContain("Calendar API key");
+    expect(extensionLines.find((line) => line.includes("setup · official extensions"))).toBe(
+      "setup · official extensions",
     );
-    component.handleInput(CONFIRM);
-    expect(component.render(80).join("\n")).toContain("/settings");
-    component.handleInput(CONFIRM);
-    expect(component.render(80).join("\n")).toContain("/settings");
-    component.handleInput(CONFIRM);
-    expect(component.render(80).join("\n")).toContain("/model and /login stay");
+
+    component.handleInput(" ");
+    component.handleInput("\n");
+
+    expect(result).toMatchObject({
+      kind: "completed",
+      extensionSources: ["npm:@synthryn/sypi-calendar@1.0.0"],
+    });
+    component.dispose();
   });
 
   it("settles signature motion immediately for reduced and none", () => {
@@ -749,7 +1033,7 @@ describe("first-time setup analytics default", () => {
         onSubmit: () => undefined,
         onCancel: () => undefined,
       });
-      expect(component.render(20).join("\n")).toContain("sypi");
+      expect(plain(component.render(20).join("\n"))).toContain("sypi");
       expect(scheduled).toBe(0);
     }
   });
@@ -773,14 +1057,253 @@ describe("first-time setup analytics default", () => {
       onCancel: () => undefined,
     });
 
-    const revealed = () => component.render(20).some((line) => plain(line).trim() === "sypi");
-    expect(revealed()).toBe(false);
+    const rendered = () => component.render(20).join("\n");
+    const first = rendered();
+    clock.now = ONBOARDING_MOTION.periodMs * 2;
+    const next = rendered();
+    expect(plain(first)).toContain("s");
+    expect(next).not.toBe(first);
     component.handleInput("x");
-    expect(revealed()).toBe(true);
+    const settled = rendered();
+    expect(plain(settled)).toContain("sypi");
+    expect(settled).not.toBe(next);
     expect(stopped).toBe(1);
     expect(renderRequests).toBe(1);
     component.dispose();
     expect(stopped).toBe(1);
+  });
+
+  it("settles the intro at its declared duration without delaying keyboard input", () => {
+    const clock = { now: 0 };
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "full",
+      now: () => clock.now,
+      schedule: () => () => undefined,
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    const first = component.render(80).join("\n");
+    clock.now = ONBOARDING_MOTION.periodMs * 2;
+    const next = component.render(80).join("\n");
+    const durationMs = ONBOARDING_MOTION.durationMs;
+    if (typeof durationMs !== "number")
+      throw new Error("onboarding motion must have a finite duration");
+    clock.now = durationMs;
+    const revealed = component.render(80).join("\n");
+    clock.now += ONBOARDING_MOTION.periodMs;
+    const later = component.render(80).join("\n");
+
+    expect(next).not.toBe(first);
+    expect(plain(revealed).toLowerCase()).toContain("sypi");
+    expect(later).toBe(revealed);
+    component.dispose();
+  });
+
+  it("gives each choice scene one short orientation cue", () => {
+    const clock = { now: 0 };
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "full",
+      now: () => clock.now,
+      schedule: () => () => undefined,
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    component.handleInput(CONFIRM);
+    const first = component.render(80).join("\n");
+    clock.now = 240;
+    const settled = component.render(80).join("\n");
+    clock.now += 80;
+    const later = component.render(80).join("\n");
+
+    expect(settled).not.toBe(first);
+    expect(later).toBe(settled);
+    expect(plain(first)).toContain("setup · theme");
+    component.dispose();
+  });
+
+  it("stops the intro timer at the finite reveal", () => {
+    const clock = { now: 0 };
+    let tick: (() => void) | undefined;
+    let renders = 0;
+    let stopped = 0;
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "full",
+      now: () => clock.now,
+      schedule: (_periodMs, callback) => {
+        tick = callback;
+        return () => {
+          stopped += 1;
+        };
+      },
+      onRequestRender: () => {
+        renders += 1;
+      },
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    const beforeReveal = component.render(80).join("\n");
+    clock.now = ONBOARDING_MOTION.periodMs * 2;
+    tick?.();
+    clock.now += ONBOARDING_MOTION.periodMs;
+    tick?.();
+    const moving = component.render(80).join("\n");
+    const durationMs = ONBOARDING_MOTION.durationMs;
+    if (typeof durationMs !== "number")
+      throw new Error("onboarding motion must have a finite duration");
+    clock.now = durationMs;
+    tick?.();
+    const settled = component.render(80).join("\n");
+
+    expect(renders).toBe(3);
+    expect(moving).not.toBe(beforeReveal);
+    expect(settled).not.toBe(moving);
+    expect(stopped).toBe(1);
+    clock.now += ONBOARDING_MOTION.periodMs;
+    expect(component.render(80).join("\n")).toBe(settled);
+    component.dispose();
+    tick?.();
+    expect(renders).toBe(3);
+  });
+
+  it("repaints a mounted fullscreen setup through its finite reveal", async () => {
+    initTheme("dark");
+    const clock = { now: 0 };
+    let tick: (() => void) | undefined;
+    let stopped = 0;
+    const terminal = new VirtualTerminal(80, 24);
+    const tui = new TUI(terminal);
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "full",
+      now: () => clock.now,
+      viewportRows: () => terminal.rows,
+      schedule: (_periodMs, callback) => {
+        tick = callback;
+        return () => {
+          stopped += 1;
+        };
+      },
+      onThemePreview: () => undefined,
+      onRequestRender: () => tui.requestRender(),
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    const overlay = tui.showOverlay(component, { fullscreen: true, pointerPolicy: "full" });
+
+    tui.start();
+    await terminal.waitForRender();
+    const directFirst = component.render(80).join("\n");
+
+    clock.now = ONBOARDING_MOTION.periodMs * 2;
+    tick?.();
+    await tui.waitForRenderForTest();
+    await terminal.flush();
+    const directMoving = component.render(80).join("\n");
+
+    const durationMs = ONBOARDING_MOTION.durationMs;
+    if (typeof durationMs !== "number")
+      throw new Error("onboarding motion must have a finite duration");
+    clock.now = durationMs;
+    tick?.();
+    await tui.waitForRenderForTest();
+    await terminal.flush();
+    const directSettled = component.render(80).join("\n");
+
+    expect(directMoving).not.toBe(directFirst);
+    expect(directSettled).not.toBe(directMoving);
+    clock.now += ONBOARDING_MOTION.periodMs;
+    expect(component.render(80).join("\n")).toBe(directSettled);
+    component.handleInput("x");
+    await tui.waitForRenderForTest();
+    await terminal.flush();
+    expect(stopped).toBe(1);
+    component.dispose();
+    overlay.hide();
+    tui.stop();
+    expect(stopped).toBe(1);
+  });
+
+  it("stops the production timer after the finite reveal", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    let renderRequests = 0;
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "full",
+      onThemePreview: () => undefined,
+      onRequestRender: () => {
+        renderRequests += 1;
+      },
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+
+    try {
+      const first = component.render(80).join("\n");
+
+      const durationMs = ONBOARDING_MOTION.durationMs;
+      if (typeof durationMs !== "number")
+        throw new Error("onboarding motion must have a finite duration");
+      await vi.advanceTimersByTimeAsync(durationMs);
+      const settled = component.render(80).join("\n");
+      const requestsAtFinish = renderRequests;
+
+      await vi.advanceTimersByTimeAsync(80);
+      const later = component.render(80).join("\n");
+
+      expect(renderRequests).toBeGreaterThan(0);
+      expect(settled).not.toBe(first);
+      expect(later).toBe(settled);
+      expect(renderRequests).toBe(requestsAtFinish);
+    } finally {
+      component.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("centers choice titles, details, and options at wide and narrow widths", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    component.handleInput(CONFIRM);
+
+    const wideOption = component
+      .render(80)
+      .map(plain)
+      .find((line) => line.includes("> Synthryn (default)"));
+    const narrowOption = component
+      .render(20)
+      .map(plain)
+      .find((line) => line.includes("> Synthryn"));
+
+    expect(wideOption?.startsWith(" ")).toBe(true);
+    expect(narrowOption).toBeDefined();
+    component.dispose();
+  });
+
+  it("centers the complete scene against the injected TUI height", () => {
+    const short = createSetupAtRows(24);
+    const tall = createSetupAtRows(40);
+    const shortLines = short.render(80).map(plain);
+    const tallLines = tall.render(80).map(plain);
+
+    expect(shortLines).toHaveLength(24);
+    expect(tallLines).toHaveLength(40);
+    expect(firstContentLine(tallLines)).toBeGreaterThan(firstContentLine(shortLines));
+    short.dispose();
+    tall.dispose();
   });
 
   it("lets first keyboard confirm or pointer press settle and begin together", () => {
@@ -798,7 +1321,7 @@ describe("first-time setup analytics default", () => {
         onCancel: () => undefined,
       });
       keyboard.handleInput(CONFIRM);
-      expect(keyboard.render(width).join("\n")).toContain("appearance");
+      expect(keyboard.render(width).map(plain).join("\n")).toContain("theme");
       expect(keyboardStops).toBe(1);
 
       let pointerStops = 0;
@@ -822,7 +1345,7 @@ describe("first-time setup analytics default", () => {
         rawButton: 0,
         data: "",
       });
-      expect(pointer.render(width).join("\n")).toContain("appearance");
+      expect(pointer.render(width).map(plain).join("\n")).toContain("theme");
       expect(pointerStops).toBe(1);
     }
   });

@@ -9,13 +9,14 @@ import {
   renameSync,
   rmSync,
   writeFileSync,
-} from "fs";
-import { dirname, join, resolve } from "path";
-import { fileURLToPath } from "url";
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   getEffortThinkingLevelMap,
   type ModelsDevReasoningOption,
 } from "./models-dev-reasoning-options.ts";
+import { getDeepSeekV4ThinkingLevelMap } from "./deepseek-v4-thinking-levels.ts";
 import {
   CLOUDFLARE_AI_GATEWAY_ANTHROPIC_BASE_URL,
   CLOUDFLARE_AI_GATEWAY_COMPAT_BASE_URL,
@@ -140,6 +141,20 @@ interface ModelsDevModel {
   };
   provider?: {
     npm?: string;
+  };
+  experimental?: {
+    modes?: Record<string, ModelsDevMode>;
+  };
+}
+
+interface ModelsDevMode {
+  cost?: ModelsDevModel["cost"];
+  provider?: {
+    body?: {
+      service_tier?: string;
+      speed?: string;
+    };
+    headers?: Record<string, string>;
   };
 }
 
@@ -288,14 +303,6 @@ const EAGER_TOOL_INPUT_STREAMING_UNSUPPORTED_ANTHROPIC_MODELS = new Set([
   "github-copilot:claude-sonnet-4.5",
 ]);
 
-const DEEPSEEK_V4_THINKING_LEVEL_MAP = {
-  minimal: null,
-  low: null,
-  medium: null,
-  high: "high",
-  max: "max",
-} as const;
-
 const KIMI_K3_MAX_TOKENS = 131072;
 const KIMI_K3_COST = {
   input: 3,
@@ -324,6 +331,14 @@ const ANT_LING_RING_THINKING_LEVEL_MAP = {
 
 const BEDROCK_INFERENCE_PROFILE_ONLY_MODEL_IDS = new Set(["anthropic.claude-opus-5"]);
 const MODELS_DEV_OPENAI_UNSUPPORTED_MODEL_IDS = new Set(["gpt-5.6"]);
+const OPENAI_FAST_MODEL_IDS = new Set([
+  "gpt-5.4",
+  "gpt-5.4-mini",
+  "gpt-5.5",
+  "gpt-5.6-sol",
+  "gpt-5.6-terra",
+  "gpt-5.6-luna",
+]);
 const OPENAI_TOOL_SEARCH_MODEL_IDS = new Set([
   "gpt-5.4",
   "gpt-5.4-mini",
@@ -378,7 +393,7 @@ const OPENAI_RESPONSES_NONE_REASONING_MODELS = new Set([
   "gpt-5.6-terra",
   "gpt-5.6-luna",
 ]);
-const XAI_RESPONSES_MODEL_ID = "grok-4.5";
+const XAI_RESPONSES_MODEL_IDS = new Set(["grok-4.5", "grok-4.6"]);
 const XAI_BUILTIN_EXCLUDED_MODEL_IDS = new Set([
   "grok-3",
   "grok-3-fast",
@@ -436,6 +451,78 @@ function mergeThinkingLevelMap(
 }
 
 const modelsDevReasoningOptions = new Map<string, ModelsDevReasoningOption[]>();
+
+type FastVariantMetadata =
+  | { kind: "service-tier"; serviceTier: "priority" }
+  | {
+      kind: "speed";
+      speed: "fast";
+      headers?: Record<string, string>;
+      cost: Model<Api>["cost"];
+    };
+
+function getFastVariantMetadata(
+  model: Model<Api>,
+  data: ModelsDevCatalog,
+): FastVariantMetadata | undefined {
+  const source = data[model.provider]?.models?.[model.id];
+  const mode = source?.experimental?.modes?.fast;
+  const body = mode?.provider?.body;
+  if (
+    body?.service_tier === "priority" &&
+    (model.api === "openai-responses" || model.api === "openai-codex-responses")
+  ) {
+    return { kind: "service-tier", serviceTier: "priority" };
+  }
+  if (body?.speed === "fast" && model.api === "anthropic-messages") {
+    return {
+      kind: "speed",
+      speed: "fast",
+      ...(mode?.provider?.headers ? { headers: mode.provider.headers } : {}),
+      cost: mode.cost ? getModelsDevCost(mode.cost) : model.cost,
+    };
+  }
+
+  if (
+    OPENAI_FAST_MODEL_IDS.has(model.id) &&
+    ((model.provider === "openai" && model.api === "openai-responses") ||
+      (model.provider === "openai-codex" && model.api === "openai-codex-responses"))
+  ) {
+    return { kind: "service-tier", serviceTier: "priority" };
+  }
+  return undefined;
+}
+
+function addFastVariants(models: Model<Api>[], data: ModelsDevCatalog): void {
+  const baseModels = models.filter((model) => !model.id.endsWith("-fast"));
+
+  for (const model of baseModels) {
+    const metadata = getFastVariantMetadata(model, data);
+    if (!metadata) continue;
+
+    const id = `${model.id}-fast`;
+    if (models.some((candidate) => candidate.provider === model.provider && candidate.id === id)) {
+      continue;
+    }
+
+    const variant: Model<Api> = {
+      ...model,
+      id,
+      name: `${model.name} Fast`,
+      requestModelId: model.id,
+    };
+    if (metadata.kind === "service-tier") {
+      variant.serviceTier = metadata.serviceTier;
+    } else {
+      variant.speed = metadata.speed;
+      variant.cost = metadata.cost;
+      if (metadata.headers) {
+        variant.headers = { ...model.headers, ...metadata.headers };
+      }
+    }
+    models.push(variant);
+  }
+}
 
 function catalogConstName(providerId: string): string {
   return `${providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_MODELS`;
@@ -830,7 +917,7 @@ function applyThinkingLevelMetadata(model: Model<Api>): void {
   if (
     model.provider === "xai" &&
     model.api === "openai-responses" &&
-    model.id === XAI_RESPONSES_MODEL_ID
+    XAI_RESPONSES_MODEL_IDS.has(model.id)
   ) {
     mergeThinkingLevelMap(model, XAI_RESPONSES_EFFORT_LEVEL_MAP);
   }
@@ -878,14 +965,8 @@ function applyThinkingLevelMetadata(model: Model<Api>): void {
   if (model.api === "anthropic-messages" && isAnthropicTemperatureUnsupportedModel(model.id)) {
     mergeAnthropicMessagesCompat(model, { supportsTemperature: false });
   }
-  if (model.api === "openai-completions" && model.id.includes("deepseek-v4")) {
-    mergeThinkingLevelMap(
-      model,
-      model.provider === "openrouter"
-        ? { ...DEEPSEEK_V4_THINKING_LEVEL_MAP, xhigh: "xhigh", max: null }
-        : DEEPSEEK_V4_THINKING_LEVEL_MAP,
-    );
-  }
+  const deepSeekV4ThinkingLevelMap = getDeepSeekV4ThinkingLevelMap(model);
+  if (deepSeekV4ThinkingLevelMap) mergeThinkingLevelMap(model, deepSeekV4ThinkingLevelMap);
   if (isGoogleThinkingApi(model) && isGemini3ProModel(model.id)) {
     mergeThinkingLevelMap(model, {
       off: null,
@@ -1164,7 +1245,12 @@ async function fetchAiGatewayModels(): Promise<Model<Api>[]> {
   }
 }
 
-async function loadModelsDevData(): Promise<Model<Api>[]> {
+interface ModelsDevLoadResult {
+  models: Model<Api>[];
+  data: ModelsDevCatalog;
+}
+
+async function loadModelsDevData(): Promise<ModelsDevLoadResult> {
   try {
     process.stderr.write("Fetching models from models.dev API...\n");
     const response = await fetch("https://models.dev/api.json");
@@ -1351,6 +1437,9 @@ async function loadModelsDevData(): Promise<Model<Api>[]> {
           contextWindow: m.limit?.context || 4096,
           maxTokens: m.limit?.output || 4096,
         });
+        if (m.experimental?.modes?.fast?.provider?.body?.service_tier === "priority") {
+          OPENAI_FAST_MODEL_IDS.add(modelId);
+        }
         recordModelsDevReasoningOptions("openai", modelId, m);
       }
     }
@@ -1501,7 +1590,7 @@ async function loadModelsDevData(): Promise<Model<Api>[]> {
       for (const [modelId, model] of Object.entries(data.xai.models)) {
         const m = model as ModelsDevModel;
         if (m.tool_call !== true) continue;
-        const useResponsesApi = modelId === XAI_RESPONSES_MODEL_ID;
+        const useResponsesApi = XAI_RESPONSES_MODEL_IDS.has(modelId);
 
         models.push({
           id: modelId,
@@ -2155,11 +2244,11 @@ async function loadModelsDevData(): Promise<Model<Api>[]> {
     }
 
     process.stderr.write(`Loaded ${models.length} tool-capable models from models.dev\n`);
-    return models;
+    return { models, data };
   } catch (error) {
     process.stderr.write(`Failed to load models.dev data: ${String(error)}\n`);
     if (generatorOptions.strict) throw error;
-    return [];
+    return { models: [], data: {} };
   }
 }
 
@@ -2168,7 +2257,7 @@ async function generateModels() {
   // models.dev: Anthropic, Google, OpenAI, Groq, Cerebras
   // OpenRouter: xAI and other providers (excluding Anthropic, Google, OpenAI)
   // AI Gateway: OpenAI-compatible catalog with tool-capable models
-  const modelsDevModels = await loadModelsDevData();
+  const { models: modelsDevModels, data: modelsDevData } = await loadModelsDevData();
   const openRouterModels = await fetchOpenRouterModels();
   const aiGatewayModels = await fetchAiGatewayModels();
 
@@ -2711,6 +2800,8 @@ async function generateModels() {
     applyOpenAIToolSearchMetadata(model);
     applyOpenAIExplicitPromptCacheMetadata(model);
   }
+
+  addFastVariants(allModels, modelsDevData);
 
   // Group by provider and deduplicate by model ID
   const providers: Record<string, Record<string, Model<Api>>> = {};

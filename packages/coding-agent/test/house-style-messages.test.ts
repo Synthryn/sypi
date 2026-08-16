@@ -58,15 +58,15 @@ const SURFACES: ReadonlyArray<{
   {
     path: "../src/modes/interactive/command-handlers.ts",
     mustContain: [
-      "usage: /import <path.jsonl>",
+      "session: enter a JSONL file",
       "no agent messages to copy yet",
-      '`${theme.bold("session info")}',
       '"cache re-billed:"',
+      'title: "session"',
       'title: "name this session"',
       '"session name unchanged"',
     ],
     mustNotMatch:
-      /Usage: \/import|No agent messages|Session Info|Cache Re-billed:|Name this session|Session name unchanged/u,
+      /Session: Enter|No agent messages|Session Info|Cache Re-billed:|Name this session|Session name unchanged/u,
   },
   {
     // The command palette (autocomplete inline hints) is driven straight off
@@ -81,12 +81,9 @@ const SURFACES: ReadonlyArray<{
     mustNotMatch: /description: ["`][A-Z]/u,
   },
   {
-    // showError/showWarning own the literal "error:"/"warning:" prefix on
-    // every notice in the chat transcript; a regression here recapitalizes
-    // the single most-seen notice prefix in the app.
-    path: "../src/modes/interactive/interactive-mode.ts",
-    mustContain: ['theme.fg("error", `error: ${errorMessage}`)', "`warning: ${warningMessage}`"],
-    mustNotMatch: /theme\.fg\("error", `Error: |theme\.fg\("warning", `Warning: /u,
+    path: "../src/core/tui/notice-stack.ts",
+    mustContain: ['warning: "warning"', 'error: "error"', "`[${notice.level}]`"],
+    mustNotMatch: /\[(?:Info|Warning|Error)\]/u,
   },
   {
     path: "../src/modes/interactive/components/oauth-selector.ts",
@@ -140,17 +137,17 @@ const SURFACES: ReadonlyArray<{
     // No dedicated component test exists for this file; guard the esc verb
     // directly against source so it cannot drift back to "cancel".
     path: "../src/modes/interactive/components/report-workspace.ts",
-    mustContain: ["enter submit · esc close"],
+    mustContain: ["enter/click submit · esc close"],
     mustNotMatch: /esc cancel|ctrl-s save|arrows choose/u,
   },
   {
     path: "../src/modes/interactive/components/composer-editor.ts",
-    mustContain: ["tab choose  enter select  esc close"],
+    mustContain: ["tab/click choose  enter/click select  esc close"],
     mustNotMatch: /enter use {2}esc cancel/u,
   },
   {
     path: "../src/modes/interactive/components/show-images-selector.ts",
-    mustContain: ["↑↓ move  enter select  esc close"],
+    mustContain: ["↑↓/wheel move  enter/click select  esc close"],
     mustNotMatch: /up\/down select {2}enter apply|up\/down move/u,
   },
   {
@@ -168,18 +165,23 @@ const SURFACES: ReadonlyArray<{
   },
   {
     path: "../src/modes/interactive/components/settings-extension-rows.ts",
-    mustContain: ['label: "installed extensions",'],
+    mustContain: ['label: "loaded extensions",'],
     mustNotMatch: /label: "Installed extensions"/u,
   },
   {
     path: "../src/modes/interactive/components/settings-permission-rows.ts",
-    mustContain: ['label: "add path rule",', 'label: "add permission rule",'],
-    mustNotMatch: /label: "Add path rule"|label: "Add permission rule"/u,
+    mustContain: ['label: "add rule",'],
+    mustNotMatch: /label: "Add rule"/u,
+  },
+  {
+    path: "../src/modes/interactive/components/settings-permission-profile-rows.ts",
+    mustContain: ['label: "add permission rule",'],
+    mustNotMatch: /label: "Add permission rule"/u,
   },
   {
     path: "../src/modes/interactive/components/settings-models.ts",
-    mustContain: ['label: "refresh models",'],
-    mustNotMatch: /label: "Refresh models"/u,
+    mustContain: ['label: "refresh catalog",'],
+    mustNotMatch: /label: "Refresh catalog"/u,
   },
   {
     path: "../src/modes/interactive/components/settings-usage.ts",

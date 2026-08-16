@@ -1,8 +1,11 @@
 import type { AssistantMessage, AssistantMessageEvent } from "../types.ts";
+import { StreamWatchdogError, streamEofError } from "./stream-watchdog.ts";
 
 export class EventStream<T, R = T> implements AsyncIterable<T> {
   private queue: T[] = [];
-  private waiting: ((value: IteratorResult<T>) => void)[] = [];
+  private queueHead = 0;
+  private waiting: (((value: IteratorResult<T>) => void) | undefined)[] = [];
+  private waitingHead = 0;
   private done = false;
   private settled = false;
   private finalResultPromise: Promise<R>;
@@ -29,6 +32,32 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
     this.resolveFinalResult(result);
   }
 
+  private takeWaiter(): ((value: IteratorResult<T>) => void) | undefined {
+    if (this.waitingHead >= this.waiting.length) return undefined;
+    const waiter = this.waiting[this.waitingHead];
+    this.waiting[this.waitingHead] = undefined;
+    this.waitingHead += 1;
+    if (this.waitingHead === this.waiting.length) {
+      this.waiting = [];
+      this.waitingHead = 0;
+    }
+    return waiter;
+  }
+
+  private takeQueued(): T | undefined {
+    if (this.queueHead >= this.queue.length) return undefined;
+    const event = this.queue[this.queueHead];
+    this.queueHead += 1;
+    if (this.queueHead === this.queue.length) {
+      this.queue = [];
+      this.queueHead = 0;
+    } else if (this.queueHead >= 1024 && this.queueHead * 2 >= this.queue.length) {
+      this.queue = this.queue.slice(this.queueHead);
+      this.queueHead = 0;
+    }
+    return event;
+  }
+
   push(event: T): void {
     if (this.done) return;
 
@@ -37,7 +66,7 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
       this.settle(this.extractResult(event));
     }
 
-    const waiter = this.waiting.shift();
+    const waiter = this.takeWaiter();
     if (waiter) {
       waiter({ value: event, done: false });
     } else {
@@ -54,20 +83,35 @@ export class EventStream<T, R = T> implements AsyncIterable<T> {
     // to report, and leaving the promise pending would hang every awaiter.
     if (!this.settled) {
       this.settled = true;
-      this.rejectFinalResult(new Error("Stream ended without a final result"));
+      this.rejectFinalResult(streamEofError("Stream ended without a final result"));
     }
-    while (this.waiting.length > 0) {
-      const waiter = this.waiting.shift();
-      if (waiter) {
-        waiter({ value: undefined, done: true });
-      }
+    for (let index = this.waitingHead; index < this.waiting.length; index += 1) {
+      this.waiting[index]?.({ value: undefined, done: true });
     }
+    this.waiting = [];
+    this.waitingHead = 0;
+  }
+
+  fail(error: unknown): void {
+    if (this.done) return;
+    this.done = true;
+    this.settled = true;
+    this.rejectFinalResult(error instanceof Error ? error : new Error(String(error)));
+    for (let index = this.waitingHead; index < this.waiting.length; index += 1) {
+      this.waiting[index]?.({ value: undefined, done: true });
+    }
+    this.waiting = [];
+    this.waitingHead = 0;
+  }
+
+  abort(reason?: unknown): void {
+    this.fail(new StreamWatchdogError("aborted", "Stream aborted by caller", reason));
   }
 
   async *[Symbol.asyncIterator](): AsyncIterator<T> {
     while (true) {
-      if (this.queue.length > 0) {
-        const next = this.queue.shift();
+      if (this.queueHead < this.queue.length) {
+        const next = this.takeQueued();
         if (next !== undefined) {
           yield next;
           continue;

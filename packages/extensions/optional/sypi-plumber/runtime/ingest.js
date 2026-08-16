@@ -1,3 +1,17 @@
+/**
+ * sypi-plumber/ingest — turn a raw JSON/CSV blob into a rectangular `Table`.
+ *
+ * JSON: locate the array to tabularize (an explicit dotted `rootPath`, else the
+ * top-level array, else the largest array-of-objects found by a bounded search,
+ * else the whole thing as a single row), then flatten each element — nested
+ * objects become dotted columns, arrays and over-deep subtrees are JSON-encoded
+ * into a string cell. CSV: a small RFC-4180 state machine (quotes, `""` escapes,
+ * embedded newlines), header row -> columns, cells lightly coerced to number /
+ * boolean / null so `WHERE age > 30` works on text sources.
+ *
+ * Everything is deterministic and dependency-free. All limits from
+ * {@link LIMITS} are enforced here so an oversized source fails cleanly.
+ */
 import { LIMITS, PlumberError } from "./types.js";
 export function ingest(text, options) {
   const format = options.format === "auto" ? sniff(text) : options.format;

@@ -25,256 +25,57 @@
  * every LLM call) strips any expanded skill block whose location falls
  * outside the sypi roots.
  */
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
+  ActionBar,
+  BoardShell,
   clampLines,
-  formatSkillsForPrompt,
   getAgentDir,
   getSelectListTheme,
-  loadSkillsFromDir,
+  legend,
   mountBoard,
   parseToggleGate,
-  pickValue,
   projectOverrideDir,
-  runForm,
+  SearchablePicker,
   SettingsManager,
   stripFrontmatter,
   type ExtensionAPI,
   type ExtensionCommandContext,
   type ExtensionContext,
-  type FormStep,
-  type Skill,
-  type ToggleGate,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type {
   Component,
+  RenderContext,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
+  TuiInputLayer,
 } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
-import type { DiscoveredSkill } from "./install.ts";
+import { seedBundledSkills } from "./install.ts";
+import { runInstallFlow, runSearchFlow, runUpdateFlow } from "./flows.ts";
+import { registerInlineSkillIdentifier } from "./inline.ts";
 import {
-  cloneRepo,
-  discoverSkills,
-  expandHome,
-  installPreview,
-  installSkill,
-  parseGitHubUrl,
-  readOrigins,
-  recordOrigin,
-  sanitizeSkillName,
-  searchGitHub,
-  seedBundledSkills,
-} from "./install.ts";
+  buildSkillsPrompt,
+  enabledSkills,
+  formatSkillLine,
+  gateAllows,
+  loadSypiSkills,
+  resetEmittedDescriptions,
+  setGateEntry,
+  skillFlags,
+  skillGate,
+  skillsGloballyOn,
+  skillsHeader,
+  sypiRoots,
+  stripForeignSkillBlocks,
+} from "./skill-policy.ts";
+
+export { formatSearchHitDescription } from "./flows.ts";
 
 seedBundledSkills(getAgentDir()); // seed bundled skills into the user root (absent-only, never overwrites)
 
-interface SypiSkill {
-  skill: Skill;
-  source: "user" | "project";
-}
-
-// ── pure gate helpers (host `skills` blocks share the ToggleGate shape) ──
-// These stay local: the barrel's same-named exports are name-based and read
-// the gate themselves, while these take an explicit gate value.
-
-/** Does a gate allow a name? Default (no gate / empty gate): yes. */
-function gateAllows(gate: ToggleGate | undefined, name: string): boolean {
-  if (gate === undefined) return true;
-  if (gate.enabled !== undefined) return gate.enabled.includes(name);
-  if (gate.disabled !== undefined) return !gate.disabled.includes(name);
-  return true;
-}
-
-/** Return a gate with `name` explicitly on/off, preserving the gate's mode. */
-function setGateEntry(gate: ToggleGate | undefined, name: string, enabled: boolean): ToggleGate {
-  if (gate?.enabled !== undefined) {
-    const next = enabled
-      ? [...new Set([...gate.enabled, name])].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-      : gate.enabled.filter((entry) => entry !== name);
-    return { ...gate, enabled: next };
-  }
-  const disabled = new Set(gate?.disabled ?? []);
-  if (enabled) disabled.delete(name);
-  else disabled.add(name);
-  return { ...gate, disabled: [...disabled].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
-}
-
-/** LEGACY per-skill disable list, persisted in sypi global state. */
-function togglePath(): string {
-  return join(getAgentDir(), "skills.json");
-}
-
-function readDisabled(): Set<string> {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(togglePath(), "utf8"));
-    if (typeof parsed === "object" && parsed !== null) {
-      const disabled = (parsed as { disabled?: unknown }).disabled;
-      if (Array.isArray(disabled)) {
-        return new Set(disabled.filter((name): name is string => typeof name === "string"));
-      }
-    }
-  } catch {
-    // missing or corrupt toggle file — nothing disabled
-  }
-  return new Set();
-}
-
-/** Marks the legacy list reconciled: renamed, never deleted outright. */
-function migratedTogglePath(): string {
-  return `${togglePath()}.migrated`;
-}
-
-/**
- * One-time, no-clobber migration off the legacy global skills.json: folds it
- * into the active profile's `skills` block on first read, then renames the
- * legacy file so it's never consulted again — an already-present block is
- * untouched.
- */
-function migrateLegacyToggle(ctx: ExtensionContext): void {
-  const disabled = [...readDisabled()].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  ctx.updateScopedSettings("skills", (current) => current ?? { disabled });
-  try {
-    renameSync(togglePath(), migratedTogglePath());
-  } catch {
-    // best effort — the block write already reconciled the gate for reads
-  }
-}
-
-/** Active profile's `skills` gate (migrating the legacy list in on first read). */
-function skillGate(ctx: ExtensionContext): ToggleGate {
-  const gate = parseToggleGate(ctx.readScopedSettings("skills"));
-  if (gate !== undefined) return gate;
-  if (existsSync(togglePath())) {
-    migrateLegacyToggle(ctx);
-    return parseToggleGate(ctx.readScopedSettings("skills")) ?? {};
-  }
-  return { disabled: [...readDisabled()].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
-}
-
-/** Global switch — host `enableSkillCommands`, read from GLOBAL
- * settings only so a repo can't re-enable skills the user switched off. */
-function skillsGloballyOn(ctx: ExtensionContext): boolean {
-  return SettingsManager.create(ctx.cwd, getAgentDir()).getEnableSkillCommands();
-}
-
-/** The only two skill roots sypi surfaces, project override first (wins on
- * collision); the project root is trust-gated and skipped when untrusted. */
-function sypiRoots(
-  cwd: string,
-  projectTrusted: boolean,
-): Array<{ dir: string; source: SypiSkill["source"] }> {
-  const roots: Array<{ dir: string; source: SypiSkill["source"] }> = [];
-  const override = projectOverrideDir(cwd);
-  if (projectTrusted && override !== undefined) {
-    roots.push({ dir: join(override, "skills"), source: "project" });
-  }
-  roots.push({ dir: join(getAgentDir(), "skills"), source: "user" });
-  return roots;
-}
-
-/** Enumerate SyPi-root skills with host loader; first root wins name collisions. */
-function loadSypiSkills(ctx: ExtensionContext): SypiSkill[] {
-  const byName = new Map<string, SypiSkill>();
-  for (const root of sypiRoots(ctx.cwd, ctx.isProjectTrusted())) {
-    for (const skill of loadSkillsFromDir({ dir: root.dir, source: root.source }).skills) {
-      if (!byName.has(skill.name)) byName.set(skill.name, { skill, source: root.source });
-    }
-  }
-  return [...byName.values()];
-}
-
-/** Enabled sypi skills: global switch on, active profile's gate allows. */
-function enabledSkills(ctx: ExtensionContext): SypiSkill[] {
-  if (!skillsGloballyOn(ctx)) return [];
-  const gate = skillGate(ctx);
-  return loadSypiSkills(ctx).filter((entry) => gateAllows(gate, entry.skill.name));
-}
-
-/**
- * Matches host `<available_skills>` system-prompt block (optional prose
- * preamble + XML block). Anchored on spec-defined tags (agentskills.io), so a
- * host wording change cannot let a skill leak through.
- */
-const NATIVE_SKILLS_BLOCK =
-  /\n*(?:The following skills provide specialized instructions[\s\S]*?)?<available_skills>[\s\S]*?<\/available_skills>/g;
-
-/**
- * One `<skill>…</skill>` entry as `formatSkillsForPrompt` emits it: captures the
- * (already XML-escaped) name and location so an already-seen skill can be
- * re-rendered as a compact self-closing tag without its description.
- */
-const SKILL_ENTRY =
-  /  <skill>\n    <name>([\s\S]*?)<\/name>\n    <description>[\s\S]*?<\/description>\n    <location>([\s\S]*?)<\/location>\n  <\/skill>/g;
-
-/** Names already sent in full this session; after that a skill renders as a
- * bare `<skill name="…" location="…" />` with no description. */
-const emittedDescriptions = new Set<string>();
-/** Resets `emittedDescriptions` whenever the enabled-skills set changes. */
-let lastSkillsSignature: string | undefined;
-
-/** Drop the description from any skill whose name was already emitted this session. */
-function compactEmittedSkills(block: string): string {
-  return block.replace(SKILL_ENTRY, (full: string, name: string, location: string) => {
-    if (emittedDescriptions.has(name)) {
-      return `  <skill name="${name}" location="${location}" />`;
-    }
-    emittedDescriptions.add(name);
-    return full;
-  });
-}
-
-/** Matches an expanded skill block, capturing its `location`. Non-greedy body:
- * a hostile body embedding `</skill>` can only truncate its own block, never
- * swallow adjacent message text. */
-const EXPANDED_SKILL_BLOCK = /<skill name="[^"\n]*" location="([^"\n]*)">[\s\S]*?<\/skill>/g;
-
-const REMOVED_BLOCK_NOTICE =
-  "[sypi-skills removed a skill block whose source is outside the sypi skill roots]";
-
-/**
- * Strip expanded skill blocks whose location is outside the allowed sypi
- * roots. Returns the rewritten text, or undefined when nothing was stripped.
- */
-function stripForeignSkillBlocks(
-  text: string,
-  allowedRoots: readonly string[],
-): string | undefined {
-  let changed = false;
-  const stripped = text.replace(EXPANDED_SKILL_BLOCK, (block: string, location: string) => {
-    if (allowedRoots.some((root) => location.startsWith(root + sep))) return block;
-    changed = true;
-    return REMOVED_BLOCK_NOTICE;
-  });
-  return changed ? stripped : undefined;
-}
-
 const USAGE = "/skills [on|off|enable <name>|disable <name>]";
-
-/** `[source, trust, manual?]` flags shared by the text listing and the picker rows. */
-function skillFlags(entry: SypiSkill, projectTrusted: boolean): string[] {
-  const trust = entry.source === "user" || projectTrusted ? "trusted" : "untrusted";
-  const flags = [entry.source, trust];
-  if (entry.skill.disableModelInvocation) flags.push("manual");
-  return flags;
-}
-
-function formatSkillLine(entry: SypiSkill, gate: ToggleGate, projectTrusted: boolean): string {
-  const state = gateAllows(gate, entry.skill.name) ? "on" : "off";
-  return `${state.padEnd(3)} ${entry.skill.name} — ${entry.skill.description} [${skillFlags(entry, projectTrusted).join(", ")}]`;
-}
-
-/** Bare `/skills` header line: global switch + which profile toggles apply to. */
-function skillsHeader(ctx: ExtensionContext): string {
-  const perProfile = ctx.readScopedSettings("skills") !== undefined;
-  const globalState = skillsGloballyOn(ctx) ? "on" : "off";
-  const active = ctx.activeProfileName ?? "personal";
-  const suffix = perProfile ? ` · toggles: profile "${active}"` : "";
-  return `skills: ${globalState} (global — /skills on|off)${suffix}`;
-}
 
 // ── /skills toggle picker ───────────────────────────────────────────
 
@@ -285,7 +86,53 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 18,
   maxPrimaryColumnWidth: 40,
 };
-export const PICKER_HINT = "enter select · u update · q/esc close";
+const SKILLS_PICKER_LEGEND = legend({
+  bindings: [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\u001b[A", -1],
+        ["\u001b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel"],
+      pointerHint: "wheel",
+      action: "move",
+    },
+    {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      keyHint: "enter",
+      pointers: ["click"],
+      pointerHint: "click",
+      action: "select",
+    },
+    {
+      kind: "pin",
+      capability: "pin",
+      keys: [["u", 0]],
+      keyHint: "u",
+      pointers: ["click"],
+      pointerHint: "click",
+      action: "update",
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\u001b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: ["outside"],
+      pointerHint: "click outside",
+      action: "close",
+    },
+  ],
+});
+export const PICKER_HINT = SKILLS_PICKER_LEGEND(120)[0] ?? "";
 
 /**
  * Sentinel row values for the two always-present action rows. A NUL prefix can
@@ -320,12 +167,12 @@ const ACTION_ITEMS: SelectItem[] = [
   {
     value: INSTALL_VALUE,
     label: "install a skill",
-    description: "from a github url or local path",
+    description: "github url or local path",
   },
   {
     value: SEARCH_VALUE,
     label: "search skills",
-    description: "search github for skills to install",
+    description: "skills.sh first, github fallback",
   },
 ];
 
@@ -342,9 +189,8 @@ function actionForValue(value: string): SkillsAction {
 }
 
 /**
- * Wire a `SelectList` overlay with a key-hint footer: resolves an action on
- * Enter (toggle/install/search), `{ kind: "update" }` on `u`, or undefined on
- * Esc. The caller re-renders a fresh picker after each action to keep the board open.
+ * Wire a searchable shared picker with a responsive key legend: Enter resolves
+ * toggle/install/search, `u` resolves update, and q/Esc closes the board.
  */
 export function createSkillsPicker(
   items: SelectItem[],
@@ -353,39 +199,91 @@ export function createSkillsPicker(
   done: (action: SkillsAction | undefined) => void,
   framed = false,
 ): Component {
-  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
-  if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
-  list.onSelect = (item): void => {
-    done(actionForValue(item.value));
+  const picker = new SearchablePicker<string>({
+    items,
+    selectedIndex: activeIndex,
+    maxVisibleRows: PICKER_MAX_VISIBLE,
+    theme: listTheme,
+    layout: PICKER_LAYOUT,
+    legend: false,
+    noMatches: "no matching skills",
+    onSelect: ({ value }): void => done(actionForValue(value)),
+    onCancel: (): void => done(undefined),
+  });
+  const actions = new ActionBar<"update", string | undefined>({
+    actions: [
+      {
+        id: "update",
+        value: "update",
+        keys: ["u"],
+        keyHint: "u",
+        label: "update selected",
+        enabled: (value): boolean =>
+          value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE,
+      },
+    ],
+    getState: (): string | undefined => {
+      const value = picker.getSelection()?.value;
+      return value === undefined || value === INSTALL_VALUE || value === SEARCH_VALUE
+        ? undefined
+        : value;
+    },
+    onAction: ({ state }): void => {
+      if (state !== undefined) done({ kind: "update", name: state });
+    },
+    onCancel: (): void => done(undefined),
+    regionIdPrefix: "skills-action",
+    legend: false,
+    theme: {
+      action: (text): string => text,
+      focused: (text): string => text,
+      disabled: (text): string => text,
+    },
+  });
+  const shell = new BoardShell({
+    body: picker,
+    footer: (width, context): string[] => actions.render(width, context),
+    ...(framed ? {} : { legend: (width): string[] => SKILLS_PICKER_LEGEND(width) }),
+    childOwnership: "borrowed",
+  });
+  const handleKey = (data: string): void => {
+    if (data === "q") {
+      done(undefined);
+      return;
+    }
+    if (data === "u") {
+      actions.handleInput(data);
+      return;
+    }
+    shell.handleInput(data);
   };
-  list.onCancel = (): void => {
-    done(undefined);
+  const inputLayer: TuiInputLayer = {
+    pointerPolicy: "full",
+    handleInput: (event): void => {
+      if (event.type === "key") handleKey(event.data);
+      else shell.inputLayer?.handleInput(event);
+    },
   };
   return {
-    render(width: number): string[] {
-      // framed: the overlay frame already draws the legend — drop the in-body hint.
-      const lines = framed ? list.render(width) : [...list.render(width), PICKER_HINT];
-      return clampLines(lines, width);
+    cancelClaim: picker.cancelClaim,
+    inputLayer,
+    pointerPolicy: "full",
+    render(width: number, context?: RenderContext): string[] {
+      return clampLines(shell.render(width, context), width);
+    },
+    renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+      return clampLines(shell.renderViewport(width, rows, context), width);
     },
     handleInput(data: string): void {
-      // `q` dismisses alongside Esc (host DISMISS_BINDING: a soft keyboard has
-      // no Esc). Safe on a list, never on a text field where it would type.
-      if (data === "q") {
-        done(undefined);
-        return;
-      }
-      // `u` re-fetches the hovered skill from its origin; inert on an action row.
-      if (data === "u") {
-        const value = list.getSelectedItem()?.value;
-        if (value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE) {
-          done({ kind: "update", name: value });
-        }
-        return;
-      }
-      list.handleInput(data);
+      handleKey(data);
     },
     invalidate(): void {
-      list.invalidate();
+      shell.invalidate();
+      actions.invalidate();
+    },
+    dispose: (): void => {
+      shell.dispose();
+      actions.dispose();
     },
   };
 }
@@ -403,7 +301,7 @@ function persistSkillToggle(
 
 /**
  * Reopen the board until Esc; every action is applied and persisted, then the
- * rows are rebuilt — the SelectList itself closes on Enter, so this loop is
+ * rows are rebuilt — each picker resolves on Enter, so this loop is
  * what keeps the board "open". Returns whether anything changed.
  */
 async function skillsToggleLoop(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
@@ -428,7 +326,12 @@ async function skillsToggleLoop(api: ExtensionAPI, ctx: ExtensionContext): Promi
           done,
           true,
         ),
-      { height: "centered", title: "skills", legend: () => [PICKER_HINT] },
+      {
+        height: "centered",
+        title: "skills",
+        legend: SKILLS_PICKER_LEGEND,
+        cancelValue: (): SkillsAction | undefined => undefined,
+      },
     );
     if (action === undefined) return dirty;
     switch (action.kind) {
@@ -454,155 +357,9 @@ async function skillsToggleLoop(api: ExtensionAPI, ctx: ExtensionContext): Promi
   }
 }
 
-// ── install / search / update flows ──────────────────────────────────
-
-/**
- * Resolve a source (local path or GitHub repo), discover skills in it, show
- * the trust-gate preview, and on confirm copy into the user skills root
- * (overwriting a same-named skill for update). Nothing from a skill executes.
- */
-async function installFromSource(
-  api: ExtensionAPI,
-  ctx: ExtensionContext,
-  source: string,
-  only?: string,
-): Promise<boolean> {
-  const skillsRoot = join(getAgentDir(), "skills");
-  const local = expandHome(source);
-  let discovered: DiscoveredSkill[];
-  let cleanup: (() => void) | undefined;
-  if (existsSync(local)) {
-    discovered = discoverSkills(local);
-  } else {
-    const spec = parseGitHubUrl(source);
-    if (spec === undefined) {
-      ctx.ui.notify(
-        "skills: not a local path or github url — try owner/repo or a full path",
-        "warning",
-      );
-      return false;
-    }
-    const tmp = mkdtempSync(join(tmpdir(), "sypi-skill-"));
-    cleanup = (): void => rmSync(tmp, { recursive: true, force: true });
-    const cloned = await cloneRepo(spec, tmp, api.exec);
-    if (!cloned.ok) {
-      cleanup();
-      ctx.ui.notify(`skills: clone failed — ${cloned.error ?? "unknown error"}`, "warning");
-      return false;
-    }
-    discovered = discoverSkills(cloned.dir);
-  }
-  if (only !== undefined) {
-    discovered = discovered.filter((skill) => sanitizeSkillName(skill.name) === only);
-  }
-  if (discovered.length === 0) {
-    cleanup?.();
-    ctx.ui.notify("skills: no SKILL.md skill found at that source", "warning");
-    return false;
-  }
-  const ok = await ctx.ui.confirm("install skills", installPreview(discovered, skillsRoot));
-  if (!ok) {
-    cleanup?.();
-    ctx.ui.notify("skills: install cancelled", "info");
-    return false;
-  }
-  let installed = 0;
-  for (const skill of discovered) {
-    try {
-      const result = installSkill(skill, skillsRoot);
-      recordOrigin(result.name, source);
-      installed += 1;
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "install failed";
-      ctx.ui.notify(`skills: ${skill.name} skipped — ${detail}`, "warning");
-    }
-  }
-  cleanup?.();
-  if (installed === 0) return false;
-  ctx.ui.notify(`skills: installed ${installed} skill(s) — reloading on close`, "info");
-  return true;
-}
-
-/** The board's install action: ask for a source, then install from it. */
-async function runInstallFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
-  const sourceStep: FormStep = {
-    kind: "input",
-    key: "source",
-    title: "install skill — github url or local path",
-    placeholder: "owner/repo or ~/path/to/skill",
-  };
-  const result = await runForm(ctx, [sourceStep], getSelectListTheme(), "centered");
-  const source = result.aborted ? undefined : result.values["source"];
-  if (source === undefined || source.trim() === "") {
-    ctx.ui.notify("skills: install cancelled", "info");
-    return false;
-  }
-  return installFromSource(api, ctx, source.trim());
-}
-
-/** The board's search action: query GitHub, pick a repo, then install from it. */
-async function runSearchFlow(api: ExtensionAPI, ctx: ExtensionContext): Promise<boolean> {
-  const queryStep: FormStep = {
-    kind: "input",
-    key: "query",
-    title: "search github for skills",
-    placeholder: "e.g. claude agent skills",
-  };
-  const result = await runForm(ctx, [queryStep], getSelectListTheme(), "centered");
-  const query = result.aborted ? undefined : result.values["query"];
-  if (query === undefined || query.trim() === "") {
-    ctx.ui.notify("skills: search cancelled", "info");
-    return false;
-  }
-  const { hits, error } = await searchGitHub(query.trim(), api.exec);
-  if (error !== undefined) {
-    ctx.ui.notify(`skills: search failed — ${error}`, "warning");
-    return false;
-  }
-  if (hits.length === 0) {
-    ctx.ui.notify("skills: no repos found — try a different query", "info");
-    return false;
-  }
-  const items: SelectItem[] = hits.map((hit) => ({
-    value: hit.fullName,
-    label: hit.fullName,
-    description: hit.description === "" ? "(no description)" : hit.description,
-  }));
-  const chosen = await pickValue(ctx, items, undefined, "centered");
-  if (chosen === undefined) return false;
-  return installFromSource(api, ctx, chosen);
-}
-
-/**
- * The board's update action (`u`): re-install the hovered skill from the origin
- * recorded at install time; if none is remembered, ask for the source. The
- * re-install overwrites the existing skill dir.
- */
-async function runUpdateFlow(
-  api: ExtensionAPI,
-  ctx: ExtensionContext,
-  name: string,
-): Promise<boolean> {
-  const stored = readOrigins()[name];
-  if (stored !== undefined) return installFromSource(api, ctx, stored, name);
-  const sourceStep: FormStep = {
-    kind: "input",
-    key: "source",
-    title: `update ${name} — source`,
-    placeholder: "owner/repo or ~/path/to/skill",
-  };
-  const result = await runForm(ctx, [sourceStep], getSelectListTheme(), "centered");
-  const source = result.aborted ? undefined : result.values["source"];
-  if (source === undefined || source.trim() === "") {
-    ctx.ui.notify("skills: update cancelled", "info");
-    return false;
-  }
-  return installFromSource(api, ctx, source.trim(), name);
-}
-
 export default function (api: ExtensionAPI): void {
-  emittedDescriptions.clear();
-  lastSkillsSignature = undefined;
+  registerInlineSkillIdentifier(api);
+  resetEmittedDescriptions();
 
   api.on("resources_discover", async (_event, ctx) => {
     return {
@@ -613,19 +370,7 @@ export default function (api: ExtensionAPI): void {
   api.on("before_agent_start", async (event, ctx) => {
     const current = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
     const skills = enabledSkills(ctx).map((entry) => entry.skill);
-    // Reset the cache when the enabled-skills set changes, so a newly-added
-    // skill's description is emitted in full at least once.
-    const signature = skills
-      .map((skill) => skill.name)
-      .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-      .join("\u0000");
-    if (signature !== lastSkillsSignature) {
-      emittedDescriptions.clear();
-      lastSkillsSignature = signature;
-    }
-    const rebuilt =
-      current.replace(NATIVE_SKILLS_BLOCK, "") +
-      compactEmittedSkills(formatSkillsForPrompt(skills));
+    const rebuilt = buildSkillsPrompt(current, skills);
     if (rebuilt === current) return undefined;
     return { systemPrompt: rebuilt };
   });

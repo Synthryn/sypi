@@ -1,6 +1,7 @@
 import { DOCUMENTATION_URL, EXAMPLES_URL } from "../config.ts";
 import { type EffectiveProfileOptions, resolveEffectiveProfile } from "./profile.ts";
 import { sessionStyleBlocks, type SessionStyleRules } from "./session-style.ts";
+import { type PromptGuidelineEntry } from "./system-prompt.ts";
 
 const STANDING_RULES = [
   "State uncertainty and tradeoffs.",
@@ -20,7 +21,10 @@ const PRESETS: ReadonlyArray<{ readonly match: RegExp; readonly rule: string }> 
     match: /opus|sonnet|claude/i,
     rule: "Plan briefly, then execute end-to-end.",
   },
-  { match: /deepseek/i, rule: "Prefer code over prose; keep narration minimal." },
+  {
+    match: /deepseek/i,
+    rule: "Prefer code over prose; keep narration minimal. End with a minimal summary; do not recap what was done.",
+  },
   { match: /kimi|moonshot/i, rule: "Use structured steps and verify each." },
   { match: /gpt|codex|o[0-9]/i, rule: "Use coordinated patch edits; keep diffs tight." },
 ];
@@ -46,6 +50,11 @@ export interface SessionDocsPaths {
   readonly examples: string;
 }
 
+export interface ProfilePromptOverrides {
+  readonly custom?: string;
+  readonly append?: string;
+}
+
 function objectValue(value: unknown): Readonly<Record<string, unknown>> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Readonly<Record<string, unknown>>)
@@ -54,6 +63,10 @@ function objectValue(value: unknown): Readonly<Record<string, unknown>> | undefi
 
 function enabledUnlessFalse(value: unknown): boolean {
   return value !== false;
+}
+
+function nonBlankText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined;
 }
 
 /** Resolve prompt settings through the same trust-gated profile used by the session. */
@@ -65,6 +78,43 @@ export function readSessionPromptSwitches(options: EffectiveProfileOptions): Ses
     docs: profile["promptDocs"] === true,
     terseOutput: enabledUnlessFalse(style?.["terseOutput"]),
     minimalSolution: enabledUnlessFalse(style?.["minimalSolution"]),
+  };
+}
+
+/**
+ * Profile-owned prompt guideline entries for the base prompt's Guidelines
+ * section. Undefined when the field is absent (the built-in defaults apply);
+ * present even when empty (an empty list disables every guideline).
+ */
+export function readProfilePromptGuidelines(
+  options: EffectiveProfileOptions,
+): readonly PromptGuidelineEntry[] | undefined {
+  const raw = resolveEffectiveProfile(options).body["promptGuidelines"];
+  if (!Array.isArray(raw)) return undefined;
+  const entries: PromptGuidelineEntry[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const record = item as Readonly<Record<string, unknown>>;
+    const text = typeof record["text"] === "string" ? record["text"] : "";
+    if (text.trim().length === 0) continue;
+    entries.push({
+      text,
+      ...(typeof record["enabled"] === "boolean" ? { enabled: record["enabled"] } : {}),
+    });
+  }
+  return entries;
+}
+
+/** Read optional profile-owned base and append prompt instructions. */
+export function readProfilePromptOverrides(
+  options: EffectiveProfileOptions,
+): ProfilePromptOverrides {
+  const prompt = objectValue(resolveEffectiveProfile(options).body["prompt"]);
+  const custom = nonBlankText(prompt?.["custom"]);
+  const append = nonBlankText(prompt?.["append"]);
+  return {
+    ...(custom === undefined ? {} : { custom }),
+    ...(append === undefined ? {} : { append }),
   };
 }
 
@@ -115,7 +165,7 @@ export function composeSessionPrompt(
       .join("\n\n");
   }
   const docs = switches.docs ? sessionDocsBlock(docsPaths ?? bundledSessionDocsPaths()) : "";
-  return [current, rulesBlock(modelId, switches), ...sessionStyleBlocks(switches), docs]
+  return [current, rulesBlock(modelId, switches), docs, ...sessionStyleBlocks(switches)]
     .filter((part) => part !== "")
     .join("\n\n");
 }

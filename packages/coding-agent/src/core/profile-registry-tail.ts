@@ -40,6 +40,25 @@ export const PROFILE_TAIL_FIELDS = {
       { description: "inline markdown rendering (sypi-view)" },
     ),
   ),
-  promptGuidelines: optBool("append the standing prompt guidelines (default on)"),
+  promptGuidelines: Type.Optional(
+    Type.Array(
+      Type.Object(
+        {
+          text: Type.String({
+            minLength: 1,
+            description: "guideline text injected into the prompt",
+          }),
+          enabled: Type.Optional(
+            Type.Boolean({ description: "include this guideline (default true)" }),
+          ),
+        },
+        { description: "one custom prompt guideline" },
+      ),
+      {
+        description:
+          "custom prompt guidelines; when present (even empty) they replace the built-in set; absent = the built-in guidelines",
+      },
+    ),
+  ),
   promptDocs: optBool("point the model at the bundled documentation (default off)"),
 } as const;

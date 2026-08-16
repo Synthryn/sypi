@@ -1,5 +1,5 @@
 /**
- * sypi-coding-agent/core/models-dev — the models.dev public model index as a catalog
+ * SyPi models.dev catalog support. Uses the public model index as a catalog
  * source. Resolution reads only what {@link refreshModelsDevIndex} last wrote
  * to disk; that refresh is this module's one network-bearing export, taken
  * explicitly at a call site, never in the background. The index is public, so
@@ -32,7 +32,7 @@ export class ModelsDevIndexError extends Error {
   public override readonly name = "ModelsDevIndexError";
 }
 
-/** The one network step, injectable so a caller — and every test — owns the decision to fetch. */
+/** The network step is injectable so callers and tests control fetching. */
 export type IndexFetch = (endpoint: string) => Promise<unknown>;
 
 const fetchOverHttp: IndexFetch = async (endpoint) => {
@@ -46,8 +46,8 @@ const fetchOverHttp: IndexFetch = async (endpoint) => {
 };
 
 /**
- * Map the index payload — providers keyed by id, each holding a `models`
- * record — into the entry shape every other catalog source produces. A
+ * Map the index payload, which contains providers keyed by id and `models`
+ * records, into the entry shape used by other catalog sources. A
  * provider without a readable `models` record is skipped rather than fatal.
  */
 export function mapModelsDevIndex(payload: unknown): readonly ModelsDevCatalogEntry[] {

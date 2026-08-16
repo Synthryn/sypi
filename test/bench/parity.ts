@@ -1,5 +1,5 @@
 /**
- * test/bench/parity — the frozen post-triage feature set.
+ * test/bench/parity: the frozen post-triage feature set.
  *
  * "Token overhead at feature parity" is measured against THIS list, not against
  * whatever happens to be on disk. Freezing it stops the ratio improving by
@@ -13,11 +13,11 @@
  *    absent from the build under test, the run is not a parity run and its
  *    token ratio may not be reported as one.
  * 2. The ratio (sypi request-prefix overhead vs bare Pi 0.82.1) may improve
- *    only by making listed capabilities cheaper — smaller schemas, dropped
+ *    only by making listed capabilities cheaper: smaller schemas, dropped
  *    model-facing tools with the capability kept reachable by command, content
  *    folded into core. Never by removing a row.
  * 3. A deliberate later removal must, in the same change, delete its row here,
- *    bump {@link PARITY_REVISION}, and update {@link PARITY_FROZEN_AT} — the
+ *    bump {@link PARITY_REVISION}, and update {@link PARITY_FROZEN_AT}: the
  *    restated list is then explicit in the diff. Ratios computed against
  *    different revisions are never comparable and never graphed on one axis.
  * 4. Only capabilities with `prefix: "default"` cost tokens on every request;
@@ -39,10 +39,10 @@ export interface ParityFeature {
   /** Registered model-facing tool name, or null when command/hook/UI-only. */
   readonly tool: string | null;
   /**
-   * "default" — schema rides the request prefix on every turn;
-   * "opt-in" — registered only when the user enables it;
-   * "elective" — registered lazily per user election (MCP servers, site auth);
-   * "none" — no model-facing tool.
+   * "default": schema rides the request prefix on every turn;
+   * "opt-in": registered only when the user enables it;
+   * "elective": registered lazily per user election (MCP servers, site auth);
+   * "none": no model-facing tool.
    */
   readonly prefix: "default" | "opt-in" | "elective" | "none";
 }
@@ -409,7 +409,7 @@ export const PARITY_LIST: readonly ParityFeature[] = [
   {
     id: "minimax-oauth",
     capability: "MiniMax coding-plan OAuth with endpoint switch",
-    carrier: "sypi-minimax-oauth",
+    carrier: "core",
     tool: null,
     prefix: "none",
   },
@@ -423,7 +423,7 @@ export const PARITY_LIST: readonly ParityFeature[] = [
   {
     id: "telemetry",
     capability: "durable SQLite metrics, fails open",
-    carrier: "sypi-telemetry",
+    carrier: "core",
     tool: null,
     prefix: "none",
   },

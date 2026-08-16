@@ -12,11 +12,11 @@
     "name": {
       "type": "string",
       "pattern": "^[^/]+$",
-      "description": "Theme name. Must not contain '/' because it is reserved for automatic light/dark theme settings."
+      "description": "Theme name. Must not contain '/' because it is reserved for legacy theme settings."
     },
     "canvas": {
-      "enum": ["dark", "light"],
-      "description": "Shared application canvas family. Every ordinary surface uses this family canvas."
+      "const": "dark",
+      "description": "Shared near-black application canvas. Every semantic surface uses this canvas."
     },
     "vars": {
       "type": "object",

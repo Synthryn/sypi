@@ -1,4 +1,4 @@
-import { type RenderContext, type RenderedRegion } from "@synthryn/sypi-tui";
+import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
   ReviewWorkspaceComponent,
@@ -29,6 +29,23 @@ function pointerContext(regions: RenderedRegion[], row = 0, column = 0): RenderC
 }
 
 describe("review workspace component", () => {
+  it("cycles selectors, shortstat, and review action with tab", () => {
+    const component = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [{ path: "src/a.ts", additions: 4, deletions: 2 }], capped: false },
+      theme,
+      onDone: () => {},
+    });
+    expect(component.render(80).join("\n")).toContain("[destination]");
+    component.handleInput("\t");
+    expect(component.render(80).join("\n")).toContain("[source]");
+    component.handleInput("\t");
+    const review = component.render(80).join("\n");
+    expect(review).toContain("> start review");
+    component.handleInput("\t");
+    expect(component.render(80).join("\n")).toContain("[destination]");
+  });
+
   it("keeps independent fuzzy selectors visible in a two-column workspace", () => {
     const component = new ReviewWorkspaceComponent({
       branches,
@@ -62,11 +79,12 @@ describe("review workspace component", () => {
     component.handleInput("\r");
     component.handleInput("\r");
     expect(result).toEqual({ destination: "main", source: "feature/review", ticket: "PROJ-12" });
-    const compact = component.render(20).join("\n");
-    expect(compact).toContain("tab switches to source");
-    expect(compact).toContain("diff preview is capped");
+    const compact = component.renderViewport(20, 40).join("\n");
+    expect(compact).toContain("tab → source");
+    expect(compact).toContain("git stat");
+    expect(compact).toContain("capped");
     expect(component.render(80).join("\n")).toContain(" │ ");
-    expect(component.render(160).join("\n")).toContain("diff overview");
+    expect(component.render(160).join("\n")).toContain("git shortstat");
   });
 
   it("cancels on escape without a review request", () => {
@@ -91,8 +109,10 @@ describe("review workspace component", () => {
       onDone: () => {},
     });
     const view = component.render(20).join("\n");
-    expect(view).toContain("choose a destination branch");
-    expect(view).toContain("no matching branches");
+    expect(view).toContain("choose a");
+    expect(view).toContain("destination");
+    expect(view).toContain("no matching");
+    expect(view).toContain("branches");
     expect(view).toContain("esc close");
   });
 
@@ -105,7 +125,9 @@ describe("review workspace component", () => {
     });
     for (const character of "zzz") component.handleInput(character);
     const view = component.render(80).join("\n");
-    expect(view).toContain('no matching branches — backspace to clear "zzz"');
+    expect(view).toContain("no matching branches");
+    expect(view).toContain("backspace");
+    expect(view).toContain('to clear "zzz"');
   });
 
   it("advertises no key the selector handler does not bind (legend-vs-handler agreement)", () => {
@@ -161,18 +183,34 @@ describe("review workspace component", () => {
       const regions: RenderedRegion[] = [];
       const pointerLines = pointer.render(width, pointerContext(regions));
       const destination = regions.find((region) => region.id === "review-destination-main");
-      expect(destination).toBeDefined();
+      expect(destination).toEqual(expect.objectContaining({ activateOnRelease: true }));
       expect(pointerLines[destination?.row ?? -1]).toContain("main");
       destination?.handlePointer({ kind: "activate", column: 0, row: 0 });
       const sourceRegions: RenderedRegion[] = [];
       const sourceLines = pointer.render(width, pointerContext(sourceRegions));
       const source = sourceRegions.find((region) => region.id === "review-source-release/next");
-      expect(source).toBeDefined();
+      expect(source).toEqual(expect.objectContaining({ activateOnRelease: true }));
       expect(sourceLines[source?.row ?? -1]).toContain("release/next");
       source?.handlePointer({ kind: "activate", column: 0, row: 0 });
       expect(pointer.render(width).join("\n")).toBe(keyboardView);
     },
   );
+
+  it("stops trackpad momentum at the first branch", () => {
+    const component = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [], capped: false },
+      theme,
+      onDone: () => {},
+    });
+    const before = component.render(80).join("\n");
+    const regions: RenderedRegion[] = [];
+    component.render(80, pointerContext(regions));
+    const first = regions.find((region) => region.id === "review-destination-main");
+    expect(first).toBeDefined();
+    first?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    expect(component.render(80).join("\n")).toBe(before);
+  });
 
   it("refreshes the overview for each chosen comparison and preserves it across responsive renders", async () => {
     const requested: string[] = [];
@@ -194,7 +232,7 @@ describe("review workspace component", () => {
     component.handleInput("\u001b[B");
     component.handleInput("\u001b[B");
     component.handleInput("\r");
-    expect(component.render(20).join("\n")).toContain("updating selected comparison");
+    expect(component.render(20).join("\n")).toContain("loading diff");
     await Promise.resolve();
     await Promise.resolve();
     expect(requested).toEqual(["main...release/next"]);
@@ -202,11 +240,13 @@ describe("review workspace component", () => {
     const narrow = component.render(20).join("\n");
     expect(narrow).toContain("a:main...");
     expect(narrow).toContain("a:release/next");
-    expect(narrow).toContain("+7 -3");
+    expect(narrow).toContain("+7");
+    expect(narrow).toContain("-3");
     for (const width of [80, 160]) {
       const wide = component.render(width).join("\n");
       expect(wide).toContain("main...release/next");
-      expect(wide).toContain("7 additions");
+      const expectedTotals = width < 120 ? ["+7", "-3"] : ["7 insertions"];
+      for (const total of expectedTotals) expect(wide).toContain(total);
     }
   });
 
@@ -227,7 +267,7 @@ describe("review workspace component", () => {
     component.handleInput("\u001b[B"); // cursor -> feature/review
     component.handleInput("\u001b[B"); // cursor -> release/next
     component.handleInput("\r"); // select release/next: main...release/next (in flight, never settles)
-    expect(component.render(20).join("\n")).toContain("updating selected comparison");
+    expect(component.render(20).join("\n")).toContain("loading diff");
 
     // Re-select the original, already-committed comparison while that load
     // is still pending.
@@ -235,13 +275,13 @@ describe("review workspace component", () => {
     component.handleInput("\u001b[A"); // cursor -> feature/review
     component.handleInput("\r"); // select feature/review again: main...feature/review
 
-    // Before the fix this stayed stuck on "updating selected comparison..."
+    // Before the fix this stayed stuck on the loading state.
     // forever — the stale in-flight load's `finally` never matches once the
     // comparison changes back, so nothing else ever clears it.
-    expect(component.render(20).join("\n")).not.toContain("updating selected comparison");
+    expect(component.render(20).join("\n")).not.toContain("loading diff");
   });
 
-  it("renders a bounded per-file diff preview without clipping narrow controls", () => {
+  it("renders a responsive diff shortstat without clipping narrow controls", () => {
     const component = new ReviewWorkspaceComponent({
       branches,
       overview: {
@@ -256,14 +296,88 @@ describe("review workspace component", () => {
       onDone: () => {},
     });
     const narrow = component.render(20).join("\n");
-    expect(narrow).toContain("destination\na:main...\nm:source\na:feature/review");
-    expect(narrow).toContain("3 files\n+15 -8");
-    expect(narrow).toContain("+12");
-    expect(narrow).toContain("-3");
-    expect(narrow).toContain("src/secon");
-    expect(narrow).not.toContain("third.ts");
+    expect(narrow).toContain("a:main...\na:feature/review");
+    expect(narrow).toContain("3 files");
+    expect(narrow).toContain("+15");
+    expect(narrow).toContain("-8");
     const wide = component.render(160).join("\n");
-    expect(wide).toContain("very-long-component-name.ts");
-    expect(wide).toContain("third.ts");
+    expect(wide).toContain("15 insertions(+)");
+    expect(wide).toContain("8 deletions(-)");
+    expect(wide).not.toContain("very-long-component-name.ts");
+  });
+
+  it("uses viewport height for diff content and pins a complete legend", () => {
+    const component = new ReviewWorkspaceComponent({
+      branches,
+      overview: {
+        files: [
+          { path: "src/one.ts", additions: 1, deletions: 0 },
+          { path: "src/two.ts", additions: 2, deletions: 1 },
+          { path: "src/three.ts", additions: 3, deletions: 2 },
+          { path: "src/four.ts", additions: 4, deletions: 3 },
+          { path: "src/five.ts", additions: 5, deletions: 4 },
+        ],
+        capped: false,
+      },
+      theme,
+      onDone: () => {},
+    });
+
+    const short = component.renderViewport(80, 14);
+    const tall = component.renderViewport(80, 28);
+    expect(short).toHaveLength(14);
+    expect(tall).toHaveLength(28);
+    expect(short.join("\n")).toContain("esc close");
+    expect(tall.join("\n")).toContain("? help");
+    expect(tall.at(-1)).toContain("esc close");
+    expect(tall.join("\n")).toContain("5 files changed");
+    expect(tall.join("\n")).toContain("+15");
+    expect(tall.join("\n")).toContain("-10");
+    expect(tall.length).toBeGreaterThan(short.length);
+  });
+
+  it("keeps the board within narrow rows and gives mouse cancel the same safe result", () => {
+    let keyboardResult: unknown = "pending";
+    const keyboard = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [], capped: false },
+      theme,
+      onDone: (value) => {
+        keyboardResult = value;
+      },
+    });
+    keyboard.handleInput("\u001b");
+    expect(keyboardResult).toBeUndefined();
+
+    let pointerResult: unknown = "pending";
+    const pointer = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [], capped: false },
+      theme,
+      onDone: (value) => {
+        pointerResult = value;
+      },
+    });
+    const regions: RenderedRegion[] = [];
+    const lines = pointer.renderViewport(20, 8, pointerContext(regions));
+    expect(lines).toHaveLength(8);
+    for (const line of lines) expect(visibleWidth(line), line).toBeLessThanOrEqual(20);
+    const cancel = regions.find((region) => region.id === "review-cancel-surface");
+    expect(cancel).toEqual(expect.objectContaining({ clickOnly: true }));
+    cancel?.handlePointer({ kind: "dismiss", column: 19, row: 7 });
+    expect(pointerResult).toBeUndefined();
+  });
+
+  it("applies the shared review panel surface without changing semantic content", () => {
+    const surfaced = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [{ path: "src/a.ts", additions: 4, deletions: 2 }], capped: false },
+      theme: { ...theme, surface: (text, width) => `p${width}:${text}` },
+      onDone: () => {},
+    });
+    const view = surfaced.renderViewport(80, 20).join("\n");
+    expect(view).toContain("p80:");
+    expect(view).toContain("1 file changed");
+    expect(view).toContain("git shortstat");
   });
 });

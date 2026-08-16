@@ -27,7 +27,7 @@ describe("standalone metadata commands", () => {
     vi.restoreAllMocks();
     process.chdir(originalCwd);
     if (originalAgentDir === undefined) {
-      delete process.env[ENV_AGENT_DIR];
+      Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     } else {
       process.env[ENV_AGENT_DIR] = originalAgentDir;
     }

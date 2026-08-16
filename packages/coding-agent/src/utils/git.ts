@@ -14,9 +14,24 @@ export type GitSource = {
   path: string;
   /** Git ref (branch, tag, commit) if specified */
   ref?: string;
+  /** Package directory inside the checkout, when the repository is a monorepo */
+  directory?: string;
   /** True if ref was specified (package won't be auto-updated) */
   pinned: boolean;
 };
+
+/** The canonical source string used for settings, matching, and catalog lookups. */
+export function gitSourceSpec(source: GitSource): string {
+  const ref = source.ref === undefined ? "" : `@${source.ref}`;
+  const directory = source.directory === undefined ? "" : `#${source.directory}`;
+  return `git:${source.host}/${source.path}${ref}${directory}`;
+}
+
+/** The package identity, excluding a ref so branch changes do not duplicate a package. */
+export function gitSourceIdentity(source: GitSource): string {
+  const directory = source.directory === undefined ? "" : `#${source.directory}`;
+  return `git:${source.host}/${source.path}${directory}`;
+}
 
 function splitRef(url: string): { repo: string; ref?: string } | null {
   const scpLikeMatch = url.match(/^git@([^:]+):(.+)$/);
@@ -93,7 +108,12 @@ function hasUnsafeGitInstallPart(value: string, allowSlash: boolean): boolean {
   }
   const candidates = [value, decoded];
   for (const candidate of candidates) {
-    if (candidate.includes("\0") || candidate.includes("\\") || candidate.startsWith("/")) {
+    if (
+      candidate.includes("\0") ||
+      candidate.includes("\\") ||
+      candidate.startsWith("/") ||
+      Array.from(candidate).some((char) => char.charCodeAt(0) < 0x20)
+    ) {
       return true;
     }
     if (!allowSlash && candidate.includes("/")) {
@@ -106,6 +126,22 @@ function hasUnsafeGitInstallPart(value: string, allowSlash: boolean): boolean {
   return false;
 }
 
+function splitDirectory(source: string): { base: string; directory?: string } | null {
+  const separator = source.indexOf("#");
+  if (separator < 0) return { base: source };
+  const base = source.slice(0, separator);
+  const directory = source.slice(separator + 1);
+  if (
+    !base ||
+    !directory ||
+    hasUnsafeGitInstallPart(directory, true) ||
+    directory.split("/").some((part) => part === "" || part === ".")
+  ) {
+    return null;
+  }
+  return { base, directory };
+}
+
 function isUnsafeGitRef(ref: string): boolean {
   const decoded = decodeForValidation(ref);
   if (decoded === null) {
@@ -115,7 +151,7 @@ function isUnsafeGitRef(ref: string): boolean {
     // Leading dash is a git option, not a ref; whitespace/control chars and
     // backslashes can break out of the ref argument in a shell command.
     const hasControlOrBreakoutChar =
-      [...candidate].some((char) => char.charCodeAt(0) < 0x20) || /[\s\\]/.test(candidate);
+      Array.from(candidate).some((char) => char.charCodeAt(0) < 0x20) || /[\s\\]/.test(candidate);
     if (candidate.startsWith("-") || hasControlOrBreakoutChar) {
       return true;
     }
@@ -131,6 +167,7 @@ function buildGitSource(args: {
   host: string;
   path: string;
   ref: string | undefined;
+  directory?: string;
 }): GitSource | null {
   if (args.path.startsWith("/")) {
     return null;
@@ -152,11 +189,12 @@ function buildGitSource(args: {
     host: args.host,
     path: normalizedPath,
     ...(args.ref === undefined ? {} : { ref: args.ref }),
+    ...(args.directory === undefined ? {} : { directory: args.directory }),
     pinned: Boolean(args.ref),
   };
 }
 
-function parseGenericGitUrl(url: string): GitSource | null {
+function parseGenericGitUrl(url: string, directory?: string): GitSource | null {
   const split = splitRef(url);
   if (split === null) {
     return null;
@@ -196,7 +234,13 @@ function parseGenericGitUrl(url: string): GitSource | null {
     repo = `https://${repoWithoutRef}`;
   }
 
-  return buildGitSource({ repo, host, path, ref });
+  return buildGitSource({
+    repo,
+    host,
+    path,
+    ref,
+    ...(directory === undefined ? {} : { directory }),
+  });
 }
 
 /**
@@ -211,7 +255,10 @@ function parseGenericGitUrl(url: string): GitSource | null {
 export function parseGitUrl(source: string): GitSource | null {
   const trimmed = source.trim();
   const hasGitPrefix = /^git:[^/]/u.test(trimmed);
-  const url = hasGitPrefix ? trimmed.slice(4).trim() : trimmed;
+  const withoutPrefix = hasGitPrefix ? trimmed.slice(4).trim() : trimmed;
+  const splitDirectoryResult = splitDirectory(withoutPrefix);
+  if (splitDirectoryResult === null) return null;
+  const { base: url, directory } = splitDirectoryResult;
 
   if (!hasGitPrefix && !/^(https?|ssh|git):\/\//i.test(url)) {
     return null;
@@ -242,6 +289,7 @@ export function parseGitUrl(source: string): GitSource | null {
         host: info.domain || "",
         path: `${info.user}/${info.project}`,
         ref: info.committish || split.ref || undefined,
+        ...(directory === undefined ? {} : { directory }),
       });
       // hosted-git-info matches more loosely than this parser's safety rules;
       // a host it half-recognizes (for example a git:// URL to an unknown
@@ -266,10 +314,11 @@ export function parseGitUrl(source: string): GitSource | null {
         host: info.domain || "",
         path: `${info.user}/${info.project}`,
         ref: info.committish || split.ref || undefined,
+        ...(directory === undefined ? {} : { directory }),
       });
       if (built !== null) return built;
     }
   }
 
-  return parseGenericGitUrl(url);
+  return parseGenericGitUrl(url, directory);
 }

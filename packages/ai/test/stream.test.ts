@@ -1,8 +1,8 @@
-import { type ChildProcess, execSync, spawn } from "child_process";
-import { readFileSync } from "fs";
-import { dirname, join } from "path";
+import { type ChildProcess, execSync, spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Type } from "typebox";
-import { fileURLToPath } from "url";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { complete, getModel, stream } from "../src/compat.ts";
 import type {
@@ -15,9 +15,6 @@ import type {
   Tool,
   ToolResultMessage,
 } from "../src/types.ts";
-
-type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
-
 import { StringEnum } from "../src/utils/typebox-helpers.ts";
 import { hasAzureOpenAICredentials, resolveAzureDeploymentName } from "./azure-utils.ts";
 import { hasBedrockCredentials } from "./bedrock-utils.ts";
@@ -26,6 +23,8 @@ import {
   hasCloudflareWorkersAICredentials,
 } from "./cloudflare-utils.ts";
 import { resolveApiKey } from "./oauth.ts";
+
+type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
 
 const currentFile = fileURLToPath(import.meta.url);
 const currentDir = dirname(currentFile);
@@ -115,7 +114,7 @@ async function handleToolCall<TApi extends Api>(
     tools: [calculatorTool],
   };
 
-  const s = await stream(model, context, options);
+  const s = stream(model, context, options);
   const toolCallEvents: Array<
     Extract<AssistantMessageEvent, { type: "toolcall_start" | "toolcall_delta" | "toolcall_end" }>
   > = [];
@@ -359,6 +358,9 @@ async function multiTurn<TApi extends Api>(model: Model<TApi>, options?: StreamO
       expect(block.arguments).toBeTruthy();
 
       const { a, b, operation } = block.arguments;
+      if (typeof a !== "number" || typeof b !== "number") {
+        throw new Error("math tool arguments were not numeric");
+      }
       let result: number;
       switch (operation) {
         case "add":
@@ -1869,13 +1871,13 @@ describe("Generate E2E Tests", () => {
             if (response.ok) {
               resolve();
             } else {
-              setTimeout(checkServer, 500);
+              setTimeout(() => void checkServer(), 500);
             }
           } catch {
-            setTimeout(checkServer, 500);
+            setTimeout(() => void checkServer(), 500);
           }
         };
-        setTimeout(checkServer, 1000); // Initial delay
+        setTimeout(() => void checkServer(), 1000); // Initial delay
       });
 
       llm = {

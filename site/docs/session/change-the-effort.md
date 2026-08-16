@@ -17,7 +17,7 @@ effort
 SyPi confirms the change and names the profile it saved into:
 
 ```
-effort: high (saved to profile personal)
+effort: high (saved to profile trusted)
 ```
 
 ## The seven levels
@@ -81,7 +81,9 @@ Put it in the profile file rather than saving it per session:
 }
 ```
 
-Two shipped profiles do this. `frontier` sets `high`; `economy` sets `low`.
+The seeded profiles leave effort at the normal default so you can shape them
+for your own work. A custom profile can set `"effort": "high"` or
+`"effort": "low"`.
 
 A level you pick with `/effort` wins over the profile field until you change it.
 
@@ -145,6 +147,6 @@ level when you turn it off. Run `/agents ultra status` to see whether it is on.
 
 ## Next
 
-- [Change the model](change-the-model.md) — pick the model, and see which effort levels it takes
-- [Run work in subagents](../extend/run-work-in-subagents.md) — each subagent carries its own effort
-- [Profile fields](../reference/profile-fields.md) — the `effort` field and everything beside it
+- [Change the model](change-the-model.md): pick the model and see which effort levels it takes
+- [Run work in subagents](../extend/run-work-in-subagents.md): each subagent carries its own effort
+- [Profile fields](../reference/profile-fields.md): the `effort` field and related fields

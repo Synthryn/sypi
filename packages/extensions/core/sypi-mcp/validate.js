@@ -1,12 +1,20 @@
 import { Check } from "typebox/value";
 function isRecord(value) {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function stringArray(value) {
-  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+function isStringArray(value) {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 function isStringRecord(value) {
   return isRecord(value) && Object.values(value).every((item) => typeof item === "string");
+}
+function validHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 /**
  * Validate and classify configured MCP servers before any transport is opened.
@@ -16,18 +24,40 @@ function isStringRecord(value) {
 export function classifyServers(mcp, activeName) {
   const active = [];
   const inactive = [];
+  if (mcp !== undefined && !isRecord(mcp)) {
+    return {
+      active,
+      inactive: [{ name: "mcp", reason: { kind: "malformed", detail: "mcp must be an object" } }],
+    };
+  }
   for (const [name, raw] of Object.entries(mcp ?? {})) {
     if (!isRecord(raw)) {
       inactive.push({ name, reason: { kind: "malformed", detail: "config is not an object" } });
       continue;
     }
+    const args = raw["args"];
+    if (args !== undefined && !isStringArray(args)) {
+      inactive.push({
+        name,
+        reason: { kind: "malformed", detail: '"args" must be an array of strings' },
+      });
+      continue;
+    }
+    const profiles = raw["profiles"];
+    if (profiles !== undefined && !isStringArray(profiles)) {
+      inactive.push({
+        name,
+        reason: { kind: "malformed", detail: '"profiles" must be an array of strings' },
+      });
+      continue;
+    }
+    const profileNames = profiles === undefined ? [] : profiles;
     if (raw["enabled"] === false) {
       inactive.push({ name, reason: { kind: "disabled" } });
       continue;
     }
-    const profiles = stringArray(raw["profiles"]);
-    if (profiles.length > 0 && !profiles.includes(activeName)) {
-      inactive.push({ name, reason: { kind: "gated", profiles } });
+    if (profileNames.length > 0 && !profileNames.includes(activeName)) {
+      inactive.push({ name, reason: { kind: "gated", profiles: profileNames } });
       continue;
     }
     if (typeof raw["command"] === "string" && raw["command"] !== "") {
@@ -51,14 +81,46 @@ export function classifyServers(mcp, activeName) {
         transport: "stdio",
         name,
         command: raw["command"],
-        args: stringArray(raw["args"]),
+        args: args ?? [],
         ...(env !== undefined ? { env } : {}),
         ...(inheritEnv === true ? { inheritEnv: true } : {}),
       });
       continue;
     }
     if (typeof raw["url"] === "string" && raw["url"] !== "") {
-      active.push({ transport: "http", name, url: raw["url"] });
+      if (!validHttpUrl(raw["url"])) {
+        inactive.push({
+          name,
+          reason: { kind: "malformed", detail: '"url" must use http or https' },
+        });
+        continue;
+      }
+      const headers = raw["headers"];
+      if (headers !== undefined && !isStringRecord(headers)) {
+        inactive.push({
+          name,
+          reason: { kind: "malformed", detail: '"headers" must map header names to strings' },
+        });
+        continue;
+      }
+      const bearerTokenEnvVar = raw["bearerTokenEnvVar"];
+      if (
+        bearerTokenEnvVar !== undefined &&
+        (typeof bearerTokenEnvVar !== "string" || bearerTokenEnvVar === "")
+      ) {
+        inactive.push({
+          name,
+          reason: { kind: "malformed", detail: '"bearerTokenEnvVar" must be a non-empty string' },
+        });
+        continue;
+      }
+      active.push({
+        transport: "http",
+        name,
+        url: raw["url"],
+        ...(headers === undefined ? {} : { headers }),
+        ...(bearerTokenEnvVar === undefined ? {} : { bearerTokenEnvVar }),
+      });
       continue;
     }
     inactive.push({ name, reason: { kind: "malformed", detail: 'missing "command" or "url"' } });

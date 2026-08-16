@@ -12,76 +12,57 @@ import {
   moveStatuslineSegment,
   statuslineSegmentDisplayName,
   statuslineSegmentGroups,
+  statuslinePresetOrder,
+  statuslinePresets,
   STATUSLINE_SEGMENT_IDS,
   STATUSLINE_ORDER_NONE,
   STATUSLINE_SEGMENT_LABELS,
+  type StatuslinePresetId,
   toggleStatuslineSegment,
 } from "../../../core/tui/statusline/statusline-order.ts";
-import { paint, renderHud, type HudStyle } from "../../../core/tui/statusline/controller.ts";
+import { paint, renderHud } from "../../../core/tui/statusline/controller.ts";
 import { Tabs, type TabPane } from "../../../core/tui/tabs.ts";
 import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
 import { previewHudState } from "./statusline-order-preview.ts";
+import { renderStatuslineOrderActions } from "./statusline-order-actions.ts";
 import {
-  ACTION_GAP,
-  ACTION_INDENT,
-  categoryRows,
-  type EditorAction,
-  type EditorRow,
   firstSegmentId,
   legendFor,
   LOCKED_LEGEND,
   LOCKED_LEGEND_TABBED,
   MAX_VISIBLE,
-  orderRows,
   RESTORE_CONFIRM_LEGEND,
+  type EditorRow,
 } from "./statusline-order-rows.ts";
 import { theme } from "../theme/theme.ts";
+import {
+  insetLines,
+  MAX_EDITOR_WIDTH,
+  PREVIEW_HUD_STYLE,
+  SHIFT_DOWN_SEQUENCE,
+  SHIFT_UP_SEQUENCE,
+  statuslinePanelRowBudget,
+  statuslineRows,
+  statuslineSelectedDetailLines,
+  type StatuslineOrderEditorOptions,
+  statuslineOrderSummary,
+  type EditorView,
+} from "./statusline-order-support.ts";
 
-/** How the editor lists the segments: by category (tab between groups) or by
- *  display order (reorder one and watch the row move). */
-type EditorView = "category" | "order";
-
-export interface StatuslineOrderEditorOptions {
-  /** Name of the profile whose statusline.order these edits target. */
-  readonly profile: string;
-  /** Currently-listed segment ids; empty means the built-in default order. */
-  readonly order: readonly string[];
-  /** Persist the whitelist; an empty array restores the built-in default. */
-  readonly setOrder: (order: readonly string[]) => void;
-  /** Set when the shown order comes from a layer this editor does not write
-   *  (a project profile pin): the editor lists it read-only and says so, rather
-   *  than writing a file the user is not looking at for no visible effect. */
-  readonly pinnedBy?: string;
-  /** Live snapshot of the effective statusline toggles + thresholds. The
-   *  preview gates the same segments the live HUD gates, so toggling
-   *  tempo/usageLimit/etc. is reflected immediately. */
-  readonly settings: () => StatuslineSettings;
-  /** Active model label for the preview's model cell (`provider/id`). */
-  readonly modelName?: string;
-  /** Close the submenu, optionally reporting the new segment summary. */
-  readonly done: (selectedValue?: string) => void;
-}
-
-/** Theme slice the pure HUD renderer needs, bound to the live settings theme. */
-const PREVIEW_HUD_STYLE: HudStyle = {
-  fg: (color, text) => theme.fg(color, text),
-  bg: (bg, text) => theme.bg(bg, text),
-};
-
-/** Row label for the settings list: `default` when every segment shows. */
-export function statuslineOrderSummary(order: readonly string[]): string {
-  const count = effectiveStatuslineOrder(order).length;
-  return count === STATUSLINE_SEGMENT_IDS.length ? "default" : `${count} shown`;
-}
+export {
+  statuslineOrderSummary,
+  type StatuslineOrderEditorOptions,
+} from "./statusline-order-support.ts";
 
 /**
  * Statusline segment editor. The 21 configurable ids are grouped into tabs by
  * category (what the segment reports) so a segment can be found by where it
  * belongs, or by display order (`v`) so a reorder visibly moves its row.
- * Space/enter/click toggles membership, shift+↑/↓ — or `[`/`]`, or the footer
- * buttons — moves the selected segment, `c` restores the built-in default order
- * (an empty whitelist), and every mutation persists through the host seam. When
- * another layer pins the order, the same list is shown read-only with the reason.
+ * Space/click toggles membership, shift+↑/↓ — or `[`/`]`, or the footer buttons
+ * — moves the selected segment, `c` restores the built-in default order (an
+ * empty whitelist), and `a`/the apply button saves the previewed changes.
+ * Escape cancels the editing session. When another layer pins the order, the
+ * same list is shown read-only with the reason.
  */
 export class StatuslineOrderSubmenu extends Container {
   private readonly profile: string;
@@ -91,6 +72,9 @@ export class StatuslineOrderSubmenu extends Container {
   private readonly settings: () => StatuslineSettings;
   private readonly pinnedBy: string | undefined;
   private order: readonly string[];
+  private savedOrder: readonly string[];
+  // Categories are the stable editing surface; the ordered checklist remains
+  // available behind `v` without making order management the default task.
   private view: EditorView = "category";
   /** Category tabs: owns the active group, tab/arrow navigation, and the chip
    *  strip; the rows under it stay this component's own (they need pointer
@@ -98,9 +82,11 @@ export class StatuslineOrderSubmenu extends Container {
   private readonly tabs: Tabs;
   private selectedId: string;
   private scrollTop = 0;
+  /** Narrow terminals trim preview/detail chrome; the selected view remains stable. */
+  private compact = false;
   /** Armed by `c`/"restore defaults" until the user confirms or cancels; every
    *  other key and pointer action is inert while this is true, since the
-   *  write it guards overwrites the saved order with no way back. */
+   *  preview would otherwise change underneath the confirmation. */
   private confirmingRestore = false;
 
   constructor(options: StatuslineOrderEditorOptions) {
@@ -112,6 +98,7 @@ export class StatuslineOrderSubmenu extends Container {
     this.done = options.done;
     this.settings = options.settings;
     this.pinnedBy = options.pinnedBy;
+    this.savedOrder = [...options.order];
     // Panes carry only labels; the active group's rows are rendered below the
     // strip so they keep pointer regions. Every group is valid, so the chips
     // all show the check mark.
@@ -120,15 +107,26 @@ export class StatuslineOrderSubmenu extends Container {
         (group): TabPane => ({ label: group.label, valid: true, body: () => [] }),
       ),
       // The submenu renders its own legend lines; only the chip strip is used.
-      { theme, legend: "", showLegend: false },
+      {
+        theme,
+        legend: "",
+        showLegend: false,
+        pointerPrefix: "statusline-category",
+        onActiveChange: () => this.ensureGroupSelection(),
+        onCancel: () => {
+          if (this.confirmingRestore) this.cancelClearOrder();
+          else this.cancel();
+        },
+      },
     );
-    this.selectedId = firstSegmentId(this.rows());
+    this.selectedId = firstSegmentId(
+      statuslineRows(this.view, this.tabs.activeIndex, effectiveStatuslineOrder(this.order)),
+    );
   }
-
   handleInput(data: string): void {
     const keybindings = getKeybindings();
-    // Armed confirmation intercepts every key: nothing else may run while a
-    // destructive, unrecoverable write is one keystroke away.
+    // Armed confirmation intercepts every key so the pending preview cannot
+    // change underneath the confirmation.
     if (this.confirmingRestore) {
       if (keybindings.matches(data, "tui.select.confirm") || data === "\n") {
         this.commitClearOrder();
@@ -140,12 +138,22 @@ export class StatuslineOrderSubmenu extends Container {
       }
       return;
     }
+    // Shifted arrows are reorder commands, not tab navigation. Handle them
+    // before the category strip sees the arrow and consumes it as focus.
+    if (matchesKey(data, "shift+up") || data === SHIFT_UP_SEQUENCE || data === "[") {
+      this.move(-1);
+      return;
+    }
+    if (matchesKey(data, "shift+down") || data === SHIFT_DOWN_SEQUENCE || data === "]") {
+      this.move(1);
+      return;
+    }
     // Category tabs own tab/arrow navigation while the grouped view is up; any
     // other key falls through to the row handling below.
     if (this.view === "category") {
       const signal = this.tabs.handleInput(data);
       if (signal === "cancel") {
-        this.close();
+        this.cancel();
         return;
       }
       if (signal === "moved") {
@@ -154,17 +162,12 @@ export class StatuslineOrderSubmenu extends Container {
       }
     }
     if (keybindings.matches(data, "tui.select.cancel")) {
-      this.close();
+      this.cancel();
       return;
     }
-    // Move is checked before plain selection so a shift-modified arrow never
-    // falls through to the unmodified binding.
-    if (matchesKey(data, "shift+up") || data === "[") {
-      this.move(-1);
-      return;
-    }
-    if (matchesKey(data, "shift+down") || data === "]") {
-      this.move(1);
+    if (data === "1" || data === "2" || data === "3") {
+      const preset = statuslinePresets()[Number(data) - 1];
+      if (preset !== undefined) this.applyPreset(preset.id);
       return;
     }
     if (data === "v" || data === "V") {
@@ -183,30 +186,68 @@ export class StatuslineOrderSubmenu extends Container {
       this.moveSelection(1);
       return;
     }
-    if (data === " " || keybindings.matches(data, "tui.select.confirm") || data === "\n") {
+    if (data === "a" || data === "A") {
+      this.apply();
+      return;
+    }
+    if (data === " ") {
       this.toggle();
+      return;
+    }
+    if (keybindings.matches(data, "tui.select.confirm") || data === "\n") {
+      this.apply();
     }
   }
-
   override render(width: number, context?: RenderContext): string[] {
+    const panelWidth = Math.max(1, Math.min(width, MAX_EDITOR_WIDTH));
+    const inset = Math.max(0, Math.floor((width - panelWidth) / 2));
+    return insetLines(this.renderPanel(panelWidth, context?.offset(0, inset)), inset);
+  }
+
+  private renderPanel(width: number, context?: RenderContext): string[] {
+    const panelRows = statuslinePanelRowBudget();
+    const compact = panelRows < 24;
+    const minimal = panelRows < 16;
+    this.compact = compact;
+    const displayView = this.view;
+    const tabbed = displayView === "category";
+    const header = this.headerLines(width, tabbed);
     const lines = [
       theme.bold(theme.fg("accent", truncateToWidth(`statusline · ${this.profile}`, width, ""))),
-      ...this.headerLines(width),
-      "",
-      ...this.previewLines(width),
-      "",
+      ...(minimal ? [header[1] ?? header[0] ?? ""] : header),
+      ...(minimal ? [] : ["", ...this.previewLines(width).slice(0, compact ? 1 : 4), ""]),
     ];
-    if (this.view === "category") {
+    if (!minimal) {
+      lines.push(theme.fg("muted", "quick layouts"));
+      lines.push(this.presetLine(width, lines.length, context));
+      lines.push("");
+    }
+    if (tabbed) {
       // The tab strip (Tabs' first line) heads the grouped view; the active
       // group's rows are rendered by this method so they can publish pointer
       // regions, which Tabs' LineBuilder bodies cannot.
-      lines.push(this.tabs.render(width)[0] ?? "");
-      lines.push("");
+      lines.push(this.tabs.render(width, context?.offset(lines.length, 0))[0] ?? "");
+      if (!minimal) lines.push("");
     }
-    const rows = this.rows();
-    this.clampScroll(rows);
-    const effective = this.effective();
-    const end = Math.min(this.scrollTop + MAX_VISIBLE, rows.length);
+    if (!minimal) lines.push(theme.fg("muted", `segments · ${displayView} view`));
+    const effective = effectiveStatuslineOrder(this.order);
+    const rows = statuslineRows(this.view, this.tabs.activeIndex, effective);
+    const detailLines = minimal
+      ? []
+      : statuslineSelectedDetailLines(
+          width,
+          this.selectedId,
+          effective,
+          this.view,
+          this.pinnedBy,
+        ).slice(0, compact ? 1 : 2);
+    const actionLineCount = this.renderActions(width, 0).length;
+    const maxVisible = Math.max(
+      1,
+      Math.min(MAX_VISIBLE, panelRows - lines.length - 1 - detailLines.length - actionLineCount),
+    );
+    this.clampScroll(rows, maxVisible);
+    const end = Math.min(this.scrollTop + maxVisible, rows.length);
     for (let index = this.scrollTop; index < end; index += 1) {
       const row = rows[index];
       if (row === undefined) continue;
@@ -216,43 +257,71 @@ export class StatuslineOrderSubmenu extends Container {
       }
       const id = row.id;
       const selected = id === this.selectedId;
-      const position = effective.includes(id)
-        ? String(effective.indexOf(id) + 1).padStart(2, "0")
-        : "--";
-      const enabled = position !== "--";
+      const enabled = effective.includes(id);
       const cursor = selected ? theme.fg("accent", "→") : theme.fg("dim", " ");
-      const positionText = theme.fg(enabled ? "muted" : "dim", position);
       const displayName = statuslineSegmentDisplayName(id);
       const nameText = selected
         ? theme.bold(theme.fg("text", displayName))
         : theme.fg("text", displayName);
-      const labelText = theme.fg("dim", STATUSLINE_SEGMENT_LABELS[id] ?? "");
-      const markerText = theme.fg(enabled ? "success" : "dim", enabled ? "on" : "off");
-      lines.push(
-        truncateToWidth(
-          `${cursor} ${positionText} ${nameText}  ${labelText}   ${markerText}`,
-          width,
-          "",
-        ),
-      );
+      const marker = enabled ? "on" : "off";
+      const markerText = theme.fg(enabled ? "success" : "dim", marker);
+      if (tabbed) {
+        const description = STATUSLINE_SEGMENT_LABELS[id] ?? "";
+        lines.push(
+          truncateToWidth(
+            `${cursor} ${markerText} ${nameText} ${theme.fg("muted", `· ${description}`)}`,
+            width,
+            "",
+          ),
+        );
+      } else {
+        const position = enabled ? String(effective.indexOf(id) + 1).padStart(2, "0") : "--";
+        const positionText = theme.fg(enabled ? "muted" : "dim", position);
+        const rowLead = `${cursor} ${positionText} ${nameText}`;
+        const gap = " ".repeat(Math.max(2, width - visibleWidth(rowLead) - visibleWidth(marker)));
+        lines.push(truncateToWidth(`${rowLead}${gap}${markerText}`, width, ""));
+      }
       context?.publish({
         id: `statusline-item-${id}`,
         column: 0,
         row: lines.length - 1,
         width: Math.max(1, width),
         height: 1,
+        activateOnRelease: true,
         handlePointer: (intent) => this.handlePointerIntent(id, intent),
       });
     }
-    lines.push(...this.actionLines(width, lines.length, context));
-    lines.push(theme.fg("dim", `  ${this.statusText(effective)}`));
+    lines.push("");
+    lines.push(...detailLines);
+    lines.push(...this.renderActions(width, lines.length, context));
     return lines;
+  }
+
+  private renderActions(width: number, row: number, context?: RenderContext): readonly string[] {
+    return renderStatuslineOrderActions({
+      width,
+      row,
+      context,
+      view: this.view,
+      showView: true,
+      confirmingRestore: this.confirmingRestore,
+      pinned: this.pinnedBy !== undefined,
+      onToggleView: () => this.toggleView(),
+      onCommitRestore: () => this.commitClearOrder(),
+      onCancelRestore: () => this.cancelClearOrder(),
+      onClose: () => this.cancel(),
+      onMoveUp: () => this.move(-1),
+      onMoveDown: () => this.move(1),
+      onRestoreDefaults: () => this.requestClearOrder(),
+      onApply: () => this.apply(),
+      onCancel: () => this.cancel(),
+    });
   }
 
   /** The two lines under the title: the key legend, a restore-defaults
    *  confirmation, or — when the order is pinned elsewhere — why nothing here
    *  can be changed. */
-  private headerLines(width: number): readonly string[] {
+  private headerLines(width: number, tabbed: boolean): readonly string[] {
     if (this.confirmingRestore) {
       return [
         theme.bold(theme.fg("warning", truncateToWidth(this.restoreConfirmNotice(), width, "…"))),
@@ -260,16 +329,13 @@ export class StatuslineOrderSubmenu extends Container {
       ];
     }
     if (this.pinnedBy === undefined) {
-      return legendFor(width, this.view === "category").map((line) =>
+      return legendFor(width, tabbed, true).map((line) =>
         theme.fg("muted", truncateToWidth(line, width, "")),
       );
     }
     return [
       theme.fg("warning", truncateToWidth(this.lockNotice(), width, "…")),
-      theme.fg(
-        "muted",
-        truncateToWidth(this.view === "category" ? LOCKED_LEGEND_TABBED : LOCKED_LEGEND, width, ""),
-      ),
+      theme.fg("muted", truncateToWidth(tabbed ? LOCKED_LEGEND_TABBED : LOCKED_LEGEND, width, "")),
     ];
   }
 
@@ -278,124 +344,71 @@ export class StatuslineOrderSubmenu extends Container {
     return `read-only · this project pins statusline.order in ${this.pinnedBy ?? ""}`;
   }
 
-  /** Warns that the write is immediate and has no backup to fall back on —
-   *  every other mutation in this editor persists instantly too, but this one
-   *  discards the whole customized order in a single step. */
+  /** Explains that restoring defaults changes the local preview before apply. */
   private restoreConfirmNotice(): string {
-    return "restore the built-in default order? this overwrites your saved order and cannot be undone";
+    return "restore the built-in default order in this editor? apply to save it";
   }
 
-  /** Footer buttons: every mutation the legend names, reachable by pointer.
-   *  A pinned order keeps only the view switch — the rest cannot apply. */
-  private actionLines(
-    width: number,
-    row: number,
-    context: RenderContext | undefined,
-  ): readonly string[] {
-    const viewAction: EditorAction = {
-      id: "statusline-view",
-      text: this.view === "category" ? "order view" : "category view",
-      run: () => this.toggleView(),
-    };
-    const candidates: readonly EditorAction[] = this.confirmingRestore
-      ? [
-          {
-            id: "statusline-defaults-confirm",
-            text: "confirm restore",
-            run: () => this.commitClearOrder(),
-          },
-          { id: "statusline-defaults-cancel", text: "cancel", run: () => this.cancelClearOrder() },
-        ]
-      : this.pinnedBy !== undefined
-        ? [viewAction]
-        : [
-            { id: "statusline-move-up", text: "↑ move up", run: () => this.move(-1) },
-            { id: "statusline-move-down", text: "↓ move down", run: () => this.move(1) },
-            viewAction,
-            {
-              id: "statusline-defaults",
-              text: "restore defaults",
-              run: () => this.requestClearOrder(),
-            },
-          ];
-    // A half-drawn button is not clickable in the part that got cut, so the
-    // row keeps only the buttons that fit whole (move always leads).
-    const shown: EditorAction[] = [];
-    let column = ACTION_INDENT;
-    for (const action of candidates) {
-      const actionWidth = visibleWidth(action.text);
-      if (shown.length > 0 && column + actionWidth > width) break;
-      shown.push(action);
-      context?.publish({
-        id: action.id,
-        column,
-        // The blank spacer this returns comes first, so the buttons sit one
-        // row below the caller's cursor.
-        row: row + 1,
-        width: Math.max(1, Math.min(actionWidth, Math.max(1, width - column))),
-        height: 1,
-        handlePointer: (intent) => {
-          if (intent.kind === "activate") action.run();
-        },
-      });
-      column += actionWidth + visibleWidth(ACTION_GAP);
-    }
-    const text = `${" ".repeat(ACTION_INDENT)}${shown.map((action) => action.text).join(ACTION_GAP)}`;
-    return ["", truncateToWidth(theme.fg("dim", text), width, "")];
-  }
-
-  /** Where the selection sits in the persisted order, and in which view. */
-  private statusText(effective: readonly string[]): string {
-    const position = effective.indexOf(this.selectedId);
-    const place =
-      position === -1 ? "hidden" : `position ${position + 1}/${STATUSLINE_SEGMENT_IDS.length}`;
-    const view = `${this.view} view`;
-    const name = statuslineSegmentDisplayName(this.selectedId);
-    return this.pinnedBy === undefined
-      ? `${name} · ${place} · ${view}`
-      : `${name} · ${place} · ${view} · read-only`;
-  }
-
-  /** Rows for the active view; every segment appears exactly once in both. In
-   *  category view these are just the active tab's group — the strip carries
-   *  the group names. */
-  private rows(): readonly EditorRow[] {
-    return this.view === "category"
-      ? categoryRows(this.tabs.activeIndex)
-      : orderRows(this.effective());
-  }
-
-  /** The whitelist the HUD renders from; an empty editor order means defaults. */
-  private effective(): readonly string[] {
-    return effectiveStatuslineOrder(this.order);
-  }
-
-  /**
-   * A live preview of the configured statusline, rendered by the same pure
-   * `renderHud` + `paint` path the footer uses. The real order, profile, and
-   * model flow in; segments that would otherwise sit empty get representative
-   * sample values so every toggle and reorder is immediately visible.
-   */
   private previewLines(width: number): string[] {
     const now = Date.now();
     const state = previewHudState(
       this.profile,
       this.modelName,
       this.settings(),
-      this.effective(),
+      effectiveStatuslineOrder(this.order),
       now,
     );
     const rendered = paint(renderHud(state, now, width), PREVIEW_HUD_STYLE).slice(0, 3);
-    const count = this.effective().length;
+    const count = effectiveStatuslineOrder(this.order).length;
     return [
       theme.fg("dim", `preview · ${count}/${STATUSLINE_SEGMENT_IDS.length} shown · sample values`),
       ...rendered,
     ];
   }
 
-  private persist(next: readonly string[]): void {
-    this.order = next;
-    this.setOrder([...next]);
+  private presetLine(width: number, row: number, context?: RenderContext): string {
+    const presets = statuslinePresets();
+    let line = "  ";
+    let column = 2;
+    for (const [index, preset] of presets.entries()) {
+      const label = `${index + 1} ${preset.label}`;
+      const start = column;
+      const colored = theme.fg(this.orderMatches(preset.id) ? "success" : "text", label);
+      const labelWidth = visibleWidth(label);
+      if (this.pinnedBy === undefined) {
+        context?.publish({
+          id: `statusline-preset-${preset.id}`,
+          column: start,
+          row,
+          width: labelWidth,
+          height: 1,
+          clickOnly: true,
+          handlePointer: (intent) => {
+            if (intent.kind === "activate") this.applyPreset(preset.id);
+          },
+        });
+      }
+      line += `${index === 0 ? "" : "    "}${colored}`;
+      column += labelWidth + (index === presets.length - 1 ? 0 : 4);
+    }
+    return truncateToWidth(line, width, "");
+  }
+
+  private orderMatches(preset: StatuslinePresetId): boolean {
+    const expected = statuslinePresetOrder(preset);
+    return (
+      expected.length === effectiveStatuslineOrder(this.order).length &&
+      expected.every((id, index) => id === effectiveStatuslineOrder(this.order)[index])
+    );
+  }
+
+  private applyPreset(preset: StatuslinePresetId): void {
+    if (this.pinnedBy !== undefined || this.confirmingRestore) return;
+    this.order = [...statuslinePresetOrder(preset)];
+    this.selectedId = firstSegmentId(
+      statuslineRows(this.view, this.tabs.activeIndex, effectiveStatuslineOrder(this.order)),
+    );
+    this.scrollTop = 0;
   }
 
   private toggle(): void {
@@ -404,13 +417,15 @@ export class StatuslineOrderSubmenu extends Container {
     // a segment can move it into a different group (order view splits shown
     // from hidden), and re-anchoring by row index below keeps the viewport
     // where the user was looking instead of chasing the toggled id.
-    const anchor = this.rows().findIndex(
-      (row) => row.kind === "segment" && row.id === this.selectedId,
-    );
-    const next = toggleStatuslineSegment(this.effective(), this.selectedId);
+    const anchor = statuslineRows(
+      this.view,
+      this.tabs.activeIndex,
+      effectiveStatuslineOrder(this.order),
+    ).findIndex((row) => row.kind === "segment" && row.id === this.selectedId);
+    const next = toggleStatuslineSegment(effectiveStatuslineOrder(this.order), this.selectedId);
     // Hiding the last segment must leave the statusline empty. A bare [] reads
     // back as "use the built-in default", which would turn every segment on.
-    this.persist(next.length === 0 ? [STATUSLINE_ORDER_NONE] : next);
+    this.order = [...(next.length === 0 ? [STATUSLINE_ORDER_NONE] : next)];
     this.reanchorSelection(anchor);
   }
 
@@ -422,7 +437,11 @@ export class StatuslineOrderSubmenu extends Container {
    *  the anchor. */
   private reanchorSelection(anchor: number): void {
     if (anchor === -1) return;
-    const rows = this.rows();
+    const rows = statuslineRows(
+      this.view,
+      this.tabs.activeIndex,
+      effectiveStatuslineOrder(this.order),
+    );
     for (let index = anchor; index < rows.length; index += 1) {
       const row = rows[index];
       if (row?.kind === "segment") {
@@ -439,19 +458,20 @@ export class StatuslineOrderSubmenu extends Container {
     }
   }
 
-  /** Move the selection one slot in the persisted order. A hidden segment has
-   *  no slot, and an edge move is a no-op, so neither writes. */
+  /** Move the selection one slot in the pending order. A hidden segment has
+   *  no slot, and an edge move is a no-op. */
   private move(delta: -1 | 1): void {
     if (this.pinnedBy !== undefined || this.confirmingRestore) return;
-    const current = this.effective();
+    const current = effectiveStatuslineOrder(this.order);
     if (!current.includes(this.selectedId)) return;
     const next = moveStatuslineSegment(current, this.selectedId, delta);
     if (next.length === current.length && next.every((id, index) => id === current[index])) return;
-    // Category rows are a fixed grouping, so a reorder cannot show up in them:
-    // the swap would happen off-screen against another category's segment.
-    // Switch to the view whose rows are the order being changed, then move.
+    // A category is a good finder but a poor reorder surface: its rows are
+    // fixed by meaning, so a move otherwise changes only a number. Switch to
+    // the live order view as soon as the user reorders so the result is
+    // immediately visible and the selected segment remains in context.
     if (this.view === "category") this.setView("order");
-    this.persist(next);
+    this.order = [...next];
   }
 
   /** Arm the restore-defaults confirmation. A no-op order (already default)
@@ -461,15 +481,28 @@ export class StatuslineOrderSubmenu extends Container {
     this.confirmingRestore = true;
   }
 
-  /** The actual, unrecoverable write, reached only through the confirm step. */
+  /** Stage the built-in order after the explicit restore confirmation. */
   private commitClearOrder(): void {
     this.confirmingRestore = false;
     if (this.pinnedBy !== undefined || this.order.length === 0) return;
-    this.persist([]);
+    this.order = [];
   }
 
   private cancelClearOrder(): void {
     this.confirmingRestore = false;
+  }
+
+  private apply(): void {
+    if (this.confirmingRestore) return;
+    if (this.pinnedBy !== undefined) {
+      this.done(statuslineOrderSummary(this.savedOrder));
+      return;
+    }
+    if (!this.sameOrder(this.savedOrder, this.order)) {
+      this.setOrder([...this.order]);
+      this.savedOrder = [...this.order];
+    }
+    this.done(statuslineOrderSummary(this.savedOrder));
   }
 
   private toggleView(): void {
@@ -502,11 +535,21 @@ export class StatuslineOrderSubmenu extends Container {
     this.scrollTop = 0;
   }
 
-  private moveSelection(delta: -1 | 1): void {
-    const ids = this.rows().flatMap((row) => (row.kind === "segment" ? [row.id] : []));
+  private moveSelection(delta: -1 | 1, wrap = true): void {
+    const ids = statuslineRows(
+      this.view,
+      this.tabs.activeIndex,
+      effectiveStatuslineOrder(this.order),
+    ).flatMap((row) => (row.kind === "segment" ? [row.id] : []));
     if (ids.length === 0) return;
     const current = ids.indexOf(this.selectedId);
-    const next = (current === -1 ? 0 : current + delta + ids.length) % ids.length;
+    if (current === -1) {
+      this.selectedId = ids[0] ?? this.selectedId;
+      return;
+    }
+    const next = wrap
+      ? (current + delta + ids.length) % ids.length
+      : Math.max(0, Math.min(current + delta, ids.length - 1));
     this.selectedId = ids[next] ?? this.selectedId;
   }
 
@@ -523,27 +566,33 @@ export class StatuslineOrderSubmenu extends Container {
         // Mirrors escape: dismissing while a restore is armed cancels the
         // confirmation rather than closing the whole editor out from under it.
         if (this.confirmingRestore) this.cancelClearOrder();
-        else this.close();
+        else this.cancel();
         return;
       case "scroll":
-        this.moveSelection(intent.delta);
+        this.moveSelection(intent.delta, false);
         return;
     }
   }
 
   /** Keep the selected row inside the window, showing its heading when the row
    *  sits directly under one. */
-  private clampScroll(rows: readonly EditorRow[]): void {
+  private clampScroll(rows: readonly EditorRow[], maxVisible: number): void {
     const index = rows.findIndex((row) => row.kind === "segment" && row.id === this.selectedId);
     if (index === -1) return;
     const anchor = rows[index - 1]?.kind === "header" ? index - 1 : index;
     if (anchor < this.scrollTop) this.scrollTop = anchor;
-    if (index >= this.scrollTop + MAX_VISIBLE) this.scrollTop = index - MAX_VISIBLE + 1;
-    this.scrollTop = Math.max(0, Math.min(this.scrollTop, Math.max(0, rows.length - MAX_VISIBLE)));
+    if (index >= this.scrollTop + maxVisible) this.scrollTop = index - maxVisible + 1;
+    this.scrollTop = Math.max(0, Math.min(this.scrollTop, Math.max(0, rows.length - maxVisible)));
   }
 
-  /** Close and report the current order so the settings row refreshes. */
-  private close(): void {
-    this.done(statuslineOrderSummary(this.order));
+  private sameOrder(left: readonly string[], right: readonly string[]): boolean {
+    return left.length === right.length && left.every((id, index) => id === right[index]);
+  }
+
+  /** Discard the preview and report the saved order so the settings row stays stable. */
+  private cancel(): void {
+    this.confirmingRestore = false;
+    this.order = [...this.savedOrder];
+    this.done(statuslineOrderSummary(this.savedOrder));
   }
 }

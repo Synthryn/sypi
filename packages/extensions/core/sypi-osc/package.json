@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-osc",
-  "version": "0.4.0",
-  "description": "Optional terminal OSC links, marks, and progress for SyPi",
+  "version": "0.5.0",
+  "description": "Add terminal hyperlinks, shell marks, and taskbar progress when the terminal supports OSC. Use it when terminal navigation and long-running progress benefit from native escape-sequence affordances. Primary capability: automatic terminal OSC integration; unsupported terminals degrade without blocking the session.",
+  "keywords": [
+    "extension",
+    "osc",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -10,13 +19,17 @@
     "index.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "types": "./index.d.ts",
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0"
+    "@synthryn/sypi-coding-agent": "0.5.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

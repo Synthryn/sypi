@@ -10,11 +10,11 @@
  * during a test.
  */
 import chalk from "chalk";
-import { spawnSync } from "child_process";
-import { existsSync } from "fs";
-import { arch, platform } from "os";
-import { dirname, join } from "path";
-import { fileURLToPath } from "url";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { arch, platform } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { getBinDir } from "../config.ts";
 import { extractEmbeddedTool } from "./embedded-tools.ts";
 import { fallbackNotice } from "./fallback-notice.ts";
@@ -160,7 +160,7 @@ export async function ensureTool(
         if (!silent) {
           const cause = e instanceof Error ? e.message : String(e);
           process.stderr.write(
-            `${chalk.yellow(
+            `${chalk.bold(
               fallbackNotice(
                 `${config.label} binary`,
                 "searches use the slower built-in implementation",

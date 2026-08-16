@@ -1,5 +1,5 @@
 /**
- * model-data — reports the age of the committed provider model data, and
+ * model-data: reports the age of the committed provider model data, and
  * refreshes it on explicit request. The gate never runs this: refresh needs
  * live provider APIs, and reporting must not make a check depend on the clock.
  */

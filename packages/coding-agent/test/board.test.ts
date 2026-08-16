@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import type { Component, KeybindingsManager, OverlayHandle, TUI } from "@synthryn/sypi-tui";
 import type { ExtensionContext } from "../src/core/extensions/types.ts";
-import { mountBoard } from "../src/core/tui/selection.ts";
+import { mountBoard, permissionRequestBoard } from "../src/core/tui/selection.ts";
 import {
   openBoardCount,
   runBoard,
@@ -66,6 +66,27 @@ function boardCtx(drive: (component: Component) => void): Pick<ExtensionContext,
 }
 
 describe("core/tui board chrome", () => {
+  it("renders permission requests as a centered tool request board", async () => {
+    let rendered: string[] = [];
+    const ctx = boardCtx((component) => {
+      rendered = component.render(60);
+      component.handleInput?.("\x1b");
+    });
+
+    await expect(
+      permissionRequestBoard(ctx, "Allow the `bash` tool call?", [
+        "allow once",
+        "deny once",
+        "always allow",
+        "always deny",
+      ]),
+    ).resolves.toBeUndefined();
+    expect(rendered.join("\n")).toContain("tool request");
+    expect(rendered.join("\n")).toContain("Allow the `bash` tool call?");
+    expect(rendered.join("\n")).toContain("allow once");
+    expect(rendered.join("\n")).toContain("enter/click select");
+  });
+
   it("appends one trailing blank row after the legend and forwards render width", async () => {
     const ctx = boardCtx((component) => {
       expect(component.render(42)).toEqual(["row 42", "↑↓ move", ""]);

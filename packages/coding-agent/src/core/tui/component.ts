@@ -16,8 +16,12 @@ export type ManagedComponent = Component & { dispose?: () => void };
 export function tuiComponent(options: TuiComponentOptions): ManagedComponent {
   let cached: { width: number; stateKey: string; lines: string[] } | undefined;
   const component: ManagedComponent = {
-    render(width: number): string[] {
+    render(width: number, context?: RenderContext): string[] {
       const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
+      // Render contexts are frame-owned: pointer regions must be republished
+      // into the current collector on every contextual render, even when the
+      // visible lines and state key are unchanged.
+      if (context !== undefined) return clampLines(options.render(columns, context), columns);
       const stateKey = options.stateKey?.() ?? "";
       if (cached === undefined || cached.width !== columns || cached.stateKey !== stateKey) {
         cached = {

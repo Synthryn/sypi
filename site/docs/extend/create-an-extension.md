@@ -25,7 +25,7 @@ ext: next steps
   publish guide: https://synthryn.com/sypi/reference/authoring-extensions/
 ```
 
-The template lives at `packages/coding-agent/examples/extensions/ext-template`. The scaffold copies it and replaces the `{{name}}` and `{{command}}` placeholders.
+The template lives at `site/docs/extend/extension-examples/ext-template`. The scaffold copies it and replaces the `{{name}}` and `{{command}}` placeholders.
 
 The first argument is the package name. It must be lowercase and unscoped: letters, digits, hyphens, dots, and underscores, starting with a letter or a digit. The second argument is the target directory. Pass one, so the package does not land inside the checkout.
 
@@ -79,13 +79,9 @@ The `--extension` flag (short `-e`) takes a path and can repeat. The extension s
 
 ## Install it locally
 
-Install the working package from inside a session:
-
-```
-/extensions install ./sypi-tally
-```
-
-The installer records the source, enables the name in the active profile, and reloads for you. The full install surface is in [Install an extension](install-an-extension.md).
+Open Settings > Extensions and select the working `./sypi-tally` package. The
+installer records the source, enables the name in the active profile, and
+reloads for you. The full install surface is in [Install an extension](install-an-extension.md).
 
 ### Install without npm
 
@@ -97,9 +93,8 @@ You do not need npm or a registry to install the package. The scaffold ships `in
 
 It needs the `sypi` command on PATH; set `SYPI` to a different command name if yours differs. A source argument overrides the directory: `./install.sh <source>`. The git source form works directly too, and takes an optional ref after `@`:
 
-```
-/extensions install git:github.com/you/sypi-tally@v1
-```
+Select the matching Git source in Settings > Extensions, such as
+`git:github.com/you/sypi-tally@v1`.
 
 Host the package directory in any git repository and a user installs it that way; see [Publish an extension](publish-an-extension.md) for self-hosting.
 

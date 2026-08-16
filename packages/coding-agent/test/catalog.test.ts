@@ -63,6 +63,7 @@ describe("provider discovery", () => {
       apiKey: "secret",
       fetch: async (input, init) => {
         calls.push({
+          // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
           url: String(input),
           authorization: new Headers(init?.headers).get("authorization"),
         });

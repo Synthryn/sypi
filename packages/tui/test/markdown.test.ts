@@ -719,8 +719,44 @@ void describe("Markdown component", () => {
 
       assert.ok(lines.includes("[mermaid diagram]"));
       assert.ok(lines.includes("  Start -> Ready?"));
-      assert.ok(lines.includes("  check -> Done"));
+      assert.ok(lines.includes("  Ready? -> Done"));
       assert.ok(lines.every((line) => !line.includes("graph TD")));
+    });
+
+    void it("renders labeled and chained Mermaid connections", () => {
+      const markdown = new Markdown(
+        "```Mermaid title=checkout\nflowchart LR\nrequest[Request] -->|valid| route{Route} --> cache[Cache]\nroute -- retry --> request\n```",
+        0,
+        0,
+        defaultMarkdownTheme,
+      );
+      const lines = markdown.render(80).map((line) => stripAnsi(line).trimEnd());
+
+      assert.deepStrictEqual(lines, [
+        "[mermaid diagram]",
+        "  Request -- valid -> Route",
+        "  Route -> Cache",
+        "  Route -- retry -> Request",
+      ]);
+    });
+
+    void it("renders Mermaid sequence messages without exposing control characters", () => {
+      const markdown = new Markdown(
+        "```mermaid\nsequenceDiagram\nAlice->>Bob: hello\\u001b[31m\nBob-->>Alice: ready\n```".replace(
+          "\\u001b",
+          "\u001b",
+        ),
+        0,
+        0,
+        defaultMarkdownTheme,
+      );
+      const lines = markdown.render(80).map((line) => stripAnsi(line).trimEnd());
+
+      assert.deepStrictEqual(lines, [
+        "[mermaid diagram]",
+        "  Alice -> Bob: hello",
+        "  Bob -> Alice: ready",
+      ]);
     });
 
     void it("keeps completed diagram connections stable while streaming", () => {

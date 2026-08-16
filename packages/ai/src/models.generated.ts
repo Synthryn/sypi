@@ -18,6 +18,8 @@ import { HUGGINGFACE_MODELS } from "./providers/huggingface.models.ts";
 import { KIMI_CODING_MODELS } from "./providers/kimi-coding.models.ts";
 import { MINIMAX_MODELS } from "./providers/minimax.models.ts";
 import { MINIMAX_CN_MODELS } from "./providers/minimax-cn.models.ts";
+import { MINIMAX_CODE_MODELS } from "./providers/minimax-code.models.ts";
+import { MINIMAX_CODE_CN_MODELS } from "./providers/minimax-code-cn.models.ts";
 import { MISTRAL_MODELS } from "./providers/mistral.models.ts";
 import { MOONSHOTAI_MODELS } from "./providers/moonshotai.models.ts";
 import { MOONSHOTAI_CN_MODELS } from "./providers/moonshotai-cn.models.ts";
@@ -57,6 +59,8 @@ export const MODELS: {
   readonly "kimi-coding": typeof KIMI_CODING_MODELS;
   readonly minimax: typeof MINIMAX_MODELS;
   readonly "minimax-cn": typeof MINIMAX_CN_MODELS;
+  readonly "minimax-code": typeof MINIMAX_CODE_MODELS;
+  readonly "minimax-code-cn": typeof MINIMAX_CODE_CN_MODELS;
   readonly mistral: typeof MISTRAL_MODELS;
   readonly moonshotai: typeof MOONSHOTAI_MODELS;
   readonly "moonshotai-cn": typeof MOONSHOTAI_CN_MODELS;
@@ -95,6 +99,8 @@ export const MODELS: {
   "kimi-coding": KIMI_CODING_MODELS,
   minimax: MINIMAX_MODELS,
   "minimax-cn": MINIMAX_CN_MODELS,
+  "minimax-code": MINIMAX_CODE_MODELS,
+  "minimax-code-cn": MINIMAX_CODE_CN_MODELS,
   mistral: MISTRAL_MODELS,
   moonshotai: MOONSHOTAI_MODELS,
   "moonshotai-cn": MOONSHOTAI_CN_MODELS,

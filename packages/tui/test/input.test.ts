@@ -34,6 +34,22 @@ void describe("Input component", () => {
     assert.strictEqual(input.getValue(), "\\x");
   });
 
+  void it("moves across and deletes one extended grapheme at a time", () => {
+    const input = new Input();
+    const family = "👨‍👩‍👧‍👦";
+    input.setValue(`a${family}b`);
+
+    input.handleInput("\x05");
+    input.handleInput("\x1b[D");
+    input.handleInput("\x1b[D");
+    input.handleInput("X");
+    assert.strictEqual(input.getValue(), `aX${family}b`);
+
+    input.handleInput("\x7f");
+    input.handleInput("\x1b[3~");
+    assert.strictEqual(input.getValue(), "ab");
+  });
+
   void describe("render", () => {
     void it("does not overflow with wide CJK and fullwidth text", () => {
       const width = 93;
@@ -428,6 +444,30 @@ void describe("Input component", () => {
 
       input.handleInput("\x1b[45;5u"); // Ctrl+- (undo)
       assert.strictEqual(input.getValue(), "");
+    });
+
+    void it("redoes an undone edit", () => {
+      const input = new Input();
+
+      input.handleInput("h");
+      input.handleInput("i");
+      input.handleInput("\x1b[45;5u"); // Ctrl+- (undo)
+      assert.strictEqual(input.getValue(), "");
+
+      input.handleInput("\x1b[122;6u"); // Ctrl+Shift+Z (redo)
+      assert.strictEqual(input.getValue(), "hi");
+    });
+
+    void it("clears redo history after a new edit", () => {
+      const input = new Input();
+
+      input.handleInput("a");
+      input.handleInput("b");
+      input.handleInput("\x1b[45;5u"); // Ctrl+- (undo)
+      input.handleInput("c");
+
+      input.handleInput("\x1b[122;6u"); // Ctrl+Shift+Z (redo)
+      assert.strictEqual(input.getValue(), "c");
     });
 
     void it("coalesces consecutive word characters into one undo unit", () => {

@@ -1,15 +1,17 @@
-import type {
-  CancelClaim,
-  KeybindingsManager,
-  OverlayHandle,
-  PointerIntent,
-  RenderedRegion,
-  RenderContext,
-  TuiInputLayer,
-  TUI,
+import {
+  type CancelClaim,
+  type KeybindingsManager,
+  type OverlayHandle,
+  type PointerIntent,
+  type RenderedRegion,
+  type RenderContext,
+  type TuiInputLayer,
+  type TUI,
+  visibleWidth,
 } from "@synthryn/sypi-tui";
-import { visibleWidth } from "@synthryn/sypi-tui";
+
 import { describe, expect, it, vi } from "vitest";
+import { isManagedCommandOutputCaptured } from "../src/core/output-guard.ts";
 import {
   activityMessage,
   ActivityService,
@@ -47,12 +49,24 @@ import type {
 import type { BoundTheme } from "../src/core/tui/span.ts";
 import type { Theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
+import { TUI as RuntimeTUI } from "../../tui/src/tui.ts";
+import { RecordingTerminal } from "../../tui/test/recording-terminal.ts";
 
 const theme: BoundTheme = {
   fg: (color, text) => `<${color}>${text}</${color}>`,
   bg: (color, text) => `[${color}]${text}[/${color}]`,
   bold: (text) => `*${text}*`,
 };
+
+function contextForRegions(regions: RenderedRegion[], row = 0, column = 0): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push({ ...region, row: row + region.row, column: column + region.column });
+    },
+    offset: (rows, columns = 0): RenderContext =>
+      contextForRegions(regions, row + rows, column + columns),
+  };
+}
 
 const identityTheme: BoundTheme = {
   fg: (_color, text) => text,
@@ -138,7 +152,7 @@ describe("tool card", () => {
     };
     const collapsed = renderToolCard("inspect", spec, input, 60, identityTheme);
     expect(collapsed[0]).toContain("2 lines · 0.3s");
-    expect(collapsed.at(-1)).toContain("ctrl+o expand");
+    expect(collapsed.at(-1)).toContain("click to expand");
     const expanded = renderToolCard(
       "inspect",
       spec,
@@ -151,6 +165,35 @@ describe("tool card", () => {
     for (const line of [...collapsed, ...expanded]) {
       expect(visibleWidth(line)).toBeLessThanOrEqual(60);
     }
+  });
+
+  it("does not expand a collapsed card just to measure its hint", () => {
+    let expanded = false;
+    const spec = genericToolCard({
+      collapse: () => ["preview"],
+      expand: () => {
+        expanded = true;
+        return ["full output"];
+      },
+    });
+
+    const lines = renderToolCard(
+      "inspect",
+      spec,
+      {
+        text: "large output",
+        diff: undefined,
+        target: "",
+        isError: false,
+        expanded: false,
+        durationMs: undefined,
+      },
+      40,
+      identityTheme,
+    );
+
+    expect(expanded).toBe(false);
+    expect(lines.some((line) => line.includes("preview"))).toBe(true);
   });
 
   it("keeps error detail visible while collapsed", () => {
@@ -169,7 +212,7 @@ describe("tool card", () => {
       identityTheme,
     );
     expect(lines.some((line) => line.includes("failed safely"))).toBe(true);
-    expect(lines.at(-1)).toContain("ctrl+o expand");
+    expect(lines.at(-1)).toContain("click to expand");
   });
 });
 
@@ -188,6 +231,9 @@ describe("Tabs", () => {
     expect(tabs.handleInput("\u001b[C")).toBe("moved");
     expect(tabs.onReview).toBe(true);
     expect(tabs.render(40)).toContain("summary");
+    const regions: RenderedRegion[] = [];
+    tabs.render(40, contextForRegions(regions));
+    expect(regions.every((region) => region.activateOnRelease)).toBe(true);
     expect(tabs.handleInput("\u001b[D")).toBe("moved");
     expect(tabs.activeIndex).toBe(1);
     expect(tabs.handleInput("\u001b")).toBe("cancel");
@@ -237,6 +283,32 @@ describe("tuiComponent", () => {
     component.dispose?.();
     expect(input).toHaveBeenCalledWith("x");
     expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it("republishes pointer regions into each contextual frame", () => {
+    const render = vi.fn<(width: number, context?: RenderContext) => string[]>(
+      (_width, context): string[] => {
+        context?.publish({
+          id: "cached-action",
+          column: 0,
+          row: 0,
+          width: 4,
+          height: 1,
+          handlePointer: (): void => {},
+        });
+        return ["okay"];
+      },
+    );
+    const component = tuiComponent({ render });
+    const first: RenderedRegion[] = [];
+    const second: RenderedRegion[] = [];
+
+    component.render(8, contextForRegions(first));
+    component.render(8, contextForRegions(second));
+
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(first).toEqual([expect.objectContaining({ id: "cached-action" })]);
+    expect(second).toEqual([expect.objectContaining({ id: "cached-action" })]);
   });
 });
 
@@ -344,6 +416,7 @@ describe("mountFramedOverlay", () => {
     });
 
     expect(openSettingsWorkspaceCount()).toBe(1);
+    expect(isManagedCommandOutputCaptured()).toBe(true);
     expect(workspace.phase()).toBe("open");
     expect(hostOptions?.overlay).toBe(true);
     const overlayOptions = hostOptions?.overlayOptions;
@@ -360,6 +433,7 @@ describe("mountFramedOverlay", () => {
     expect(await workspace.result).toBeUndefined();
     expect(workspace.phase()).toBe("closed");
     expect(openSettingsWorkspaceCount()).toBe(0);
+    expect(isManagedCommandOutputCaptured()).toBe(false);
     expect(closed).toBe(1);
   });
 
@@ -381,35 +455,46 @@ describe("mountFramedOverlay", () => {
 
   it("maps semantic modal sizes to responsive centered geometry", () => {
     const expectedWidths = {
-      normal: [20, 56, 90],
+      small: [20, 36, 60],
+      medium: [20, 56, 90],
       large: [20, 72, 120],
-      fullscreen: [20, 80, 160],
+      full: [20, 80, 160],
     } as const;
     const columns = [20, 80, 160] as const;
-    for (const size of ["normal", "large", "fullscreen"] as const) {
+    for (const size of ["small", "medium", "large", "full"] as const) {
       for (const [index, width] of columns.entries()) {
         expect(modalOverlayWidth(size, width)).toBe(expectedWidths[size][index]);
         expect(modalOverlayOptions(size, { columns: width, rows: 24 })).toEqual({
           anchor: "center",
           width: expectedWidths[size][index],
-          maxHeight: size === "normal" ? "80%" : size === "large" ? "90%" : "100%",
-          ...(size === "fullscreen" ? { fullscreen: true, pointerPolicy: "full" } : {}),
+          maxHeight:
+            size === "small"
+              ? "60%"
+              : size === "medium"
+                ? "80%"
+                : size === "large"
+                  ? "90%"
+                  : "100%",
+          dimBackground: true,
+          ...(size === "full" ? { fullscreen: true } : {}),
         });
       }
     }
-    expect(modalOverlayMaxHeight("normal", 24)).toBe("80%");
+    expect(modalOverlayMaxHeight("medium", 24)).toBe("80%");
     expect(modalOverlayOptions("large", { columns: 20, rows: 10 })).toEqual({
       anchor: "center",
       width: 20,
       maxHeight: "100%",
+      dimBackground: true,
     });
   });
 
   it("keeps keyboard and pointer focus through every modal footprint", async () => {
     for (const [size, columns] of [
-      ["normal", 20],
+      ["small", 20],
+      ["medium", 80],
       ["large", 80],
-      ["fullscreen", 160],
+      ["full", 160],
     ] as const) {
       let mounted: OverlayComponent | undefined;
       let options: (OverlayHostOptions & { overlay?: boolean }) | undefined;
@@ -485,16 +570,24 @@ describe("mountFramedOverlay", () => {
   });
 
   it("derives responsive centered dimensions", () => {
-    expect(modalOverlayWidth("normal", undefined)).toBe("70%");
-    expect(modalOverlayWidth("normal", 20)).toBe(20);
-    expect(modalOverlayWidth("normal", 80)).toBe(56);
-    expect(modalOverlayWidth("normal", 200)).toBe(90);
-    expect(modalOverlayMaxHeight("normal", 19)).toBe("100%");
-    expect(modalOverlayMaxHeight("normal", 20)).toBe("80%");
-    expect(modalOverlayOptions("normal", { columns: 80, rows: 24 })).toEqual({
+    expect(modalOverlayWidth("small", undefined)).toBe("45%");
+    expect(modalOverlayWidth("small", 20)).toBe(20);
+    expect(modalOverlayWidth("small", 80)).toBe(36);
+    expect(modalOverlayWidth("small", 200)).toBe(60);
+    expect(modalOverlayMaxHeight("small", 19)).toBe("100%");
+    expect(modalOverlayMaxHeight("small", 20)).toBe("60%");
+    expect(modalOverlayOptions("medium", { columns: 80, rows: 24 })).toEqual({
       anchor: "center",
       width: 56,
       maxHeight: "80%",
+      dimBackground: true,
+    });
+    expect(modalOverlayOptions("large")).toEqual({
+      anchor: "center",
+      width: "90%",
+      maxHeight: "90%",
+      dimBackground: true,
+      minWidth: 60,
     });
   });
 
@@ -509,12 +602,16 @@ describe("mountFramedOverlay", () => {
     const invalidate = vi.fn<() => void>();
     const dispose = vi.fn<() => void>();
     const activate = vi.fn<(intent: PointerIntent) => void>();
-    const inputLayer: TuiInputLayer = { pointerPolicy: "full", handleInput: typedInput };
-    const cancelClaim: CancelClaim = {
+    let pointerPolicy: "click-only" | "full" | undefined;
+    const activeInputLayer: TuiInputLayer = { pointerPolicy: "full", handleInput: typedInput };
+    const activeCancelClaim: CancelClaim = {
       rung: "focused-layer",
       isActive: () => true,
       settle: () => {},
     };
+    let inputLayer: TuiInputLayer | undefined;
+    let cancelClaim: CancelClaim | undefined;
+    let wantsKeyRelease: boolean | undefined;
     const controller = mountFramedOverlay(
       {
         custom: async <T>(
@@ -554,12 +651,20 @@ describe("mountFramedOverlay", () => {
             return render(width);
           },
           handleInput: input,
-          inputLayer,
-          cancelClaim,
-          pointerPolicy: "click-only",
+          get inputLayer(): TuiInputLayer | undefined {
+            return inputLayer;
+          },
+          get cancelClaim(): CancelClaim | undefined {
+            return cancelClaim;
+          },
+          get pointerPolicy(): "click-only" | "full" | undefined {
+            return pointerPolicy;
+          },
           invalidate,
           dispose,
-          wantsKeyRelease: true,
+          get wantsKeyRelease(): boolean | undefined {
+            return wantsKeyRelease;
+          },
         };
       },
       {
@@ -576,7 +681,7 @@ describe("mountFramedOverlay", () => {
       typeof hostOptions?.overlayOptions === "function"
         ? hostOptions.overlayOptions()
         : hostOptions?.overlayOptions,
-    ).toEqual({ anchor: "center", width: 56, maxHeight: "80%" });
+    ).toEqual({ anchor: "center", width: 56, maxHeight: "80%", dimBackground: true });
     const regions: Array<RenderedRegion & { readonly column: number; readonly row: number }> = [];
     const renderContext = (rowOffset = 0, columnOffset = 0): RenderContext => ({
       publish: (region) => {
@@ -596,13 +701,21 @@ describe("mountFramedOverlay", () => {
     expect(regions).toEqual([
       expect.objectContaining({ id: "choice", column: 5, row: 3, width: 8, height: 1 }),
     ]);
-    expect(mounted?.inputLayer).toBe(inputLayer);
-    mounted?.inputLayer?.handleInput({ type: "key", data: "x" });
     regions.at(0)?.handlePointer({ kind: "activate", column: 5, row: 3 });
-    expect(typedInput).toHaveBeenCalledWith({ type: "key", data: "x" });
     expect(activate).toHaveBeenCalledWith({ kind: "activate", column: 5, row: 3 });
-    expect(mounted?.cancelClaim).toBe(cancelClaim);
-    expect(mounted?.pointerPolicy).toBe("click-only");
+    expect(mounted?.inputLayer).toBeUndefined();
+    expect(mounted?.cancelClaim).toBeDefined();
+    expect(mounted?.pointerPolicy).toBeUndefined();
+    expect(mounted?.wantsKeyRelease).toBeUndefined();
+    inputLayer = activeInputLayer;
+    cancelClaim = activeCancelClaim;
+    pointerPolicy = "full";
+    wantsKeyRelease = true;
+    expect(mounted?.inputLayer).toBe(activeInputLayer);
+    mounted?.inputLayer?.handleInput({ type: "key", data: "x" });
+    expect(typedInput).toHaveBeenCalledWith({ type: "key", data: "x" });
+    expect(mounted?.cancelClaim).toBe(activeCancelClaim);
+    expect(mounted?.pointerPolicy).toBe("full");
     expect(mounted?.wantsKeyRelease).toBe(true);
     mounted?.handleInput?.("x");
     mounted?.invalidate();
@@ -613,6 +726,112 @@ describe("mountFramedOverlay", () => {
     expect(dispose).toHaveBeenCalledOnce();
     submit?.();
     expect(await controller.result).toBe("submitted");
+  });
+
+  it("gives framed content without a cancel contract a backdrop cancel claim", async () => {
+    let mounted: OverlayComponent | undefined;
+    const keyboard = vi.fn<(data: string) => void>();
+    const controller = mountFramedOverlay(
+      {
+        custom: async <T>(factory: OverlayFactory<T>): Promise<T> =>
+          new Promise<T>((resolve) => {
+            void Promise.resolve(
+              factory({} as TUI, {} as Theme, {} as KeybindingsManager, resolve),
+            ).then((component) => {
+              mounted = component;
+              return undefined;
+            });
+          }),
+      },
+      () => ({ render: () => ["body"], handleInput: keyboard, invalidate: () => {} }),
+      { title: "questions", cancelValue: () => "cancelled" },
+    );
+
+    await vi.waitFor(() => expect(mounted).toBeDefined());
+    const claim = mounted?.cancelClaim;
+    expect(claim?.isActive()).toBe(true);
+    claim?.settle({ kind: "keyboard", data: "\x1b" });
+    expect(keyboard).toHaveBeenCalledWith("\x1b");
+    expect(claim?.isActive()).toBe(true);
+    claim?.settle({ kind: "pointer", data: "", column: 0, row: 0 });
+    expect(await controller.result).toBe("cancelled");
+  });
+
+  it("restores pointer dismissal when a framed modal becomes interactive", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const runtime = new RuntimeTUI(terminal);
+    runtime.start();
+    let mounted: OverlayComponent | undefined;
+    let active = false;
+    try {
+      const controller = mountFramedOverlay(
+        {
+          custom: async <T>(
+            factory: OverlayFactory<T>,
+            options?: OverlayHostOptions & { overlay?: boolean },
+          ): Promise<T> =>
+            new Promise<T>((resolve) => {
+              let handle: OverlayHandle | undefined;
+              void Promise.resolve(
+                factory(
+                  runtime,
+                  {
+                    fg: (_color: string, text: string): string => text,
+                    bg: (_color: string, text: string): string => text,
+                    bold: (text: string): string => text,
+                  } as Theme,
+                  {} as KeybindingsManager,
+                  (value): void => {
+                    handle?.hide();
+                    resolve(value);
+                  },
+                ),
+              ).then((component) => {
+                mounted = component;
+                const overlayOptions =
+                  typeof options?.overlayOptions === "function"
+                    ? options.overlayOptions()
+                    : options?.overlayOptions;
+                handle = runtime.showOverlay(component, overlayOptions);
+                return component;
+              });
+            }),
+        },
+        (_tui, _theme, _keybindings, done) => {
+          const pointer = vi.fn<TuiInputLayer["handleInput"]>();
+          const cancelClaim: CancelClaim = {
+            rung: "focused-layer",
+            isActive: () => active,
+            settle: () => done("dismissed"),
+          };
+          return {
+            render: () => ["loading"],
+            invalidate: () => {},
+            get cancelClaim(): CancelClaim | undefined {
+              return active ? cancelClaim : undefined;
+            },
+            get inputLayer(): TuiInputLayer | undefined {
+              return active ? { pointerPolicy: "full", handleInput: pointer } : undefined;
+            },
+            get pointerPolicy(): "full" | undefined {
+              return active ? "full" : undefined;
+            },
+          };
+        },
+        { title: "loading", cancelValue: () => "cancelled" },
+      );
+
+      await vi.waitFor(() => expect(mounted).toBeDefined());
+      active = true;
+      runtime.requestRender();
+      await runtime.waitForRenderForTest();
+      expect(mounted?.pointerPolicy).toBe("full");
+
+      terminal.sendInput("\x1b[<0;1;1M");
+      await expect(controller.result).resolves.toBe("dismissed");
+    } finally {
+      runtime.stop();
+    }
   });
 
   it("retries once as anchored after centered rejection", async () => {

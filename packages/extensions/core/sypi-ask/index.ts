@@ -23,7 +23,14 @@ import {
   type ExtensionContext,
   type Theme,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { sliceByColumn, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import {
+  type PointerIntent,
+  type RenderContext,
+  sliceByColumn,
+  truncateToWidth,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
+import { answersFrom, createState, handleKey, keyOf, type AskState } from "./ask-state.ts";
 
 const SQ = FRAME_GLYPHS.square;
 
@@ -32,317 +39,8 @@ export type AskQuestion = CoreAskQuestion;
 export type AskOutcome = CoreAskOutcome;
 export const validateAsk = validateCoreAsk;
 
-// ── key parsing (legacy escape codes + Kitty CSI-u, no pi-tui runtime dep) ──
-
-export type AskKey =
-  | {
-      kind:
-        | "up"
-        | "down"
-        | "left"
-        | "right"
-        | "tab"
-        | "shiftTab"
-        | "enter"
-        | "space"
-        | "escape"
-        | "backspace";
-    }
-  | { kind: "text"; text: string };
-
-const ESC = "\u001b";
-const DEL = "\u007f";
-
-const LEGACY_KEYS = new Map<string, AskKey>([
-  ["\r", { kind: "enter" }],
-  ["\n", { kind: "enter" }],
-  ["\t", { kind: "tab" }],
-  [`${ESC}[Z`, { kind: "shiftTab" }],
-  [DEL, { kind: "backspace" }],
-  ["\b", { kind: "backspace" }],
-  [ESC, { kind: "escape" }],
-  [`${ESC}[A`, { kind: "up" }],
-  [`${ESC}[B`, { kind: "down" }],
-  // SS3 / application-cursor-key form (DECCKM): some terminals send arrows this way.
-  [`${ESC}OA`, { kind: "up" }],
-  [`${ESC}OB`, { kind: "down" }],
-  [`${ESC}OC`, { kind: "right" }],
-  [`${ESC}OD`, { kind: "left" }],
-  [" ", { kind: "space" }],
-]);
-
-export function keyOf(data: string): AskKey | undefined {
-  const legacy = LEGACY_KEYS.get(data);
-  if (legacy !== undefined) return legacy;
-
-  if (data.startsWith(`${ESC}[`)) {
-    const body = data.slice(2);
-    // Kitty CSI-u: <code>[:alternates][;<mods>[:event]]u
-    if (body.endsWith("u")) {
-      const match = /^(\d+)(?::[\d:]*)?(?:;(\d+)(?::[\d:]*)?)?$/.exec(body.slice(0, -1));
-      if (match?.[1] === undefined) return undefined;
-      const code = Number(match[1]);
-      const mods = match[2] === undefined ? 0 : Number(match[2]) - 1;
-      const shift = (mods & 1) !== 0;
-      const ctrlOrAlt = (mods & 6) !== 0;
-      if (code === 13) return { kind: "enter" };
-      if (code === 9) return { kind: shift ? "shiftTab" : "tab" };
-      if (code === 27) return { kind: "escape" };
-      if (code === 127) return { kind: "backspace" };
-      if (code === 32) return { kind: "space" };
-      if (!ctrlOrAlt && code > 32) return { kind: "text", text: String.fromCodePoint(code) };
-      return undefined;
-    }
-    // Arrows: CSI A..D, or CSI 1;<mods>[:<event>] A..D. SyPi runs the Kitty
-    // keyboard protocol with "report event types" on, so an unmodified press
-    // arrives as `1;1A` or `1;1:1A`; the `:<event>` field the plain form omits.
-    // Modifiers/events are ignored here (release events are filtered upstream);
-    // only the direction letter matters.
-    const arrow = /^(?:1;\d+(?::\d+)?)?([ABCD])$/.exec(body);
-    if (arrow?.[1] !== undefined) {
-      switch (arrow[1]) {
-        case "A":
-          return { kind: "up" };
-        case "B":
-          return { kind: "down" };
-        case "C":
-          return { kind: "right" };
-        case "D":
-          return { kind: "left" };
-      }
-    }
-    return undefined;
-  }
-
-  if (data.includes(ESC)) return undefined;
-  // Printable text: a single keypress or a paste (feeds the "Other" editor).
-  if (data.length > 0 && ![...data].some((ch) => ch < " " || ch === DEL)) {
-    return { kind: "text", text: data };
-  }
-  return undefined;
-}
-
-// ── prompt state machine (pure, exported for tests) ─────────────────────────
-
-export interface QuestionState {
-  /** 0..options.length (options.length is the synthetic "Other" row). */
-  cursor: number;
-  selected: Set<number>;
-  otherText?: string;
-  answered: boolean;
-}
-
-export interface AskState {
-  active: number;
-  editing: boolean;
-  buffer: string;
-  qs: QuestionState[];
-}
-
-export type AskEffect = "submit" | "cancel" | undefined;
-
-export function createState(questions: readonly AskQuestion[]): AskState {
-  return {
-    active: 0,
-    editing: false,
-    buffer: "",
-    qs: questions.map(() => ({ cursor: 0, selected: new Set<number>(), answered: false })),
-  };
-}
-
-function refreshAnswered(qs: QuestionState): void {
-  qs.answered = qs.selected.size > 0;
-}
-
-function toggleIndex(qs: QuestionState, index: number): void {
-  if (qs.selected.has(index)) qs.selected.delete(index);
-  else qs.selected.add(index);
-}
-
-function openEditor(state: AskState, qs: QuestionState): void {
-  state.editing = true;
-  state.buffer = qs.otherText ?? "";
-}
-
-/**
- * Move to the next unanswered question; once all are answered land on the
- * review tab (multi-question) or submit outright (a lone question has no tab).
- */
-function advanceOrSubmit(state: AskState, questionCount: number): AskEffect {
-  const next = state.qs.findIndex((qs) => !qs.answered);
-  if (next !== -1) {
-    state.active = next;
-    return undefined;
-  }
-  if (questionCount > 1) {
-    state.active = questionCount; // the review/submit tab
-    return undefined;
-  }
-  return "submit";
-}
-
-function commitOther(
-  state: AskState,
-  q: AskQuestion,
-  qs: QuestionState,
-  otherIndex: number,
-  questionCount: number,
-): AskEffect {
-  state.editing = false;
-  const text = state.buffer.trim();
-  state.buffer = "";
-  if (text === "") {
-    qs.selected.delete(otherIndex);
-    delete qs.otherText;
-    refreshAnswered(qs);
-    return undefined;
-  }
-  qs.otherText = text;
-  if (q.multiSelect) {
-    qs.selected.add(otherIndex);
-    refreshAnswered(qs);
-    return undefined;
-  }
-  qs.selected = new Set([otherIndex]);
-  refreshAnswered(qs);
-  return advanceOrSubmit(state, questionCount);
-}
-
-export function handleKey(
-  questions: readonly AskQuestion[],
-  state: AskState,
-  input: AskKey,
-): AskEffect {
-  // Browsing discards printable text, so `q` — which every legend advertises as
-  // cancel — is free there. Inside the "Other" editor it stays a literal.
-  const key: AskKey =
-    !state.editing && input.kind === "text" && input.text === "q" ? { kind: "escape" } : input;
-  // A review/submit tab trails the questions only when there is more than one.
-  const reviewIndex = questions.length;
-  const tabCount = questions.length > 1 ? questions.length + 1 : questions.length;
-
-  if (questions.length > 1 && state.active === reviewIndex) {
-    switch (key.kind) {
-      case "tab":
-      case "right":
-        state.active = (state.active + 1) % tabCount;
-        return undefined;
-      case "shiftTab":
-      case "left":
-        state.active = (state.active + tabCount - 1) % tabCount;
-        return undefined;
-      case "escape":
-        return "cancel";
-      case "enter":
-        return state.qs.every((qs) => qs.answered) ? "submit" : undefined;
-      default:
-        return undefined;
-    }
-  }
-
-  const q = questions[state.active];
-  const qs = state.qs[state.active];
-  if (q === undefined || qs === undefined) return undefined;
-  const otherIndex = q.options.length;
-
-  if (state.editing) {
-    if (key.kind === "text") {
-      state.buffer += key.text;
-      return undefined;
-    }
-    if (key.kind === "space") {
-      state.buffer += " ";
-      return undefined;
-    }
-    if (key.kind === "backspace") {
-      state.buffer = state.buffer.slice(0, -1);
-      return undefined;
-    }
-    if (key.kind === "escape") {
-      state.editing = false;
-      state.buffer = "";
-      return undefined;
-    }
-    if (key.kind === "enter") return commitOther(state, q, qs, otherIndex, questions.length);
-    return undefined;
-  }
-
-  switch (key.kind) {
-    case "up":
-      qs.cursor = Math.max(0, qs.cursor - 1);
-      return undefined;
-    case "down":
-      qs.cursor = Math.min(otherIndex, qs.cursor + 1);
-      return undefined;
-    case "tab":
-    case "right":
-      state.active = (state.active + 1) % tabCount;
-      return undefined;
-    case "shiftTab":
-    case "left":
-      state.active = (state.active + tabCount - 1) % tabCount;
-      return undefined;
-    case "escape":
-      return "cancel";
-    case "space": {
-      if (qs.cursor === otherIndex) {
-        openEditor(state, qs);
-        return undefined;
-      }
-      if (q.multiSelect) toggleIndex(qs, qs.cursor);
-      else qs.selected = new Set([qs.cursor]);
-      refreshAnswered(qs);
-      return undefined;
-    }
-    case "enter": {
-      if (qs.cursor === otherIndex) {
-        openEditor(state, qs);
-        return undefined;
-      }
-      if (q.multiSelect) {
-        if (qs.selected.size === 0) toggleIndex(qs, qs.cursor);
-      } else {
-        qs.selected = new Set([qs.cursor]);
-      }
-      refreshAnswered(qs);
-      return qs.answered ? advanceOrSubmit(state, questions.length) : undefined;
-    }
-    case "backspace":
-      return undefined;
-    case "text":
-      return undefined;
-  }
-}
-
-export interface AskAnswers {
-  answers: Record<string, string>;
-  notes: Record<string, string>;
-}
-
-/** Collect the answers map (multi-select comma-joined) and the user's Other notes. */
-export function answersFrom(questions: readonly AskQuestion[], state: AskState): AskAnswers {
-  const answers: Record<string, string> = {};
-  const notes: Record<string, string> = {};
-  questions.forEach((q, i) => {
-    const qs = state.qs[i];
-    if (qs === undefined) return;
-    const otherIndex = q.options.length;
-    const parts: string[] = [];
-    for (const index of [...qs.selected].toSorted((a, b) => a - b)) {
-      if (index === otherIndex) {
-        if (qs.otherText !== undefined) parts.push(qs.otherText);
-      } else {
-        const option = q.options[index];
-        if (option !== undefined) parts.push(option.label);
-      }
-    }
-    answers[q.question] = parts.join(", ");
-    if (qs.selected.has(otherIndex) && qs.otherText !== undefined) {
-      notes[q.question] = qs.otherText;
-    }
-  });
-  return { answers, notes };
-}
+export { answersFrom, createState, handleKey, keyOf };
+export type { AskAnswers, AskEffect, AskKey, AskState, QuestionState } from "./ask-state.ts";
 
 // ── rendering (pure, themed via a fake-able Theme slice) ────────────────────
 
@@ -421,7 +119,7 @@ function renderReviewBody(
   const rows: ReviewRow[] = questions.map((question, i) => ({
     label: question.header,
     value: answers[question.question] ?? "",
-    valid: state.qs[i]?.answered === true,
+    valid: state.qs[i]?.answered ?? false,
   }));
   const w = Math.max(24, width);
   const body = reviewPane(rows, style)(Math.max(1, w - 4));
@@ -438,6 +136,8 @@ function renderQuestionBody(
   index: number,
   width: number,
   style: AskStyle,
+  context?: RenderContext,
+  onPointer?: (option: number, intent: PointerIntent) => void,
 ): string[] {
   const w = Math.max(24, width);
   const q = questions[index];
@@ -453,12 +153,14 @@ function renderQuestionBody(
   const leftWidth = sideBySide ? Math.min(44, Math.floor(w * 0.45)) : w;
 
   const optionLines: string[] = [];
+  const optionRegions: Array<{ option: number; row: number; height: number }> = [];
   const pushRow = (
     row: number,
     label: string,
     description: string | undefined,
     recommended?: boolean,
   ): void => {
+    const startRow = optionLines.length;
     const isCursor = qs.cursor === row;
     const isSelected = qs.selected.has(row);
     const marker = q.multiSelect ? (isSelected ? "[x]" : "[ ]") : isSelected ? "" : "";
@@ -472,6 +174,7 @@ function renderQuestionBody(
         optionLines.push(style.fg("muted", `      ${line}`));
       }
     }
+    optionRegions.push({ option: row, row: startRow, height: optionLines.length - startRow });
   };
   q.options.forEach((option, i) => {
     pushRow(i, option.label, option.description, option.recommended);
@@ -483,6 +186,7 @@ function renderQuestionBody(
       : "Other…";
   pushRow(otherIndex, otherLabel, undefined);
 
+  const optionStart = lines.length;
   if (hasPreview) {
     const cursorOption = q.options[qs.cursor];
     const title = cursorOption?.label ?? "Other";
@@ -500,6 +204,18 @@ function renderQuestionBody(
     lines.push(...optionLines);
   }
 
+  for (const region of optionRegions) {
+    context?.publish({
+      id: `ask-option-${index}-${region.option}`,
+      column: 0,
+      row: optionStart + region.row,
+      width: Math.max(1, leftWidth),
+      height: Math.max(1, region.height),
+      activateOnRelease: true,
+      handlePointer: (intent) => onPointer?.(region.option, intent),
+    });
+  }
+
   return lines;
 }
 
@@ -508,7 +224,7 @@ function askLegend(state: AskState, questionCount: number): string {
   if (state.editing) return "enter save · q/esc discard";
   const onReview = questionCount > 1 && state.active === questionCount;
   if (onReview) return "";
-  return "↑↓ move · ←→/tab question · space toggle · enter select · q/esc cancel";
+  return "↑↓/wheel move · ←→/tab question · space toggle · enter/click select · q/esc cancel";
 }
 
 /**
@@ -522,23 +238,33 @@ export function renderAsk(
   width: number,
   style: AskStyle,
   framed = false,
+  context?: RenderContext,
+  onOptionPointer?: (question: number, option: number, intent: PointerIntent) => void,
+  onActiveChange?: (index: number) => void,
+  onCancel?: () => void,
 ): string[] {
   const w = Math.max(24, width);
   const panes: TabPane[] = questions.map((question, i) => ({
     label: question.header,
-    valid: state.qs[i]?.answered === true,
-    body: (bw: number): string[] => renderQuestionBody(questions, state, i, bw, style),
+    valid: state.qs[i]?.answered ?? false,
+    body: (bw: number, bodyContext?: RenderContext): string[] =>
+      renderQuestionBody(questions, state, i, bw, style, bodyContext, (option, intent) =>
+        onOptionPointer?.(i, option, intent),
+      ),
   }));
   const showReview = questions.length > 1;
   const tabs = new Tabs(panes, {
     theme: style,
     showLegend: false,
+    pointerPrefix: "ask",
+    ...(onActiveChange === undefined ? {} : { onActiveChange }),
+    ...(onCancel === undefined ? {} : { onCancel }),
     ...(showReview
       ? { review: (bw: number): string[] => renderReviewBody(questions, state, bw, style) }
       : {}),
   });
   tabs.setActive(state.active);
-  const lines = tabs.render(w);
+  const lines = tabs.render(w, context);
 
   if (!framed) {
     const hint = askLegend(state, questions.length);
@@ -550,7 +276,8 @@ export function renderAsk(
 // ── overlay component ────────────────────────────────────────────────────────
 
 export interface AskComponent {
-  render(width: number): string[];
+  readonly pointerPolicy: "full" | "none";
+  render(width: number, context?: RenderContext): string[];
   handleInput(data: string): void;
   invalidate(): void;
 }
@@ -566,15 +293,53 @@ function buildAskComponent(
   style: AskStyle,
   finish: (outcome: AskOutcome) => void,
 ): AskComponent {
+  const settle = (effect: ReturnType<typeof handleKey>): void => {
+    if (effect === "submit") finish({ cancelled: false, ...answersFrom(questions, state) });
+    else if (effect === "cancel") finish({ cancelled: true });
+  };
+  const handleOptionPointer = (question: number, option: number, intent: PointerIntent): void => {
+    if (state.editing) return;
+    if (intent.kind === "dismiss") {
+      settle(handleKey(questions, state, { kind: "escape" }));
+      return;
+    }
+    state.active = question;
+    const questionState = state.qs[question];
+    if (questionState === undefined) return;
+    if (intent.kind === "scroll") {
+      settle(handleKey(questions, state, { kind: intent.delta < 0 ? "up" : "down" }));
+      return;
+    }
+    questionState.cursor = option;
+    if (intent.kind === "activate") {
+      settle(handleKey(questions, state, { kind: "enter" }));
+    }
+  };
   return {
-    render: (width: number): string[] =>
-      clampLines(renderAsk(questions, state, width, style, true), width),
+    get pointerPolicy(): "full" | "none" {
+      return state.editing ? "none" : "full";
+    },
+    render: (width: number, context?: RenderContext): string[] =>
+      clampLines(
+        renderAsk(
+          questions,
+          state,
+          width,
+          style,
+          true,
+          context,
+          handleOptionPointer,
+          (index) => {
+            state.active = index;
+          },
+          () => settle(handleKey(questions, state, { kind: "escape" })),
+        ),
+        width,
+      ),
     handleInput: (data: string): void => {
       const key = keyOf(data);
       if (key === undefined) return;
-      const effect = handleKey(questions, state, key);
-      if (effect === "submit") finish({ cancelled: false, ...answersFrom(questions, state) });
-      else if (effect === "cancel") finish({ cancelled: true });
+      settle(handleKey(questions, state, key));
     },
     invalidate: (): void => {},
   };
@@ -602,13 +367,19 @@ function runBoard(
       // an unbound `theme.fg` would lose `this` and crash on `this.fgColors`.
       const component = buildAskComponent(questions, state, boundTheme(theme), finish);
       const board: AskComponent & { dispose(): void } = {
-        ...component,
+        get pointerPolicy(): "full" | "none" {
+          return component.pointerPolicy;
+        },
+        render: (width, context) => component.render(width, context),
+        handleInput: (data) => component.handleInput(data),
+        invalidate: () => component.invalidate(),
         dispose: (): void => {},
       };
       return board;
     },
     {
       title: "questions",
+      size: "medium",
       legend: () => [askLegend(state, questions.length)],
       cancelValue: () => ({ cancelled: true }),
     },

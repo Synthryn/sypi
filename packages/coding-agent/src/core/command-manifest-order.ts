@@ -1,0 +1,16 @@
+export const BUILTIN_SLASH_ORDER = [
+  "settings",
+  "model",
+  "session",
+  "name",
+  "fork",
+  "tree",
+  "trust",
+  "login",
+  "logout",
+  "new",
+  "compact",
+  "resume",
+  "reload",
+  "exit",
+] as const;

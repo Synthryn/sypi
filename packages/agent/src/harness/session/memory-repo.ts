@@ -2,10 +2,10 @@ import { type Session, SessionError, type SessionMetadata, type SessionRepo } fr
 import { InMemorySessionStorage } from "./memory-storage.ts";
 import { createSessionId, createTimestamp, getEntriesToFork, toSession } from "./repo-utils.ts";
 
-export class InMemorySessionRepo implements SessionRepo<SessionMetadata, { id?: string }, void> {
-  private sessions = new Map<string, Session<SessionMetadata>>();
+export class InMemorySessionRepo implements SessionRepo<SessionMetadata, { id?: string }> {
+  private sessions = new Map<string, Session>();
 
-  async create(options: { id?: string } = {}): Promise<Session<SessionMetadata>> {
+  async create(options: { id?: string } = {}): Promise<Session> {
     const metadata: SessionMetadata = {
       id: options.id ?? createSessionId(),
       createdAt: createTimestamp(),
@@ -16,7 +16,7 @@ export class InMemorySessionRepo implements SessionRepo<SessionMetadata, { id?: 
     return session;
   }
 
-  async open(metadata: SessionMetadata): Promise<Session<SessionMetadata>> {
+  async open(metadata: SessionMetadata): Promise<Session> {
     const session = this.sessions.get(metadata.id);
     if (!session) {
       throw new SessionError("not_found", `Session not found: ${metadata.id}`);
@@ -35,7 +35,7 @@ export class InMemorySessionRepo implements SessionRepo<SessionMetadata, { id?: 
   async fork(
     sourceMetadata: SessionMetadata,
     options: { entryId?: string; position?: "before" | "at"; id?: string },
-  ): Promise<Session<SessionMetadata>> {
+  ): Promise<Session> {
     const source = await this.open(sourceMetadata);
     const forkedEntries = await getEntriesToFork(source.getStorage(), options);
     const metadata: SessionMetadata = {

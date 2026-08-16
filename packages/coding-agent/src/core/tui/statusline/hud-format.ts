@@ -42,7 +42,7 @@ export function contextColor(percent: number): ThemeColor {
 }
 
 /** Matches the shared core zones so the meter's color matches the bare
- *  `ctx N%` cell until a profile overrides them. */
+ *  `context N%` cell until a profile overrides them. */
 export const DEFAULT_CONTEXT_THRESHOLDS: Thresholds = { warn: 70, critical: 90 };
 
 /** Reset countdown with a spaced reset icon: `<icon> 2h04` / `<icon> 40m` / `<icon> now`. */
@@ -73,14 +73,14 @@ export function formatElapsed(ms: number): string {
   return h > 0 ? `${h}h${String(m).padStart(2, "0")}m` : `${m}m`;
 }
 
-/** The `(+M)` tps suffix and main rate, or undefined when neither is present. */
+/** The compact generation rate and subagent suffix, or undefined when absent. */
 export function tpsText(tps: number | undefined, sub: number | undefined): string | undefined {
   const hasMain = tps !== undefined;
   const hasSub = sub !== undefined && sub > 0;
   if (!hasMain && !hasSub) return undefined;
-  const main = `${Math.round(tps ?? 0)} tok/s`;
+  const main = `${Math.round(tps ?? 0)}/s`;
   // `sub` is already a per-second rate (see readSubagentTps); round for display.
-  return hasSub ? `${main} (+${formatTokens(Math.round(sub))})` : main;
+  return hasSub ? `${main} +${formatTokens(Math.round(sub))}/s` : main;
 }
 
 /** A short duration for TTFT: `420ms` under a second, else `1.2s`. */

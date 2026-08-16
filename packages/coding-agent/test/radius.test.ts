@@ -196,6 +196,7 @@ describe("Radius provider", () => {
 
     expect(runtime.getModels(RADIUS_PROVIDER_ID)).toEqual([]);
     expect(
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       fetchSpy.mock.calls.some(([url]) => String(url).includes("radius.pi.dev/v1/config")),
     ).toBe(false);
   });

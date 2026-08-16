@@ -34,13 +34,13 @@ export type TuiInputEvent = TuiKeyInputEvent | TuiPointerInputEvent;
 /** Typed input contract supplied by a component that accepts pointer input. */
 export interface TuiInputLayer {
   readonly pointerPolicy: PointerPolicy;
-  readonly wantsKeyRelease?: boolean;
+  readonly wantsKeyRelease?: boolean | undefined;
   /**
    * Transitional opt-in for a component that predates rendered regions. TUI
    * surfaces should publish regions instead; raw pointer events stay isolated
    * from ordinary keyboard handlers either way.
    */
-  readonly directPointer?: boolean;
+  readonly directPointer?: boolean | undefined;
   handleInput(event: TuiInputEvent): void;
 }
 
@@ -74,6 +74,7 @@ export function decodePointerInput(data: string): TuiPointerInputEvent | undefin
     !Number.isSafeInteger(rawButton) ||
     !Number.isSafeInteger(wireColumn) ||
     !Number.isSafeInteger(wireRow) ||
+    (rawButton & 0x80) !== 0 ||
     wireColumn < 1 ||
     wireRow < 1
   ) {
@@ -88,7 +89,11 @@ export function decodePointerInput(data: string): TuiPointerInputEvent | undefin
     data,
   };
   if ((rawButton & 64) !== 0) {
-    return { ...base, action: "wheel", delta: (rawButton & 1) === 0 ? -1 : 1 };
+    const direction = rawButton & 3;
+    // SGR uses 66/67 for horizontal wheel input. Trackpads can emit those
+    // during a diagonal gesture; treating them as 64/65 makes menus jump.
+    if (direction > 1) return undefined;
+    return { ...base, action: "wheel", delta: direction === 0 ? -1 : 1 };
   }
 
   const button = rawButton & 3;

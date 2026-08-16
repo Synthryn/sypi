@@ -37,7 +37,7 @@ type OpenRouterImageGenerationResponse = ChatCompletion & {
   choices: OpenRouterImageGenerationChoice[];
 };
 
-export const generateImages: ImagesFunction<"openrouter-images", ImagesOptions> = async (
+export const generateImages: ImagesFunction<"openrouter-images"> = async (
   model: ImagesModel<"openrouter-images">,
   context: ImagesContext,
   options?: ImagesOptions,
@@ -113,7 +113,11 @@ export const generateImages: ImagesFunction<"openrouter-images", ImagesOptions> 
     return output;
   } catch (error) {
     output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-    output.errorMessage = formatProviderError(normalizeProviderError(error));
+    output.errorMessage = formatProviderError(
+      normalizeProviderError(error),
+      "OpenRouter error",
+      model.provider,
+    );
     return output;
   }
 };

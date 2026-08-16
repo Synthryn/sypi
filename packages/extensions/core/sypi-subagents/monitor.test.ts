@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { SubagentMonitorRecord } from "@synthryn/sypi-coding-agent/extension-api";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
 import {
+  type SubagentMonitorRecord,
   createSubagentMonitor,
   renderSubagentMonitorDetail,
   SUBAGENT_MONITOR_HINT,
@@ -9,6 +8,8 @@ import {
   subagentMonitorOutput,
   type SubagentMonitorDeps,
 } from "@synthryn/sypi-coding-agent/extension-api";
+import type { SelectListTheme } from "@synthryn/sypi-tui";
+
 import type { Fg } from "./widget.ts";
 /** Marker fg so assertions see exactly which maple token painted each span. */
 const fg: Fg = (color, text) => `«${color}:${text}»`;

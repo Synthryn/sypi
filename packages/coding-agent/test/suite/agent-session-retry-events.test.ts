@@ -163,6 +163,90 @@ describe("AgentSession retry and event characterization", () => {
     expect(harness.eventsOfType("auto_retry_start")).toEqual([]);
   });
 
+  it("uses only explicitly configured exact models for failover", async () => {
+    const harness = await createHarness({
+      models: [{ id: "primary" }, { id: "fallback" }],
+      settings: {
+        retry: {
+          enabled: true,
+          maxRetries: 1,
+          baseDelayMs: 1,
+          failoverModels: ["faux/fallback"],
+        },
+      },
+    });
+    harnesses.push(harness);
+    harness.setResponses([
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: "overloaded_error" }),
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: "overloaded_error" }),
+      fauxAssistantMessage("recovered"),
+    ]);
+
+    await harness.session.prompt("test");
+
+    expect(harness.faux.state.callCount).toBe(3);
+    expect(harness.session.model?.id).toBe("fallback");
+    expect(
+      harness.session.sessionManager.getEntries().filter((entry) => entry.type === "model_change"),
+    ).toMatchObject([{ provider: "faux", modelId: "fallback" }]);
+    expect(harness.eventsOfType("agent_end").map((event) => event.willRetry)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it("does not infer failover from available models or bare ids", async () => {
+    const harness = await createHarness({
+      models: [{ id: "primary" }, { id: "fallback" }],
+      settings: {
+        retry: {
+          enabled: true,
+          maxRetries: 1,
+          baseDelayMs: 1,
+          failoverModels: ["fallback"],
+        },
+      },
+    });
+    harnesses.push(harness);
+    harness.setResponses([
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: "overloaded_error" }),
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: "overloaded_error" }),
+    ]);
+
+    await harness.session.prompt("test");
+
+    expect(harness.faux.state.callCount).toBe(2);
+    expect(harness.session.model?.id).toBe("primary");
+    expect(
+      harness.session.sessionManager.getEntries().filter((entry) => entry.type === "model_change"),
+    ).toEqual([]);
+  });
+
+  it("keeps failover disabled when automatic retry is disabled", async () => {
+    const harness = await createHarness({
+      models: [{ id: "primary" }, { id: "fallback" }],
+      settings: {
+        retry: {
+          enabled: false,
+          failoverModels: ["faux/fallback"],
+        },
+      },
+    });
+    harnesses.push(harness);
+    harness.setResponses([
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: "overloaded_error" }),
+    ]);
+
+    await harness.session.prompt("test");
+
+    expect(harness.faux.state.callCount).toBe(1);
+    expect(harness.session.model?.id).toBe("primary");
+    expect(
+      harness.session.sessionManager.getEntries().filter((entry) => entry.type === "model_change"),
+    ).toEqual([]);
+  });
+
   it("does not retry non-retryable errors", async () => {
     const harness = await createHarness({
       settings: { retry: { enabled: true, maxRetries: 3, baseDelayMs: 1 } },

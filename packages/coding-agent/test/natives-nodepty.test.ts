@@ -1,5 +1,6 @@
 import { platform } from "node:os";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { probeNative } from "../src/core/natives.ts";
 
 const fake = vi.hoisted(() => ({
   spawn: vi.fn<(...args: readonly unknown[]) => unknown>(),
@@ -8,8 +9,6 @@ const fake = vi.hoisted(() => ({
 vi.mock("node-pty", () => ({
   default: { spawn: fake.spawn },
 }));
-
-import { probeNative } from "../src/core/natives.ts";
 
 describe.skipIf(platform() === "win32")("node-pty native probe", () => {
   beforeEach(() => {

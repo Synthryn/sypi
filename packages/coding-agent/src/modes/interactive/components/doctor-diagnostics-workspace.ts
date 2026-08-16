@@ -1,11 +1,9 @@
 import {
-  SelectList,
   clampLines,
   getKeybindings,
-  truncateToWidth,
-  visibleWidth,
   type CancelClaim,
   type Component,
+  type PointerIntent,
   type RenderContext,
   type SelectItem,
   type SelectListTheme,
@@ -17,9 +15,23 @@ import {
   type DiagnosticsWorkspace,
   type DoctorDiagnosticHealth,
 } from "../../../core/doctor-diagnostics.ts";
+import {
+  COMMIT_BINDING,
+  CURSOR_BINDING,
+  DISMISS_BINDING,
+  type Binding,
+} from "../../../core/tui/list-surface-event.ts";
+import { legendLine } from "../../../core/tui/legend.ts";
+import { Picker } from "../../../core/tui/picker.ts";
+import { ScrollFrame } from "../../../core/tui/scroll-frame.ts";
 import { getSelectListTheme } from "../theme/theme.ts";
 
 const BOARD_LEGEND = "↑↓/wheel move  enter/click inspect  esc close";
+const BOARD_BINDINGS = [
+  CURSOR_BINDING,
+  { ...COMMIT_BINDING, action: "inspect" },
+  DISMISS_BINDING,
+] satisfies readonly Binding[];
 // In detail view enter/esc unwind to the list rather than closing the board,
 // so the legend has to say "back" — "close" would advertise the wrong outcome.
 const DETAIL_LEGEND = "↑↓ pgup/pgdn or wheel scroll  enter/q/esc back";
@@ -37,7 +49,7 @@ export interface DiagnosticsItem extends SelectItem {
 export interface DiagnosticsBoard extends Component {
   readonly inputLayer: TuiInputLayer;
   readonly cancelClaim: CancelClaim;
-  currentHint(): string;
+  currentHint(width?: number): string;
   handleInput(data: string): void;
 }
 
@@ -102,8 +114,8 @@ export function createDiagnosticsBoard(
   let items = [...initialItems];
   let selectedIndex = 0;
   let detail: DiagnosticsItem | undefined;
-  let detailScroll = 0;
-  let list: SelectList;
+  let detailFrame: ScrollFrame | undefined;
+  let list: Picker<string>;
 
   const rows = (): SelectItem[] => {
     const entries: SelectItem[] = [
@@ -130,28 +142,51 @@ export function createDiagnosticsBoard(
     );
     return entries;
   };
-  const buildList = (): SelectList => {
-    const built = new SelectList(rows(), MAX_VISIBLE, listTheme, {
-      minPrimaryColumnWidth: 20,
-      maxPrimaryColumnWidth: 32,
+  const buildList = (): Picker<string> => {
+    const built = new Picker<string>({
+      items: rows(),
+      selectedIndex,
+      theme: listTheme,
+      layout: {
+        minPrimaryColumnWidth: 20,
+        maxPrimaryColumnWidth: 32,
+        regionIdPrefix: "select-item",
+      },
+      maxVisibleRows: MAX_VISIBLE,
+      legend: false,
+      emptyState: "no checks reported",
+      onSelectionChange: ({ index }): void => {
+        selectedIndex = index;
+      },
+      onSelect: ({ value }): void => {
+        if (value === RECHECK_ID) {
+          items = [...recheck()];
+          selectedIndex = 0;
+          list = buildList();
+        } else if (value !== EMPTY_ITEM_ID) {
+          detail = items.find((candidate) => candidate.value === value);
+          detailFrame =
+            detail === undefined
+              ? undefined
+              : new ScrollFrame({
+                  lines: detailContent(detail),
+                  columns: 1,
+                  rows: DETAIL_MAX_VISIBLE + 1,
+                  id: "doctor-detail-scroll",
+                  scrollbar: false,
+                  overflowHint: (state) =>
+                    listTheme.scrollInfo(
+                      `(${state.offset + 1}-${Math.min(
+                        state.offset + state.viewportRows,
+                        state.contentRows,
+                      )}/${state.contentRows})`,
+                    ),
+                });
+        }
+        requestRender();
+      },
+      onCancel: done,
     });
-    built.setSelectedIndex(selectedIndex);
-    built.onSelectionChange = (item): void => {
-      const index = rows().findIndex((candidate) => candidate.value === item.value);
-      if (index >= 0) selectedIndex = index;
-    };
-    built.onSelect = (item): void => {
-      if (item.value === RECHECK_ID) {
-        items = [...recheck()];
-        selectedIndex = 0;
-        list = buildList();
-      } else if (item.value !== EMPTY_ITEM_ID) {
-        detail = items.find((candidate) => candidate.value === item.value);
-        detailScroll = 0;
-      }
-      requestRender();
-    };
-    built.onCancel = done;
     return built;
   };
 
@@ -160,58 +195,51 @@ export function createDiagnosticsBoard(
     "",
     ...item.detail,
   ];
-  const maxDetailScroll = (item: DiagnosticsItem): number =>
-    Math.max(0, detailContent(item).length - DETAIL_MAX_VISIBLE);
   const scrollDetail = (delta: number): void => {
-    if (detail === undefined) return;
-    const next = Math.max(0, Math.min(detailScroll + delta, maxDetailScroll(detail)));
-    if (next !== detailScroll) {
-      detailScroll = next;
+    if (detailFrame === undefined) return;
+    const previous = detailFrame.scrollOffset;
+    detailFrame.scrollBy(delta);
+    if (detailFrame.scrollOffset !== previous) {
       requestRender();
     }
   };
-  const renderDetail = (
-    item: DiagnosticsItem,
-    width: number,
-    context?: RenderContext,
-  ): string[] => {
-    const content = detailContent(item);
-    const offset = Math.min(detailScroll, maxDetailScroll(item));
-    const visible = content.slice(offset, offset + DETAIL_MAX_VISIBLE);
-    const lines = visible.map((line) => {
-      return visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
-    });
-    if (content.length > DETAIL_MAX_VISIBLE) {
-      lines.push(
-        listTheme.scrollInfo(
-          truncateToWidth(
-            `(${offset + 1}-${offset + visible.length}/${content.length})`,
-            width,
-            "",
-          ),
-        ),
-      );
-    }
-    context?.publish({
-      id: "doctor-detail-scroll",
-      column: 0,
-      row: 0,
-      width: Math.max(1, width),
-      height: visible.length,
-      handlePointer: (intent): void => {
-        if (intent.kind === "scroll") scrollDetail(intent.delta);
-        else if (intent.kind === "dismiss") backOrClose();
-      },
-    });
-    return lines;
-  };
-
   const backOrClose = (): void => {
     if (detail === undefined) done();
     else {
       detail = undefined;
+      detailFrame?.dispose();
+      detailFrame = undefined;
       requestRender();
     }
+  };
+  const detailContext = (context: RenderContext): RenderContext => ({
+    publish: (region): void => {
+      if (region.id !== "doctor-detail-scroll-viewport") {
+        context.publish(region);
+        return;
+      }
+      context.publish({
+        ...region,
+        id: "doctor-detail-scroll",
+        handlePointer: (intent: PointerIntent): void => {
+          if (intent.kind === "dismiss") backOrClose();
+          else region.handlePointer(intent);
+        },
+      });
+    },
+    offset: (rowOffset, columns = 0): RenderContext =>
+      detailContext(context.offset(rowOffset, columns)),
+    ...(context.setBounds === undefined
+      ? {}
+      : {
+          setBounds: (bounds, anchor): void => context.setBounds?.(bounds, anchor),
+        }),
+  });
+  const renderDetail = (width: number, context?: RenderContext): string[] => {
+    detailFrame?.setViewport(width, DETAIL_MAX_VISIBLE + 1);
+    return (
+      detailFrame?.render(width, context === undefined ? undefined : detailContext(context)) ?? []
+    );
   };
   const handleInput = (data: string): void => {
     if (detail === undefined) {
@@ -260,14 +288,20 @@ export function createDiagnosticsBoard(
   return {
     inputLayer,
     cancelClaim,
-    currentHint: (): string => (detail === undefined ? BOARD_LEGEND : DETAIL_LEGEND),
+    currentHint: (width?: number): string =>
+      detail === undefined
+        ? width === undefined
+          ? BOARD_LEGEND
+          : legendLine(BOARD_BINDINGS, width)
+        : DETAIL_LEGEND,
     render(width: number, context?: RenderContext): string[] {
-      if (detail !== undefined) return renderDetail(detail, width, context);
+      if (detail !== undefined) return renderDetail(width, context);
       return clampLines(list.render(width, context), width);
     },
     handleInput,
     invalidate(): void {
       list.invalidate();
+      detailFrame?.invalidate();
     },
   };
 }
@@ -299,7 +333,8 @@ export async function openDiagnosticsWorkspace(
     },
     frame: {
       title: "health check",
-      legend: () => [board?.currentHint() ?? BOARD_LEGEND],
+      size: "large",
+      legend: (width) => [board?.currentHint(width) ?? legendLine(BOARD_BINDINGS, width)],
       cancelValue: () => undefined,
     },
     dialog: options.showReport,

@@ -1,10 +1,9 @@
 /**
  * Plain-HTTP-first fetch with headless-browser escalation. The default
  * `plain` tier fetches over plain HTTP; only on SPA/anti-bot markers does it
- * escalate to the Crawl4AI headless-browser tier, and only when that tier is
- * already provisioned. Domains that needed the browser are remembered under
- * global state so the next fetch escalates directly. Reimplemented from its
- * description; no AGPL source was copied.
+ * try the user's enabled, ready browser runtimes in order. Domains that needed
+ * a browser are remembered under global state so the next fetch escalates
+ * directly.
  */
 import { join } from "node:path";
 import {
@@ -47,6 +46,13 @@ export const CHALLENGE_MARKER_MAX_CHARS = 800;
 export function looksLikeSpaOrChallenge(page) {
   if (page.contentType !== "html") return false;
   if (page.totalChars < SPA_EMPTY_SHELL_CHARS) return true;
+  if (page.totalChars > CHALLENGE_MARKER_MAX_CHARS) return false;
+  const lowered = page.markdown.toLowerCase();
+  return CHALLENGE_MARKERS.some((marker) => lowered.includes(marker));
+}
+function browserResultStillBlocked(page) {
+  if (page.contentType !== "html") return false;
+  if (page.totalChars === 0) return true;
   if (page.totalChars > CHALLENGE_MARKER_MAX_CHARS) return false;
   const lowered = page.markdown.toLowerCase();
   return CHALLENGE_MARKERS.some((marker) => lowered.includes(marker));
@@ -129,27 +135,80 @@ export function rememberSpaDomain(domain) {
 }
 const NO_BROWSER_NOTE =
   "\n\n[note: this page looks JS-rendered or challenge-gated; the built-in " +
-  "plain fetch cannot render it. Enable the headless-browser tier by setting " +
-  "web.fetchBackend to crawl4ai in the active profile for full content.]";
+  "plain fetch cannot render it. Open Settings > tools > browser runtimes to " +
+  "install or enable a key-free browser fallback.]";
+async function tryBrowserFallbacks(fallbacks) {
+  const failures = [];
+  for (const fallback of fallbacks) {
+    if (!fallback.ready) continue;
+    try {
+      const page = await fallback.fetch();
+      if (browserResultStillBlocked(page)) {
+        failures.push(`${fallback.id}: rendered page is still challenge-gated or empty`);
+        continue;
+      }
+      return {
+        result: { page, backend: fallback.id },
+        failures,
+      };
+    } catch (error) {
+      // A fallback chain exists precisely so one browser crash or unsupported
+      // page can advance to the next opted-in runtime.
+      const message = error instanceof Error ? error.message : String(error);
+      failures.push(`${fallback.id}: ${message.slice(0, 300)}`);
+    }
+  }
+  return { failures };
+}
+function failureNote(failures) {
+  return failures.length === 0
+    ? undefined
+    : `\n\n[note: browser fallbacks failed: ${failures.slice(0, 3).join("; ")}. Review Settings > tools > browser runtimes.]`;
+}
 /**
- * Fetch a URL plain-first, escalating to the headless-browser tier only when
- * SPA/challenge markers are detected AND that tier is provisioned. Remembers
- * a detected SPA domain so a later fetch escalates directly.
+ * Fetch a URL plain-first, escalating only when SPA/challenge markers are
+ * detected and at least one configured runtime is ready. Remembers a detected
+ * SPA domain so a later fetch tries the configured chain directly.
  */
-export async function tieredFetch(rawUrl, maxChars, io, crawler, signal) {
+export async function tieredFetch(rawUrl, maxChars, io, crawler, signal, configuredFallbacks) {
+  const fallbacks =
+    configuredFallbacks ??
+    (crawler.installed
+      ? [
+          {
+            id: "crawl4ai",
+            ready: true,
+            fetch: () => crawl4aiFetchPage(rawUrl, maxChars, io, crawler, signal),
+          },
+        ]
+      : []);
   const domain = domainOf(rawUrl);
-  if (domain !== undefined && crawler.installed && isKnownSpaDomain(domain)) {
-    const page = await crawl4aiFetchPage(rawUrl, maxChars, io, crawler, signal);
-    return { page, backend: "crawl4ai", escalated: true };
+  if (domain !== undefined && isKnownSpaDomain(domain)) {
+    const attempted = await tryBrowserFallbacks(fallbacks);
+    if (attempted.result !== undefined) {
+      return { ...attempted.result, escalated: true };
+    }
+    const plain = await fetchPage(rawUrl, maxChars, io, signal);
+    return {
+      page: plain,
+      backend: "plain",
+      escalated: false,
+      note: failureNote(attempted.failures) ?? NO_BROWSER_NOTE,
+    };
   }
   const plain = await fetchPage(rawUrl, maxChars, io, signal);
   if (!looksLikeSpaOrChallenge(plain)) {
     return { page: plain, backend: "plain", escalated: false };
   }
   if (domain !== undefined) rememberSpaDomain(domain);
-  if (crawler.installed) {
-    const page = await crawl4aiFetchPage(rawUrl, maxChars, io, crawler, signal);
-    return { page, backend: "crawl4ai", escalated: true };
+  const attempted = await tryBrowserFallbacks(fallbacks);
+  if (attempted.result !== undefined) {
+    return { ...attempted.result, escalated: true };
   }
-  return { page: plain, backend: "plain", escalated: false, note: NO_BROWSER_NOTE };
+  return {
+    page: plain,
+    backend: "plain",
+    escalated: false,
+    note: failureNote(attempted.failures) ?? NO_BROWSER_NOTE,
+  };
 }

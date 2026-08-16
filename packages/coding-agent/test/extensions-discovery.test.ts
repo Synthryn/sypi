@@ -31,7 +31,7 @@ describe("extensions discovery", () => {
     fs.writeFileSync(
       path.join(tempDir, "package.json"),
       JSON.stringify({
-        sypi: { extensionApi: ">=0.3 <0.4", extensions: ["**/*.ts", "**/*.js"] },
+        sypi: { extensionApi: ">=0.4 <0.5", extensions: ["**/*.ts", "**/*.js"] },
       }),
     );
   });
@@ -85,7 +85,7 @@ export default function(api) {
     expect(trusted.errors).toEqual([]);
     expect(trusted.extensions).toHaveLength(1);
     expect(globalState[loadCountKey]).toBe(1);
-    delete globalState[loadCountKey];
+    Reflect.deleteProperty(globalState, loadCountKey);
   });
 
   it("loads the coding-agent entrypoint without rewriting pi-ai provider subpaths", async () => {
@@ -183,7 +183,7 @@ export default function(api) {
       JSON.stringify({
         name: "my-package",
         sypi: {
-          extensionApi: ">=0.3 <0.4",
+          extensionApi: ">=0.4 <0.5",
           extensions: ["./src/main.ts"],
         },
       }),
@@ -209,7 +209,7 @@ export default function(api) {
       JSON.stringify({
         name: "tilde-package",
         sypi: {
-          extensionApi: ">=0.3 <0.4",
+          extensionApi: ">=0.4 <0.5",
           extensions: ["~entry.ts", "~/entry.ts"],
         },
       }),
@@ -233,7 +233,7 @@ export default function(api) {
       JSON.stringify({
         name: "my-package",
         sypi: {
-          extensionApi: ">=0.3 <0.4",
+          extensionApi: ">=0.4 <0.5",
           extensions: ["./ext1.ts", "./ext2.ts"],
         },
       }),
@@ -255,7 +255,7 @@ export default function(api) {
       JSON.stringify({
         name: "my-package",
         sypi: {
-          extensionApi: ">=0.3 <0.4",
+          extensionApi: ">=0.4 <0.5",
           extensions: ["./custom.ts"],
         },
       }),
@@ -269,6 +269,56 @@ export default function(api) {
     // Verify the right tool was registered
     expect(result.extensions[0].tools.has("from-custom")).toBe(true);
     expect(result.extensions[0].tools.has("from-index")).toBe(false);
+  });
+
+  it("does not fall back to an undeclared index when every declared entry is missing", async () => {
+    const subdir = path.join(extensionsDir, "declared-package");
+    const loadCountKey = `__sypiUndeclaredIndex_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const globalState = globalThis as typeof globalThis & Record<string, number | undefined>;
+    fs.mkdirSync(subdir);
+    fs.writeFileSync(
+      path.join(subdir, "index.ts"),
+      `globalThis[${JSON.stringify(loadCountKey)}] = 1; export default function() {}`,
+    );
+    fs.writeFileSync(
+      path.join(subdir, "package.json"),
+      JSON.stringify({
+        sypi: { extensionApi: ">=0.4 <0.5", extensions: ["missing.ts"] },
+      }),
+    );
+
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+
+    expect(result.extensions).toEqual([]);
+    expect(result.errors).toEqual([]);
+    expect(globalState[loadCountKey]).toBeUndefined();
+    Reflect.deleteProperty(globalState, loadCountKey);
+  });
+
+  it("refuses a declared entry whose realpath escapes its package before import", async () => {
+    const subdir = path.join(extensionsDir, "symlink-package");
+    const outside = path.join(tempDir, "outside.ts");
+    const loadCountKey = `__sypiEscapedEntry_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const globalState = globalThis as typeof globalThis & Record<string, number | undefined>;
+    fs.mkdirSync(subdir);
+    fs.writeFileSync(
+      outside,
+      `globalThis[${JSON.stringify(loadCountKey)}] = 1; export default function() {}`,
+    );
+    fs.symlinkSync(outside, path.join(subdir, "entry.ts"));
+    fs.writeFileSync(
+      path.join(subdir, "package.json"),
+      JSON.stringify({
+        sypi: { extensionApi: ">=0.4 <0.5", extensions: ["entry.ts"] },
+      }),
+    );
+
+    const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+
+    expect(result.extensions).toEqual([]);
+    expect(result.errors[0]?.error).toContain("escapes its package directory");
+    expect(globalState[loadCountKey]).toBeUndefined();
+    Reflect.deleteProperty(globalState, loadCountKey);
   });
 
   it("refuses an index whose nearer package does not declare the extension contract", async () => {
@@ -315,7 +365,7 @@ export default function() {}`,
     expect(result.errors[0]?.error).toContain("needs extension api 999.0");
     expect(result.errors[0]?.error).toContain("update the extension");
     expect(globalState[loadCountKey]).toBeUndefined();
-    delete globalState[loadCountKey];
+    Reflect.deleteProperty(globalState, loadCountKey);
   });
 
   it.each(["pi", "piConfig", "sypiConfig"])(
@@ -381,7 +431,7 @@ export default function() {}`,
     fs.writeFileSync(path.join(subdir2, "entry.ts"), extensionCode);
     fs.writeFileSync(
       path.join(subdir2, "package.json"),
-      JSON.stringify({ sypi: { extensionApi: ">=0.3 <0.4", extensions: ["./entry.ts"] } }),
+      JSON.stringify({ sypi: { extensionApi: ">=0.4 <0.5", extensions: ["./entry.ts"] } }),
     );
 
     const result = await discoverAndLoadExtensions([], tempDir, tempDir);
@@ -398,7 +448,7 @@ export default function() {}`,
       path.join(subdir, "package.json"),
       JSON.stringify({
         sypi: {
-          extensionApi: ">=0.3 <0.4",
+          extensionApi: ">=0.4 <0.5",
           extensions: ["./exists.ts", "./missing.ts"],
         },
       }),
@@ -455,7 +505,7 @@ export default function() {}`,
 
   it("resolves dependencies from extension's own node_modules", async () => {
     // Load extension that has its own package.json and node_modules with 'ms' package
-    const extPath = path.resolve(testDir, "../examples/extensions/with-deps");
+    const extPath = path.resolve(testDir, "fixtures/extensions/with-deps");
 
     const result = await discoverAndLoadExtensions([extPath], tempDir, tempDir);
 

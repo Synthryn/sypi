@@ -1,8 +1,8 @@
 /**
- * The incident brief assembled when the discovered gate goes red: the failing
- * output (tail-capped), a `git diff --stat` churn summary (never the raw
- * diff), and pointers to the changed files. Clamped to a hard char budget so
- * a huge failure/changeset can never blow the context. No LLM, no repo state.
+ * The incident brief for a failed discovered gate contains tail-capped output,
+ * a `git diff --stat` churn summary, and pointers to changed files. It never
+ * contains the raw diff. A hard character limit bounds the brief. It uses no
+ * LLM and no repository state.
  */
 
 /** Files listed as pointers before the tail collapses into a count. */

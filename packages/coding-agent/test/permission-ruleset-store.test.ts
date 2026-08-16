@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PermissionRulesetError,
@@ -46,6 +49,53 @@ describe("permission ruleset store", () => {
       },
     });
     expect(() => unreadable.list()).toThrow(PermissionRulesetError);
+  });
+
+  it("rejects malformed writes before they reach persistent state", () => {
+    const writes: string[] = [];
+    const store = new PermissionRulesetStore({
+      directory: () => "/state/permissions",
+      writeText: (_path, text) => writes.push(text),
+    });
+    const malformed = { action: "allow", tool: "bash", unexpected: true } as const;
+
+    expect(() => store.write("personal", [malformed])).toThrow(PermissionRulesetError);
+    expect(writes).toEqual([]);
+  });
+
+  it("creates a validated private profile directory only on write", () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "sypi-profile-permissions-"));
+    const store = new PermissionRulesetStore({
+      profile: { agentDir, profile: "work" },
+    });
+
+    try {
+      const directory = join(agentDir, "profiles", "work", "permissions");
+      expect(store.path("strict")).toBe(join(directory, "strict.jsonl"));
+      expect(store.list()).toEqual([]);
+      expect(store.load("strict")).toEqual([]);
+      expect(existsSync(directory)).toBe(false);
+
+      store.append("strict", { action: "deny", tool: "bash" });
+      expect(statSync(directory).mode & 0o777).toBe(0o700);
+      expect(readFileSync(join(directory, "strict.jsonl"), "utf8")).toBe(
+        '{"action":"deny","tool":"bash"}\n',
+      );
+      expect(
+        () =>
+          new PermissionRulesetStore({
+            directory: () => "/state/permissions",
+            profile: { agentDir, profile: "work" },
+          }),
+      ).toThrow("cannot both be configured");
+      expect(() =>
+        new PermissionRulesetStore({
+          profile: { agentDir: "relative", profile: "work" },
+        }).path("strict"),
+      ).toThrow("must be absolute");
+    } finally {
+      rmSync(agentDir, { recursive: true, force: true });
+    }
   });
 
   describe("same-granule rewrite", () => {

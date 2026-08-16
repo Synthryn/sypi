@@ -5,25 +5,25 @@ import {
   createCompactionSummaryMessage,
   createCustomMessage,
 } from "../messages.ts";
-import type {
-  ActiveToolsChangeEntry,
-  BranchSummaryEntry,
-  CompactionEntry,
-  CustomEntry,
-  CustomMessageEntry,
-  LabelEntry,
-  MessageEntry,
-  ModelChangeEntry,
-  SessionContext,
-  SessionEntryCursorOptions,
-  SessionInfoEntry,
-  SessionMetadata,
-  SessionStats,
-  SessionStorage,
-  SessionTreeEntry,
-  ThinkingLevelChangeEntry,
+import {
+  type ActiveToolsChangeEntry,
+  type BranchSummaryEntry,
+  type CompactionEntry,
+  type CustomEntry,
+  type CustomMessageEntry,
+  type LabelEntry,
+  type MessageEntry,
+  type ModelChangeEntry,
+  type SessionContext,
+  type SessionEntryCursorOptions,
+  type SessionInfoEntry,
+  type SessionMetadata,
+  type SessionStats,
+  type SessionStorage,
+  type SessionTreeEntry,
+  type ThinkingLevelChangeEntry,
+  SessionError,
 } from "../types.ts";
-import { SessionError } from "../types.ts";
 
 export type ContextEntryTransform = (
   entries: readonly SessionTreeEntry[],
@@ -327,7 +327,7 @@ export class Session<TMetadata extends SessionMetadata = SessionMetadata> {
           details,
           usage,
           fromHook,
-        }) satisfies CompactionEntry<unknown>,
+        }) satisfies CompactionEntry,
     );
   }
 
@@ -362,7 +362,7 @@ export class Session<TMetadata extends SessionMetadata = SessionMetadata> {
           content,
           display,
           details,
-        }) satisfies CustomMessageEntry<unknown>,
+        }) satisfies CustomMessageEntry,
     );
   }
 

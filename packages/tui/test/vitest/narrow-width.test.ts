@@ -3,7 +3,7 @@
  * 20 columns.
  *
  * Twenty columns is the declared floor, and the failure it guards against is
- * fatal rather than ugly — the renderer aborts the session on an over-wide
+ * fatal rather than cosmetic. The renderer aborts the session on an over-wide
  * line, so a surface that miscounts one column takes the whole terminal with
  * it. The table below is the roster: one row per mountable surface, each
  * exercised at the floor, below it, and comfortably above.
@@ -23,7 +23,7 @@ import {
   renderToolCallLine as renderCallLine,
   renderToolCard,
 } from "../../../coding-agent/src/core/tui/tool-card.ts";
-import type { BoundTheme } from "../../../coding-agent/src/core/tui/span.ts";
+import { type BoundTheme, legacySpan as span } from "../../../coding-agent/src/core/tui/span.ts";
 import { STANDARD_BINDINGS } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import { FRAME_GLYPHS, plainFrame, rule } from "../../../coding-agent/src/core/tui/frame.ts";
 import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
@@ -34,7 +34,7 @@ import { fillMeter } from "../../../coding-agent/src/core/tui/index.ts";
 import { progressList } from "../../../coding-agent/src/core/tui/progress.ts";
 import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts";
 import { ListSurface } from "../../../coding-agent/src/core/tui/list-surface.ts";
-import { legacySpan as span } from "../../../coding-agent/src/core/tui/span.ts";
+
 import { Tabs } from "../../../coding-agent/src/core/tui/tabs.ts";
 import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 
@@ -46,12 +46,12 @@ const WIDTHS = [FLOOR, 40, 80] as const;
 
 /**
  * Widths below the contract, which a resize still passes through. A builder
- * only has to survive them — a title rule cannot spend six columns of chrome
- * inside two — and the mount clamp is what keeps the renderer safe there.
+ * only has to survive them. A title rule cannot spend six columns of chrome
+ * inside two. The mount clamp keeps the renderer safe there.
  */
 const HOSTILE_WIDTHS = [1, 2, 8, FLOOR - 1] as const;
 
-/** Identity colouring — exact-width assertions need unpainted lines. */
+/** Identity colouring. Exact-width assertions need unpainted lines. */
 const fg: Fg = (_role, text) => text;
 const cardTheme = { fg, bg: (_role: string, text: string): string => text };
 const toolCardTheme: BoundTheme = {
@@ -144,7 +144,7 @@ const SURFACES: readonly Surface[] = [
   ["listSurface", (width) => listSurface(false).render(width)],
   ["listSurface (empty)", (width) => listSurface(true).render(width)],
   // The product board frame (selection.ts): a card carrying the legend hint on
-  // its bottom rule — the mounted chrome a centered board actually draws.
+  // its bottom rule. This is the mounted chrome a centered board draws.
   [
     "board",
     (width) => {

@@ -6,8 +6,8 @@ import {
   TUI_KEYBINDINGS,
   KeybindingsManager as TuiKeybindingsManager,
 } from "@synthryn/sypi-tui";
-import { existsSync, readFileSync } from "fs";
-import { join } from "path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { getAgentDir } from "../config.ts";
 
 export interface AppKeybindings {
@@ -22,6 +22,9 @@ export interface AppKeybindings {
   "app.model.select": true;
   "app.tools.expand": true;
   "app.thinking.toggle": true;
+  "app.composer.help": true;
+  "app.composer.controls": true;
+  "app.history.search": true;
   "app.session.toggleNamedFilter": true;
   "app.editor.external": true;
   "app.message.copy": true;
@@ -68,7 +71,7 @@ export const KEYBINDINGS = {
     defaultKeys: process.platform === "win32" ? [] : "ctrl+z",
     description: "Suspend to background",
   },
-  // Shift+Tab is plan mode's binding; thinking-level cycling keeps no default
+  // Shift+Tab cycles the session mode; thinking-level cycling keeps no default
   // key so a stray keystroke cannot silently cause a model cache miss (the
   // action stays registered for rebinding and RPC callers).
   "app.thinking.cycle": {
@@ -77,7 +80,7 @@ export const KEYBINDINGS = {
   },
   "app.planMode": {
     defaultKeys: "shift+tab",
-    description: "Toggle plan (read-only) mode",
+    description: "Cycle normal, plan, and auto modes",
   },
   "app.model.cycleForward": {
     defaultKeys: "ctrl+p",
@@ -88,10 +91,22 @@ export const KEYBINDINGS = {
     description: "Cycle to previous model",
   },
   "app.model.select": { defaultKeys: "ctrl+l", description: "Open model selector" },
-  "app.tools.expand": { defaultKeys: "ctrl+o", description: "Toggle tool output" },
+  "app.tools.expand": { defaultKeys: "ctrl+o", description: "Expand or collapse tool output" },
   "app.thinking.toggle": {
     defaultKeys: "ctrl+t",
     description: "Toggle thinking blocks",
+  },
+  "app.composer.help": {
+    defaultKeys: "?",
+    description: "Open contextual composer help when input is empty",
+  },
+  "app.composer.controls": {
+    defaultKeys: "=",
+    description: "Open quick controls when input is empty",
+  },
+  "app.history.search": {
+    defaultKeys: "ctrl+r",
+    description: "Search prompt or shell history",
   },
   "app.session.toggleNamedFilter": {
     defaultKeys: "ctrl+n",
@@ -223,6 +238,7 @@ const KEYBINDING_NAME_MIGRATIONS = {
   yank: "tui.editor.yank",
   yankPop: "tui.editor.yankPop",
   undo: "tui.editor.undo",
+  redo: "tui.editor.redo",
   newLine: "tui.input.newLine",
   submit: "tui.input.submit",
   tab: "tui.input.tab",

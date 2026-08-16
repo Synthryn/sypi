@@ -1,8 +1,8 @@
 /**
  * Security-hygiene gate, enforced: no `eval`, no `new Function`, and no
- * `node:vm` outside test files — three ways to run a string as code that a
+ * `node:vm` outside test files: three ways to run a string as code that a
  * dynamic-content or plugin feature could smuggle an injection through. No
- * `preinstall`/`install`/`postinstall` script in any `package.json` either —
+ * `preinstall`/`install`/`postinstall` script in any `package.json` either.
  * an install script runs unreviewed code on every `npm install`.
  *
  * The scan covers every tracked source file. Test code is exempt because a
@@ -96,8 +96,11 @@ describe("security hygiene", () => {
       let manifest: { scripts?: Record<string, string> };
       try {
         manifest = JSON.parse(readFileSync(file, "utf8")) as { scripts?: Record<string, string> };
-      } catch {
-        continue;
+      } catch (error) {
+        throw new Error(
+          `security: could not inspect ${file}: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
       }
       for (const hook of ["preinstall", "install", "postinstall"]) {
         if (manifest.scripts?.[hook] !== undefined) bad.push(`${file}: ${hook}`);

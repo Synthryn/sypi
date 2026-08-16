@@ -49,13 +49,21 @@ const GROUPS: readonly {
   readonly label: string;
   readonly probes: readonly string[];
 }[] = [
-  { id: "runtime", label: "runtime", probes: ["runtime", "profiles", "config", "sandbox"] },
+  {
+    id: "runtime",
+    label: "runtime",
+    probes: ["runtime", "terminal", "profiles", "config", "sandbox"],
+  },
   {
     id: "connectivity",
     label: "connectivity",
     probes: ["auth", "cheap-query", "cheap-failures", "mcp"],
   },
-  { id: "workspace", label: "workspace", probes: ["gate", "scratch", "codegraph", "roster"] },
+  {
+    id: "workspace",
+    label: "workspace",
+    probes: ["gate", "scratch", "codegraph", "roster", "prompt-cache-audit"],
+  },
   { id: "optional", label: "optional features", probes: ["extensions", "rtk"] },
 ];
 

@@ -9,13 +9,19 @@ import { clampLines } from "./tui/width.ts";
 import { pickValue, runForm } from "./tui/selection.ts";
 import type { ExtensionContext } from "./extensions/types.ts";
 import type { LineBuilder } from "./tui/component.ts";
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
+import { legendLine } from "./tui/legend.ts";
+import type { Binding } from "./tui/list-surface-event.ts";
+import { MultiSelect, type MultiSelectState } from "./tui/multi-select.ts";
+import { SearchablePicker } from "./tui/searchable-picker.ts";
+import {
+  type Component,
+  type RenderContext,
+  type SelectItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
+  type TuiInputLayer,
 } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
+
 import {
   parseSubagentModelKey,
   type SubagentAuthMap,
@@ -94,13 +100,62 @@ export type AgentAction =
 
 const asItems = (values: readonly string[]): SelectItem[] =>
   values.map((value) => ({ value, label: value }));
-export const PICKER_HINT = "enter use · b task · e edit · q/esc close";
+const AGENT_PICKER_BINDINGS: readonly Binding[] = [
+  {
+    kind: "move",
+    capability: "cursor",
+    keys: [
+      ["\u001b[A", -1],
+      ["\u001b[B", 1],
+    ],
+    keyHint: "↑↓",
+    pointers: ["wheel", "hover"],
+    pointerHint: "wheel",
+    action: "",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "",
+  },
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [
+      ["b", 0],
+      ["e", 0],
+    ],
+    keyHint: "b task/e edit",
+    pointers: [],
+    pointerHint: "",
+    action: "",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [
+      ["q", 0],
+      ["\u001b", 0],
+    ],
+    keyHint: "q/esc",
+    pointers: ["outside"],
+    pointerHint: "",
+    action: "",
+  },
+];
+export const PICKER_HINT = legendLine(AGENT_PICKER_BINDINGS, 50);
 const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 24,
 };
 
 export function describeSubagentStep(step: SubagentFallbackStep): string {
+  if (step.model === "")
+    return step.effort === undefined ? "configured model" : `configured model@${step.effort}`;
   const base = `${step.provider ?? "?"}/${step.model}`;
   return step.effort === undefined ? base : `${base}@${step.effort}`;
 }
@@ -135,33 +190,57 @@ export function createAgentPicker(
   details?: ReadonlyMap<string, LineBuilder>,
   framed = false,
 ): Component {
-  const list = new SelectList(items, 12, listTheme, PICKER_LAYOUT);
-  list.onSelect = (item): void => done({ kind: "use", name: item.value });
-  list.onCancel = (): void => done(undefined);
+  const picker = new SearchablePicker<string>({
+    items,
+    maxVisibleRows: 12,
+    layout: PICKER_LAYOUT,
+    theme: listTheme,
+    legend: false,
+    emptyState: "no agents available",
+    noMatches: "no matching agents",
+    onSelect: (selection): void => done({ kind: "use", name: selection.value }),
+    onCancel: (): void => done(undefined),
+  });
+  const handleKey = (data: string): void => {
+    const queryEmpty = picker.getQuery() === "";
+    if ((data === "b" || data === "e") && queryEmpty) {
+      const selection = picker.getSelection();
+      if (selection !== undefined)
+        done({ kind: data === "b" ? "task" : "edit", name: selection.value });
+      return;
+    }
+    if (data === "q" && queryEmpty) {
+      done(undefined);
+      return;
+    }
+    picker.handleInput(data);
+  };
+  const inputLayer: TuiInputLayer = {
+    pointerPolicy: picker.pointerPolicy,
+    handleInput: (event): void => {
+      if (event.type === "key") handleKey(event.data);
+      else picker.inputLayer.handleInput(event);
+    },
+  };
   return {
-    render(width): string[] {
-      const lines = [...list.render(width)];
-      const selected = list.getSelectedItem();
-      const build = selected === null ? undefined : details?.get(selected.value);
+    pointerPolicy: picker.pointerPolicy,
+    inputLayer,
+    render(width, context?: RenderContext): string[] {
+      const lines = [...picker.render(width, context)];
+      const selected = picker.getSelection();
+      const build = selected === undefined ? undefined : details?.get(selected.value);
       if (build !== undefined) lines.push(...build(width));
-      if (!framed) lines.push(PICKER_HINT);
+      if (!framed) lines.push(legendLine(AGENT_PICKER_BINDINGS, width));
       return clampLines(lines, width);
     },
-    handleInput(data): void {
-      if (data === "b" || data === "e") {
-        const item = list.getSelectedItem();
-        if (item !== null) done({ kind: data === "b" ? "task" : "edit", name: item.value });
-        return;
-      }
-      if (data === "q") {
-        done(undefined);
-        return;
-      }
-      list.handleInput(data);
-    },
+    handleInput: handleKey,
     invalidate(): void {
-      list.invalidate();
+      picker.invalidate();
     },
+    dispose(): void {
+      picker.dispose();
+    },
+    cancelClaim: picker.cancelClaim,
   };
 }
 
@@ -172,10 +251,10 @@ export function toolsToggleChrome(scope: ToolsPickScope): { title: string; hint:
   const scopeNote = scope.editingBase
     ? "saves to the base list (all profiles)"
     : `saves to the "${scope.profile}" list · base list unchanged`;
-  const keys = ["space toggle", "enter save"];
-  if (scope.canEditBase && !scope.editingBase) keys.push("b edit base list");
-  keys.push("q/esc cancel");
-  return { title, hint: [scopeNote, keys.join(" · ")] };
+  const move = "↑↓/wheel move · space/click toggle";
+  const actions =
+    scope.canEditBase && !scope.editingBase ? "enter save · b edit base list" : "enter save";
+  return { title, hint: [scopeNote, move, `${actions} · q/esc cancel`] };
 }
 export function createToolsToggle(
   options: readonly string[],
@@ -185,54 +264,37 @@ export function createToolsToggle(
   done: (result: ToolsPickResult) => void,
 ): Component {
   const chrome = toolsToggleChrome(scope);
-  let selectedIndex = 0;
-  const build = (): SelectList => {
-    const list = new SelectList(
-      options.map((name) => ({
-        value: name,
-        label: `${checked.has(name) ? "[x]" : "[ ]"} ${name}`,
-      })),
-      14,
-      listTheme,
-    );
-    list.setSelectedIndex(selectedIndex);
-    list.onSelectionChange = (item): void => {
-      selectedIndex = options.indexOf(item.value);
-    };
-    list.onCancel = (): void => done({ kind: "cancel" });
-    list.onSelect = (): void =>
-      done({ kind: "save", tools: options.filter((name) => checked.has(name)) });
-    return list;
+  const syncChecked = (state: MultiSelectState<string>): void => {
+    checked.clear();
+    for (const selection of state.selected) checked.add(selection.value);
   };
-  let list = build();
-  return {
-    render(width): string[] {
-      return clampLines([chrome.title, ...list.render(width), ...chrome.hint], width);
-    },
-    handleInput(data): void {
-      if (data === " ") {
-        const item = list.getSelectedItem();
-        if (item !== null) {
-          if (checked.has(item.value)) checked.delete(item.value);
-          else checked.add(item.value);
-          list = build();
+  return new MultiSelect<string>({
+    items: options.map((name) => ({ value: name, label: name })),
+    initialSelectedValues: options.filter((name) => checked.has(name)),
+    title: chrome.title,
+    maxVisibleRows: 14,
+    theme: listTheme,
+    legend: chrome.hint,
+    rowActivation: "toggle",
+    allowEmptySubmit: true,
+    submitAction: { label: "[ save ]", regionId: "tools-save" },
+    ...(scope.canEditBase && !scope.editingBase
+      ? {
+          actions: [
+            {
+              keys: ["b", "B"],
+              run: (): void => done({ kind: "editBase" }),
+            },
+          ],
         }
-        return;
-      }
-      if ((data === "b" || data === "B") && scope.canEditBase && !scope.editingBase) {
-        done({ kind: "editBase" });
-        return;
-      }
-      if (data === "q") {
-        done({ kind: "cancel" });
-        return;
-      }
-      list.handleInput(data);
+      : {}),
+    onSubmit: (submission): void => {
+      syncChecked(submission);
+      done({ kind: "save", tools: [...submission.values] });
     },
-    invalidate(): void {
-      list.invalidate();
-    },
-  };
+    onCancel: (): void => done({ kind: "cancel" }),
+    onSelectionChange: syncChecked,
+  });
 }
 function sameTools(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && b.every((name) => new Set(a).has(name));
@@ -263,95 +325,98 @@ export class SubagentRosterEditor {
     roleId: SubagentRoleId,
     toolsEditor?: ToolsEditor,
   ): Promise<void> {
-    const prefs = this.host.readPrefs(profile);
-    const preset = prefs.presets[prefs.preset];
-    if (preset === undefined) return;
-    const config = preset.roles[roleId];
-    const action = await pickValue(
-      ctx,
-      asItems([
-        "change model",
-        `change effort (${config.model.effort ?? "model default"})`,
-        ...(toolsEditor === undefined ? [] : ["tools"]),
-        "add custom model",
-        ...(config.customModels.length === 0 ? [] : ["remove custom model"]),
-      ]),
-      undefined,
-      "centered",
-    );
-    if (action === undefined) return;
-    if (action === "tools" && toolsEditor !== undefined) {
-      await this.editTools(ctx, profile, roleId, toolsEditor);
-      return;
-    }
-    if (action === "change model") {
-      const options = offeredSubagentModelKeys(
-        this.host,
-        ctx.modelRegistry.getAvailable(),
-        config,
-        this.host.readAuth(),
-        Date.now(),
-      );
-      if (options.length === 0) {
-        ctx.ui.notify("roster: no authed providers — log in to a provider first", "warning");
-        return;
-      }
-      const choice = await pickValue(ctx, asItems(options), undefined, "centered");
-      if (choice !== undefined && parseSubagentModelKey(choice) !== undefined) {
-        this.host.setRoleOverride(profile, roleId, (current) => ({ ...current, model: choice }));
-        ctx.ui.notify(`roster: ${roleId} model -> ${choice} (profile ${profile})`, "info");
-      }
-      return;
-    }
-    if (action.startsWith("change effort")) {
-      const choice = await pickValue(
+    for (;;) {
+      const prefs = this.host.readPrefs(profile);
+      const preset = prefs.presets[prefs.preset];
+      if (preset === undefined) return;
+      const config = preset.roles[roleId];
+      if (config === undefined) return;
+      const action = await pickValue(
         ctx,
-        asItems(["(model default)", ...this.host.effortLevels]),
+        asItems([
+          "change model",
+          `change effort (${config.model.effort ?? "model default"})`,
+          ...(toolsEditor === undefined ? [] : ["tools"]),
+          "add custom model",
+          ...(config.customModels.length === 0 ? [] : ["remove custom model"]),
+        ]),
         undefined,
         "centered",
       );
-      if (choice === undefined) return;
-      const effort = this.host.effortLevels.find((entry) => entry === choice);
-      this.host.setRoleOverride(profile, roleId, (current) =>
-        choice === "(model default)"
-          ? current.model === undefined
-            ? {}
-            : { model: current.model }
-          : effort === undefined
-            ? current
-            : { ...current, effort },
-      );
-      ctx.ui.notify(`roster: ${roleId} effort -> ${choice} (profile ${profile})`, "info");
-      return;
-    }
-    if (action === "add custom model") {
-      const form = await runForm(
-        ctx,
-        [{ kind: "input", key: "model", title: `Custom model for ${roleId} (provider/model)` }],
-        undefined,
-        "centered",
-      );
-      if (form.aborted) return;
-      const key = (form.values["model"] ?? "").trim();
-      if (parseSubagentModelKey(key) === undefined) {
-        ctx.ui.notify("roster: custom model must be provider/model", "error");
-        return;
+      if (action === undefined) return;
+      if (action === "tools" && toolsEditor !== undefined) {
+        await this.editTools(ctx, profile, roleId, toolsEditor);
+        continue;
       }
-      this.host.updatePrefs(profile, (current) =>
-        this.withCustom(current, roleId, (models) =>
-          models.includes(key) ? models : [...models, key],
-        ),
-      );
-      ctx.ui.notify(`roster: ${roleId} custom model + ${key}`, "info");
-      return;
-    }
-    if (action === "remove custom model") {
-      const choice = await pickValue(ctx, asItems(config.customModels), undefined, "centered");
-      if (choice !== undefined) {
-        this.host.updatePrefs(profile, (current) =>
-          this.withCustom(current, roleId, (models) => models.filter((key) => key !== choice)),
+      if (action === "change model") {
+        const options = offeredSubagentModelKeys(
+          this.host,
+          ctx.modelRegistry.getAvailable(),
+          config,
+          this.host.readAuth(),
+          Date.now(),
         );
-        ctx.ui.notify(`roster: ${roleId} custom model - ${choice}`, "info");
+        if (options.length === 0) {
+          ctx.ui.notify("roster: no authed providers -> log in to a provider first", "warning");
+          continue;
+        }
+        const choice = await pickValue(ctx, asItems(options), undefined, "centered");
+        if (choice !== undefined && parseSubagentModelKey(choice) !== undefined) {
+          this.host.setRoleOverride(profile, roleId, (current) => ({ ...current, model: choice }));
+          ctx.ui.notify(`roster: ${roleId} model -> ${choice} (profile ${profile})`, "info");
+        }
+        continue;
+      }
+      if (action.startsWith("change effort")) {
+        const choice = await pickValue(
+          ctx,
+          asItems(["(model default)", ...this.host.effortLevels]),
+          undefined,
+          "centered",
+        );
+        if (choice === undefined) continue;
+        const effort = this.host.effortLevels.find((entry) => entry === choice);
+        this.host.setRoleOverride(profile, roleId, (current) =>
+          choice === "(model default)"
+            ? current.model === undefined
+              ? {}
+              : { model: current.model }
+            : effort === undefined
+              ? current
+              : { ...current, effort },
+        );
+        ctx.ui.notify(`roster: ${roleId} effort -> ${choice} (profile ${profile})`, "info");
+        continue;
+      }
+      if (action === "add custom model") {
+        const form = await runForm(
+          ctx,
+          [{ kind: "input", key: "model", title: `Custom model for ${roleId} (provider/model)` }],
+          undefined,
+          "centered",
+        );
+        if (form.aborted) continue;
+        const key = (form.values["model"] ?? "").trim();
+        if (parseSubagentModelKey(key) === undefined) {
+          ctx.ui.notify("roster: custom model must be provider/model", "error");
+          continue;
+        }
+        this.host.updatePrefs(profile, (current) =>
+          this.withCustom(current, roleId, (models) =>
+            models.includes(key) ? models : [...models, key],
+          ),
+        );
+        ctx.ui.notify(`roster: ${roleId} custom model + ${key}`, "info");
+        continue;
+      }
+      if (action === "remove custom model") {
+        const choice = await pickValue(ctx, asItems(config.customModels), undefined, "centered");
+        if (choice !== undefined) {
+          this.host.updatePrefs(profile, (current) =>
+            this.withCustom(current, roleId, (models) => models.filter((key) => key !== choice)),
+          );
+          ctx.ui.notify(`roster: ${roleId} custom model - ${choice}`, "info");
+        }
       }
     }
   }
@@ -359,7 +424,7 @@ export class SubagentRosterEditor {
     const prefs = this.host.readPrefs(profile);
     const preset = prefs.presets[prefs.preset];
     return preset === undefined
-      ? `subagents roster (profile ${profile}) — unavailable`
+      ? `subagents roster (profile ${profile}) -> unavailable`
       : `subagents roster (profile ${profile} · preset ${prefs.preset} · routing ${preset.routing})\n${this.host.roleIds.map((id) => describeRole(id, preset.roles[id])).join("\n")}`;
   }
   async editRoster(ctx: ExtensionContext, profile: string): Promise<void> {
@@ -417,9 +482,10 @@ export class SubagentRosterEditor {
     const text = editor.readRole?.(fileName);
     const spec = text === undefined ? undefined : editor.parseTools?.(text, roleId);
     if (text === undefined || spec === undefined || editor.rewriteTools === undefined) {
-      ctx.ui.notify(`roster: ${fileName} could not be read — left untouched`, "error");
+      ctx.ui.notify(`roster: ${fileName} could not be read -> left untouched`, "error");
       return;
     }
+    // oxlint-disable-next-line typescript/unbound-method -- editor methods are closure-based; rewriteTools is invoked as editor.rewriteTools later
     const rewriteTools = editor.rewriteTools;
     // The roster's base preset is its own concept ("personal" preset), not the
     // permission-profile default: the two name spaces diverged when the
@@ -452,7 +518,7 @@ export class SubagentRosterEditor {
       if (
         !editor.writeEdited(fileName, (latest) => rewriteTools(latest, scopeProfile, result.tools))
       ) {
-        ctx.ui.notify(`roster: ${fileName} could not be rewritten — left untouched`, "error");
+        ctx.ui.notify(`roster: ${fileName} could not be rewritten -> left untouched`, "error");
         return;
       }
       ctx.ui.notify(

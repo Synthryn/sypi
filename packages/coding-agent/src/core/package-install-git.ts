@@ -1,10 +1,10 @@
 /**
  * Installing, updating and querying a package that comes from a git repository.
  *
- * A git source names a host and path directly, so unless the catalog pins it the tree is
- * attacker-choosable. That shapes the order everything here works in: fetch and reset first, verify
- * the checkout against the catalog second, and only then let a dependency install run — because a
- * dependency install is the first step that can execute code out of the tree. A checkout that fails
+ * A git source names a host and path directly, so an unpinned tree is
+ * attacker-choosable. The process fetches and resets first, verifies the
+ * checkout against the catalog, and then runs dependency installation. Dependency
+ * installation is the first step that can execute code from the tree. A checkout that fails
  * verification is removed rather than kept, so a retry re-fetches instead of a later resolve
  * loading something nobody vouched for.
  */
@@ -12,7 +12,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { CONFIG_DIR_NAME } from "../config.ts";
-import type { GitSource } from "../utils/git.ts";
+import { gitSourceSpec, type GitSource } from "../utils/git.ts";
 import { verifyIntegrity } from "./catalog/index.ts";
 import {
   assertManagedInstallPath,
@@ -31,14 +31,13 @@ import { assertManagedPath } from "./package-resources.ts";
 
 /** The catalog spec a git source is recorded under. */
 function gitCatalogSpec(source: GitSource): string {
-  const ref = source.ref === undefined ? "" : `@${source.ref}`;
-  return `git:${source.host}/${source.path}${ref}`;
+  return gitSourceSpec(source);
 }
 
 /**
- * Whether a git source is pinned to a ref the catalog records an integrity
- * for — the only state in which {@link verifyInstalledGitIntegrity} checks
- * anything, and so the only state in which the checked-out tree is known
+ * Whether a git source is pinned to a ref for which the catalog records an
+ * integrity value. {@link verifyInstalledGitIntegrity} checks only this state,
+ * which is the state in which the checked-out tree is known
  * content rather than whatever the remote served.
  */
 function isCatalogVerifiedGitSource(host: PackageInstallHost, source: GitSource): boolean {
@@ -118,16 +117,37 @@ export async function installGit(
   mkdirSync(dirname(targetDir), { recursive: true });
 
   try {
-    await host.runCommand("git", ["clone", source.repo, targetDir]);
-    if (source.ref) {
-      await host.runCommand("git", ["checkout", source.ref], { cwd: targetDir });
-    }
+    await host.runCommand("git", [
+      "clone",
+      ...(source.ref === undefined ? [] : ["--no-checkout"]),
+      source.repo,
+      targetDir,
+    ]);
+    await checkoutRequestedGitRef(host, source, targetDir);
     await verifyInstalledGitIntegrity(host, source, targetDir);
     await installGitDependencies(host, source, targetDir);
   } catch (error) {
     rmSync(targetDir, { recursive: true, force: true });
     pruneEmptyGitParents(targetDir, gitRoot);
     throw error;
+  }
+}
+
+async function checkoutRequestedGitRef(
+  host: PackageInstallHost,
+  source: GitSource,
+  targetDir: string,
+): Promise<void> {
+  if (source.ref === undefined) return;
+  try {
+    await host.runCommand("git", ["fetch", "origin", source.ref], { cwd: targetDir });
+    await host.runCommand("git", ["checkout", "--detach", "FETCH_HEAD"], { cwd: targetDir });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `unable to check out git ref "${source.ref}" from ${gitSourceSpec(source)} - verify the ref exists and is accessible: ${reason}`,
+      { cause: error },
+    );
   }
 }
 
@@ -217,14 +237,17 @@ async function installGitDependencies(
   source: GitSource,
   targetDir: string,
 ): Promise<void> {
-  const packageJsonPath = join(targetDir, "package.json");
+  const packageRoot =
+    source.directory === undefined ? targetDir : join(targetDir, source.directory);
+  const installRoot = existsSync(join(targetDir, "package.json")) ? targetDir : packageRoot;
+  const packageJsonPath = join(installRoot, "package.json");
   if (!existsSync(packageJsonPath)) return;
-  assertManagedGitDependencyPaths(targetDir);
+  assertManagedGitDependencyPaths(installRoot);
   await runNpmCommand(
     host,
     getGitDependencyInstallArgs(host, isCatalogVerifiedGitSource(host, source)),
     {
-      cwd: targetDir,
+      cwd: installRoot,
     },
   );
 }
@@ -356,18 +379,20 @@ export async function getLocalGitUpdateTarget(
         cwd: installedPath,
       })
       .catch(() => {});
-    const head = await host.runCommandCapture("git", ["rev-parse", "origin/HEAD"], {
-      cwd: installedPath,
-      timeoutMs: NETWORK_TIMEOUT_MS,
-    });
+    const head = await host
+      .runCommandCapture("git", ["rev-parse", "origin/HEAD"], {
+        cwd: installedPath,
+        timeoutMs: NETWORK_TIMEOUT_MS,
+      })
+      .catch(() => "");
     const originHeadRef = await host
       .runCommandCapture("git", ["symbolic-ref", "refs/remotes/origin/HEAD"], {
         cwd: installedPath,
         timeoutMs: NETWORK_TIMEOUT_MS,
       })
       .catch(() => "");
-    const branch = originHeadRef.trim().replace(/^refs\/remotes\/origin\//, "");
-    if (branch) {
+    const originBranch = originHeadRef.trim().replace(/^refs\/remotes\/origin\//, "");
+    if (originBranch) {
       return {
         ref: "origin/HEAD",
         head,
@@ -376,15 +401,44 @@ export async function getLocalGitUpdateTarget(
           "--prune",
           "--no-tags",
           "origin",
-          `+refs/heads/${branch}:refs/remotes/origin/${branch}`,
+          `+refs/heads/${originBranch}:refs/remotes/origin/${originBranch}`,
         ],
       };
     }
-    return {
-      ref: "origin/HEAD",
-      head,
-      fetchArgs: ["fetch", "--prune", "--no-tags", "origin", "+HEAD:refs/remotes/origin/HEAD"],
-    };
+    const currentBranch = await host
+      .runCommandCapture("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], {
+        cwd: installedPath,
+        timeoutMs: NETWORK_TIMEOUT_MS,
+      })
+      .catch(() => "");
+    const currentBranchName = currentBranch.trim();
+    if (currentBranchName && currentBranchName !== "HEAD") {
+      const currentHead = await host.runCommandCapture("git", ["rev-parse", "HEAD"], {
+        cwd: installedPath,
+        timeoutMs: NETWORK_TIMEOUT_MS,
+      });
+      return {
+        ref: `origin/${currentBranchName}`,
+        head: currentHead,
+        fetchArgs: [
+          "fetch",
+          "--prune",
+          "--no-tags",
+          "origin",
+          `+refs/heads/${currentBranchName}:refs/remotes/origin/${currentBranchName}`,
+        ],
+      };
+    }
+    if (head.trim()) {
+      return {
+        ref: "origin/HEAD",
+        head,
+        fetchArgs: ["fetch", "--prune", "--no-tags", "origin", "+HEAD:refs/remotes/origin/HEAD"],
+      };
+    }
+    throw new Error(
+      "unable to determine git default branch from origin/HEAD or current checkout; specify a ref explicitly",
+    );
   }
 }
 

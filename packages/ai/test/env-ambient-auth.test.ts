@@ -16,14 +16,14 @@ const originalValues = new Map<string, string | undefined>();
 beforeEach(() => {
   for (const name of MASKED_VARS) {
     originalValues.set(name, process.env[name]);
-    delete process.env[name];
+    Reflect.deleteProperty(process.env, name);
   }
 });
 
 afterEach(() => {
   for (const [name, value] of originalValues) {
     if (value === undefined) {
-      delete process.env[name];
+      Reflect.deleteProperty(process.env, name);
     } else {
       process.env[name] = value;
     }

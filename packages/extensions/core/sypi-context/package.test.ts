@@ -20,6 +20,7 @@ const temporaryRoots: string[] = [];
 
 /** Runtime modules: source plus adjacent compiled .js/.d.ts, no tests. */
 const RUNTIME_MODULES = [
+  "charts",
   "composition",
   "index",
   "measure",

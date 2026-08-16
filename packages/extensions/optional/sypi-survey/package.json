@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-survey",
-  "version": "0.4.0",
-  "description": "Optional deterministic repository survey for SyPi sessions",
+  "version": "0.5.0",
+  "description": "Optional extension: Build a deterministic map of nearby repositories, versions, branches, and working-tree facts at session start. Use it when the agent needs workspace orientation before reading project files. Primary capability: one-time survey context; git is required for git facts.",
+  "keywords": [
+    "extension",
+    "survey",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -9,18 +18,22 @@
     "runtime"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./runtime/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && oxfmt runtime",
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "@synthryn/sypi-ai": "0.4.0",
-    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-ai": "0.5.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "runtime/index.js"
     ]

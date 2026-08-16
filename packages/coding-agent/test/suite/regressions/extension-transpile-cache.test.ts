@@ -23,7 +23,7 @@ describe("extension transpile cache", () => {
     mkdirSync(tmp, { recursive: true });
     writeFileSync(
       join(root, "package.json"),
-      JSON.stringify({ sypi: { extensionApi: ">=0.3 <0.4", extensions: ["**/*.ts"] } }),
+      JSON.stringify({ sypi: { extensionApi: ">=0.4 <0.5", extensions: ["**/*.ts"] } }),
     );
     roots.push(root);
     return { root, cwd, agentDir, tmp };
@@ -31,7 +31,7 @@ describe("extension transpile cache", () => {
 
   afterEach(() => {
     if (savedAgentDir === undefined) {
-      delete process.env[ENV_AGENT_DIR];
+      Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     } else {
       process.env[ENV_AGENT_DIR] = savedAgentDir;
     }

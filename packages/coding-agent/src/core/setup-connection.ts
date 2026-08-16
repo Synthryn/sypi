@@ -245,11 +245,11 @@ export function renderSetupConnection(
   presentation: SetupConnectionPresentation,
 ): readonly string[] {
   const compact = presentation.width < 40;
-  const detail = compact ? [] : ["enter choose  o later  esc cancel  ? help"];
+  const detail = compact ? [] : ["enter/click choose  o later  esc cancel  ? help"];
   switch (state.kind) {
     case "choice":
       return compact
-        ? ["model setup", "enter begin"]
+        ? ["model setup", "enter/click begin"]
         : ["model setup", "discover local providers first; connecting is explicit", ...detail];
     case "discovering":
       return [`${state.allowNetwork ? "connecting" : "checking local"} providers`, ...detail];

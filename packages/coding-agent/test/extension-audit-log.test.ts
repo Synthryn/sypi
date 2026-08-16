@@ -33,7 +33,7 @@ describe("extension audit log", () => {
   });
 
   afterEach(() => {
-    if (priorAgentDir === undefined) delete process.env[ENV_AGENT_DIR];
+    if (priorAgentDir === undefined) Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     else process.env[ENV_AGENT_DIR] = priorAgentDir;
     fs.rmSync(tempDir, { recursive: true, force: true });
   });

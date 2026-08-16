@@ -45,6 +45,22 @@ describe("ExtensionSelectorComponent", () => {
     expect(selected).toEqual([]);
   });
 
+  test("shows mouse selection affordance and an actionable empty state", () => {
+    initTheme("dark");
+    const selector = new ExtensionSelectorComponent(
+      "extensions",
+      [],
+      () => {},
+      () => {},
+    );
+
+    const lines = selector.render(80).map((line) => stripAnsi(line));
+
+    expect(lines.some((line) => line.includes("no extensions available"))).toBe(true);
+    expect(lines.some((line) => line.includes("click") && line.includes("select"))).toBe(true);
+    expect(lines.some((line) => line.includes("cancel"))).toBe(true);
+  });
+
   test("keeps the selection and legend visible on a short viewport", () => {
     initTheme("dark");
     const options = Array.from({ length: 10 }, (_unused, index) => `option-${index}`);
@@ -99,6 +115,7 @@ describe("ExtensionSelectorComponent", () => {
     selector.render(80, context(regions));
     const secondRow = regions.find((region) => region.id === "extension-option-1");
     expect(secondRow).toBeDefined();
+    expect(secondRow?.activateOnRelease).toBe(true);
 
     secondRow?.handlePointer({ kind: "hover", column: 0, row: 0 });
     expect(stripAnsi(selector.render(80).join("\n"))).toContain("→ second");

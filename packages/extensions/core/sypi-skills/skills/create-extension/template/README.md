@@ -15,7 +15,7 @@ command (`/{{command}}`) and one model-facing tool (`{{command}}_greet`).
 ## Declared contract
 
 - Entry: `sypi.extensions` lists `index.ts`, relative to this package.
-- Compatibility: `sypi.extensionApi` is `>=0.3 <0.4`. The running build
+- Compatibility: `sypi.extensionApi` is `>=0.4 <0.5`. The running build
   refuses the package before import if that range excludes
   `EXTENSION_API_VERSION`.
 - Imports: only the public `@synthryn/sypi-coding-agent/extension-api`,
@@ -53,9 +53,7 @@ sypi resource install git:github.com/you/{{name}}@v1 --accept-requirements
 
 or from inside a session:
 
-```
-/extensions install git:github.com/you/{{name}}@v1
-```
+Open Settings > Extensions and select `git:github.com/you/{{name}}@v1`.
 
 The git source form takes an optional ref after `@`; `@v1` pins the checkout.
 A user can also clone the repository and run `./install.sh` from the package

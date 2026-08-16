@@ -14,8 +14,13 @@ import {
   type ExtensionAPI,
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { describeMcpError } from "./client.ts";
-import type { McpClient, McpToolCallResult, McpToolDefinition } from "./client.ts";
+import {
+  describeMcpError,
+  type McpClient,
+  type McpToolCallResult,
+  type McpToolDefinition,
+} from "./client.ts";
+
 import { findConnection, type McpState } from "./state.ts";
 import { outputSchemaDrift } from "./validate.ts";
 

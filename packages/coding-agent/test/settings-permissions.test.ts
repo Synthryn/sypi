@@ -29,25 +29,33 @@ function config(): SettingsConfig {
     enableSkillCommands: true,
     steeringMode: "all",
     followUpMode: "all",
+    toolExecutionMode: "parallel",
+    workingIndicator: "derived",
+    showWorkingStatus: true,
     transport: "auto",
     httpIdleTimeoutMs: 30_000,
     thinkingLevel: "off",
     availableThinkingLevels: ["off"],
     currentTheme: "dark",
-    appearance: "system",
+    appearance: "dark",
     terminalTheme: "dark",
-    availableThemes: ["dark", "light"],
+    availableThemes: ["dark"],
     hideThinkingBlock: false,
+    toolOutputExpanded: false,
     showCacheMissNotices: true,
     collapseChangelog: false,
     enableInstallTelemetry: false,
+    enableTelemetry: false,
     treeFilterMode: "default",
     showHardwareCursor: false,
     editorPaddingX: 0,
+    composerPlaceholder: "Ask anything, edit files, run tools",
     outputPad: 0,
     autocompleteMaxVisible: 5,
+    composerHistoryLimit: 100,
     quietStartup: false,
     updateCheck: true,
+    showStarInvite: true,
     defaultProjectTrust: "ask",
     clearOnShrink: false,
     showTerminalProgress: true,
@@ -82,22 +90,30 @@ function callbacks(): SettingsCallbacks {
     onEnableSkillCommandsChange: noop,
     onSteeringModeChange: noop,
     onFollowUpModeChange: noop,
+    onToolExecutionModeChange: noop,
+    onWorkingIndicatorChange: noop,
+    onShowWorkingStatusChange: noop,
     onTransportChange: noop,
     onHttpIdleTimeoutMsChange: noop,
     onThinkingLevelChange: noop,
     onThemeChange: noop,
     onAppearanceChange: noop,
     onHideThinkingBlockChange: noop,
+    onToolOutputExpandedChange: noop,
     onShowCacheMissNoticesChange: noop,
     onCollapseChangelogChange: noop,
     onEnableInstallTelemetryChange: noop,
+    onEnableTelemetryChange: noop,
     onTreeFilterModeChange: noop,
     onShowHardwareCursorChange: noop,
     onEditorPaddingXChange: noop,
+    onComposerPlaceholderChange: noop,
     onOutputPadChange: noop,
     onAutocompleteMaxVisibleChange: noop,
+    onComposerHistoryLimitChange: noop,
     onQuietStartupChange: noop,
     onUpdateCheckChange: noop,
+    onShowStarInviteChange: noop,
     onDefaultProjectTrustChange: noop,
     onClearOnShrinkChange: noop,
     onShowTerminalProgressChange: noop,
@@ -123,14 +139,44 @@ function fakePermissions(initial: Record<string, PermissionRule[]> = {}) {
     Object.entries(initial).map(([name, rules]) => [name, [...rules]]),
   );
   const notices: string[] = [];
+  let ruleset = Object.keys(initial)[0] ?? "trusted";
+  let agentTools: readonly string[] | undefined;
+  let subagentTools: readonly string[] | undefined;
   const seam: NonNullable<SettingsConfig["permissions"]> = {
+    snapshot: () => ({
+      profile: "personal",
+      profileSource: "global selection",
+      ruleset,
+      rulesetSource: "profile",
+      ...(agentTools === undefined ? {} : { agentTools }),
+      agentToolsSource: agentTools === undefined ? "session default" : "profile",
+      ...(subagentTools === undefined ? {} : { subagentTools }),
+      subagentToolsSource: subagentTools === undefined ? "role defaults" : "profile",
+    }),
+    knownTools: () => ["read", "grep", "find", "ls", "write", "edit", "bash", "agent"],
+    setRuleset: (name) => {
+      ruleset = name;
+    },
+    setAgentTools: (tools) => {
+      agentTools = tools === undefined ? undefined : [...tools];
+    },
+    setSubagentTools: (tools) => {
+      subagentTools = tools === undefined ? undefined : [...tools];
+    },
     listRulesets: () => [...rulesets.keys()],
     rules: (name) => rulesets.get(name) ?? [],
     addRule: (name, rule) => rulesets.set(name, [...(rulesets.get(name) ?? []), rule]),
     writeRules: (name, rules) => rulesets.set(name, [...rules]),
     onNotice: (message) => notices.push(message),
   };
-  return { seam, rulesets, notices };
+  return {
+    seam,
+    rulesets,
+    notices,
+    selectedRuleset: () => ruleset,
+    agentTools: () => agentTools,
+    subagentTools: () => subagentTools,
+  };
 }
 
 function activate(
@@ -155,8 +201,68 @@ describe("Settings permissions surface", () => {
     const text = selector.render(80).join("\n");
     expect(text).toContain("permissions");
     expect(text).toContain("default project trust");
-    expect(text).toContain("ruleset personal");
+    expect(text).toContain("profile personal");
+    expect(text).toContain("agent policy");
+    expect(text).toContain("subagent tools");
+    expect(text).toContain("policy personal");
     expect(text).toContain("1 rule");
+  });
+
+  it("changes the active profile policy without editing its rules", () => {
+    const permissions = fakePermissions({ personal: [], work: [] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-agent-policy");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\r");
+    expect(permissions.selectedRuleset()).toBe("work");
+    expect(permissions.rulesets.get("personal")).toEqual([]);
+    expect(permissions.rulesets.get("work")).toEqual([]);
+  });
+
+  it("sets a profile-owned ceiling for newly launched subagents", () => {
+    const permissions = fakePermissions({ personal: [] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-subagent-tools");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\r");
+    expect(permissions.subagentTools()).toEqual(["read", "grep", "find", "ls"]);
+    expect(selector.render(80).join("\n")).toContain("read only");
+  });
+
+  it("shows trusted project ownership instead of editing the hidden profile layer", () => {
+    const permissions = fakePermissions({ personal: [] });
+    const base = permissions.seam.snapshot();
+    const seam: NonNullable<SettingsConfig["permissions"]> = {
+      ...permissions.seam,
+      snapshot: () => ({
+        ...base,
+        ruleset: "locked",
+        rulesetSource: "project override",
+        rulesetPinnedBy: ".sypi/profile.json",
+      }),
+    };
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-agent-policy");
+
+    const text = selector.render(80).join("\n");
+    expect(text).toContain("agent policy · project override");
+    expect(text).toContain(".sypi/profile.json");
+    expect(permissions.selectedRuleset()).toBe("personal");
   });
 
   it("cycles a rule action through the ruleset submenu and rewrites the policy", () => {
@@ -173,6 +279,31 @@ describe("Settings permissions surface", () => {
     activate(selector, submenuRegions, "settings-item-rule-0");
     expect(permissions.rulesets.get("personal")?.[0]?.action).toBe("deny");
     expect(permissions.notices.some((message) => message.includes("rule now deny"))).toBe(true);
+  });
+
+  it("moves rules so first-match order can be managed in Settings", () => {
+    const permissions = fakePermissions({
+      personal: [
+        { action: "allow", path: "src/**" },
+        { action: "ask", path: "src/secrets/**" },
+      ],
+    });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-ruleset-personal");
+    const submenuRegions: RenderedRegion[] = [];
+    selector.render(80, context(submenuRegions));
+    activate(selector, submenuRegions, "settings-item-rule-1");
+
+    expect(permissions.rulesets.get("personal")).toEqual([
+      { action: "ask", path: "src/secrets/**" },
+      { action: "allow", path: "src/**" },
+    ]);
+    expect(permissions.notices).toContain("permission: moved path src/secrets/** move earlier");
   });
 
   it("removes a rule only after the confirm step", () => {
@@ -235,14 +366,41 @@ describe("Settings permissions surface", () => {
     selector.handleInput("\u001b[B");
     selector.handleInput("\u001b[B");
     selector.handleInput("\r");
+    selector.handleInput("\r");
     for (const character of "**/secrets/**") selector.handleInput(character);
     selector.handleInput("\r");
     expect(permissions.rulesets.get("personal")).toEqual([
       { action: "deny", path: "**/secrets/**" },
     ]);
     expect(
-      permissions.notices.some((message) => message.includes("added deny **/secrets/**")),
+      permissions.notices.some((message) => message.includes("added deny path **/secrets/**")),
     ).toBe(true);
+  });
+
+  it("adds a command rule without editing JSON Lines by hand", () => {
+    const permissions = fakePermissions({ personal: [] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-ruleset-personal");
+    const submenuRegions: RenderedRegion[] = [];
+    selector.render(80, context(submenuRegions));
+    activate(selector, submenuRegions, "settings-item-add-rule");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\r");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\r");
+    for (const character of "git push**") selector.handleInput(character);
+    selector.handleInput("\r");
+
+    expect(permissions.rulesets.get("personal")).toEqual([
+      { action: "deny", command: "git push**" },
+    ]);
   });
 
   it("creates a ruleset and adds a rule when no ruleset exists yet", () => {
@@ -259,12 +417,13 @@ describe("Settings permissions surface", () => {
     selector.handleInput("\u001b[B");
     selector.handleInput("\u001b[B");
     selector.handleInput("\r");
+    selector.handleInput("\r");
     for (const character of "**/tmp/**") selector.handleInput(character);
     selector.handleInput("\r");
     expect(permissions.rulesets.get("work")).toEqual([{ action: "deny", path: "**/tmp/**" }]);
     // The new ruleset appears without reopening settings.
     const text = selector.render(80).join("\n");
-    expect(text).toContain("ruleset work");
+    expect(text).toContain("policy work");
     expect(text).toContain("1 rule");
   });
 
@@ -280,6 +439,7 @@ describe("Settings permissions surface", () => {
     const submenuRegions: RenderedRegion[] = [];
     selector.render(80, context(submenuRegions));
     activate(selector, submenuRegions, "settings-item-add-rule");
+    selector.handleInput("\r");
     selector.handleInput("\r");
     for (const character of "**/b/**") selector.handleInput(character);
     selector.handleInput("\r");
@@ -311,10 +471,10 @@ describe("Settings permissions surface", () => {
     const hoverRegions: RenderedRegion[] = [];
     selector.render(80, context(hoverRegions));
     hoverRegions
-      .find((region) => region.id === "select-item-0")
+      .find((region) => region.id === "settings-item-category:profiles")
       ?.handlePointer({ kind: "hover", column: 0, row: 0 });
     expect(selector.getSettingsList().isSubmenuOpen()).toBe(true);
-    expect(selector.render(80).join("\n")).toContain("add path rule");
+    expect(selector.render(80).join("\n")).toContain("add rule");
 
     // Closing the submenu restores pane switching.
     selector.handleInput("\u001b");
@@ -336,6 +496,7 @@ describe("Settings permissions surface", () => {
     const submenuRegions: RenderedRegion[] = [];
     selector.render(80, context(submenuRegions));
     activate(selector, submenuRegions, "settings-item-add-rule");
+    selector.handleInput("\r");
     selector.handleInput("\r");
     for (const character of "**/b/**") selector.handleInput(character);
     selector.handleInput("\r");
@@ -360,6 +521,28 @@ describe("Settings permissions surface", () => {
     expect(after.some((line) => line.startsWith("> t"))).toBe(true);
   });
 
+  it("keeps profile permission controls reachable at twenty columns", () => {
+    const permissions = fakePermissions({ personal: [] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    const lines = selector.render(20, context(regions));
+
+    expect(lines.every((line) => stripAnsi(line).length <= 20)).toBe(true);
+    expect(regions.map((region) => region.id)).toEqual(
+      expect.arrayContaining([
+        "settings-item-permission-agent-policy",
+        "settings-item-permission-agent-tools",
+        "settings-item-permission-subagent-tools",
+      ]),
+    );
+
+    activate(selector, regions, "settings-item-permission-subagent-tools");
+    expect(selector.render(20).every((line) => stripAnsi(line).length <= 20)).toBe(true);
+  });
+
   it("rejects a blank path glob with a notice and stays in the input", () => {
     const permissions = fakePermissions({ personal: [] });
     const selector = new SettingsSelectorComponent(
@@ -372,6 +555,7 @@ describe("Settings permissions surface", () => {
     const submenuRegions: RenderedRegion[] = [];
     selector.render(80, context(submenuRegions));
     activate(selector, submenuRegions, "settings-item-add-rule");
+    selector.handleInput("\r");
     selector.handleInput("\r");
     selector.handleInput("\r");
     expect(permissions.rulesets.get("personal")).toEqual([]);

@@ -1,60 +1,55 @@
 import { getCapabilities, type SettingItem } from "@synthryn/sypi-tui";
 import {
-  type SettingsContribution,
+  settingsContributionTab,
   validateSettingsContributions,
+  validateSettingsTabs,
 } from "../../../core/tui/settings-contributions.ts";
 import {
   formatHttpIdleTimeoutMs,
   HTTP_IDLE_TIMEOUT_CHOICES,
 } from "../../../core/http-dispatcher.ts";
-import type { DefaultProjectTrust } from "../../../core/settings-manager.ts";
 import { SettingsModelsComponent } from "./settings-models.ts";
 import { SettingsUsageComponent } from "./settings-usage.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
-import { orderSettingsWithCategories } from "./settings-catalog.ts";
-import type { SettingsCategory } from "./settings-catalog.ts";
+import {
+  orderSettingsWithCategories,
+  SETTINGS_CATEGORY_ORDER,
+  type SettingsCategory,
+} from "./settings-catalog.ts";
+
 import type { SettingsCallbacks, SettingsConfig } from "./settings-config.ts";
 import { SelectSubmenu, TextSettingSubmenu } from "./settings-submenus.ts";
-import { permissionSettingRows } from "./settings-permission-rows.ts";
+import { permissionSettingRows } from "./settings-permission-profile-rows.ts";
 import { extensionSettingRows } from "./settings-extension-rows.ts";
+import { resourcePathSettingRows } from "./settings-resource-rows.ts";
+import { settingsCoreRows } from "./settings-core-rows.ts";
+import { SettingsDocumentEditorComponent } from "./settings-document.ts";
+import { settingsContentByCategory } from "./settings-direct-content.ts";
+import { themePackagesSettingRow } from "./settings-theme-package-rows.ts";
+import { DEFAULT_PROJECT_TRUST_LABELS, type SettingsRowCatalog } from "./settings-row-types.ts";
 import {
-  autocompactSettingRow,
-  branchSummarySettingRow,
+  branchSummarySettingRows,
+  compactionSettingRows,
+  composerPlaceholderSettingRow,
+  composerHistorySettingRow,
   externalEditorSettingRow,
   presentationSettingRow,
-  retrySettingRow,
-  shellSettingRow,
+  retrySettingRows,
+  shellSettingRows,
   statuslineOrderSettingRow,
   themeSettingRow,
-  thinkingBudgetsSettingRow,
+  thinkingBudgetsSettingRows,
   thinkingSettingRow,
-  warningsSettingRow,
+  warningsSettingRows,
   type SettingsRowSnapshots,
 } from "./settings-rows-submenus.ts";
+import { appendContributionRows, settingsDocumentSummary } from "./settings-row-contributions.ts";
 
-export const DEFAULT_PROJECT_TRUST_LABELS: Record<DefaultProjectTrust, string> = {
-  ask: "ask",
-  always: "always trust",
-  never: "never trust",
-};
-
-export const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
-  Object.entries(DEFAULT_PROJECT_TRUST_LABELS).map(([value, label]) => [
-    label,
-    value as DefaultProjectTrust,
-  ]),
-);
-
-export interface SettingsRowCatalog {
-  /** Host-registered rows, keyed by id, so a row open reaches its owner. */
-  readonly contributions: ReadonlyMap<string, SettingsContribution>;
-  /**
-   * Every row for the pane, in category order. Permission and extension rows
-   * are re-derived on each call so new rulesets, rule counts, and package
-   * counts refresh while the pane is open; `onChanged` asks for that rebuild.
-   */
-  build(onChanged: () => void): SettingItem[];
-}
+export {
+  DEFAULT_PROJECT_TRUST_BY_LABEL,
+  DEFAULT_PROJECT_TRUST_LABELS,
+  type SettingsRowCatalog,
+} from "./settings-row-types.ts";
 
 /**
  * The whole /settings row vocabulary. Row ids are matched by
@@ -69,6 +64,7 @@ export function buildSettingsRowCatalog(
   const followUpKey = keyDisplayText("app.message.followUp");
   const models = config.models;
   const usage = config.usage;
+  const configuration = config.configuration;
 
   // Mutable snapshots for group submenus: rows inside a submenu commit through
   // these so reopening the submenu shows the values chosen this session.
@@ -92,7 +88,11 @@ export function buildSettingsRowCatalog(
               "subscription windows and provider limits from the package-owned usage ledger",
             currentValue: "open",
             submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-              new SettingsUsageComponent({ source: usage, close: () => done() }),
+              new SettingsUsageComponent({
+                source: usage,
+                close: () => done(),
+                isProviderConfigured: usage.isProviderConfigured,
+              }),
           },
         ]),
     ...(models === undefined
@@ -100,16 +100,24 @@ export function buildSettingsRowCatalog(
       : [
           {
             id: "models",
-            label: "models",
-            description: "current model, provider readiness, and runtime-managed fallbacks",
+            label: "find provider or model",
+            description: "quickly find a provider, find a model, or refresh the catalog",
             currentValue:
               models.active === undefined
                 ? "unset"
                 : `${models.active.provider}/${models.active.id}`,
             submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-              new SettingsModelsComponent({ ...models, close: () => done() }),
+              new SettingsModelsComponent({
+                ...models,
+                close: () => done(),
+                loginProvider: (providerId) => {
+                  callbacks.onLoginProvider?.(providerId);
+                  done();
+                },
+              }),
           },
         ]),
+    ...settingsCoreRows(config),
     ...(supportsImages
       ? [
           {
@@ -163,6 +171,7 @@ export function buildSettingsRowCatalog(
       currentValue: String(config.editorPaddingX),
       values: ["0", "1", "2", "3"],
     },
+    composerPlaceholderSettingRow(config),
     {
       id: "output-padding",
       label: "output padding",
@@ -177,6 +186,7 @@ export function buildSettingsRowCatalog(
       currentValue: String(config.autocompleteMaxVisible),
       values: ["3", "5", "7", "10", "15", "20"],
     },
+    composerHistorySettingRow(config),
     {
       id: "clear-on-shrink",
       label: "clear on shrink",
@@ -203,7 +213,7 @@ export function buildSettingsRowCatalog(
           },
         ]
       : []),
-    autocompactSettingRow(config, callbacks, snapshots),
+    ...compactionSettingRows(config, callbacks, snapshots),
     {
       id: "steering-mode",
       label: "steering mode",
@@ -211,6 +221,30 @@ export function buildSettingsRowCatalog(
         "enter while streaming queues steering messages. 'one-at-a-time': deliver one, wait for response. 'all': deliver all at once.",
       currentValue: config.steeringMode,
       values: ["one-at-a-time", "all"],
+    },
+    {
+      id: "working-indicator",
+      label: "working indicator",
+      description:
+        "'derived': label the working status from the running tool, zero extra cost. 'model-intent': the model writes a phrase per tool call; adds tokens to every call.",
+      currentValue: config.workingIndicator,
+      values: ["derived", "model-intent"],
+    },
+    {
+      id: "working-status",
+      label: "working status",
+      description: "show the live activity indicator while the agent is running",
+      currentValue: config.showWorkingStatus ? "shown" : "hidden",
+      values: ["shown", "hidden"],
+    },
+    {
+      id: "tool-execution-mode",
+      label: "tool call scheduling",
+      description:
+        "run independent tool calls in parallel, or execute every call sequentially in response order",
+      searchTerms: "tools calls execution concurrency parallel sequential order",
+      currentValue: config.toolExecutionMode,
+      values: ["parallel", "sequential"],
     },
     {
       id: "follow-up-mode",
@@ -242,6 +276,15 @@ export function buildSettingsRowCatalog(
       values: ["true", "false"],
     },
     {
+      id: "tool-output-expanded",
+      label: "tool output default",
+      description:
+        "choose whether tool cards start expanded or collapsed; the live expand shortcut still overrides the current session",
+      searchTerms: "tools results cards expand collapse default",
+      currentValue: config.toolOutputExpanded ? "expanded" : "collapsed",
+      values: ["collapsed", "expanded"],
+    },
+    {
       id: "cache-miss-notices",
       label: "cache miss notices",
       description: "show transcript notices for significant prompt-cache misses",
@@ -270,22 +313,30 @@ export function buildSettingsRowCatalog(
       values: ["true", "false"],
     },
     {
+      id: "star-invite",
+      label: "GitHub star invite",
+      description: "occasionally show a dismissible GitHub star invite on the idle home screen",
+      searchTerms: "startup home promotion repository",
+      currentValue: config.showStarInvite ? "true" : "false",
+      values: ["true", "false"],
+    },
+    {
       id: "reset-onboarding",
       label: "reset onboarding",
-      description: "clear first-run state so setup runs again on the next launch",
+      description: "leave settings and start setup again now; other settings stay intact",
       currentValue: "open",
       submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
         new SelectSubmenu(
           "reset onboarding",
-          "first-run setup will run again on the next launch",
+          "leaves settings and starts setup now; other settings stay intact",
           [
-            { value: "reset", label: "reset", description: "clear the first-run state" },
+            { value: "reset", label: "start setup now", description: "clear the first-run state" },
             { value: "keep", label: "keep", description: "leave the current state alone" },
           ],
           "keep",
           (value) => {
-            if (value === "reset") callbacks.onResetOnboarding();
             done();
+            if (value === "reset") callbacks.onResetOnboarding();
           },
           () => done(),
         ),
@@ -294,13 +345,13 @@ export function buildSettingsRowCatalog(
       id: "reset-to-defaults",
       label: "reset to defaults",
       description:
-        "clear settings, profiles, statusline order, and keybindings; stored credentials and permission rules are kept",
+        "clear settings, profiles, subagent roster, statusline order, and keybindings; then start setup now; stored credentials and permission rules stay",
       searchTerms: "reset wipe clear all defaults factory",
       currentValue: "open",
       submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
         new SelectSubmenu(
           "reset to defaults",
-          "clears settings, profiles, statusline order, and keybindings; stored credentials and permission rules are kept; this cannot be undone",
+          "clears settings, profiles, subagent roster, statusline order, and keybindings; then starts setup now; stored credentials and permission rules stay; this cannot be undone",
           [
             {
               value: "reset",
@@ -315,8 +366,8 @@ export function buildSettingsRowCatalog(
           ],
           "keep",
           (value) => {
-            if (value === "reset") callbacks.onResetToDefaults();
             done();
+            if (value === "reset") callbacks.onResetToDefaults();
           },
           () => done(),
         ),
@@ -325,7 +376,7 @@ export function buildSettingsRowCatalog(
       id: "install-telemetry",
       label: "provider attribution",
       description:
-        "add attribution headers identifying this agent to OpenRouter, Cloudflare, and NVIDIA NIM",
+        "OpenRouter app attribution is always sent: HTTP-Referer=https://synthryn.com/sypi, X-OpenRouter-Title=SyPi, X-OpenRouter-Categories=cli-agent; when enabled, also send NVIDIA NIM X-BILLING-INVOKE-ORIGIN=SyPi and Cloudflare User-Agent=sypi-coding-agent; no prompts, files, paths, credentials, or model content",
       currentValue: config.enableInstallTelemetry ? "true" : "false",
       values: ["true", "false"],
     },
@@ -344,9 +395,10 @@ export function buildSettingsRowCatalog(
       currentValue: config.treeFilterMode,
       values: ["default", "no-tools", "user-only", "labeled-only", "all"],
     },
-    warningsSettingRow(config, callbacks, snapshots),
+    ...warningsSettingRows(config, callbacks, snapshots),
     thinkingSettingRow(config, callbacks),
     themeSettingRow(config, callbacks),
+    ...(config.themePackages === undefined ? [] : [themePackagesSettingRow(config.themePackages)]),
     ...(config.statusline === undefined
       ? []
       : [statuslineOrderSettingRow(config.statusline, config.models)]),
@@ -361,13 +413,22 @@ export function buildSettingsRowCatalog(
       values: ["tree", "fork", "none"],
     },
     externalEditorSettingRow(config),
-    branchSummarySettingRow(config, callbacks, snapshots),
-    retrySettingRow(config, callbacks, snapshots),
+    ...branchSummarySettingRows(config, callbacks, snapshots),
+    ...retrySettingRows(config, callbacks, snapshots),
+    {
+      id: "telemetry",
+      label: "local telemetry",
+      description:
+        "core-owned and off by default; when enabled, record session, project path, provider, model, turn, tool-call, provider-request, token, cost, and latency metrics in ~/.sypi/telemetry/telemetry.db; no extension package or network traffic; keeps at most 2,000 runs, 20,000 turns, 50,000 tool calls, and 50,000 provider requests; enabling takes effect after /reload or the next launch, disabling stops new records immediately",
+      searchTerms: "telemetry local metrics sqlite cost usage privacy",
+      currentValue: config.enableTelemetry ? "true" : "false",
+      values: ["true", "false"],
+    },
     {
       id: "analytics",
       label: "usage analytics",
       description:
-        "send anonymous usage and crash events (event name, count, product version, platform, timestamp, random anonymous id, scrubbed error details) to the SyPi PostHog project when you opt in; off by default, nothing derived from code, paths, prompts, or credentials",
+        "off by default; when enabled, send sypi.command, sypi.tool, sypi.feature, and sypi.error to https://us.i.posthog.com/batch/; every event includes timestamp, version, platform, arch, and a fresh per-process random UUID; usage adds an allowlisted name and count, errors add an allowlisted code, validated type, scrubbed message, and projected stack; never source code, file contents, paths, prompts, model output, command text, environment variables, credentials, or credential-derived values",
       searchTerms: "telemetry analytics privacy tracking",
       currentValue: config.enableAnalytics ? "true" : "false",
       values: ["true", "false"],
@@ -400,7 +461,7 @@ export function buildSettingsRowCatalog(
           : String(config.websocketConnectTimeoutMs),
       values: ["5000", "10000", "30000", "60000", "0"],
     },
-    shellSettingRow(config, callbacks, snapshots),
+    ...shellSettingRows(config, callbacks, snapshots),
     {
       id: "session-dir",
       label: "session directory",
@@ -432,28 +493,84 @@ export function buildSettingsRowCatalog(
           () => done(),
         ),
     },
-    thinkingBudgetsSettingRow(config, callbacks, snapshots),
+    ...thinkingBudgetsSettingRows(config, callbacks, snapshots),
+    ...(configuration === undefined
+      ? []
+      : [
+          {
+            id: "global-settings-document",
+            label: "global settings document",
+            description:
+              "edit every global setting as JSON; use this for keys without a dedicated control; changes apply on the next reload where required",
+            searchTerms: "json raw config advanced all settings",
+            group: "configuration files",
+            currentValue: settingsDocumentSummary(configuration.global()),
+            submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+              new SettingsDocumentEditorComponent({
+                tui: configuration.editor.tui,
+                keybindings: configuration.editor.keybindings,
+                externalEditorCommand: configuration.editor.externalEditorCommand,
+                title: "global settings · JSON",
+                value: configuration.global(),
+                onSave: (value) => {
+                  configuration.setGlobal(value);
+                  configuration.onNotice("settings: saved global settings", "info");
+                  done();
+                },
+                onCancel: () => done(),
+                onNotice: configuration.onNotice,
+              }),
+          },
+          ...(configuration.projectTrusted()
+            ? [
+                {
+                  id: "project-settings-document",
+                  label: "project settings document",
+                  description:
+                    "edit trusted project-local settings as JSON; project values override global values for this workspace",
+                  searchTerms: "json raw config project local workspace",
+                  group: "configuration files",
+                  currentValue: settingsDocumentSummary(configuration.project()),
+                  submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+                    new SettingsDocumentEditorComponent({
+                      tui: configuration.editor.tui,
+                      keybindings: configuration.editor.keybindings,
+                      externalEditorCommand: configuration.editor.externalEditorCommand,
+                      title: "project settings · JSON",
+                      value: configuration.project(),
+                      onSave: (value) => {
+                        configuration.setProject(value);
+                        configuration.onNotice("settings: saved project settings", "info");
+                        done();
+                      },
+                      onCancel: () => done(),
+                      onNotice: configuration.onNotice,
+                    }),
+                },
+              ]
+            : []),
+        ]),
   ];
 
+  const tabs = validateSettingsTabs(config.tabs ?? [], new Set(SETTINGS_CATEGORY_ORDER));
+  const knownTabs = new Set<string>([...SETTINGS_CATEGORY_ORDER, ...tabs.keys()]);
   const contributions = validateSettingsContributions(
     config.contributions ?? [],
     new Set(items.map((item) => item.id)),
+    knownTabs,
   );
-  const contributionCategories = new Map<string, SettingsCategory>(
-    [...contributions.values()].map((contribution) => [contribution.id, contribution.category]),
-  );
+  const contributionCategories = new Map<string, SettingsCategory>();
   for (const contribution of contributions.values()) {
-    items.push({
-      id: contribution.id,
-      label: contribution.label,
-      description: contribution.description,
-      currentValue: contribution.currentValue,
-      values: [contribution.currentValue],
-    });
+    contributionCategories.set(contribution.id, settingsContributionTab(contribution));
   }
+  const contentByCategory = settingsContentByCategory(contributions);
+  appendContributionRows(items, contributions);
 
   return {
+    tabs: [...tabs.values()],
+    categoryById: contributionCategories,
     contributions,
+    contentByCategory,
     build: (onChanged) => {
       const rows = [...items];
       const permissions = config.permissions;
@@ -463,8 +580,12 @@ export function buildSettingsRowCatalog(
         rows.push(...permissionRows);
       }
       const extensions = config.extensions;
-      if (extensions !== undefined) rows.push(...extensionSettingRows(extensions));
-      return orderSettingsWithCategories(rows, contributionCategories);
+      if (extensions !== undefined && !contentByCategory.has("extensions")) {
+        rows.push(...extensionSettingRows(extensions));
+      }
+      const resources = config.resources;
+      if (resources !== undefined) rows.push(...resourcePathSettingRows(resources));
+      return orderSettingsWithCategories(rows, contributionCategories, tabs);
     },
   };
 }

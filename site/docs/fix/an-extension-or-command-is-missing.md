@@ -12,7 +12,9 @@ The health check reads your profile, your install list, and the live tool regist
 
 Core extensions run from your first session. Optional extensions do nothing until you install them. The [Extension catalog](../reference/extension-catalog.md) marks every name.
 
-`/extensions` says the same thing for one entry. Select it and read the pane: `status` reads `installed` or `available`, and `core` reads `core - ships in product` or `optional`.
+Settings > Extensions says the same thing for one entry. Select it and read the
+pane: `status` reads `installed` or `available`, and `core` reads `core - ships
+in product` or `optional`.
 
 Two core packages ship with the product but stay out of the default set: `editor` and `budget`. `/budget` is not in a default session.
 
@@ -38,7 +40,7 @@ Open the file at `~/.sypi/profiles/<name>.json`. Remove the name from `disabled`
 
 The gate matches the directory that holds the extension's entry file, not the npm package name. For the core set that is the package directory:
 
-`sypi-ask`, `sypi-budget`, `sypi-checkpoint`, `sypi-compaction`, `sypi-context`, `sypi-editor`, `sypi-ext`, `sypi-goal`, `sypi-hashline`, `sypi-loopguard`, `sypi-mcp`, `sypi-notify`, `sypi-osc`, `sypi-permissions`, `sypi-plan`, `sypi-redact`, `sypi-report`, `sypi-rtk`, `sypi-sandbox`, `sypi-scratch`, `sypi-sessions`, `sypi-skills`, `sypi-slashguard`, `sypi-stdin`, `sypi-subagents`, `sypi-theme`, `sypi-web`.
+`sypi-ask`, `sypi-budget`, `sypi-checkpoint`, `sypi-compaction`, `sypi-context`, `sypi-editor`, `sypi-ext`, `sypi-goal`, `sypi-hashline`, `sypi-loopguard`, `sypi-mcp`, `sypi-notify`, `sypi-osc`, `sypi-permissions`, `sypi-plan`, `sypi-redact`, `sypi-report`, `sypi-rtk`, `sypi-sandbox`, `sypi-scratch`, `sypi-sessions`, `sypi-skills`, `sypi-slashguard`, `sypi-subagents`, `sypi-theme`, `sypi-web`.
 
 Two entries do not follow the package name:
 
@@ -65,7 +67,10 @@ extensions installed but not running: sypi-scope - this profile's extension whit
 
 With a blacklist the same warning ends `- this profile disables them`.
 
-This happens when an install skipped the profile bookkeeping — a hand-edited `settings.json`, `sypi resource install`, or a project settings entry. `/extensions install` records the choice in the gate for you.
+This happens when an install skipped the profile bookkeeping — a hand-edited
+`settings.json`, `sypi resource install`, or a project settings entry. Settings
+
+> Extensions records the choice in the gate for you.
 
 ## Check whether the install landed
 
@@ -95,7 +100,8 @@ The extension set resolves at load time.
 /reload
 ```
 
-`/extensions` reloads for you after an install or a removal. A hand-edited profile or `settings.json` needs `/reload`, or a restart.
+Settings > Extensions reloads for you after an install or a removal. A
+hand-edited profile or `settings.json` needs `/reload`, or a restart.
 
 ## The profile hides or disables a command
 
@@ -146,10 +152,10 @@ No permission rule overrides the safety floor, including a blanket allow. Every 
 
 ## If the extension refuses to load
 
-The loader checks the package's declared API range before it imports the module. This build is extension API `0.3`, and every shipped package declares `>=0.3 <0.4`. The refusal names the extension and both ranges:
+The loader checks the package's declared API range before it imports the module. This build is extension API `0.4`, and every shipped package declares `>=0.4 <0.5`. The refusal names the extension and both ranges:
 
 ```
-<name> needs extension api <range> but this build is 0.3 - update the extension, or run a build in its range
+<name> needs extension api <range> but this build is 0.4 - update the extension, or run a build in its range
 ```
 
 A package with no declaration is refused too: `<name> does not declare sypi.extensionApi - update the extension package for this build`.

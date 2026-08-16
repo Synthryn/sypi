@@ -1,14 +1,16 @@
 import { fauxAssistantMessage } from "@synthryn/sypi-ai/compat";
 import { Container, Text } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
-import type { AgentSessionEvent } from "../../../src/core/agent-session.ts";
+import type { AgentSession, AgentSessionEvent } from "../../../src/core/agent-session.ts";
 import type {
   ExtensionBoardOptions,
   ExtensionUIContext,
 } from "../../../src/core/extensions/index.ts";
 import type { StartupDiagnostic } from "../../../src/modes/interactive/components/startup-diagnostics-inbox.ts";
 import type { UsageSnapshotReader } from "../../../src/core/usage-snapshot.ts";
+import { ReloadProgressComponent } from "../../../src/modes/interactive/components/reload-progress.ts";
 import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode.ts";
+import { MotionRuntime } from "../../../src/modes/interactive/motion-runtime.ts";
 import { initTheme, type Theme, theme } from "../../../src/modes/interactive/theme/theme.ts";
 import { createHarness } from "../harness.ts";
 
@@ -99,6 +101,10 @@ type LoadedResourcesContext = {
 };
 
 type RebindContext = {
+  session: AgentSession;
+  herdrReporter: { bindSession: () => void };
+  herdrSessionBound: boolean;
+  notificationCenter: { clear(): void };
   unsubscribe?: () => void;
   applyRuntimeSettings: () => void;
   renderCurrentSessionState: () => void;
@@ -122,6 +128,7 @@ type ReloadCommandContext = {
   settingsManager: {
     getHttpIdleTimeoutMs: () => number;
     getHideThinkingBlock: () => boolean;
+    getToolOutputExpanded: () => boolean;
     getOutputPad: () => 0 | 1;
     getEditorPaddingX: () => number;
     getAutocompleteMaxVisible: () => number;
@@ -144,8 +151,10 @@ type ReloadCommandContext = {
     setAutocompleteMaxVisible: (maxVisible: number) => void;
   };
   themeController: { applyFromSettings: () => Promise<void> };
+  motion: MotionRuntime;
   resetExtensionUI: () => void;
   rebuildChatFromMessages: () => void;
+  setToolsExpanded: (expanded: boolean) => void;
   setupAutocompleteProvider: () => void;
   setupExtensionShortcuts: (runner: unknown) => void;
   showLoadedResources: (options: unknown) => void;
@@ -214,6 +223,7 @@ function createReloadCommandContext(
     settingsManager: {
       getHttpIdleTimeoutMs: () => 0,
       getHideThinkingBlock: () => false,
+      getToolOutputExpanded: () => false,
       getOutputPad: () => 1,
       getEditorPaddingX: () => 1,
       getAutocompleteMaxVisible: () => 10,
@@ -237,10 +247,12 @@ function createReloadCommandContext(
       ...overrides.defaultEditor,
     },
     themeController: { applyFromSettings: async () => {}, ...overrides.themeController },
+    motion: overrides.motion ?? new MotionRuntime("none"),
     customHeader: overrides.customHeader,
     builtInHeader: overrides.builtInHeader,
     resetExtensionUI: overrides.resetExtensionUI ?? (() => {}),
     rebuildChatFromMessages: overrides.rebuildChatFromMessages ?? (() => {}),
+    setToolsExpanded: overrides.setToolsExpanded ?? (() => {}),
     setupAutocompleteProvider: overrides.setupAutocompleteProvider ?? (() => {}),
     setupExtensionShortcuts: overrides.setupExtensionShortcuts ?? (() => {}),
     showLoadedResources: overrides.showLoadedResources ?? (() => {}),
@@ -344,6 +356,10 @@ describe("regression #5943: session_start transient UI", () => {
 
     try {
       const context: RebindContext = {
+        session: harness.session,
+        herdrReporter: { bindSession: () => {} },
+        herdrSessionBound: false,
+        notificationCenter: { clear: () => events.push("clear") },
         applyRuntimeSettings: () => events.push("apply"),
         renderCurrentSessionState: () => events.push("render"),
         bindCurrentSessionExtensions: async () => {
@@ -361,7 +377,14 @@ describe("regression #5943: session_start transient UI", () => {
 
       await interactiveModePrototype.rebindCurrentSession.call(context, { renderBeforeBind: true });
 
-      expect(events).toEqual(["apply", "render", "subscribe", "bind", "notify:Hello Error"]);
+      expect(events).toEqual([
+        "clear",
+        "apply",
+        "render",
+        "subscribe",
+        "bind",
+        "notify:Hello Error",
+      ]);
     } finally {
       harness.cleanup();
     }
@@ -385,6 +408,10 @@ describe("regression #5943: session_start transient UI", () => {
 
     try {
       const context: RebindContext = {
+        session: harness.session,
+        herdrReporter: { bindSession: () => {} },
+        herdrSessionBound: false,
+        notificationCenter: { clear: () => {} },
         applyRuntimeSettings: () => {},
         renderCurrentSessionState: () => events.push("render"),
         bindCurrentSessionExtensions: async () => {
@@ -437,6 +464,10 @@ describe("regression #5943: session_start transient UI", () => {
 
     try {
       const context: RebindContext = {
+        session: harness.session,
+        herdrReporter: { bindSession: () => {} },
+        herdrSessionBound: false,
+        notificationCenter: { clear: () => {} },
         applyRuntimeSettings: () => {},
         renderCurrentSessionState: () => events.push("render"),
         bindCurrentSessionExtensions: async () => {
@@ -566,7 +597,7 @@ describe("regression #5943: session_start transient UI", () => {
     await reloadWaiting;
 
     expect(chatRestored).toBe(true);
-    expect(focused).not.toBe(editor);
+    expect(focused).toBeInstanceOf(ReloadProgressComponent);
 
     finishReload();
     await reloadPromise;

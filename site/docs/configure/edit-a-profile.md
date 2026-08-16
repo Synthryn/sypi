@@ -3,23 +3,25 @@
 Every profile is one JSON file. Change a field in the terminal interface, or in your own editor.
 
 ```bash
-cat ~/.sypi/profiles/economy.json
+cat ~/.sypi/profiles/focused.json
 ```
 
-Trimmed and reformatted, the seeded `economy` profile reads:
+Trimmed and reformatted, the seeded `focused` profile reads:
 
 ```json
 {
-  "description": "a small or cheap model - can read files, edit the project, and run local build and test commands; refuses network commands, git history changes, and anything unrecognized",
-  "effort": "low",
-  "compaction": { "autoCompact": true, "threshold": 0.7, "maxToolResultChars": 4000 },
-  "scope": { "maxFiles": 2, "maxLines": 60 },
-  "plan": { "minSteps": 5 }
+  "description": "work-safe local access: project edits, builds, and staged changes; network, history rewrites, and home/system writes are blocked",
+  "permissions": "focused"
 }
 ```
 
-Change a value and save. Each block is read again the next time its owner needs it. Run `/reload`
-to pick up a change that has already been read this session.
+Change a value and save. Use `/reload` for an in-place settings/resource reload,
+or switch away and back when you need a fresh profile runtime and session
+namespace.
+
+For guided permission changes, open `/settings` and choose `permissions`. That
+view edits the same active profile document and shows when a trusted project
+override owns the effective value.
 
 ## Where profile files live
 
@@ -33,19 +35,38 @@ Set `SYPI_CODING_AGENT_DIR` to move the state directory. The `profiles/` directo
 
 ## Edit a profile in the terminal interface
 
-Open the profiles category, select a profile, and choose `edit profile`.
+Open the profiles category, select a profile, and choose `edit settings` for the guided field
+browser.
 
 ```
 /settings profiles
 ```
 
-SyPi opens the profile as pretty-printed JSON with the title `profile · <name> · edit JSON object`.
-Press `ctrl+g` to open the same text in your external editor. Press esc to go back without saving.
+The guided browser exposes every typed field in the profile registry, including extension-owned
+profile blocks. Start with a section, search by field name, then choose from the safe values shown
+in the field modal; `inherit` removes an override. Only open-ended values such as model IDs, paths,
+URLs, and commands offer custom input. Structured values such as hooks, provider maps, thresholds,
+and command policies open their own guided controls, so lists, maps, and nested values are edited
+one item at a time instead of as a serialized document.
 
-On save, SyPi validates the text and writes the file:
+The `tools` section lets a profile choose its active tool names one at a time. Leave it inherited to
+use the normal session set, or save an empty list when a profile should start without tools. Unknown
+names are ignored and explicit command-line tool restrictions still narrow the result.
+
+The profile picker also includes `new profile` for a guided blank profile and `save current as new
+profile` when you want a copy of the effective profile without switching to it. From a profile's
+action list, `save as new profile` does the same for that selected profile.
+
+The separate `system prompt` tab shows the exact effective prompt sent by the live session. Edit
+`base instructions` to replace the generated base for this profile, or `append instructions` to
+add plain-text guidance after it. Tools, skills, project context, and the working directory remain
+runtime-generated. Clearing a layer restores inheritance and saving reloads the session before the
+preview updates.
+
+Every control validates its value before writing the profile file:
 
 ```
-profile: economy saved
+profile: focused saved
 ```
 
 ## Edit the file directly
@@ -71,13 +92,10 @@ a mistype.
 
 ## What happens when the whole file is unparseable
 
-The JSON editor refuses the save, reports the parser's message, and puts your draft back into the
-editor. A parse error never discards your edits.
-
-An object is required at the top level:
+When editing the file directly, the top level must remain an object:
 
 ```
-profile JSON must be an object
+profile: top-level value must be an object
 ```
 
 ## How a project override layers

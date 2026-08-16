@@ -13,6 +13,7 @@ import type {
   SimpleStreamOptions,
   StreamFunction,
   StreamOptions,
+  TextVerbosity,
   Usage,
 } from "../types.ts";
 import { splitDeferredTools } from "../utils/deferred-tools.ts";
@@ -21,6 +22,7 @@ import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { headersToRecord } from "../utils/headers.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { retryProviderRequest } from "../utils/provider-retry.ts";
+import { streamEofError } from "../utils/stream-watchdog.ts";
 import { createGrammarToolInputProperties } from "./constrained-sampling.ts";
 import { buildCopilotDynamicHeaders, hasCopilotVisionInput } from "./github-copilot-headers.ts";
 import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
@@ -98,14 +100,16 @@ function getPromptCacheRetention(
   return cacheRetention === "long" && compat.supportsLongCacheRetention ? "24h" : undefined;
 }
 
-function formatOpenAIResponsesError(error: unknown): string {
-  return formatProviderError(normalizeProviderError(error), "OpenAI API error");
+function formatOpenAIResponsesError(error: unknown, provider: string): string {
+  const label = provider === "openai" ? "OpenAI API error" : `${provider} API error`;
+  return formatProviderError(normalizeProviderError(error), label, provider);
 }
 
 // OpenAI Responses-specific options
 export interface OpenAIResponsesOptions extends StreamOptions {
   reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   reasoningSummary?: "auto" | "detailed" | "concise" | null;
+  textVerbosity?: TextVerbosity;
   serviceTier?: ResponseCreateParamsStreaming["service_tier"];
   toolChoice?: ResponseCreateParamsStreaming["tool_choice"];
 }
@@ -145,6 +149,8 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
         context.tools,
         compat.supportsOpenAIGrammarTools,
       );
+      const serviceTier =
+        options?.serviceTier !== undefined ? options.serviceTier : model.serviceTier;
       const client = createClient(
         model,
         context,
@@ -178,10 +184,12 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
       eventStream.push({ type: "start", partial: output });
 
       await processResponsesStream(openaiStream, output, eventStream, model, {
-        serviceTier: options?.serviceTier,
+        signal: options?.signal,
+        idleTimeoutMs: options?.streamIdleTimeoutMs,
+        serviceTier,
         grammarToolInputProperties,
-        applyServiceTierPricing: (usage, serviceTier) =>
-          applyServiceTierPricing(usage, serviceTier, model),
+        applyServiceTierPricing: (usage, resolvedServiceTier) =>
+          applyServiceTierPricing(usage, resolvedServiceTier, model),
       });
 
       if (options?.signal?.aborted) {
@@ -189,7 +197,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
       }
 
       if (output.stopReason === "pending") {
-        throw new Error("OpenAI Responses stream ended without a stop reason");
+        throw streamEofError("OpenAI Responses stream ended without a stop reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
         throw new Error(`provider stop reason: ${output.stopReason}`);
@@ -205,7 +213,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
         delete (block as { customInput?: unknown }).customInput;
       }
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-      output.errorMessage = formatOpenAIResponsesError(error);
+      output.errorMessage = formatOpenAIResponsesError(error, model.provider);
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
       eventStream.end();
     }
@@ -230,6 +238,7 @@ export const streamSimple: StreamFunction<"openai-responses", SimpleStreamOption
   return stream(model, context, {
     ...base,
     reasoningEffort,
+    textVerbosity: model.textVerbosity,
   } satisfies OpenAIResponsesOptions);
 };
 
@@ -301,7 +310,7 @@ function buildParams(
   const disableImplicitPromptCache =
     cacheRetention === "none" && compat.supportsExplicitPromptCacheMode;
   const params: ResponseCreateParamsStreaming & { prompt_cache_options?: { mode: "explicit" } } = {
-    model: model.id,
+    model: model.requestModelId ?? model.id,
     input: messages,
     stream: true,
     prompt_cache_key:
@@ -311,6 +320,11 @@ function buildParams(
     store: false,
   };
 
+  const textVerbosity = options?.textVerbosity ?? model.textVerbosity;
+  if (textVerbosity !== undefined) {
+    params.text = { verbosity: textVerbosity };
+  }
+
   if (options?.maxTokens) {
     params.max_output_tokens = Math.max(options.maxTokens, OPENAI_RESPONSES_MIN_OUTPUT_TOKENS);
   }
@@ -319,8 +333,9 @@ function buildParams(
     params.temperature = options?.temperature;
   }
 
-  if (options?.serviceTier !== undefined) {
-    params.service_tier = options.serviceTier;
+  const serviceTier = options?.serviceTier !== undefined ? options.serviceTier : model.serviceTier;
+  if (serviceTier !== undefined) {
+    params.service_tier = serviceTier;
   }
 
   if (toolPlacement.immediate.length > 0) {
@@ -358,14 +373,15 @@ function buildParams(
 }
 
 function getServiceTierCostMultiplier(
-  model: Pick<Model<"openai-responses">, "id">,
+  model: Pick<Model<"openai-responses">, "id" | "requestModelId">,
   serviceTier: ResponseCreateParamsStreaming["service_tier"] | undefined,
 ): number {
+  const modelId = model.requestModelId ?? model.id;
   switch (serviceTier) {
     case "flex":
       return 0.5;
     case "priority":
-      return model.id === "gpt-5.5" ? 2.5 : 2;
+      return modelId === "gpt-5.5" ? 2.5 : 2;
     default:
       return 1;
   }
@@ -374,7 +390,7 @@ function getServiceTierCostMultiplier(
 function applyServiceTierPricing(
   usage: Usage,
   serviceTier: ResponseCreateParamsStreaming["service_tier"] | undefined,
-  model: Pick<Model<"openai-responses">, "id">,
+  model: Pick<Model<"openai-responses">, "id" | "requestModelId">,
 ) {
   const multiplier = getServiceTierCostMultiplier(model, serviceTier);
   if (multiplier === 1) return;

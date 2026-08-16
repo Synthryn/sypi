@@ -77,6 +77,13 @@ const NON_OVERFLOW_PATTERNS = [
   /too many requests/i, // Generic HTTP 429 style
 ];
 
+export function isContextOverflowErrorMessage(errorMessage: string): boolean {
+  return (
+    !NON_OVERFLOW_PATTERNS.some((pattern) => pattern.test(errorMessage)) &&
+    OVERFLOW_PATTERNS.some((pattern) => pattern.test(errorMessage))
+  );
+}
+
 /**
  * Reports whether an assistant message is the result of a context overflow.
  *
@@ -87,17 +94,13 @@ const NON_OVERFLOW_PATTERNS = [
  * MiMo reports it after truncating the input to fit.
  *
  * The last two are only detectable when the caller passes `contextWindow`.
- * A provider that truncates silently and reports plausible usage — some Ollama
- * deployments — is not detectable here at all, since the expected token count
- * is unknown.
+ * Silent truncation with plausible usage is not detectable here. Some Ollama
+ * deployments behave this way because the expected token count is unknown.
  */
 export function isContextOverflow(message: AssistantMessage, contextWindow?: number): boolean {
   // Case 1: Check error message patterns
   if (message.stopReason === "error" && message.errorMessage) {
-    const errorMessage = message.errorMessage;
-    // Skip messages matching known non-overflow patterns (e.g. throttling / rate-limit)
-    const isNonOverflow = NON_OVERFLOW_PATTERNS.some((p) => p.test(errorMessage));
-    if (!isNonOverflow && OVERFLOW_PATTERNS.some((p) => p.test(errorMessage))) {
+    if (isContextOverflowErrorMessage(message.errorMessage)) {
       return true;
     }
   }

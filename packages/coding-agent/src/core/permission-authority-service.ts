@@ -3,9 +3,18 @@ import { isAbsolute, resolve } from "node:path";
 import { permissionPathWithinCwd } from "./permission-auto-approval.ts";
 import { normalize, type GuardConfig } from "./permission-command-guard.ts";
 import { classifyPermission } from "./permission-classification.ts";
-import { loadLearnedDenies, recordDenial } from "./permission-learned.ts";
-import { mcpCallIdentity, SessionQuarantine } from "./permission-quarantine.ts";
-import type { QuarantineQuery, QuarantineState } from "./permission-quarantine.ts";
+import {
+  loadLearnedDenies,
+  recordDenial,
+  type LearnedStoreLocation,
+} from "./permission-learned.ts";
+import {
+  mcpCallIdentity,
+  SessionQuarantine,
+  type QuarantineQuery,
+  type QuarantineState,
+} from "./permission-quarantine.ts";
+
 import { isPermissionSecretFile } from "./permission-state.ts";
 import type { PermissionQuery, PermissionRule } from "./permission-rules.ts";
 import type { PermissionApprovalHost } from "./permission-approval-host.ts";
@@ -18,6 +27,8 @@ export interface PermissionAuthorityServiceOptions {
   readonly rulesets: PermissionRulesetStore;
   readonly guards: PermissionGuardStore;
   readonly agentDir: string;
+  /** Optional profile-scoped learned-denial state. Legacy callers retain agentDir storage. */
+  readonly learnedStore?: LearnedStoreLocation;
 }
 
 function queryFromRequest(request: AuthorityRequest): QuarantineQuery {
@@ -33,6 +44,8 @@ function queryFromRequest(request: AuthorityRequest): QuarantineQuery {
 }
 
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "glob", "ls"]);
+/** Core-owned tools whose effects stay inside SyPi state or the user interaction. */
+const NO_APPROVAL_TOOLS = new Set(["ask_user", "compact", "context_report", "goal", "scratch"]);
 
 function describeMcpCall(mcp: NonNullable<QuarantineQuery["mcp"]>): string {
   const target = [mcp.server, mcp.tool].filter((part) => part !== undefined).join("/");
@@ -141,7 +154,10 @@ export class PermissionAuthorityService {
     }
 
     try {
-      const learned = loadLearnedDenies(ruleset, this.#options.agentDir);
+      const learned = loadLearnedDenies(
+        ruleset,
+        this.#options.learnedStore ?? this.#options.agentDir,
+      );
       if (classifyPermission({ rules: learned, query, guardConfig: {} }).decision === "deny") {
         return {
           outcome: "reject",
@@ -173,14 +189,25 @@ export class PermissionAuthorityService {
         return {
           outcome: "reject",
           gate: "security",
-          reason: `Blocked by mandatory command safety floor: ${floor.reason}`,
+          reason: `sypi approvals: mandatory command safety floor: ${floor.reason}`,
         };
       }
       return { outcome: "allow" };
     }
 
+    const floor = classification.guardHits.find((hit) => hit.severity === "floor");
+    if (floor !== undefined) {
+      return {
+        outcome: "reject",
+        gate: "security",
+        reason: `sypi approvals: mandatory command safety floor: ${floor.reason}`,
+      };
+    }
     const hits = classification.guardHits;
     const sensitiveRead = sensitiveReadReason(query, request.cwd, this.#options.agentDir);
+    if (hits.length === 0 && sensitiveRead === undefined && NO_APPROVAL_TOOLS.has(query.tool)) {
+      return { outcome: "allow" };
+    }
     try {
       const auto = await approvalHost.operate({
         op: "autoApprove",
@@ -243,7 +270,11 @@ export class PermissionAuthorityService {
         };
       }
       if (prompted.choice === "deny once") {
-        const recorded = recordDenial(ruleset, query, this.#options.agentDir);
+        const recorded = recordDenial(
+          ruleset,
+          query,
+          this.#options.learnedStore ?? this.#options.agentDir,
+        );
         return recorded.learned
           ? {
               outcome: "reject",

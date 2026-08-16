@@ -21,6 +21,8 @@ export interface LoaderMotion {
   readonly scheduler: LoaderScheduler;
 }
 
+export type LoaderMessageRenderer = (message: string, frame: number) => string;
+
 const DEFAULT_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const DEFAULT_INTERVAL_MS = 80;
 
@@ -35,8 +37,10 @@ export class Loader extends Text {
   private intervalId: LoaderTimer | null = null;
   private ui: TUI | null = null;
   private renderIndicatorVerbatim = false;
+  private animationFrame = 0;
   private spinnerColorFn: (str: string) => string;
   private messageColorFn: (str: string) => string;
+  private messageRenderer: LoaderMessageRenderer | undefined;
   private message: string = "loading...";
   private readonly motion: LoaderMotion | undefined;
 
@@ -87,6 +91,12 @@ export class Loader extends Text {
     this.updateDisplay();
   }
 
+  setMessageRenderer(renderer?: LoaderMessageRenderer): void {
+    this.messageRenderer = renderer;
+    this.updateDisplay();
+    this.restartAnimation();
+  }
+
   setIndicator(indicator?: LoaderIndicatorOptions): void {
     this.renderIndicatorVerbatim = indicator !== undefined;
     this.frames = indicator?.frames !== undefined ? [...indicator.frames] : [...DEFAULT_FRAMES];
@@ -95,17 +105,19 @@ export class Loader extends Text {
         ? indicator.intervalMs
         : DEFAULT_INTERVAL_MS;
     this.currentFrame = 0;
+    this.animationFrame = 0;
     this.start();
   }
 
   private restartAnimation(): void {
     this.stop();
-    const periodMs = this.motion?.periodMs ?? this.intervalMs;
-    if (this.frames.length <= 1 || periodMs <= 0) {
+    const periodMs = this.animationPeriodMs();
+    if ((this.frames.length <= 1 && this.messageRenderer === undefined) || periodMs <= 0) {
       return;
     }
     const scheduler = this.motion?.scheduler ?? globalThis;
     this.intervalId = scheduler.setInterval(() => {
+      this.animationFrame += 1;
       this.currentFrame = (this.currentFrame + 1) % this.frames.length;
       this.updateDisplay();
     }, periodMs);
@@ -115,9 +127,17 @@ export class Loader extends Text {
     const frame = this.frames[this.currentFrame] ?? "";
     const renderedFrame = this.renderIndicatorVerbatim ? frame : this.spinnerColorFn(frame);
     const indicator = frame.length > 0 ? `${renderedFrame} ` : "";
-    this.setText(`${indicator}${this.messageColorFn(this.message)}`);
+    const renderedMessage =
+      this.animationPeriodMs() > 0
+        ? this.messageRenderer?.(this.message, this.animationFrame)
+        : undefined;
+    this.setText(`${indicator}${renderedMessage ?? this.messageColorFn(this.message)}`);
     if (this.ui) {
       this.ui.requestRender();
     }
+  }
+
+  private animationPeriodMs(): number {
+    return this.motion?.periodMs ?? this.intervalMs;
   }
 }

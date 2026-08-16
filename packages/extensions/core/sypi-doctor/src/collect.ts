@@ -1,23 +1,27 @@
 /**
- * sypi-doctor/collect — the impure seams `/doctor` reads the real world
- * through, kept out of `probes.ts` so the aggregation stays pure and testable.
- * All three filesystem probes are strictly read-only and bounded: an executable
- * lookup across PATH (no subprocess), a single-file parse check, and a scratch
- * walk with a hard node cap. Nothing is written anywhere.
+ * Impure seams used by `/doctor` to read the filesystem.
+ *
+ * The probes stay separate from `probes.ts`, so aggregation remains pure and
+ * testable. Filesystem reads are bounded and read-only. PATH lookup starts no
+ * subprocess, parse checks read one file, and scratch walks use a node cap.
  */
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_CHEAP_CATALOG,
+  activeSubagentRouting,
   discoverGate,
   getAgentDir,
   inspectAgentRoster,
+  loadAllSubagentDefinitions,
   profileDiagnostics,
   projectSlug,
   readAuthStore,
   recentCheapQueryFailures,
   resolveActiveProfileName,
+  resolveSpawnDef,
+  readSubagentAuthMap,
   resolveConfig,
   sandboxSupport,
   statePath,
@@ -32,6 +36,7 @@ import type {
   ScratchUsage,
   StateHealth,
 } from "./probes.ts";
+import { readTerminalEnvironment } from "./probes-environment.ts";
 
 function isExecutable(path: string): boolean {
   try {
@@ -338,17 +343,44 @@ export function inspectRoster(
   activeProfileName: string,
   profileNames: readonly string[],
   toolNames: readonly string[] | undefined,
+  cwd = process.cwd(),
 ): RosterSnapshot {
   const roster = inspectAgentRoster({
     activeProfile: activeProfileName,
     profileNames,
     ...(toolNames === undefined ? {} : { toolNames }),
   });
-  return { ...roster, toolNames };
+  const launchIssues: string[] = [];
+  try {
+    const definitions = loadAllSubagentDefinitions(cwd, false);
+    const auth = readSubagentAuthMap();
+    const routing = activeSubagentRouting(cwd, false);
+    for (const [name, definition] of definitions) {
+      try {
+        const resolved = resolveSpawnDef(definition, {
+          auth,
+          routing,
+          sessionProvider: "",
+        });
+        if (typeof resolved === "string") launchIssues.push(`launch: ${name} — ${resolved}`);
+      } catch (error: unknown) {
+        const detail = error instanceof Error ? error.message : String(error);
+        launchIssues.push(`launch: ${name} — ${detail}`);
+      }
+    }
+  } catch (error: unknown) {
+    const detail = error instanceof Error ? error.message : String(error);
+    launchIssues.push(`launch: roster resolution failed — ${detail}`);
+  }
+  return { ...roster, toolNames, launchChecked: true, launchIssues: launchIssues.toSorted() };
 }
 
 /** Gather the live seams for the current working directory. Read-only. */
-export function realSeams(cwd: string, toolNames?: readonly string[]): DoctorSeams {
+export function realSeams(
+  cwd: string,
+  toolNames?: readonly string[],
+  promptCacheAudit?: DoctorSeams["promptCacheAudit"],
+): DoctorSeams {
   const activeProfileName = resolveActiveProfileName(cwd);
   const profile = readProfileReadOnly(activeProfileName);
   const profileNames = listProfilesReadOnly();
@@ -387,6 +419,8 @@ export function realSeams(cwd: string, toolNames?: readonly string[]): DoctorSea
       statePath: statePath(),
     },
     extensionNames: extensions,
-    roster: inspectRoster(activeProfileName, profileNames, toolNames),
+    roster: inspectRoster(activeProfileName, profileNames, toolNames, cwd),
+    terminal: readTerminalEnvironment(),
+    ...(promptCacheAudit === undefined ? {} : { promptCacheAudit }),
   };
 }

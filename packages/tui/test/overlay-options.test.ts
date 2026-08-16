@@ -1,8 +1,8 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
-import type { Component } from "../src/tui.ts";
+import { type Component, TUI } from "../src/tui.ts";
 import { acceptsPointer } from "../src/input-authority.ts";
-import { TUI } from "../src/tui.ts";
+
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 class StaticOverlay implements Component {
@@ -18,6 +18,10 @@ class StaticOverlay implements Component {
     // Store the width we were asked to render at for verification
     this.requestedWidth = width;
     return this.lines;
+  }
+
+  setLines(lines: string[]): void {
+    this.lines = lines;
   }
 
   invalidate(): void {}
@@ -76,6 +80,36 @@ void describe("TUI overlay options", () => {
       tui.stop();
     });
 
+    void it("composes a nested modal above a fullscreen destination", async () => {
+      const terminal = new RecordingTerminal(80, 24);
+      const tui = new TUI(terminal);
+      tui.addChild(new EmptyContent());
+      tui.start();
+      await terminal.waitForRender();
+
+      const board = new StaticOverlay(["BOARD"]);
+      const boardHandle = tui.showOverlay(board, { fullscreen: true });
+      await renderAndFlush(tui, terminal);
+
+      const modal = new StaticOverlay(["MODAL"]);
+      const modalHandle = tui.showOverlay(modal, {
+        anchor: "center",
+        width: 12,
+        dimBackground: true,
+      });
+      await renderAndFlush(tui, terminal);
+
+      assert.ok(terminal.getViewport().some((line) => line.includes("BOARD")));
+      assert.ok(terminal.getViewport().some((line) => line.includes("MODAL")));
+      assert.strictEqual(tui.getFocus(), modal);
+
+      modalHandle.hide();
+      await renderAndFlush(tui, terminal);
+      assert.strictEqual(tui.getFocus(), board);
+      boardHandle.hide();
+      tui.stop();
+    });
+
     void it("keeps shift-click out of application pointer handling", () => {
       const event = {
         type: "pointer" as const,
@@ -128,6 +162,110 @@ void describe("TUI overlay options", () => {
       tui.stop();
     });
 
+    void it("repaints only changed rows while navigating fullscreen content", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      const board = new StaticOverlay(["row 0", "row 1", "row 2"]);
+      tui.addChild(new EmptyContent());
+      tui.start();
+      await terminal.waitForRender();
+      tui.showOverlay(board, { fullscreen: true });
+      await renderAndFlush(tui, terminal);
+
+      const previousBytes = terminal.written().length;
+      board.setLines(["row 0", "row 1 selected", "row 2"]);
+      tui.requestRender();
+      await terminal.waitForRender();
+
+      const repaint = terminal.written().slice(previousBytes);
+      assert.ok(repaint.includes("row 1 selected"));
+      assert.ok(repaint.includes("\x1b[2K"));
+      assert.ok(!repaint.includes("\x1b[2J"));
+      tui.stop();
+    });
+
+    void it("dismisses an inspectable fullscreen overlay with Escape and restores focus", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      const base = new StaticOverlay(["NORMAL"]);
+      tui.addChild(base);
+      tui.setFocus(base);
+      // The inspector owns literal Escape even if the app remaps its normal
+      // interrupt key.
+      tui.setCancelKeyMatcher((data) => data === "x");
+      tui.start();
+      await terminal.waitForRender();
+
+      tui.showOverlay(new StaticOverlay(["DETAIL"]), {
+        fullscreen: true,
+        dismissOnEscape: true,
+      });
+      await renderAndFlush(tui, terminal);
+      assert.ok(terminal.getViewport().some((line) => line.includes("DETAIL")));
+      assert.ok(terminal.getViewport().some((line) => line.includes("esc back")));
+
+      terminal.sendInput("\x1b");
+      await renderAndFlush(tui, terminal);
+
+      assert.strictEqual(tui.getFocus(), base);
+      assert.ok(terminal.getViewport()[0]?.includes("NORMAL"));
+      tui.stop();
+    });
+
+    void it("dismisses a fullscreen overlay by clicking its visible back hint", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      const base = new StaticOverlay(["NORMAL"]);
+      tui.addChild(base);
+      tui.setFocus(base);
+      tui.start();
+      await terminal.waitForRender();
+
+      tui.showOverlay(new StaticOverlay(["DETAIL"]), {
+        fullscreen: true,
+        dismissOnEscape: true,
+        pointerPolicy: "full",
+      });
+      await renderAndFlush(tui, terminal);
+      const hintRow = terminal.getViewport().findIndex((line) => line.includes("esc back"));
+      assert.notStrictEqual(hintRow, -1);
+
+      terminal.sendInput(`\x1b[<0;1;${hintRow + 1}M`);
+      terminal.sendInput(`\x1b[<0;1;${hintRow + 1}m`);
+      await terminal.waitForRender();
+
+      assert.strictEqual(tui.getFocus(), base);
+      assert.strictEqual(tui.hasOverlay(), false);
+      assert.ok(terminal.getViewport()[0]?.includes("NORMAL"));
+      tui.stop();
+    });
+
+    void it("dismisses the exact fullscreen entry beneath a later non-capturing overlay", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      const base = new StaticOverlay(["NORMAL"]);
+      tui.addChild(base);
+      tui.setFocus(base);
+      tui.setCancelKeyMatcher((data) => data === "x");
+      tui.start();
+      await terminal.waitForRender();
+
+      tui.showOverlay(new StaticOverlay(["DETAIL"]), {
+        fullscreen: true,
+        dismissOnEscape: true,
+      });
+      tui.showOverlay(new StaticOverlay(["STATUS"]), { nonCapturing: true });
+      await renderAndFlush(tui, terminal);
+
+      terminal.sendInput("\x1b");
+      await renderAndFlush(tui, terminal);
+
+      assert.strictEqual(tui.hasOverlay(), true);
+      assert.strictEqual(tui.getFocus(), base);
+      assert.ok(terminal.getViewport().some((line) => line.includes("NORMAL")));
+      tui.stop();
+    });
+
     void it("applies the line painter background to fullscreen overlay rows", async () => {
       const terminal = new RecordingTerminal(40, 10);
       const tui = new TUI(terminal);
@@ -155,6 +293,71 @@ void describe("TUI overlay options", () => {
         fullscreenBuffer.includes(`\x1b[41m${" ".repeat(40)}\x1b[49m`),
         "fullscreen padding rows should carry the painted background",
       );
+      tui.stop();
+    });
+
+    void it("dims the application frame when a modal requests it", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      tui.addChild(new StaticOverlay(["BASE CONTENT"]));
+      tui.start();
+      await terminal.waitForRender();
+      tui.showOverlay(new StaticOverlay(["DIALOG"]), {
+        width: 12,
+        anchor: "center",
+        dimBackground: true,
+      });
+      await renderAndFlush(tui, terminal);
+      const viewport = terminal.getViewport();
+      const written = terminal.written();
+      assert.ok(
+        written.includes("\x1b[2mBASE CONTENT"),
+        `expected dimmed base line, got ${JSON.stringify(written)}`,
+      );
+      assert.ok(viewport.some((line) => line.includes("DIALOG")));
+      tui.stop();
+    });
+
+    void it("uses a uniform default backdrop beside a centered modal", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      tui.addChild(
+        new StaticOverlay(
+          Array.from(
+            { length: terminal.rows },
+            (_, index) => `\x1b[48;2;36;37;43m${`base ${index}`.padEnd(terminal.columns)}\x1b[49m`,
+          ),
+        ),
+      );
+      tui.start();
+      await terminal.waitForRender();
+      tui.showOverlay(new StaticOverlay([`\x1b[48;2;1;2;3m${"DIALOG".padEnd(12)}\x1b[49m`]), {
+        width: 12,
+        anchor: "center",
+        dimBackground: true,
+      });
+      await renderAndFlush(tui, terminal);
+
+      const row = terminal.getViewport().findIndex((line) => line.includes("DIALOG"));
+      assert.ok(row >= 0, "dialog row should render");
+      assert.strictEqual(terminal.isCellDim(row, 0), true, "background text should stay dimmed");
+      assert.strictEqual(
+        terminal.isCellBackgroundDefault(row, 15),
+        false,
+        "modal background should remain painted",
+      );
+      for (let column = 26; column < terminal.columns; column += 1) {
+        assert.strictEqual(
+          terminal.isCellDim(row, column),
+          false,
+          `blank cell ${column} should not carry dim intensity`,
+        );
+        assert.strictEqual(
+          terminal.isCellBackgroundDefault(row, column),
+          true,
+          `blank cell ${column} should use the default modal backdrop`,
+        );
+      }
       tui.stop();
     });
   });

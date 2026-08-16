@@ -63,7 +63,7 @@ describe("renderWidget", () => {
     expect(untag(line)).toContain("12s");
     expect(untag(line)).toContain("8"); // count next to elapsed
     // The tool glyph must be a Nerd Font private-use codepoint, not a dingbat.
-    const glyph = [...untag(line)].find((c) => {
+    const glyph = Array.from(untag(line)).find((c) => {
       const cp = c.codePointAt(0) ?? 0;
       return cp >= 0xe000 && cp <= 0xf8ff;
     });
@@ -151,7 +151,7 @@ describe("renderWidget", () => {
     // Every non-ASCII, non-middot glyph must sit in the Private Use Area — save
     // the running spinner, whose shared frames are Braille cells (U+2800-28FF,
     // a Nerd-Font-independent block the glyph policy permits, not a dingbat).
-    const offenders = [...body.replace(/«[^:]*:|»/g, "")].filter((ch) => {
+    const offenders = Array.from(body.replace(/«[^:]*:|»/g, "")).filter((ch) => {
       const cp = ch.codePointAt(0) ?? 0;
       const braille = cp >= 0x2800 && cp <= 0x28ff;
       const pua = cp >= 0xe000 && cp <= 0xf8ff;

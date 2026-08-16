@@ -61,6 +61,16 @@ describe("Git URL Parsing", () => {
         repo: "git@github.com:user/repo",
       });
     });
+
+    it("should parse a monorepo directory after the ref", () => {
+      const result = parseGitUrl("git:github.com/user/repo@main#packages/extensions/sample");
+      expect(result).toMatchObject({
+        host: "github.com",
+        path: "user/repo",
+        ref: "main",
+        directory: "packages/extensions/sample",
+      });
+    });
   });
 
   it("should reject unsafe git install path inputs", () => {
@@ -71,6 +81,9 @@ describe("Git URL Parsing", () => {
       "git:git@evil.example:/absolute/repo",
       "git:git@evil.example:user\\repo/name",
       "git:git@evil.example:user/repo\0name",
+      "git:github.com/user/repo@main#../outside",
+      "git:github.com/user/repo@main#/absolute",
+      "git:github.com/user/repo@main#packages//sample",
     ]) {
       expect(parseGitUrl(source)).toBeNull();
     }

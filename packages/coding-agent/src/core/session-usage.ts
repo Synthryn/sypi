@@ -48,7 +48,7 @@ export function cacheHitPercent(totals: SessionTotals | undefined): number | und
   return (totals.cacheRead / inputSide) * 100;
 }
 
-/** Session cost counting only API-billed turns. */
+/** Main-agent session cost counting only API-billed turns. */
 export function sessionCost(
   entries: readonly unknown[],
   isOAuth: (provider: string, modelId: string) => boolean,
@@ -111,6 +111,16 @@ function activeGoal(data: Record<string, unknown> | undefined): string | undefin
   return String((goal as { readonly text: unknown }).text);
 }
 
+/** Read the latest persisted goal without paying for the rest of the session fold. */
+export function readActiveGoal(entries: readonly unknown[]): string | undefined {
+  let goalData: Record<string, unknown> | undefined;
+  for (const entry of entries) {
+    const custom = customData(entry);
+    if (custom?.type === "sypi.goal") goalData = custom.data;
+  }
+  return activeGoal(goalData);
+}
+
 function activeAgent(data: Record<string, unknown> | undefined): string | undefined {
   const name = data?.["name"];
   return typeof name === "string" && name !== "" ? name : undefined;
@@ -127,6 +137,14 @@ function subagentTps(data: Record<string, unknown> | undefined, now: number): nu
   return tokens / SUBAGENT_TPS_WINDOW_SECONDS;
 }
 
+function recordedCost(
+  data: Record<string, unknown> | undefined,
+  field: string,
+): number | undefined {
+  const value = data?.[field];
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
 function walkSession(
   entries: readonly unknown[],
   isOAuth: (provider: string, modelId: string) => boolean,
@@ -138,6 +156,8 @@ function walkSession(
   let totalsSeen = false;
   let cost = 0;
   let costSeen = false;
+  let completedSubagentCost = 0;
+  let subagentCostSeen = false;
   let goalData: Record<string, unknown> | undefined;
   let agentData: Record<string, unknown> | undefined;
   let usageData: Record<string, unknown> | undefined;
@@ -179,6 +199,14 @@ function walkSession(
       case "sypi.subagents.usage":
         usageData = custom.data;
         break;
+      case "sypi.subagents.complete": {
+        const completionCost = recordedCost(custom.data, "costUsd");
+        if (completionCost !== undefined) {
+          completedSubagentCost += completionCost;
+          subagentCostSeen = true;
+        }
+        break;
+      }
       // `sypi.fuckit` is the pre-rename name: sessions recorded before it
       // still replay through this fold, so both spellings stay readable.
       case "sypi.bypass":
@@ -193,9 +221,14 @@ function walkSession(
     }
   }
 
+  const activeSubagentCost = recordedCost(usageData, "activeCostUsd");
+
   return {
     totals: totalsSeen ? { input, output, cacheRead, cacheWrite } : undefined,
-    cost: costSeen ? cost : undefined,
+    cost:
+      costSeen || subagentCostSeen || activeSubagentCost !== undefined
+        ? cost + completedSubagentCost + (activeSubagentCost ?? 0)
+        : undefined,
     activeGoal: activeGoal(goalData),
     activeAgent: activeAgent(agentData),
     bypass: bypassData?.["bypass"] === true,

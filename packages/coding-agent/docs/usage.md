@@ -10,7 +10,7 @@ The interface has four main areas:
 
 - **Startup header** - shortcuts, loaded context files, prompt templates, skills, and extensions
 - **Messages** - user messages, assistant responses, tool calls, tool results, notifications, errors, and extension UI
-- **Editor** - where you type; border color indicates the current thinking level
+- **Editor** - input area; border color indicates the current thinking level
 - **Footer** - working directory, session name, token/cache usage, cost, context usage, and current model. Totals include assistant responses, usage reported by tools, and summary generation.
 
 The editor can be replaced temporarily by built-in UI such as `/settings` or by custom extension UI.
@@ -19,20 +19,42 @@ The editor can be replaced temporarily by built-in UI such as `/settings` or by 
 
 | Feature              | How                                                                                          |
 | -------------------- | -------------------------------------------------------------------------------------------- |
-| File reference       | Type `@` to fuzzy-search project files                                                       |
+| Context reference    | Type `@` for files, diff, diagnostics, clipboard, latest output, or indexed symbols          |
 | Path completion      | Press Tab to complete paths                                                                  |
 | Multi-line input     | Shift+Enter, or Ctrl+Enter on Windows Terminal                                               |
 | Copy response        | Ctrl+X copies the last assistant message; in `/tree`, it copies the selected message         |
 | Images               | Paste with Ctrl+V, Alt+V on Windows, or drag into the terminal                               |
-| Shell command        | `!command` runs and sends output to the model                                                |
-| Hidden shell command | `!!command` runs without sending output to the model                                         |
+| Skills               | Type `$` to fuzzy-search installed skills                                                    |
+| SyPi commands        | Type `/` to fuzzy-search built-in, installed extension, and prompt-template commands         |
+| Inherited commands   | Type `>` to fuzzy-search commands imported from supported external agent configurations      |
+| Shell command        | Type `!` for recent commands and package scripts; output is sent to the model                |
+| Hidden shell command | Type `!!` for the same launcher without sending output to the model                          |
+| Settings deep links  | Type `:` to fuzzy-search a settings category or row                                          |
+| Contextual help      | Type `?` on empty input                                                                      |
+| Quick controls       | Type `=` on empty input                                                                      |
+| History search       | Ctrl+R fuzzy-searches sent prompts, or shell history when the draft starts with `!`          |
 | External editor      | Ctrl+G opens `externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere |
 
 See [Keybindings](keybindings.md) for all shortcuts and customization.
 
+Virtual context references are resolved only when a prompt is sent:
+
+- `@diff` attaches the current Git status and diff.
+- `@diagnostics` attaches active startup diagnostics.
+- `@clipboard` attaches clipboard text or an image.
+- `@last-output` attaches the latest shell or tool result.
+- `@symbol:Name` asks CodeGraph for an indexed symbol when CodeGraph is available in the project.
+
+Click model, effort, profile, plan, context, or usage in the footer to open its live control. The
+model, effort, plan, and project-trust controls also have immediate actions in `=` quick controls.
+
 ## Slash Commands
 
-Type `/` in the editor to open command completion. Extensions can register custom commands, skills are available as `/skill:name`, and prompt templates expand via `/templatename`.
+Type `/` in the editor to search built-in commands, installed SyPi extension commands, and native
+prompt templates. Official, optional, and third-party SyPi extensions all use this palette. Type
+`>` to search commands inherited from supported external agent configurations; choosing one invokes
+its `/name` command. Type `:` to search settings categories and rows; choosing one inserts
+`/settings` at that location. Skills are available as `$name`.
 
 | Command                  | Description                                                                |
 | ------------------------ | -------------------------------------------------------------------------- |
@@ -43,21 +65,19 @@ Type `/` in the editor to open command completion. Extensions can register custo
 | `/resume`                | Pick from previous sessions                                                |
 | `/new`                   | Start a new session                                                        |
 | `/name <name>`           | Set session display name                                                   |
-| `/session`               | Show session file, ID, messages, tokens, and cost                          |
-| `/tree`                  | Jump to any point in the session and continue from there                   |
+| `/session`               | Show session stats and choose import or export                             |
+| `/history`               | Browse recent turns; navigate, fork, or restore files                      |
+| `/tree`                  | Open history with navigation as the default                                |
 | `/trust`                 | Save project trust decision for future sessions                            |
 | `/fork`                  | Create a new session from a previous user message                          |
 | `/clone`                 | Duplicate the current active branch into a new session                     |
 | `/compact [prompt]`      | Manually compact context, optionally with custom instructions              |
-| `/export [file]`         | Export session to HTML or JSONL                                            |
-| `/import <file>`         | Import and resume a session from a JSONL file                              |
 | `/reload`                | Reload keybindings, extensions, skills, prompts, themes, and context files |
-| `/changelog`             | Display version history                                                    |
 | `/exit`                  | Exit SyPi (`/quit` is a compatibility alias)                               |
 
 ## Message Queue
 
-You can submit messages while the agent is still working:
+Messages can be submitted while the agent is still working:
 
 - **Enter** queues a steering message, delivered after the current assistant turn finishes executing its tool calls.
 - **Alt+Enter** queues a follow-up message, delivered after the agent finishes all work.
@@ -84,8 +104,8 @@ sypi --fork <path|id>    # Fork a session into a new session file
 Useful session commands:
 
 - `/session` shows the current session file and ID.
-- `/tree` navigates the in-file session tree and can summarize abandoned branches.
-- `/fork` creates a new session from an earlier user message.
+- `/history` shows a flat recent-turn list; use `t` to navigate, `f` to fork, or `r` to restore files.
+- `/tree` and `/fork` open that same list with navigation or forking as the default.
 - `/clone` duplicates the current active branch into a new session file.
 - `/compact` summarizes older messages to free context.
 
@@ -126,7 +146,7 @@ Use `/trust` in interactive mode to save a project trust decision for future ses
 
 ## Exporting Sessions
 
-Use `/export [file]` to write a session to HTML.
+Use `/session`, choose **export**, then enter an optional destination to write a session to HTML.
 
 ## CLI Reference
 

@@ -111,7 +111,7 @@ describe("Anthropic auth token env", () => {
       auth: { apiKey: "api-key" },
       source: "ANTHROPIC_API_KEY",
     });
-    expect(provider.auth.oauth).toBeUndefined();
+    expect(provider.auth.oauth?.name).toBe("Anthropic (Claude Pro/Max)");
   });
 
   it("uses Authorization headers without OAuth-mode request shaping", async () => {
@@ -168,6 +168,19 @@ describe("Anthropic auth token env", () => {
     expect(headers["anthropic-beta"] ?? "").not.toContain("oauth-2025-04-20");
     expect(headers["user-agent"]).toBeUndefined();
     expect(headers["x-app"]).toBeUndefined();
+  });
+
+  it("uses subscription OAuth tokens as bearer auth with the required beta", async () => {
+    const stream = streamAnthropic(anthropicModel, context, {
+      apiKey: "sk-ant-oat01-token",
+    });
+    await stream.result();
+
+    expect(mockState.constructorOpts?.apiKey).toBeNull();
+    expect(mockState.constructorOpts?.authToken).toBe("sk-ant-oat01-token");
+    const headers = mockState.constructorOpts?.defaultHeaders as Record<string, string>;
+    expect(headers["anthropic-beta"]).toContain("oauth-2025-04-20");
+    expect(headers["x-app"]).toBe("cli");
   });
 
   it("lets explicit request headers override ANTHROPIC_AUTH_TOKEN", async () => {

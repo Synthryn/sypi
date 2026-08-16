@@ -7,20 +7,25 @@
  * policy lives in core; this file owns only what an extension can do — reading
  * the event, mutating `event.input.command`, and talking to the user.
  */
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  type ExtensionAPI,
   decideCommand,
   logSandboxBypass,
   readSandboxConfig,
+  type SandboxPlatformProbes,
   sandboxSupport,
   type SandboxMode,
+  type SandboxSupport,
   targetList,
+  type WritableRootOptions,
   type WriteIntent,
 } from "@synthryn/sypi-coding-agent/extension-api";
 
-/** Options for {@link registerSandbox}; `platform` is the test seam for the OS gate. */
+/** Injectable host facts for backend and path decisions. */
 export interface SandboxOptions {
   platform?: NodeJS.Platform;
+  probes?: SandboxPlatformProbes;
+  rootOptions?: WritableRootOptions;
 }
 
 /** The session entry other extensions (e.g. the statusline) can read. */
@@ -55,12 +60,9 @@ function reportShadow(api: ExtensionAPI, c: SandboxCtx, intents: readonly WriteI
 }
 
 export function registerSandbox(api: ExtensionAPI, options?: SandboxOptions): void {
-  // No kernel boundary on this platform means no hook at all — never a no-op
-  // that reports itself as coverage.
-  if (!sandboxSupport(options?.platform ?? process.platform).enforced) return;
-
   // One-time notice for a malformed `sandbox` field falling back to shadow.
   let notifiedInvalid = false;
+  let cachedSupport: SandboxSupport | undefined;
 
   api.on("tool_call", async (event, ctx) => {
     if (event.toolName !== "bash") return undefined;
@@ -73,22 +75,62 @@ export function registerSandbox(api: ExtensionAPI, options?: SandboxOptions): vo
     const c = ctx as unknown as SandboxCtx;
     const resolution = readSandboxConfig(c.cwd, c.isProjectTrusted());
     if (resolution.kind === "off") return undefined;
-    // Malformed config fails CLOSED to shadow — warn once, then run the shadow path below.
+    // Malformed config must not silently turn an intended boundary into observe-only mode.
     if (resolution.kind === "invalid" && !notifiedInvalid) {
       notifiedInvalid = true;
       c.ui.notify(
-        "sypi-sandbox: the profile's `sandbox` field is malformed — falling back to SHADOW mode" +
-          " (observe + report, not blocking). Fix mode/approval/trustedFolders to restore your intended sandbox.",
+        "sypi-sandbox: profile sandbox config malformed; command blocked until repaired",
         "warning",
       );
     }
+    if (resolution.kind === "invalid") {
+      return {
+        block: true,
+        reason:
+          "sypi-sandbox: profile sandbox config malformed; command not run; " +
+          "repair the sandbox mode, approval, or trusted folders and retry",
+      };
+    }
 
+    const support =
+      resolution.config.mode === "enforce"
+        ? (cachedSupport ??= sandboxSupport(options?.platform ?? process.platform, options?.probes))
+        : undefined;
     const decision = decideCommand({
       command,
       cwd: c.cwd,
       config: resolution.config,
+      ...(support === undefined ? {} : { support }),
+      ...(options?.rootOptions === undefined ? {} : { rootOptions: options.rootOptions }),
       hasUI: c.hasUI,
     });
+
+    if (decision.kind === "unavailable") {
+      return {
+        block: true,
+        reason:
+          `sypi-sandbox: ${decision.code} - ${decision.support.detail}; ` +
+          "command not run unconfined; use a supported host, set sandbox.mode to off, " +
+          "or reissue this one command with YOLO only if the bypass is intended",
+      };
+    }
+
+    if (decision.kind === "invalid-roots") {
+      if (resolution.config.mode === "shadow") {
+        c.ui.notify(
+          `sypi-sandbox (shadow): ${decision.code} - ${decision.detail}; ` +
+            "write analysis unavailable; command remains unconfined",
+          "warning",
+        );
+        return undefined;
+      }
+      return {
+        block: true,
+        reason:
+          `sypi-sandbox: ${decision.code} - ${decision.detail}; command not run; ` +
+          "move the workspace or temporary root so neither contains the other, then retry",
+      };
+    }
 
     if (decision.kind === "pass") return undefined;
 

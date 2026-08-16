@@ -10,11 +10,10 @@ import {
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import type { Api, ImageContent, Model, TextContent } from "@synthryn/sypi-ai";
 import { Text } from "@synthryn/sypi-tui";
-import { constants } from "fs";
-import { access as fsAccess, readFile as fsReadFile } from "fs/promises";
+import { constants } from "node:fs";
+import { access as fsAccess, readFile as fsReadFile } from "node:fs/promises";
 import { type Static, Type } from "typebox";
 import { getReadmePath } from "../../config.ts";
-import { keyHint, keyText } from "../../modes/interactive/components/keybinding-hints.ts";
 import {
   getLanguageFromPath,
   highlightCode,
@@ -25,6 +24,7 @@ import { MAX_INPUT_BYTES } from "../../utils/image-resize-core.ts";
 import { detectSupportedImageMimeTypeFromFile } from "../../utils/mime.ts";
 import { formatPathRelativeToCwdOrAbsolute } from "../../utils/paths.ts";
 import type { ToolDefinition, ToolRenderer, ToolRenderResultOptions } from "../extensions/types.ts";
+import { toolCardExpandHint } from "../tui/tool-card.ts";
 import { resolveReadPathAsync, resolveToCwd } from "./path-utils.ts";
 import { getTextOutput, renderToolPath, replaceTabs, str } from "./render-utils.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
@@ -202,7 +202,7 @@ function formatReadLineRange(args: ReadRenderArgs | undefined, theme: Theme): st
   if (args?.offset === undefined && args?.limit === undefined) return "";
   const startLine = args.offset ?? 1;
   const endLine = args.limit !== undefined ? startLine + args.limit - 1 : "";
-  return theme.fg("warning", `:${startLine}${endLine ? `-${endLine}` : ""}`);
+  return theme.fg("accent", `:${startLine}${endLine ? `-${endLine}` : ""}`);
 }
 
 function formatReadCall(args: ReadRenderArgs | undefined, theme: Theme, cwd: string): string {
@@ -276,7 +276,7 @@ function formatCompactReadCall(
   args: ReadRenderArgs | undefined,
   theme: Theme,
 ): string {
-  const expandHint = theme.fg("dim", ` (${keyText("app.tools.expand")} to expand)`);
+  const expandHint = theme.fg("dim", ` (${toolCardExpandHint()})`);
   if (classification.kind === "skill") {
     return (
       theme.fg("customMessageLabel", `\x1b[1m[skill]\x1b[22m `) +
@@ -348,7 +348,7 @@ function formatReadResult(
   const remaining = lines.length - maxLines;
   let text = `\n${displayLines.map((line) => (lang ? replaceTabs(line) : theme.fg("toolOutput", replaceTabs(line)))).join("\n")}`;
   if (remaining > 0) {
-    text += `${theme.fg("muted", `\n... (${remaining} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+    text += `${theme.fg("muted", `\n... (${remaining} more lines,`)} ${theme.fg("dim", toolCardExpandHint())}${theme.fg("muted", ")")}`;
   }
 
   const truncation = result.details?.truncation;

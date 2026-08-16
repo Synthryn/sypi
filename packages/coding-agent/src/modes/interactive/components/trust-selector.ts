@@ -1,11 +1,18 @@
-import { Container, getKeybindings, Spacer, Text } from "@synthryn/sypi-tui";
+import {
+  type Component,
+  Container,
+  getKeybindings,
+  type PointerIntent,
+  type RenderContext,
+  Spacer,
+  Text,
+} from "@synthryn/sypi-tui";
 import {
   getProjectTrustOptions,
   type ProjectTrustOption,
   type ProjectTrustStoreEntry,
 } from "../../../core/trust-manager.ts";
 import { theme } from "../theme/theme.ts";
-import { DynamicBorder } from "./dynamic-border.ts";
 import { keyHint, rawKeyHint } from "./keybinding-hints.ts";
 
 export type TrustSelection = Pick<ProjectTrustOption, "trusted" | "updates">;
@@ -16,6 +23,40 @@ export interface TrustSelectorOptions {
   projectTrusted: boolean;
   onSelect: (selection: TrustSelection) => void;
   onCancel: () => void;
+}
+
+class TrustOptionRow implements Component {
+  private readonly text: Text;
+  private readonly index: number;
+  private readonly onPointer: (index: number, intent: PointerIntent) => void;
+
+  constructor(
+    index: number,
+    line: string,
+    onPointer: (index: number, intent: PointerIntent) => void,
+  ) {
+    this.index = index;
+    this.onPointer = onPointer;
+    this.text = new Text(line, 1, 0);
+  }
+
+  invalidate(): void {
+    this.text.invalidate();
+  }
+
+  render(width: number, context?: RenderContext): string[] {
+    const lines = this.text.render(width);
+    context?.publish({
+      id: `trust-option:${this.index}`,
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: Math.max(1, lines.length),
+      activateOnRelease: true,
+      handlePointer: (intent) => this.onPointer(this.index, intent),
+    });
+    return lines;
+  }
 }
 
 function formatDecision(
@@ -33,6 +74,7 @@ function formatDecision(
 }
 
 export class TrustSelectorComponent extends Container {
+  readonly pointerPolicy = "full" as const;
   private selectedIndex: number;
   private readonly listContainer: Container;
   private readonly trustOptions: ProjectTrustOption[];
@@ -52,9 +94,8 @@ export class TrustSelectorComponent extends Container {
     this.onSelectCallback = options.onSelect;
     this.onCancelCallback = options.onCancel;
 
-    this.addChild(new DynamicBorder());
     this.addChild(new Spacer(1));
-    this.addChild(new Text(theme.fg("accent", theme.bold("project trust")), 1, 0));
+    this.addChild(new Text(theme.fg("muted", "project trust"), 1, 0));
     this.addChild(new Text(theme.fg("muted", options.cwd), 1, 0));
     this.addChild(new Spacer(1));
     this.addChild(
@@ -81,7 +122,9 @@ export class TrustSelectorComponent extends Container {
     this.addChild(new Spacer(1));
     this.addChild(
       new Text(
-        rawKeyHint("↑↓", "navigate") +
+        rawKeyHint("↑↓/wheel", "navigate") +
+          "  " +
+          rawKeyHint("click", "select") +
           "  " +
           keyHint("tui.select.confirm", "save") +
           "  " +
@@ -91,7 +134,6 @@ export class TrustSelectorComponent extends Container {
       ),
     );
     this.addChild(new Spacer(1));
-    this.addChild(new DynamicBorder());
 
     this.updateList();
   }
@@ -117,7 +159,11 @@ export class TrustSelectorComponent extends Container {
       const checkmark = isCurrent ? theme.fg("success", " ✓") : "";
       const prefix = isSelected ? theme.fg("accent", "→ ") : "  ";
       const label = isSelected ? theme.fg("accent", option.label) : theme.fg("text", option.label);
-      this.listContainer.addChild(new Text(`${prefix}${label}${checkmark}`, 1, 0));
+      this.listContainer.addChild(
+        new TrustOptionRow(i, `${prefix}${label}${checkmark}`, (index, intent) =>
+          this.handleOptionPointer(index, intent),
+        ),
+      );
     }
   }
 
@@ -130,12 +176,35 @@ export class TrustSelectorComponent extends Container {
       this.selectedIndex = Math.min(this.trustOptions.length - 1, this.selectedIndex + 1);
       this.updateList();
     } else if (kb.matches(keyData, "tui.select.confirm") || keyData === "\n") {
-      const selected = this.trustOptions[this.selectedIndex];
-      if (selected) {
-        this.onSelectCallback({ trusted: selected.trusted, updates: selected.updates });
-      }
+      this.selectCurrent();
     } else if (kb.matches(keyData, "tui.select.cancel")) {
       this.onCancelCallback();
+    }
+  }
+
+  private handleOptionPointer(index: number, intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      this.onCancelCallback();
+      return;
+    }
+    if (intent.kind === "scroll") {
+      this.selectedIndex = Math.max(
+        0,
+        Math.min(this.trustOptions.length - 1, this.selectedIndex + intent.delta),
+      );
+      this.updateList();
+      return;
+    }
+    if (this.trustOptions[index] === undefined) return;
+    this.selectedIndex = index;
+    this.updateList();
+    if (intent.kind === "activate") this.selectCurrent();
+  }
+
+  private selectCurrent(): void {
+    const selected = this.trustOptions[this.selectedIndex];
+    if (selected !== undefined) {
+      this.onSelectCallback({ trusted: selected.trusted, updates: selected.updates });
     }
   }
 }

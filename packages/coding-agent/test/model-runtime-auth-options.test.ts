@@ -303,7 +303,7 @@ describe("ModelRuntime auth options", () => {
     expect(authOptions(runtime, "oauth").every((option) => option.type === "oauth")).toBe(true);
     expect(
       options.some((option) => option.provider.id === "anthropic" && option.type === "oauth"),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       options.some((option) => option.provider.id === "openai-codex" && option.type === "api_key"),
     ).toBe(false);

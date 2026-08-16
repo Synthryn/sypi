@@ -12,13 +12,14 @@
  * compute is in-memory and per session.
  */
 import { createHash } from "node:crypto";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ExtensionContext,
+import {
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type ExtensionContext,
+  assistantUsageMessage,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component } from "@synthryn/sypi-tui";
-import { assistantUsageMessage } from "@synthryn/sypi-coding-agent/extension-api";
+
 import {
   countTokens,
   estimateTokens,
@@ -44,6 +45,7 @@ import {
   type SegmentSizes,
 } from "./invalidation.ts";
 import { carveSources, type ToolSlice } from "./sources.ts";
+import { registerBudgetSettings } from "./settings.ts";
 
 const MAX_INVALIDATION_LOG = 20;
 const BOARD_ROWS = 14;
@@ -57,6 +59,11 @@ interface PrefixFingerprint {
   readonly tools: string;
   readonly toolNames: string;
   readonly system: string;
+}
+
+interface MeasuredMessage {
+  readonly kind: ResidentItem["kind"];
+  readonly estimate: number;
 }
 
 /** Live per-session accounting, rebuilt on every assembled request. */
@@ -249,6 +256,7 @@ export function announcesCache(setting: CacheAnnounce, notable: boolean): boolea
 }
 
 export function registerBudget(api: ExtensionAPI, deps: BudgetDeps = {}): void {
+  registerBudgetSettings(api);
   const readConfig = deps.readConfig ?? readBudgetConfig;
   const drift = new EstimatorDrift();
   const cache = new CacheHistory();
@@ -348,11 +356,6 @@ export function registerBudget(api: ExtensionAPI, deps: BudgetDeps = {}): void {
     const toolText = tools
       .map((tool) => `${tool.name}\n${tool.description}\n${tool.parametersJson}`)
       .join("\n");
-    const rawMessages = (event.messages as readonly unknown[]).map((entry) =>
-      typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>) : {},
-    );
-    const messages = rawMessages.map((entry) => messageText(entry["content"]));
-
     // The chain, once per request. A provider count never exists preflight, so
     // this resolves to the model's tokenizer, or to the conservative walk when
     // the model matches no calibrated family — and the board says which.
@@ -363,10 +366,19 @@ export function registerBudget(api: ExtensionAPI, deps: BudgetDeps = {}): void {
     });
     const family = state.count.family;
 
+    const messages: MeasuredMessage[] = [];
+    let messageTokens = 0;
+    for (const raw of event.messages as readonly unknown[]) {
+      const entry = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+      const estimate = estimateTokens(messageText(entry["content"]), family);
+      messageTokens += estimate;
+      messages.push({ kind: messageKind(entry), estimate });
+    }
+
     state.sizes = {
       tools: estimateTokens(toolText, family),
       system: estimateTokens(systemPrompt, family),
-      messages: messages.reduce((sum, text) => sum + estimateTokens(text, family), 0),
+      messages: messageTokens,
     };
     // Counted over the joined prefix rather than summed per source: the two
     // paths only agree if attribution missed nothing.
@@ -420,15 +432,16 @@ export function registerBudget(api: ExtensionAPI, deps: BudgetDeps = {}): void {
     // every later request until compaction releases it.
     const ledger = state.ledger;
     if (ledger !== undefined) {
-      ledger.release(ledger.ranked().map((item) => item.id));
-      messages.forEach((text, index) => {
-        const estimate = estimateTokens(text, family);
+      ledger.clear();
+      let index = 0;
+      for (const message of messages) {
         ledger.append({
           id: `msg:${index}`,
-          kind: messageKind(rawMessages[index] ?? {}),
-          worstCase: worstCaseTokens(estimate, family),
+          kind: message.kind,
+          worstCase: worstCaseTokens(message.estimate, family),
         });
-      });
+        index += 1;
+      }
       releaseValve(ctx);
     }
 
@@ -527,6 +540,7 @@ export function registerBudget(api: ExtensionAPI, deps: BudgetDeps = {}): void {
         },
         frame: {
           title: "budget",
+          size: "medium",
           legend: (width: number): string[] => boardLegend?.(width) ?? [],
           cancelValue: (): undefined => undefined,
         },

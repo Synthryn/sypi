@@ -187,7 +187,11 @@ describe("provider-route-offline", () => {
       if (session === undefined) throw new Error(`missing ${artifact} provider-route session`);
       expect(session.environment.SYPI_OFFLINE).toBe("1");
       expect(session.requests).toEqual([false]);
-      expect(session.outcome).toEqual({ kind: "completed", theme: "dark", shareAnalytics: false });
+      expect(session.outcome).toEqual({
+        kind: "completed",
+        theme: "synthryn",
+        shareAnalytics: true,
+      });
     }
   });
 });

@@ -4,7 +4,7 @@
  * TypeBox unions (Type.Union) serialize to an "anyOf" document with no root
  * "type", which strict validators such as DeepSeek reject with HTTP 400. When
  * every union member is an object schema, annotate the root with
- * "type": "object" — a semantic no-op that satisfies the validator. Schemas
+ * "type": "object" is a semantic no-op that satisfies the validator. Schemas
  * that already carry a root type, or unions that mix non-object members (where
  * "object" would be wrong), are returned unchanged. The input is never
  * mutated.

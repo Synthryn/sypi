@@ -9,6 +9,7 @@ import { getAgentDir } from "../../config.ts";
 import { defaultSafeHttpIO, safeHttpGet } from "../safe-http.ts";
 import { type Theme, theme } from "../../modes/interactive/theme/theme.ts";
 import type { ContextRuntimeSnapshot } from "../context-runtime-snapshot.ts";
+import type { ProfileIdentity } from "../profile-context.ts";
 import type { ResourceDiagnostic } from "../diagnostics.ts";
 import {
   type ContextAppendAdmission,
@@ -40,6 +41,7 @@ import {
   type UserHookEvent,
 } from "../user-hooks.ts";
 import type { SessionManager } from "../session-manager.ts";
+import type { SessionMode } from "../session-mode.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
 import type { TelemetryRecorder } from "../telemetry-projection.ts";
 import {
@@ -47,7 +49,8 @@ import {
   type AuthorityDecision,
   type AuthorityRequest,
 } from "../tool-authority.ts";
-import { sanitizeToolPairs } from "../tool-pairs.ts";
+import type { AuthorityCeiling } from "../tool-authority-ceiling.ts";
+import type { QuarantineState } from "../permission-quarantine.ts";
 import type {
   BeforeAgentStartEvent,
   BeforeAgentStartEventResult,
@@ -56,7 +59,6 @@ import type {
   CheapQueryHost,
   CompactOptions,
   ContextEvent,
-  ContextEventResult,
   ContextUsage,
   EntryRenderer,
   Extension,
@@ -79,7 +81,6 @@ import type {
   InputSource,
   LoadExtensionsResult,
   MessageEndEvent,
-  MessageEndEventResult,
   MessageRenderer,
   ProjectTrustContext,
   ProjectTrustEvent,
@@ -91,7 +92,7 @@ import type {
   ReplacedSessionContext,
   ResolvedCommand,
   ResourcesDiscoverEvent,
-  ResourcesDiscoverResult,
+  SettingsRowRegistration,
   SessionBeforeCompactResult,
   SessionBeforeForkResult,
   SessionBeforeSwitchResult,
@@ -105,11 +106,37 @@ import type {
   UserBashEventResult,
 } from "./types.ts";
 import { STALE_EXTENSION_CONTEXT_MESSAGE } from "./runtime-types.ts";
-import type { SettingsContribution } from "../tui/settings-contributions.ts";
+import type {
+  SettingsContribution,
+  SettingsContentComponent,
+  SettingsContentHost,
+  SettingsTabContribution,
+} from "../tui/settings-contributions.ts";
 import type { StatuslineLiveHooks } from "../statusline-live-hooks.ts";
+import type { LocalTelemetryLiveHooks } from "../local-telemetry.ts";
 import { CoreStatuslineHooks } from "./core-statusline-hooks.ts";
+import { CoreLocalTelemetryHooks } from "./core-local-telemetry-hooks.ts";
+import { ExtensionEventDispatcher } from "./runner-events.ts";
+import { ExtensionRegistrationBindings } from "./runner-registrations.ts";
+import { createGuardedSettingsContent } from "./settings-content.ts";
 
 type ExtensionErrorInput = Omit<ExtensionError, "stack"> & { stack?: string | undefined };
+
+interface InternalSettingsRoute extends SettingsRouteRegistration {
+  readonly content?: (
+    ctx: ExtensionCommandContext,
+    host: SettingsContentHost,
+  ) => SettingsContentComponent;
+}
+
+/** Content-free authority state for diagnostics owned by the active session. */
+export interface ToolAuthoritySnapshot {
+  readonly posture: string;
+  readonly bypass: boolean;
+  readonly ceiling: AuthorityCeiling;
+  readonly permissionAuthority: boolean;
+  readonly quarantine: QuarantineState;
+}
 
 function normalizeExtensionError(error: ExtensionErrorInput): ExtensionError {
   const { stack, ...rest } = error;
@@ -250,6 +277,11 @@ export type SwitchSessionHandler = (
   sessionPath: string,
   options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
 ) => Promise<{ cancelled: boolean }>;
+
+export type ChangeDirectoryHandler = (
+  cwd: string,
+  options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
+) => Promise<void>;
 
 export type ReloadHandler = () => Promise<void>;
 
@@ -405,6 +437,12 @@ export class ExtensionRunner {
     const stack = error instanceof Error ? error.stack : undefined;
     this.emitError({ extensionPath: "core-statusline", event: eventType, error: message, stack });
   });
+  private readonly coreLocalTelemetryHooks = new CoreLocalTelemetryHooks((eventType, error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    const stack = error instanceof Error ? error.stack : undefined;
+    this.emitError({ extensionPath: "core-telemetry", event: eventType, error: message, stack });
+  });
+  private readonly coreEntryRenderers = new Map<string, EntryRenderer>();
   private extensions: Extension[];
   private runtime: ExtensionRuntime;
   private uiContext: ExtensionUIContext;
@@ -417,10 +455,20 @@ export class ExtensionRunner {
   private getModel: () => Model<Api> | undefined = () => undefined;
   private isIdleFn: () => boolean = () => true;
   private isProjectTrustedFn: () => boolean = () => false;
+  private profileIdentityFn: () => ProfileIdentity | undefined = () => undefined;
   private getSignalFn: () => AbortSignal | undefined = () => undefined;
   private waitForIdleFn: () => Promise<void> = async () => {};
+  private promptFn: (
+    text: string,
+    options?: {
+      deliverAs?: "steer" | "followUp";
+      images?: ImageContent[];
+    },
+  ) => Promise<void> = async () => {};
   private abortFn: () => void = () => {};
   private hasPendingMessagesFn: () => boolean = () => false;
+  private subscribeQueueUpdatesFn: NonNullable<ExtensionContextActions["subscribeQueueUpdates"]> =
+    () => () => {};
   private rewindConversationHandler: (targetId: string) => Promise<{ cancelled: boolean }> =
     async () => ({
       cancelled: false,
@@ -439,17 +487,17 @@ export class ExtensionRunner {
   private forkHandler: ForkHandler = async () => ({ cancelled: false });
   private navigateTreeHandler: NavigateTreeHandler = async () => ({ cancelled: false });
   private switchSessionHandler: SwitchSessionHandler = async () => ({ cancelled: false });
+  private changeDirectoryHandler: ChangeDirectoryHandler = async () => {};
   private reloadHandler: ReloadHandler = async () => {};
   private materializeOptionalPackageHandler: (receipt: RequirementDisclosure) => Promise<void> =
     async () => {};
   private shutdownHandler: ShutdownHandler = () => {};
   private shortcutDiagnostics: ResourceDiagnostic[] = [];
   private staleMessage: string | undefined;
-  private authorityCallbacks = new WeakMap<object, object>();
-  private usageCallbacks = new WeakMap<object, Map<string, object>>();
-  private authorityTools = new WeakMap<RegisteredTool, RegisteredTool>();
-  private authorityShortcuts = new WeakMap<ExtensionShortcut, ExtensionShortcut>();
+  private generation = 0;
+  private readonly registrationBindings: ExtensionRegistrationBindings;
   private readonly userHooks: UserHookDispatcher;
+  private readonly eventDispatcher: ExtensionEventDispatcher;
 
   constructor(
     extensions: Extension[],
@@ -466,6 +514,10 @@ export class ExtensionRunner {
     this.agentDir = agentDir;
     this.sessionManager = sessionManager;
     this.modelRegistry = modelRegistry;
+    this.registrationBindings = new ExtensionRegistrationBindings(
+      this.runtime,
+      () => this.telemetryRecorder,
+    );
     this.userHooks = new UserHookDispatcher(
       () =>
         readUserHooks({
@@ -476,6 +528,23 @@ export class ExtensionRunner {
       undefined,
       () => this.cwd,
     );
+    this.eventDispatcher = new ExtensionEventDispatcher({
+      extensions: this.extensions,
+      runtime: this.runtime,
+      coreStatuslineHooks: this.coreStatuslineHooks,
+      createContext: () => this.createContext(),
+      emitUserHooks: (event) => this.emitUserHooks(event),
+      emitError: (error) => this.emitError(error),
+      getContextAppendCoordinator: () => this.contextAppendCoordinator,
+      retainContextAppends,
+      assertActive: () => this.assertActive(),
+      getGeneration: () => this.generation,
+      isGenerationCurrent: (generation) => this.generation === generation && !this.staleMessage,
+    });
+  }
+
+  bindProfileIdentity(profileIdentityFn: () => ProfileIdentity | undefined): void {
+    this.profileIdentityFn = profileIdentityFn;
   }
 
   private async emitUserHooks(event: UserHookEvent): Promise<void> {
@@ -487,82 +556,6 @@ export class ExtensionRunner {
         stack: failure.error.stack,
       });
     });
-  }
-
-  private bindAuthority<TArgs extends unknown[], TResult>(
-    callback: (...args: TArgs) => TResult,
-  ): (...args: TArgs) => TResult {
-    const cached = this.authorityCallbacks.get(callback);
-    if (cached !== undefined) return cached as (...args: TArgs) => TResult;
-    const wrapped = (...args: TArgs): TResult =>
-      runWithToolAuthority(this.runtime.toolAuthority, () => callback(...args));
-    this.authorityCallbacks.set(callback, wrapped);
-    return wrapped;
-  }
-
-  private bindUsage<TArgs extends unknown[], TResult>(
-    kind: "tool" | "command",
-    name: string,
-    callback: (...args: TArgs) => TResult,
-  ): (...args: TArgs) => TResult {
-    const key = `${kind}\0${name}`;
-    const cached = this.usageCallbacks.get(callback)?.get(key);
-    if (cached !== undefined) return cached as (...args: TArgs) => TResult;
-    const authorized = this.bindAuthority(callback);
-    const wrapped = (...args: TArgs): TResult => {
-      this.telemetryRecorder?.record({ kind, name, count: 1 });
-      return authorized(...args);
-    };
-    const callbacks = this.usageCallbacks.get(callback) ?? new Map<string, object>();
-    callbacks.set(key, wrapped);
-    this.usageCallbacks.set(callback, callbacks);
-    return wrapped;
-  }
-
-  private bindRegisteredTool(tool: RegisteredTool): RegisteredTool {
-    const cached = this.authorityTools.get(tool);
-    if (cached !== undefined) return cached;
-    const definition = tool.definition;
-    const prepareArguments = definition.prepareArguments;
-    const prepareExecutionArguments = definition.prepareExecutionArguments;
-    const renderCall = definition.renderCall;
-    const renderResult = definition.renderResult;
-    const wrapped: RegisteredTool = {
-      ...tool,
-      definition: {
-        ...definition,
-        execute: this.bindUsage("tool", definition.name, definition.execute),
-        ...(prepareArguments === undefined
-          ? {}
-          : { prepareArguments: this.bindAuthority(prepareArguments) }),
-        ...(prepareExecutionArguments === undefined
-          ? {}
-          : { prepareExecutionArguments: this.bindAuthority(prepareExecutionArguments) }),
-        ...(renderCall === undefined ? {} : { renderCall: this.bindAuthority(renderCall) }),
-        ...(renderResult === undefined ? {} : { renderResult: this.bindAuthority(renderResult) }),
-      },
-    };
-    this.authorityTools.set(tool, wrapped);
-    return wrapped;
-  }
-
-  private bindShortcut(shortcut: ExtensionShortcut): ExtensionShortcut {
-    const cached = this.authorityShortcuts.get(shortcut);
-    if (cached !== undefined) return cached;
-    const wrapped = { ...shortcut, handler: this.bindAuthority(shortcut.handler) };
-    this.authorityShortcuts.set(shortcut, wrapped);
-    return wrapped;
-  }
-
-  private bindCommand<TCommand extends RegisteredCommand>(command: TCommand): TCommand {
-    const getArgumentCompletions = command.getArgumentCompletions;
-    return {
-      ...command,
-      handler: this.bindUsage("command", command.name, command.handler),
-      ...(getArgumentCompletions === undefined
-        ? {}
-        : { getArgumentCompletions: this.bindAuthority(getArgumentCompletions) }),
-    };
   }
 
   bindContextAppendAdmission(admission?: ContextAppendAdmission): void {
@@ -605,6 +598,7 @@ export class ExtensionRunner {
     this.getSignalFn = contextActions.getSignal;
     this.abortFn = contextActions.abort;
     this.hasPendingMessagesFn = contextActions.hasPendingMessages;
+    this.subscribeQueueUpdatesFn = contextActions.subscribeQueueUpdates ?? (() => () => {});
     this.rewindConversationHandler =
       contextActions.rewindConversation ?? (async () => ({ cancelled: true }));
     this.shutdownHandler = contextActions.shutdown;
@@ -620,7 +614,9 @@ export class ExtensionRunner {
     this.cheapQueryHost = contextActions.cheapQuery ?? unavailableCheapQueryHost;
 
     // Flush provider registrations queued during extension loading
-    for (const { name, config, extensionPath } of this.runtime.pendingProviderRegistrations) {
+    const failedProviderRegistrations: typeof this.runtime.pendingProviderRegistrations = [];
+    for (const registration of this.runtime.pendingProviderRegistrations) {
+      const { name, config, extensionPath } = registration;
       try {
         if (providerActions?.registerProvider) {
           providerActions.registerProvider(name, config);
@@ -628,6 +624,7 @@ export class ExtensionRunner {
           this.modelRegistry.registerProvider(name, config);
         }
       } catch (err) {
+        failedProviderRegistrations.push(registration);
         this.emitError({
           extensionPath,
           event: "register_provider",
@@ -636,8 +633,11 @@ export class ExtensionRunner {
         });
       }
     }
-    this.runtime.pendingProviderRegistrations = [];
-    for (const { provider, extensionPath } of this.runtime.pendingNativeProviderRegistrations) {
+    this.runtime.pendingProviderRegistrations = failedProviderRegistrations;
+    const failedNativeProviderRegistrations: typeof this.runtime.pendingNativeProviderRegistrations =
+      [];
+    for (const registration of this.runtime.pendingNativeProviderRegistrations) {
+      const { provider, extensionPath } = registration;
       try {
         if (providerActions?.registerNativeProvider) {
           providerActions.registerNativeProvider(provider);
@@ -645,6 +645,7 @@ export class ExtensionRunner {
           this.modelRegistry.registerProvider(provider);
         }
       } catch (err) {
+        failedNativeProviderRegistrations.push(registration);
         this.emitError({
           extensionPath,
           event: "register_provider",
@@ -653,7 +654,7 @@ export class ExtensionRunner {
         });
       }
     }
-    this.runtime.pendingNativeProviderRegistrations = [];
+    this.runtime.pendingNativeProviderRegistrations = failedNativeProviderRegistrations;
 
     // From this point on, provider registration/unregistration takes effect immediately
     // without requiring a /reload.
@@ -687,6 +688,7 @@ export class ExtensionRunner {
       this.forkHandler = actions.fork;
       this.navigateTreeHandler = actions.navigateTree;
       this.switchSessionHandler = actions.switchSession;
+      this.changeDirectoryHandler = actions.changeDirectory;
       this.reloadHandler = actions.reload;
       this.materializeOptionalPackageHandler = actions.materializeOptionalPackage;
       return;
@@ -697,8 +699,18 @@ export class ExtensionRunner {
     this.forkHandler = async () => ({ cancelled: false });
     this.navigateTreeHandler = async () => ({ cancelled: false });
     this.switchSessionHandler = async () => ({ cancelled: false });
+    this.changeDirectoryHandler = async () => {};
     this.reloadHandler = async () => {};
     this.materializeOptionalPackageHandler = async () => {};
+  }
+
+  bindPrompt(
+    prompt?: (
+      text: string,
+      options?: { deliverAs?: "steer" | "followUp"; images?: ImageContent[] },
+    ) => Promise<void>,
+  ): void {
+    this.promptFn = prompt ?? (async () => {});
   }
 
   setUIContext(uiContext?: ExtensionUIContext, mode: ExtensionMode = "print"): void {
@@ -729,7 +741,7 @@ export class ExtensionRunner {
     for (const ext of this.extensions) {
       for (const tool of ext.tools.values()) {
         if (!toolsByName.has(tool.definition.name)) {
-          toolsByName.set(tool.definition.name, this.bindRegisteredTool(tool));
+          toolsByName.set(tool.definition.name, this.registrationBindings.bindRegisteredTool(tool));
         }
       }
     }
@@ -741,7 +753,7 @@ export class ExtensionRunner {
     for (const ext of this.extensions) {
       const tool = ext.tools.get(toolName);
       if (tool) {
-        return this.bindRegisteredTool(tool).definition;
+        return this.registrationBindings.bindRegisteredTool(tool).definition;
       }
     }
     return undefined;
@@ -803,7 +815,7 @@ export class ExtensionRunner {
             shortcut.extensionPath,
           );
         }
-        extensionShortcuts.set(normalizedKey, this.bindShortcut(shortcut));
+        extensionShortcuts.set(normalizedKey, this.registrationBindings.bindShortcut(shortcut));
       }
     }
     return extensionShortcuts;
@@ -814,6 +826,7 @@ export class ExtensionRunner {
   }
 
   invalidate(message = STALE_EXTENSION_CONTEXT_MESSAGE): void {
+    this.generation++;
     if (!this.staleMessage) {
       this.staleMessage = message;
       this.runtime.invalidate(message);
@@ -824,14 +837,43 @@ export class ExtensionRunner {
     return this.runtime.toolAuthority.authorize(request);
   }
 
+  /** Read session-owned authority posture without exposing policy rules or arguments. */
+  getToolAuthoritySnapshot(): ToolAuthoritySnapshot {
+    const authority = this.runtime.toolAuthority;
+    const permissionAuthority = authority.permissionAuthorityService();
+    return {
+      posture: authority.currentSessionPosture(),
+      bypass: authority.isBypassed(),
+      ceiling: authority.ceiling(),
+      permissionAuthority: permissionAuthority !== undefined,
+      quarantine: permissionAuthority?.quarantineState() ?? { tainted: false },
+    };
+  }
+
   resetAuthoritySession(): void {
     this.runtime.toolAuthority.resetSession();
+  }
+
+  clearAuthorityLedger(reason: string): void {
+    this.runtime.toolAuthority.clearLedger(reason);
+  }
+
+  currentSessionMode(): SessionMode {
+    return this.runtime.toolAuthority.currentSessionMode();
+  }
+
+  cycleSessionMode(): SessionMode {
+    return this.runtime.toolAuthority.cycleSessionMode();
   }
 
   private assertActive(): void {
     if (this.staleMessage) {
       throw new Error(this.staleMessage);
     }
+  }
+
+  private isGenerationCurrent(generation: number): boolean {
+    return this.generation === generation && this.staleMessage === undefined;
   }
 
   onError(listener: ExtensionErrorListener): () => void {
@@ -842,6 +884,20 @@ export class ExtensionRunner {
   /** Bind the package-owned interactive HUD without registering an extension. */
   setCoreStatuslineLiveHooks(hooks: StatuslineLiveHooks | undefined): void {
     this.coreStatuslineHooks.set(hooks);
+  }
+
+  /** Bind core-owned local telemetry without registering an extension. */
+  setCoreLocalTelemetryHooks(hooks: LocalTelemetryLiveHooks | undefined): void {
+    this.coreLocalTelemetryHooks.set(hooks);
+  }
+
+  setCoreEntryRenderer(customType: string, renderer: EntryRenderer): void {
+    this.coreEntryRenderers.set(customType, renderer);
+  }
+
+  appendEntry(customType: string, data?: unknown): void {
+    this.assertActive();
+    this.runtime.appendEntry(customType, data);
   }
 
   emitError(error: ExtensionErrorInput): void {
@@ -857,7 +913,18 @@ export class ExtensionRunner {
   }
 
   hasHandlers(eventType: string): boolean {
-    if (eventType === "session_shutdown" && this.coreStatuslineHooks.bound) return true;
+    if (
+      eventType === "session_shutdown" &&
+      (this.coreStatuslineHooks.bound || this.coreLocalTelemetryHooks.bound)
+    ) {
+      return true;
+    }
+    if (
+      (eventType === "before_provider_request" || eventType === "after_provider_response") &&
+      this.coreLocalTelemetryHooks.bound
+    ) {
+      return true;
+    }
     for (const ext of this.extensions) {
       const handlers = ext.handlers.get(eventType);
       if (handlers && handlers.length > 0) {
@@ -871,17 +938,19 @@ export class ExtensionRunner {
     for (const ext of this.extensions) {
       const renderer = ext.messageRenderers.get(customType);
       if (renderer) {
-        return this.bindAuthority(renderer);
+        return this.registrationBindings.bindAuthority(renderer);
       }
     }
     return undefined;
   }
 
   getEntryRenderer(customType: string): EntryRenderer | undefined {
+    const coreRenderer = this.coreEntryRenderers.get(customType);
+    if (coreRenderer !== undefined) return coreRenderer;
     for (const ext of this.extensions) {
       const renderer = ext.entryRenderers?.get(customType);
       if (renderer) {
-        return this.bindAuthority(renderer);
+        return this.registrationBindings.bindAuthority(renderer);
       }
     }
     return undefined;
@@ -917,7 +986,7 @@ export class ExtensionRunner {
       }
 
       takenInvocationNames.add(invocationName);
-      return this.bindCommand({
+      return this.registrationBindings.bindCommand({
         ...command,
         invocationName,
       });
@@ -953,26 +1022,126 @@ export class ExtensionRunner {
     return this.resolveRegisteredCommands();
   }
 
-  /** Adapt extension-owned routes to the interactive host's private Settings seam. */
+  getSettingsTabs(): readonly SettingsTabContribution[] {
+    const tabs: SettingsTabContribution[] = [];
+    for (const extension of this.extensions) {
+      tabs.push(...(extension.settingsTabs?.values() ?? []));
+    }
+    return tabs;
+  }
+
+  /** Adapt extension-owned settings registrations to the interactive host seam. */
   getSettingsContributions(): readonly SettingsContribution[] {
+    const rows: SettingsContribution[] = [];
+    for (const extension of this.extensions) {
+      for (const row of extension.settingsRows?.values() ?? [])
+        rows.push(this.adaptSettingsRow(row));
+    }
     const routes: SettingsRouteRegistration[] = [];
     for (const extension of this.extensions) routes.push(...extension.settingsRoutes.values());
-    return routes.map((route) => ({
-      id: route.id,
-      category: route.category,
-      label: route.label,
-      description: route.description,
-      currentValue: route.currentValue(),
-      open: () => {
-        void route.open(this.createCommandContext()).catch((error: unknown) => {
-          this.emitError({
-            extensionPath: `settings:${route.id}`,
-            event: "settings route",
-            error: error instanceof Error ? error.message : String(error),
-          });
+    rows.push(
+      ...routes.map((route) => {
+        // Bundled routes may carry host-only direct content without widening
+        // the published extension API's compatibility registration.
+        const content = (route as InternalSettingsRoute).content;
+        return {
+          id: route.id,
+          tab: route.category,
+          category: route.category,
+          label: route.label,
+          description: route.description,
+          currentValue: this.readSettingsValue(route.id, () => route.currentValue()),
+          open: () =>
+            this.runSettingsCallback(route.id, "settings route", () =>
+              route.open(this.createCommandContext()),
+            ),
+          ...(content === undefined
+            ? {}
+            : {
+                content: (host: SettingsContentHost): SettingsContentComponent =>
+                  createGuardedSettingsContent({
+                    host,
+                    create: () => content(this.createCommandContext(), host),
+                    report: (event, error) => {
+                      this.emitError({
+                        extensionPath: `settings:${route.id}`,
+                        event,
+                        error: error instanceof Error ? error.message : String(error),
+                      });
+                    },
+                  }),
+              }),
+        };
+      }),
+    );
+    return rows;
+  }
+
+  private adaptSettingsRow(row: SettingsRowRegistration): SettingsContribution {
+    return {
+      id: row.id,
+      tab: row.tab,
+      category: row.tab,
+      ...(row.group === undefined ? {} : { group: row.group }),
+      label: row.label,
+      description: row.description,
+      currentValue: this.readSettingsValue(row.id, () => row.currentValue()),
+      ...(row.values === undefined ? {} : { values: [...row.values] }),
+      ...(row.open === undefined
+        ? {}
+        : {
+            open: () =>
+              this.runSettingsCallback(row.id, "settings row", () =>
+                row.open?.(this.createCommandContext()),
+              ),
+          }),
+      ...(row.change === undefined
+        ? {}
+        : {
+            change: (value: string) =>
+              this.runSettingsCallback(row.id, "settings row", () =>
+                row.change?.(value, this.createCommandContext()),
+              ),
+          }),
+    };
+  }
+
+  private readSettingsValue(id: string, read: () => string): string {
+    try {
+      const value: unknown = read();
+      return typeof value === "string" ? value : String(value);
+    } catch (error: unknown) {
+      this.emitError({
+        extensionPath: `settings:${id}`,
+        event: "settings value",
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return "unavailable";
+    }
+  }
+
+  private runSettingsCallback(
+    id: string,
+    event: string,
+    callback: () => Promise<void> | void,
+  ): void {
+    try {
+      const result = callback();
+      if (result === undefined) return;
+      void result.catch((error: unknown) => {
+        this.emitError({
+          extensionPath: `settings:${id}`,
+          event,
+          error: error instanceof Error ? error.message : String(error),
         });
-      },
-    }));
+      });
+    } catch (error: unknown) {
+      this.emitError({
+        extensionPath: `settings:${id}`,
+        event,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   getCommand(name: string): ResolvedCommand | undefined {
@@ -1049,6 +1218,10 @@ export class ExtensionRunner {
           projectTrusted: runner.isProjectTrustedFn(),
         });
       },
+      get profileIdentity() {
+        runner.assertActive();
+        return runner.profileIdentityFn();
+      },
       readScopedSettings: (name) => {
         runner.assertActive();
         return createScopedSettingsReader({
@@ -1076,6 +1249,10 @@ export class ExtensionRunner {
       hasPendingMessages: () => {
         runner.assertActive();
         return runner.hasPendingMessagesFn();
+      },
+      subscribeQueueUpdates: (listener) => {
+        runner.assertActive();
+        return runner.subscribeQueueUpdatesFn(listener);
       },
       rewindConversation: async (targetId) => {
         runner.assertActive();
@@ -1132,6 +1309,10 @@ export class ExtensionRunner {
       {},
       Object.getOwnPropertyDescriptors(this.createContext()),
     ) as ExtensionCommandContext;
+    context.prompt = (text, options) => {
+      this.assertActive();
+      return this.promptFn(text, options);
+    };
     context.getSystemPromptOptions = () => {
       this.assertActive();
       return this.getSystemPromptOptionsFn();
@@ -1156,6 +1337,10 @@ export class ExtensionRunner {
       this.assertActive();
       return this.switchSessionHandler(sessionPath, options);
     };
+    context.changeDirectory = (cwd, options) => {
+      this.assertActive();
+      return this.changeDirectoryHandler(cwd, options);
+    };
     context.reload = () => {
       this.assertActive();
       return this.reloadHandler();
@@ -1177,9 +1362,12 @@ export class ExtensionRunner {
   }
 
   async emit<TEvent extends RunnerEmitEvent>(event: TEvent): Promise<RunnerEmitResult<TEvent>> {
+    const generation = this.generation;
     if (isUserHookEvent(event.type)) await this.emitUserHooks(event.type);
+    if (!this.isGenerationCurrent(generation)) return undefined as RunnerEmitResult<TEvent>;
     const ctx = this.createContext();
     await this.coreStatuslineHooks.dispatch(event, ctx);
+    await this.coreLocalTelemetryHooks.dispatch(event, ctx);
     let result: SessionBeforeEventResult | undefined;
 
     for (const ext of this.extensions) {
@@ -1191,6 +1379,7 @@ export class ExtensionRunner {
           const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
             handler(event, ctx),
           );
+          if (!this.isGenerationCurrent(generation)) return undefined as RunnerEmitResult<TEvent>;
 
           if (this.isSessionBeforeEvent(event) && handlerResult) {
             result = handlerResult as SessionBeforeEventResult;
@@ -1215,318 +1404,33 @@ export class ExtensionRunner {
   }
 
   async emitMessageEnd(event: MessageEndEvent): Promise<AgentMessage | undefined> {
-    const ctx = this.createContext();
-    this.coreStatuslineHooks.messageEnd(event, ctx);
-    let currentMessage = event.message;
-    let modified = false;
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("message_end");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const currentEvent: MessageEndEvent = { ...event, message: currentMessage };
-          const handlerResult = (await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(currentEvent, ctx),
-          )) as MessageEndEventResult | undefined;
-          if (!handlerResult?.message) continue;
-
-          if (handlerResult.message.role !== currentMessage.role) {
-            this.emitError({
-              extensionPath: ext.path,
-              event: "message_end",
-              error: "message_end handlers must return a message with the same role",
-            });
-            continue;
-          }
-
-          currentMessage = handlerResult.message;
-          modified = true;
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "message_end",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    return modified ? currentMessage : undefined;
+    return this.eventDispatcher.emitMessageEnd(event);
   }
 
   async emitToolResult(event: ToolResultEvent): Promise<ToolResultEventResult | undefined> {
-    const ctx = this.createContext();
-    // Handlers may return an explicit replacement, but must not mutate the
-    // tool-owned result before the package finalizer applies its policy.
-    const currentEvent: ToolResultEvent = structuredClone(event);
-    let modified = false;
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("tool_result");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const handlerResult = (await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(currentEvent, ctx),
-          )) as ToolResultEventResult | undefined;
-          if (!handlerResult) continue;
-
-          if (handlerResult.content !== undefined) {
-            currentEvent.content = handlerResult.content;
-            modified = true;
-          }
-          if (handlerResult.details !== undefined) {
-            currentEvent.details = handlerResult.details;
-            modified = true;
-          }
-          if (handlerResult.isError !== undefined) {
-            currentEvent.isError = handlerResult.isError;
-            modified = true;
-          }
-          if (handlerResult.usage !== undefined) {
-            currentEvent.usage = handlerResult.usage;
-            modified = true;
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "tool_result",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    if (!modified) {
-      return undefined;
-    }
-
-    return {
-      content: currentEvent.content,
-      details: currentEvent.details,
-      isError: currentEvent.isError,
-      ...(currentEvent.usage === undefined ? {} : { usage: currentEvent.usage }),
-    };
+    return this.eventDispatcher.emitToolResult(event);
   }
 
   async emitToolCall(event: ToolCallEvent): Promise<ToolCallEventResult | undefined> {
-    const ctx = this.createContext();
-    let result: ToolCallEventResult | undefined;
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("tool_call");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        let handlerResult: unknown;
-        try {
-          handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-        } catch (err) {
-          // Unlike the sibling emit* methods this one cannot carry on: a tool_call
-          // handler exists to veto a call, so a handler whose verdict is unknown blocks.
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({ extensionPath: ext.path, event: "tool_call", error: message, stack });
-          return {
-            block: true,
-            reason: `extension ${ext.path} failed: ${message}. Repair or disable the failing extension, then retry the call.`,
-          };
-        }
-
-        if (handlerResult) {
-          result = handlerResult as ToolCallEventResult;
-          if (result.block) {
-            return result;
-          }
-        }
-      }
-    }
-
-    return result;
+    return this.eventDispatcher.emitToolCall(event);
   }
 
   async emitUserBash(event: UserBashEvent): Promise<UserBashEventResult | undefined> {
-    const ctx = this.createContext();
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("user_bash");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-          if (handlerResult) {
-            return handlerResult as UserBashEventResult;
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "user_bash",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    return undefined;
+    return this.eventDispatcher.emitUserBash(event);
   }
 
   async emitContext(messages: AgentMessage[]): Promise<AgentMessage[]> {
-    const ctx = this.createContext();
-    let currentMessages = structuredClone(messages);
-    const contextAppends: ContextEventResult["contextAppends"][] = [];
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("context");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const event: ContextEvent = { type: "context", messages: currentMessages };
-          const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-
-          if (handlerResult) {
-            const result = handlerResult as ContextEventResult;
-            if (result.messages) currentMessages = result.messages;
-            if (result.contextAppends) contextAppends.push(result.contextAppends);
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "context",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    const candidates = contextAppends.flatMap((append) => append ?? []);
-    await this.contextAppendCoordinator.reconcile(candidates.map((candidate) => candidate.id));
-    const offeredAppends = await this.contextAppendCoordinator.offerAll(candidates);
-    const reservations: ContextAppendReservation[] = [];
-    const unsettled = new Set<ContextAppendReservation>();
-    try {
-      for (const offered of offeredAppends) {
-        if (!offered.reserved) continue;
-        reservations.push(offered.reservation);
-        unsettled.add(offered.reservation);
-      }
-      for (const [index, offered] of offeredAppends.entries()) {
-        const required = candidates[index]?.required === true;
-        if (!offered.reserved) {
-          if (required) throw new Error(`context append refused: ${offered.reason}`);
-        }
-      }
-
-      const retained = retainContextAppends(reservations, currentMessages);
-      for (const reservation of reservations) {
-        if (retained.includes(reservation)) continue;
-        await this.contextAppendCoordinator.discard(reservation);
-        unsettled.delete(reservation);
-      }
-      const result = sanitizeToolPairs([
-        ...retained.map((reservation) => reservation.candidate.content),
-        ...currentMessages,
-      ]);
-      for (const reservation of retained) {
-        await this.contextAppendCoordinator.commit(reservation);
-        unsettled.delete(reservation);
-      }
-      return result;
-    } catch (error) {
-      await Promise.all(
-        [...unsettled].map((reservation) => this.contextAppendCoordinator.discard(reservation)),
-      );
-      throw error;
-    }
+    return this.eventDispatcher.emitContext(messages);
   }
 
   async emitBeforeProviderRequest(payload: unknown): Promise<unknown> {
-    const ctx = this.createContext();
-    let currentPayload = payload;
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("before_provider_request");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const event: BeforeProviderRequestEvent = {
-            type: "before_provider_request",
-            payload: currentPayload,
-          };
-          const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-          if (handlerResult !== undefined) {
-            currentPayload = handlerResult;
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "before_provider_request",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
+    const currentPayload = await this.eventDispatcher.emitBeforeProviderRequest(payload);
+    await this.coreLocalTelemetryHooks.beforeProviderRequest();
     return currentPayload;
   }
 
   async emitBeforeProviderHeaders(headers: ProviderHeaders): Promise<ProviderHeaders> {
-    const ctx = this.createContext();
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("before_provider_headers");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          // Handlers mutate `headers` in place; the return value is ignored.
-          const event: BeforeProviderHeadersEvent = {
-            type: "before_provider_headers",
-            headers,
-          };
-          await runWithToolAuthority(this.runtime.toolAuthority, () => handler(event, ctx));
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "before_provider_headers",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    return headers;
+    return this.eventDispatcher.emitBeforeProviderHeaders(headers);
   }
 
   async emitBeforeAgentStart(
@@ -1535,66 +1439,12 @@ export class ExtensionRunner {
     systemPrompt: string,
     systemPromptOptions: BuildSystemPromptOptions,
   ): Promise<BeforeAgentStartCombinedResult | undefined> {
-    let currentSystemPrompt = systemPrompt;
-    const ctx = Object.defineProperties(
-      {},
-      Object.getOwnPropertyDescriptors(this.createContext()),
-    ) as ExtensionContext;
-    ctx.getSystemPrompt = () => {
-      this.assertActive();
-      return currentSystemPrompt;
-    };
-    const messages: NonNullable<BeforeAgentStartEventResult["message"]>[] = [];
-    let systemPromptModified = false;
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("before_agent_start");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const event: BeforeAgentStartEvent = {
-            type: "before_agent_start",
-            prompt,
-            ...(images === undefined ? {} : { images }),
-            systemPrompt: currentSystemPrompt,
-            systemPromptOptions,
-          };
-          const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-
-          if (handlerResult) {
-            const result = handlerResult as BeforeAgentStartEventResult;
-            if (result.message) {
-              messages.push(result.message);
-            }
-            if (result.systemPrompt !== undefined) {
-              currentSystemPrompt = result.systemPrompt;
-              systemPromptModified = true;
-            }
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "before_agent_start",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    if (messages.length > 0 || systemPromptModified) {
-      return {
-        ...(messages.length > 0 ? { messages } : {}),
-        ...(systemPromptModified ? { systemPrompt: currentSystemPrompt } : {}),
-      };
-    }
-
-    return undefined;
+    return this.eventDispatcher.emitBeforeAgentStart(
+      prompt,
+      images,
+      systemPrompt,
+      systemPromptOptions,
+    );
   }
 
   async emitResourcesDiscover(
@@ -1605,52 +1455,7 @@ export class ExtensionRunner {
     promptPaths: Array<{ path: string; extensionPath: string }>;
     themePaths: Array<{ path: string; extensionPath: string }>;
   }> {
-    const ctx = this.createContext();
-    const skillPaths: Array<{ path: string; extensionPath: string }> = [];
-    const promptPaths: Array<{ path: string; extensionPath: string }> = [];
-    const themePaths: Array<{ path: string; extensionPath: string }> = [];
-
-    for (const ext of this.extensions) {
-      const handlers = ext.handlers.get("resources_discover");
-      if (!handlers || handlers.length === 0) continue;
-
-      for (const handler of handlers) {
-        try {
-          const event: ResourcesDiscoverEvent = { type: "resources_discover", cwd, reason };
-          const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          );
-          const result = handlerResult as ResourcesDiscoverResult | undefined;
-
-          if (result?.skillPaths?.length) {
-            skillPaths.push(
-              ...result.skillPaths.map((path) => ({ path, extensionPath: ext.path })),
-            );
-          }
-          if (result?.promptPaths?.length) {
-            promptPaths.push(
-              ...result.promptPaths.map((path) => ({ path, extensionPath: ext.path })),
-            );
-          }
-          if (result?.themePaths?.length) {
-            themePaths.push(
-              ...result.themePaths.map((path) => ({ path, extensionPath: ext.path })),
-            );
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const stack = err instanceof Error ? err.stack : undefined;
-          this.emitError({
-            extensionPath: ext.path,
-            event: "resources_discover",
-            error: message,
-            stack,
-          });
-        }
-      }
-    }
-
-    return { skillPaths, promptPaths, themePaths };
+    return this.eventDispatcher.emitResourcesDiscover(cwd, reason);
   }
 
   /** Emit input event. Transforms chain, "handled" short-circuits. */
@@ -1660,45 +1465,6 @@ export class ExtensionRunner {
     source: InputSource,
     streamingBehavior?: "steer" | "followUp",
   ): Promise<InputEventResult> {
-    await this.emitUserHooks("input");
-    const ctx = this.createContext();
-    let currentText = text;
-    let currentImages = images;
-
-    for (const ext of this.extensions) {
-      for (const handler of ext.handlers.get("input") ?? []) {
-        try {
-          const event: InputEvent = {
-            type: "input",
-            text: currentText,
-            ...(currentImages === undefined ? {} : { images: currentImages }),
-            source,
-            ...(streamingBehavior === undefined ? {} : { streamingBehavior }),
-          };
-          const result = (await runWithToolAuthority(this.runtime.toolAuthority, () =>
-            handler(event, ctx),
-          )) as InputEventResult | undefined;
-          if (result?.action === "handled") return result;
-          if (result?.action === "transform") {
-            currentText = result.text;
-            currentImages = result.images ?? currentImages;
-          }
-        } catch (err) {
-          this.emitError({
-            extensionPath: ext.path,
-            event: "input",
-            error: err instanceof Error ? err.message : String(err),
-            stack: err instanceof Error ? err.stack : undefined,
-          });
-        }
-      }
-    }
-    return currentText !== text || currentImages !== images
-      ? {
-          action: "transform",
-          text: currentText,
-          ...(currentImages === undefined ? {} : { images: currentImages }),
-        }
-      : { action: "continue" };
+    return this.eventDispatcher.emitInput(text, images, source, streamingBehavior);
   }
 }

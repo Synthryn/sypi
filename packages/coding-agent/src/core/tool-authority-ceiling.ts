@@ -8,6 +8,8 @@
  * rejection against it says, belong to the authority itself.
  */
 
+import type { SessionMode } from "./session-mode.ts";
+
 /** Level a subagent may not exceed. Higher is more autonomous. */
 export const POSTURE_ORDER: readonly string[] = ["suggest", "copilot", "autopilot"];
 
@@ -22,10 +24,19 @@ export interface AuthorityCeiling {
   readonly bypassAllowed: boolean;
   /** Highest posture the policy layer may resolve to. One of {@link POSTURE_ORDER}. */
   readonly posture: string;
+  /** Whether this session may suppress ordinary approval prompts. */
+  readonly autoApproveAllowed: boolean;
+  /** Session mode inherited from the owning session at spawn time. */
+  readonly initialMode: SessionMode;
 }
 
 /** Unrestricted: what a top-level session holds when no parent handed it a ceiling. */
-const OWNER_CEILING: AuthorityCeiling = { bypassAllowed: true, posture: "autopilot" };
+const OWNER_CEILING: AuthorityCeiling = {
+  bypassAllowed: true,
+  posture: "autopilot",
+  autoApproveAllowed: true,
+  initialMode: "normal",
+};
 
 /**
  * What a subagent gets when its parent published no ceiling. A child that cannot prove what it was
@@ -37,6 +48,8 @@ const UNDECLARED_CHILD_CEILING: AuthorityCeiling = {
   tools: [],
   bypassAllowed: false,
   posture: "suggest",
+  autoApproveAllowed: false,
+  initialMode: "normal",
 };
 
 /** Environment variable carrying the parent's ceiling to a child process, JSON-encoded. */
@@ -61,9 +74,17 @@ function parseCeiling(raw: string): AuthorityCeiling | undefined {
   const tools = Array.isArray(value["tools"])
     ? value["tools"].filter((t): t is string => typeof t === "string")
     : undefined;
+  const autoApproveAllowed = value["autoApproveAllowed"] === true;
+  const requestedMode = value["initialMode"];
+  const initialMode: SessionMode =
+    requestedMode === "plan" || (requestedMode === "auto" && autoApproveAllowed)
+      ? requestedMode
+      : "normal";
   return {
     bypassAllowed: value["bypassAllowed"] === true,
     posture,
+    autoApproveAllowed,
+    initialMode,
     ...(tools === undefined ? {} : { tools }),
   };
 }
@@ -96,11 +117,15 @@ export function clampPostureWithin(ceilingPosture: string, local: string): strin
 export function grantChildCeiling(
   current: AuthorityCeiling,
   posture: string,
+  sessionMode: SessionMode,
   tools?: readonly string[],
 ): string {
+  const autoApproveAllowed = current.autoApproveAllowed && sessionMode === "auto";
   const granted: AuthorityCeiling = {
     bypassAllowed: false,
     posture,
+    autoApproveAllowed,
+    initialMode: sessionMode === "auto" && !autoApproveAllowed ? "normal" : sessionMode,
     ...(tools === undefined
       ? current.tools === undefined
         ? {}

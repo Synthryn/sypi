@@ -3,7 +3,7 @@
  *
  * The bundled core set IS the `packages/extensions/core/` tier of
  * self-contained, npm-shaped extension packages. The tier directory is the
- * taxonomy — there is no name list to keep in sync, so the shipped set and
+ * taxonomy: there is no name list to keep in sync, so the shipped set and
  * the tier cannot drift. Each staged package carries its own package.json,
  * entry module, and declared dependencies, and its imports resolve through
  * the loader's virtual modules (compiled binary) or aliases (Node/dev), so
@@ -18,8 +18,17 @@
  *
  * Usage: `tsx scripts/bundle-extensions.ts` (run by the package build).
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import {
+  readFileSync,
+  writeFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXTENSION_API_VERSION } from "../packages/coding-agent/src/extension-api.ts";

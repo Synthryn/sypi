@@ -1,35 +1,32 @@
 # sypi-sandbox
 
-The hook half of the filesystem-sandbox subsystem. The subsystem itself —
-profile resolution, the shadow-mode write scan, the seatbelt wrapper, and the
-per-command policy — lives in `core/sandbox/` and needs no extension API. This
-extension owns only what an extension can do: a `tool_call` hook that hands each
-bash command to `decideCommand` and renders the answer, mutating
-`event.input.command` in place (the same seam sypi-rtk uses, and the only
-mechanism SyPi exposes that can change what bash runs).
+The hook half of the filesystem-sandbox subsystem. Profile resolution,
+shadow-mode scanning, the seatbelt wrapper, and per-command policy live in
+`core/sandbox/` and need no extension API. This extension owns a `tool_call`
+hook. It passes each bash command to `decideCommand`, renders the result, and
+mutates `event.input.command` in place. This is the same seam used by sypi-rtk
+and the only SyPi mechanism that changes a bash command.
 
-Opt-in and observe-before-enforce: the active profile's two-axis `sandbox` field
-selects between **observing** commands that write outside the workspace boundary
-(`shadow`, report-only) and **enforcing** the boundary with the kernel by
-wrapping the command in `sandbox-exec` (`enforce`). With no `sandbox` field in
-the profile it is inert.
+The active profile's two-axis `sandbox` field controls this extension. `shadow`
+observes commands that write outside the workspace boundary. `enforce` applies
+the kernel boundary by wrapping the command in `sandbox-exec`. Without a
+`sandbox` field, the extension is inert.
 
 ## Platform coverage, stated once
 
-`core/sandbox`'s `sandboxSupport(platform)` is the single place coverage is
-claimed, and a core test asserts no platform but macOS claims any:
+`core/sandbox`'s `sandboxSupport(platform, probes)` is the single coverage
+source. It reports `full`, `partial`, or `unavailable`; enforce mode accepts
+only `full`:
 
-- **macOS** — a real, kernel-enforced boundary via `sandbox-exec` (seatbelt).
-  Apple has deprecated `sandbox-exec` since 10.10; it works today and could be
-  removed in a future release.
-- **Linux, Windows, everything else** — **no filesystem sandbox at all**. The
-  extension registers no hook rather than shipping a no-op that could read as
-  coverage.
+- **macOS**: a functional `sandbox-exec` probe must pass before SyPi claims a
+  full seatbelt boundary. Apple has deprecated `sandbox-exec` since 10.10.
+- **Linux, Windows, and other platforms**: confinement is unavailable. A
+  requested enforce-mode command is blocked with `SANDBOX_UNAVAILABLE`; it
+  never falls through to an unconfined process.
 
-Even where it works, the boundary covers **processes sypi launches**. It does
-not constrain sypi itself, and it does not constrain extension code, which runs
-inside sypi. It is `bash`-only and write-only: reads and network are not
-restricted.
+The boundary covers **processes sypi launches**. It does not constrain sypi or
+extension code running inside sypi. The boundary applies only to `bash` writes;
+reads and network access are unrestricted.
 
 ## Profile field (two axes)
 
@@ -45,20 +42,22 @@ One field, `sandbox`, composes two orthogonal axes plus a write allowlist:
 }
 ```
 
-- **mode** — `off` is inert; `shadow` reports out-of-boundary writes and never
-  blocks (the low-friction on-ramp); `enforce` wraps every bash command in a
-  deny-default seatbelt profile so the kernel denies writes outside cwd, the OS
-  temp dirs, and `trustedFolders`. When the field is present but `mode` is unset
-  it defaults to `shadow` (turning the sandbox on never silently starts blocking).
-- **approval** — `never` (default) never prompts, so a long unattended run is
-  never gated; `on-request` / `untrusted` prompt (only when a UI is attached and
-  the command is flagged) to allow, block, or escalate a write out of bounds.
+- **mode**: `off` is inert. `shadow` reports out-of-boundary writes and never
+  blocks. `enforce` wraps every bash command in a deny-default seatbelt profile.
+  The kernel then denies writes outside cwd, the canonical OS temp directories,
+  and `trustedFolders`. Canonical aliases are deduplicated, and enforce mode
+  refuses a workspace/temp containment overlap. When `mode` is unset, it
+  defaults to `shadow`.
+- **approval**: `never` (default) never prompts. `on-request` and `untrusted`
+  prompt when a UI is attached and the command is flagged. The prompt can
+  allow, block, or escalate an out-of-boundary write.
 
-The `shadow` scan is a bounded, deterministic static analysis (no LLM, no added
-bash latency); it is a heuristic, so the SOUND boundary is the kernel seatbelt of
-`enforce` mode. A malformed `sandbox` field fails CLOSED to a shadow config —
-observe and report, never block — with a one-time warning rather than silently
-leaving the layer off.
+The `shadow` scan is bounded and deterministic. It uses no LLM and adds no bash
+latency. It is a heuristic; the kernel seatbelt in `enforce` mode is the
+authoritative boundary. A malformed `sandbox` field fails closed to a shadow
+configuration. It observes and reports, never blocks, and emits one warning.
+If root resolution is invalid, shadow mode warns that analysis is unavailable
+instead of claiming a boundary.
 
 ## YOLO bypass
 

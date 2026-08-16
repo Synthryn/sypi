@@ -9,38 +9,53 @@
  * write, the profile gate recording, and the manifest refusals.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
-import {
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
+import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
+const {
   EXTENSION_API_VERSION,
+  gateAllows,
   getAgentDir,
   isValidExtensionApiRange,
-  parseSypiPackageManifest,
-  satisfiesExtensionApi,
-  readSeedCatalog,
   migrateIndex,
+  parseSypiPackageManifest,
+  readCatalog: readProductCatalog,
+  readProfileDocument,
+  readSeedCatalog: readProductSeedCatalog,
+  resolveActiveProfileName,
+  satisfiesExtensionApi,
   searchIndex,
-  readCatalog as readIndex,
+  setGateEntry,
   settingsPath,
   stateDir,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import {
-  gateAllows,
-  readProfileDocument,
-  resolveActiveProfileName,
-  setGateEntry,
-} from "@synthryn/sypi-coding-agent/extension-api";
+} = ExtensionApi;
 /** Source specs the package layer accepts verbatim; anything else is a path. */
 const SOURCE_SCHEME = /^(?:npm:|git:|https?:\/\/|ssh:\/\/|git:\/\/)/u;
 const INDEX_FILE = "index.json";
 const DOMAIN = "ext";
 const UNSHIPPED_NAMES = new Set(["mysql", "sypi-mysql"]);
 const UNSHIPPED_PACKAGES = new Set(["sypi-mysql"]);
+const BUILT_IN_NAMES = new Set(["ext", "google-oauth", "stdin"]);
+const BUILT_IN_PACKAGES = new Set([
+  "@synthryn/sypi-ext",
+  "@synthryn/sypi-google-oauth",
+  "@synthryn/sypi-stdin",
+]);
 function isUnavailableEntry(entry) {
-  if (UNSHIPPED_NAMES.has(entry.name) || UNSHIPPED_PACKAGES.has(entry.extension)) return true;
+  if (
+    UNSHIPPED_NAMES.has(entry.name) ||
+    UNSHIPPED_PACKAGES.has(entry.extension) ||
+    BUILT_IN_NAMES.has(entry.name) ||
+    BUILT_IN_PACKAGES.has(entry.extension)
+  )
+    return true;
   return false;
 }
 function installableIndex(index) {
   return { ...index, extensions: index.extensions.filter((entry) => !isUnavailableEntry(entry)) };
+}
+/** Product-owned surfaces are runtime capabilities, not extension installs. */
+export function readIndex(cwd, projectTrusted = false) {
+  return installableIndex(readProductCatalog(cwd, projectTrusted));
 }
 /**
  * Seed the global copy of the index from the product seed when absent.
@@ -61,7 +76,7 @@ export function seedIndex() {
   }
   // An empty read means the seed is absent or malformed in this layout;
   // seeding an empty copy would shadow a later good seed in the layered read.
-  const defaults = readSeedCatalog();
+  const defaults = readProductSeedCatalog();
   if (defaults.extensions.length === 0) return;
   writeFileSync(target, `${JSON.stringify(installableIndex(defaults), null, 2)}\n`);
 }
@@ -73,11 +88,19 @@ function readLegacyIndexFile(path) {
   }
 }
 /** Load the index later-wins: package defaults, global state, project override. */
-export { readIndex };
+export function readSeedCatalog() {
+  return readProductSeedCatalog();
+}
 /** The package-layer source string an index entry installs as. */
 export function entrySource(entry) {
   return entry.source.kind === "bundled" ? entry.source.path : entry.source.spec;
 }
+export {
+  checkoutSourceForEntry,
+  gitSourceForEntry,
+  installSourceForEntry,
+  resolveGitSourceForCwd,
+} from "./source-routes.js";
 /** Is this source fetched rather than read from disk where it already sits? */
 export function isRemoteSource(source) {
   return SOURCE_SCHEME.test(source);
@@ -94,7 +117,7 @@ export function sourceName(source) {
     return at > 0 ? name.slice(0, at) : name;
   }
   if (source.startsWith("git:")) {
-    const spec = source.slice("git:".length);
+    const spec = source.slice("git:".length).split("#", 1)[0] ?? "";
     const at = spec.lastIndexOf("@");
     const path = at > 0 && !spec.slice(at + 1).includes("/") ? spec.slice(0, at) : spec;
     const leaf = path.split("/").at(-1) ?? path;
@@ -119,12 +142,22 @@ function installedPackageDir(source, agentDir) {
     return join(agentDir, "npm", "node_modules", packageName);
   }
   if (source.startsWith("git:")) {
-    const spec = source.slice("git:".length);
+    const fullSpec = source.slice("git:".length);
+    const separator = fullSpec.indexOf("#");
+    const spec = separator < 0 ? fullSpec : fullSpec.slice(0, separator);
+    const directory = separator < 0 ? undefined : fullSpec.slice(separator + 1);
     const at = spec.lastIndexOf("@");
     const path = at > 0 && !spec.slice(at + 1).includes("/") ? spec.slice(0, at) : spec;
     const slash = path.indexOf("/");
     if (slash <= 0) return undefined;
-    return join(agentDir, "git", path.slice(0, slash), path.slice(slash + 1));
+    const root = join(agentDir, "git", path.slice(0, slash), path.slice(slash + 1));
+    if (directory === undefined) return root;
+    const resolvedRoot = resolve(root);
+    const resolvedDirectory = resolve(root, directory);
+    return resolvedDirectory === resolvedRoot ||
+      resolvedDirectory.startsWith(`${resolvedRoot}${sep}`)
+      ? resolvedDirectory
+      : undefined;
   }
   try {
     return resolve(source);

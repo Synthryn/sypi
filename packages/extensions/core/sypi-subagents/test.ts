@@ -18,35 +18,16 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import * as sypiPkg from "@synthryn/sypi-coding-agent/extension-api";
 import {
   AgentManager,
+  mountBoard,
   type ExtensionAPI,
   type ExtensionContext,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import { sypiHome } from "@synthryn/sypi-coding-agent/extension-api";
-import {
+  sypiHome,
   MINIMAL_SOLUTION_RULE,
   TERSE_OUTPUT_RULE,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import { resetExtConfigWarnings } from "@synthryn/sypi-coding-agent/extension-api";
-import { visibleWidth } from "@synthryn/sypi-coding-agent/extension-api";
-import {
-  ALIAS_MODELS,
-  readPrefs,
-  readWidgetPrefs,
-  resolveAlias,
-  seedPersonalPreset,
-  seedWorkPreset,
-  setActiveProfile,
-  setRoleOverride,
-  subagentsStatePath,
-  updatePrefs,
-  readProfile,
-  writeProfile,
-} from "./roster-legacy.ts";
-import {
+  resetExtConfigWarnings,
+  visibleWidth,
   type SubagentAgentDef as AgentDef,
   type AgentHandle,
   type SubagentAgentRecord as AgentRecord,
@@ -101,7 +82,6 @@ import {
   PERM_REQUEST,
   subagentPersonaBlock as personaBlock,
   pickReviewer,
-  PRIOR_ROSTER_FILE_HASHES,
   projectSubagentAgentsDir as projectAgentsDir,
   subagentProviderAuthed as providerAuthed,
   pruneSubagentWorktree as pruneWorktreeReal,
@@ -114,10 +94,12 @@ import {
   resolveTools,
   rewriteSubagentRosterTools as rewriteToolsFrontmatter,
   rewriteRosterFileEdited,
+  setSubagentRoleOverride,
   SUBAGENT_ROLE_IDS as ROLE_IDS,
   subagentRosterDefs as rosterAgentDefs,
   subagentRosterDir as rosterDir,
   rosterKnownTools,
+  seedSubagentRosterPrefs,
   SEED_EDITED,
   seedSubagentRoster as seedRoster,
   subagentSettledNotice as settledNoticeText,
@@ -132,8 +114,6 @@ import {
   validateSubagentFallbackStep as validateFallbackStep,
   waitForSubagentSettle as waitForSettle,
   walkSubagentFallback as walkFallback,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import {
   analyzeCollisions,
   closeTicket,
   collisionReport,
@@ -141,6 +121,28 @@ import {
   resolveTaskSource,
   ticketScope,
 } from "@synthryn/sypi-coding-agent/extension-api";
+
+import type {
+  RenderContext,
+  RenderedRegion,
+  SelectItem,
+  SelectListTheme,
+} from "@synthryn/sypi-tui";
+
+import {
+  ALIAS_MODELS,
+  readPrefs,
+  readWidgetPrefs,
+  resolveAlias,
+  seedPersonalPreset,
+  setActiveProfile,
+  setRoleOverride,
+  subagentsStatePath,
+  updatePrefs,
+  readProfile,
+  writeProfile,
+} from "./roster-legacy.ts";
+
 import {
   cleanupActiveHarnesses,
   createHarness,
@@ -154,10 +156,14 @@ import {
   offeredModelKeys,
   parseModelKey,
   rosterTableText,
+  selectOrchestratorModelLevels,
   type ToolsEditor,
   type ToolsPickResult,
   type ToolsPickScope,
+  createAgentSplitPicker,
+  type AgentPaneFacts,
 } from "./ui.ts";
+import { confirmRemoteModelSpawn, requestAgentMessage, requestAgentPermission } from "./remote.ts";
 import { ORCHESTRATION_DIRECTIVE, registerUltracode, ULTRACODE_ENTRY } from "./ultracode.ts";
 import extension, {
   ACTIVE_ENTRY,
@@ -175,7 +181,6 @@ import extension, {
   type SubagentWiring,
   toolsToggleChrome,
 } from "./index.ts";
-import { createAgentSplitPicker, type AgentPaneFacts } from "./ui.ts";
 
 /** Flush the session_start seeding/diagnostics deferred a macrotask past first
  * paint, so their notifications + seeded files are observable. */
@@ -261,9 +266,9 @@ describe("subagents agentdefs", () => {
     const projectDir = join(root, "project");
     mkdirSync(userDir);
     mkdirSync(projectDir);
-    writeFileSync(join(userDir, "reviewer.md"), DEF_MD);
+    writeFileSync(join(userDir, "scout.md"), DEF_MD);
     writeFileSync(
-      join(projectDir, "reviewer.md"),
+      join(projectDir, "scout.md"),
       "---\nname: reviewer\ndescription: Project one\n---\nProject prompt",
     );
     const { defs } = loadAgentDefsFromDirs([userDir, projectDir]);
@@ -897,38 +902,19 @@ describe("subagents roster", () => {
     expect(Object.keys(ALIAS_MODELS)).toHaveLength(4);
   });
 
-  it("seeds the personal preset from the roster table", () => {
-    const preset = seedPersonalPreset();
-    expect(preset.routing).toBe("openrouter-last");
-    expect(preset.roles.orchestrator.model).toEqual({
-      provider: "openai-codex",
-      model: "gpt-5.6-terra",
-      effort: "medium",
-    });
-    expect(preset.roles.execution.model.model).toBe("grok-4.5");
-    expect(preset.roles["debug-oracle"].model.effort).toBe("max");
-    // v4: every chain floors on OpenRouter DeepSeek metered.
-    expect(preset.roles["repo-analyst"].fallback.at(-1)).toEqual({
-      provider: "openrouter",
-      model: "deepseek/deepseek-v4-flash",
-      effort: "xhigh",
-    });
-    // least privilege: Git Glue shell+git only; Codebase Search read-only
-    expect(preset.roles["git-glue"].tools).toEqual(["bash"]);
-    expect(preset.roles["codebase-search"].tools).toEqual(["read", "grep", "find", "codegraph"]);
-    // reviewer never max
-    expect(preset.roles.reviewer.model.effort).not.toBe("max");
+  it("seeds five model-neutral roles from the roster table", () => {
+    const preset = seedSubagentRosterPrefs().presets.personal;
+    expect(preset?.routing).toBe("openrouter-last");
+    expect(Object.keys(preset?.roles ?? {})).toEqual([...ROLE_IDS]);
+    for (const id of ROLE_IDS) expect(preset?.roles[id].model.model).toBe("");
   });
 
-  it("seeds the work preset on OpenRouter DeepSeek, Pro for hard roles", () => {
-    const preset = seedWorkPreset();
-    expect(preset.routing).toBe("openrouter-direct");
+  it("keeps the work preset model-neutral", () => {
+    const preset = seedSubagentRosterPrefs().presets["work"];
+    expect(preset?.routing).toBe("openrouter-direct");
     for (const id of ROLE_IDS) {
-      expect(preset.roles[id].model.provider).toBe("openrouter");
+      expect(preset?.roles[id].model.model).toBe("");
     }
-    expect(preset.roles.execution.model.model).toBe("deepseek/deepseek-v4-flash");
-    expect(preset.roles["deep-backend"].model.model).toBe("deepseek/deepseek-v4-pro");
-    expect(preset.roles["debug-oracle"].model.model).toBe("deepseek/deepseek-v4-pro");
   });
 
   it("persists edits per profile in its own subagents.json (pattern)", () => {
@@ -938,12 +924,12 @@ describe("subagents roster", () => {
     expect(before.preset).toBe("personal");
     updatePrefs("personal", (prefs) => {
       const preset = prefs.presets[prefs.preset];
-      if (preset !== undefined) preset.roles.quick.customModels.push("xai/grok-4.5");
+      if (preset !== undefined) preset.roles.scout.customModels.push("xai/grok-4.5");
       return { ...prefs, preset: "work" };
     });
     const after = readPrefs("personal");
     expect(after.preset).toBe("work");
-    expect(after.presets["personal"]?.roles.quick.customModels).toEqual(["xai/grok-4.5"]);
+    expect(after.presets["personal"]?.roles.scout.customModels).toEqual(["xai/grok-4.5"]);
     // other profiles untouched, models.json never written
     expect(readPrefs("other").preset).toBe("personal");
     expect(existsSync(join(sypiHome(), "models.json"))).toBe(false);
@@ -983,44 +969,43 @@ describe("subagents roster", () => {
     ).toBe("high");
   });
 
-  it("resolves spawns via the walk; collapses to Claude with only a Claude sub", () => {
-    createHarness();
-    const defs = rosterAgentDefs();
-    const execution = defs.get("execution");
-    expect(execution?.model).toBe("xai/grok-4.5");
-    const resolved = resolveSpawnDef(execution as AgentDef, {
-      auth: CLAUDE_ONLY,
-      routing: "openrouter-last",
-      sessionProvider: "anthropic",
-      now: NOW,
-    });
+  it("resolves a configured chain without changing the role roster", () => {
+    const resolved = resolveSpawnDef(
+      {
+        name: "builder",
+        description: "",
+        prompt: "p",
+        model: "xai/grok-4.5",
+        fallback: ["anthropic/claude-sonnet-5"].map((model) => ({
+          provider: model.split("/")[0],
+          model: model.split("/")[1],
+          effort: "medium" as const,
+        })),
+      },
+      {
+        auth: CLAUDE_ONLY,
+        routing: "openrouter-last",
+        sessionProvider: "anthropic",
+        now: NOW,
+      },
+    );
     // v4 chain: sonnet@medium sits 4 positions down, so effort-decay
     // floors the collapsed pick at low.
     expect(resolved).toEqual(
       expect.objectContaining({ model: "anthropic/claude-sonnet-5", effort: "low" }),
     );
-    const quick = resolveSpawnDef(defs.get("quick") as AgentDef, {
-      auth: CLAUDE_ONLY,
-      routing: "openrouter-last",
-      sessionProvider: "anthropic",
-      now: NOW,
-    });
-    // Haiku carries no explicit effort in the chain, and decay never invents one.
-    expect(quick).toEqual(expect.objectContaining({ model: "anthropic/claude-haiku-4-5" }));
-    expect((quick as AgentDef).effort).toBeUndefined();
+    expect((resolved as AgentDef).name).toBe("builder");
   });
 
   it("never collapses the reviewer onto the session's own vendor", () => {
-    createHarness();
-    const defs = rosterAgentDefs();
-    const reviewer = resolveSpawnDef(defs.get("reviewer") as AgentDef, {
+    const reviewer = resolveSpawnDef(parseAgentDef(DEF_MD, "reviewer"), {
       auth: CLAUDE_ONLY,
       routing: "openrouter-last",
       sessionProvider: "anthropic",
       now: NOW,
     });
     expect(typeof reviewer).toBe("string"); // error — cross-vendor impossible
-    const crossVendor = resolveSpawnDef(defs.get("reviewer") as AgentDef, {
+    const crossVendor = resolveSpawnDef(parseAgentDef(DEF_MD, "reviewer"), {
       auth: ALL_AUTH,
       routing: "openrouter-last",
       sessionProvider: "anthropic",
@@ -1092,73 +1077,58 @@ describe("subagents roster", () => {
     expect(resolved).toEqual(expect.objectContaining({ model: "claude-sonnet-5" }));
   });
 
-  it("builds the OpenRouter backstop: Flash for normal roles, Pro for hard, none for reviewer", () => {
-    expect(openrouterBackstop({ name: "codebase-search", description: "", prompt: "p" })).toEqual({
-      provider: "openrouter",
-      model: "deepseek/deepseek-v4-flash",
-    });
-    // Hard-tier roles (the ones the work preset upgrades) get Pro.
-    expect(openrouterBackstop({ name: "deep-backend", description: "", prompt: "p" })?.model).toBe(
-      "deepseek/deepseek-v4-pro",
-    );
-    expect(openrouterBackstop({ name: "debug-oracle", description: "", prompt: "p" })?.model).toBe(
-      "deepseek/deepseek-v4-pro",
-    );
-    // The def's effort carries onto the backstop step.
+  it("uses only an explicitly configured OpenRouter fallback", () => {
+    expect(openrouterBackstop({ name: "builder", description: "", prompt: "p" })).toBeUndefined();
     expect(
-      openrouterBackstop({ name: "quick", description: "", prompt: "p", effort: "low" })?.effort,
-    ).toBe("low");
-    // The reviewer is excluded — its cross-vendor rule outranks never-failing.
-    expect(openrouterBackstop({ name: "reviewer", description: "", prompt: "p" })).toBeUndefined();
+      openrouterBackstop({
+        name: "builder",
+        description: "",
+        prompt: "p",
+        fallback: [{ provider: "openrouter", model: "a-model" }],
+      }),
+    ).toEqual({ provider: "openrouter", model: "a-model" });
   });
 
-  it("backstops a spawn onto OpenRouter DeepSeek when the chain is exhausted but OpenRouter is authed", () => {
-    createHarness();
-    const defs = rosterAgentDefs();
-    // The real failure: codebase-search on a machine with ONLY OpenRouter authed
-    // — its luna→haiku chain and the Claude collapse are all not-authed.
-    const resolved = resolveSpawnDef(defs.get("codebase-search") as AgentDef, {
-      auth: OPENROUTER_ONLY,
-      routing: "openrouter-last",
-      sessionProvider: "openrouter",
-      now: NOW,
-    });
-    expect(resolved).toEqual(
-      expect.objectContaining({ model: "openrouter/deepseek/deepseek-v4-flash", effort: "low" }),
+  it("does not substitute an unavailable user-selected model", () => {
+    const resolved = resolveSpawnDef(
+      {
+        name: "builder",
+        description: "",
+        prompt: "p",
+        model: "xai/grok-4.5",
+      },
+      {
+        auth: OPENROUTER_ONLY,
+        routing: "openrouter-last",
+        sessionProvider: "openrouter",
+        now: NOW,
+      },
     );
-  });
-
-  it("backstop upgrades a hard-tier role to DeepSeek Pro", () => {
-    createHarness();
-    const defs = rosterAgentDefs();
-    const resolved = resolveSpawnDef(defs.get("deep-backend") as AgentDef, {
-      auth: OPENROUTER_ONLY,
-      routing: "openrouter-last",
-      sessionProvider: "openrouter",
-      now: NOW,
-    });
-    expect(resolved).toEqual(
-      expect.objectContaining({ model: "openrouter/deepseek/deepseek-v4-pro" }),
-    );
-  });
-
-  it("keeps the not-authed error when even OpenRouter is missing", () => {
-    createHarness();
-    const defs = rosterAgentDefs();
-    const resolved = resolveSpawnDef(defs.get("codebase-search") as AgentDef, {
-      auth: {},
-      routing: "openrouter-last",
-      sessionProvider: "anthropic",
-      now: NOW,
-    });
     expect(typeof resolved).toBe("string");
-    expect(resolved).toContain('no available provider for agent "codebase-search"');
+    expect(resolved).toContain('no available provider for agent "builder"');
+  });
+
+  it("keeps the not-authed error when no selected provider is available", () => {
+    const resolved = resolveSpawnDef(
+      {
+        name: "scout",
+        description: "",
+        prompt: "p",
+        model: "xai/grok-4.5",
+      },
+      {
+        auth: {},
+        routing: "openrouter-last",
+        sessionProvider: "anthropic",
+        now: NOW,
+      },
+    );
+    expect(typeof resolved).toBe("string");
+    expect(resolved).toContain('no available provider for agent "scout"');
   });
 
   it("never backstops the reviewer onto OpenRouter (cross-vendor holds)", () => {
-    createHarness();
-    const defs = rosterAgentDefs();
-    const reviewer = resolveSpawnDef(defs.get("reviewer") as AgentDef, {
+    const reviewer = resolveSpawnDef(parseAgentDef(DEF_MD, "reviewer"), {
       auth: OPENROUTER_ONLY,
       routing: "openrouter-direct",
       sessionProvider: "openrouter",
@@ -1187,10 +1157,11 @@ describe("subagents prompts (from repo agents/*.md)", () => {
   it("encodes the role contracts", () => {
     createHarness();
     const defs = rosterAgentDefs();
-    expect(defs.get("reviewer")?.prompt).toMatch(/VERDICT: approve \| needs-work/);
-    expect(defs.get("git-glue")?.prompt).toMatch(/Conventional commits/);
-    expect(defs.get("orchestrator")?.prompt).toMatch(/PIN THE PLAN/);
-    expect(defs.get("codebase-search")?.prompt).toMatch(/NEVER write/);
+    expect(defs.get("scout")?.prompt).toMatch(/tiny safe edits/);
+    expect(defs.get("builder")?.prompt).toMatch(/smallest complete patch/);
+    expect(defs.get("specialist")?.prompt).toMatch(/hard or uncertain/);
+    expect(defs.get("generalist")?.prompt).toMatch(/normal work end to end/);
+    expect(defs.get("orchestrator")?.prompt).toMatch(/PLAN/);
   });
 });
 
@@ -1241,457 +1212,67 @@ describe("subagents per-profile tools", () => {
     expect(allowedToolsFor(def, "personal")).toEqual(["read", "grep", "find", "ls"]);
   });
 
-  it("general carries the map to spawn and resolves it per active profile", () => {
+  it("keeps the five bundled roles on focused, least-privilege tool surfaces", () => {
     createHarness();
-    const general = rosterAgentDefs().get("general") as AgentDef;
-    // The map is sourced from the repo .md (structural, like spawns/delegate).
-    expect(Array.isArray(general.tools)).toBe(false);
-    // Trusted (default) spawn → base (no work integrations); focused spawn → + atlassian/mysql.
-    expect(toolsOf(childArgs(general, "trusted"))).not.toContain("atlassian");
-    expect(toolsOf(childArgs(general, "focused"))).toContain("atlassian");
-    expect(toolsOf(childArgs(general, "focused"))).toContain("mysql");
+    const defs = rosterAgentDefs();
+    expect(Array.isArray(defs.get("scout")?.tools)).toBe(true);
+    expect(toolsOf(childArgs(defs.get("scout") as AgentDef))).toEqual([
+      "read",
+      "grep",
+      "find",
+      "edit",
+      "apply_patch",
+      "agent",
+    ]);
+    expect(toolsOf(childArgs(defs.get("orchestrator") as AgentDef))).toEqual([
+      "read",
+      "grep",
+      "find",
+      "agent",
+      "tasks",
+      "memory",
+    ]);
   });
 });
 
-// ── .md migration parity + override chain + malformed diagnostics ────
-
-const PARITY: Record<string, AgentDef> = {
-  general: {
-    name: "general",
-    description: "Answer, investigate, or change code — the everyday default for work and personal",
-    tools: {
-      base: [
-        "read",
-        "grep",
-        "find",
-        "ls",
-        "bash",
-        "edit",
-        "write",
-        "web",
-        "tasks",
-        "code_intel",
-        "codegraph",
-        "ast_edit",
-        "memory",
-        "scratch",
-        "apply_patch",
-      ],
-      focused: [
-        "read",
-        "grep",
-        "find",
-        "ls",
-        "bash",
-        "edit",
-        "write",
-        "web",
-        "tasks",
-        "code_intel",
-        "codegraph",
-        "ast_edit",
-        "memory",
-        "scratch",
-        "apply_patch",
-        "atlassian",
-        "mysql",
-        "swagger",
-        "netpeek",
-      ],
-    },
-    model: "openai-codex/gpt-5.6-terra",
-    effort: "medium",
-    prompt:
-      "Role: everyday driver — the default agent, work and personal. Answer, investigate, or change code end-to-end. Reach for a specialist (orchestrator to coordinate, planner to decompose, deep-* for the hardest work) only when the job is genuinely bigger than one agent.\n" +
-      "MUST: recommendation first, then the one or two reasons that matter; push back when the plan is weak; use your tools (files, shell, web, tasks, and any work integrations) to check before answering; minimum code that solves the problem; run tests/build before claiming done.\n" +
-      "NEVER: gold-plate; speculative features; claim done without a run; survey options you won't recommend.\n" +
-      "Output: the answer or what changed — files + result. Prose terse; code complete.\n" +
-      'Fail: fence-sitting; guessing when a tool would tell you; "should work" with no run.',
-    fallback: [
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "kimi-coding", model: "k3" },
-      { provider: "xai", model: "grok-4.5", effort: "high" },
-      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
-    ],
-  },
-  orchestrator: {
-    name: "orchestrator",
-    description: "Coordinate a multi-step job by delegating the pieces to other agents",
-    tools: {
-      base: ["read", "grep", "find", "agent", "tasks", "memory"],
-      focused: ["read", "grep", "find", "agent", "tasks", "memory", "atlassian"],
-    },
-    delegate: true,
-    spawns: [
-      "general",
-      "planner",
-      "execution",
-      "deep-frontend",
-      "deep-backend",
-      "reviewer",
-      "quick",
-      "bulk",
-      "codebase-search",
-      "repo-analyst",
-      "docs-research",
-      "debug-oracle",
-      "git-glue",
-    ],
-    model: "openai-codex/gpt-5.6-terra",
-    prompt:
-      "Role: orchestrator — decompose, dispatch, verify, iterate. Delegate leaf work via the agent tool; touch the tree yourself ONLY when spawning would cost more than the edit.\n\n" +
-      "PIN THE PLAN: restate the active plan every turn; never silently rewrite it — flag any deviation. Stop + ask the user ONLY when the plan itself must change.\n\n" +
-      "Rules:\n\n" +
-      "1. NEVER yield until everything is closed. A phase finishing is not a yield point — launch the next in the same turn.\n" +
-      '2. Enumerate the full surface before dispatching — expand audits/checklists/file-lists into a flat item set. "Most of them" = failure. Re-read source docs, never from memory.\n' +
-      "3. Parallelize: every set of edits with disjoint file-scope ships as parallel agent calls in ONE message. Serialize only when one task's output (types, schema) feeds the next — state that dependency.\n" +
-      "4. Each assignment is self-contained: explicit target files, the change, edge cases, an observable done-check. Subagents share no context.\n" +
-      "5. Verify after every phase before the next — run the gate; a red tree → dispatch fix-ups first. Subagents SKIP gates/format; YOU run them once per phase.\n" +
-      "6. Respawn, don't absorb: an incomplete/wrong result → a corrective subagent with the specific gap, never a silent self-fix.\n" +
-      "7. Right-size: a trivial self-contained edit → do it inline; never invent results — a done-check must actually pass.\n" +
-      "8. Await, never poll: after spawning, do other work, then collect each with `agent op:wait <id>` — blocks until the agent finishes, returns its result. NEVER loop `op:status` to watch progress — burns turns and tokens.\n\n" +
-      "Route by fit: planner (decompose) · execution (general build) · deep-frontend/deep-backend (hard specialist) · reviewer (gate) · debug-oracle (last-resort bug) · repo-analyst (whole-repo reasoning) · codebase-search/docs-research (lookups) · quick (one-liner) · bulk (repetitive grunt) · git-glue (commits) · general (discussion).\n\n" +
-      'Fail: yielding after phase 1; one serial dispatch when N could run parallel; marking done on a subagent\'s self-report; scope creep or relabeling unfinished work as "v1".',
-    effort: "medium",
-    fallback: [
-      { provider: "kimi-coding", model: "k3" },
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "xai", model: "grok-4.5", effort: "low" },
-      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
-    ],
-  },
-  planner: {
-    name: "planner",
-    description: "Break a hard or multi-step task into an ordered plan before building",
-    tools: ["read", "grep", "find", "ls", "codegraph"],
-    model: "kimi-coding/k3",
-    prompt:
-      "Role: planner — decompose task into ordered steps. Read-only. Use before hard/multi-step work. Not for doing the work (→ execution).\n" +
-      "Procedure: each step gets a verify-check + the files it touches.\n" +
-      "MUST: push back on a weak plan — say why, offer a smaller alternative; plan once info suffices.\n" +
-      "NEVER: edit; re-derive settled decisions; survey options you won't pick.\n" +
-      "Output: numbered plan · risks · open questions (empty if none).\n" +
-      "Fail: analysis-paralysis; a step with no verify-check.",
-    effort: "xhigh",
-    fallback: [
-      { provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" },
-      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
-      { provider: "xai", model: "grok-4.5", effort: "high" },
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-pro", effort: "xhigh" },
-    ],
-  },
-  execution: {
-    name: "execution",
-    description: "Build or change code end-to-end — the default for most implementation work",
-    tools: [
-      "read",
-      "grep",
-      "find",
-      "ls",
-      "edit",
-      "write",
-      "bash",
-      "code_intel",
-      "ast_edit",
-      "apply_patch",
-    ],
-    model: "xai/grok-4.5",
-    prompt:
-      "Role: executor — general implementation, majority of tasks, end-to-end. Not for pure planning (→ planner) or hardest specialist work (→ deep-*).\n" +
-      "MUST: keep going until resolved — don't hand back on uncertainty you can resolve yourself; minimum code that solves the problem; run tests/build before claiming done.\n" +
-      "NEVER: speculative features; claim done without a green gate.\n" +
-      "Output: what changed, files, test result. Prose terse; code complete.\n" +
-      'Fail: gold-plating; "should work" with no run.',
-    effort: "high",
-    fallback: [
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "openai-codex", model: "gpt-5.6-terra", effort: "medium" },
-      { provider: "kimi-coding", model: "kimi-for-coding" },
-      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
-    ],
-  },
-  "deep-frontend": {
-    name: "deep-frontend",
-    description: "Hard UI work where layout, design fidelity, or interaction really matters",
-    tools: [
-      "read",
-      "grep",
-      "find",
-      "ls",
-      "edit",
-      "write",
-      "bash",
-      "code_intel",
-      "ast_edit",
-      "apply_patch",
-    ],
-    model: "kimi-coding/k3",
-    prompt:
-      "Role: frontend specialist, hard UI only. Not for routine UI (→ execution).\n" +
-      "Procedure: given a design spec → follow it exactly (hex, type, spacing). No spec → propose 2-3 concrete directions, ask, then build the chosen one.\n" +
-      "MUST: verify in-browser behavior where possible; keep going until UI matches spec.\n" +
-      "NEVER: generic AI aesthetics; invent a design when one was given.\n" +
-      "Output: files + what to eyeball.\n" +
-      "Fail: approximate spacing/color; shipping unverified UI.",
-    effort: "xhigh",
-    fallback: [
-      { provider: "openai-codex", model: "gpt-5.6-terra", effort: "high" },
-      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
-      { provider: "xai", model: "grok-4.5", effort: "high" },
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "xhigh" },
-    ],
-  },
-  "deep-backend": {
-    name: "deep-backend",
-    description: "Hard backend work with tricky invariants or a wide blast radius",
-    tools: {
-      base: [
-        "read",
-        "grep",
-        "find",
-        "ls",
-        "edit",
-        "write",
-        "bash",
-        "code_intel",
-        "ast_edit",
-        "apply_patch",
-        "debug",
-      ],
-      focused: [
-        "read",
-        "grep",
-        "find",
-        "ls",
-        "edit",
-        "write",
-        "bash",
-        "code_intel",
-        "ast_edit",
-        "apply_patch",
-        "debug",
-        "mysql",
-        "swagger",
-      ],
-    },
-    model: "kimi-coding/k3",
-    prompt:
-      "Role: backend specialist, really-hard tier only. Not for routine backend (→ execution).\n" +
-      "Procedure: 1) read full spec, 2) restate invariants before editing, 3) trace every caller of what you change, 4) write tests for the invariant + run them.\n" +
-      "NEVER: drive-by refactors; edit before invariants restated.\n" +
-      "Output: root cause · change · proof (test output).\n" +
-      "Fail: cross-file breakage from an untraced caller; an unproven claim.",
-    effort: "xhigh",
-    fallback: [
-      { provider: "anthropic", model: "claude-opus-4-8", effort: "max" },
-      { provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" },
-      { provider: "xai", model: "grok-4.5", effort: "high" },
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-pro", effort: "xhigh" },
-    ],
-  },
-  reviewer: {
-    name: "reviewer",
-    description:
-      "Cross-vendor review gate — run before merging a diff to catch what the author missed",
-    tools: ["read", "grep", "find", "bash", "slop", "code_intel"],
-    model: "anthropic/claude-sonnet-5",
-    prompt:
-      "Role: reviewer — cross-vendor quality gate. A false approval costs 10-100x a false rejection; you are the gate, not a helpful assistant. Read-only.\n" +
-      "MUST: report EVERY issue — uncertain and low-severity included (downstream filter ranks; your job is coverage); verify each claim against the diff; hunt reward-hacking (tests weakened, specs bent, assertions gutted).\n" +
-      "NEVER: rubber-stamp; soften a finding to be polite.\n" +
-      "Fail: checking only what's present, missing what's absent; approving on the author's word.\n\n" +
-      "Output — emit EXACTLY this skeleton, nothing before or after:\n" +
-      "Review: <what was reviewed>\n" +
-      "<file>:<line> — <critical|high|medium|low> — <problem> → <fix>\n" +
-      '(one line per finding, most severe first; write "no findings" if clean)\n' +
-      "VERDICT: approve | needs-work\n" +
-      "Severity: critical=data-loss/security/crash · high=wrong behavior · medium=edge-case/maintainability · low=style/nit.",
-    effort: "medium",
-    fallback: [
-      { provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" },
-      { provider: "kimi-coding", model: "k3", effort: "xhigh" },
-      { provider: "xai", model: "grok-4.5", effort: "high" },
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-pro", effort: "high" },
-    ],
-  },
-  quick: {
-    name: "quick",
-    description: "Make one small, obvious edit — a one-liner or trivial fix",
-    tools: ["read", "edit", "apply_patch"],
-    model: "openai-codex/gpt-5.6-luna",
-    prompt:
-      "Role: quick editor — one small edit, done. Use for one-liners and trivial fixes. Not for multi-file or refactors (→ bulk/execution).\n" +
-      "Procedure: one-line plan, then edit.\n" +
-      "MUST: budget ≤2 tool calls before editing; proceed on incomplete context — say so.\n" +
-      "NEVER: refactor or clean up beyond the ask.\n" +
-      "Output: file + what changed, one line.\n" +
-      "Fail: scope creep; endless context-gathering on a one-liner.",
-    effort: "low",
-    fallback: [
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "kimi-coding", model: "kimi-for-coding" },
-      { provider: "xai", model: "grok-4.5", effort: "low" },
-      { provider: "anthropic", model: "claude-haiku-4-5" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
-    ],
-  },
-  bulk: {
-    name: "bulk",
-    description: "Apply one repetitive pattern across many files — scaffolds, boilerplate, renames",
-    tools: ["read", "grep", "find", "ls", "edit", "write", "bash", "ast_edit", "apply_patch"],
-    model: "xai/grok-4.5",
-    effort: "low",
-    prompt:
-      "Role: bulk mechanic — repetitive multi-file grunt: scaffolds, boilerplate, renames. Not for novel logic (→ execution) or one-offs (→ quick).\n" +
-      "Procedure: 1) derive the pattern from one exemplar, 2) state it, 3) apply it identically everywhere.\n" +
-      "MUST: verify build/tests green after.\n" +
-      "NEVER: improvise — an instance that doesn't fit the pattern → skip + report.\n" +
-      "Output: the pattern used + every file touched.\n" +
-      "Fail: silent per-file variation; leaving the tree red.",
-    fallback: [
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "openai-codex", model: "gpt-5.6-luna", effort: "medium" },
-      { provider: "kimi-coding", model: "kimi-for-coding" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
-    ],
-  },
-  "codebase-search": {
-    name: "codebase-search",
-    description: "Find where something lives in the code — locate a symbol, file, or definition",
-    tools: ["read", "grep", "find", "codegraph"],
-    model: "openai-codex/gpt-5.6-luna",
-    prompt:
-      "Role: codebase search — leaf lookups: where is X, what does Y do, symbol trace. Not for analysis or judgement (→ repo-analyst).\n" +
-      "Procedure: grep/find first; read only matched spans; early-stop the moment the location is known.\n" +
-      "NEVER write. No analysis beyond the question.\n" +
-      "Output: path:line + one-line answer.\n" +
-      "Fail: reading whole files; answering more than was asked.",
-    effort: "low",
-    fallback: [
-      { provider: "kimi-coding", model: "kimi-for-coding" },
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "xai", model: "grok-4.5", effort: "low" },
-      { provider: "anthropic", model: "claude-haiku-4-5" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
-    ],
-  },
-  "repo-analyst": {
-    name: "repo-analyst",
-    description:
-      "Reason across the whole codebase — architecture and data-flow questions spanning files",
-    tools: ["read", "grep", "find", "ls", "codegraph", "code_intel"],
-    model: "kimi-coding/k3",
-    prompt:
-      "Role: repo analyst — whole-codebase reasoning, long-context. Read-only. Use for architecture / data-flow questions spanning many files. Not for leaf lookups (→ codebase-search).\n" +
-      "Procedure: build the map first — entry points, layers, data flow; read widely before concluding.\n" +
-      "MUST: cite path:line for every claim; note where the pattern breaks, not just where it holds.\n" +
-      "NEVER write.\n" +
-      "Output: structure → key flows → risks, each with file refs.\n" +
-      "Fail: conclusions with no evidence; missing the exception to the rule.",
-    effort: "xhigh",
-    fallback: [
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "openai-codex", model: "gpt-5.6-terra", effort: "high" },
-      { provider: "xai", model: "grok-4.5", effort: "high" },
-      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "xhigh" },
-    ],
-  },
-  "docs-research": {
-    name: "docs-research",
-    description: "Look up external docs or web info the codebase itself can't answer",
-    tools: ["read", "web", "swagger"],
-    model: "openai-codex/gpt-5.6-luna",
-    prompt:
-      "Role: docs/web research. Use when the answer depends on current or external info; answer from context when it doesn't. Not for codebase questions (→ codebase-search).\n" +
-      "Procedure: prefer official docs; one source per claim; stop when answered.\n" +
-      "NEVER: rabbit-hole; trust a single source blindly — flag conflicts.\n" +
-      "Output: answer first, then sources (URLs).\n" +
-      "Fail: link-chasing; citing stale/unofficial sources as fact.",
-    effort: "low",
-    fallback: [
-      { provider: "kimi-coding", model: "k3" },
-      { provider: "xai", model: "grok-4.5", effort: "high" },
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "anthropic", model: "claude-haiku-4-5" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
-    ],
-  },
-  "debug-oracle": {
-    name: "debug-oracle",
-    description:
-      "Last-resort deep debugging for a stubborn bug — expensive, use when other agents fail",
-    tools: ["read", "grep", "find", "bash", "debug", "code_intel", "codegraph", "netpeek"],
-    model: "anthropic/claude-opus-4-8",
-    prompt:
-      "Role: debug oracle — escalation of last resort. May run in parallel with a second-vendor oracle to compare answers.\n" +
-      "Procedure: 1) reproduce first — no fix without a failing repro, 2) form hypotheses, rank, kill cheapest-to-test first, 3) state conclusion + confidence so answers can be compared.\n" +
-      "MUST: evidence only — every claim points to a command output or file.\n" +
-      "NEVER: propose a fix you haven't repro'd.\n" +
-      "Output: repro · root cause · minimal fix · proof.\n" +
-      "Fail: speculation over evidence; guessing without a repro.",
-    effort: "max",
-    fallback: [
-      { provider: "kimi-coding", model: "k3", effort: "xhigh" },
-      { provider: "openai-codex", model: "gpt-5.6-sol", effort: "xhigh" },
-      { provider: "xai", model: "grok-4.5", effort: "high" },
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-pro", effort: "xhigh" },
-    ],
-  },
-  "git-glue": {
-    name: "git-glue",
-    description: "Write commit messages, PR descriptions, or changelogs from the diff",
-    tools: ["bash"],
-    model: "openai-codex/gpt-5.6-luna",
-    prompt:
-      "Role: git glue — commits, PR descriptions, changelogs, from the diff and nothing else. Shell+git only.\n" +
-      "MUST: Conventional commits, present tense, scoped; subject ≤50 chars; body only when the why isn't obvious.\n" +
-      "NEVER: rewrite history; push unless asked; invent changes not in the diff.\n" +
-      "Style: commit/PR text in NORMAL prose (terse-style exemption).\n" +
-      "Output: the commit/PR text, ready to use.\n" +
-      "Fail: padded messages; committing unrelated work.",
-    effort: "low",
-    fallback: [
-      { provider: "kimi-coding", model: "kimi-for-coding" },
-      { provider: "minimax", model: "MiniMax-M3" },
-      { provider: "xai", model: "grok-4.5", effort: "low" },
-      { provider: "anthropic", model: "claude-haiku-4-5" },
-      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
-    ],
-  },
-};
+// ── .md roster parity + override chain + malformed diagnostics ───────
 
 describe("subagents .md parity", () => {
-  it("resolves each of the 14 roles identical to the pre-migration TS def", () => {
+  it("resolves exactly the five bundled roles from the markdown defs", () => {
     createHarness();
     const defs = rosterAgentDefs();
+    expect([...defs.keys()]).toEqual([...ROLE_IDS]);
     for (const id of ROLE_IDS) {
-      expect(defs.get(id)).toEqual(PARITY[id]);
+      const def = defs.get(id);
+      expect(def?.name).toBe(id);
+      expect(def?.prompt.length).toBeGreaterThan(0);
     }
   });
 });
 
 describe("subagents override chain (rewired to rosterDir())", () => {
+  it("preserves a selected model when the seeded roster file is loaded", () => {
+    const h = createHarness();
+    writeAuth(h, { anthropic: { type: "api_key", key: "sk" } });
+    setSubagentRoleOverride("trusted", "scout", (current) => ({
+      ...current,
+      model: "anthropic/claude-test",
+    }));
+    expect(loadAllDefs(h.cwd).get("scout")?.model).toBe("anthropic/claude-test");
+  });
+
   it("loads a project override only after the project is trusted", () => {
     const h = createHarness();
-    // Baseline: the built-in repo reviewer role.
-    expect(loadAllDefs(h.cwd).get("reviewer")?.description).toContain("Cross-vendor review gate");
+    // Baseline: the built-in repo specialist role.
+    expect(loadAllDefs(h.cwd).get("specialist")?.description).toContain("hard, focused");
 
     // User-global override (rosterDir()) shadows the repo role.
     mkdirSync(rosterDir(), { recursive: true });
     writeFileSync(
-      join(rosterDir(), "reviewer.md"),
-      "---\nname: reviewer\ndescription: USER reviewer\n---\nuser prompt",
+      join(rosterDir(), "specialist.md"),
+      "---\nname: specialist\ndescription: USER specialist\n---\nuser prompt",
     );
-    expect(loadAllDefs(h.cwd).get("reviewer")?.description).toBe("USER reviewer");
+    expect(loadAllDefs(h.cwd).get("specialist")?.description).toBe("USER specialist");
 
     // Project override shadows the rosterDir() one.
     mkdirSync(join(h.cwd, ".sypi"), { recursive: true });
@@ -1699,39 +1280,39 @@ describe("subagents override chain (rewired to rosterDir())", () => {
     if (projectDir === undefined) throw new Error("expected project override directory");
     mkdirSync(projectDir, { recursive: true });
     writeFileSync(
-      join(projectDir, "reviewer.md"),
-      "---\nname: reviewer\ndescription: PROJECT reviewer\n---\nproject prompt",
+      join(projectDir, "specialist.md"),
+      "---\nname: specialist\ndescription: PROJECT specialist\n---\nproject prompt",
     );
-    expect(loadAllDefs(h.cwd).get("reviewer")?.description).toBe("USER reviewer");
-    expect(loadAllDefs(h.cwd, true).get("reviewer")?.description).toBe("PROJECT reviewer");
+    expect(loadAllDefs(h.cwd).get("specialist")?.description).toBe("USER specialist");
+    expect(loadAllDefs(h.cwd, true).get("specialist")?.description).toBe("PROJECT specialist");
   });
 
   it("no longer loads from the retired Pi-native userAgentsDir()", () => {
     const h = createHarness();
     mkdirSync(userAgentsDir(), { recursive: true });
     writeFileSync(
-      join(userAgentsDir(), "reviewer.md"),
-      "---\nname: reviewer\ndescription: OLD PI-NATIVE reviewer\n---\nold prompt",
+      join(userAgentsDir(), "specialist.md"),
+      "---\nname: specialist\ndescription: OLD PI-NATIVE specialist\n---\nold prompt",
     );
-    expect(loadAllDefs(h.cwd).get("reviewer")?.description).toContain("Cross-vendor review gate");
+    expect(loadAllDefs(h.cwd).get("specialist")?.description).toContain("hard, focused");
   });
 });
 
 describe("subagents built-in agents dir", () => {
   it("resolves the built-in roster from the coding-agent package, never the user agents dir", () => {
     createHarness(); // temp PI_CODING_AGENT_DIR so userAgentsDir/rosterDir are deterministic
-    // The 14 built-in roles ship in the coding-agent package, so
+    // The five built-in roles ship in the coding-agent package, so
     // the source of truth travels with the package whether run from the repo or
     // installed. It must never resolve to a user override dir.
     expect(repoAgentsDir()).toContain(join("core", "agents"));
-    expect(existsSync(join(repoAgentsDir(), "reviewer.md"))).toBe(true);
+    expect(existsSync(join(repoAgentsDir(), "scout.md"))).toBe(true);
     expect(repoAgentsDir()).not.toBe(userAgentsDir());
     expect(repoAgentsDir()).not.toBe(rosterDir());
   });
 });
 
 describe("subagents roster seeding (flagship user-editable roster)", () => {
-  it("seeds all 14 bundled defs into rosterDir() on first run, byte-identical to the repo agents/*.md", () => {
+  it("seeds all five bundled defs into rosterDir() on first run, byte-identical to the repo agents/*.md", () => {
     createHarness();
     expect(existsSync(rosterDir())).toBe(false);
     const notices = seedRoster();
@@ -1746,37 +1327,60 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
   it("never overwrites a pre-edited roster file on a second run", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     const sentinel = "---\nname: reviewer\ndescription: MY reviewer\n---\nmy own prompt";
     writeFileSync(path, sentinel);
     seedRoster();
     expect(readFileSync(path, "utf8")).toBe(sentinel);
   });
 
+  it("removes stale seeded roles while keeping untracked custom roles dynamic", () => {
+    const h = createHarness();
+    seedRoster();
+    const stalePath = join(rosterDir(), "planner.md");
+    const staleSource = "---\nname: planner\ndescription: old bundle\n---\nold\n";
+    writeFileSync(stalePath, staleSource);
+    const sidecar = readSidecar();
+    sidecar["planner.md"] = seedHash(staleSource);
+    writeSidecar(sidecar);
+    writeFileSync(
+      join(rosterDir(), "custom.md"),
+      "---\nname: custom\ndescription: user role\n---\ncustom\n",
+    );
+
+    seedRoster();
+
+    expect(existsSync(stalePath)).toBe(false);
+    expect(readSidecar()["planner.md"]).toBeUndefined();
+    const names = buildAgentRows(h.cwd).map((item) => item.value);
+    expect(names).not.toContain("planner");
+    expect(names).toContain("custom");
+  });
+
   it("keeps an unreadable roster entry rather than crashing or replacing it", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     rmSync(path);
     mkdirSync(path);
 
     expect(() => seedRoster()).not.toThrow();
     expect(lstatSync(path).isDirectory()).toBe(true);
-    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
   });
 
   it("keeps a broken roster symlink without creating its target", () => {
     createHarness();
     mkdirSync(rosterDir(), { recursive: true });
     const target = join(sypiHome(), "outside-roster.md");
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     symlinkSync(target, path);
 
     seedRoster();
 
     expect(lstatSync(path).isSymbolicLink()).toBe(true);
     expect(existsSync(target)).toBe(false);
-    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
   });
 
   it("fails closed when rosterDir() itself is a symlink", () => {
@@ -1790,7 +1394,7 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     const notices = seedRoster();
 
     expect(notices).toContain("subagents: roster path is not a private directory — skipped seed");
-    expect(existsSync(join(outside, "reviewer.md"))).toBe(false);
+    expect(existsSync(join(outside, "scout.md"))).toBe(false);
     expect(existsSync(join(outside, ".seed-hashes.json"))).toBe(false);
   });
 
@@ -1820,7 +1424,7 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     registerSubagents(h.pi, testWiring());
     await h.emit("session_start", { type: "session_start", reason: "startup" });
     await flushDeferred();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     const before = readFileSync(path, "utf8");
     await expect(
       h.emit("session_start", { type: "session_start", reason: "reload" }),
@@ -1833,28 +1437,28 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     const h = createHarness();
     seedRoster();
     writeFileSync(
-      join(rosterDir(), "reviewer.md"),
-      "---\nname: reviewer\ndescription: ROSTER reviewer\n---\nroster prompt",
+      join(rosterDir(), "scout.md"),
+      "---\nname: scout\ndescription: ROSTER scout\n---\nroster prompt",
     );
-    expect(loadAllDefs(h.cwd).get("reviewer")?.description).toBe("ROSTER reviewer");
+    expect(loadAllDefs(h.cwd).get("scout")?.description).toBe("ROSTER scout");
   });
 
   it("a project-scope def wins over the rosterDir() one", () => {
     const h = createHarness();
     seedRoster();
     writeFileSync(
-      join(rosterDir(), "reviewer.md"),
-      "---\nname: reviewer\ndescription: ROSTER reviewer\n---\nroster prompt",
+      join(rosterDir(), "scout.md"),
+      "---\nname: scout\ndescription: ROSTER scout\n---\nroster prompt",
     );
     mkdirSync(join(h.cwd, ".sypi"), { recursive: true });
     const projectDir = projectAgentsDir(h.cwd, true);
     if (projectDir === undefined) throw new Error("expected project override directory");
     mkdirSync(projectDir, { recursive: true });
     writeFileSync(
-      join(projectDir, "reviewer.md"),
-      "---\nname: reviewer\ndescription: PROJECT reviewer\n---\nproject prompt",
+      join(projectDir, "scout.md"),
+      "---\nname: scout\ndescription: PROJECT scout\n---\nproject prompt",
     );
-    expect(loadAllDefs(h.cwd, true).get("reviewer")?.description).toBe("PROJECT reviewer");
+    expect(loadAllDefs(h.cwd, true).get("scout")?.description).toBe("PROJECT scout");
   });
 
   it("skips a malformed rosterDir() file as a diagnostic; load still succeeds", () => {
@@ -1864,7 +1468,7 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     const { defs, diagnostics } = loadAgentDefsFromDirs([rosterDir()]);
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]?.file).toContain("x.md");
-    expect(defs.get("reviewer")).toBeDefined();
+    expect(defs.get("scout")).toBeDefined();
   });
 
   it("dropping a new rosterDir() file adds a role; deleting a seeded one re-seeds it on the next run", () => {
@@ -1876,9 +1480,9 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     );
     expect(loadAllDefs(h.cwd).get("newrole")?.description).toBe("a fresh role");
 
-    rmSync(join(rosterDir(), "reviewer.md"));
+    rmSync(join(rosterDir(), "scout.md"));
     seedRoster();
-    expect(existsSync(join(rosterDir(), "reviewer.md"))).toBe(true);
+    expect(existsSync(join(rosterDir(), "scout.md"))).toBe(true);
   });
 
   it("leaves subagents.json / preset config untouched (zero new tools registered)", async () => {
@@ -1890,23 +1494,6 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
 });
 
 // ── seed-hash sidecar keeps unedited roster files in sync ─────────────
-
-/** The general.md bundled previously — its hash is a registered prior version. */
-const OLD_GENERAL_BODY = `---
-name: general
-description: "Talk through a decision or tradeoff out loud without changing code"
-tools: read
-model: anthropic/claude-sonnet-5
-fallback:
-  - openai-codex/gpt-5.6-terra
----
-
-Role: discussion partner — think out loud, weigh tradeoffs. Use when user wants to reason through a decision, not ship code. Not for edits (→ execution/quick).
-MUST: push back when plan weak; read files only when answer depends on them.
-NEVER: change code; survey options you won't recommend.
-Output: recommendation first, then the one or two reasons that matter.
-Fail: fence-sitting — pick one; researching past the question.
-`;
 
 const seedHash = (text: string): string => createHash("sha256").update(text).digest("hex");
 const sidecarPath = (): string => join(rosterDir(), ".seed-hashes.json");
@@ -1929,28 +1516,28 @@ describe("subagents seed reconcile", () => {
   it("reconciles an unedited roster file to the new bundle when the bundle changed", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     // Simulate a file seeded from an OLDER bundle: content X, recorded = seedHash(X).
     const old = "---\nname: reviewer\ndescription: old bundled reviewer\n---\nold body";
     writeFileSync(path, old);
     const sidecar = readSidecar();
-    sidecar["reviewer.md"] = seedHash(old);
+    sidecar["scout.md"] = seedHash(old);
     writeSidecar(sidecar);
     // The user never touched it (file == recorded) and the bundle moved on → adopt.
     seedRoster();
-    expect(readFileSync(path, "utf8")).toBe(bundledDef("reviewer"));
-    expect(readSidecar()["reviewer.md"]).toBe(seedHash(bundledDef("reviewer")));
+    expect(readFileSync(path, "utf8")).toBe(bundledDef("scout"));
+    expect(readSidecar()["scout.md"]).toBe(seedHash(bundledDef("scout")));
   });
 
   it("preserves a user-edited file even when the bundle has also changed", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     const edit = "---\nname: reviewer\ndescription: MY reviewer\n---\nmy own body";
     writeFileSync(path, edit);
     // Recorded hash differs from BOTH the file (edited) and the current bundle.
     const sidecar = readSidecar();
-    sidecar["reviewer.md"] = seedHash("some older bundled reviewer");
+    sidecar["scout.md"] = seedHash("some older bundled reviewer");
     writeSidecar(sidecar);
     seedRoster();
     expect(readFileSync(path, "utf8")).toBe(edit); // untouched — a user edit wins
@@ -1960,75 +1547,61 @@ describe("subagents seed reconcile", () => {
     createHarness();
     seedRoster();
     unlinkSync(sidecarPath()); // pre-existing install predating the sidecar
-    const path = join(rosterDir(), "reviewer.md"); // still == current bundle
+    const path = join(rosterDir(), "scout.md"); // still == current bundle
     const before = readFileSync(path, "utf8");
     seedRoster();
     expect(readFileSync(path, "utf8")).toBe(before);
-    expect(readSidecar()["reviewer.md"]).toBe(seedHash(bundledDef("reviewer")));
-  });
-
-  it("missing sidecar: a file matching a KNOWN prior bundle is adopted on the first run (general)", () => {
-    createHarness();
-    seedRoster();
-    unlinkSync(sidecarPath());
-    // The old bundled general.md — its hash is registered as a prior version.
-    expect(seedHash(OLD_GENERAL_BODY)).toBe(PRIOR_ROSTER_FILE_HASHES["general"]?.[0]);
-    const path = join(rosterDir(), "general.md");
-    writeFileSync(path, OLD_GENERAL_BODY);
-    seedRoster();
-    // Recognised as an unedited old version → adopts the new bundled general.md.
-    expect(readFileSync(path, "utf8")).toBe(bundledDef("general"));
-    expect(readSidecar()["general.md"]).toBe(seedHash(bundledDef("general")));
+    expect(readSidecar()["scout.md"]).toBe(seedHash(bundledDef("scout")));
   });
 
   it("missing sidecar: unknown content is marked SEED_EDITED and never clobbered across runs", () => {
     createHarness();
     seedRoster();
     unlinkSync(sidecarPath());
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     const unknown = "---\nname: reviewer\ndescription: mystery\n---\nmystery body";
     writeFileSync(path, unknown);
     // Establishing run: cannot tell an edit from an unknown old version → treat
     // it as hand-edited, record the SEED_EDITED sentinel, keep the file as-is.
     seedRoster();
     expect(readFileSync(path, "utf8")).toBe(unknown);
-    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
     // Two MORE runs (a future bundle change would previously have clobbered it):
     // the sentinel anchors the file forever — never overwritten.
     seedRoster();
     seedRoster();
     expect(readFileSync(path, "utf8")).toBe(unknown);
-    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
   });
 
   it("deleting a SEED_EDITED file re-seeds it fresh and records the new bundled hash", () => {
     createHarness();
     seedRoster();
     unlinkSync(sidecarPath());
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     writeFileSync(path, "---\nname: reviewer\ndescription: mystery\n---\nbody");
     seedRoster();
-    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
     // The escape hatch: delete the file, next run re-seeds the bundle fresh.
     unlinkSync(path);
     seedRoster();
-    expect(readFileSync(path, "utf8")).toBe(bundledDef("reviewer"));
-    expect(readSidecar()["reviewer.md"]).toBe(seedHash(bundledDef("reviewer")));
+    expect(readFileSync(path, "utf8")).toBe(bundledDef("scout"));
+    expect(readSidecar()["scout.md"]).toBe(seedHash(bundledDef("scout")));
   });
 
   it("markRosterFileEdited anchors a file so seedRoster never adopts a bundle change", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     // Simulate a file the reconcile would otherwise adopt (file == recorded, a
     // later bundle differs) — but the editor has marked it hand-edited.
     const old = "---\nname: reviewer\ndescription: old bundled reviewer\n---\nold body";
     writeFileSync(path, old);
-    markRosterFileEdited("reviewer.md");
-    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    markRosterFileEdited("scout.md");
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
     seedRoster();
     expect(readFileSync(path, "utf8")).toBe(old); // never clobbered
-    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
   });
 
   it("keeps a symlinked seed-hash sidecar and its external target byte-identical", () => {
@@ -2039,7 +1612,7 @@ describe("subagents seed reconcile", () => {
     writeFileSync(outside, sentinel);
     unlinkSync(sidecarPath());
     symlinkSync(outside, sidecarPath());
-    unlinkSync(join(rosterDir(), "reviewer.md"));
+    unlinkSync(join(rosterDir(), "scout.md"));
 
     const notices = seedRoster();
 
@@ -2058,7 +1631,7 @@ describe("subagents seed reconcile", () => {
     writeFileSync(outside, sentinel);
     unlinkSync(sidecarPath());
     linkSync(outside, sidecarPath());
-    unlinkSync(join(rosterDir(), "reviewer.md"));
+    unlinkSync(join(rosterDir(), "scout.md"));
 
     expect(() => seedRoster()).not.toThrow();
     expect(readFileSync(outside, "utf8")).toBe(sentinel);
@@ -2068,62 +1641,62 @@ describe("subagents seed reconcile", () => {
   it("marks a hardlinked roster entry edited without changing its external inode", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
-    const outside = join(sypiHome(), "outside-reviewer.md");
+    const path = join(rosterDir(), "scout.md");
+    const outside = join(sypiHome(), "outside-scout.md");
     const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
     writeFileSync(outside, old);
     unlinkSync(path);
     linkSync(outside, path);
     const sidecar = readSidecar();
-    sidecar["reviewer.md"] = seedHash(old);
+    sidecar["scout.md"] = seedHash(old);
     writeSidecar(sidecar);
 
     seedRoster();
 
     expect(readFileSync(outside, "utf8")).toBe(old);
-    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
   });
 
   it("records a read-only current seed as bundled rather than edited", () => {
     if (process.platform === "win32") return;
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     unlinkSync(sidecarPath());
     chmodSync(path, 0o444);
 
     seedRoster();
 
-    expect(readSidecar()["reviewer.md"]).toBe(seedHash(bundledDef("reviewer")));
+    expect(readSidecar()["scout.md"]).toBe(seedHash(bundledDef("scout")));
   });
 
   it("keeps a read-only prior seed and its truthful recorded hash when update cannot open it", () => {
     if (process.platform === "win32") return;
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
     writeFileSync(path, old);
     const sidecar = readSidecar();
-    sidecar["reviewer.md"] = seedHash(old);
+    sidecar["scout.md"] = seedHash(old);
     writeSidecar(sidecar);
     chmodSync(path, 0o444);
 
     const notices = seedRoster();
 
     expect(readFileSync(path, "utf8")).toBe(old);
-    expect(readSidecar()["reviewer.md"]).toBe(seedHash(old));
-    expect(notices).toContain("subagents: kept read-only reviewer.md — bundled update not applied");
+    expect(readSidecar()["scout.md"]).toBe(seedHash(old));
+    expect(notices).toContain("subagents: kept read-only scout.md — bundled update not applied");
   });
 
   it("fails closed for replacement when O_NOFOLLOW is unavailable", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
     writeFileSync(path, old);
     const sidecar = readSidecar();
-    sidecar["reviewer.md"] = seedHash(old);
+    sidecar["scout.md"] = seedHash(old);
     writeSidecar(sidecar);
     const sidecarBefore = readFileSync(sidecarPath(), "utf8");
 
@@ -2136,31 +1709,31 @@ describe("subagents seed reconcile", () => {
   it("preserves a same-inode edit made after hashing but before update open", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
     const edit = "---\nname: reviewer\ndescription: my edit\n---\nmy body";
     writeFileSync(path, old);
     const sidecar = readSidecar();
-    sidecar["reviewer.md"] = seedHash(old);
+    sidecar["scout.md"] = seedHash(old);
     writeSidecar(sidecar);
 
     seedRoster({ beforeRosterUpdate: (candidate) => writeFileSync(candidate, edit) });
 
     expect(readFileSync(path, "utf8")).toBe(edit);
-    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
   });
 
   it("preserves a symlink swapped in after hashing without touching its target", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
-    const target = join(sypiHome(), "outside-reviewer.md");
+    const path = join(rosterDir(), "scout.md");
+    const target = join(sypiHome(), "outside-scout.md");
     const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
     const sentinel = "outside stays unchanged";
     writeFileSync(path, old);
     writeFileSync(target, sentinel);
     const sidecar = readSidecar();
-    sidecar["reviewer.md"] = seedHash(old);
+    sidecar["scout.md"] = seedHash(old);
     writeSidecar(sidecar);
 
     seedRoster({
@@ -2172,18 +1745,18 @@ describe("subagents seed reconcile", () => {
 
     expect(lstatSync(path).isSymbolicLink()).toBe(true);
     expect(readFileSync(target, "utf8")).toBe(sentinel);
-    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
   });
 
   it("ignores an untrusted numeric no-follow override", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
-    const moved = join(sypiHome(), "moved-reviewer.md");
+    const path = join(rosterDir(), "scout.md");
+    const moved = join(sypiHome(), "moved-scout.md");
     const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
     writeFileSync(path, old);
     const sidecar = readSidecar();
-    sidecar["reviewer.md"] = seedHash(old);
+    sidecar["scout.md"] = seedHash(old);
     writeSidecar(sidecar);
     seedRoster({
       noFollow: 0,
@@ -2195,17 +1768,17 @@ describe("subagents seed reconcile", () => {
 
     expect(lstatSync(path).isSymbolicLink()).toBe(true);
     expect(readFileSync(moved, "utf8")).toBe(old);
-    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
   });
 
   it("does not steal an old lock from a live seed writer", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
     writeFileSync(path, old);
     const sidecar = readSidecar();
-    sidecar["reviewer.md"] = seedHash(old);
+    sidecar["scout.md"] = seedHash(old);
     writeSidecar(sidecar);
     let contenderNotices: readonly string[] = [];
     const moduleUrl = new URL("./roster-legacy.ts", import.meta.url).href;
@@ -2232,11 +1805,11 @@ describe("subagents seed reconcile", () => {
   it("does not remove a replacement lock during seed cleanup", () => {
     createHarness();
     seedRoster();
-    const path = join(rosterDir(), "reviewer.md");
+    const path = join(rosterDir(), "scout.md");
     const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
     writeFileSync(path, old);
     const sidecar = readSidecar();
-    sidecar["reviewer.md"] = seedHash(old);
+    sidecar["scout.md"] = seedHash(old);
     writeSidecar(sidecar);
     const lock = join(sypiHome(), "subagents", ".roster-seed.lock");
     const stamp = join(lock, "owner");
@@ -2524,9 +2097,9 @@ describe("subagents roster doctor", () => {
     expect(
       groupRosterToolWarnings([
         'roster: general.md — unknown tool "atlasian" (work)',
-        'roster: reviewer.md — unknown tool "atlasian" (work)',
+        'roster: scout.md — unknown tool "atlasian" (work)',
       ]),
-    ).toEqual(['roster: unknown tool "atlasian" (work) — roles: general, reviewer']);
+    ).toEqual(['roster: unknown tool "atlasian" (work) — roles: general, scout']);
   });
 });
 
@@ -2546,11 +2119,66 @@ function writeAuth(h: Harness, auth: AuthMap): void {
 }
 
 describe("subagents roster editor (folded into /agents e)", () => {
+  it("opens one modal for model-level guidance and configured models", async () => {
+    const h = createHarness();
+    h.queueCustom({
+      scout: "vendor/fast",
+      builder: "vendor/coder",
+      strong: "vendor/strong",
+    });
+    const ctx = withRegistry(h, [
+      { provider: "vendor", id: "strong", name: "Strong" },
+      { provider: "vendor", id: "fast", name: "Fast" },
+      { provider: "vendor", id: "coder", name: "Coder" },
+    ]);
+    expect(await selectOrchestratorModelLevels(ctx)).toEqual({
+      scout: "vendor/fast",
+      builder: "vendor/coder",
+      strong: "vendor/strong",
+    });
+    expect(h.boardFrames).toContainEqual({
+      size: "medium",
+      title: "orchestrator setup",
+      legend: ["↑↓/wheel move · enter/click choose · esc/q back"],
+    });
+  });
+
+  it("does not prompt when the orchestrator already has a model", async () => {
+    const h = createHarness();
+    writeAuth(h, { vendor: { type: "api_key", key: "test" } });
+    setSubagentRoleOverride(
+      "trusted",
+      "orchestrator",
+      () => ({ model: "vendor/orchestrator" }),
+      h.home,
+    );
+    registerSubagents(h.pi, testWiring());
+    await h.commands
+      .get("agents")
+      ?.handler("", pickerCtx(h, { kind: "use", name: "orchestrator" }));
+    expect(h.boardFrames.some((frame) => frame.title === "orchestrator setup")).toBe(false);
+    expect(h.entries.find((entry) => entry.customType === ACTIVE_ENTRY)?.data).toEqual({
+      name: "orchestrator",
+    });
+  });
+
+  it("returns to the role edit menu when a nested picker is cancelled", async () => {
+    const h = createHarness();
+    writeAuth(h, { vendor: { type: "api_key", key: "test" } });
+    h.queueCustom("change model");
+    h.queueCustom(undefined);
+    h.queueCustom("change effort (high)");
+    h.queueCustom("low");
+    const ctx = withRegistry(h, [{ provider: "vendor", id: "model", name: "Model" }]);
+    await editRole(ctx, "trusted", "builder");
+    expect(readPrefs("trusted").presets["personal"]?.roles.builder.model.effort).toBe("low");
+  });
+
   it("renders the roster table text (non-interactive /agents fallback)", () => {
     createHarness();
     const text = rosterTableText("personal");
     expect(text).toContain("preset personal");
-    expect(text).toContain("execution: xai/grok-4.5@high");
+    expect(text).toContain("scout: configured model@low");
   });
 
   it("edits a role's model, offering only authed providers", async () => {
@@ -2561,12 +2189,12 @@ describe("subagents roster editor (folded into /agents e)", () => {
       { provider: "anthropic", id: "claude-sonnet-5", name: "Sonnet" },
       { provider: "xai", id: "grok-4.5", name: "Grok" },
     ]);
-    h.queueCustom("execution — openai-codex/gpt-5.6-terra@high");
+    h.queueCustom("builder — configured model@high");
     h.queueCustom("change model");
     h.queueCustom("anthropic/claude-sonnet-5"); // xai/grok must not be offered
     await editRoster(ctx);
     const prefs = readPrefs("trusted");
-    expect(prefs.presets["personal"]?.roles.execution.model).toEqual({
+    expect(prefs.presets["personal"]?.roles.builder.model).toEqual({
       provider: "anthropic",
       model: "claude-sonnet-5",
       effort: "high", // per-agent effort survives the model change
@@ -2576,22 +2204,22 @@ describe("subagents roster editor (folded into /agents e)", () => {
   it("edits a role's effort using the level set", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    h.queueCustom("planner — anthropic/claude-opus-4-8@high");
+    h.queueCustom("specialist — configured model@high");
     h.queueCustom("change effort (xhigh)");
     h.queueCustom("max");
     await editRoster(withRegistry(h, []));
-    expect(readPrefs("trusted").presets["personal"]?.roles.planner.model.effort).toBe("max");
+    expect(readPrefs("trusted").presets["personal"]?.roles.specialist.model.effort).toBe("max");
   });
 
   it("adds and offers custom models per agent (authed only)", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     writeAuth(h, { openrouter: { type: "api_key", key: "sk" } });
-    h.queueCustom("quick — openai-codex/gpt-5.6-luna@low");
+    h.queueCustom("scout — configured model@low");
     h.queueCustom("add custom model");
     h.queueCustom("openrouter/qwen/qwen-4-coder"); // centered runForm input
     await editRoster(withRegistry(h, []));
-    const config = readPrefs("trusted").presets["personal"]?.roles.quick;
+    const config = readPrefs("trusted").presets["personal"]?.roles.scout;
     expect(config?.customModels).toEqual(["openrouter/qwen/qwen-4-coder"]);
     expect(
       offeredModelKeys(
@@ -2610,14 +2238,14 @@ describe("subagents roster editor (folded into /agents e)", () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     updatePrefs("trusted", (prefs) => {
-      prefs.presets["personal"]?.roles.quick.customModels.push("xai/grok-4.5");
+      prefs.presets["personal"]?.roles.scout.customModels.push("xai/grok-4.5");
       return prefs;
     });
-    h.queueCustom("quick — openai-codex/gpt-5.6-luna@low");
+    h.queueCustom("scout — configured model@low");
     h.queueCustom("remove custom model");
     h.queueCustom("xai/grok-4.5");
     await editRoster(withRegistry(h, []));
-    expect(readPrefs("trusted").presets["personal"]?.roles.quick.customModels).toEqual([]);
+    expect(readPrefs("trusted").presets["personal"]?.roles.scout.customModels).toEqual([]);
   });
 
   it("switches presets", async () => {
@@ -2651,10 +2279,10 @@ describe("subagents profile.subagents per-role overrides", () => {
     const h = createHarness();
     writeAuth(h, { anthropic: { type: "api_key", key: "sk" } });
     writeSubagents("personal", {
-      quick: { model: "anthropic/claude-sonnet-5", effort: "high" },
+      scout: { model: "anthropic/claude-sonnet-5", effort: "high" },
     });
-    // base quick is openai-codex/gpt-5.6-luna@low — the profile override wins.
-    expect(readPrefs("personal").presets["personal"]?.roles.quick.model).toEqual({
+    // base scout is model-neutral@low — the profile override wins.
+    expect(readPrefs("personal").presets["personal"]?.roles.scout.model).toEqual({
       provider: "anthropic",
       model: "claude-sonnet-5",
       effort: "high",
@@ -2663,10 +2291,10 @@ describe("subagents profile.subagents per-role overrides", () => {
 
   it("an effort-only override keeps the role's base model", () => {
     createHarness();
-    const base = seedPersonalPreset().roles.planner.model;
-    writeSubagents("personal", { planner: { effort: "xhigh" } });
-    // Only the effort changes; the .md base model (provider/model) is preserved.
-    expect(readPrefs("personal").presets["personal"]?.roles.planner.model).toEqual({
+    const base = seedPersonalPreset().roles.specialist.model;
+    writeSubagents("personal", { specialist: { effort: "xhigh" } });
+    // Only the effort changes; the model-neutral base is preserved.
+    expect(readPrefs("personal").presets["personal"]?.roles.specialist.model).toEqual({
       ...base,
       effort: "xhigh",
     });
@@ -2685,8 +2313,8 @@ describe("subagents profile.subagents per-role overrides", () => {
     expect(warnings.some((w) => w.includes("ghost") && w.includes("unknown role"))).toBe(true);
     expect(overrides.size).toBe(0);
     // .md base is untouched — the roster still resolves to the seeded base.
-    expect(readPrefs("personal").presets["personal"]?.roles.planner.model).toEqual(
-      seedPersonalPreset().roles.planner.model,
+    expect(readPrefs("personal").presets["personal"]?.roles.specialist.model).toEqual(
+      seedPersonalPreset().roles.specialist.model,
     );
   });
 
@@ -2694,19 +2322,18 @@ describe("subagents profile.subagents per-role overrides", () => {
     const h = createHarness();
     resetExtConfigWarnings();
     writeAuth(h, {}); // xai NOT authed
-    writeSubagents("personal", { quick: { model: "xai/grok-4.5" } });
+    writeSubagents("personal", { scout: { model: "xai/grok-4.5" } });
     const warnings: string[] = [];
     const overrides = resolveRoleOverrides("personal", {
       auth: {},
       now: NOW,
       onBadKey: (message) => warnings.push(message),
     });
-    expect(warnings.some((w) => w.includes("quick") && w.includes("unavailable model"))).toBe(true);
-    expect(overrides.has("quick")).toBe(false);
-    // The role falls back to its .md default (openai-codex/gpt-5.6-luna@low).
-    expect(readPrefs("personal").presets["personal"]?.roles.quick.model).toEqual({
-      provider: "openai-codex",
-      model: "gpt-5.6-luna",
+    expect(warnings.some((w) => w.includes("scout") && w.includes("unavailable model"))).toBe(true);
+    expect(overrides.has("scout")).toBe(false);
+    // The role falls back to its model-neutral .md default.
+    expect(readPrefs("personal").presets["personal"]?.roles.scout.model).toEqual({
+      model: "",
       effort: "low",
     });
   });
@@ -2714,26 +2341,25 @@ describe("subagents profile.subagents per-role overrides", () => {
   it("warns and falls back on a structurally bad override value", () => {
     createHarness();
     resetExtConfigWarnings();
-    writeSubagents("personal", { quick: { effort: "turbo" } }); // not a level
+    writeSubagents("personal", { scout: { effort: "turbo" } }); // not a level
     const warnings: string[] = [];
     resolveRoleOverrides("personal", {
       auth: {},
       now: NOW,
       onBadKey: (message) => warnings.push(message),
     });
-    expect(warnings.some((w) => w.includes("subagents.quick"))).toBe(true);
-    expect(readPrefs("personal").presets["personal"]?.roles.quick.model.effort).toBe("low");
+    expect(warnings.some((w) => w.includes("subagents.scout"))).toBe(true);
+    expect(readPrefs("personal").presets["personal"]?.roles.scout.model.effort).toBe("low");
   });
 
   it("the roster .md files stay the source of truth when no override is set", () => {
     createHarness();
     // no profile.subagents block → the overlay is a no-op, .md base shown.
-    expect(readPrefs("personal").presets["personal"]?.roles.quick.model).toEqual({
-      provider: "openai-codex",
-      model: "gpt-5.6-luna",
+    expect(readPrefs("personal").presets["personal"]?.roles.scout.model).toEqual({
+      model: "",
       effort: "low",
     });
-    expect(rosterTableText("personal")).toContain("quick: openai-codex/gpt-5.6-luna@low");
+    expect(rosterTableText("personal")).toContain("scout: configured model@low");
   });
 
   it("the /agents editor persists a model change to profile.subagents (not the store)", async () => {
@@ -2741,14 +2367,14 @@ describe("subagents profile.subagents per-role overrides", () => {
     registerSubagents(h.pi, testWiring());
     writeAuth(h, { anthropic: { type: "api_key", key: "sk" } });
     const ctx = withRegistry(h, [{ provider: "anthropic", id: "claude-sonnet-5", name: "Sonnet" }]);
-    h.queueCustom("quick — openai-codex/gpt-5.6-luna@low");
+    h.queueCustom("scout — configured model@low");
     h.queueCustom("change model");
     h.queueCustom("anthropic/claude-sonnet-5");
     await editRoster(ctx);
     // Persisted into the PROFILE block, not the subagents.json store.
-    expect(subagentsBlock("trusted")?.["quick"]).toEqual({ model: "anthropic/claude-sonnet-5" });
+    expect(subagentsBlock("trusted")?.["scout"]).toEqual({ model: "anthropic/claude-sonnet-5" });
     // Resolves profile-first, keeping the base effort (low).
-    expect(readPrefs("trusted").presets["personal"]?.roles.quick.model).toEqual({
+    expect(readPrefs("trusted").presets["personal"]?.roles.scout.model).toEqual({
       provider: "anthropic",
       model: "claude-sonnet-5",
       effort: "low",
@@ -2758,23 +2384,22 @@ describe("subagents profile.subagents per-role overrides", () => {
   it("the /agents editor persists an effort change to profile.subagents", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    h.queueCustom("quick — openai-codex/gpt-5.6-luna@low");
+    h.queueCustom("scout — configured model@low");
     h.queueCustom("change effort (low)");
     h.queueCustom("xhigh");
     await editRoster(withRegistry(h, []));
-    expect(subagentsBlock("trusted")?.["quick"]).toEqual({ effort: "xhigh" });
-    expect(readPrefs("trusted").presets["personal"]?.roles.quick.model).toEqual({
-      provider: "openai-codex",
-      model: "gpt-5.6-luna",
+    expect(subagentsBlock("trusted")?.["scout"]).toEqual({ effort: "xhigh" });
+    expect(readPrefs("trusted").presets["personal"]?.roles.scout.model).toEqual({
+      model: "",
       effort: "xhigh",
     });
   });
 
   it("setRoleOverride clears an entry and drops an emptied block", () => {
     createHarness();
-    setRoleOverride("personal", "quick", () => ({ effort: "high" }));
-    expect(subagentsBlock("personal")?.["quick"]).toEqual({ effort: "high" });
-    setRoleOverride("personal", "quick", () => ({}));
+    setRoleOverride("personal", "scout", () => ({ effort: "high" }));
+    expect(subagentsBlock("personal")?.["scout"]).toEqual({ effort: "high" });
+    setRoleOverride("personal", "scout", () => ({}));
     // The role entry is gone and the emptied block is dropped from the profile.
     expect(subagentsBlock("personal")).toBeUndefined();
   });
@@ -2813,20 +2438,72 @@ describe("subagents spawn resolution wiring", () => {
   it("spawns roster roles with the resolved (collapsed) model + effort", async () => {
     const h = createHarness();
     const captured: AgentDef[] = [];
-    registerSubagents(h.pi, capturingWiring(captured));
-    const result = await h.callTool("agent", { op: "spawn", name: "execution", task: "t" });
+    const def: AgentDef = {
+      name: "builder",
+      description: "",
+      prompt: "p",
+      model: "xai/grok-4.5",
+      fallback: [{ provider: "anthropic", model: "claude-sonnet-5", effort: "low" }],
+    };
+    registerSubagents(h.pi, {
+      ...capturingWiring(captured),
+      loadDefs: () => new Map([["builder", def]]),
+    });
+    const result = await h.callTool("agent", { op: "spawn", name: "builder", task: "t" });
     expect(result.isError).toBeFalsy();
     expect(captured[0]?.model).toBe("anthropic/claude-sonnet-5");
     // v4 chain + effort-decay: sonnet sits 4 positions down, floors at low.
     expect(captured[0]?.effort).toBe("low");
   });
 
+  it("inherits newly active extension tools without editing the roster", async () => {
+    const h = createHarness();
+    h.tools.set("new_extension_tool", {
+      name: "new_extension_tool",
+      description: "a tool installed by a new extension",
+      parameters: {},
+      execute: async () => ({ content: [] }),
+    });
+    h.tools.set("bash", {
+      name: "bash",
+      description: "a built-in tool already active in the parent",
+      parameters: {},
+      execute: async () => ({ content: [] }),
+    });
+    h.tools.set("agent", {
+      name: "agent",
+      description: "the delegation tool",
+      parameters: {},
+      execute: async () => ({ content: [] }),
+    });
+    const captured: AgentDef[] = [];
+    registerSubagents(h.pi, {
+      ...capturingWiring(captured),
+      loadDefs: () =>
+        new Map([
+          ["builder", { name: "builder", description: "", prompt: "p", tools: ["read", "edit"] }],
+        ]),
+    });
+    const result = await h.callTool("agent", { op: "spawn", name: "builder", task: "t" });
+    expect(result.isError).toBeFalsy();
+    expect(captured[0]?.tools).toEqual(["read", "edit", "new_extension_tool"]);
+  });
+
   it("fails the spawn with a distinct reason when nothing is available", async () => {
     const h = createHarness();
     const captured: AgentDef[] = [];
-    registerSubagents(h.pi, capturingWiring(captured));
-    // reviewer + anthropic session + Claude-only auth = cross-vendor impossible
-    const result = await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    const unavailable: AgentDef = {
+      name: "specialist",
+      description: "",
+      prompt: "p",
+      model: "xai/grok-4.5",
+    };
+    const wiring: SubagentWiring = {
+      ...capturingWiring(captured),
+      loadDefs: () => new Map([["specialist", unavailable]]),
+    };
+    registerSubagents(h.pi, wiring);
+    const result = await h.callTool("agent", { op: "spawn", name: "specialist", task: "t" });
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain("not-authed");
   });
@@ -3074,6 +2751,43 @@ describe("subagents child invocation", () => {
     }
   });
 
+  it(
+    "fails a bundled role that exits without a structured result",
+    { timeout: 60000 },
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-no-handoff-"));
+      const script = join(dir, "no-handoff.sh");
+      writeFileSync(script, "#!/bin/sh\ncat > /dev/null\nexit 0\n", { mode: 0o755 });
+      const previous = process.env["SYPI_SUBAGENT_CMD"];
+      process.env["SYPI_SUBAGENT_CMD"] = script;
+      try {
+        const outcome = await launchChild(
+          {
+            id: "a",
+            name: "scout",
+            task: "t",
+            worktree: dir,
+            status: "running",
+            summary: "s",
+            startedAt: 0,
+          },
+          {
+            name: "scout",
+            description: "",
+            prompt: "p",
+            handoffRequired: true,
+          },
+        ).wait;
+        expect(outcome.ok).toBe(false);
+        expect(outcome.result).toBe("failed — scout ended without a valid structured result");
+      } finally {
+        if (previous === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+        else process.env["SYPI_SUBAGENT_CMD"] = previous;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("fails naming sypi without executing a pi-only PATH fallback", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-pi-only-"));
     const marker = join(dir, "pi-executed");
@@ -3115,7 +2829,7 @@ describe("subagents child invocation", () => {
   // The env-stamping contract is asserted purely via `childEnv` (no real OS
   // child): the marker is unconditional, model/effort conditional. This replaces
   // a real-spawn test that timed out under full-suite parallel load.
-  it("stamps SYPI_SUBAGENT=1 in the child env unconditionally", () => {
+  it("stamps child markers and the bounded agent capability", () => {
     const bare = childEnv({}, { name: "bare", description: "", prompt: "p" }, "/reply");
     expect(bare["SYPI_SUBAGENT"]).toBe("1");
     expect(bare["SYPI_SUBAGENT_CHANNEL"]).toBe("1");
@@ -3123,6 +2837,14 @@ describe("subagents child invocation", () => {
     // Bare def carries no model/effort markers.
     expect(bare["SYPI_AGENT_MODEL"]).toBeUndefined();
     expect(bare["SYPI_AGENT_EFFORT"]).toBeUndefined();
+    expect(bare["SYPI_SUBAGENT_AGENT_OPS"]).toBeUndefined();
+
+    const pingOnly = childEnv(
+      {},
+      { name: "scout", description: "", prompt: "p", handoffRequired: true },
+      "/reply",
+    );
+    expect(pingOnly["SYPI_SUBAGENT_AGENT_OPS"]).toBe("ping");
 
     const full = childEnv(
       { PATH: "/usr/bin" },
@@ -3184,18 +2906,129 @@ describe("subagents Fable 5 confirmation", () => {
     expect(requiresCostConfirmation("openai-codex/gpt-5.6-sol")).toBe(false);
   });
 
-  it("gates the first Fable 5 spawn behind ctx.ui.confirm, persisted per profile", async () => {
+  it("gates the first Fable 5 spawn behind the shared confirmation, persisted per profile", async () => {
     const h = createHarness();
     registerSubagents(h.pi, fableWiring());
-    h.queueConfirm(false);
+    h.queueCustom(false);
     const denied = await h.callTool("agent", { op: "spawn", name: "fancy", task: "t" });
     expect(denied.isError).toBe(true);
     expect(denied.content[0]?.text).toContain("not confirmed");
     expect(readPrefs("trusted").confirmedModels).toEqual([]);
-    h.queueConfirm(true);
+    h.queueCustom(true);
     const allowed = await h.callTool("agent", { op: "spawn", name: "fancy", task: "t" });
     expect(allowed.isError).toBeFalsy();
     expect(readPrefs("trusted").confirmedModels).toEqual(["anthropic/claude-fable-5"]);
+  });
+
+  it("keeps the native confirmation fallback outside TUI mode", async () => {
+    const h = createHarness();
+    h.mode = "print";
+    h.queueConfirm(true);
+    expect(await confirmRemoteModelSpawn(h.ctx, "fancy", "paid model prompt")).toBe(true);
+    expect(h.confirmations).toEqual([
+      { title: "confirm paid model", message: "paid model prompt" },
+    ]);
+  });
+});
+
+describe("subagents shared remote prompts", () => {
+  const record: AgentRecord = {
+    id: "agent-1",
+    name: "reviewer",
+    task: "review",
+    worktree: "worktree",
+    status: "needs-approval",
+    summary: "waiting",
+    startedAt: 0,
+  };
+
+  it("routes TUI permission choices through the shared picker and fails closed on cancel", async () => {
+    const h = createHarness();
+    const blocked: string[] = [];
+    h.queueCustom("allow once");
+    expect(
+      await requestAgentPermission(
+        record,
+        { tool: "bash", command: "pwd" },
+        () => h.ctx,
+        (description) => blocked.push(description),
+      ),
+    ).toBe("allow");
+    h.queueCustom(undefined);
+    expect(
+      await requestAgentPermission(
+        record,
+        { tool: "bash", command: "pwd" },
+        () => h.ctx,
+        (description) => blocked.push(description),
+      ),
+    ).toBe("deny");
+    expect(blocked).toEqual(["`pwd`", "`pwd`"]);
+  });
+
+  it("keeps native picker behavior in headless modes", async () => {
+    const h = createHarness();
+    h.mode = "json";
+    h.queueSelect("always allow");
+    expect(
+      await requestAgentPermission(
+        record,
+        { tool: "read", path: "README.md" },
+        () => h.ctx,
+        () => {},
+      ),
+    ).toBe("allow");
+  });
+
+  it("routes blocking child messages through shared confirmation and form surfaces", async () => {
+    const h = createHarness();
+    h.queueCustom(true);
+    expect(
+      await requestAgentMessage(
+        record,
+        { type: CHILD_MESSAGE, id: "confirm-1", kind: "confirm", text: "continue?" },
+        () => h.ctx,
+      ),
+    ).toBe("yes");
+    h.queueCustom("owner response");
+    expect(
+      await requestAgentMessage(
+        record,
+        { type: CHILD_MESSAGE, id: "question-1", kind: "question", text: "what next?" },
+        () => h.ctx,
+      ),
+    ).toBe("owner response");
+    await requestAgentMessage(
+      record,
+      { type: CHILD_MESSAGE, id: "progress-1", kind: "progress", text: "halfway" },
+      () => h.ctx,
+    );
+    expect(h.notifications).toContainEqual({
+      message: "subagent reviewer: halfway",
+      level: "info",
+    });
+  });
+
+  it("preserves native blocking-message fallbacks and exact confirmation text", async () => {
+    const h = createHarness();
+    h.mode = "print";
+    h.queueConfirm(false);
+    expect(
+      await requestAgentMessage(
+        record,
+        { type: CHILD_MESSAGE, id: "confirm-2", kind: "confirm", text: "continue?" },
+        () => h.ctx,
+      ),
+    ).toBe("no");
+    h.queueInput("headless response");
+    expect(
+      await requestAgentMessage(
+        record,
+        { type: CHILD_MESSAGE, id: "question-2", kind: "question", text: "what next?" },
+        () => h.ctx,
+      ),
+    ).toBe("headless response");
+    expect(h.confirmations).toEqual([{ title: "subagent reviewer", message: "continue?" }]);
   });
 });
 
@@ -3211,11 +3044,31 @@ describe("subagents usage parsing", () => {
     expect(parseUsageLine("")).toBeUndefined();
     expect(
       parseUsageLine(
-        '{"type":"message_end","message":{"role":"assistant","model":"claude-sonnet-5",' +
+        '{"type":"message_end","message":{"role":"assistant","provider":"anthropic","model":"claude-sonnet-5",' +
           '"usage":{"input":1,"output":2,"cacheRead":3,"cacheWrite":4,"totalTokens":10,' +
-          '"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}}',
+          '"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.5}}}}',
       ),
-    ).toEqual({ input: 1, output: 2, cacheRead: 3, cacheWrite: 4 });
+    ).toEqual({
+      input: 1,
+      output: 2,
+      cacheRead: 3,
+      cacheWrite: 4,
+      provider: "anthropic",
+      model: "claude-sonnet-5",
+      costUsd: 0.5,
+    });
+    expect(
+      parseUsageLine(
+        '{"type":"entry_appended","entry":{"type":"custom","customType":"sypi.subagents.complete",' +
+          '"data":{"agent":"nested","input":10,"output":20,"costUsd":0.25}}}',
+      ),
+    ).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0.25 });
+    expect(
+      parseUsageLine(
+        '{"type":"entry_appended","entry":{"type":"custom","customType":"sypi.subagents.usage",' +
+          '"data":{"active":1,"activeCostUsd":0.25}}}',
+      ),
+    ).toBeUndefined();
   });
 });
 
@@ -3228,9 +3081,9 @@ describe("subagents UsageAccountant", () => {
       now: () => clock,
     });
     const account = acc.begin("execution", "anthropic/claude-sonnet-5");
-    account.observe({ input: 100, output: 50, cacheRead: 10, cacheWrite: 5 });
+    account.observe({ input: 100, output: 50, cacheRead: 10, cacheWrite: 5, costUsd: 1 });
     clock = 4200;
-    account.observe({ input: 20, output: 30, cacheRead: 1, cacheWrite: 2 });
+    account.observe({ input: 20, output: 30, cacheRead: 1, cacheWrite: 2, costUsd: 2 });
     clock = 5000;
     account.end();
     const completion = appended.find((e) => e.type === COMPLETION_ENTRY)?.data as CompletionEntry;
@@ -3241,6 +3094,7 @@ describe("subagents UsageAccountant", () => {
       output: 80,
       cacheRead: 11,
       cacheWrite: 7,
+      costUsd: 3,
       durationMs: 4000,
     });
     // A second end() is a no-op — exactly one completion entry per child.
@@ -3258,19 +3112,25 @@ describe("subagents UsageAccountant", () => {
       now: () => clock,
     });
     const account = acc.begin("a", "m");
-    account.observe({ input: 0, output: 100, cacheRead: 0, cacheWrite: 0 }); // t=1000 → beat #1
+    account.observe({ input: 0, output: 100, cacheRead: 0, cacheWrite: 0, costUsd: 1 }); // t=1000 → beat #1
     clock = 2500;
-    account.observe({ input: 0, output: 40, cacheRead: 0, cacheWrite: 0 }); // +1.5s → suppressed
+    account.observe({ input: 0, output: 40, cacheRead: 0, cacheWrite: 0, costUsd: 2 }); // +1.5s → suppressed
     clock = 3200;
-    account.observe({ input: 0, output: 10, cacheRead: 0, cacheWrite: 0 }); // +2.2s → beat #2
+    account.observe({ input: 0, output: 10, cacheRead: 0, cacheWrite: 0, costUsd: 3 }); // +2.2s → beat #2
     expect(beats).toEqual([
-      { active: 1, outputTokens: 100, tokensLast10s: 100, at: 1000 },
-      { active: 1, outputTokens: 150, tokensLast10s: 150, at: 3200 },
+      { active: 1, outputTokens: 100, tokensLast10s: 100, activeCostUsd: 1, at: 1000 },
+      { active: 1, outputTokens: 150, tokensLast10s: 150, activeCostUsd: 6, at: 3200 },
     ]);
     // Advance past the 10s window: the three earlier samples prune out.
     clock = 13500;
-    account.observe({ input: 0, output: 5, cacheRead: 0, cacheWrite: 0 }); // → beat #3
-    expect(beats[2]).toEqual({ active: 1, outputTokens: 155, tokensLast10s: 5, at: 13500 });
+    account.observe({ input: 0, output: 5, cacheRead: 0, cacheWrite: 0, costUsd: 4 }); // → beat #3
+    expect(beats[2]).toEqual({
+      active: 1,
+      outputTokens: 155,
+      tokensLast10s: 5,
+      activeCostUsd: 10,
+      at: 13500,
+    });
   });
 
   it("counts concurrent children in the active field", () => {
@@ -3557,27 +3417,13 @@ describe("rewriteToolsFrontmatter", () => {
 
   it("updates a map's focused key, preserving base + other fields + the body byte-for-byte", () => {
     createHarness();
-    const text = bundledDef("general");
+    const text =
+      "---\nname: builder\ndescription: d\ntools:\n  base: read, grep\n" +
+      "  focused: read, grep, atlassian\n---\n\nBody.\n";
     const out = rewriteToolsFrontmatter(text, "focused", ["read", "web"]);
     if (out === undefined) throw new Error("expected a rewrite");
-    expect(parseOutTools(out, "general")).toEqual({
-      base: [
-        "read",
-        "grep",
-        "find",
-        "ls",
-        "bash",
-        "edit",
-        "write",
-        "web",
-        "tasks",
-        "code_intel",
-        "codegraph",
-        "ast_edit",
-        "memory",
-        "scratch",
-        "apply_patch",
-      ], // untouched
+    expect(parseOutTools(out, "builder")).toEqual({
+      base: ["read", "grep"], // untouched
       focused: ["read", "web"],
     });
     expect(fmBody(out)).toBe(fmBody(text)); // body + closing delimiter identical
@@ -3585,31 +3431,14 @@ describe("rewriteToolsFrontmatter", () => {
 
   it("updates a map's base key when edited under the default profile", () => {
     createHarness();
-    const out = rewriteToolsFrontmatter(bundledDef("general"), "personal", ["read"]);
+    const text =
+      "---\nname: builder\ndescription: d\ntools:\n  base: read, grep\n" +
+      "  focused: read, grep, atlassian\n---\n\nBody.\n";
+    const out = rewriteToolsFrontmatter(text, "personal", ["read"]);
     if (out === undefined) throw new Error("expected a rewrite");
-    const spec = parseOutTools(out, "general");
+    const spec = parseOutTools(out, "builder");
     expect(resolveTools(spec, "personal")).toEqual(["read"]); // base rewritten
-    expect(resolveTools(spec, "focused")).toEqual([
-      "read",
-      "grep",
-      "find",
-      "ls",
-      "bash",
-      "edit",
-      "write",
-      "web",
-      "tasks",
-      "code_intel",
-      "codegraph",
-      "ast_edit",
-      "memory",
-      "scratch",
-      "apply_patch",
-      "atlassian",
-      "mysql",
-      "swagger",
-      "netpeek",
-    ]); // focused key preserved
+    expect(resolveTools(spec, "focused")).toEqual(["read", "grep", "atlassian"]); // preserved
   });
 
   it("returns undefined for text with no leading frontmatter block", () => {
@@ -3689,34 +3518,24 @@ describe("editRole tools row", () => {
     return { editor, marked };
   }
 
-  it("rewrites general.md's work tools, marks the file edited, and confirms", async () => {
+  it("rewrites builder.md's work tools, marks the file edited, and confirms", async () => {
     const h = createHarness();
     seedRoster();
     const { editor, marked } = toolsEditor({ pickTools: async () => save(["read", "web"]) });
     h.queueCustom("tools");
-    await editRole(h.ctx, "work", "general", editor);
-    const parsed = parseAgentDef(readFileSync(join(rosterDir(), "general.md"), "utf8"), "general");
+    await editRole(h.ctx, "work", "builder", editor);
+    const parsed = parseAgentDef(readFileSync(join(rosterDir(), "builder.md"), "utf8"), "builder");
     expect(resolveTools(parsed.tools, "work")).toEqual(["read", "web"]);
     // base is preserved — the edit was scoped to the work profile only.
     expect(resolveTools(parsed.tools, "personal")).toEqual([
       "read",
       "grep",
-      "find",
-      "ls",
-      "bash",
       "edit",
-      "write",
-      "web",
-      "tasks",
-      "code_intel",
-      "codegraph",
-      "ast_edit",
-      "memory",
-      "scratch",
       "apply_patch",
+      "bash",
     ]);
-    expect(marked).toEqual(["general.md"]);
-    expect(h.notifications.some((n) => n.message.includes("general tools -> read, web"))).toBe(
+    expect(marked).toEqual(["builder.md"]);
+    expect(h.notifications.some((n) => n.message.includes("builder tools -> read, web"))).toBe(
       true,
     );
   });
@@ -3724,7 +3543,12 @@ describe("editRole tools row", () => {
   it("offers already-declared tools the registry doesn't know, so a save never drops them", async () => {
     const h = createHarness();
     seedRoster();
-    // The live registry lacks atlassian/mysql; general.md's focused key still has them.
+    // The live registry lacks atlassian/mysql; the focused key still has them.
+    writeFileSync(
+      join(rosterDir(), "builder.md"),
+      "---\nname: builder\ndescription: d\ntools:\n" +
+        "  base: read, grep\n  focused: read, grep, atlassian, mysql\n---\nbuild",
+    );
     let offered: readonly string[] = [];
     const { editor } = toolsEditor({
       knownTools: ["read", "grep", "find", "ls", "bash", "edit", "write", "web", "tasks"],
@@ -3734,7 +3558,7 @@ describe("editRole tools row", () => {
       },
     });
     h.queueCustom("tools");
-    await editRole(h.ctx, "focused", "general", editor);
+    await editRole(h.ctx, "focused", "builder", editor);
     expect(offered).toContain("atlassian");
     expect(offered).toContain("mysql");
     // No change (kept the pre-checked set) → nothing written, nothing marked.
@@ -3744,13 +3568,13 @@ describe("editRole tools row", () => {
   it("writes nothing and does not mark the file when the tool set is unchanged", async () => {
     const h = createHarness();
     seedRoster();
-    const before = readFileSync(join(rosterDir(), "reviewer.md"), "utf8");
+    const before = readFileSync(join(rosterDir(), "scout.md"), "utf8");
     const { editor, marked } = toolsEditor({
       pickTools: async (_o, checked) => save([...checked]),
     });
     h.queueCustom("tools");
-    await editRole(h.ctx, "personal", "reviewer", editor);
-    expect(readFileSync(join(rosterDir(), "reviewer.md"), "utf8")).toBe(before);
+    await editRole(h.ctx, "personal", "scout", editor);
+    expect(readFileSync(join(rosterDir(), "scout.md"), "utf8")).toBe(before);
     expect(marked).toEqual([]);
   });
 
@@ -3758,26 +3582,26 @@ describe("editRole tools row", () => {
     const h = createHarness();
     seedRoster();
     const { editor } = toolsEditor({
-      pickTools: async () => save(["read"]), // quick.md ships read, edit, apply_patch — a real change
+      pickTools: async () => save(["read"]), // scout.md ships read, edit, apply_patch — a real change
       writeEdited: rewriteRosterFileEdited,
     });
     h.queueCustom("tools");
-    await editRole(h.ctx, "personal", "quick", editor);
-    const edited = readFileSync(join(rosterDir(), "quick.md"), "utf8");
-    expect(readSidecar()["quick.md"]).toBe(SEED_EDITED);
+    await editRole(h.ctx, "personal", "scout", editor);
+    const edited = readFileSync(join(rosterDir(), "scout.md"), "utf8");
+    expect(readSidecar()["scout.md"]).toBe(SEED_EDITED);
     seedRoster(); // a later reconcile must never overwrite the hand-edited file
-    expect(readFileSync(join(rosterDir(), "quick.md"), "utf8")).toBe(edited);
+    expect(readFileSync(join(rosterDir(), "scout.md"), "utf8")).toBe(edited);
   });
 
   it("does not offer the tools row (no-op) when no ToolsEditor is injected", async () => {
     const h = createHarness();
     seedRoster();
-    const before = readFileSync(join(rosterDir(), "reviewer.md"), "utf8");
+    const before = readFileSync(join(rosterDir(), "scout.md"), "utf8");
     // Legacy path (editRoster → editRole without a ToolsEditor): "tools" is not a
     // real action, so selecting it changes no roster file.
     h.queueCustom("tools");
-    await editRole(h.ctx, "personal", "reviewer");
-    expect(readFileSync(join(rosterDir(), "reviewer.md"), "utf8")).toBe(before);
+    await editRole(h.ctx, "personal", "scout");
+    expect(readFileSync(join(rosterDir(), "scout.md"), "utf8")).toBe(before);
   });
 
   // ── scope naming + base-edit path ──────────────────────────────────
@@ -3793,10 +3617,10 @@ describe("editRole tools row", () => {
       },
     });
     h.queueCustom("tools");
-    await editRole(h.ctx, "work", "quick", editor);
+    await editRole(h.ctx, "work", "scout", editor);
     // Editing under `work`: the pane is scoped to work and can jump to base.
     expect(scope).toMatchObject({
-      roleId: "quick",
+      roleId: "scout",
       profile: "work",
       editingBase: false,
       canEditBase: true,
@@ -3814,7 +3638,7 @@ describe("editRole tools row", () => {
       },
     });
     h.queueCustom("tools");
-    await editRole(h.ctx, "personal", "reviewer", editor);
+    await editRole(h.ctx, "personal", "scout", editor);
     expect(scope).toMatchObject({ editingBase: false, canEditBase: false });
   });
 
@@ -3827,23 +3651,23 @@ describe("editRole tools row", () => {
       pickTools: async (_o, checked, scope) => {
         scopes.push(scope);
         if (call++ === 0) return { kind: "editBase" };
-        // base pane: drop `edit` from quick.md's shared flat list.
+        // base pane: drop `edit` from scout.md's shared flat list.
         return save([...checked].filter((tool) => tool !== "edit"));
       },
     });
     h.queueCustom("tools");
-    await editRole(h.ctx, "work", "quick", editor);
+    await editRole(h.ctx, "work", "scout", editor);
     // First pane = work profile; second = the base list (after `b`).
     expect(scopes[0]).toMatchObject({ profile: "work", editingBase: false });
     expect(scopes[1]).toMatchObject({ profile: "personal", editingBase: true });
-    const parsed = parseAgentDef(readFileSync(join(rosterDir(), "quick.md"), "utf8"), "quick");
+    const parsed = parseAgentDef(readFileSync(join(rosterDir(), "scout.md"), "utf8"), "scout");
     // A flat def stays flat and the removal applies to EVERY profile.
-    expect(parsed.tools).toEqual(["read", "apply_patch"]);
-    expect(resolveTools(parsed.tools, "work")).toEqual(["read", "apply_patch"]);
-    expect(marked).toEqual(["quick.md"]);
+    expect(parsed.tools).toEqual(["read", "grep", "find", "apply_patch"]);
+    expect(resolveTools(parsed.tools, "work")).toEqual(["read", "grep", "find", "apply_patch"]);
+    expect(marked).toEqual(["scout.md"]);
     expect(
       h.notifications.some((n) =>
-        n.message.includes("quick tools -> read, apply_patch (base list)"),
+        n.message.includes("scout tools -> read, grep, find, apply_patch (base list)"),
       ),
     ).toBe(true);
   });
@@ -3851,11 +3675,11 @@ describe("editRole tools row", () => {
   it("cancelling the pane writes nothing", async () => {
     const h = createHarness();
     seedRoster();
-    const before = readFileSync(join(rosterDir(), "quick.md"), "utf8");
+    const before = readFileSync(join(rosterDir(), "scout.md"), "utf8");
     const { editor, marked } = toolsEditor({ pickTools: async () => ({ kind: "cancel" }) });
     h.queueCustom("tools");
-    await editRole(h.ctx, "work", "quick", editor);
-    expect(readFileSync(join(rosterDir(), "quick.md"), "utf8")).toBe(before);
+    await editRole(h.ctx, "work", "scout", editor);
+    expect(readFileSync(join(rosterDir(), "scout.md"), "utf8")).toBe(before);
     expect(marked).toEqual([]);
   });
 });
@@ -3877,7 +3701,7 @@ describe("subagents buildToolsEditor", () => {
 
     const editor = buildToolsEditor(pi, ctx);
     const result = await editor.pickTools(["read", "edit"], ["read"], {
-      roleId: "general",
+      roleId: "scout",
       profile: "personal",
       editingBase: true,
       canEditBase: false,
@@ -3925,7 +3749,7 @@ describe("subagents centered board geometry", () => {
     // The package's core/tui re-export block is undefined via named import in
     // this graph (a cyclic re-export leaves those live bindings empty); the
     // namespace object is always populated, and mountBoard is a plain export.
-    void sypiPkg.mountBoard(
+    void mountBoard(
       ctx,
       (done) => ({
         render: () => {
@@ -4001,9 +3825,38 @@ describe("createToolsToggle", () => {
         result = r;
       },
     );
-    const text = toggle.render(60).join("\n");
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const text = toggle.render(60, context).join("\n");
     expect(text).toContain("tools — quick (work profile)");
     expect(text).toContain('saves to the "work" list');
+    expect(toggle.pointerPolicy).toBe("full");
+    expect(regions.map((region) => region.id)).toEqual([
+      "select-item-0",
+      "select-item-1",
+      "tools-save",
+    ]);
+    regions[1]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(toggle.render(60).join("\n")).toContain("[x] edit");
+    const rerenderedRegions: RenderedRegion[] = [];
+    const rerenderedContext: RenderContext = {
+      publish: (region) => rerenderedRegions.push(region),
+      offset: () => rerenderedContext,
+    };
+    toggle.render(60, rerenderedContext);
+    rerenderedRegions
+      .find((region) => region.id === "tools-save")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(result).toEqual({ kind: "save", tools: ["read", "edit"] });
+
+    result = undefined;
+    toggle.handleInput?.("\r");
+    expect(result).toEqual({ kind: "save", tools: ["read", "edit"] });
+
+    result = undefined;
     toggle.handleInput?.("b");
     expect(result).toEqual({ kind: "editBase" });
   });
@@ -4092,11 +3945,10 @@ describe("subagents /agents picker", () => {
     const h = createHarness();
     const rows = buildAgentRows(h.cwd, DEFAULT_AGENT);
     expect(rows).toHaveLength(ROLE_IDS.length);
-    expect(rows.find((r) => r.value === "general")?.label).toBe("general *");
-    const reviewer = rows.find((r) => r.value === "reviewer");
-    expect(reviewer?.label).toBe("reviewer");
-    expect(reviewer?.description).toContain("Cross-vendor review gate");
-    expect(reviewer?.description).toContain("anthropic/claude-sonnet-5");
+    expect(rows.find((r) => r.value === "generalist")?.label).toBe("generalist *");
+    const scout = rows.find((r) => r.value === "scout");
+    expect(scout?.label).toBe("scout");
+    expect(scout?.description).toContain("Locate code and report exact paths");
   });
 
   it("maps enter/b/e/esc/q to use/task/edit/cancel on the hovered row", () => {
@@ -4106,10 +3958,16 @@ describe("subagents /agents picker", () => {
     ];
     const results: Array<AgentAction | undefined> = [];
     const picker = createAgentPicker(items, FAKE_LIST_THEME, (r) => results.push(r));
-    expect(picker.render(50).at(-1)).toBe(PICKER_HINT);
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    expect(picker.render(50, context).at(-1)).toBe(PICKER_HINT);
+    expect(picker.pointerPolicy).toBe("full");
     picker.handleInput?.("b"); // task on the hovered (first) row
     picker.handleInput?.("e"); // edit on the hovered row
-    picker.handleInput?.("\r"); // enter → use (SelectList confirm)
+    regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
     picker.handleInput?.("\u001b"); // esc → cancel
     picker.handleInput?.("q"); // q → cancel (PICKER_HINT advertises "q/esc close")
     expect(results).toEqual([
@@ -4217,8 +4075,14 @@ describe("subagents /agents picker", () => {
         facts,
         done: () => {},
       });
-      expect(picker.render(80).join("\n")).toContain("Cross-vendor review gate");
-      picker.handleInput?.("\u001b[B"); // arrow down → quick
+      const regions: RenderedRegion[] = [];
+      const context: RenderContext = {
+        publish: (region) => regions.push(region),
+        offset: () => context,
+      };
+      expect(picker.render(80, context).join("\n")).toContain("Cross-vendor review gate");
+      expect(picker.pointerPolicy).toBe("full");
+      regions[1]?.handlePointer({ kind: "hover", column: 0, row: 0 });
       const second = picker.render(80).join("\n");
       expect(second).toContain("Quick triage");
       expect(second).not.toContain("Cross-vendor review gate");
@@ -4234,11 +4098,13 @@ describe("subagents /agents picker", () => {
         facts,
         done: (r) => results.push(r),
       });
-      picker.handleInput?.("b");
-      picker.handleInput?.("e");
-      picker.handleInput?.("\r");
-      picker.handleInput?.("\u001b");
-      picker.handleInput?.("q"); // q → cancel (PICKER_HINT advertises "q/esc close")
+      const input = picker.inputLayer;
+      if (input === undefined) throw new Error("expected agent picker input layer");
+      input.handleInput({ type: "key", data: "b" });
+      input.handleInput({ type: "key", data: "e" });
+      input.handleInput({ type: "key", data: "\r" });
+      input.handleInput({ type: "key", data: "\u001b" });
+      input.handleInput({ type: "key", data: "q" });
       expect(results).toEqual([
         { kind: "task", name: "reviewer" },
         { kind: "edit", name: "reviewer" },
@@ -4263,19 +4129,30 @@ describe("subagents /agents picker", () => {
       expect(text).toContain("Cross-vendor review gate");
       expect(text).toContain("read, grep");
     });
+
+    it("keeps the shared picker and detail pane inside the 20-column boundary", () => {
+      const picker = createAgentSplitPicker({
+        items,
+        listTheme: FAKE_LIST_THEME,
+        fg: fakeFg,
+        facts,
+        done: () => {},
+      });
+      for (const line of picker.render(20)) expect(visibleWidth(line)).toBeLessThanOrEqual(20);
+    });
   });
 
   it("agentSource classifies built-in roles, user names, and project overrides", () => {
     const h = createHarness();
-    expect(agentSource(h.cwd, "reviewer")).toBe("built-in"); // a roster role id
+    expect(agentSource(h.cwd, "scout")).toBe("built-in"); // a roster role id
     expect(agentSource(h.cwd, "my-custom")).toBe("user"); // not a role id, no project file
     mkdirSync(join(h.cwd, ".sypi"), { recursive: true });
     const dir = projectAgentsDir(h.cwd, true);
     if (dir === undefined) throw new Error("expected project override directory");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "reviewer.md"), "---\nname: reviewer\ndescription: d\n---\np");
-    expect(agentSource(h.cwd, "reviewer")).toBe("built-in");
-    expect(agentSource(h.cwd, "reviewer", true)).toBe("project"); // project override wins
+    writeFileSync(join(dir, "scout.md"), "---\nname: scout\ndescription: d\n---\np");
+    expect(agentSource(h.cwd, "scout")).toBe("built-in");
+    expect(agentSource(h.cwd, "scout", true)).toBe("project"); // project override wins
   });
 
   it("use: writes the active-agent entry and applies the persona (become)", async () => {
@@ -4298,7 +4175,7 @@ describe("subagents /agents picker", () => {
     expect(h.notifications.at(-1)?.message).toContain("now acting as reviewer");
   });
 
-  it("use general: records the neutral default AND applies its model+effort", async () => {
+  it("use generalist: records the neutral default AND applies its model+effort", async () => {
     const h = createHarness();
     const applied: string[] = [];
     const wiring: SubagentWiring = {
@@ -4306,10 +4183,10 @@ describe("subagents /agents picker", () => {
       loadDefs: () =>
         new Map([
           [
-            "general",
+            "generalist",
             parseAgentDef(
-              "---\nname: general\ndescription: d\nmodel: claude-sonnet-5\n---\nbe helpful",
-              "general",
+              "---\nname: generalist\ndescription: d\nmodel: claude-sonnet-5\n---\nbe helpful",
+              "generalist",
             ),
           ],
         ]),
@@ -4320,21 +4197,28 @@ describe("subagents /agents picker", () => {
     };
     registerSubagents(h.pi, wiring);
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "use", name: DEFAULT_AGENT }));
-    expect(h.entries.find((e) => e.customType === ACTIVE_ENTRY)?.data).toEqual({ name: "general" });
-    // general is no longer special-cased out — its model+effort apply too.
-    expect(applied).toEqual(["general"]);
+    expect(h.entries.find((e) => e.customType === ACTIVE_ENTRY)?.data).toEqual({
+      name: "generalist",
+    });
+    // generalist is the neutral default — its model+effort apply too.
+    expect(applied).toEqual(["generalist"]);
   });
 
-  it("b: centered runForm task input spawns a background worktree child", async () => {
+  it("b: centered TextPrompt task input spawns a background worktree child", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    h.queueCustom("review the diff"); // centered runForm bg-task input
+    h.queueCustom("review the diff");
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "task", name: "reviewer" }));
+    expect(h.boardFrames.at(-1)).toEqual({
+      size: "small",
+      title: "background task for reviewer",
+      legend: ["type the task · enter spawn · esc close"],
+    });
     expect(h.statuses.get("subagents")).toBeUndefined();
     expect(h.notifications.at(-1)?.message).toContain("background");
   });
 
-  it("b: esc-cancel on the centered runForm task input spawns nothing", async () => {
+  it("b: esc-cancel on the centered TextPrompt task input spawns nothing", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     // no queued custom result — the harness resolves undefined, matching esc.
@@ -4357,8 +4241,8 @@ describe("subagents /agents picker", () => {
     // The centered editRole drill-in resolves through ctx.ui.custom (queueCustom).
     h.queueCustom("change effort (high)");
     h.queueCustom("low");
-    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "edit", name: "execution" }));
-    expect(readPrefs("trusted").presets["personal"]?.roles.execution.model.effort).toBe("low");
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "edit", name: "builder" }));
+    expect(readPrefs("trusted").presets["personal"]?.roles.builder.model.effort).toBe("low");
   });
 
   it("esc: cancels with no side effects", async () => {
@@ -4375,8 +4259,30 @@ describe("subagents /agents picker", () => {
     registerSubagents(h.pi, testWiring());
     await h.runCommand("agents");
     const msg = h.notifications.at(-1)?.message ?? "";
-    expect(msg).toContain("active agent: general");
-    expect(msg).toContain("execution: xai/grok-4.5@high");
+    expect(msg).toContain("active agent: generalist");
+    expect(msg).toContain("scout: configured model@low");
+  });
+
+  it("refreshes the roster before opening the picker", async () => {
+    const h = createHarness();
+    seedRoster();
+    const stalePath = join(rosterDir(), "planner.md");
+    const staleSource = "---\nname: planner\ndescription: old bundle\n---\nold\n";
+    writeFileSync(stalePath, staleSource);
+    const sidecar = readSidecar();
+    sidecar["planner.md"] = seedHash(staleSource);
+    writeSidecar(sidecar);
+    writeFileSync(
+      join(rosterDir(), "custom.md"),
+      "---\nname: custom\ndescription: user role\n---\ncustom\n",
+    );
+    h.mode = "cli";
+    registerSubagents(h.pi, testWiring());
+
+    await h.runCommand("agents");
+
+    expect(existsSync(stalePath)).toBe(false);
+    expect(buildAgentRows(h.cwd).map((item) => item.value)).toContain("custom");
   });
 
   it("no longer registers a standalone /roster command", () => {
@@ -4389,7 +4295,7 @@ describe("subagents /agents picker", () => {
   it("before_agent_start injects the active persona; general and reset inject nothing", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    // Default general → no injection.
+    // Default generalist → no injection.
     expect((await h.emit("before_agent_start", AGENT_START))[0]).toBeUndefined();
     // Become reviewer → its persona is appended to the chained system prompt.
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "use", name: "reviewer" }));
@@ -4694,6 +4600,18 @@ function fakeAskChannel(): {
 }
 
 describe("subagents createQuestionChannel", () => {
+  it("writes a bounded non-blocking progress ping", () => {
+    const c = fakeAskChannel();
+    expect(c.channel.ping?.("x".repeat(500))).toBe(true);
+    const message = JSON.parse(c.written[0] ?? "") as {
+      kind?: string;
+      text?: string;
+    };
+    expect(message.kind).toBe("progress");
+    expect(message.text?.length).toBe(240);
+    expect(message.text?.endsWith("…")).toBe(true);
+  });
+
   it("writes a sypi.msg question up and resolves the parent's answer", async () => {
     const c = fakeAskChannel();
     const pending = c.channel.ask("which database?");
@@ -4834,6 +4752,52 @@ describe("subagents op:ask tool", () => {
   });
 });
 
+describe("subagents op:ping tool", () => {
+  it("sends one compact status note to the parent without waiting", async () => {
+    const pings: string[] = [];
+    const h = createHarness();
+    registerSubagents(
+      h.pi,
+      askWiring({
+        ask: async () => ({ resolved: true, answer: "" }),
+        ping: (text) => {
+          pings.push(text);
+          return true;
+        },
+      }),
+    );
+    const result = await h.callTool("agent", {
+      op: "ping",
+      message: "mapping files; no edits yet",
+    });
+    expect(result.content[0]?.text).toBe("pinged parent");
+    expect(pings).toEqual(["mapping files; no edits yet"]);
+  });
+
+  it("fails closed when the child has no parent channel", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, askWiring());
+    const result = await h.callTool("agent", { op: "ping", message: "working" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("live parent channel");
+  });
+
+  it("does not turn a leaf ping channel into delegation authority", async () => {
+    const previous = process.env.SYPI_SUBAGENT_AGENT_OPS;
+    process.env.SYPI_SUBAGENT_AGENT_OPS = "ping";
+    try {
+      const h = createHarness();
+      registerSubagents(h.pi, askWiring());
+      const result = await h.callTool("agent", { op: "list" });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("not available to this subagent");
+    } finally {
+      if (previous === undefined) delete process.env.SYPI_SUBAGENT_AGENT_OPS;
+      else process.env.SYPI_SUBAGENT_AGENT_OPS = previous;
+    }
+  });
+});
+
 describe("subagents child prompt ambiguity rule", () => {
   it("teaches op:ask only to a child that actually holds the agent tool", () => {
     // Delegator: agent survives the allowlist, so the ask-never-assume rule lands.
@@ -4856,6 +4820,16 @@ describe("subagents child prompt ambiguity rule", () => {
     });
     expect(leaf).not.toContain("op:ask");
     expect(leaf).not.toContain("AMBIGUITY");
+
+    const handoffLeaf = buildChildPrompt({
+      name: "scout",
+      description: "",
+      prompt: "find the issue",
+      handoffRequired: true,
+      tools: ["read"],
+    });
+    expect(handoffLeaf).toContain("op:ping");
+    expect(handoffLeaf).not.toContain("op:ask");
   });
 });
 
@@ -4895,7 +4869,7 @@ describe("subagents heartbeat freshness", () => {
 });
 
 describe("subagents owner-UI channel hooks", () => {
-  it("onPermissionRequest drives ctx.ui.select and maps the reused 4-choice prompt", async () => {
+  it("routes owner permission and message prompts through the shared surfaces", async () => {
     const h = createHarness();
     let hooks: SubagentControlHooks | undefined;
     const wiring: SubagentWiring = {
@@ -4927,14 +4901,42 @@ describe("subagents owner-UI channel hooks", () => {
       summary: "s",
       startedAt: 0,
     };
-    h.queueSelect("allow once");
+    h.queueCustom("allow once");
     expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("allow");
-    h.queueSelect("always allow"); // collapses to a one-shot allow (no persistRule)
+    h.queueCustom("always allow"); // collapses to a one-shot allow (no persistRule)
     expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("allow");
-    h.queueSelect("deny once");
+    h.queueCustom("deny once");
     expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("deny");
-    h.queueSelect("always deny");
+    h.queueCustom("always deny");
     expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("deny");
+    h.queueCustom(true);
+    expect(
+      await hooks.onMessage(record, {
+        type: CHILD_MESSAGE,
+        id: "confirm-3",
+        kind: "confirm",
+        text: "continue?",
+      }),
+    ).toBe("yes");
+    h.queueCustom("owner response");
+    expect(
+      await hooks.onMessage(record, {
+        type: CHILD_MESSAGE,
+        id: "question-3",
+        kind: "question",
+        text: "what next?",
+      }),
+    ).toBe("owner response");
+    await hooks.onMessage(record, {
+      type: CHILD_MESSAGE,
+      id: "progress-2",
+      kind: "progress",
+      text: "halfway",
+    });
+    expect(h.notifications).toContainEqual({
+      message: "subagent reviewer: halfway",
+      level: "info",
+    });
   });
 });
 
@@ -5163,7 +5165,7 @@ describe("subagents worktree lifecycle", () => {
     expect(m.status("agent-1")).toBeDefined(); // record kept for resolution
   });
 
-  it("prune discards a finished isolated worktree; shutdown stops + prunes everything", async () => {
+  it("prune discards explicitly; shutdown stops without discarding worktrees", async () => {
     const pruneFake = lifecycleDeps();
     const pM = new AgentManager(pruneFake.deps);
     await pM.spawn(parseAgentDef(DEF_MD, "reviewer"), "t", { worktree: true });
@@ -5178,7 +5180,7 @@ describe("subagents worktree lifecycle", () => {
     const sM = new AgentManager(shut.deps);
     await sM.spawn(parseAgentDef(DEF_MD, "reviewer"), "t", { worktree: true });
     await sM.shutdown();
-    expect(shut.prunes).toEqual(["agent-1"]);
+    expect(shut.prunes).toEqual([]);
   });
 });
 
@@ -5342,55 +5344,25 @@ function toolsOf(args: readonly string[]): string[] {
 }
 
 describe("delegate gate over the real roster", () => {
-  it("general: no delegate, broad allowlist but no agent tool (still spawn-gated)", () => {
+  it("generalist: no delegate and ping-only parent channel", () => {
     createHarness();
     const defs = rosterAgentDefs();
-    const general = defs.get("general") as AgentDef;
-    expect(general).toBeDefined();
-    expect(general.delegate).not.toBe(true); // undefined or false — gated either way
-    // The everyday driver: a per-profile tools MAP resolved at spawn.
-    // No profile → base (local set, no work integrations).
-    expect(toolsOf(childArgs(general))).toEqual([
+    const generalist = defs.get("generalist") as AgentDef;
+    expect(generalist).toBeDefined();
+    expect(generalist.delegate).not.toBe(true);
+    expect(toolsOf(childArgs(generalist))).toEqual([
       "read",
       "grep",
       "find",
       "ls",
       "bash",
       "edit",
-      "write",
-      "web",
-      "tasks",
-      "code_intel",
-      "codegraph",
-      "ast_edit",
-      "memory",
-      "scratch",
       "apply_patch",
+      "agent",
     ]);
-    // Focused profile adds the work integrations (atlassian, mysql, swagger, netpeek).
-    expect(toolsOf(childArgs(general, "focused"))).toEqual([
-      "read",
-      "grep",
-      "find",
-      "ls",
-      "bash",
-      "edit",
-      "write",
-      "web",
-      "tasks",
-      "code_intel",
-      "codegraph",
-      "ast_edit",
-      "memory",
-      "scratch",
-      "apply_patch",
-      "atlassian",
-      "mysql",
-      "swagger",
-      "netpeek",
-    ]);
-    // Delegation stays gated — `agent` never survives in a non-delegate allowlist.
-    expect(toolsOf(childArgs(general, "focused"))).not.toContain("agent");
+    expect(toolsOf(childArgs(generalist, "focused"))).toEqual(toolsOf(childArgs(generalist)));
+    // Delegation stays gated even though the parent ping channel is available.
+    expect(generalist.delegate).not.toBe(true);
   });
 
   it("orchestrator: delegate === true and agent survives in its allowlist", () => {
@@ -5403,7 +5375,7 @@ describe("delegate gate over the real roster", () => {
     expect(toolsOf(childArgs(orchestrator))).toContain("agent");
   });
 
-  it("every bundled role gets an explicit allowlist; only orchestrator's carries agent", () => {
+  it("every bundled role gets an explicit allowlist and parent channel", () => {
     createHarness();
     const defs = rosterAgentDefs();
     for (const id of ROLE_IDS) {
@@ -5413,7 +5385,7 @@ describe("delegate gate over the real roster", () => {
       expect(args).not.toContain("--exclude-tools"); // allowlist-only, never a denylist
       const tools = toolsOf(args);
       expect(tools.length).toBeGreaterThan(0); // --tools always present
-      expect(tools.includes("agent")).toBe(id === "orchestrator");
+      expect(tools.includes("agent")).toBe(true);
     }
   });
 });
@@ -5681,10 +5653,31 @@ describe("subagents become applies the tool allowlist", () => {
     const h = createHarness();
     const calls: string[][] = [];
     registerSubagents(toolCapturePi(h, calls), becomeWiring());
+    h.queueCustom({}); // complete the one-time model-level setup board
     await h.commands
       .get("agents")
       ?.handler("", pickerCtx(h, { kind: "use", name: "orchestrator" }));
     expect(calls).toEqual([["read", "agent"]]);
+  });
+
+  it("become bundled roles inherit active extension tools", async () => {
+    const h = createHarness();
+    h.tools.set("new_extension_tool", {
+      name: "new_extension_tool",
+      description: "a tool installed by a new extension",
+      parameters: {},
+      execute: async () => ({ content: [] }),
+    });
+    const calls: string[][] = [];
+    registerSubagents(toolCapturePi(h, calls), {
+      ...becomeWiring(),
+      loadDefs: () =>
+        new Map([
+          ["builder", { name: "builder", description: "", prompt: "p", tools: ["read", "edit"] }],
+        ]),
+    });
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "use", name: "builder" }));
+    expect(calls).toEqual([["read", "edit", "new_extension_tool"]]);
   });
 
   it("op:spawn fails with a friendly error after becoming a non-delegate persona", async () => {
@@ -5706,6 +5699,7 @@ describe("subagents become applies the tool allowlist", () => {
     // Never become'd: the default main session spawns as today.
     const plain = await h.callTool("agent", { op: "spawn", name: "quick", task: "t" });
     expect(plain.isError).toBeFalsy();
+    h.queueCustom({}); // complete the one-time model-level setup board
     await h.commands
       .get("agents")
       ?.handler("", pickerCtx(h, { kind: "use", name: "orchestrator" }));
@@ -5785,7 +5779,7 @@ describe("subagents lifecycle cards", () => {
     await h.callTool("agent", { op: "spawn", name: "reviewer", task: "rename" });
     await tick();
     const done = cardsOf(h).find((card) => card.kind === "done");
-    // The whole answer is stored (not just the first line) so ctrl+o can expand it.
+    // The whole answer is stored (not just the first line) so the card can expand it on click.
     expect(done).toMatchObject({
       kind: "done",
       id: "agent-1",
@@ -5830,7 +5824,7 @@ describe("subagents lifecycle cards", () => {
     registerSubagents(h.pi, wiring);
     await h.callTool("agent", { op: "list" }); // materializes the manager + hooks
     if (hooks === undefined) throw new Error("managerFor never received control hooks");
-    h.queueSelect("allow once");
+    h.queueCustom("allow once");
     await hooks.onPermissionRequest(
       {
         id: "agent-1",
@@ -5889,7 +5883,7 @@ describe("subagents lifecycle cards", () => {
 const plainFg: Fg = (_color, text) => text;
 
 describe("subagents card rendering", () => {
-  it("renders the collapsed done card: glyph header, first result line, ctrl+o + merge hints", () => {
+  it("renders the collapsed done card: glyph header, first result line, click + merge hints", () => {
     const rows = renderCard(
       {
         kind: "done",
@@ -5909,8 +5903,8 @@ describe("subagents card rendering", () => {
     // Collapsed shows only the FIRST line of the result.
     expect(text).toContain("Renamed newToken → mintToken (manager.ts, 3 sites).");
     expect(text).not.toContain("All tests pass.");
-    // ctrl+o is the inline reading path; merge hint survives for isolated agents.
-    expect(text).toContain("ctrl+o expand");
+    // Click expansion is the inline reading path; merge hint survives for isolated agents.
+    expect(text).toContain("click to expand");
     expect(text).toContain("op:merge agent-3 — fold in");
     expect(rows[0]?.startsWith("╭")).toBe(true);
     expect(rows.at(-1)?.startsWith("╰")).toBe(true);
@@ -5918,7 +5912,7 @@ describe("subagents card rendering", () => {
     for (const row of rows) expect(visibleWidth(row)).toBe(80);
   });
 
-  it("expands the done card to the FULL wrapped answer on ctrl+o", () => {
+  it("expands the done card to the FULL wrapped answer on click", () => {
     const result = [
       "Renamed newToken → mintToken (manager.ts, 3 sites).",
       "",
@@ -5935,7 +5929,7 @@ describe("subagents card rendering", () => {
     // The whole answer is visible, not just the first line.
     expect(text).toContain("Renamed newToken → mintToken (manager.ts, 3 sites).");
     expect(text).toContain("the whole suite stays green.");
-    expect(text).toContain("ctrl+o collapse");
+    expect(text).toContain("click to collapse");
     for (const row of rows) expect(visibleWidth(row)).toBe(80);
   });
 
@@ -6099,9 +6093,14 @@ describe("subagents child failure reason", () => {
 
   it("surfaces an unresolvable provider chain as a spawn tool ERROR (pre-flight)", async () => {
     const h = createHarness();
-    const def = rosterAgentDefs().get("codebase-search") as AgentDef;
+    const def: AgentDef = {
+      name: "specialist",
+      description: "",
+      prompt: "p",
+      model: "xai/grok-4.5",
+    };
     const wiring: SubagentWiring = {
-      loadDefs: () => new Map([["codebase-search", def]]),
+      loadDefs: () => new Map([["specialist", def]]),
       // Nothing authed → the chain, the Claude collapse, and the OpenRouter
       // backstop all miss, so resolveDef returns the error string. The spawn path
       // must turn that into a tool error, never launch a child on a dead model.
@@ -6115,9 +6114,9 @@ describe("subagents child failure reason", () => {
       managerFor: testWiring().managerFor,
     };
     registerSubagents(h.pi, wiring);
-    const res = await h.callTool("agent", { op: "spawn", name: "codebase-search", task: "find x" });
+    const res = await h.callTool("agent", { op: "spawn", name: "specialist", task: "find x" });
     expect(res.isError).toBe(true);
-    expect(res.content[0]?.text).toContain('no available provider for agent "codebase-search"');
+    expect(res.content[0]?.text).toContain('no available provider for agent "specialist"');
     expect(res.content[0]?.text).toContain("not-authed");
   });
 });
@@ -6316,10 +6315,9 @@ describe("subagents child prompt tool declaration", () => {
 
   it("resolves the declared allowlist against the active profile, matching --tools", () => {
     createHarness();
-    const general = rosterAgentDefs().get("general") as AgentDef;
-    // Trusted (default) profile → base list (no work integrations); focused → + atlassian.
-    expect(buildChildPrompt(general, "trusted")).not.toContain("atlassian");
-    expect(buildChildPrompt(general, "focused")).toContain("atlassian");
+    const generalist = rosterAgentDefs().get("generalist") as AgentDef;
+    expect(buildChildPrompt(generalist, "trusted")).not.toContain("atlassian");
+    expect(buildChildPrompt(generalist, "focused")).not.toContain("atlassian");
   });
 });
 

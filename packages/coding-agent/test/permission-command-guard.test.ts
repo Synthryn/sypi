@@ -154,3 +154,63 @@ describe("command guard floor: wrappers applied after the model wrote the comman
     );
   });
 });
+
+describe("command guard floor: opaque shell syntax and external paths", () => {
+  it("requires authorization for opaque shell constructs even under blanket allow", () => {
+    for (const command of [
+      "echo $(pwd)",
+      "cat <<EOF\nstatic body\nEOF",
+      "cat < input",
+      "cat <(pwd)",
+      "echo ok > ./output.log",
+    ]) {
+      expect(floorsUnderBlanketAllow(command), command).toContain("opaque-shell");
+    }
+  });
+
+  it("fails closed for runtime command names and directory changes", () => {
+    for (const command of [
+      "r${suffix}m -rf /",
+      "cd $DIR",
+      "cd /tmp",
+      "cd",
+      "git -C $DIR status",
+      "git -C /tmp status",
+    ]) {
+      expect(floorsUnderBlanketAllow(command), command).toContain(
+        command === "r${suffix}m -rf /" ? "dynamic-command" : "unknown-directory",
+      );
+    }
+    expect(floors("cd ./src")).not.toContain("unknown-directory");
+  });
+
+  it("guards mutation targets that are external or runtime-produced", () => {
+    for (const command of [
+      "rm -rf /tmp/out",
+      "touch /tmp/out",
+      "mkdir /tmp/out",
+      "echo x > /tmp/out",
+      "cp src/file.ts /tmp/out",
+      "sed -i 's/x/y/' ../outside.ts",
+      "touch src/$NAME",
+    ]) {
+      expect(floorsUnderBlanketAllow(command), command).toContain("external-path-mutation");
+    }
+
+    const result = classifyPermission({
+      rules: [{ action: "allow" }],
+      query: { tool: "write", path: "/tmp/out" },
+      guardConfig: {},
+    });
+    expect(result.decision).toBe("allow");
+    if (result.decision !== "allow") throw new Error("expected allow classification");
+    expect(result.floorHits.map((hit) => hit.id)).toContain("external-path-mutation");
+    expect(
+      classifyPermission({
+        rules: [{ action: "allow" }],
+        query: { tool: "write", path: "src/output.txt" },
+        guardConfig: {},
+      }),
+    ).toEqual({ decision: "allow", floorHits: [] });
+  });
+});

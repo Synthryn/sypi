@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-openrouter",
-  "version": "0.4.0",
-  "description": "Optional per-model OpenRouter provider routing for SyPi",
+  "version": "0.5.0",
+  "description": "Optional extension: Pin selected OpenRouter models to a specific upstream provider without changing other model requests. Use it when provider choice must be deterministic for a model. Primary capability: /provider and the provider-routing settings; an OpenRouter account is needed for authenticated catalog refresh or routing.",
+  "keywords": [
+    "extension",
+    "openrouter",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -9,18 +18,22 @@
     "runtime"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./runtime/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && oxfmt runtime",
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "runtime/index.js"
     ]

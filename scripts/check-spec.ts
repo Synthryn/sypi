@@ -1,5 +1,5 @@
 /**
- * check-spec — verifies the spec manifest against the tree
+ * check-spec: verifies the spec manifest against the tree
  * (coverage, hash freshness, editorial-relock audit trail), against the
  * product version and the runtime constants, against package lockstep, and
  * in both directions against the previous release tag. Offline: the only
@@ -39,7 +39,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
  * upstream's version numbers and are never published by us, so neither the
  * lockstep rule nor the private-package rule applies to them.
  */
-const VENDORED_MEMBERS = "packages/coding-agent/examples/";
+const VENDORED_MEMBERS = "packages/coding-agent/test/fixtures/";
 
 const RELEASE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 

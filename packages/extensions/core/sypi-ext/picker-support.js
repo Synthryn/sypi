@@ -9,10 +9,11 @@
  * the extension API.
  */
 import { estimateTokens } from "@synthryn/sypi-ai/compat";
-import { FRAME_GLYPHS, spinnerFrame } from "@synthryn/sypi-coding-agent/extension-api";
-import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
+import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
+import { truncateToWidth, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
-import { isRemoteSource } from "./catalog.js";
+import { installSourceForEntry, isRemoteSource, searchIndex } from "./catalog.js";
+const { FRAME_GLYPHS, keyValue, span, spinnerFrame } = ExtensionApi;
 export const HEADER_ROWS = 2;
 export const TOOL_NAMES_SHOWN = 6;
 export const INSTALL_TICK_MS = 120;
@@ -70,30 +71,45 @@ export function isCoreRow(row) {
 export function isPresentRow(row) {
   return row.installed || isCoreRow(row);
 }
-/** Which group a row lists under: present code first, everything else after. */
+/** Which ownership group a row lists under. */
 export function presentGroup(row) {
-  return isPresentRow(row) ? "installed" : "available";
+  if (row.entry.core === true) return "core";
+  return row.entry.official === true ? "optional (official)" : "third-party";
 }
 /**
- * Stable scan order: installed rows first, core rows before optional within
- * a group, then alphabetical by name — byte order, so a row never moves
- * between sessions on the same install state.
+ * Stable scan order: core, official optional, then third-party; installed rows
+ * lead within each group, then alphabetical by name.
  */
 export function comparePickerRows(a, b) {
-  const aGroup = presentGroup(a) === "installed" ? 0 : 1;
-  const bGroup = presentGroup(b) === "installed" ? 0 : 1;
+  const groupOrder = {
+    core: 0,
+    "optional (official)": 1,
+    "third-party": 2,
+  };
+  const aGroup = groupOrder[presentGroup(a)];
+  const bGroup = groupOrder[presentGroup(b)];
   if (aGroup !== bGroup) return aGroup - bGroup;
-  const aCore = a.entry.core === true ? 0 : 1;
-  const bCore = b.entry.core === true ? 0 : 1;
-  if (aCore !== bCore) return aCore - bCore;
+  const aPresence = isPresentRow(a) ? 0 : 1;
+  const bPresence = isPresentRow(b) ? 0 : 1;
+  if (aPresence !== bPresence) return aPresence - bPresence;
   if (a.entry.name < b.entry.name) return -1;
   if (a.entry.name > b.entry.name) return 1;
   return 0;
 }
-/**
- * Rows the fullscreen board may draw: the whole terminal viewport, floored,
- * with a sane fallback for hosts that never report one.
- */
+export function pickerItems(rows, selectedNames) {
+  return rows.map((row) => ({
+    value: row.entry.name,
+    label: `${row.entry.name}${selectedNames.has(row.entry.name) ? " *" : ""} [${isPresentRow(row) ? "installed" : "available"}] · ${presentGroup(row)}`,
+  }));
+}
+export function pickerItemMatchesQuery(rows, item, query) {
+  const row = rows.find((candidate) => candidate.entry.name === item.value);
+  if (row === undefined) return false;
+  return searchIndex({ version: 2, extensions: [row.entry] }, query).some(
+    (entry) => entry.name === row.entry.name,
+  );
+}
+/** Fullscreen board row fallback. */
 export function pickerViewportRows() {
   const rows = process.stdout.rows;
   return typeof rows === "number" && Number.isFinite(rows) && rows > 0
@@ -101,10 +117,11 @@ export function pickerViewportRows() {
     : 40;
 }
 /** The board's headline: the surface name and the current selection. */
-export function pickerHeader(fg, searchQuery, selectedName, width) {
+export function pickerHeader(fg, searchQuery, selectedName, width, catalogNote) {
   const headline = searchQuery === "" ? selectedName : `search: ${searchQuery}`;
+  const note = catalogNote === undefined ? "" : ` · ${catalogNote}`;
   return [
-    `${fg("accent", "extensions")}${fg("muted", truncateToWidth(` · ${headline}`, Math.max(1, width - 10), ""))}`,
+    `${fg("accent", "extensions")}${fg("muted", truncateToWidth(`${note} · ${headline}`, Math.max(1, width - 19), ""))}`,
     "",
   ];
 }
@@ -112,17 +129,91 @@ export function rowAction(row) {
   if (row.installed) return "remove";
   return isCoreRow(row) ? "none" : "install";
 }
+/** Resolve one explicit install channel without silently substituting another. */
+export function installSourceForRow(row, method) {
+  if (method === "local") return row.localSource;
+  if (method === "git") return row.gitSource ?? installSourceForEntry(row.entry, method);
+  return installSourceForEntry(row.entry, method);
+}
+/** Prefer the checked-out package for batch actions, then the indexed npm source. */
+export function batchInstallSourceForRow(row) {
+  return row.localSource ?? installSourceForRow(row, "npm") ?? row.source;
+}
 /** The pane's action row: the affordance, or why a shipped row has none. */
 export function pickerActionLine(fg, row) {
   const action = rowAction(row);
-  if (action === "none") return fg("dim", "  ships in product - nothing to install");
-  return fg("dim", `  ${action}`);
+  if (action === "none") return fg("dim", "action  ships in product - nothing to install");
+  return fg("dim", `action  enter/click to ${action}`);
 }
-/** A printable character appends to the search; control sequences pass on. */
-export function isSearchCharacter(key) {
-  if (key.length !== 1) return false;
-  const code = key.charCodeAt(0);
-  return code > 31 && code !== 127;
+/** The install method chooser, including the indexed trust and integrity facts. */
+export function installConfirmLines(fg, row, width, selectedAction) {
+  const author = authorText(row.entry);
+  const license = licenseText(row.entry);
+  const selectedMethod = selectedAction === 1 ? "git" : selectedAction === 2 ? "local" : "npm";
+  const selectedSource = installSourceForRow(row, selectedMethod);
+  const localCheckout = selectedMethod === "local" && selectedSource !== undefined;
+  const requirements =
+    selectedMethod === "git" && !localCheckout && row.entry.requirements !== undefined
+      ? row.entry.requirements.some(
+          (requirement) =>
+            requirement.kind === "system-tool" && requirement.name.toLowerCase().includes("git"),
+        )
+        ? row.entry.requirements
+        : [...row.entry.requirements, { kind: "system-tool", name: "git on PATH" }]
+      : row.entry.requirements;
+  const lines = [fg("accent", truncateToWidth(`install ${row.entry.name}`, width, ""))];
+  lines.push("");
+  lines.push(
+    fg(
+      "dim",
+      selectedMethod === "local"
+        ? localCheckout
+          ? "local checkout selected - uncommitted extension changes will be loaded after reload."
+          : "local checkout unavailable - run sypi from its repository checkout to use this channel."
+        : selectedMethod === "git"
+          ? "repository source selected from indexed metadata - the git ref is not catalog-integrity checked."
+          : trustDisclosure(row.entry),
+    ),
+  );
+  lines.push(
+    ...keyValue(
+      [
+        ...(author === undefined
+          ? []
+          : [{ label: span("dim", "author"), value: span("dim", author) }]),
+        ...(license === undefined
+          ? []
+          : [{ label: span("dim", "license"), value: span("dim", license) }]),
+        {
+          label: span("dim", "requirements"),
+          value: span("dim", requirementDisclosure(selectedSource ?? row.source, requirements)),
+        },
+        ...(selectedSource === undefined
+          ? []
+          : [{ label: span("dim", "source"), value: span("dim", selectedSource) }]),
+      ],
+      fg,
+      { gap: 2 },
+    )(width),
+  );
+  const integrity =
+    selectedMethod === "npm" && row.entry.source.kind === "remote"
+      ? row.entry.source.integrity
+      : undefined;
+  if (integrity !== undefined) lines.push(fg("dim", `integrity: ${integrity}`));
+  lines.push("");
+  const confirmLine = (label, action) =>
+    selectedAction === action ? fg("accent", `› ${label}`) : fg("dim", `  ${label}`);
+  lines.push(confirmLine("npm install", 0));
+  lines.push(confirmLine("script install", 1));
+  lines.push(
+    confirmLine(
+      row.localSource === undefined ? "local checkout (unavailable)" : "local checkout",
+      2,
+    ),
+  );
+  lines.push(confirmLine("cancel", 3));
+  return lines;
 }
 /**
  * The requirement disclosure shown at install time. Kept here, not as a
@@ -149,13 +240,13 @@ export function removalDisclosure(source) {
 }
 /** The one-line trust statement the info pane shows under the key-value fields. */
 export function trustLine(entry) {
-  return entry.official === true
+  return entry.core === true || entry.official === true
     ? "official entry - source pinned and integrity-checked at install"
     : "third-party - not reviewed or verified by sypi";
 }
 /** The full trust disclosure the install confirm carries. */
 export function trustDisclosure(entry) {
-  return entry.official === true
+  return entry.core === true || entry.official === true
     ? "indexed and pinned by sypi - the recorded integrity is verified at install. it will run with your user privileges."
     : "third-party code not reviewed or verified by sypi. it will run with your user privileges.";
 }
@@ -210,7 +301,7 @@ function npmPackageName(source) {
 /** The `host/path` of a `git:` source spec, or undefined for a non-git source. */
 function gitSourcePath(source) {
   if (!source.startsWith("git:")) return undefined;
-  const spec = source.slice("git:".length);
+  const spec = source.slice("git:".length).split("#", 1)[0] ?? "";
   const at = spec.lastIndexOf("@");
   const path = at > 0 && !spec.slice(at + 1).includes("/") ? spec.slice(0, at) : spec;
   const slash = path.indexOf("/");
@@ -307,54 +398,13 @@ export function descriptionLines(row, width) {
   if (summary === "") return [];
   return wrapTextWithAnsi(summary, Math.max(1, width - 2)).map((line) => `  ${line}`);
 }
-function actionSegment(keys, action) {
-  if (action === "none") return [];
-  return [`${keys.confirm} ${action === "remove" ? "removes" : "installs"}`];
-}
-/**
- * The board's single legend, as separator-joined segments. Every segment names
- * a key that is bound in the state it is shown in — a core row binds enter to
- * nothing, so enter goes unadvertised there rather than promising an install
- * the product already ships.
- */
-export function legendSegments(state, keys) {
-  if (state.mode === "installing") return [`installing - ${keys.cancel} cannot cancel`];
-  if (state.mode === "confirm") {
-    return [`${keys.move} choose`, `${keys.confirm} confirms`, `${keys.cancel} back`];
-  }
-  if (state.searching) {
-    return ["type to refine", "backspace edits", `${keys.cancel} clears search`];
-  }
-  return [
-    `${keys.move} move`,
-    "type to search",
-    ...actionSegment(keys, state.action),
-    `q/${keys.cancel} close`,
-  ];
-}
-const LEGEND_SEPARATOR = " · ";
-/**
- * Pack legend segments into lines that fit `width`. The legend wraps rather
- * than truncating: a clipped legend hides the very keys it exists to teach,
- * and the modal caps its own width well below the terminal's.
- */
-export function wrapLegend(segments, width) {
-  const limit = Math.max(1, width);
-  const lines = [];
-  let current = "";
-  for (const segment of segments) {
-    if (current === "") {
-      current = segment;
-      continue;
-    }
-    const candidate = `${current}${LEGEND_SEPARATOR}${segment}`;
-    if (visibleWidth(candidate) > limit) {
-      lines.push(current);
-      current = segment;
-    } else current = candidate;
-  }
-  if (current !== "") lines.push(current);
-  return lines;
+/** The catalog's explicit primary capability, kept visible beside the prose. */
+export function capabilityText(entry) {
+  const marker = "Primary capability:";
+  const start = entry.summary.indexOf(marker);
+  if (start < 0) return "see description";
+  const capability = entry.summary.slice(start + marker.length).trim();
+  return capability === "" ? "see description" : capability;
 }
 /** The barrel's `spinnerFrame`, re-exported for the picker. */
 export { spinnerFrame };

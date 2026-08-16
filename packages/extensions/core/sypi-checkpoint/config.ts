@@ -1,18 +1,16 @@
 /**
- * sypi-checkpoint/config — tunables resolved from the active profile. Missing
- * values use opinionated defaults; invalid values warn once and use defaults.
+ * Tunables resolved from the active profile. Missing or invalid values use the
+ * defaults. Invalid values produce one warning.
  */
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
 
 export interface CheckpointConfig {
   listLimit: number;
-  reviewDiffLines: number;
   execOutputClamp: number;
 }
 
 export const DEFAULT_CHECKPOINT_CONFIG: CheckpointConfig = {
   listLimit: 20,
-  reviewDiffLines: 400,
   execOutputClamp: 500,
 };
 
@@ -27,10 +25,6 @@ export function readCheckpointConfig(
   const settings = ctx.readScopedSettings("checkpoint");
   return {
     listLimit: positiveInteger(settings?.["listLimit"], DEFAULT_CHECKPOINT_CONFIG.listLimit),
-    reviewDiffLines: positiveInteger(
-      settings?.["reviewDiffLines"],
-      DEFAULT_CHECKPOINT_CONFIG.reviewDiffLines,
-    ),
     execOutputClamp: positiveInteger(
       settings?.["execOutputClamp"],
       DEFAULT_CHECKPOINT_CONFIG.execOutputClamp,

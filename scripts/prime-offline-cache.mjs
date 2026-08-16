@@ -4,8 +4,8 @@
  *
  * test/binary-smoke.test.ts packs the release workspaces and installs the
  * archives with `npm install --offline`, resolving every registry dependency
- * from the cache alone. `npm ci` caches only the lockfile's tarballs — never
- * the registry packuments offline resolution reads — so on a fresh cache
+ * from the cache alone. `npm ci` caches the lockfile's tarballs but not the
+ * registry packuments used by offline resolution. On a fresh cache
  * (a CI runner, a new machine) that replay fails with ENOTCACHED. This
  * script performs the same install once with the network allowed: npm then
  * caches every packument and tarball the offline replay will ask for.

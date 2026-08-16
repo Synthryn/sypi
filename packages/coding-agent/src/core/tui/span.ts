@@ -11,12 +11,34 @@ export interface BoundTheme {
   readonly bold: (text: string) => string;
 }
 
+export interface SurfaceTheme extends BoundTheme {
+  readonly surface?: (color: ThemeBg, text: string, width?: number) => string;
+}
+
 /** Bind theme methods before passing them into render callbacks. */
 export function bindTheme(theme: BoundTheme): BoundTheme {
   return {
     fg: (color, text) => theme.fg(color, text),
     bg: (color, text) => theme.bg(color, text),
     bold: (text) => theme.bold(text),
+  };
+}
+
+/** Bind the optional semantic-surface painter and degrade decorative paint safely. */
+export function bindSurfacePainter(
+  theme: SurfaceTheme,
+  color: ThemeBg,
+  width: number,
+): ((line: string) => string) | undefined {
+  const surface = theme.surface;
+  if (surface === undefined) return undefined;
+  return (line) => {
+    try {
+      return surface.call(theme, color, line, width);
+    } catch {
+      // Older structural themes can omit semantic roles; unpainted chrome remains usable.
+      return line;
+    }
   };
 }
 

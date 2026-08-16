@@ -82,10 +82,10 @@ describe("sypi-verify package", () => {
     ]);
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-verify",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-verify@0.4.0",
+        spec: "npm:@synthryn/sypi-verify@0.5.0",
         integrity,
       },
       requirements: [{ kind: "system-tool", name: "npm" }],

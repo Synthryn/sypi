@@ -1,6 +1,11 @@
 import { stripVTControlCharacters } from "node:util";
-import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
-import { beforeAll, beforeEach, describe, expect, test } from "vitest";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  setKeybindings,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
+import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import type {
   ModelChangeEntry,
@@ -59,7 +64,11 @@ function assistantMessage(id: string, parentId: string | null, text: string): Se
 }
 
 // Helper to create a tool-call-only assistant message (filtered out in default mode)
-function toolCallOnlyAssistant(id: string, parentId: string | null): SessionMessageEntry {
+function toolCallOnlyAssistant(
+  id: string,
+  parentId: string | null,
+  toolArguments: Record<string, unknown> = { path: "test.ts" },
+): SessionMessageEntry {
   return {
     type: "message",
     id,
@@ -67,7 +76,7 @@ function toolCallOnlyAssistant(id: string, parentId: string | null): SessionMess
     timestamp: new Date().toISOString(),
     message: {
       role: "assistant",
-      content: [{ type: "toolCall", id: `tc-${id}`, name: "read", arguments: { path: "test.ts" } }],
+      content: [{ type: "toolCall", id: `tc-${id}`, name: "read", arguments: toolArguments }],
       api: "anthropic-messages",
       provider: "anthropic",
       model: "claude-sonnet-4",
@@ -80,6 +89,23 @@ function toolCallOnlyAssistant(id: string, parentId: string | null): SessionMess
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
       },
       stopReason: "toolUse",
+      timestamp: Date.now(),
+    },
+  };
+}
+
+function toolResultMessage(id: string, parentId: string, toolCallId: string): SessionMessageEntry {
+  return {
+    type: "message",
+    id,
+    parentId,
+    timestamp: new Date().toISOString(),
+    message: {
+      role: "toolResult",
+      toolCallId,
+      toolName: "read",
+      content: [{ type: "text", text: "result" }],
+      isError: false,
       timestamp: Date.now(),
     },
   };
@@ -126,6 +152,67 @@ function buildTree(entries: Array<SessionEntry>): SessionTreeNode[] {
 }
 
 describe("TreeSelectorComponent", () => {
+  test("supports row activation and clamps trackpad navigation while arrows wrap", () => {
+    const tree = buildTree([
+      userMessage("user-1", null, "hello"),
+      assistantMessage("assistant-1", "user-1", "hi"),
+    ]);
+    const selected: string[] = [];
+    const selector = new TreeSelectorComponent(
+      tree,
+      "assistant-1",
+      24,
+      (id) => {
+        selected.push(id);
+      },
+      () => {},
+      undefined,
+      "user-1",
+    );
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    selector.render(80, context);
+    const rootRegion = regions.find((region) => region.id === "tree-entry:user-1");
+    const childRegion = regions.find((region) => region.id === "tree-entry:assistant-1");
+    expect(selector.pointerPolicy).toBe("full");
+    expect(rootRegion).toBeDefined();
+    expect(childRegion).toBeDefined();
+    expect(rootRegion?.activateOnRelease).toBe(true);
+
+    rootRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    expect(selector.getTreeList().getSelectedNode()?.entry.id).toBe("user-1");
+    selector.handleInput("\x1b[A");
+    expect(selector.getTreeList().getSelectedNode()?.entry.id).toBe("assistant-1");
+    childRegion?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(selected).toEqual(["assistant-1"]);
+  });
+
+  test("does not stringify structured tool arguments", () => {
+    const tree = buildTree([
+      userMessage("user-1", null, "hello"),
+      toolCallOnlyAssistant("tool-1", "user-1", { path: { nested: "value" } }),
+      toolResultMessage("result-1", "tool-1", "tc-tool-1"),
+    ]);
+    const selector = new TreeSelectorComponent(
+      tree,
+      "result-1",
+      24,
+      () => {},
+      () => {},
+      undefined,
+      undefined,
+      "all",
+    );
+
+    const rendered = selector.getTreeList().render(80).join("\n");
+
+    expect(rendered).toContain("[read: ]");
+    expect(rendered).not.toContain("[object Object]");
+  });
+
   describe("initial selection with metadata entries", () => {
     test("focuses nearest visible ancestor when currentLeafId is a model_change with sibling branch", () => {
       // Tree structure:
@@ -299,9 +386,75 @@ describe("TreeSelectorComponent", () => {
 
       expect(copied).toBe(message);
     });
+
+    test.each([
+      {
+        name: "selection",
+        trigger: (selector: TreeSelectorComponent): void => selector.handleInput("\r"),
+        install: (selector: TreeSelectorComponent, reject: () => Promise<void>): void => {
+          selector.getTreeList().onSelect = reject;
+        },
+      },
+      {
+        name: "copy",
+        trigger: (selector: TreeSelectorComponent): void => selector.handleInput("\x18"),
+        install: (selector: TreeSelectorComponent, reject: () => Promise<void>): void => {
+          selector.onCopy = reject;
+        },
+      },
+    ])("reports rejected $name callbacks to its owned error sink", async ({ trigger, install }) => {
+      const failure = new Error("callback failed");
+      const selector = new TreeSelectorComponent(
+        buildTree([userMessage("user-1", null, "hello")]),
+        "user-1",
+        24,
+        () => {},
+        () => {},
+      );
+      const errors: unknown[] = [];
+      selector.onError = (error) => errors.push(error);
+      install(selector, async () => {
+        throw failure;
+      });
+
+      trigger(selector);
+
+      await vi.waitFor(() => expect(errors).toEqual([failure]));
+    });
   });
 
   describe("label timestamps", () => {
+    test("routes label editing through the shared tree action without losing focus", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-03-28T14:32:00Z"));
+      const changed: Array<{ entryId: string; label: string | undefined }> = [];
+      try {
+        const selector = new TreeSelectorComponent(
+          buildTree([userMessage("user-1", null, "hello")]),
+          "user-1",
+          24,
+          () => {},
+          () => {},
+          (entryId, label) => changed.push({ entryId, label }),
+        );
+        selector.focused = true;
+
+        selector.handleInput("L");
+        expect(selector.pointerPolicy).toBe("none");
+        const inputOutput = selector.render(80).join("\n");
+        expect(inputOutput).toContain("edit session label");
+        expect(inputOutput).toContain("empty to remove");
+        for (const character of "checkpoint") selector.handleInput(character);
+        selector.handleInput("\r");
+
+        expect(changed).toEqual([{ entryId: "user-1", label: "checkpoint" }]);
+        expect(selector.pointerPolicy).toBe("full");
+        expect(selector.getTreeList().render(80).join("\n")).toContain("[checkpoint]");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     test("toggles label timestamps for labeled nodes", () => {
       const entries = [
         userMessage("user-1", null, "hello"),
@@ -447,6 +600,25 @@ describe("TreeSelectorComponent", () => {
       for (const char of "zzz") selector.handleInput(char);
       const rendered = list.render(80).join("\n");
       expect(rendered).toContain('no entries matching "zzz" — esc clears the search');
+    });
+
+    test("keeps the empty-selection copy signal", () => {
+      const selector = new TreeSelectorComponent(
+        buildTree([userMessage("user-1", null, "hello")]),
+        "user-1",
+        24,
+        () => {},
+        () => {},
+      );
+      const copied: Array<string | undefined> = [];
+      selector.onCopy = (text) => {
+        copied.push(text);
+      };
+
+      selector.handleInput("\x0c");
+      selector.handleInput("\x18");
+
+      expect(copied).toEqual([undefined]);
     });
   });
 
@@ -725,6 +897,36 @@ describe("TreeSelectorComponent", () => {
 
       selector.handleInput(DOWN); // user-3a → asst-3a (not user-3b)
       expect(list.getSelectedNode()?.entry.id).toBe("asst-3a");
+    });
+
+    test("preserves selection and stable hit regions across terminal resizes", () => {
+      const selector = new TreeSelectorComponent(
+        buildBranchingTree(),
+        "asst-4a",
+        24,
+        () => {},
+        () => {},
+      );
+      const narrowRegions: RenderedRegion[] = [];
+      const narrowContext: RenderContext = {
+        publish: (region) => narrowRegions.push(region),
+        offset: () => narrowContext,
+      };
+      const narrow = selector.getTreeList().render(20, narrowContext);
+      const wideRegions: RenderedRegion[] = [];
+      const wideContext: RenderContext = {
+        publish: (region) => wideRegions.push(region),
+        offset: () => wideContext,
+      };
+      const wide = selector.getTreeList().render(100, wideContext);
+
+      expect(narrow.every((line) => visibleWidth(line) <= 20)).toBe(true);
+      expect(wide.every((line) => visibleWidth(line) <= 100)).toBe(true);
+      expect(selector.getTreeList().getSelectedNode()?.entry.id).toBe("asst-4a");
+      expect(narrowRegions.map((region) => region.id)).toEqual(
+        wideRegions.map((region) => region.id),
+      );
+      expect(narrowRegions.map((region) => region.id)).toContain("tree-entry:asst-4a");
     });
 
     test("filter mode change resets fold state", () => {

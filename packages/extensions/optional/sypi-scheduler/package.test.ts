@@ -116,10 +116,10 @@ describe("sypi-scheduler package", () => {
     const record = catalog.extensions.find((entry) => entry["name"] === "scheduler");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-scheduler",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-scheduler@0.4.0",
+        spec: "npm:@synthryn/sypi-scheduler@0.5.0",
         // The hash is derived from the built tarball, which changes whenever the
         // dist build output changes, so this checks the sha512 format rather than
         // an exact value.
@@ -156,7 +156,7 @@ describe("sypi-scheduler package", () => {
     const register = loaded.default as (host: ExtensionAPI) => void;
     register(api);
     expect(toolNames(calls).toSorted()).toEqual(["schedule"]);
-    expect(commandNames(calls).toSorted()).toEqual(["schedule"]);
+    expect(commandNames(calls).toSorted()).toEqual(["prompt", "schedule"]);
     expect([...new Set(onEvents(calls))].toSorted()).toEqual(["session_shutdown", "session_start"]);
   });
 });

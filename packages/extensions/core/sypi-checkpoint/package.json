@@ -1,29 +1,46 @@
 {
   "name": "@synthryn/sypi-checkpoint",
-  "version": "0.4.0",
-  "description": "Optional checkpoints and branch review for SyPi",
+  "version": "0.5.0",
+  "description": "Create working-tree checkpoints, restore files or mapped conversation points, and review read-only branch diffs. Use it when you need a recovery point or a safe review of another branch. Primary capability: the checkpoint tool plus /history, /undo, and /review; git on PATH is required.",
+  "keywords": [
+    "checkpoint",
+    "extension",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
     "THIRD-PARTY-NOTICES",
     "config.js",
     "config.ts",
+    "history.js",
+    "history.ts",
     "index.js",
-    "index.ts"
+    "index.ts",
+    "picker-component.js",
+    "picker-component.ts"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && oxfmt --write .",
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

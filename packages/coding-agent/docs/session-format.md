@@ -70,7 +70,7 @@ interface ToolCall {
 }
 ```
 
-### Base Message Types (from pi-ai)
+### Base Message Types (from sypi-ai)
 
 ```typescript
 interface UserMessage {
@@ -118,7 +118,7 @@ interface Usage {
 }
 ```
 
-The exported pi-ai `StopReason` type also includes `"pending"`, but that value is reserved for partial messages in streaming events. Terminal `done`/`error` messages replace it with a completion reason before sypi persists the assistant message, so `"pending"` should never appear in session JSONL.
+The exported sypi-ai `StopReason` type also includes `"pending"`, but that value is reserved for partial messages in streaming events. Terminal `done`/`error` messages replace it with a completion reason before sypi persists the assistant message, so `"pending"` should never appear in session JSONL.
 
 ### Extended Message Types (from SyPi coding agent)
 

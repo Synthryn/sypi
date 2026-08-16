@@ -1,12 +1,23 @@
 /** Host adapter for the package-owned subagent roster editor. */
+import * as ExtensionApi from "@synthryn/sypi-coding-agent/extension-api";
+import { span, type Fg as Foreground } from "@synthryn/sypi-coding-agent/extension-ui";
 import {
+  wrapTextWithAnsi,
+  type Component,
+  type RenderContext,
+  type TuiInputLayer,
+} from "@synthryn/sypi-tui";
+
+const {
   createAgentPicker,
   createToolsToggle,
+  ActionBar,
+  fitLine,
   FRAME_GLYPHS,
   gateSubagentOfferedModels,
   keyValue,
+  ListDetail,
   offeredSubagentModelKeys,
-  padTo,
   parseSubagentModelKey,
   PICKER_HINT,
   parseSubagentRosterTools,
@@ -21,25 +32,15 @@ import {
   subagentProviderAuthed,
   toolsToggleChrome,
   updateSubagentRosterPrefs,
-  type AgentAction,
-  type ExtensionContext,
-  type KeyValueRow,
-  type SubagentRoleConfig,
-  type SubagentRosterUiHost,
-  type ToolsEditor,
-  type ToolsPickResult,
-  type ToolsPickScope,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import { span, type Fg as Foreground } from "@synthryn/sypi-coding-agent/extension-ui";
-import {
-  SelectList,
-  truncateToWidth,
-  visibleWidth,
-  wrapTextWithAnsi,
-  type Component,
-  type SelectItem,
-  type SelectListTheme,
-} from "@synthryn/sypi-tui";
+} = ExtensionApi;
+type AgentAction = ExtensionApi.AgentAction;
+type ExtensionContext = ExtensionApi.ExtensionContext;
+type KeyValueRow = ExtensionApi.KeyValueRow;
+type SubagentRoleConfig = ExtensionApi.SubagentRoleConfig;
+type SubagentRosterUiHost = ExtensionApi.SubagentRosterUiHost;
+type ToolsEditor = ExtensionApi.ToolsEditor;
+type ToolsPickResult = ExtensionApi.ToolsPickResult;
+type ToolsPickScope = ExtensionApi.ToolsPickScope;
 
 export {
   createAgentPicker,
@@ -52,6 +53,8 @@ export {
   type ToolsPickScope,
 };
 export const parseModelKey = parseSubagentModelKey;
+export { selectOrchestratorModelLevels, type OrchestratorModelSelection } from "./model-levels.ts";
+
 const host: SubagentRosterUiHost = {
   roleIds: SUBAGENT_ROLE_IDS,
   effortLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
@@ -90,9 +93,13 @@ function withRosterTools(editor: ToolsEditor): ToolsEditor {
 export async function editRole(
   ctx: ExtensionContext,
   profile: string,
-  roleId: (typeof SUBAGENT_ROLE_IDS)[number],
+  roleId: ExtensionApi.SubagentRoleId,
   toolsEditor?: ToolsEditor,
 ): Promise<void> {
+  if (!(SUBAGENT_ROLE_IDS as readonly string[]).includes(roleId)) {
+    ctx.ui.notify(`roster: ${roleId} is a retired role`, "warning");
+    return;
+  }
   await rosterEditor.editRole(
     ctx,
     profile,
@@ -131,15 +138,37 @@ export interface AgentPaneFacts {
 
 /** Below this the split collapses to a stacked list-then-pane layout. */
 const SPLIT_MIN_COLUMNS = 52;
-const SIDEBAR_MIN_COLUMNS = 22;
-const SIDEBAR_MAX_COLUMNS = 34;
 const SQ = FRAME_GLYPHS.square;
-const DIVIDER = ` ${SQ.v} `;
 const PANE_LABEL = "agents";
+type RosterAction = "task" | "edit";
+
+const ROSTER_ACTIONS = [
+  {
+    id: "task",
+    value: "task",
+    keys: ["b"],
+    keyHint: "b",
+    label: "background task",
+  },
+  {
+    id: "edit",
+    value: "edit",
+    keys: ["e"],
+    keyHint: "e",
+    label: "edit role",
+  },
+] as const satisfies readonly ExtensionApi.ActionBarAction<RosterAction, undefined>[];
+const ROSTER_ACTION_KEYS: ReadonlySet<string> = new Set(
+  ROSTER_ACTIONS.flatMap((action) => action.keys),
+);
+
+function terminalColumns(width: number): number {
+  return Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
+}
 
 export interface AgentSplitPickerOptions {
-  readonly items: SelectItem[];
-  readonly listTheme: SelectListTheme;
+  readonly items: readonly ExtensionApi.PickerItem<string>[];
+  readonly listTheme: ExtensionApi.PickerTheme;
   /** Theme-bound foreground painter for the pane rows (real or test stub). */
   readonly fg: Foreground;
   /** Per-agent pane facts, keyed by agent name. */
@@ -154,16 +183,15 @@ export interface AgentSplitPickerOptions {
  */
 export function createAgentSplitPicker(options: AgentSplitPickerOptions): Component {
   const { items, listTheme, fg, facts, done } = options;
-  const list = new SelectList(items, 12, listTheme);
-  list.onSelect = (item): void => done({ kind: "use", name: item.value });
-  list.onCancel = (): void => done(undefined);
-
-  const selectedName = (): string => list.getSelectedItem()?.value ?? "";
-
-  /** The right-pane lines for the currently-selected agent, at `width`. */
-  const paneLines = (width: number): string[] => {
-    const fact = facts.get(selectedName());
-    if (fact === undefined) return [""];
+  let layoutWidth = 1;
+  const paneLines = (
+    selection: ExtensionApi.ListDetailSelection<string>,
+    detail: ExtensionApi.ListDetailRenderContext,
+  ): string[] => {
+    const fact = facts.get(selection.value);
+    if (fact === undefined) return [fg("muted", "no agent details")];
+    const split = layoutWidth >= SPLIT_MIN_COLUMNS;
+    const contentWidth = Math.max(1, detail.columns - (split ? 2 : 0));
     const rows: KeyValueRow[] = [
       { label: span("dim", "fallback"), value: span("dim", fact.fallback) },
       { label: span("dim", "model"), value: span("dim", fact.model) },
@@ -171,59 +199,124 @@ export function createAgentSplitPicker(options: AgentSplitPickerOptions): Compon
       { label: span("dim", "tools"), value: span("dim", fact.tools) },
       { label: span("dim", "source"), value: span("dim", fact.source) },
     ];
-    return [
-      fg("accent", truncateToWidth(fact.name, width, "")),
-      ...wrapTextWithAnsi(fg("muted", fact.description), width),
+    const lines = [
+      fg("accent", fitLine(fact.name, contentWidth)),
+      ...wrapTextWithAnsi(fg("muted", fact.description), contentWidth),
       "",
-      ...keyValue(rows, fg, { gap: 1 })(width),
+      ...keyValue(rows, fg, { gap: 1 })(contentWidth),
     ];
+    return split
+      ? lines.map((line) => fitLine(`${SQ.v} ${line}`, detail.columns))
+      : lines.map((line) => fitLine(line, detail.columns));
   };
 
-  const renderSplit = (columns: number): string[] => {
-    const sidebar = Math.min(
-      SIDEBAR_MAX_COLUMNS,
-      Math.max(SIDEBAR_MIN_COLUMNS, Math.floor(columns * 0.38)),
-    );
-    const right = Math.max(1, columns - sidebar - visibleWidth(DIVIDER));
-    const listLines = list.render(sidebar);
-    const pane = paneLines(right);
-    const rows = Math.max(listLines.length, pane.length);
-    const label = `${padTo(fg("accent", PANE_LABEL), sidebar)}${DIVIDER}${fg(
-      "dim",
-      truncateToWidth(selectedName() === "" ? "details" : selectedName(), right, ""),
-    )}`;
-    const body: string[] = [];
-    for (let index = 0; index < rows; index += 1) {
-      body.push(`${padTo(listLines[index] ?? "", sidebar)}${DIVIDER}${pane[index] ?? ""}`);
+  const roster = new ListDetail<string>({
+    id: "agent-roster",
+    items,
+    listTitle: PANE_LABEL,
+    listEmptyState: "no agents available",
+    listLegend: false,
+    listTheme,
+    listLayout: { regionIdPrefix: "select-item" },
+    maxVisibleRows: 12,
+    detailEmptyState: "no agent selected",
+    breakpoint: SPLIT_MIN_COLUMNS,
+    narrowMode: "stack",
+    renderDetail: paneLines,
+    onSelect: (selection): void => done({ kind: "use", name: selection.value }),
+    onCancel: (): void => done(undefined),
+  });
+
+  const actions = new ActionBar<RosterAction, undefined>({
+    actions: ROSTER_ACTIONS,
+    getState: (): undefined => undefined,
+    onAction: ({ value }): void => {
+      const selection = roster.getSelection();
+      if (selection !== undefined) done({ kind: value, name: selection.value });
+    },
+    onCancel: (): void => done(undefined),
+    regionIdPrefix: "agent-roster-action",
+    legend: false,
+    theme: {
+      action: (text): string => fg("dim", text),
+      focused: (text): string => fg("accent", text),
+      disabled: (text): string => fg("muted", text),
+    },
+  });
+
+  const routeKey = (data: string): void => {
+    if (ROSTER_ACTION_KEYS.has(data)) actions.handleInput(data);
+    else roster.handleInput(data);
+  };
+  const inputLayer: TuiInputLayer = {
+    get pointerPolicy() {
+      return roster.inputLayer.pointerPolicy;
+    },
+    get wantsKeyRelease() {
+      return roster.inputLayer.wantsKeyRelease ?? false;
+    },
+    get directPointer() {
+      return roster.inputLayer.directPointer ?? false;
+    },
+    handleInput: (event): void => {
+      if (event.type === "key") routeKey(event.data);
+      else roster.inputLayer.handleInput(event);
+    },
+  };
+
+  const renderSurface = (
+    width: number,
+    rows: number | undefined,
+    context?: RenderContext,
+  ): string[] => {
+    const columns = terminalColumns(width);
+    if (layoutWidth !== columns) {
+      layoutWidth = columns;
+      roster.invalidate();
     }
-    return [label, ...body];
+    if (rows === undefined) {
+      const body = roster.render(columns, context);
+      const footer = actions.render(columns, context?.offset(body.length + 1));
+      return [...body, "", ...footer];
+    }
+    const visibleRows = Number.isFinite(rows) ? Math.max(0, Math.floor(rows)) : 0;
+    if (visibleRows === 0) return [];
+    const footerRows =
+      visibleRows >= 3 ? Math.min(actions.render(columns).length, visibleRows - 2) : 0;
+    const spacerRows = footerRows > 0 ? 1 : 0;
+    const bodyRows = visibleRows - footerRows - spacerRows;
+    const body = roster.renderViewport(columns, bodyRows, context);
+    if (footerRows === 0) return body;
+    const footer = actions.renderViewport(
+      columns,
+      footerRows,
+      context?.offset(body.length + spacerRows),
+    );
+    return [...body, "", ...footer].slice(0, visibleRows);
   };
-
-  const renderStacked = (columns: number): string[] => [
-    ...list.render(columns),
-    "",
-    ...paneLines(columns),
-  ];
 
   return {
-    render(width: number): string[] {
-      const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-      return columns < SPLIT_MIN_COLUMNS ? renderStacked(columns) : renderSplit(columns);
+    get pointerPolicy() {
+      return inputLayer.pointerPolicy;
+    },
+    render(width: number, context?: RenderContext): string[] {
+      return renderSurface(width, undefined, context);
+    },
+    renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+      return renderSurface(width, rows, context);
     },
     handleInput(data: string): void {
-      if (data === "b" || data === "e") {
-        const item = list.getSelectedItem();
-        if (item !== null) done({ kind: data === "b" ? "task" : "edit", name: item.value });
-        return;
-      }
-      if (data === "q") {
-        done(undefined);
-        return;
-      }
-      list.handleInput(data);
+      routeKey(data);
     },
     invalidate(): void {
-      list.invalidate();
+      roster.invalidate();
+      actions.invalidate();
     },
+    dispose(): void {
+      roster.dispose();
+      actions.dispose();
+    },
+    cancelClaim: roster.cancelClaim,
+    inputLayer,
   };
 }

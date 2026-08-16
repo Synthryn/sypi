@@ -47,5 +47,6 @@ export * from "./harness/utils/truncate.ts";
 export * from "./proxy.ts";
 // Stream defaults
 export { setDefaultStreamFn } from "./stream-fn.ts";
+export { DEFAULT_MAX_PARALLEL_TOOL_CALLS } from "./tool-execution-policy.ts";
 // Types
 export * from "./types.ts";

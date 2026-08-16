@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-doctor",
-  "version": "0.4.0",
-  "description": "Optional /doctor diagnostics: read-only health aggregation for auth, runtime, workspace, and optional features",
+  "version": "0.5.0",
+  "description": "Run a read-only /doctor health report covering runtime, auth, providers, extensions, MCP, profiles, sandbox, and workspace state. Use it when a feature fails silently or you need a bounded diagnosis. Primary capability: the /doctor command; it makes no model call.",
+  "keywords": [
+    "doctor",
+    "extension",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -9,17 +18,21 @@
     "runtime"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./runtime/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && oxfmt runtime"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
-    "typebox": "^1.0.0"
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
+    "typebox": "^1"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "runtime/index.js"
     ]

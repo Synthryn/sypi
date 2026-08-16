@@ -13,4 +13,6 @@ export {
 } from "../write-intent.ts";
 export * from "./config.ts";
 export * from "./policy.ts";
+export * from "./roots.ts";
 export * from "./seatbelt.ts";
+export * from "./support.ts";

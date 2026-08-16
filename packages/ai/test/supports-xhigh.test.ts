@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getModel, getSupportedThinkingLevels } from "../src/compat.ts";
+import { getDeepSeekV4ThinkingLevelMap } from "../scripts/deepseek-v4-thinking-levels.ts";
+import { getModel, getModels, getProviders, getSupportedThinkingLevels } from "../src/compat.ts";
 
 describe("getSupportedThinkingLevels", () => {
   it("includes max but not xhigh for Anthropic Opus 4.6 on anthropic-messages API", () => {
@@ -119,12 +120,12 @@ describe("getSupportedThinkingLevels", () => {
     expect(getSupportedThinkingLevels(model)).toEqual(["off", "high", "max"]);
   });
 
-  it("includes only high/max plus off for DeepSeek V4 Flash on opencode-go", () => {
+  it("includes medium/high/max plus off for DeepSeek V4 Flash on opencode-go", () => {
     const model = getModel("opencode-go", "deepseek-v4-flash");
     if (model === undefined) {
       throw new Error("Model not found");
     }
-    expect(getSupportedThinkingLevels(model)).toEqual(["off", "high", "max"]);
+    expect(getSupportedThinkingLevels(model)).toEqual(["off", "medium", "high", "max"]);
   });
 
   it("includes only high plus off for OpenCode Go Kimi K2.6", () => {
@@ -176,12 +177,28 @@ describe("getSupportedThinkingLevels", () => {
     expect(getSupportedThinkingLevels(model)).toEqual(["high"]);
   });
 
-  it("includes only high/xhigh plus off for DeepSeek V4 Flash on OpenRouter", () => {
+  it("includes medium/high/xhigh plus off for DeepSeek V4 Flash on OpenRouter", () => {
     const model = getModel("openrouter", "deepseek/deepseek-v4-flash");
     if (model === undefined) {
       throw new Error("Model not found");
     }
-    expect(getSupportedThinkingLevels(model)).toEqual(["off", "high", "xhigh"]);
+    expect(getSupportedThinkingLevels(model)).toEqual(["off", "medium", "high", "xhigh"]);
+  });
+
+  it("keeps every generated DeepSeek V4 catalog entry aligned with its provider map", () => {
+    const models = getProviders()
+      .flatMap((provider) => getModels(provider))
+      .filter((model) => model.api === "openai-completions" && model.id.includes("deepseek-v4"));
+
+    expect(models.length).toBeGreaterThan(0);
+
+    for (const model of models) {
+      const expectedMap = getDeepSeekV4ThinkingLevelMap(model);
+      if (expectedMap === undefined) {
+        throw new Error(`No generated DeepSeek V4 map for ${model.provider}/${model.id}`);
+      }
+      expect(model.thinkingLevelMap).toMatchObject(expectedMap);
+    }
   });
 
   it("includes max but not xhigh for OpenRouter Opus 4.6 (openai-completions API)", () => {

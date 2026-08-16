@@ -6,19 +6,22 @@ body:
     id: extension
     attributes:
       label: Extension
-      description: Which extension (or core) is affected? See docs/extensions-map.md.
+      description: Which extension (or core) is affected? See site/docs/build/extension-architecture.md.
       options:
         - core
         - ask
         - ast-edit
         - atlassian
         - budget
+        - caffeinate
+        - cd
         - checkpoint
         - code-intel
         - codegraph
         - compaction
         - context
         - digest
+        - discovery
         - doctor
         - drift
         - editor
@@ -26,11 +29,10 @@ body:
         - goal
         - google-oauth
         - hashline
-        - kimi-oauth
+        - lazygit
         - loopguard
         - mcp
         - memory
-        - minimax-provider
         - mysql
         - netpeek
         - notify
@@ -41,6 +43,8 @@ body:
         - playbook
         - plumber
         - redact
+        - refine
+        - remote
         - report
         - rtk
         - sandbox
@@ -51,11 +55,9 @@ body:
         - skills
         - slashguard
         - slop
-        - stdin
         - subagents
         - survey
         - swagger
-        - telemetry
         - theme
         - tracker
         - verify

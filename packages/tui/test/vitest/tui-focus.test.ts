@@ -9,6 +9,7 @@ import {
   type Intent,
   KEY_DOWN,
   type PointerHit,
+  type SgrMouseEvent,
 } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import {
   FocusCursor,
@@ -16,7 +17,7 @@ import {
   FocusStack,
   TRANSCRIPT_LAYER,
 } from "../../../coding-agent/src/core/tui/list-surface-focus.ts";
-import { type SgrMouseEvent } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
+
 import { parseMouse } from "../../../coding-agent/src/core/tui/list-surface-mount.ts";
 
 const BOARD: FocusLayer = { id: "board", pointer: "full" };

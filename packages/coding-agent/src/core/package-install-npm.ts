@@ -14,8 +14,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { basename, join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { maxSatisfying, rcompare, satisfies } from "semver";
-import type { GitSource } from "../utils/git.ts";
-import { parseGitUrl } from "../utils/git.ts";
+import { type GitSource, parseGitUrl } from "../utils/git.ts";
+
 import { markPathIgnoredByCloudSync } from "../utils/paths.ts";
 import { CONFIG_DIR_NAME } from "../config.ts";
 import { verifyIntegrity, type FetchedIntegrity } from "./catalog/index.ts";
@@ -72,10 +72,10 @@ export async function runNpmCommand(
 /**
  * Package-manager arguments for a git checkout's dependency install.
  *
- * A git source names a host and path directly — `git:`, `ssh://`, `http://`
- * and `https://` URLs plus the `git@host:path` shorthand are all accepted,
- * against any host — so the tree is attacker-choosable whenever the catalog
- * does not pin it. Only a checkout `verifyInstalledGitIntegrity` actually
+ * A git source names a host and path directly. Accepted forms include `git:`,
+ * `ssh://`, `http://`, and `https://` URLs, plus the `git@host:path` shorthand.
+ * Any host is accepted, so the tree is attacker-choosable when the catalog does
+ * not pin it. Only a checkout that `verifyInstalledGitIntegrity` has verified
  * verified may run lifecycle scripts; every other checkout installs with
  * `--ignore-scripts`, which npm, pnpm and bun all understand.
  */

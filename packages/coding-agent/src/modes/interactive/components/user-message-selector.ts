@@ -2,12 +2,15 @@ import {
   type Component,
   Container,
   getKeybindings,
+  type PointerIntent,
+  type RenderContext,
   Spacer,
   Text,
   truncateToWidth,
 } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
+import { keyHint, rawKeyHint } from "./keybinding-hints.ts";
 
 interface UserMessageItem {
   id: string; // Entry ID in the session
@@ -19,9 +22,10 @@ interface UserMessageItem {
  * Custom user message list component with selection
  */
 class UserMessageList implements Component {
+  readonly pointerPolicy = "full" as const;
   private messages: UserMessageItem[] = [];
   private selectedIndex: number = 0;
-  public onSelect?: (entryId: string) => void;
+  public onSelect?: (entryId: string) => void | Promise<void>;
   public onCancel?: () => void;
   private maxVisible: number = 10; // Max messages visible
 
@@ -37,7 +41,7 @@ class UserMessageList implements Component {
 
   invalidate(): void {}
 
-  render(width: number): string[] {
+  render(width: number, context?: RenderContext): string[] {
     const lines: string[] = [];
 
     if (this.messages.length === 0) {
@@ -70,6 +74,7 @@ class UserMessageList implements Component {
       const truncatedMsg = truncateToWidth(normalizedMessage, maxMsgWidth);
       const messageLine = cursor + (isSelected ? theme.bold(truncatedMsg) : truncatedMsg);
 
+      const row = lines.length;
       lines.push(messageLine);
 
       // Second line: metadata (position in history)
@@ -78,6 +83,15 @@ class UserMessageList implements Component {
       const metadataLine = theme.fg("muted", metadata);
       lines.push(metadataLine);
       lines.push(""); // Blank line between messages
+      context?.publish({
+        id: `user-message:${message.id}`,
+        column: 0,
+        row,
+        width: Math.max(1, width),
+        height: 3,
+        activateOnRelease: true,
+        handlePointer: (intent) => this.handleMessagePointer(message.id, intent),
+      });
     }
 
     // Add scroll indicator if needed
@@ -93,19 +107,21 @@ class UserMessageList implements Component {
     const kb = getKeybindings();
     // Up arrow - go to previous (older) message, wrap to bottom when at top
     if (kb.matches(keyData, "tui.select.up")) {
-      this.selectedIndex =
-        this.selectedIndex === 0 ? this.messages.length - 1 : this.selectedIndex - 1;
+      this.moveSelection(-1);
     }
     // Down arrow - go to next (newer) message, wrap to top when at bottom
     else if (kb.matches(keyData, "tui.select.down")) {
-      this.selectedIndex =
-        this.selectedIndex === this.messages.length - 1 ? 0 : this.selectedIndex + 1;
+      this.moveSelection(1);
+    } else if (kb.matches(keyData, "tui.select.pageUp")) {
+      this.moveSelection(-Math.max(1, this.maxVisible - 1), false);
+    } else if (kb.matches(keyData, "tui.select.pageDown")) {
+      this.moveSelection(Math.max(1, this.maxVisible - 1), false);
     }
     // Enter - select message and branch
     else if (kb.matches(keyData, "tui.select.confirm")) {
       const selected = this.messages[this.selectedIndex];
       if (selected && this.onSelect) {
-        this.onSelect(selected.id);
+        void this.onSelect(selected.id);
       }
     }
     // Escape - cancel
@@ -115,17 +131,43 @@ class UserMessageList implements Component {
       }
     }
   }
+
+  private moveSelection(delta: number, wrap = true): void {
+    if (this.messages.length === 0) return;
+    const next = this.selectedIndex + delta;
+    this.selectedIndex = wrap
+      ? (next + this.messages.length) % this.messages.length
+      : Math.max(0, Math.min(this.messages.length - 1, next));
+  }
+
+  private handleMessagePointer(messageId: string, intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      this.onCancel?.();
+      return;
+    }
+    if (intent.kind === "scroll") {
+      this.moveSelection(intent.delta, false);
+      return;
+    }
+    const index = this.messages.findIndex((message) => message.id === messageId);
+    if (index === -1) return;
+    this.selectedIndex = index;
+    if (intent.kind !== "activate") return;
+    const selected = this.messages[index];
+    if (selected !== undefined) void this.onSelect?.(selected.id);
+  }
 }
 
 /**
  * Component that renders a user message selector for branching
  */
 export class UserMessageSelectorComponent extends Container {
+  readonly pointerPolicy = "full" as const;
   private messageList: UserMessageList;
 
   constructor(
     messages: UserMessageItem[],
-    onSelect: (entryId: string) => void,
+    onSelect: (entryId: string) => void | Promise<void>,
     onCancel: () => void,
     initialSelectedId?: string,
   ) {
@@ -140,6 +182,13 @@ export class UserMessageSelectorComponent extends Container {
           "muted",
           "select a user message to copy the active path up to that point into a new session",
         ),
+        1,
+        0,
+      ),
+    );
+    this.addChild(
+      new Text(
+        `${rawKeyHint("↑↓/wheel/pgup/pgdn", "move")} · ${keyHint("tui.select.confirm", "fork")} · ${keyHint("tui.select.cancel", "close")}`,
         1,
         0,
       ),

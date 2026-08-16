@@ -1,15 +1,28 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
-import { extensionStateDir, projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
-import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import type { FlagEmbedding } from "fastembed";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  type ExtensionContext,
+  extensionStateDir,
+  projectStateKey,
+} from "@synthryn/sypi-coding-agent/extension-api";
+
+import type {
+  RenderContext,
+  RenderedRegion,
+  SelectItem,
+  SelectListTheme,
+} from "@synthryn/sypi-tui";
 import { resetNativeSelections } from "./src/natives.ts";
 import { cleanupActiveHarnesses, createHarness, type Harness } from "../../../../test/harness.ts";
 import {
+  ADD_MEMORY_ITEM,
   BOARD_HINT,
+  buildMemoryBoardItems,
   buildMemoryBoardRows,
   createMemoryBoard,
   type MemoryBoardAction,
@@ -38,12 +51,14 @@ import {
   FailureStore,
   formatFailureHint,
   hashCommand,
+  MAX_LESSONS,
   pairFailures,
 } from "./src/failures.ts";
 import {
   BGE_SMALL_DIM,
   type Embedder,
   EmbedderUnavailableError,
+  createFastEmbedder,
   hashEmbedder,
   LOCAL_EMBEDDER_MAX_FOOTPRINT_BYTES,
   localEmbedderFits,
@@ -55,6 +70,7 @@ import {
 } from "./src/embed.ts";
 import {
   BLOCKED_LOG_FILE,
+  logBlocked,
   sanitizeForInjection,
   scanMemoryText,
   THREAT_PATTERNS,
@@ -67,11 +83,14 @@ import extension, {
   formatInjection,
   lastUserText,
   LIST_LIMIT,
+  MEMORY_AGGRESSIVENESS_VALUES,
+  MEMORY_POLICY_DEFAULTS,
   localEmbedderOptions,
   MEMORY_MARKER,
   type MemoryDeps,
   namespacesFor,
   opAdd,
+  createMemoryDepsReader,
   opForget,
   opList,
   opSearch,
@@ -100,7 +119,7 @@ it("reads memory settings through the host scoped-settings seam, not a root prof
 // clean every harness this suite leaves active so temp state roots are removed.
 afterEach(() => {
   cleanupActiveHarnesses();
-  delete (globalThis as Record<symbol, unknown>)[Symbol.for("@synthryn/sypi-coding-agent:theme")];
+  Reflect.deleteProperty(globalThis, Symbol.for("@synthryn/sypi-coding-agent:theme"));
 });
 
 const FACTS = [
@@ -126,6 +145,25 @@ describe("sypi-memory embed", () => {
     const [a] = await e.embedDocuments(["hello world"]);
     const b = await e.embedQuery("hello world");
     expect(a).toEqual(b);
+  });
+
+  it("loads fastembed through its CommonJS entry", async () => {
+    const fastembed = createRequire(import.meta.url)("fastembed") as {
+      readonly FlagEmbedding: typeof FlagEmbedding;
+    };
+    const model = {
+      passageEmbed: async function* (_texts: string[]): AsyncGenerator<number[][], void, unknown> {
+        yield [[1, 2]];
+      },
+      queryEmbed: async (_query: string): Promise<number[]> => [1, 2],
+    } as unknown as FlagEmbedding;
+    const init = vi.spyOn(fastembed.FlagEmbedding, "init").mockResolvedValue(model);
+    try {
+      const e = createFastEmbedder();
+      await expect(e.embedQuery("hello world")).resolves.toEqual(new Float32Array([1, 2]));
+    } finally {
+      init.mockRestore();
+    }
   });
 });
 
@@ -283,24 +321,44 @@ describe("sypi-memory local embedder opt-in", () => {
       localEmbedder: { module: "global-embedder", footprintMb: 128 },
     });
     expect(resolveMemoryRuntimeSettings(h.ctx)).toEqual({
-      reSearch: false,
-      autoCapture: false,
-      dream: false,
+      aggressiveness: "default",
+      ...MEMORY_POLICY_DEFAULTS.default,
     });
     expect(localEmbedderOptions(h.ctx)?.footprintBytes).toBe(128 * 1024 * 1024);
 
     h.scopedSettings.set("memory", {
-      reSearch: true,
-      autoCapture: true,
-      dream: true,
+      aggressiveness: "high",
       localEmbedder: { module: "project-embedder", footprintMb: 384 },
     });
     expect(resolveMemoryRuntimeSettings(h.ctx)).toEqual({
-      reSearch: true,
-      autoCapture: true,
-      dream: true,
+      aggressiveness: "high",
+      ...MEMORY_POLICY_DEFAULTS.high,
     });
     expect(localEmbedderOptions(h.ctx)?.footprintBytes).toBe(384 * 1024 * 1024);
+  });
+
+  it.each(MEMORY_AGGRESSIVENESS_VALUES)("resolves the %s policy", (aggressiveness) => {
+    const h = createHarness();
+    h.scopedSettings.set("memory", { aggressiveness });
+    expect(resolveMemoryRuntimeSettings(h.ctx)).toEqual({
+      aggressiveness,
+      ...MEMORY_POLICY_DEFAULTS[aggressiveness],
+    });
+  });
+
+  it("keeps explicit legacy switches as policy overrides", () => {
+    const h = createHarness();
+    h.scopedSettings.set("memory", {
+      aggressiveness: "high",
+      autoCapture: false,
+      dream: false,
+    });
+    expect(resolveMemoryRuntimeSettings(h.ctx)).toEqual({
+      aggressiveness: "high",
+      ...MEMORY_POLICY_DEFAULTS.high,
+      autoCapture: false,
+      dream: false,
+    });
   });
 });
 
@@ -363,6 +421,46 @@ describe("sypi-memory embedder degradation", () => {
   });
 });
 
+describe("sypi-memory dependency cache isolation", () => {
+  it("shares the store while resolving and caching context-dependent embedders by settings", async () => {
+    const first = hashEmbedder();
+    const second = hashEmbedder();
+    const store = new InMemoryStore();
+    const opened: string[] = [];
+    const footprints: number[] = [];
+    const reader = createMemoryDepsReader({
+      stateDir: () => "/unused-test-state",
+      open: async (path) => {
+        opened.push(path);
+        return { store };
+      },
+      resolve: async (options) => {
+        const footprint = options?.footprintBytes ?? 0;
+        footprints.push(footprint);
+        return { embedder: footprint === 10 * 1024 * 1024 ? first : second };
+      },
+    });
+    const firstContext = createHarness({ cwd: "/repo/first" });
+    firstContext.scopedSettings.set("memory", {
+      localEmbedder: { module: "first-embedder", footprintMb: 10 },
+    });
+    const secondContext = createHarness({ cwd: "/repo/second" });
+    secondContext.scopedSettings.set("memory", {
+      localEmbedder: { module: "second-embedder", footprintMb: 20 },
+    });
+
+    const firstDeps = await reader(firstContext.ctx);
+    const firstAgain = await reader(firstContext.ctx);
+    const secondDeps = await reader(secondContext.ctx);
+    expect(firstDeps).toBe(firstAgain);
+    expect(firstDeps.store).toBe(secondDeps.store);
+    expect(firstDeps.embedder).toBe(first);
+    expect(secondDeps.embedder).toBe(second);
+    expect(opened).toHaveLength(1);
+    expect(footprints).toEqual([10 * 1024 * 1024, 20 * 1024 * 1024]);
+  });
+});
+
 describe("sypi-memory InMemoryStore", () => {
   it("adds, searches by keyword, forgets, and isolates namespaces", async () => {
     const deps = memDeps();
@@ -372,7 +470,7 @@ describe("sypi-memory InMemoryStore", () => {
 
     const first = ids[0];
     if (first === undefined) throw new Error("seed stored no notes to forget");
-    expect(opForget(deps, first)).toBe(true);
+    expect(opForget(deps, "/repo/app", first)).toBe(true);
     const after = await opSearch(deps, "/repo/app", "how do I deploy to production", 3);
     expect(after.some((h) => h.text.includes("Deploy to production"))).toBe(false);
 
@@ -389,6 +487,14 @@ describe("sypi-memory InMemoryStore", () => {
     await opAdd(deps, "/repo/app", "shared note", "global");
     expect(store.count(namespacesFor("/repo/app"))).toBe(2);
     expect(store.count([GLOBAL_NAMESPACE])).toBe(1);
+  });
+
+  it("refuses to forget an id outside the caller's project and global namespaces", async () => {
+    const deps = memDeps();
+    const { id } = await opAdd(deps, "/repo/private", "private project note", undefined);
+    expect(opForget(deps, "/repo/other", id)).toBe(false);
+    expect(deps.store.get(id)?.text).toBe("private project note");
+    expect(opForget(deps, "/repo/private", id)).toBe(true);
   });
 });
 
@@ -503,6 +609,58 @@ describe("sypi-memory SqliteVecStore — importance + provenance", () => {
       expect(store.get("new")?.source).toEqual({ trigger: "manual" });
       store.close();
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("sypi-memory SqliteVecStore input validation", () => {
+  it("rejects an injected vector dimension before opening SQLite", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-mem-"));
+    try {
+      const hostile = "384); drop table memories; --";
+      await expect(
+        SqliteVecStore.open(join(dir, "memory.db"), hostile as unknown as number),
+      ).rejects.toThrow("sypi-memory: vector dimension must be a positive safe integer");
+      expect(existsSync(join(dir, "memory.db"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("sypi-memory SqliteVecStore atomic mutations", () => {
+  it("rolls metadata and vectors back together when either mutation is interrupted", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-mem-atomic-"));
+    let failOn: "add" | "forget" | undefined = "add";
+    const store = await SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM, {
+      afterMetadataMutation: (operation) => {
+        if (operation === failOn) throw new Error(`injected ${operation} fault`);
+      },
+    });
+    try {
+      const vector = new Float32Array(BGE_SMALL_DIM);
+      vector[0] = 1;
+      const record = {
+        id: "atomic",
+        namespace: "project",
+        text: "atomic memory",
+        createdAt: 1,
+      };
+      expect(() => store.add(record, vector)).toThrow("injected add fault");
+      expect(store.get(record.id)).toBeUndefined();
+      expect(store.search([record.namespace], vector, 5)).toHaveLength(0);
+
+      failOn = undefined;
+      store.add(record, vector);
+      failOn = "forget";
+      expect(() => store.forget(record.id, [record.namespace])).toThrow("injected forget fault");
+      expect(store.get(record.id)?.text).toBe(record.text);
+      expect(store.search([record.namespace], vector, 5).map((result) => result.id)).toContain(
+        record.id,
+      );
+    } finally {
+      store.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -640,6 +798,36 @@ describe("sypi-memory injection scan", () => {
     expect(log).toContain("b2");
     expect(log).toContain("exfil");
     expect(log).toContain("curl-pipe-sh");
+    expect(log).not.toContain("curl -fsSL");
+  });
+
+  it("deduplicates, rotates, caps, and keeps blocked logs private", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-blocked-"));
+    try {
+      const threat = { cls: "exfil" as const, name: "curl-pipe-sh" };
+      const options = {
+        directory: dir,
+        maxBytes: 150,
+        now: (): Date => new Date("2026-01-01T00:00:00.000Z"),
+      };
+      logBlocked("same", threat, options);
+      logBlocked("same", threat, options);
+      const path = join(dir, BLOCKED_LOG_FILE);
+      expect(readFileSync(path, "utf8").trim().split("\n")).toHaveLength(1);
+
+      for (let index = 0; index < 8; index += 1) {
+        logBlocked(`unique-${index}`, threat, options);
+      }
+      const rotated = `${path}.1`;
+      expect(existsSync(rotated)).toBe(true);
+      expect(statSync(path).size).toBeLessThanOrEqual(options.maxBytes);
+      expect(statSync(rotated).size).toBeLessThanOrEqual(options.maxBytes);
+      expect(statSync(path).mode & 0o777).toBe(0o600);
+      expect(statSync(rotated).mode & 0o777).toBe(0o600);
+      expect(readFileSync(path, "utf8")).not.toContain("curl -fsSL");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("context hook injects a placeholder for a poisoned note; store stays intact", async () => {
@@ -717,6 +905,20 @@ describe("sypi-memory tool + hook wiring", () => {
     registerMemory(h.pi, async () => memDeps());
     const bad = await h.callTool("memory", { op: "add" });
     expect(bad.isError).toBe(true);
+  });
+
+  it("scopes tool and direct-command forget to the active project", async () => {
+    const deps = memDeps();
+    const privateId = (await opAdd(deps, "/repo/private", "private project note", undefined)).id;
+    const other = createHarness({ cwd: "/repo/other" });
+    other.hasUI = false;
+    registerMemory(other.pi, async () => deps);
+
+    const toolResult = await other.callTool("memory", { op: "forget", id: privateId });
+    expect(toolResult.content[0]?.text).toContain("no note");
+    await other.runCommand("memory", `forget ${privateId}`);
+    expect(other.notifications.at(-1)?.message).toContain("no note");
+    expect(deps.store.get(privateId)?.text).toBe("private project note");
   });
 
   it("loads as an extension without throwing", async () => {
@@ -821,11 +1023,26 @@ describe("sypi-memory /memory command", () => {
     expect(shown.split("\n")).toHaveLength(LIST_LIMIT);
   });
 
-  it("bare /memory on an empty store reports no memories", async () => {
+  it("bare /memory on an empty store opens a modal with an add action", async () => {
+    installBareTheme();
     const h = createHarness();
     registerMemory(h.pi, async () => memDeps());
-    await h.runCommand("memory");
-    expect(h.notifications.at(-1)?.message).toBe("no memories");
+    const captured = { lines: [] as string[] };
+    await h.commands.get("memory")?.handler("", captureBoardCtx(h, captured));
+    expect(captured.lines.some((line) => line.includes("no memories"))).toBe(true);
+    expect(captured.lines.some((line) => line.includes("add memory"))).toBe(true);
+    expect(h.notifications).toHaveLength(0);
+  });
+
+  it("a search with no matches opens a modal with an add action", async () => {
+    installBareTheme();
+    const h = createHarness();
+    registerMemory(h.pi, async () => memDeps());
+    const captured = { lines: [] as string[] };
+    await h.commands.get("memory")?.handler("unknown note", captureBoardCtx(h, captured));
+    expect(captured.lines.some((line) => line.includes("no matching notes"))).toBe(true);
+    expect(captured.lines.some((line) => line.includes("add memory"))).toBe(true);
+    expect(h.notifications).toHaveLength(0);
   });
 
   it("non-TUI: /memory <query> semantically searches the shared store", async () => {
@@ -1076,6 +1293,25 @@ const FAKE_BOARD_THEME: SelectListTheme = {
   noMatch: (t) => t,
 };
 
+function memoryPointerContext(regions: RenderedRegion[]): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push(region);
+    },
+    offset: (rows, columns = 0): RenderContext => ({
+      publish: (region): void => {
+        regions.push({
+          ...region,
+          row: region.row + rows,
+          column: region.column + columns,
+        });
+      },
+      offset: (nestedRows, nestedColumns = 0): RenderContext =>
+        memoryPointerContext(regions).offset(rows + nestedRows, columns + nestedColumns),
+    }),
+  };
+}
+
 describe("sypi-memory board rows", () => {
   it("maps id/text; description is the id for a plain row, the score for a search hit", () => {
     const rows = buildMemoryBoardRows([
@@ -1096,23 +1332,37 @@ describe("sypi-memory board rows", () => {
     expect(row.label.length).toBeLessThanOrEqual(60);
     expect(row.label.endsWith("…")).toBe(true);
   });
+
+  it("appends an add-memory action after stored rows", () => {
+    expect(buildMemoryBoardItems([])).toEqual([ADD_MEMORY_ITEM]);
+  });
 });
 
 describe("sypi-memory board component", () => {
-  it("enter -> view (hovered row), f -> forget (hovered row), esc -> cancel", () => {
+  it("preserves keyboard, pointer, shortcut, and cancel routing", () => {
     const items: SelectItem[] = [
       { value: "id-1", label: "first", description: "d" },
       { value: "id-2", label: "second", description: "d" },
     ];
     const results: Array<MemoryBoardAction | undefined> = [];
+    const regions: RenderedRegion[] = [];
     const board = createMemoryBoard(items, FAKE_BOARD_THEME, (r) => results.push(r));
-    expect(board.render(40).at(-1)).toBe(BOARD_HINT);
-    board.handleInput?.("f"); // forget the hovered (first) row
-    board.handleInput?.("\r"); // enter -> view
-    board.handleInput?.(""); // esc -> cancel
+    expect(board.render(80, memoryPointerContext(regions)).at(-1)).toBe(BOARD_HINT);
+    expect(board.inputLayer?.pointerPolicy).toBe("full");
+    board.handleInput?.("a");
+    board.inputLayer?.handleInput({ type: "key", data: "f" });
+    const forgetAction = regions.find((region) => region.id === "memory-action-forget");
+    expect(forgetAction).toBeDefined();
+    forgetAction?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    regions
+      .find((region) => region.id === "select-item-1")
+      ?.handlePointer({ kind: "activate", column: 0, row: 1 });
+    board.cancelClaim?.settle({ kind: "keyboard", data: "\x1b" });
     expect(results).toEqual([
+      { kind: "add" },
       { kind: "forget", id: "id-1" },
-      { kind: "view", id: "id-1" },
+      { kind: "forget", id: "id-1" },
+      { kind: "view", id: "id-2" },
       undefined,
     ]);
   });
@@ -1214,6 +1464,23 @@ describe("sypi-memory /memory command board", () => {
     expect(h.notifications.at(-1)?.message).toBe(FACTS[0]);
     const search = await h.callTool("memory", { op: "search", query: "deploy to production" });
     expect(search.content[0]?.text).toContain("Deploy to production");
+  });
+
+  it("add action saves a manual note entered from the board", async () => {
+    const h = createHarness();
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    h.queueInput("Remember to run the release check");
+    await h.commands.get("memory")?.handler("", boardActionCtx(h, { kind: "add" }));
+    const notes = opList(deps, h.cwd, LIST_LIMIT);
+    expect(notes.map((note) => note.text)).toContain("Remember to run the release check");
+    expect(notes.find((note) => note.text === "Remember to run the release check")?.source).toEqual(
+      {
+        trigger: "manual",
+        sessionId: "session",
+      },
+    );
+    expect(h.notifications.at(-1)?.message).toBe(`memory: saved to ${projectStateKey(h.cwd)}`);
   });
 
   it("forget action removes the hovered row from the shared store", async () => {
@@ -1375,6 +1642,18 @@ describe("sypi-memory capture — boundary hooks", () => {
     expect(opList(deps, "/repo/app", 10).map((n) => n.text)).toContain("Deploy with make ship");
   });
 
+  it("high aggressiveness enables the default capture gate", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    h.scopedSettings.set("memory", { aggressiveness: "high" });
+    const deps = memDeps();
+    const { fn, calls } = fakeCheap('{"facts":[{"text":"Deploy with make ship"}]}');
+    registerMemory(h.pi, async () => deps, { cheapQuery: fn });
+    await prime(h);
+    await h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+    expect(calls).toHaveLength(1);
+    expect(opList(deps, "/repo/app", 10).map((n) => n.text)).toContain("Deploy with make ship");
+  });
+
   it("session_before_compact fires capture too", async () => {
     const h = createHarness({ cwd: "/repo/app" });
     const deps = memDeps();
@@ -1456,6 +1735,7 @@ describe("sypi-memory dream — state round-trip", () => {
       expect(readDreamState(path)).toEqual({ lastRunAt: 0, sessionsSinceRun: 0 });
       writeDreamState(path, { lastRunAt: 123, sessionsSinceRun: 7 });
       expect(readDreamState(path)).toEqual({ lastRunAt: 123, sessionsSinceRun: 7 });
+      expect(statSync(path).mode & 0o777).toBe(0o600);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1469,15 +1749,17 @@ describe("sypi-memory dream — lock lifecycle", () => {
       const path = join(dir, "dream.lock");
       const ttl = 30 * 60 * 1000;
       const now = 100 * DREAM_HOUR;
-      // First acquire succeeds.
-      expect(acquireDreamLock(path, now, ttl)).toBe(true);
-      // A second acquire while the lock is fresh is refused.
-      expect(acquireDreamLock(path, now + 1000, ttl)).toBe(false);
-      // Once the lock is older than the TTL it's a crashed run's leftover → reclaimed.
-      expect(acquireDreamLock(path, now + ttl + 1, ttl)).toBe(true);
-      // After release the lock is gone and can be taken again immediately.
-      releaseDreamLock(path);
-      expect(acquireDreamLock(path, now + ttl + 2, ttl)).toBe(true);
+      const first = acquireDreamLock(path, now, ttl, "first-owner");
+      expect(first).toBeDefined();
+      expect(acquireDreamLock(path, now + 1000, ttl, "racing-owner")).toBeUndefined();
+      const replacement = acquireDreamLock(path, now + ttl + 1, ttl, "replacement-owner");
+      expect(replacement).toBeDefined();
+      if (first === undefined || replacement === undefined) return;
+      // The stale owner cannot release its replacement.
+      expect(releaseDreamLock(path, first)).toBe(false);
+      expect(acquireDreamLock(path, now + ttl + 2, ttl, "third-owner")).toBeUndefined();
+      expect(releaseDreamLock(path, replacement)).toBe(true);
+      expect(acquireDreamLock(path, now + ttl + 2, ttl, "third-owner")).toBeDefined();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1690,7 +1972,7 @@ describe("sypi-memory dream — boundary wiring", () => {
     const { fn, calls } = fakeCheap(CLUSTER);
     // Pre-plant a fresh lock: another pass is "running".
     const lockPath = join(extensionStateDir("memory"), "dream.lock");
-    expect(acquireDreamLock(lockPath, 100 * DREAM_HOUR, 30 * 60 * 1000)).toBe(true);
+    expect(acquireDreamLock(lockPath, 100 * DREAM_HOUR, 30 * 60 * 1000)).toBeDefined();
     registerMemory(h.pi, async () => deps, undefined, dreamCfg(fn, { minSessions: 1 }));
     await shutdown(h);
     expect(calls).toHaveLength(0);
@@ -1803,6 +2085,7 @@ describe("sypi-memory FailureStore", () => {
     const paired = [{ hash, command: key, error: "not found", fix: "bash npm run build" }];
 
     store.record("app", paired, 1000);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(store.lookup("app", hash)?.fix).toBe("bash npm run build");
     expect(store.lookup("app", hash)?.count).toBe(1);
     // A lesson only fires under the project it was learned in.
@@ -1823,6 +2106,105 @@ describe("sypi-memory FailureStore", () => {
     const path = join(dir, "failures.json");
     writeFileSync(path, "{ not valid json", "utf8");
     expect(new FailureStore(path).list("app")).toHaveLength(0);
+  });
+
+  it("keeps the prior file intact when an injected commit fault interrupts a write", () => {
+    dir = mkdtempSync(join(tmpdir(), "sypi-fail-"));
+    const path = join(dir, "failures.json");
+    const firstKey = "bash first";
+    const first = {
+      hash: hashCommand(firstKey),
+      command: firstKey,
+      error: "first error",
+      fix: "bash fixed-first",
+    };
+    new FailureStore(path).record("app", [first], 1000);
+    const secondKey = "bash second";
+    const faulted = new FailureStore(path, MAX_LESSONS, {
+      ownerToken: () => "fault-owner",
+      beforeCommit: () => {
+        throw new Error("injected failure-store fault");
+      },
+    });
+    expect(() =>
+      faulted.record(
+        "app",
+        [
+          {
+            hash: hashCommand(secondKey),
+            command: secondKey,
+            error: "second error",
+            fix: "bash fixed-second",
+          },
+        ],
+        2000,
+      ),
+    ).toThrow("injected failure-store fault");
+    const reopened = new FailureStore(path);
+    expect(reopened.lookup("app", first.hash)).toBeDefined();
+    expect(reopened.lookup("app", hashCommand(secondKey))).toBeUndefined();
+  });
+
+  it("serializes competing writers and reloads the latest file before each merge", () => {
+    dir = mkdtempSync(join(tmpdir(), "sypi-fail-"));
+    const path = join(dir, "failures.json");
+    const competingKey = "bash competing";
+    const competing = new FailureStore(path, MAX_LESSONS, {
+      ownerToken: () => "competing-owner",
+    });
+    let blocked = false;
+    const first = new FailureStore(path, MAX_LESSONS, {
+      ownerToken: () => "first-owner",
+      beforeCommit: () => {
+        try {
+          competing.record(
+            "app",
+            [
+              {
+                hash: hashCommand(competingKey),
+                command: competingKey,
+                error: "competing error",
+                fix: "bash fixed-competing",
+              },
+            ],
+            1001,
+          );
+        } catch (error) {
+          blocked = error instanceof Error && error.message.includes("failure store is busy");
+        }
+      },
+    });
+    const firstKey = "bash first";
+    first.record(
+      "app",
+      [
+        {
+          hash: hashCommand(firstKey),
+          command: firstKey,
+          error: "first error",
+          fix: "bash fixed-first",
+        },
+      ],
+      1000,
+    );
+    expect(blocked).toBe(true);
+
+    competing.record(
+      "app",
+      [
+        {
+          hash: hashCommand(competingKey),
+          command: competingKey,
+          error: "competing error",
+          fix: "bash fixed-competing",
+        },
+      ],
+      1002,
+    );
+    const lessons = new FailureStore(path).list("app");
+    expect(lessons.map((lesson) => lesson.command).toSorted()).toEqual(
+      [firstKey, competingKey].toSorted(),
+    );
   });
 });
 

@@ -222,6 +222,60 @@ describe("openai-codex streaming", () => {
     expect(doneText).toBe("Hello");
   });
 
+  it("routes fast model variants to the base model at priority tier", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "pi-codex-stream-"));
+    process.env.SYPI_CODING_AGENT_DIR = tempDir;
+    const token = mockToken();
+    const sse = buildSSEPayload({ status: "completed" });
+    let capturedBody: Record<string, unknown> | null = null;
+
+    const fetchMock = vi.fn<(input: string | URL, init?: RequestInit) => Promise<Response>>(
+      async (input: string | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "https://api.github.com/repos/openai/codex/releases/latest") {
+          return new Response(JSON.stringify({ tag_name: "rust-v0.0.0" }), { status: 200 });
+        }
+        if (url.startsWith("https://raw.githubusercontent.com/openai/codex/")) {
+          return new Response("PROMPT", { status: 200, headers: { etag: '"etag"' } });
+        }
+        expect(url).toBe("https://chatgpt.com/backend-api/codex/responses");
+        capturedBody = decodeCodexRequestBody(init?.body);
+        return new Response(sse, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const model: Model<"openai-codex-responses"> = {
+      id: "gpt-5.4-fast",
+      requestModelId: "gpt-5.4",
+      name: "GPT-5.4 Fast",
+      api: "openai-codex-responses",
+      provider: "openai-codex",
+      baseUrl: "https://chatgpt.com/backend-api",
+      reasoning: true,
+      serviceTier: "priority",
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 272000,
+      maxTokens: 128000,
+    };
+
+    const result = await streamOpenAICodexResponses(
+      model,
+      {
+        systemPrompt: "You are a helpful assistant.",
+        messages: [{ role: "user", content: "Say hello", timestamp: Date.now() }],
+      },
+      { apiKey: token, transport: "sse" },
+    ).result();
+
+    expect(result.stopReason).toBe("stop");
+    expect(capturedBody).toMatchObject({ model: "gpt-5.4", service_tier: "priority" });
+  });
+
   it("completes after response.completed even when the SSE body stays open", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "pi-codex-stream-"));
     process.env.SYPI_CODING_AGENT_DIR = tempDir;
@@ -401,7 +455,9 @@ describe("openai-codex streaming", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.stopReason).toBe("error");
-    expect(result.errorMessage).toBe("provider.transport_failed");
+    expect(result.errorMessage).toBe(
+      "openai-codex error: network request failed — check the network and proxy settings, then retry or choose another provider",
+    );
   });
 
   it("aborts SSE body reads after response headers arrive", async () => {
@@ -517,7 +573,9 @@ describe("openai-codex streaming", () => {
 
     const result = await resultStream.result();
     expect(result.stopReason).toBe("aborted");
-    expect(result.errorMessage).toBe("provider.transport_failed");
+    expect(result.errorMessage).toBe(
+      "openai-codex error: network request failed — check the network and proxy settings, then retry or choose another provider",
+    );
     expect(events).toContain("text_delta:one");
     expect(events).not.toContain("text_delta:two");
     expect(cancelled).toBe(true);
@@ -1092,6 +1150,7 @@ describe("openai-codex streaming", () => {
     ["gpt-5.1-codex", "priority", 2],
     ["gpt-5.5", "flex", 0.5],
     ["gpt-5.5", "priority", 2.5],
+    ["gpt-5.5-fast", "priority", 2.5],
   ] as const)(
     "uses the client-sent %s service tier for %s when Codex echoes default",
     async (modelId, serviceTier, multiplier) => {
@@ -1166,6 +1225,7 @@ describe("openai-codex streaming", () => {
 
       const model: Model<"openai-codex-responses"> = {
         id: modelId,
+        requestModelId: modelId === "gpt-5.5-fast" ? "gpt-5.5" : undefined,
         name: modelId === "gpt-5.5" ? "GPT-5.5" : "GPT-5.1 Codex",
         api: "openai-codex-responses",
         provider: "openai-codex",
@@ -1869,7 +1929,9 @@ describe("openai-codex streaming", () => {
 
     const result = await resultPromise;
     expect(result.stopReason).toBe("error");
-    expect(result.errorMessage).toBe("provider.transport_failed");
+    expect(result.errorMessage).toBe(
+      "openai-codex error: network request failed — check the network and proxy settings, then retry or choose another provider",
+    );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -2528,7 +2590,9 @@ describe("openai-codex streaming", () => {
       }).result();
 
       expect(result.stopReason).toBe("error");
-      expect(result.errorMessage).toBe("provider.transport_failed");
+      expect(result.errorMessage).toBe(
+        "openai-codex error: network request failed — check the network and proxy settings, then retry or choose another provider",
+      );
       expect(fetchMock).toHaveBeenCalledTimes(1);
     },
   );
@@ -2574,7 +2638,9 @@ describe("openai-codex streaming", () => {
     }).result();
 
     expect(result.stopReason).toBe("error");
-    expect(result.errorMessage).toBe("provider.response_failed (400)");
+    expect(result.errorMessage).toBe(
+      "openai-codex error: provider rejected the request (400) — check the selected model and provider settings, then retry",
+    );
     expect(result.diagnostics).toEqual([
       expect.objectContaining({
         type: "codex_response_failure",
@@ -2629,7 +2695,9 @@ describe("openai-codex streaming", () => {
     }).result();
 
     expect(result.stopReason).toBe("error");
-    expect(result.errorMessage).toBe("provider.transport_failed");
+    expect(result.errorMessage).toBe(
+      "openai-codex error: network request failed — check the network and proxy settings, then retry or choose another provider",
+    );
     expect(result.diagnostics?.[0]).toMatchObject({
       type: "codex_response_failure",
       error: {

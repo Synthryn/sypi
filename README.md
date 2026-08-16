@@ -1,38 +1,39 @@
-# SyPi
+<p align="center">
+  <img src="assets/sypi-mark.svg" alt="SyPi mark" width="120">
+</p>
 
-SyPi is a standalone terminal coding agent. It reads and edits files in the
-directory you start it from, runs shell commands you approve, and sends the
-work to a model provider you sign in to.
+<h1 align="center">SyPi</h1>
 
-SyPi is for developers who want to see what the agent may do. The approval
-policy is a file you can read and edit. Credentials, sessions, profiles, and
-installed extensions live under `~/.sypi`. SyPi writes nothing into your
+<p align="center">
+  A focused terminal coding agent for model-assisted software development.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Synthryn/sypi/actions/workflows/ci.yml"><img src="https://github.com/Synthryn/sypi/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4A4499.svg" alt="MIT license"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22.19%2B-4A4499.svg?logo=node.js&logoColor=white" alt="Node.js 22.19 or newer"></a>
+</p>
+
+SyPi works directly in the directory you start it from. It reads project
+context, edits files, and runs shell commands under an approval policy you can
+inspect and change. Provider credentials, sessions, profiles, and installed
+extensions live under `~/.sypi`; SyPi does not generate agent state in your
 repository.
 
-## Releasing
+## Highlights
 
-`master` is production and releases come from master; `dev` is the nightly
-branch where work lands first. A release is one bump and one dispatch:
+- Approval-first execution with a policy that stays visible and editable.
+- Provider flexibility for subscription sign-ins and model-provider credentials.
+- A terminal-native workflow with resumable, branchable, and exportable sessions.
+- An extension surface for TypeScript extensions, skills, prompt templates,
+  themes, MCP servers, and optional packages.
+- Local state kept under `~/.sypi`, separate from the projects SyPi works on.
 
-1. `npm run bump:version -- 0.5.0` — bumps the root manifest, every published
-   package, the spec set and the lockfile, and tags `v0.5.0` at HEAD.
-2. `git push origin master --follow-tags`, wait for the green `CI` run on
-   master, and copy its run URL.
-3. Dispatch the `Release` workflow from master with that run URL as
-   `ci_receipt`. It rebuilds and re-checks the release commit, drafts the
-   GitHub release with the five binaries, publishes every package to npm,
-   verifies the registry, and updates the Homebrew tap — as one unit, none
-   of it optional. Publish the draft once the notes and asset list look right.
+## Quick start
 
-Every push to `dev` builds a dated beta prerelease
-(`v0.6.0-beta.YYYYMMDD.<sha8>`, next minor off the dev manifest). Prereleases
-are excluded from the stable installer and the update check, so a nightly can
-never be picked up as a release; run one deliberately with
-`SYPI_VERSION=<tag> ./install.sh`.
+### Build from source
 
-## Install from source
-
-You need Node.js 22.19.0 or later, git, and a network connection for `npm ci`.
+Requirements: Node.js 22.19.0 or newer, Git, and npm.
 
 ```bash
 git clone https://github.com/Synthryn/sypi.git
@@ -41,82 +42,79 @@ npm ci
 npm start
 ```
 
-`npm start` builds the packages, then starts the agent with the core extensions
-loaded. Pass CLI arguments after `--`:
+When SyPi starts, use `/login` to connect a model provider. The source build
+launches the agent from the checkout; it does not install a global `sypi`
+command.
 
-```console
-$ npm start -- --version
-build-packages: all packages built or fresh
-0.4.0
+### Install a release
+
+For release binaries, Homebrew, platform support, and update instructions, see
+[Install SyPi](https://synthryn.com/sypi/start/install/). The Unix installer
+verifies the downloaded checksum before installing one binary:
+
+```bash
+curl -fsSL https://synthryn.com/sypi/install | sh
 ```
 
-The first build compiles every package. Later starts reuse the cache and print
-`cached:` for each package they skip.
+## Learn SyPi
 
-## Sign in to a provider
+- [Run your first session](https://synthryn.com/sypi/start/first-session/) -
+  start a task, understand the prompt, and stop safely.
+- [Connect a model provider](https://synthryn.com/sypi/start/connect-a-model/) -
+  sign in and choose a model.
+- [Choose what the agent may do](https://synthryn.com/sypi/session/approve-or-deny-a-tool-call/) -
+  understand approvals and the safety boundary.
+- [Install an extension](https://synthryn.com/sypi/extend/install-an-extension/) -
+  add capabilities and review their requirements.
+- [Read the documentation](https://synthryn.com/sypi/) -
+  browse configuration, sessions, extensions, troubleshooting, and reference
+  material.
 
-A new checkout has no credentials and no model:
+## Extend SyPi
 
-```console
-$ npm start -- --list-models
-No models available. Use /login to log into a provider via OAuth or API key, then use /model to select a model.
+SyPi is designed to grow without changing the core workflow. Explore the
+[extension catalog](https://synthryn.com/sypi/reference/extension-catalog/),
+browse the [extension examples](https://synthryn.com/sypi/extend/extension-examples/),
+or read the [extension authoring guide](https://synthryn.com/sypi/reference/authoring-extensions/).
+
+Extensions run with your user privileges. Review their source, required
+credentials, and external dependencies before installing them. See the
+[security guide](https://synthryn.com/sypi/about/security/) for the trust and
+privilege boundary.
+
+## Contributing
+
+Keep changes focused, add deterministic tests for changed behavior, and run the
+full repository gate before opening a pull request:
+
+```bash
+npm ci
+npm run check
 ```
 
-Start a session with `npm start`, then run `/login` and choose a provider. SyPi
-writes the credential to `~/.sypi/auth.json` with `0600` permissions. Run
-`/model` to choose a model, and `/profile` to choose a working profile.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the branch workflow, test commands,
+and local CI guidance. The [contributor guide](https://synthryn.com/sypi/build/contribute/)
+covers the wider architecture and release process.
 
-Run `npm start -- --help` for the full flag list.
+## Releases
 
-## Who decides what the agent may run
+`master` is production and releases come from `master`; `dev` is where changes
+land first. A stable release is one version bump and one workflow dispatch:
 
-Every tool call the model asks for passes an approval policy before it
-executes. The policy comes from the active profile. SyPi seeds two rulesets:
+1. Run `npm run bump:version -- 0.5.0` to update the root manifest, published
+   packages, spec set, lockfile, and tag.
+2. Push `master` with `git push origin master --follow-tags`, then wait for the
+   green `CI` run.
+3. Dispatch the `Release` workflow from `master` with that run URL as
+   `ci_receipt`.
 
-- `personal`, the default, allows tool calls without a prompt.
-- `work` denies the git commands that rewrite a tree or a history, denies the
-  database CLIs, and allows the rest.
-
-Above both sits a safety floor that no ruleset can lower. It rejects `rm -rf`
-on risky paths, `git push --force`, `git reset --hard`, history rewrites,
-recursive `chmod` and `chown`, disk wipes, and `curl ... | sh`. The floor reads
-the exact command that is about to run, after every hook has rewritten it, so a
-wrapper cannot smuggle a denied command past it.
-
-Run `/settings` and open Permissions to see the policy in force.
-
-## Install extensions from the catalog
-
-Core capability is compiled into the product and needs no installation.
-Everything optional is an extension. The catalog lists each extension with its
-summary, its declared requirements, and a verified source.
-
-```
-/extensions install <name>       # resolve a short name through the catalog
-/extensions install <source>     # take a source spec verbatim (npm:, git:, https://, a path)
-/extensions remove <name>        # remove an installed extension
-```
-
-Bare `/extensions` opens the picker board. An install records the source in
-`~/.sypi/settings.json`, never in your repository, and takes effect after the
-session reloads.
-
-An extension runs with your user privileges. Read its declared account,
-credential, and tool requirements before you install it. The picker shows them
-beside the install confirmation.
-
-## Documentation
-
-- [Documentation site](site/docs/index.md) — installing, profiles,
-  permissions, and everyday use.
-- [Extension catalog](site/docs/reference/extension-catalog.md) — what each
-  extension does and what it costs a session.
-- [CONTRIBUTING.md](CONTRIBUTING.md) — build it, test it, and send a change.
-- [spec/](spec/README.md) — the contracts an extension author or a script can
-  depend on.
+The release workflow builds and verifies the binaries, publishes the packages,
+and updates the Homebrew formula as one release unit. Pushes to `dev` produce
+dated beta prereleases; see [release notes](https://synthryn.com/sypi/releases/)
+for the current artifact and installation details.
 
 ## License
 
-SyPi is MIT licensed. See [LICENSE](LICENSE) and
-[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES) for the attribution this
-distribution carries.
+SyPi's own additions and the inherited Pi code are covered by separate MIT
+grants. See [LICENSE](LICENSE) and
+[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES) for the complete attribution.

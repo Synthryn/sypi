@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-goal",
-  "version": "0.4.0",
-  "description": "Optional persistent-goal continuation extension for SyPi",
+  "version": "0.5.0",
+  "description": "Keep one persistent task goal and continue bounded work across turns with explicit backstops. Use it when a task may span interruptions and needs durable progress state. Primary capability: /goal and the goal tool; it writes only SyPi goal state.",
+  "keywords": [
+    "extension",
+    "goal",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -10,13 +19,17 @@
     "index.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "types": "./index.d.ts",
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0"
+    "@synthryn/sypi-coding-agent": "0.5.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

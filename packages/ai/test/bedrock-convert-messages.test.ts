@@ -1,5 +1,16 @@
 import { Type } from "typebox";
 import { describe, expect, it, vi } from "vitest";
+import { stream as streamBedrock } from "../src/api/bedrock-converse-stream.ts";
+import { getModel } from "../src/compat.ts";
+import type {
+  Context,
+  ImageContent,
+  Message,
+  TextContent,
+  ThinkingContent,
+  Tool,
+  ToolCall,
+} from "../src/types.ts";
 
 const bedrockMock = vi.hoisted(() => ({
   constructorCalls: [] as Array<Record<string, unknown>>,
@@ -44,18 +55,6 @@ vi.mock("@aws-sdk/client-bedrock-runtime", () => {
     ToolResultStatus: { ERROR: "error", SUCCESS: "success" },
   };
 });
-
-import { stream as streamBedrock } from "../src/api/bedrock-converse-stream.ts";
-import { getModel } from "../src/compat.ts";
-import type {
-  Context,
-  ImageContent,
-  Message,
-  TextContent,
-  ThinkingContent,
-  Tool,
-  ToolCall,
-} from "../src/types.ts";
 
 const baseModel = getModel("amazon-bedrock", "us.anthropic.claude-sonnet-4-5-20250929-v1:0");
 

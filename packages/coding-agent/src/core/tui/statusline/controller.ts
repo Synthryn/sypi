@@ -7,19 +7,21 @@ import {
   usageSurfaceFromSnapshot,
   type ExtensionContext,
 } from "../../../extension-api.ts";
-import { isPlanMode } from "../../plan-mode.ts";
+import { assistantWorkingPhase, messageOutput } from "./controller-activity.ts";
+import type { SessionMode } from "../../session-mode.ts";
 import { createTpsTracker } from "../../session-usage.ts";
 import type { StatuslineLiveHooks } from "../../statusline-live-hooks.ts";
 import {
   ICONS,
   paint,
-  renderHud,
+  renderHudLayout,
   type FooterFactory,
   type HudState,
   type HudTempo,
 } from "./hud-render.ts";
 import {
   buildState,
+  configuredUsageSurface,
   defaultStatuslineSettings,
   extractFollow,
   extractHosts,
@@ -39,11 +41,14 @@ import {
 } from "./statusline-state.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 import { loadTempoCache, saveTempoCache } from "./tempo-cache.ts";
+import { createTpsHold } from "./tps-hold.ts";
+import { publishHudActionRegions, type StatuslineLiveHookOptions } from "./hud-pointer.ts";
 
 export * from "./hud-render.ts";
 export * from "./statusline-state.ts";
 export * from "./statusline-order.ts";
 export { loadTempoCache } from "./tempo-cache.ts";
+export { createTpsHold, TPS_HOLD_MS, type TpsHold } from "./tps-hold.ts";
 export {
   DEFAULT_USAGE_THRESHOLDS,
   thresholdColor,
@@ -56,46 +61,16 @@ export {
 const REFRESH_INTERVAL_MS = 1_000;
 const TPS_THROTTLE_MS = 250;
 const WORKING_INTERVAL_MS = 140;
+const WAITING_FOR_MODEL = "thinking | waiting for model";
 
-/** How long the last live tok/s stays visible after streaming stops. */
-export const TPS_HOLD_MS = 10_000;
-
-/** Keeps the last live tok/s on screen for {@link TPS_HOLD_MS} after the final
- *  sample, so the segment doesn't vanish the instant streaming stops. Feed it
- *  the tracker's current rate (undefined when idle); it replays the last rate
- *  until the hold window lapses, then returns undefined. */
-export interface TpsHold {
-  value(liveRate: number | undefined, now: number): number | undefined;
-}
-
-export function createTpsHold(holdMs: number = TPS_HOLD_MS): TpsHold {
-  let lastTps: number | undefined;
-  let lastSeenAt = 0;
-  return {
-    value(liveRate: number | undefined, now: number): number | undefined {
-      if (liveRate !== undefined) {
-        lastTps = liveRate;
-        lastSeenAt = now;
-        return liveRate;
-      }
-      if (lastTps !== undefined && now - lastSeenAt <= holdMs) return lastTps;
-      lastTps = undefined;
-      return undefined;
-    },
-  };
-}
-
-/** Cumulative output-token count from a (possibly streaming) assistant message. */
-function messageOutput(message: unknown): number | undefined {
-  if (typeof message !== "object" || message === null) return undefined;
-  const usage = (message as Record<string, unknown>)["usage"];
-  if (typeof usage !== "object" || usage === null) return undefined;
-  const output = (usage as Record<string, unknown>)["output"];
-  return typeof output === "number" ? output : undefined;
-}
+export type { StatuslineLiveHookOptions } from "./hud-pointer.ts";
 
 /** Create the package-owned HUD lifecycle handlers for one interactive session. */
-export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): StatuslineLiveHooks {
+export function createStatuslineLiveHooks(
+  pi: StatuslineCommandRunner,
+  options: StatuslineLiveHookOptions = {},
+): StatuslineLiveHooks {
+  const readSessionMode: () => SessionMode = options.readSessionMode ?? (() => "normal");
   let state: HudState | undefined;
   let requestRender: (() => void) | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -148,6 +123,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   // the running tool's label, when work started, and the last message pushed.
   let liveCtx: ExtensionContext | undefined;
   let currentTool: string | undefined;
+  let currentPhase: string | undefined;
   let workStartedAt: number | undefined;
   let lastWorking: string | undefined;
   let sessionGeneration = 0;
@@ -169,6 +145,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
    *  let an interrupted call describe work in the next session. */
   const resetWorking = (ctx?: ExtensionContext): void => {
     currentTool = undefined;
+    currentPhase = undefined;
     workStartedAt = undefined;
     toolActivity.clearLive();
     if (lastWorking !== undefined) {
@@ -185,8 +162,11 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     // The card seam reports a call from its first streamed argument, which is
     // earlier than tool_execution_start; the event-driven label is the fallback
     // for a tool that renders through something other than the shared card.
-    const live = toolActivity.current();
-    let label = live !== undefined ? activityMessage(live, WORKING_MAX_COLUMNS) : currentTool;
+    const intentOptions = { others: toolActivity.liveCount() - 1 };
+    let label =
+      toolActivity.current() === undefined
+        ? currentTool
+        : activityMessage(toolActivity.current(), WORKING_MAX_COLUMNS, undefined, intentOptions);
     if (label === undefined) {
       const active =
         known !== undefined
@@ -194,6 +174,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
           : readSubagentActive(ctx.sessionManager.getEntries(), now);
       if (active !== undefined) label = `${active} agent${active === 1 ? "" : "s"} live`;
     }
+    if (label === undefined) label = currentPhase;
     if (label === undefined) {
       if (lastWorking !== undefined) {
         lastWorking = undefined;
@@ -203,7 +184,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     }
     const message =
       workStartedAt !== undefined
-        ? `${label} · ${Math.max(0, Math.floor((now - workStartedAt) / 1000))}s`
+        ? `${label} | ${Math.max(0, Math.floor((now - workStartedAt) / 1000))}s`
         : label;
     if (message !== lastWorking) {
       lastWorking = message;
@@ -252,21 +233,20 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
         ...(lastEgressNew && lastEgressHost !== undefined ? { newHost: lastEgressHost } : {}),
       };
     }
-    // plan mode is session state read live, so a Shift+Tab toggle repaints
-    // the segment without waiting for a refresh boundary.
-    if (isPlanMode()) overlay.planMode = true;
+    // Session mode is read live, so Shift+Tab repaints without waiting for a refresh boundary.
+    overlay.sessionMode = readSessionMode();
     return overlay;
   };
 
-  const footerFactory: FooterFactory = (tui, theme, footerData) => {
+  const footerFactory: FooterFactory = (tui, theme, _footerData) => {
     requestRender = (): void => {
       tui.requestRender();
     };
     return {
-      render(width: number): string[] {
+      render(width: number, context): string[] {
         if (state === undefined) return [];
-        // the subagents pill is live footer data (ctx.ui.setStatus), read per render
-        const pill = footerData.getExtensionStatuses().get("subagents");
+        // The subagents pill is live footer data (ctx.ui.setStatus), read per render.
+        const pill = _footerData.getExtensionStatuses().get("subagents");
         const hud: HudState = {
           ...state,
           ...(pill !== undefined ? { agentsPill: pill } : {}),
@@ -274,7 +254,9 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
           // separator rule when a Convention-A board is open (core seam).
           ...(openBoardCount() > 0 ? { overlayOpen: true } : {}),
         };
-        return clampLines(paint(renderHud(hud, Date.now(), width), theme), width);
+        const layout = renderHudLayout(hud, Date.now(), width);
+        publishHudActionRegions(context, layout.regions, options.onActivate);
+        return clampLines(paint(layout.lines, theme), width);
       },
       invalidate(): void {},
     };
@@ -317,7 +299,10 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     const now = Date.now();
     const git = await gitStatus(pi, ctx.cwd, now);
     const diff = await gitDiffStat(pi, ctx.cwd, now);
-    const surface = usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot());
+    const surface = configuredUsageSurface(
+      usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot()),
+      ctx.modelRegistry,
+    );
     if (state === undefined || generation !== sessionGeneration) return;
     if (refreshAtStart !== refreshGeneration) return;
     state = {
@@ -435,6 +420,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   const agentStart = (_event: unknown, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
     workStartedAt = Date.now();
+    currentPhase = WAITING_FOR_MODEL;
     updateWorking(Date.now());
   };
 
@@ -443,13 +429,20 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   // also anchors here (independent of the opt-in tempo ledger).
   const turnStart = (_event: unknown, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
-    turnStartMs = Date.now(); // latency anchor
+    const now = Date.now();
+    turnStartMs = now; // latency anchor
+    if (workStartedAt === undefined) workStartedAt = now;
+    currentPhase = WAITING_FOR_MODEL;
+    updateWorking(now);
     if (tempoEnabled) tempo.turnStart(performance.now());
   };
 
   const messageStart = (_event: unknown, ctx: ExtensionContext): void => {
-    if (ctx.mode !== "tui" || !tempoEnabled) return;
-    tempo.messageStart(performance.now());
+    if (ctx.mode !== "tui") return;
+    if (workStartedAt === undefined) workStartedAt = Date.now();
+    currentPhase = WAITING_FOR_MODEL;
+    updateWorking(Date.now());
+    if (tempoEnabled) tempo.messageStart(performance.now());
   };
 
   const messageEnd = (_event: unknown, ctx: ExtensionContext): void => {
@@ -486,6 +479,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   const toolExecutionEnd = (_event: unknown, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
     currentTool = undefined;
+    currentPhase = WAITING_FOR_MODEL;
     updateWorking(Date.now());
   };
 
@@ -530,8 +524,12 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   };
 
   const messageUpdate = (event: { message: unknown }, ctx: ExtensionContext): void => {
-    if (ctx.mode !== "tui" || state === undefined) return;
+    if (ctx.mode !== "tui") return;
     const now = Date.now();
+    const phase = assistantWorkingPhase(event.message);
+    if (phase !== undefined) currentPhase = phase;
+    updateWorking(now);
+    if (state === undefined) return;
     tpsTracker.sample(event.message, now); // sample every update; renders stay throttled
     if (tempoEnabled) {
       const output = messageOutput(event.message);

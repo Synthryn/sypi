@@ -16,50 +16,33 @@
  */
 import { type Static, Type } from "typebox";
 import {
-  getSelectListTheme,
   mountBoard,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import { Input, SelectList, truncateToWidth } from "@synthryn/sypi-tui";
-import { materializeTasks } from "./tasks/store.ts";
+
 import { type DraftBlock, gateDraftToolCall } from "./gate.ts";
-
-export interface PlanState {
-  title?: string;
-  steps: string[];
-  approved: boolean;
-  taskIds?: string[];
-}
-
-const BOARD_MAX_VISIBLE = 12;
-const BOARD_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 } as const;
-
-export function normalizeSteps(raw: readonly string[]): string[] {
-  return raw.map((step) => step.trim().replace(/\s+/g, " ")).filter((step) => step !== "");
-}
-
-export function renderPlan(plan: PlanState): string {
-  const lines: string[] = [];
-  if (plan.title !== undefined && plan.title !== "") lines.push(`plan: ${plan.title}`);
-  plan.steps.forEach((step, index) => {
-    lines.push(`${index + 1}. ${step}`);
-  });
-  if (plan.steps.length === 0) lines.push("(no steps)");
-  if (plan.approved && plan.taskIds !== undefined && plan.taskIds.length > 0) {
-    lines.push(`approved -> ${plan.taskIds.join(", ")}`);
-  }
-  return lines.join("\n");
-}
-
-function approvePlan(plan: PlanState, cwd: string): string[] {
-  if (plan.approved && plan.taskIds !== undefined) return plan.taskIds;
-  const ids = materializeTasks(cwd, plan.steps);
-  plan.approved = true;
-  plan.taskIds = ids;
-  return ids;
-}
+import {
+  approvePlan,
+  buildReviewBoard,
+  normalizeSteps,
+  pickerTheme,
+  promptIndex,
+  promptInput,
+  promptText,
+  renderPlan,
+  REVIEW_LEGEND,
+  taskGroupForPlan,
+  type PlanState,
+} from "./review.ts";
+import { registerPlanSettings } from "./settings.ts";
+export {
+  buildReviewBoard,
+  normalizeSteps,
+  renderPlan,
+  taskGroupForPlan,
+  type PlanState,
+} from "./review.ts";
 
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(Buffer.byteLength(text, "utf8") / 4));
@@ -68,54 +51,6 @@ function estimateTokens(text: string): number {
 function planMinSteps(ctx: ExtensionContext): number {
   const raw = ctx.readScopedSettings("plan")?.["minSteps"];
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 3;
-}
-
-async function promptInput(
-  ctx: ExtensionContext,
-  title: string,
-  placeholder?: string,
-  validate?: (value: string) => string | undefined,
-): Promise<string | undefined> {
-  return mountBoard(
-    ctx,
-    (done) => {
-      const input = new Input();
-      input.focused = true;
-      let problem: string | undefined;
-      input.onSubmit = (value): void => {
-        problem = validate?.(value);
-        if (problem === undefined) done(value);
-      };
-      input.onEscape = (): void => {
-        done(undefined);
-      };
-      return {
-        render: (width): string[] => {
-          const hint = problem ?? (input.getValue() === "" ? placeholder : undefined);
-          return hint === undefined ? input.render(width) : [...input.render(width), hint];
-        },
-        invalidate: (): void => {
-          input.invalidate();
-        },
-        handleInput: (data): void => {
-          input.handleInput(data);
-        },
-      };
-    },
-    {
-      title,
-      // No `q` here: the surface is a text field, so `q` types a literal
-      // character rather than closing anything.
-      legend: (): string[] => ["enter submit · esc cancel"],
-      cancelValue: (): undefined => undefined,
-      dialog: async (): Promise<string | undefined> => {
-        for (;;) {
-          const value = await ctx.ui.input(title, placeholder);
-          if (value === undefined || validate?.(value) === undefined) return value;
-        }
-      },
-    },
-  );
 }
 
 const ENTRY_TYPE = "sypi.plan";
@@ -149,109 +84,23 @@ const parameters = Type.Object({
 
 type Params = Static<typeof parameters>;
 
-/**
- * Prompt for a 1-based step number in a centered form and return its 0-based
- * index, or undefined when the user escapes. An out-of-range/non-numeric entry
- * re-prompts (form `validate`) rather than silently cancelling.
- */
-async function promptIndex(
-  ctx: ExtensionContext,
-  title: string,
-  count: number,
-): Promise<number | undefined> {
-  const value = await promptInput(
-    ctx,
-    title,
-    `1-${count}`,
-    (candidate: string): string | undefined => {
-      const n = Number.parseInt(candidate.trim(), 10);
-      if (!Number.isInteger(n) || n < 1 || n > count) return `enter a number 1-${count}`;
-      return undefined;
-    },
-  );
-  if (value === undefined) return undefined;
-  const n = Number.parseInt(value.trim(), 10);
-  return n - 1;
-}
-
-/**
- * Prompt for a line of free text in a centered form; undefined on escape or an
- * empty entry. Used for the edit-step and add-step text inputs.
- */
-async function promptText(ctx: ExtensionContext, title: string): Promise<string | undefined> {
-  const text = (await promptInput(ctx, title))?.trim();
-  if (text === undefined) return undefined;
-  return text === "" ? undefined : text;
-}
-
-/** The review board's action rows; plan steps shown above, these are the choices. */
-const REVIEW_ITEMS: readonly SelectItem[] = [
-  { value: "approve", label: "approve", description: "seed the steps as tasks" },
-  { value: "edit", label: "edit step", description: "change a step's text" },
-  { value: "add", label: "add step", description: "append a new step" },
-  { value: "delete", label: "delete step", description: "remove a step" },
-];
-
-/** The review board's key legend (canonical form; escape leads with `q`). */
-const REVIEW_LEGEND = "↑↓ move · enter select · q/esc cancel";
-
-/** Body lines truncate to the render width so the card can never wrap. */
-export function buildReviewBoard(
-  current: PlanState,
-  listTheme: SelectListTheme,
-  done: (action: string | undefined) => void,
-): Component {
-  const list = new SelectList([...REVIEW_ITEMS], BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
-  list.onSelect = (item): void => done(item.value);
-  list.onCancel = (): void => done(undefined);
-  const bodyLines = renderPlan(current).split("\n");
-  // The generated task list is the step list itself: tell the reviewer what
-  // approve does with it before they confirm.
-  const footer =
-    current.approved || current.steps.length === 0
-      ? []
-      : [
-          `— approve writes ${current.steps.length} step${current.steps.length === 1 ? "" : "s"} as task${current.steps.length === 1 ? "" : "s"} on the board —`,
-        ];
-  return {
-    render: (width: number): string[] => [
-      ...bodyLines.map((line) => truncateToWidth(line, width, "…")),
-      "",
-      ...footer.map((line) => truncateToWidth(line, width, "…")),
-      ...list.render(width),
-    ],
-    invalidate: (): void => {
-      list.invalidate();
-    },
-    handleInput: (data: string): void => {
-      // `q` dismisses alongside Esc, matching the host's DISMISS_BINDING: a
-      // soft keyboard has no Esc. Safe here because the surface is a list,
-      // not a text field.
-      if (data === "q") {
-        done(undefined);
-        return;
-      }
-      list.handleInput(data);
-    },
-  };
-}
-
 const DRAFT_HINT =
   "Awaiting the user's review — nothing has been written, and file-mutating tool calls are " +
-  "blocked until the plan is approved. The user edits/approves this plan inline (/plan). Once " +
-  "the user approves, the steps become the task board.";
+  "blocked until the task draft is approved. The user edits/approves this draft inline (/plan). " +
+  "Once approved, its steps become one tagged task group on the shared /tasks board.";
 
 const TOOL_DESCRIPTION =
-  "editable plan preview that becomes the task board. prefer a plan for multi-step work " +
+  "editable task-group draft for the shared /tasks board. prefer a draft for multi-step work " +
   "(default: 3+ steps, tunable via profile plan.minSteps). op:draft proposes numbered steps " +
-  "and writes NOTHING, op:show shows the plan, op:clear discards it. only the user approves, " +
-  "inline through /plan — there is no approve op, so wait for them, and note that " +
-  "file-mutating tool calls stay blocked while a draft awaits approval";
+  "and writes NOTHING, op:show shows the draft, op:clear discards it. only the user approves, " +
+  "inline through /plan — there is no approve op, so wait for them. approval writes one tagged " +
+  "task per step to /tasks; file-mutating tool calls stay blocked while a draft awaits approval";
 
 /** Standing per-session cost of having the mode: the tool description in the roster. */
 const DESCRIPTION_TOKENS = estimateTokens(TOOL_DESCRIPTION);
 
 export default function (api: ExtensionAPI): void {
+  registerPlanSettings(api);
   let plan: PlanState | null = null;
   // Tokens the mode itself has injected into model context this session: draft
   // results, op outputs, gate block reasons, and drafting guidance. The roster
@@ -298,6 +147,12 @@ export default function (api: ExtensionAPI): void {
           plan = {
             steps,
             approved: false,
+            taskGroup: taskGroupForPlan({
+              steps,
+              ...(params.title !== undefined && params.title.trim() !== ""
+                ? { title: params.title.trim() }
+                : {}),
+            }),
             ...(params.title !== undefined && params.title.trim() !== ""
               ? { title: params.title.trim() }
               : {}),
@@ -308,7 +163,12 @@ export default function (api: ExtensionAPI): void {
           render(ctx);
           return {
             content: [{ type: "text", text }],
-            details: { steps: plan.steps, approved: false, modeTokens },
+            details: {
+              steps: plan.steps,
+              approved: false,
+              taskGroup: plan.taskGroup,
+              modeTokens,
+            },
           };
         }
         if (params.op === "show") {
@@ -350,7 +210,6 @@ export default function (api: ExtensionAPI): void {
   });
 
   const review = async (ctx: ExtensionContext): Promise<void> => {
-    const listTheme = getSelectListTheme();
     // A concurrent `plan op:draft` replaces the module-level `plan` while this
     // loop is awaiting user input on `current`. Re-checking identity at every
     // commit point (rather than trusting the stale `current` reference) means
@@ -368,10 +227,10 @@ export default function (api: ExtensionAPI): void {
       if (current === null) return;
       const action = await mountBoard<string | undefined>(
         ctx,
-        (done) => buildReviewBoard(current, listTheme, done),
+        (done, host) => buildReviewBoard(current, pickerTheme(host), done),
         {
           title: "plan review",
-          legend: () => [REVIEW_LEGEND],
+          legend: REVIEW_LEGEND,
           cancelValue: (): undefined => undefined,
         },
       );
@@ -385,7 +244,7 @@ export default function (api: ExtensionAPI): void {
           const ids = approve(current, ctx.cwd);
           render(ctx);
           ctx.ui.notify(
-            `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"} seeded on the board: ${ids.join(", ")}`,
+            `task group approved — ${ids.length} task${ids.length === 1 ? "" : "s"} added to /tasks: ${ids.join(", ")}`,
             "info",
           );
         } catch (error) {
@@ -429,9 +288,9 @@ export default function (api: ExtensionAPI): void {
   };
 
   const USAGE =
-    "editable plan -> task board. /plan <task…> asks the agent to draft a plan · " +
-    "/plan reviews & edits the draft, then approve to seed tasks on the board · " +
-    "/plan approve · /plan show · /plan clear · /tasks opens the board";
+    "shared task board workflow: /plan <task…> drafts a task group · " +
+    "/plan reviews & edits it · /plan approve adds its tagged tasks to /tasks · " +
+    "/plan show · /plan clear · /tasks opens the shared board";
 
   /**
    * Ask the agent (its own turn, no LLM call spawned here) to draft a plan for
@@ -450,7 +309,7 @@ export default function (api: ExtensionAPI): void {
 
   api.registerCommand("plan", {
     description:
-      "draft, edit, and approve a plan that becomes the task board: /plan [<task> | show | approve | clear]",
+      "draft a tagged task group for the shared /tasks board: /plan [<task> | show | approve | clear]",
     handler: async (args, ctx): Promise<void> => {
       const trimmed = args.trim();
       const keyword = trimmed.toLowerCase();
@@ -484,7 +343,7 @@ export default function (api: ExtensionAPI): void {
           const ids = approve(plan, ctx.cwd);
           render(ctx);
           ctx.ui.notify(
-            `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"} seeded on the board: ${ids.join(", ")}`,
+            `task group approved — ${ids.length} task${ids.length === 1 ? "" : "s"} added to /tasks: ${ids.join(", ")}`,
             "info",
           );
         } catch (error) {

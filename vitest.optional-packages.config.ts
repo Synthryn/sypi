@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig, mergeConfig } from "vitest/config";
-import base from "./vitest.base.ts";
+import base, { configuredVitestWorkers } from "./vitest.base.ts";
 
 /**
  * Default agent home for a run. Extension entry modules may seed state at
@@ -12,6 +12,7 @@ import base from "./vitest.base.ts";
  * env at their own temp roots during test bodies.
  */
 const agentDir = mkdtempSync(join(tmpdir(), "sypi-vitest-ext-"));
+const workerBudget = configuredVitestWorkers(3);
 
 export default mergeConfig(
   base,
@@ -27,7 +28,7 @@ export default mergeConfig(
       },
       // Extensions suites run real child processes (checkpoint hosts, git);
       // cap the fork pool so they are not starved under full-gate contention.
-      maxWorkers: 3,
+      maxWorkers: workerBudget,
       minWorkers: 1,
     },
   }),

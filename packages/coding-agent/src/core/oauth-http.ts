@@ -1,5 +1,5 @@
 /**
- * sypi-core/oauth-http — the token-endpoint POST shared by the device and
+ * SyPi OAuth HTTP support. Provides the token-endpoint POST shared by the device and
  * authorization-code flows, plus the coercers both use to read the response.
  */
 

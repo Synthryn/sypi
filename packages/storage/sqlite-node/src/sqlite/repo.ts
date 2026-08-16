@@ -1,11 +1,13 @@
-import type { Session, SessionStorage, SessionTreeEntry } from "@synthryn/sypi-agent-core";
 import {
+  type Session,
+  type SessionStorage,
   createSessionId,
   getEntriesToFork,
   getFileSystemResultOrThrow,
   SessionError,
   toSession,
 } from "@synthryn/sypi-agent-core";
+
 import { applyMigrations } from "./migrations.ts";
 import { SqliteSessionStorage } from "./storage/index.ts";
 import { rowToMetadata, type SessionRow } from "./storage/sessions.ts";
@@ -38,6 +40,56 @@ async function cleanupSessionStorage(storage: SessionStorage): Promise<void> {
   if (typeof maybeClosable.cleanup === "function") {
     await maybeClosable.cleanup();
   }
+}
+
+export class SqliteOperationCleanupError extends Error {
+  readonly operationError: unknown;
+  readonly cleanupError: unknown;
+
+  constructor(message: string, operationError: unknown, cleanupError: unknown) {
+    super(message, { cause: cleanupError });
+    this.name = "SqliteOperationCleanupError";
+    this.operationError = operationError;
+    this.cleanupError = cleanupError;
+  }
+}
+
+async function rethrowAfterCleanup(
+  operationError: unknown,
+  cleanup: () => Promise<void>,
+  message: string,
+): Promise<never> {
+  try {
+    await cleanup();
+  } catch (cleanupError) {
+    throw new SqliteOperationCleanupError(message, operationError, cleanupError);
+  }
+  throw operationError;
+}
+
+async function runWithCleanup<T>(
+  operation: () => Promise<T>,
+  cleanup: () => Promise<void>,
+  message: string,
+): Promise<T> {
+  let result:
+    | { readonly ok: true; readonly value: T }
+    | { readonly ok: false; readonly error: unknown };
+  try {
+    result = { ok: true, value: await operation() };
+  } catch (error) {
+    result = { ok: false, error };
+  }
+  try {
+    await cleanup();
+  } catch (cleanupError) {
+    if (!result.ok) {
+      throw new SqliteOperationCleanupError(message, result.error, cleanupError);
+    }
+    throw cleanupError;
+  }
+  if (!result.ok) throw result.error;
+  return result.value;
 }
 
 export class SqliteSessionRepo implements SqliteSessionRepoApi {
@@ -83,8 +135,11 @@ export class SqliteSessionRepo implements SqliteSessionRepoApi {
       await applyMigrations(db);
       return db;
     } catch (error) {
-      await db.close();
-      throw error;
+      return rethrowAfterCleanup(
+        error,
+        () => db.close(),
+        "SQLite database setup and close both failed",
+      );
     }
   }
 
@@ -100,8 +155,11 @@ export class SqliteSessionRepo implements SqliteSessionRepoApi {
       });
       return toSession(storage);
     } catch (error) {
-      await db.close();
-      throw error;
+      return rethrowAfterCleanup(
+        error,
+        () => db.close(),
+        "SQLite session create and close both failed",
+      );
     }
   }
 
@@ -119,8 +177,11 @@ export class SqliteSessionRepo implements SqliteSessionRepoApi {
       const storage = await SqliteSessionStorage.open(db, metadata);
       return toSession(storage);
     } catch (error) {
-      await db.close();
-      throw error;
+      return rethrowAfterCleanup(
+        error,
+        () => db.close(),
+        "SQLite session open and close both failed",
+      );
     }
   }
 
@@ -132,30 +193,32 @@ export class SqliteSessionRepo implements SqliteSessionRepoApi {
       return [];
     }
     const db = await this.openDatabase();
-    try {
-      const rows = options.cwd
-        ? await db
-            .prepare(
-              "SELECT id, created_at, metadata, cwd, parent_session_id, active_leaf_id FROM sessions WHERE cwd = ? ORDER BY created_at DESC",
-            )
-            .all<SessionRow>(options.cwd)
-        : await db
-            .prepare(
-              "SELECT id, created_at, metadata, cwd, parent_session_id, active_leaf_id FROM sessions ORDER BY created_at DESC",
-            )
-            .all<SessionRow>();
-      return rows.flatMap((row) => {
-        try {
-          return [rowToMetadata(row, path)];
-        } catch {
-          // Keep JSONL-like permissive resume behavior: one session with corrupt
-          // metadata JSON must not hide every other session from list().
-          return [];
-        }
-      });
-    } finally {
-      await db.close();
-    }
+    return runWithCleanup(
+      async () => {
+        const rows = options.cwd
+          ? await db
+              .prepare(
+                "SELECT id, created_at, metadata, cwd, parent_session_id, active_leaf_id FROM sessions WHERE cwd = ? ORDER BY created_at DESC",
+              )
+              .all<SessionRow>(options.cwd)
+          : await db
+              .prepare(
+                "SELECT id, created_at, metadata, cwd, parent_session_id, active_leaf_id FROM sessions ORDER BY created_at DESC",
+              )
+              .all<SessionRow>();
+        return rows.flatMap((row) => {
+          try {
+            return [rowToMetadata(row, path)];
+          } catch {
+            // Keep JSONL-like permissive resume behavior: one session with corrupt
+            // metadata JSON must not hide every other session from list().
+            return [];
+          }
+        });
+      },
+      () => db.close(),
+      "SQLite session list and close both failed",
+    );
   }
 
   /** Deletes every row for a session across all tables. Returns the `sessions` row's own delete count. */
@@ -182,16 +245,18 @@ export class SqliteSessionRepo implements SqliteSessionRepoApi {
       throw new SessionError("not_found", `Session not found: ${metadata.id}`);
     }
     const db = await this.openDatabase();
-    try {
-      await db.transaction(async () => {
-        const changes = await this.deleteSessionRows(db, metadata.id);
-        if (changes === 0) {
-          throw new SessionError("not_found", `Session not found: ${metadata.id}`);
-        }
-      });
-    } finally {
-      await db.close();
-    }
+    await runWithCleanup(
+      async () => {
+        await db.transaction(async () => {
+          const changes = await this.deleteSessionRows(db, metadata.id);
+          if (changes === 0) {
+            throw new SessionError("not_found", `Session not found: ${metadata.id}`);
+          }
+        });
+      },
+      () => db.close(),
+      "SQLite session delete and close both failed",
+    );
   }
 
   async fork(
@@ -203,12 +268,11 @@ export class SqliteSessionRepo implements SqliteSessionRepoApi {
     },
   ): Promise<Session<SqliteSessionMetadata>> {
     const source = await this.open(sourceMetadata);
-    let forkedEntries: SessionTreeEntry[];
-    try {
-      forkedEntries = await getEntriesToFork(source.getStorage(), options);
-    } finally {
-      await cleanupSessionStorage(source.getStorage());
-    }
+    const forkedEntries = await runWithCleanup(
+      () => getEntriesToFork(source.getStorage(), options),
+      () => cleanupSessionStorage(source.getStorage()),
+      "SQLite source fork read and cleanup both failed",
+    );
     const db = await this.openDatabase();
     const id = options.id ?? createSessionId();
     try {
@@ -228,12 +292,28 @@ export class SqliteSessionRepo implements SqliteSessionRepoApi {
       // through can leave the new session id, its sequence/materialized rows, or
       // some but not all forked entries committed. Roll all of it back so the id
       // is free to retry instead of failing forever on a primary-key conflict.
+      const cleanupErrors: unknown[] = [];
       try {
         await db.transaction(() => this.deleteSessionRows(db, id));
-      } catch {
-        // Best-effort rollback; the original fork failure below is what matters.
+      } catch (cleanupError) {
+        cleanupErrors.push(cleanupError);
       }
-      await db.close();
+      try {
+        await db.close();
+      } catch (cleanupError) {
+        cleanupErrors.push(cleanupError);
+      }
+      if (cleanupErrors.length > 0) {
+        const cleanupError =
+          cleanupErrors.length === 1
+            ? cleanupErrors[0]
+            : new AggregateError(cleanupErrors, `multiple SQLite fork cleanup failures for ${id}`);
+        throw new SqliteOperationCleanupError(
+          `SQLite fork and cleanup both failed for ${id}`,
+          error,
+          cleanupError,
+        );
+      }
       throw error;
     }
   }

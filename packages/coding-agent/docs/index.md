@@ -1,6 +1,7 @@
 # SyPi Documentation
 
-SyPi is a minimal terminal coding harness. It is designed to stay small at the core while being extended through TypeScript extensions, skills, prompt templates, themes, and packages.
+SyPi is a minimal terminal coding harness. The core stays small and supports
+TypeScript extensions, skills, prompt templates, themes, and packages.
 
 ## Quick start
 
@@ -37,7 +38,7 @@ For the full first-run flow, see [Quickstart](quickstart.md).
 - [Providers](providers.md) - subscription and API-key setup for built-in providers.
 - [llama.cpp](llama-cpp.md) - run a local router and manage models with `/llama`.
 - [Security](security.md) - project trust, sandbox boundaries, and vulnerability reporting.
-- [Containerization](containerization.md) - sandbox sypi with Gondolin, Docker, or OpenShell.
+- [Containerization](containerization.md) - sandbox sypi with Docker or OpenShell.
 - [Settings](settings.md) - global and project settings.
 - [Keybindings](keybindings.md) - default shortcuts and custom keybindings.
 - [Sessions](sessions.md) - session management, branching, and tree navigation.
@@ -70,6 +71,7 @@ For the full first-run flow, see [Quickstart](quickstart.md).
 - [Windows](windows.md)
 - [Termux on Android](termux.md)
 - [tmux](tmux.md)
+- [Herdr](herdr.md)
 - [Terminal setup](terminal-setup.md)
 - [Shell aliases](shell-aliases.md)
 

@@ -13,7 +13,6 @@ import { fileURLToPath } from "node:url";
 import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import type { ThemeAccessibility, ThemeDepth, ThemeFamily, ThemeSpec } from "./audit.ts";
 import libraryData from "./library.json" with { type: "json" };
-import { generatedThemeAccessibility, generatedThemeSpecs } from "./recipes.ts";
 import { type ThemeDocument, ThemeError, readTheme } from "./theme-file.ts";
 
 /** Where the bundled library lives inside this domain. */
@@ -30,62 +29,44 @@ export const THEME_STATE_SUBDIR = "themes";
 
 export const DEFAULT_THEME: string = libraryData.default;
 
-/** Built-ins are authored SyPi work; this records provenance without borrowing palette identity. */
+/** Built-ins are authored SyPi work; this records palette provenance without borrowing code. */
 export const BUILTIN_THEME_PROVENANCE = {
   owner: "SyPi",
-  method: "semantic LCh recipe derivation and local accessibility audit",
-  externalPaletteInput: false,
+  method:
+    "semantic dark recipes grounded in canonical Synthryn tokens and local accessibility audit",
+  externalPaletteInput: true,
 } as const;
 
 /** Number of user-selectable built-in visual identities, independent of runtime variants. */
-export const BUILTIN_THEME_IDENTITY_COUNT = 28;
+export const BUILTIN_THEME_IDENTITY_COUNT = 14;
 
-const bundledThemes = libraryData.themes as unknown as ThemeSpec[];
-
-function familyBackgrounds(family: ThemeFamily): readonly [string, string] {
-  const base = bundledThemes.find(
-    (spec) => spec.name === (family === "dark" ? DEFAULT_THEME : `${DEFAULT_THEME}-light`),
-  );
-  if (base === undefined) throw new Error(`missing ${family} theme backgrounds`);
-  return base.backgrounds;
-}
-
-function generatedThemes(): ThemeSpec[] {
-  const accessibility = generatedThemeAccessibility();
-  return generatedThemeSpecs().map((spec) => ({
-    name: spec.name,
-    file: `themes/${spec.name}.json`,
-    family: spec.family,
-    depth: "truecolor",
-    backgrounds: familyBackgrounds(spec.family),
-    label: spec.label,
-    summary: spec.summary,
-    accessibility,
-  }));
-}
+const bundledThemes = (libraryData.themes as unknown as ThemeSpec[]).filter(
+  (spec) => spec.family === "dark",
+);
 
 export function libraryThemes(): ThemeSpec[] {
-  return [...bundledThemes, ...generatedThemes()];
+  return bundledThemes;
 }
 
 function identityName(name: string): string {
   const withoutDepth = name.replace(/-(?:16|256)$/u, "");
   if (withoutDepth === "dark" || withoutDepth === "light") return DEFAULT_THEME;
+  if (withoutDepth === "synthryn-contrast") return DEFAULT_THEME;
   if (withoutDepth.endsWith("-light-contrast")) {
     return `${withoutDepth.slice(0, -"-light-contrast".length)}-contrast`;
   }
   return withoutDepth.endsWith("-light") ? withoutDepth.slice(0, -"-light".length) : withoutDepth;
 }
 
-/** One canonical row per built-in visual family; depth and appearance stay runtime details. */
+/** One canonical row per built-in visual identity; depth stays a runtime detail. */
 export function builtinThemeIdentities(): readonly string[] {
   const identities = libraryThemes()
-    .filter((spec) => spec.depth === "truecolor" && spec.name !== "parchment")
+    .filter((spec) => spec.depth === "truecolor")
     .map((spec) => identityName(spec.name));
   return [...new Set(identities)].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-export type ThemeAppearance = "system" | "dark" | "light";
+export type ThemeAppearance = "dark";
 
 /** Persisted selection has a stable identity and independent appearance policy. */
 export interface ThemePreference {
@@ -97,14 +78,10 @@ export type ThemePreferenceMigration =
   | { readonly preference: ThemePreference; readonly migrated: boolean }
   | { readonly preference: undefined; readonly migrated: false; readonly reason: string };
 
-function appearanceFromLegacyName(name: string): ThemeAppearance {
-  const withoutDepth = name.replace(/-(?:16|256)$/u, "");
-  return withoutDepth.includes("-light") || withoutDepth === "light" ? "light" : "system";
-}
-
 /**
- * Interpret old single-name and light/dark pair pins without preserving depth
- * suffixes as user choices. Invalid, mixed-family and unknown values explain
+ * Interpret old single-name and light/dark pair pins as one dark identity
+ * without preserving depth suffixes as user choices. Invalid, mixed-family and
+ * unknown values explain
  * why recovery must return to automatic selection.
  */
 export function migrateThemePreference(value: unknown): ThemePreferenceMigration {
@@ -121,7 +98,7 @@ export function migrateThemePreference(value: unknown): ThemePreferenceMigration
     return {
       preference: undefined,
       migrated: false,
-      reason: "theme preference must name one theme or one light/dark pair",
+      reason: "theme preference must name one dark theme identity",
     };
   }
   const names = parts.map((part) => part.trim());
@@ -137,34 +114,29 @@ export function migrateThemePreference(value: unknown): ThemePreferenceMigration
     return {
       preference: undefined,
       migrated: false,
-      reason: "theme light/dark pair must resolve to one identity",
+      reason: "theme preference must resolve to one dark identity",
     };
   }
   const identity = identities[0];
   if (identity === undefined) {
     return { preference: undefined, migrated: false, reason: "theme preference has no identity" };
   }
-  const appearance = parts.length === 2 ? "system" : appearanceFromLegacyName(names[0] ?? "");
+  const appearance: ThemeAppearance = "dark";
   return {
     preference: { identity, appearance },
-    migrated: trimmed !== identity || appearance !== "system",
+    migrated: trimmed !== identity,
   };
 }
 
-/** Resolve canonical preference to an installed runtime file; color depth is never a picker choice. */
+/** Resolve canonical preference to an installed dark runtime file; depth is never a picker choice. */
 export function resolveThemePreference(
   preference: ThemePreference,
   selection: Pick<Selection, "depth" | "family" | "available">,
 ): string | undefined {
-  const family = preference.appearance === "system" ? selection.family : preference.appearance;
   const identity = identityName(preference.identity);
-  const light = identity.endsWith("-contrast")
-    ? `${identity.slice(0, -"-contrast".length)}-light-contrast`
-    : `${identity}-light`;
-  const base = family === "light" ? light : identity;
   const suffix =
     selection.depth === "truecolor" ? "" : selection.depth === "palette" ? "-256" : "-16";
-  for (const candidate of [`${base}${suffix}`, base]) {
+  for (const candidate of [`${identity}${suffix}`, identity]) {
     if (selection.available.includes(candidate)) return candidate;
   }
   return undefined;
@@ -222,17 +194,9 @@ function galleryLabel(spec: ThemeSpec): string {
   return spec.label ?? spec.name.replaceAll("-", " ");
 }
 
-function themePair(spec: ThemeSpec, names: ReadonlySet<string>): string | null {
-  const paired = spec.name.endsWith("-light")
-    ? spec.name.slice(0, -"-light".length)
-    : `${spec.name}-light`;
-  return names.has(paired) ? paired : null;
-}
-
-/** Catalog adjacent to mirrored themes; each shipped palette owns a preview fixture. */
+/** Catalog adjacent to dark themes; each shipped palette owns a preview fixture. */
 export function themeGalleryCatalog(): ThemeGalleryCatalog {
   const specs = libraryThemes();
-  const names = new Set(specs.map((spec) => spec.name));
   return {
     schemaVersion: 1,
     themes: specs.map((spec) => ({
@@ -240,7 +204,7 @@ export function themeGalleryCatalog(): ThemeGalleryCatalog {
       label: galleryLabel(spec),
       family: spec.family,
       depth: galleryDepth(spec.depth),
-      pair: themePair(spec, names),
+      pair: null,
       accessibility: {
         backgrounds: spec.backgrounds,
         ...(spec.accessibility ?? GALLERY_ACCESSIBILITY),
@@ -354,22 +318,8 @@ export function detectDepth(env: NodeJS.ProcessEnv): ThemeDepth {
   return "ansi16";
 }
 
-/**
- * Whether the terminal background is dark or light, from `COLORFGBG` - the one
- * portable hint available without querying the terminal. Dark when absent,
- * because that is what most terminals are and a wrong guess toward dark is the
- * cheaper mistake.
- */
-export function detectFamily(env: NodeJS.ProcessEnv): ThemeFamily {
-  const parts = (env["COLORFGBG"] ?? "").split(";");
-  for (let i = parts.length - 1; i >= 0; i -= 1) {
-    const index = Number.parseInt((parts[i] ?? "").trim(), 10);
-    if (!Number.isInteger(index) || index < 0 || index > 255) continue;
-    // Palette 0-6 and the greys below 244 are dark grounds; 7, 15 and the pale
-    // greys are light. Anything else is a colour scheme we should not guess at.
-    if (index === 7 || index === 15 || index >= 250) return "light";
-    return "dark";
-  }
+/** The terminal hint remains accepted for callers, but never changes the dark selection. */
+export function detectFamily(_env: NodeJS.ProcessEnv): ThemeFamily {
   return "dark";
 }
 
@@ -391,7 +341,7 @@ export function selectTheme(selection: Selection): string {
     palette: "-256",
     ansi16: "-16",
   };
-  const base = selection.family === "light" ? "synthryn-light" : "synthryn";
+  const base = "synthryn";
   const order: ThemeDepth[] =
     selection.depth === "ansi16"
       ? ["ansi16", "palette", "truecolor"]

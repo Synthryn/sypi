@@ -1,15 +1,32 @@
 {
   "name": "@synthryn/sypi-subagents",
-  "version": "0.4.0",
-  "description": "Surface half of the subagent subsystem: the agent tool, /agents picker, live widget, and lifecycle cards",
+  "version": "0.5.0",
+  "description": "Run independent work in background child sessions with one agent tool and inspect it through /agents. Use it when tasks can be split into isolated parallel work or need visible child-session progress. Primary capability: the agent tool, picker, live widget, and lifecycle cards.",
+  "keywords": [
+    "extension",
+    "subagents",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
     "THIRD-PARTY-NOTICES",
+    "adapter.ts",
+    "adapter.js",
     "cards.ts",
     "cards.js",
     "index.ts",
     "index.js",
+    "orchestrator-model-selection.ts",
+    "orchestrator-model-selection.js",
+    "roster-diagnostics.ts",
+    "roster-diagnostics.js",
+    "settings.ts",
+    "settings.js",
     "ui.ts",
     "ui.js",
     "ultracode.ts",
@@ -18,17 +35,21 @@
     "widget.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "scripts": {
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

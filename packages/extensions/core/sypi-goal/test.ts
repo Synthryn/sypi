@@ -7,12 +7,24 @@ describe("sypi-goal", () => {
     const harness = createHarness();
     await harness.load(goal);
     await harness.callTool("goal", { op: "write", text: "ship v1", criteria: "check green" });
-    expect(harness.statuses.get("sypi-goal")).toBe(" ship v1");
+    expect(harness.statuses.has("sypi-goal")).toBe(false);
     expect(harness.entries.some((entry) => entry.customType === "sypi.goal")).toBe(true);
     expect((await harness.callTool("goal", { op: "read" })).content[0]?.text).toContain(
       "check green",
     );
     await harness.runCommand("goal", "done");
+    expect((await harness.callTool("goal", { op: "read" })).content[0]?.text).toBe(
+      "no active goal",
+    );
+  });
+
+  it("clears a goal through the tool without a runtime error", async () => {
+    const harness = createHarness();
+    await harness.load(goal);
+    await harness.callTool("goal", { op: "write", text: "ship v1" });
+
+    const result = await harness.callTool("goal", { op: "clear" });
+    expect(result.content[0]?.text).toBe("goal cleared: ship v1");
     expect((await harness.callTool("goal", { op: "read" })).content[0]?.text).toBe(
       "no active goal",
     );
@@ -27,7 +39,7 @@ describe("sypi-goal", () => {
     });
     await harness.load(goal);
     await harness.emit("session_start", { type: "session_start", reason: "resume" });
-    expect(harness.statuses.get("sypi-goal")).toBe(" restored");
+    expect(harness.statuses.has("sypi-goal")).toBe(false);
     await harness.emit("session_compact", { type: "session_compact" });
     expect(String(harness.sentMessages[0].content)).toContain("prove it");
   });

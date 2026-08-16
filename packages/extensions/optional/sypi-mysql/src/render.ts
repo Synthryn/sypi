@@ -1,17 +1,23 @@
 /**
- * sypi-mysql/render — the mysql tool's `ToolCardSpec`: glyph, header target,
+ * sypi-mysql/render: the mysql tool's `ToolCardSpec`, including its glyph,
+ * header target,
  * and result summary for the shared tool card.
  *
  *   ╭─ <glyph> mysql  ok  query · dev-acme · SELECT … → 42 rows ──╮
- *   ╰─ ctrl+o for full output ─────────────────────────────────────╯
+ *   ╰─ click to expand ────────────────────────────────────────────╯
  *
  * Collapsed, the header carries a count parsed from the result (rows, or
  * connections for op:connections), never the rows themselves.
  */
-import { genericToolCard } from "@synthryn/sypi-coding-agent/extension-api";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  genericToolCard,
+  legendLine,
+  Picker,
+  type ExtensionContext,
+  type PickerItem,
+} from "@synthryn/sypi-coding-agent/extension-api";
+
 import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
 
 // Built via fromCodePoint so this file carries no raw glyph literal (glyph gate scans characters).
 const GLYPH_TOOL = String.fromCodePoint(0xf1c0); // nf-fa-database
@@ -135,11 +141,66 @@ const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 72,
+  regionIdPrefix: "select-item",
 };
 
-export const MAIN_BOARD_LEGEND = "↑↓ move · enter open · q/esc close";
-export const CONNECTION_BOARD_LEGEND = "↑↓ move · enter select · q/esc back";
-export const SCHEMA_BOARD_LEGEND = "↑↓ move · enter pick · q/esc cancel";
+function boardBindings(action: "open" | "select" | "pick", dismiss: "back" | "cancel" | "close") {
+  return [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\x1b[A", -1],
+        ["\x1b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel", "hover"],
+      pointerHint: "wheel",
+      action: "move",
+    },
+    {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      keyHint: "enter",
+      pointers: ["click"],
+      pointerHint: "click",
+      action,
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\x1b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: ["outside"],
+      pointerHint: "click outside",
+      action: dismiss,
+    },
+  ] as const satisfies Parameters<typeof legendLine>[0];
+}
+
+const MAIN_BOARD_BINDINGS = boardBindings("open", "close");
+const CONNECTION_BOARD_BINDINGS = boardBindings("select", "back");
+const SCHEMA_BOARD_BINDINGS = boardBindings("pick", "cancel");
+
+export function mainBoardLegend(width: number): string {
+  return legendLine(MAIN_BOARD_BINDINGS, width);
+}
+
+export function connectionBoardLegend(width: number): string {
+  return legendLine(CONNECTION_BOARD_BINDINGS, width);
+}
+
+export function schemaBoardLegend(width: number): string {
+  return legendLine(SCHEMA_BOARD_BINDINGS, width);
+}
+
+export const MAIN_BOARD_LEGEND = mainBoardLegend(Number.MAX_SAFE_INTEGER);
+export const CONNECTION_BOARD_LEGEND = connectionBoardLegend(Number.MAX_SAFE_INTEGER);
+export const SCHEMA_BOARD_LEGEND = schemaBoardLegend(Number.MAX_SAFE_INTEGER);
 
 export type MysqlAction =
   | { readonly kind: "connection"; readonly name: string }
@@ -163,6 +224,22 @@ export type ConnAction =
 interface BoardRow<A> {
   readonly item: SelectItem;
   readonly action: A;
+}
+
+function createPickerBoard<Value>(
+  items: readonly PickerItem<Value>[],
+  listTheme: SelectListTheme,
+  done: (result: Value | undefined) => void,
+): Picker<Value> {
+  return new Picker<Value>({
+    items,
+    maxVisibleRows: BOARD_MAX_VISIBLE,
+    theme: listTheme,
+    layout: BOARD_LAYOUT,
+    legend: false,
+    onSelect: (selection): void => done(selection.value),
+    onCancel: (): void => done(undefined),
+  });
 }
 
 export function keyDirLabel(keyDir: string | undefined): string {
@@ -225,52 +302,34 @@ export function createMysqlBoard(
   rows: readonly BoardRow<MysqlAction>[],
   listTheme: SelectListTheme,
   done: (result: MysqlAction | undefined) => void,
-): SelectList {
-  const list = new SelectList(
-    rows.map((row) => row.item),
-    BOARD_MAX_VISIBLE,
+): Picker<MysqlAction> {
+  return createPickerBoard(
+    rows.map((row) => ({ ...row.item, value: row.action })),
     listTheme,
-    BOARD_LAYOUT,
+    done,
   );
-  const byValue = new Map<string, MysqlAction>(
-    rows.map((row) => [row.item.value, row.action] as const),
-  );
-  list.onSelect = (item): void => done(byValue.get(item.value) ?? { kind: "done" });
-  list.onCancel = (): void => done(undefined);
-  return list;
 }
 
 export function createConnectionBoard(
   rows: readonly BoardRow<ConnAction>[],
   listTheme: SelectListTheme,
   done: (result: ConnAction | undefined) => void,
-): SelectList {
-  const list = new SelectList(
-    rows.map((row) => row.item),
-    BOARD_MAX_VISIBLE,
+): Picker<ConnAction> {
+  return createPickerBoard(
+    rows.map((row) => ({ ...row.item, value: row.action })),
     listTheme,
-    BOARD_LAYOUT,
+    done,
   );
-  const byValue = new Map<string, ConnAction>(
-    rows.map((row) => [row.item.value, row.action] as const),
-  );
-  list.onSelect = (item): void => done(byValue.get(item.value) ?? { kind: "back" });
-  list.onCancel = (): void => done(undefined);
-  return list;
 }
 
 export function createSchemaBoard(
   values: readonly string[],
   listTheme: SelectListTheme,
   done: (result: string | undefined) => void,
-): SelectList {
-  const list = new SelectList(
+): Picker<string> {
+  return createPickerBoard(
     values.map((value) => ({ value, label: value })),
-    BOARD_MAX_VISIBLE,
     listTheme,
-    BOARD_LAYOUT,
+    done,
   );
-  list.onSelect = (item): void => done(item.value);
-  list.onCancel = (): void => done(undefined);
-  return list;
 }

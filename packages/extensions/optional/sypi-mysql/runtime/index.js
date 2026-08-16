@@ -1,22 +1,22 @@
 /**
- * sypi-mysql — read-only MySQL access for the agent.
+ * sypi-mysql: read-only MySQL access for the agent.
  *
- * dev/test are usable freely; prod is refused unless the human has unlocked one
- * connection, in-session, with a TTL, via `/mysql` (unreachable by the model).
+ * dev and test connections are usable freely. Production is refused unless a
+ * human unlocks one connection in the session with a TTL through `/mysql`.
  * Read-only rests on five independent layers; see gate.ts and db.ts.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { Type } from "typebox";
 import {
+  ActionBar,
+  BoardShell,
   CredentialStoreUnavailableError,
   getSelectListTheme,
   keyringStore,
+  legendLine,
   mountBoard,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { SelectList } from "@synthryn/sypi-tui";
 import { audit } from "./audit.js";
 import {
   ConfigError,
@@ -40,34 +40,21 @@ import {
   renderCostTree,
 } from "./explain.js";
 import {
-  ADD_TABLE,
-  BACK,
-  CANCEL,
-  CONNECTION_BOARD_LEGEND,
-  connectionBoardRows,
-  createConnectionBoard,
-  createMysqlBoard,
-  createSchemaBoard,
-  ENV_DEV,
-  ENV_PROD,
-  ENV_TEST,
-  IMPORT_KV,
-  IMPORT_XML,
-  MAIN_BOARD_LEGEND,
-  mysqlCardSpec,
-  mainBoardRows,
-  PROD_TABLES,
-  SCHEMA_BOARD_LEGEND,
-  SCHEMA_NONE,
-  SET_PASSWORD,
-  SET_SCHEMA,
-  UNLOCK,
-} from "./render.js";
-export {
+  expandTilde,
+  expandedPathExists,
+  fail,
+  isPlainIdent,
+  noopNotify,
+  ok,
+  orderSchemas,
+  quoteIdent,
+} from "./helpers.js";
+import {
   ADD,
   ADD_TABLE,
   BACK,
   CANCEL,
+  connectionBoardLegend,
   connectionBoardRows,
   createConnectionBoard,
   createMysqlBoard,
@@ -83,9 +70,12 @@ export {
   keyDirLabel,
   LOCK_ALL,
   LOCK_ONE,
+  mainBoardLegend,
+  mysqlCardSpec,
   mainBoardRows,
   PROD_TABLES,
   REMOVE,
+  schemaBoardLegend,
   SCHEMA_NONE,
   SET_PASSWORD,
   SET_SCHEMA,
@@ -93,15 +83,41 @@ export {
   TEST,
   UNLOCK,
 } from "./render.js";
-/** Credential-store service name. Also the keyring "service" for every entry. */
-const SERVICE = "sypi-mysql";
-/** Credential-store account for a connection's optional SSH password, distinct
- * from its MySQL password. Never touches disk. */
-function sshAccount(name) {
-  return `${name}#ssh`;
-}
-/** How long a prod unlock lasts. Short on purpose. */
-const UNLOCK_TTL_MS = 30 * 60 * 1000;
+import { SERVICE, sshAccount, UNLOCK_TTL_MS } from "./security-constants.js";
+export {
+  ADD,
+  ADD_TABLE,
+  BACK,
+  CANCEL,
+  connectionBoardRows,
+  connectionBoardLegend,
+  createConnectionBoard,
+  createMysqlBoard,
+  createSchemaBoard,
+  DONE,
+  ENV_DEV,
+  ENV_PROD,
+  ENV_TEST,
+  IMPORT,
+  IMPORT_KV,
+  IMPORT_XML,
+  KEY_DIR,
+  keyDirLabel,
+  LOCK_ALL,
+  LOCK_ONE,
+  mainBoardRows,
+  mainBoardLegend,
+  PROD_TABLES,
+  REMOVE,
+  SCHEMA_NONE,
+  schemaBoardLegend,
+  SET_PASSWORD,
+  SET_SCHEMA,
+  TABLES,
+  TEST,
+  UNLOCK,
+};
+export { expandTilde, isPlainIdent, orderSchemas, quoteIdent };
 const parseByDialect = new Map();
 /** Load node-sql-parser lazily and adapt it to the gate's plain-data shape,
  * pinned to `dialect`'s grammar. The package is CommonJS, so the constructor
@@ -132,40 +148,6 @@ async function getParse(dialect) {
   parseByDialect.set(dialect.parserDialect, parse);
   return parse;
 }
-/** Escape a MySQL identifier for safe interpolation into SHOW/DESCRIBE. */
-export function quoteIdent(name) {
-  return `\`${name.replace(/`/g, "``")}\``;
-}
-/** A table name we are willing to interpolate. Anything else is refused. */
-export function isPlainIdent(name) {
-  return /^[A-Za-z0-9_$]+$/.test(name);
-}
-/** MySQL's server-managed schemas. Real user data never lives here, so the
- * default-schema picker lists them last rather than first. */
-const SYSTEM_SCHEMAS = new Set(["information_schema", "performance_schema", "mysql", "sys"]);
-/** Orders discovered database names for the picker: user schemas first, system
- * schemas last. Matching is case-insensitive (db-name case is filesystem-dependent). */
-export function orderSchemas(dbs) {
-  const user = [];
-  const system = [];
-  for (const db of dbs) (SYSTEM_SCHEMAS.has(db.toLowerCase()) ? system : user).push(db);
-  return [...user, ...system];
-}
-/** Expand a leading `~` to the user's home directory. Idempotent on absolute
- * paths, so it is safe to apply to every path crossing the fs boundary. */
-export function expandTilde(path) {
-  if (path === "~") return homedir();
-  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
-  return path;
-}
-function ok(text) {
-  return { content: [{ type: "text", text }], details: undefined };
-}
-function fail(text) {
-  return { content: [{ type: "text", text }], details: undefined, isError: true };
-}
-/** Default profile-warn sink before a tool call / command captures a real one. */
-const noopNotify = (_message) => {};
 /** Session-scoped prod grants. In memory only: a persisted grant could outlive
  * the session and silently re-authorise a later one. */
 class Grants {
@@ -274,32 +256,44 @@ function notifyStatus(c) {
   c.ui.notify(`MySQL connections:\n${lines.join("\n")}`, "info");
 }
 function centeredBoard(c, build, spec) {
-  return mountBoard(c, build, {
-    height: "centered",
-    title: spec.title,
-    legend: () => [spec.legend],
-  });
-}
-/**
- * Anchored-board chrome for the cancellable-flow overlay: the trailing blank
- * line and the universal `q`→Esc translation the root board wrapper provided.
- * Inlined because `boardWithSeparator` lives in the product's private board
- * module, not the extension API; the host overlay owns the open/close signal.
- */
-function anchoredBoard(inner) {
-  const wrapper = {
-    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
-    render: (width) => [...inner.render(width), ""],
-    invalidate: () => {
-      inner.invalidate();
+  return mountBoard(
+    c,
+    (done) =>
+      new BoardShell({
+        body: build(done),
+      }),
+    {
+      height: "centered",
+      title: spec.title,
+      legend: (width) => [spec.legend(width)],
     },
-  };
-  if (inner.handleInput !== undefined) {
-    wrapper.handleInput = (data) => {
-      inner.handleInput?.(data === "q" ? "\x1b" : data);
-    };
-  }
-  return wrapper;
+  );
+}
+const CANCEL_BOARD_BINDINGS = [
+  {
+    kind: "activate",
+    capability: "commit",
+    keys: [["\r", 0]],
+    keyHint: "enter",
+    pointers: ["click"],
+    pointerHint: "click",
+    action: "cancel",
+  },
+  {
+    kind: "cancel",
+    capability: "dismiss",
+    keys: [
+      ["q", 0],
+      ["\x1b", 0],
+    ],
+    keyHint: "q/esc",
+    pointers: ["outside"],
+    pointerHint: "click outside",
+    action: "cancel",
+  },
+];
+function cancelBoardLegend(width) {
+  return legendLine(CANCEL_BOARD_BINDINGS, width);
 }
 /** Edit the SSH key directory used as a fallback for stale `ssh.keyFile`
  * paths. Blank clears it. Stored in the mysql config, never an env var. */
@@ -328,18 +322,27 @@ async function cancellableFlow(c, label, run) {
   );
   if (!c.hasUI) return flow;
   let closeBoard;
-  const board = c.ui.custom(
-    (_tui, _theme, _keybindings, done) => {
+  const board = centeredBoard(
+    c,
+    (done) => {
       closeBoard = done;
-      const list = new SelectList([{ value: "cancel", label }], 1, getSelectListTheme(), {
-        minPrimaryColumnWidth: 12,
-        maxPrimaryColumnWidth: 72,
+      return new ActionBar({
+        actions: [
+          {
+            id: "cancel",
+            value: "cancel",
+            keys: ["\u0000"],
+            keyHint: "enter",
+            label: "cancel",
+          },
+        ],
+        getState: () => undefined,
+        onAction: () => done("cancel"),
+        legend: false,
+        onCancel: () => done("cancel"),
       });
-      list.onSelect = () => done("cancel");
-      list.onCancel = () => done("cancel");
-      return anchoredBoard(list);
     },
-    { overlay: false },
+    { title: label, legend: cancelBoardLegend },
   );
   const first = await Promise.race([
     flow.then(() => "flow"),
@@ -623,7 +626,7 @@ export default function sypiMysql(api, deps = {}) {
     const picked = await centeredBoard(
       c,
       (done) => createSchemaBoard(values, getSelectListTheme(), done),
-      { title: `Default schema for ${name}`, legend: SCHEMA_BOARD_LEGEND },
+      { title: `Default schema for ${name}`, legend: schemaBoardLegend },
     );
     if (picked === undefined) {
       return c.ui.notify(`'${name}' left schema-less; you'll be asked again next time.`, "info");
@@ -850,7 +853,7 @@ export default function sypiMysql(api, deps = {}) {
       const action = await centeredBoard(
         c,
         (done) => createMysqlBoard(rows, getSelectListTheme(), done),
-        { title: "MySQL connections", legend: MAIN_BOARD_LEGEND },
+        { title: "MySQL connections", legend: mainBoardLegend },
       );
       if (action === undefined || action.kind === "done") return;
       if (action.kind === "add") {
@@ -896,7 +899,7 @@ export default function sypiMysql(api, deps = {}) {
         (done) => createConnectionBoard(rows, getSelectListTheme(), done),
         {
           title: `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema ?? "(no schema)"}`,
-          legend: CONNECTION_BOARD_LEGEND,
+          legend: connectionBoardLegend,
         },
       );
       if (action === undefined || action.kind === "back") return;
@@ -947,7 +950,7 @@ export default function sypiMysql(api, deps = {}) {
             break;
           }
           const connections = { ...config.connections };
-          delete connections[name];
+          Reflect.deleteProperty(connections, name);
           writeConfig({ ...config, connections });
           pwCache.delete(name);
           try {
@@ -1124,14 +1127,7 @@ export default function sypiMysql(api, deps = {}) {
     }
     if (imported.length === 0) return c.ui.notify("No connections found in that source.", "info");
     const keyDir = config.keyDir === undefined ? undefined : expandTilde(config.keyDir);
-    const exists = (path) => {
-      try {
-        return existsSync(expandTilde(path));
-      } catch {
-        return false;
-      }
-    };
-    const preview = mergeImport(config, imported, keyDir, exists);
+    const preview = mergeImport(config, imported, keyDir, expandedPathExists);
     if (preview.added.length === 0) {
       const why =
         preview.skippedDuplicate.length > 0
@@ -1192,7 +1188,7 @@ export default function sypiMysql(api, deps = {}) {
   async function testFlow(c, name) {
     const prepared = await prepare(name, c.readScopedSettings("mysql"));
     if ("error" in prepared) return c.ui.notify(prepared.error, "error");
-    const outcome = await cancellableFlow(c, `Testing '${name}' — enter/esc to cancel`, (signal) =>
+    const outcome = await cancellableFlow(c, `Testing '${name}'`, (signal) =>
       runner(prepared.conn, prepared.password, "SELECT 1", { signal }, prepared.tunnel),
     );
     if (outcome.kind === "cancelled") return c.ui.notify(`Test of '${name}' cancelled.`, "info");
@@ -1209,11 +1205,8 @@ export default function sypiMysql(api, deps = {}) {
   async function tablesFlow(c, name) {
     const prepared = await prepare(name, c.readScopedSettings("mysql"));
     if ("error" in prepared) return c.ui.notify(prepared.error, "error");
-    const outcome = await cancellableFlow(
-      c,
-      `Listing tables on '${name}' — enter/esc to cancel`,
-      (signal) =>
-        runner(prepared.conn, prepared.password, "SHOW TABLES", { signal }, prepared.tunnel),
+    const outcome = await cancellableFlow(c, `Listing tables on '${name}'`, (signal) =>
+      runner(prepared.conn, prepared.password, "SHOW TABLES", { signal }, prepared.tunnel),
     );
     if (outcome.kind === "cancelled") {
       return c.ui.notify(`Table listing on '${name}' cancelled.`, "info");

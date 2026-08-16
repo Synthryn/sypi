@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getModel, getModels, stream } from "../src/compat.ts";
 import type { Api, Context, Model, StreamOptions } from "../src/types.ts";
-
-type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
-
 import { hasAzureOpenAICredentials, resolveAzureDeploymentName } from "./azure-utils.ts";
 import { hasBedrockCredentials } from "./bedrock-utils.ts";
 import {
@@ -11,6 +8,8 @@ import {
   hasCloudflareWorkersAICredentials,
 } from "./cloudflare-utils.ts";
 import { resolveApiKey } from "./oauth.ts";
+
+type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
 
 // Resolve OAuth tokens at module level (async, runs before tests)
 const oauthTokens = await Promise.all([
@@ -305,8 +304,8 @@ describe("Token Statistics on Abort", () => {
   describe.skipIf(!process.env.XIAOMI_API_KEY)("Xiaomi MiMo (API billing) Provider", () => {
     const llm = getModel("xiaomi", "mimo-v2.5-pro");
 
-    // FIXME(xiaomi): Xiaomi's Anthropic-compatible stream does not populate
-    // usage in the message_start event the way Anthropic does — usage only
+    // Xiaomi limitation: Xiaomi's Anthropic-compatible stream does not populate
+    // usage in the message_start event as Anthropic does. Usage only
     // arrives at message_stop. Aborting mid-stream therefore loses input/output
     // token counts. Non-streaming usage works (see total-tokens.test.ts).
     // Re-enable once upstream sends usage in message_start.
@@ -324,7 +323,7 @@ describe("Token Statistics on Abort", () => {
     () => {
       const llm = getModel("xiaomi-token-plan-cn", "mimo-v2.5-pro");
 
-      // FIXME(xiaomi): see the API-billing block above — same upstream streaming
+      // Xiaomi limitation: see the API-billing block above. The same upstream streaming
       // usage limitation applies to Token Plan endpoints.
       it.skipIf(true)(
         "should include token stats when aborted mid-stream",
@@ -341,7 +340,7 @@ describe("Token Statistics on Abort", () => {
     () => {
       const llm = getModel("xiaomi-token-plan-ams", "mimo-v2.5-pro");
 
-      // FIXME(xiaomi): see the API-billing block above — same upstream streaming
+      // Xiaomi limitation: see the API-billing block above. The same upstream streaming
       // usage limitation applies to Token Plan endpoints.
       it.skipIf(true)(
         "should include token stats when aborted mid-stream",
@@ -358,7 +357,7 @@ describe("Token Statistics on Abort", () => {
     () => {
       const llm = getModel("xiaomi-token-plan-sgp", "mimo-v2.5-pro");
 
-      // FIXME(xiaomi): see the API-billing block above — same upstream streaming
+      // Xiaomi limitation: see the API-billing block above. The same upstream streaming
       // usage limitation applies to Token Plan endpoints.
       it.skipIf(true)(
         "should include token stats when aborted mid-stream",

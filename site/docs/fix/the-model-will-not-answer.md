@@ -72,7 +72,10 @@ anthropic — oauth, access expired — refreshes on use
 xai — oauth, expired and no refresh token [INVALID] — sign in again or replace its credential
 ```
 
-That check reads `~/.sypi/auth.json` only. On a machine where credentials moved into `~/.sypi/credentials.sqlite`, it reports no credentials even though your sign-ins work. Trust `sypi auth list` over that line.
+That check reads the active profile's credential store only. Switching profiles
+can therefore change which providers are configured; sign in again with
+`/login` when the selected profile has no credential. Environment credentials
+and explicit caller-owned auth paths are separate from the profile store.
 
 ## If the model catalog is broken
 

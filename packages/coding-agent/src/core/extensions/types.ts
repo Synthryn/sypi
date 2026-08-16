@@ -118,7 +118,9 @@ export type {
   MessageRenderOptions,
   RegisteredCommand,
   ResolvedCommand,
+  SettingsRowRegistration,
   SettingsRouteRegistration,
+  SettingsTabRegistration,
 } from "./registration-types.ts";
 export type {
   AppendEntryHandler,

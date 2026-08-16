@@ -1,0 +1,10 @@
+name: windows-autocrlf
+description: Disable Git autocrlf on Windows runners before checkout
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        git config --global core.autocrlf false
+        git config --global core.eol lf

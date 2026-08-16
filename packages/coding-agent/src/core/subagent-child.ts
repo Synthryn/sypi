@@ -14,9 +14,10 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
-import { getAgentDir } from "../config.ts";
+import { getAgentDir, isBunBinary } from "../config.ts";
+import type { ProfileIdentity } from "./profile-context.ts";
 import { readProfileDocument } from "./profile.ts";
-import { AUTHORITY_CEILING_ENV, childCeiling } from "./tool-authority.ts";
+import { AUTHORITY_CEILING_ENV, authorityCeiling, childCeiling } from "./tool-authority.ts";
 import { extensionStateDir } from "./state-paths.ts";
 import { sessionStyleBlocks } from "./session-style.ts";
 import {
@@ -29,7 +30,7 @@ import {
 } from "./subagent-facade.ts";
 import { resolveTools } from "./subagent-roster-policy.ts";
 import { type ChildControl, parseChildControl } from "./subagent-channel.ts";
-import { HANDOFF_INSTRUCTION } from "./subagent-handoff.ts";
+import { HANDOFF_INSTRUCTION, parseHandoff } from "./subagent-handoff.ts";
 import type { AgentHandle } from "./subagent-manager.ts";
 import { extractAssistantText, extractTailLines } from "./subagent-stream.ts";
 import { parseUsageLine } from "./subagent-usage.ts";
@@ -40,16 +41,108 @@ import { parseUsageLine } from "./subagent-usage.ts";
  */
 export const DEFAULT_CHILD_TOOLS: readonly string[] = ["read", "grep", "find", "ls"];
 
+/** Child-only capability marker read by the subagent tool adapter. */
+export const SUBAGENT_AGENT_OPS_ENV = "SYPI_SUBAGENT_AGENT_OPS";
+
+/** Non-secret profile snapshot handed to a child and its descendants. */
+export const SUBAGENT_PROFILE_IDENTITY_ENV = "SYPI_SUBAGENT_PROFILE_IDENTITY";
+
+/**
+ * Identity attached to a profile-bound child runtime. It deliberately carries
+ * routing metadata only: credentials, permissions, and tool grants stay out
+ * of this boundary and remain governed by the authority ceiling.
+ */
+export type SubagentProfileIdentity = ProfileIdentity;
+
+function validProfileIdentity(value: unknown): SubagentProfileIdentity | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const candidate = value as {
+    readonly name?: unknown;
+    readonly revision?: unknown;
+    readonly runtimeGeneration?: unknown;
+  };
+  const runtimeGeneration = candidate.runtimeGeneration;
+  if (
+    typeof candidate.name !== "string" ||
+    candidate.name.length === 0 ||
+    typeof candidate.revision !== "string" ||
+    candidate.revision.length === 0 ||
+    typeof runtimeGeneration !== "number" ||
+    !Number.isSafeInteger(runtimeGeneration) ||
+    runtimeGeneration < 0
+  ) {
+    return undefined;
+  }
+  return {
+    name: candidate.name,
+    revision: candidate.revision,
+    runtimeGeneration,
+  };
+}
+
+function inheritedProfileIdentity(baseEnv: NodeJS.ProcessEnv): SubagentProfileIdentity | undefined {
+  const encoded = baseEnv[SUBAGENT_PROFILE_IDENTITY_ENV];
+  if (encoded === undefined) return undefined;
+  try {
+    return validProfileIdentity(JSON.parse(encoded));
+  } catch {
+    return undefined;
+  }
+}
+
+function profileIdentityEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  identity: SubagentProfileIdentity | undefined,
+): NodeJS.ProcessEnv {
+  const resolved =
+    identity === undefined ? inheritedProfileIdentity(baseEnv) : validProfileIdentity(identity);
+  return resolved === undefined
+    ? {}
+    : { [SUBAGENT_PROFILE_IDENTITY_ENV]: JSON.stringify(resolved) };
+}
+
 /**
  * A def's effective tool allowlist — shared by `childArgs`, `childEnv` and the
- * live "become" restriction so they can never diverge. `agent` is stripped
- * unless `delegate: true`; an empty result falls back to `DEFAULT_CHILD_TOOLS`.
+ * live "become" restriction so they can never diverge. Bundled roles receive
+ * the parent-channel part of `agent` for status pings; only `delegate: true`
+ * receives the rest of the agent surface. An empty role falls back to the
+ * read-only default before profile ceilings may narrow the result to zero.
  */
-export function allowedToolsFor(def: SubagentAgentDef, profile?: string): string[] {
+export function allowedToolsFor(
+  def: SubagentAgentDef,
+  profile?: string,
+  effectiveProfile?: SubagentProfile,
+): string[] {
   const resolved = resolveTools(def.tools, profile);
   const declared = resolved !== undefined && resolved.length > 0 ? resolved : DEFAULT_CHILD_TOOLS;
-  const allowed = def.delegate === true ? declared : declared.filter((tool) => tool !== "agent");
-  return [...(allowed.length > 0 ? allowed : DEFAULT_CHILD_TOOLS)];
+  const declaredWithParentChannel =
+    def.handoffRequired === true && !declared.includes("agent") ? [...declared, "agent"] : declared;
+  const allowed =
+    def.delegate === true || def.handoffRequired === true
+      ? declaredWithParentChannel
+      : declaredWithParentChannel.filter((tool) => tool !== "agent");
+  const profileAllowed = applySubagentProfileToolLimits(
+    allowed.length > 0 ? allowed : DEFAULT_CHILD_TOOLS,
+    effectiveProfile,
+  );
+  const parentTools = authorityCeiling().tools;
+  return parentTools === undefined
+    ? profileAllowed
+    : profileAllowed.filter((tool) => parentTools.includes(tool));
+}
+
+/** Apply profile ceilings after role resolution; a ceiling may narrow to zero tools. */
+export function applySubagentProfileToolLimits(
+  tools: readonly string[],
+  profile: SubagentProfile | undefined,
+): string[] {
+  let allowed = [...new Set(tools)];
+  for (const ceiling of [profile?.tools, profile?.subagentTools]) {
+    if (ceiling === undefined) continue;
+    const names = new Set(ceiling);
+    allowed = allowed.filter((name) => names.has(name));
+  }
+  return allowed;
 }
 
 /**
@@ -57,18 +150,25 @@ export function allowedToolsFor(def: SubagentAgentDef, profile?: string): string
  * is always passed as the child's entire tool surface — a real allowlist
  * enforced by the host, not cosmetic; there's no `--exclude-tools` denylist axis.
  */
-export function childArgs(def: SubagentAgentDef, profile?: string): string[] {
+export function childArgs(
+  def: SubagentAgentDef,
+  profile?: string,
+  effectiveProfile?: SubagentProfile,
+): string[] {
   const args: string[] = [];
   if (def.model !== undefined) args.push("--model", def.model);
   if (def.effort !== undefined) args.push("--thinking", def.effort);
-  args.push("--tools", allowedToolsFor(def, profile).join(","));
+  if (profile !== undefined) args.push("--profile", profile);
+  args.push("--tools", allowedToolsFor(def, profile, effectiveProfile).join(","));
   return args;
 }
 
 /**
  * The child process environment: parent env plus subagent markers.
  * `SYPI_SUBAGENT` lets the approval policy fail an unanswerable ask closed; the
- * channel markers wire the ask-escalation reply dir.
+ * channel markers wire the ask-escalation reply dir. A profile identity is
+ * optional and non-secret; an unmodified nested child re-publishes the
+ * validated identity it inherited.
  *
  * The ceiling is the authority half of `--tools`, and it is the same list — see
  * the module header for why both sides exist.
@@ -78,15 +178,24 @@ export function childEnv(
   def: SubagentAgentDef,
   replyDir: string,
   profile?: string,
+  identity?: SubagentProfileIdentity,
+  effectiveProfile?: SubagentProfile,
 ): NodeJS.ProcessEnv {
+  const { [SUBAGENT_PROFILE_IDENTITY_ENV]: _inheritedIdentity, ...safeBaseEnv } = baseEnv;
   return {
-    ...baseEnv,
+    ...safeBaseEnv,
     SYPI_SUBAGENT: "1",
     SYPI_SUBAGENT_CHANNEL: "1",
     SYPI_SUBAGENT_REPLY_DIR: replyDir,
-    [AUTHORITY_CEILING_ENV]: childCeiling(allowedToolsFor(def, profile)),
+    [AUTHORITY_CEILING_ENV]: childCeiling(allowedToolsFor(def, profile, effectiveProfile)),
+    ...(def.delegate === true
+      ? { [SUBAGENT_AGENT_OPS_ENV]: "all" }
+      : def.handoffRequired === true
+        ? { [SUBAGENT_AGENT_OPS_ENV]: "ping" }
+        : {}),
     ...(def.model !== undefined ? { SYPI_AGENT_MODEL: def.model } : {}),
     ...(def.effort !== undefined ? { SYPI_AGENT_EFFORT: def.effort } : {}),
+    ...profileIdentityEnv(baseEnv, identity),
   };
 }
 
@@ -118,7 +227,7 @@ export function buildChildPrompt(
   defs?: ReadonlyMap<string, SubagentAgentDef>,
   effectiveProfile?: SubagentProfile,
 ): string {
-  const tools = allowedToolsFor(def, profile);
+  const tools = allowedToolsFor(def, profile, effectiveProfile);
   const resolvedProfile = effectiveProfile ?? storedChildProfile(profile);
   const style = sessionStyleBlocks({
     terseOutput: resolvedProfile?.style?.terseOutput !== false,
@@ -139,13 +248,20 @@ export function buildChildPrompt(
     );
   }
   // Only agents holding the `agent` tool can reach op:ask.
-  if (tools.includes("agent")) {
+  if (tools.includes("agent") && def.delegate === true) {
     parts.push(
       "AMBIGUITY: on a genuinely ambiguous fork — the task underspecifies which path to take and " +
         "guessing wrong is costly — do NOT assume. Call the agent tool with op:ask and your ONE " +
         "clarifying question; it routes up to your parent and returns their answer. Ask only for real " +
         "ambiguity you cannot resolve yourself. If op:ask comes back UNRESOLVED, stop that path and " +
         "hand off `blocked` naming the open question — never guess.",
+    );
+  }
+  if (tools.includes("agent") && def.handoffRequired === true) {
+    parts.push(
+      "STATUS PING: when a parent needs an update before you finish, call the agent tool with " +
+        "op:ping and one short message naming the current phase or blocker. Send status only — " +
+        "never a reasoning trace. The final structured result is still required.",
     );
   }
   return parts.join("\n\n");
@@ -249,6 +365,33 @@ export function childFailureReason(
   return tail === "" ? `${where} — (no output — child died at startup)` : `${where} — ${tail}`;
 }
 
+export interface SubagentLaunchCommandOptions {
+  readonly environment?: NodeJS.ProcessEnv;
+  readonly executablePath?: string;
+  readonly entryPath?: string;
+  readonly bunBinary?: boolean;
+}
+
+/** Reuse the running CLI so child launch never depends on a second PATH install. */
+export function subagentLaunchCommand(options: SubagentLaunchCommandOptions = {}): {
+  readonly command: string;
+  readonly prefixArgs: readonly string[];
+} {
+  const override = (options.environment ?? process.env)["SYPI_SUBAGENT_CMD"];
+  if (override !== undefined && override !== "") return { command: override, prefixArgs: [] };
+  const executablePath = options.executablePath ?? process.execPath;
+  if (options.bunBinary ?? isBunBinary) return { command: executablePath, prefixArgs: [] };
+  const entryPath = options.entryPath ?? process.argv[1];
+  return entryPath === undefined || entryPath === ""
+    ? { command: "sypi", prefixArgs: [] }
+    : { command: executablePath, prefixArgs: [entryPath] };
+}
+
+/** Failure recorded when a bundled role exits cleanly without its result block. */
+export function childHandoffFailureReason(name: string): string {
+  return `failed — ${name} ended without a valid structured result`;
+}
+
 /**
  * Launch a real subagent child in its worktree, prompt fed on stdin, running
  * in JSON mode. Replies flow down via a per-child reply dir the child's gate
@@ -270,18 +413,23 @@ export function launchChild(
   profile?: string,
   defs?: ReadonlyMap<string, SubagentAgentDef>,
   effectiveProfile?: SubagentProfile,
+  identity?: SubagentProfileIdentity,
 ): ChildHandle {
-  const command = process.env["SYPI_SUBAGENT_CMD"] ?? "sypi";
+  const invocation = subagentLaunchCommand();
   const prompt = buildChildPrompt(def, profile, defs, effectiveProfile);
   // Replies flow down via this per-child reply dir (not stdin — stdin must
   // end for `--mode json` to build the initial prompt from it, so the
   // parent can't use it as an ongoing channel; the child's gate polls here).
   const replyDir = mkdtempSync(join(extensionStateDir("subagents"), "chan-"));
-  const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile)], {
-    cwd: record.worktree,
-    stdio: ["pipe", "pipe", "pipe"],
-    env: childEnv(process.env, def, replyDir, profile),
-  });
+  const child = spawn(
+    invocation.command,
+    [...invocation.prefixArgs, ...JSON_MODE_ARGS, ...childArgs(def, profile, effectiveProfile)],
+    {
+      cwd: record.worktree,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: childEnv(process.env, def, replyDir, profile, identity, effectiveProfile),
+    },
+  );
   // A child that dies while we write its stdin EPIPEs the pipe; an unhandled
   // 'error' on a writable stream would take the host down with it.
   child.stdin?.on("error", () => {});
@@ -335,9 +483,12 @@ export function launchChild(
       const exitedOk = code === 0;
       const result =
         finalText ?? (exitedOk ? undefined : childFailureReason(code, signal, stderrTail));
+      const missingHandoff =
+        exitedOk && def.handoffRequired === true && parseHandoff(finalText ?? "") === undefined;
+      const finalResult = missingHandoff ? childHandoffFailureReason(def.name) : result;
       resolve({
-        ok: exitedOk,
-        ...(result === undefined ? {} : { result }),
+        ok: exitedOk && !missingHandoff,
+        ...(finalResult === undefined ? {} : { result: finalResult }),
         ...(tokens > 0 ? { tokens } : {}),
       });
     });

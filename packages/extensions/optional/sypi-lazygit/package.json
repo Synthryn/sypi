@@ -1,0 +1,47 @@
+{
+  "name": "@synthryn/sypi-lazygit",
+  "version": "0.5.0",
+  "description": "Optional extension: Open the installed lazygit terminal UI over SyPi with /lazygit. SyPi checks PATH and delegates the full-screen session to lazygit through a PTY.",
+  "keywords": [
+    "extension",
+    "git",
+    "lazygit",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "THIRD-PARTY-NOTICES",
+    "runtime"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./runtime/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt runtime",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@xterm/headless": "^6.0.0"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0"
+  },
+  "optionalDependencies": {
+    "node-pty": "^1.1.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.4 <0.5",
+    "extensions": [
+      "runtime/index.js"
+    ]
+  }
+}

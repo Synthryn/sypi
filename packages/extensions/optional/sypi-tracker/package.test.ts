@@ -59,7 +59,7 @@ describe("sypi-tracker package", () => {
     ]);
     expect(record?.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-tracker@0.4.0",
+      spec: "npm:@synthryn/sypi-tracker@0.5.0",
       integrity,
     });
     expect(record?.requirements).toEqual([

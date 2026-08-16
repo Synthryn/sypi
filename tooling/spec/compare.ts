@@ -1,7 +1,7 @@
 /**
  * Release-boundary checks: version arithmetic, the both-directions comparison
  * of a spec set against the previous release, and package lockstep. Pure over
- * its inputs — the caller supplies the previous manifest, so the git read and
+ * its inputs. The caller supplies the previous manifest, so the git read and
  * the "no previous release" degradation both live in the CLI.
  */
 import type { Problem, SpecManifest } from "./manifest.ts";

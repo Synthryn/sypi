@@ -1,8 +1,7 @@
 /**
- * sypi-verify/diagnostics: render a diagnostic with the context an agent
- * actually needs to act on it: the enclosing function (found heuristically) with
- * the offending line marked, not a bare `file:23:36`. Plus new-vs-known triage
- * so an edit only ever appends errors it just introduced.
+ * sypi-verify/diagnostics: render a diagnostic with its enclosing function and
+ * marked offending line. The renderer also separates new findings from known
+ * findings, so an edit appends only errors it introduced.
  */
 import type { Finding } from "@synthryn/sypi-coding-agent/extension-api";
 

@@ -1,4 +1,4 @@
-> sypi can create prompt templates. Ask it to build one for your workflow.
+> SyPi can create prompt templates for a workflow.
 
 # Prompt Templates
 

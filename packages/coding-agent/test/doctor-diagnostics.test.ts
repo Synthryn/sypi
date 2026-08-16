@@ -73,6 +73,27 @@ describe("package-owned doctor diagnostics", () => {
     ]);
   });
 
+  it("keeps terminal color findings in the runtime group", () => {
+    const workspace = diagnosticsWorkspace({
+      overall: "warn",
+      generatedAt: 1,
+      probes: [
+        {
+          id: "terminal",
+          title: "terminal colors",
+          health: "warn",
+          summary: "kitty · none · tty",
+          detail: ["next: relaunch with NO_COLOR removed"],
+        },
+      ],
+    });
+
+    expect(workspace.groups.find((group) => group.id === "runtime")?.rows[0]).toMatchObject({
+      title: "terminal colors",
+      nextAction: "next: relaunch with NO_COLOR removed",
+    });
+  });
+
   it("mentions a group's status once — the label carries the word, the summary only the glyph", () => {
     const warn = diagnosticsWorkspace({
       overall: "warn",
@@ -181,7 +202,12 @@ describe("package-owned doctor diagnostics", () => {
     expect(region).toBeDefined();
     expect(region?.id).toBe("doctor-detail-scroll");
     expect(region?.height).toBe(8);
+    expect(region).toMatchObject({ wheelOnly: true });
+    expect(region?.clickOnly).toBeUndefined();
+    expect(region?.activateOnRelease).toBeUndefined();
 
+    region?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(board.render(80).join("\n")).toContain("warning - Runtime");
     region?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
     expect(board.render(80).join("\n")).toContain("detail line 7");
 

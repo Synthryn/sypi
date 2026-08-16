@@ -20,20 +20,11 @@ import {
 import { parseFrontmatter } from "../utils/frontmatter.ts";
 
 export const SUBAGENT_ROLE_IDS = [
-  "general",
+  "scout",
+  "builder",
+  "specialist",
+  "generalist",
   "orchestrator",
-  "planner",
-  "execution",
-  "deep-frontend",
-  "deep-backend",
-  "reviewer",
-  "quick",
-  "bulk",
-  "codebase-search",
-  "repo-analyst",
-  "docs-research",
-  "debug-oracle",
-  "git-glue",
 ] as const satisfies readonly SubagentRoleId[];
 
 export type SubagentRoutingPolicy = "openrouter-last" | "openrouter-direct";
@@ -45,6 +36,7 @@ export interface SubagentRosterPrefs {
   readonly preset: string;
   readonly presets: Readonly<Record<string, SubagentRosterPreset>>;
   readonly confirmedModels: readonly string[];
+  readonly modelSelectionConfirmed: boolean;
 }
 export interface SubagentRoleOverride {
   readonly model?: SubagentModelRef;
@@ -60,11 +52,11 @@ export interface SubagentOverrideResolveOptions {
   readonly onBadKey?: (message: string, key: string) => void;
 }
 
-/** Hard-tier roster roles — the work preset upgrades these to DeepSeek v4 Pro. */
+/** Strongest recommendation tier: deep work, end-to-end work, and coordination. */
 export const SUBAGENT_HARD_ROLES: ReadonlySet<SubagentRoleId> = new Set<SubagentRoleId>([
-  "deep-frontend",
-  "deep-backend",
-  "debug-oracle",
+  "specialist",
+  "generalist",
+  "orchestrator",
 ]);
 const RESERVED_SUBAGENT_KEYS = new Set(["widget"]);
 
@@ -109,7 +101,7 @@ function baseTools(value: unknown): string[] {
 function fallbackRole(id: SubagentRoleId): SubagentRoleConfig {
   return {
     description: "",
-    model: { provider: "anthropic", model: "claude-sonnet-5" },
+    model: { model: "" },
     fallback: [],
     tools: ["read"],
     hard: SUBAGENT_HARD_ROLES.has(id),
@@ -148,26 +140,14 @@ function personalPreset(): SubagentRosterPreset {
 }
 function workPreset(): SubagentRosterPreset {
   const personal = personalPreset();
-  const roles = {} as Record<SubagentRoleId, SubagentRoleConfig>;
-  for (const id of SUBAGENT_ROLE_IDS) {
-    const base = personal.roles[id];
-    roles[id] = {
-      ...base,
-      model: {
-        provider: "openrouter",
-        model: base.hard ? "deepseek/deepseek-v4-pro" : "deepseek/deepseek-v4-flash",
-        ...(base.model.effort === undefined ? {} : { effort: base.model.effort }),
-      },
-      fallback: [],
-    };
-  }
-  return { routing: "openrouter-direct", roles };
+  return { routing: "openrouter-direct", roles: personal.roles };
 }
 export function seedSubagentRosterPrefs(): SubagentRosterPrefs {
   return {
     preset: "personal",
     presets: { personal: personalPreset(), work: workPreset() },
     confirmedModels: [],
+    modelSelectionConfirmed: false,
   };
 }
 function parseRole(value: unknown, seed: SubagentRoleConfig): SubagentRoleConfig {
@@ -223,6 +203,7 @@ export function parseSubagentRosterPrefs(value: unknown): SubagentRosterPrefs {
     confirmedModels: Array.isArray(value["confirmedModels"])
       ? value["confirmedModels"].filter((entry): entry is string => typeof entry === "string")
       : [],
+    modelSelectionConfirmed: value["modelSelectionConfirmed"] === true,
   };
 }
 function statePath(agentDir: string): string {
@@ -273,7 +254,7 @@ export function setSubagentRoleOverride(
   const body: Record<string, unknown> = { ...current };
   const block = isRecord(body["subagents"]) ? { ...body["subagents"] } : {};
   const next = update(rawOverride(block[role]));
-  if (next.model === undefined && next.effort === undefined) delete block[role];
+  if (next.model === undefined && next.effort === undefined) Reflect.deleteProperty(block, role);
   else
     block[role] = {
       ...(next.model === undefined ? {} : { model: next.model }),
@@ -405,4 +386,20 @@ export function isSubagentModelConfirmed(
   agentDir = getAgentDir(),
 ): boolean {
   return readSubagentRosterPrefs(profile, agentDir).confirmedModels.includes(model);
+}
+
+export function confirmSubagentModelSelection(profile: string, agentDir = getAgentDir()): void {
+  updateSubagentRosterPrefs(
+    profile,
+    (prefs) =>
+      prefs.modelSelectionConfirmed ? prefs : { ...prefs, modelSelectionConfirmed: true },
+    agentDir,
+  );
+}
+
+export function isSubagentModelSelectionConfirmed(
+  profile: string,
+  agentDir = getAgentDir(),
+): boolean {
+  return readSubagentRosterPrefs(profile, agentDir).modelSelectionConfirmed;
 }

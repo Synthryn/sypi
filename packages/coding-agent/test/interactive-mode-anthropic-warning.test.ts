@@ -20,13 +20,13 @@ type MaybeWarnThis = {
   anthropicSubscriptionWarningShown: boolean;
   settingsManager: ReturnType<typeof createSettingsManager>;
   session: { modelRuntime: ReturnType<typeof createModelRuntime> };
-  setStartupDiagnostic(diagnostic: {
+  setStartupDiagnostic: (diagnostic: {
     id: string;
     severity: "warning";
     summary: string;
     detail: string;
     action: { id: string; label: string };
-  }): void;
+  }) => void;
 };
 
 const interactivePrototype = InteractiveMode.prototype as unknown as {

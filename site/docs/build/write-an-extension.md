@@ -42,12 +42,12 @@ Four files make the package. Copy them if you are not working from a checkout.
   "type": "module",
   "main": "./index.ts",
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": ["index.ts"]
   }
 }
@@ -169,7 +169,7 @@ The subpath is a barrel over eighteen groups. Import only what you use.
 | `catalog`      | catalog document types, layered reads, migration, integrity verification, and search                                              |
 | `barrel`       | `EXTENSION_API_VERSION`, the running extension API version                                                                        |
 
-The full generated export list is [docs/extension-api.md](https://github.com/Synthryn/sypi/blob/master/docs/extension-api.md).
+The full generated export list is [the full API export list](../extend/extension-api-surface.md).
 
 ## The entry module
 
@@ -199,13 +199,51 @@ Every method below is on the `sypi` object the factory receives.
 | `registerCommand(name, options)`          | a slash command                                     |
 | `registerShortcut(key, options)`          | a keybinding                                        |
 | `registerFlag(name, options)`             | a command-line flag, read back with `getFlag(name)` |
-| `registerSettingsRoute(route)`            | a row in the Settings screen                        |
+| `registerSettingsTab(tab)`                | an extension-owned tab in Settings                  |
+| `registerSettingsRow(row)`                | a declarative row in a Settings tab                 |
+| `registerSettingsRoute(route)`            | a routed row in a built-in Settings tab             |
 | `registerMessageRenderer(type, renderer)` | how a custom message draws                          |
 | `registerEntryRenderer(type, renderer)`   | how a custom session entry draws                    |
 | `registerProvider(name, config)`          | a model provider, or an override of one             |
 | `unregisterProvider(name)`                | removal of a provider you registered                |
 
 `sypi` also carries session actions: `sendMessage`, `sendUserMessage`, `appendEntry`, `setSessionName`, `getSessionName`, `setLabel`, `exec`, `getActiveTools`, `getAllTools`, `setActiveTools`, `getCommands`, `setModel`, `getThinkingLevel`, `setThinkingLevel`, and the shared `events` bus.
+
+### Add a Settings tab and rows
+
+Settings tabs are host-rendered so extensions inherit the same keyboard, mouse,
+responsive layout, search, and statusline icon vocabulary as built-in tabs.
+Register the tab before rows that target it:
+
+```ts
+sypi.registerSettingsTab({
+  id: "extension-lab",
+  label: "Lab",
+  description: "Experimental controls",
+  icon: "gauge",
+});
+
+sypi.registerSettingsRow({
+  id: "extension-lab-mode",
+  tab: "extension-lab",
+  group: "Experiments",
+  label: "Lab mode",
+  description: "Toggle the experimental mode",
+  currentValue: () => "off",
+  values: ["off", "on"],
+  change: async (value, ctx) => {
+    ctx.ui.notify(`lab mode: ${value}`, "info");
+  },
+});
+```
+
+Tab and row ids use `extension-` followed by lowercase kebab-case. A row can
+target a built-in tab such as `models` or an extension tab. Use `open(ctx)` for
+a row that launches a richer extension-owned flow instead of `values` and
+`change`. `currentValue()` must be fast and side-effect free; the host calls it
+when rebuilding Settings. The `icon` is a key from SyPi’s shared statusline
+icon set (`agent`, `gauge`, `warning`, `ultra`, and the other exported names),
+not a raw terminal glyph.
 
 ### Register a slash command
 
@@ -280,7 +318,30 @@ sypi.registerFlag("preset", {
 
 ### Register a Settings row
 
-A route id starts with `extension-` and continues in lowercase words joined by hyphens. The category is `models` or `diagnostics`. The host rejects a malformed or colliding id before Settings draws.
+Rows are the declarative settings surface. A row id starts with `extension-` and continues in
+lowercase words joined by hyphens. It can target a built-in tab such as `context`, `tools`,
+`files`, `shell`, `models`, or `integrations`, or an extension tab registered with
+`registerSettingsTab`. The host rejects a malformed or colliding id before Settings draws.
+
+```ts
+sypi.registerSettingsRow({
+  id: "extension-tally-window",
+  tab: "tools",
+  group: "loop guard",
+  label: "signature window",
+  description: "recent calls considered when detecting repeated work",
+  currentValue: () => String(readWindow(sypi.readRegistrationScopedSettings("tally"))),
+  values: ["6", "12", "20"],
+  change: (value, ctx) => {
+    ctx.updateScopedSettings("tally", (current) => ({ ...current, window: Number(value) }));
+  },
+});
+```
+
+Use `open(ctx)` instead of `values` and `change` when the row launches a richer extension-owned
+picker or board. `currentValue()` must be fast and side-effect free; the host calls it whenever
+Settings rebuilds. Read and write through the scoped settings API so global settings and trusted
+project overrides keep their normal precedence.
 
 ## Events you can subscribe to
 
@@ -429,7 +490,7 @@ The `sypi` object in the package manifest owns extension metadata. It declares t
 ```json
 {
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": ["index.ts"]
   }
 }
@@ -439,11 +500,11 @@ A range is one or more space-separated comparators over a `major.minor` version.
 
 | Range        | Means                           |
 | ------------ | ------------------------------- |
-| `0.3`        | exactly the `0.3` extension API |
-| `>=0.3`      | `0.3` or any later line         |
-| `>=0.3 <0.4` | `0.3` up to but excluding `0.4` |
+| `0.4`        | exactly the `0.4` extension API |
+| `>=0.4`      | `0.4` or any later line         |
+| `>=0.4 <0.5` | `0.4` up to but excluding `0.5` |
 
-The running extension API version is `0.3`, exported as `EXTENSION_API_VERSION`. While the API is provisional, SyPi's own packages declare `>=0.3 <0.4`. The upper bound refuses the next minor line, because a `0.x` minor revision may break the contract.
+The running extension API version is `0.4`, exported as `EXTENSION_API_VERSION`. While the API is provisional, SyPi's own packages declare `>=0.4 <0.5`. The upper bound refuses the next minor line, because a `0.x` minor revision may break the contract.
 
 The declaration comes from the nearest package manifest at or above the entry module. Lookup stops there. A package never inherits a range from a parent workspace or from the product manifest.
 
@@ -455,8 +516,8 @@ Host libraries resolve from peer dependencies and are aliased to the host instal
 
 ```json
 "peerDependencies": {
-  "@synthryn/sypi-coding-agent": "0.4.0",
-  "@synthryn/sypi-tui": "0.4.0",
+  "@synthryn/sypi-coding-agent": "0.5.0",
+  "@synthryn/sypi-tui": "0.5.0",
   "typebox": "^1"
 }
 ```
@@ -467,21 +528,21 @@ Host libraries resolve from peer dependencies and are aliased to the host instal
 
 The scaffolded `test.ts` runs the entry module against a deterministic mock host. `createHarness()` builds an isolated state root, hands your factory a fake extension API object, and records everything the extension registers and does.
 
-| Harness member                                                    | Use                                                         |
-| ----------------------------------------------------------------- | ----------------------------------------------------------- |
-| `load(factory)`                                                   | run your entry module                                       |
-| `tools`, `commands`, `shortcuts`, `settingsRoutes`                | what registered                                             |
-| `callTool(name, params)`                                          | execute one tool                                            |
-| `runCommand(name, args)`, `runShortcut(key)`                      | drive a command or a keybinding                             |
-| `emit(event, payload)`                                            | fire one event and collect every handler result             |
-| `emitToolCall(payload)`                                           | run the `tool_call` chain and return the first block        |
-| `authorize(tool, input)`                                          | drive the real tool authority the way the agent loop does   |
-| `runToolCall(payload)`                                            | the chain and the authority, in the order the loop uses     |
-| `emitToolResult(payload)`                                         | run the `tool_result` chain with the host's patch semantics |
-| `queueConfirm`, `queueSelect`, `queueInput`, `queueCustom`        | answer the next dialog                                      |
-| `notifications`, `entries`, `statuses`, `widgets`, `sentMessages` | what the extension produced                                 |
-| `scopedSettings`                                                  | the settings block the fake host resolves for you           |
-| `cleanup()`                                                       | restore process state and remove the temporary root         |
+| Harness member                                                                     | Use                                                         |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `load(factory)`                                                                    | run your entry module                                       |
+| `tools`, `commands`, `shortcuts`, `settingsTabs`, `settingsRows`, `settingsRoutes` | what registered                                             |
+| `callTool(name, params)`                                                           | execute one tool                                            |
+| `runCommand(name, args)`, `runShortcut(key)`                                       | drive a command or a keybinding                             |
+| `emit(event, payload)`                                                             | fire one event and collect every handler result             |
+| `emitToolCall(payload)`                                                            | run the `tool_call` chain and return the first block        |
+| `authorize(tool, input)`                                                           | drive the real tool authority the way the agent loop does   |
+| `runToolCall(payload)`                                                             | the chain and the authority, in the order the loop uses     |
+| `emitToolResult(payload)`                                                          | run the `tool_result` chain with the host's patch semantics |
+| `queueConfirm`, `queueSelect`, `queueInput`, `queueCustom`                         | answer the next dialog                                      |
+| `notifications`, `entries`, `statuses`, `widgets`, `sentMessages`                  | what the extension produced                                 |
+| `scopedSettings`                                                                   | the settings block the fake host resolves for you           |
+| `cleanup()`                                                                        | restore process state and remove the temporary root         |
 
 Call `cleanup()` in a `finally` block or an `afterEach`. Each harness sets `SYPI_CODING_AGENT_DIR` to its own temporary root and resets the process-global tool authority, so no test inherits another's state.
 
@@ -518,10 +579,10 @@ The extension set resolves at load time. Run `/reload` to pick up an edit, an in
 
 The package is an ordinary npm package. `npm publish` puts it where a user can install it.
 
-A user installs a published package with either source form:
-
-- `/extensions install npm:sypi-tally@0.1.0` — an npm spec, taken as written. An exact version pins the install.
-- `/extensions install git:github.com/you/sypi-tally@v0.1.0` — a git URL with an optional ref after `@`.
+A user installs a published package from Settings > Extensions with either
+source form: `npm:sypi-tally@0.1.0` (an exact npm version) or
+`git:github.com/you/sypi-tally@v0.1.0` (a Git URL with an optional ref after
+`@`).
 
 Remote materialization asks for consent before the host fetches or persists anything. An install records the source in product-owned state. It never edits the repository or the product manifest, and it takes effect on the next load.
 
@@ -550,7 +611,7 @@ tally uses a legacy manifest namespace - remove pi, piConfig, or sypiConfig and 
 Delete the old manifest object and declare `sypi`.
 
 ```
-tally needs extension api >=0.2 <0.3 but this build is 0.3 - update the extension, or run a build in its range
+tally needs extension api >=0.3 <0.4 but this build is 0.4 - update the extension, or run a build in its range
 ```
 
 Widen the declared range, or run a build inside it. Refusing to load is deliberate. An extension checked against an API it never ran on fails later and less legibly.

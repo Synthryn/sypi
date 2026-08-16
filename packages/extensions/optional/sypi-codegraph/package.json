@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-codegraph",
-  "version": "0.4.0",
-  "description": "Optional local TypeScript and JavaScript code graph for SyPi",
+  "version": "0.5.0",
+  "description": "Optional extension: Build a local TypeScript and JavaScript code graph for symbol search, calls, impact, dead exports, maps, and status. Use it when repository relationships are hard to follow with text search alone. Primary capability: the codegraph tool and its SyPi-state cache.",
+  "keywords": [
+    "codegraph",
+    "extension",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -10,16 +19,20 @@
     "index.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "types": "./index.d.ts",
   "dependencies": {
     "typebox": "1.1.38"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0"
+    "@synthryn/sypi-coding-agent": "0.5.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

@@ -1,54 +1,80 @@
 # sypi-permissions
 
-The approval policy source, and the user surface it drives.
+The approval policy source and its user surface.
 
-It does **not** hold the gate. It registers a decider with the host's tool-call
-authority, which the agent loop consults after the whole `tool_call` chain has
-run, on the arguments that will execute. The authority owns enforcement — gate
-classes, retry stability, the subagent ceiling, the audit record. This
-extension owns what the answer should be, and how it is asked.
+The extension registers a decider with the host's tool-call authority. The
+agent loop consults it after the `tool_call` chain has run, using the arguments
+that will execute. The authority owns enforcement, gate classes, retry
+stability, the subagent ceiling, and the audit record. This extension owns the
+decision and its prompt.
 
 **The three answers.** The policy consults the active profile's JSONL ruleset.
 `allow` passes. `deny` rejects with a reason. `ask` opens an interactive prompt
-— allow once, deny once, always allow, always deny — and either "always" choice
-persists a rule to the ruleset file.
+with allow once, deny once, always allow, and always deny choices. Either
+`always` choice persists a rule to the ruleset file.
 
-**Where there is nobody to ask.** A plain headless run (`sypi -p`) fails closed,
-because there is no UI to confirm on. A **subagent** child instead escalates a
-would-reject ask (write, exec, or guard hit) UP to its spawning session over the
-reply-file channel, and waits for the owner's decision. Pure reads with no guard
-hit stay cheap. Every failure path — timeout, malformed reply, no channel —
-fails closed to deny.
+**Where there is nobody to ask.** A plain headless run (`sypi -p`) fails closed
+because it has no confirmation UI. A **subagent** child escalates a would-reject
+ask (write, exec, or guard hit) to its spawning session through the reply-file
+channel and waits for the owner's decision. Pure reads without a guard hit stay
+cheap. Timeout, malformed replies, and missing channels fail closed to deny.
 
-**Bash is read semantically** (`guard.ts`), not matched as a string. The command
-line is tokenized and normalized: `&&`, `;`, and `|` chains are split, quoting
-tricks are removed, `sudo`/`env`/`xargs`/`timeout`/`eval`/`bash -c "…"` wrappers
-are unwrapped, and `$(…)` command substitutions plus `<(…)`/`>(…)` process
-substitutions are extracted. Every segment is then checked against the ruleset.
-An explicit deny such as `git checkout *` rejects even when wrapped or chained,
-and never prompts. A chain is auto-allowed only when _every_ segment matches an
-allow rule.
+**Bash is read semantically** (`guard.ts`). The command line is tokenized and
+normalized. `&&`, `;`, and `|` chains are split. Quoting is removed.
+`sudo`/`env`/`xargs`/`timeout`/`eval`/`bash -c "…"` wrappers are unwrapped.
+`$(…)`, `<(…)`, and `>(…)` substitutions are extracted. Each segment is then
+checked against the ruleset. An explicit deny such as `git checkout *` rejects
+the command even when wrapped or chained. A chain is auto-allowed only when
+every segment matches an allow rule.
 
-**Global catastrophic floor.** On top of the ruleset there is a single, non-negotiable floor: on **every** bash command a ruleset would allow, regardless of profile, and even under a blanket `{"action":"allow"}`, the semantic guard runs and a hit becomes a **hard deny** (`blocked by sypi safety floor: …`). The floor covers `rm -rf` on risky paths, `git push --force`, `git push --delete`/`--mirror`/`:ref` (destructive to a remote), `git reset --hard`, `git clean -f`, history rewrite, recursive chmod/chown, disk wipes, and `curl … | sh`. It is deliberately **not** disableable per-ruleset: it always runs the full built-in pattern set. (This replaced the old per-ruleset `enforceOnAllow` opt-in and its `*.guard.json` files, which are gone.) When a command reaches the **ask** flow instead (no rule matched it), a guard hit still escalates that prompt with a clear danger reason (deny with that reason when headless); the per-ruleset `<ruleset>.guard.json` (`disabled` ids, `custom` command-glob patterns) can still tune that ask-flow escalation, but it cannot lower the floor.
+**Global catastrophic floor.** A single floor runs on every bash command that
+the ruleset would allow, including a blanket `{"action":"allow"}`. A guard
+hit becomes a **hard deny** (`blocked by sypi safety floor: …`). The floor
+covers risky `rm -rf`, `git push --force`, `git push --delete`/`--mirror`/`:ref`,
+`git reset --hard`, `git clean -f`, history rewrites, recursive chmod/chown,
+disk wipes, and `curl … | sh`.
 
-**The approved command is the command that runs.** The decision happens **after** the `tool_call` chain, in the agent loop, on the exact argument object handed to `execute` — so a later handler that rewrites the input is judged on the rewritten command, and the rewritten value is what executes. Command transforms and seatbelt wrappers (e.g. `rtk`, sandbox) still run as before; their output is now what you are asked to approve, which is why a prompt may show `rtk grep …` rather than `grep …`. The input object needs no defending and is left an ordinary object.
+Rulesets cannot disable the floor. The older `enforceOnAllow` opt-in and
+`*.guard.json` files were removed. In the **ask** flow, a guard hit escalates
+the prompt with a danger reason. Headless mode denies with that reason. A
+`<ruleset>.guard.json` can tune ask-flow escalation through `disabled` ids and
+`custom` command-glob patterns, but it cannot lower the floor.
 
-**Gate classes.** Every rejection declares one, and the class decides what happens next — in the authority, not here:
+**The approved command is the command that runs.** The decision happens
+**after** the `tool_call` chain, in the agent loop, on the exact argument object
+handed to `execute`. A later handler that rewrites the input is judged on that
+rewritten command, which is also the command that executes.
 
-- **`security`** — a decision that stands: a ruleset deny, a learned deny, the catastrophic floor, the quarantine, `always deny`. Never degrades, never becomes advisory, and is **replayed** for the rest of the session, so the model asking again gets the same answer without a new prompt. Only a human changing their own policy (an `always allow` answer) clears it. `deny once` and a dismissed prompt are deliberately **not** recorded: "once" is the answer the user picked over "always", and a dismissal is not an answer at all, so an identical call asks again. Nothing passes without a human saying yes either way.
-- **`correctness`** — the question cannot be answered where it was asked: a headless run, or a subagent with no reply channel. Never degrades, always carries a remedy (the type will not compile without one), and is deliberately **not** replayed, because its remedy is usually to change the context and memoizing it would make that remedy a lie.
-- **`policy`** — a convention rather than a danger. Rejects once with its remedy, then lets an insistent caller through, recorded as an override. Nothing in this extension issues one today; the class exists so a convention can be expressed without deadlocking the loop.
+Command transforms and seatbelt wrappers such as `rtk` and sandbox still run
+before approval. The prompt therefore shows their output, such as `rtk grep …`
+instead of `grep …`. The input object remains an ordinary object.
+
+**Gate classes.** Every rejection declares a class. The authority uses the
+class to decide what happens next:
+
+- **`security`** - covers a ruleset deny, learned deny, the catastrophic
+  floor, quarantine, and `always deny`. It never degrades or becomes advisory.
+  The authority replays it for the rest of the session. An `always allow`
+  decision clears it. `deny once` and dismissed prompts are not recorded, so an
+  identical call asks again. No call passes without a human approval when this
+  class applies.
+- **`correctness`** - covers questions that cannot be answered in context, such
+  as a headless run or a subagent without a reply channel. It always includes a
+  remedy and is not replayed because the remedy usually changes the context.
+- **`policy`** - covers conventions rather than danger. It rejects once with a
+  remedy, then records an insistent caller's override. This extension does not
+  issue this class today.
 
 **Subagent authority.** A subagent must not hold authority its owning session lacks. The spawn publishes an **authority ceiling** telling the child's own authority what it was _granted_: the tool allowlist, the parent's resolved posture, and no bypass. The child clamps its posture down to that ceiling (never up), is refused the session bypass outright, and has a call to any tool outside the allowlist rejected by the authority before any decider runs — so no prompt and no policy can widen it. A process marked `SYPI_SUBAGENT=1` that arrives with no ceiling, or a malformed one, is treated as granted the least rather than as unconstrained, so a spawn path that forgets to publish fails closed.
 
 **Profiles-only model.** Four seeded rulesets, one per profile (self-seeded on `session_start`, never overwriting an edited file). Each answers "what may the agent do to my machine" differently, along the axes that matter — shell access, network egress, git history mutation, and whether unknown operations prompt or refuse:
 
-- **`personal`** (the default): a **loose** blanket allow (`{"action":"allow"}`). No footgun-deny lines: ordinary work runs with zero prompts, and the global catastrophic floor is what stops disasters. Unknown operations auto-allow.
-- **`work`** (a **guard**): first-match-wins **deny** globs for the job-danger commands, then a trailing `{"action":"allow"}` so everything else (reads, edits, other shell, file writes) runs with no prompt. Denied: every tree/history-mutating git verb: `git commit`, `push`, `pull`, `merge`, `rebase`, `reset`, `checkout`, `switch`, `cherry-pick`, `stash`, `tag`, `clean`, `fetch`, `add`, `rm`, `restore`, `branch`, `revert`, `worktree` — and the database CLIs: `mysql`, `mysqladmin`, `mysqldump`, `mysqlimport`, `mysqlcheck`, `mysql_upgrade`, `psql`, `pg_dump`, `pg_restore`, `dropdb`, `createdb`, `sqlite3`, `mongosh`, `mongo*` (dump/restore/export/import), `redis-cli`, `cqlsh`, `clickhouse*`. The git denies strip the global-flag prefix before matching: `git -c key=val …`, `git -C path …`, and `git --no-pager …` all reduce to the real subcommand, so a prefix cannot slip a verb past the deny.
-- **`frontier`** (a **review**): an **allowlist** of local read/build tools, project edits, the local git verbs (history mutation included), and the `web` tool run with no prompt; anything not allowlisted — network binaries, `git push`/`pull`/`fetch`, unrecognized commands — is **asked about** (interactive) or fails closed (headless). There is no trailing rule, so "unknown" is never silently allowed.
-- **`economy`** (a **lock-down**): the tightest stance. Reads, project edits, the read-only git verbs (`status`, `diff`, `log`, `show`), and local read/build/test commands run with no prompt. The `web` tool is **refused** outright (an explicit deny, so the read-only ask collapse cannot wave it through), and so are `write`/`edit` calls on dotfile or system locations — `**/.gitconfig`, `**/.git-credentials`, shell rc files (`~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshenv`), `/etc/**`. Credential files (`~/.ssh/**`, `~/.aws/credentials`, `~/.netrc`, `~/.npmrc`, …) are deliberately absent: core classifies them as secret files and every profile passes them through — masking is sypi-redact's domain. A trailing `{"action":"deny"}` **refuses** everything else — network commands, git history mutation, database CLIs, MCP sends, unrecognized binaries — without ever asking.
+- **`trusted`** (the default): can run shell commands, edit any file, reach the network, and rewrite git history; unfamiliar operations ask before running. The global catastrophic floor still blocks destructive commands.
+- **`focused`**: can run shell and build commands, edit the project, and stage local git changes; refuses network tools, git history rewrites, and writes to home configuration or system locations; unfamiliar operations ask before running.
+- **`cautious`**: can read and edit files and run local build and test commands; network access, git history changes, and unfamiliar operations ask before running.
+- **`locked`**: can read files, edit the project, and run local build and test commands; refuses web browsing, network tools, git history changes, writes to home configuration or system locations, and unrecognized operations.
 
-The interpreters `node`/`python`/`bun` are deliberately absent from the `frontier`/`economy` allowlists: their inline-eval form (`node -e`, `python -c`) is an exfil vector the ruleset cannot distinguish from a plain script run, so the whole binary asks (frontier) or refuses (economy). Package managers (`npm`, `pnpm`, `yarn`) stay, with the same documented caveat the autopilot allowlist carries — a project's own `install` script can reach the network.
+Interpreter inline-eval and package-manager install commands remain potentially network-capable operations; the active profile decides whether they ask or refuse rather than treating them as ordinary local work.
 
 **Approval ergonomics.** ~93% of permission prompts get approved, so per-prompt confirmation is mostly theater; this collapses that friction _below_ the floor without ever weakening it. Three additive layers, all off by default (`config.ts`):
 
@@ -59,7 +85,7 @@ The interpreters `node`/`python`/`bun` are deliberately absent from the `frontie
 
 **Floor-preservation proof.** The fast-path sits strictly _below_ every safety gate. Order inside the decider: secret pass-through → **quarantine** (egress gated when tainted) → **learned-deny floor** → ruleset decision → on `allow`, the **catastrophic floor**; on `ask`, the approval fast-path. The fast-path is gated on a clean ask-level guard (`hits.length === 0`, so a flagged command still prompts) _and_ re-runs the identical catastrophic floor the `allow` branch uses (the **full** built-in guard set with an empty config), so even a per-ruleset `disabled` pattern cannot let it wave `rm -rf /` (or any floor op) through. Egress can never reach autopilot's local-command fast-path: it is a fail-closed allowlist (every egress binary is absent), with an egress veto as a second guard for the inline-eval interpreter overlap. Net: auto-approve can only ever fast-path the safe, ordinarily-approved majority; the catastrophic floor, the quarantine, and learned denies all fire regardless of posture/globs, and the session bypass remains the only total opt-out (host-side, re-typed each session, never persisted).
 
-The subagent/role rulesets (`readonly`, `git`, `default`) are retired; subagents use tool allowlists now. A profile maps to its same-named ruleset via `profile.permissions`; when unset the `personal` ruleset is the fallback. Rulesets are per-profile and swap when the profile changes.
+The subagent/role rulesets (`readonly`, `git`, `default`) are retired; subagents use tool allowlists now. A profile maps to its same-named ruleset via `profile.permissions`; when unset the `trusted` ruleset is the fallback. Rulesets are per-profile and swap when the profile changes.
 
 **One-time no-clobber migration.** On `session_start` the extension reconciles the legacy layout: it rewrites an untouched old `personal`/`work` ruleset to its new seed and removes the retired role rulesets plus any stray `work.guard.json`, but **only** when a file is byte-identical to a known old seed. Any file you edited never matches and is left exactly as-is, with a one-line notice. Nothing is ever clobbered.
 

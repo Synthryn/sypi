@@ -162,7 +162,6 @@ describe("expandFileMentions", () => {
 });
 
 type PinContext = {
-  defaultEditor: { onSubmit?: (text: string) => void };
   editor: {
     addToHistory?: (text: string) => void;
     setText: (text: string) => void;
@@ -175,17 +174,17 @@ type PinContext = {
   };
   sessionManager: { getCwd: () => string };
   flushPendingBashComponents: () => void;
+  confirmPromptCacheIdle: () => Promise<boolean>;
   showError: (message: string) => void;
   pendingUserInputs: Array<{ text: string; images: unknown[] }>;
 };
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as {
-  setupEditorSubmitHandler(this: PinContext): void;
+  routeEditorSubmit(this: PinContext, text: string): Promise<void>;
 };
 
 function createPinContext(cwd: string): PinContext {
   return {
-    defaultEditor: {},
     editor: {
       addToHistory: vi.fn<(text: string) => void>(),
       setText: vi.fn<(text: string) => void>(),
@@ -198,6 +197,7 @@ function createPinContext(cwd: string): PinContext {
     },
     sessionManager: { getCwd: () => cwd },
     flushPendingBashComponents: vi.fn<() => void>(),
+    confirmPromptCacheIdle: vi.fn<() => Promise<boolean>>(async () => true),
     showError: vi.fn<(message: string) => void>(),
     pendingUserInputs: [],
   };
@@ -209,9 +209,8 @@ describe("InteractiveMode composer @file pinning", () => {
     try {
       writeFileSync(join(dir, "notes.md"), "hello world\n");
       const context = createPinContext(dir);
-      interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-      await context.defaultEditor.onSubmit?.("look at @notes.md");
+      await interactiveModePrototype.routeEditorSubmit.call(context, "look at @notes.md");
 
       expect(context.pendingUserInputs).toHaveLength(1);
       const [queued] = context.pendingUserInputs;
@@ -231,9 +230,8 @@ describe("InteractiveMode composer @file pinning", () => {
     const dir = makeTempDir();
     try {
       const context = createPinContext(dir);
-      interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-      await context.defaultEditor.onSubmit?.(`@${join(dir, "missing.ts")}`);
+      await interactiveModePrototype.routeEditorSubmit.call(context, `@${join(dir, "missing.ts")}`);
 
       expect(context.pendingUserInputs).toEqual([]);
       expect(context.session.prompt).not.toHaveBeenCalled();
@@ -251,9 +249,8 @@ describe("InteractiveMode composer @file pinning", () => {
     try {
       writeFileSync(join(dir, "pic.bmp"), createTinyBmp1x1Red24bpp());
       const context = createPinContext(dir);
-      interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-      await context.defaultEditor.onSubmit?.("see @pic.bmp");
+      await interactiveModePrototype.routeEditorSubmit.call(context, "see @pic.bmp");
 
       expect(context.pendingUserInputs).toHaveLength(1);
       const [queued] = context.pendingUserInputs;
@@ -269,9 +266,8 @@ describe("InteractiveMode composer @file pinning", () => {
     const dir = makeTempDir();
     try {
       const context = createPinContext(dir);
-      interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-      await context.defaultEditor.onSubmit?.("plain message");
+      await interactiveModePrototype.routeEditorSubmit.call(context, "plain message");
 
       expect(context.pendingUserInputs).toEqual([{ text: "plain message", images: [] }]);
       expect(context.editor.setText).not.toHaveBeenCalled();

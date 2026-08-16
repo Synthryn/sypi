@@ -1,13 +1,19 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionStorage, SessionTreeEntry } from "@synthryn/sypi-agent-core";
+import {
+  SessionError,
+  type SessionStorage,
+  type SessionTreeEntry,
+} from "@synthryn/sypi-agent-core";
 import { NodeExecutionEnv } from "@synthryn/sypi-agent-core/node";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createNodeSqliteFactory,
   type SqliteDatabase,
   type SqliteDatabaseFactory,
+  SqliteIntegerRangeError,
+  SqliteOperationCleanupError,
   SqliteSessionRepo,
   type SqliteSessionMetadata,
 } from "../src/index.ts";
@@ -94,6 +100,20 @@ describe("sqlite session repository", () => {
     }
   });
 
+  it("rejects an unsafe node:sqlite row id instead of rounding it", async () => {
+    const root = createTempDir();
+    const sqlite = createNodeSqliteFactory();
+    const db = await sqlite.open(join(root, "precision.sqlite"));
+    try {
+      await db.exec("CREATE TABLE precision_test (id INTEGER PRIMARY KEY)");
+      await expect(
+        db.prepare("INSERT INTO precision_test (id) VALUES (?)").run(9_007_199_254_740_992n),
+      ).rejects.toThrow(SqliteIntegerRangeError);
+    } finally {
+      await db.close();
+    }
+  });
+
   it("rejects a corrupt database", async () => {
     const root = createTempDir();
     const databasePath = join(root, "corrupt.sqlite");
@@ -111,6 +131,42 @@ describe("sqlite session repository", () => {
     };
 
     await expect(repo.open(metadata)).rejects.toThrow(/not a database|malformed/iu);
+  });
+
+  it("fails a corrupt entry read with the affected session and entry ids", async () => {
+    const root = createTempDir();
+    const databasePath = join(root, "sessions.sqlite");
+    const env = new NodeExecutionEnv({ cwd: root });
+    const sqlite = createNodeSqliteFactory();
+    const repo = new SqliteSessionRepo({ env, sqlite, databasePath });
+    const session = await repo.create({ cwd: root, id: "corrupt-entry-session" });
+    await session.getStorage().appendEntry(createEntry());
+    const metadata = await session.getMetadata();
+    await cleanupStorage(session.getStorage());
+
+    const db = await sqlite.open(databasePath);
+    try {
+      await db
+        .prepare("UPDATE session_entries SET payload = ? WHERE session_id = ? AND id = ?")
+        .run("{not valid json", metadata.id, "entry-1");
+    } finally {
+      await db.close();
+    }
+
+    const reopened = await repo.open(metadata);
+    let caught: unknown;
+    try {
+      await reopened.getStorage().getEntries();
+    } catch (error) {
+      caught = error;
+    } finally {
+      await cleanupStorage(reopened.getStorage());
+    }
+    expect(caught).toBeInstanceOf(SessionError);
+    if (!(caught instanceof SessionError)) throw new Error("expected typed session corruption");
+    expect(caught.code).toBe("invalid_entry");
+    expect(caught.message).toContain("corrupt-entry-session");
+    expect(caught.message).toContain("entry-1");
   });
 
   it("propagates a locked-open error and closes the database", async () => {
@@ -248,5 +304,59 @@ describe("sqlite session repository", () => {
       "e3",
     ]);
     await cleanupStorage(retried.getStorage());
+  });
+
+  it("fork() retains both the append failure and rollback failure", async () => {
+    const root = createTempDir();
+    const databasePath = join(root, "sessions.sqlite");
+    const env = new NodeExecutionEnv({ cwd: root });
+    const realSqlite = createNodeSqliteFactory();
+    const sourceRepo = new SqliteSessionRepo({ env, sqlite: realSqlite, databasePath });
+    const source = await sourceRepo.create({ cwd: root, id: "cleanup-source" });
+    await source.getStorage().appendEntry(createEntry());
+    const sourceMetadata = await source.getMetadata();
+    await cleanupStorage(source.getStorage());
+
+    const insertFailure = new Error("simulated fork insert failure");
+    const rollbackFailure = new Error("simulated fork rollback failure");
+    let forkInsertFailed = false;
+    const failingSqlite: SqliteDatabaseFactory = {
+      async open(path: string): Promise<SqliteDatabase> {
+        const real = await realSqlite.open(path);
+        return {
+          exec: (sql) => real.exec(sql),
+          close: () => real.close(),
+          transaction: (fn) =>
+            forkInsertFailed ? Promise.reject(rollbackFailure) : real.transaction(fn),
+          prepare(sql: string) {
+            const statement = real.prepare(sql);
+            if (!sql.startsWith("INSERT INTO session_entries")) return statement;
+            return {
+              get: (...params: unknown[]) => statement.get(...params),
+              all: (...params: unknown[]) => statement.all(...params),
+              run: async (..._params: unknown[]) => {
+                forkInsertFailed = true;
+                throw insertFailure;
+              },
+            };
+          },
+        };
+      },
+    };
+    const repo = new SqliteSessionRepo({ env, sqlite: failingSqlite, databasePath });
+
+    let caught: unknown;
+    try {
+      await repo.fork(sourceMetadata, { cwd: root, id: "cleanup-fork" });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(SqliteOperationCleanupError);
+    if (!(caught instanceof SqliteOperationCleanupError)) {
+      throw new Error("expected fork cleanup failure");
+    }
+    expect(caught.cleanupError).toBe(rollbackFailure);
+    expect(caught.operationError).toBeInstanceOf(SessionError);
+    expect((caught.operationError as SessionError).cause).toBe(insertFailure);
   });
 });

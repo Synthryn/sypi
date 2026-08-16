@@ -460,7 +460,7 @@ function processProxyEvent(
         }
         const json = `${previous}${proxyEvent.delta}`;
         toolJson.set(proxyEvent.contentIndex, json);
-        content.arguments = parseStreamingJson<Record<string, unknown>>(json) || {};
+        content.arguments = parseStreamingJson(json) || {};
         partial.content[proxyEvent.contentIndex] = { ...content }; // Trigger reactivity
         return {
           type: "toolcall_delta",

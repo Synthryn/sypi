@@ -13,17 +13,19 @@ import { AuthStorage } from "../src/core/auth-storage.ts";
 import type { ContextRuntimeSnapshot } from "../src/core/agent-session.ts";
 import type { ContextAppendAdmission } from "../src/core/context-append.ts";
 import {
+  clearExtensionCache,
   createExtensionRuntime,
   discoverAndLoadExtensions,
   loadExtensionFromFactory,
   loadExtensions,
 } from "../src/core/extensions/loader.ts";
 import {
+  type ChangeDirectoryHandler,
   ExtensionRunner,
   type ForkHandler,
   emitProjectTrustEvent,
 } from "../src/core/extensions/runner.ts";
-import type { Extension } from "../src/core/extensions/runtime-types.ts";
+import type { Extension, ExtensionFactory } from "../src/core/extensions/runtime-types.ts";
 import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
 import type {
   CheapQueryRequest,
@@ -41,6 +43,8 @@ import { createEventBus } from "../src/core/event-bus.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import type { TelemetryRecorder } from "../src/core/telemetry-projection.ts";
 import { setSessionPosture } from "../src/core/tool-authority.ts";
+
+async function noOpWithSession(): Promise<void> {}
 
 function writeRunnerProfile(agentDir: string, body: unknown): void {
   const profilesDir = path.join(agentDir, "profiles");
@@ -130,6 +134,143 @@ describe("ExtensionRunner", () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
+  it("deduplicates concurrent activation and releases the activation lock", async () => {
+    const runtime = createExtensionRuntime();
+    let releaseFactory: (() => void) | undefined;
+    let factoryStarted: (() => void) | undefined;
+    const factoryReleased = new Promise<void>((resolve) => {
+      releaseFactory = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      factoryStarted = resolve;
+    });
+    let factoryCalls = 0;
+    const factory: ExtensionFactory = async (api) => {
+      factoryCalls++;
+      if (factoryStarted === undefined) throw new Error("factory start signal unavailable");
+      factoryStarted();
+      await factoryReleased;
+      api.registerCommand("deduplicated", { handler: async () => {} });
+    };
+
+    const first = loadExtensionFromFactory(
+      factory,
+      tempDir,
+      createEventBus(),
+      runtime,
+      "<inline:deduplicated>",
+    );
+    await started;
+    const second = loadExtensionFromFactory(
+      factory,
+      tempDir,
+      createEventBus(),
+      runtime,
+      "<inline:deduplicated>",
+    );
+    if (releaseFactory === undefined) throw new Error("factory release signal unavailable");
+    releaseFactory();
+
+    const [firstExtension, secondExtension] = await Promise.all([first, second]);
+    expect(factoryCalls).toBe(1);
+    expect(secondExtension).toBe(firstExtension);
+    expect(firstExtension.commands.has("deduplicated")).toBe(true);
+  });
+
+  it("cleans failed activation registrations and rejects stale completion", async () => {
+    const failedRuntime = createExtensionRuntime();
+    const failedEvents = createEventBus();
+    let failedEventCalls = 0;
+    await expect(
+      loadExtensionFromFactory(
+        (api) => {
+          api.events.on("failed", () => {
+            failedEventCalls++;
+          });
+          api.registerFlag("failed", { type: "boolean", default: true });
+          throw new Error("factory failed");
+        },
+        tempDir,
+        failedEvents,
+        failedRuntime,
+        "<inline:failed>",
+      ),
+    ).rejects.toThrow("factory failed");
+    expect(failedRuntime.flagValues.has("failed")).toBe(false);
+    failedEvents.emit("failed", undefined);
+    expect(failedEventCalls).toBe(0);
+
+    const staleRuntime = createExtensionRuntime();
+    let releaseFactory: (() => void) | undefined;
+    let factoryStarted: (() => void) | undefined;
+    const factoryReleased = new Promise<void>((resolve) => {
+      releaseFactory = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      factoryStarted = resolve;
+    });
+    const activation = loadExtensionFromFactory(
+      async (api) => {
+        if (factoryStarted === undefined) throw new Error("factory start signal unavailable");
+        factoryStarted();
+        await factoryReleased;
+        api.registerFlag("stale", { type: "boolean", default: true });
+      },
+      tempDir,
+      createEventBus(),
+      staleRuntime,
+      "<inline:stale>",
+    );
+    await started;
+    clearExtensionCache();
+    if (releaseFactory === undefined) throw new Error("factory release signal unavailable");
+    releaseFactory();
+
+    await expect(activation).rejects.toThrow("stale");
+    expect(staleRuntime.flagValues.has("stale")).toBe(false);
+  });
+
+  it("drops asynchronous handler results after runner invalidation", async () => {
+    const runtime = createExtensionRuntime();
+    let releaseHandler: (() => void) | undefined;
+    let handlerStarted: (() => void) | undefined;
+    const handlerReleased = new Promise<void>((resolve) => {
+      releaseHandler = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      handlerStarted = resolve;
+    });
+    const extension = await loadExtensionFromFactory(
+      async (api) => {
+        api.on("context", async () => {
+          if (handlerStarted === undefined) throw new Error("handler start signal unavailable");
+          handlerStarted();
+          await handlerReleased;
+          return { messages: [{ role: "user", content: "stale", timestamp: 1 }] };
+        });
+      },
+      tempDir,
+      createEventBus(),
+      runtime,
+      "<inline:stale-handler>",
+    );
+    const runner = new ExtensionRunner(
+      [extension],
+      runtime,
+      tempDir,
+      sessionManager,
+      modelRegistry,
+    );
+    const original: AgentMessage = { role: "user", content: "current", timestamp: 0 };
+    const result = runner.emitContext([original]);
+    await started;
+    runner.invalidate();
+    if (releaseHandler === undefined) throw new Error("handler release signal unavailable");
+    releaseHandler();
+
+    await expect(result).resolves.toEqual([original]);
+  });
+
   it("removes incomplete tool pairs after context handlers", async () => {
     const result = await discoverAndLoadExtensions([], tempDir, tempDir);
     const runner = new ExtensionRunner(
@@ -160,6 +301,96 @@ describe("ExtensionRunner", () => {
     ];
 
     expect(await runner.emitContext(messages)).toEqual([]);
+  });
+
+  it("aggregates extension-owned Settings tabs and declarative rows", async () => {
+    const runtime = createExtensionRuntime();
+    const extension = await loadExtensionFromFactory(
+      (api) => {
+        api.registerSettingsTab({
+          id: "extension-lab",
+          label: "Lab",
+          description: "Experimental controls",
+          icon: "gauge",
+        });
+        api.registerSettingsRow({
+          id: "extension-lab-mode",
+          tab: "extension-lab",
+          group: "Experiments",
+          label: "Lab mode",
+          description: "Toggle the experiment",
+          currentValue: () => "off",
+          values: ["off", "on"],
+          change: () => {},
+        });
+      },
+      tempDir,
+      createEventBus(),
+      runtime,
+    );
+    const runner = new ExtensionRunner(
+      [extension],
+      runtime,
+      tempDir,
+      sessionManager,
+      modelRegistry,
+    );
+
+    expect(runner.getSettingsTabs()).toEqual([
+      expect.objectContaining({ id: "extension-lab", icon: "gauge" }),
+    ]);
+    expect(runner.getSettingsContributions()).toEqual([
+      expect.objectContaining({
+        id: "extension-lab-mode",
+        tab: "extension-lab",
+        category: "extension-lab",
+        values: ["off", "on"],
+        currentValue: "off",
+      }),
+    ]);
+  });
+
+  it("contains extension-owned Settings content failures", async () => {
+    const runtime = createExtensionRuntime();
+    const extension = await loadExtensionFromFactory(
+      (api) => {
+        const route = {
+          id: "extension-broken-content",
+          category: "diagnostics",
+          label: "broken content",
+          description: "exercise the host boundary",
+          currentValue: () => "open",
+          content: () => {
+            throw new Error("content factory failed");
+          },
+          open: async () => {},
+        } as const;
+        api.registerSettingsRoute(route);
+      },
+      tempDir,
+      createEventBus(),
+      runtime,
+    );
+    const runner = new ExtensionRunner(
+      [extension],
+      runtime,
+      tempDir,
+      sessionManager,
+      modelRegistry,
+    );
+    const errors: string[] = [];
+    runner.onError((error) => errors.push(`${error.event}: ${error.error}`));
+    const contribution = runner.getSettingsContributions()[0];
+    if (contribution?.content === undefined) throw new Error("missing Settings content");
+
+    const content = contribution.content({
+      foreground: (_color, text) => text,
+      requestRender: () => {},
+      close: () => {},
+    });
+
+    expect(content.render(80)).toEqual(["settings: extension content unavailable"]);
+    expect(errors).toEqual(["settings content create: content factory failed"]);
   });
 
   it("runs configured hooks through lifecycle event dispatch", async () => {
@@ -223,6 +454,43 @@ describe("ExtensionRunner", () => {
     expect(runner.hasHandlers("session_shutdown")).toBe(true);
     await runner.emit({ type: "session_shutdown", reason: "quit" });
     expect(hook).toHaveBeenCalledOnce();
+  });
+
+  it("runs core local telemetry hooks without a loaded extension", async () => {
+    const runtime = createExtensionRuntime();
+    const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
+    const sessionStart = vi.fn<(event: unknown, context: unknown) => Promise<void> | void>();
+    const sessionShutdown = vi.fn<(event: unknown, context: unknown) => Promise<void> | void>();
+    const beforeProviderRequest = vi.fn<() => void>();
+    const afterProviderResponse =
+      vi.fn<(event: unknown, context: unknown) => Promise<void> | void>();
+    const hook = vi.fn<(event: unknown, context: unknown) => Promise<void> | void>();
+    runner.setCoreLocalTelemetryHooks({
+      sessionStart,
+      sessionShutdown,
+      agentStart: hook,
+      agentSettled: hook,
+      turnStart: hook,
+      turnEnd: hook,
+      toolExecutionStart: hook,
+      toolExecutionEnd: hook,
+      beforeProviderRequest,
+      afterProviderResponse,
+    });
+
+    await runner.emit({ type: "session_start", reason: "startup" });
+    await runner.emit({ type: "agent_start" });
+    await runner.emitBeforeProviderRequest({});
+    await runner.emit({ type: "after_provider_response", status: 200, headers: {} });
+    await runner.emit({ type: "session_shutdown", reason: "quit" });
+
+    expect(sessionStart).toHaveBeenCalledOnce();
+    expect(beforeProviderRequest).toHaveBeenCalledOnce();
+    expect(afterProviderResponse).toHaveBeenCalledOnce();
+    expect(sessionShutdown).toHaveBeenCalledOnce();
+    expect(runner.hasHandlers("session_shutdown")).toBe(true);
+    expect(runner.hasHandlers("before_provider_request")).toBe(true);
+    expect(runner.hasHandlers("after_provider_response")).toBe(true);
   });
 
   it("reports a rejecting fire-and-forget core statusline hook instead of dropping it", async () => {
@@ -690,7 +958,7 @@ describe("ExtensionRunner", () => {
           name: "external-session-usage",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] },
         }),
       );
       fs.writeFileSync(
@@ -719,7 +987,7 @@ describe("ExtensionRunner", () => {
           name: "external-hashline",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] },
         }),
       );
       fs.writeFileSync(
@@ -819,6 +1087,7 @@ describe("ExtensionRunner", () => {
       writeRunnerProfile(agentDir, { notify: { enabled: true } });
 
       expect(context.readScopedSettings("notify")).toEqual({ enabled: true });
+      // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
       expect(context.safeHttpGet).toBeTypeOf("function");
     });
 
@@ -1441,6 +1710,34 @@ describe("ExtensionRunner", () => {
       expect(missing).toBeUndefined();
     });
 
+    it("preserves inherited command routing metadata through resolution", async () => {
+      const runtime = createExtensionRuntime();
+      const extension = await loadExtensionFromFactory(
+        (api) => {
+          const inheritedCommand = {
+            commandPalette: "inherited" as const,
+            handler: async (): Promise<void> => {},
+          };
+          api.registerCommand("plannanator", inheritedCommand);
+        },
+        tempDir,
+        createEventBus(),
+        runtime,
+        "<inline:inherited-command>",
+      );
+      const runner = new ExtensionRunner(
+        [extension],
+        runtime,
+        tempDir,
+        sessionManager,
+        modelRegistry,
+      );
+      const command = runner.getCommand("plannanator");
+      if (command === undefined) throw new Error("expected inherited command");
+
+      expect(Reflect.get(command, "commandPalette")).toBe("inherited");
+    });
+
     it("suffixes duplicate extension commands in insertion order", async () => {
       fs.writeFileSync(path.join(extensionsDir, "cmd-a.ts"), sharedCommandCode("First command"));
       fs.writeFileSync(path.join(extensionsDir, "cmd-b.ts"), sharedCommandCode("Second command"));
@@ -1730,6 +2027,7 @@ describe("ExtensionRunner", () => {
       );
       runner.bindCore(extensionActions, extensionContextActions);
 
+      // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
       const runBoard = runner.getUIContext().runBoard;
       if (runBoard === undefined) throw new Error("host does not expose runBoard");
       const board = await runBoard({
@@ -2183,6 +2481,29 @@ describe("ExtensionRunner", () => {
       await expect(modelRegistry.refresh()).resolves.toBeUndefined();
     });
 
+    it("keeps failed queued registrations observable and retries them on a later bind", () => {
+      const runtime = createExtensionRuntime();
+      runtime.registerProvider("retry-provider", providerModelConfig, "/tmp/retry-extension.ts");
+      const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
+      let attempts = 0;
+      const errors: string[] = [];
+      runner.onError((error) => errors.push(error.error));
+      const providerActions = {
+        registerProvider: (): void => {
+          attempts += 1;
+          if (attempts === 1) throw new Error("transient registration failure");
+        },
+      };
+
+      runner.bindCore(extensionActions, extensionContextActions, providerActions);
+      expect(errors).toEqual(["transient registration failure"]);
+      expect(runtime.pendingProviderRegistrations).toHaveLength(1);
+
+      runner.bindCore(extensionActions, extensionContextActions, providerActions);
+      expect(attempts).toBe(2);
+      expect(runtime.pendingProviderRegistrations).toEqual([]);
+    });
+
     it("pre-bind unregister removes all queued registrations for a provider", () => {
       const runtime = createExtensionRuntime();
 
@@ -2236,6 +2557,7 @@ describe("ExtensionRunner", () => {
       const runtime = createExtensionRuntime();
       const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
       const fork = vi.fn<ForkHandler>(async () => ({ cancelled: false }));
+      const changeDirectory = vi.fn<ChangeDirectoryHandler>(async () => {});
 
       runner.bindCommandContext({
         waitForIdle: async () => {},
@@ -2243,6 +2565,7 @@ describe("ExtensionRunner", () => {
         fork,
         navigateTree: async () => ({ cancelled: false }),
         switchSession: async () => ({ cancelled: false }),
+        changeDirectory,
         materializeOptionalPackage: async () => {},
         reload: async () => {},
       });
@@ -2253,6 +2576,9 @@ describe("ExtensionRunner", () => {
 
       await commandContext.fork("entry-2", { position: "at" });
       expect(fork).toHaveBeenLastCalledWith("entry-2", { position: "at" });
+
+      await commandContext.changeDirectory("/next", { withSession: noOpWithSession });
+      expect(changeDirectory).toHaveBeenCalledWith("/next", { withSession: noOpWithSession });
     });
   });
 

@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-slop",
-  "version": "0.4.0",
-  "description": "Optional repository slop scanner for SyPi",
+  "version": "0.5.0",
+  "description": "Optional extension: Scan a repository, diff, or path list for recognizable low-quality generated-code patterns and return fix guidance. Use it when a change needs a focused quality pass before review. Primary capability: the slop tool and /slop board; the scanner never edits files.",
+  "keywords": [
+    "extension",
+    "slop",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -9,18 +18,22 @@
     "runtime"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./runtime/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && oxfmt runtime && rm -rf runtime/rules && cp -R src/rules runtime/rules",
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "runtime/index.js"
     ]

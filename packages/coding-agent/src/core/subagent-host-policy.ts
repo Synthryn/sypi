@@ -10,7 +10,6 @@ import {
   readResolvedSubagentRosterPrefs,
   resolveSubagentRoleOverrides,
   seedSubagentRosterPrefs,
-  SUBAGENT_HARD_ROLES,
   SUBAGENT_ROLE_IDS,
   type SubagentRoutingPolicy,
 } from "./subagent-roster-preferences.ts";
@@ -28,14 +27,25 @@ import {
   isSubagentEffortLevel,
   type SubagentAgentDef,
   type SubagentAgentDefDiagnostic,
-  type SubagentAgentRecord,
   type SubagentAgentSource,
   type SubagentAuthMap,
   type SubagentEffortLevel,
   type SubagentFallbackStep,
   type SubagentRoleId,
 } from "./subagent-facade.ts";
-import { renderHandoff } from "./subagent-handoff.ts";
+
+export {
+  SUBAGENT_ASK_NO_PARENT,
+  SUBAGENT_ASK_TIMED_OUT,
+  SUBAGENT_WAIT_TIMEOUT_MS,
+  renderSubagentRecord,
+  subagentParentNotesText,
+  subagentPersonaBlock,
+  subagentSettledNotice,
+  subagentSettledNoticesBlock,
+  subagentStatusText,
+  waitForSubagentSettle,
+} from "./subagent-status-policy.ts";
 
 export function isSubagentRole(value: string): value is SubagentRoleId {
   return (SUBAGENT_ROLE_IDS as readonly string[]).includes(value);
@@ -106,6 +116,13 @@ export function parseSubagentDefinition(text: string, fallbackName: string): Sub
     definition.delegate = true;
   if (frontmatter["delegate"] === false || frontmatter["delegate"] === "false")
     definition.delegate = false;
+  if (
+    frontmatter["handoffRequired"] === true ||
+    frontmatter["handoff-required"] === true ||
+    frontmatter["handoffRequired"] === "true" ||
+    frontmatter["handoff-required"] === "true"
+  )
+    definition.handoffRequired = true;
   if (model !== undefined) definition.model = model;
   if (level !== undefined) definition.effort = level;
   if (chain !== undefined && chain.length > 0) definition.fallback = chain;
@@ -161,12 +178,14 @@ function roleDefinitions(cwd: string, trusted: boolean): Map<string, SubagentAge
   for (const id of SUBAGENT_ROLE_IDS) {
     const role = selected.roles[id];
     const bundled = repo.get(id);
+    const model = optionalStepRef(role.model);
     result.set(id, {
       name: id,
       description: role.description,
       tools: bundled?.tools ?? [...role.tools],
-      model: stepRef(role.model),
       prompt: bundled?.prompt ?? "",
+      handoffRequired: true,
+      ...(model === undefined ? {} : { model }),
       ...(role.model.effort === undefined ? {} : { effort: role.model.effort }),
       ...(role.fallback.length === 0
         ? {}
@@ -189,12 +208,20 @@ export function loadAllSubagentDefinitions(
   );
   for (const [name, definition] of loaded.defs) {
     const base = merged.get(name);
-    merged.set(
-      name,
-      base?.delegate === true && definition.delegate === undefined
-        ? { ...definition, delegate: true }
-        : definition,
-    );
+    if (base === undefined) {
+      merged.set(name, definition);
+      continue;
+    }
+    // User roster files own prompt/description/tools edits. The active preset
+    // owns model selection, so a seeded model-neutral file must not erase a
+    // model chosen in the first-use picker.
+    merged.set(name, {
+      ...base,
+      ...definition,
+      ...(base.model === undefined ? {} : { model: base.model }),
+      ...(base.delegate === true && definition.delegate === undefined ? { delegate: true } : {}),
+      ...(base.handoffRequired === true ? { handoffRequired: true } : {}),
+    });
   }
   return merged;
 }
@@ -210,6 +237,9 @@ export {
 } from "./subagent-auth-policy.ts";
 function stepRef(step: SubagentFallbackStep): string {
   return step.provider === undefined ? step.model : `${step.provider}/${step.model}`;
+}
+function optionalStepRef(step: SubagentFallbackStep): string | undefined {
+  return step.model === "" ? undefined : stepRef(step);
 }
 function alias(step: SubagentFallbackStep): SubagentFallbackStep {
   const aliases: Readonly<Record<string, { readonly provider: string; readonly model: string }>> = {
@@ -307,82 +337,6 @@ export function subagentDefinitionSource(
       ? "built-in"
       : "user";
 }
-export function subagentPersonaBlock(definition: SubagentAgentDef): string {
-  return `<sypi-active-agent name="${definition.name}">\nYou are now acting as the "${definition.name}" agent for this session.\n${definition.prompt}\n</sypi-active-agent>`;
-}
-export const SUBAGENT_ASK_NO_PARENT =
-  "UNRESOLVED — you have no parent to ask (you are the top-level agent). Do NOT guess: you are talking to the user directly, so put the clarifying question to them in your reply before proceeding (use whatever ask-the-user tool your host offers if one exists).";
-export const SUBAGENT_ASK_TIMED_OUT =
-  "UNRESOLVED — your parent did not answer in time. Do NOT guess or assume a default. Stop this ambiguous path and end your run with a `blocked` handoff naming the open question.";
-export function subagentParentNotesText(notes: readonly string[]): string {
-  return `MESSAGE FROM YOUR PARENT (mid-task update — adjust course accordingly):\n${notes.map((note) => `- ${note}`).join("\n")}`;
-}
-export function renderSubagentRecord(record: SubagentAgentRecord): string {
-  return `${record.id}  ${record.name}  [${record.status}]  ${record.summary}`;
-}
-export function subagentSettledNotice(
-  record: SubagentAgentRecord,
-  outcome: { readonly ok: boolean; readonly result?: string },
-): string {
-  const first = outcome.result?.split("\n", 1)[0]?.trim() ?? "";
-  const brief = first.length > 120 ? `${first.slice(0, 119)}…` : first;
-  return `${record.id} (${record.name}) ${outcome.ok ? "done" : "failed"}${brief === "" ? "" : ` — ${brief}`}`;
-}
-export function subagentSettledNoticesBlock(notices: readonly string[]): string {
-  return `<sypi-subagents-settled>\nBackground subagents settled since your last turn:\n${notices.join("\n")}\nFetch a full result with the agent tool (op:status <id>); op:merge <id> lands an isolated worktree.\n</sypi-subagents-settled>`;
-}
-export function subagentStatusText(record: SubagentAgentRecord): string {
-  if ((record.status === "done" || record.status === "failed") && record.handoff !== undefined)
-    return `${renderSubagentRecord(record)}\n--- handoff ---\n${renderHandoff(record.handoff, record.isolated === true ? record.worktree : undefined)}`;
-  if ((record.status === "done" || record.status === "failed") && record.result !== undefined)
-    return `${renderSubagentRecord(record)}\n--- result ---\n${record.result}`;
-  const tail = (record.tail ?? []).slice(-8);
-  return tail.length === 0
-    ? renderSubagentRecord(record)
-    : `${renderSubagentRecord(record)}\n${tail.join("\n")}`;
-}
-export const SUBAGENT_WAIT_TIMEOUT_MS = 600_000;
-export async function waitForSubagentSettle(
-  manager: {
-    readonly waitFor: (id: string) => Promise<SubagentAgentRecord | undefined>;
-    readonly status: (id: string) => SubagentAgentRecord | undefined;
-  },
-  id: string,
-  timeoutMs: number,
-  signal?: AbortSignal,
-): Promise<SubagentAgentRecord | undefined> {
-  return await new Promise<SubagentAgentRecord | undefined>((resolve, reject) => {
-    // Every settling path clears the timer and drops the abort listener; the
-    // signal is long-lived, so anything left behind accumulates per wait.
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", abort);
-      resolve(manager.status(id));
-    }, timeoutMs);
-    timer.unref?.();
-    const abort = (): void => {
-      clearTimeout(timer);
-      reject(new Error("Operation aborted"));
-    };
-    if (signal?.aborted === true) {
-      abort();
-      return;
-    }
-    signal?.addEventListener("abort", abort, { once: true });
-    void manager.waitFor(id).then(
-      (record) => {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", abort);
-        resolve(record);
-        return undefined;
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", abort);
-        reject(error);
-      },
-    );
-  });
-}
 export function noteSubagentExhaustion(
   registry: SubagentCooldownRegistry,
   definition: SubagentAgentDef,
@@ -433,35 +387,9 @@ export function pickReviewer(sessionProvider: string): SubagentFallbackStep {
   return enforceReviewerRule(step, sessionProvider);
 }
 
-/** With only a Claude sub authed, roster roles collapse to Claude models.
- *  Reviewer is deliberately absent — cross-vendor is non-negotiable. */
-export const CLAUDE_COLLAPSE: Readonly<Partial<Record<SubagentRoleId, string>>> = {
-  general: "claude-sonnet-5",
-  orchestrator: "claude-sonnet-5",
-  planner: "claude-opus-4-8",
-  execution: "claude-sonnet-5",
-  "deep-frontend": "claude-opus-4-8",
-  "deep-backend": "claude-opus-4-8",
-  quick: "claude-haiku-4-5",
-  bulk: "claude-haiku-4-5",
-  "codebase-search": "claude-haiku-4-5",
-  "repo-analyst": "claude-sonnet-5",
-  "docs-research": "claude-haiku-4-5",
-  "debug-oracle": "claude-opus-4-8",
-  "git-glue": "claude-haiku-4-5",
-};
-
-/** The final resort when a def's whole fallback chain is exhausted with
- *  nothing authed. Excludes the reviewer — its invariant outranks never-failing. */
-export function openrouterBackstop(def: SubagentAgentDef): SubagentFallbackStep | undefined {
-  if (def.name === "reviewer") return undefined;
-  const hard = isSubagentRole(def.name) && SUBAGENT_HARD_ROLES.has(def.name);
-  const step: SubagentFallbackStep = {
-    provider: "openrouter",
-    model: hard ? "deepseek/deepseek-v4-pro" : "deepseek/deepseek-v4-flash",
-  };
-  if (def.effort !== undefined) step.effort = def.effort;
-  return step;
+/** Return an explicitly configured OpenRouter fallback without inventing one. */
+export function openrouterBackstop(definition: SubagentAgentDef): SubagentFallbackStep | undefined {
+  return definition.fallback?.find((step) => step.provider === "openrouter");
 }
 
 export interface SubagentResolveSpawnOptions {
@@ -525,32 +453,7 @@ export function resolveSpawnDef(
   });
   let chosen = walked?.step;
   if (chosen === undefined) {
-    // Chain exhausted — collapse roster roles onto the Claude sub if authed.
-    const collapse = isSubagentRole(def.name) ? CLAUDE_COLLAPSE[def.name] : undefined;
-    if (collapse !== undefined) {
-      const step: SubagentFallbackStep = { provider: "anthropic", model: collapse };
-      if (def.effort !== undefined) step.effort = def.effort;
-      if (
-        subagentStepAvailability(step, options.auth, now, options.quirks, options.cooldowns) ===
-        "authed"
-      )
-        chosen = step;
-    }
-  }
-  if (chosen === undefined) {
-    // Preset-level OpenRouter backstop: a work machine with ONLY
-    // OpenRouter authed must still spawn rather than die "not-authed".
-    const backstop = openrouterBackstop(def);
-    if (
-      backstop !== undefined &&
-      subagentStepAvailability(backstop, options.auth, now, options.quirks, options.cooldowns) ===
-        "authed"
-    ) {
-      chosen = backstop;
-    }
-  }
-  if (chosen === undefined) {
-    // Truly nothing authed (OpenRouter included) — the original error stands.
+    // A user-selected model must be available; never silently substitute one.
     const reasons = steps
       .map(
         (step) =>
@@ -600,12 +503,14 @@ export function subagentRosterDefs(cwd?: string, trusted = false): Map<string, S
   for (const id of SUBAGENT_ROLE_IDS) {
     const config = preset.roles[id];
     const repoDef = repo.get(id);
+    const model = optionalStepRef(config.model);
     const def: SubagentAgentDef = {
       name: id,
       description: config.description,
       tools: [...config.tools],
-      model: stepRef(config.model),
       prompt: repoDef?.prompt ?? "",
+      handoffRequired: true,
+      ...(model === undefined ? {} : { model }),
     };
     if (config.model.effort !== undefined) def.effort = config.model.effort;
     if (config.fallback.length > 0) def.fallback = config.fallback.map((step) => ({ ...step }));

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InMemoryCredentialStore } from "../src/auth/credential-store.ts";
+import { anthropicOAuth } from "../src/auth/oauth/anthropic.ts";
 import { githubCopilotOAuth } from "../src/auth/oauth/github-copilot.ts";
 import { openaiCodexOAuth } from "../src/auth/oauth/openai-codex.ts";
 import { openRouterOAuth } from "../src/auth/oauth/openrouter.ts";
@@ -32,6 +33,20 @@ describe.sequential("OAuthAuth adapters", () => {
       expires: 0,
     });
     expect(auth).toEqual({ apiKey: "token" });
+  });
+
+  it("Anthropic subscription auth derives the access token as the API credential", async () => {
+    const auth = await anthropicOAuth.toAuth({
+      type: "oauth",
+      access: "sk-ant-oat01-access",
+      refresh: "refresh",
+      expires: Date.now() + 60_000,
+    });
+    expect(auth).toEqual({
+      apiKey: "sk-ant-oat01-access",
+      headers: { Authorization: "Bearer sk-ant-oat01-access" },
+    });
+    expect(anthropicOAuth.loginLabel).toBe("Sign in with Claude Pro/Max");
   });
 
   it("openrouter derives the api key and keeps the permanent credential on refresh", async () => {

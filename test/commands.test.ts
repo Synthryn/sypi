@@ -99,7 +99,7 @@ describe("commands registry", () => {
       schemaMeasurement,
     );
     expect(failures).toEqual([]);
-    expect(counted).toBe(28);
+    expect(counted).toBe(27);
     expect(counted).toBe(registry.budget.max);
     expect(toolCounted).toBe(registry.budget.tools.max);
     expect(coreSchemaBytes).toBe(registry.budget.tools.maxBytes);
@@ -121,7 +121,7 @@ describe("commands registry", () => {
     // The route count including compatibility aliases is the deliverable, so a
     // silent drift in discovery is a failure.
     expect(found.commands.size).toBeGreaterThan(0);
-    expect([...found.commands.values()].filter((owner) => owner === "builtin").length).toBe(25);
+    expect([...found.commands.values()].filter((owner) => owner === "builtin").length).toBe(33);
   });
 
   it("discovers hidden built-in aliases without another palette command", () => {

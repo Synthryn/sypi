@@ -84,6 +84,7 @@ describe("strict CLI argument exits", () => {
   });
 
   it.each([
+    ["root help alias", ["help"]],
     ["run", ["run", "--help"]],
     ["setup", ["setup", "--help"]],
     ["models", ["models", "--help"]],
@@ -96,6 +97,15 @@ describe("strict CLI argument exits", () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("Usage:");
+    expect(result.stderr).toBe("");
+    expect(existsSync(result.agentDir)).toBe(false);
+  });
+
+  it("routes the help alias to contextual command help", async () => {
+    const result = await runCli(["help", "session"]);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("sypi session - manage sessions");
     expect(result.stderr).toBe("");
     expect(existsSync(result.agentDir)).toBe(false);
   });

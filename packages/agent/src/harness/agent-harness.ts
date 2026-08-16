@@ -32,29 +32,27 @@ import {
 import { convertToLlm } from "./messages.ts";
 import { formatPromptTemplateInvocation } from "./prompt-templates.ts";
 import { formatSkillInvocation } from "./skills.ts";
-import type {
-  AbortResult,
-  AgentHarnessEvent,
-  AgentHarnessEventResultMap,
-  AgentHarnessOptions,
-  AgentHarnessOwnEvent,
-  AgentHarnessPhase,
-  AgentHarnessResources,
-  AgentHarnessStreamOptions,
-  AgentHarnessStreamOptionsPatch,
-  AgentHarnessSystemPrompt,
-  AgentHarnessTool,
-  AgentHarnessToolContextSource,
-  BeforeProviderPayloadResult,
-  BeforeProviderRequestResult,
-  CompactResult,
-  NavigateTreeResult,
-  PendingSessionWrite,
-  PromptTemplate,
-  Session,
-  Skill,
-} from "./types.ts";
 import {
+  type AbortResult,
+  type AgentHarnessEvent,
+  type AgentHarnessEventResultMap,
+  type AgentHarnessOptions,
+  type AgentHarnessOwnEvent,
+  type AgentHarnessPhase,
+  type AgentHarnessResources,
+  type AgentHarnessStreamOptions,
+  type AgentHarnessStreamOptionsPatch,
+  type AgentHarnessSystemPrompt,
+  type AgentHarnessTool,
+  type AgentHarnessToolContextSource,
+  type BeforeProviderPayloadResult,
+  type BeforeProviderRequestResult,
+  type CompactResult,
+  type NavigateTreeResult,
+  type PendingSessionWrite,
+  type PromptTemplate,
+  type Session,
+  type Skill,
   AgentHarnessError,
   BranchSummaryError,
   CompactionError,
@@ -108,7 +106,7 @@ function applyStreamOptionsPatch(
     } else {
       const headers = { ...result.headers };
       for (const [key, value] of Object.entries(patch.headers)) {
-        if (value === undefined) delete headers[key];
+        if (value === undefined) Reflect.deleteProperty(headers, key);
         else headers[key] = value;
       }
       result.headers = Object.keys(headers).length > 0 ? headers : undefined;
@@ -121,7 +119,7 @@ function applyStreamOptionsPatch(
     } else {
       const metadata = { ...result.metadata };
       for (const [key, value] of Object.entries(patch.metadata)) {
-        if (value === undefined) delete metadata[key];
+        if (value === undefined) Reflect.deleteProperty(metadata, key);
         else metadata[key] = value;
       }
       result.metadata = Object.keys(metadata).length > 0 ? metadata : undefined;
@@ -133,7 +131,7 @@ function applyStreamOptionsPatch(
 
 const SUBSCRIBER_EVENT_TYPE = "*";
 
-type AgentHarnessHandler = (event: unknown, signal?: AbortSignal) => Promise<unknown> | unknown;
+type AgentHarnessHandler = (event: unknown, signal?: AbortSignal) => Promise<unknown>;
 
 function normalizeHarnessError(
   error: unknown,
@@ -338,8 +336,8 @@ export class AgentHarness<
     });
     this.runPromise = promise;
     return () => {
-      // phase returns to "idle" during agent_end handling, before this cleanup
-      // runs; a run started in that window owns runPromise now — leave it.
+      // The phase returns to "idle" during agent_end handling before cleanup
+      // runs. A run started in that window owns runPromise, so leave it set.
       if (this.runPromise === promise) this.runPromise = undefined;
       finish();
     };
@@ -687,8 +685,8 @@ export class AgentHarness<
       try {
         await this.flushPendingSessionWrites();
       } finally {
-        // Same window as startRunPromise: a run started while agent_end hooks
-        // ran owns runAbortController now — abort() must keep targeting it.
+        // A run started while agent_end hooks ran owns runAbortController.
+        // abort() must continue targeting that controller.
         if (this.runAbortController === abortController) this.runAbortController = undefined;
       }
     }

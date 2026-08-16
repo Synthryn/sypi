@@ -48,6 +48,7 @@ describe("local runtime providers", () => {
   it.each(LOCAL_RUNTIME_PROVIDERS)(
     "uses $name default endpoint only after explicit login",
     async (descriptor) => {
+      // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
       const { auth, baseUrl, getModels } = createLocalRuntimeProvider(descriptor);
       expect(baseUrl).toBe(`${descriptor.defaultServerUrl}/v1`);
       expect(descriptor.compat).toMatchObject({

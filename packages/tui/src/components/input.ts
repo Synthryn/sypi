@@ -8,6 +8,15 @@ import { findWordBackward, findWordForward } from "../word-navigation.ts";
 
 const segmenter = getGraphemeSegmenter();
 
+function firstGrapheme(text: string): string | undefined {
+  return segmenter.segment(text).containing(0)?.segment;
+}
+
+function lastGrapheme(text: string): string | undefined {
+  if (text.length === 0) return undefined;
+  return segmenter.segment(text).containing(text.length - 1)?.segment;
+}
+
 interface InputState {
   value: string;
   cursor: number;
@@ -35,6 +44,7 @@ export class Input implements Component, Focusable {
 
   // Undo support
   private undoStack = new UndoStack<InputState>();
+  private redoStack = new UndoStack<InputState>();
 
   getValue(): string {
     return this.value;
@@ -96,6 +106,10 @@ export class Input implements Component, Focusable {
       this.undo();
       return;
     }
+    if (kb.matches(data, "tui.editor.redo")) {
+      this.redo();
+      return;
+    }
 
     // Submit
     if (kb.matches(data, "tui.input.submit") || data === "\n") {
@@ -149,9 +163,7 @@ export class Input implements Component, Focusable {
       this.lastAction = null;
       if (this.cursor > 0) {
         const beforeCursor = this.value.slice(0, this.cursor);
-        const graphemes = [...segmenter.segment(beforeCursor)];
-        const lastGrapheme = graphemes[graphemes.length - 1];
-        this.cursor -= lastGrapheme ? lastGrapheme.segment.length : 1;
+        this.cursor -= lastGrapheme(beforeCursor)?.length ?? 1;
       }
       return;
     }
@@ -160,9 +172,7 @@ export class Input implements Component, Focusable {
       this.lastAction = null;
       if (this.cursor < this.value.length) {
         const afterCursor = this.value.slice(this.cursor);
-        const graphemes = [...segmenter.segment(afterCursor)];
-        const firstGrapheme = graphemes[0];
-        this.cursor += firstGrapheme ? firstGrapheme.segment.length : 1;
+        this.cursor += firstGrapheme(afterCursor)?.length ?? 1;
       }
       return;
     }
@@ -201,7 +211,7 @@ export class Input implements Component, Focusable {
 
     // Regular character input - accept printable characters including Unicode,
     // but reject control characters (C0: 0x00-0x1F, DEL: 0x7F, C1: 0x80-0x9F)
-    const hasControlChars = [...data].some((ch) => {
+    const hasControlChars = Array.from(data).some((ch) => {
       const code = ch.charCodeAt(0);
       return code < 32 || code === 0x7f || (code >= 0x80 && code <= 0x9f);
     });
@@ -226,9 +236,7 @@ export class Input implements Component, Focusable {
     if (this.cursor > 0) {
       this.pushUndo();
       const beforeCursor = this.value.slice(0, this.cursor);
-      const graphemes = [...segmenter.segment(beforeCursor)];
-      const lastGrapheme = graphemes[graphemes.length - 1];
-      const graphemeLength = lastGrapheme ? lastGrapheme.segment.length : 1;
+      const graphemeLength = lastGrapheme(beforeCursor)?.length ?? 1;
       this.value =
         this.value.slice(0, this.cursor - graphemeLength) + this.value.slice(this.cursor);
       this.cursor -= graphemeLength;
@@ -240,9 +248,7 @@ export class Input implements Component, Focusable {
     if (this.cursor < this.value.length) {
       this.pushUndo();
       const afterCursor = this.value.slice(this.cursor);
-      const graphemes = [...segmenter.segment(afterCursor)];
-      const firstGrapheme = graphemes[0];
-      const graphemeLength = firstGrapheme ? firstGrapheme.segment.length : 1;
+      const graphemeLength = firstGrapheme(afterCursor)?.length ?? 1;
       this.value =
         this.value.slice(0, this.cursor) + this.value.slice(this.cursor + graphemeLength);
     }
@@ -339,11 +345,22 @@ export class Input implements Component, Focusable {
 
   private pushUndo(): void {
     this.undoStack.push({ value: this.value, cursor: this.cursor });
+    this.redoStack.clear();
   }
 
   private undo(): void {
     const snapshot = this.undoStack.pop();
     if (!snapshot) return;
+    this.redoStack.push({ value: this.value, cursor: this.cursor });
+    this.value = snapshot.value;
+    this.cursor = snapshot.cursor;
+    this.lastAction = null;
+  }
+
+  private redo(): void {
+    const snapshot = this.redoStack.pop();
+    if (!snapshot) return;
+    this.undoStack.push({ value: this.value, cursor: this.cursor });
     this.value = snapshot.value;
     this.cursor = snapshot.cursor;
     this.lastAction = null;
@@ -432,11 +449,10 @@ export class Input implements Component, Focusable {
 
     // Build line with fake cursor
     // Insert cursor character at cursor position
-    const graphemes = [...segmenter.segment(visibleText.slice(cursorDisplay))];
-    const cursorGrapheme = graphemes[0];
+    const cursorGrapheme = firstGrapheme(visibleText.slice(cursorDisplay));
 
     const beforeCursor = visibleText.slice(0, cursorDisplay);
-    const atCursor = cursorGrapheme?.segment ?? " "; // Character at cursor, or space if at end
+    const atCursor = cursorGrapheme ?? " "; // Character at cursor, or space if at end
     const afterCursor = visibleText.slice(cursorDisplay + atCursor.length);
 
     // Hardware cursor marker (zero-width, emitted before fake cursor for IME positioning)

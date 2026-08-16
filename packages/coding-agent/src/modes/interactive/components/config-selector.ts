@@ -2,206 +2,57 @@
  * TUI component for managing package resources (enable/disable)
  */
 
-import { homedir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import {
   type Component,
   Container,
   type Focusable,
   getKeybindings,
-  Input,
+  type PointerIntent,
+  type RenderContext,
   Spacer,
   truncateToWidth,
   visibleWidth,
 } from "@synthryn/sypi-tui";
 import { CONFIG_DIR_NAME } from "../../../config.ts";
-import type {
-  PathMetadata,
-  ResolvedPaths,
-  ResolvedResource,
-} from "../../../core/package-manager.ts";
 import type { PackageSource, SettingsManager } from "../../../core/settings-manager.ts";
+import { legendLine } from "../../../core/tui/legend.ts";
+import type { PickerItem } from "../../../core/tui/picker.ts";
+import { SearchablePicker } from "../../../core/tui/searchable-picker.ts";
+import { TextPrompt } from "../../../core/tui/text-prompt.ts";
 import { canonicalizePath, isLocalPath, resolvePath } from "../../../utils/paths.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
-import { keyHint, rawKeyHint } from "./keybinding-hints.ts";
+import {
+  buildGroups,
+  configBindings,
+  RESOURCE_TYPES,
+  type ConfigWriteScope,
+  type FlatEntry,
+  type ProjectOverrideState,
+  type ResourceGroup,
+  type ResourceItem,
+  type ResourceSubgroup,
+  type ScopedResolvedPaths,
+  type SettingsScope,
+  type TopLevelResourceType,
+} from "./config-selector-data.ts";
 
-type ResourceType = "extensions" | "skills" | "prompts" | "themes";
-type TopLevelResourceType = Exclude<ResourceType, "extensions">;
-type ConfigWriteScope = "global" | "project";
-type SettingsScope = "user" | "project";
-type ProjectOverrideState = "inherit" | "load" | "unload";
-export type ScopedResolvedPaths = Record<ConfigWriteScope, ResolvedPaths>;
-
-const RESOURCE_TYPES = [
-  "extensions",
-  "skills",
-  "prompts",
-  "themes",
-] as const satisfies readonly ResourceType[];
-
-const RESOURCE_TYPE_LABELS: Record<ResourceType, string> = {
-  extensions: "extensions",
-  skills: "skills",
-  prompts: "prompts",
-  themes: "themes",
-};
-
-interface ResourceItem {
-  path: string;
-  enabled: boolean;
-  metadata: PathMetadata;
-  resourceType: ResourceType;
-  displayName: string;
-}
-
-interface ResourceSubgroup {
-  type: ResourceType;
-  label: string;
-  items: ResourceItem[];
-}
-
-interface ResourceGroup {
-  key: string;
-  label: string;
-  scope: "user" | "project" | "temporary";
-  origin: "package" | "top-level";
-  source: string;
-  subgroups: ResourceSubgroup[];
-}
-
-function formatBaseDir(baseDir: string): string {
-  const homeDir = homedir();
-  let displayPath: string;
-
-  if (baseDir === homeDir) {
-    displayPath = "~";
-  } else if (baseDir.startsWith(homeDir)) {
-    // Replace home prefix with ~, normalize separators for display
-    const rest = baseDir.slice(homeDir.length);
-    displayPath = `~${rest.replace(/\\/g, "/")}`;
-  } else {
-    displayPath = baseDir.replace(/\\/g, "/");
-  }
-
-  return displayPath.endsWith("/") ? displayPath : `${displayPath}/`;
-}
-
-function getGroupLabel(metadata: PathMetadata, agentDir: string): string {
-  if (metadata.origin === "package") {
-    return `${metadata.source} (${metadata.scope})`;
-  }
-  // Top-level resources
-  if (metadata.source === "auto") {
-    if (metadata.baseDir) {
-      return metadata.scope === "user"
-        ? `user (${formatBaseDir(metadata.baseDir)})`
-        : `project (${formatBaseDir(metadata.baseDir)})`;
-    }
-    return metadata.scope === "user"
-      ? `user (${formatBaseDir(agentDir)})`
-      : `project (${CONFIG_DIR_NAME}/)`;
-  }
-  return metadata.scope === "user" ? "user settings" : "project settings";
-}
-
-function buildGroups(resolved: ResolvedPaths, agentDir: string): ResourceGroup[] {
-  const groupMap = new Map<string, ResourceGroup>();
-
-  const addToGroup = (resources: ResolvedResource[], resourceType: ResourceType) => {
-    for (const res of resources) {
-      const { path, enabled, metadata } = res;
-      const groupKey = `${metadata.origin}:${metadata.scope}:${metadata.source}:${metadata.baseDir ?? ""}`;
-
-      let group = groupMap.get(groupKey);
-      if (!group) {
-        group = {
-          key: groupKey,
-          label: getGroupLabel(metadata, agentDir),
-          scope: metadata.scope,
-          origin: metadata.origin,
-          source: metadata.source,
-          subgroups: [],
-        };
-        groupMap.set(groupKey, group);
-      }
-
-      let subgroup = group.subgroups.find((sg) => sg.type === resourceType);
-      if (!subgroup) {
-        subgroup = {
-          type: resourceType,
-          label: RESOURCE_TYPE_LABELS[resourceType],
-          items: [],
-        };
-        group.subgroups.push(subgroup);
-      }
-
-      const fileName = basename(path);
-      const parentFolder = basename(dirname(path));
-      let displayName: string;
-      if (resourceType === "extensions" && parentFolder !== "extensions") {
-        displayName = `${parentFolder}/${fileName}`;
-      } else if (resourceType === "skills" && fileName === "SKILL.md") {
-        displayName = parentFolder;
-      } else {
-        displayName = fileName;
-      }
-      subgroup.items.push({
-        path,
-        enabled,
-        metadata,
-        resourceType,
-        displayName,
-      });
-    }
-  };
-
-  addToGroup(resolved.extensions, "extensions");
-  addToGroup(resolved.skills, "skills");
-  addToGroup(resolved.prompts, "prompts");
-  addToGroup(resolved.themes, "themes");
-
-  // Sort groups: packages first, then top-level; user before project
-  const groups = Array.from(groupMap.values());
-  groups.sort((a, b) => {
-    if (a.origin !== b.origin) {
-      return a.origin === "package" ? -1 : 1;
-    }
-    if (a.scope !== b.scope) {
-      return a.scope === "user" ? -1 : 1;
-    }
-    return a.source.localeCompare(b.source);
-  });
-
-  // Sort subgroups within each group by type order, and items by name
-  const typeOrder: Record<ResourceType, number> = {
-    extensions: 0,
-    skills: 1,
-    prompts: 2,
-    themes: 3,
-  };
-  for (const group of groups) {
-    group.subgroups.sort((a, b) => typeOrder[a.type] - typeOrder[b.type]);
-    for (const subgroup of group.subgroups) {
-      subgroup.items.sort((a, b) => a.displayName.localeCompare(b.displayName));
-    }
-  }
-
-  return groups;
-}
-
-type FlatEntry =
-  | { type: "group"; group: ResourceGroup }
-  | { type: "subgroup"; subgroup: ResourceSubgroup; group: ResourceGroup }
-  | { type: "item"; item: ResourceItem };
+export type { ScopedResolvedPaths } from "./config-selector-data.ts";
 
 class ConfigSelectorHeader implements Component {
   private writeScope: ConfigWriteScope;
   private projectModeAvailable: boolean;
+  private readonly onSwitchMode: () => void;
 
-  constructor(writeScope: ConfigWriteScope, projectModeAvailable: boolean) {
+  constructor(
+    writeScope: ConfigWriteScope,
+    projectModeAvailable: boolean,
+    onSwitchMode: () => void,
+  ) {
     this.writeScope = writeScope;
     this.projectModeAvailable = projectModeAvailable;
+    this.onSwitchMode = onSwitchMode;
   }
 
   setWriteScope(writeScope: ConfigWriteScope): void {
@@ -210,18 +61,28 @@ class ConfigSelectorHeader implements Component {
 
   invalidate(): void {}
 
-  render(width: number): string[] {
+  render(width: number, context?: RenderContext): string[] {
     const title = theme.bold(
       this.writeScope === "project" ? "project local resources" : "global resources",
     );
-    const sep = theme.fg("muted", " · ");
-    const switchHint = this.projectModeAvailable ? keyHint("tui.input.tab", "switch") + sep : "";
-    const navHint = rawKeyHint("↑↓/pgup/pgdn", "move") + sep;
-    const actionHint =
-      this.writeScope === "project"
-        ? rawKeyHint("space/enter", "cycle inherit/+/-")
-        : rawKeyHint("space/enter", "toggle");
-    const hint = switchHint + navHint + actionHint + sep + rawKeyHint("esc", "close");
+    if (this.projectModeAvailable) {
+      context?.publish({
+        id: "config-scope-toggle",
+        column: 0,
+        row: 0,
+        width: Math.max(1, Math.min(width, visibleWidth(title))),
+        height: 1,
+        clickOnly: true,
+        handlePointer: (intent): void => {
+          if (intent.kind === "activate") this.onSwitchMode();
+        },
+      });
+    }
+    const hintWidth = Math.max(1, width - visibleWidth(title) - 1);
+    const hint = theme.fg(
+      "muted",
+      legendLine(configBindings(this.writeScope, this.projectModeAvailable), hintWidth),
+    );
     const spacing = Math.max(1, width - visibleWidth(title) - visibleWidth(hint));
     const scopeHint =
       this.writeScope === "project"
@@ -239,17 +100,18 @@ class ConfigSelectorHeader implements Component {
 }
 
 class ResourceList implements Component, Focusable {
+  readonly pointerPolicy = "full" as const;
   private groupsByScope: Record<ConfigWriteScope, ResourceGroup[]>;
   private flatItems: FlatEntry[] = [];
   private filteredItems: FlatEntry[] = [];
-  private selectedIndex = 0;
-  private searchInput: Input;
+  private picker: SearchablePicker<ResourceItem>;
   private maxVisible: number;
   private settingsManager: SettingsManager;
   private cwd: string;
   private agentDir: string;
   private writeScope: ConfigWriteScope;
   private inheritedEnabledByKey: Map<string, boolean>;
+  private readonly searchPrompt: TextPrompt;
 
   public onCancel?: () => void;
   public onToggle?: (item: ResourceItem, newEnabled: boolean) => void;
@@ -261,7 +123,7 @@ class ResourceList implements Component, Focusable {
   }
   set focused(value: boolean) {
     this.isFocused = value;
-    this.searchInput.focused = value;
+    this.searchPrompt.focused = value;
   }
 
   constructor(
@@ -278,24 +140,74 @@ class ResourceList implements Component, Focusable {
     this.agentDir = agentDir;
     this.writeScope = writeScope;
     this.inheritedEnabledByKey = this.buildInheritedEnabledMap(groupsByScope.global);
-    this.searchInput = new Input();
     // 11 lines of chrome: top spacer + top border + spacer + header (2 lines) +
     // spacer + search input + blank line + scroll indicator + bottom spacer +
     // bottom border
     const chrome = 11;
     this.maxVisible = Math.max(5, (terminalHeight ?? 24) - chrome);
     this.buildFlatList();
-    this.filteredItems = [...this.flatItems];
+    this.filterItems("");
+    this.picker = this.createPicker();
+    this.searchPrompt = new TextPrompt({
+      theme,
+      onSubmit: (): void => this.toggleSelectedResource(),
+      onCancel: (): void => this.onCancel?.(),
+    });
   }
 
   setWriteScope(writeScope: ConfigWriteScope): void {
+    const query = this.picker.getQuery();
+    const selectedKey = this.selectedResourceKey();
     this.writeScope = writeScope;
     this.buildFlatList();
-    this.filterItems(this.searchInput.getValue());
+    this.filterItems(query);
+    const previous = this.picker;
+    this.picker = this.createPicker(query, selectedKey);
+    previous.dispose();
   }
 
   private get groups(): ResourceGroup[] {
     return this.groupsByScope[this.writeScope];
+  }
+
+  private createPicker(initialQuery = "", selectedKey?: string): SearchablePicker<ResourceItem> {
+    const items = this.flatItems.flatMap((entry) =>
+      entry.type === "item"
+        ? [
+            {
+              value: entry.item,
+              label: entry.item.displayName,
+              description: entry.item.path,
+            },
+          ]
+        : [],
+    );
+    const selectedValue = items.find(
+      (entry) => this.getResourceItemKey(entry.value) === selectedKey,
+    )?.value;
+    const options = {
+      items,
+      initialQuery,
+      noMatches: "no resources",
+      maxVisibleRows: this.maxVisible,
+      legend: false as const,
+      searchText: (entry: PickerItem<ResourceItem>): string => {
+        const item = entry.value;
+        return `${item.displayName}\n${item.resourceType}\n${item.path}`;
+      },
+      onSelect: ({ value }: { readonly value: ResourceItem }): void => {
+        this.toggleResourceItem(value);
+      },
+      onCancel: (): void => this.onCancel?.(),
+    };
+    return selectedValue === undefined
+      ? new SearchablePicker({ ...options, selectedIndex: 0 })
+      : new SearchablePicker({ ...options, selectedValue });
+  }
+
+  private selectedResourceKey(): string | undefined {
+    const selected = this.picker.getSelection()?.value;
+    return selected === undefined ? undefined : this.getResourceItemKey(selected);
   }
 
   private buildInheritedEnabledMap(groups: ResourceGroup[]): Map<string, boolean> {
@@ -321,27 +233,11 @@ class ResourceList implements Component, Focusable {
         }
       }
     }
-    // Start selection on first item (not header)
-    this.selectedIndex = this.flatItems.findIndex((e) => e.type === "item");
-    if (this.selectedIndex < 0) this.selectedIndex = 0;
-  }
-
-  private findNextItem(fromIndex: number, direction: 1 | -1): number {
-    let idx = fromIndex + direction;
-    while (idx >= 0 && idx < this.filteredItems.length) {
-      const entry = this.filteredItems[idx];
-      if (entry?.type === "item") {
-        return idx;
-      }
-      idx += direction;
-    }
-    return fromIndex; // Stay at current if no item found
   }
 
   private filterItems(query: string): void {
     if (!query.trim()) {
       this.filteredItems = [...this.flatItems];
-      this.selectFirstItem();
       return;
     }
 
@@ -385,13 +281,6 @@ class ResourceList implements Component, Focusable {
         this.filteredItems.push(entry);
       }
     }
-
-    this.selectFirstItem();
-  }
-
-  private selectFirstItem(): void {
-    const firstItemIndex = this.filteredItems.findIndex((e) => e.type === "item");
-    this.selectedIndex = firstItemIndex >= 0 ? firstItemIndex : 0;
   }
 
   updateItem(item: ResourceItem, enabled: boolean): void {
@@ -422,35 +311,45 @@ class ResourceList implements Component, Focusable {
     }
   }
 
-  invalidate(): void {}
+  invalidate(): void {
+    this.picker.invalidate();
+    this.searchPrompt.invalidate();
+  }
 
-  render(width: number): string[] {
+  dispose(): void {
+    this.picker.dispose();
+    this.searchPrompt.dispose();
+  }
+
+  render(width: number, context?: RenderContext): string[] {
     const lines: string[] = [];
 
-    // Search input
-    lines.push(...this.searchInput.render(width));
+    lines.push(this.renderSearchInput(width));
     lines.push("");
 
     if (this.filteredItems.length === 0) {
-      const query = this.searchInput.getValue();
+      const query = this.picker.getQuery();
       const empty =
         query === "" ? "no resources" : `no resources matching "${query}" — backspace to clear`;
       lines.push(theme.fg("muted", `  ${empty}`));
       return lines;
     }
 
-    // Calculate visible range
+    const selection = this.picker.getSelection()?.value;
+    const selectedIndex = this.filteredItems.findIndex(
+      (entry) => entry.type === "item" && entry.item === selection,
+    );
     const startIndex = Math.max(
       0,
       Math.min(
-        this.selectedIndex - Math.floor(this.maxVisible / 2),
+        selectedIndex - Math.floor(this.maxVisible / 2),
         this.filteredItems.length - this.maxVisible,
       ),
     );
     const endIndex = Math.min(startIndex + this.maxVisible, this.filteredItems.length);
 
     for (const [offset, entry] of this.filteredItems.slice(startIndex, endIndex).entries()) {
-      const isSelected = startIndex + offset === this.selectedIndex;
+      const isSelected = startIndex + offset === selectedIndex;
 
       if (entry.type === "group") {
         // Main group header (no cursor)
@@ -478,6 +377,16 @@ class ResourceList implements Component, Focusable {
             "...",
           ),
         );
+        context?.publish({
+          id: `resource:${item.resourceType}:${item.path}`,
+          column: 0,
+          row: lines.length - 1,
+          width: Math.max(1, width),
+          height: 1,
+          activateOnRelease: true,
+          handlePointer: (intent) =>
+            this.handleResourcePointer(this.resourceKey(entry.item), intent),
+        });
       }
     }
 
@@ -485,7 +394,7 @@ class ResourceList implements Component, Focusable {
     if (startIndex > 0 || endIndex < this.filteredItems.length) {
       const itemCount = this.filteredItems.filter((e) => e.type === "item").length;
       const currentItemIndex =
-        this.filteredItems.slice(0, this.selectedIndex).filter((e) => e.type === "item").length + 1;
+        this.filteredItems.slice(0, selectedIndex).filter((e) => e.type === "item").length + 1;
       lines.push(theme.fg("dim", `  (${currentItemIndex}/${itemCount})`));
     }
 
@@ -495,65 +404,109 @@ class ResourceList implements Component, Focusable {
   handleInput(data: string): void {
     const kb = getKeybindings();
 
-    if (kb.matches(data, "tui.select.up")) {
-      this.selectedIndex = this.findNextItem(this.selectedIndex, -1);
-      return;
-    }
-    if (kb.matches(data, "tui.select.down")) {
-      this.selectedIndex = this.findNextItem(this.selectedIndex, 1);
-      return;
-    }
     if (kb.matches(data, "tui.select.pageUp")) {
-      // Jump up by maxVisible, then find nearest item
-      let target = Math.max(0, this.selectedIndex - this.maxVisible);
+      let target = Math.max(0, this.selectedFlatIndex() - this.maxVisible);
       while (target < this.filteredItems.length && this.filteredItems[target]?.type !== "item") {
         target++;
       }
-      if (target < this.filteredItems.length) {
-        this.selectedIndex = target;
-      }
+      const entry = this.filteredItems[target];
+      if (entry?.type === "item") this.movePickerSelection(entry.item);
       return;
     }
     if (kb.matches(data, "tui.select.pageDown")) {
-      // Jump down by maxVisible, then find nearest item
-      let target = Math.min(this.filteredItems.length - 1, this.selectedIndex + this.maxVisible);
+      let target = Math.min(
+        this.filteredItems.length - 1,
+        this.selectedFlatIndex() + this.maxVisible,
+      );
       while (target >= 0 && this.filteredItems[target]?.type !== "item") {
         target--;
       }
-      if (target >= 0) {
-        this.selectedIndex = target;
-      }
-      return;
-    }
-    if (kb.matches(data, "tui.select.cancel")) {
-      this.onCancel?.();
+      const entry = this.filteredItems[target];
+      if (entry?.type === "item") this.movePickerSelection(entry.item);
       return;
     }
     if (kb.matches(data, "tui.input.tab")) {
       this.onSwitchMode?.();
       return;
     }
-    if (data === " " || kb.matches(data, "tui.select.confirm")) {
-      const entry = this.filteredItems[this.selectedIndex];
-      if (
-        entry?.type === "item" &&
-        (this.writeScope === "project" || this.getItemScope(entry.item) === "user")
-      ) {
-        const newEnabled = this.toggleResource(entry.item);
-        if (newEnabled !== undefined) {
-          this.updateItem(entry.item, newEnabled);
-          this.onToggle?.(entry.item, newEnabled);
-        }
-      }
+    if (data === " ") {
+      this.toggleSelectedResource();
       return;
     }
 
-    // Pass to search input; unbound keys leave the query as-is, and
-    // re-filtering an unchanged query would reset the selection to the top
-    const before = this.searchInput.getValue();
-    this.searchInput.handleInput(data);
-    const query = this.searchInput.getValue();
+    const before = this.picker.getQuery();
+    this.picker.handleInput(data);
+    const query = this.picker.getQuery();
     if (query !== before) this.filterItems(query);
+  }
+
+  private resourceKey(item: ResourceItem): string {
+    return `${item.resourceType}:${item.path}`;
+  }
+
+  private handleResourcePointer(resourceId: string, intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      this.onCancel?.();
+      return;
+    }
+    if (intent.kind === "scroll") {
+      this.movePickerBy(intent.delta > 0 ? 1 : -1);
+      return;
+    }
+    const index = this.filteredItems.findIndex(
+      (entry) => entry.type === "item" && this.resourceKey(entry.item) === resourceId,
+    );
+    if (index === -1) return;
+    const entry = this.filteredItems[index];
+    if (entry?.type !== "item") return;
+    this.movePickerSelection(entry.item);
+    if (intent.kind === "activate") this.toggleSelectedResource();
+  }
+
+  private toggleSelectedResource(): void {
+    const item = this.picker.getSelection()?.value;
+    if (item !== undefined) this.toggleResourceItem(item);
+  }
+
+  private toggleResourceItem(item: ResourceItem): void {
+    if (this.writeScope !== "project" && this.getItemScope(item) !== "user") return;
+    const newEnabled = this.toggleResource(item);
+    if (newEnabled === undefined) return;
+    this.updateItem(item, newEnabled);
+    this.onToggle?.(item, newEnabled);
+  }
+
+  private selectedFlatIndex(): number {
+    const selection = this.picker.getSelection()?.value;
+    const selected = this.filteredItems.findIndex(
+      (entry) => entry.type === "item" && entry.item === selection,
+    );
+    if (selected >= 0) return selected;
+    const first = this.filteredItems.findIndex((entry) => entry.type === "item");
+    return Math.max(0, first);
+  }
+
+  private movePickerSelection(item: ResourceItem): void {
+    const previous = this.picker;
+    this.picker = this.createPicker(previous.getQuery(), this.getResourceItemKey(item));
+    previous.dispose();
+  }
+
+  private movePickerBy(delta: -1 | 1): void {
+    const resources = this.filteredItems.flatMap((entry) =>
+      entry.type === "item" ? [entry.item] : [],
+    );
+    const current = this.picker.getSelection()?.value;
+    const currentIndex = Math.max(0, resources.indexOf(current ?? resources[0]));
+    const target = resources[Math.min(Math.max(0, currentIndex + delta), resources.length - 1)];
+    if (target !== undefined) this.movePickerSelection(target);
+  }
+
+  private renderSearchInput(width: number): string {
+    const query = this.picker.getQuery();
+    if (this.searchPrompt.getValue() !== query) this.searchPrompt.setValue(query);
+    this.searchPrompt.focused = this.focused;
+    return this.searchPrompt.renderViewport(width, 1)[0] ?? "";
   }
 
   private toggleResource(item: ResourceItem): boolean | undefined {
@@ -932,6 +885,7 @@ class ResourceList implements Component, Focusable {
 }
 
 export class ConfigSelectorComponent extends Container implements Focusable {
+  readonly pointerPolicy = "full" as const;
   private header: ConfigSelectorHeader;
   private resourceList: ResourceList;
   private writeScope: ConfigWriteScope;
@@ -968,7 +922,10 @@ export class ConfigSelectorComponent extends Container implements Focusable {
     this.addChild(new Spacer(1));
     this.addChild(new DynamicBorder());
     this.addChild(new Spacer(1));
-    this.header = new ConfigSelectorHeader(this.writeScope, projectModeAvailable);
+    this.header = new ConfigSelectorHeader(this.writeScope, projectModeAvailable, () => {
+      this.switchWriteScope();
+      requestRender();
+    });
     this.addChild(this.header);
     this.addChild(new Spacer(1));
 

@@ -8,9 +8,6 @@ import type {
   StreamOptions,
   UserMessage,
 } from "../src/types.ts";
-
-type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
-
 import { hasAzureOpenAICredentials, resolveAzureDeploymentName } from "./azure-utils.ts";
 import { hasBedrockCredentials } from "./bedrock-utils.ts";
 import {
@@ -18,6 +15,8 @@ import {
   hasCloudflareWorkersAICredentials,
 } from "./cloudflare-utils.ts";
 import { resolveApiKey } from "./oauth.ts";
+
+type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
 
 // Resolve OAuth tokens at module level (async, runs before tests)
 const oauthTokens = await Promise.all([

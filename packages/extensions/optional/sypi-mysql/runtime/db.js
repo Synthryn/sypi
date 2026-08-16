@@ -179,7 +179,7 @@ export const livePostgresRunner = async (conn, password, sql, options, tunnel) =
   const started = Date.now();
   try {
     // Server-side query budget; the row cap is the cursor read below.
-    await client.query(`SET statement_timeout = ${timeoutMs}`);
+    await client.query("SELECT set_config('statement_timeout', $1, false)", [String(timeoutMs)]);
     await client.query("BEGIN READ ONLY");
     const cursor = client.query(new Cursor(sql));
     const result = await readPortal(cursor, rowLimit);
@@ -280,8 +280,8 @@ async function runOnce(conn, password, sql, options, tunnel, forceTls) {
   const started = Date.now();
   try {
     // Caps the server applies regardless of what the SQL asks for.
-    await connection.query(`SET SESSION sql_select_limit = ${rowLimit}`);
-    await connection.query(`SET SESSION max_execution_time = ${timeoutMs}`);
+    await connection.execute("SET SESSION sql_select_limit = ?", [rowLimit]);
+    await connection.execute("SET SESSION max_execution_time = ?", [timeoutMs]);
     await connection.query("START TRANSACTION READ ONLY");
     const [rows, fields] = await connection.query(sql);
     return {

@@ -5,6 +5,36 @@
       "type": "string",
       "description": "one line saying who this profile is for; shown beside its name in the picker"
     },
+    "prompt": {
+      "type": "object",
+      "properties": {
+        "custom": {
+          "type": "string",
+          "description": "replace sypi's generated base instructions; project context, skills, tools, and the working directory are still appended"
+        },
+        "append": {
+          "type": "string",
+          "description": "append these instructions after the selected base prompt"
+        }
+      },
+      "description": "system prompt customization"
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "tool names active for this profile; absent uses the session default tool set"
+    },
+    "subagentTools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "maximum child tools; absent uses role tools under the agent ceiling"
+    },
     "extensions": {
       "type": "object",
       "properties": {
@@ -125,6 +155,10 @@
           "type": "number",
           "description": "context fraction that triggers compaction"
         },
+        "protectedRecentTokens": {
+          "type": "number",
+          "description": "recent tokens protected from compaction when a profile cut is applied"
+        },
         "maxToolResultChars": {
           "type": "number",
           "description": "per-tool-result character cap before truncation"
@@ -149,6 +183,27 @@
     "memory": {
       "type": "object",
       "properties": {
+        "aggressiveness": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "low"
+            },
+            {
+              "type": "string",
+              "const": "default"
+            },
+            {
+              "type": "string",
+              "const": "high"
+            },
+            {
+              "type": "string",
+              "const": "max"
+            }
+          ],
+          "description": "memory policy: low, default, high, or max; explicit memory switches override the selected level"
+        },
         "reSearch": {
           "type": "boolean",
           "description": "re-run memory search after a compaction"
@@ -309,6 +364,14 @@
               {
                 "type": "string",
                 "const": "dir"
+              },
+              {
+                "type": "string",
+                "const": "plan"
+              },
+              {
+                "type": "string",
+                "const": "none"
               }
             ]
           },
@@ -389,14 +452,14 @@
       "properties": {
         "terseOutput": {
           "type": "boolean",
-          "description": "terse-prose rule in the system prompt (default on)"
+          "description": "direct-response rule in the system prompt (default on)"
         },
         "minimalSolution": {
           "type": "boolean",
-          "description": "smallest-change rule in the system prompt (default on)"
+          "description": "minimum-correct-change rule in the system prompt (default on)"
         }
       },
-      "description": "standing style rules appended to every system prompt, subagents included; each is independent and on unless set to false"
+      "description": "standing response and change rules appended to every system prompt, subagents included; each is independent and on unless set to false"
     },
     "hooks": {
       "type": "object",
@@ -1081,15 +1144,6 @@
     "providers": {
       "type": "object",
       "properties": {
-        "kimi": {
-          "type": "object",
-          "properties": {
-            "home": {
-              "type": "string",
-              "description": "API home"
-            }
-          }
-        },
         "google": {
           "type": "object",
           "properties": {
@@ -1328,6 +1382,10 @@
           "type": "number",
           "description": "trailing lines kept when non-JSON MCP output is collapsed (default 5)"
         },
+        "virtualRead": {
+          "type": "boolean",
+          "description": "allow trusted sessions to re-read spilled tool results through sypi://toolresult paths"
+        },
         "hardResultBytes": {
           "type": "number",
           "description": "hard byte ceiling on one tool result's text (default 131072)"
@@ -1446,8 +1504,26 @@
       "description": "inline markdown rendering (sypi-view)"
     },
     "promptGuidelines": {
-      "type": "boolean",
-      "description": "append the standing prompt guidelines (default on)"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "guideline text injected into the prompt"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "include this guideline (default true)"
+          }
+        },
+        "description": "one custom prompt guideline"
+      },
+      "description": "custom prompt guidelines; when present (even empty) they replace the built-in set; absent = the built-in guidelines"
     },
     "promptDocs": {
       "type": "boolean",

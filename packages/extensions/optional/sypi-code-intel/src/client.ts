@@ -1,5 +1,5 @@
 /**
- * sypi-code-intel/client — a minimal LSP client over an injectable transport.
+ * sypi-code-intel/client: a minimal LSP client over an injectable transport.
  *
  * Answers server→client requests (applyEdit, registerCapability) so servers don't
  * stall. The transport is injected so the client is exercised without a real

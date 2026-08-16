@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { resolvePath } from "../utils/paths.ts";
 import type { AgentSession } from "./agent-session.ts";
@@ -14,8 +14,10 @@ import type {
 } from "./extensions/index.ts";
 import { emitSessionShutdownEvent } from "./extensions/runner.ts";
 import type { CreateAgentSessionResult } from "./sdk.ts";
+import { resolveEffectiveProfile, setActiveProfile } from "./profile.ts";
+import { RuntimeLog } from "./runtime-log.ts";
 import { assertSessionCwdExists } from "./session-cwd.ts";
-import { SessionManager } from "./session-manager.ts";
+import { getProfileSessionDir, SessionManager } from "./session-manager.ts";
 
 /**
  * Result returned by runtime creation.
@@ -39,12 +41,13 @@ export type CreateAgentSessionRuntimeFactory = (options: {
   cwd: string;
   agentDir: string;
   sessionManager: SessionManager;
+  runtimeGeneration?: number;
   sessionStartEvent?: SessionStartEvent;
   projectTrustContext?: ProjectTrustContext;
 }) => Promise<CreateAgentSessionRuntimeResult>;
 
 /**
- * Thrown when /import references a JSONL file path that does not exist.
+ * Thrown when the session board imports a JSONL file path that does not exist.
  */
 export class SessionImportFileNotFoundError extends Error {
   readonly filePath: string;
@@ -89,6 +92,7 @@ function extractUserMessageText(content: string | Array<{ type: string; text?: s
  * caller. The caller is responsible for user-facing error handling.
  */
 export class AgentSessionRuntime {
+  readonly runtimeLog = new RuntimeLog();
   private rebindSession?: ((session: AgentSession) => Promise<void>) | undefined;
   private beforeSessionInvalidate?: (() => void) | undefined;
   private sessionValue: AgentSession;
@@ -96,6 +100,7 @@ export class AgentSessionRuntime {
   private readonly createRuntime: CreateAgentSessionRuntimeFactory;
   private diagnosticsValue: AgentSessionRuntimeDiagnostic[];
   private modelFallbackMessageValue?: string | undefined;
+  private runtimeGenerationValue: number;
   private disposal?: Promise<void>;
 
   constructor(
@@ -103,13 +108,16 @@ export class AgentSessionRuntime {
     servicesValue: AgentSessionServices,
     createRuntime: CreateAgentSessionRuntimeFactory,
     diagnosticsValue: AgentSessionRuntimeDiagnostic[] = [],
-    modelFallbackMessageValue?: string | undefined,
+    modelFallbackMessageValue?: string,
+    runtimeGenerationValue = servicesValue.profileContext.runtimeGeneration,
   ) {
     this.sessionValue = sessionValue;
     this.servicesValue = servicesValue;
     this.createRuntime = createRuntime;
     this.diagnosticsValue = diagnosticsValue;
     this.modelFallbackMessageValue = modelFallbackMessageValue;
+    this.runtimeGenerationValue = runtimeGenerationValue;
+    this.bindProfileSwitch(this.sessionValue);
   }
 
   get services(): AgentSessionServices {
@@ -122,6 +130,10 @@ export class AgentSessionRuntime {
 
   get cwd(): string {
     return this.servicesValue.cwd;
+  }
+
+  get profileContext(): AgentSessionServices["profileContext"] {
+    return this.servicesValue.profileContext;
   }
 
   get diagnostics(): readonly AgentSessionRuntimeDiagnostic[] {
@@ -199,10 +211,55 @@ export class AgentSessionRuntime {
   }
 
   private apply(result: CreateAgentSessionRuntimeResult): void {
+    this.runtimeLog.clear();
     this.sessionValue = result.session;
     this.servicesValue = result.services;
     this.diagnosticsValue = result.diagnostics;
     this.modelFallbackMessageValue = result.modelFallbackMessage;
+    this.runtimeGenerationValue = result.services.profileContext.runtimeGeneration;
+    this.bindProfileSwitch(this.sessionValue);
+  }
+
+  private bindProfileSwitch(session: AgentSession): void {
+    session.setProfileSwitchHandler(async (name) => await this.switchProfile(name));
+  }
+
+  private nextRuntimeGeneration(): number {
+    this.runtimeGenerationValue += 1;
+    return this.runtimeGenerationValue;
+  }
+
+  private async switchProfile(name: string): Promise<void> {
+    const previousProfile = this.servicesValue.profileContext.profileName;
+    setActiveProfile(this.servicesValue.agentDir, name);
+    const targetProfile = resolveEffectiveProfile({
+      cwd: this.cwd,
+      agentDir: this.servicesValue.agentDir,
+      projectTrusted: this.servicesValue.settingsManager.isProjectTrusted(),
+    });
+    if (targetProfile.name === previousProfile) {
+      await this.session.reload();
+      return;
+    }
+
+    const sessionDir = getProfileSessionDir(
+      this.cwd,
+      targetProfile.name,
+      this.servicesValue.agentDir,
+    );
+    const sessionManager = SessionManager.continueRecent(this.cwd, sessionDir);
+    const previousSessionFile = this.session.sessionFile;
+    await this.teardownCurrent("resume", sessionManager.getSessionFile());
+    this.apply(
+      await this.createRuntime({
+        cwd: this.cwd,
+        agentDir: this.servicesValue.agentDir,
+        sessionManager,
+        runtimeGeneration: this.nextRuntimeGeneration(),
+        sessionStartEvent: sessionStartEvent("resume", previousSessionFile),
+      }),
+    );
+    await this.finishSessionReplacement();
   }
 
   private async finishSessionReplacement(
@@ -238,6 +295,7 @@ export class AgentSessionRuntime {
         cwd: sessionManager.getCwd(),
         agentDir: this.services.agentDir,
         sessionManager,
+        runtimeGeneration: this.nextRuntimeGeneration(),
         sessionStartEvent: sessionStartEvent("resume", previousSessionFile),
         ...(options?.projectTrustContextFactory === undefined
           ? {}
@@ -246,6 +304,40 @@ export class AgentSessionRuntime {
     );
     await this.finishSessionReplacement(options?.withSession);
     return { cancelled: false };
+  }
+
+  async changeDirectory(
+    cwd: string,
+    options?: {
+      withSession?: (ctx: ReplacedSessionContext) => Promise<void>;
+      projectTrustContextFactory?: (cwd: string) => ProjectTrustContext;
+    },
+  ): Promise<void> {
+    const targetCwd = resolvePath(cwd, this.cwd, { trim: true });
+    if (!statSync(targetCwd).isDirectory()) {
+      throw new Error(`Not a directory: ${targetCwd}`);
+    }
+    if (targetCwd === this.cwd) {
+      await options?.withSession?.(this.session.createReplacedSessionContext());
+      return;
+    }
+
+    const sessionManager = this.session.sessionManager;
+    await this.teardownCurrent("reload");
+    sessionManager.setRuntimeCwd(targetCwd);
+    this.apply(
+      await this.createRuntime({
+        cwd: targetCwd,
+        agentDir: this.services.agentDir,
+        sessionManager,
+        runtimeGeneration: this.nextRuntimeGeneration(),
+        sessionStartEvent: sessionStartEvent("reload", undefined),
+        ...(options?.projectTrustContextFactory === undefined
+          ? {}
+          : { projectTrustContext: options.projectTrustContextFactory(targetCwd) }),
+      }),
+    );
+    await this.finishSessionReplacement(options?.withSession);
   }
 
   async newSession(options?: {
@@ -273,6 +365,7 @@ export class AgentSessionRuntime {
         cwd: this.cwd,
         agentDir: this.services.agentDir,
         sessionManager,
+        runtimeGeneration: this.nextRuntimeGeneration(),
         sessionStartEvent: sessionStartEvent("new", previousSessionFile),
       }),
     );
@@ -332,6 +425,7 @@ export class AgentSessionRuntime {
             cwd: this.cwd,
             agentDir: this.services.agentDir,
             sessionManager,
+            runtimeGeneration: this.nextRuntimeGeneration(),
             sessionStartEvent: sessionStartEvent("fork", previousSessionFile),
           }),
         );
@@ -357,6 +451,7 @@ export class AgentSessionRuntime {
           cwd: sessionManager.getCwd(),
           agentDir: this.services.agentDir,
           sessionManager,
+          runtimeGeneration: this.nextRuntimeGeneration(),
           sessionStartEvent: sessionStartEvent("fork", previousSessionFile),
         }),
       );
@@ -381,6 +476,7 @@ export class AgentSessionRuntime {
         cwd: this.cwd,
         agentDir: this.services.agentDir,
         sessionManager,
+        runtimeGeneration: this.nextRuntimeGeneration(),
         sessionStartEvent: sessionStartEvent("fork", previousSessionFile),
       }),
     );
@@ -425,6 +521,7 @@ export class AgentSessionRuntime {
         cwd: sessionManager.getCwd(),
         agentDir: this.services.agentDir,
         sessionManager,
+        runtimeGeneration: this.nextRuntimeGeneration(),
         sessionStartEvent: sessionStartEvent("resume", previousSessionFile),
       }),
     );
@@ -459,17 +556,22 @@ export async function createAgentSessionRuntime(
     cwd: string;
     agentDir: string;
     sessionManager: SessionManager;
+    runtimeGeneration?: number;
     sessionStartEvent?: SessionStartEvent;
   },
 ): Promise<AgentSessionRuntime> {
   assertSessionCwdExists(options.sessionManager, options.cwd);
-  const result = await createRuntime(options);
+  const result = await createRuntime({
+    ...options,
+    runtimeGeneration: options.runtimeGeneration ?? 0,
+  });
   return new AgentSessionRuntime(
     result.session,
     result.services,
     createRuntime,
     result.diagnostics,
     result.modelFallbackMessage,
+    options.runtimeGeneration ?? result.services.profileContext.runtimeGeneration,
   );
 }
 

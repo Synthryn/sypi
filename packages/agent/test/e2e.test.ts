@@ -11,7 +11,7 @@ import {
   type ToolResultMessage,
   type UserMessage,
 } from "@synthryn/sypi-ai/compat";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Agent, type AgentEvent } from "../src/index.ts";
 import { calculateTool } from "./utils/calculate.ts";
 
@@ -113,9 +113,9 @@ async function abortExecution(model: Model<string>) {
   });
 
   const promptPromise = agent.prompt("Count slowly from 1 to 20.");
-  setTimeout(() => {
-    agent.abort();
-  }, 30);
+  await vi.advanceTimersByTimeAsync(30);
+  agent.abort();
+  await vi.runAllTimersAsync();
 
   await promptPromise;
 
@@ -210,16 +210,21 @@ describe("Agent integration with faux provider", () => {
 
   // oxlint-disable-next-line vitest/expect-expect -- assertions live in the shared scenario helper
   it("handles abort during streaming", async () => {
-    const faux = createFauxRegistration({
-      tokensPerSecond: 20,
-      tokenSize: { min: 2, max: 2 },
-    });
-    faux.setResponses([
-      fauxAssistantMessage(
-        "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen",
-      ),
-    ]);
-    await abortExecution(faux.getModel());
+    vi.useFakeTimers();
+    try {
+      const faux = createFauxRegistration({
+        tokensPerSecond: 20,
+        tokenSize: { min: 2, max: 2 },
+      });
+      faux.setResponses([
+        fauxAssistantMessage(
+          "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen",
+        ),
+      ]);
+      await abortExecution(faux.getModel());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // oxlint-disable-next-line vitest/expect-expect -- assertions live in the shared scenario helper

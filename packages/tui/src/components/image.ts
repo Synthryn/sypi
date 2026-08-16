@@ -18,6 +18,8 @@ export interface ImageOptions {
   maxWidthCells?: number;
   maxHeightCells?: number;
   filename?: string;
+  /** Accessible label included when the terminal cannot render the image. */
+  alt?: string;
   /** Render the stable text representation while retaining the image's reserved rows. */
   forceFallback?: boolean;
   /** Kitty image ID. If provided, reuses this ID (for animations/updates). */
@@ -78,9 +80,9 @@ export class Image implements Component {
     let lines: string[];
     const fallback = (): string[] => {
       const size = calculateImageCellSize(this.dimensions, maxWidth, maxHeight, cellDimensions);
-      const label = this.theme.fallbackColor(
-        imageFallback(this.mimeType, this.dimensions, this.options.filename),
-      );
+      const fallbackText = imageFallback(this.mimeType, this.dimensions, this.options.filename);
+      const alt = this.options.alt?.replace(/[\r\n\t]+/gu, " ").trim();
+      const label = this.theme.fallbackColor(alt ? `${fallbackText} — ${alt}` : fallbackText);
       return [label, ...Array.from({ length: size.rows - 1 }, () => "")];
     };
 

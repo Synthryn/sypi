@@ -22,15 +22,14 @@
  *   op     := = | != | <> | < | <= | > | >=
  *   value  := number | string | TRUE | FALSE | NULL
  */
-import type { Cell } from "./types.ts";
-import { PlumberError } from "./types.ts";
+import { type Cell, PlumberError } from "./types.ts";
 
 export type AggFn = "count" | "sum" | "avg" | "min" | "max";
 export type CmpOp = "=" | "!=" | "<" | "<=" | ">" | ">=";
 
 export type SelectItem =
   | { kind: "column"; name: string; alias: string | undefined }
-  | { kind: "agg"; fn: AggFn; arg: string | "*"; alias: string | undefined };
+  | { kind: "agg"; fn: AggFn; arg: string; alias: string | undefined };
 
 export interface OrderKey {
   column: string;
@@ -284,7 +283,7 @@ class Parser {
       const fn = token.value.toLowerCase() as AggFn;
       this.next();
       this.expectPunct("(");
-      let arg: string | "*";
+      let arg: string;
       if (this.isPunct("*")) {
         this.next();
         arg = "*";

@@ -2,16 +2,56 @@
  * Settings storage backends: process-safe read-modify-write for settings.json,
  * plus an in-memory backend for tests.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { dirname, join } from "path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import lockfile from "proper-lockfile";
 import { CONFIG_DIR_NAME } from "../config.ts";
 import { resolvePath } from "../utils/paths.ts";
+import { migrateSettings } from "./settings-migrations.ts";
+import type { Settings } from "./settings-types.ts";
 
 export type SettingsScope = "global" | "project";
 
 export interface SettingsStorage {
   withLock(scope: SettingsScope, fn: (current: string | undefined) => string | undefined): void;
+}
+
+/** Read the raw JSON string of one settings scope, when the project is trusted. */
+function readStorageSnapshot(
+  storage: SettingsStorage,
+  scope: SettingsScope,
+  projectTrusted = true,
+): string | undefined {
+  if (scope === "project" && !projectTrusted) {
+    return undefined;
+  }
+
+  let content: string | undefined;
+  storage.withLock(scope, (current) => {
+    content = current;
+    return undefined;
+  });
+
+  return content;
+}
+
+/** Load one settings scope, migrating legacy shapes; errors degrade to {}. */
+export function tryLoadFromStorage(
+  storage: SettingsStorage,
+  scope: SettingsScope,
+  projectTrusted = true,
+): { settings: Settings; error: Error | null; snapshot: string | undefined } {
+  let snapshot: string | undefined;
+  try {
+    snapshot = readStorageSnapshot(storage, scope, projectTrusted);
+    return {
+      settings: snapshot ? migrateSettings(JSON.parse(snapshot) as Record<string, unknown>) : {},
+      error: null,
+      snapshot,
+    };
+  } catch (error) {
+    return { settings: {}, error: error as Error, snapshot };
+  }
 }
 
 // A shared buffer backs a synchronous, dependency-free sleep between lock tries.

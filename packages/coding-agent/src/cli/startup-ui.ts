@@ -1,27 +1,32 @@
-import { spawn } from "node:child_process";
-import type { AuthInteraction } from "@synthryn/sypi-ai";
 import { ProcessTerminal, setKeybindings, type OverlayHandle, TUI } from "@synthryn/sypi-tui";
 import { APP_NAME, CONFIG_DIR_NAME, getAgentDir, PACKAGE_NAME } from "../config.ts";
 import { KeybindingsManager } from "../core/keybindings.ts";
+import {
+  createFirstRunProviderRoute,
+  type FirstRunProviderRoute,
+} from "../core/first-run-provider-route.ts";
+import { readCatalog } from "../core/catalog/index.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
+import { profileAuthPaths } from "../core/profile-auth.ts";
+import { resolveEffectiveProfile } from "../core/profile.ts";
 import { DefaultPackageManager, type ResolvedResource } from "../core/package-manager.ts";
 import { type FirstRunCompletion, SettingsManager } from "../core/settings-manager.ts";
-import { preloadSynthrynLogo } from "../modes/interactive/assets/synthryn-logo.ts";
+import { preloadSyPiLogo } from "../modes/interactive/assets/sypi-logo.ts";
 import { ExtensionInputComponent } from "../modes/interactive/components/extension-input.ts";
 import { ExtensionSelectorComponent } from "../modes/interactive/components/extension-selector.ts";
-import { SynthrynLogoComponent } from "../modes/interactive/components/synthryn-logo.ts";
+import { SyPiLogoComponent } from "../modes/interactive/components/sypi-logo.ts";
 import {
   FirstTimeSetupComponent,
-  type FirstRunAuthorization,
-  type FirstRunProviderCatalog,
-  type FirstRunProviderRoute,
+  type FirstRunExtension,
   type FirstTimeSetupResult,
 } from "../modes/interactive/components/first-time-setup.ts";
 import { copyToClipboard } from "../utils/clipboard.ts";
-import { browserLaunchCommand } from "../utils/open-browser.ts";
+import { openBrowser } from "../utils/open-browser.ts";
 import {
   detectTerminalBackgroundFromEnv,
+  DEFAULT_THEME,
   detectTerminalThemeForAuto,
+  getDefaultTheme,
   initTheme,
   loadThemeFromPath,
   parseAutoThemeSetting,
@@ -29,8 +34,10 @@ import {
   setRegisteredThemes,
   setTheme,
   theme,
+  type AppliedTerminalTheme,
   type Theme,
 } from "../modes/interactive/theme/theme.ts";
+import { paintTerminalCanvas } from "../modes/interactive/theme/terminal-canvas.ts";
 
 const OFFICIAL_PACKAGE_NAME = "@synthryn/sypi-coding-agent";
 const OFFICIAL_APP_NAME = "sypi";
@@ -38,70 +45,35 @@ const OFFICIAL_CONFIG_DIR_NAME = ".sypi";
 
 type BrowserLauncher = (url: string) => Promise<void>;
 
-function firstRunCatalog(runtime: ModelRuntime): FirstRunProviderCatalog {
-  const availableProviders = new Set(runtime.getAvailableSnapshot().map((model) => model.provider));
-  return {
-    providers: runtime.getProviders().map((provider) => {
-      const authorization: FirstRunAuthorization | undefined = provider.auth.oauth
-        ? "oauth"
-        : provider.auth.apiKey?.login
-          ? "api_key"
-          : undefined;
-      return {
-        id: provider.id,
-        name: provider.name,
-        configured: availableProviders.has(provider.id),
-        ...(authorization === undefined ? {} : { authorization }),
-        models: runtime
-          .getModels(provider.id)
-          .map((model) => ({ provider: model.provider, model: model.id })),
-      };
-    }),
-  };
+async function createStartupFirstRunProviderRoute(): Promise<FirstRunProviderRoute> {
+  const agentDir = getAgentDir();
+  const profileName = resolveEffectiveProfile({
+    cwd: process.cwd(),
+    agentDir,
+    projectTrusted: false,
+  }).name;
+  const authPaths = profileAuthPaths(agentDir, profileName);
+  const runtime = await ModelRuntime.create({
+    allowModelNetwork: false,
+    authPath: authPaths.authPath,
+    modelsPath: authPaths.modelsPath,
+  });
+  return createFirstRunProviderRoute(runtime);
 }
 
-function createModelRuntimeFirstRunRoute(runtime: ModelRuntime): FirstRunProviderRoute {
-  return {
-    async catalog(allowNetwork) {
-      const refreshed = await runtime.refresh({ allowNetwork });
-      if (allowNetwork && refreshed.errors.size > 0) {
-        throw new Error("provider: optional catalog discovery failed");
-      }
-      return firstRunCatalog(runtime);
-    },
-    async authorize(provider, interaction: AuthInteraction) {
-      const candidate = runtime.getProvider(provider);
-      if (candidate === undefined) throw new Error(`provider: ${provider} is unavailable`);
-      const type = candidate.auth.oauth
-        ? "oauth"
-        : candidate.auth.apiKey?.login
-          ? "api_key"
-          : undefined;
-      if (type === undefined)
-        throw new Error(`provider: ${candidate.name} has no interactive authorization`);
-      await runtime.login(provider, type, interaction);
-    },
-  };
-}
-
-async function createFirstRunProviderRoute(): Promise<FirstRunProviderRoute> {
-  const runtime = await ModelRuntime.create({ allowModelNetwork: false });
-  return createModelRuntimeFirstRunRoute(runtime);
-}
-
-function launchBrowser(url: string): Promise<void> {
-  const launch = browserLaunchCommand(url);
-  if (launch === undefined) {
-    return Promise.reject(new Error("only http and https targets are opened"));
-  }
-  const [command, args] = launch;
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: "ignore", detached: true });
-    child.once("error", reject);
-    child.once("spawn", () => {
-      child.unref();
-      resolve();
-    });
+function startupFirstRunExtensions(): readonly FirstRunExtension[] {
+  return readCatalog(process.cwd()).extensions.flatMap((entry) => {
+    if (entry.core === true || entry.source.kind !== "remote") return [];
+    return [
+      {
+        name: entry.name,
+        summary: entry.summary,
+        source: entry.source.spec,
+        requirements: (entry.requirements ?? []).map(
+          (requirement) => `${requirement.kind}: ${requirement.name}`,
+        ),
+      },
+    ];
   });
 }
 
@@ -167,7 +139,7 @@ export async function createStartupTui(settingsManager: SettingsManager): Promis
   setRegisteredThemes(await loadStartupThemes(settingsManager));
   // The gem mark may ride inside the compiled binary; load it before the
   // first surface renders so the startup selector shows it immediately.
-  await preloadSynthrynLogo();
+  await preloadSyPiLogo();
   const terminalTheme = detectTerminalBackgroundFromEnv().theme;
   initTheme(resolveStartupTheme(settingsManager, terminalTheme));
   setKeybindings(KeybindingsManager.create());
@@ -175,30 +147,30 @@ export async function createStartupTui(settingsManager: SettingsManager): Promis
   ui.setClearOnShrink(settingsManager.getClearOnShrink());
   // Fullscreen startup surfaces (first-run setup) paint the themed canvas
   // background, matching the main TUI host (interactive-mode.ts).
-  ui.setLinePainter((line, width) => theme.surface("canvasBg", line, width));
+  ui.setLinePainter((line, width) => paintTerminalCanvas(theme, line, width));
   return ui;
 }
 
 /** Resolve startup color before a board mounts; terminal detection only fills an auto setting. */
 export function resolveStartupTheme(
   settingsManager: SettingsManager,
-  terminalTheme: "dark" | "light",
+  terminalTheme: AppliedTerminalTheme,
 ): string {
   const firstRun = settingsManager.getFirstRunState();
   const profileTheme = firstRun.status === "pending" ? firstRun.defaults.theme : undefined;
   return (
     resolveThemeSetting(settingsManager.getThemeSetting() ?? profileTheme, terminalTheme) ??
-    terminalTheme
+    getDefaultTheme()
   );
 }
 
-/** Keep a profile's light or dark choice selected when setup opens. */
+/** Keep setup anchored to SyPi's single dark palette policy. */
 export function resolveStartupChoiceTheme(
   settingsManager: SettingsManager,
-  terminalTheme: "dark" | "light",
-): "dark" | "light" {
-  const selectedTheme = resolveStartupTheme(settingsManager, terminalTheme);
-  return selectedTheme === "dark" || selectedTheme === "light" ? selectedTheme : terminalTheme;
+  terminalTheme: AppliedTerminalTheme,
+): typeof DEFAULT_THEME {
+  resolveStartupTheme(settingsManager, terminalTheme);
+  return DEFAULT_THEME;
 }
 
 export function startStartupTui(ui: TUI, settingsManager: SettingsManager): void {
@@ -299,7 +271,7 @@ export async function showStartupSelector<T>(
       () => void finish(undefined),
       { tui: ui },
     );
-    ui.addChild(new SynthrynLogoComponent());
+    ui.addChild(new SyPiLogoComponent({ useImage: false }));
     ui.addChild(selector);
     ui.setFocus(selector);
     startStartupTui(ui, settingsManager);
@@ -415,7 +387,7 @@ export async function showFirstTimeSetup(
       let providerRoute = options.providerRoute;
       if (providerRoute === undefined) {
         try {
-          providerRoute = await createFirstRunProviderRoute();
+          providerRoute = await createStartupFirstRunProviderRoute();
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           providerRoute = unavailableFirstRunProviderRoute(
@@ -426,9 +398,11 @@ export async function showFirstTimeSetup(
       component = new FirstTimeSetupComponent({
         detectedTheme: resolveStartupChoiceTheme(settingsManager, detectedTheme),
         motionLevel: settingsManager.getMotionLevel(),
+        viewportRows: () => ui.terminal.rows,
         providerRoute,
+        extensions: startupFirstRunExtensions(),
         copyText: options.copyText ?? copyToClipboard,
-        openUrl: options.openUrl ?? launchBrowser,
+        openUrl: options.openUrl ?? openBrowser,
         onThemePreview: (themeName) => {
           setTheme(themeName);
           ui.requestRender();
@@ -442,7 +416,7 @@ export async function showFirstTimeSetup(
       // component, and routes input until the handle hides it.
       overlayHandle = ui.showOverlay(component, {
         anchor: "center",
-        width: Math.max(1, Math.floor(process.stdout.columns ?? 0)),
+        width: Math.max(1, Math.floor(ui.terminal.columns ?? process.stdout.columns ?? 80)),
         maxHeight: "100%",
         fullscreen: true,
         pointerPolicy: "full",
@@ -461,6 +435,17 @@ export function persistFirstTimeSetup(
   if (result.kind === "skipped") {
     settingsManager.skipFirstRun(now());
     return;
+  }
+  const selectedExtensions = result.extensionSources ?? [];
+  if (selectedExtensions.length > 0) {
+    const existingPackages = settingsManager.getGlobalSettings().packages ?? [];
+    const configuredSources = new Set(
+      existingPackages.map((packageSource) =>
+        typeof packageSource === "string" ? packageSource : packageSource.source,
+      ),
+    );
+    const additions = selectedExtensions.filter((source) => !configuredSources.has(source));
+    if (additions.length > 0) settingsManager.setPackages([...existingPackages, ...additions]);
   }
   settingsManager.completeFirstRun(
     result.theme,

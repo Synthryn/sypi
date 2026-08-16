@@ -6,8 +6,13 @@
  * compaction-host.ts.
  */
 
-import type { AssistantMessage, Usage } from "@synthryn/sypi-ai/compat";
-import { isContextOverflow, streamSimple } from "@synthryn/sypi-ai/compat";
+import {
+  type AssistantMessage,
+  type Usage,
+  isContextOverflow,
+  streamSimple,
+} from "@synthryn/sypi-ai/compat";
+
 import { getAgentDir } from "../config.ts";
 import { formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import {
@@ -27,8 +32,7 @@ import {
   promoteForCompaction,
 } from "./compaction-host.ts";
 import type { SessionBeforeCompactResult } from "./extensions/index.ts";
-import type { CompactionEntry } from "./session-manager.ts";
-import { getLatestCompactionEntry } from "./session-manager.ts";
+import { type CompactionEntry, getLatestCompactionEntry } from "./session-manager.ts";
 
 export type { CompactionEvent, CompactionHost, CompactionRequestAuth } from "./compaction-host.ts";
 
@@ -135,10 +139,11 @@ export class CompactionController {
           customInstructions,
           this.compactionAbortController.signal,
           this.host.thinkingLevel(),
-          this.host.agent.streamFunction,
+          this.host.summarizationStreamFunction(),
           env,
           this.host.settingsManager.getRetrySettings(),
           this.host.summarizationRetryCallbacks({ source: "compaction", reason: "manual" }),
+          this.host.summarizationPrefix(),
         );
         summary = result.summary;
         firstKeptEntryId = result.firstKeptEntryId;
@@ -449,10 +454,11 @@ export class CompactionController {
           undefined,
           this.autoCompactionAbortController.signal,
           this.host.thinkingLevel(),
-          this.host.agent.streamFunction,
+          this.host.summarizationStreamFunction(),
           env,
           this.host.settingsManager.getRetrySettings(),
           this.host.summarizationRetryCallbacks({ source: "compaction", reason }),
+          this.host.summarizationPrefix(),
         );
         summary = compactResult.summary;
         firstKeptEntryId = compactResult.firstKeptEntryId;

@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-playbook",
-  "version": "0.4.0",
-  "description": "Optional deterministic task guidance for SyPi",
+  "version": "0.5.0",
+  "description": "Optional extension: Inject user-authored task guidance once when tool input matches configured paths or keywords. Use it when repeatable project instructions should appear at the relevant moment without a model call. Primary capability: profile-driven playbook hooks and local playbook state.",
+  "keywords": [
+    "extension",
+    "playbook",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -10,13 +19,17 @@
     "index.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "types": "./index.d.ts",
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0"
+    "@synthryn/sypi-coding-agent": "0.5.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

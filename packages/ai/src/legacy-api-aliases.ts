@@ -26,92 +26,98 @@ const openAICompletionsStreams = openAICompletionsApi();
 const openAIResponsesStreams = openAIResponsesApi();
 
 /** @deprecated Use `stream` from `@synthryn/sypi-ai/api/anthropic-messages` or `anthropicMessagesApi().stream`. */
-export const streamAnthropic = anthropicMessagesStreams.stream as StreamFunction<
-  "anthropic-messages",
-  AnthropicOptions
->;
+export const streamAnthropic: StreamFunction<"anthropic-messages", AnthropicOptions> = (
+  model,
+  context,
+  options,
+) => anthropicMessagesStreams.stream(model, context, options);
 /** @deprecated Use `streamSimple` from `@synthryn/sypi-ai/api/anthropic-messages` or `anthropicMessagesApi().streamSimple`. */
-export const streamSimpleAnthropic = anthropicMessagesStreams.streamSimple as StreamFunction<
-  "anthropic-messages",
-  SimpleStreamOptions
->;
+export const streamSimpleAnthropic: StreamFunction<"anthropic-messages", SimpleStreamOptions> = (
+  model,
+  context,
+  options,
+) => anthropicMessagesStreams.streamSimple(model, context, options);
 
 /** @deprecated Use `stream` from `@synthryn/sypi-ai/api/azure-openai-responses` or `azureOpenAIResponsesApi().stream`. */
-export const streamAzureOpenAIResponses = azureOpenAIResponsesStreams.stream as StreamFunction<
+export const streamAzureOpenAIResponses: StreamFunction<
   "azure-openai-responses",
   AzureOpenAIResponsesOptions
->;
+> = (model, context, options) => azureOpenAIResponsesStreams.stream(model, context, options);
 /** @deprecated Use `streamSimple` from `@synthryn/sypi-ai/api/azure-openai-responses` or `azureOpenAIResponsesApi().streamSimple`. */
-export const streamSimpleAzureOpenAIResponses =
-  azureOpenAIResponsesStreams.streamSimple as StreamFunction<
-    "azure-openai-responses",
-    SimpleStreamOptions
-  >;
+export const streamSimpleAzureOpenAIResponses: StreamFunction<
+  "azure-openai-responses",
+  SimpleStreamOptions
+> = (model, context, options) => azureOpenAIResponsesStreams.streamSimple(model, context, options);
 
 /** @deprecated Use `stream` from `@synthryn/sypi-ai/api/google-generative-ai` or `googleGenerativeAIApi().stream`. */
-export const streamGoogle = googleGenerativeAIStreams.stream as StreamFunction<
-  "google-generative-ai",
-  GoogleOptions
->;
+export const streamGoogle: StreamFunction<"google-generative-ai", GoogleOptions> = (
+  model,
+  context,
+  options,
+) => googleGenerativeAIStreams.stream(model, context, options);
 /** @deprecated Use `streamSimple` from `@synthryn/sypi-ai/api/google-generative-ai` or `googleGenerativeAIApi().streamSimple`. */
-export const streamSimpleGoogle = googleGenerativeAIStreams.streamSimple as StreamFunction<
-  "google-generative-ai",
-  SimpleStreamOptions
->;
+export const streamSimpleGoogle: StreamFunction<"google-generative-ai", SimpleStreamOptions> = (
+  model,
+  context,
+  options,
+) => googleGenerativeAIStreams.streamSimple(model, context, options);
 
 /** @deprecated Use `stream` from `@synthryn/sypi-ai/api/google-vertex` or `googleVertexApi().stream`. */
-export const streamGoogleVertex = googleVertexStreams.stream as StreamFunction<
-  "google-vertex",
-  GoogleVertexOptions
->;
+export const streamGoogleVertex: StreamFunction<"google-vertex", GoogleVertexOptions> = (
+  model,
+  context,
+  options,
+) => googleVertexStreams.stream(model, context, options);
 /** @deprecated Use `streamSimple` from `@synthryn/sypi-ai/api/google-vertex` or `googleVertexApi().streamSimple`. */
-export const streamSimpleGoogleVertex = googleVertexStreams.streamSimple as StreamFunction<
-  "google-vertex",
-  SimpleStreamOptions
->;
+export const streamSimpleGoogleVertex: StreamFunction<"google-vertex", SimpleStreamOptions> = (
+  model,
+  context,
+  options,
+) => googleVertexStreams.streamSimple(model, context, options);
 
 /** @deprecated Use `stream` from `@synthryn/sypi-ai/api/mistral-conversations` or `mistralConversationsApi().stream`. */
-export const streamMistral = mistralConversationsStreams.stream as StreamFunction<
-  "mistral-conversations",
-  MistralOptions
->;
+export const streamMistral: StreamFunction<"mistral-conversations", MistralOptions> = (
+  model,
+  context,
+  options,
+) => mistralConversationsStreams.stream(model, context, options);
 /** @deprecated Use `streamSimple` from `@synthryn/sypi-ai/api/mistral-conversations` or `mistralConversationsApi().streamSimple`. */
-export const streamSimpleMistral = mistralConversationsStreams.streamSimple as StreamFunction<
-  "mistral-conversations",
-  SimpleStreamOptions
->;
+export const streamSimpleMistral: StreamFunction<"mistral-conversations", SimpleStreamOptions> = (
+  model,
+  context,
+  options,
+) => mistralConversationsStreams.streamSimple(model, context, options);
 
 /** @deprecated Use `stream` from `@synthryn/sypi-ai/api/openai-codex-responses` or `openAICodexResponsesApi().stream`. */
-export const streamOpenAICodexResponses = openAICodexResponsesStreams.stream as StreamFunction<
+export const streamOpenAICodexResponses: StreamFunction<
   "openai-codex-responses",
   OpenAICodexResponsesOptions
->;
+> = (model, context, options) => openAICodexResponsesStreams.stream(model, context, options);
 /** @deprecated Use `streamSimple` from `@synthryn/sypi-ai/api/openai-codex-responses` or `openAICodexResponsesApi().streamSimple`. */
-export const streamSimpleOpenAICodexResponses =
-  openAICodexResponsesStreams.streamSimple as StreamFunction<
-    "openai-codex-responses",
-    SimpleStreamOptions
-  >;
+export const streamSimpleOpenAICodexResponses: StreamFunction<
+  "openai-codex-responses",
+  SimpleStreamOptions
+> = (model, context, options) => openAICodexResponsesStreams.streamSimple(model, context, options);
 
 /** @deprecated Use `stream` from `@synthryn/sypi-ai/api/openai-completions` or `openAICompletionsApi().stream`. */
-export const streamOpenAICompletions = openAICompletionsStreams.stream as StreamFunction<
+export const streamOpenAICompletions: StreamFunction<
   "openai-completions",
   OpenAICompletionsOptions
->;
+> = (model, context, options) => openAICompletionsStreams.stream(model, context, options);
 /** @deprecated Use `streamSimple` from `@synthryn/sypi-ai/api/openai-completions` or `openAICompletionsApi().streamSimple`. */
-export const streamSimpleOpenAICompletions =
-  openAICompletionsStreams.streamSimple as StreamFunction<
-    "openai-completions",
-    SimpleStreamOptions
-  >;
+export const streamSimpleOpenAICompletions: StreamFunction<
+  "openai-completions",
+  SimpleStreamOptions
+> = (model, context, options) => openAICompletionsStreams.streamSimple(model, context, options);
 
 /** @deprecated Use `stream` from `@synthryn/sypi-ai/api/openai-responses` or `openAIResponsesApi().stream`. */
-export const streamOpenAIResponses = openAIResponsesStreams.stream as StreamFunction<
-  "openai-responses",
-  OpenAIResponsesOptions
->;
+export const streamOpenAIResponses: StreamFunction<"openai-responses", OpenAIResponsesOptions> = (
+  model,
+  context,
+  options,
+) => openAIResponsesStreams.stream(model, context, options);
 /** @deprecated Use `streamSimple` from `@synthryn/sypi-ai/api/openai-responses` or `openAIResponsesApi().streamSimple`. */
-export const streamSimpleOpenAIResponses = openAIResponsesStreams.streamSimple as StreamFunction<
+export const streamSimpleOpenAIResponses: StreamFunction<
   "openai-responses",
   SimpleStreamOptions
->;
+> = (model, context, options) => openAIResponsesStreams.streamSimple(model, context, options);

@@ -134,6 +134,8 @@ export class SubagentMockLoop implements SubagentToolAdapter {
         return this.collisions(params.tickets);
       case "ask":
         return this.ask(params.question);
+      case "ping":
+        return failure("subagents: ping requires a live parent channel", "ping");
     }
   }
 

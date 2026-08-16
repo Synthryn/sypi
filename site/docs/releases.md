@@ -1,17 +1,24 @@
 # Release notes
 
-No release is published. SyPi is in prerelease development, and `git tag -l` in the repository
-returns nothing.
+SyPi publishes tagged releases. The repository carries the `v0.4.0` tag, and every push to
+`dev` builds a dated beta prerelease (`v0.5.0-beta.YYYYMMDD.<sha8>`, the next minor off the dev
+manifest).
 
-Build from a source checkout instead. See [Install SyPi](start/install.md).
+A release ships five platform binaries with a `checksums.txt` file and publishes every package to npm
+under the `@synthryn` scope; the Homebrew formula renders and commits back to this repository in the
+same pipeline. Nightly builds already
+publish the tagged prerelease binaries and npm prereleases; the first stable release cuts the same
+artifacts without the prerelease marker. Prereleases are excluded from the stable
+installer and the update check, so a nightly is never picked up as a release; install one
+deliberately with `SYPI_VERSION=<tag> ./install.sh`.
 
-A published release will appear here with its version, its artifact checksums, the platforms it
-covers, and anything you have to change when you update. `/changelog` in a session opens this page.
+The GitHub release page for a tagged build carries its binaries, their checksums, and the platforms
+they cover. Anything you have to change when you update appears here.
 
 Changelog entries inside inherited package sources describe upstream work. They are not SyPi release
 records.
 
 ## Next
 
-- [Install SyPi](start/install.md) — build the current checkout
+- [Install SyPi](start/install.md) — install a release binary, or build the current checkout
 - [Update or remove SyPi](start/update-and-remove.md) — pull a newer checkout, or pin a commit

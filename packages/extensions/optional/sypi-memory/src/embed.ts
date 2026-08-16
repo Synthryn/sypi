@@ -1,5 +1,5 @@
 /**
- * sypi-memory/embed — text -> vector.
+ * sypi-memory/embed: text to vector.
  *
  * Default is fastembed (bge-small-en-v1.5, 384-dim), loaded lazily. Tests use
  * `hashEmbedder`, a deterministic lexical embedder needing no model download.
@@ -8,7 +8,9 @@
  * the package's native seam first and degrades to a declared notice instead of
  * a first-use throw. See README.md for the local-model tradeoff.
  */
+import { createRequire } from "node:module";
 import { freemem, totalmem } from "node:os";
+import type { EmbeddingModel, FlagEmbedding } from "fastembed";
 import { selectNative } from "./natives.ts";
 
 /** Anything that turns text into fixed-width vectors. */
@@ -70,8 +72,16 @@ interface FlagEmbeddingLike {
   queryEmbed(query: string): Promise<number[]>;
 }
 
+interface FastembedModule {
+  readonly EmbeddingModel: typeof EmbeddingModel;
+  readonly FlagEmbedding: typeof FlagEmbedding;
+}
+
+const requireFastembed = createRequire(import.meta.url);
+
 async function loadFlagEmbedding(): Promise<FlagEmbeddingLike> {
-  const { FlagEmbedding, EmbeddingModel } = await import("fastembed");
+  // fastembed's ESM build imports tar as a default, but tar 7 exposes named exports only.
+  const { FlagEmbedding, EmbeddingModel } = requireFastembed("fastembed") as FastembedModule;
   return FlagEmbedding.init({ model: EmbeddingModel.BGESmallENV15 });
 }
 

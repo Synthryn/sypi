@@ -1,7 +1,7 @@
 /**
- * Built-in slash-command handlers for interactive mode (/export, /import,
- * /copy, /name, /session, /review, /effort, /new, /debug, bash `!` input,
- * /compact, and the easter eggs). Extracted from interactive-mode.ts; talks
+ * Built-in slash-command handlers for interactive mode (/copy, /name,
+ * /session, /review, /effort, /new, /debug, bash `!` input, /compact, and the
+ * easter eggs). Extracted from interactive-mode.ts; talks
  * back through CommandHandlersHost. /reload stays in interactive-mode: its
  * host surface (settings, themes, headers, autocomplete, diagnostics) is the
  * whole mode.
@@ -9,7 +9,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type Container, Input, Spacer, Text, type TUI, visibleWidth } from "@synthryn/sypi-tui";
+import { type Container, Spacer, type TUI, visibleWidth } from "@synthryn/sypi-tui";
 import { getDebugLogPath } from "../../config.ts";
 import type { AgentSession } from "../../core/agent-session.ts";
 import { SessionImportFileNotFoundError } from "../../core/agent-session-runtime.ts";
@@ -20,45 +20,19 @@ import type { SessionManager } from "../../core/session-manager.ts";
 import type { TruncationResult } from "../../core/tools/truncate.ts";
 import { mountFramedOverlay, type OverlayHost } from "../../core/tui/overlay.ts";
 import { formatTokens } from "../../core/tui/statusline/hud-render.ts";
+import { TextPrompt } from "../../core/tui/text-prompt.ts";
 import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
 import { copyToClipboardVerified } from "../../utils/clipboard.ts";
 import { runBuiltinReview } from "./builtin-review.ts";
 import { ArminComponent } from "./components/armin.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
+import {
+  createSessionBoard,
+  type SessionBoardAction,
+  SESSION_BOARD_LEGEND,
+} from "./components/session-board.ts";
+import { appendTranscriptLive, finalizeTranscript } from "./interactive-transcript.ts";
 import { getSelectListTheme, theme } from "./theme/theme.ts";
-
-/** Parse the (optionally quoted) path argument of /export or /import. */
-export function getPathCommandArgument(
-  text: string,
-  command: "/export" | "/import",
-): string | undefined {
-  if (text === command) {
-    return undefined;
-  }
-  if (!text.startsWith(`${command} `)) {
-    return undefined;
-  }
-
-  const argsString = text.slice(command.length + 1).trimStart();
-  if (!argsString) {
-    return undefined;
-  }
-
-  const firstChar = argsString[0];
-  if (firstChar === '"' || firstChar === "'") {
-    const closingQuoteIndex = argsString.indexOf(firstChar, 1);
-    if (closingQuoteIndex < 0) {
-      return undefined;
-    }
-    return argsString.slice(1, closingQuoteIndex);
-  }
-
-  const firstWhitespaceIndex = argsString.search(/\s/);
-  if (firstWhitespaceIndex < 0) {
-    return argsString;
-  }
-  return argsString.slice(0, firstWhitespaceIndex);
-}
 
 /** What the command handlers need from interactive mode. Accessors are live. */
 export interface CommandHandlersHost {
@@ -92,9 +66,7 @@ export class CommandHandlers {
     this.host = host;
   }
 
-  async handleExportCommand(text: string): Promise<void> {
-    const outputPath = getPathCommandArgument(text, "/export");
-
+  private async exportSession(outputPath: string | undefined): Promise<void> {
     try {
       if (outputPath?.endsWith(".jsonl")) {
         const filePath = this.host.session().exportToJsonl(outputPath);
@@ -110,13 +82,7 @@ export class CommandHandlers {
     }
   }
 
-  async handleImportCommand(text: string): Promise<void> {
-    const inputPath = getPathCommandArgument(text, "/import");
-    if (!inputPath) {
-      this.host.showError("usage: /import <path.jsonl>");
-      return;
-    }
-
+  private async importSession(inputPath: string): Promise<void> {
     const confirmed = await this.host.showExtensionConfirm(
       "import session",
       `replace current session with ${inputPath}?`,
@@ -201,30 +167,26 @@ export class CommandHandlers {
   private promptForSessionName(currentName: string | undefined): Promise<string | undefined> {
     return mountFramedOverlay<string | undefined>(
       this.host.overlay(),
-      (_tui, _theme, _keybindings, done) => {
-        const input = new Input();
-        input.focused = true;
-        if (currentName) input.setValue(currentName);
-        input.onSubmit = (value: string): void => {
-          const trimmed = value.trim();
-          done(trimmed === "" ? undefined : trimmed);
-        };
-        input.onEscape = (): void => done(undefined);
-        return {
-          render: (width: number): string[] => [
-            ...input.render(width),
-            theme.fg(
-              "dim",
-              currentName ? `current name: ${currentName}` : "this session has no name yet",
-            ),
-          ],
-          invalidate: (): void => input.invalidate(),
-          handleInput: (data: string): void => input.handleInput(data),
-        };
-      },
+      (_tui, _theme, _keybindings, done) =>
+        new TextPrompt({
+          theme,
+          ...(currentName === undefined ? {} : { initialValue: currentName }),
+          status: currentName ? `current name: ${currentName}` : "this session has no name yet",
+          submitLabel: "save",
+          cancelLabel: "close",
+          regionIdPrefix: "session-name",
+          requestRender: (): void => this.host.ui.requestRender(),
+          onSubmit: (value): void => {
+            const trimmed = value.trim();
+            done(trimmed === "" ? undefined : trimmed);
+          },
+          onCancel: (): void => done(undefined),
+        }),
       {
         title: "name this session",
-        legend: () => ["enter save · esc close"],
+        size: "small",
+        pointerPolicy: "full",
+        legend: () => ["enter/click save · esc close"],
         cancelValue: () => undefined,
       },
     ).result;
@@ -238,14 +200,10 @@ export class CommandHandlers {
         `session name was normalized from ${JSON.stringify(name)} to ${JSON.stringify(sessionName)}`,
       );
     }
-    this.host.chat().addChild(new Spacer(1));
-    this.host
-      .chat()
-      .addChild(new Text(theme.fg("dim", `session name set: ${sessionName ?? name}`), 1, 0));
-    this.host.ui.requestRender();
+    this.host.showStatus(`session name set: ${sessionName ?? name}`);
   }
 
-  handleSessionCommand(): void {
+  private buildSessionInfo(): string {
     const session = this.host.session();
     const stats = session.getSessionStats();
     const sessionName = this.host.sessionManager().getSessionName();
@@ -257,7 +215,7 @@ export class CommandHandlers {
     // grouped separately so the breakdown reconciles with the session total.
     const usageBreakdown = getUsageCostBreakdown(entries);
 
-    let info = `${theme.bold("session info")}\n\n`;
+    let info = "";
     if (sessionName) {
       info += `${theme.fg("dim", "name:")} ${sessionName}\n`;
     }
@@ -306,9 +264,71 @@ export class CommandHandlers {
       }
     }
 
-    this.host.chat().addChild(new Spacer(1));
-    this.host.chat().addChild(new Text(info, 1, 0));
-    this.host.ui.requestRender();
+    return info;
+  }
+
+  private promptForSessionAction(info: string): Promise<SessionBoardAction | undefined> {
+    return mountFramedOverlay<SessionBoardAction | undefined>(
+      this.host.overlay(),
+      (_tui, _theme, _keybindings, done) => createSessionBoard(info, getSelectListTheme(), done),
+      {
+        title: "session",
+        size: "large",
+        legend: () => [SESSION_BOARD_LEGEND],
+        cancelValue: () => undefined,
+        viewport: () => ({
+          columns: this.host.ui.terminal.columns,
+          rows: this.host.ui.terminal.rows,
+        }),
+      },
+    ).result;
+  }
+
+  private promptForSessionPath(action: SessionBoardAction): Promise<string | undefined> {
+    const exporting = action === "export";
+    return mountFramedOverlay<string | undefined>(
+      this.host.overlay(),
+      (_tui, _theme, _keybindings, done) => {
+        const hint = exporting
+          ? "leave blank for HTML here; end the path in .jsonl for raw data"
+          : "enter the JSONL file that should replace this session";
+        return new TextPrompt({
+          theme,
+          status: hint,
+          validate: (value): string | undefined =>
+            !exporting && value.trim() === "" ? "session: enter a JSONL file" : undefined,
+          submitLabel: action,
+          cancelLabel: "close",
+          regionIdPrefix: `session-${action}-path`,
+          requestRender: (): void => this.host.ui.requestRender(),
+          onSubmit: (value): void => done(value.trim()),
+          onCancel: (): void => done(undefined),
+        });
+      },
+      {
+        title: `${action} session`,
+        size: "small",
+        legend: () => [`enter ${action} · esc close`],
+        cancelValue: () => undefined,
+        viewport: () => ({
+          columns: this.host.ui.terminal.columns,
+          rows: this.host.ui.terminal.rows,
+        }),
+      },
+    ).result;
+  }
+
+  async handleSessionCommand(): Promise<void> {
+    const action = await this.promptForSessionAction(this.buildSessionInfo());
+    if (action === undefined) return;
+
+    const selectedPath = await this.promptForSessionPath(action);
+    if (selectedPath === undefined) return;
+    if (action === "export") {
+      await this.exportSession(selectedPath === "" ? undefined : selectedPath);
+      return;
+    }
+    await this.importSession(selectedPath);
   }
 
   async handleReviewCommand(raw: string): Promise<void> {
@@ -383,17 +403,7 @@ export class CommandHandlers {
     fs.mkdirSync(path.dirname(debugLogPath), { recursive: true });
     fs.writeFileSync(debugLogPath, debugData);
 
-    this.host.chat().addChild(new Spacer(1));
-    this.host
-      .chat()
-      .addChild(
-        new Text(
-          `${theme.fg("accent", "✓ debug log written")}\n${theme.fg("muted", debugLogPath)}`,
-          1,
-          1,
-        ),
-      );
-    this.host.ui.requestRender();
+    this.host.showStatus(`debug: log written to ${debugLogPath}`);
   }
 
   handleArminSaysHi(): void {
@@ -417,18 +427,20 @@ export class CommandHandlers {
     // path only renders and records it, never reaching session.executeBash.
     if (eventResult?.result) {
       const result = eventResult.result;
+      const isDeferred = session.isStreaming;
 
-      this.bashComponent = new BashExecutionComponent(command, this.host.ui, excludeFromContext);
-      if (session.isStreaming) {
-        this.host.mountPendingBash(this.bashComponent);
+      const bashComponent = new BashExecutionComponent(command, this.host.ui, excludeFromContext);
+      this.bashComponent = bashComponent;
+      if (isDeferred) {
+        this.host.mountPendingBash(bashComponent);
       } else {
-        this.host.chat().addChild(this.bashComponent);
+        appendTranscriptLive(this.host.chat(), bashComponent);
       }
 
       if (result.output) {
-        this.bashComponent.appendOutput(result.output);
+        bashComponent.appendOutput(result.output);
       }
-      this.bashComponent.setComplete(
+      bashComponent.setComplete(
         result.exitCode,
         result.cancelled,
         result.truncated
@@ -436,6 +448,13 @@ export class CommandHandlers {
           : undefined,
         result.fullOutputPath,
       );
+      if (!isDeferred) {
+        finalizeTranscript(
+          this.host.chat(),
+          bashComponent,
+          result.cancelled ? "interrupted" : result.exitCode === 0 ? "complete" : "failed",
+        );
+      }
 
       session.recordBashResult(command, result, { excludeFromContext });
       this.bashComponent = undefined;
@@ -444,12 +463,14 @@ export class CommandHandlers {
     }
 
     const isDeferred = session.isStreaming;
-    this.bashComponent = new BashExecutionComponent(command, this.host.ui, excludeFromContext);
+    const bashComponent = new BashExecutionComponent(command, this.host.ui, excludeFromContext);
+    this.bashComponent = bashComponent;
+    const chat = this.host.chat();
 
     if (isDeferred) {
-      this.host.mountPendingBash(this.bashComponent);
+      this.host.mountPendingBash(bashComponent);
     } else {
-      this.host.chat().addChild(this.bashComponent);
+      appendTranscriptLive(chat, bashComponent);
     }
     this.host.ui.requestRender();
 
@@ -468,20 +489,24 @@ export class CommandHandlers {
         },
       );
 
-      if (this.bashComponent) {
-        this.bashComponent.setComplete(
-          result.exitCode,
-          result.cancelled,
-          result.truncated
-            ? ({ truncated: true, content: result.output } as TruncationResult)
-            : undefined,
-          result.fullOutputPath,
+      bashComponent.setComplete(
+        result.exitCode,
+        result.cancelled,
+        result.truncated
+          ? ({ truncated: true, content: result.output } as TruncationResult)
+          : undefined,
+        result.fullOutputPath,
+      );
+      if (!isDeferred) {
+        finalizeTranscript(
+          chat,
+          bashComponent,
+          result.cancelled ? "interrupted" : result.exitCode === 0 ? "complete" : "failed",
         );
       }
     } catch (error) {
-      if (this.bashComponent) {
-        this.bashComponent.setComplete(undefined, false);
-      }
+      bashComponent.setComplete(undefined, false);
+      if (!isDeferred) finalizeTranscript(chat, bashComponent, "failed");
       this.host.showError(
         `bash command failed: ${error instanceof Error ? error.message : "unknown error"}`,
       );

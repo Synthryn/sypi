@@ -86,7 +86,7 @@ void describe("typed palette candidates", () => {
     assert.strictEqual(firstSignal?.aborted, true);
     assert.strictEqual(firstSnapshotFrozen, true);
     assert.strictEqual(editor.getText(), "/h");
-    assert.strictEqual(editor.isShowingAutocomplete(), false);
+    assert.strictEqual(editor.isShowingAutocomplete(), true);
   });
 
   void it("submits only an Enter-accepted command and never submits Tab acceptance", async () => {

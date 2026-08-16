@@ -56,6 +56,12 @@ export interface ModelsRefreshResult {
   errors: ReadonlyMap<string, Error>;
 }
 
+/** A provider catalog read failed while another provider's models remained usable. */
+export interface ModelCatalogDiagnostic {
+  readonly provider: string;
+  readonly message: string;
+}
+
 export interface ModelsStreamTransforms {
   /** Transform fully assembled model/auth/request headers before provider dispatch. */
   transformHeaders?: (headers: ProviderHeaders) => ProviderHeaders | Promise<ProviderHeaders>;
@@ -83,8 +89,8 @@ export interface Provider<TApi extends Api = Api> {
 
   /**
    * Required: at least one of `apiKey`/`oauth`. Every provider has auth
-   * semantics — even providers with only ambient credentials (env vars, AWS
-   * profiles, ADC files) and keyless local servers provide `apiKey` auth
+   * semantics. Providers with only ambient credentials (env vars, AWS profiles,
+   * ADC files) and keyless local servers provide `apiKey` auth
    * whose `resolve()` reports whether the provider is configured.
    * `Models.getAuth()` returns undefined when the provider is unconfigured.
    */
@@ -208,6 +214,8 @@ export interface MutableModels extends Models {
   setProvider(provider: Provider): void;
   deleteProvider(id: string): void;
   clearProviders(): void;
+  /** Diagnostics retained when a provider's synchronous catalog read throws. */
+  getModelDiagnostics(provider?: string): readonly ModelCatalogDiagnostic[];
 }
 
 export interface CreateModelsOptions {
@@ -225,7 +233,7 @@ function mergeHeaders(
   for (const [name, value] of Object.entries(override ?? {})) {
     const lowerName = name.toLowerCase();
     for (const existingName of Object.keys(merged)) {
-      if (existingName.toLowerCase() === lowerName) delete merged[existingName];
+      if (existingName.toLowerCase() === lowerName) Reflect.deleteProperty(merged, existingName);
     }
     merged[name] = value;
   }
@@ -234,6 +242,7 @@ function mergeHeaders(
 
 class ModelsImpl implements MutableModels {
   private providers = new Map<string, Provider>();
+  private catalogErrors = new Map<string, Error>();
   private credentials: CredentialStore;
   private modelsStore: ModelsStore;
   private authContext: AuthContext;
@@ -246,14 +255,34 @@ class ModelsImpl implements MutableModels {
 
   setProvider(provider: Provider): void {
     this.providers.set(provider.id, provider);
+    this.catalogErrors.delete(provider.id);
   }
 
   deleteProvider(id: string): void {
     this.providers.delete(id);
+    this.catalogErrors.delete(id);
   }
 
   clearProviders(): void {
     this.providers.clear();
+    this.catalogErrors.clear();
+  }
+
+  private readProviderModels(provider: Provider): readonly Model<Api>[] {
+    this.catalogErrors.delete(provider.id);
+    try {
+      return provider.getModels();
+    } catch (error) {
+      this.catalogErrors.set(
+        provider.id,
+        error instanceof Error
+          ? error
+          : new ModelsError("model_source", `Model catalog failed for ${provider.id}`, {
+              cause: error,
+            }),
+      );
+      return [];
+    }
   }
 
   getProviders(): readonly Provider[] {
@@ -267,27 +296,36 @@ class ModelsImpl implements MutableModels {
   getModels(provider?: string): readonly Model<Api>[] {
     if (provider !== undefined) {
       const entry = this.providers.get(provider);
-      if (!entry) return [];
-      try {
-        return entry.getModels();
-      } catch {
-        return [];
-      }
+      return entry === undefined ? [] : this.readProviderModels(entry);
     }
 
     const models: Model<Api>[] = [];
+    this.catalogErrors.clear();
     for (const entry of this.providers.values()) {
-      try {
-        models.push(...entry.getModels());
-      } catch {
-        // Best-effort: ill-behaved providers yield no models.
-      }
+      models.push(...this.readProviderModels(entry));
     }
     return models;
   }
 
+  getModelDiagnostics(provider?: string): readonly ModelCatalogDiagnostic[] {
+    const entries: readonly (readonly [string, Error | undefined])[] =
+      provider === undefined
+        ? [...this.catalogErrors.entries()]
+        : [[provider, this.catalogErrors.get(provider)]];
+    return entries.flatMap(([providerId, error]) =>
+      error === undefined ? [] : [{ provider: providerId, message: error.message }],
+    );
+  }
+
   getModel(provider: string, id: string): Model<Api> | undefined {
-    return this.getModels(provider).find((model) => model.id === id);
+    const entry = this.providers.get(provider);
+    if (!entry) return undefined;
+    const models = this.readProviderModels(entry);
+    for (let index = 0; index < models.length; index += 1) {
+      const model = models[index];
+      if (model?.id === id) return model;
+    }
+    return undefined;
   }
 
   async refresh(options: ModelsRefreshOptions = {}): Promise<ModelsRefreshResult> {
@@ -342,7 +380,7 @@ class ModelsImpl implements MutableModels {
               signal: options.signal,
             });
           } catch {
-            // Preserve the original auth/network error; cache restoration is best-effort here.
+            // Preserve the original auth/network error. Cache restoration can fail here.
           }
         }
       }),
@@ -431,7 +469,7 @@ class ModelsImpl implements MutableModels {
     );
     return checks.flatMap(({ provider, credential, auth }) => {
       if (!auth) return [];
-      const models = provider.getModels();
+      const models = this.readProviderModels(provider);
       return provider.filterModels?.(models, credential) ?? models;
     });
   }
@@ -586,7 +624,7 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
   name?: string;
   baseUrl?: string;
   headers?: ProviderHeaders;
-  /** Required — every provider has auth semantics, even ambient/keyless ones. */
+  /** Required. Every provider has auth semantics, including ambient and keyless providers. */
   auth: ProviderAuth;
   /** Static baseline model list (empty for purely dynamic providers). */
   models: readonly Model<TApi>[];
@@ -635,20 +673,29 @@ export function defineProviderDeclarations<
 export function createProvider<TApi extends Api = Api>(
   input: CreateProviderOptions<TApi>,
 ): Provider<TApi> {
-  const baselineModels = input.models;
+  const baselineModels = [...input.models];
   validateProviderIdentity(input.id, input.headers);
   for (const model of baselineModels) validateProviderIdentity(input.id, model.headers);
-  let dynamicModels: readonly Model<TApi>[] = [];
+  let mergedModels = baselineModels;
   let inflightRefresh: Promise<void> | undefined;
   const fetchModels = input.fetchModels;
-  const currentModels = (): readonly Model<TApi>[] => {
+  const setDynamicModels = (dynamicModels: readonly Model<TApi>[]): void => {
     const merged = [...baselineModels];
-    for (const model of dynamicModels) {
-      const index = merged.findIndex((entry) => entry.id === model.id);
-      if (index >= 0) merged[index] = model;
-      else merged.push(model);
+    const indexes = new Map<string, number>();
+    for (let index = 0; index < merged.length; index += 1) {
+      const id = merged[index]?.id;
+      if (id !== undefined && !indexes.has(id)) indexes.set(id, index);
     }
-    return merged;
+    for (const model of dynamicModels) {
+      const index = indexes.get(model.id);
+      if (index !== undefined) {
+        merged[index] = model;
+      } else {
+        indexes.set(model.id, merged.length);
+        merged.push(model);
+      }
+    }
+    mergedModels = merged;
   };
   const single =
     typeof (input.api as ProviderStreams).stream === "function"
@@ -680,22 +727,24 @@ export function createProvider<TApi extends Api = Api>(
     baseUrl: input.baseUrl,
     headers: input.headers,
     auth: input.auth,
-    getModels: currentModels,
+    getModels: () => mergedModels,
     refreshModels: fetchModels
       ? (context) => {
           inflightRefresh ??= (async () => {
             try {
               const stored = await context.store.read();
               if (stored) {
-                dynamicModels = stored.models
-                  .filter((model) => model.provider === input.id)
-                  .map((model) => model as Model<TApi>);
+                const restored: Model<TApi>[] = [];
+                for (const model of stored.models) {
+                  if (model.provider === input.id) restored.push(model as Model<TApi>);
+                }
+                setDynamicModels(restored);
               }
               if (!context.allowNetwork || context.signal?.aborted) return;
               const refreshed = await fetchModels(context);
               if (context.signal?.aborted) return;
               for (const model of refreshed) validateProviderIdentity(input.id, model.headers);
-              dynamicModels = refreshed;
+              setDynamicModels(refreshed);
               await context.store.write({ models: refreshed, checkedAt: Date.now() });
             } finally {
               inflightRefresh = undefined;

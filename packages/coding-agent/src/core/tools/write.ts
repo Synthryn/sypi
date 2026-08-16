@@ -1,7 +1,6 @@
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Container, Text } from "@synthryn/sypi-tui";
 import { type Static, Type } from "typebox";
-import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import {
   getLanguageFromPath,
   highlightCode,
@@ -9,6 +8,7 @@ import {
 } from "../../modes/interactive/theme/theme.ts";
 import type { AuthorizeProjectWriteOptions } from "../project-write-authority.ts";
 import type { ToolDefinition, ToolRenderer, ToolRenderResultOptions } from "../extensions/types.ts";
+import { toolCardExpandHint } from "../tui/tool-card.ts";
 import {
   applyPatchTransaction,
   PatchTransactionError,
@@ -166,7 +166,7 @@ function formatWriteCall(
     const remaining = lines.length - maxLines;
     text += `\n\n${displayLines.map((line) => (lang ? line : theme.fg("toolOutput", replaceTabs(line)))).join("\n")}`;
     if (remaining > 0) {
-      text += `${theme.fg("muted", `\n... (${remaining} more lines, ${totalLines} total,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+      text += `${theme.fg("muted", `\n... (${remaining} more lines, ${totalLines} total,`)} ${theme.fg("dim", toolCardExpandHint())}${theme.fg("muted", ")")}`;
     }
   }
 

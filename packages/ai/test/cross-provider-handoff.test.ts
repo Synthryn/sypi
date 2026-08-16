@@ -22,7 +22,7 @@
  * Fixtures are generated fresh on each run.
  */
 
-import { writeFileSync } from "fs";
+import { writeFileSync } from "node:fs";
 import { Type } from "typebox";
 import { beforeAll, describe, expect, it } from "vitest";
 import { completeSimple, getEnvApiKey, getModel } from "../src/compat.ts";
@@ -258,7 +258,7 @@ async function generateContext(
     timestamp: Date.now(),
   };
 
-  const supportsReasoning = model.reasoning === true;
+  const supportsReasoning = model.reasoning;
   const headers = getHeaders(pair);
   let lastPayload: unknown;
   let assistantResponse: AssistantMessage;
@@ -444,7 +444,7 @@ describe.skipIf(!hasAnyApiKey())("Cross-Provider Handoff", () => {
         const model: Model<Api> = targetPair.apiOverride
           ? { ...baseModel, api: targetPair.apiOverride }
           : baseModel;
-        const supportsReasoning = model.reasoning === true;
+        const supportsReasoning = model.reasoning;
         const headers = getHeaders(targetPair);
         let lastPayload: unknown;
         try {

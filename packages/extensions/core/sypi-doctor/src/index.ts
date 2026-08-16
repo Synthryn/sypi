@@ -1,8 +1,9 @@
 /**
- * sypi-doctor — `/doctor`, a read-only health aggregator: one command that
- * surfaces failure classes which otherwise fail silent (auth/OAuth, background-LLM
- * reachability, rtk, MCP, profile/config, gate, scratch, codegraph).
- * Deterministic and read-only: never mutates, never calls an LLM.
+ * `/doctor` read-only health aggregator.
+ *
+ * It reports auth and OAuth state, background-model reachability, rtk, MCP,
+ * profile configuration, the verification gate, scratch, and codegraph state.
+ * Probes are deterministic. The command does not mutate or call an LLM.
  */
 import {
   diagnosticsWorkspace,
@@ -28,20 +29,26 @@ function liveToolNames(api: ExtensionAPI): readonly string[] | undefined {
 }
 
 /**
- * Wire `/doctor` onto SyPi. `seamsFor` is the single injection seam — it
- * defaults to the real filesystem/core readers and is overridden in tests to
- * drive the report deterministically.
+ * Register `/doctor` with SyPi. `seamsFor` defaults to real filesystem and core
+ * readers and is replaced in tests to drive the report deterministically.
  */
 export function registerDoctor(
   api: ExtensionAPI,
-  seamsFor: (cwd: string, toolNames?: readonly string[]) => DoctorSeams = realSeams,
+  seamsFor: (
+    cwd: string,
+    toolNames?: readonly string[],
+    promptCacheAudit?: DoctorSeams["promptCacheAudit"],
+  ) => DoctorSeams = realSeams,
 ): void {
   api.registerCommand("doctor", {
     description:
       "open settings diagnostics: read-only health facts for auth, runtime, workspace, and optional features",
     handler: (_args: string, ctx: ExtensionCommandContext): Promise<void> => {
       const toolNames = liveToolNames(api);
-      const readReport = () => buildReport(seamsFor(ctx.cwd, toolNames));
+      const readReport = () =>
+        buildReport(
+          seamsFor(ctx.cwd, toolNames, ctx.getContextRuntimeSnapshot()?.promptCacheAudit),
+        );
       return openDiagnosticsWorkspace(ctx, {
         readWorkspace: () => diagnosticsWorkspace(readReport()),
         showReport: async (): Promise<void> => {

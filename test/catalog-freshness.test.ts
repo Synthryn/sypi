@@ -73,10 +73,25 @@ function readPackageManifest(dir: string): { name: string; version: string } | u
   let raw: string;
   try {
     raw = readFileSync(join(dir, "package.json"), "utf8");
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return undefined;
+    }
+    throw new Error(
+      `catalog: could not read ${join(dir, "package.json")}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
   }
-  const manifest = asRecord(JSON.parse(raw));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(
+      `catalog: could not parse ${join(dir, "package.json")}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  const manifest = asRecord(parsed);
   const name = manifest?.["name"];
   const version = manifest?.["version"];
   return typeof name === "string" && typeof version === "string" ? { name, version } : undefined;

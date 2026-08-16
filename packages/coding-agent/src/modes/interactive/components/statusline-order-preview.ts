@@ -1,8 +1,4 @@
-import {
-  ICONS,
-  type HudState,
-  type UsageReading,
-} from "../../../core/tui/statusline/controller.ts";
+import type { HudState } from "../../../core/tui/statusline/controller.ts";
 import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
 
 /**
@@ -21,21 +17,8 @@ export function previewHudState(
   order: readonly string[],
   now: number,
 ): HudState {
-  const usage: UsageReading[] = [
-    {
-      label: "Anthropic",
-      icon: ICONS.claude,
-      windows: [
-        { label: "5h", utilization: 42, resetsAt: now + 45 * 60_000 },
-        { label: "7d", utilization: 18 },
-      ],
-      observedAt: now - 4 * 60_000,
-      wasStale: false,
-    },
-  ];
   return {
     modelName: modelName ?? "no model selected",
-    modelIcon: ICONS.claude,
     effort: "medium",
     contextPercent: 42,
     contextWindow: 200_000,
@@ -55,7 +38,8 @@ export function previewHudState(
     ...(settings.latency ? { lastTurnMs: 1_850 } : {}),
     activeAgent: "frontier",
     agentsPill: "2 live",
-    usage,
+    // Provider windows are account state, so the preview never invents them.
+    usage: [],
     ...(settings.usageLimit ? { usageLimit: true } : {}),
     ...(settings.follow ? { follow: "src/settings.ts:214" } : {}),
     ...(settings.egress ? { egress: { count: 3, newHost: "api.openai.com" } } : {}),

@@ -16,7 +16,7 @@ import {
   formatTokens,
   tpsText,
 } from "./hud-format.ts";
-import { CELL_ORDER_DEFAULT, orderedSegments, SOFT_ORDER_DEFAULT } from "./hud-layout.ts";
+import { CELL_ORDER_DEFAULT, orderedSegments, SEP, SOFT_ORDER_DEFAULT } from "./hud-layout.ts";
 import { ICONS, type HudState, type HudTempo, type Segment, type Span } from "./hud-types.ts";
 import {
   blockedFor,
@@ -32,19 +32,16 @@ import {
   type UsageWindowCell,
 } from "./usage.ts";
 
-/** fa-lock - the plan-mode read-only gate (NF-patched terminal). */
-const PLAN_LOCK = "\u{f023}";
-
-/** tempo segment: `ttft 420ms · gen 78 tok/s` (either half `—` when unavailable). */
+/** tempo segment: `ttft 420ms | gen 78/s` (either half `—` when unavailable). */
 export function tempoSpans(tempo: HudTempo): Span[] {
   const spans: Span[] = [
     { color: "muted", text: "ttft " },
     { color: "text", text: tempo.ttftMs !== undefined ? formatDuration(tempo.ttftMs) : TPS_NONE },
-    { color: "dim", text: " · " },
+    { ...SEP },
     { color: "muted", text: "gen " },
     {
       color: "text",
-      text: typeof tempo.tps === "number" ? `${Math.round(tempo.tps)} tok/s` : TPS_NONE,
+      text: typeof tempo.tps === "number" ? `${Math.round(tempo.tps)}/s` : TPS_NONE,
     },
   ];
   return spans;
@@ -81,11 +78,11 @@ export interface UsageRowOptions {
   cells: number;
   thresholds: Thresholds;
   freshnessMs: number;
-  /** Narrow form: no icon, no inner `·`, no reset countdown, no spelled-out age. */
+  /** Narrow form: icon-only provider, no reset countdown or age label. */
   compact?: boolean;
 }
 
-/** One provider's usage as a line-2 segment: `<icon> Claude 5h <bar> 42% · 7d
+/** One provider's usage as a line-2 segment: `<icon> Claude 5h <bar> 42% | 7d
  *  <bar> 18%  <reset>  stale 18m`. The `?` marker survives the compact form —
  *  an aged number must never read as a current one at any width. */
 export function providerRow(reading: UsageReading, options: UsageRowOptions): Span[] {
@@ -93,10 +90,10 @@ export function providerRow(reading: UsageReading, options: UsageRowOptions): Sp
   const compact = options.compact === true;
   const stale = readingStale(reading, now, freshnessMs);
   const icon = reading.icon;
-  const name = icon === undefined || compact ? reading.label : `${icon} ${reading.label}`;
+  const name = icon === undefined ? reading.label : compact ? icon : `${icon} ${reading.label}`;
   const spans: Span[] = [{ color: "text", text: name }];
   reading.windows.forEach((cell, i) => {
-    spans.push({ color: "dim", text: i === 0 ? " " : compact ? " " : " · " });
+    spans.push(i === 0 ? { color: "dim", text: " " } : { ...SEP });
     spans.push(...windowSpans(cell, now, cells, stale, thresholds));
   });
   if (compact) return spans;
@@ -131,12 +128,12 @@ function usageFreshnessOf(state: HudState): number {
   return state.usageFreshnessMs ?? DEFAULT_USAGE_FRESHNESS_MS;
 }
 
-/** Line-1 hard cells, left → right in survival order (agents pill drops first). */
+/** Line-1 hard cells, left → right in default display order. */
 export function buildCells(state: HudState, now: number, order?: readonly string[]): Segment[] {
   const cells: Record<string, Segment[]> = {};
 
   // A live back-off leads the line: it is the one reading that changes what the
-  // user does next, so it must survive every width the others are cut at.
+  // user does next, so it stays first in every wrapped layout.
   const blocked = blockedFor(state.usage, now);
   if (blocked !== undefined) {
     cells["blocked"] = [
@@ -148,9 +145,17 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   }
 
   const model: Span[] = [];
-  if (state.modelIcon !== undefined) model.push({ color: "accent", text: `${state.modelIcon} ` });
-  model.push({ color: "accent", text: state.modelName });
-  if (state.effort !== undefined) model.push({ color: "muted", text: ` ${state.effort}` });
+  if (state.modelIcon !== undefined)
+    model.push({ color: "accent", text: `${state.modelIcon} `, action: "model" });
+  const modelParts = state.modelName.split(SEP.text);
+  modelParts.forEach((part, index) => {
+    if (index > 0) model.push({ ...SEP });
+    model.push({ color: "accent", text: part, action: "model" });
+  });
+  if (state.effort !== undefined) {
+    model.push({ ...SEP });
+    model.push({ color: "muted", text: `${ICONS.effort} ${state.effort}`, action: "effort" });
+  }
   cells["model"] = [{ spans: model, sticky: true }];
 
   if (state.contextPercent !== undefined) {
@@ -161,14 +166,27 @@ export function buildCells(state: HudState, now: number, order?: readonly string
       cells["context"] = [
         {
           spans: [
-            { color: thresholdColor(pct, thresholds), text: `ctx ${bar(pct)} ${pct}%${window}` },
+            {
+              color: thresholdColor(pct, thresholds),
+              text: `${ICONS.context} ${bar(pct)} ${pct}%${window}`,
+              action: "context",
+            },
           ],
           sticky: true,
         },
       ];
     } else {
       cells["context"] = [
-        { spans: [{ color: contextColor(pct), text: `ctx ${pct}%${window}` }], sticky: true },
+        {
+          spans: [
+            {
+              color: contextColor(pct),
+              text: `${ICONS.context} ${pct}%${window}`,
+              action: "context",
+            },
+          ],
+          sticky: true,
+        },
       ];
     }
   }
@@ -186,6 +204,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
                 ? "muted"
                 : thresholdColor(peak.utilization, usageThresholdsOf(state)),
               text: `${ICONS.gauge} ${peak.stale ? "?" : ""}${Math.round(peak.utilization)}%`,
+              action: "usage",
             },
           ],
           sticky: true,
@@ -195,7 +214,8 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   }
 
   const tps = tpsText(state.tps, state.subagentTps);
-  if (tps !== undefined) cells["tps"] = [{ spans: [{ color: "dim", text: tps }] }];
+  if (tps !== undefined)
+    cells["tps"] = [{ spans: [{ color: "dim", text: `${ICONS.tps} ${tps}` }] }];
 
   if (state.follow !== undefined) {
     cells["follow"] = [{ spans: [{ color: "muted", text: `${ICONS.follow} ${state.follow}` }] }];
@@ -204,7 +224,7 @@ export function buildCells(state: HudState, now: number, order?: readonly string
   if (state.branch !== undefined) {
     const spans: Span[] = [{ color: "text", text: `${ICONS.branch} ${state.branch}` }];
     if (state.unpushed !== undefined && state.unpushed > 0) {
-      spans.push({ color: "warning", text: ` ↑${state.unpushed}` });
+      spans.push({ color: "accent", text: ` ↑${state.unpushed}` });
     }
     if (state.diff !== undefined && state.diff.files > 0) {
       spans.push({ color: "dim", text: `  ${state.diff.files}` });
@@ -214,19 +234,24 @@ export function buildCells(state: HudState, now: number, order?: readonly string
     cells["branch"] = [{ spans }];
   }
 
-  cells["profile"] = [{ spans: [{ color: "success", text: state.profile }] }];
+  cells["profile"] = [
+    {
+      spans: [{ color: "success", text: `${ICONS.profile} ${state.profile}`, action: "profile" }],
+      sticky: true,
+    },
+  ];
   if (state.activeAgent !== undefined) {
     cells["agent"] = [
       { spans: [{ color: "accent", text: `${ICONS.agent} ${state.activeAgent}` }] },
     ];
   }
   if (state.agentsPill !== undefined) {
-    cells["agentsPill"] = [{ spans: [{ color: "warning", text: state.agentsPill }] }];
+    cells["agentsPill"] = [{ spans: [{ color: "accent", text: state.agentsPill }] }];
   }
   return orderedSegments(cells, order, CELL_ORDER_DEFAULT);
 }
 
-/** Line-2 soft segments, left → right in survival order (cwd drops first). */
+/** Line-2 soft segments, left → right in default display order. */
 export function buildSoft(
   state: HudState,
   now: number,
@@ -236,13 +261,24 @@ export function buildSoft(
 ): Segment[] {
   const soft: Record<string, Segment[]> = {};
   if (state.costUsd !== undefined) {
-    const cost = `$${state.costUsd.toFixed(2)}${compact ? "" : " session"}`;
-    soft["cost"] = [{ spans: [{ color: "text", text: cost }], sticky: true }];
+    const cost = `$${state.costUsd.toFixed(2)}`;
+    soft["cost"] = [
+      {
+        spans: [{ color: "text", text: `${ICONS.cost} ${cost}`, action: "usage" }],
+        sticky: true,
+      },
+    ];
   }
   if (state.cacheHitPercent !== undefined) {
     soft["cache"] = [
       {
-        spans: [{ color: "muted", text: `cache ${Math.round(state.cacheHitPercent)}%` }],
+        spans: [
+          {
+            color: "muted",
+            text: `${ICONS.cache} ${Math.round(state.cacheHitPercent)}%`,
+            action: "usage",
+          },
+        ],
         sticky: true,
       },
     ];
@@ -253,7 +289,8 @@ export function buildSoft(
         spans: [
           {
             color: "muted",
-            text: `↑${formatTokens(state.tokensUp ?? 0)} ↓${formatTokens(state.tokensDown ?? 0)}`,
+            text: `${ICONS.tokensUp} ↑${formatTokens(state.tokensUp ?? 0)} ${ICONS.tokensDown} ↓${formatTokens(state.tokensDown ?? 0)}`,
+            action: "usage",
           },
         ],
       },
@@ -282,7 +319,10 @@ export function buildSoft(
   };
   const usageSegments: Segment[] = [];
   state.usage.forEach((reading, i) => {
-    usageSegments.push({ spans: providerRow(reading, usageOptions), sticky: i === 0 });
+    usageSegments.push({
+      spans: providerRow(reading, usageOptions).map((span) => ({ ...span, action: "usage" })),
+      sticky: i === 0,
+    });
   });
   if (usageSegments.length > 0) soft["usage"] = usageSegments;
   if (state.sessionStartMs !== undefined) {
@@ -295,24 +335,41 @@ export function buildSoft(
     ];
   }
   if (state.tempo !== undefined) {
-    soft["tempo"] = [{ spans: tempoSpans(state.tempo) }];
+    soft["tempo"] = [
+      { spans: [{ color: "muted", text: `${ICONS.tempo} ` }, ...tempoSpans(state.tempo)] },
+    ];
   }
+  if (state.dir !== undefined)
+    soft["dir"] = [{ spans: [{ color: "dim", text: `${ICONS.directory} ${state.dir}` }] }];
   if (state.goal !== undefined) {
     soft["goal"] = [{ spans: [{ color: "borderAccent", text: ` ${state.goal}` }] }];
   }
-  if (state.dir !== undefined) soft["dir"] = [{ spans: [{ color: "dim", text: state.dir }] }];
-  // plan mode is a session mode indicator, so it is sticky: it must never be
-  // dropped by width fitting while the read-only gate is active. Painted as a
-  // chip (amber "plan" + bright "read-only" on the pending surface) so it is
-  // the loudest HUD segment; the label alone carries the meaning, so the
-  // monochrome path still reads as a gate.
-  if (state.planMode === true) {
+  // The current session mode is sticky so approval behavior never disappears
+  // at narrow widths. The stable `plan` segment id preserves saved HUD orders.
+  if (state.sessionMode !== undefined) {
+    const modeSpans: Span[] =
+      state.sessionMode === "plan"
+        ? [
+            {
+              color: "warning",
+              text: `${ICONS.modePlan} plan`,
+              bg: "toolPendingBg",
+              action: "plan",
+            },
+          ]
+        : state.sessionMode === "auto"
+          ? [
+              {
+                color: "accent",
+                text: `${ICONS.modeAuto} auto`,
+                bg: "toolPendingBg",
+                action: "plan",
+              },
+            ]
+          : [{ color: "muted", text: `${ICONS.modeNormal} normal`, action: "plan" }];
     soft["plan"] = [
       {
-        spans: [
-          { color: "warning", text: ` ${PLAN_LOCK} plan · `, bg: "toolPendingBg" },
-          { color: "text", text: "read-only ", bg: "toolPendingBg" },
-        ],
+        spans: modeSpans,
         sticky: true,
       },
     ];

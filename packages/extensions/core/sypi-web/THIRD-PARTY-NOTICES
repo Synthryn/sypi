@@ -29,3 +29,32 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+================================================================================
+Optional browser runtimes downloaded directly from their publishers
+================================================================================
+
+The package does not bundle the binaries below. A user may explicitly ask
+SyPi to download a fixed upstream artifact into the product state directory.
+Installation is optional, the source URL and license are disclosed first, and
+the downloaded bytes are checked against the package's pinned SHA-256.
+
+Chrome Headless Shell 152.0.7977.42
+Copyright The Chromium Authors
+License: BSD-3-Clause and component licenses included in each upstream archive
+Source and license information: https://source.chromium.org/chromium/chromium/src
+Artifacts: https://googlechromelabs.github.io/chrome-for-testing/
+
+Lightpanda 0.3.3
+Copyright Lightpanda contributors
+License: AGPL-3.0-only
+Corresponding source and license: https://github.com/lightpanda-io/browser/tree/0.3.3
+Artifacts: https://github.com/lightpanda-io/browser/releases/tag/0.3.3
+
+Obscura 0.2.0 is represented only by disabled catalog metadata. SyPi does not
+download or run this release. Project and license information:
+https://github.com/h4ckf0r0day/obscura/tree/v0.2.0 (Apache-2.0).
+
+System Chrome-family browsers and Crawl4AI are provided and managed by the
+user. They are detected integrations, not distributed components of this
+package. Their own license terms continue to apply.

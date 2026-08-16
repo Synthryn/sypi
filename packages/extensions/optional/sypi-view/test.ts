@@ -1,7 +1,17 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  SearchablePicker,
+  type ExtensionAPI,
+  type ExtensionContext,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  type Component,
+  type RenderContext,
+  type RenderedRegion,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { afterEach, describe, expect, it } from "vitest";
 import view, {
   capMarkdown,
@@ -28,6 +38,10 @@ interface RegisteredTool {
 
 const roots: string[] = [];
 
+function identity(_role: string, text: string): string {
+  return text;
+}
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -36,6 +50,15 @@ function temporaryRoot(): string {
   const directory = mkdtempSync(join(tmpdir(), "sypi-view-"));
   roots.push(directory);
   return directory;
+}
+
+function pointerContext(regions: RenderedRegion[], rowOffset = 0): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push({ ...region, row: region.row + rowOffset });
+    },
+    offset: (rows): RenderContext => pointerContext(regions, rowOffset + rows),
+  };
 }
 
 function loadHarness(): {
@@ -125,6 +148,63 @@ describe("sypi-view package", () => {
       },
     } as unknown as ExtensionContext;
     await command?.handler("", ctx);
-    expect(harness.entries).toEqual([{ markdown: "# title", source: join(cwd, "README.md") }]);
+    expect(harness.entries).toEqual([
+      { markdown: "# title", source: realpathSync(join(cwd, "README.md")) },
+    ]);
+  });
+
+  it("routes markdown files through the shared searchable picker", async () => {
+    const cwd = temporaryRoot();
+    writeFileSync(join(cwd, "README.md"), "# title");
+    const harness = loadHarness();
+    const command = harness.commands.get("md");
+    interface BoardOptions {
+      readonly factory: (
+        tui: { readonly requestRender: () => void },
+        theme: {
+          readonly fg: (role: string, text: string) => string;
+          readonly bg: (role: string, text: string) => string;
+          readonly bold: (text: string) => string;
+        },
+        keybindings: unknown,
+        done: (value: string | undefined) => void,
+      ) => Component;
+    }
+    const ctx = {
+      cwd,
+      hasUI: true,
+      readScopedSettings: () => ({ maxMdFiles: 10 }),
+      ui: {
+        notify: (): void => undefined,
+        select: async (): Promise<undefined> => undefined,
+        runBoard: async (options: BoardOptions): Promise<{ value: string | undefined }> => {
+          let value: string | undefined;
+          const board = options.factory(
+            { requestRender: (): void => undefined },
+            { fg: identity, bg: identity, bold: (text): string => text },
+            undefined,
+            (next) => {
+              value = next;
+            },
+          );
+          expect(board).toBeInstanceOf(SearchablePicker);
+          const regions: RenderedRegion[] = [];
+          const lines = board.render(20, pointerContext(regions));
+          expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+          const fileRegion = regions.find((region) => region.id === "md-file-0");
+          expect(fileRegion).toBeDefined();
+          fileRegion?.handlePointer({
+            kind: "activate",
+            row: fileRegion.row,
+            column: fileRegion.column,
+          });
+          return { value };
+        },
+      },
+    } as unknown as ExtensionContext;
+    await command?.handler("", ctx);
+    expect(harness.entries).toEqual([
+      { markdown: "# title", source: realpathSync(join(cwd, "README.md")) },
+    ]);
   });
 });

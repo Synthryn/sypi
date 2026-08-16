@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { SelectList } from "../src/components/select-list.ts";
+import type { RenderContext, RenderedRegion } from "../src/pointer-regions.ts";
 import { visibleWidth } from "../src/utils.ts";
 
 const testTheme = {
@@ -140,5 +141,71 @@ void describe("SelectList", () => {
 
     const narrow = new SelectList(items, 5, testTheme);
     assert.ok(stripAnsi(narrow.render(24)[0]).trimEnd().endsWith("…"));
+  });
+
+  void it("keeps category gaps and pointer rows aligned", () => {
+    const regions: RenderedRegion[] = [];
+    const context = (row = 0): RenderContext => ({
+      publish: (region) => regions.push({ ...region, row: row + region.row }),
+      offset: (rows, _columns = 0) => context(row + rows),
+    });
+    const list = new SelectList(
+      [
+        { value: "appearance", label: "appearance" },
+        { value: "context", label: "context" },
+        { value: "tools", label: "tools" },
+      ],
+      5,
+      testTheme,
+      { itemGap: 1 },
+    );
+
+    const lines = list.render(40, context());
+    assert.equal(lines[1], "");
+    assert.equal(regions.find((region) => region.id === "select-item-1")?.row, 2);
+    assert.equal(regions.find((region) => region.id === "select-item-2")?.row, 4);
+    assert.equal(
+      regions.every((region) => region.activateOnRelease),
+      true,
+    );
+  });
+
+  void it("treats q as cancel", () => {
+    let cancelled = 0;
+    const list = new SelectList([{ value: "one", label: "one" }], 5, testTheme);
+    list.onCancel = () => {
+      cancelled += 1;
+    };
+    list.handleInput("q");
+    assert.equal(cancelled, 1);
+  });
+
+  void it("pages by keyboard and clamps wheel momentum at the ends", () => {
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const list = new SelectList(
+      ["one", "two", "three", "four", "five"].map((value) => ({ value, label: value })),
+      3,
+      testTheme,
+    );
+
+    list.render(40, context);
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    assert.equal(list.getSelectedItem()?.value, "one");
+
+    list.handleInput("\x1b[6~");
+    list.handleInput("\x1b[6~");
+    assert.equal(list.getSelectedItem()?.value, "five");
+
+    regions.length = 0;
+    list.render(40, context);
+    regions.at(-1)?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    assert.equal(list.getSelectedItem()?.value, "five");
+
+    list.handleInput("\x1b[B");
+    assert.equal(list.getSelectedItem()?.value, "one");
   });
 });

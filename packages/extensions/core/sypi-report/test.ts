@@ -8,7 +8,10 @@
  * malformed-line tolerance. Clipboard + git are injected fakes.
  */
 import { writeFileSync } from "node:fs";
-import { type ReportBoardAction } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  type PickerTheme,
+  type ReportBoardAction,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import {
   appendReport,
   appendStructuredReport,
@@ -19,22 +22,30 @@ import {
   reportsPath,
   type ReportRecord,
 } from "@synthryn/sypi-coding-agent/extension-report";
+import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
-import { formatReports, type GitInfo, registerReport, type ReportDeps } from "./index.ts";
+import {
+  createReportPicker,
+  formatReports,
+  type GitInfo,
+  registerReport,
+  type ReportDeps,
+} from "./index.ts";
 
 interface FakeDeps {
   deps: ReportDeps;
   copied: string[];
 }
 
-function fakeDeps(options?: { copyOk?: boolean; git?: GitInfo }): FakeDeps {
+function fakeDeps(options?: { copyOk?: boolean; git?: GitInfo; onCopy?: () => void }): FakeDeps {
   const copied: string[] = [];
   return {
     copied,
     deps: {
       copy: (text: string): Promise<boolean> => {
         copied.push(text);
+        options?.onCopy?.();
         return Promise.resolve(options?.copyOk ?? true);
       },
       git: (): Promise<GitInfo> =>
@@ -59,6 +70,33 @@ function queueReportText(h: Harness, text: string): void {
   h.queueCustom(text);
 }
 
+const FAKE_PICKER_THEME: PickerTheme = {
+  selectedPrefix: (text) => text,
+  selectedText: (text) => text,
+  description: (text) => text,
+  scrollInfo: (text) => text,
+  noMatch: (text) => text,
+};
+
+function reportPointerContext(regions: RenderedRegion[]): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push(region);
+    },
+    offset: (rows, columns = 0): RenderContext => ({
+      publish: (region): void => {
+        regions.push({
+          ...region,
+          row: region.row + rows,
+          column: region.column + columns,
+        });
+      },
+      offset: (nestedRows, nestedColumns = 0): RenderContext =>
+        reportPointerContext(regions).offset(rows + nestedRows, columns + nestedColumns),
+    }),
+  };
+}
+
 describe("sypi-report capture", () => {
   it("/report <text> files a report with product context and notifies", async () => {
     const h = createHarness();
@@ -71,7 +109,7 @@ describe("sypi-report capture", () => {
     expect(record?.repo).toBe("fixture");
     expect(record?.branch).toBe("main");
     expect(record?.model).toBe("claude-test");
-    expect(record?.version).toBe("0.4.0");
+    expect(record?.version).toBe("0.5.0");
     expect(record?.platform).toBe(process.platform);
     expect(record?.cwd).toBe(h.cwd);
     expect(record?.archivedAt).toBeUndefined();
@@ -101,6 +139,24 @@ describe("sypi-report bare command", () => {
     expect(message).toContain("second bug");
   });
 
+  it("reports malformed JSONL lines with their line numbers", async () => {
+    const h = createHarness();
+    h.hasUI = false;
+    registerReport(h.pi, fakeDeps().deps);
+    writeFileSync(
+      reportsPath(),
+      `not json\n${JSON.stringify({ id: "ok", createdAt: 1, text: "good", cwd: h.cwd })}\n`,
+      "utf8",
+    );
+
+    await h.runCommand("report");
+
+    expect(h.notifications).toContainEqual({
+      message: expect.stringContaining("report: malformed line 1 — invalid JSON"),
+      level: "warning",
+    });
+  });
+
   it("TUI with no reports opens the one-field composer and files on enter", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);
@@ -108,7 +164,7 @@ describe("sypi-report bare command", () => {
     await h.runCommand("report");
     const [record] = readReports();
     expect(record?.text).toBe("editor loses focus after a board closes");
-    expect(record?.version).toBe("0.4.0");
+    expect(record?.version).toBe("0.5.0");
     expect(record?.platform).toBe(process.platform);
     expect(h.notifications.at(-1)?.message).toBe("report filed (1 open)");
   });
@@ -126,7 +182,7 @@ describe("sypi-report bare command", () => {
     expect(message).not.toMatch(/enter|y\/c/);
   });
 
-  it("mounts the report workspace as a titled modal with only bound keys", async () => {
+  it("mounts the report form as a titled modal without duplicate legend chrome", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);
     queueReportText(h, "keyboard focus skips a beat");
@@ -134,10 +190,9 @@ describe("sypi-report bare command", () => {
     // A framed board request at all is the proof it is no longer inline.
     expect(h.boardFrames).toHaveLength(1);
     expect(h.boardFrames[0]?.title).toBe("new report");
-    // The workspace binds exactly the keys its legend names: enter submits,
-    // esc closes. No ctrl-s, no tab, no q.
-    expect(h.boardFrames[0]?.legend?.[0]).toBe("enter submit · esc close");
-    expect(h.boardFrames[0]?.legend?.[0]).not.toMatch(/ctrl-s|tab|q\/esc/);
+    // The shared form owns its responsive field/submit legend, so the host
+    // frame must not advertise a second list-style footer.
+    expect(h.boardFrames[0]?.legend?.[0]).toBe("");
   });
 
   it("an empty composer saves nothing", async () => {
@@ -150,6 +205,25 @@ describe("sypi-report bare command", () => {
 });
 
 describe("sypi-report board actions", () => {
+  it("publishes a clickable copy action alongside the report rows", () => {
+    const h = createHarness();
+    const record = seed(h, "pointer report");
+    const results: Array<ReportBoardAction | undefined> = [];
+    const picker = createReportPicker(
+      [record],
+      false,
+      (action) => results.push(action),
+      FAKE_PICKER_THEME,
+    );
+    const regions: RenderedRegion[] = [];
+
+    picker.render(80, reportPointerContext(regions));
+    const copyAction = regions.find((region) => region.id === "report-action-copy");
+    expect(copyAction).toBeDefined();
+    copyAction?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(results).toEqual([{ kind: "copy" }]);
+  });
+
   it("copy puts all open reports on the clipboard and archives them", async () => {
     const h = createHarness();
     const { deps, copied } = fakeDeps();
@@ -166,6 +240,25 @@ describe("sypi-report board actions", () => {
     expect(openReports(records)).toHaveLength(0);
     expect(archivedReports(records)).toHaveLength(2);
     expect(h.notifications.at(-1)?.message).toBe("copied 2 reports · archived");
+  });
+
+  it("keeps a report appended during clipboard work open and archives only copied reports", async () => {
+    const h = createHarness();
+    const concurrent: ReportRecord = {
+      id: "concurrent",
+      createdAt: Date.now() + 1,
+      text: "arrived during copy",
+      cwd: h.cwd,
+    };
+    const { deps } = fakeDeps({ onCopy: () => appendReport(concurrent) });
+    registerReport(h.pi, deps);
+    seed(h, "copied bug");
+    h.queueCustom({ kind: "copy" } satisfies ReportBoardAction);
+
+    await h.runCommand("report");
+
+    expect(openReports(readReports()).map((record) => record.id)).toEqual([concurrent.id]);
+    expect(archivedReports(readReports()).map((record) => record.text)).toEqual(["copied bug"]);
   });
 
   it("a failed copy keeps every report open", async () => {
@@ -187,11 +280,23 @@ describe("sypi-report board actions", () => {
     const doomed = seed(h, "doomed bug");
     seed(h, "surviving bug");
     h.queueCustom({ kind: "delete", id: doomed.id } satisfies ReportBoardAction);
+    h.queueCustom(true);
     h.queueCustom(undefined);
     await h.runCommand("report");
     const records = readReports();
     expect(records).toHaveLength(1);
     expect(records[0]?.text).toBe("surviving bug");
+  });
+
+  it("cancelled delete keeps the report and reopens the board", async () => {
+    const h = createHarness();
+    registerReport(h.pi, fakeDeps().deps);
+    const kept = seed(h, "kept bug");
+    h.queueCustom({ kind: "delete", id: kept.id } satisfies ReportBoardAction);
+    h.queueCustom(false);
+    h.queueCustom(undefined);
+    await h.runCommand("report");
+    expect(readReports().map((record) => record.id)).toEqual([kept.id]);
   });
 
   it("new opens the one-field composer and files a report", async () => {

@@ -25,32 +25,37 @@ export const ACTION_INDENT = 2;
  *  cut legend hides the very keys it exists to teach. */
 const LEGENDS: readonly (readonly [string, string])[] = [
   [
-    "space/enter or click toggles  shift+↑/↓ or [/] moves the selected segment",
-    "v switches category/order view  c restores defaults  esc back",
+    "↑/↓ or wheel selects  space or click toggles",
+    "enter applies  1/2/3 layouts  v advanced  esc cancels  click footer actions",
   ],
-  ["space/enter toggles · shift+↑↓ or [/] moves", "v view · c defaults · esc back"],
-  ["space toggles · shift+↑↓ moves", "v view · esc back"],
+  ["↑↓/wheel · space/click toggles", "enter apply · 1/2/3 layouts · v advanced · esc/click cancel"],
+  ["↑↓/wheel · click", "enter/click · esc/click"],
 ];
 
 /** Appended to the first legend line while the category view shows its tabs.
  *  The order view has no tabs, so its legend must not advertise keys the
  *  handler leaves unbound there. */
-const TAB_HINT = "  ←→ tabs";
+const TAB_HINT = "  ←→ groups";
 
 /** Legend while the order is pinned elsewhere: only the harmless keys. The
  *  tabbed spelling applies in the category view, whose tabs stay navigable. */
-export const LOCKED_LEGEND = "v switches category/order view  esc back";
-export const LOCKED_LEGEND_TABBED = "v switches category/order view  ←→ tabs  esc back";
+export const LOCKED_LEGEND = "v/click advanced order  esc/click close";
+export const LOCKED_LEGEND_TABBED = "v/click advanced order  ←→/click groups  esc/click close";
 
 /** Legend while a restore-defaults is armed: only confirm/cancel apply. */
-export const RESTORE_CONFIRM_LEGEND = "enter confirms · esc cancels";
+export const RESTORE_CONFIRM_LEGEND = "enter/click confirms preview · esc/click cancels editing";
 
 /** The widest legend that fits whole; the shortest when none does. The tab
  *  hint rides the first line only when the category view is up. */
-export function legendFor(width: number, tabbed: boolean): readonly [string, string] {
-  const candidates = LEGENDS.map(
-    ([line, rest]) => [tabbed ? `${line}${TAB_HINT}` : line, rest] as const,
-  );
+export function legendFor(
+  width: number,
+  tabbed: boolean,
+  showView = true,
+): readonly [string, string] {
+  const candidates = LEGENDS.map(([line, rest]) => {
+    const viewLine = showView ? line : line.replace("  v view", "").replace(" · v view", "");
+    return [tabbed ? `${viewLine}${TAB_HINT}` : viewLine, rest] as const;
+  });
   const fits = candidates.find((legend) => legend.every((line) => visibleWidth(line) <= width));
   return fits ?? LEGENDS[LEGENDS.length - 1] ?? ["", ""];
 }

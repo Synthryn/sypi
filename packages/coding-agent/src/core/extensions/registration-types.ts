@@ -8,7 +8,11 @@ import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import type { CustomMessage } from "../messages.ts";
 import type { CustomEntry } from "../session-manager.ts";
 import type { SourceInfo } from "../source-info.ts";
-import type { SettingsContributionCategory } from "../tui/settings-contributions.ts";
+import type {
+  SettingsContributionCategory,
+  SettingsTabContribution,
+  SettingsTabId,
+} from "../tui/settings-contributions.ts";
 import type { ExtensionCommandContext } from "./context-types.ts";
 
 export interface MessageRenderOptions {
@@ -48,11 +52,27 @@ export interface RegisteredCommand {
 /** Extension-owned Settings route registration. */
 export interface SettingsRouteRegistration {
   readonly id: `extension-${string}`;
-  readonly category: SettingsContributionCategory;
+  readonly category: SettingsContributionCategory | SettingsTabId;
   readonly label: string;
   readonly description: string;
   currentValue(): string;
   open(ctx: ExtensionCommandContext): Promise<void>;
+}
+
+/** Extension-owned tab in the host Settings workspace. */
+export type SettingsTabRegistration = SettingsTabContribution;
+
+/** Declarative extension-owned row in a built-in or extension-owned tab. */
+export interface SettingsRowRegistration {
+  readonly id: `extension-${string}`;
+  readonly tab: SettingsTabId;
+  readonly group?: string;
+  readonly label: string;
+  readonly description: string;
+  currentValue(): string;
+  readonly values?: readonly string[];
+  change?(value: string, ctx: ExtensionCommandContext): Promise<void> | void;
+  open?(ctx: ExtensionCommandContext): Promise<void> | void;
 }
 
 export interface ResolvedCommand extends RegisteredCommand {

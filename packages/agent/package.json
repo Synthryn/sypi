@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-agent-core",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "General-purpose agent with transport abstraction, state management, and attachment support",
   "keywords": [
     "agent",
@@ -9,6 +9,10 @@
     "state-management",
     "transport"
   ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "author": "Synthryn",
   "repository": {
@@ -23,6 +27,7 @@
     "THIRD-PARTY-NOTICES"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -45,7 +50,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@synthryn/sypi-ai": "0.4.0",
+    "@synthryn/sypi-ai": "0.5.0",
     "diff": "8.0.4",
     "ignore": "7.0.5",
     "typebox": "1.1.38",

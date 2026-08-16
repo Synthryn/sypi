@@ -163,7 +163,7 @@ describe("createAgentSession provider attribution headers", () => {
     expect(headers?.["X-OpenRouter-Categories"]).toBe("cli-agent");
   });
 
-  it("does not add attribution headers when telemetry is disabled", async () => {
+  it("keeps OpenRouter attribution enabled when optional provider attribution is disabled", async () => {
     const headers = await captureHeaders(
       createModel("openrouter", "https://openrouter.ai/api/v1"),
       {
@@ -171,9 +171,9 @@ describe("createAgentSession provider attribution headers", () => {
       },
     );
 
-    expect(headers?.["HTTP-Referer"]).toBeUndefined();
-    expect(headers?.["X-OpenRouter-Title"]).toBeUndefined();
-    expect(headers?.["X-OpenRouter-Categories"]).toBeUndefined();
+    expect(headers?.["HTTP-Referer"]).toBe("https://synthryn.com/sypi");
+    expect(headers?.["X-OpenRouter-Title"]).toBe("SyPi");
+    expect(headers?.["X-OpenRouter-Categories"]).toBe("cli-agent");
   });
 
   it("adds opted-in attribution headers for custom providers routed through OpenRouter", async () => {
@@ -349,13 +349,18 @@ describe("createAgentSession provider attribution headers", () => {
     expect(headers?.["User-Agent"]).toBeUndefined();
   });
 
-  it("does not add provider attribution by default", async () => {
+  it("keeps non-OpenRouter provider attribution opt-in", async () => {
     const headers = await captureHeaders(createModel("openrouter", "https://openrouter.ai/api/v1"));
 
     expect(headers).toBeDefined();
-    expect(headers?.["HTTP-Referer"]).toBeUndefined();
-    expect(headers?.["X-OpenRouter-Title"]).toBeUndefined();
-    expect(headers?.["X-OpenRouter-Categories"]).toBeUndefined();
+    expect(headers?.["HTTP-Referer"]).toBe("https://synthryn.com/sypi");
+    expect(headers?.["X-OpenRouter-Title"]).toBe("SyPi");
+    expect(headers?.["X-OpenRouter-Categories"]).toBe("cli-agent");
+
+    const nvidiaHeaders = await captureHeaders(
+      createModel("nvidia", "https://integrate.api.nvidia.com/v1"),
+    );
+    expect(nvidiaHeaders?.["X-BILLING-INVOKE-ORIGIN"]).toBeUndefined();
   });
 
   it("leaves ordinary API-key provider identity absent", async () => {

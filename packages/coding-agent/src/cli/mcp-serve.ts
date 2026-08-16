@@ -15,10 +15,12 @@ import { startMcpServer } from "../core/mcp/index.ts";
 
 interface ResolvedMcpServeArgs {
   readonly cwd: string;
+  readonly profile?: string;
 }
 
 function resolveMcpServeArgs(args: readonly string[]): ResolvedMcpServeArgs {
   let cwd = process.cwd();
+  let profile: string | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const token = args[index];
     if (token === undefined) continue;
@@ -31,23 +33,36 @@ function resolveMcpServeArgs(args: readonly string[]): ResolvedMcpServeArgs {
       index += 1;
       continue;
     }
-    throw new Error(`mcp-serve only accepts --cwd; received "${token}"`);
+    if (token === "--profile") {
+      const value = args[index + 1];
+      if (value === undefined || value.length === 0 || value.startsWith("--")) {
+        throw new Error("--profile requires a value");
+      }
+      profile = value;
+      index += 1;
+      continue;
+    }
+    throw new Error(`mcp-serve only accepts --cwd or --profile; received "${token}"`);
   }
-  return { cwd };
+  return profile === undefined ? { cwd } : { cwd, profile };
 }
 
 /** Serve sypi tools over MCP stdio until the client closes stdin. */
 export async function runMcpServeCommand(args: readonly string[]): Promise<number> {
-  let cwd: string;
+  let resolved: ResolvedMcpServeArgs;
   try {
-    cwd = resolveMcpServeArgs(args).cwd;
+    resolved = resolveMcpServeArgs(args);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`mcp-serve: ${message}\n`);
     return 2;
   }
   try {
-    return await startMcpServer({ cwd, agentDir: getAgentDir() });
+    return await startMcpServer({
+      cwd: resolved.cwd,
+      agentDir: getAgentDir(),
+      ...(resolved.profile === undefined ? {} : { profile: resolved.profile }),
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`mcp-serve: ${message}\n`);

@@ -11,6 +11,15 @@ void describe("normalizeAppleTerminalInput", () => {
     assert.equal(normalizeAppleTerminalInput("\r", true, true), "\x1b[13;2u");
   });
 
+  void it("rewrites legacy Option+Enter to CSI-u Alt+Enter", () => {
+    assert.equal(normalizeAppleTerminalInput("\x1b\r", false, false, true), "\x1b[13;3u");
+  });
+
+  void it("keeps legacy Shift+Enter distinct from Option+Enter", () => {
+    assert.equal(normalizeAppleTerminalInput("\x1b\r", false, true, false), "\x1b\r");
+    assert.equal(normalizeAppleTerminalInput("\x1b\r", false, true, true), "\x1b\r");
+  });
+
   void it("leaves Apple Terminal Return unchanged when Shift is not pressed", () => {
     assert.equal(normalizeAppleTerminalInput("\r", true, false), "\r");
   });
@@ -39,7 +48,9 @@ function setupNegotiation(): NegotiationHarness {
   let input: string | undefined;
   let dataHandler: ((data: string) => void) | undefined;
   let cleaned = false;
+  // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
   const previousWrite = process.stdout.write;
+  // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
   const previousOn = process.stdin.on;
 
   process.stdout.write = ((chunk: string | Uint8Array) => {
@@ -109,6 +120,22 @@ void describe("ProcessTerminal Kitty keyboard protocol negotiation", () => {
       harness.cleanup();
       assert.equal(harness.writes.filter((write) => write === "\x1b[<u").length, 1);
       assert.equal(harness.writes.includes("\x1b[>4;0m"), false);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  void it("defers Kitty mode teardown until terminal stop", async () => {
+    const harness = setupNegotiation();
+    try {
+      harness.send("\x1b[?7u");
+
+      await harness.terminal.drainInput(100, 0);
+
+      assert.equal(harness.writes.filter((write) => write === "\x1b[<u").length, 0);
+
+      harness.cleanup();
+      assert.equal(harness.writes.filter((write) => write === "\x1b[<u").length, 1);
     } finally {
       harness.cleanup();
     }
@@ -233,6 +260,92 @@ void describe("ProcessTerminal dimensions", () => {
       }
     }
   });
+
+  void it("ignores invalid stdout dimensions before environment fallbacks", () => {
+    const previousColumnsDescriptor = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+    const previousRowsDescriptor = Object.getOwnPropertyDescriptor(process.stdout, "rows");
+    const previousColumns = process.env.COLUMNS;
+    const previousLines = process.env.LINES;
+
+    try {
+      Object.defineProperty(process.stdout, "columns", { value: -120, configurable: true });
+      Object.defineProperty(process.stdout, "rows", {
+        value: Number.POSITIVE_INFINITY,
+        configurable: true,
+      });
+      process.env.COLUMNS = "123";
+      process.env.LINES = "45";
+
+      const terminal = new ProcessTerminal();
+
+      assert.equal(terminal.columns, 123);
+      assert.equal(terminal.rows, 45);
+    } finally {
+      if (previousColumnsDescriptor) {
+        Object.defineProperty(process.stdout, "columns", previousColumnsDescriptor);
+      } else {
+        Reflect.deleteProperty(process.stdout, "columns");
+      }
+      if (previousRowsDescriptor) {
+        Object.defineProperty(process.stdout, "rows", previousRowsDescriptor);
+      } else {
+        Reflect.deleteProperty(process.stdout, "rows");
+      }
+      if (previousColumns === undefined) {
+        delete process.env.COLUMNS;
+      } else {
+        process.env.COLUMNS = previousColumns;
+      }
+      if (previousLines === undefined) {
+        delete process.env.LINES;
+      } else {
+        process.env.LINES = previousLines;
+      }
+    }
+  });
+
+  void it("uses defaults for invalid environment dimensions", () => {
+    const previousColumnsDescriptor = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+    const previousRowsDescriptor = Object.getOwnPropertyDescriptor(process.stdout, "rows");
+    const previousColumns = process.env.COLUMNS;
+    const previousLines = process.env.LINES;
+
+    try {
+      Object.defineProperty(process.stdout, "columns", { value: undefined, configurable: true });
+      Object.defineProperty(process.stdout, "rows", { value: undefined, configurable: true });
+      const invalidDimensions = ["", "0", "-1", "1.5", "Infinity", "NaN"];
+      const terminal = new ProcessTerminal();
+
+      for (const invalidDimension of invalidDimensions) {
+        process.env.COLUMNS = invalidDimension;
+        process.env.LINES = invalidDimension;
+
+        assert.equal(terminal.columns, 80);
+        assert.equal(terminal.rows, 24);
+      }
+    } finally {
+      if (previousColumnsDescriptor) {
+        Object.defineProperty(process.stdout, "columns", previousColumnsDescriptor);
+      } else {
+        Reflect.deleteProperty(process.stdout, "columns");
+      }
+      if (previousRowsDescriptor) {
+        Object.defineProperty(process.stdout, "rows", previousRowsDescriptor);
+      } else {
+        Reflect.deleteProperty(process.stdout, "rows");
+      }
+      if (previousColumns === undefined) {
+        delete process.env.COLUMNS;
+      } else {
+        process.env.COLUMNS = previousColumns;
+      }
+      if (previousLines === undefined) {
+        delete process.env.LINES;
+      } else {
+        process.env.LINES = previousLines;
+      }
+    }
+  });
 });
 
 /**
@@ -241,6 +354,7 @@ void describe("ProcessTerminal dimensions", () => {
  */
 function withWriteLog(logPath: string, body: () => void): void {
   const previousLog = process.env.SYPI_TUI_WRITE_LOG;
+  // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
   const previousWrite = process.stdout.write;
   process.env.SYPI_TUI_WRITE_LOG = logPath;
   process.stdout.write = (() => true) as typeof process.stdout.write;

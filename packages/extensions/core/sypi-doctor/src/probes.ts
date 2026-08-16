@@ -1,12 +1,10 @@
 /**
- * sypi-doctor/probes — deterministic, read-only health probes behind
- * `/doctor`, aggregated by the pure `buildReport`. Impure filesystem reads
- * live in `collect.ts`, injected as seams, so every probe here is pure.
+ * Deterministic, read-only probes behind `/doctor`.
  *
- * The probes themselves live in sibling `probes-*.ts` modules split by what
- * they inspect (auth/credentials, environment/runtime, network, storage,
- * natives); this file re-exports their public surface, adds the tiny
- * config-validation wrapper, and owns the seam contract and aggregation.
+ * Filesystem reads live in `collect.ts` and enter through injected seams. The
+ * sibling `probes-*.ts` modules cover auth, environment, network, storage, and
+ * native features. This file defines the seam contract, config wrapper, and
+ * report aggregation.
  */
 import {
   PROFILE_DOC_SCHEMA,
@@ -15,6 +13,7 @@ import {
   type CheapQueryFailure,
   type GateDescriptor,
   type Profile,
+  type PromptCacheAuditSummary,
   type SandboxResolution,
   type SandboxSupport,
 } from "@synthryn/sypi-coding-agent/extension-api";
@@ -32,11 +31,16 @@ import {
   probeProfiles,
   probeRoster,
   probeRuntime,
+  probeTerminal,
+  readTerminalEnvironment,
   type RosterSnapshot,
   type RuntimeFacts,
+  type TerminalEnvironment,
+  type TerminalColorDepth,
 } from "./probes-environment.ts";
 import { mcpRows, probeMcp, type McpRow, type McpState } from "./probes-mcp.ts";
 import { probeRtk, probeSandbox } from "./probes-natives.ts";
+import { probePromptCacheAudit } from "./probes-cache.ts";
 import {
   formatBytes,
   formatDuration,
@@ -59,11 +63,20 @@ export type { Health, ProbeResult, StateHealth };
 export { formatBytes, formatDuration, rollup };
 export { authRows, probeAuth, probeCheapFailures, probeCheapQuery };
 export type { AuthRow };
-export { probeExtensions, probeGate, probeProfiles, probeRoster, probeRuntime };
-export type { RosterSnapshot, RuntimeFacts };
+export {
+  probeExtensions,
+  probeGate,
+  probeProfiles,
+  probeRoster,
+  probeRuntime,
+  probeTerminal,
+  readTerminalEnvironment,
+};
+export type { RosterSnapshot, RuntimeFacts, TerminalEnvironment, TerminalColorDepth };
 export { mcpRows, probeMcp };
 export type { McpRow, McpState };
 export { probeRtk, probeSandbox };
+export { probePromptCacheAudit };
 export { probeCodegraph, probeScratch, CODEGRAPH_STALE_MS, SCRATCH_WARN_BYTES };
 export type { CodegraphSnapshot, ScratchUsage };
 
@@ -127,6 +140,10 @@ export interface DoctorSeams {
   extensionNames: readonly string[] | undefined;
   /** Read-only roster diagnostics plus host live-tool inventory. */
   roster: RosterSnapshot;
+  /** Terminal environment hints used to explain missing or degraded colors. */
+  terminal: TerminalEnvironment;
+  /** Last session-local prompt-cache audit; prompt bytes never cross the seam. */
+  promptCacheAudit?: PromptCacheAuditSummary;
 }
 
 /**
@@ -144,12 +161,14 @@ export function buildReport(seams: DoctorSeams): DoctorReport {
     probeRtk(seams.rtkBinary, seams.binaryExists),
     probeMcp(seams.activeProfile, seams.activeProfileName, seams.binaryExists),
     probeRoster(seams.roster),
+    probeTerminal(seams.terminal),
     probeProfiles(seams.profileNames, seams.readProfileByName, seams.stateHealth),
     probeConfig(seams.activeProfileRaw, seams.configResources),
     probeSandbox(seams.sandboxSupport, seams.sandboxConfig),
     probeGate(seams.gate),
     probeScratch(seams.scratch),
     probeCodegraph(seams.codegraph, now),
+    probePromptCacheAudit(seams.promptCacheAudit),
   ];
   return { generatedAt: now, overall: rollup(probes.map((p) => p.health)), probes };
 }

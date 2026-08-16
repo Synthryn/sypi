@@ -5,7 +5,7 @@
  * compaction-controller.ts.
  */
 
-import type { Agent, AgentMessage, ThinkingLevel } from "@synthryn/sypi-agent-core";
+import type { Agent, AgentMessage, StreamFn, ThinkingLevel } from "@synthryn/sypi-agent-core";
 import type { Api, Model, RetryCallbacks } from "@synthryn/sypi-ai/compat";
 import { getAgentDir } from "../config.ts";
 import {
@@ -24,6 +24,7 @@ import type { ExtensionRunner } from "./extensions/index.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
 import { readProfileBlock } from "./profile.ts";
 import type { SessionManager } from "./session-manager.ts";
+import type { LiveSideRequestPrefix } from "./side-request.ts";
 import type { SettingsManager } from "./settings-manager.ts";
 
 /** Session events emitted by compaction. Folded into AgentSessionEvent. */
@@ -71,6 +72,8 @@ export interface CompactionHost {
   setModel(model: Model<Api>): Promise<void>;
   getRequiredRequestAuth(model: Model<Api>): Promise<CompactionRequestAuth>;
   getSummarizationRequestAuth(model: Model<Api>): Promise<CompactionRequestAuth>;
+  summarizationPrefix(): LiveSideRequestPrefix | undefined;
+  summarizationStreamFunction(): StreamFn;
   summarizationRetryCallbacks(source: {
     source: "compaction";
     reason: "manual" | "threshold" | "overflow";

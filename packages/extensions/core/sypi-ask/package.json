@@ -1,29 +1,46 @@
 {
   "name": "@synthryn/sypi-ask",
-  "version": "0.4.0",
-  "private": false,
-  "description": "Structured questions for SyPi: one ask_user tool that asks the user 1-4 questions in a single interactive prompt",
+  "version": "0.5.0",
+  "description": "Ask the user 1-4 structured questions with validated choices, multi-select, previews, and an Other response. Use it when the agent needs an explicit decision before continuing. Primary capability: the ask_user tool and /btw side-question command.",
+  "keywords": [
+    "ask",
+    "extension",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
     "THIRD-PARTY-NOTICES",
+    "ask-state.js",
+    "ask-state.ts",
+    "btw.ts",
+    "btw.js",
     "index.ts",
     "index.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "scripts": {
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
-      "index.js"
+      "index.js",
+      "btw.js"
     ]
   }
 }

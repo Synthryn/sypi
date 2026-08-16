@@ -1,4 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type BedrockOptions,
+  stream as streamBedrock,
+  streamSimple as streamSimpleBedrock,
+} from "../src/api/bedrock-converse-stream.ts";
+import { getModel } from "../src/compat.ts";
+import type { Context, Model } from "../src/types.ts";
 
 type MiddlewareHandler = (
   next: (args: unknown) => Promise<unknown>,
@@ -56,14 +63,6 @@ vi.mock("@aws-sdk/client-bedrock-runtime", () => {
   };
 });
 
-import type { BedrockOptions } from "../src/api/bedrock-converse-stream.ts";
-import {
-  stream as streamBedrock,
-  streamSimple as streamSimpleBedrock,
-} from "../src/api/bedrock-converse-stream.ts";
-import { getModel } from "../src/compat.ts";
-import type { Context, Model } from "../src/types.ts";
-
 const context: Context = {
   messages: [{ role: "user", content: "hello", timestamp: Date.now() }],
 };
@@ -76,8 +75,8 @@ function getModelFixture(): Model<"bedrock-converse-stream"> {
 
 /**
  * Drive a stream to completion so the middleware (registered before `client.send`)
- * is captured even though the mocked `send()` rejects. Errors are swallowed because
- * the rejecting mock is expected — we only care about the recorded registrations.
+ * is captured even though the mocked `send()` rejects. The rejecting mock is
+ * expected, so only the recorded registrations matter.
  */
 async function driveBedrock(options: BedrockOptions): Promise<void> {
   await streamBedrock(getModelFixture(), context, options)

@@ -2,20 +2,16 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  RenderContext,
-  RenderedRegion,
-  SelectItem,
-  SelectListTheme,
-} from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
+import { visibleWidth } from "@synthryn/sypi-tui";
+import {
+  AsyncSearchablePicker,
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type PickerItem,
+  type PickerTheme,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import extension, {
   applyRouting,
-  FilterableList,
   loadPins,
   openrouterModels,
   parseProviders,
@@ -34,6 +30,7 @@ interface TestCommand {
 interface TestRoute {
   readonly category: string;
   currentValue(): string;
+  open(ctx: ExtensionCommandContext): Promise<void> | void;
 }
 
 class TestHost {
@@ -44,16 +41,18 @@ class TestHost {
     Array<(event: unknown, ctx: ExtensionCommandContext) => unknown>
   >();
   readonly notifications: string[] = [];
+  readonly dialogs: Array<{ readonly title: string; readonly options: readonly string[] }> = [];
   readonly routes = new Map<string, TestRoute>();
+  readonly models = [
+    { id: "deepseek/v3", provider: "openrouter" },
+    { id: "claude-opus", provider: "anthropic" },
+  ];
 
   readonly ctx = {
     cwd: home,
     signal: undefined,
     modelRegistry: {
-      getAvailable: () => [
-        { id: "deepseek/v3", provider: "openrouter" },
-        { id: "claude-opus", provider: "anthropic" },
-      ],
+      getAvailable: () => this.models,
     },
     isProjectTrusted: (): boolean => false,
     readScopedSettings: (name: string): Readonly<Record<string, unknown>> | undefined =>
@@ -71,6 +70,10 @@ class TestHost {
     ui: {
       notify: (message: string): void => {
         this.notifications.push(message);
+      },
+      select: async (title: string, options: readonly string[]): Promise<string | undefined> => {
+        this.dialogs.push({ title, options });
+        return undefined;
       },
       theme: { fg: (_color: string, text: string): string => text },
     },
@@ -293,6 +296,21 @@ describe("extension wiring", () => {
     expect(h.notifications.at(-1)).toContain("/settings models");
   });
 
+  it("opens provider routing with a useful empty state when OpenRouter has no models", async () => {
+    const h = new TestHost();
+    h.models.splice(0);
+    h.load();
+
+    await h.routes.get("extension-provider-routing")?.open(h.ctx);
+
+    expect(h.dialogs).toEqual([
+      {
+        title: "settings: provider routing",
+        options: ["no OpenRouter models available"],
+      },
+    ]);
+  });
+
   it("refreshes explicitly and retains cached choices on a failed catalog request", async () => {
     vi.stubGlobal(
       "fetch",
@@ -364,126 +382,63 @@ describe("extension wiring", () => {
   });
 });
 
-describe("FilterableList type-to-filter", () => {
-  // Identity theme: assert on the raw filtered/rendered text, colors aside.
-  const listTheme: SelectListTheme = {
-    selectedPrefix: (t) => t,
-    selectedText: (t) => t,
-    description: (t) => t,
-    scrollInfo: (t) => t,
-    noMatch: (t) => t,
+describe("AsyncSearchablePicker provider state", () => {
+  const theme: PickerTheme = {
+    selectedPrefix: (text) => text,
+    selectedText: (text) => text,
+    description: (text) => text,
+    scrollInfo: (text) => text,
+    noMatch: (text) => text,
   };
-  const items: SelectItem[] = [
+  const items: readonly PickerItem<string>[] = [
     { value: "deepinfra", label: "deepinfra" },
     { value: "deepseek", label: "deepseek" },
     { value: "together", label: "together" },
   ];
 
-  function make(): { list: SelectList; filter: FilterableList; renders: () => number } {
-    let renderCount = 0;
-    const list = new SelectList(
-      items.map((item) => ({ ...item })),
-      12,
-      listTheme,
-      {},
-    );
-    const filter = new FilterableList(
-      list,
-      () => {
-        renderCount += 1;
-      },
-      (text) => text,
-    );
-    return { list, filter, renders: () => renderCount };
-  }
+  it("keeps shared filtering and selection values", () => {
+    const picker = new AsyncSearchablePicker<string>({
+      items,
+      autoLoad: false,
+      loadItems: async (): Promise<readonly PickerItem<string>[]> => items,
+      theme,
+      onSelect: () => {},
+      onCancel: () => {},
+      noMatches: "no matching options",
+    });
 
-  it("narrows the list as printable keys are typed and shows a dim filter line", () => {
-    const { list, filter, renders } = make();
-    filter.handleInput("t");
-    expect(filter.getFilter()).toBe("t");
-    expect(list.getSelectedItem()?.value).toBe("together"); // only "together" survives
-    expect(filter.render(80).some((line) => line.includes("filter: t"))).toBe(true);
-    expect(renders()).toBe(1); // each keystroke repaints
+    picker.handleInput("t");
+    expect(picker.getQuery()).toBe("t");
+    expect(picker.getSelection()?.value).toBe("together");
+    expect(picker.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+    picker.dispose();
   });
 
-  it("prefix-matches the item value case-insensitively", () => {
-    const { list, filter } = make();
-    filter.handleInput("D");
-    filter.handleInput("E");
-    filter.handleInput("E");
-    expect(filter.getFilter()).toBe("DEE");
-    expect(list.getSelectedItem()?.value).toBe("deepinfra"); // first of the deep* matches
-  });
+  it("aborts stale refreshes and keeps the newest provider result", async () => {
+    const requests: Array<{
+      readonly signal: AbortSignal;
+      readonly resolve: (next: readonly PickerItem<string>[]) => void;
+    }> = [];
+    const picker = new AsyncSearchablePicker<string>({
+      items: [],
+      autoLoad: false,
+      loadItems: ({ signal }) =>
+        new Promise<readonly PickerItem<string>[]>((resolve) => {
+          requests.push({ signal, resolve });
+        }),
+      theme,
+      onSelect: () => {},
+      onCancel: () => {},
+    });
 
-  it("shows the SelectList no-match state (and no crash) when nothing matches", () => {
-    const { list, filter } = make();
-    filter.handleInput("z");
-    expect(list.getSelectedItem()).toBeNull();
-    expect(filter.render(80).some((line) => line.includes("no matching"))).toBe(true);
-  });
-
-  it("backspace trims the filter one char at a time, restoring the list when empty", () => {
-    const { list, filter } = make();
-    filter.handleInput("t");
-    filter.handleInput("o");
-    expect(filter.getFilter()).toBe("to");
-    filter.handleInput("\x7f"); // backspace
-    expect(filter.getFilter()).toBe("t");
-    expect(list.getSelectedItem()?.value).toBe("together");
-    filter.handleInput("\x7f"); // backspace to empty
-    expect(filter.getFilter()).toBe("");
-    expect(filter.render(80).some((line) => line.includes("filter:"))).toBe(false); // no line when empty
-  });
-
-  it("Esc clears a non-empty filter first, then closes on the next Esc", () => {
-    const { list, filter } = make();
-    let cancelled = false;
-    list.onCancel = (): void => {
-      cancelled = true;
-    };
-    filter.handleInput("t");
-    filter.handleInput("\x1b"); // esc → clears the filter, does NOT close
-    expect(filter.getFilter()).toBe("");
-    expect(cancelled).toBe(false);
-    expect(list.getSelectedItem()?.value).toBe("deepinfra"); // full list restored
-    filter.handleInput("\x1b"); // esc again (empty filter) → close
-    expect(cancelled).toBe(true);
-  });
-
-  it("passes Enter through to the wrapped list, selecting the filtered item", () => {
-    const { list, filter } = make();
-    let chosen: string | undefined;
-    list.onSelect = (item): void => {
-      chosen = item.value;
-    };
-    filter.handleInput("t"); // narrow to "together"
-    filter.handleInput("\r"); // enter → fall through to the list
-    expect(chosen).toBe("together");
-  });
-
-  it("publishes pointer rows and activates the same filtered choice", () => {
-    const { list, filter } = make();
-    let chosen: string | undefined;
-    const regions: RenderedRegion[] = [];
-    const context: RenderContext = {
-      publish: (region): void => {
-        regions.push(region);
-      },
-      offset: (rows, columns = 0): RenderContext => ({
-        publish: (region): void => {
-          regions.push({ ...region, row: region.row + rows, column: region.column + columns });
-        },
-        offset: context.offset,
-      }),
-    };
-    list.onSelect = (item): void => {
-      chosen = item.value;
-    };
-    filter.handleInput("t");
-    filter.render(80, context);
-    expect(regions).toHaveLength(1);
-    expect(regions[0]?.row).toBe(1);
-    regions[0]?.handlePointer({ kind: "activate", column: 1, row: 1 });
-    expect(chosen).toBe("together");
+    const first = picker.refresh();
+    const second = picker.refresh();
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.signal.aborted).toBe(true);
+    requests[0]?.resolve([{ value: "stale", label: "stale" }]);
+    requests[1]?.resolve([{ value: "current", label: "current" }]);
+    await Promise.all([first, second]);
+    expect(picker.getItems().map((item) => item.value)).toEqual(["current"]);
+    picker.dispose();
   });
 });

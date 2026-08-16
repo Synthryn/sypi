@@ -1,13 +1,15 @@
-import type {
-  FileInfo,
-  FileSystem,
-  JsonlSessionCreateOptions,
-  JsonlSessionListOptions,
-  JsonlSessionMetadata,
-  JsonlSessionRepoApi,
-  Session,
+import {
+  type FileInfo,
+  type FileSystem,
+  type JsonlSessionCreateOptions,
+  type JsonlSessionListOptions,
+  type JsonlSessionMetadata,
+  type JsonlSessionRepoApi,
+  type Session,
+  SessionError,
+  toError,
 } from "../types.ts";
-import { SessionError, toError } from "../types.ts";
+
 import { JsonlSessionStorage, loadJsonlSessionMetadata } from "./jsonl-storage.ts";
 import {
   createSessionId,
@@ -21,12 +23,14 @@ type JsonlSessionRepoFileSystem = Pick<
   FileSystem,
   | "cwd"
   | "absolutePath"
+  | "canonicalPath"
   | "joinPath"
   | "readTextFile"
   | "readTextLines"
   | "writeFile"
   | "appendFile"
   | "listDir"
+  | "fileInfo"
   | "exists"
   | "createDir"
   | "remove"
@@ -107,47 +111,106 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
   }
 
   private async createSessionFilePath(
-    cwd: string,
+    sessionDir: string,
     sessionId: string,
     timestamp: string,
   ): Promise<string> {
     return getFileSystemResultOrThrow(
-      await this.fs.joinPath([
-        await this.getSessionDir(cwd),
-        `${timestamp.replace(/[:.]/g, "-")}_${sessionId}.jsonl`,
-      ]),
+      await this.fs.joinPath([sessionDir, `${timestamp.replace(/[:.]/g, "-")}_${sessionId}.jsonl`]),
       `Failed to resolve session file path for ${sessionId}`,
     );
   }
 
-  /** Resolve a caller-supplied session path and confine it to the sessions
-   *  root. The path is normalized syntactically only: symlinks below the root
-   *  are followed by the filesystem and are not covered by this check. */
-  private async resolveContainedSessionPath(path: string): Promise<string> {
+  private async getCanonicalSessionsRoot(): Promise<string> {
+    const sessionsRoot = await this.getSessionsRoot();
+    return getFileSystemResultOrThrow(
+      await this.fs.canonicalPath(sessionsRoot),
+      `Failed to canonicalize sessions root ${sessionsRoot}`,
+    );
+  }
+
+  private async resolveAddressedSessionPath(path: string): Promise<string> {
     const sessionsRoot = await this.getSessionsRoot();
     const resolved = getFileSystemResultOrThrow(
       await this.fs.absolutePath(path),
       `Failed to resolve session path ${path}`,
     );
     if (!isPathWithin(sessionsRoot, resolved)) {
-      throw new SessionError(
-        "invalid_session",
-        `Session path is outside the sessions root: ${path}`,
+      const rootExists = getFileSystemResultOrThrow(
+        await this.fs.exists(sessionsRoot),
+        `Failed to check sessions root ${sessionsRoot}`,
       );
+      if (!rootExists) {
+        throw new SessionError(
+          "invalid_session",
+          `Session path is outside the sessions root: ${path}`,
+        );
+      }
+      const canonicalRoot = await this.getCanonicalSessionsRoot();
+      if (!isPathWithin(canonicalRoot, resolved)) {
+        throw new SessionError(
+          "invalid_session",
+          `Session path is outside the sessions root: ${path}`,
+        );
+      }
     }
     return resolved;
+  }
+
+  private async canonicalizeContainedPath(
+    addressedPath: string,
+    expectedKind: "file" | "directory",
+  ): Promise<string> {
+    const info = getFileSystemResultOrThrow(
+      await this.fs.fileInfo(addressedPath),
+      `Failed to inspect session path ${addressedPath}`,
+    );
+    if (info.kind !== expectedKind) {
+      throw new SessionError(
+        "invalid_session",
+        `Session path must be a ${expectedKind} and cannot be a symlink: ${addressedPath}`,
+      );
+    }
+    const canonicalRoot = await this.getCanonicalSessionsRoot();
+    const canonicalPath = getFileSystemResultOrThrow(
+      await this.fs.canonicalPath(addressedPath),
+      `Failed to canonicalize session path ${addressedPath}`,
+    );
+    if (!isPathWithin(canonicalRoot, canonicalPath)) {
+      throw new SessionError(
+        "invalid_session",
+        `Canonical session path is outside the sessions root: ${addressedPath}`,
+      );
+    }
+    return canonicalPath;
+  }
+
+  private async prepareSessionDir(cwd: string): Promise<string> {
+    const sessionDir = await this.getSessionDir(cwd);
+    getFileSystemResultOrThrow(
+      await this.fs.createDir(sessionDir, { recursive: true }),
+      `Failed to create session directory ${sessionDir}`,
+    );
+    return this.canonicalizeContainedPath(sessionDir, "directory");
+  }
+
+  private async assertNewSessionPath(path: string): Promise<void> {
+    const result = await this.fs.fileInfo(path);
+    if (result.ok) {
+      throw new SessionError("invalid_session", `Session file already exists: ${path}`);
+    }
+    if (result.error.code !== "not_found") {
+      throw new SessionError("storage", `Failed to inspect new session path ${path}`, result.error);
+    }
   }
 
   async create(options: JsonlSessionCreateOptions): Promise<Session<JsonlSessionMetadata>> {
     const id = options.id ?? createSessionId();
     assertSafeSessionId(id);
     const createdAt = createTimestamp();
-    const sessionDir = await this.getSessionDir(options.cwd);
-    getFileSystemResultOrThrow(
-      await this.fs.createDir(sessionDir, { recursive: true }),
-      `Failed to create session directory ${sessionDir}`,
-    );
-    const filePath = await this.createSessionFilePath(options.cwd, id, createdAt);
+    const sessionDir = await this.prepareSessionDir(options.cwd);
+    const filePath = await this.createSessionFilePath(sessionDir, id, createdAt);
+    await this.assertNewSessionPath(filePath);
     const storage = await JsonlSessionStorage.create(this.fs, filePath, {
       cwd: options.cwd,
       sessionId: id,
@@ -158,12 +221,16 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
   }
 
   async open(metadata: JsonlSessionMetadata): Promise<Session<JsonlSessionMetadata>> {
-    const path = await this.resolveContainedSessionPath(metadata.path);
+    const addressedPath = await this.resolveAddressedSessionPath(metadata.path);
     if (
-      !getFileSystemResultOrThrow(await this.fs.exists(path), `Failed to check session ${path}`)
+      !getFileSystemResultOrThrow(
+        await this.fs.exists(addressedPath),
+        `Failed to check session ${addressedPath}`,
+      )
     ) {
-      throw new SessionError("not_found", `Session not found: ${path}`);
+      throw new SessionError("not_found", `Session not found: ${addressedPath}`);
     }
+    const path = await this.canonicalizeContainedPath(addressedPath, "file");
     const storage = await JsonlSessionStorage.open(this.fs, path);
     return toSession(storage);
   }
@@ -182,19 +249,19 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
       ) {
         continue;
       }
+      const canonicalDir = await this.canonicalizeContainedPath(dir, "directory");
       const files = getFileSystemResultOrThrow(
-        await this.fs.listDir(dir),
-        `Failed to list sessions in ${dir}`,
-      ).filter((file) => file.kind !== "directory" && file.name.endsWith(".jsonl"));
+        await this.fs.listDir(canonicalDir),
+        `Failed to list sessions in ${canonicalDir}`,
+      ).filter((file) => file.kind === "file" && file.name.endsWith(".jsonl"));
       for (const file of files) {
         try {
           sessions.push(await loadJsonlSessionMetadata(this.fs, file.path));
         } catch (error) {
           const cause = toError(error);
           if (!(cause instanceof SessionError) || cause.code !== "invalid_session") throw cause;
-          // Corrupt/truncated header: surface the session as damaged instead
-          // of dropping it silently — the user needs to know it exists but
-          // can't be read, not believe it's gone.
+          // Surface a corrupt or truncated session as damaged. The listing
+          // must distinguish it from a session that no longer exists.
           sessions.push(damagedSessionMetadata(file, options.cwd, cause.message));
         }
       }
@@ -204,7 +271,16 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
   }
 
   async delete(metadata: JsonlSessionMetadata): Promise<void> {
-    const path = await this.resolveContainedSessionPath(metadata.path);
+    const addressedPath = await this.resolveAddressedSessionPath(metadata.path);
+    if (
+      !getFileSystemResultOrThrow(
+        await this.fs.exists(addressedPath),
+        `Failed to check session ${addressedPath}`,
+      )
+    ) {
+      throw new SessionError("not_found", `Session not found: ${addressedPath}`);
+    }
+    const path = await this.canonicalizeContainedPath(addressedPath, "file");
     getFileSystemResultOrThrow(
       await this.fs.remove(path, { force: true }),
       `Failed to delete session ${path}`,
@@ -224,21 +300,15 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
     const source = await this.open(sourceMetadata);
     const forkedEntries = await getEntriesToFork(source.getStorage(), options);
     const createdAt = createTimestamp();
-    const sessionDir = await this.getSessionDir(options.cwd);
-    getFileSystemResultOrThrow(
-      await this.fs.createDir(sessionDir, { recursive: true }),
-      `Failed to create session directory ${sessionDir}`,
-    );
-    const storage = await JsonlSessionStorage.create(
-      this.fs,
-      await this.createSessionFilePath(options.cwd, id, createdAt),
-      {
-        cwd: options.cwd,
-        sessionId: id,
-        parentSessionPath: options.parentSessionPath ?? sourceMetadata.path,
-        metadata: options.metadata ?? sourceMetadata.metadata,
-      },
-    );
+    const sessionDir = await this.prepareSessionDir(options.cwd);
+    const filePath = await this.createSessionFilePath(sessionDir, id, createdAt);
+    await this.assertNewSessionPath(filePath);
+    const storage = await JsonlSessionStorage.create(this.fs, filePath, {
+      cwd: options.cwd,
+      sessionId: id,
+      parentSessionPath: options.parentSessionPath ?? sourceMetadata.path,
+      metadata: options.metadata ?? sourceMetadata.metadata,
+    });
     for (const entry of forkedEntries) {
       await storage.appendEntry(entry);
     }
@@ -259,6 +329,12 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
       await this.fs.listDir(sessionsRoot),
       `Failed to list sessions root ${sessionsRoot}`,
     );
-    return entries.filter((entry) => entry.kind === "directory").map((entry) => entry.path);
+    const directories: string[] = [];
+    for (const entry of entries) {
+      if (entry.kind === "directory") {
+        directories.push(await this.canonicalizeContainedPath(entry.path, "directory"));
+      }
+    }
+    return directories;
   }
 }

@@ -17,11 +17,13 @@
  * MIT License - Copyright (c) 2025 opentui
  */
 
-import { EventEmitter } from "events";
+import { EventEmitter } from "node:events";
+import { Buffer } from "node:buffer";
 
 const ESC = "\x1b";
 const BRACKETED_PASTE_START = "\x1b[200~";
 const BRACKETED_PASTE_END = "\x1b[201~";
+const SGR_POINTER_PREFIX = "\x1b[<";
 
 // ESC-led pattern built from the ESC code point so no control char appears
 // literally in a regex (no-control-regex).
@@ -101,6 +103,7 @@ function isCompleteCsiSequence(data: string): "complete" | "incomplete" {
   // CSI sequences end with a byte in the range 0x40-0x7E (@-~)
   // This includes all letters and several special characters
   const lastChar = payload[payload.length - 1];
+  if (lastChar === undefined) return "incomplete";
   const lastCharCode = lastChar.charCodeAt(0);
 
   if (lastCharCode >= 0x40 && lastCharCode <= 0x7e) {
@@ -263,6 +266,28 @@ function extractCompleteSequences(buffer: string): { sequences: string[]; remain
   return { sequences, remainder: "" };
 }
 
+function consumeTimedOutSgrPointerTail(
+  data: string,
+  active: boolean,
+): {
+  readonly data: string;
+  readonly active: boolean;
+} {
+  if (!active) return { data, active: false };
+  if (data.startsWith(ESC)) return { data, active: false };
+
+  for (let index = 0; index < data.length; index += 1) {
+    const character = data.charAt(index);
+    if (character === "M" || character === "m") {
+      return { data: data.slice(index + 1), active: false };
+    }
+    if (character === ";" || (character >= "0" && character <= "9")) continue;
+    return { data, active: false };
+  }
+
+  return { data: "", active: true };
+}
+
 export type StdinBufferOptions = {
   /**
    * Maximum time to wait for sequence completion (default: 10ms)
@@ -285,15 +310,49 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
   private timeout: ReturnType<typeof setTimeout> | null = null;
   private readonly timeoutMs: number;
   private pasteMode: boolean = false;
-  private pasteBuffer: string = "";
+  private pasteChunks: string[] = [];
+  private pasteLength = 0;
+  private pasteTail = "";
   private pendingKittyPrintableCodepoint: number | undefined;
+  private timedOutSgrPointerTail = false;
 
   constructor(options: StdinBufferOptions = {}) {
     super();
     this.timeoutMs = options.timeout ?? 10;
   }
 
-  public process(data: string | Buffer): void {
+  private appendPasteChunk(data: string): { content: string; remaining: string } | undefined {
+    if (data.length === 0) return undefined;
+
+    const previousLength = this.pasteLength;
+    const previousTail = this.pasteTail;
+    this.pasteChunks.push(data);
+    this.pasteLength += data.length;
+
+    const endIndex = (previousTail + data).indexOf(BRACKETED_PASTE_END);
+    if (endIndex === -1) {
+      const combinedTail = previousTail + data;
+      this.pasteTail = combinedTail.slice(-BRACKETED_PASTE_END.length + 1);
+      return undefined;
+    }
+
+    const contentEnd = previousLength - previousTail.length + endIndex;
+    const complete = this.pasteChunks.join("");
+    const result = {
+      content: complete.slice(0, contentEnd),
+      remaining: complete.slice(contentEnd + BRACKETED_PASTE_END.length),
+    };
+    this.resetPasteBuffer();
+    return result;
+  }
+
+  private resetPasteBuffer(): void {
+    this.pasteChunks = [];
+    this.pasteLength = 0;
+    this.pasteTail = "";
+  }
+
+  public process(data: string | Uint8Array): void {
     const bufferedStandaloneEscape = this.buffer === ESC;
     // Clear any pending timeout
     if (this.timeout) {
@@ -304,20 +363,27 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
     // Handle high-byte conversion (for compatibility with parseKeypress)
     // If buffer has single byte > 127, convert to ESC + (byte - 128)
     let str: string;
-    if (Buffer.isBuffer(data)) {
-      if (data.length === 1) {
-        const byte = data[0];
+    if (typeof data !== "string") {
+      const bytes = Buffer.from(data);
+      if (bytes.length === 1) {
+        const byte = bytes[0];
         if (byte !== undefined && byte > 127) {
           str = `\x1b${String.fromCharCode(byte - 128)}`;
         } else {
-          str = data.toString();
+          str = bytes.toString();
         }
       } else {
-        str = data.toString();
+        str = bytes.toString();
       }
     } else {
       str = data;
     }
+
+    const hadInput = str.length > 0;
+    const pointerTail = consumeTimedOutSgrPointerTail(str, this.timedOutSgrPointerTail);
+    str = pointerTail.data;
+    this.timedOutSgrPointerTail = pointerTail.active;
+    if (hadInput && str.length === 0 && this.buffer.length === 0) return;
 
     // Two separately delivered Escape presses are two gestures even when the
     // second arrives before the ambiguity timeout. A single ESC ESC chunk stays
@@ -354,22 +420,17 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
     this.buffer += str;
 
     if (this.pasteMode) {
-      this.pasteBuffer += this.buffer;
+      const paste = this.appendPasteChunk(this.buffer);
       this.buffer = "";
 
-      const endIndex = this.pasteBuffer.indexOf(BRACKETED_PASTE_END);
-      if (endIndex !== -1) {
-        const pastedContent = this.pasteBuffer.slice(0, endIndex);
-        const remaining = this.pasteBuffer.slice(endIndex + BRACKETED_PASTE_END.length);
-
+      if (paste !== undefined) {
         this.pasteMode = false;
-        this.pasteBuffer = "";
         this.pendingKittyPrintableCodepoint = undefined;
 
-        this.emit("paste", pastedContent);
+        this.emit("paste", paste.content);
 
-        if (remaining.length > 0) {
-          this.process(remaining);
+        if (paste.remaining.length > 0) {
+          this.process(paste.remaining);
         }
       }
       return;
@@ -388,22 +449,17 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
       this.pendingKittyPrintableCodepoint = undefined;
       this.buffer = this.buffer.slice(startIndex + BRACKETED_PASTE_START.length);
       this.pasteMode = true;
-      this.pasteBuffer = this.buffer;
+      const paste = this.appendPasteChunk(this.buffer);
       this.buffer = "";
 
-      const endIndex = this.pasteBuffer.indexOf(BRACKETED_PASTE_END);
-      if (endIndex !== -1) {
-        const pastedContent = this.pasteBuffer.slice(0, endIndex);
-        const remaining = this.pasteBuffer.slice(endIndex + BRACKETED_PASTE_END.length);
-
+      if (paste !== undefined) {
         this.pasteMode = false;
-        this.pasteBuffer = "";
         this.pendingKittyPrintableCodepoint = undefined;
 
-        this.emit("paste", pastedContent);
+        this.emit("paste", paste.content);
 
-        if (remaining.length > 0) {
-          this.process(remaining);
+        if (paste.remaining.length > 0) {
+          this.process(paste.remaining);
         }
       }
       return;
@@ -448,10 +504,14 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
       return [];
     }
 
-    const sequences = [this.buffer];
+    const buffered = this.buffer;
     this.buffer = "";
     this.pendingKittyPrintableCodepoint = undefined;
-    return sequences;
+    if (buffered.startsWith(SGR_POINTER_PREFIX)) {
+      this.timedOutSgrPointerTail = true;
+      return [];
+    }
+    return [buffered];
   }
 
   clear(): void {
@@ -461,8 +521,9 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
     }
     this.buffer = "";
     this.pasteMode = false;
-    this.pasteBuffer = "";
+    this.resetPasteBuffer();
     this.pendingKittyPrintableCodepoint = undefined;
+    this.timedOutSgrPointerTail = false;
   }
 
   getBuffer(): string {

@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { Type } from "typebox";
-import { DEFAULT_TTL_MS, isFresh, keyOf, readCurrent, readEntry, writeEntry } from "./cache.js";
+import {
+  DEFAULT_TTL_MS,
+  authorizationContext,
+  canonicalSource,
+  createSwaggerCache,
+  isFresh,
+} from "./cache.js";
 import { readSwaggerConfig } from "./config.js";
 import { discoverSpecUrl, fetchSpec } from "./discovery.js";
 import { ingest } from "./parser.js";
@@ -24,7 +30,13 @@ function loadWarnings(warnings) {
     ? [...shown, `+${warnings.length - shown.length} more`]
     : shown;
 }
-async function load(ctx, params, signal) {
+export async function loadSwagger(
+  ctx,
+  params,
+  signal,
+  cache = createSwaggerCache(ctx.cwd),
+  now = Date.now,
+) {
   const config = readSwaggerConfig(ctx.readScopedSettings("swagger"));
   let url = params.url?.trim();
   const path = params.path?.trim();
@@ -43,17 +55,21 @@ async function load(ctx, params, signal) {
   if ((url === undefined || url === "") === (path === undefined || path === ""))
     throw new SwaggerError("load needs exactly one url or path");
   const source = url === undefined || url === "" ? path : url;
-  const cached = readEntry(keyOf(source));
-  if (cached !== undefined && !params.refresh && isFresh(cached, DEFAULT_TTL_MS, Date.now()))
+  const canonical = canonicalSource(source);
+  const cached = cache.readEntry(canonical, params.auth);
+  if (cached !== undefined && !params.refresh && isFresh(cached, DEFAULT_TTL_MS, now()))
     return cached;
   let text;
   let etag;
   if (url !== undefined && url !== "") {
     const fetched = await fetchSpec(ctx, url, config.maxBytes, params.auth, cached?.etag, signal);
     if (fetched === "not-modified" && cached !== undefined) {
-      const bumped = { ...cached, fetchedAt: Date.now() };
-      writeEntry(bumped);
-      return bumped;
+      const { authorizationContext: _authorizationContext, ...bumped } = {
+        ...cached,
+        fetchedAt: now(),
+      };
+      cache.writeEntry(bumped, params.auth);
+      return { ...bumped, authorizationContext: cached.authorizationContext };
     }
     if (fetched === "not-modified") throw new SwaggerError("server said 304 but no cache exists");
     text = fetched.text;
@@ -69,14 +85,15 @@ async function load(ctx, params, signal) {
   }
   const parsed = await ingest(text, params.allowExternalRefs === true);
   const entry = {
-    source,
-    fetchedAt: Date.now(),
+    source: canonical,
+    authorizationContext: authorizationContext(params.auth),
+    fetchedAt: now(),
     sourceVersion: parsed.sourceVersion,
     warnings: parsed.warnings,
     doc: parsed.doc,
     ...(etag === undefined ? {} : { etag }),
   };
-  writeEntry(entry);
+  cache.writeEntry(entry, params.auth);
   return entry;
 }
 export default function swagger(api) {
@@ -113,7 +130,7 @@ export default function swagger(api) {
     async execute(_id, params, signal, _update, ctx) {
       try {
         if (params.op === "load") {
-          const entry = await load(ctx, params, signal ?? undefined);
+          const entry = await loadSwagger(ctx, params, signal ?? undefined);
           return result(
             JSON.stringify(
               {
@@ -128,7 +145,7 @@ export default function swagger(api) {
             ),
           );
         }
-        const current = readCurrent();
+        const current = createSwaggerCache(ctx.cwd).readCurrent(params.auth);
         if (current === undefined) throw new SwaggerError("no spec loaded — run op:'load' first");
         const config = readSwaggerConfig(ctx.readScopedSettings("swagger"));
         if (params.op === "list-endpoints") {
@@ -139,10 +156,18 @@ export default function swagger(api) {
               : listEndpoints(current.doc).filter(
                   (row) => Array.isArray(row["tags"]) && row["tags"].includes(tag),
                 );
-          const offset = Math.max(0, Math.trunc(params.offset ?? 0));
+          const offset =
+            typeof params.offset === "number" && Number.isSafeInteger(params.offset)
+              ? Math.min(Math.max(0, params.offset), rows.length)
+              : 0;
           const limit = Math.max(
             1,
-            Math.min(config.maxLimit, Math.trunc(params.limit ?? config.defaultLimit)),
+            Math.min(
+              config.maxLimit,
+              typeof params.limit === "number" && Number.isSafeInteger(params.limit)
+                ? params.limit
+                : config.defaultLimit,
+            ),
           );
           return result(
             JSON.stringify(

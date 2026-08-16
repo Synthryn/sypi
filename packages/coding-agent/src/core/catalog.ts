@@ -1,5 +1,5 @@
 /**
- * sypi-core/catalog — resolving a model reference against more than one
+ * SyPi catalog resolution. Resolves a model reference against more than one
  * catalog, in a declared order, so a miss can say where it looked.
  *
  * Static sources are read from disk, so default resolution never waits on the
@@ -111,7 +111,7 @@ export interface CatalogHit {
   readonly found: true;
   readonly provider: string;
   readonly id: string;
-  /** The source that answered — the last one in the order that held the id. */
+  /** The last consulted source that contained the requested id. */
   readonly source: CatalogSourceId;
   readonly consulted: readonly ConsultedSource[];
 }

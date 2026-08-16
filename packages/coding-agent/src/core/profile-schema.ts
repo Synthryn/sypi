@@ -14,6 +14,9 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 export interface SchemaNode {
   readonly type?: unknown;
   readonly description?: unknown;
+  readonly const?: unknown;
+  readonly enum?: unknown;
+  readonly anyOf?: unknown;
   readonly properties?: unknown;
   readonly items?: unknown;
 }

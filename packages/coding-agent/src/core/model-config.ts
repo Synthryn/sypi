@@ -181,6 +181,9 @@ const ModelDefinitionSchema = Type.Object({
   cost: Type.Optional(ModelCostSchema),
   contextWindow: Type.Optional(Type.Number()),
   maxTokens: Type.Optional(Type.Number()),
+  textVerbosity: Type.Optional(
+    Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")]),
+  ),
   headers: Type.Optional(Type.Record(Type.String(), Type.String())),
   compat: Type.Optional(ProviderCompatSchema),
 });
@@ -201,6 +204,9 @@ const ModelOverrideSchema = Type.Object({
   ),
   contextWindow: Type.Optional(Type.Number()),
   maxTokens: Type.Optional(Type.Number()),
+  textVerbosity: Type.Optional(
+    Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")]),
+  ),
   headers: Type.Optional(Type.Record(Type.String(), Type.String())),
   compat: Type.Optional(ProviderCompatSchema),
 });
@@ -216,6 +222,9 @@ const ProviderConfigSchema = Type.Object({
   authHeader: Type.Optional(Type.Boolean()),
   models: Type.Optional(Type.Array(ModelDefinitionSchema)),
   modelOverrides: Type.Optional(Type.Record(Type.String(), ModelOverrideSchema)),
+  textVerbosity: Type.Optional(
+    Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")]),
+  ),
 });
 
 const ModelsConfigSchema = Type.Object({
@@ -226,7 +235,12 @@ const validateModelsConfig = Compile(ModelsConfigSchema);
 export type ModelsJsonModel = Static<typeof ModelDefinitionSchema>;
 export type ModelsJsonModelOverride = Static<typeof ModelOverrideSchema>;
 export type ModelsJsonProvider = Static<typeof ProviderConfigSchema>;
-type ModelsJson = Static<typeof ModelsConfigSchema>;
+export type ModelsJsonDocument = Static<typeof ModelsConfigSchema>;
+
+/** Validate a complete models.json document without loading it into runtime. */
+export function isModelsJsonDocument(value: unknown): value is ModelsJsonDocument {
+  return validateModelsConfig.Check(value);
+}
 
 function formatValidationPath(error: TLocalizedValidationError): string {
   if (error.keyword === "required") {
@@ -294,7 +308,7 @@ export class ModelConfig {
       );
     }
 
-    const config = parsed as ModelsJson;
+    const config = parsed as ModelsJsonDocument;
     const providers = new Map<string, ModelsJsonProvider>();
     for (const [providerId, provider] of Object.entries(config.providers)) {
       providers.set(providerId, deepFreeze(structuredClone(provider)));

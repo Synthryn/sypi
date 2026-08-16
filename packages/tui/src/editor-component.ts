@@ -16,9 +16,8 @@ export interface EditorDraftSnapshot {
 /**
  * Interface for custom editor components.
  *
- * This allows extensions to provide their own editor implementation
- * (e.g., vim mode, emacs mode, custom keybindings) while maintaining
- * compatibility with the core application.
+ * Extensions can provide custom editor implementations, such as vim mode,
+ * emacs mode, or custom keybindings, while retaining core compatibility.
  */
 export interface EditorComponent extends Component {
   getText(): string;
@@ -33,8 +32,16 @@ export interface EditorComponent extends Component {
 
   onChange?: (text: string) => void;
 
+  /** Update the optional persistent goal decoration shown by the composer. */
+  setGoal?(goal: string | undefined): void;
+
   /** Add text to history for up/down navigation */
   addToHistory?(text: string): void;
+
+  /** Bound in-memory prompt recall; zero disables it. */
+  setHistoryLimit?(limit: number): void;
+
+  getHistoryLimit?(): number;
 
   insertTextAtCursor?(text: string): void;
 

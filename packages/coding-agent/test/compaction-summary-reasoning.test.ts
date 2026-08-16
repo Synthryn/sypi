@@ -1,5 +1,10 @@
-import type { AgentMessage, StreamFn } from "@synthryn/sypi-agent-core";
-import type { AssistantMessage, AssistantMessageEventStream, Model } from "@synthryn/sypi-ai";
+import type { StreamFn } from "@synthryn/sypi-agent-core";
+import type {
+  AssistantMessage,
+  AssistantMessageEventStream,
+  Message,
+  Model,
+} from "@synthryn/sypi-ai";
 import { describe, expect, it, vi } from "vitest";
 import {
   type CompactionPreparation,
@@ -7,6 +12,7 @@ import {
   generateSummary,
   generateSummaryWithUsage,
 } from "../src/core/compaction/index.ts";
+import { createLiveSideRequestPrefix } from "../src/core/side-request.ts";
 
 /**
  * The compaction functions accept an optional `streamFn` seam that replaces
@@ -52,12 +58,10 @@ const mockSummaryResponse: AssistantMessage = {
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   },
   stopReason: "stop",
-  timestamp: Date.now(),
+  timestamp: 1,
 };
 
-const messages: AgentMessage[] = [
-  { role: "user", content: "Summarize this.", timestamp: Date.now() },
-];
+const messages: Message[] = [{ role: "user", content: "Summarize this.", timestamp: 0 }];
 
 describe("generateSummary reasoning options", () => {
   it("uses the provided thinking level for reasoning-capable models", async () => {
@@ -135,6 +139,54 @@ describe("generateSummary reasoning options", () => {
 
     const sessionIds = requestOptions.map((options) => options?.sessionId);
     expect(sessionIds[0]).not.toBe(sessionIds[1]);
+  });
+
+  it("appends compaction instructions to an aligned live provider prefix", async () => {
+    const streamFn = createStreamFn();
+    const selected = createModel(false);
+    const prefix = createLiveSideRequestPrefix(
+      selected,
+      {
+        systemPrompt: "live system",
+        tools: [{ name: "read", description: "read", parameters: { type: "object" } }],
+        messages: [...messages, { role: "user", content: "retained tail", timestamp: 2 }],
+      },
+      { providerCacheKey: "live-session", cacheRetention: "short", transport: "sse" },
+    );
+    if (prefix === undefined) throw new Error("expected live provider prefix");
+
+    await generateSummaryWithUsage(
+      messages,
+      selected,
+      2000,
+      "test-key",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      streamFn,
+      undefined,
+      undefined,
+      undefined,
+      prefix,
+    );
+
+    const call = streamFn.mock.calls[0];
+    expect(call?.[1]).toMatchObject({
+      systemPrompt: "live system",
+      tools: [{ name: "read", description: "read", parameters: { type: "object" } }],
+    });
+    expect(call?.[1].messages).toHaveLength(2);
+    expect(call?.[1].messages[0]).toEqual(messages[0]);
+    expect(call?.[1].messages[1]).toMatchObject({ role: "user" });
+    expect(JSON.stringify(call?.[1].messages[1])).toContain("conversation to summarize");
+    expect(JSON.stringify(call?.[1].messages)).not.toContain("retained tail");
+    expect(call?.[2]).toMatchObject({
+      cacheRetention: "short",
+      sessionId: "live-session",
+      transport: "sse",
+    });
   });
 
   it("does not set reasoning when thinking is off", async () => {

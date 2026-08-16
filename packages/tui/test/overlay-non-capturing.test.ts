@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
-import type { Component, Focusable } from "../src/tui.ts";
-import { Container, TUI } from "../src/tui.ts";
+import { type Component, type Focusable, Container, TUI } from "../src/tui.ts";
+
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 const throwIfUninitialized = (): never => {
@@ -278,7 +278,7 @@ void describe("TUI overlay non-capturing", () => {
             resolve();
           };
           timerHandle = tui.showOverlay(timer, { nonCapturing: true });
-          // queueMicrotask runs as a microtask — same timing as showExtensionCustom
+          // queueMicrotask runs as a microtask, with the same timing as showExtensionCustom
           queueMicrotask(() => {
             tui.showOverlay(controller);
           });

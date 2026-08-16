@@ -103,6 +103,7 @@ describe("core/tui tuiComponent forwarding", () => {
     expect(disposed).toBe(true);
 
     const bare = tuiComponent({ render: () => [] });
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(bare.handleInput).toBeUndefined();
     expect(bare.dispose).toBeUndefined();
   });

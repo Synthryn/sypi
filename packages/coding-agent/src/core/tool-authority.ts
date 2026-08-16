@@ -17,16 +17,22 @@
  * - A denial that carries a class contract of `retryStable` is replayed from the session ledger, so
  *   the model asking again gets the same answer rather than another chance at a prompt.
  */
-
 import { AsyncLocalStorage } from "node:async_hooks";
 import { auditGateDecision, auditPostureChange } from "./audit-log.ts";
+import { ceilingRejection, requestForPolicy } from "./tool-authority-guards.ts";
 import {
   bindPermissionApprovalRequest,
   type PermissionApprovalHost,
 } from "./permission-approval-host.ts";
-import { isMutatingTool, isPlanMode } from "./plan-mode.ts";
 import type { PermissionAuthorityService } from "./permission-authority-service.ts";
 import type { QuarantineState } from "./permission-quarantine.ts";
+import { isMutatingTool, nextSessionMode, type SessionMode } from "./session-mode.ts";
+import {
+  getAuthorityState,
+  permissionPromptMode,
+  replaceMandatoryDecider,
+  type AuthorityState,
+} from "./tool-authority-state.ts";
 import {
   clampPostureWithin,
   grantChildCeiling,
@@ -36,12 +42,12 @@ import {
 } from "./tool-authority-ceiling.ts";
 import {
   GATE_CLASS_CONTRACT,
+  type CorrectnessRejection,
   rejectionText,
   type AuthorityDecider,
   type AuthorityDecision,
   type AuthorityRequest,
   type AuthorityVerdict,
-  type CorrectnessRejection,
 } from "./tool-authority-contract.ts";
 import {
   askToLiftRejection,
@@ -51,7 +57,6 @@ import {
   type EscalationOutcome,
   type LedgerEntry,
 } from "./tool-authority-ledger.ts";
-
 export {
   AUTHORITY_CEILING_ENV,
   POSTURE_ORDER,
@@ -66,49 +71,10 @@ export {
   type GateClass,
   type GateClassContract,
 } from "./tool-authority-contract.ts";
-
-function deciderFailureVerdict(name: string, error: unknown): CorrectnessRejection {
-  const message = error instanceof Error ? error.message : String(error);
-  return {
-    outcome: "reject",
-    gate: "correctness",
-    reason: `sypi authority: the "${name}" policy source failed - ${message}`,
-    remedy: `repair or remove this policy source, then retry the call (source: "${name}")`,
-  };
-}
-
-interface AuthorityState {
-  readonly mandatoryFloor: AuthorityDecider[];
-  readonly deciders: AuthorityDecider[];
-  readonly ledger: Map<string, LedgerEntry>;
-  /**
-   * Refusals indexed by what the call does rather than by its exact arguments, so respacing a
-   * command or adding a field the tool ignores replays the refusal instead of asking again.
-   */
-  readonly coarseRefusals: Map<string, LedgerEntry>;
-  /**
-   * The escalation currently open for one action, keyed as {@link escalateOnce} describes. Tool
-   * calls run in parallel, so an assistant message holding the same call twice would otherwise put
-   * the same question twice and let whichever answer settled last stand - erasing a refusal with a
-   * duplicate's yes.
-   */
-  readonly openEscalations: Map<string, Promise<EscalationOutcome>>;
-  bypass: boolean;
-  ceiling: AuthorityCeiling | undefined;
-  sessionPosture: string;
-  permissionApprovalHost: PermissionApprovalHost | undefined;
-  permissionAuthorityService: PermissionAuthorityService | undefined;
-  compatibilityDeciders: Set<AuthorityDecider>;
-}
-
+export type { SessionMode } from "./session-mode.ts";
 const authorityStates = new WeakMap<ToolAuthority, AuthorityState>();
-
-function stateOf(authority: ToolAuthority): AuthorityState {
-  const state = authorityStates.get(authority);
-  if (state === undefined) throw new Error("tool authority is not initialized");
-  return state;
-}
-
+const stateOf = (authority: ToolAuthority): AuthorityState =>
+  getAuthorityState(authority, authorityStates);
 /** Session-owned tool authority. Deciders and mutable decisions never cross instances. */
 export class ToolAuthority {
   /**
@@ -124,6 +90,7 @@ export class ToolAuthority {
       openEscalations: new Map(),
       bypass: false,
       ceiling: undefined,
+      sessionMode: undefined,
       sessionPosture: "suggest",
       permissionApprovalHost: undefined,
       permissionAuthorityService: undefined,
@@ -147,6 +114,7 @@ export class ToolAuthority {
     state.openEscalations.clear();
     state.bypass = false;
     state.ceiling = undefined;
+    state.sessionMode = undefined;
     state.sessionPosture = "suggest";
   }
 
@@ -163,15 +131,37 @@ export class ToolAuthority {
     state.coarseRefusals.clear();
     state.openEscalations.clear();
     state.bypass = false;
+    state.sessionMode = this.ceiling().initialMode;
     state.sessionPosture = "suggest";
     state.permissionAuthorityService?.resetSession();
   }
 
   ceiling(): AuthorityCeiling {
     const state = stateOf(this);
-    if (state.ceiling !== undefined) return state.ceiling;
-    state.ceiling = resolveEnvironmentCeiling();
+    state.ceiling ??= resolveEnvironmentCeiling();
     return state.ceiling;
+  }
+
+  setSessionMode(mode: SessionMode): boolean {
+    const state = stateOf(this);
+    if (mode === "auto" && !this.ceiling().autoApproveAllowed) return false;
+    const from = this.currentSessionMode();
+    state.sessionMode = mode;
+    if (from !== mode) auditPostureChange("session mode", from, mode);
+    return true;
+  }
+
+  currentSessionMode(): SessionMode {
+    const state = stateOf(this);
+    state.sessionMode ??= this.ceiling().initialMode;
+    return state.sessionMode;
+  }
+
+  cycleSessionMode(): SessionMode {
+    let mode = nextSessionMode(this.currentSessionMode());
+    if (mode === "auto" && !this.ceiling().autoApproveAllowed) mode = "normal";
+    this.setSessionMode(mode);
+    return mode;
   }
 
   clampPosture(local: string): string {
@@ -190,6 +180,7 @@ export class ToolAuthority {
     return grantChildCeiling(
       this.ceiling(),
       this.clampPosture(this.currentSessionPosture()),
+      this.currentSessionMode(),
       tools,
     );
   }
@@ -249,7 +240,8 @@ export class ToolAuthority {
       decide: async (request) =>
         await service.decide(
           request,
-          this.permissionApprovalHostFor(request) ?? service.dependencies().approvalHost,
+          this.permissionApprovalHostFor(request, service.dependencies().approvalHost) ??
+            service.dependencies().approvalHost,
         ),
     };
     if (existing === -1) state.mandatoryFloor.push(decider);
@@ -261,14 +253,28 @@ export class ToolAuthority {
   }
 
   /** Private bridge for mandatory policy. Extensions receive neither UI nor ledger access. */
-  permissionApprovalHostFor(request: AuthorityRequest): PermissionApprovalHost | undefined {
-    const host = stateOf(this).permissionApprovalHost;
-    return host === undefined
-      ? undefined
-      : bindPermissionApprovalRequest(host, {
-          ...(request.prompt === undefined ? {} : { prompt: request.prompt }),
-          clearLedger: (reason) => this.clearLedger(reason),
-        });
+  permissionApprovalHostFor(
+    request: AuthorityRequest,
+    fallback?: PermissionApprovalHost,
+  ): PermissionApprovalHost | undefined {
+    const host = stateOf(this).permissionApprovalHost ?? fallback;
+    if (host === undefined) return undefined;
+    const bound = bindPermissionApprovalRequest(host, {
+      ...(request.prompt === undefined ? {} : { prompt: request.prompt }),
+      clearLedger: (reason) => this.clearLedger(reason),
+    });
+    const mode = permissionPromptMode(this, request.tool);
+    if (mode === "forward") return bound;
+    return {
+      operate: async (operation) =>
+        operation.op === "prompt"
+          ? mode === "allow"
+            ? operation.options.includes("allow once")
+              ? { op: "prompt", choice: "allow once" }
+              : { op: "prompt" }
+            : { op: "prompt" }
+          : await bound.operate(operation),
+    };
   }
 }
 
@@ -277,10 +283,7 @@ export function registerMandatoryAuthorityDecider(
   authority: ToolAuthority,
   decider: AuthorityDecider,
 ): void {
-  const floor = stateOf(authority).mandatoryFloor;
-  const existing = floor.findIndex((candidate) => candidate.name === decider.name);
-  if (existing === -1) floor.push(decider);
-  else floor[existing] = decider;
+  replaceMandatoryDecider(stateOf(authority), decider);
 }
 
 const authorityContext = new AsyncLocalStorage<ToolAuthority>();
@@ -293,7 +296,7 @@ export function runWithToolAuthority<T>(authority: ToolAuthority, operation: () 
 
 /**
  * A bound call reaches its own session's authority; an unbound one shares `fallbackAuthority`,
- * so posture and bypass set outside `runWithToolAuthority` are process-wide, not per-session.
+ * so mode, posture, and bypass set outside `runWithToolAuthority` are process-wide, not per-session.
  */
 function activeAuthority(): ToolAuthority {
   return authorityContext.getStore() ?? fallbackAuthority;
@@ -325,6 +328,18 @@ export function resetAuthoritySession(): void {
 
 export function authorityCeiling(): AuthorityCeiling {
   return activeAuthority().ceiling();
+}
+
+export function setSessionMode(mode: SessionMode): boolean {
+  return activeAuthority().setSessionMode(mode);
+}
+
+export function currentSessionMode(): SessionMode {
+  return activeAuthority().currentSessionMode();
+}
+
+export function cycleSessionMode(): SessionMode {
+  return activeAuthority().cycleSessionMode();
 }
 
 export function clampPosture(local: string): string {
@@ -375,21 +390,15 @@ export function clearAuthorityLedger(reason: string): void {
   activeAuthority().clearLedger(reason);
 }
 
-/**
- * Deny with the ceiling's own voice. A subagent asking for a tool its parent did not grant is not a
- * policy question, so no decider is consulted and no prompt can widen it.
- */
-function ceilingRejection(
-  authority: ToolAuthority,
-  request: AuthorityRequest,
-): AuthorityVerdict | undefined {
-  const tools = authority.ceiling().tools;
-  if (tools === undefined || tools.includes(request.tool)) return undefined;
+export { permissionPromptMode, type PermissionPromptMode } from "./tool-authority-state.ts";
+
+function deciderFailureVerdict(name: string, error: unknown): CorrectnessRejection {
+  const message = error instanceof Error ? error.message : String(error);
   return {
-    outcome: "reject",
-    gate: "security",
-    reason: `sypi authority: this subagent was not granted the \`${request.tool}\` tool`,
-    remedy: "ask the owning session to run it, or spawn the subagent with that tool granted",
+    outcome: "reject" as const,
+    gate: "correctness" as const,
+    reason: `sypi authority: the "${name}" policy source failed - ${message}`,
+    remedy: `repair or remove this policy source, then retry the call (source: "${name}")`,
   };
 }
 
@@ -455,12 +464,14 @@ async function authorizeWith(
     return { authorized: false, reason: text };
   }
 
+  const policyRequest = requestForPolicy(authority, request);
+
   // Plan (read-only) mode is a user-imposed session mode, so it gates before
   // the policy deciders, the retry ledger, and even a session bypass: the
   // read-only promise holds until the user toggles the mode off. Rejected here
   // means rejected every time while the mode is on (never recorded, so the
   // same call is re-evaluated the moment the mode ends).
-  if (isPlanMode() && isMutatingTool(request.tool)) {
+  if (state.sessionMode === "plan" && isMutatingTool(request.tool)) {
     const text = rejectionText(
       `plan mode: \`${request.tool}\` denied`,
       "exit plan mode with Shift+Tab to allow mutations",
@@ -514,7 +525,7 @@ async function authorizeWith(
       const outcome = await escalateOnce(
         state,
         { exact: key, coarse: coarseKey },
-        request,
+        policyRequest,
         recorded,
       );
       if (outcome === "lifted") {
@@ -546,7 +557,7 @@ async function authorizeWith(
     for (const decider of group) {
       let verdict: AuthorityVerdict;
       try {
-        verdict = await decider.decide(request);
+        verdict = await decider.decide(policyRequest);
       } catch (error) {
         const failure = deciderFailureVerdict(decider.name, error);
         const text = rejectionText(failure.reason, failure.remedy);
@@ -583,7 +594,6 @@ async function authorizeWith(
   auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "allow", detail });
   return { authorized: true };
 }
-
 export function authorizeToolCall(request: AuthorityRequest): Promise<AuthorityDecision> {
   return activeAuthority().authorize(request);
 }

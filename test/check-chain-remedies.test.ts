@@ -6,10 +6,10 @@
  * under `npm run check` are a second, separate gate surface: a check that
  * fails with a bare "something is wrong" leaves the user guessing what to do.
  * This test holds every project-owned gate script in the chain to the same
- * contract — each failure must hand the user a verbatim, actionable
- * instruction — and refuses to let the chain grow a gate that skips the
+ * contract. Each failure must provide a verbatim, actionable instruction. The
+ * test refuses to let the chain grow a gate that skips the
  * roster. Completeness is derived two ways: the `check:static` token list,
- * and every gate stage reachable from `npm run check` — so a gate added
+ * and every gate stage reachable from `npm run check`. A gate added
  * anywhere in the check chain without a roster entry fails here. Standalone
  * correctness gates outside the chain (api-surface) hold the same contract,
  * with their npm script declaration standing in for the chain token.
@@ -92,7 +92,7 @@ const CHAIN_GATES: readonly GateRemedy[] = [
       "delete the entry",
       "set aliasOf to the name of the command it points at",
       "point aliasOf at a live command",
-      "record b1, b2, b3, and b4 per docs/command-bar.md",
+      "record b1, b2, b3, and b4 per site/docs/build/command-bar.md",
       "set both fields so the retirement stays scheduled",
       "register the tool or delete the registry entry",
       "merge them into one tool with a discriminated op",

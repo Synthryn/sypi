@@ -21,7 +21,6 @@
  */
 
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -44,7 +43,8 @@ import {
 } from "../permission-approval-provider.ts";
 import { PermissionAuthorityService } from "../permission-authority-service.ts";
 import { PermissionGuardStore } from "../permission-guard-store.ts";
-import { PermissionRulesetStore } from "../permission-ruleset-store.ts";
+import { PermissionRulesetStore, profilePermissionDirectory } from "../permission-ruleset-store.ts";
+import { isProfileName, resolveEffectiveProfile } from "../profile.ts";
 import { SessionManager } from "../session-manager.ts";
 import { ToolAuthority } from "../tool-authority.ts";
 import { createAllToolDefinitions, type ToolName } from "../tools/index.ts";
@@ -67,6 +67,8 @@ export interface McpServerOptions {
   readonly cwd: string;
   /** Agent state root; permission rulesets and trust decisions live here. */
   readonly agentDir: string;
+  /** Optional profile override for a standalone MCP process. */
+  readonly profile?: string;
 }
 
 interface McpToolHandle {
@@ -102,13 +104,24 @@ export async function startMcpServer(options: McpServerOptions): Promise<number>
   const { cwd, agentDir } = options;
 
   const trustStore = new ProjectTrustStore(agentDir);
+  if (options.profile !== undefined && !isProfileName(options.profile)) {
+    throw new Error(`invalid profile name ${JSON.stringify(options.profile)}`);
+  }
   const isProjectTrusted = (): boolean =>
     !hasTrustRequiringProjectResources(cwd) || trustStore.get(cwd) === true;
+  const profile =
+    options.profile ??
+    resolveEffectiveProfile({
+      cwd,
+      agentDir,
+      projectTrusted: isProjectTrusted(),
+    }).name;
+  const permissionDirectory = () => profilePermissionDirectory({ agentDir, profile });
 
   // Mirror the session's permission authority, minus the interactive prompt:
   // anything the policy escalates to a prompt is denied with a remedy.
   const permissionRulesetStore = new PermissionRulesetStore({
-    directory: () => join(agentDir, "permissions"),
+    directory: permissionDirectory,
   });
   // The service owns the taint state the approval fast path has to see, and it
   // needs the host to exist first; the closure only runs once both are built.
@@ -126,7 +139,7 @@ export async function startMcpServer(options: McpServerOptions): Promise<number>
         permissionAuthorityService?.quarantineState() ?? { tainted: true },
       ),
     remember: async (operation) => {
-      mkdirSync(join(agentDir, "permissions"), { recursive: true, mode: 0o700 });
+      mkdirSync(permissionDirectory(), { recursive: true, mode: 0o700 });
       permissionRulesetStore.append(operation.ruleset, operation.rule);
       return true;
     },
@@ -135,7 +148,7 @@ export async function startMcpServer(options: McpServerOptions): Promise<number>
   permissionAuthorityService = new PermissionAuthorityService({
     approvalHost: permissionApprovalHost,
     rulesets: permissionRulesetStore,
-    guards: new PermissionGuardStore({ directory: () => join(agentDir, "permissions") }),
+    guards: new PermissionGuardStore({ directory: permissionDirectory }),
     agentDir,
   });
   authority.bindPermissionAuthorityService(permissionAuthorityService);
@@ -187,7 +200,8 @@ export async function startMcpServer(options: McpServerOptions): Promise<number>
     }
 
     const rawArgs = request.params.arguments ?? {};
-    const toolCallId = String(request.params["_meta"]?.["sypiToolCallId"] ?? `mcp-${name}`);
+    const rawToolCallId = request.params["_meta"]?.["sypiToolCallId"];
+    const toolCallId = typeof rawToolCallId === "string" ? rawToolCallId : `mcp-${name}`;
 
     const decision = await authority.authorize({
       tool: name,

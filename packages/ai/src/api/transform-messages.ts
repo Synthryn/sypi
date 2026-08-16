@@ -71,8 +71,8 @@ function downgradeUnsupportedImages<TApi extends Api>(
  * - images are replaced with a text placeholder for models without vision input;
  * - thinking blocks from a different model are dropped or downgraded to text,
  *   since their signatures are only valid at the model that issued them;
- * - errored and aborted assistant turns are dropped entirely — they carry no
- *   result the next turn can build on, and a partial tool call would orphan;
+ * - errored and aborted assistant turns are dropped because they carry no
+ *   result for the next turn and a partial tool call would become orphaned;
  * - a tool call left without its result gains a synthesised failure result, which
  *   every provider requires before the next user turn.
  */

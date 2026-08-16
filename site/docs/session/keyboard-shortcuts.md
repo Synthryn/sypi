@@ -50,8 +50,8 @@ ships unbound there. Under WSL the Linux behaviour applies.
 
 ## Composer keys
 
-The composer is the framed box at the bottom of the screen. Its top edge reads `sypi input active`
-while it holds the keyboard.
+The composer is the framed box at the bottom of the screen. Its top edge is an unlabelled frame;
+the bottom legend shows the actions available while it holds the keyboard.
 
 | Key                                | What it does                                                                            |
 | ---------------------------------- | --------------------------------------------------------------------------------------- |
@@ -293,8 +293,8 @@ SyPi drops chrome as the terminal narrows, and it drops the least useful part fi
 Under 40 columns the idle screen switches to a four-line layout aligned left. It drops the logo,
 the version, and the `/resume` hint, and keeps the profile, the model, and the skill count.
 
-The composer's top edge drops the word `sypi` before it drops the state, so a tight row reads
-`input active` rather than a truncated brand.
+The composer's top edge stays unlabelled as the row narrows, preserving a clean frame without
+truncated status text.
 
 The text selection banner shortens in four steps as the row tightens. Its shortest form is
 `select · f2/esc`, which still names the key that gets you out.

@@ -20,21 +20,75 @@ function bypassLog(home: string): string {
   return join(home, "logs", "sandbox-bypass.log");
 }
 
-const DARWIN = { platform: "darwin" as const };
+const DARWIN = {
+  platform: "darwin" as const,
+  probes: { seatbelt: () => ({ enforcement: "full" as const }) },
+  rootOptions: {
+    platform: "darwin" as const,
+    tempRoots: ["/var/sypi-test-temp"],
+    realpath: (path: string) => path,
+  },
+};
 
 describe("sypi-sandbox platform gate", () => {
-  it("is a complete no-op on non-macOS", async () => {
+  it("blocks confined execution on Linux and Windows instead of passing it through", async () => {
+    for (const platform of ["linux", "win32"] as const) {
+      const h = createHarness();
+      setSandbox(h.home, { mode: "enforce" });
+      registerSandbox(h.pi, {
+        platform,
+        probes: {
+          seatbelt: () => {
+            throw new Error("unsupported platforms must not probe seatbelt");
+          },
+        },
+      });
+
+      const input = { command: "cp a /etc/hosts" };
+      const blocked = await h.emitToolCall({ toolName: "bash", toolCallId: platform, input });
+
+      expect(blocked?.block, platform).toBe(true);
+      expect(blocked?.reason, platform).toContain("SANDBOX_UNAVAILABLE");
+      expect(blocked?.reason, platform).toContain("not run unconfined");
+      expect(input.command, platform).toBe("cp a /etc/hosts");
+    }
+  });
+
+  it("blocks a partial macOS probe as insufficient for enforce mode", async () => {
     const h = createHarness();
     setSandbox(h.home, { mode: "enforce" });
-    registerSandbox(h.pi, { platform: "linux" });
+    registerSandbox(h.pi, {
+      ...DARWIN,
+      probes: {
+        seatbelt: () => ({ enforcement: "partial", detail: "test boundary gap" }),
+      },
+    });
+
+    const input = { command: "ls" };
+    const blocked = await h.emitToolCall({ toolName: "bash", toolCallId: "partial", input });
+
+    expect(blocked?.block).toBe(true);
+    expect(blocked?.reason).toContain("partial");
+    expect(input.command).toBe("ls");
+  });
+
+  it("does not probe a backend for shadow mode", async () => {
+    const h = createHarness();
+    setSandbox(h.home, { mode: "shadow" });
+    registerSandbox(h.pi, {
+      ...DARWIN,
+      probes: {
+        seatbelt: () => {
+          throw new Error("shadow mode must not probe a confinement backend");
+        },
+      },
+    });
 
     const input = { command: "cp a /etc/hosts" };
-    const blocked = await h.emitToolCall({ toolName: "bash", toolCallId: "n1", input });
+    const blocked = await h.emitToolCall({ toolName: "bash", toolCallId: "shadow", input });
 
     expect(blocked).toBeUndefined();
-    expect(input.command).toBe("cp a /etc/hosts");
-    expect(h.notifications).toHaveLength(0);
-    expect(h.entries).toHaveLength(0);
+    expect(h.entries.some((entry) => entry.customType === "sypi.sandbox")).toBe(true);
   });
 });
 
@@ -103,12 +157,32 @@ describe("sypi-sandbox enforce mode (kernel deny-default)", () => {
     expect(input.command).toContain("/bin/sh -c");
   });
 
+  it("caches one functional probe verdict for the extension lifetime", async () => {
+    const h = createHarness();
+    setSandbox(h.home, { mode: "enforce" });
+    let probes = 0;
+    registerSandbox(h.pi, {
+      ...DARWIN,
+      probes: {
+        seatbelt: () => {
+          probes += 1;
+          return { enforcement: "full" };
+        },
+      },
+    });
+
+    await h.emitToolCall({ toolName: "bash", toolCallId: "probe-1", input: { command: "ls" } });
+    await h.emitToolCall({ toolName: "bash", toolCallId: "probe-2", input: { command: "pwd" } });
+
+    expect(probes).toBe(1);
+  });
+
   it("does not double-wrap an already-wrapped command", async () => {
     const h = createHarness();
     setSandbox(h.home, { mode: "enforce" });
     registerSandbox(h.pi, DARWIN);
 
-    const already = wrapWithSandbox("ls", h.cwd, []);
+    const already = wrapWithSandbox("ls", h.cwd, [], DARWIN.rootOptions);
     const input = { command: already };
     await h.emitToolCall({ toolName: "bash", toolCallId: "e2", input });
 
@@ -152,6 +226,30 @@ describe("sypi-sandbox enforce mode (kernel deny-default)", () => {
 
     expect(blocked?.block).toBe(true);
   });
+
+  it("blocks when canonical workspace and temporary roots overlap", async () => {
+    const h = createHarness();
+    setSandbox(h.home, { mode: "enforce" });
+    registerSandbox(h.pi, {
+      ...DARWIN,
+      rootOptions: {
+        platform: "darwin",
+        tempRoots: ["/spelled/temp"],
+        realpath: (path) => {
+          if (path === h.cwd) return "/canonical/temp/workspace";
+          if (path === "/spelled/temp") return "/canonical/temp";
+          return path;
+        },
+      },
+    });
+
+    const input = { command: "ls" };
+    const blocked = await h.emitToolCall({ toolName: "bash", toolCallId: "overlap", input });
+
+    expect(blocked?.block).toBe(true);
+    expect(blocked?.reason).toContain("SANDBOX_ROOT_OVERLAP");
+    expect(input.command).toBe("ls");
+  });
 });
 
 describe("sypi-sandbox YOLO bypass (re-typed per invocation, never persisted)", () => {
@@ -179,26 +277,35 @@ describe("sypi-sandbox YOLO bypass (re-typed per invocation, never persisted)", 
   });
 });
 
-describe("sypi-sandbox malformed config (fail-closed to shadow)", () => {
-  it("falls back to shadow — observes out-of-boundary writes, warns once, never blocks or wraps", async () => {
+describe("sypi-sandbox malformed config (fail-closed)", () => {
+  it("blocks commands and warns once until the configuration is repaired", async () => {
     const h = createHarness();
     setSandbox(h.home, { mode: "bogus" });
     registerSandbox(h.pi, DARWIN);
 
-    // An out-of-boundary write is REPORTED (shadow), not ignored (off) nor blocked.
+    // An out-of-boundary write is blocked while the intended policy is unknown.
     const oob = { command: "cp report.txt /etc/hosts" };
     const blocked = await h.emitToolCall({ toolName: "bash", toolCallId: "i1", input: oob });
 
-    expect(blocked).toBeUndefined(); // shadow never blocks
-    expect(oob.command).toBe("cp report.txt /etc/hosts"); // shadow never wraps the command
-    expect(h.entries.some((e) => e.customType === "sypi.sandbox")).toBe(true); // observed
+    expect(blocked?.block).toBe(true);
+    expect(blocked?.reason).toBe(
+      "sypi-sandbox: profile sandbox config malformed; command not run; " +
+        "repair the sandbox mode, approval, or trusted folders and retry",
+    );
+    expect(oob.command).toBe("cp report.txt /etc/hosts");
+    expect(h.entries.some((e) => e.customType === "sypi.sandbox")).toBe(false);
     const malformed = h.notifications.filter((n) => n.message.includes("malformed"));
     expect(malformed).toHaveLength(1); // warned once
-    expect(malformed[0]?.message).toContain("SHADOW"); // names the fail-closed fallback
+    expect(malformed[0]?.message).toContain("blocked");
 
     // The malformed warning fires once, not per call.
     const second = { command: "cp a /etc/hosts" };
-    await h.emitToolCall({ toolName: "bash", toolCallId: "i2", input: second });
+    const secondBlocked = await h.emitToolCall({
+      toolName: "bash",
+      toolCallId: "i2",
+      input: second,
+    });
+    expect(secondBlocked?.block).toBe(true);
     expect(h.notifications.filter((n) => n.message.includes("malformed"))).toHaveLength(1);
   });
 

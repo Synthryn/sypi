@@ -1,4 +1,6 @@
 import { anthropicMessagesApi } from "../api/anthropic-messages.lazy.ts";
+import { lazyOAuth } from "../auth/helpers.ts";
+import { loadAnthropicOAuth } from "../auth/oauth/load.ts";
 import type { ApiKeyAuth } from "../auth/types.ts";
 import { ANTHROPIC_API_KEY_ENV, ANTHROPIC_AUTH_TOKEN_ENV } from "../env-api-keys.ts";
 import { createProvider, type Provider } from "../models.ts";
@@ -42,6 +44,11 @@ export function anthropicProvider(): Provider<"anthropic-messages"> {
     baseUrl: "https://api.anthropic.com",
     auth: {
       apiKey: anthropicApiKeyAuth(),
+      oauth: lazyOAuth({
+        name: "Anthropic (Claude Pro/Max)",
+        loginLabel: "Sign in with Claude Pro/Max",
+        load: loadAnthropicOAuth,
+      }),
     },
     models: Object.values(ANTHROPIC_MODELS),
     api: anthropicMessagesApi(),

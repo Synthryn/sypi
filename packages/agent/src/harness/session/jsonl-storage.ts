@@ -1,15 +1,17 @@
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import type {
-  FileSystem,
-  JsonlSessionMetadata,
-  LeafEntry,
-  SessionEntryCursorOptions,
-  SessionStats,
-  SessionStorage,
-  SessionTreeEntry,
+import {
+  type FileSystem,
+  type JsonlSessionMetadata,
+  type LeafEntry,
+  type SessionEntryCursorOptions,
+  type SessionStats,
+  type SessionStorage,
+  type SessionTreeEntry,
+  SessionError,
+  toError,
 } from "../types.ts";
-import { SessionError, toError } from "../types.ts";
+
 import { leafIdAfterEntry, SessionEntryIndex } from "./entry-index.ts";
 import { getFileSystemResultOrThrow } from "./repo-utils.ts";
 
@@ -170,24 +172,29 @@ async function loadJsonlStorage(
     await fs.readTextFile(filePath),
     `Failed to read session ${filePath}`,
   );
-  const lines = content.split("\n").filter((line) => line.trim());
-  if (lines.length === 0) {
-    throw invalidSession(filePath, "missing session header");
-  }
-
-  const firstLine = lines[0];
-  if (firstLine === undefined) {
-    throw invalidSession(filePath, "missing session header");
-  }
-
-  const header = parseHeaderLine(firstLine, filePath);
+  let header: SessionHeader | undefined;
   const entries: SessionTreeEntry[] = [];
   let leafId: string | null = null;
-  for (const [index, line] of lines.slice(1).entries()) {
-    const entry = parseEntryLine(line, filePath, index + 2);
-    entries.push(entry);
-    leafId = leafIdAfterEntry(entry);
+  let logicalLineNumber = 0;
+  let lineStart = 0;
+  while (lineStart <= content.length) {
+    const newlineIndex = content.indexOf("\n", lineStart);
+    const lineEnd = newlineIndex === -1 ? content.length : newlineIndex;
+    const line = content.slice(lineStart, lineEnd);
+    if (line.trim()) {
+      logicalLineNumber++;
+      if (header) {
+        const entry = parseEntryLine(line, filePath, logicalLineNumber);
+        entries.push(entry);
+        leafId = leafIdAfterEntry(entry);
+      } else {
+        header = parseHeaderLine(line, filePath);
+      }
+    }
+    if (newlineIndex === -1) break;
+    lineStart = newlineIndex + 1;
   }
+  if (!header) throw invalidSession(filePath, "missing session header");
   return { header, entries, leafId };
 }
 

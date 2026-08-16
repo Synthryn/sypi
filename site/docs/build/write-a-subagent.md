@@ -40,16 +40,16 @@ Loading order is bundled roles, then `~/.sypi/subagents/roster/`, then the trust
 
 ## The frontmatter fields
 
-| Field         | Type            | What it does                                                                    |
-| ------------- | --------------- | ------------------------------------------------------------------------------- |
-| `name`        | string          | The agent's identity. Required in practice — without it, the file name is used. |
-| `description` | string          | The one line the roster board shows.                                            |
-| `tools`       | list or map     | The child's whole tool surface. See below.                                      |
-| `model`       | string          | `provider/model`, with an optional `@effort` suffix.                            |
-| `effort`      | string          | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.                   |
-| `fallback`    | list of strings | Models to try, in order, when `model` is not available.                         |
-| `spawns`      | list            | Names this agent may delegate to. Written into the child's prompt.              |
-| `delegate`    | boolean         | `true` keeps the `agent` tool. Anything else strips it.                         |
+| Field         | Type            | What it does                                                                   |
+| ------------- | --------------- | ------------------------------------------------------------------------------ |
+| `name`        | string          | The agent's identity. Required in practice. Without it, the file name is used. |
+| `description` | string          | The one line the roster board shows.                                           |
+| `tools`       | list or map     | The child's whole tool surface. See below.                                     |
+| `model`       | string          | `provider/model`, with an optional `@effort` suffix.                           |
+| `effort`      | string          | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.                  |
+| `fallback`    | list of strings | Models to try, in order, when `model` is not available.                        |
+| `spawns`      | list            | Names this agent may delegate to. Written into the child's prompt.             |
+| `delegate`    | boolean         | `true` keeps the `agent` tool. Anything else strips it.                        |
 
 Everything below the closing `---` is the child's prompt.
 
@@ -119,7 +119,7 @@ delegate: true
 spawns: planner, execution, reviewer
 ```
 
-`delegate: true` keeps the `agent` tool in the child's list, so the child can spawn its own children. `spawns` adds a block to the child's prompt naming the agents it may spawn, with each one's description. `spawns` is instruction, not enforcement — the `agent` tool is what actually gates delegation.
+`delegate: true` keeps the `agent` tool in the child's list, so the child can spawn its own children. `spawns` adds a block to the child's prompt naming the agents it may spawn, with each one's description. `spawns` is an instruction, not enforcement. The `agent` tool gates delegation.
 
 Only the bundled `orchestrator` sets `delegate: true`.
 
@@ -171,6 +171,6 @@ A file with a name that collides with a bundled role replaces that role instead 
 
 ## Next
 
-- [Run work in subagents](../extend/run-work-in-subagents.md) — the roster board, the `agent` tool, and worktree isolation
-- [Write a skill](write-a-skill.md) — instructions the agent reads in your own session, with no child process
-- [Write an extension](write-an-extension.md) — add a tool a subagent definition can then name
+- [Run work in subagents](../extend/run-work-in-subagents.md): the roster board, the `agent` tool, and worktree isolation
+- [Write a skill](write-a-skill.md): instructions the agent reads in the current session, with no child process
+- [Write an extension](write-an-extension.md): add a tool that a subagent definition can name

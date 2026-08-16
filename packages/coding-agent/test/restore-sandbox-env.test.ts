@@ -77,7 +77,7 @@ describe("restoreSandboxEnv", () => {
     // Clear env to simulate the bun sandbox bug.
     const envBackup = { ...process.env };
     for (const key of Object.keys(process.env)) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     }
 
     readFileSync.mockReturnValueOnce("FOO=bar\0BAZ=qux\0");
@@ -90,7 +90,7 @@ describe("restoreSandboxEnv", () => {
 
     // Restore.
     for (const key of Object.keys(process.env)) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     }
     Object.assign(process.env, envBackup);
 

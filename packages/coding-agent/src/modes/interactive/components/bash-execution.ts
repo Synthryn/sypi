@@ -2,17 +2,18 @@
  * Component for displaying bash command execution with streaming output.
  */
 
-import { Container, Loader, Spacer, Text, type TUI } from "@synthryn/sypi-tui";
+import { clampLines, Container, Loader, Text, type TUI } from "@synthryn/sypi-tui";
 import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
   type TruncationResult,
   truncateTail,
 } from "../../../core/tools/truncate.ts";
+import { frameCard } from "../../../core/tui/card.ts";
 import { stripAnsi } from "../../../utils/ansi.ts";
+import { toolCardExpandHint } from "../../../core/tui/tool-card.ts";
 import { theme } from "../theme/theme.ts";
-import { DynamicBorder } from "./dynamic-border.ts";
-import { keyHint, keyText } from "./keybinding-hints.ts";
+import { keyText } from "./keybinding-hints.ts";
 import { truncateToVisualLines } from "./visual-truncate.ts";
 
 // Preview line limit when not expanded (matches tool execution behavior)
@@ -38,21 +39,10 @@ export class BashExecutionComponent extends Container {
 
     // Use dim border for excluded-from-context commands (!! prefix)
     this.colorKey = excludeFromContext ? "dim" : "bashMode";
-    const borderColor = (str: string) => theme.fg(this.colorKey, str);
-
-    // Add spacer
-    this.addChild(new Spacer(1));
-
-    // Top border
-    this.addChild(new DynamicBorder(borderColor));
 
     // Content container (holds dynamic content between borders)
     this.contentContainer = new Container();
     this.addChild(this.contentContainer);
-
-    // Command header
-    const header = new Text(theme.fg(this.colorKey, theme.bold(`$ ${command}`)), 1, 0);
-    this.contentContainer.addChild(header);
 
     // Loader
     this.loader = new Loader(
@@ -62,9 +52,6 @@ export class BashExecutionComponent extends Container {
       `running … (${keyText("tui.select.cancel")} to cancel)`, // Plain text for loader
     );
     this.contentContainer.addChild(this.loader);
-
-    // Bottom border
-    this.addChild(new DynamicBorder(borderColor));
   }
 
   /**
@@ -75,9 +62,27 @@ export class BashExecutionComponent extends Container {
     this.updateDisplay();
   }
 
+  toggleTranscriptExpansion(): void {
+    this.setExpanded(!this.expanded);
+  }
+
   override invalidate(): void {
     super.invalidate();
     this.updateDisplay();
+  }
+
+  override render(width: number): string[] {
+    const cardWidth = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
+    const bodyWidth = Math.max(1, cardWidth - 4);
+    const body = this.contentContainer.render(bodyWidth);
+    const framed = frameCard(
+      theme.fg(this.colorKey, theme.bold(`$ ${this.command}`)),
+      body,
+      undefined,
+      cardWidth,
+      (_foreground, text) => theme.fg(this.colorKey, text),
+    );
+    return clampLines(framed, cardWidth);
   }
 
   appendOutput(chunk: string): void {
@@ -140,10 +145,6 @@ export class BashExecutionComponent extends Container {
     // Rebuild content container
     this.contentContainer.clear();
 
-    // Command header
-    const header = new Text(theme.fg(this.colorKey, theme.bold(`$ ${this.command}`)), 1, 0);
-    this.contentContainer.addChild(header);
-
     // Output
     if (availableLines.length > 0) {
       if (this.expanded) {
@@ -183,11 +184,11 @@ export class BashExecutionComponent extends Container {
       if (hiddenLineCount > 0) {
         if (this.expanded) {
           statusParts.push(
-            `${theme.fg("muted", "(")}${keyHint("app.tools.expand", "to collapse")}${theme.fg("muted", ")")}`,
+            `${theme.fg("muted", "(")}${theme.fg("dim", "click to collapse")}${theme.fg("muted", ")")}`,
           );
         } else {
           statusParts.push(
-            `${theme.fg("muted", `... ${hiddenLineCount} more lines (`)}${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
+            `${theme.fg("muted", `... ${hiddenLineCount} more lines (`)}${theme.fg("dim", toolCardExpandHint())}${theme.fg("muted", ")")}`,
           );
         }
       }

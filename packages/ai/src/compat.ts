@@ -10,25 +10,6 @@
  * ModelManager migration.
  */
 
-export * from "./api/anthropic-messages.lazy.ts";
-export * from "./api/azure-openai-responses.lazy.ts";
-export * from "./api/bedrock-converse-stream.lazy.ts";
-export * from "./api/google-generative-ai.lazy.ts";
-export * from "./api/google-vertex.lazy.ts";
-export * from "./api/mistral-conversations.lazy.ts";
-export * from "./api/openai-codex-responses.lazy.ts";
-export * from "./api/openai-completions.lazy.ts";
-export * from "./api/openai-responses.lazy.ts";
-export * from "./api/pi-messages.lazy.ts";
-export * from "./env-api-keys.ts";
-export * from "./image-models.ts";
-export * from "./images.ts";
-export * from "./images-api-registry.ts";
-export * from "./index.ts";
-export * from "./legacy-api-aliases.ts";
-export * from "./providers/faux.ts";
-export * from "./providers/images/register-builtins.ts";
-
 import { anthropicMessagesApi } from "./api/anthropic-messages.lazy.ts";
 import { azureOpenAIResponsesApi } from "./api/azure-openai-responses.lazy.ts";
 import { bedrockConverseStreamApi } from "./api/bedrock-converse-stream.lazy.ts";
@@ -47,9 +28,6 @@ import {
   getBuiltinModels,
   getBuiltinProviders,
 } from "./providers/all.ts";
-
-export type { BuiltinProvider } from "./providers/all.ts";
-
 import {
   createFauxCore,
   type FauxProviderRegistration,
@@ -68,6 +46,27 @@ import type {
   StreamFunction,
   StreamOptions,
 } from "./types.ts";
+
+export type { BuiltinProvider } from "./providers/all.ts";
+
+export * from "./api/anthropic-messages.lazy.ts";
+export * from "./api/azure-openai-responses.lazy.ts";
+export * from "./api/bedrock-converse-stream.lazy.ts";
+export * from "./api/google-generative-ai.lazy.ts";
+export * from "./api/google-vertex.lazy.ts";
+export * from "./api/mistral-conversations.lazy.ts";
+export * from "./api/openai-codex-responses.lazy.ts";
+export * from "./api/openai-completions.lazy.ts";
+export * from "./api/openai-responses.lazy.ts";
+export * from "./api/pi-messages.lazy.ts";
+export * from "./env-api-keys.ts";
+export * from "./image-models.ts";
+export * from "./images.ts";
+export * from "./images-api-registry.ts";
+export * from "./index.ts";
+export * from "./legacy-api-aliases.ts";
+export * from "./providers/faux.ts";
+export * from "./providers/images/register-builtins.ts";
 
 /** @deprecated Static catalog read. Use `getBuiltinModel` from "@synthryn/sypi-ai/providers/all" or `Models.getModel()`. */
 export const getModel = getBuiltinModel;
@@ -180,9 +179,9 @@ export function registerFauxProvider(
     models: core.models,
     getModel: core.getModel,
     state: core.state,
-    setResponses: core.setResponses,
-    appendResponses: core.appendResponses,
-    getPendingResponseCount: core.getPendingResponseCount,
+    setResponses: (responses) => core.setResponses(responses),
+    appendResponses: (responses) => core.appendResponses(responses),
+    getPendingResponseCount: () => core.getPendingResponseCount(),
     unregister() {
       unregisterApiProviders(sourceId);
     },
@@ -212,7 +211,13 @@ const builtinApiProviderInstances = new Map<Api, ReturnType<typeof getApiProvide
 export function registerBuiltInApiProviders(): void {
   for (const [api, streams] of BUILTIN_APIS) {
     if (!getApiProvider(api)) {
-      registerApiProvider({ api, stream: streams.stream, streamSimple: streams.streamSimple });
+      registerApiProvider({
+        api,
+        // oxlint-disable-next-line typescript/unbound-method -- ProviderStreams methods are stateless closures
+        stream: streams.stream,
+        // oxlint-disable-next-line typescript/unbound-method -- ProviderStreams methods are stateless closures
+        streamSimple: streams.streamSimple,
+      });
     }
     builtinApiProviderInstances.set(api, getApiProvider(api));
   }

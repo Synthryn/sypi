@@ -9,7 +9,7 @@ extension-API version it needs, and how it is installed and removed.
 The extension API carries its own two-part version line, `extensionApi` in
 `manifest.json`, exported at runtime as `EXTENSION_API_VERSION`. The
 coupling runs one way: a major or minor bump of the extension API forces a
-bump of the product's `major.minor`. The converse does not hold — the
+bump of the product's `major.minor`. The converse does not hold. The
 product may bump for a reason the extension API does not share.
 
 ## 1. Declaration
@@ -28,9 +28,9 @@ runtime seam.
 
 An extension directory is named for the extension and contains at minimum:
 
-- `index.ts` — the entry module, described below.
-- `README.md` — a one-paragraph description of the domain.
-- `test.ts` — a mock-loop assertion of the extension's tool and hook
+- `index.ts`: the entry module, described below.
+- `README.md`: a one-paragraph description of the domain.
+- `test.ts`: a mock-loop assertion of the extension's tool and hook
   behavior, built on the shared test harness.
 
 ## 2. Entry module
@@ -48,8 +48,8 @@ from the resolved set, so a disabled extension's module is never imported
 and never transpiled. The name a profile gates by is the extension
 directory's name, or the file's stem for a single-file extension.
 
-A gate that is absent, empty, or unreadable means enabled — the gate fails
-open, because a malformed profile must not silently strip a user's tooling.
+A gate that is absent, empty, or unreadable means enabled. The gate fails
+open because a malformed profile must not silently strip a user's tooling.
 The profile editor is core and therefore never enters this gate.
 
 The gate covers turning off an installed extension. It is not how the
@@ -172,6 +172,13 @@ writes package settings. A command must still ask the user before it constructs
 an accepted receipt; reload remains separate, so a cancelled command does not
 touch the network or package state.
 
+`ExtensionCommandContext.changeDirectory(cwd, options)` rebinds the active
+conversation to an existing directory without replacing its session file. The
+host reloads cwd-scoped tools, system-prompt input, settings, trust, resources,
+and extensions before the promise resolves. That replacement makes the calling
+context stale; post-rebind work belongs in `options.withSession`, which receives
+a fresh command context for the new directory.
+
 `ExtensionContext.cheapQuery(request)` runs one bounded background side request.
 An extension supplies prompt content and may supply an instruction or Typebox
 result schema. It cannot supply a model, provider, credential, token limit,
@@ -196,7 +203,9 @@ endpoints, and credential material do not cross the boundary.
 assembled for the active model request. Before assembly it returns `undefined`.
 After assembly it returns a deeply frozen snapshot containing the final effective
 system prompt, its build options, and the provider-bound messages after extension
-transforms and tool-pair sanitization. The host clones these values before
+transforms and tool-pair sanitization. It also includes byte-free prompt-cache
+audit counts and cause descriptions when the host has audited that request; it
+never includes the matched prompt values. The host clones these values before
 exposure, so an extension cannot mutate the active request or later readers.
 
 `ExtensionContext.safeHttpGet(request)` is the only public network primitive
@@ -260,6 +269,22 @@ loading, validation, and preference resolution for the roster. An optional
 subagent surface composes these host-owned operations through the extension
 API; it does not read or write roster files itself.
 
+The subagent usage facade carries per-message token totals with optional model,
+provider, and USD cost fields. Its accountant emits the still-running child
+cost in usage heartbeats and the final cost in each completion entry. Hosts may
+provide an OAuth predicate so subscription-backed usage remains unbilled.
+
+The SDK exposes `listManagedSessions(source)` for project-scoped session
+discovery. The source supplies the host's working directory and session
+directory, and the result is the host's sorted `SessionInfo` list rather than
+an extension-owned session scan. The SDK also exposes the process-local
+`RemoteAgentRegistry` and its `remoteAgentRegistry` singleton. A remote
+surface registers one provider per session, reads immutable snapshots,
+subscribes to provider and activity changes, and registers decision responders;
+`requestDecision` tries the most recently registered responder before calling
+the supplied local fallback. Provider commands are discriminated by `op`
+(`spawn`, `send`, `cancel`, `rename`, `reorder`, `merge`, or `prune`).
+
 The SDK shares the host's skill loader. `loadSkillsFromDir` loads every standard
 skill under a directory with the host's own loader, `formatSkillsForPrompt`
 renders the `<available_skills>` prompt block, and `stripFrontmatter` removes
@@ -270,6 +295,18 @@ description, ignore files) stay in one place.
 The SDK exports the host `SettingsManager` for global settings toggles. Global
 settings are host-owned state, so extensions read and write them through the
 same manager the product uses rather than editing settings files.
+
+The Settings workspace also exposes declarative extension registrations through
+`ExtensionAPI.registerSettingsTab` and `ExtensionAPI.registerSettingsRow`.
+Tabs carry a stable `extension-<kebab-case>` id, label, description, optional
+shared statusline icon name, and optional order. Rows target a built-in or
+extension tab and carry a label, description, optional group and choices, and a
+fast `currentValue()` snapshot. A row uses `change(value, ctx)` for a choice
+editor or `open(ctx)` for an extension-owned flow. The host owns layout, search,
+focus, keyboard and mouse handling, and responsive rendering. The older
+`registerSettingsRoute` remains the compatibility route for a row in a built-in
+Settings tab. IDs are validated before rendering and duplicate or missing tab
+registrations are refused.
 
 The SDK exports the name-based gate-edit API for the profile `extensions` gate.
 `gateAllows(name, options)` asks whether the active profile's gate runs a name;
@@ -291,7 +328,7 @@ A package declares the range of extension-API versions its extensions were
 built against, in the `extensionApi` field of its `sypi` manifest:
 
 ```json
-{ "sypi": { "extensionApi": ">=0.3 <0.4", "extensions": ["index.ts"] } }
+{ "sypi": { "extensionApi": ">=0.4 <0.5", "extensions": ["index.ts"] } }
 ```
 
 The manifest may also declare `tags`, a list of author-chosen search
@@ -309,9 +346,9 @@ version, all of which must hold. The comparators are `=`, `>=`, `>`, `<=`,
 | `>=0.2`      | `0.2` or any later line         |
 | `>=0.2 <2.0` | `0.2` up to but excluding `2.0` |
 
-While the API is provisional, SyPi-owned optional packages and index entries
-use a bounded same-family range: `>=0.3 <0.4`. The upper bound refuses the next
-minor line because a `0.x` minor revision may break this contract.
+While the API is provisional, a package built against the `0.4` line uses a
+bounded same-family range: `>=0.4 <0.5`. The upper bound refuses the next minor
+line because a `0.x` minor revision may break this contract.
 
 The declaration comes from the nearest package manifest at or above the entry
 module. Lookup stops at that manifest whether the field is present or not. An
@@ -401,23 +438,24 @@ among what exists, and only ever subtracts.
 A gate written as an allowlist is frozen against the names that existed when
 it was written. Once installing is the normal way to add an extension, that
 list cannot know about anything installed afterwards, and an install would
-land disabled with no explanation — which reads as a broken install rather
+land disabled with no explanation, which reads as a broken install rather
 than as configuration.
 
 Installing therefore records the choice in the active profile's gate: the
 name is added to an allowlist, or cleared from a blocklist. This changes
 nothing about what a gate means. It is the install writing down what the
 user just asked for, in the place that decides what runs, and the receipt
-says it happened. A profile carrying no gate is left alone — absent already
+says it happened. A profile carrying no gate is left alone. An absent gate already
 means enabled.
 
 Removing forgets the name rather than disabling it. An entry naming
 something no longer installed is residue, and a blocklist entry left behind
 would silently disable the extension again on reinstall.
 
-An install performed any other way — a hand-edited settings file, the host's
-own installer, a project settings entry — misses that bookkeeping. Those are
-reported at session start, naming what is installed but not running and why.
+An install performed any other way, such as through a hand-edited settings
+file, the host's own installer, or a project settings entry, misses that
+bookkeeping. The session-start diagnostic reports those installs, naming what
+is installed but not running and why.
 The rule this serves is that an extension a user installed is never
 missing without a reason they can read.
 

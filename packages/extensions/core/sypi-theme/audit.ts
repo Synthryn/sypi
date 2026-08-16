@@ -31,7 +31,7 @@ import { type Resolved, roleRgb, type ThemeDocument } from "./theme-file.ts";
 /** How a theme states its colours, which decides what can be measured. */
 export type ThemeDepth = "truecolor" | "palette" | "ansi16";
 
-export type ThemeFamily = "dark" | "light";
+export type ThemeFamily = "dark";
 
 /** Facts the gallery can show without reinterpreting a theme's colour values. */
 export interface ThemeAccessibility {

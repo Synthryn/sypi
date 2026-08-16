@@ -1,5 +1,5 @@
 /**
- * api-surface — static viewer for the coding-agent extension API barrel.
+ * api-surface: static viewer for the coding-agent extension API barrel.
  *
  * Walks `packages/coding-agent/src/extension-api.ts` plus every module file it
  * re-exports and resolves each export (star and named, direct and via

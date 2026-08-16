@@ -20,12 +20,14 @@ type StartupFixture = {
     initialMessages?: string[];
   };
   checkTmuxKeyboardSetup: () => Promise<undefined>;
+  startPerformanceProfile: () => Promise<void>;
   showWarning: (message: string) => void;
   showError: (message: string) => void;
   maybeWarnAboutAnthropicSubscriptionAuth: () => Promise<void>;
   getUserInput: () => Promise<string>;
 };
 
+// oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
 const runInteractiveMode = InteractiveMode.prototype.run as unknown as (
   this: StartupFixture,
 ) => Promise<void>;
@@ -58,6 +60,7 @@ describe("startup update check", () => {
       },
       options: {},
       checkTmuxKeyboardSetup: vi.fn<() => Promise<undefined>>(async () => undefined),
+      startPerformanceProfile: vi.fn<() => Promise<void>>(async () => {}),
       showWarning: vi.fn<(message: string) => void>(),
       showError: vi.fn<(message: string) => void>(),
       maybeWarnAboutAnthropicSubscriptionAuth: vi.fn<() => Promise<void>>(async () => {}),

@@ -346,6 +346,25 @@ describe("tool-result condensation", () => {
 });
 
 describe("tool-result read cache", () => {
+  it("resolves a read path once per cache lookup", () => {
+    const cache = new ToolResultReadCache();
+    let pathReads = 0;
+    const input: Readonly<Record<string, unknown>> = {};
+    Object.defineProperty(input, "path", {
+      get: () => {
+        pathReads += 1;
+        return "a.ts";
+      },
+    });
+
+    expect(cache.apply({ toolName: "read", isError: false, text: "body", input })).toBeUndefined();
+    expect(pathReads).toBe(1);
+    expect(cache.apply({ toolName: "read", isError: false, text: "body", input })).toContain(
+      "unchanged since an earlier read",
+    );
+    expect(pathReads).toBe(2);
+  });
+
   it("stubs only unchanged reads of the same path", () => {
     const cache = new ToolResultReadCache();
     const read = (path: string, text: string): string | undefined =>

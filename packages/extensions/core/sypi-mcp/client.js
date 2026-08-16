@@ -1,26 +1,14 @@
 /**
- * sypi-mcp/client — sypi's MCP client, built on the official
- * `@modelcontextprotocol/sdk` `Client` and its stdio / streamable-http
- * transports (the same package the repo's own MCP *server* already speaks).
+ * MCP client built on the official SDK and its stdio and streamable-http
+ * transports.
  *
- * The SDK owns everything that is protocol: JSON-RPC framing, the `initialize`
- * handshake, version negotiation across every revision it supports,
- * cancellation, per-request timeouts, and connection-closed semantics. What
- * stays here is the part that is sypi policy rather than protocol:
+ * The SDK owns JSON-RPC framing, initialization, version negotiation,
+ * cancellation, timeouts, and connection-closed semantics. This package owns
+ * environment scoping, RFC 8707 audience binding, lenient result extraction,
+ * and tolerance for `-32601 MethodNotFound` on optional list endpoints.
  *
- * - env scoping for spawned servers (`./spawn-env.ts`), handed over as the
- *   child's ENTIRE environment so a server sees only what its config granted;
- * - the RFC 8707 audience-bound bearer (`./audience.ts`), injected fresh per
- *   request through a wrapped `fetch`;
- * - lenient result reading: every call is parsed with the SDK's permissive
- *   `ResultSchema` and narrowed by the extractors below, so one malformed entry
- *   costs that entry instead of the whole server. That is also what keeps
- *   `outputSchema` drift a warning (`./validate.ts`) rather than the hard
- *   rejection `Client.callTool` raises;
- * - `-32601 MethodNotFound` tolerance on the optional list endpoints.
- *
- * Transports stay injectable — `McpTransport` IS the SDK's `Transport` — so the
- * whole flow tests against an in-memory server with no subprocess.
+ * Transports remain injectable. Tests run the complete flow against an
+ * in-memory server without a subprocess.
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import {
@@ -109,6 +97,7 @@ export function describeMcpError(error) {
  * has to be a runtime conversion rather than a type annotation: the committed
  * `.js` is linted too, and an annotation erases on the way out.
  */
+// oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- Number() widens the enum member to the wire's numeric code
 const METHOD_NOT_FOUND = Number(ErrorCode.MethodNotFound);
 function isMethodNotFound(error) {
   return error instanceof McpError && error.code === METHOD_NOT_FOUND;

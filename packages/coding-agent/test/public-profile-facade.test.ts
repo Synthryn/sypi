@@ -2,7 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_PROFILE, listStoredProfileNames, resolveActiveProfileName } from "../src/index.ts";
+import {
+  BUNDLED_STARTER_PROFILE_NAMES,
+  BUNDLED_STARTER_PROFILES,
+  DEFAULT_PROFILE,
+  DEFAULT_STARTER_PROFILE,
+  listStoredProfileNames,
+  resolveActiveProfileName,
+} from "../src/index.ts";
 
 let root: string;
 let previousAgentDir: string | undefined;
@@ -31,6 +38,10 @@ describe("public profile facade", () => {
     writeFileSync(join(cwd, ".sypi", "profile"), "work\n");
 
     expect(DEFAULT_PROFILE).toBe("trusted");
+    expect(DEFAULT_STARTER_PROFILE).toBe(DEFAULT_PROFILE);
+    expect(BUNDLED_STARTER_PROFILE_NAMES).toEqual(["trusted", "focused", "cautious", "locked"]);
+    expect(BUNDLED_STARTER_PROFILES.trusted.displayName).toBe("Personal");
+    expect(BUNDLED_STARTER_PROFILES.locked.permissions).toBe("locked");
     expect(resolveActiveProfileName(cwd)).toBe("personal");
     expect(resolveActiveProfileName(cwd, true)).toBe("work");
     expect(listStoredProfileNames()).toEqual(["personal", "work"]);

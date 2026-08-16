@@ -89,8 +89,12 @@ export function createPermissionApprovalHost(
           ? { op: "prompt", choice }
           : { op: "prompt" };
       }
-      if (operation.op === "remember")
+      if (operation.op === "remember") {
+        const selection = resolvePermissionProfile(effectiveOptions());
+        if (!selection.ok || selection.ruleset !== operation.ruleset)
+          return { op: "remember", written: false };
         return { op: "remember", written: (await options.remember?.(operation)) === true };
+      }
       options.clearLedger?.(operation);
       return { op: "clearLedger" };
     },

@@ -3,10 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { BUILTIN_SLASH_COMMANDS, getSlashCommandAliasNames } from "../src/core/slash-commands.ts";
+import type { SourceInfo } from "../src/core/source-info.ts";
+import {
+  createInteractiveAutocompleteProvider,
+  type InteractiveAutocompleteProviderOptions,
+} from "../src/modes/interactive/autocomplete-provider.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type CommandContext = {
-  defaultEditor: { onSubmit?: (text: string) => void };
   options: {};
   editor: {
     addToHistory?: (text: string) => void;
@@ -20,11 +24,13 @@ type CommandContext = {
     extensionRunner: { getCommand: (name: string) => unknown };
   };
   flushPendingBashComponents: () => void;
+  confirmPromptCacheIdle: () => Promise<boolean>;
   isExtensionCommand: (text: string) => boolean;
   handleModelCommand: (searchTerm?: string) => Promise<void>;
   handleProfileCommand: (name: string) => Promise<void>;
   handleThemeCommand: (name: string) => Promise<void>;
-  handleUsageCommand: (providerRef: string) => Promise<void>;
+  handleLocalUsageCommand: () => Promise<void>;
+  handleProviderUsageCommand: (providerRef: string) => Promise<void>;
   showSettingsSelector: (settingsDeepLink?: string) => void;
   showUserMessageSelector: () => void;
   shutdown: () => Promise<void>;
@@ -33,33 +39,9 @@ type CommandContext = {
 };
 
 type InteractiveModePrototype = {
-  setupEditorSubmitHandler(this: CommandContext): void;
+  routeEditorSubmit(this: CommandContext, text: string): Promise<void>;
   handleProfileCommand(this: ProfileCommandContext, name: string): Promise<void>;
   handleThemeCommand(this: ThemeCommandContext, name: string): Promise<void>;
-  createBaseAutocompleteProvider(this: ProviderBuildContext): {
-    getSuggestions(
-      lines: readonly string[],
-      cursorLine: number,
-      cursorCol: number,
-      options: { signal: AbortSignal; force?: boolean },
-    ): Promise<{
-      items: Array<{ value: string; label: string; description?: string }>;
-      prefix: string;
-    } | null>;
-  };
-};
-
-type ProviderBuildContext = {
-  skillCommands: Map<string, string>;
-  session: {
-    promptTemplates: unknown[];
-    extensionRunner: { getRegisteredCommands: () => unknown[] };
-    resourceLoader: { getSkills: () => { skills: unknown[] } };
-  };
-  settingsManager: { getEnableSkillCommands: () => boolean };
-  sessionManager: { getCwd: () => string };
-  fdPath: null;
-  getAutocompleteSourceTag?: (sourceInfo?: unknown) => string | undefined;
 };
 
 type ProfileCommandContext = {
@@ -79,9 +61,29 @@ type ThemeCommandContext = {
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
 
+function createAutocompleteProviderOptions(
+  overrides: Partial<InteractiveAutocompleteProviderOptions> = {},
+): InteractiveAutocompleteProviderOptions {
+  return {
+    getModels: async () => [],
+    getLoginProviderOptions: () => [],
+    getProfileNames: () => [],
+    promptTemplates: [],
+    extensionCommands: [],
+    skills: [],
+    enableSkillCommands: false,
+    skillCommands: new Map(),
+    getComposerHistory: () => [],
+    getShellCommands: () => [],
+    getSettingValue: () => undefined,
+    cwd: "/tmp",
+    fdPath: undefined,
+    ...overrides,
+  };
+}
+
 function createContext(ownedCommands: readonly string[] = []): CommandContext {
   return {
-    defaultEditor: {},
     options: {},
     editor: {
       addToHistory: vi.fn<(text: string) => void>(),
@@ -97,6 +99,7 @@ function createContext(ownedCommands: readonly string[] = []): CommandContext {
       },
     },
     flushPendingBashComponents: vi.fn<() => void>(),
+    confirmPromptCacheIdle: vi.fn<() => Promise<boolean>>(async () => true),
     isExtensionCommand: (text: string) => {
       const spaceIndex = text.indexOf(" ");
       const name = spaceIndex === -1 ? text.slice(1) : text.slice(1, spaceIndex);
@@ -105,7 +108,8 @@ function createContext(ownedCommands: readonly string[] = []): CommandContext {
     handleModelCommand: vi.fn<(searchTerm?: string) => Promise<void>>(async () => {}),
     handleProfileCommand: vi.fn<(name: string) => Promise<void>>(async () => {}),
     handleThemeCommand: vi.fn<(name: string) => Promise<void>>(async () => {}),
-    handleUsageCommand: vi.fn<(providerRef: string) => Promise<void>>(async () => {}),
+    handleLocalUsageCommand: vi.fn<() => Promise<void>>(async () => {}),
+    handleProviderUsageCommand: vi.fn<(providerRef: string) => Promise<void>>(async () => {}),
     showSettingsSelector: vi.fn<(settingsDeepLink?: string) => void>(),
     showUserMessageSelector: vi.fn<() => void>(),
     shutdown: vi.fn<() => Promise<void>>(async () => {}),
@@ -114,23 +118,23 @@ function createContext(ownedCommands: readonly string[] = []): CommandContext {
 }
 
 describe("InteractiveMode canonical command aliases", () => {
-  it("routes /exit and hidden /quit through one shutdown handler", async () => {
+  it("routes exit aliases through one shutdown handler", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/exit");
-    await context.defaultEditor.onSubmit?.("/quit");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/exit");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/quit");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/q");
 
-    expect(context.shutdown).toHaveBeenCalledTimes(2);
+    expect(context.shutdown).toHaveBeenCalledTimes(3);
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).toContain("exit");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("quit");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("q");
   });
 
   it("routes /models arguments to /model without another palette row", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/models anthropic/sonnet");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/models anthropic/sonnet");
 
     expect(context.handleModelCommand).toHaveBeenCalledWith("anthropic/sonnet");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("models");
@@ -138,54 +142,78 @@ describe("InteractiveMode canonical command aliases", () => {
 
   it("routes hidden /clone through the canonical fork picker", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/clone");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/clone");
 
     expect(context.showUserMessageSelector).toHaveBeenCalledOnce();
-    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).toContain("fork");
+    expect(getSlashCommandAliasNames("fork")).toContain("clone");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("clone");
   });
 
-  it("routes bare and provider usage through the package command handler", async () => {
+  it("keeps local history separate from provider subscription usage", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/usage");
-    await context.defaultEditor.onSubmit?.("/usage anthropic");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/usage");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/usage provider");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/usage provider anthropic");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/usage anthropic");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/cost");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/cost anthropic");
 
-    expect(context.handleUsageCommand).toHaveBeenCalledWith("");
-    expect(context.handleUsageCommand).toHaveBeenCalledWith("anthropic");
+    expect(context.handleLocalUsageCommand).toHaveBeenCalledOnce();
+    expect(context.handleProviderUsageCommand).toHaveBeenNthCalledWith(1, "");
+    expect(context.handleProviderUsageCommand).toHaveBeenNthCalledWith(2, "anthropic");
+    expect(context.handleProviderUsageCommand).toHaveBeenNthCalledWith(3, "anthropic");
+    expect(context.handleProviderUsageCommand).toHaveBeenNthCalledWith(4, "");
+    expect(context.handleProviderUsageCommand).toHaveBeenNthCalledWith(5, "anthropic");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).toContain("usage");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("cost");
   });
 
   it("routes retired customization commands to Settings", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/config");
-    await context.defaultEditor.onSubmit?.("/profile");
-    await context.defaultEditor.onSubmit?.("/theme");
-    await context.defaultEditor.onSubmit?.("/presentation");
-    await context.defaultEditor.onSubmit?.("/provider");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/config");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/profile");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/theme");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/presentation");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/provider");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/providers");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/setup");
 
-    expect(context.showSettingsSelector).toHaveBeenCalledTimes(5);
+    expect(context.showSettingsSelector).toHaveBeenCalledTimes(7);
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(1, undefined);
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(2, "profiles");
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(3, "appearance/theme");
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(4, "appearance/presentation");
     expect(context.showSettingsSelector).toHaveBeenNthCalledWith(5, "models");
+    expect(context.showSettingsSelector).toHaveBeenNthCalledWith(6, "models");
+    expect(context.showSettingsSelector).toHaveBeenNthCalledWith(7, "models");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("config");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("profile");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("theme");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("presentation");
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("provider");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("providers");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("setup");
+    expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("permissions");
+  });
+
+  it("routes colon settings deep links without sending them as prompts", async () => {
+    const context = createContext();
+
+    await interactiveModePrototype.routeEditorSubmit.call(context, ":appearance/theme");
+    await interactiveModePrototype.routeEditorSubmit.call(context, ":");
+
+    expect(context.showSettingsSelector).toHaveBeenNthCalledWith(1, "appearance/theme");
+    expect(context.showSettingsSelector).toHaveBeenNthCalledWith(2, undefined);
+    expect(context.pendingUserInputs).toEqual([]);
   });
 
   it("routes a direct profile selection through the core profile route", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/profile work");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/profile work");
 
     expect(context.handleProfileCommand).toHaveBeenCalledWith("work");
     expect(context.showSettingsSelector).not.toHaveBeenCalled();
@@ -193,19 +221,26 @@ describe("InteractiveMode canonical command aliases", () => {
 
   it("routes a direct theme selection through the core theme route", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/theme maple");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/theme maple");
 
     expect(context.handleThemeCommand).toHaveBeenCalledWith("maple");
     expect(context.showSettingsSelector).not.toHaveBeenCalled();
   });
 
+  it("passes /doctor through to its registered SyPi command", async () => {
+    const context = createContext(["doctor"]);
+
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/doctor");
+
+    expect(context.pendingUserInputs).toEqual([{ text: "/doctor", images: [] }]);
+    expect(context.showSettingsSelector).not.toHaveBeenCalled();
+  });
+
   it("defers a direct theme selection to the extension that owns /theme", async () => {
     const context = createContext(["theme"]);
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/theme maple");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/theme maple");
 
     expect(context.handleThemeCommand).not.toHaveBeenCalled();
     expect(context.pendingUserInputs).toEqual([{ text: "/theme maple", images: [] }]);
@@ -263,10 +298,9 @@ describe("InteractiveMode canonical command aliases", () => {
 
   it("does not intercept removed /copy and /hotkeys commands", async () => {
     const context = createContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.("/copy");
-    await context.defaultEditor.onSubmit?.("/hotkeys");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/copy");
+    await interactiveModePrototype.routeEditorSubmit.call(context, "/hotkeys");
 
     expect(context.pendingUserInputs).toEqual([
       { text: "/copy", images: [] },
@@ -277,33 +311,27 @@ describe("InteractiveMode canonical command aliases", () => {
   });
 
   it("maps each built-in slash alias to its canonical name", () => {
-    expect(getSlashCommandAliasNames("exit")).toEqual(["quit"]);
+    expect(getSlashCommandAliasNames("exit")).toEqual(["quit", "q"]);
     expect(getSlashCommandAliasNames("model")).toEqual(["models"]);
     expect(getSlashCommandAliasNames("fork")).toEqual(["clone"]);
+    expect(getSlashCommandAliasNames("resume")).toEqual(["continue"]);
+    expect(getSlashCommandAliasNames("name")).toEqual(["rename"]);
     expect(getSlashCommandAliasNames("settings")).toEqual([
       "config",
       "profile",
       "theme",
       "presentation",
       "provider",
+      "providers",
+      "setup",
     ]);
-    expect(getSlashCommandAliasNames("session")).toEqual([]);
+    expect(getSlashCommandAliasNames("review")).toEqual(["code-review"]);
+    expect(getSlashCommandAliasNames("usage")).toEqual(["cost"]);
+    expect(getSlashCommandAliasNames("session")).toEqual(["export", "import"]);
   });
 
   it("shows the canonical name in the slash palette while typing an alias", async () => {
-    const context: ProviderBuildContext = {
-      skillCommands: new Map(),
-      session: {
-        promptTemplates: [],
-        extensionRunner: { getRegisteredCommands: () => [] },
-        resourceLoader: { getSkills: () => ({ skills: [] }) },
-      },
-      settingsManager: { getEnableSkillCommands: () => false },
-      sessionManager: { getCwd: () => "/tmp" },
-      fdPath: null,
-    };
-
-    const provider = interactiveModePrototype.createBaseAutocompleteProvider.call(context);
+    const provider = createInteractiveAutocompleteProvider(createAutocompleteProviderOptions());
     const suggestions = await provider.getSuggestions(["/quit"], 0, 5, {
       signal: new AbortController().signal,
       force: false,
@@ -315,50 +343,97 @@ describe("InteractiveMode canonical command aliases", () => {
     expect(canonical?.description).toContain("via /quit");
   });
 
-  it("does not give a hidden extension-registered alias its own palette row", async () => {
-    const sourceInfo = {
-      path: "packages/extensions/core/sypi-ext",
+  it("routes SyPi commands through slash and inherited commands through greater-than", async () => {
+    const sypiSourceInfo = {
+      path: "packages/extensions/core/sypi-doctor",
       source: "local",
       scope: "user",
       origin: "package",
-    };
-    const context: ProviderBuildContext = {
-      skillCommands: new Map(),
-      session: {
-        promptTemplates: [],
-        extensionRunner: {
-          getRegisteredCommands: () => [
-            {
-              name: "extensions",
-              invocationName: "extensions",
-              description: "Install or remove optional extensions, by name or by source",
-              sourceInfo,
-            },
-            {
-              name: "ext",
-              invocationName: "ext",
-              description: "Install or remove optional extensions, by name or by source",
-              hidden: true,
-              sourceInfo,
-            },
-          ],
-        },
-        resourceLoader: { getSkills: () => ({ skills: [] }) },
-      },
-      settingsManager: { getEnableSkillCommands: () => false },
-      sessionManager: { getCwd: () => "/tmp" },
-      fdPath: null,
-      getAutocompleteSourceTag: () => "u",
-    };
-
-    const provider = interactiveModePrototype.createBaseAutocompleteProvider.call(context);
+    } satisfies SourceInfo;
+    const inheritedSourceInfo = {
+      path: "/tmp/.claude/commands/plannanator.md",
+      source: "claude",
+      scope: "project",
+      origin: "top-level",
+    } satisfies SourceInfo;
+    const thirdPartySourceInfo = {
+      path: "/tmp/node_modules/@acme/sypi-sync/index.js",
+      source: "npm:@acme/sypi-sync@1.0.0",
+      scope: "user",
+      origin: "package",
+    } satisfies SourceInfo;
+    const provider = createInteractiveAutocompleteProvider(
+      createAutocompleteProviderOptions({
+        extensionCommands: [
+          {
+            name: "doctor",
+            invocationName: "doctor",
+            description: "Run health diagnostics",
+            sourceInfo: sypiSourceInfo,
+          },
+          {
+            name: "atlassian",
+            invocationName: "atlassian",
+            description: "Open Atlassian accounts",
+            sourceInfo: sypiSourceInfo,
+          },
+          {
+            name: "plannanator",
+            invocationName: "plannanator",
+            commandPalette: "inherited",
+            description: "Inherited planning command",
+            sourceInfo: inheritedSourceInfo,
+          },
+          {
+            name: "third-party-sync",
+            invocationName: "third-party-sync",
+            description: "Third-party SyPi command",
+            sourceInfo: thirdPartySourceInfo,
+          },
+          {
+            name: "ext",
+            invocationName: "ext",
+            description: "Hidden compatibility command",
+            hidden: true,
+            sourceInfo: sypiSourceInfo,
+          },
+        ],
+        promptTemplates: [
+          {
+            name: "markdown-review",
+            description: "Native SyPi prompt template",
+            sourceInfo: sypiSourceInfo,
+          },
+        ],
+      }),
+    );
     const suggestions = await provider.getSuggestions(["/"], 0, 1, {
       signal: new AbortController().signal,
       force: false,
     });
 
     const names = suggestions?.items.map((item) => item.value) ?? [];
-    expect(names).toContain("extensions");
+    expect(names).toContain("doctor");
+    expect(names).toContain("atlassian");
+    expect(names).toContain("markdown-review");
+    expect(names).toContain("third-party-sync");
+    expect(names).not.toContain("plannanator");
+    expect(names).not.toContain("ast-edit");
     expect(names).not.toContain("ext");
+
+    const inheritedPalette = await provider.getSuggestions([">plan"], 0, 5, {
+      signal: new AbortController().signal,
+      force: false,
+    });
+    expect(inheritedPalette?.prefix).toBe(">plan");
+    expect(provider.triggerCharacters).toContain(">");
+    expect(inheritedPalette?.items.map((item) => item.value)).toEqual(["plannanator"]);
+    const inheritedItem = inheritedPalette?.items[0];
+    if (inheritedPalette === null || inheritedItem === undefined) {
+      throw new Error("inherited palette suggestion missing");
+    }
+    expect(
+      provider.applyCompletion([">plan"], 0, 5, inheritedItem, inheritedPalette.prefix).lines,
+    ).toEqual(["/plannanator"]);
   });
 });

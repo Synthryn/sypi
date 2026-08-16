@@ -1,4 +1,4 @@
-import { setKeybindings } from "@synthryn/sypi-tui";
+import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { NewSessionComponent } from "../src/modes/interactive/components/new-session-surface.ts";
@@ -7,7 +7,6 @@ import {
   SESSION_HINTS,
 } from "../src/modes/interactive/components/session-hints.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
-import { visibleWidth } from "@synthryn/sypi-tui";
 
 /** Drop ANSI color escapes so row content can be asserted on plain text. */
 const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");
@@ -26,7 +25,7 @@ describe("NewSessionComponent (the /new slate surface)", () => {
     const text = strip(lines.join("\n"));
     expect(text).toContain("sypi");
     expect(text).toContain("✓ new session started");
-    expect(text).toContain("type a request to start");
+    expect(text).toContain("Ask anything, edit files, run tools");
     expect(text).toContain(strip(renderSessionHint(SESSION_HINTS[0])));
   });
 
@@ -63,7 +62,7 @@ describe("NewSessionComponent (the /new slate surface)", () => {
     const lines = new NewSessionComponent(SESSION_HINTS[0]).render(80);
     // The gem block is the only mark source: one leading gem, one wordmark.
     const gemRows = lines.filter((line) => strip(line).includes("█") || strip(line).includes("%"));
-    expect(gemRows.length).toBeLessThanOrEqual(12);
+    expect(gemRows.length).toBeLessThanOrEqual(14);
     const wordmarks = lines.filter((line) => strip(line).trim() === "sypi");
     expect(wordmarks).toHaveLength(1);
   });

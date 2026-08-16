@@ -1,37 +1,25 @@
 /**
- * sypi-checkpoint — the surface half of the core checkpoint and review
- * subsystems. Package core owns the shadow repo (the project repo is never
- * touched), the branch diff, and the automatic snapshots the agent session
- * takes around each turn and successful tool result; this file owns the
- * tool, `/undo`, `/review`, and the session entries that map a snapshot back
- * to a point in the conversation. Every snapshot taken here is `manual`.
+ * Surface half of the core checkpoint subsystem.
  *
- * Conversation restore rewinds to the session entry the checkpoint was taken at.
+ * Core owns the shadow repository and automatic snapshots. This file owns the
+ * tool, `/history`, and session entries that map snapshots to conversation points.
+ * `/undo` remains a compatibility command for the files action.
+ * Snapshots taken here are `manual`. Conversation restore rewinds to the
+ * session entry where the checkpoint was taken.
  */
 import { Type } from "typebox";
 import {
   CHECKPOINT_SESSION_ENTRY_TYPE,
   CheckpointLifecycle,
-  AGAINST,
-  extractTicket,
   findCheckpointSessionEntry,
-  isCheckpointSessionEntry,
-  ReviewWorkspaceComponent,
   lastSessionEntryId,
-  parseReviewArgs,
-  prepareReview,
-  resolveReviewRefs,
   validateLabel,
-  validateTicket,
   genericToolCard,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { DEFAULT_CHECKPOINT_CONFIG, readCheckpointConfig } from "./config.js";
+import { registerHistoryCommands } from "./history.js";
 const ENTRY_TYPE = CHECKPOINT_SESSION_ENTRY_TYPE;
-/** Sentinel tool name gating the ticket cross-check — a name check, not an import. */
-const ATLASSIAN_TOOL = "atlassian";
-/** Custom-message tag for the model-facing review request (never shown to the user). */
-const REVIEW_MESSAGE_TYPE = "sypi.review";
 function fail(message) {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
@@ -42,96 +30,6 @@ function stringArg(args, key) {
   if (typeof args !== "object" || args === null) return undefined;
   const value = args[key];
   return typeof value === "string" ? value : undefined;
-}
-async function isGitRepo(run, cwd) {
-  const result = await run("git", ["-C", cwd, "rev-parse", "--is-inside-work-tree"]);
-  return result.code === 0 && result.stdout.trim() === "true";
-}
-async function listBranches(run, cwd, defaultRef) {
-  const head = await run("git", ["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"]);
-  const current = head.code === 0 && head.stdout.trim() !== "" ? head.stdout.trim() : undefined;
-  const listed = await run("git", [
-    "-C",
-    cwd,
-    "branch",
-    "--sort=-committerdate",
-    "--format=%(refname:short)",
-  ]);
-  if (listed.code !== 0) return { branches: [], current };
-  const names = listed.stdout
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("("));
-  return {
-    current,
-    branches: names.map((ref) => ({ ref, current: ref === current, default: ref === defaultRef })),
-  };
-}
-function parseNumstat(output) {
-  const files = [];
-  for (const line of output.split("\n")) {
-    const [additions, deletions, path] = line.split("\t");
-    if (path === undefined || additions === undefined || deletions === undefined) continue;
-    files.push({
-      path,
-      additions: /^\d+$/.test(additions) ? Number(additions) : 0,
-      deletions: /^\d+$/.test(deletions) ? Number(deletions) : 0,
-    });
-  }
-  return files;
-}
-async function reviewOverview(run, cwd, destination, source) {
-  const result = await run("git", ["-C", cwd, "diff", "--numstat", `${destination}...${source}`]);
-  return { files: result.code === 0 ? parseNumstat(result.stdout) : [], capped: result.code !== 0 };
-}
-async function mountReviewWorkspace(ctx, run, cwd, branches, overview, ticketAvailable) {
-  const build = (done, requestRender) =>
-    new ReviewWorkspaceComponent({
-      branches,
-      overview,
-      loadOverview: (destination, source) => reviewOverview(run, cwd, destination, source),
-      requestRender,
-      ticketCapability: {
-        trustedProject: ctx.isProjectTrusted(),
-        integrationAvailable: ticketAvailable,
-      },
-      theme: {
-        accent: (text) => ctx.ui.theme.fg("accent", text),
-        muted: (text) => ctx.ui.theme.fg("muted", text),
-        selected: (text) => ctx.ui.theme.fg("accent", text),
-        added: (text) => ctx.ui.theme.fg("success", text),
-        removed: (text) => ctx.ui.theme.fg("error", text),
-        warning: (text) => ctx.ui.theme.fg("warning", text),
-      },
-      onDone: done,
-    });
-  if (typeof ctx.ui.runBoard === "function") {
-    const result = await ctx.ui.runBoard({
-      factory: (tui, _theme, _keybindings, done) => build(done, () => tui.requestRender()),
-      frame: {
-        title: "review branches",
-        size: "fullscreen",
-        legend: () => ["tab focus · type filter · enter review · q/esc close"],
-        cancelValue: () => undefined,
-      },
-      dialog: async () => undefined,
-      headless: () => undefined,
-    });
-    return result.value;
-  }
-  return ctx.ui.custom(
-    (tui, _theme, _keybindings, done) => build(done, () => tui.requestRender()),
-    { overlay: true },
-  );
-}
-/** Is sypi-atlassian's `atlassian` tool live? A name check, not an import. */
-export function atlassianActive(api) {
-  if (typeof api.getActiveTools !== "function") return false;
-  try {
-    return api.getActiveTools().includes(ATLASSIAN_TOOL);
-  } catch {
-    return false;
-  }
 }
 /** Request a host-owned rewind to this checkpoint's recorded conversation point. */
 async function restoreConversation(ctx, commit) {
@@ -189,141 +87,52 @@ const parameters = Type.Object({
     }),
   ),
 });
-/** Word a core ref refusal for this command, naming how to pass refs by hand. */
-function refusalMessage(invocation, refusal) {
-  const passOne = `pass one: /${invocation} <base> ${AGAINST} <compare>`;
-  switch (refusal.code) {
-    case "no-current-branch":
-      return `could not determine the current branch — ${passOne}`;
-    case "no-default-branch":
-      return `no default branch found (looked for origin/HEAD, main, master) — ${passOne}`;
-    case "missing-base":
-      return `base branch not found: ${refusal.ref}`;
-    case "missing-compare":
-      return `compare branch not found: ${refusal.ref}`;
-  }
-}
-/**
- * Register `/review` — a READ-ONLY three-dot branch diff (merge-base "PR
- * view" of what `compare` adds over `base`). Defaults: compare = current
- * branch, base = the repo default branch (origin/HEAD, else main/master).
- */
-export function registerReviewCommands(api) {
-  const run = (command, args) => api.exec(command, args);
-  const runReview = async (invocation, raw, ctx) => {
-    const { cwd } = ctx;
-    if (!(await isGitRepo(run, cwd))) {
-      ctx.ui.notify(`${invocation}: not a git repository (${cwd})`, "error");
-      return;
-    }
-    const { ticket: rawTicket, rest } = extractTicket(raw);
-    let ticket;
-    if (rawTicket !== undefined) {
-      const invalid = validateTicket(rawTicket);
-      if (invalid !== undefined) {
-        ctx.ui.notify(`${invocation}: ${invalid}`, "error");
-        return;
-      }
-      if (!atlassianActive(api)) {
-        ctx.ui.notify(
-          `${invocation}: ticket lookup needs Jira connected - run /atlassian to log in first`,
-          "error",
-        );
-        return;
-      }
-      ticket = rawTicket.trim().toUpperCase();
-    }
-    let reviewRefs = parseReviewArgs(rest);
-    // Multiple refs but no "against" keyword → the whole string would be parsed
-    // as one (invalid) base ref, producing a confusing "branch not found" error.
-    // Catch it up front with a clear hint instead.
-    const rawTokens = rest
-      .trim()
-      .split(/\s+/)
-      .filter((token) => token !== "");
-    if (reviewRefs.compare === undefined && rawTokens.length >= 2) {
-      ctx.ui.notify(
-        `${invocation}: multiple refs need the "${AGAINST}" keyword — did you mean: ` +
-          `/${invocation} ${rawTokens[0]} ${AGAINST} ${rawTokens.slice(1).join(" ")}?`,
-        "error",
-      );
-      return;
-    }
-    // No explicit target → choose both ends in the fullscreen workspace. Esc cancels.
-    if (reviewRefs.compare === undefined && rest.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
-      const defaults = await resolveReviewRefs(run, cwd, reviewRefs);
-      const defaultRef = defaults.kind === "resolved" ? defaults.base : undefined;
-      const { branches } = await listBranches(run, cwd, defaultRef);
-      if (branches.length > 0) {
-        const destination = defaults.kind === "resolved" ? defaults.base : undefined;
-        const source = defaults.kind === "resolved" ? defaults.compare : undefined;
-        const overview =
-          destination === undefined || source === undefined
-            ? { files: [], capped: false }
-            : await reviewOverview(run, cwd, destination, source);
-        const picked = await mountReviewWorkspace(
-          ctx,
-          run,
-          cwd,
-          branches,
-          overview,
-          atlassianActive(api),
-        );
-        if (picked === undefined) return;
-        reviewRefs = { base: picked.destination, compare: picked.source };
-        ticket = picked.ticket;
-      }
-    }
-    const resolved = await resolveReviewRefs(run, cwd, reviewRefs);
-    if (resolved.kind === "unresolved") {
-      ctx.ui.notify(`${invocation}: ${refusalMessage(invocation, resolved.refusal)}`, "error");
-      return;
-    }
-    const prepared = await prepareReview({
-      run,
-      cwd,
-      base: resolved.base,
-      compare: resolved.compare,
-      reviewDiffLines: readCheckpointConfig(ctx).reviewDiffLines,
-      ...(ticket !== undefined ? { ticket } : {}),
-    });
-    if (prepared.kind === "refused") {
-      ctx.ui.notify(`${invocation}: ${prepared.reason}`, "error");
-      return;
-    }
-    if (prepared.kind === "empty") {
-      ctx.ui.notify(
-        `${invocation}: ${prepared.base}...${prepared.compare} — no differences, ` +
-          `${prepared.compare} adds nothing over ${prepared.base}`,
-        "info",
-      );
-      return;
-    }
-    // Feed the diff to the MODEL invisibly (display:false) and let it write the
-    // review. The raw diff never enters the transcript — only the review does.
-    api.sendMessage(
-      { customType: REVIEW_MESSAGE_TYPE, content: prepared.request, display: false },
-      { triggerTurn: true },
-    );
-    ctx.ui.notify(
-      `${invocation}: reviewing ${prepared.base}...${prepared.compare} ` +
-        `(what ${prepared.compare} adds over ${prepared.base})`,
-      "info",
-    );
-  };
-  api.registerCommand("review", {
-    description:
-      "read-only diff of what a branch adds over another: /review <base> against <compare> " +
-      "[ticket:<KEY>] — with Jira connected, ticket:<KEY> also checks the diff against that issue",
-    handler: (args, ctx) => runReview("review", args, ctx),
-  });
-}
 export default function sypiCheckpoint(api) {
   const run = (command, args) => api.exec(command, args);
   const configByCwd = new Map();
   const rememberContext = (ctx) => {
     configByCwd.set(ctx.cwd, readCheckpointConfig(ctx));
   };
+  const registrationConfig = () =>
+    readCheckpointConfig({
+      readScopedSettings:
+        typeof api.readRegistrationScopedSettings === "function"
+          ? (name) => api.readRegistrationScopedSettings(name)
+          : () => undefined,
+    });
+  const initialConfig = registrationConfig();
+  if (typeof api.registerSettingsRow === "function") {
+    api.registerSettingsRow({
+      id: "extension-checkpoint-list-limit",
+      tab: "diagnostics",
+      group: "checkpoint recovery",
+      label: "checkpoint list size",
+      description: "maximum recent snapshots shown by the checkpoint list operation",
+      currentValue: () => String(registrationConfig().listLimit),
+      values: [...new Set(["10", "20", "50", "100", String(initialConfig.listLimit)])],
+      change: (value, ctx) => {
+        const listLimit = Number(value);
+        if (!Number.isInteger(listLimit) || listLimit <= 0) return;
+        ctx.updateScopedSettings("checkpoint", (current) => ({ ...current, listLimit }));
+        rememberContext(ctx);
+      },
+    });
+    api.registerSettingsRow({
+      id: "extension-checkpoint-output-clamp",
+      tab: "diagnostics",
+      group: "checkpoint recovery",
+      label: "checkpoint command output",
+      description: "maximum characters retained from git command output during recovery",
+      currentValue: () => String(registrationConfig().execOutputClamp),
+      values: [...new Set(["200", "500", "1000", "2000", String(initialConfig.execOutputClamp)])],
+      change: (value, ctx) => {
+        const execOutputClamp = Number(value);
+        if (!Number.isInteger(execOutputClamp) || execOutputClamp <= 0) return;
+        ctx.updateScopedSettings("checkpoint", (current) => ({ ...current, execOutputClamp }));
+        rememberContext(ctx);
+      },
+    });
+  }
   const lifecycle = new CheckpointLifecycle({
     run,
     config: (cwd) => {
@@ -430,35 +239,5 @@ export default function sypiCheckpoint(api) {
       }
     },
   });
-  // `/undo` — HONEST files-only revert to the pre-turn snapshot. It restores the
-  // working tree via the same shadow checkout as op:restore; it does NOT rewind
-  // the conversation, and the notification says so plainly.
-  api.registerCommand("undo", {
-    description:
-      "revert files to the pre-turn snapshot (files only — does NOT rewind the conversation)",
-    handler: async (_args, ctx) => {
-      let preTurnCommit;
-      for (const entry of ctx.sessionManager.getEntries().toReversed()) {
-        if (isCheckpointSessionEntry(entry) && entry.data.trigger === "turn start") {
-          preTurnCommit = entry.data.commit;
-          break;
-        }
-      }
-      if (preTurnCommit === undefined) {
-        ctx.ui.notify("undo: no pre-turn snapshot yet — nothing to revert", "info");
-        return;
-      }
-      try {
-        const files = await storeFor(ctx).restoreFiles(preTurnCommit);
-        ctx.ui.notify(
-          `undo: reverted files to pre-turn ${preTurnCommit.slice(0, 7)} ` +
-            `(${files} file(s) changed) — conversation not rewound`,
-          "info",
-        );
-      } catch (error) {
-        ctx.ui.notify(`undo: ${error instanceof Error ? error.message : String(error)}`, "error");
-      }
-    },
-  });
-  registerReviewCommands(api);
+  registerHistoryCommands(api, storeFor);
 }

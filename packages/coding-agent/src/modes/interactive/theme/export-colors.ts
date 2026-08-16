@@ -8,7 +8,7 @@
  * component that computed one would be choosing it.
  */
 import { spacedRgbToCss } from "./ansi-palette.ts";
-import { getResolvedThemeColors, getThemeExportColors } from "./theme.ts";
+import { darkCanvas, getResolvedThemeColors, getThemeExportColors } from "./theme.ts";
 
 export interface ExportSurfaceColors {
   readonly pageBg: string;
@@ -21,11 +21,11 @@ export interface ExportSurfaceColors {
  * a user-message colour. Matching the built-in dark theme keeps an unstyled
  * export legible instead of transparent.
  */
-const FALLBACK_USER_MESSAGE_BG = "#343541";
+const FALLBACK_USER_MESSAGE_BG = darkCanvas;
 const FALLBACK_SURFACES: ExportSurfaceColors = {
-  pageBg: spacedRgbToCss(24, 24, 30),
-  cardBg: spacedRgbToCss(30, 30, 36),
-  infoBg: spacedRgbToCss(60, 55, 40),
+  pageBg: spacedRgbToCss(21, 18, 31),
+  cardBg: spacedRgbToCss(21, 18, 31),
+  infoBg: spacedRgbToCss(21, 18, 31),
 };
 
 /** Parse a color string to RGB values. Supports hex (#RRGGBB) and rgb(r,g,b) formats. */

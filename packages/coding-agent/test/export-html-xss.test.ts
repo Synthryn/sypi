@@ -1,4 +1,4 @@
-import { readFileSync } from "fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("export HTML markdown link sanitization", () => {
@@ -11,6 +11,10 @@ describe("export HTML markdown link sanitization", () => {
     expect(templateJs).toMatch(/link\s*\(\s*token\s*\)/);
     expect(templateJs).toMatch(/sanitizeMarkdownUrl\(token\.href\)/);
     expect(templateJs).toMatch(/\^\(https\?\|mailto\|tel\|ftp\)/);
+  });
+
+  it("escapes unsupported marked HTML tokens", () => {
+    expect(templateJs).toMatch(/html\s*\(token\)\s*\{\s*return escapeHtml\(token\.raw\)/);
   });
 
   it("overrides the marked image renderer to use scheme allow-list sanitization", () => {

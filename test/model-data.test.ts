@@ -1,7 +1,7 @@
 /**
  * The committed provider model data is refreshed only on demand, so two things
  * must hold: the gate never reaches a network path, and a refresh reports which
- * model ids disappeared — the change class that breaks a pinned profile.
+ * model ids disappeared: the change class that breaks a pinned profile.
  */
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -70,7 +70,7 @@ function reachableCommands(dir: string, script: string, seen = new Set<string>()
 }
 
 function label(dir: string): string {
-  return `${relative(ROOT, dir) || "."}`;
+  return relative(ROOT, dir) || ".";
 }
 
 function hashDataDir(): string {

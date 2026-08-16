@@ -1,4 +1,9 @@
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
   createSubagentMonitor,
@@ -248,15 +253,9 @@ describe("package subagent monitor", () => {
       requestRender: () => {},
       done: () => {},
     });
-    const regions: Array<{
-      id: string;
-      handlePointer: (intent: { kind: string; delta?: -1 | 1 }) => void;
-    }> = [];
+    const regions: RenderedRegion[] = [];
     const context = {
-      publish: (region: {
-        id: string;
-        handlePointer: (intent: { kind: string; delta?: -1 | 1 }) => void;
-      }): void => {
+      publish: (region: RenderedRegion): void => {
         regions.push(region);
       },
       offset: (): never => {
@@ -264,9 +263,10 @@ describe("package subagent monitor", () => {
       },
     };
     component.render(80, context as never);
+    expect(regions.map((region) => region.id)).toContain("table-row-0");
     regions
       .find((region) => region.id === "subagent-monitor--2")
-      ?.handlePointer({ kind: "activate" });
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     await Promise.resolve();
     expect(merged).toEqual(["done"]);
 
@@ -276,9 +276,15 @@ describe("package subagent monitor", () => {
     expect(regions.map((region) => region.id)).toEqual(
       expect.arrayContaining(["subagent-monitor-output", "subagent-monitor-back"]),
     );
+    expect(regions.find((region) => region.id === "subagent-monitor-output")).toEqual(
+      expect.objectContaining({ activateOnRelease: true }),
+    );
+    expect(regions.find((region) => region.id === "subagent-monitor-back")).toEqual(
+      expect.objectContaining({ clickOnly: true }),
+    );
     regions
       .find((region) => region.id === "subagent-monitor-back")
-      ?.handlePointer({ kind: "activate" });
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     expect(component.render(80).join("\n")).toContain("check monitor parity");
     component.dispose();
   });
@@ -289,6 +295,40 @@ describe("package subagent monitor", () => {
     const backRow = component.render(80).findIndex((line) => line.includes("esc back"));
     component.mouseTarget.activate(component.mouseTarget.hitTest(backRow) ?? 0);
     expect(component.render(80).join("\n")).toContain("check monitor parity");
+    component.dispose();
+  });
+
+  it("keeps output open when its scrollable body is clicked", () => {
+    const component = monitor([record({ result: "first line\nsecond line" })]).component;
+    component.handleInput?.("\r");
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region): void => {
+        regions.push(region);
+      },
+      offset: () => context,
+    };
+
+    component.render(80, context);
+    regions
+      .find((region) => region.id === "subagent-monitor-output")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    expect(component.render(80).join("\n")).toContain("actions · esc back");
+
+    regions.length = 0;
+    component.render(80, context);
+    regions
+      .find((region) => region.id === "subagent-monitor-back")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    expect(component.render(80).join("\n")).toContain("q/esc close");
     component.dispose();
   });
 
@@ -323,5 +363,49 @@ describe("package subagent monitor", () => {
     const output = renderSubagentMonitorDetail(record({ tail }), 0, fg).join("\n");
     expect(output).toContain("step 11");
     expect(output).not.toContain("step 0");
+  });
+
+  it("keeps table, detail, async notice, and output lines within narrow widths", async () => {
+    const component = createSubagentMonitor({
+      records: [record({ id: "done", status: "done", result: "a very long output line" })],
+      status: () => record({ id: "done", status: "done", result: "a very long output line" }),
+      now: () => 2_000,
+      cancel: () => {},
+      merge: async () => ({ ok: true }),
+      fg,
+      listTheme: theme,
+      requestRender: () => {},
+      done: () => {},
+    });
+
+    component.handleInput?.("m");
+    await Promise.resolve();
+    for (const width of [20, 8, 1]) {
+      expect(component.render(width).every((line) => visibleWidth(line) <= width)).toBe(true);
+    }
+
+    component.handleInput?.("\r");
+    for (const width of [20, 8, 1]) {
+      expect(component.render(width).every((line) => visibleWidth(line) <= width)).toBe(true);
+    }
+    component.dispose();
+  });
+
+  it("respects the host viewport height and keeps the legend visible", () => {
+    const component = monitor([
+      record({ id: "a", name: "alpha" }),
+      record({ id: "b", name: "bravo" }),
+      record({ id: "c", name: "charlie" }),
+    ]).component;
+    const lines = component.renderViewport?.(40, 4) ?? [];
+    expect(lines).toHaveLength(4);
+    expect(lines[3]).toContain("q/esc");
+    expect(lines.every((line) => visibleWidth(line) <= 40)).toBe(true);
+
+    component.handleInput?.("\r");
+    const output = component.renderViewport?.(40, 3) ?? [];
+    expect(output).toHaveLength(3);
+    expect(output.join("\n")).toContain("esc back");
+    component.dispose();
   });
 });

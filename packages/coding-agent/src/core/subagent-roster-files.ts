@@ -210,6 +210,7 @@ export const SubagentAgentDefSchema = Type.Object({
   tools: Type.Optional(ToolsSpecSchema),
   spawns: Type.Optional(Type.Array(Type.String())),
   delegate: Type.Optional(Type.Boolean()),
+  handoffRequired: Type.Optional(Type.Boolean()),
   model: Type.Optional(Type.String()),
   effort: Type.Optional(Type.Union(SUBAGENT_EFFORTS.map((level) => Type.Literal(level)))),
   fallback: Type.Optional(Type.Array(SubagentFallbackStepSchema)),

@@ -1,8 +1,6 @@
 import {
   Container,
-  Input,
   type SelectItem,
-  SelectList,
   type SelectListLayoutOptions,
   type SettingItem,
   SettingsList,
@@ -11,6 +9,19 @@ import {
 } from "@synthryn/sypi-tui";
 import type { AppearanceMode } from "../../../core/appearance.ts";
 import type { WarningSettings } from "../../../core/settings-manager.ts";
+import {
+  Form,
+  legendComponent,
+  Picker,
+  type PickerSelection,
+  type TextFormField,
+} from "../../../core/tui/index.ts";
+import {
+  CURSOR_BINDING,
+  type Binding,
+  KEY_ENTER,
+  KEY_ESC,
+} from "../../../core/tui/list-surface-event.ts";
 import {
   getSelectListTheme,
   getSettingsListTheme,
@@ -22,13 +33,52 @@ import {
   theme,
 } from "../theme/theme.ts";
 import { ThemeGalleryComponent } from "./theme-gallery.ts";
-import { keyHint } from "./keybinding-hints.ts";
 import type { SettingsCallbacks } from "./settings-config.ts";
 
 export const SETTINGS_SUBMENU_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 32,
 };
+
+const BACK_BINDING: Binding = {
+  kind: "cancel",
+  capability: "dismiss",
+  keys: [[KEY_ESC, 0]],
+  keyHint: "esc",
+  pointers: [],
+  pointerHint: "",
+  action: "back",
+};
+
+const SELECT_BINDING: Binding = {
+  kind: "activate",
+  capability: "commit",
+  keys: [[KEY_ENTER, 0]],
+  keyHint: "enter",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "select",
+};
+
+const CHANGE_BINDING: Binding = {
+  ...SELECT_BINDING,
+  keys: [
+    [KEY_ENTER, 0],
+    [" ", 0],
+  ],
+  keyHint: "enter/space",
+  action: "change",
+};
+
+const SELECT_LEGEND_BINDINGS = [CURSOR_BINDING, SELECT_BINDING, BACK_BINDING] as const;
+const CHANGE_LEGEND_BINDINGS = [CURSOR_BINDING, CHANGE_BINDING, BACK_BINDING] as const;
+
+function submenuLegend(bindings: readonly Binding[]) {
+  return legendComponent({
+    bindings,
+    style: (text) => theme.fg("dim", `  ${text}`),
+  });
+}
 
 /**
  * A submenu component for selecting from a list of options.
@@ -84,7 +134,11 @@ export class WarningSettingsSubmenu extends Container {
  * hands the raw value to `onSubmit`; escape cancels without a change.
  */
 export class TextSettingSubmenu extends Container {
-  private readonly input: Input;
+  private readonly title: string;
+  private readonly description: string;
+  private readonly onSubmitValue: (value: string) => void;
+  private readonly onCancel: () => void;
+  private form: Form<readonly [TextFormField<"value">]>;
 
   constructor(
     title: string,
@@ -94,33 +148,44 @@ export class TextSettingSubmenu extends Container {
     onCancel: () => void,
   ) {
     super();
-
-    this.addChild(new Text(theme.bold(theme.fg("accent", title)), 0, 0));
-    if (description !== "") {
-      this.addChild(new Spacer(1));
-      this.addChild(new Text(theme.fg("muted", description), 0, 0));
-    }
-
-    this.addChild(new Spacer(1));
-
-    this.input = new Input();
-    this.input.setValue(initialValue);
-    this.input.onSubmit = onSubmit;
-    this.input.onEscape = onCancel;
-    this.addChild(this.input);
-
-    this.addChild(new Spacer(1));
-    this.addChild(
-      new Text(
-        `${keyHint("tui.input.submit", "submit")}  ${keyHint("tui.select.cancel", "cancel")}`,
-        0,
-        0,
-      ),
-    );
+    this.title = title;
+    this.description = description;
+    this.onSubmitValue = onSubmit;
+    this.onCancel = onCancel;
+    this.form = this.createForm(initialValue);
+    this.addChild(this.form);
   }
 
   handleInput(data: string): void {
-    this.input.handleInput(data);
+    this.form.handleInput(data);
+  }
+
+  private createForm(initialValue: string): Form<readonly [TextFormField<"value">]> {
+    const fields: readonly [TextFormField<"value">] = [
+      {
+        kind: "text",
+        key: "value",
+        label: this.title,
+        ...(this.description === "" ? {} : { description: this.description }),
+        initialValue,
+      },
+    ];
+    return new Form({
+      fields,
+      onSubmit: ({ value }): void => {
+        this.onSubmitValue(value);
+        this.replaceForm(value);
+      },
+      onCancel: this.onCancel,
+    });
+  }
+
+  private replaceForm(value: string): void {
+    const previous = this.form;
+    this.form = this.createForm(value);
+    this.removeChild(previous);
+    previous.dispose();
+    this.addChild(this.form);
   }
 }
 
@@ -159,7 +224,7 @@ export class SettingsGroupSubmenu extends Container {
     this.addChild(this.settingsList);
 
     this.addChild(new Spacer(1));
-    this.addChild(new Text(theme.fg("dim", "  enter/space change  esc back"), 0, 0));
+    this.addChild(submenuLegend(CHANGE_LEGEND_BINDINGS));
   }
 
   handleInput(data: string): void {
@@ -168,7 +233,7 @@ export class SettingsGroupSubmenu extends Container {
 }
 
 export class SelectSubmenu extends Container {
-  private selectList: SelectList;
+  private readonly picker: Picker<string>;
 
   constructor(
     title: string,
@@ -181,53 +246,44 @@ export class SelectSubmenu extends Container {
   ) {
     super();
 
-    // Title
     this.addChild(new Text(theme.bold(theme.fg("accent", title)), 0, 0));
 
-    // Description
     if (description) {
       this.addChild(new Spacer(1));
       this.addChild(new Text(theme.fg("muted", description), 0, 0));
     }
 
-    // Spacer
     this.addChild(new Spacer(1));
 
-    // Select list
-    this.selectList = new SelectList(
-      options,
-      Math.min(options.length, 10),
-      getSelectListTheme(),
-      SETTINGS_SUBMENU_SELECT_LIST_LAYOUT,
-    );
-
-    // Pre-select current value
-    const currentIndex = options.findIndex((o) => o.value === currentValue);
-    if (currentIndex !== -1) {
-      this.selectList.setSelectedIndex(currentIndex);
-    }
-
-    this.selectList.onSelect = (item) => {
-      onSelect(item.value);
+    let initialized = false;
+    const common = {
+      items: options,
+      theme: getSelectListTheme(),
+      maxVisibleRows: Math.min(Math.max(options.length, 1), 10),
+      layout: { ...SETTINGS_SUBMENU_SELECT_LIST_LAYOUT, regionIdPrefix: "select-item" },
+      legend: false as const,
+      onSelect: (selection: PickerSelection<string>): void => onSelect(selection.value),
+      onCancel,
+      ...(onSelectionChange === undefined
+        ? {}
+        : {
+            onSelectionChange: (selection: PickerSelection<string>): void => {
+              if (initialized) onSelectionChange(selection.value);
+            },
+          }),
     };
+    this.picker = options.some((option) => option.value === currentValue)
+      ? new Picker({ ...common, selectedValue: currentValue })
+      : new Picker({ ...common, selectedIndex: 0 });
+    initialized = true;
+    this.addChild(this.picker);
 
-    this.selectList.onCancel = onCancel;
-
-    if (onSelectionChange) {
-      this.selectList.onSelectionChange = (item) => {
-        onSelectionChange(item.value);
-      };
-    }
-
-    this.addChild(this.selectList);
-
-    // Hint
     this.addChild(new Spacer(1));
-    this.addChild(new Text(theme.fg("dim", "  enter select  esc back"), 0, 0));
+    this.addChild(submenuLegend(SELECT_LEGEND_BINDINGS));
   }
 
   handleInput(data: string): void {
-    this.selectList.handleInput(data);
+    this.picker.handleInput(data);
   }
 }
 
@@ -237,18 +293,14 @@ export class ThemeSubmenu extends Container {
   constructor(
     currentThemeSetting: string,
     appearance: AppearanceMode,
-    terminalTheme: TerminalTheme,
+    _terminalTheme: TerminalTheme,
     availableThemes: string[],
     callbacks: SettingsCallbacks,
     onDone: (selectedValue?: string) => void,
   ) {
     super();
     const autoTheme = parseAutoThemeSetting(currentThemeSetting);
-    const currentTheme = autoTheme
-      ? terminalTheme === "light"
-        ? autoTheme.lightTheme
-        : autoTheme.darkTheme
-      : currentThemeSetting;
+    const currentTheme = autoTheme ? autoTheme.darkTheme : currentThemeSetting;
     const pathsByName = new Map(
       getAvailableThemesWithPaths().map((themeInfo) => [themeInfo.name, themeInfo]),
     );
@@ -258,18 +310,17 @@ export class ThemeSubmenu extends Container {
       availableThemes: availableThemes.map(
         (name) => pathsByName.get(name) ?? { name, path: undefined },
       ),
-      onSelect: (value, selectedAppearance) => {
-        callbacks.onAppearanceChange(selectedAppearance);
+      onSelect: (value, _selectedAppearance) => {
+        callbacks.onAppearanceChange("dark");
         onDone(value);
       },
       onCancel: () => {
         callbacks.onThemePreview?.(currentThemeSetting);
         onDone();
       },
-      onPreview: (value, selectedAppearance) =>
+      onPreview: (value, _selectedAppearance) =>
         callbacks.onThemePreview?.(
-          resolveThemeAppearance(value, selectedAppearance, terminalTheme, availableThemes) ??
-            value,
+          resolveThemeAppearance(value, "dark", "dark", availableThemes) ?? value,
         ),
     });
     this.addChild(this.gallery);

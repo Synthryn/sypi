@@ -26,7 +26,7 @@ const restoreEnv = new Map<string, string | undefined>();
 
 function setProxyEnv(key: string, value: string | undefined): void {
   if (!restoreEnv.has(key)) restoreEnv.set(key, process.env[key]);
-  if (value === undefined) delete process.env[key];
+  if (value === undefined) Reflect.deleteProperty(process.env, key);
   else process.env[key] = value;
 }
 
@@ -62,7 +62,7 @@ async function listen(seen: Seen[], body = "pinned-body"): Promise<number> {
 
 afterEach(async () => {
   for (const [key, value] of restoreEnv) {
-    if (value === undefined) delete process.env[key];
+    if (value === undefined) Reflect.deleteProperty(process.env, key);
     else process.env[key] = value;
   }
   restoreEnv.clear();

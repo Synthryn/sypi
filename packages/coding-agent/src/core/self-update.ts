@@ -23,7 +23,7 @@ export interface SelfUpdateRunOptions {
 }
 
 const NPM_UPDATE_COMMAND = "npm install -g @synthryn/sypi-coding-agent@latest";
-const BREW_UPDATE_COMMAND = "brew upgrade Synthryn/homebrew-sypi/sypi";
+const BREW_UPDATE_COMMAND = "brew upgrade Synthryn/sypi/sypi";
 const INSTALL_SCRIPT_UPDATE_COMMAND = "curl -fsSL https://synthryn.com/sypi/install | sh";
 
 type UpdateChannel = Exclude<InstallChannel, "unknown">;
@@ -133,7 +133,7 @@ export async function runSelfUpdate(
       code = await spawnFn("npm", ["install", "-g", "@synthryn/sypi-coding-agent@latest"]);
       break;
     case "brew":
-      code = await spawnFn("brew", ["upgrade", "Synthryn/homebrew-sypi/sypi"]);
+      code = await spawnFn("brew", ["upgrade", "Synthryn/sypi/sypi"]);
       break;
     case "install-script":
       code = await spawnFn("sh", ["-c", INSTALL_SCRIPT_UPDATE_COMMAND]);

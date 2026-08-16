@@ -1,8 +1,10 @@
 import {
   assistantUsageMessage,
   SUBAGENT_COMPLETION_ENTRY,
+  type BuildSystemPromptOptions,
+  type ToolInfo,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { BuildSystemPromptOptions, ToolInfo } from "@synthryn/sypi-coding-agent/extension-api";
+
 import { carvePrompt, type PromptOptionsSlice, type ToolSlice } from "./measure.ts";
 import type { ContextDeps } from "./report.ts";
 import { classifyUsage, mcpServerOf, type UsageSnapshot } from "./usage.ts";

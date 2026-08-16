@@ -42,6 +42,7 @@ describe("zero-extension subagent mock loop", () => {
     );
     expect(resultText(await call({ op: "collisions", tickets: ["T-1"] }))).toContain("T-1");
     expect((await call({ op: "ask", question: "may I continue?" })).details?.count).toBe(1);
+    expect((await call({ op: "ping", message: "still working" })).details?.op).toBe("ping");
     expect(adapter.settle(firstId ?? "", "done")).toBe(true);
     expect(resultText(await call({ op: "wait", id: firstId }))).toContain('"status":"done"');
     expect((await call({ op: "merge", id: firstId })).details?.op).toBe("merge");

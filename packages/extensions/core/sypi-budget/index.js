@@ -22,6 +22,7 @@ import { DEFAULT_BUDGET_CONFIG, readBudgetConfig } from "./config.js";
 import { EstimatorDrift } from "./drift.js";
 import { formatInvalidationReceipt, priceInvalidation } from "./invalidation.js";
 import { carveSources } from "./sources.js";
+import { registerBudgetSettings } from "./settings.js";
 const MAX_INVALIDATION_LOG = 20;
 const BOARD_ROWS = 14;
 function hash(value) {
@@ -177,6 +178,7 @@ export function announcesCache(setting, notable) {
   return setting === "always" || (setting === "changes" && notable);
 }
 export function registerBudget(api, deps = {}) {
+  registerBudgetSettings(api);
   const readConfig = deps.readConfig ?? readBudgetConfig;
   const drift = new EstimatorDrift();
   const cache = new CacheHistory();
@@ -263,10 +265,6 @@ export function registerBudget(api, deps = {}) {
     const toolText = tools
       .map((tool) => `${tool.name}\n${tool.description}\n${tool.parametersJson}`)
       .join("\n");
-    const rawMessages = event.messages.map((entry) =>
-      typeof entry === "object" && entry !== null ? entry : {},
-    );
-    const messages = rawMessages.map((entry) => messageText(entry["content"]));
     // The chain, once per request. A provider count never exists preflight, so
     // this resolves to the model's tokenizer, or to the conservative walk when
     // the model matches no calibrated family — and the board says which.
@@ -276,10 +274,18 @@ export function registerBudget(api, deps = {}) {
       correction: drift.correction(state.count.family),
     });
     const family = state.count.family;
+    const messages = [];
+    let messageTokens = 0;
+    for (const raw of event.messages) {
+      const entry = typeof raw === "object" && raw !== null ? raw : {};
+      const estimate = estimateTokens(messageText(entry["content"]), family);
+      messageTokens += estimate;
+      messages.push({ kind: messageKind(entry), estimate });
+    }
     state.sizes = {
       tools: estimateTokens(toolText, family),
       system: estimateTokens(systemPrompt, family),
-      messages: messages.reduce((sum, text) => sum + estimateTokens(text, family), 0),
+      messages: messageTokens,
     };
     // Counted over the joined prefix rather than summed per source: the two
     // paths only agree if attribution missed nothing.
@@ -329,15 +335,16 @@ export function registerBudget(api, deps = {}) {
     // every later request until compaction releases it.
     const ledger = state.ledger;
     if (ledger !== undefined) {
-      ledger.release(ledger.ranked().map((item) => item.id));
-      messages.forEach((text, index) => {
-        const estimate = estimateTokens(text, family);
+      ledger.clear();
+      let index = 0;
+      for (const message of messages) {
         ledger.append({
           id: `msg:${index}`,
-          kind: messageKind(rawMessages[index] ?? {}),
-          worstCase: worstCaseTokens(estimate, family),
+          kind: message.kind,
+          worstCase: worstCaseTokens(message.estimate, family),
         });
-      });
+        index += 1;
+      }
       releaseValve(ctx);
     }
     pendingEstimate = state.sizes.tools + state.sizes.system + state.sizes.messages;
@@ -430,6 +437,7 @@ export function registerBudget(api, deps = {}) {
         },
         frame: {
           title: "budget",
+          size: "medium",
           legend: (width) => boardLegend?.(width) ?? [],
           cancelValue: () => undefined,
         },

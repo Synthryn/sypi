@@ -126,6 +126,14 @@ describe("ProjectTrustStore", () => {
       expect(hasTrustRequiringProjectResources(tempDir)).toBe(true);
       rmSync(join(tempDir, ".sypi", "settings.json"), { force: true });
 
+      writeFileSync(join(tempDir, ".sypi", "profile.json"), "{}");
+      expect(hasTrustRequiringProjectResources(tempDir)).toBe(true);
+      rmSync(join(tempDir, ".sypi", "profile.json"), { force: true });
+
+      writeFileSync(join(tempDir, ".sypi", "profile"), "{}");
+      expect(hasTrustRequiringProjectResources(tempDir)).toBe(true);
+      rmSync(join(tempDir, ".sypi", "profile"), { force: true });
+
       mkdirSync(join(cwd, ".sypi"), { recursive: true });
       writeFileSync(join(cwd, ".sypi", "settings.json"), "{}");
       expect(hasTrustRequiringProjectResources(cwd)).toBe(true);

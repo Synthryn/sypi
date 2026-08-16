@@ -78,13 +78,16 @@ async function captureAnthropicRequest(
 ): Promise<CapturedRequest> {
   let capturedRequest: CapturedRequest | undefined;
 
-  const server = createServer(async (request, response) => {
+  const server = createServer((request, response) => {
+    void handle(request, response);
+  });
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     capturedRequest = {
       headers: request.headers,
       body: await readRequestBody(request),
     };
     writeEmptySseResponse(response);
-  });
+  }
 
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address() as AddressInfo;

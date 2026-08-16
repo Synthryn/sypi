@@ -27,6 +27,7 @@ import type { BuildMiddleware, DocumentType, MetadataBearer } from "@smithy/type
 import { HttpProxyAgent } from "http-proxy-agent";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { calculateCost } from "../models.ts";
+import { streamEofError, watchAsyncIterable } from "../utils/stream-watchdog.ts";
 import type {
   Api,
   AssistantMessage,
@@ -269,7 +270,10 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
       if (responseStream === undefined) {
         throw new Error("Bedrock Converse response is missing the response stream");
       }
-      for await (const item of responseStream) {
+      for await (const item of watchAsyncIterable(responseStream, {
+        idleTimeoutMs: options?.streamIdleTimeoutMs,
+        signal: options?.signal,
+      })) {
         if (item.messageStart) {
           if (item.messageStart.role !== ConversationRole.ASSISTANT) {
             throw new Error(
@@ -309,7 +313,7 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
       }
 
       if (output.stopReason === "pending") {
-        throw new Error("Bedrock stream ended without a stop reason");
+        throw streamEofError("Bedrock stream ended without a stop reason");
       }
       if (output.stopReason === "error" || output.stopReason === "aborted") {
         throw new Error(output.errorMessage || "An unknown error occurred");
@@ -324,7 +328,7 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
         delete (block as Block).partialJson;
       }
       output.stopReason = options.signal?.aborted ? "aborted" : "error";
-      output.errorMessage = formatBedrockError(error);
+      output.errorMessage = formatBedrockError(error, model.provider);
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
       eventStream.end();
     }
@@ -354,9 +358,9 @@ const BEDROCK_ERROR_PREFIXES: Record<string, string> = {
  * human-readable prefix so downstream consumers (retry logic, context-overflow
  * detection) can distinguish error categories via simple string matching.
  */
-function formatBedrockError(error: unknown): string {
+function formatBedrockError(error: unknown, providerId: string): string {
   const norm = normalizeProviderError(error);
-  const core = formatProviderError(norm);
+  const core = formatProviderError(norm, "Amazon Bedrock error", providerId);
   if (error instanceof BedrockRuntimeServiceException) {
     const prefix = BEDROCK_ERROR_PREFIXES[error.name] ?? "Provider response failed";
     return `${prefix}: ${core}`;
@@ -859,7 +863,11 @@ function convertMessages(
             }
             case "toolCall":
               contentBlocks.push({
-                toolUse: { toolUseId: c.id, name: c.name, input: c.arguments },
+                toolUse: {
+                  toolUseId: c.id,
+                  name: c.name,
+                  input: c.arguments as unknown as DocumentType,
+                },
               });
               break;
             case "thinking": {

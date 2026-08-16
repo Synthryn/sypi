@@ -31,18 +31,19 @@ import {
 } from "../../src/harness/compaction/branch-summarization.ts";
 import { InMemorySessionStorage } from "../../src/harness/session/memory-storage.ts";
 import { buildSessionContext, Session } from "../../src/harness/session/session.ts";
-import type {
-  BranchSummaryEntry,
-  CompactionEntry,
-  CompactionPreparation,
-  CompactionSettings,
-  CustomMessageEntry,
-  MessageEntry,
-  ModelChangeEntry,
-  SessionTreeEntry,
-  ThinkingLevelChangeEntry,
+import {
+  type BranchSummaryEntry,
+  type CompactionEntry,
+  type CompactionPreparation,
+  type CompactionSettings,
+  type CustomMessageEntry,
+  type MessageEntry,
+  type ModelChangeEntry,
+  type SessionTreeEntry,
+  type ThinkingLevelChangeEntry,
+  getOrThrow,
 } from "../../src/harness/types.ts";
-import { getOrThrow } from "../../src/harness/types.ts";
+
 import type { AgentMessage } from "../../src/types.ts";
 
 let nextId = 0;

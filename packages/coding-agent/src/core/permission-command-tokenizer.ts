@@ -4,8 +4,8 @@
  * Splits `&&`/`||`/`;`/`|`/`&` chains, removes quoting tricks (including ANSI-C
  * `$'\x72\x6d'`), and records the bodies of `$(…)`/backtick command
  * substitutions and `<(…)`/`>(…)` process substitutions so the guard can
- * analyze each as a command in its own right. Lexical only: it decides where
- * one command ends and the next begins, never what any of them mean —
+ * analyze each as a command in its own right. This is lexical analysis. It
+ * finds command boundaries and does not interpret commands.
  * permission-command-guard.ts owns that.
  */
 
@@ -14,7 +14,7 @@ export type Connector = "start" | "&&" | "||" | ";" | "|" | "&" | "sub";
 
 export interface Token {
   text: string;
-  /** Token begins with a command substitution — its value is dynamic. */
+  /** Token contains an expansion or glob that can change the command name. */
   sub: boolean;
 }
 
@@ -26,7 +26,7 @@ export interface RawSegment {
 }
 
 /** Read a `$(…)` body starting after the opening paren; returns [inner, end]. */
-function readSubstitution(input: string, start: number): [string, number] {
+function readSubstitution(input: string, start: number): [string, number, boolean] {
   let depth = 1;
   let i = start;
   while (i < input.length && depth > 0) {
@@ -35,14 +35,132 @@ function readSubstitution(input: string, start: number): [string, number] {
     else if (c === ")") depth -= 1;
     if (depth > 0) i += 1;
   }
-  return [input.slice(start, i), Math.min(i + 1, input.length)];
+  return [input.slice(start, i), Math.min(i + 1, input.length), depth === 0];
 }
 
 /** Read a backtick body starting after the opening backtick. */
-function readBacktick(input: string, start: number): [string, number] {
+function readBacktick(input: string, start: number): [string, number, boolean] {
   let i = start;
-  while (i < input.length && input[i] !== "`") i += 1;
-  return [input.slice(start, i), Math.min(i + 1, input.length)];
+  while (i < input.length) {
+    if (input[i] === "\\" && i + 1 < input.length) {
+      i += 2;
+      continue;
+    }
+    if (input[i] === "`") return [input.slice(start, i), i + 1, true];
+    i += 1;
+  }
+  return [input.slice(start, i), i, false];
+}
+
+export type OpaqueShellReason =
+  | "command-substitution"
+  | "heredoc"
+  | "redirect"
+  | "unterminated-escape"
+  | "unterminated-quote";
+
+/**
+ * Find shell syntax whose execution cannot be represented by the normalizer.
+ * This pass intentionally reports the whole input as opaque: a nested or
+ * redirected value can affect a command that lexical token inspection cannot
+ * prove safe.
+ */
+export function scanOpaqueSyntax(input: string): readonly OpaqueShellReason[] {
+  const reasons: OpaqueShellReason[] = [];
+  const mark = (reason: OpaqueShellReason): void => {
+    if (!reasons.includes(reason)) reasons.push(reason);
+  };
+  let quote: "single" | "double" | undefined;
+  let index = 0;
+  while (index < input.length) {
+    const character = input[index] ?? "";
+    if (quote === "single") {
+      if (character === "'") quote = undefined;
+      index += 1;
+      continue;
+    }
+    if (quote === "double") {
+      if (character === "\\") {
+        if (index + 1 >= input.length) mark("unterminated-escape");
+        index += 2;
+        continue;
+      }
+      if (character === '"') {
+        quote = undefined;
+        index += 1;
+        continue;
+      }
+      if (character === "$" && input[index + 1] === "(") {
+        const [, end, closed] = readSubstitution(input, index + 2);
+        mark("command-substitution");
+        if (!closed) mark("unterminated-quote");
+        index = end;
+        continue;
+      }
+      if (character === "`") {
+        const [, end, closed] = readBacktick(input, index + 1);
+        mark("command-substitution");
+        if (!closed) mark("unterminated-quote");
+        index = end;
+        continue;
+      }
+      index += 1;
+      continue;
+    }
+    if (character === "\\") {
+      if (index + 1 >= input.length) mark("unterminated-escape");
+      index += 2;
+      continue;
+    }
+    if (character === "'") {
+      quote = "single";
+      index += 1;
+      continue;
+    }
+    if (character === '"') {
+      quote = "double";
+      index += 1;
+      continue;
+    }
+    if (
+      character === "#" &&
+      (index === 0 || /\s/.test(input[index - 1] ?? "") || ";|&".includes(input[index - 1] ?? ""))
+    ) {
+      const newline = input.indexOf("\n", index);
+      index = newline === -1 ? input.length : newline + 1;
+      continue;
+    }
+    if (character === "$" && input[index + 1] === "(") {
+      const [, end, closed] = readSubstitution(input, index + 2);
+      mark("command-substitution");
+      if (!closed) mark("unterminated-quote");
+      index = end;
+      continue;
+    }
+    if (character === "`") {
+      const [, end, closed] = readBacktick(input, index + 1);
+      mark("command-substitution");
+      if (!closed) mark("unterminated-quote");
+      index = end;
+      continue;
+    }
+    if (character === "<" || character === ">") {
+      if (input[index + 1] === "(") {
+        const [, end, closed] = readSubstitution(input, index + 2);
+        mark("command-substitution");
+        if (!closed) mark("unterminated-quote");
+        index = end;
+        continue;
+      }
+      if (character === "<" && input[index + 1] === "<") {
+        mark("heredoc");
+        while (input[index + 1] === "<") index += 1;
+      } else mark("redirect");
+    }
+    index += 1;
+  }
+  if (quote !== undefined) mark("unterminated-quote");
+  return reasons;
 }
 
 /** Single-character ANSI-C escapes; the numeric forms are decoded separately. */
@@ -134,9 +252,9 @@ export function splitSegments(input: string): RawSegment[] {
     connector = next;
   };
   const takeSubstitution = (i: number): number => {
-    // `$(…)` / `<(…)` / `>(…)` — record the inner command and keep the
+    // Record the inner command for `$(…)`, `<(…)`, or `>(…)` and keep the
     // literal text in the token.
-    if (cur === "") curSub = true;
+    if (tokens.length === 0) curSub = true;
     started = true;
     const [inner, end] = readSubstitution(input, i + 2);
     substitutions.push(inner);
@@ -144,7 +262,7 @@ export function splitSegments(input: string): RawSegment[] {
     return end;
   };
   const takeBacktick = (i: number): number => {
-    if (cur === "") curSub = true;
+    if (tokens.length === 0) curSub = true;
     started = true;
     const [inner, end] = readBacktick(input, i + 1);
     substitutions.push(inner);
@@ -152,9 +270,9 @@ export function splitSegments(input: string): RawSegment[] {
     return end;
   };
 
-  /** A token whose FIRST character begins an expansion resolves at runtime. */
+  /** A command-head token containing an expansion or glob resolves at runtime. */
   const markDynamicHead = (): void => {
-    if (cur === "") curSub = true;
+    if (tokens.length === 0) curSub = true;
   };
 
   let i = 0;
@@ -219,7 +337,7 @@ export function splitSegments(input: string): RawSegment[] {
       i = takeSubstitution(i);
       continue;
     }
-    // Process substitution `<(…)` / `>(…)` — the body runs, so treat it like
+    // Process substitution `<(…)` or `>(…)` runs its body, so treat it like
     // a command substitution (otherwise dropRedirects would eat `<` + command).
     if ((ch === "<" || ch === ">") && input[i + 1] === "(") {
       i = takeSubstitution(i);
@@ -229,6 +347,11 @@ export function splitSegments(input: string): RawSegment[] {
       i = takeBacktick(i);
       continue;
     }
+    if (
+      (ch === "*" || ch === "?" || (ch === "[" && cur !== "") || (ch === "{" && cur !== "")) &&
+      tokens.length === 0
+    )
+      markDynamicHead();
     if (ch === "$" && startsParameter(input, i)) markDynamicHead();
     if (ch === " " || ch === "\t") {
       pushToken();
@@ -247,14 +370,14 @@ export function splitSegments(input: string): RawSegment[] {
         continue;
       }
       if (input[i + 1] === ">") {
-        // `&>`/`&>>` redirect — keep in the token for the redirect filter.
+        // Keep `&>` and `&>>` in the token for the redirect filter.
         cur += "&";
         started = true;
         i += 1;
         continue;
       }
       if (cur.endsWith(">") || cur.endsWith("<")) {
-        // `2>&1`, `>&2` — part of a redirect token, not a control operator.
+        // `2>&1` and `>&2` are redirect tokens, not control operators.
         cur += "&";
         i += 1;
         continue;
@@ -279,7 +402,7 @@ export function splitSegments(input: string): RawSegment[] {
       continue;
     }
     if (ch === "(") {
-      // Subshell open — only meaningful at a command boundary; drop the paren.
+      // A subshell open is meaningful at a command boundary. Drop the paren.
       pushToken();
       i += 1;
       continue;

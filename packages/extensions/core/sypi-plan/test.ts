@@ -5,12 +5,17 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import { Form, type ExtensionContext, type Theme } from "@synthryn/sypi-coding-agent/extension-api";
+import type { Component, RenderContext, RenderedRegion, SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
 import { materializeTasks, openStore } from "./tasks/store.ts";
-import extension, { buildReviewBoard, normalizeSteps, renderPlan } from "./index.ts";
+import extension, {
+  buildReviewBoard,
+  normalizeSteps,
+  renderPlan,
+  taskGroupForPlan,
+} from "./index.ts";
 
 /** Task files (`<prefix>-<n>.md`) currently in the store for `cwd`, sorted. */
 function taskFiles(cwd: string): string[] {
@@ -32,6 +37,30 @@ function readTaskFile(cwd: string, name: string): string {
 /** Placeholder review-choice resolver, replaced synchronously before any use. */
 function noopReviewChoice(_action: string | undefined): void {}
 
+function fallbackBoardContext(
+  h: Harness,
+  values: readonly unknown[],
+  overlays: Array<boolean | undefined>,
+): ExtensionContext {
+  const queue = [...values];
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ui = base["ui"] as Record<string, unknown>;
+  return {
+    ...base,
+    ui: {
+      ...ui,
+      runBoard: undefined,
+      custom: async (
+        _factory: unknown,
+        options?: { readonly overlay?: boolean },
+      ): Promise<unknown> => {
+        overlays.push(options?.overlay);
+        return queue.shift();
+      },
+    },
+  } as unknown as ExtensionContext;
+}
+
 describe("sypi-plan", () => {
   let h: Harness;
 
@@ -49,6 +78,7 @@ describe("sypi-plan", () => {
     expect(renderPlan({ steps: ["a"], approved: true, taskIds: ["T-001"] })).toContain(
       "approved -> T-001",
     );
+    expect(taskGroupForPlan({ title: "Ship v1", steps: ["a"] })).toBe("plan:ship-v1");
   });
 
   it("reads planning threshold from host-scoped settings", async () => {
@@ -77,6 +107,7 @@ describe("sypi-plan", () => {
     // A draft persists a session entry and shows a footer.
     expect(h.entries.some((e) => e.customType === "sypi.plan")).toBe(true);
     expect(h.statuses.get("sypi-plan")).toBe("plan: 3 steps (draft)");
+    expect(text).toContain("task group: plan:do-x");
   });
 
   it("op:draft rejects an empty step list", async () => {
@@ -98,7 +129,9 @@ describe("sypi-plan", () => {
   it("op:show reflects the current draft, else reports none", async () => {
     expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("no active plan");
     await h.callTool("plan", { op: "draft", steps: ["a", "b"], title: "T" });
-    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("plan: T\n1. a\n2. b");
+    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe(
+      "plan: T\n1. a\n2. b\ntask group: plan:t",
+    );
   });
 
   // ── the model cannot approve its own plan ────────────────────────────────────
@@ -157,7 +190,7 @@ describe("sypi-plan", () => {
     expect(text).toContain("1. do x");
     expect(text).toContain("2. do y");
     // The footer tells the reviewer that approve seeds the steps as tasks.
-    expect(text).toContain("approve writes 2 steps as tasks on the board");
+    expect(text).toContain("approve adds 2 tasks to shared /tasks (group: plan:ship-v1)");
     // The review actions are the board's choices.
     expect(text).toContain("approve");
     expect(text).toContain("edit step");
@@ -174,8 +207,18 @@ describe("sypi-plan", () => {
         picked = action;
       },
     );
-    board.render(80); // realize the list before driving it
-    board.handleInput?.("\r"); // enter selects the first row (approve)
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    board.render(80, context);
+    expect(board.pointerPolicy).toBe("full");
+    regions[0]?.handlePointer({
+      kind: "activate",
+      column: 0,
+      row: 0,
+    });
     expect(picked).toBe("approve");
     picked = "unset";
     board.handleInput?.("\x1b"); // esc cancels
@@ -194,6 +237,58 @@ describe("sypi-plan", () => {
     board.render(80);
     board.handleInput?.("q");
     expect(picked).toBeUndefined();
+  });
+
+  it("keeps the goal input centered when the host has no runBoard seam", async () => {
+    const overlays: Array<boolean | undefined> = [];
+    const command = h.commands.get("plan");
+    if (command === undefined) throw new Error("plan command not registered");
+
+    await command.handler(
+      "start",
+      fallbackBoardContext(h, ["add rate limiting to the API"], overlays),
+    );
+
+    expect(overlays).toEqual([true]);
+  });
+
+  it("uses the shared Form for goal text while keeping printable q as input", async () => {
+    const command = h.commands.get("plan");
+    if (command === undefined) throw new Error("plan command not registered");
+    const base = h.ctx as unknown as Record<string, unknown>;
+    const ui = base["ui"] as Record<string, unknown>;
+    const theme = ui["theme"] as Theme;
+    const ctx = {
+      ...base,
+      ui: {
+        ...ui,
+        runBoard: async (rawOptions: unknown): Promise<unknown> => {
+          const options = rawOptions as {
+            readonly factory: (
+              tui: { requestRender(): void },
+              theme: Theme,
+              keybindings: unknown,
+              done: (value: unknown) => void,
+            ) => Component;
+          };
+          return new Promise((resolve) => {
+            const component = options.factory(
+              { requestRender: (): void => {} },
+              theme,
+              undefined,
+              (value): void => resolve({ route: "overlay", value }),
+            );
+            expect(component).toBeInstanceOf(Form);
+            component.handleInput?.("q");
+            component.handleInput?.("\r");
+          });
+        },
+      },
+    } as unknown as ExtensionContext;
+
+    await command.handler("start", ctx);
+
+    expect(String(h.sentMessages.at(-1)?.content)).toContain("for: q");
   });
 
   // ── /plan command: inline review + edit before approval ──────────────────────
@@ -242,7 +337,9 @@ describe("sypi-plan", () => {
       message: "delete step 2: b",
     });
     // The draft survived the refused delete, gate and all.
-    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("1. a\n2. b\n3. c");
+    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe(
+      "1. a\n2. b\n3. c\ntask group: plan:a",
+    );
     expect(h.statuses.get("sypi-plan")).toBe("plan: 3 steps (draft)");
     // Approving now seeds the ORIGINAL list — nothing was removed.
     await h.runCommand("plan", "approve");
@@ -288,7 +385,9 @@ describe("sypi-plan", () => {
       h.notifications.some((n) => n.message.includes("plan changed while you were reviewing it")),
     ).toBe(true);
     // The stale choice never lands on the new draft.
-    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("1. x\n2. y\n3. z");
+    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe(
+      "1. x\n2. y\n3. z\ntask group: plan:x",
+    );
     expect(taskFiles(h.cwd)).toEqual([]);
   });
 
@@ -298,6 +397,8 @@ describe("sypi-plan", () => {
     expect(taskFiles(h.cwd)).toEqual(["T-001.md", "T-002.md"]);
     expect(readTaskFile(h.cwd, "T-001.md")).toContain("title: build the parser");
     expect(readTaskFile(h.cwd, "T-002.md")).toContain("title: wire the CLI");
+    expect(readTaskFile(h.cwd, "T-001.md")).toContain("plan:build-the-parser");
+    expect(readTaskFile(h.cwd, "T-002.md")).toContain("plan:build-the-parser");
     expect(h.notifications.at(-1)?.message).toContain("T-001");
     // Approved, so the footer clears and the draft gate stops blocking.
     expect(h.statuses.has("sypi-plan")).toBe(false);
@@ -311,6 +412,33 @@ describe("sypi-plan", () => {
     // A second /plan approve is idempotent, not a second set of tasks.
     await h.runCommand("plan", "approve");
     expect(taskFiles(h.cwd)).toEqual(["T-001.md", "T-002.md"]);
+  });
+
+  it("keeps the approved task group visible in plan state and task files", async () => {
+    await h.callTool("plan", {
+      op: "draft",
+      title: "Ship v1",
+      steps: ["build", "test"],
+    });
+    await h.runCommand("plan", "approve");
+
+    const shown = await h.callTool("plan", { op: "show" });
+    expect(shown.content[0]?.text).toContain("task group: plan:ship-v1");
+    expect(shown.content[0]?.text).toContain("approved -> T-001, T-002");
+    expect(readTaskFile(h.cwd, "T-001.md")).toContain("plan:ship-v1");
+    expect(readTaskFile(h.cwd, "T-002.md")).toContain("plan:ship-v1");
+  });
+
+  it("approves a legacy session draft without taskGroup", async () => {
+    h.entries.push({
+      type: "custom",
+      customType: "sypi.plan",
+      data: { plan: { steps: ["legacy step"], approved: false } },
+    });
+    await h.emit("session_start", { type: "session_start", reason: "resume" });
+    await h.runCommand("plan", "approve");
+
+    expect(readTaskFile(h.cwd, "T-001.md")).toContain("plan:legacy-step");
   });
 
   it("/plan clear discards the draft with nothing written", async () => {
@@ -331,7 +459,9 @@ describe("sypi-plan", () => {
       message: "discard the 2-step plan?",
     });
     // The draft survived the refused clear, status and all.
-    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("1. a\n2. b");
+    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe(
+      "1. a\n2. b\ntask group: plan:a",
+    );
     expect(h.statuses.get("sypi-plan")).toBe("plan: 2 steps (draft)");
     // The draft gate is still live — nothing was cleared.
     const blocked = await h.emitToolCall({
@@ -344,7 +474,7 @@ describe("sypi-plan", () => {
 
   it("bare /plan with no active plan shows usage", async () => {
     await h.runCommand("plan");
-    expect(h.notifications.at(-1)?.message).toContain("editable plan");
+    expect(h.notifications.at(-1)?.message).toContain("shared task board workflow");
     expect(h.sentMessages.length).toBe(0);
   });
 

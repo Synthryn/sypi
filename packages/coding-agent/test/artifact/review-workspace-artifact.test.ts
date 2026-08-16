@@ -226,6 +226,7 @@ function settings(): Record<string, unknown> {
     defaultModel: "mock-model",
     quietStartup: true,
     updateCheck: true,
+    showStarInvite: true,
     theme: "dark",
     ui: { motion: "none" },
     firstRun: {
@@ -350,7 +351,7 @@ async function proveWorkspace(
       throw new Error(`${artifact.kind} ${color.name} launch: ${message}`, { cause: error });
     }
     try {
-      await terminal.waitForText("input active", {
+      await terminal.waitForText("enter send", {
         timeoutMs: 25_000,
         message: `${artifact.kind} composer`,
       });
@@ -358,7 +359,7 @@ async function proveWorkspace(
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`${message}\n${terminal.bytes()}`, { cause: error });
     }
-    await terminal.waitForText("type a request", {
+    await terminal.waitForText("Ask anything", {
       timeoutMs: 25_000,
       message: `${artifact.kind} ${color.name} launch surface`,
     });
@@ -366,7 +367,8 @@ async function proveWorkspace(
     // request"; under contention a partial paint can leave the hint row as a
     // lone "/". Wait for the actual hint text so the assertions below read the
     // fully painted surface, not a mid-paint frame.
-    await terminal.waitForText("/ commands", {
+    const homeHint = initialViewport.columns < 40 ? "/ palette" : "/ command palette";
+    await terminal.waitForText(homeHint, {
       timeoutMs: 25_000,
       message: `${artifact.kind} ${color.name} launch hints`,
     });
@@ -376,7 +378,7 @@ async function proveWorkspace(
       `${artifact.kind} ${color.name}`,
     ).toHaveLength(1);
     expect(terminal.screen()).not.toContain("sypi v");
-    expect(terminal.screen()).toContain("/ commands");
+    expect(terminal.screen()).toContain(homeHint);
     expect(terminal.screen()).toContain("/settings");
     expect(color.valid(terminal.bytes()), `${artifact.kind} ${color.name} launch capability`).toBe(
       true,
@@ -385,8 +387,10 @@ async function proveWorkspace(
     terminal.run("/review");
     for (const [index, viewport] of VIEWPORTS.entries()) {
       if (index > 0) terminal.resize(viewport.columns, viewport.rows);
-      const expectedTotals = viewport.columns < 80 ? "+1 -0" : "1 additions";
-      // The diff stats row paints on a later frame than the comparison header;
+      const expectedTotals = viewport.columns < 120 ? "+1 -0" : "1 insertion(+)";
+      const expectedStatTitle = viewport.columns < 54 ? "git stat" : "git short";
+      const expectedFileLabel = viewport.columns < 80 ? "1 file" : "1 file changed";
+      // The diff shortstat paints on a later frame than the comparison header;
       // under contention a mid-paint frame would fail the assertions below.
       // Wait for the totals with the header, as the launch hints do above.
       await terminal.waitFor(
@@ -395,13 +399,13 @@ async function proveWorkspace(
           return viewport.columns < 80
             ? normalized.includes("main...") &&
                 normalized.includes("review-source") &&
-                normalized.includes("diff overview") &&
-                normalized.includes("1 files") &&
+                normalized.includes(expectedStatTitle) &&
+                normalized.includes(expectedFileLabel) &&
                 normalized.includes("+1 -0")
             : normalized.includes("comparison  main...review-source") &&
-                normalized.includes("diff overview") &&
-                normalized.includes("1 files") &&
-                normalized.includes("1 additions");
+                normalized.includes(expectedStatTitle) &&
+                normalized.includes(expectedFileLabel) &&
+                normalized.includes(expectedTotals);
         },
         {
           timeoutMs: 25_000,
@@ -410,8 +414,8 @@ async function proveWorkspace(
       );
       expect(terminal.screen()).toContain("main...");
       expect(terminal.screen()).toContain("review-source");
-      expect(terminal.screen()).toContain("diff overview");
-      expect(terminal.screen()).toContain("1 files");
+      expect(terminal.screen()).toContain(expectedStatTitle);
+      expect(terminal.screen()).toContain(expectedFileLabel);
       expect(terminal.screen()).toContain(expectedTotals);
       expect(terminal.hasExited).toBe(false);
       for (const line of terminal.viewport())
@@ -424,7 +428,7 @@ async function proveWorkspace(
       .join(",");
     expect(color.valid(reviewBytes), `${artifact.kind} ${color.name}: ${sgrEvidence}`).toBe(true);
     terminal.press("escape");
-    await terminal.waitForText("type a request to start", {
+    await terminal.waitForText("Ask anything", {
       timeoutMs: 25_000,
       message: `${artifact.kind} review cancel`,
     });

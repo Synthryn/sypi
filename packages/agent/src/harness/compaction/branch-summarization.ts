@@ -14,8 +14,18 @@ import {
   createCompactionSummaryMessage,
   createCustomMessage,
 } from "../messages.ts";
-import type { BranchSummaryResult, FileOperations, Session, SessionTreeEntry } from "../types.ts";
-import { BranchSummaryError, err, ok, type Result, SessionError } from "../types.ts";
+import {
+  type BranchSummaryResult,
+  type FileOperations,
+  type Session,
+  type SessionTreeEntry,
+  BranchSummaryError,
+  err,
+  ok,
+  type Result,
+  SessionError,
+} from "../types.ts";
+
 import {
   completeSimpleWithRetries,
   estimateTokens,

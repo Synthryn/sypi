@@ -4,12 +4,17 @@
  * style rules in prompt order.
  */
 import { describe, expect, it } from "vitest";
+import { getAgentDir } from "../src/config.ts";
+import { writeProfileDocument } from "../src/core/profile.ts";
 import {
   composeSessionPrompt as composeSystemPrompt,
   DEFAULT_SESSION_PROMPT_SWITCHES as DEFAULT_SWITCHES,
+  readProfilePromptGuidelines,
+  readProfilePromptOverrides,
   sessionPromptPreset as presetFor,
 } from "../src/core/session-prompt.ts";
 import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../src/core/session-style.ts";
+import { createHarness } from "../../../test/harness.ts";
 
 describe("session prompt", () => {
   it("defaults every core block on and documentation off", () => {
@@ -70,16 +75,27 @@ describe("session prompt", () => {
       minimalSolution: false,
       docs: false,
     });
-    expect(bothOff).not.toContain("Output style");
-    expect(bothOff).not.toContain("Solution scope");
+    expect(bothOff).not.toContain("Response discipline");
+    expect(bothOff).not.toContain("Change discipline");
     expect(bothOff).toContain("sypi:");
   });
 
-  it("states solution scope once — the ladder owns it, the bullets never restate it", () => {
-    const prompt = composeSystemPrompt("", "claude-opus");
-    const bulletBlock = prompt.slice(0, prompt.indexOf(TERSE_OUTPUT_RULE));
-    expect(bulletBlock).not.toContain("simplest change");
-    expect(prompt.split("smallest change that works")).toHaveLength(2);
+  it("keeps direct output strict without branded modes or repeated summaries", () => {
+    expect(TERSE_OUTPUT_RULE).toContain("Answer first.");
+    expect(TERSE_OUTPUT_RULE).toContain("List only real peers or steps");
+    expect(TERSE_OUTPUT_RULE).toContain("Preserve technical meaning");
+    expect(TERSE_OUTPUT_RULE).not.toMatch(/caveman|kiss|ponytail|skimmable|tldr/iu);
+  });
+
+  it("keeps minimum-change scope strict without asking the model to narrate it", () => {
+    expect(MINIMAL_SOLUTION_RULE).toContain("smallest coherent change");
+    expect(MINIMAL_SOLUTION_RULE).toContain("at its root");
+    expect(MINIMAL_SOLUTION_RULE).toContain("only for a demonstrated need");
+    expect(MINIMAL_SOLUTION_RULE).not.toMatch(/name the rung|explain your choice/iu);
+  });
+
+  it("leaves prompt placement and caching to the harness", () => {
+    expect(`${TERSE_OUTPUT_RULE}\n${MINIMAL_SOLUTION_RULE}`).not.toMatch(/cache|prompt|token/iu);
   });
 
   it("swaps the model-family rule with the active model, never naming the family", () => {
@@ -101,5 +117,60 @@ describe("session prompt", () => {
 
   it("omits the separator when the host supplies no base prompt", () => {
     expect(composeSystemPrompt("", "unknown-model").startsWith("sypi:\n")).toBe(true);
+  });
+});
+
+describe("profile prompt guidelines", () => {
+  it("is undefined when the field is absent and the built-in defaults apply", () => {
+    const h = createHarness();
+    const options = { cwd: h.cwd, agentDir: getAgentDir(), projectTrusted: false };
+    writeProfileDocument(getAgentDir(), "trusted", {});
+    expect(readProfilePromptGuidelines(options)).toBeUndefined();
+  });
+
+  it("reads entries with omitted enabled defaulting to on and drops blank or non-object entries", () => {
+    const h = createHarness();
+    const options = { cwd: h.cwd, agentDir: getAgentDir(), projectTrusted: false };
+    writeProfileDocument(getAgentDir(), "trusted", {
+      promptGuidelines: [
+        { text: "One." },
+        { text: "Two.", enabled: false },
+        { text: "   " },
+        42,
+        "legacy-string",
+      ],
+    });
+    expect(readProfilePromptGuidelines(options)).toEqual([
+      { text: "One." },
+      { text: "Two.", enabled: false },
+    ]);
+  });
+
+  it("returns an empty list for an empty array so every guideline is disabled", () => {
+    const h = createHarness();
+    const options = { cwd: h.cwd, agentDir: getAgentDir(), projectTrusted: false };
+    writeProfileDocument(getAgentDir(), "trusted", { promptGuidelines: [] });
+    expect(readProfilePromptGuidelines(options)).toEqual([]);
+  });
+});
+
+describe("profile prompt overrides", () => {
+  it("reads base and append instructions from the effective profile", () => {
+    const h = createHarness();
+    const options = { cwd: h.cwd, agentDir: getAgentDir(), projectTrusted: false };
+    writeProfileDocument(getAgentDir(), "trusted", {
+      prompt: { custom: "  Base instructions  ", append: "Append instructions" },
+    });
+    expect(readProfilePromptOverrides(options)).toEqual({
+      custom: "  Base instructions  ",
+      append: "Append instructions",
+    });
+  });
+
+  it("treats blank layers as inherited", () => {
+    const h = createHarness();
+    const options = { cwd: h.cwd, agentDir: getAgentDir(), projectTrusted: false };
+    writeProfileDocument(getAgentDir(), "trusted", { prompt: { custom: "  ", append: "" } });
+    expect(readProfilePromptOverrides(options)).toEqual({});
   });
 });

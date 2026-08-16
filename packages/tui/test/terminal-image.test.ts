@@ -39,17 +39,17 @@ function withEnv(overrides: Record<string, string | undefined>, fn: () => void):
   const saved: Record<string, string | undefined> = {};
   for (const key of ENV_KEYS) {
     saved[key] = process.env[key];
-    delete process.env[key];
+    Reflect.deleteProperty(process.env, key);
   }
   try {
     for (const [k, v] of Object.entries(overrides)) {
-      if (v === undefined) delete process.env[k];
+      if (v === undefined) Reflect.deleteProperty(process.env, k);
       else process.env[k] = v;
     }
     fn();
   } finally {
     for (const key of ENV_KEYS) {
-      if (saved[key] === undefined) delete process.env[key];
+      if (saved[key] === undefined) Reflect.deleteProperty(process.env, key);
       else process.env[key] = saved[key];
     }
   }
@@ -276,6 +276,14 @@ void describe("detectCapabilities", () => {
     });
   });
 
+  void it("detects Kitty truecolor from TERM when launcher variables are absent", () => {
+    withEnv({ TERM: "xterm-kitty" }, () => {
+      const caps = detectCapabilities();
+      assert.strictEqual(caps.images, "kitty");
+      assert.strictEqual(caps.trueColor, true);
+    });
+  });
+
   void it("enables hyperlinks for WezTerm", () => {
     withEnv({ WEZTERM_PANE: "0" }, () => {
       const caps = detectCapabilities();
@@ -484,6 +492,26 @@ void describe("Kitty image cursor movement", () => {
       );
       const lines = image.render(4);
       assert.deepStrictEqual(lines, ["[image: [image/png] 20x20]", ""]);
+    } finally {
+      resetCapabilitiesCache();
+      setCellDimensions({ widthPx: 9, heightPx: 18 });
+    }
+  });
+
+  void it("includes an accessible alt label in the fallback", () => {
+    setCapabilities({ images: null, trueColor: false, hyperlinks: false });
+    try {
+      const image = new Image(
+        "AAAA",
+        "image/png",
+        { fallbackColor: (value) => value },
+        { maxWidthCells: 2, alt: "A chart of weekly signups\nfor the last month" },
+        { widthPx: 20, heightPx: 20 },
+      );
+      assert.strictEqual(
+        image.render(4)[0],
+        "[image: [image/png] 20x20] — A chart of weekly signups for the last month",
+      );
     } finally {
       resetCapabilitiesCache();
       setCellDimensions({ widthPx: 9, heightPx: 18 });

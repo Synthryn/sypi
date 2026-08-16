@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-plan",
-  "version": "0.4.0",
-  "description": "Optional reviewed planning workflow and markdown task boards for SyPi",
+  "version": "0.5.0",
+  "description": "Create reviewed plans and markdown task boards that keep implementation work visible and gated. Use it when a task needs explicit steps, review choices, or resumable task state. Primary capability: /plan, /tasks, and the plan/tasks tools.",
+  "keywords": [
+    "extension",
+    "plan",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -10,8 +19,12 @@
     "gate.ts",
     "index.js",
     "index.ts",
+    "settings.js",
+    "settings.ts",
     "tasks/board.js",
     "tasks/board.ts",
+    "tasks/board-surface.js",
+    "tasks/board-surface.ts",
     "tasks/command.js",
     "tasks/command.ts",
     "tasks/config.js",
@@ -20,10 +33,24 @@
     "tasks/frontmatter.ts",
     "tasks/index.js",
     "tasks/index.ts",
+    "tasks/interactive.js",
+    "tasks/interactive.ts",
+    "tasks/kanban-controls.js",
+    "tasks/kanban-controls.ts",
+    "tasks/kanban-layout.js",
+    "tasks/kanban-layout.ts",
+    "tasks/kanban-support.js",
+    "tasks/kanban-support.ts",
+    "tasks/kanban.js",
+    "tasks/kanban.ts",
+    "tasks/modal.js",
+    "tasks/modal.ts",
     "tasks/reconcile.js",
     "tasks/reconcile.ts",
     "tasks/store.js",
     "tasks/store.ts",
+    "tasks/surface-shared.js",
+    "tasks/surface-shared.ts",
     "tasks/task-id.js",
     "tasks/task-id.ts",
     "tasks/task-operations.js",
@@ -32,18 +59,22 @@
     "tasks/yaml.ts"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && oxfmt --write . tasks",
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js",
       "tasks/index.js"

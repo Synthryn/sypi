@@ -18,6 +18,7 @@ import {
 } from "../src/modes/interactive/components/settings-selector.ts";
 import { ThemeGalleryComponent } from "../src/modes/interactive/components/theme-gallery.ts";
 import { settingsCategories } from "../src/modes/interactive/components/settings-catalog.ts";
+import type { SettingsContribution } from "../src/core/tui/settings-contributions.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 const widths = [20, 80, 160] as const;
@@ -42,25 +43,33 @@ function config(): SettingsConfig {
     enableSkillCommands: true,
     steeringMode: "all",
     followUpMode: "all",
+    toolExecutionMode: "parallel",
+    workingIndicator: "derived",
+    showWorkingStatus: true,
     transport: "auto",
     httpIdleTimeoutMs: 30_000,
     thinkingLevel: "off",
     availableThinkingLevels: ["off"],
     currentTheme: "dark",
-    appearance: "system",
+    appearance: "dark",
     terminalTheme: "dark",
-    availableThemes: ["dark", "light"],
+    availableThemes: ["dark"],
     hideThinkingBlock: false,
+    toolOutputExpanded: false,
     showCacheMissNotices: true,
     collapseChangelog: false,
     enableInstallTelemetry: false,
+    enableTelemetry: false,
     treeFilterMode: "default",
     showHardwareCursor: false,
     editorPaddingX: 0,
+    composerPlaceholder: "Ask anything, edit files, run tools",
     outputPad: 0,
     autocompleteMaxVisible: 5,
+    composerHistoryLimit: 100,
     quietStartup: false,
     updateCheck: true,
+    showStarInvite: true,
     defaultProjectTrust: "ask",
     clearOnShrink: false,
     showTerminalProgress: true,
@@ -95,22 +104,30 @@ function callbacks(changes: boolean[]): SettingsCallbacks {
     onEnableSkillCommandsChange: noop,
     onSteeringModeChange: noop,
     onFollowUpModeChange: noop,
+    onToolExecutionModeChange: noop,
+    onWorkingIndicatorChange: noop,
+    onShowWorkingStatusChange: noop,
     onTransportChange: noop,
     onHttpIdleTimeoutMsChange: noop,
     onThinkingLevelChange: noop,
     onThemeChange: noop,
     onAppearanceChange: noop,
     onHideThinkingBlockChange: noop,
+    onToolOutputExpandedChange: noop,
     onShowCacheMissNoticesChange: noop,
     onCollapseChangelogChange: noop,
     onEnableInstallTelemetryChange: noop,
+    onEnableTelemetryChange: noop,
     onTreeFilterModeChange: noop,
     onShowHardwareCursorChange: noop,
     onEditorPaddingXChange: noop,
+    onComposerPlaceholderChange: noop,
     onOutputPadChange: noop,
     onAutocompleteMaxVisibleChange: noop,
+    onComposerHistoryLimitChange: noop,
     onQuietStartupChange: noop,
     onUpdateCheckChange: noop,
+    onShowStarInviteChange: noop,
     onDefaultProjectTrustChange: noop,
     onClearOnShrinkChange: noop,
     onShowTerminalProgressChange: noop,
@@ -205,16 +222,16 @@ describe("Settings workspace parity", () => {
     const selector = new SettingsSelectorComponent(config(), callbacks([]));
     const regions: RenderedRegion[] = [];
     const lines = selector.render(width, context(regions));
-    // The surface fills the pinned viewport: 3-row header (title, pane
-    // anchors, breathing row), body, blank row, pinned legend.
+    // Wide surfaces start their pointer rail on the second header row; narrow
+    // surfaces spend that row on content so nested pickers remain usable.
     expect(lines.length).toBe(40);
-    const category = regions.find((region) => region.id === "select-item-0");
+    const category = regions.find((region) => region.id === "settings-item-category:profiles");
     expect(category).toBeDefined();
-    expect(category?.row).toBe(3);
+    expect(category?.row).toBe(width < 88 ? 1 : 2);
     expect(category?.column).toBe(0);
   });
 
-  it.each(widths.filter((entry) => entry >= 80))(
+  it.each(widths.filter((entry) => entry >= 88))(
     "publishes settings pointer regions alongside the sidebar at %i columns",
     (width) => {
       const selector = new SettingsSelectorComponent(config(), callbacks([]));
@@ -229,16 +246,124 @@ describe("Settings workspace parity", () => {
     },
   );
 
+  it("keeps the wide inspector click-only while preserving focus clicks", () => {
+    const selector = new SettingsSelectorComponent(config(), callbacks([]));
+    const regions: RenderedRegion[] = [];
+    selector.render(160, context(regions));
+    const inspector = regions.find((region) => region.id === "settings-inspector");
+    expect(inspector).toBeDefined();
+    expect(inspector?.clickOnly).toBe(true);
+    expect(inspector?.wheelOnly).not.toBe(true);
+
+    inspector?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    const settingsFocused = selector.render(160).join("\n");
+    expect(settingsFocused).toContain("switchable context policy");
+
+    selector.handleInput("\t");
+    const categoriesFocused = selector.render(160).join("\n");
+    inspector?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+    expect(selector.render(160).join("\n")).toBe(categoriesFocused);
+  });
+
+  it("expands the focused pane and keeps every narrow legend action visible", () => {
+    const callbacksForBoard = callbacks([]);
+    let closes = 0;
+    callbacksForBoard.onCancel = () => {
+      closes += 1;
+    };
+
+    const selector = new SettingsSelectorComponent(config(), callbacksForBoard);
+    const initial = selector.render(160).join("\n");
+    expect(initial).not.toContain("switchable context policy");
+
+    const regions: RenderedRegion[] = [];
+    selector.render(160, context(regions));
+    regions
+      .find((region) => region.id === "settings-item-profiles")
+      ?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    expect(selector.render(160).join("\n")).toContain("switchable context policy");
+
+    const keyboard = new SettingsSelectorComponent(config(), callbacksForBoard);
+    keyboard.handleInput("\t");
+    expect(keyboard.render(160).join("\n")).toContain("switchable context policy");
+    keyboard.handleInput("\u001b");
+    expect(keyboard.render(160).join("\n")).toContain("esc close");
+    keyboard.handleInput("\u001b");
+    expect(closes).toBe(1);
+
+    const narrow = new SettingsSelectorComponent(
+      { ...config(), settingsDeepLink: "permissions" },
+      callbacks([]),
+    ).render(20);
+    const narrowText = narrow.join("\n");
+    expect(narrow).toHaveLength(40);
+    expect(narrow.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(narrowText).toContain("enter/click change");
+    expect(narrowText).toContain("type to search");
+    expect(narrowText).toContain("tab/← categories");
+    expect(narrowText).toContain("esc back");
+  });
+
+  it("keeps category guidance and setting actions visible in the wide inspector", () => {
+    const selector = new SettingsSelectorComponent(config(), callbacks([]));
+    const initial = selector.render(160).join("\n");
+    expect(initial).toContain("1 setting");
+    expect(initial).toContain("enter/click open category");
+    expect(initial).not.toContain("││");
+
+    selector.handleInput("\t");
+    const focused = selector.render(160).join("\n");
+    expect(focused).toContain("current");
+    expect(focused).toContain("action");
+    expect(focused).toContain("enter/click open");
+  });
+
+  it("renders extension-owned tabs with the same rail and row behavior", () => {
+    const contribution: SettingsContribution = {
+      id: "extension-lab-mode",
+      tab: "extension-lab",
+      category: "extension-lab",
+      group: "experiments",
+      label: "lab mode",
+      description: "toggle the extension experiment",
+      currentValue: "off",
+      values: ["off"],
+      open: noop,
+    };
+    const selector = new SettingsSelectorComponent(
+      {
+        ...config(),
+        tabs: [
+          {
+            id: "extension-lab",
+            label: "lab",
+            description: "extension experiments",
+            icon: "gauge",
+          },
+        ],
+        contributions: [contribution],
+        settingsDeepLink: "extension-lab/lab-mode",
+      },
+      callbacks([]),
+    );
+    const regions: RenderedRegion[] = [];
+    const lines = selector.render(160, context(regions));
+    expect(lines.join("\n")).toContain("lab mode");
+    expect(lines.some((line) => line.includes("[") && line.includes("lab"))).toBe(true);
+    expect(lines.some((line) => line.includes("─".repeat(32)))).toBe(true);
+    expect(regions.find((region) => region.id === "settings-nav-categories")).toBeDefined();
+    expect(regions.find((region) => region.id === "settings-nav-content")).toBeDefined();
+  });
+
   it.each(widths)(
     "gives keyboard and pointer activation the same setting result at %i columns",
     (width) => {
       const keyboardChanges: boolean[] = [];
       const keyboard = new SettingsSelectorComponent(
-        { ...config(), settingsDeepLink: "interaction/autocompact" },
+        { ...config(), settingsDeepLink: "context/autocompact" },
         callbacks(keyboardChanges),
       );
-      // autocompact opens its submenu; the first row is the enabled toggle
-      keyboard.handleInput("\r");
+      // autocompact is a direct row; enter toggles it without a second board
       keyboard.handleInput("\r");
       expect(keyboardChanges).toEqual([true]);
 
@@ -247,24 +372,14 @@ describe("Settings workspace parity", () => {
       const regions: RenderedRegion[] = [];
       const lines = pointer.render(width, context(regions));
       expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
-      const interactionIndex = settingsCategories().indexOf("interaction");
       regions
-        .find((region) => region.id === `select-item-${interactionIndex}`)
+        .find((region) => region.id === "settings-item-category:context")
         ?.handlePointer({ kind: "activate", column: 0, row: 0 });
       const settingsRegions: RenderedRegion[] = [];
       pointer.render(width, context(settingsRegions));
       const setting = settingsRegions.find((region) => region.id === "settings-item-autocompact");
       expect(setting).toBeDefined();
       setting?.handlePointer({ kind: "activate", column: 0, row: 0 });
-      const submenuRegions: RenderedRegion[] = [];
-      pointer.render(width, context(submenuRegions));
-      const toggle = submenuRegions.find(
-        (region) => region.id === "settings-item-compaction-enabled",
-      );
-      expect(toggle).toBeDefined();
-      toggle?.handlePointer({ kind: "hover", column: 0, row: 0 });
-      toggle?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
-      toggle?.handlePointer({ kind: "activate", column: 0, row: 0 });
       expect(pointerChanges).toEqual(keyboardChanges);
     },
   );
@@ -273,8 +388,10 @@ describe("Settings workspace parity", () => {
     "keeps appearance navigation reversible by keyboard and pointer at %i columns",
     (width) => {
       const keyboard = new SettingsSelectorComponent(config(), callbacks([]));
-      keyboard.handleInput("\u001b[B");
-      keyboard.handleInput("\u001b[B");
+      const appearancePosition = settingsCategories().indexOf("appearance");
+      for (let index = 0; index < appearancePosition; index++) {
+        keyboard.handleInput("\u001b[B");
+      }
       keyboard.handleInput("\r");
       for (const character of "appearance") keyboard.handleInput(character);
       keyboard.handleInput("\r");
@@ -285,8 +402,9 @@ describe("Settings workspace parity", () => {
       const pointer = new SettingsSelectorComponent(config(), callbacks([]));
       const regions: RenderedRegion[] = [];
       pointer.render(width, context(regions));
-      const appearanceIndex = settingsCategories().indexOf("appearance");
-      const appearance = regions.find((region) => region.id === `select-item-${appearanceIndex}`);
+      const appearance = regions.find(
+        (region) => region.id === "settings-item-category:appearance",
+      );
       expect(appearance).toBeDefined();
       appearance?.handlePointer({ kind: "activate", column: 0, row: 0 });
       const settingsRegions: RenderedRegion[] = [];
@@ -312,9 +430,8 @@ describe("Settings workspace parity", () => {
     const pointer = new SettingsSelectorComponent(config(), callbacks([]));
     const regions: RenderedRegion[] = [];
     pointer.render(80, context(regions));
-    const permissionsIndex = settingsCategories().indexOf("permissions");
     regions
-      .find((region) => region.id === `select-item-${permissionsIndex}`)
+      .find((region) => region.id === "settings-item-category:permissions")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     const settingsRegions: RenderedRegion[] = [];
     const rendered = pointer.render(80, context(settingsRegions));
@@ -348,9 +465,8 @@ describe("Settings workspace parity", () => {
     const pointer = new SettingsSelectorComponent({ ...config(), usage }, callbacks([]));
     const regions: RenderedRegion[] = [];
     pointer.render(80, context(regions));
-    const integrationsIndex = settingsCategories().indexOf("integrations");
     regions
-      .find((region) => region.id === `select-item-${integrationsIndex}`)
+      .find((region) => region.id === "settings-item-category:integrations")
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     const settingsRegions: RenderedRegion[] = [];
     pointer.render(80, context(settingsRegions));
@@ -417,15 +533,13 @@ describe("Settings workspace parity", () => {
         expect(keyboard.render(width).join("\n")).toContain("profiles");
         keyboard.handleInput("\u001b");
         const keyboardReturn = keyboard.render(width);
-        expect(keyboardReturn.join("\n")).toContain(
-          width < 56 ? "appearance" : "settings · profiles",
-        );
+        expect(keyboardReturn.join("\n")).toContain(width < 56 ? "appearance" : "settings");
 
         const pointer = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
         const categories: RenderedRegion[] = [];
         pointer.render(width, context(categories));
         categories
-          .find((region) => region.id === "select-item-0")
+          .find((region) => region.id === "settings-item-category:profiles")
           ?.handlePointer({
             kind: "activate",
             column: 0,
@@ -434,9 +548,7 @@ describe("Settings workspace parity", () => {
         expect(pointer.render(width).join("\n")).toContain("profiles");
         pointer.handleInput("\u001b");
         const pointerReturn = pointer.render(width);
-        expect(pointerReturn.join("\n")).toContain(
-          width < 56 ? "appearance" : "settings · profiles",
-        );
+        expect(pointerReturn.join("\n")).toContain(width < 56 ? "appearance" : "settings");
       } finally {
         rmSync(agentDir, { recursive: true, force: true });
       }
@@ -463,13 +575,17 @@ describe("Settings workspace parity", () => {
       // back to category focus: the editor actions surface renders faint-wrapped
       selector.handleInput("\t");
       const regions: RenderedRegion[] = [];
-      const lines = selector.render(80, context(regions));
+      const lines = selector.render(160, context(regions));
       const faintLines = lines.filter(
         (line) => line.includes("\x1b[2m") && line.includes("\x1b[0m"),
       );
       expect(faintLines.length).toBeGreaterThan(0);
       for (const line of faintLines) {
-        const tail = line.slice(line.indexOf("\x1b[2m") + 4);
+        const separator = line.indexOf("│");
+        const tail = line.slice(
+          line.indexOf("\x1b[2m") + 4,
+          separator === -1 ? undefined : separator,
+        );
         const segments = tail.split("\x1b[0m");
         for (let index = 1; index < segments.length; index += 1) {
           expect(segments[index]?.startsWith("\x1b[2m")).toBe(true);
@@ -528,7 +644,7 @@ describe("Settings workspace parity", () => {
       const regions: RenderedRegion[] = [];
       pointer.render(width, context(regions));
       regions
-        .find((region) => region.id === "select-item-7")
+        .find((region) => region.id === "settings-item-category:diagnostics")
         ?.handlePointer({ kind: "activate", column: 0, row: 0 });
       const settingsRegions: RenderedRegion[] = [];
       const lines = pointer.render(width, context(settingsRegions));

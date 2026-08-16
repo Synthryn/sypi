@@ -292,7 +292,7 @@ export function validateToolArguments(tool: Tool, toolCall: ToolCall): unknown {
         coerced !== null
       ) {
         for (const key of Object.keys(args)) {
-          delete args[key];
+          Reflect.deleteProperty(args, key);
         }
         Object.assign(args, coerced);
       } else if (validator.Check(coerced)) {

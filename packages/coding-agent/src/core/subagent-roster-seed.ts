@@ -8,7 +8,7 @@
  * a hand edit and is never written again — a role's prompt is meant to be
  * edited, so an upgrade that silently reverted one would be a data loss bug.
  */
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getAgentDir } from "../config.ts";
 import { getBundledRosterDir } from "./roster-inspection.ts";
@@ -21,6 +21,7 @@ import {
   type FilePolicy,
   PLATFORM_NOFOLLOW,
   readBoundFile,
+  removeBoundFile,
   rewriteBoundFile,
   sameDirectory,
   sha256,
@@ -51,9 +52,7 @@ export interface SeedRosterOptions {
   readonly noFollow?: number | null;
 }
 
-/** Known prior bundled FILE-content sha256 hashes per role id, so
- *  `seedSubagentRoster()` can prove a pre-sidecar file is an unedited old bundle and
- *  adopt the current one immediately rather than deferring a run. */
+/** Known prior bundled files, used only to migrate pre-sidecar roster state. */
 export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]>> = {
   general: [
     "96b4239409969cfde761c9a3e0b884faa84444b18bee0a63eab7e85e42ac7ba0",
@@ -219,6 +218,7 @@ function seedRosterLocked(
       notices.push(`subagents: kept read-only ${key} — bundled update not applied`);
     }
   }
+  if (pruneStaleSeededFiles(dir, state, policy)) dirty = true;
   if (dirty) {
     const result = writeSeedHashes(sidecarPath, state, policy);
     if (result === "unsafe") {
@@ -228,6 +228,65 @@ function seedRosterLocked(
     }
   }
   return notices;
+}
+
+/** Remove old bundled files while preserving untracked or edited custom roles. */
+function pruneStaleSeededFiles(dir: string, state: SeedHashState, policy: FilePolicy): boolean {
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return false;
+  }
+  const current = new Set(SUBAGENT_ROLE_IDS.map((id) => `${id}.md`));
+  let dirty = false;
+
+  for (const entry of entries) {
+    if (!entry.endsWith(".md") || current.has(entry)) continue;
+    const recorded = state.hashes[entry];
+    if (recorded === SEED_EDITED) continue;
+    const path = join(dir, entry);
+    const source = readBoundFile(path, policy);
+    if (source.kind === "missing") {
+      Reflect.deleteProperty(state.hashes, entry);
+      dirty = true;
+      continue;
+    }
+    if (source.kind !== "file") {
+      state.hashes[entry] = SEED_EDITED;
+      dirty = true;
+      continue;
+    }
+    const fileHash = sha256(source.text);
+    const priorHashes = PRIOR_ROSTER_FILE_HASHES[entry.slice(0, -3)] ?? [];
+    if (recorded === undefined && !priorHashes.includes(fileHash)) {
+      state.hashes[entry] = SEED_EDITED;
+      dirty = true;
+      continue;
+    }
+    if (recorded !== undefined && fileHash !== recorded) {
+      state.hashes[entry] = SEED_EDITED;
+      dirty = true;
+      continue;
+    }
+    const removed = removeBoundFile(path, source, policy);
+    if (removed === "removed") {
+      Reflect.deleteProperty(state.hashes, entry);
+      dirty = true;
+    } else if (removed === "changed") {
+      state.hashes[entry] = SEED_EDITED;
+      dirty = true;
+    }
+  }
+
+  for (const entry of Object.keys(state.hashes)) {
+    if (!entry.endsWith(".md") || current.has(entry)) continue;
+    if (readBoundFile(join(dir, entry), policy).kind === "missing") {
+      Reflect.deleteProperty(state.hashes, entry);
+      dirty = true;
+    }
+  }
+  return dirty;
 }
 
 function seedRosterHome(home: string, options: SeedRosterOptions): string[] {
@@ -251,6 +310,55 @@ function seedRosterHome(home: string, options: SeedRosterOptions): string[] {
 /** Seed bundled roster defs without following linked roster state. */
 export function seedSubagentRoster(options: SeedRosterOptions = {}): string[] {
   return seedRosterHome(options.agentDir ?? getAgentDir(), options);
+}
+
+function resetRosterLocked(root: string, parent: BoundDirectory, roster: string): void {
+  if (!sameDirectory(parent) || !ensureDirectory(roster))
+    throw new Error("subagents: roster reset path is not a private directory");
+  const boundRoster = bindDirectory(roster);
+  if (boundRoster === undefined || !sameDirectory(parent) || !sameDirectory(boundRoster))
+    throw new Error("subagents: roster path changed during reset");
+
+  for (const entry of readdirSync(roster)) {
+    if (!entry.endsWith(".md") && entry !== ".seed-hashes.json") continue;
+    const path = join(roster, entry);
+    let stat: ReturnType<typeof lstatSync>;
+    try {
+      stat = lstatSync(path);
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT")
+        continue;
+      throw error;
+    }
+    if (!stat.isDirectory()) unlinkSync(path);
+  }
+  if (!sameDirectory(parent) || !sameDirectory(boundRoster))
+    throw new Error("subagents: roster path changed during reset");
+
+  const prefsPath = join(root, "subagents.json");
+  try {
+    unlinkSync(prefsPath);
+  } catch (error) {
+    if (
+      typeof error !== "object" ||
+      error === null ||
+      !("code" in error) ||
+      error.code !== "ENOENT"
+    )
+      throw error;
+  }
+}
+
+/** Clear global roster files and preferences while holding the seed lock. */
+export function resetSubagentRoster(agentDir = getAgentDir()): void {
+  const root = resolve(agentDir);
+  const paths = rosterPaths(root);
+  if (paths === undefined) throw new Error("subagents: roster reset path is unavailable");
+  const result = withRosterLock(paths.parent, () => {
+    resetRosterLocked(root, paths.parent, paths.roster);
+    return true;
+  });
+  if (!result.held) throw new Error("subagents: roster reset lock unavailable — retry");
 }
 
 /** Mark a roster file hand-edited under the same lock used by seeding. */

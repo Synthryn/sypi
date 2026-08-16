@@ -3,6 +3,7 @@ import {
   createSessionFold,
   createTpsTracker,
   foldSessionUsage,
+  readActiveGoal,
   sessionCost,
   sessionTotals,
 } from "../src/core/session-usage.ts";
@@ -93,6 +94,16 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
     expect(fold.subagentTps).toBe(50); // 500 / 10s window
   });
 
+  it("reads the latest goal entry and treats a clear entry as inactive", () => {
+    expect(readActiveGoal(entries)).toBe("ship v2");
+    expect(
+      readActiveGoal([
+        ...entries,
+        { type: "custom", customType: "sypi.goal", data: { goal: null } },
+      ]),
+    ).toBeUndefined();
+  });
+
   it("honors OAuth (subscription) turns and empty transcripts", () => {
     expect(foldSessionUsage(entries, 1_000, isAnthropicOAuth).cost).toBeCloseTo(0.3); // openrouter billed
     const empty = foldSessionUsage([], 0, neverOAuth);
@@ -105,6 +116,30 @@ describe("core/session-usage foldSessionUsage (single-pass)", () => {
       bypass: false,
       ultracode: false,
     });
+  });
+
+  it("adds completed and running subagent cost without summing old heartbeats", () => {
+    const costEntries = [
+      ...entries,
+      {
+        type: "custom",
+        customType: "sypi.subagents.usage",
+        data: { active: 2, activeCostUsd: 9, at: 2_000 },
+      },
+      {
+        type: "custom",
+        customType: "sypi.subagents.complete",
+        data: { agent: "reviewer", costUsd: 0.1 },
+      },
+      {
+        type: "custom",
+        customType: "sypi.subagents.usage",
+        data: { active: 1, activeCostUsd: 0.2, at: 3_000 },
+      },
+    ];
+
+    expect(foldSessionUsage(costEntries, 3_000, neverOAuth).cost).toBeCloseTo(0.6);
+    expect(foldSessionUsage(costEntries, 99_000, neverOAuth).cost).toBeCloseTo(0.6);
   });
 
   it("drops a stale subagent heartbeat but keeps the now-independent fields", () => {

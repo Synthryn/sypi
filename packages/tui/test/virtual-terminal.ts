@@ -1,5 +1,4 @@
-import type { Terminal as XtermTerminalType } from "@xterm/headless";
-import xterm from "@xterm/headless";
+import xterm, { type Terminal as XtermTerminalType } from "@xterm/headless";
 import type { Terminal } from "../src/terminal.ts";
 
 // Extract Terminal class from the module
@@ -154,6 +153,17 @@ export class VirtualTerminal implements Terminal {
     }
 
     return lines;
+  }
+
+  /** Whether one rendered cell carries SGR faint/dim intensity. */
+  isCellDim(row: number, column: number): boolean {
+    return Boolean(this.xterm.buffer.active.getLine(row)?.getCell(column)?.isDim());
+  }
+
+  /** Whether one rendered cell uses the terminal's default background. */
+  isCellBackgroundDefault(row: number, column: number): boolean {
+    const cell = this.xterm.buffer.active.getLine(row)?.getCell(column);
+    return cell === undefined || cell.getBgColorMode() === 0;
   }
 
   /**

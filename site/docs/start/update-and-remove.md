@@ -52,11 +52,11 @@ npm ci
 npm run build:packages
 ```
 
-There are no release tags to pin to. `git tag -l` in the repository returns nothing.
+Release tags live on GitHub and are not fetched by a plain clone. `git fetch --tags` brings them in, `git tag -l` then lists them, and `git checkout v0.4.0` pins one.
 
 ## What updating does to your data
 
-Your profiles, sessions, credentials, permission rulesets, and extension selections live in the state directory at `~/.sypi/`. The checkout holds code. Updating one does not delete the other.
+Your profiles, profile-owned sessions, credentials, permission rulesets, and extension selections live in the state directory at `~/.sypi/`. The checkout holds code. Updating one does not delete the other.
 
 The first start after an update can still change files under `~/.sypi/`:
 
@@ -75,7 +75,7 @@ cp -R ~/.sypi ~/.sypi.backup
 
 ## Update a binary install
 
-There is no published release, so this path does not work yet. When a release exists, running the installer again replaces the single file it wrote. `install.sh` documents its own invocation as:
+Installers fetch release binaries — nightly prereleases today, stable once cut — and running the installer again replaces the single file it wrote. `install.sh` documents its own invocation as:
 
 ```
 curl -fsSL https://synthryn.com/sypi/install | sh
@@ -112,12 +112,12 @@ Removing SyPi leaves the state directory untouched. Delete it when you want the 
 rm -rf ~/.sypi
 ```
 
-That deletes your profiles, permission rulesets, saved sessions, checkpoints, subagent roster, and stored credentials. There is no undo.
+That deletes your profiles, profile-owned permission rulesets, saved sessions, checkpoints, subagent roster, and stored credentials. There is no undo.
 
 Delete the credentials and keep everything else:
 
 ```bash
-rm ~/.sypi/credentials.sqlite ~/.sypi/auth.json
+rm ~/.sypi/profiles/trusted/auth.json ~/.sypi/profiles/trusted/models.json
 ```
 
 If you moved the state directory with `SYPI_CODING_AGENT_DIR`, delete that path instead of `~/.sypi`.

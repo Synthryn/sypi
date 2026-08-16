@@ -1,5 +1,5 @@
 /**
- * sypi-mysql/import — parse external connection sources into the registry.
+ * sypi-mysql/import: parse external connection sources into the registry.
  *
  * Pure: no fs, no network, no keyring. Filesystem existence is injected as an
  * `exists` predicate so `resolveKeyFile`/`mergeImport` stay testable, exactly as
@@ -15,11 +15,10 @@
  * disk); `ImportedConnection.password` is transient and never written to config.
  */
 import { basename, join } from "node:path";
-import { Type } from "typebox";
-import type { Static } from "typebox";
+import { Type, type Static } from "typebox";
+
 import { Value } from "typebox/value";
-import { ConnectionSchema } from "./config.ts";
-import type { Config, Connection } from "./config.ts";
+import { ConnectionSchema, type Config, type Connection } from "./config.ts";
 
 const ImportedSshSchema = Type.Object({
   host: Type.String({ minLength: 1 }),

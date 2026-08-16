@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-plumber",
-  "version": "0.4.0",
-  "description": "Optional bounded JSON and CSV SQL query tool for SyPi",
+  "version": "0.5.0",
+  "description": "Optional extension: Load a large JSON or CSV source and query only the rows needed through SQL. Use it when a captured response or file is too large to send wholesale into context. Primary capability: the plumber tool; normalized data stays in SyPi state rather than the repository.",
+  "keywords": [
+    "extension",
+    "plumber",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -9,17 +18,21 @@
     "runtime"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./runtime/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && oxfmt runtime",
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "runtime/index.js"
     ]

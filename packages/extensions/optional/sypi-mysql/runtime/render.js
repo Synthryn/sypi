@@ -1,15 +1,15 @@
 /**
- * sypi-mysql/render — the mysql tool's `ToolCardSpec`: glyph, header target,
+ * sypi-mysql/render: the mysql tool's `ToolCardSpec`, including its glyph,
+ * header target,
  * and result summary for the shared tool card.
  *
  *   ╭─ <glyph> mysql  ok  query · dev-acme · SELECT … → 42 rows ──╮
- *   ╰─ ctrl+o for full output ─────────────────────────────────────╯
+ *   ╰─ click to expand ────────────────────────────────────────────╯
  *
  * Collapsed, the header carries a count parsed from the result (rows, or
  * connections for op:connections), never the rows themselves.
  */
-import { genericToolCard } from "@synthryn/sypi-coding-agent/extension-api";
-import { SelectList } from "@synthryn/sypi-tui";
+import { genericToolCard, legendLine, Picker } from "@synthryn/sypi-coding-agent/extension-api";
 // Built via fromCodePoint so this file carries no raw glyph literal (glyph gate scans characters).
 const GLYPH_TOOL = String.fromCodePoint(0xf1c0); // nf-fa-database
 function strField(args, key) {
@@ -115,10 +115,71 @@ const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 72,
+  regionIdPrefix: "select-item",
 };
-export const MAIN_BOARD_LEGEND = "↑↓ move · enter open · q/esc close";
-export const CONNECTION_BOARD_LEGEND = "↑↓ move · enter select · q/esc back";
-export const SCHEMA_BOARD_LEGEND = "↑↓ move · enter pick · q/esc cancel";
+function boardBindings(action, dismiss) {
+  return [
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\x1b[A", -1],
+        ["\x1b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel", "hover"],
+      pointerHint: "wheel",
+      action: "move",
+    },
+    {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      keyHint: "enter",
+      pointers: ["click"],
+      pointerHint: "click",
+      action,
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [
+        ["q", 0],
+        ["\x1b", 0],
+      ],
+      keyHint: "q/esc",
+      pointers: ["outside"],
+      pointerHint: "click outside",
+      action: dismiss,
+    },
+  ];
+}
+const MAIN_BOARD_BINDINGS = boardBindings("open", "close");
+const CONNECTION_BOARD_BINDINGS = boardBindings("select", "back");
+const SCHEMA_BOARD_BINDINGS = boardBindings("pick", "cancel");
+export function mainBoardLegend(width) {
+  return legendLine(MAIN_BOARD_BINDINGS, width);
+}
+export function connectionBoardLegend(width) {
+  return legendLine(CONNECTION_BOARD_BINDINGS, width);
+}
+export function schemaBoardLegend(width) {
+  return legendLine(SCHEMA_BOARD_BINDINGS, width);
+}
+export const MAIN_BOARD_LEGEND = mainBoardLegend(Number.MAX_SAFE_INTEGER);
+export const CONNECTION_BOARD_LEGEND = connectionBoardLegend(Number.MAX_SAFE_INTEGER);
+export const SCHEMA_BOARD_LEGEND = schemaBoardLegend(Number.MAX_SAFE_INTEGER);
+function createPickerBoard(items, listTheme, done) {
+  return new Picker({
+    items,
+    maxVisibleRows: BOARD_MAX_VISIBLE,
+    theme: listTheme,
+    layout: BOARD_LAYOUT,
+    legend: false,
+    onSelect: (selection) => done(selection.value),
+    onCancel: () => done(undefined),
+  });
+}
 export function keyDirLabel(keyDir) {
   return `${KEY_DIR}: ${keyDir ?? "(not set)"}`;
 }
@@ -162,37 +223,23 @@ export function connectionBoardRows(opts) {
   return rows;
 }
 export function createMysqlBoard(rows, listTheme, done) {
-  const list = new SelectList(
-    rows.map((row) => row.item),
-    BOARD_MAX_VISIBLE,
+  return createPickerBoard(
+    rows.map((row) => ({ ...row.item, value: row.action })),
     listTheme,
-    BOARD_LAYOUT,
+    done,
   );
-  const byValue = new Map(rows.map((row) => [row.item.value, row.action]));
-  list.onSelect = (item) => done(byValue.get(item.value) ?? { kind: "done" });
-  list.onCancel = () => done(undefined);
-  return list;
 }
 export function createConnectionBoard(rows, listTheme, done) {
-  const list = new SelectList(
-    rows.map((row) => row.item),
-    BOARD_MAX_VISIBLE,
+  return createPickerBoard(
+    rows.map((row) => ({ ...row.item, value: row.action })),
     listTheme,
-    BOARD_LAYOUT,
+    done,
   );
-  const byValue = new Map(rows.map((row) => [row.item.value, row.action]));
-  list.onSelect = (item) => done(byValue.get(item.value) ?? { kind: "back" });
-  list.onCancel = () => done(undefined);
-  return list;
 }
 export function createSchemaBoard(values, listTheme, done) {
-  const list = new SelectList(
+  return createPickerBoard(
     values.map((value) => ({ value, label: value })),
-    BOARD_MAX_VISIBLE,
     listTheme,
-    BOARD_LAYOUT,
+    done,
   );
-  list.onSelect = (item) => done(item.value);
-  list.onCancel = () => done(undefined);
-  return list;
 }

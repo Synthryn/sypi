@@ -12,9 +12,10 @@ npm ci
 npm start
 ```
 
-There is [no published release](releases.md) yet, so a source checkout is the only install path that
-works today.
-[Install SyPi](start/install.md) covers the requirements and what the first start writes to disk.
+A [release is published](releases.md): binaries for the five supported platforms, the `@synthryn`
+npm packages, and a Homebrew formula in this repository.
+[Install SyPi](start/install.md) covers the release and source paths, and what the first start writes
+to disk.
 
 ## The four things people come here for
 

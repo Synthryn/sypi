@@ -2,7 +2,7 @@
  * Render the Homebrew formula for a release from its checksum manifest.
  *
  * A formula is data, not code: version, four URLs, four digests. Generating it
- * from `checksums.txt` is the only way the digests can be right — a formula
+ * from `checksums.txt` is the only way to produce correct digests. A formula
  * edited by hand is a formula that installs the previous release's bytes.
  *
  * Emitted to stdout, or to the path given as the second argument.

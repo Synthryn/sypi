@@ -10,17 +10,26 @@ import {
   resolveActiveProfileName,
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { createHttpTransport, describeMcpError, McpClient } from "./client.ts";
-import type {
-  HttpTransportConfig,
-  McpClientOptions,
-  McpPromptDefinition,
-  McpTransport,
-  SpawnConfig,
+import {
+  createHttpTransport,
+  describeMcpError,
+  McpClient,
+  type HttpTransportConfig,
+  type McpClientOptions,
+  type McpPromptDefinition,
+  type McpTransport,
+  type SpawnConfig,
 } from "./client.ts";
+
 import { stdioSpawnConfig } from "./spawn-env.ts";
 import type { McpState } from "./state.ts";
-import { classifyServers, type InactiveServer, type ServerConfig } from "./validate.ts";
+import { getExternalMcpServers } from "@synthryn/sypi-coding-agent/discovery";
+import {
+  classifyServers,
+  type ClassifiedServers,
+  type InactiveServer,
+  type ServerConfig,
+} from "./validate.ts";
 
 /** Injected seams: how to open each transport, and (optionally) the timeout. */
 export interface McpDeps {
@@ -39,6 +48,46 @@ export function activeServers(
   return classifyServers(mcp, activeName).active;
 }
 
+/**
+ * Merge the extension-fed external servers (core discovery registry) under the
+ * profile block. PROFILE (SyPi) servers win on name: a name the profile block
+ * claims — active, inactive, or malformed — is never overridden. External
+ * servers reuse the profile classifier's own validation by being folded into
+ * the same raw block shape, so a malformed external entry lands in `inactive`
+ * exactly like a malformed profile entry would. The sse transport has no
+ * stdio/http route here and classifies inactive.
+ */
+function mergeExternalServers(
+  profileBlock: Readonly<Record<string, unknown>> | undefined,
+  profileName: string,
+): ClassifiedServers {
+  const profileNames = new Set(Object.keys(profileBlock ?? {}));
+  const externalBlock: Record<string, unknown> = {};
+  for (const server of getExternalMcpServers()) {
+    if (profileNames.has(server.name)) continue;
+    const transport = server.transport;
+    if (transport.type === "stdio") {
+      externalBlock[server.name] = {
+        command: transport.command,
+        args: transport.args,
+        env: transport.env,
+      };
+    } else if (transport.type === "http") {
+      externalBlock[server.name] = {
+        url: transport.url,
+        headers: transport.headers,
+        bearerTokenEnvVar: transport.bearerTokenEnvVar,
+      };
+    } else {
+      externalBlock[server.name] = {};
+    }
+  }
+  if (Object.keys(externalBlock).length === 0) {
+    return classifyServers(profileBlock, profileName);
+  }
+  return classifyServers({ ...profileBlock, ...externalBlock }, profileName);
+}
+
 /** Resolve MCP servers from the host's active-profile settings projection. */
 export function resolveServers(ctx: ExtensionContext): {
   active: ServerConfig[];
@@ -46,8 +95,9 @@ export function resolveServers(ctx: ExtensionContext): {
   profileName: string;
 } {
   const profileName = resolveActiveProfileName(ctx.cwd, ctx.isProjectTrusted());
+  const profileBlock = ctx.readScopedSettings("mcp");
   return {
-    ...classifyServers(ctx.readScopedSettings("mcp"), profileName),
+    ...mergeExternalServers(profileBlock, profileName),
     profileName,
   };
 }
@@ -55,7 +105,12 @@ export function resolveServers(ctx: ExtensionContext): {
 /** Open the transport a classified-active server needs (stdio spawn or http POST). */
 function openTransport(deps: McpDeps, server: ServerConfig): McpTransport {
   if (server.transport === "stdio") return deps.spawn(stdioSpawnConfig(server));
-  return (deps.spawnHttp ?? createHttpTransport)({ url: server.url });
+  const bearerTokenEnvVar = server.bearerTokenEnvVar;
+  return (deps.spawnHttp ?? createHttpTransport)({
+    url: server.url,
+    ...(server.headers === undefined ? {} : { headers: server.headers }),
+    ...(bearerTokenEnvVar === undefined ? {} : { getToken: () => process.env[bearerTokenEnvVar] }),
+  });
 }
 
 /**

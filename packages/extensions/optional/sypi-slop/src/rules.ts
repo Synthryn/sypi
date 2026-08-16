@@ -1,5 +1,5 @@
 /**
- * sypi-slop/rules — the Typebox `Rule` schema and the layered rule loader.
+ * sypi-slop/rules: the Typebox `Rule` schema and layered rule loader.
  *
  * A rule is seeded, hand-editable JSON (`rules/*.json`), not a frozen `const`,
  * discriminated on `engine`: `regex` (byte-faithful, regex required),
@@ -11,8 +11,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Type } from "typebox";
-import type { Static } from "typebox";
+import { Type, type Static } from "typebox";
+
 import { Check } from "typebox/value";
 import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 
@@ -48,7 +48,7 @@ const HeuristicRuleSchema = Type.Object(
 );
 const AgentRuleSchema = Type.Object({ ...BASE_PROPERTIES, engine: Type.Literal("agent") }, CLOSED);
 
-/** The discriminated union — the single validation gate for anything rule-shaped. */
+/** The discriminated union and validation gate for rule-shaped values. */
 export const RuleSchema = Type.Union([RegexRuleSchema, HeuristicRuleSchema, AgentRuleSchema]);
 
 export type Rule = Static<typeof RuleSchema>;
@@ -58,7 +58,7 @@ export function validateRule(value: unknown): Rule | undefined {
   return Check(RuleSchema, value) ? value : undefined;
 }
 
-/** A rule file that could not be loaded — surfaced as a startup diagnostic. */
+/** A rule file that could not be loaded, surfaced as a startup diagnostic. */
 export interface RuleDiagnostic {
   file: string;
   reason: string;

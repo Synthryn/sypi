@@ -1,5 +1,5 @@
 /**
- * sypi-scheduler — schedule a prompt on cron / interval / once, injected
+ * sypi-scheduler: schedule a prompt by cron, interval, or one-time trigger.
  * into the live session when it fires.
  *
  * One op-dispatch tool (`schedule`: add | list | remove | run-now). Firing
@@ -29,6 +29,7 @@ import {
   releaseRunnerLock,
   removeSchedule,
 } from "./store.js";
+import { registerPrompt } from "./prompts.js";
 /** How often the runner wakes to fire due schedules (real time; tests drive it). */
 export const TICK_MS = 30_000;
 function ok(text) {
@@ -297,4 +298,5 @@ function runOp(params, send) {
 }
 export default function (api) {
   registerScheduler(api);
+  registerPrompt(api);
 }

@@ -1,5 +1,5 @@
 /**
- * sypi-skills/install — the skill importer + GitHub search.
+ * sypi-skills/install — the skill importer + skills.sh/GitHub search.
  *
  * Discovers `SKILL.md` skills via SyPi's own `loadSkillsFromDir`, then copies
  * them into `~/.sypi/skills/`. Imported content is UNTRUSTED:
@@ -156,7 +156,13 @@ export function installSkill(skill, skillsRoot) {
  * source. Shown before any file is touched (the confirm is the gate).
  */
 export function installPreview(discovered, skillsRoot) {
-  const lines = ["these skills will be written from an untrusted source:", ""];
+  const lines = [
+    "warning: skills can be malicious — only install skills from sources you trust",
+    "review the skill files before enabling them",
+    "",
+    "these skills will be written from an untrusted source:",
+    "",
+  ];
   for (const skill of discovered) {
     const safe = sanitizeSkillName(skill.name) ?? skill.name;
     lines.push(`  ${safe} — ${skill.description === "" ? "(no description)" : skill.description}`);
@@ -259,6 +265,67 @@ function toRecord(value) {
 function str(value) {
   return typeof value === "string" ? value : "";
 }
+function nonNegativeInteger(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+function parseSkillsShHits(payload) {
+  const recordPayload = toRecord(payload);
+  const data = recordPayload?.["skills"] ?? recordPayload?.["data"];
+  if (!Array.isArray(data)) return [];
+  const hits = [];
+  for (const item of data) {
+    const record = toRecord(item);
+    if (record === undefined) continue;
+    const id = str(record["id"]);
+    const name = str(record["name"]);
+    const repository = str(record["source"]);
+    const slug = str(record["slug"]) || str(record["skillId"]);
+    const installSource = str(record["installUrl"]) || repository;
+    const sourceType = str(record["sourceType"]);
+    if (
+      id === "" ||
+      repository === "" ||
+      slug === "" ||
+      installSource === "" ||
+      (sourceType !== "" && sourceType !== "github") ||
+      parseGitHubUrl(installSource) === undefined
+    ) {
+      continue;
+    }
+    const displayName = name === "" ? slug : name;
+    const registryUrl = str(record["url"]) || `https://skills.sh/${id}`;
+    const installs = nonNegativeInteger(record["installs"]);
+    hits.push({
+      id,
+      name: displayName,
+      repository,
+      description: str(record["description"]),
+      installSource,
+      skillName: slug,
+      ...(installs === undefined ? {} : { installs }),
+      ...(registryUrl === "" ? {} : { registryUrl }),
+      provider: "skills.sh",
+    });
+  }
+  return hits;
+}
+/** Search the public skills.sh registry for installable GitHub-backed skills. */
+export async function searchSkillsSh(query, fetchImpl) {
+  const term = query.trim();
+  if (term === "") return { hits: [], error: "empty query" };
+  const doFetch = fetchImpl ?? (typeof fetch === "function" ? fetch : undefined);
+  if (doFetch === undefined) return { hits: [], error: "no fetch available" };
+  try {
+    const url = `https://skills.sh/api/search?q=${encodeURIComponent(term)}&limit=20`;
+    const resp = await doFetch(url, {
+      headers: { Accept: "application/json", "User-Agent": "sypi" },
+    });
+    if (!resp.ok) return { hits: [], error: `skills.sh search http ${resp.status}` };
+    return { hits: parseSkillsShHits(await resp.json()) };
+  } catch (error) {
+    return { hits: [], error: error instanceof Error ? error.message : "search failed" };
+  }
+}
 /** Parse `gh search repos --json fullName,description` output into hits. */
 function parseGhHits(stdout) {
   let parsed;
@@ -322,6 +389,40 @@ export async function searchGitHub(query, exec, fetchImpl) {
   } catch (error) {
     return { hits: [], error: error instanceof Error ? error.message : "search failed" };
   }
+}
+function githubSearchHits(hits) {
+  return hits.map((hit) => ({
+    id: hit.fullName,
+    name: hit.fullName,
+    repository: hit.fullName,
+    description: hit.description,
+    installSource: hit.fullName,
+    provider: "github",
+  }));
+}
+/** Search skills.sh first, falling back to GitHub when the registry is unavailable or empty. */
+export async function searchSkills(query, exec, fetchImpl) {
+  const registry = await searchSkillsSh(query, fetchImpl);
+  if (registry.error === undefined && registry.hits.length > 0) {
+    return { hits: registry.hits, provider: "skills.sh" };
+  }
+  const github = await searchGitHub(query, exec, fetchImpl);
+  if (github.error === undefined && github.hits.length > 0) {
+    return { hits: githubSearchHits(github.hits), provider: "github" };
+  }
+  if (registry.error === undefined && github.error === undefined) {
+    return { hits: [], provider: "skills.sh" };
+  }
+  const errors = [
+    registry.error === undefined ? undefined : `skills.sh: ${registry.error}`,
+    github.error === undefined ? undefined : `github: ${github.error}`,
+  ].filter((error) => error !== undefined);
+  return { hits: [], error: errors.join("; ") || "search failed" };
+}
+/** Format a registry install count without depending on the user's locale. */
+export function formatInstallCount(installs) {
+  if (installs === undefined) return "install count unavailable";
+  return `${String(installs).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} installs`;
 }
 // ── install-origin memory (drives one-key update) ────────────────────
 /** Where each installed skill came from, so `update` can re-fetch it. */

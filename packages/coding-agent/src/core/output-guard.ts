@@ -5,6 +5,7 @@ interface StdoutTakeoverState {
 }
 
 let stdoutTakeoverState: StdoutTakeoverState | undefined;
+let managedCommandCaptureDepth = 0;
 
 const RAW_STDOUT_RETRY_DELAY_MS = 10;
 
@@ -53,6 +54,7 @@ export function takeOverStdout(): void {
   const rawStderrWrite = process.stderr.write.bind(
     process.stderr,
   ) as StdoutTakeoverState["rawStderrWrite"];
+  // oxlint-disable-next-line typescript/unbound-method -- saved to restore the stdio method wholesale
   const originalStdoutWrite = process.stdout.write;
 
   process.stdout.write = ((
@@ -84,6 +86,19 @@ export function restoreStdout(): void {
 
 export function isStdoutTakenOver(): boolean {
   return stdoutTakeoverState !== undefined;
+}
+
+export function isManagedCommandOutputCaptured(): boolean {
+  return managedCommandCaptureDepth > 0;
+}
+
+export async function withManagedCommandOutputCapture<T>(operation: () => Promise<T>): Promise<T> {
+  managedCommandCaptureDepth += 1;
+  try {
+    return await operation();
+  } finally {
+    managedCommandCaptureDepth -= 1;
+  }
 }
 
 export function writeRawStdout(text: string): void {

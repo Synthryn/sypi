@@ -18,6 +18,11 @@ export function serializeJsonLine(value: unknown): string {
  */
 export const MAX_LINE_LENGTH = 64 * 1024 * 1024;
 
+export interface JsonlLineReaderOptions {
+  onEnd?: () => void;
+  onError?: (error: Error) => void;
+}
+
 /** Never valid JSON, so the caller's ordinary parse-error path reports the drop. */
 const OVERSIZED_LINE_MARKER = "<line exceeded max length and was discarded>";
 
@@ -31,6 +36,7 @@ const OVERSIZED_LINE_MARKER = "<line exceeded max length and was discarded>";
 export function attachJsonlLineReader(
   stream: Readable,
   onLine: (line: string) => void,
+  options: JsonlLineReaderOptions = {},
 ): () => void {
   const decoder = new StringDecoder("utf8");
   let buffer = "";
@@ -83,13 +89,18 @@ export function attachJsonlLineReader(
       emitLine(buffer);
     }
     buffer = "";
+    options.onEnd?.();
   };
+
+  const onError = (error: Error) => options.onError?.(error);
 
   stream.on("data", onData);
   stream.on("end", onEnd);
+  stream.on("error", onError);
 
   return () => {
     stream.off("data", onData);
     stream.off("end", onEnd);
+    stream.off("error", onError);
   };
 }

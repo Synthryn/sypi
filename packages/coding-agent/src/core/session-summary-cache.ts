@@ -9,8 +9,15 @@
  * cache costs one slow listing and never a wrong answer. The home mirrors
  * `core/paths` — this tree cannot import the shared core.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "fs";
-import { dirname, join } from "path";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { getAgentDir } from "../config.ts";
 
 const STATE_DIR_NAME = "sypi";
@@ -18,7 +25,7 @@ const STATE_DIR_NAME = "sypi";
 /** Bumped when the record shape changes; an older file is discarded, not migrated. */
 const CACHE_VERSION = 1;
 
-/** A record not confirmed for this long is dropped — a deleted session never comes back. */
+/** Drop records that remain unconfirmed for this long. Deleted sessions do not return. */
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Everything a listing needs from a session file, with no message bodies. */

@@ -8,14 +8,15 @@
  * send. Rendering stays local and side-effect free; persistence and the
  * clipboard transaction remain owned by the command loop.
  */
-import type {
-  Component,
-  PointerIntent,
-  RenderContext,
-  TuiInputEvent,
-  TuiInputLayer,
+import {
+  type Component,
+  type PointerIntent,
+  type RenderContext,
+  type TuiInputEvent,
+  type TuiInputLayer,
+  truncateToWidth,
 } from "@synthryn/sypi-tui";
-import { truncateToWidth } from "@synthryn/sypi-tui";
+
 import {
   SAFE_CONTEXT_KEYS,
   screenTextSecrets,
@@ -37,7 +38,7 @@ export interface ReportWorkspaceOptions {
 }
 
 function printable(data: string): boolean {
-  return [...data].length === 1 && data >= " " && data !== "\u007f";
+  return Array.from(data).length === 1 && data >= " " && data !== "\u007f";
 }
 
 function narrow(text: string, width: number): string {
@@ -68,7 +69,20 @@ export class ReportWorkspaceComponent implements Component {
       row: 1,
       width: available,
       height: 1,
+      clickOnly: true,
       handlePointer: (intent) => this.handleFieldPointer(intent),
+    });
+    context?.publish({
+      id: "report-submit",
+      column: 0,
+      row: 4,
+      width: available,
+      height: 1,
+      clickOnly: true,
+      handlePointer: (intent) => {
+        if (intent.kind === "activate") this.submit();
+        else if (intent.kind === "dismiss") this.options.onDone(undefined);
+      },
     });
     return [
       narrow(this.options.theme.accent("report / what happened"), available),
@@ -83,7 +97,7 @@ export class ReportWorkspaceComponent implements Component {
         ),
         available,
       ),
-      narrow(this.options.theme.muted(this.message ?? "enter submit · esc close"), available),
+      narrow(this.options.theme.muted(this.message ?? "enter/click submit · esc close"), available),
     ];
   }
 
@@ -97,7 +111,7 @@ export class ReportWorkspaceComponent implements Component {
       return;
     }
     if (data === "\u007f" || data === "\b") {
-      this.text = [...this.text].slice(0, -1).join("");
+      this.text = Array.from(this.text).slice(0, -1).join("");
       return;
     }
     if (!printable(data)) return;

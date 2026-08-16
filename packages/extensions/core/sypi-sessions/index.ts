@@ -139,6 +139,32 @@ export interface AutoNameDeps {
   complete: CompleteFn;
 }
 
+function registrationConfig(api: ExtensionAPI): { nameMax: number } {
+  return readSessionsConfig({
+    readScopedSettings: (name) => api.readRegistrationScopedSettings(name),
+  });
+}
+
+function registerSessionSettings(api: ExtensionAPI): void {
+  if (typeof api.registerSettingsRow !== "function") return;
+  const currentNameMax = registrationConfig(api).nameMax;
+  api.registerSettingsRow({
+    id: "extension-sessions-name-max",
+    tab: "interaction",
+    group: "session naming",
+    label: "automatic title length",
+    description: "maximum characters used by automatic session titles",
+    currentValue: () => String(registrationConfig(api).nameMax),
+    values: [...new Set(["32", "48", "60", "80", "100", String(currentNameMax)])],
+    change: (value, ctx): void => {
+      const nameMax = Number(value);
+      if (Number.isInteger(nameMax) && nameMax > 0) {
+        ctx.updateScopedSettings("sessions", (current) => ({ ...current, nameMax }));
+      }
+    },
+  });
+}
+
 /**
  * Substring of the host's stale-context guard message (session replacement).
  * Not re-exported by the extension-api barrel, so this package carries its own
@@ -223,5 +249,6 @@ export function registerAutoName(api: ExtensionAPI, deps: Partial<AutoNameDeps> 
 }
 
 export default function (api: ExtensionAPI): void {
+  registerSessionSettings(api);
   registerAutoName(api);
 }

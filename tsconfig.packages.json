@@ -19,6 +19,9 @@
       "@synthryn/sypi-storage-sqlite-node": ["./packages/storage/sqlite-node/src/index.ts"],
       "@synthryn/sypi-coding-agent": ["./packages/coding-agent/src/index.ts"],
       "@synthryn/sypi-coding-agent/extension-api": ["./packages/coding-agent/src/extension-api.ts"],
+      "@synthryn/sypi-coding-agent/discovery": [
+        "./packages/coding-agent/src/core/discovery/external.ts"
+      ],
       "@synthryn/sypi-coding-agent/*": ["./packages/coding-agent/src/*"],
       "typebox": ["./node_modules/typebox"],
       "@synthryn/sypi-tui": ["./packages/tui/src/index.ts"],
@@ -30,15 +33,13 @@
     "packages/*/test/**/*",
     "packages/extensions/**/*.ts",
     "packages/storage/*/src/**/*",
-    "packages/storage/*/test/**/*",
-    "packages/coding-agent/examples/**/*"
+    "packages/storage/*/test/**/*"
   ],
   "exclude": [
     "**/dist/**",
     // Scaffold material, not repo code: the create-extension skill's template
     // is copied into user projects, where its relative harness import resolves
     // against the destination tree — never against this checkout.
-    "packages/extensions/**/skills/**",
-    "packages/coding-agent/examples/extensions/gondolin/**"
+    "packages/extensions/**/skills/**"
   ]
 }

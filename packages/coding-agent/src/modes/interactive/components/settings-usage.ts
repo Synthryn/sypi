@@ -1,7 +1,6 @@
 import type { UsageSnapshot, UsageSnapshotItem } from "../../../core/usage-snapshot.ts";
 import { Container, SettingsList } from "@synthryn/sypi-tui";
 import { getSettingsListTheme } from "../theme/theme.ts";
-import { DynamicBorder } from "./dynamic-border.ts";
 
 export interface SettingsUsageSource {
   read(options?: { readonly refresh?: boolean }): Promise<UsageSnapshot>;
@@ -10,6 +9,7 @@ export interface SettingsUsageSource {
 export interface SettingsUsageOptions {
   readonly source: SettingsUsageSource;
   readonly close: () => void;
+  readonly isProviderConfigured?: (providerId: string) => boolean;
 }
 
 function percentage(value: number): string {
@@ -43,6 +43,7 @@ function itemDetail(item: UsageSnapshotItem): string {
 export class SettingsUsageComponent extends Container {
   readonly #source: SettingsUsageSource;
   readonly #close: () => void;
+  readonly #isProviderConfigured: (providerId: string) => boolean;
   #snapshot: UsageSnapshot | undefined;
   #list: SettingsList | undefined;
   #status = "reading cached usage";
@@ -53,21 +54,18 @@ export class SettingsUsageComponent extends Container {
     super();
     this.#source = options.source;
     this.#close = options.close;
+    this.#isProviderConfigured = options.isProviderConfigured ?? (() => true);
     this.rebuild();
     void this.load();
   }
 
   handleInput(data: string): void {
-    if (data === "r") {
-      void this.load(true);
-      return;
-    }
     this.#list?.handleInput(data);
   }
 
   private rebuild(): void {
     this.clear();
-    this.addChild(new DynamicBorder());
+    const providers = this.visibleProviders();
     const items =
       this.#snapshot === undefined
         ? [
@@ -84,10 +82,10 @@ export class SettingsUsageComponent extends Container {
               id: "refresh",
               label: "refresh usage",
               description: this.#status,
-              currentValue: this.#refreshing ? "refreshing" : "press enter or r",
+              currentValue: this.#refreshing ? "refreshing" : "press enter",
               values: ["refresh"],
             },
-            ...this.#snapshot.providers.flatMap((provider) =>
+            ...providers.flatMap((provider) =>
               provider.items.map((item, index) => ({
                 id: `usage:${provider.id}:${index}`,
                 label: `${provider.label} · ${item.name}`,
@@ -108,7 +106,6 @@ export class SettingsUsageComponent extends Container {
       },
     );
     this.addChild(this.#list);
-    this.addChild(new DynamicBorder());
   }
 
   private activate(id: string): void {
@@ -118,7 +115,7 @@ export class SettingsUsageComponent extends Container {
     }
     const match = /^usage:([^:]+):(\d+)$/u.exec(id);
     if (match === null || this.#snapshot === undefined) return;
-    const provider = this.#snapshot.providers.find((candidate) => candidate.id === match[1]);
+    const provider = this.visibleProviders().find((candidate) => candidate.id === match[1]);
     const index = Number(match[2]);
     const selected = provider?.items[index];
     if (selected === undefined) return;
@@ -133,9 +130,12 @@ export class SettingsUsageComponent extends Container {
     this.rebuild();
     try {
       this.#snapshot = await this.#source.read(refresh ? { refresh: true } : undefined);
+      const visibleProviders = this.visibleProviders();
       this.#status =
-        this.#snapshot.providers.length === 0
-          ? "no usage recorded yet; sign in to a subscription provider and run a turn"
+        visibleProviders.length === 0
+          ? this.#snapshot.providers.length === 0
+            ? "no usage recorded yet; sign in to a subscription provider and run a turn"
+            : "no configured provider usage; run /login for a subscription provider"
           : refresh
             ? "usage refreshed"
             : "cached usage";
@@ -150,5 +150,11 @@ export class SettingsUsageComponent extends Container {
   private close(): void {
     this.#closed = true;
     this.#close();
+  }
+
+  private visibleProviders(): readonly UsageSnapshot["providers"][number][] {
+    return (
+      this.#snapshot?.providers.filter((provider) => this.#isProviderConfigured(provider.id)) ?? []
+    );
   }
 }

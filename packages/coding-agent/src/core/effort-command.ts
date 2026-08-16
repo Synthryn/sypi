@@ -11,17 +11,23 @@
  * re-applied on profile change and re-clamped on model switch by the session.
  */
 import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
-import { SelectList } from "@synthryn/sypi-tui";
-import type {
-  AutocompleteItem,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
+import {
+  type AutocompleteItem,
+  type SelectListLayoutOptions,
+  type SelectListTheme,
 } from "@synthryn/sypi-tui";
+
 import { isThinkingLevel, THINKING_LEVELS } from "./effort.ts";
-import type { ExtensionContext } from "./extensions/types.ts";
-import { mountBoard } from "./tui/selection.ts";
-import type { OverlayHost } from "./tui/overlay.ts";
+import { legend } from "./tui/legend.ts";
+import {
+  COMMIT_BINDING,
+  CURSOR_BINDING,
+  DISMISS_BINDING,
+  type Binding,
+} from "./tui/list-surface-event.ts";
+import { modalComponent } from "./tui/modal.ts";
+import { modalOverlayOptions, type OverlayHost } from "./tui/overlay.ts";
+import { Picker, type PickerItem, type PickerSelection } from "./tui/picker.ts";
 
 export const LEVEL_DESCRIPTIONS: Record<ThinkingLevel, string> = {
   off: "no extended thinking (fastest)",
@@ -37,7 +43,13 @@ const PICKER_MAX_VISIBLE = 10;
 const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 10,
   maxPrimaryColumnWidth: 24,
+  regionIdPrefix: "select-item",
 };
+const PICKER_BINDINGS: readonly Binding[] = [
+  { ...CURSOR_BINDING, action: "move" },
+  { ...COMMIT_BINDING, action: "pick" },
+  { ...DISMISS_BINDING, pointerHint: "", action: "close" },
+];
 
 /** A model's thinking capabilities — the subset of `Model` the picker needs. */
 export interface EffortModelCapabilities {
@@ -59,7 +71,7 @@ export function supportedLevels(model: EffortModelCapabilities | undefined): Thi
 }
 
 export interface EffortMenu {
-  items: SelectItem[];
+  items: PickerItem<ThinkingLevel>[];
   /** Index of the current level in `items`, or -1 when it is not shown. */
   activeIndex: number;
   current: ThinkingLevel;
@@ -71,7 +83,7 @@ export function buildEffortMenu(
   defaultLevel: ThinkingLevel | undefined,
   supported: readonly ThinkingLevel[],
 ): EffortMenu {
-  const items: SelectItem[] = supported.map((level) => ({
+  const items: PickerItem<ThinkingLevel>[] = supported.map((level) => ({
     value: level,
     label: level === defaultLevel ? `${level} (default)` : level,
     description: LEVEL_DESCRIPTIONS[level],
@@ -81,20 +93,23 @@ export function buildEffortMenu(
 
 /** `listTheme` is injected so tests can drive the picker without an initialized theme. */
 export function createEffortPicker(
-  items: SelectItem[],
+  items: readonly PickerItem<ThinkingLevel>[],
   activeIndex: number,
   listTheme: SelectListTheme,
-  done: (value: string | undefined) => void,
-): SelectList {
-  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
-  if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
-  list.onSelect = (item): void => {
-    done(item.value);
-  };
-  list.onCancel = (): void => {
-    done(undefined);
-  };
-  return list;
+  done: (value: ThinkingLevel | undefined) => void,
+): Picker<ThinkingLevel> {
+  const options = {
+    items,
+    maxVisibleRows: PICKER_MAX_VISIBLE,
+    theme: listTheme,
+    layout: PICKER_LAYOUT,
+    legend: false,
+    onSelect: (selection: PickerSelection<ThinkingLevel>): void => done(selection.value),
+    onCancel: (): void => done(undefined),
+  } as const;
+  return activeIndex >= 0
+    ? new Picker({ ...options, selectedIndex: activeIndex })
+    : new Picker(options);
 }
 
 /** Slash-argument completions for `/effort`, filtered by the typed prefix. */
@@ -149,18 +164,27 @@ export async function runBuiltinEffort(host: BuiltinEffortHost, raw: string): Pr
     host.getDefaultLevel(),
     supportedLevels(host.getModel()),
   );
-  const chosen = await mountBoard(
-    // The board only routes through `ui.custom`; the overlay host is exactly
-    // that surface, so the narrower type is the safe subset of the extension UI.
-    { ui: host.overlay } as unknown as Pick<ExtensionContext, "ui">,
-    (done) => createEffortPicker(menu.items, menu.activeIndex, host.getListTheme(), done),
+  const chosen = await host.overlay.custom<ThinkingLevel | undefined>(
+    (_tui, theme, _keybindings, done) =>
+      modalComponent(createEffortPicker(menu.items, menu.activeIndex, host.getListTheme(), done), {
+        title: "effort",
+        theme,
+        size: "small",
+        legend: legend({
+          bindings: PICKER_BINDINGS,
+          style: (text): string => theme.fg("dim", text),
+        }),
+      }),
     {
-      height: "centered",
-      title: "effort",
-      legend: () => ["↑↓ move · enter pick · q/esc close"],
+      overlay: true,
+      overlayOptions: (): ReturnType<typeof modalOverlayOptions> =>
+        modalOverlayOptions("small", {
+          columns: process.stdout.columns,
+          rows: process.stdout.rows,
+        }),
     },
   );
-  if (chosen !== undefined && chosen !== "" && isThinkingLevel(chosen)) {
+  if (chosen !== undefined && isThinkingLevel(chosen)) {
     host.setPreferredLevel(chosen);
     host.notify(`effort: ${chosen} (saved to profile ${host.getProfileName()})`, "info");
   }

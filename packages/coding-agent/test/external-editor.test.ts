@@ -8,6 +8,7 @@ import {
   editInExternalEditor,
   externalEditorLaunchNotice,
   isSpawnableEditorCommand,
+  isSafeExternalEditorPath,
 } from "../src/modes/interactive/external-editor.ts";
 
 const editorFixturePath = fileURLToPath(
@@ -29,7 +30,7 @@ async function runExternalEditor(fixtureFlag?: "--fail" | "--empty"): Promise<{
   const capturePath = join(testDirectory, "capture.json");
   try {
     const result = await editInExternalEditor({
-      command: `${process.execPath} ${editorFixturePath} ${capturePath}${fixtureFlag ? ` ${fixtureFlag}` : ""}`,
+      command: `${process.execPath} "${editorFixturePath}" "${capturePath}"${fixtureFlag ? ` ${fixtureFlag}` : ""}`,
       content: "original",
     });
     const capture = JSON.parse(readFileSync(capturePath, "utf-8")) as EditorCapture;
@@ -112,10 +113,23 @@ describe("isSpawnableEditorCommand", () => {
       "vim > out.txt",
       "vim < in.txt",
       "vim ^& calc",
-      'vim "a b"',
       "vim\ncalc",
     ]) {
       expect(isSpawnableEditorCommand(command)).toBe(false);
     }
+  });
+
+  it("accepts quoted arguments and rejects an unfinished quote", () => {
+    expect(isSpawnableEditorCommand('vim "a b"')).toBe(true);
+    expect(isSpawnableEditorCommand("vim 'a b'")).toBe(true);
+    expect(isSpawnableEditorCommand('vim "a b')).toBe(false);
+  });
+});
+
+describe("isSafeExternalEditorPath", () => {
+  it("rejects cmd.exe syntax in a generated Windows path", () => {
+    expect(isSafeExternalEditorPath(String.raw`C:\Users\A&B\sypi-editor\prompt.md`)).toBe(false);
+    expect(isSafeExternalEditorPath(String.raw`C:\Users\A%B\sypi-editor\prompt.md`)).toBe(false);
+    expect(isSafeExternalEditorPath(String.raw`C:\Users\A B\sypi-editor\prompt.md`)).toBe(true);
   });
 });

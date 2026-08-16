@@ -1,5 +1,5 @@
 /**
- * sypi-scheduler/cron — the package-owned, dependency-free schedule parser.
+ * sypi-scheduler/cron: the package-owned, dependency-free schedule parser.
  *
  * Three kinds: "cron" (5-field `min hour dom month dow`, supporting `*`,
  * lists, ranges, and steps; when both dom and dow are restricted, a tick
@@ -129,6 +129,7 @@ const UNIT_MS: Readonly<Record<string, number>> = {
   h: 3_600_000,
   d: 86_400_000,
 };
+const MAX_INTERVAL_MS = 366 * 24 * 60 * 60 * 1_000;
 
 export function parseInterval(expr: string): number {
   const match = /^(\d+)\s*([smhd])$/.exec(expr.trim());
@@ -137,10 +138,18 @@ export function parseInterval(expr: string): number {
   }
   const n = Number(match[1]);
   const unit = UNIT_MS[match[2] ?? ""];
-  if (unit === undefined || n <= 0) {
+  const duration = unit === undefined ? undefined : n * unit;
+  if (
+    unit === undefined ||
+    !Number.isSafeInteger(n) ||
+    n <= 0 ||
+    duration === undefined ||
+    !Number.isSafeInteger(duration) ||
+    duration > MAX_INTERVAL_MS
+  ) {
     throw new ScheduleParseError(`interval: bad interval "${expr}"`);
   }
-  return n * unit;
+  return duration;
 }
 
 export function parseOnce(expr: string): number {

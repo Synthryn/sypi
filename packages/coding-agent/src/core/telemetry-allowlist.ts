@@ -71,7 +71,6 @@ const CORE_EXTENSIONS = [
   "sypi-sessions",
   "sypi-skills",
   "sypi-slashguard",
-  "sypi-stdin",
   "sypi-subagents",
   "sypi-theme",
   "sypi-web",
@@ -85,9 +84,7 @@ const OPTIONAL_EXTENSIONS = [
   "sypi-digest",
   "sypi-drift",
   "sypi-google-oauth",
-  "sypi-kimi-oauth",
   "sypi-memory",
-  "sypi-minimax-provider",
   "sypi-mysql",
   "sypi-netpeek",
   "sypi-openrouter",
@@ -98,7 +95,6 @@ const OPTIONAL_EXTENSIONS = [
   "sypi-slop",
   "sypi-survey",
   "sypi-swagger",
-  "sypi-telemetry",
   "sypi-tracker",
   "sypi-verify",
   "sypi-view",
@@ -122,7 +118,6 @@ const EXTENSION_TOOLS = ["web", "mcp", "memory", "mysql"] as const;
 
 const BUILTIN_COMMANDS = [
   "arminsayshi",
-  "changelog",
   "compact",
   "config",
   "debug",
@@ -152,7 +147,6 @@ const BUILTIN_COMMANDS = [
 
 const EXTENSION_COMMANDS = [
   "agents",
-  "ast-edit",
   "atlassian",
   "budget",
   "context",

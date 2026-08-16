@@ -41,6 +41,10 @@ describe("sypi-checkpoint", () => {
 
   afterEach(cleanupCheckpointHarnesses);
 
+  it("does not own the core review command", () => {
+    expect(h.commands.has("review")).toBe(false);
+  });
+
   it("snapshot commits to the shadow repo and never creates .git in the project", async () => {
     const result = await h.callTool("checkpoint", { op: "snapshot" });
     expect(result.isError).not.toBe(true);
@@ -159,34 +163,96 @@ describe("sypi-checkpoint", () => {
     expect(unknown.isError).toBe(true);
   });
 
-  it("registers /undo", () => {
+  it("registers the unified history command and /undo compatibility command", () => {
     expect(h.commands.has("undo")).toBe(true);
+    expect(h.commands.has("history")).toBe(true);
   });
 
-  it("/undo reverts files to the package-recorded pre-turn snapshot, honestly labeled files-only", async () => {
-    const preTurn = commitOf(await h.callTool("checkpoint", { op: "snapshot" }));
-    h.entries.push({
-      type: "custom",
-      customType: "sypi.checkpoint",
-      data: { commit: preTurn, trigger: "turn start" },
-    });
+  it("/history files moves through checkpoint history in both directions", async () => {
+    await h.callTool("checkpoint", { op: "snapshot" });
     writeFileSync(join(project, "a.txt"), "two\n");
-    expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("two\n");
+    await h.callTool("checkpoint", { op: "snapshot" });
+    writeFileSync(join(project, "a.txt"), "three\n");
 
-    await h.runCommand("undo", "");
+    await h.runCommand("history", "files older");
     expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("one\n");
+    await h.runCommand("undo", "newer");
+    expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("two\n");
     expect(existsSync(join(project, ".git"))).toBe(false);
     const note = h.notifications.at(-1);
     expect(note?.level).toBe("info");
-    expect(note?.message).toContain("pre-turn");
+    expect(note?.message).toContain("checkpoint");
     expect(note?.message).toContain("conversation not rewound");
   });
 
-  it("/undo reports there is nothing to revert before any turn has started", async () => {
+  it("/undo opens the shared history picker for a bare command", async () => {
+    await h.callTool("checkpoint", { op: "snapshot" });
+    writeFileSync(join(project, "a.txt"), "two\n");
+    await h.callTool("checkpoint", { op: "snapshot" });
+    writeFileSync(join(project, "a.txt"), "three\n");
+    h.queueCustom("1");
+
+    await h.runCommand("undo", "");
+    expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("one\n");
+    expect(h.boardFrames).toHaveLength(1);
+  });
+
+  it("/undo reports there are no checkpoints to browse", async () => {
     await h.runCommand("undo", "");
     const note = h.notifications.at(-1);
     expect(note?.level).toBe("info");
-    expect(note?.message).toContain("no pre-turn snapshot");
+    expect(note?.message).toContain("no checkpoints yet");
+  });
+
+  it("/history navigates to a selected session point", async () => {
+    h.addUserMessage("u1", "first message");
+    h.addUserMessage("u2", "second message", "u1");
+    h.queueCustom({ action: "tree", entryId: "u1" });
+
+    await h.runCommand("history", "tree");
+
+    expect(h.navigationTargets).toEqual(["u1"]);
+    expect(h.boardFrames[0]?.title).toBe("history");
+    expect(h.boardFrames[0]?.legend?.[0]).toContain("fork");
+    expect(h.boardFrames[0]?.narrowLegend).toEqual(["t go · f fork · esc"]);
+  });
+
+  it("bare /history opens the session board with inline actions", async () => {
+    h.addUserMessage("u1", "first message");
+    h.addUserMessage("u2", "second message", "u1");
+    h.queueCustom({ action: "tree", entryId: "u1" });
+
+    await h.runCommand("history");
+
+    expect(h.boardFrames.map((frame) => frame.title)).toEqual(["history"]);
+    expect(h.navigationTargets).toEqual(["u1"]);
+  });
+
+  it("presents session history as a flat prompt-first list", async () => {
+    h.addUserMessage("u1", "starting point");
+    h.addUserMessage("alt", "alternate direction", "u1");
+    h.addUserMessage("u2", "current direction", "u1");
+
+    await h.runCommand("history");
+
+    const body = h.boardBodies[0]?.join("\n") ?? "";
+    expect(body).toContain("current direction");
+    expect(body).toContain("active · latest");
+    expect(body).toContain("alternate direction");
+    expect(body).toContain("alternate");
+    const alternateRow = h.boardBodies[0]?.find((row) => row.includes("alternate direction"));
+    expect(alternateRow?.startsWith("  alternate direction")).toBe(true);
+  });
+
+  it("/history forks from a selected user message", async () => {
+    h.addUserMessage("u1", "first message");
+    h.queueCustom({ action: "fork", entryId: "u1" });
+
+    await h.runCommand("history", "fork");
+
+    expect(h.forkTargets).toEqual(["u1"]);
+    expect(h.editorTexts).toEqual(["first message"]);
+    expect(h.notifications.at(-1)?.message).toContain("forked session");
   });
 
   it("a named label bookmarks a snapshot and is navigable by name on restore", async () => {
@@ -337,205 +403,5 @@ describe("sypi-checkpoint", () => {
     const missing = await h.callTool("checkpoint", { op: "restore_file", file: "nope.txt" });
     expect(missing.isError).toBe(true);
     expect(missing.content[0]?.text).toContain("cannot restore nope.txt");
-  });
-});
-
-function gitIn(repo: string, args: string[]): string {
-  return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
-}
-
-/**
- * A project repo with `main` and a diverged `feature` branch; `main` mutates
- * base.txt after the branch point, so a three-dot diff must show only
- * feature.txt. Leaves the repo checked out on `feature`.
- */
-function makeReviewRepo(): string {
-  const repo = mkdtempSync(join(tmpdir(), "sypi-review-repo-"));
-  gitIn(repo, ["init", "-q", "-b", "main"]);
-  gitIn(repo, ["config", "user.email", "test@sypi"]);
-  gitIn(repo, ["config", "user.name", "sypi test"]);
-  gitIn(repo, ["config", "commit.gpgsign", "false"]);
-  writeFileSync(join(repo, "base.txt"), "base\n");
-  gitIn(repo, ["add", "-A"]);
-  gitIn(repo, ["commit", "-q", "-m", "base"]);
-  gitIn(repo, ["checkout", "-q", "-b", "feature"]);
-  writeFileSync(join(repo, "feature.txt"), "hello from feature\n");
-  gitIn(repo, ["add", "-A"]);
-  gitIn(repo, ["commit", "-q", "-m", "add feature"]);
-  gitIn(repo, ["checkout", "-q", "main"]);
-  writeFileSync(join(repo, "base.txt"), "main-side-change\n");
-  gitIn(repo, ["add", "-A"]);
-  gitIn(repo, ["commit", "-q", "-m", "change base on main"]);
-  gitIn(repo, ["checkout", "-q", "feature"]);
-  return repo;
-}
-
-describe("sypi-checkpoint /review", () => {
-  let repo: string;
-  let h: CheckpointHarness;
-
-  function lastNote(): { message: string; level: string | undefined } {
-    const note = h.notifications.at(-1);
-    if (note === undefined) throw new Error("expected a notification");
-    return note;
-  }
-
-  /** The last diff handed to the model: string content, sent invisibly + turn-triggering. */
-  function lastReview(): string {
-    const sent = h.sentMessages.at(-1) as
-      | { content: unknown; display?: boolean; options?: { triggerTurn?: boolean } }
-      | undefined;
-    if (sent === undefined) throw new Error("expected a review message sent to the model");
-    expect(sent.display).toBe(false);
-    expect(sent.options?.triggerTurn).toBe(true);
-    if (typeof sent.content !== "string") throw new Error("expected string review content");
-    return sent.content;
-  }
-
-  beforeEach(async () => {
-    repo = makeReviewRepo();
-    h = createCheckpointHarness(repo);
-    await h.load(extension);
-  });
-
-  afterEach(cleanupCheckpointHarnesses);
-
-  it("registers /review", () => {
-    expect(h.commands.has("review")).toBe(true);
-    expect(h.commands.has("diff")).toBe(false);
-  });
-
-  it("feeds the three-dot (merge-base) diff to the model, never the transcript", async () => {
-    await h.runCommand("review", "main against feature");
-    const review = lastReview();
-    expect(review).toContain("feature.txt");
-    expect(review).toContain("hello from feature");
-    // Three-dot excludes the base-side change made on main after branching.
-    expect(review).not.toContain("main-side-change");
-    // The user-visible notification is a status line — never the raw diff.
-    const note = lastNote();
-    expect(note.level).toBe("info");
-    expect(note.message).toContain("reviewing main...feature");
-    expect(note.message).not.toContain("feature.txt");
-    expect(note.message).not.toContain("hello from feature");
-  });
-
-  it("is read-only — leaves branch, HEAD, and working tree untouched", async () => {
-    const before = gitIn(repo, ["rev-parse", "HEAD"]);
-    await h.runCommand("review", "main against feature");
-    expect(gitIn(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("feature");
-    expect(gitIn(repo, ["rev-parse", "HEAD"])).toBe(before);
-    expect(gitIn(repo, ["status", "--porcelain"])).toBe("");
-  });
-
-  it("opens the branch picker on a bare invocation and reviews the picked branch", async () => {
-    h.queueCustom("feature");
-    await h.runCommand("review", "");
-    expect(lastReview()).toContain("feature.txt");
-    expect(lastNote().message).toContain("reviewing main...feature");
-  });
-
-  it("cancels silently when the branch picker is dismissed", async () => {
-    // No queued custom value → ctx.ui.custom resolves undefined, i.e. Esc.
-    await h.runCommand("review", "");
-    expect(h.sentMessages).toHaveLength(0);
-    expect(h.notifications).toHaveLength(0);
-  });
-
-  it("an explicit target skips the picker even when a branch is queued", async () => {
-    // Were the picker to open it would return "main"; the explicit arg must win.
-    h.queueCustom("main");
-    await h.runCommand("review", "main against feature");
-    expect(lastReview()).toContain("feature.txt");
-    expect(lastNote().message).toContain("reviewing main...feature");
-  });
-
-  it("without a UI, a bare invocation reviews the current branch vs the default base", async () => {
-    h.hasUI = false;
-    await h.runCommand("review", "");
-    expect(lastReview()).toContain("feature.txt");
-    expect(lastNote().message).toContain("reviewing main...feature");
-  });
-
-  it("treats a lone argument as the base, defaulting compare to the current branch", async () => {
-    await h.runCommand("review", "main");
-    expect(lastReview()).toContain("feature.txt");
-    expect(lastNote().message).toContain("reviewing main...feature");
-  });
-
-  it("reports no differences when compare adds nothing over base", async () => {
-    await h.runCommand("review", "feature against feature");
-    const note = lastNote();
-    expect(note.level).toBe("info");
-    expect(note.message).toContain("no differences");
-    expect(h.sentMessages).toHaveLength(0);
-  });
-
-  it("errors clearly on a nonexistent compare or base branch", async () => {
-    await h.runCommand("review", "main against nope");
-    expect(lastNote().level).toBe("error");
-    expect(lastNote().message).toContain("compare branch not found: nope");
-    await h.runCommand("review", "nope against feature");
-    expect(lastNote().level).toBe("error");
-    expect(lastNote().message).toContain("base branch not found: nope");
-  });
-
-  it("hints at the against keyword when given two refs without it", async () => {
-    await h.runCommand("review", "main feature");
-    expect(lastNote().level).toBe("error");
-    expect(lastNote().message).toContain('need the "against" keyword');
-    expect(lastNote().message).toContain("/review main against feature");
-    expect(h.sentMessages).toHaveLength(0);
-  });
-
-  it("errors clearly outside a git repository", async () => {
-    const nonRepo = mkdtempSync(join(tmpdir(), "sypi-review-nonrepo-"));
-    const h2 = createCheckpointHarness(nonRepo);
-    await h2.load(extension);
-    await h2.runCommand("review", "main against feature");
-    const note = h2.notifications.at(-1);
-    expect(note?.level).toBe("error");
-    expect(note?.message).toContain("not a git repository");
-  });
-
-  function fakeAtlassianTool(): void {
-    h.tools.set("atlassian", {
-      name: "atlassian",
-      description: "stub",
-      parameters: {},
-      execute: () => Promise.resolve({ content: [], details: undefined }),
-    });
-  }
-
-  it("rejects a ticket param when Jira isn't connected", async () => {
-    await h.runCommand("review", "main against feature ticket:PROJ-123");
-    expect(lastNote().level).toBe("error");
-    expect(lastNote().message).toContain("run /atlassian to log in first");
-    expect(h.sentMessages).toHaveLength(0);
-  });
-
-  it("rejects a malformed ticket key even when Jira is connected", async () => {
-    fakeAtlassianTool();
-    await h.runCommand("review", "main against feature ticket:not-a-key");
-    expect(lastNote().level).toBe("error");
-    expect(lastNote().message).toContain("must look like a Jira key");
-    expect(h.sentMessages).toHaveLength(0);
-  });
-
-  it("threads a valid ticket into the model-facing review request", async () => {
-    fakeAtlassianTool();
-    await h.runCommand("review", "main against feature ticket:proj-123");
-    const review = lastReview();
-    expect(review).toContain("addresses ticket PROJ-123");
-    expect(review).toContain("feature.txt");
-    expect(lastNote().message).toContain("reviewing main...feature");
-  });
-
-  it("accepts a bare ticket param and still resolves branches sensibly", async () => {
-    fakeAtlassianTool();
-    h.hasUI = false;
-    await h.runCommand("review", "ticket:PROJ-123");
-    expect(lastReview()).toContain("addresses ticket PROJ-123");
-    expect(lastNote().message).toContain("reviewing main...feature");
   });
 });

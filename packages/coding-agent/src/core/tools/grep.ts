@@ -1,14 +1,14 @@
 import { readFile as fsReadFile, stat as fsStat } from "node:fs/promises";
-import { createInterface } from "node:readline";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Text } from "@synthryn/sypi-tui";
-import { spawn } from "child_process";
-import path from "path";
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { type Static, Type } from "typebox";
-import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import type { ToolDefinition, ToolRenderer, ToolRenderResultOptions } from "../extensions/types.ts";
+import { toolCardExpandHint } from "../tui/tool-card.ts";
 import { resolveToCwd } from "./path-utils.ts";
 import { getTextOutput, invalidArgText, shortenPath, str } from "./render-utils.ts";
 import { fallbackGrep } from "./search-fallback.ts";
@@ -50,6 +50,8 @@ const grepSchema = Type.Object({
 
 export type GrepToolInput = Static<typeof grepSchema>;
 const DEFAULT_LIMIT = 100;
+const SEARCH_RAW_OUTPUT_MAX_BYTES = DEFAULT_MAX_BYTES * 4;
+const SEARCH_STDERR_MAX_BYTES = 8 * 1024;
 
 export interface GrepToolDetails {
   truncation?: TruncationResult;
@@ -58,13 +60,63 @@ export interface GrepToolDetails {
 }
 
 /** One line of `rg --json` output. */
-interface RgJsonEvent {
-  type: string;
-  data?: {
-    path?: { text?: string };
-    line_number?: number;
-    lines?: { text?: string };
-  };
+interface RgMatch {
+  filePath: string;
+  lineNumber: number;
+  lineText?: string;
+}
+
+function searchEnvironment(): NodeJS.ProcessEnv {
+  const {
+    RIPGREP_CONFIG_PATH: _ripgrepConfigPath,
+    FD_OPTIONS: _fdOptions,
+    FDFIND_CONFIG_FILE: _fdFindConfigFile,
+    ...environment
+  } = process.env;
+  return environment;
+}
+
+function parseRgRecord(line: string): RgMatch | undefined {
+  let record: unknown;
+  try {
+    record = JSON.parse(line);
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`ripgrep produced malformed JSON output: ${reason}`, { cause: error });
+  }
+  if (typeof record !== "object" || record === null) {
+    throw new Error("ripgrep produced a malformed JSON record");
+  }
+  const type = (record as { type?: unknown }).type;
+  if (type !== "match") return undefined;
+  const data = (record as { data?: unknown }).data;
+  if (typeof data !== "object" || data === null) {
+    throw new Error("ripgrep match record has no data");
+  }
+  const pathValue = (data as { path?: unknown }).path;
+  const lineNumber = (data as { line_number?: unknown }).line_number;
+  const lines = (data as { lines?: unknown }).lines;
+  if (typeof pathValue !== "object" || pathValue === null || typeof lineNumber !== "number") {
+    throw new Error("ripgrep match record is missing a path or line number");
+  }
+  const filePath = (pathValue as { text?: unknown }).text;
+  if (typeof filePath !== "string") {
+    throw new Error("ripgrep match record has a non-text path");
+  }
+  if (typeof lines !== "object" || lines === null) {
+    throw new Error("ripgrep match record has no line text");
+  }
+  const lineText = (lines as { text?: unknown }).text;
+  if (lineText !== undefined && typeof lineText !== "string") {
+    throw new Error("ripgrep match record has invalid line text");
+  }
+  return { filePath, lineNumber, ...(lineText === undefined ? {} : { lineText }) };
+}
+
+function appendDiagnostic(current: string, chunk: Buffer): string {
+  if (Buffer.byteLength(current, "utf-8") >= SEARCH_STDERR_MAX_BYTES) return current;
+  const remaining = SEARCH_STDERR_MAX_BYTES - Buffer.byteLength(current, "utf-8");
+  return `${current}${chunk.subarray(0, remaining).toString("utf-8")}`;
 }
 
 /**
@@ -126,7 +178,7 @@ function formatGrepResult(
     const remaining = lines.length - maxLines;
     text += `\n${displayLines.map((line) => theme.fg("toolOutput", line)).join("\n")}`;
     if (remaining > 0) {
-      text += `${theme.fg("muted", `\n... (${remaining} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+      text += `${theme.fg("muted", `\n... (${remaining} more lines,`)} ${theme.fg("dim", toolCardExpandHint())}${theme.fg("muted", ")")}`;
     }
   }
 
@@ -358,21 +410,34 @@ export function createGrepToolDefinition(
               return;
             }
 
-            const args: string[] = ["--json", "--line-number", "--color=never", "--hidden"];
+            const args: string[] = [
+              "--no-config",
+              "--json",
+              "--line-number",
+              "--color=never",
+              "--hidden",
+            ];
             if (ignoreCase) args.push("--ignore-case");
             if (literal) args.push("--fixed-strings");
             if (glob) args.push("--glob", glob);
             args.push("--", pattern, searchPath);
 
-            const child = spawn(rgPath, args, { stdio: ["ignore", "pipe", "pipe"] });
-            const rl = createInterface({ input: child.stdout });
+            const child = spawn(rgPath, args, {
+              env: searchEnvironment(),
+              shell: false,
+              stdio: ["ignore", "pipe", "pipe"],
+            });
             let stderr = "";
             let matchCount = 0;
             let aborted = false;
             let killedDueToLimit = false;
+            let rawBytes = 0;
+            let outputOverflow = false;
+            let parseError: Error | undefined;
+            const decoder = new StringDecoder("utf8");
+            let pending = "";
 
             const cleanup = () => {
-              rl.close();
               signal?.removeEventListener("abort", onAbort);
             };
             const stopChild = (dueToLimit = false) => {
@@ -387,32 +452,38 @@ export function createGrepToolDefinition(
             };
             signal?.addEventListener("abort", onAbort, { once: true });
             child.stderr?.on("data", (chunk) => {
-              stderr += chunk.toString();
+              stderr = appendDiagnostic(stderr, chunk as Buffer);
             });
 
-            rl.on("line", (line) => {
-              if (!line.trim() || matchCount >= effectiveLimit) return;
-              let event: RgJsonEvent;
-              try {
-                event = JSON.parse(line) as RgJsonEvent;
-              } catch {
+            child.stdout?.on("data", (chunk: Buffer) => {
+              rawBytes += chunk.length;
+              if (rawBytes > SEARCH_RAW_OUTPUT_MAX_BYTES) {
+                outputOverflow = true;
+                stopChild();
                 return;
               }
-              if (event.type === "match") {
-                matchCount++;
-                const filePath = event.data?.path?.text;
-                const lineNumber = event.data?.line_number;
-                const lineText = event.data?.lines?.text;
-                if (filePath && typeof lineNumber === "number")
-                  matches.push({
-                    filePath,
-                    lineNumber,
-                    ...(lineText !== undefined ? { lineText } : {}),
-                  });
-                if (matchCount >= effectiveLimit) {
-                  matchLimitReached = true;
-                  stopChild(true);
+              pending += decoder.write(chunk);
+              let newline = pending.indexOf("\n");
+              while (newline !== -1) {
+                const line = pending.slice(0, newline);
+                pending = pending.slice(newline + 1);
+                if (line.length > 0 && parseError === undefined && matchCount < effectiveLimit) {
+                  try {
+                    const match = parseRgRecord(line);
+                    if (match !== undefined) {
+                      matchCount++;
+                      matches.push(match);
+                      if (matchCount >= effectiveLimit) {
+                        matchLimitReached = true;
+                        stopChild(true);
+                      }
+                    }
+                  } catch (error: unknown) {
+                    parseError = error instanceof Error ? error : new Error(String(error));
+                    stopChild();
+                  }
                 }
+                newline = pending.indexOf("\n");
               }
             });
 
@@ -420,10 +491,35 @@ export function createGrepToolDefinition(
               cleanup();
               settle(() => reject(new Error(`Failed to run ripgrep: ${error.message}`)));
             });
-            child.on("close", async (code) => {
+            child.on("close", (code) => {
+              void handleClose(code);
+            });
+            async function handleClose(code: number | null): Promise<void> {
               cleanup();
               if (aborted) {
                 settle(() => reject(new Error("Operation aborted")));
+                return;
+              }
+              if (outputOverflow) {
+                settle(() =>
+                  reject(
+                    new Error(
+                      `ripgrep output exceeded the ${formatSize(SEARCH_RAW_OUTPUT_MAX_BYTES)} search cap; narrow pattern, path, or glob and retry`,
+                    ),
+                  ),
+                );
+                return;
+              }
+              pending += decoder.end();
+              if (pending.trim().length > 0 && parseError === undefined) {
+                try {
+                  parseRgRecord(pending);
+                } catch (error: unknown) {
+                  parseError = error instanceof Error ? error : new Error(String(error));
+                }
+              }
+              if (parseError !== undefined) {
+                settle(() => reject(parseError));
                 return;
               }
               if (!killedDueToLimit && code !== 0 && code !== 1) {
@@ -432,7 +528,7 @@ export function createGrepToolDefinition(
                 return;
               }
               await emit();
-            });
+            }
           } catch (err) {
             settle(() => reject(err as Error));
           }

@@ -14,15 +14,7 @@ node ~/code/sypi/packages/coding-agent/dist/cli.js
 The first start opens setup:
 
 ```
-                                          ████
-                                          sypi
-                                          ----
-
-                                    welcome to sypi
-                     your code stays yours; choices stay reversible
-                  edit choices in /settings; replay with sypi --setup
-
-                             enter begin  esc setup options
+                                      SyPi
 ```
 
 Press `enter`.
@@ -33,7 +25,7 @@ Setup runs on the first start only. It shows six dots at the bottom of the scree
 
 | Step | Screen title                                                    | What you choose                                                              |
 | ---- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| 1    | `setup · appearance`                                            | A dark or a light terminal palette                                           |
+| 1    | `setup · theme`                                                 | The palette SyPi should use                                                  |
 | 2    | `setup · diagnostics`                                           | Keep diagnostics local, or share anonymous diagnostics                       |
 | 3    | `setup · model access`                                          | Use a configured provider, connect one, pick a known model, or start offline |
 | 4    | `setup · connect a provider`, or `setup · configured providers` | Which provider to use                                                        |
@@ -55,11 +47,10 @@ The model-access screen adds two more: `r` reloads the provider catalog, and `o`
 This is step 1:
 
 ```
-setup · appearance
+setup · theme
 ────────────────────────────────────────────────────────────────────────────
-start with dark; change it later in /settings
-> dark terminal palette
-  light terminal palette
+choose the palette that should be used by SyPi
+> Synthryn (default)
 
 ● ○ ○ ○ ○ ○
 up/down move  enter continue  esc setup options
@@ -98,20 +89,20 @@ A completed setup asks before it replays your choices.
 After setup, SyPi opens on the home screen:
 
 ```
-                                          sypi
+                                          SyPi
                                          v0.4.0
 
                                 type a request to start
-                   personal · mock-model · 0 skills · 2 needs review
-                            / commands · /settings · /resume
+                   trusted · mock-model · 0 skills · 2 needs review
+                   / command palette · /settings · /resume
 
 enter send · esc cancel · f2 select text
 
-╭─ sypi input active ──────────────────────────────────────────────────────╮
+╭──────────────────────────────────────────────────────────────────────────╮
 │                                                                          │
 ╰─ enter send  / palette  tab complete  shift+tab plan ────────────────────╯
- Mock medium ▏ ctx ░░░░░ 0% 200k ▏ personal
- <1m · /Users/you/code/my-project
+ Mock medium ▏ context ░░░░░ 0% 200k ▏ trusted
+ elapsed under 1m · /Users/you/code/my-project
 ```
 
 The line under the version names the active profile, the model, the skill count, and anything that needs attention. Your screen names the model you selected. The box is the composer. The two lines below it are the statusline.
@@ -128,11 +119,13 @@ The agent reads the files it needs, then proposes or makes the change. Each tool
 
 ## What happens when the agent wants to run a command
 
-The active profile decides. A clean install selects the `personal` profile, and its permission ruleset is a blanket allow, so ordinary commands run without asking:
+The active profile decides. A clean install selects the Personal (`trusted`)
+profile, whose seeded ruleset allows the standard tool set while unfamiliar
+actions and the safety floor still stop for review:
 
 ```
-# sypi seed: personal profile — loose blanket allow (the global catastrophic floor still blocks disasters).
-{"action":"allow"}
+# sypi seed: Personal profile (`trusted`) — standard tools are allowed; unfamiliar actions still ask.
+{"action":"allow","tool":"bash"}
 ```
 
 The safety floor still applies. It denies destructive patterns whatever the ruleset says.

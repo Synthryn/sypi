@@ -1,7 +1,8 @@
 import { basename } from "node:path";
 import {
+  type CancelClaim,
   type Component,
-  SelectList,
+  type RenderContext,
   type SelectItem,
   type SelectListLayoutOptions,
   type SelectListTheme,
@@ -10,6 +11,7 @@ import {
   isStructuredReportRecord,
   type StructuredReportRecord,
 } from "../../../core/report-model.ts";
+import { Picker } from "../../../core/tui/picker.ts";
 import { clampLines } from "../../../core/tui/width.ts";
 
 export interface LegacyReportBoardRecord {
@@ -36,10 +38,14 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 48,
 };
 export const OPEN_REPORTS_HINT =
-  "enter view · y/c copy all + archive · n new · d delete · a archived · q/esc close";
-export const ARCHIVED_REPORTS_HINT = "enter view · d delete · a open · q/esc close";
+  "↑↓/wheel move · enter/click view · y/c copy all + archive · n new · d delete · a archived · q/esc/click outside close";
+export const ARCHIVED_REPORTS_HINT =
+  "↑↓/wheel move · enter/click view · d delete · a open · q/esc/click outside close";
 /** Legend while a delete is armed: only `y` destroys, so every other key is safe. */
-export const DELETE_REPORT_HINT = "y delete for good · n/esc keep";
+export const DELETE_REPORT_HINT = "y delete for good · n/esc/click outside keep";
+const DELETE_CONFIRM_ACTION = "[ delete ]";
+const DELETE_KEEP_ACTION = "[ keep ]";
+const DELETE_ACTIONS = `${DELETE_CONFIRM_ACTION}  ${DELETE_KEEP_ACTION}`;
 const MAX_LABEL = 60;
 
 function collapse(text: string): string {
@@ -62,6 +68,10 @@ function reportLocation(record: ReportBoardRecord): string {
   return record.branch === undefined ? record.repo : `${record.repo}@${record.branch}`;
 }
 
+function displayWidth(value: number): number {
+  return Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 1;
+}
+
 export function buildReportBoardRows(
   records: readonly ReportBoardRecord[],
   now: number,
@@ -78,6 +88,8 @@ export function buildReportBoardRows(
 export interface ReportBoard extends Component {
   /** Legend for the step the board is on; a framed host draws it as the footer. */
   legend(): string;
+  /** Close the board, or back out of its armed delete step, from pointer dismissal. */
+  readonly cancelClaim: CancelClaim;
 }
 
 /** Report-list board shared by the open and archived views. */
@@ -88,35 +100,90 @@ export function createReportBoard(
   done: (result: ReportBoardAction | undefined) => void,
   framed = false,
 ): ReportBoard {
-  const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
+  const list = new Picker<string>({
+    items,
+    selectedIndex: 0,
+    theme: listTheme,
+    layout: { ...BOARD_LAYOUT, regionIdPrefix: "select-item" },
+    maxVisibleRows: BOARD_MAX_VISIBLE,
+    legend: false,
+    emptyState: archivedView ? "no archived reports" : "no open reports",
+    onSelect: ({ value }): void => done({ kind: "view", id: value }),
+    onCancel: (): void => done(undefined),
+  });
   // A report has no undo and no backup, so `d` only arms the delete; nothing
   // leaves the store until `y` is pressed against this row.
   let armed: SelectItem | undefined;
-  list.onSelect = (item): void => {
-    done({ kind: "view", id: item.value });
-  };
-  list.onCancel = (): void => {
-    done(undefined);
-  };
   const legend = (): string => {
     if (armed !== undefined) return DELETE_REPORT_HINT;
     return archivedView ? ARCHIVED_REPORTS_HINT : OPEN_REPORTS_HINT;
   };
+  const confirmDelete = (): void => {
+    const target = armed;
+    armed = undefined;
+    if (target !== undefined) done({ kind: "delete", id: target.value });
+  };
+  const cancelClaim: CancelClaim = {
+    rung: "focused-layer",
+    isActive: () => true,
+    settle: () => {
+      if (armed !== undefined) {
+        armed = undefined;
+        return;
+      }
+      done(undefined);
+    },
+  };
   return {
     legend,
-    render(width: number): string[] {
-      const prompt = armed === undefined ? [] : [`delete "${armed.label}"?`];
-      const lines = framed
-        ? [...list.render(width), ...prompt]
-        : [...list.render(width), ...prompt, legend()];
+    cancelClaim,
+    get pointerPolicy(): "full" | "click-only" {
+      return armed === undefined ? "full" : "click-only";
+    },
+    render(width: number, context?: RenderContext): string[] {
+      const listLines = list.render(width, armed === undefined ? context : undefined);
+      const columns = displayWidth(width);
+      const inlineActions = columns >= DELETE_ACTIONS.length;
+      const prompt =
+        armed === undefined
+          ? []
+          : [
+              `delete "${armed.label}"?`,
+              ...(inlineActions ? [DELETE_ACTIONS] : [DELETE_CONFIRM_ACTION, DELETE_KEEP_ACTION]),
+            ];
+      if (armed !== undefined) {
+        const row = listLines.length + 1;
+        context?.publish({
+          id: "report-delete-confirm",
+          column: 0,
+          row,
+          width: Math.min(columns, DELETE_CONFIRM_ACTION.length),
+          height: 1,
+          clickOnly: true,
+          handlePointer: (intent) => {
+            if (intent.kind === "activate") confirmDelete();
+            else if (intent.kind === "dismiss") armed = undefined;
+          },
+        });
+        context?.publish({
+          id: "report-delete-keep",
+          column: inlineActions ? DELETE_CONFIRM_ACTION.length + 2 : 0,
+          row: inlineActions ? row : row + 1,
+          width: Math.min(columns, DELETE_KEEP_ACTION.length),
+          height: 1,
+          clickOnly: true,
+          handlePointer: (intent) => {
+            if (intent.kind === "activate" || intent.kind === "dismiss") armed = undefined;
+          },
+        });
+      }
+      const lines = framed ? [...listLines, ...prompt] : [...listLines, ...prompt, legend()];
       return clampLines(lines, width);
     },
     handleInput(data: string): void {
       if (armed !== undefined) {
-        const target = armed;
         if (data === "y") {
-          armed = undefined;
-          done({ kind: "delete", id: target.value });
+          confirmDelete();
           return;
         }
         if (data === "n" || data === "q" || data === "\u001b") armed = undefined;
@@ -131,7 +198,7 @@ export function createReportBoard(
         return;
       }
       if (data === "d") {
-        armed = list.getSelectedItem() ?? undefined;
+        armed = list.getSelection()?.item;
         return;
       }
       if (data === "a") {

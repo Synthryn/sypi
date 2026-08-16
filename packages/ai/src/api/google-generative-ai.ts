@@ -24,8 +24,10 @@ import { formatProviderError, normalizeProviderError } from "../utils/error-body
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { providerHeadersToRecord } from "../utils/headers.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
-import type { GoogleThinkingEffort, GoogleThinkingLevel } from "./google-shared.ts";
+import { streamEofError, watchAsyncIterable } from "../utils/stream-watchdog.ts";
 import {
+  type GoogleThinkingEffort,
+  type GoogleThinkingLevel,
   clampGoogleThinkingEffort,
   convertMessages,
   convertTools,
@@ -35,6 +37,7 @@ import {
   retainThoughtSignature,
   supportsGoogleStrictToolSampling,
 } from "./google-shared.ts";
+
 import { buildBaseOptions } from "./simple-options.ts";
 
 export interface GoogleOptions extends StreamOptions {
@@ -46,8 +49,8 @@ export interface GoogleOptions extends StreamOptions {
   };
 }
 
-// Synthesised tool call ids must stay unique across every response in a conversation,
-// not just within one, so the counter outlives the request that reads it.
+// Synthesised tool call ids must stay unique across every response in a
+// conversation. The counter therefore outlives the request that reads it.
 let toolCallCounter = 0;
 
 export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
@@ -96,7 +99,10 @@ export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
       let currentBlock: TextContent | ThinkingContent | null = null;
       const blocks = output.content;
       const blockIndex = () => blocks.length - 1;
-      for await (const chunk of googleStream) {
+      for await (const chunk of watchAsyncIterable(googleStream, {
+        idleTimeoutMs: options?.streamIdleTimeoutMs,
+        signal: options?.signal,
+      })) {
         // @google/genai documents GenerateContentResponse.responseId as an output-only field
         // used to identify each response. Keep the first non-empty one from the eventStream.
         output.responseId ||= chunk.responseId;
@@ -285,7 +291,7 @@ export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
       }
 
       if (output.stopReason === "pending") {
-        throw new Error("Google stream ended without a finish reason");
+        throw streamEofError("Google stream ended without a finish reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
         throw new Error(`provider stop reason: ${output.stopReason}`);
@@ -295,7 +301,11 @@ export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
       eventStream.end();
     } catch (error) {
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-      output.errorMessage = formatProviderError(normalizeProviderError(error));
+      output.errorMessage = formatProviderError(
+        normalizeProviderError(error),
+        undefined,
+        model.provider,
+      );
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
       eventStream.end();
     }

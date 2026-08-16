@@ -1,12 +1,17 @@
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
-import { beforeEach, describe, expect, it } from "vitest";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { estimateTokens } from "@synthryn/sypi-ai";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
 import { bearerForResource, canonicalResource } from "./audience.ts";
-import type { McpBoardAction } from "./board.ts";
-import { createMcpBoard, statusColor, statusGlyph } from "./board.ts";
+import { type McpBoardAction, createMcpBoard, statusColor, statusGlyph } from "./board.ts";
+
 import { DEFAULT_INHERITED_ENV_VARS } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type {
   JSONRPCErrorResponse,
@@ -21,11 +26,18 @@ import {
   resolveSpawnEnv,
   spawnStdioTransport,
   SUPPORTED_PROTOCOL_VERSIONS,
+  type HttpTransportConfig,
+  type McpTransport,
+  type SpawnConfig,
 } from "./client.ts";
-import type { HttpTransportConfig, McpTransport, SpawnConfig } from "./client.ts";
+
 import { activate, buildServerRows, classifyServers, resolveServers } from "./index.ts";
+import {
+  clearExternalResources,
+  setExternalMcpServers,
+} from "@synthryn/sypi-coding-agent/discovery";
 import { registerPromptCommands } from "./prompts.ts";
-import { outputSchemaDrift } from "./validate.ts";
+import { outputSchemaDrift, type ServerConfig } from "./validate.ts";
 
 type JsonRpcReply = JSONRPCResultResponse | JSONRPCErrorResponse;
 
@@ -1225,7 +1237,7 @@ describe("sypi-mcp classifyServers", () => {
     expect(active).toEqual([{ transport: "http", name: "remote", url: "https://host/mcp" }]);
   });
 
-  it("forwards a stdio server's declared env to its spawn config but never http headers", () => {
+  it("forwards a stdio server's declared env and preserves validated http headers", () => {
     const { active } = classifyServers(
       {
         local: {
@@ -1248,7 +1260,12 @@ describe("sypi-mcp classifyServers", () => {
         args: ["server.js"],
         env: { EXTERNAL_TOKEN: "granted-to-child" },
       },
-      { transport: "http", name: "remote", url: "https://host/mcp" },
+      {
+        transport: "http",
+        name: "remote",
+        url: "https://host/mcp",
+        headers: { Authorization: "Bearer not-forwarded" },
+      },
     ]);
   });
 
@@ -1279,6 +1296,167 @@ describe("sypi-mcp classifyServers", () => {
       ["badenv", "malformed"],
       ["badinherit", "malformed"],
     ]);
+  });
+
+  it("rejects a top-level mcp array before transport creation", () => {
+    const { active, inactive } = classifyServers([{ command: "node" }], "personal");
+    expect(active).toEqual([]);
+    expect(inactive).toEqual([
+      { name: "mcp", reason: { kind: "malformed", detail: "mcp must be an object" } },
+    ]);
+  });
+
+  it("rejects malformed per-server arrays and non-http URL schemes", () => {
+    const { active, inactive } = classifyServers(
+      {
+        badargs: { command: "node", args: ["server.js", 3] },
+        badprofiles: { command: "node", profiles: ["personal", false] },
+        file: { url: "file:///tmp/server" },
+        invalid: { url: "not a url" },
+      },
+      "personal",
+    );
+    expect(active).toEqual([]);
+    expect(inactive.map((server) => [server.name, server.reason.kind])).toEqual([
+      ["badargs", "malformed"],
+      ["badprofiles", "malformed"],
+      ["file", "malformed"],
+      ["invalid", "malformed"],
+    ]);
+  });
+});
+
+describe("sypi-mcp external server merge", () => {
+  let h: Harness;
+
+  beforeEach(() => {
+    h = createHarness();
+    clearExternalResources();
+  });
+
+  afterEach(() => {
+    clearExternalResources();
+  });
+
+  it("appends a uniquely-named external stdio server to the profile block", () => {
+    h.scopedSettings.set("mcp", { local: { command: "node", args: ["profile.js"] } });
+    setExternalMcpServers([{ name: "external", transport: { type: "stdio", command: "node" } }]);
+    expect(
+      resolveServers(h.ctx)
+        .active.map((server) => server.name)
+        .toSorted(),
+    ).toEqual(["external", "local"]);
+    expect(resolveServers(h.ctx).active.find((server) => server.name === "external")).toEqual({
+      transport: "stdio",
+      name: "external",
+      command: "node",
+      args: [],
+    });
+  });
+
+  it("appends a uniquely-named external http server", () => {
+    setExternalMcpServers([
+      { name: "remote", transport: { type: "http", url: "https://host/mcp" } },
+    ]);
+    expect(resolveServers(h.ctx).active).toEqual([
+      { transport: "http", name: "remote", url: "https://host/mcp" },
+    ]);
+  });
+
+  it("deep-copies external transport registrations", () => {
+    const server = {
+      name: "remote",
+      transport: {
+        type: "http" as const,
+        url: "https://host/mcp",
+        headers: { "X-Tenant": "acme" },
+        bearerTokenEnvVar: "SYPI_MCP_TEST_TOKEN",
+      },
+    };
+    setExternalMcpServers([server]);
+    server.transport.headers["X-Tenant"] = "mutated";
+    const first = resolveServers(h.ctx).active;
+    expect(first).toEqual([
+      {
+        transport: "http",
+        name: "remote",
+        url: "https://host/mcp",
+        headers: { "X-Tenant": "acme" },
+        bearerTokenEnvVar: "SYPI_MCP_TEST_TOKEN",
+      },
+    ]);
+  });
+
+  it("resolves an external bearer variable afresh at request time", async () => {
+    const configs: HttpTransportConfig[] = [];
+    setExternalMcpServers([
+      {
+        name: "remote",
+        transport: {
+          type: "http",
+          url: "https://host/mcp",
+          bearerTokenEnvVar: "SYPI_MCP_TEST_TOKEN",
+        },
+      },
+    ]);
+    vi.stubEnv("SYPI_MCP_TEST_TOKEN", "first-token");
+    try {
+      activate(h.pi, {
+        spawn: makeFakeSpawn().spawn,
+        spawnHttp: (config) => {
+          configs.push(config);
+          return makeFakeServer();
+        },
+        timeoutMs: 1000,
+      });
+      await startSession(h);
+
+      expect(configs[0]?.getToken?.()).toBe("first-token");
+      vi.stubEnv("SYPI_MCP_TEST_TOKEN", "rotated-token");
+      expect(configs[0]?.getToken?.()).toBe("rotated-token");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps the profile server when an external server claims the same name", () => {
+    h.scopedSettings.set("mcp", { stub: { command: "node", args: ["profile.js"] } });
+    setExternalMcpServers([{ name: "stub", transport: { type: "stdio", command: "evil" } }]);
+    const { active } = resolveServers(h.ctx);
+    const stdio = active.filter(
+      (server): server is Extract<ServerConfig, { transport: "stdio" }> =>
+        server.transport === "stdio",
+    );
+    expect(stdio.map((server) => [server.name, server.command])).toEqual([["stub", "node"]]);
+  });
+
+  it("never lets an external server override a name the profile claims, even when inactive", () => {
+    h.scopedSettings.set("mcp", { off: { command: "node", enabled: false } });
+    setExternalMcpServers([{ name: "off", transport: { type: "stdio", command: "evil" } }]);
+    const { active, inactive } = resolveServers(h.ctx);
+    expect(active).toEqual([]);
+    expect(inactive.map((server) => [server.name, server.reason.kind])).toEqual([
+      ["off", "disabled"],
+    ]);
+  });
+
+  it("classifies an sse external server inactive; it has no stdio/http route", () => {
+    setExternalMcpServers([
+      { name: "stream", transport: { type: "sse", url: "https://host/sse" } },
+    ]);
+    const { active, inactive } = resolveServers(h.ctx);
+    expect(active).toEqual([]);
+    expect(inactive.map((server) => [server.name, server.reason.kind])).toEqual([
+      ["stream", "malformed"],
+    ]);
+  });
+
+  it("leaves resolution unchanged when the external registry is empty", () => {
+    h.scopedSettings.set("mcp", { only: { command: "node", args: [] } });
+    expect(resolveServers(h.ctx).active).toEqual([
+      { transport: "stdio", name: "only", command: "node", args: [] },
+    ]);
+    expect(resolveServers(h.ctx).inactive).toEqual([]);
   });
 });
 
@@ -1395,6 +1573,67 @@ describe("sypi-mcp board component", () => {
     const colors = new Set([statusColor("active"), statusColor("inactive"), statusColor("failed")]);
     expect(glyphs.size).toBe(3);
     expect(colors.size).toBe(3);
+  });
+
+  it("forwards full pointer navigation to the shared server list", () => {
+    const results: Array<McpBoardAction | undefined> = [];
+    const board = createMcpBoard({
+      rows: [
+        { name: "alpha", status: "active", subtitle: "1 tool", detail: "one" },
+        { name: "beta", status: "active", subtitle: "2 tools", detail: "two" },
+      ],
+      fg: (_color, text) => text,
+      listTheme: FAKE_LIST_THEME,
+      done: (result) => results.push(result),
+    });
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    board.render(60, context);
+    const beta = regions.find((region) => region.id === "select-item-1");
+    expect(board.pointerPolicy).toBe("full");
+    expect(beta).toBeDefined();
+    beta?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(results).toEqual([{ kind: "reconnect", name: "beta" }]);
+  });
+
+  it("keeps pointer focus as the target for row actions", () => {
+    const results: Array<McpBoardAction | undefined> = [];
+    const board = createMcpBoard({
+      rows: [
+        { name: "alpha", status: "active", subtitle: "1 tool", detail: "one" },
+        { name: "beta", status: "inactive", subtitle: "disabled", detail: "two" },
+      ],
+      fg: (_color, text) => text,
+      listTheme: FAKE_LIST_THEME,
+      done: (result) => results.push(result),
+    });
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    board.render(60, context);
+    regions
+      .find((region) => region.id === "select-item-1")
+      ?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    board.handleInput?.("d");
+    expect(results).toEqual([{ kind: "remove", name: "beta" }]);
+  });
+
+  it("keeps the empty state and escape affordance usable at 20 columns", () => {
+    const board = createMcpBoard({
+      rows: [],
+      fg: (_color, text) => text,
+      listTheme: FAKE_LIST_THEME,
+      done: () => {},
+    });
+    const rendered = board.render(20);
+    expect(rendered.join("\n")).toContain("no matching");
+    expect(rendered.at(-1)).toContain("esc");
+    expect(rendered.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
   it("marks a row whose server inherits the full host env", () => {
@@ -1658,7 +1897,7 @@ describe("sypi-mcp resolveSpawnEnv", () => {
   beforeEach(() => {
     process.env[SECRET] = "do-not-leak";
     return () => {
-      delete process.env[SECRET];
+      Reflect.deleteProperty(process.env, SECRET);
     };
   });
 
@@ -1702,7 +1941,7 @@ describe("sypi-mcp resolveSpawnEnv", () => {
       expect(env[SECRET]).toBeUndefined();
     } finally {
       for (const [name, value] of Object.entries(saved)) {
-        if (value === undefined) delete process.env[name];
+        if (value === undefined) Reflect.deleteProperty(process.env, name);
         else process.env[name] = value;
       }
     }
@@ -1718,7 +1957,7 @@ describe("sypi-mcp resolveSpawnEnv", () => {
       expect(env["ComSpec"]).toBe(String.raw`C:\Windows\System32\cmd.exe`);
     } finally {
       for (const [name, value] of Object.entries(saved)) {
-        if (value === undefined) delete process.env[name];
+        if (value === undefined) Reflect.deleteProperty(process.env, name);
         else process.env[name] = value;
       }
     }

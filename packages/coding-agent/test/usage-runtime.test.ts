@@ -32,8 +32,12 @@ describe("createRuntimeUsageSnapshotReader", () => {
     const reader = createRuntimeUsageSnapshotReader({
       agentDir: root,
       modelRuntime: {
+        checkAuth: async () => ({ type: "oauth" as const }),
         getAuth: async () => ({
-          auth: { headers: { Authorization: "Bearer subscription-token" } },
+          auth: {
+            apiKey: "sk-ant-oat-subscription-token",
+            headers: { Authorization: "Bearer subscription-token" },
+          },
         }),
       },
       fetchImpl,
@@ -68,7 +72,7 @@ describe("createRuntimeUsageSnapshotReader", () => {
     const fetchImpl = vi.fn<typeof fetch>();
     const reader = createRuntimeUsageSnapshotReader({
       agentDir: root,
-      modelRuntime: { getAuth: async () => undefined },
+      modelRuntime: { checkAuth: async () => undefined, getAuth: async () => undefined },
       fetchImpl,
     });
 
@@ -83,7 +87,7 @@ describe("createRuntimeUsageSnapshotReader", () => {
     writeFileSync(join(root, "usage-ledger.json"), "{ not json", "utf-8");
     const reader = createRuntimeUsageSnapshotReader({
       agentDir: root,
-      modelRuntime: { getAuth: async () => undefined },
+      modelRuntime: { checkAuth: async () => undefined, getAuth: async () => undefined },
     });
 
     const snapshot = await reader();
@@ -93,18 +97,42 @@ describe("createRuntimeUsageSnapshotReader", () => {
     expect(snapshot.warning).toContain(join(root, "usage-ledger.json"));
   });
 
+  it("does not expose cached usage for an unconfigured provider", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-usage-runtime-"));
+    roots.push(root);
+    writeFileSync(
+      join(root, "usage-ledger.json"),
+      JSON.stringify({
+        providers: {
+          anthropic: {
+            windows: { fiveHour: { utilization: 42, observedAt: 1_000 } },
+          },
+        },
+      }),
+      "utf-8",
+    );
+    const reader = createRuntimeUsageSnapshotReader({
+      agentDir: root,
+      modelRuntime: { checkAuth: async () => undefined, getAuth: async () => undefined },
+      now: () => 2_000,
+    });
+
+    expect((await reader()).providers).toEqual([]);
+  });
+
   it("fails the refresh when the provider answers non-ok", async () => {
     const root = mkdtempSync(join(tmpdir(), "sypi-usage-runtime-"));
     roots.push(root);
     const reader = createRuntimeUsageSnapshotReader({
       agentDir: root,
       modelRuntime: {
+        checkAuth: async () => ({ type: "oauth" as const }),
         getAuth: async () => ({ auth: { headers: { Authorization: "Bearer expired" } } }),
       },
       fetchImpl: async () => new Response("", { status: 401 }),
     });
 
-    await expect(reader({ refresh: true })).rejects.toThrow("HTTP 401");
+    await expect(reader({ refresh: true })).rejects.toThrow("run /login anthropic");
   });
 
   it("takes the ledger levels and window filter from the profile", async () => {
@@ -121,6 +149,7 @@ describe("createRuntimeUsageSnapshotReader", () => {
     const reader = createRuntimeUsageSnapshotReader({
       agentDir: root,
       modelRuntime: {
+        checkAuth: async () => ({ type: "oauth" as const }),
         getAuth: async () => ({ auth: { headers: { Authorization: "Bearer token" } } }),
       },
       profile: { cwd: root, agentDir: root, projectTrusted: false },
@@ -147,7 +176,7 @@ describe("createRuntimeUsageSnapshotReader", () => {
     roots.push(root);
     const reader = createRuntimeUsageSnapshotReader({
       agentDir: root,
-      modelRuntime: { getAuth: async () => undefined },
+      modelRuntime: { checkAuth: async () => undefined, getAuth: async () => undefined },
     });
 
     const snapshot = await reader();

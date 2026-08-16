@@ -1,13 +1,36 @@
 {
   "name": "@synthryn/sypi-web",
-  "version": "0.4.0",
-  "description": "Key-free web access for SyPi: URL fetch (HTML/PDF) and chained search",
+  "version": "0.5.0",
+  "description": "Fetch public HTML and PDF URLs and run chained web searches without a provider key. Use it when the agent needs current documentation or public web content. Primary capability: one web tool for fetch, search, and compact content extraction.",
+  "keywords": [
+    "extension",
+    "sypi",
+    "web"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
     "THIRD-PARTY-NOTICES",
     "chain.ts",
     "chain.js",
+    "backends.ts",
+    "backends.js",
+    "browser-catalog.ts",
+    "browser-catalog.js",
+    "browser-install.ts",
+    "browser-install.js",
+    "browser-proxy.ts",
+    "browser-proxy.js",
+    "browser-runtime.ts",
+    "browser-runtime.js",
+    "browser-settings.ts",
+    "browser-settings.js",
+    "browser-settings-support.ts",
+    "browser-settings-support.js",
     "content.ts",
     "content.js",
     "crawl4ai.ts",
@@ -30,6 +53,7 @@
     "tiered.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "scripts": {
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
@@ -39,11 +63,15 @@
     "unpdf": "^1.6.2"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

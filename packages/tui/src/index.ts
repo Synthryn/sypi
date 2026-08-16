@@ -1,6 +1,20 @@
 // Core TUI interfaces and classes
 
 // Autocomplete support
+// Components
+// Editor component interface (for custom editors)
+// Focused input authority
+// Fuzzy matching
+// Keybindings
+// Keyboard input handling. This is the legacy parse/matches model; new code should
+// use the InputAuthority/Tui* event set above. @deprecated
+// Input buffering for batch splitting
+// Terminal interface and implementations
+// Terminal colors
+// Terminal image support
+// Utilities
+import { truncateToWidth, visibleWidth } from "./utils.ts";
+
 export {
   type AutocompleteItem,
   type AutocompleteRequestSnapshot,
@@ -13,8 +27,22 @@ export {
   type PaletteSlashCommand,
   type SlashCommand,
 } from "./autocomplete.ts";
-// Components
 export { Box } from "./components/box.ts";
+export {
+  aggregateTuiActivity,
+  type TuiActivityAggregate,
+  type TuiActivityAttention,
+  type TuiActivityNode,
+  type TuiActivityStatus,
+} from "./activity-state.ts";
+export {
+  selectTuiBlocker,
+  tuiBlockerPriority,
+  type TuiActiveBlocker,
+  type TuiBlockerKind,
+  type TuiBlockerState,
+  type TuiQuestionField,
+} from "./blocker-state.ts";
 export { CancellableLoader } from "./components/cancellable-loader.ts";
 export { Editor, type EditorOptions, type EditorTheme } from "./components/editor.ts";
 export { Image, type ImageOptions, type ImageTheme } from "./components/image.ts";
@@ -22,6 +50,7 @@ export { Input } from "./components/input.ts";
 export {
   Loader,
   type LoaderIndicatorOptions,
+  type LoaderMessageRenderer,
   type LoaderMotion,
   type LoaderScheduler,
 } from "./components/loader.ts";
@@ -39,6 +68,18 @@ export {
   type SelectListTruncatePrimaryContext,
 } from "./components/select-list.ts";
 export {
+  ScrollView,
+  scrollbarGeometry,
+  type ScrollViewContent,
+  type ScrollbarGeometry,
+  type ScrollbarMode,
+  type ScrollViewOptions,
+  type ScrollViewTheme,
+  type VirtualizedLines,
+  thumbStartForTopOffset,
+  topOffsetForThumbStart,
+} from "./components/scroll-view.ts";
+export {
   type SettingItem,
   SettingsList,
   type SettingsListTheme,
@@ -47,7 +88,6 @@ export { Spacer } from "./components/spacer.ts";
 export { Text } from "./components/text.ts";
 export { TruncatedText } from "./components/truncated-text.ts";
 export { ViewportLayout } from "./components/viewport.ts";
-// Editor component interface (for custom editors)
 export type {
   EditorComponent,
   EditorDraftSnapshot,
@@ -60,7 +100,6 @@ export {
   CancelResolver,
   type CancelRung,
 } from "./cancel-resolver.ts";
-// Focused input authority
 export {
   decodePointerInput,
   acceptsPointer,
@@ -78,10 +117,44 @@ export {
   type TuiEventAuthorityAdapter,
   type TuiEventAuthorityAdapterOptions,
 } from "./event-authority-adapter.ts";
-export { type PointerIntent, type RenderContext, type RenderedRegion } from "./pointer-regions.ts";
-// Fuzzy matching
+export {
+  type PointerIntent,
+  type RenderContext,
+  type RenderedBounds,
+  type RenderedRegion,
+} from "./pointer-regions.ts";
 export { type FuzzyMatch, fuzzyFilter, fuzzyMatch } from "./fuzzy.ts";
-// Keybindings
+export {
+  commitTuiTranscriptMessage,
+  createTuiFragmentState,
+  createTuiTranscriptState,
+  reduceTuiFragment,
+  reduceTuiTranscriptEvent,
+  setTuiFooterProjection,
+  tuiTranscriptParts,
+  tuiTranscriptText,
+  type TuiFooterEvent,
+  type TuiFooterMode,
+  type TuiFooterProjection,
+  type TuiFragmentRecord,
+  type TuiFragmentReductionKind,
+  type TuiFragmentReductionResult,
+  type TuiFragmentState,
+  type TuiMessageEndEvent,
+  type TuiMessageStartEvent,
+  type TuiReplayBarrierEvent,
+  type TuiTranscriptEntry,
+  type TuiTranscriptEvent,
+  type TuiTranscriptFragmentEvent,
+  type TuiTranscriptPart,
+  type TuiTranscriptReductionKind,
+  type TuiTranscriptReductionResult,
+  type TuiTranscriptRole,
+  type TuiTranscriptState,
+  type TuiTranscriptStatus,
+  type TuiTranscriptTerminalStatus,
+  type TuiTranscriptDraft,
+} from "./transcript-state.ts";
 export {
   getKeybindings,
   type Keybinding,
@@ -94,8 +167,6 @@ export {
   setKeybindings,
   TUI_KEYBINDINGS,
 } from "./keybindings.ts";
-// Keyboard input handling — the legacy parse/matches model; new code should
-// use the InputAuthority/Tui* event set above. @deprecated
 export {
   decodeKittyPrintable,
   isKeyRelease,
@@ -108,18 +179,14 @@ export {
   parseKey,
   setKittyProtocolActive,
 } from "./keys.ts";
-// Input buffering for batch splitting
 export { StdinBuffer, type StdinBufferEventMap, type StdinBufferOptions } from "./stdin-buffer.ts";
-// Terminal interface and implementations
 export { ProcessTerminal, type Terminal } from "./terminal.ts";
-// Terminal colors
 export {
   parseOsc11BackgroundColor,
   parseTerminalColorSchemeReport,
   type RgbColor,
   type TerminalColorScheme,
 } from "./terminal-colors.ts";
-// Terminal image support
 export {
   allocateImageId,
   type CellDimensions,
@@ -160,10 +227,20 @@ export {
   type OverlayUnfocusOptions,
   type SizeValue,
   TUI,
+  type TuiPerformanceSnapshot,
 } from "./tui.ts";
-// Utilities
-export { sliceByColumn, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "./utils.ts";
-import { truncateToWidth, visibleWidth } from "./utils.ts";
+export {
+  concatVirtualizedLines,
+  mapVirtualizedLines,
+  virtualizedLinesFromArray,
+} from "./virtualized-lines.ts";
+export {
+  getGraphemeSegmenter,
+  sliceByColumn,
+  truncateToWidth,
+  visibleWidth,
+  wrapTextWithAnsi,
+} from "./utils.ts";
 
 /** Clamp rendered lines to terminal columns, preserving a safe narrow-width path. */
 export function clampLines(lines: readonly string[], width: number): string[] {

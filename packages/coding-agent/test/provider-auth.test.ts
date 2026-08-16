@@ -31,8 +31,10 @@ interface SeenRequest {
 function scriptedFetch(script: ScriptedResponse[], seen: SeenRequest[]): typeof fetch {
   return async (input, init) => {
     seen.push({
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       url: String(input),
       headers: new Headers(init?.headers),
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       body: String(init?.body ?? ""),
     });
     const next = script.shift();

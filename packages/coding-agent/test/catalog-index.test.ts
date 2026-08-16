@@ -34,21 +34,22 @@ describe("product extension catalog", () => {
     harness = undefined;
   });
 
-  it("seeds 52 validated v2 entries from the bundled index.json", () => {
+  it("seeds 54 validated v2 entries from the bundled index.json", () => {
     harness = createHarness();
     const index = readCatalog(harness.cwd);
     expect(index.version).toBe(2);
-    expect(index.extensions).toHaveLength(52);
+    expect(index.extensions).toHaveLength(54);
     const swagger = requireEntry(index, "swagger");
     expect(swagger).toMatchObject({
       extension: "@synthryn/sypi-swagger",
-      summary: "bounded OpenAPI document loading and compact endpoint queries",
-      extensionApi: ">=0.3 <0.4",
+      summary:
+        "Optional extension: Load a bounded public OpenAPI document and answer compact endpoint and schema queries. Use it when the agent needs API-contract facts without sending requests to the service. Primary capability: the swagger tool; it needs no account, credential, or external binary.",
+      extensionApi: ">=0.4 <0.5",
       official: true,
     });
     expect(swagger.source).toMatchObject({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-swagger@0.4.0",
+      spec: "npm:@synthryn/sypi-swagger@0.5.0",
     });
     if (swagger.source.kind !== "remote") throw new Error("swagger source is not remote");
     expect(swagger.source.integrity).toMatch(/^sha512-[A-Za-z0-9+/]+={0,2}$/);
@@ -63,6 +64,22 @@ describe("product extension catalog", () => {
     expect(swagger.license).toBe("MIT");
     expect(swagger.homepage).toMatch(/^https:\/\//);
     expect(swagger.docs).toMatch(/^https:\/\//);
+    const remote = requireEntry(index, "remote");
+    expect(remote).toMatchObject({
+      extension: "@synthryn/sypi-remote",
+      summary:
+        "Optional extension: Serve SyPi's private authenticated web and mobile control surface. Use it when a remote browser or phone needs to control a running session. Primary capability: authenticated PWA session control; it uses the host's configured model credentials.",
+      extensionApi: ">=0.4 <0.5",
+      official: true,
+      core: false,
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-remote@0.5.0",
+      },
+      requirements: [{ kind: "system-tool", name: "npm" }],
+    });
+    if (remote.source.kind !== "remote") throw new Error("remote source is not remote");
+    expect(remote.source.integrity).toMatch(/^sha512-[A-Za-z0-9+/]+={0,2}$/);
     const core = index.extensions.filter((entry) => entry.core === true);
     // The `core` annotation covers exactly the bundled tier: the 28 packages
     // under packages/extensions/core/. The flag is the listing view of that
@@ -77,6 +94,7 @@ describe("product extension catalog", () => {
       "editor",
       "ext",
       "goal",
+      "google-oauth",
       "hashline",
       "loopguard",
       "mcp",
@@ -92,10 +110,52 @@ describe("product extension catalog", () => {
       "sessions",
       "skills",
       "slashguard",
-      "stdin",
       "subagents",
       "theme",
       "web",
+    ]);
+  });
+
+  it("keeps every shipped description actionable and optional status explicit", () => {
+    harness = createHarness();
+    const entries = readCatalog(harness.cwd).extensions;
+    expect(entries).toHaveLength(54);
+    for (const entry of entries) {
+      expect(entry.summary).toContain("Use it when");
+      expect(entry.summary).toContain("Primary capability:");
+    }
+    for (const entry of entries.filter((candidate) => candidate.core !== true)) {
+      if (entry.name === "tasks") continue;
+      expect(entry.summary).toMatch(/^Optional extension:/u);
+    }
+  });
+
+  it("uses one integrity pin for every repeated remote source spec", () => {
+    harness = createHarness();
+    const bySpec = new Map<string, Array<string | undefined>>();
+    for (const entry of readCatalog(harness.cwd).extensions) {
+      if (entry.source.kind !== "remote") continue;
+      const pins = bySpec.get(entry.source.spec) ?? [];
+      pins.push(entry.source.integrity);
+      bySpec.set(entry.source.spec, pins);
+    }
+    const duplicateSpecs = [...bySpec].filter(([, pins]) => pins.length > 1);
+    const inconsistent = duplicateSpecs.filter(([, pins]) => new Set(pins).size !== 1);
+    expect(duplicateSpecs.map(([spec]) => spec)).toContain("npm:@synthryn/sypi-plan@0.5.0");
+    expect(inconsistent).toEqual([]);
+
+    const plan = requireEntry(readCatalog(harness.cwd), "plan");
+    const tasks = requireEntry(readCatalog(harness.cwd), "tasks");
+    expect(plan.source).toEqual(tasks.source);
+  });
+
+  it("discloses every built-in caffeinate system-tool alternative", () => {
+    harness = createHarness();
+    expect(requireEntry(readCatalog(harness.cwd), "caffeinate").requirements).toEqual([
+      { kind: "system-tool", name: "npm" },
+      { kind: "system-tool", name: "caffeinate on macOS" },
+      { kind: "system-tool", name: "systemd-inhibit or caffeinate on Linux" },
+      { kind: "system-tool", name: "PowerShell on Windows and WSL" },
     ]);
   });
 
@@ -140,7 +200,7 @@ describe("product extension catalog", () => {
       name: "third-party",
       extension: "sypi-third-party",
       summary: "a third-party extension contributed by pull request",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: { kind: "remote", spec: "npm:sypi-third-party@0.1.0" },
       author: "someone",
     };
@@ -226,7 +286,7 @@ describe("product extension catalog", () => {
     mkdirSync(overrideDir, { recursive: true });
     writeIndexFile(join(overrideDir, "index.json"), { version: 2, extensions: [swagger] });
 
-    expect(readCatalog(harness.cwd).extensions).toHaveLength(52);
+    expect(readCatalog(harness.cwd).extensions).toHaveLength(54);
     expect(readCatalog(harness.cwd, true).extensions).toHaveLength(1);
   });
 });

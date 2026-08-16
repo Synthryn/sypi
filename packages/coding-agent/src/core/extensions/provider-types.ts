@@ -24,6 +24,8 @@ export interface ProviderConfig {
   apiKey?: string;
   /** API type. Required at provider or model level when defining models. */
   api?: Api;
+  /** OpenAI Responses visible-text length preference. */
+  textVerbosity?: "low" | "medium" | "high";
   /** Optional streamSimple handler for custom APIs. */
   streamSimple?: (
     model: Model<Api>,
@@ -80,6 +82,8 @@ export interface ProviderModelConfig {
   contextWindow: number;
   /** Maximum output tokens. */
   maxTokens: number;
+  /** OpenAI Responses visible-text length preference. */
+  textVerbosity?: "low" | "medium" | "high";
   /** Custom headers for this model. */
   headers?: Record<string, string>;
   /** OpenAI compatibility settings. */

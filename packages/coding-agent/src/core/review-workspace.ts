@@ -142,7 +142,7 @@ export function reviewTicketField(
       message: "ticket field unavailable: trust this project to use its integration",
     };
   }
-  if (capability.integrationAvailable !== true) {
+  if (!capability.integrationAvailable) {
     return {
       available: false,
       message: "ticket field unavailable: no configured project integration",

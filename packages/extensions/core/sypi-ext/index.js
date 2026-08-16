@@ -1,27 +1,37 @@
+/**
+ * sypi-ext — install and remove optional extensions.
+ *
+ * Core is the set a session cannot sensibly run without. Everything else is
+ * optional and costs nothing until a user asks for it: an extension that is
+ * not installed is never resolved, never imported, and contributes no tool
+ * schema and no prompt fragment to the request prefix.
+ *
+ * Installing writes one source into the host's install list. It never edits
+ * the product's own manifest, so the shipped default set and a user's chosen
+ * extras stay separate things.
+ */
 import {
   EXTENSION_API_VERSION,
-  getAgentDir,
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  checkoutSourceForEntry,
   declarationRefusal,
   editInstallList,
   entrySource,
   gateNamesFor,
-  isInstalled,
   isRemoteSource,
   looksLikeSource,
   readIndex,
-  readInstallList,
   recordChoice,
+  resolveGitSourceForCwd,
   seedIndex,
-  synthesizeEntry,
   undoInstallListAdd,
   unshippedSourceRefusal,
 } from "./catalog.js";
-import { ExtensionPicker, measureTokenFacts, requirementDisclosure } from "./picker.js";
+import { requirementDisclosure } from "./picker.js";
+import { registerExtensionSettings, UNREADABLE_LIST } from "./settings-route.js";
 export { requirementDisclosure } from "./picker.js";
-const UNREADABLE_LIST = "ext cannot read the install list - fix settings.json, then retry";
 /**
  * The receipt for a fetch that failed, after undoing the install-list entry
  * the attempt recorded. A recorded-but-unfetched source reads as installed
@@ -32,30 +42,19 @@ const UNREADABLE_LIST = "ext cannot read the install list - fix settings.json, t
  * receipt rather than left to be discovered.
  */
 function installFailure(source, error, edit, indexedExtensionApi) {
-  const reason = error instanceof Error ? error.message : String(error);
+  const rawReason = error instanceof Error ? error.message : String(error);
+  const reason =
+    source.startsWith("npm:") && /(?:\b404\b|not found)/iu.test(rawReason)
+      ? "npm package is not published yet - choose script install (git:)"
+      : rawReason
+          .replace(/\s+/gu, " ")
+          .replace(/\/(?:Users|home|private|var)\/\S+/gu, "<local-path>")
+          .trim();
   const residue =
     edit === "added" && undoInstallListAdd(source, indexedExtensionApi) !== "removed"
       ? ` - ${source} is still in the install list, remove it before retrying`
       : "";
   return `ext install failed for ${source}: ${reason}${residue}`;
-}
-function rows(cwd, projectTrusted) {
-  const list = readInstallList();
-  if (list === undefined) return undefined;
-  const all = readIndex(cwd, projectTrusted).extensions.map((entry) => {
-    const source = entrySource(entry);
-    return { entry, source, installed: isInstalled(list, source) };
-  });
-  // A source installed straight through the package layer is not in the index;
-  // without a synthesized row it would be invisible in the board and could not
-  // be removed from it. Refused identities stay out entirely.
-  const covered = new Set(all.map((row) => row.source));
-  for (const source of list.sources) {
-    if (covered.has(source)) continue;
-    if (unshippedSourceRefusal(source) !== undefined) continue;
-    all.push({ entry: synthesizeEntry(source, getAgentDir()), source, installed: true });
-  }
-  return all;
 }
 /**
  * Apply one install or removal. Returns the receipt to show; a refusal comes
@@ -105,15 +104,24 @@ function enableInstalledSource(source, cwd, projectTrusted) {
     .toSorted();
   return written.length === 0 ? "" : ` and enabled ${written.join(", ")} in this profile`;
 }
+/** Let an active turn finish before reload invalidates its extension context. */
+async function reloadAfterExtensionChange(ctx) {
+  if (!ctx.isIdle()) await ctx.waitForIdle();
+  await ctx.reload();
+}
 /** Resolve names through the index while passing explicit sources through unchanged. */
 function resolveTarget(cwd, projectTrusted, argument) {
-  if (looksLikeSource(argument)) return { source: argument, indexed: undefined };
+  if (looksLikeSource(argument)) {
+    return {
+      source: argument.startsWith("git:") ? resolveGitSourceForCwd(argument, cwd) : argument,
+      indexed: undefined,
+    };
+  }
   const entry = readIndex(cwd, projectTrusted).extensions.find(
     (candidate) => candidate.name === argument,
   );
-  return entry === undefined
-    ? { source: argument, indexed: undefined }
-    : { source: entrySource(entry), indexed: entry };
+  if (entry === undefined) return { source: argument, indexed: undefined };
+  return { source: checkoutSourceForEntry(entry, cwd) ?? entrySource(entry), indexed: entry };
 }
 /**
  * Install one indexed row from the picker, reporting each stage so the
@@ -167,57 +175,6 @@ async function installRow(ctx, row, onStage) {
 function removeRow(ctx, row) {
   return apply(row.source, false, ctx.cwd, ctx.isProjectTrusted(), row.entry);
 }
-async function runBoard(ctx, notify, getAllTools) {
-  const projectTrusted = ctx.isProjectTrusted();
-  const all = rows(ctx.cwd, projectTrusted);
-  if (all === undefined) {
-    notify(UNREADABLE_LIST, "error");
-    return;
-  }
-  if (all.length === 0) {
-    notify(
-      "ext lists no installable optional extensions - install one by source with /extensions install <source>",
-      "info",
-    );
-    return;
-  }
-  const tokenFacts = measureTokenFacts(all, getAllTools());
-  const build = (done, requestRender, fg) =>
-    new ExtensionPicker({
-      rows: all,
-      tokenFacts,
-      fg,
-      requestRender,
-      done,
-      performInstall: (row, onStage) => installRow(ctx, row, onStage),
-      performRemove: (row) => removeRow(ctx, row),
-    });
-  // The fullscreen frame sizes the board to the terminal, so descriptions
-  // wrap at the surface width instead of a centered card's capped column.
-  // The picker draws its own legend inside the board, where it can wrap
-  // instead of being truncated; the frame's default hint is never shown.
-  const chosen = await (typeof ctx.ui.runBoard === "function"
-    ? ctx.ui
-        .runBoard({
-          factory: (tui, theme, _keybindings, done) =>
-            build(done, () => tui.requestRender(), theme.fg),
-          frame: {
-            title: "extensions",
-            size: "fullscreen",
-            cancelValue: () => undefined,
-          },
-          dialog: async () => undefined,
-          headless: () => undefined,
-        })
-        .then((run) => run.value)
-    : ctx.ui.custom(
-        (tui, theme, _keybindings, done) => build(done, () => tui.requestRender(), theme.fg),
-        { overlay: true },
-      ));
-  if (chosen === undefined) return;
-  notify(chosen.message, chosen.ok ? "info" : "warning");
-  if (chosen.ok) await ctx.reload();
-}
 /**
  * The package-layer receipt carries only the requirement kinds the
  * materialization layer models today; a `runtime` requirement is disclosed
@@ -252,7 +209,7 @@ function installReceipt(source, requirements) {
 }
 /** The trust statement the argument-path confirm carries for an indexed source. */
 function trustDisclosureForConfirm(entry) {
-  return entry?.official === true
+  return entry?.core === true || entry?.official === true
     ? "indexed and pinned by sypi - the recorded integrity is verified at install."
     : "this is third-party code not reviewed or verified by sypi.";
 }
@@ -260,7 +217,7 @@ function trustDisclosureForConfirm(entry) {
 async function confirmInstall(ctx, source, indexed) {
   return ctx.ui.confirm(
     "install optional extension",
-    `add ${source} to your extension settings? ${trustDisclosureForConfirm(indexed)} remote sources may download and run third-party code. ${requirementDisclosure(source, indexed?.requirements)}`,
+    `add ${source} to your extension settings? ${trustDisclosureForConfirm(indexed)} ${isRemoteSource(source) ? "remote sources may download and run third-party code" : "the local checkout will run with your user privileges"}. ${requirementDisclosure(source, indexed?.requirements)}`,
   );
 }
 async function runArgument(ctx, notify, args) {
@@ -270,7 +227,7 @@ async function runArgument(ctx, notify, args) {
   const target = separator < 0 ? "" : trimmed.slice(separator).trim();
   if (verb !== "install" && verb !== "remove") {
     notify(
-      `ext does not know ${verb} - use /extensions install <name|source> or /extensions remove <name>`,
+      `ext does not know ${verb} - open settings > extensions to install or remove extensions`,
       "warning",
     );
     return;
@@ -322,7 +279,7 @@ async function runArgument(ctx, notify, args) {
       );
       return;
     }
-    await ctx.reload();
+    await reloadAfterExtensionChange(ctx);
     notify(
       `ext installed ${resolved.source}${enableInstalledSource(resolved.source, ctx.cwd, projectTrusted)}`,
       "info",
@@ -337,7 +294,7 @@ async function runArgument(ctx, notify, args) {
     resolved.indexed,
   );
   notify(result.message, result.ok ? "info" : "warning");
-  if (result.ok) await ctx.reload();
+  if (result.ok) await reloadAfterExtensionChange(ctx);
 }
 export function registerExt(api) {
   // On load, not at install time: an index written by an older build has to be
@@ -350,14 +307,21 @@ export function registerExt(api) {
     description: "install or remove optional extensions, by name or by source",
     handler: async (args, ctx) => {
       const notify = (message, level) => ctx.ui.notify(message, level);
-      if (args.trim() === "") await runBoard(ctx, notify, getAllTools);
-      else await runArgument(ctx, notify, args);
+      if (args.trim() === "") {
+        notify("ext catalog is available in settings > extensions", "info");
+        return;
+      }
+      await runArgument(ctx, notify, args);
     },
   };
-  // `extensions` is the canonical, advertised name. `ext` stays registered so
-  // the old muscle memory still dispatches, but hidden so it does not spend a
-  // second palette row on the same surface.
-  api.registerCommand("extensions", command);
+  registerExtensionSettings(api, getAllTools, {
+    install: installRow,
+    remove: removeRow,
+    reload: reloadAfterExtensionChange,
+  });
+  // Keep explicit install/remove arguments for scripts, but the catalog board
+  // now lives under Settings > extensions instead of the command palette.
+  api.registerCommand("extensions", { ...command, hidden: true });
   api.registerCommand("ext", { ...command, hidden: true });
 }
 export default function (api) {

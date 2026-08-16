@@ -55,6 +55,7 @@ describe("settings usage", () => {
     for (const width of [20, 80, 160]) {
       const lines = pointer.render(width, context(regions));
       expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+      expect(lines).not.toContain("─".repeat(width));
     }
     const row = regions.find((region) => region.id === "settings-item-usage:anthropic:0");
     expect(row).toBeDefined();
@@ -75,8 +76,20 @@ describe("settings usage", () => {
     });
     await settled();
     expect(component.render(80).join("\n")).toContain("no usage recorded yet");
-    component.handleInput("r");
+    component.handleInput("\r");
     await settled();
     expect(reads).toEqual([undefined, { refresh: true }]);
+  });
+
+  it("hides cached providers that are no longer configured", async () => {
+    const component = new SettingsUsageComponent({
+      source: { read: async () => snapshot },
+      close: () => undefined,
+      isProviderConfigured: () => false,
+    });
+    await settled();
+    const text = component.render(80).join("\n");
+    expect(text).not.toContain("Anthropic");
+    expect(text).toContain("no configured provider usage");
   });
 });

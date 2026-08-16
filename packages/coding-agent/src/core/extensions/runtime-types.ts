@@ -28,7 +28,9 @@ import type {
   EntryRenderer,
   MessageRenderer,
   RegisteredCommand,
+  SettingsRowRegistration,
   SettingsRouteRegistration,
+  SettingsTabRegistration,
 } from "./registration-types.ts";
 import type { ToolDefinition, ToolInfo } from "./tool-types.ts";
 
@@ -36,7 +38,7 @@ import type { ToolDefinition, ToolInfo } from "./tool-types.ts";
  *  One copy: the runner default, the session dispose call and the loader
  *  pre-bind stub must all say the same thing. */
 export const STALE_EXTENSION_CONTEXT_MESSAGE =
-  "This extension ctx is stale after session replacement or reload. Do not use a captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().";
+  "This extension ctx is stale after session replacement or reload. Do not use a captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), ctx.changeDirectory(), or ctx.reload(). For newSession, fork, switchSession, and changeDirectory, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().";
 /** Extension factory function type. Supports both sync and async initialization. */
 export type ExtensionFactory = (api: ExtensionAPI) => void | Promise<void>;
 
@@ -125,7 +127,7 @@ export interface ExtensionRuntimeState {
     config: ProviderConfig;
     extensionPath: string;
   }>;
-  /** Native pi-ai provider registrations queued during extension loading, processed when runner binds. */
+  /** Native sypi-ai provider registrations queued during extension loading, processed when runner binds. */
   pendingNativeProviderRegistrations: Array<{ provider: Provider; extensionPath: string }>;
   /** Throws when this extension instance is stale after runtime replacement. */
   assertActive: () => void;
@@ -174,6 +176,9 @@ export interface ExtensionContextActions {
   getSignal: () => AbortSignal | undefined;
   abort: () => void;
   hasPendingMessages: () => boolean;
+  subscribeQueueUpdates?: (
+    listener: (event: { steering: readonly string[]; followUp: readonly string[] }) => void,
+  ) => () => void;
   rewindConversation?: (targetId: string) => Promise<{ cancelled: boolean }>;
   shutdown: () => void;
   getContextUsage: () => ContextUsage | undefined;
@@ -220,6 +225,10 @@ export interface ExtensionCommandContextActions {
     sessionPath: string,
     options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
   ) => Promise<{ cancelled: boolean }>;
+  changeDirectory: (
+    cwd: string,
+    options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
+  ) => Promise<void>;
   reload: () => Promise<void>;
   materializeOptionalPackage: (receipt: RequirementDisclosure) => Promise<void>;
 }
@@ -242,6 +251,8 @@ export interface Extension {
   entryRenderers?: Map<string, EntryRenderer>;
   commands: Map<string, RegisteredCommand>;
   settingsRoutes: Map<string, SettingsRouteRegistration>;
+  settingsTabs?: Map<string, SettingsTabRegistration>;
+  settingsRows?: Map<string, SettingsRowRegistration>;
   flags: Map<string, ExtensionFlag>;
   shortcuts: Map<KeyId, ExtensionShortcut>;
 }

@@ -1,5 +1,11 @@
 import type { Component } from "../tui.ts";
 import { applyBackgroundToLine, visibleWidth } from "../utils.ts";
+import {
+  concatVirtualizedLines,
+  mapVirtualizedLines,
+  virtualizedLinesFromArray,
+  type VirtualizedLines,
+} from "../virtualized-lines.ts";
 
 type RenderCache = {
   childLines: string[];
@@ -76,6 +82,27 @@ export class Box implements Component {
     for (const child of this.children) {
       child.invalidate?.();
     }
+  }
+
+  getContentLines(width: number): VirtualizedLines {
+    if (this.children.length === 0) return virtualizedLinesFromArray([]);
+
+    const contentWidth = Math.max(1, width - this.paddingX * 2);
+    const leftPad = " ".repeat(this.paddingX);
+    const body = concatVirtualizedLines(
+      this.children.map((child) => {
+        const source =
+          child.getContentLines?.(contentWidth) ??
+          virtualizedLinesFromArray(child.render(contentWidth));
+        return mapVirtualizedLines(source, (line) => this.applyBg(`${leftPad}${line}`, width));
+      }),
+    );
+    if (body.length === 0) return body;
+
+    const padding = virtualizedLinesFromArray(
+      Array.from({ length: this.paddingY }, () => this.applyBg("", width)),
+    );
+    return concatVirtualizedLines([padding, body, padding]);
   }
 
   render(width: number): string[] {

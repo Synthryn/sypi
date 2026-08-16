@@ -305,7 +305,17 @@ export function createTask(store, input, options = {}) {
 export function materializeTasks(cwd, titles, options = {}) {
   const store = openStore(cwd);
   const ids = [];
-  for (const title of titles) ids.push(createTask(store, { title }, options).meta.id);
+  const createOptions =
+    options.beforeCreate === undefined ? {} : { beforeCreate: options.beforeCreate };
+  for (const title of titles) {
+    ids.push(
+      createTask(
+        store,
+        options.tags === undefined ? { title } : { title, tags: [...options.tags] },
+        createOptions,
+      ).meta.id,
+    );
+  }
   return ids;
 }
 export function moveTask(store, id, status) {

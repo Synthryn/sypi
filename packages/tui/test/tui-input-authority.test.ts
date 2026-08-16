@@ -66,6 +66,16 @@ class LegacyComponent implements Component {
   invalidate(): void {}
 }
 
+class MutableLine implements Component {
+  text = "collapsed";
+
+  render(): string[] {
+    return [this.text];
+  }
+
+  invalidate(): void {}
+}
+
 class SelectListAdapter implements Component, Focusable {
   focused = false;
   readonly inputLayer: TuiInputLayer;
@@ -133,6 +143,19 @@ void describe("pointer decoding", () => {
   void it("rejects malformed and non-positive coordinates", () => {
     for (const data of ["x", "\x1b[<0;1M", "\x1b[<0;0;1M", "\x1b[<0;1;0M", "\x1b[<x;1;1M"]) {
       assert.strictEqual(decodePointerInput(data), undefined);
+    }
+  });
+
+  void it("does not turn horizontal trackpad gestures into vertical wheel input", () => {
+    assert.strictEqual(decodePointerInput("\x1b[<66;4;7M"), undefined);
+    assert.strictEqual(decodePointerInput("\x1b[<67;4;7M"), undefined);
+  });
+
+  void it("rejects extended button reports instead of aliasing them to primary buttons", () => {
+    for (const suffix of ["M", "m"]) {
+      for (const button of [128, 129, 130, 131]) {
+        assert.strictEqual(decodePointerInput(`\x1b[<${button};4;7${suffix}`), undefined);
+      }
     }
   });
 });
@@ -425,6 +448,31 @@ void describe("TUI input authority", () => {
     assert.strictEqual(listenerCalls, 0);
     tui.stop();
   });
+
+  void it("renders state changed by a consumed global listener", async () => {
+    const terminal = new VirtualTerminal(20, 4);
+    const tui = new TUI(terminal);
+    const output = new MutableLine();
+    const editor = new EventComponent("none");
+    tui.setApplicationViewport(true);
+    tui.addChild(output);
+    tui.addChild(editor);
+    tui.setFocus(editor);
+    tui.addInputListener((data) => {
+      if (data !== "\x0f") return undefined;
+      output.text = "expanded";
+      return { consume: true };
+    });
+    tui.start();
+    await terminal.waitForRender();
+
+    terminal.sendInput("\x0f");
+    await terminal.waitForRender();
+
+    assert.ok(terminal.getViewport().includes("expanded"));
+    assert.deepStrictEqual(editor.events, []);
+    tui.stop();
+  });
 });
 
 void describe("SettingsList pointer interaction", () => {
@@ -486,8 +534,10 @@ void describe("SettingsList pointer interaction", () => {
     await terminal.waitForRender();
 
     terminal.sendInput("\x1b[<0;1;2M");
+    terminal.sendInput("\x1b[<0;1;2m");
     terminal.sendInput("\x1b[<64;1;1M");
     terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
     terminal.sendInput("\x1b[<2;1;1M");
 
     assert.deepStrictEqual(changes, [

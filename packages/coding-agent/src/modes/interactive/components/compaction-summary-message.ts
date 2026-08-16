@@ -1,7 +1,7 @@
 import { Box, Markdown, type MarkdownTheme, Spacer, Text } from "@synthryn/sypi-tui";
 import type { CompactionSummaryMessage } from "../../../core/messages.ts";
+import { toolCardExpandHint } from "../../../core/tui/tool-card.ts";
 import { getMarkdownTheme, theme } from "../theme/theme.ts";
-import { keyText } from "./keybinding-hints.ts";
 
 /**
  * Component that renders a compaction message with collapsed/expanded state.
@@ -25,6 +25,10 @@ export class CompactionSummaryMessageComponent extends Box {
   setExpanded(expanded: boolean): void {
     this.expanded = expanded;
     this.updateDisplay();
+  }
+
+  toggleTranscriptExpansion(): void {
+    this.setExpanded(!this.expanded);
   }
 
   override invalidate(): void {
@@ -51,8 +55,8 @@ export class CompactionSummaryMessageComponent extends Box {
       this.addChild(
         new Text(
           theme.fg("customMessageText", `compacted from ${tokenStr} tokens (`) +
-            theme.fg("dim", keyText("app.tools.expand")) +
-            theme.fg("customMessageText", " to expand)"),
+            theme.fg("dim", toolCardExpandHint()) +
+            theme.fg("customMessageText", ")"),
           0,
           0,
         ),

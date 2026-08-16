@@ -35,9 +35,8 @@ export type StreamFn = (
  * Configuration for how tool calls from a single assistant message are executed.
  *
  * - "sequential": each tool call is prepared, executed, and finalized before the next one starts.
- * - "parallel": tool calls are prepared sequentially, then allowed tools execute concurrently.
- *   `tool_execution_end` is emitted in tool completion order after each tool is finalized,
- *   while tool-result message artifacts are emitted later in assistant source order.
+ * - "parallel": tool calls are prepared sequentially and tool bodies use a bounded rolling pool.
+ *   Finalization, `tool_execution_end`, and tool-result artifacts remain in assistant source order.
  */
 export type ToolExecutionMode = "sequential" | "parallel";
 
@@ -264,6 +263,9 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
    */
   getSteeringMessages?: () => Promise<AgentMessage[]>;
 
+  /** Restore steering messages claimed by a run that was cancelled before injection. */
+  restoreSteeringMessages?: (messages: AgentMessage[]) => void;
+
   /**
    * Returns follow-up messages to process after the agent would otherwise stop.
    *
@@ -277,16 +279,24 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
    */
   getFollowUpMessages?: () => Promise<AgentMessage[]>;
 
+  /** Restore follow-up messages claimed by a run that was cancelled before injection. */
+  restoreFollowUpMessages?: (messages: AgentMessage[]) => void;
+
   /**
    * Tool execution mode.
    * - "sequential": execute tool calls one by one
-   * - "parallel": preflight tool calls sequentially, then execute allowed tools concurrently;
-   *   emit `tool_execution_end` in tool completion order after each tool is finalized,
-   *   then emit tool-result message artifacts later in assistant source order
+   * - "parallel": preflight tool calls sequentially, execute allowed tool bodies through a bounded
+   *   rolling pool, and finalize and emit their results in assistant source order
    *
    * Default: "parallel"
    */
   toolExecution?: ToolExecutionMode;
+
+  /**
+   * Maximum number of parallel-safe tool bodies that may execute at once.
+   * Preflight and finalization remain ordered even when tool bodies overlap.
+   */
+  maxParallelToolCalls?: number;
 
   /**
    * Called before a tool is executed, after arguments have been validated.
@@ -424,8 +434,7 @@ export type AgentToolUpdateCallback<T = unknown> = (partialResult: AgentToolResu
 /** Tool definition used by the agent runtime. */
 export interface AgentTool<
   TParameters extends TSchema = TSchema,
-  // oxlint-disable-next-line typescript/no-explicit-any -- public API default; widening to `unknown` breaks downstream packages
-  TDetails = any,
+  TDetails = unknown,
 > extends Tool<TParameters> {
   /** Human-readable label for UI display. */
   label: string;
@@ -450,6 +459,8 @@ export interface AgentTool<
     signal?: AbortSignal,
     onUpdate?: AgentToolUpdateCallback<TDetails>,
   ) => Promise<AgentToolResult<TDetails>>;
+  /** Cooperative execution deadline in milliseconds. The tool must honor its abort signal. */
+  timeoutMs?: number;
   /**
    * Per-tool execution mode override.
    * - "sequential": this tool must execute one at a time with other tool calls.

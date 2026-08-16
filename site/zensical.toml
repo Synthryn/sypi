@@ -1,12 +1,12 @@
 [project]
 
-site_name = "sypi"
-site_description = "Install, configure, and use sypi."
-site_author = "Synthryn"
+site_name = "SyPi"
+site_description = "Install, configure, and use SyPi."
+site_author = "SyPi"
 site_url = "https://synthryn.com/sypi/"
 repo_url = "https://github.com/Synthryn/sypi"
-repo_name = "Synthryn/sypi"
-copyright = "Copyright &copy; 2026 Synthryn. Licensed under MIT."
+repo_name = "SyPi"
+copyright = "Copyright &copy; 2026 SyPi. Licensed under MIT."
 extra_css = ["stylesheets/sypi.css"]
 
 nav = [
@@ -43,7 +43,9 @@ nav = [
   { "Extend" = [
     { "Install an extension" = "extend/install-an-extension.md" },
     { "Create an extension" = "extend/create-an-extension.md" },
+    { "Extension examples" = "extend/extension-examples.md" },
     { "Extension API" = "extend/extension-api.md" },
+    { "Full API export list" = "extend/extension-api-surface.md" },
     { "Extension lifecycle" = "extend/extension-lifecycle.md" },
     { "Extension permissions" = "extend/extension-permissions.md" },
     { "Test an extension" = "extend/test-an-extension.md" },
@@ -56,9 +58,13 @@ nav = [
   ] },
   { "Build your own" = [
     { "Write an extension" = "build/write-an-extension.md" },
+    { "SDK examples" = "build/sdk-examples.md" },
     { "Write a skill" = "build/write-a-skill.md" },
     { "Write a subagent" = "build/write-a-subagent.md" },
     { "Contribute to SyPi" = "build/contribute.md" },
+    { "Command and tool design" = "build/command-bar.md" },
+    { "Extension architecture" = "build/extension-architecture.md" },
+    { "Motion rules" = "build/motion.md" },
   ] },
   { "Fix a problem" = [
     { "SyPi will not start" = "fix/sypi-will-not-start.md" },
@@ -77,14 +83,15 @@ nav = [
   ] },
   { "About" = [
     { "Security" = "about/security.md" },
+    { "Design principles" = "about/philosophy.md" },
     { "Release notes" = "releases.md" },
   ] },
 ]
 
 [project.theme]
 language = "en"
-logo = "assets/synthryn-mark.svg"
-favicon = "assets/synthryn-mark.svg"
+logo = "assets/sypi-mark.svg"
+favicon = "assets/sypi-mark.svg"
 features = [
   "content.code.annotate",
   "content.code.copy",
@@ -105,14 +112,7 @@ features = [
 ]
 
 [[project.theme.palette]]
-scheme = "default"
-toggle.icon = "lucide/sun"
-toggle.name = "Switch to dark mode"
-
-[[project.theme.palette]]
 scheme = "slate"
-toggle.icon = "lucide/moon"
-toggle.name = "Switch to light mode"
 
 [project.markdown_extensions.abbr]
 [project.markdown_extensions.admonition]

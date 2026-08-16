@@ -10,7 +10,7 @@ import {
   type Background as Bg,
 } from "../../../coding-agent/src/core/tui/span.ts";
 
-// A double mimicking theme.fg: SGR colour open, foreground-only reset close —
+// A double mimicking theme.fg: SGR colour open and foreground-only reset close.
 // this exact reset strips an outer colour when nested calls aren't repainted.
 const RESET = "\x1b[39m";
 const CODES: Record<string, string> = {
@@ -36,7 +36,7 @@ describe("core/tui renderSpans", () => {
 
   it("re-establishes the outer colour after a nested span's reset", () => {
     // " b" must render red even though the keyword span emitted a reset right
-    // before it — the outer colour has to be repainted after the nested reset.
+    // before it. The outer colour has to be repainted after the nested reset.
     const out = renderSpans(span("error", "a ", span("syntaxKeyword", "kw"), " b"), fg);
     expect(out).toBe(`${RED}a ${RESET}${MAG}kw${RESET}${RED} b${RESET}`);
   });
@@ -108,7 +108,7 @@ describe("core/tui boundTheme — the standalone-call contract", () => {
   // through: no shipped component calls a theme method bare, so there is no
   // component-level rung left to assert.
   //
-  // A Theme double whose paint methods read `this` — Pi's real Theme reads
+  // A Theme double whose paint methods read `this`. Pi's real Theme reads
   // `this.fgColors`. Detach the method from its object and `this` is undefined
   // (ESM is strict mode), so a BARE call throws the exact app-fatal TypeError
   // boundTheme exists to prevent. Methods, never arrows, so `this` binds late.
@@ -125,12 +125,13 @@ describe("core/tui boundTheme — the standalone-call contract", () => {
     }
   }
   // boundTheme wants a full Theme; the double supplies only the three paint/weight
-  // methods a core component ever calls — cast past the unused surface (test double).
+  // methods a core component ever calls. Cast past the unused surface (test double).
   const makeTheme = (): Theme => new ThemeDouble() as unknown as Theme;
 
   it("throws when a raw theme method is passed BARE into renderSpans", () => {
     const theme = makeTheme();
-    // renderSpans calls `fg(role, text)` with no receiver — `this` is lost.
+    // renderSpans calls `fg(role, text)` with no receiver. `this` is lost.
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     expect(() => renderSpans(span("error", "x"), theme.fg)).toThrow(TypeError);
   });
 

@@ -1,11 +1,11 @@
 /**
  * CredentialStore implementation backed by auth.json.
- * Provider auth orchestration belongs to ModelRuntime and pi-ai Models.
+ * Provider auth orchestration belongs to ModelRuntime and sypi-ai Models.
  */
 
 import type { Credential, CredentialInfo, CredentialStore } from "@synthryn/sypi-ai";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { dirname, join } from "path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import lockfile from "proper-lockfile";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -78,6 +78,16 @@ export interface AuthStorageOptions {
    * is not mistaken for "never logged in". Wire to `ctx.ui.notify`.
    */
   onCorrupt?: (message: string) => void;
+}
+
+/** Raised when the active credential document cannot be trusted as a store. */
+export class AuthStorageCorruptionError extends Error {
+  readonly code = "auth_corrupt" as const;
+
+  constructor(message: string, options?: { readonly cause?: unknown }) {
+    super(message, options);
+    this.name = "AuthStorageCorruptionError";
+  }
 }
 
 type LockResult<T> = {
@@ -330,9 +340,9 @@ export class AuthStorage implements CredentialStore {
     await this.storage.withLockAsync(async (content) => {
       const document = this.reportRejected(parseAuthDocument(content));
       const remainingRaw = { ...document.raw };
-      delete remainingRaw[provider];
+      Reflect.deleteProperty(remainingRaw, provider);
       const remaining = { ...document.credentials };
-      delete remaining[provider];
+      Reflect.deleteProperty(remaining, provider);
       this.data = remaining;
       return { result: undefined, next: JSON.stringify(remainingRaw, null, 2) };
     });

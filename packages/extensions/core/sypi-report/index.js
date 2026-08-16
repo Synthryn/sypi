@@ -15,28 +15,29 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import { truncateToWidth } from "@synthryn/sypi-tui";
 import {
-  ARCHIVED_REPORTS_HINT,
   buildReportBoardRows,
   buildReportMarkdown,
-  createReportBoard,
-  getSelectListTheme,
+  ConfirmDialog,
+  Form,
+  createFormTheme,
   isStructuredReportRecord,
+  legend,
   mountBoard,
-  OPEN_REPORTS_HINT,
-  ReportWorkspaceComponent,
+  resolveModalGeometry,
   screenTextSecrets,
+  ScrollFrame,
   VERSION,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   appendReport,
   archivedReports,
   openReports,
-  readReports,
   readStoredReports,
   writeReports,
 } from "@synthryn/sypi-coding-agent/extension-report";
+import { createReportPicker } from "./report-picker.js";
+export { createReportPicker } from "./report-picker.js";
 function gitLine(cwd, args) {
   return new Promise((resolve) => {
     execFile("git", [...args], { cwd, timeout: 2000 }, (error, stdout) => {
@@ -116,34 +117,147 @@ function safeContextSource(ctx, git) {
     source.repository = git.branch === undefined ? git.repo : `${git.repo}@${git.branch}`;
   return source;
 }
-function workspaceTheme(fg) {
-  return {
-    accent: (text) => fg("accent", text),
-    muted: (text) => fg("muted", text),
-    selected: (text) => fg("accent", text),
-    warning: (text) => fg("warning", text),
-  };
+const EMPTY_MODAL_LEGEND = () => [""];
+const REPORT_FORM_FIELDS = [
+  {
+    kind: "text",
+    key: "details",
+    label: "report / what happened",
+    initialValue: "",
+    placeholder: "describe what happened",
+    validate: (value) => {
+      if (value.trim() === "") return "write what happened";
+      return screenTextSecrets(value) === undefined ? undefined : "remove likely credential";
+    },
+  },
+];
+const MOVE_BINDING = {
+  kind: "move",
+  capability: "cursor",
+  keys: [
+    ["\x1b[A", -1],
+    ["\x1b[B", 1],
+  ],
+  keyHint: "↑↓",
+  pointers: ["wheel", "hover"],
+  pointerHint: "wheel",
+  action: "move",
+};
+const VIEW_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["\r", 0]],
+  keyHint: "enter",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "open",
+};
+const COPY_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [
+    ["y", 0],
+    ["c", 0],
+  ],
+  keyHint: "y/c",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "copy + archive",
+};
+const NEW_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["n", 0]],
+  keyHint: "n",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "new",
+};
+const DELETE_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["d", 0]],
+  keyHint: "d",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "delete",
+};
+const ARCHIVED_VIEW_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["a", 0]],
+  keyHint: "a",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "archived",
+};
+const OPEN_VIEW_BINDING = {
+  ...ARCHIVED_VIEW_BINDING,
+  action: "open",
+};
+const DISMISS_BINDING = {
+  kind: "cancel",
+  capability: "dismiss",
+  keys: [
+    ["q", 0],
+    ["\x1b", 0],
+  ],
+  keyHint: "q/esc",
+  pointers: ["outside"],
+  pointerHint: "click outside",
+  action: "close",
+};
+const OPEN_REPORT_BINDINGS = [
+  MOVE_BINDING,
+  VIEW_BINDING,
+  COPY_BINDING,
+  NEW_BINDING,
+  DELETE_BINDING,
+  ARCHIVED_VIEW_BINDING,
+  DISMISS_BINDING,
+];
+const ARCHIVED_REPORT_BINDINGS = [
+  MOVE_BINDING,
+  VIEW_BINDING,
+  DELETE_BINDING,
+  OPEN_VIEW_BINDING,
+  DISMISS_BINDING,
+];
+function reportLegend(archivedView) {
+  return legend({ bindings: archivedView ? ARCHIVED_REPORT_BINDINGS : OPEN_REPORT_BINDINGS });
+}
+function attachedLine(source) {
+  const values = [source.app, source.platform, source.model, source.repository, source.diagnostic];
+  const attached = values.filter((value) => value !== undefined);
+  return `attached: ${attached.length === 0 ? "none" : attached.join(" · ")}`;
 }
 async function captureText(ctx, deps) {
   const git = await deps.git(ctx.cwd);
   const source = safeContextSource(ctx, git);
-  // Centered + cancelValue so the host routes this through its framed modal
-  // lifecycle (and the centered card when it has no runBoard), never inline.
   const text = await mountBoard(
     ctx,
-    (done, host) =>
-      new ReportWorkspaceComponent({
-        context: source,
-        theme: workspaceTheme(host.fg),
-        onDone: done,
-      }),
+    (done, host) => {
+      const fields = [
+        {
+          ...REPORT_FORM_FIELDS[0],
+          description: `${attachedLine(source)} · nothing else leaves this machine — no code, files, prompts, or credentials`,
+        },
+      ];
+      return new Form({
+        fields,
+        theme: createFormTheme(host),
+        requestRender: host.requestRender,
+        onSubmit: ({ details }) => done(details),
+        onCancel: () => done(undefined),
+      });
+    },
     {
       height: "centered",
       title: "new report",
-      // Only esc closes this modal; the workspace's own handleInput has no
-      // "q" binding, so the legend names only the keys it binds.
-      legend: () => ["enter submit · esc close"],
+      legend: EMPTY_MODAL_LEGEND,
       cancelValue: () => undefined,
+      dialog: () => ctx.ui.input("new report", "describe what happened"),
+      headless: () => undefined,
     },
   );
   if (text === undefined) return;
@@ -152,8 +266,11 @@ async function captureText(ctx, deps) {
     return;
   }
   await appendLegacy(ctx, git, text);
-  ctx.ui.notify(`report filed (${openReports(readReports()).length} open)`, "info");
+  ctx.ui.notify(`report filed (${openReports(readLegacyReports(ctx)).length} open)`, "info");
 }
+const VIEW_REPORT_LEGEND = legend({
+  bindings: [MOVE_BINDING, DISMISS_BINDING],
+});
 /** Read-only report viewer; closes back to the reports board (never the chat). */
 async function viewReport(ctx, text) {
   if (ctx.mode !== "tui" || !ctx.hasUI || typeof ctx.ui.runBoard !== "function") {
@@ -161,28 +278,77 @@ async function viewReport(ctx, text) {
     return;
   }
   await ctx.ui.runBoard({
-    factory: (_tui, _theme, _keybindings, done) => ({
-      render: (width) => {
-        const contentWidth = Math.max(1, Math.floor(width) - 4);
-        return text
-          .split("\n")
-          .slice(0, 200)
-          .map((line) => (line.length === 0 ? "" : truncateToWidth(line, contentWidth, "")));
-      },
-      invalidate: () => {},
-      handleInput: (data) => {
-        if (data === "\u001b" || data === "\r" || data === "\n" || data === "q") done(undefined);
-      },
-    }),
+    factory: (_tui, _theme, _keybindings, done) => {
+      const scroll = new ScrollFrame({
+        lines: text.split("\n").slice(0, 200),
+        columns: 1,
+        rows: 1,
+        id: "report-viewer",
+        overflowHint: ({ canScrollUp, canScrollDown }) => {
+          if (canScrollUp && canScrollDown) return "more above and below";
+          if (canScrollUp) return "more above";
+          return canScrollDown ? "more below" : "";
+        },
+      });
+      const handleInput = (data) => {
+        if (data === "\u001b" || data === "\r" || data === "\n" || data === "q") {
+          done(undefined);
+          return;
+        }
+        scroll.handleInput(data);
+      };
+      const inputLayer = {
+        pointerPolicy: "click-only",
+        directPointer: true,
+        handleInput: (event) => {
+          if (event.type === "key") handleInput(event.data);
+          else scroll.inputLayer.handleInput(event);
+        },
+      };
+      return {
+        inputLayer,
+        get pointerPolicy() {
+          return scroll.pointerPolicy;
+        },
+        render: (width, context) => scroll.render(width, context),
+        renderViewport: (width, rows, context) => scroll.renderViewport(width, rows, context),
+        invalidate: () => scroll.invalidate(),
+        dispose: () => scroll.dispose(),
+        handleInput,
+      };
+    },
     frame: {
       title: "report",
       size: "large",
-      legend: () => ["q/esc close"],
+      legend: VIEW_REPORT_LEGEND,
       cancelValue: () => undefined,
     },
     dialog: async () => undefined,
     headless: () => undefined,
   });
+}
+async function confirmReportDelete(ctx, label) {
+  return ctx.ui.custom(
+    (_tui, theme, _keybindings, done) =>
+      new ConfirmDialog({
+        title: "delete report",
+        message: `delete "${label}"?`,
+        severity: "destructive",
+        theme,
+        confirmLabel: "delete",
+        cancelLabel: "keep",
+        confirmValue: true,
+        onResult: (result) => done(result.action === "confirm"),
+      }),
+    {
+      overlay: true,
+      overlayOptions: () =>
+        resolveModalGeometry("medium", {
+          columns: process.stdout.columns,
+          rows: process.stdout.rows,
+        }),
+    },
+  );
 }
 /** Auto-context legacy report; never carries prompts, files, or credentials. */
 async function appendLegacy(ctx, git, text) {
@@ -199,11 +365,19 @@ async function appendLegacy(ctx, git, text) {
   };
   appendReport(record);
 }
+function readStoredReportsForCommand(ctx) {
+  return readStoredReports((diagnostic) => {
+    ctx.ui.notify(`report: malformed line ${diagnostic.line} — ${diagnostic.reason}`, "warning");
+  });
+}
+function readLegacyReports(ctx) {
+  return readStoredReportsForCommand(ctx).filter((record) => !isStructuredReportRecord(record));
+}
 export function registerReport(api, deps) {
   async function capture(text, ctx) {
     const git = await deps.git(ctx.cwd);
     await appendLegacy(ctx, git, text);
-    const count = openReports(readReports()).length;
+    const count = openReports(readLegacyReports(ctx)).length;
     ctx.ui.notify(`report filed (${count} open)`, "info");
   }
   api.registerCommand("report", {
@@ -215,7 +389,7 @@ export function registerReport(api, deps) {
         return;
       }
       if (ctx.mode !== "tui" || !ctx.hasUI) {
-        const rows = openReports(readReports()).toSorted(byNewest);
+        const rows = openReports(readLegacyReports(ctx)).toSorted(byNewest);
         ctx.ui.notify(
           rows.length === 0 ? "no open reports" : rows.map(formatReportLine).join("\n"),
           "info",
@@ -224,7 +398,7 @@ export function registerReport(api, deps) {
       }
       let archivedView = false;
       for (;;) {
-        const all = readStoredReports();
+        const all = readStoredReportsForCommand(ctx);
         const rows = (archivedView ? archivedReports(all) : openReports(all)).toSorted(byNewest);
         if (rows.length === 0 && !archivedView) {
           await captureText(ctx, deps);
@@ -237,27 +411,13 @@ export function registerReport(api, deps) {
           );
           return;
         }
-        let board;
         const action = await mountBoard(
           ctx,
-          (done) => {
-            board = createReportBoard(
-              buildReportBoardRows(rows, Date.now()),
-              getSelectListTheme(),
-              archivedView,
-              done,
-              true,
-            );
-            return board;
-          },
+          (done) => createReportPicker(rows, archivedView, done),
           {
             height: "centered",
             title: archivedView ? "reports (archived)" : "reports",
-            // The board owns its legend because the delete step replaces the
-            // list keys while it is armed.
-            legend: () => [
-              board?.legend() ?? (archivedView ? ARCHIVED_REPORTS_HINT : OPEN_REPORTS_HINT),
-            ],
+            legend: reportLegend(archivedView),
           },
         );
         if (action === undefined) return;
@@ -272,7 +432,12 @@ export function registerReport(api, deps) {
           continue;
         }
         if (action.kind === "delete") {
-          writeReports(readStoredReports().filter((record) => record.id !== action.id));
+          const row = rows.find((record) => record.id === action.id);
+          if (row === undefined) continue;
+          const label = buildReportBoardRows([row], Date.now())[0]?.label ?? "report";
+          if (await confirmReportDelete(ctx, label)) {
+            writeReports((records) => records.filter((record) => record.id !== action.id));
+          }
           continue;
         }
         if (action.kind === "new") {
@@ -285,16 +450,21 @@ export function registerReport(api, deps) {
         }
         // copy: flush every open report, oldest first, then archive the batch —
         // but only after the clipboard actually took it.
-        const open = openReports(readStoredReports()).toSorted((a, b) => a.createdAt - b.createdAt);
+        const open = openReports(readStoredReportsForCommand(ctx)).toSorted(
+          (a, b) => a.createdAt - b.createdAt,
+        );
         const ok = await deps.copy(formatStoredReports(open));
         if (!ok) {
           ctx.ui.notify("clipboard copy failed — reports kept open", "error");
           continue;
         }
         const stamp = Date.now();
-        writeReports(
-          readStoredReports().map((record) =>
-            record.archivedAt === undefined ? { ...record, archivedAt: stamp } : record,
+        const copiedIds = new Set(open.map((record) => record.id));
+        writeReports((records) =>
+          records.map((record) =>
+            record.archivedAt === undefined && copiedIds.has(record.id)
+              ? { ...record, archivedAt: stamp }
+              : record,
           ),
         );
         ctx.ui.notify(

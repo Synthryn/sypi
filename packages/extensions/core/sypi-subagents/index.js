@@ -11,11 +11,11 @@
  * session's hooks. Every side effect reaches it through `SubagentWiring`, so
  * the lifecycle tests without real processes.
  */
-import { join } from "node:path";
-import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  projectStateDir,
   clampLines,
   bindTheme,
+  TextPrompt,
   createSubagentAdapterRegistration,
   createSubagentMonitor,
   createSubagentToolAdapter,
@@ -30,68 +30,59 @@ import {
   lintRosterTools,
   listStoredProfileNames,
   rosterKnownTools,
-  resolveActiveProfileName,
-  describeSubagentCatalogMiss,
   describeSubagentStep,
   resolveSubagentProfile,
   rule,
   mountBoard,
-  mergeSubagentWorktree,
-  pruneSubagentWorktree,
-  runSubagentGit,
   runForm,
   strArg,
   toolCardRenderers,
-  subagentWorktreeToken,
   SubagentUsageAccountant,
-  AgentManager,
-  activeSubagentRouting,
   autoQuestionChannel,
   allowedToolsFor,
   catalogLine,
   confirmSubagentModelCost,
-  createSubagentCooldownRegistry,
-  createSubagentQuirkRegistry,
   DEFAULT_CHILD_TOOLS,
-  describeQuery,
   isSubagentModelCostConfirmed,
   isSubagentRole,
-  launchChild,
   loadAllSubagentDefinitions,
-  loadSubagentDefinitions,
-  noteSubagentExhaustion,
-  projectSubagentAgentsDir,
   renderSubagentRecord,
   requiresSubagentCostConfirmation,
-  renderPill,
-  readSubagentAuthMap,
-  resolveSubagentDefinition,
   rewriteSubagentRosterFile,
   seedSubagentRoster,
   subagentDefinitionSource,
   subagentParentNotesText,
   subagentPersonaBlock,
-  subagentRosterDir,
   subagentSettledNotice,
   subagentSettledNoticesBlock,
   subagentStatusText,
   SUBAGENT_ASK_NO_PARENT,
   SUBAGENT_ASK_TIMED_OUT,
-  SUBAGENT_WAIT_TIMEOUT_MS,
   validateSubagentRoleOverrides,
   waitForSubagentSettle,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import { Input } from "@synthryn/sypi-tui";
-import {
   closeTicket,
   collisionReport,
   renderCollisionReport,
+  normalizeSubagentSettings,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { CARD_ENTRY, renderCard, validateCard } from "./cards.js";
+import { effectiveModelFor, realWiring } from "./adapter.js";
+import { ensureOrchestratorModelSelection } from "./orchestrator-model-selection.js";
+import { groupRosterToolWarnings } from "./roster-diagnostics.js";
 import { createAgentSplitPicker, createToolsToggle, PICKER_HINT } from "./ui.js";
 import { registerUltracode } from "./ultracode.js";
+import {
+  confirmRemoteModelSpawn,
+  invalidateRemoteAgents,
+  registerRemoteAgentProvider,
+  requestAgentMessage,
+  requestAgentPermission,
+} from "./remote.js";
 import { agentSettingsSummary, formatToolList } from "./widget.js";
+import { registerSubagentSettings } from "./settings.js";
 export { createAgentPicker, createToolsToggle, PICKER_HINT, toolsToggleChrome } from "./ui.js";
+export { groupRosterToolWarnings } from "./roster-diagnostics.js";
+export { applyPersonaReal } from "./adapter.js";
 /**
  * The known-tool set for the roster doctor: the live registry unioned with
  * SyPi's builtins. Undefined when the live list is unreadable — the caller
@@ -108,45 +99,29 @@ function knownToolSet(api) {
   }
   return rosterKnownTools(names);
 }
-const ROSTER_UNKNOWN_TOOL = /^roster: (.+) — unknown tool "([^"]+)"(?: \(([^)]+)\))?$/u;
-/** Collapse one typo repeated across roles without hiding its affected roster. */
-export function groupRosterToolWarnings(issues) {
-  const grouped = new Map();
-  const other = [];
-  for (const issue of issues) {
-    const match = ROSTER_UNKNOWN_TOOL.exec(issue);
-    if (match === null) {
-      other.push(issue);
-      continue;
-    }
-    const file = match[1];
-    const tool = match[2];
-    const profile = match[3];
-    if (file === undefined || tool === undefined) {
-      other.push(issue);
-      continue;
-    }
-    const key = `${tool}\u0000${profile ?? ""}`;
-    const entry = grouped.get(key) ?? { tool, profile, roles: [] };
-    entry.roles.push(file.replace(/\.md$/u, ""));
-    grouped.set(key, entry);
+/**
+ * New extensions should not require a bundled roster edit. Inherit only tools
+ * already active in the parent session; built-in tools stay under each role's
+ * explicit allowlist, and the delegation tool is never granted by discovery.
+ */
+function activeExtensionToolNames(api) {
+  try {
+    return api
+      .getActiveTools()
+      .filter((name) => name !== "agent" && !BUILTIN_TOOL_NAMES.includes(name))
+      .toSorted();
+  } catch {
+    return [];
   }
-  const warnings = [];
-  for (const entry of [...grouped.values()].toSorted((a, b) => a.tool.localeCompare(b.tool))) {
-    const roles = [...new Set(entry.roles)].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    const profile = entry.profile === undefined ? "" : ` (${entry.profile})`;
-    if (roles.length === 1) {
-      warnings.push(`roster: ${roles[0]}.md — unknown tool "${entry.tool}"${profile}`);
-      continue;
-    }
-    warnings.push(`roster: unknown tool "${entry.tool}"${profile} — roles: ${roles.join(", ")}`);
-  }
-  return [...other.toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)), ...warnings];
 }
-/** Cheap rolling-summary heuristic from the task's first few words. */
-async function heuristicSummary(record) {
-  const words = record.task.trim().split(/\s+/).slice(0, 4).join(" ");
-  return words === "" ? "working" : `working: ${words}`;
+/** Resolve a role's host-facing tools without making bundled roster files
+ * stale whenever an extension registers a new model-facing tool. */
+function toolsForAgent(api, def, profile) {
+  const declared = allowedToolsFor(def, profile.name);
+  const tools = isSubagentRole(def.name)
+    ? [...new Set([...declared, ...activeExtensionToolNames(api)])]
+    : declared;
+  return allowedToolsFor({ ...def, tools }, profile.name, profile);
 }
 // ── /agents picker + active-agent "become" ───────────────────────────
 /**
@@ -156,40 +131,15 @@ async function heuristicSummary(record) {
  */
 export const ACTIVE_ENTRY = "sypi.subagents.active";
 /** Default/neutral persona: a plain main session (no prompt injection). */
-export const DEFAULT_AGENT = "general";
-/**
- * What a def will ACTUALLY run as, resolved through the same seam a real
- * spawn uses (alias + auth walk + cooldowns + backstop) — not a bare
- * registry lookup, which misses sypi's short alias refs.
- */
-function effectiveModelFor(ctx, def) {
-  if (def.model === undefined || def.model === "") return "";
-  let resolved;
-  try {
-    resolved = resolveSubagentDefinition(def, {
-      auth: readSubagentAuthMap(),
-      routing: activeSubagentRouting(ctx.cwd, ctx.isProjectTrusted()),
-      sessionProvider: ctx.model?.provider ?? "",
-      quirks,
-      cooldowns,
-    });
-  } catch {
-    return "no authed provider";
-  }
-  if (typeof resolved === "string") return "no authed provider";
-  const ref = resolved.model ?? "";
-  if (ref === "" || ref === def.model) return "";
-  return resolved.effort !== undefined && resolved.effort !== def.effort
-    ? `${ref} · effort ${resolved.effort}`
-    : ref;
-}
+export const DEFAULT_AGENT = "generalist";
 /**
  * Resolve one def's settings inputs from the live seams: effective tool
  * allowlist, any tools absent from the live registry, prompt source, and
  * what the model will really run as given auth/quota.
  */
 function settingsInputFor(api, ctx, def) {
-  const tools = allowedToolsFor(def, resolveActiveProfileName(ctx.cwd));
+  const profile = resolveSubagentProfile(ctx.cwd, ctx.isProjectTrusted());
+  const tools = allowedToolsFor(def, profile.name, profile);
   const known = knownToolSet(api);
   return {
     source: subagentDefinitionSource(ctx.cwd, def.name, ctx.isProjectTrusted()),
@@ -262,99 +212,9 @@ export function buildToolsEditor(api, ctx) {
       ),
   };
 }
-/**
- * A miss names every catalog consulted, so "unresolved" is a diagnosis rather
- * than a verdict. Reading the catalogs is deferred to this path because it
- * pulls in the shipped snapshot.
- */
-async function describeUnresolvedModel(reference) {
-  return describeSubagentCatalogMiss(reference);
-}
-/**
- * Real "become" application: resolve the def's `provider/model` in the live
- * registry and apply it + its effort. Missing API keys make `setModel`
- * return false — reported, not thrown; the persona prompt still applies.
- */
-export async function applyPersonaReal(api, def, ctx) {
-  const notes = [];
-  if (def.model !== undefined && def.model !== "") {
-    const slash = def.model.indexOf("/");
-    const model =
-      slash > 0
-        ? ctx.modelRegistry.find(def.model.slice(0, slash), def.model.slice(slash + 1))
-        : undefined;
-    if (model === undefined) notes.push(await describeUnresolvedModel(def.model));
-    else
-      notes.push(
-        (await api.setModel(model)) ? `model ${def.model}` : `model ${def.model} unavailable`,
-      );
-  }
-  if (def.effort !== undefined) {
-    api.setThinkingLevel(def.effort);
-    notes.push(`effort ${def.effort}`);
-  }
-  return notes.join(", ");
-}
-// Session-scoped "authed but engine unavailable" markers.
-const quirks = createSubagentQuirkRegistry();
-// Session-scoped runtime-exhaustion markers: a child failing on a
-// quota/rate-limit signal cools its provider down until the TTL resets.
-const cooldowns = createSubagentCooldownRegistry();
-const realWiring = {
-  loadDefs: loadAllSubagentDefinitions,
-  diagnostics: (cwd, projectTrusted) => {
-    const projectAgents = projectSubagentAgentsDir(cwd, projectTrusted);
-    const dirs =
-      projectAgents === undefined ? [subagentRosterDir()] : [subagentRosterDir(), projectAgents];
-    return loadSubagentDefinitions(dirs).diagnostics;
-  },
-  resolveDef: (def, ctx) =>
-    resolveSubagentDefinition(def, {
-      auth: readSubagentAuthMap(),
-      routing: activeSubagentRouting(ctx.cwd, ctx.isProjectTrusted()),
-      sessionProvider: ctx.model?.provider ?? "",
-      quirks,
-      cooldowns,
-    }),
-  managerFor: (cwd, onPill, report, hooks, projectTrusted = false) =>
-    new AgentManager({
-      repoRoot: cwd,
-      worktreeRoot: join(projectStateDir("subagents", cwd), "worktrees"),
-      git: runSubagentGit,
-      launch: (record, def, onTail, onControl) => {
-        const handle = launchChild(
-          record,
-          def,
-          report,
-          onTail,
-          onControl,
-          resolveActiveProfileName(cwd, projectTrusted),
-          loadAllSubagentDefinitions(cwd, projectTrusted),
-          resolveSubagentProfile(cwd, projectTrusted),
-        );
-        void handle.wait.then((outcome) => noteSubagentExhaustion(cooldowns, def, outcome));
-        const finished = hooks?.onFinish;
-        if (finished !== undefined) {
-          void handle.wait.then((outcome) => finished(record, outcome));
-        }
-        return handle;
-      },
-      summarize: heuristicSummary,
-      now: () => Date.now(),
-      idFor: (ordinal) => `agent-${ordinal + 1}`,
-      token: subagentWorktreeToken,
-      mergeWorktree: (record) => mergeSubagentWorktree(record, cwd),
-      pruneWorktree: (record) => pruneSubagentWorktree(record, cwd),
-      onChange: (records) => onPill(renderPill(records)),
-      // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
-      ...(hooks === undefined
-        ? {}
-        : { onPermissionRequest: hooks.onPermissionRequest, onMessage: hooks.onMessage }),
-    }),
-  applyPersona: applyPersonaReal,
-};
 /** Longest catalog row that still routes; the rest is prose the model re-reads every turn. */
 const CATALOG_ROW_MAX = 64;
+const SUBAGENT_AGENT_OPS_ENV = "SYPI_SUBAGENT_AGENT_OPS";
 /** Clamp one `name — description` catalog row on a word boundary where it can. */
 export function clampCatalogRow(row) {
   if (row.length <= CATALOG_ROW_MAX) return row;
@@ -381,14 +241,20 @@ function ok(text, details) {
 function fail(message) {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
+function childAgentOperationAllowed(op) {
+  const allowed = process.env[SUBAGENT_AGENT_OPS_ENV];
+  return allowed === undefined || allowed === "all" || allowed.split(",").includes(op);
+}
 function managerKey(ctx) {
   return `${ctx.cwd}\u0000${ctx.isProjectTrusted() ? "trusted" : "untrusted"}`;
 }
 /** Wire the `agent` tool + `/agents` command using injected seams. */
 export function registerSubagents(api, wiring) {
+  registerSubagentSettings(api);
   const transactions = createInteractiveToolRegistration();
   const managers = new Map();
   const managerStops = new Map();
+  const providerStops = new Map();
   const runtime =
     wiring.runtime?.create({ create: genericToolCard, renderers: toolCardRenderers }, { rule }) ??
     createSubagentAdapterRegistration({
@@ -406,11 +272,18 @@ export function registerSubagents(api, wiring) {
   // can escalate an ambiguous fork to its parent via op:ask; absent ⇒ op:ask
   // fails closed (no parent to ask).
   const askChannel = wiring.askChannel ?? autoQuestionChannel();
+  let liveCtx;
   // Shared across every cwd's manager, so token usage aggregates across
   // concurrent agents and flows back to the parent session via appendEntry.
   const accountant = new SubagentUsageAccountant({
     appendEntry: (type, data) => api.appendEntry(type, data),
     now: () => Date.now(),
+    isOAuth: (provider, modelId) => {
+      const ctx = liveCtx;
+      if (ctx === undefined) return false;
+      const model = ctx.modelRegistry.find(provider, modelId);
+      return model !== undefined && ctx.modelRegistry.isUsingOAuth(model);
+    },
   });
   // Display-only lifecycle cards in the chat transcript; never joins LLM context.
   const emitCard = (card) => {
@@ -419,18 +292,18 @@ export function registerSubagents(api, wiring) {
   api.registerEntryRenderer(CARD_ENTRY, (entry, options, theme) => {
     const card = validateCard(entry.data);
     if (card === undefined) return undefined;
-    // ctrl+o re-invokes this factory with options.expanded flipped, so a
-    // done/failed card unfolds its full answer.
-    const expanded = options.expanded;
+    let expanded = options.expanded;
     return {
       render: (width) => clampLines(renderCard(card, width, bindTheme(theme).fg, expanded), width),
       invalidate: () => {},
+      toggleTranscriptExpansion: () => {
+        expanded = !expanded;
+      },
     };
   });
   // Writes through whatever ctx is current, never a captured one — a
   // `/reload` invalidates the old ctx, and a late-finishing agent must not
   // write to it.
-  let liveCtx;
   let sessionGeneration = 0;
   // The belowEditor live-agent strip re-renders via `pokeWidget`, poked on
   // every record change and once a second while an agent is active.
@@ -440,6 +313,7 @@ export function registerSubagents(api, wiring) {
   // second footer pill keeps a duplicate count/state channel alive.
   const refreshActivity = (_text) => {
     pokeWidget?.();
+    invalidateRemoteAgents(liveCtx);
   };
   // When a child settles, the orchestrator MODEL learns at its next turn
   // boundary (before_agent_start below), so it never needs to poll op:status.
@@ -453,40 +327,18 @@ export function registerSubagents(api, wiring) {
   // Reads the CURRENT liveCtx at call time (like setPill). Every failure
   // path (no live ctx, stale ctx) FAILS CLOSED: deny.
   const controlHooks = {
-    onPermissionRequest: async (record, query) => {
-      emitCard({ kind: "blocked", id: record.id, name: record.name, query: describeQuery(query) });
-      const ctx = liveCtx;
-      if (ctx === undefined) return "deny";
-      try {
-        // Reuse sypi-permissions' 4-choice prompt; "always" collapses to a
-        // one-shot decision.
-        const choice = await ctx.ui.select(
-          `subagent ${record.name} — allow ${describeQuery(query)}?`,
-          ["allow once", "deny once", "always allow", "always deny"],
-        );
-        return choice === "allow once" || choice === "always allow" ? "allow" : "deny";
-      } catch {
-        return "deny";
-      }
-    },
-    onMessage: async (record, message) => {
-      const ctx = liveCtx;
-      if (message.kind === "progress") {
-        ctx?.ui.notify(`subagent ${record.name}: ${message.text}`, "info");
-        return;
-      }
-      if (ctx === undefined) return "";
-      try {
-        if (message.kind === "confirm") {
-          return (await ctx.ui.confirm(`subagent ${record.name}`, message.text)) ? "yes" : "no";
-        }
-        return (await ctx.ui.input(`subagent ${record.name}: ${message.text}`)) ?? "";
-      } catch {
-        return "";
-      }
-    },
-    // Carries the full result so ctrl+o can expand it inline; collapsed
-    // shows its first line.
+    onPermissionRequest: (record, query) =>
+      requestAgentPermission(
+        record,
+        query,
+        () => liveCtx,
+        (description) => {
+          emitCard({ kind: "blocked", id: record.id, name: record.name, query: description });
+        },
+      ),
+    onMessage: (record, message) => requestAgentMessage(record, message, () => liveCtx),
+    // Carries the full result so the transcript card can expand it inline;
+    // collapsed cards show their first line.
     onFinish: (record, outcome) => {
       emitCard({
         kind: "done",
@@ -512,8 +364,25 @@ export function registerSubagents(api, wiring) {
       accountant,
       controlHooks,
       ctx.isProjectTrusted(),
+      () => normalizeSubagentSettings(ctx.readScopedSettings("subagents")),
     );
     managers.set(key, created);
+    providerStops.set(
+      key,
+      registerRemoteAgentProvider({
+        ctx,
+        manager: created,
+        currentContext: () => liveCtx,
+        availableAgents: () => [...wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).keys()],
+        spawn: (name, task, context, worktree, ticket) =>
+          spawnAgent(name, task, context, {
+            worktree,
+            ...(ticket === undefined ? {} : { ticket }),
+          }),
+        use: useAgent,
+        currentAgent: () => activeAgent,
+      }),
+    );
     const stop = lifecycle?.track(key, { cancel: () => created.shutdown() });
     if (stop !== undefined) managerStops.set(key, stop);
     return created;
@@ -565,17 +434,30 @@ export function registerSubagents(api, wiring) {
     }, 1_000);
     widgetTimer.unref?.();
   };
-  // The agent the main session is currently ACTING AS, reset to `general`
+  // The agent the main session is currently ACTING AS, reset to `generalist`
   // each session_start. Drives the per-turn persona injection below.
   let activeAgent = DEFAULT_AGENT;
   // True only after an EXPLICIT become applied a def's tool allowlist.
   let explicitBecome = false;
+  const ensureOrchestratorModelSelectionForContext = (ctx) => {
+    const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
+    const configuredModel = wiring
+      .loadDefs(ctx.cwd, ctx.isProjectTrusted())
+      .get("orchestrator")?.model;
+    return ensureOrchestratorModelSelection(ctx, profile, configuredModel);
+  };
   /**
    * Resolve + cost-gate a def and spawn it as a background worktree child. The
    * single spawn path shared by the `agent` tool and the picker's `b` action;
    * returns the record on success or an error string.
    */
-  const spawnAgent = async (name, task, ctx, worktree = false, ticket) => {
+  const spawnAgent = async (name, task, ctx, options = {}) => {
+    if (
+      name === "orchestrator" &&
+      options.promptForModelSelection === true &&
+      !(await ensureOrchestratorModelSelectionForContext(ctx))
+    )
+      return "orchestrator: model selection cancelled";
     const defs = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted());
     const def = defs.get(name);
     if (def === undefined) {
@@ -588,22 +470,26 @@ export function registerSubagents(api, wiring) {
       if (typeof resolved === "string") return resolved;
       spawnDef = resolved;
     }
+    if (isSubagentRole(spawnDef.name)) {
+      const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted());
+      spawnDef = { ...spawnDef, tools: toolsForAgent(api, spawnDef, profile) };
+    }
     // Fable 5 is API-only (~$10/$50 per 1M) — gate the first spawn behind
     // an explicit user confirmation, persisted per profile.
     if (spawnDef.model !== undefined && requiresSubagentCostConfirmation(spawnDef.model)) {
       const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
       if (!isSubagentModelCostConfirmed(profile, spawnDef.model)) {
-        const confirmed = await ctx.ui.confirm(
-          "confirm paid model",
-          `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens); spawn anyway?`,
-        );
-        if (!confirmed) return `spawn cancelled: ${spawnDef.model} not confirmed by user`;
+        const prompt = `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens); spawn anyway?`;
+        if (!(await confirmRemoteModelSpawn(ctx, name, prompt))) {
+          return `spawn cancelled: ${spawnDef.model} not confirmed by user`;
+        }
         confirmSubagentModelCost(profile, spawnDef.model);
       }
     }
+    const settings = normalizeSubagentSettings(ctx.readScopedSettings("subagents"));
     const record = await managerFor(ctx).spawn(spawnDef, task, {
-      worktree,
-      ...(ticket !== undefined && ticket !== "" ? { ticket } : {}),
+      worktree: options.worktree ?? settings.defaultWorktree,
+      ...(options.ticket !== undefined && options.ticket !== "" ? { ticket: options.ticket } : {}),
     });
     // No spawn card — the live widget already shows the new agent; a card
     // lands only once it settles.
@@ -615,10 +501,12 @@ export function registerSubagents(api, wiring) {
    * adopts a model that actually runs. A resolution failure is surfaced.
    */
   const useAgent = async (name, ctx) => {
+    if (name === "orchestrator" && !(await ensureOrchestratorModelSelectionForContext(ctx))) return;
     activeAgent = name;
     api.appendEntry(ACTIVE_ENTRY, { name });
     let note = "";
     const def = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(name);
+    let resolvedPersonaDef = def;
     if (def !== undefined && wiring.applyPersona !== undefined) {
       let resolvedDef = def;
       if (wiring.resolveDef !== undefined) {
@@ -631,11 +519,16 @@ export function registerSubagents(api, wiring) {
         }
       }
       if (resolvedDef !== undefined) note = await wiring.applyPersona(api, resolvedDef, ctx);
+      resolvedPersonaDef = resolvedDef;
     }
     // An explicit become adopts the def's tool surface too — the same
     // allowlist a spawned child gets. Only this explicit path restricts.
     if (def !== undefined) {
-      const tools = allowedToolsFor(def, runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name);
+      const tools = toolsForAgent(
+        api,
+        resolvedPersonaDef ?? def,
+        runtime.profile(ctx.cwd, ctx.isProjectTrusted()),
+      );
       api.setActiveTools(tools);
       explicitBecome = true;
       ctx.ui.notify(`persona ${name}: tools restricted to ${tools.join(", ")}`, "info");
@@ -673,6 +566,8 @@ export function registerSubagents(api, wiring) {
     const replacing = lifecycle !== undefined;
     lifecycle = await runtime.start(`session-${generation}`);
     if (replacing) {
+      for (const stop of providerStops.values()) stop();
+      providerStops.clear();
       managers.clear();
       managerStops.clear();
     } else {
@@ -728,6 +623,8 @@ export function registerSubagents(api, wiring) {
     await transactions.shutdown();
     lifecycle = undefined;
     managers.clear();
+    for (const stop of providerStops.values()) stop();
+    providerStops.clear();
     for (const stop of managerStops.values()) stop();
     managerStops.clear();
   });
@@ -758,6 +655,16 @@ export function registerSubagents(api, wiring) {
     catalog,
     transactions,
     async execute(params, ctx, transactionSignal) {
+      if (!childAgentOperationAllowed(params.op))
+        return fail(`op:${params.op} is not available to this subagent`);
+      if (params.op === "ping") {
+        const message = params.message?.trim() ?? "";
+        if (message === "") return fail("op:ping requires a message");
+        if (askChannel?.ping === undefined) return fail("op:ping requires a live parent channel");
+        return askChannel.ping(message)
+          ? ok("pinged parent", { op: "ping" })
+          : fail("op:ping requires a message");
+      }
       if (params.op === "ask") {
         // Routes a clarifying question up to the parent instead of guessing.
         // Fails closed — no channel or no answer yields UNRESOLVED, never an
@@ -805,12 +712,15 @@ export function registerSubagents(api, wiring) {
       if (params.op === "wait") {
         if (params.id === undefined || params.id === "") return fail("op:wait requires an id");
         if (manager.status(params.id) === undefined) return fail(`no agent ${params.id}`);
+        const waitTimeoutMs = normalizeSubagentSettings(
+          ctx.readScopedSettings("subagents"),
+        ).waitTimeoutMs;
         // A caller-supplied timeoutS bounds the block for a recheck (live
         // status on expiry, never an error); junk values fall back to the default.
         const timeoutMs =
           params.timeoutS !== undefined && Number.isFinite(params.timeoutS) && params.timeoutS > 0
-            ? Math.min(params.timeoutS * 1_000, SUBAGENT_WAIT_TIMEOUT_MS)
-            : SUBAGENT_WAIT_TIMEOUT_MS;
+            ? Math.min(params.timeoutS * 1_000, waitTimeoutMs)
+            : waitTimeoutMs;
         const settled = await waitForSubagentSettle(
           manager,
           params.id,
@@ -887,11 +797,12 @@ export function registerSubagents(api, wiring) {
       // delegate:true must not spawn even if the tool is still reachable.
       if (explicitBecome) {
         const activeDef = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(activeAgent);
+        const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted());
         if (activeDef === undefined || activeDef.delegate !== true) {
           const tools =
             activeDef === undefined
               ? [...DEFAULT_CHILD_TOOLS]
-              : allowedToolsFor(activeDef, runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name);
+              : allowedToolsFor(activeDef, profile.name, profile);
           return fail(
             `persona '${activeAgent}' cannot spawn subagents — its tools: ${tools.join(", ")}`,
           );
@@ -899,13 +810,10 @@ export function registerSubagents(api, wiring) {
       }
       if (params.name === undefined || params.name === "") return fail("op:spawn requires a name");
       if (params.task === undefined || params.task === "") return fail("op:spawn requires a task");
-      const result = await spawnAgent(
-        params.name,
-        params.task,
-        ctx,
-        params.worktree === true,
-        params.ticket,
-      );
+      const result = await spawnAgent(params.name, params.task, ctx, {
+        ...(params.worktree === undefined ? {} : { worktree: params.worktree }),
+        ...(params.ticket !== undefined ? { ticket: params.ticket } : {}),
+      });
       if (typeof result === "string") return fail(result);
       const where = result.isolated ? `worktree ${result.worktree}` : "the working tree (in place)";
       return ok(`spawned ${result.id} (${result.name}) in ${where}`, {
@@ -927,13 +835,14 @@ export function registerSubagents(api, wiring) {
   // of the picker.
   api.registerCommand("agents", {
     description:
-      "agent roster picker (enter=use · b=bg task · e=edit · esc); /agents ultra [on|off] toggles orchestration mode",
+      "agent roster picker (arrows/wheel=move · enter/click=use · b=bg task · e=edit · esc); /agents ultra [on|off] toggles orchestration mode",
     handler: async (args, ctx) => {
       const sub = args.trim().toLowerCase();
       if (sub === "ultra" || sub.startsWith("ultra ")) {
         ultracode(sub.slice("ultra".length).trim(), ctx);
         return;
       }
+      for (const notice of seedSubagentRoster()) ctx.ui.notify(notice, "warning");
       if (ctx.mode !== "tui" || !ctx.hasUI || typeof ctx.ui.runBoard !== "function") {
         // The roster editor and the drilldown below are reachable only from a
         // command, so both load on first use rather than on every session start.
@@ -965,7 +874,7 @@ export function registerSubagents(api, wiring) {
           }),
         frame: {
           title: "agents",
-          size: "large",
+          size: "medium",
           legend: () => [PICKER_HINT, "right pane: the selected agent's settings"],
           cancelValue: () => undefined,
         },
@@ -993,24 +902,24 @@ export function registerSubagents(api, wiring) {
         }
         return;
       }
-      // The spawn-task prompt is a small card modal, matching the picker it
-      // drills in from — escape aborts cleanly (no spawn), same as an empty
+      // The spawn-task prompt is a small card modal for the single text field;
+      // escape aborts cleanly (no spawn), same as an empty
       // submission.
       const taskRun = await ctx.ui.runBoard({
-        factory: (_tui, _theme, _keybindings, done) => {
-          const input = new Input();
-          input.focused = true;
-          input.onSubmit = (value) => done(value);
-          input.onEscape = () => done(undefined);
-          return {
-            render: (width) => [...input.render(Math.max(1, Math.floor(width) - 4))],
-            invalidate: () => input.invalidate(),
-            handleInput: (data) => input.handleInput(data),
-          };
-        },
+        factory: (tui, theme, _keybindings, done) =>
+          new TextPrompt({
+            theme: bindTheme(theme),
+            initialValue: "",
+            submitLabel: "spawn",
+            cancelLabel: "close",
+            regionIdPrefix: "subagents-task",
+            requestRender: () => tui.requestRender(),
+            onSubmit: done,
+            onCancel: () => done(undefined),
+          }),
         frame: {
           title: `background task for ${action.name}`,
-          size: "normal",
+          size: "small",
           // No `q` here: the surface is a text field, so `q` types a literal
           // character rather than closing anything.
           legend: () => ["type the task · enter spawn · esc close"],
@@ -1022,7 +931,7 @@ export function registerSubagents(api, wiring) {
       if (taskRun.value === undefined) return;
       const task = taskRun.value.trim();
       if (task === "") return;
-      const result = await spawnAgent(action.name, task, ctx);
+      const result = await spawnAgent(action.name, task, ctx, { promptForModelSelection: true });
       if (typeof result === "string") ctx.ui.notify(result, "error");
       else ctx.ui.notify(`spawned ${result.id} (${result.name}) — background`, "info");
     },
@@ -1060,6 +969,8 @@ export function registerSubagents(api, wiring) {
               : manager.rename(id, name);
           },
           settings: (name) => summaries.get(name),
+          refreshMs: normalizeSubagentSettings(ctx.readScopedSettings("subagents"))
+            .monitorRefreshMs,
           fg: bindTheme(ctx.ui.theme).fg,
           listTheme: getSelectListTheme(),
           requestRender: () => tui.requestRender(),
@@ -1072,7 +983,7 @@ export function registerSubagents(api, wiring) {
   };
   api.registerShortcut("alt+a", {
     description:
-      "Subagent monitor: read output · merge/prune finished (↑↓ select · enter open · x abort · m merge · p prune)",
+      "Subagent monitor: read output · merge/prune finished (↑↓/wheel select · enter/click open · x abort · m merge · p prune)",
     handler: openAgentMonitor,
   });
 }

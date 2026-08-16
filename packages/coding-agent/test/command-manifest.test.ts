@@ -304,12 +304,8 @@ describe("command manifest", () => {
     expect(slashCommands.map((command) => command.name)).toEqual([
       "settings",
       "model",
-      "export",
-      "import",
-      "name",
       "session",
-      "fork",
-      "tree",
+      "name",
       "trust",
       "login",
       "logout",
@@ -318,22 +314,33 @@ describe("command manifest", () => {
       "resume",
       "reload",
       "exit",
-      "changelog",
       "review",
       "effort",
+      "usage",
     ]);
   });
 
-  it("keeps hidden slash commands in the manifest and out of autocomplete", () => {
+  it("keeps hidden slash commands in the manifest and exposes local usage", () => {
     expect(getBuiltinSlashCommandNames()).toContain("debug");
+    expect(getBuiltinSlashCommandNames()).toContain("usage");
     expect(getBuiltinSlashCommands().map((command) => command.name)).not.toContain("debug");
+    expect(getBuiltinSlashCommands()).toContainEqual({
+      name: "usage",
+      description: "show local usage history",
+      argumentHint: "[provider [<provider>]]",
+    });
   });
 
   it("keeps compatibility aliases hidden and collision-free", () => {
     const commands = getBuiltinSlashCommands().map((command) => command.name);
+    const builtinNames = getBuiltinSlashCommandNames();
     const aliases = getBuiltinSlashCommandAliases();
     expect(aliases).toEqual([
       { name: "models", canonicalName: "model" },
+      { name: "export", canonicalName: "session", bare: true },
+      { name: "import", canonicalName: "session", bare: true },
+      { name: "continue", canonicalName: "resume", bare: true },
+      { name: "rename", canonicalName: "name" },
       { name: "clone", canonicalName: "fork" },
       { name: "config", canonicalName: "settings", bare: true },
       { name: "profile", canonicalName: "settings", bare: true, route: "profiles" },
@@ -345,12 +352,17 @@ describe("command manifest", () => {
         route: "appearance/presentation",
       },
       { name: "provider", canonicalName: "settings", bare: true, route: "models" },
+      { name: "providers", canonicalName: "settings", bare: true, route: "models" },
+      { name: "setup", canonicalName: "settings", bare: true, route: "models" },
+      { name: "code-review", canonicalName: "review" },
+      { name: "cost", canonicalName: "usage", route: "provider" },
       { name: "quit", canonicalName: "exit" },
+      { name: "q", canonicalName: "exit", bare: true },
     ]);
     expect(new Set(aliases.map((alias) => alias.name)).size).toBe(aliases.length);
     for (const alias of aliases) {
       expect(commands).not.toContain(alias.name);
-      expect(commands).toContain(alias.canonicalName);
+      expect(builtinNames).toContain(alias.canonicalName);
     }
   });
 

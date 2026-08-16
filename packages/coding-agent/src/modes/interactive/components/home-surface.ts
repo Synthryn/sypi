@@ -9,7 +9,7 @@ import type { StarInviteNotice } from "../../../core/star-invite.ts";
 import { isPrereleaseVersion } from "../../../core/update-check.ts";
 import { theme } from "../theme/theme.ts";
 import { renderSessionHint, type SessionHint } from "./session-hints.ts";
-import { SynthrynLogoComponent } from "./synthryn-logo.ts";
+import { SyPiLogoComponent } from "./sypi-logo.ts";
 
 export type HomeSurfaceAction = "commands" | "settings" | "sessions" | "dismissStar" | "openStar";
 
@@ -19,14 +19,18 @@ interface HomeSurfaceHint {
 }
 
 const NARROW_HINTS: readonly HomeSurfaceHint[] = [
-  { action: "commands", label: "/ commands" },
+  { action: "commands", label: "/ palette" },
   { action: "settings", label: "/settings" },
 ];
 
 const WIDE_HINTS: readonly HomeSurfaceHint[] = [
-  ...NARROW_HINTS,
+  { action: "commands", label: "/ command palette" },
+  { action: "settings", label: "/settings" },
   { action: "sessions", label: "/resume" },
 ];
+const PROMPT_STARTER = "Ask anything, edit files, run tools";
+const COMPACT_STAR_NOTICE = "star: s open · d dismiss";
+const NARROW_STAR_NOTICE = "star: open · dismiss";
 
 export interface HomeSurfaceFacts {
   readonly version: string;
@@ -63,7 +67,7 @@ function skillLabel(count: number): string {
 export class HomeSurfaceComponent implements Component {
   private facts: HomeSurfaceFacts;
   private readonly onAction: ((action: HomeSurfaceAction) => void) | undefined;
-  private readonly logo = new SynthrynLogoComponent();
+  private readonly logo = new SyPiLogoComponent({ useImage: false });
 
   constructor(facts: HomeSurfaceFacts, onAction?: (action: HomeSurfaceAction) => void) {
     this.facts = facts;
@@ -99,17 +103,25 @@ export class HomeSurfaceComponent implements Component {
     // notice can show, so an arriving or dismissed notice never changes the
     // surface height mid-session. Rows stay blank while their notice is absent.
     const hasNotice = facts.updateNotice !== undefined || facts.starNotice !== undefined;
+    const starNoticeText =
+      facts.starNotice === undefined
+        ? undefined
+        : this.starNoticeText(facts.starNotice, columns, narrow);
     const noticeRows: string[] = hasNotice
       ? [
           facts.updateNotice === undefined
             ? ""
-            : center(theme.fg("dim", facts.updateNotice), columns),
-          facts.starNotice === undefined
+            : narrow
+              ? theme.fg("dim", truncateToWidth(facts.updateNotice, columns, ""))
+              : center(theme.fg("dim", facts.updateNotice), columns),
+          starNoticeText === undefined
             ? ""
-            : center(theme.fg("dim", facts.starNotice.text), columns),
+            : narrow
+              ? theme.fg("dim", starNoticeText)
+              : center(theme.fg("dim", starNoticeText), columns),
         ]
       : [];
-    const hintRow = narrow ? 3 : 6 + noticeRows.length;
+    const hintRow = (narrow ? 3 : 5) + noticeRows.length;
     // A nightly is a dated prerelease; the explicit beta marker keeps a dev
     // build from ever reading as a stable release at a glance.
     const versionText = isPrereleaseVersion(facts.version)
@@ -119,7 +131,8 @@ export class HomeSurfaceComponent implements Component {
       ? [
           theme.bold(theme.fg("accent", "sypi")),
           theme.fg("muted", truncateToWidth(status, columns, "…")),
-          theme.fg("text", "type a request"),
+          ...noticeRows,
+          theme.fg("text", PROMPT_STARTER),
           theme.fg("dim", hintLine),
           renderSessionHint(facts.hint),
         ]
@@ -128,15 +141,11 @@ export class HomeSurfaceComponent implements Component {
           center(theme.fg("muted", versionText), columns),
           ...noticeRows,
           "",
-          center(theme.fg("text", "type a request to start"), columns),
+          center(theme.fg("text", PROMPT_STARTER), columns),
           center(theme.fg("muted", status), columns),
           theme.fg("dim", hintLine),
           center(renderSessionHint(facts.hint), columns),
         ];
-    // The gem mark draws above the wordmark on image-capable terminals and
-    // is otherwise absent, so the text surface never depends on it. Its
-    // rows carry escape sequences, so they bypass the panel paint; the
-    // spacer row keeps the painted text block visually separate.
     const logoLines = narrow ? [] : this.logo.render(columns);
     const leading = logoLines.length > 0 ? logoLines.length + 1 : 0;
     const body = leading > 0 ? [...logoLines, "", ...lines] : lines;
@@ -150,7 +159,15 @@ export class HomeSurfaceComponent implements Component {
       hints,
       separator.length,
     );
+    if (starNoticeText !== undefined)
+      this.publishStarActions(context, 3 + leading, starNoticeText, columns, !narrow);
     return painted;
+  }
+
+  private starNoticeText(notice: StarInviteNotice, columns: number, narrow: boolean): string {
+    const compact = narrow ? NARROW_STAR_NOTICE : COMPACT_STAR_NOTICE;
+    const preferred = visibleWidth(notice.text) <= columns ? notice.text : compact;
+    return truncateToWidth(preferred, columns, "");
   }
 
   private publishHints(
@@ -169,9 +186,38 @@ export class HomeSurfaceComponent implements Component {
         row,
         width: visibleWidth(hint.label),
         height: 1,
+        clickOnly: true,
         handlePointer: (intent) => this.handlePointer(hint.action, intent),
       });
       column += visibleWidth(hint.label) + separatorWidth;
+    }
+  }
+
+  private publishStarActions(
+    context: RenderContext | undefined,
+    row: number,
+    text: string,
+    columns: number,
+    centered: boolean,
+  ): void {
+    if (context === undefined || this.onAction === undefined) return;
+    const start = centered ? Math.max(0, Math.floor((columns - visibleWidth(text)) / 2)) : 0;
+    for (const [action, label] of [
+      ["openStar", "open"],
+      ["dismissStar", "dismiss"],
+    ] as const) {
+      const offset = text.lastIndexOf(label);
+      if (offset < 0) continue;
+      context.publish({
+        id: `home-star-${action}`,
+        column: start + offset,
+        row,
+        width: visibleWidth(label),
+        height: 1,
+        clickOnly: true,
+        activateOnRelease: true,
+        handlePointer: (intent) => this.handlePointer(action, intent),
+      });
     }
   }
 

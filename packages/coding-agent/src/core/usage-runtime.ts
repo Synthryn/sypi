@@ -186,6 +186,7 @@ export interface RuntimeUsageSnapshotOptions {
 
 /** Narrow credential boundary needed by the usage provider. */
 export interface UsageAuthRuntime {
+  checkAuth(provider: string): Promise<{ readonly type: "api_key" | "oauth" } | undefined>;
   getAuth(
     provider: string,
   ): Promise<
@@ -199,11 +200,24 @@ export function createRuntimeUsageSnapshotReader(
 ): UsageSnapshotReader {
   const now = options.now ?? Date.now;
   const ledger: UsageSnapshotLedger = {
-    readSnapshot: async () =>
-      snapshotFromLedger(options.agentDir, now, ledgerTunables(options.profile)),
+    readSnapshot: async () => {
+      const snapshot = snapshotFromLedger(options.agentDir, now, ledgerTunables(options.profile));
+      const configured = new Set<string>();
+      for (const providerId of CORE_USAGE_PROVIDER_IDS) {
+        if ((await options.modelRuntime.checkAuth(providerId)) !== undefined) {
+          configured.add(providerId);
+        }
+      }
+      return {
+        ...snapshot,
+        providers: snapshot.providers.filter((provider) => configured.has(provider.id)),
+      };
+    },
   };
   const provider: UsageSnapshotProvider = {
     refresh: async (): Promise<void> => {
+      const authCheck = await options.modelRuntime.checkAuth("anthropic");
+      if (authCheck?.type !== "oauth") return;
       const auth = await options.modelRuntime.getAuth("anthropic");
       const headers = auth?.auth.headers;
       if (headers === undefined) return;
@@ -219,7 +233,13 @@ export function createRuntimeUsageSnapshotReader(
       // A rejected or failed request leaves the true numbers unknown, so it must not
       // resolve like a refresh that landed: the caller would present the stale ledger
       // as current.
-      if (!response.ok) throw new Error(`anthropic returned HTTP ${response.status}`);
+      if (!response.ok) {
+        const remedy =
+          response.status === 401
+            ? "run /login anthropic to reconnect"
+            : "retry, or run /login anthropic if credentials changed";
+        throw new Error(`anthropic: usage refresh failed (HTTP ${response.status}); ${remedy}`);
+      }
       const windows = readUsageWindows(await response.json(), now());
       if (Object.keys(windows).length === 0) return;
       const path = ledgerPath(options.agentDir);

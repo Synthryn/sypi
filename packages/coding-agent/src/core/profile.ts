@@ -1,10 +1,42 @@
-import { existsSync, readdirSync, readFileSync, renameSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
 import { updateAtomicStateObject } from "./atomic-state.ts";
+import { DEFAULT_STARTER_PROFILE } from "./starter-profiles.ts";
+export {
+  extensionGateName,
+  gateAllows,
+  parseToggleGate,
+  setGateEntry,
+  type ExtensionGate,
+  type ToggleGate,
+} from "./profile-gates.ts";
+export {
+  applyCommandRules,
+  createScopedSettingsReader,
+  createScopedSettingsUpdater,
+  readBashOutputMinimizerEnabled,
+  readBashTimeoutProfile,
+  readCommandRules,
+  readExtensionGate,
+  readInputFillerEnabled,
+  readOutputCleanerEnabled,
+  readStructuralSummaryThreshold,
+  type CommandRules,
+  type NamedCommand,
+  type ScopedSettingsReader,
+  type ScopedSettingsUpdater,
+} from "./profile-readers.ts";
 
 /** The profile selected when state has no valid active-profile entry. */
-export const DEFAULT_PROFILE = "trusted";
+export const DEFAULT_PROFILE = DEFAULT_STARTER_PROFILE;
 const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 const PROFILE_PIN_FILE = "profile";
 const PROJECT_PROFILE_FILE = "profile.json";
@@ -200,6 +232,23 @@ function readProjectPin(options: EffectiveProfileOptions): string | undefined {
   }
 }
 
+/** Read the trusted project pin without resolving the global fallback. */
+export function readProjectProfileName(options: EffectiveProfileOptions): string | undefined {
+  return readProjectPin(options);
+}
+
+/** Change an existing trusted project pin without creating one implicitly. */
+export function setProjectProfileName(options: EffectiveProfileOptions, name: string): void {
+  if (!options.projectTrusted) throw new Error("profile: project is not trusted");
+  if (!isProfileName(name)) throw new Error(`invalid profile name ${JSON.stringify(name)}`);
+  const profilePath = join(options.agentDir, "profiles", `${name}.json`);
+  if (!existsSync(profilePath))
+    throw new Error(`profile ${JSON.stringify(name)} does not exist at ${profilePath}`);
+  const directory = join(options.cwd, CONFIG_DIR_NAME);
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, PROFILE_PIN_FILE), `${name}\n`, "utf8");
+}
+
 /** Resolve the active name; project state is unreachable until trust is explicit. */
 export function resolveProfileName(options: EffectiveProfileOptions): string {
   return (
@@ -283,6 +332,16 @@ export function readProfileDocument(
   return readJsonObject(join(agentDir, "profiles", `${name}.json`));
 }
 
+/** Read a stored profile's raw text for an explicit repair flow. */
+export function readProfileDocumentText(agentDir: string, name: string): string | undefined {
+  if (!isProfileName(name)) return undefined;
+  try {
+    return readFileSync(join(agentDir, "profiles", `${name}.json`), "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
 /** Write one profile body atomically through the package state primitive. */
 export function writeProfileDocument(
   agentDir: string,
@@ -291,6 +350,34 @@ export function writeProfileDocument(
 ): void {
   if (!isProfileName(name)) throw new Error(`invalid profile name ${JSON.stringify(name)}`);
   updateAtomicStateObject(join(agentDir, "profiles", `${name}.json`), () => ({ ...body }));
+}
+
+/** Rename a valid stored profile and keep the global selection coherent. */
+export function renameProfileDocument(
+  agentDir: string,
+  sourceName: string,
+  targetName: string,
+): void {
+  if (!isProfileName(sourceName))
+    throw new Error(`invalid profile name ${JSON.stringify(sourceName)}`);
+  if (!isProfileName(targetName))
+    throw new Error(`invalid profile name ${JSON.stringify(targetName)}`);
+  if (sourceName === targetName) return;
+  const source = join(agentDir, "profiles", `${sourceName}.json`);
+  const target = join(agentDir, "profiles", `${targetName}.json`);
+  if (!existsSync(source))
+    throw new Error(`profile ${JSON.stringify(sourceName)} does not exist at ${source}`);
+  if (existsSync(target))
+    throw new Error(`profile ${JSON.stringify(targetName)} already exists at ${target}`);
+  renameSync(source, target);
+  const state = readProfileState(agentDir);
+  if (state.activeProfile !== sourceName) return;
+  updateAtomicStateObject(join(agentDir, "state.json"), (current) => ({
+    ...current,
+    activeProfile: targetName,
+  }));
+  lastActiveProfiles.set(agentDir, targetName);
+  notifyProfileChanges(agentDir);
 }
 
 /** Retire a profile through a timestamped sibling backup, never an unlink. */
@@ -302,6 +389,31 @@ export function retireProfileDocument(agentDir: string, name: string, stamp: str
   const backup = `${source}.bak-${stamp}`;
   renameSync(source, backup);
   return backup;
+}
+
+/** Replace a malformed profile only after preserving its original as a backup. */
+export function repairProfileDocument(
+  agentDir: string,
+  name: string,
+  body: Readonly<Record<string, unknown>>,
+  stamp: string,
+): string {
+  const source = join(agentDir, "profiles", `${name}.json`);
+  const backup = retireProfileDocument(agentDir, name, stamp);
+  try {
+    writeProfileDocument(agentDir, name, body);
+    return backup;
+  } catch (error: unknown) {
+    try {
+      renameSync(backup, source);
+    } catch (restoreError: unknown) {
+      throw new Error(
+        `profile: repair rollback failed after ${error instanceof Error ? error.message : String(error)}`,
+        { cause: restoreError },
+      );
+    }
+    throw new Error(error instanceof Error ? error.message : String(error), { cause: error });
+  }
 }
 
 function profileBody(
@@ -324,6 +436,13 @@ function mergeProfileBodies(
   for (const [key, value] of Object.entries(override)) {
     if (key === "$schema" || key === "name") continue;
     const current = merged[key];
+    if (key === "tools" || key === "subagentTools") {
+      const requested = Array.isArray(value) ? value : [];
+      merged[key] = Array.isArray(current)
+        ? current.filter((tool) => requested.includes(tool))
+        : requested;
+      continue;
+    }
     merged[key] = isObject(current) && isObject(value) ? { ...current, ...value } : value;
   }
   return merged;
@@ -393,252 +512,37 @@ export function readProfileBlock(
   return isObject(block) ? block : undefined;
 }
 
-export type ScopedSettingsReader = (key: string) => Readonly<Record<string, unknown>> | undefined;
-
-export type ScopedSettingsUpdater = (
-  key: string,
-  update: (
-    current: Readonly<Record<string, unknown>> | undefined,
-  ) => Readonly<Record<string, unknown>>,
-) => Readonly<Record<string, unknown>>;
-
-function freezeScopedSettings<T>(value: T, seen = new WeakSet<object>()): T {
-  if (typeof value !== "object" || value === null || seen.has(value)) return value;
-  seen.add(value);
-  for (const key of Reflect.ownKeys(value)) {
-    freezeScopedSettings(Reflect.get(value, key), seen);
-  }
-  return Object.freeze(value);
-}
-
-export function createScopedSettingsReader(options: EffectiveProfileOptions): ScopedSettingsReader {
-  return (key: string): Readonly<Record<string, unknown>> | undefined => {
-    const block = readProfileBlock(options, key);
-    return block === undefined ? undefined : freezeScopedSettings(structuredClone(block));
-  };
-}
-
-/** Update one block in the active global profile without exposing sibling settings. */
-export function createScopedSettingsUpdater(
+/** Read the optional profile-owned active tool list; an empty list is intentional. */
+export function readProfileToolNames(
   options: EffectiveProfileOptions,
-): ScopedSettingsUpdater {
-  return (key, update): Readonly<Record<string, unknown>> => {
-    if (!/^[a-z][a-zA-Z0-9_-]{0,63}$/u.test(key)) {
-      throw new Error(`invalid settings scope ${JSON.stringify(key)}`);
-    }
-    const name = resolveProfileName(options);
-    const path = join(options.agentDir, "profiles", `${name}.json`);
-    let result: Readonly<Record<string, unknown>> | undefined;
-    updateAtomicStateObject(path, (raw) => {
-      const body = raw ?? {};
-      const current = isObject(body[key])
-        ? freezeScopedSettings(structuredClone(body[key]))
-        : undefined;
-      const next = update(current);
-      if (!isObject(next))
-        throw new Error(`settings scope ${JSON.stringify(key)} must be an object`);
-      result = freezeScopedSettings(structuredClone(next));
-      return { ...body, [key]: structuredClone(next) };
-    });
-    if (result === undefined)
-      throw new Error(`settings scope ${JSON.stringify(key)} was not updated`);
-    return result;
-  };
+): readonly string[] | undefined {
+  return readProfileToolList(options, "tools");
 }
 
-function positiveFiniteNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
-}
-
-/** Resolve bash limits from the trusted effective profile without creating state. */
-export function readBashTimeoutProfile(options: EffectiveProfileOptions): BashTimeoutProfile {
-  const bashTimeout = readProfileBlock(options, "bashTimeout");
-  const configuredMax = positiveFiniteNumber(bashTimeout?.["maxMs"]);
-  const maxMs = Math.min(configuredMax ?? MAX_BASH_TIMEOUT_MS, MAX_BASH_TIMEOUT_MS);
-  const configuredDefault = positiveFiniteNumber(bashTimeout?.["defaultMs"]);
-  return {
-    maxMs,
-    defaultMs: Math.min(configuredDefault ?? DEFAULT_BASH_TIMEOUT_MS, maxMs),
-  };
-}
-
-/** Read the trusted per-profile line threshold for structural code summaries. */
-export function readStructuralSummaryThreshold(
+/** Read the optional profile-owned upper bound for every newly launched subagent. */
+export function readSubagentToolNames(
   options: EffectiveProfileOptions,
-): number | undefined {
-  const threshold = readProfileBlock(options, "read")?.["structuralSummaryThreshold"];
-  return typeof threshold === "number" && Number.isFinite(threshold) && threshold >= 1
-    ? Math.floor(threshold)
-    : undefined;
+): readonly string[] | undefined {
+  return readProfileToolList(options, "subagentTools");
 }
 
-/** Read input filler-compression preference. ANSI stripping remains enabled. */
-export function readInputFillerEnabled(options: EffectiveProfileOptions): boolean {
-  return readProfileBlock(options, "inclean")?.["filler"] !== false;
+function readProfileToolList(
+  options: EffectiveProfileOptions,
+  field: "tools" | "subagentTools",
+): readonly string[] | undefined {
+  const body = resolveEffectiveProfile(options).body;
+  if (!Object.hasOwn(body, field)) return undefined;
+  return readToolNames(body[field]) ?? [];
 }
 
-/** Output prose rewriting is opt-in because persisted assistant text is user-visible state. */
-export function readOutputCleanerEnabled(options: EffectiveProfileOptions): boolean {
-  return readProfileBlock(options, "outclean")?.["prose"] === true;
-}
-
-/** Bash-output minimization is opt-in and project overrides remain trust-gated. */
-export function readBashOutputMinimizerEnabled(options: EffectiveProfileOptions): boolean {
-  return readProfileBlock(options, "bash")?.["minimizeOutput"] === true;
-}
-
-/** A gate over a set of names: `enabled` is a whitelist when present, else `disabled` subtracts. */
-export interface ToggleGate {
-  readonly enabled?: readonly string[];
-  readonly disabled?: readonly string[];
-}
-
-export interface ExtensionGate {
-  allows(path: string): boolean;
-}
-
-const OPEN_GATE: ExtensionGate = { allows: () => true };
-
-function stringArray(value: unknown): readonly string[] | undefined {
-  return Array.isArray(value) && value.every((entry) => typeof entry === "string")
-    ? value
-    : undefined;
-}
-
-/**
- * Validate a raw `extensions` block into a gate, or undefined when no usable
- * gate is present. A block with only non-string entries yields undefined too,
- * so a malformed gate reads as open rather than misapplied.
- */
-export function parseToggleGate(gate: unknown): ToggleGate | undefined {
-  if (!isObject(gate)) return undefined;
-  const enabled = stringArray(gate["enabled"]);
-  const disabled = stringArray(gate["disabled"]);
-  if (enabled === undefined && disabled === undefined) return undefined;
-  return {
-    ...(enabled !== undefined ? { enabled } : {}),
-    ...(disabled !== undefined ? { disabled } : {}),
-  };
-}
-
-/** Does a gate allow a name? Default (no gate / empty gate): yes. */
-export function gateAllows(gate: ToggleGate | undefined, name: string): boolean {
-  if (gate === undefined) return true;
-  if (gate.enabled !== undefined) return gate.enabled.includes(name);
-  if (gate.disabled !== undefined) return !gate.disabled.includes(name);
-  return true;
-}
-
-/**
- * Return a gate with `name` explicitly turned on or off, preserving the gate's
- * mode: a whitelist gate edits `enabled`, otherwise `disabled` is edited.
- * Lists are sorted and deduplicated; persisted arrays stay canonical.
- */
-export function setGateEntry(
-  gate: ToggleGate | undefined,
-  name: string,
-  enabled: boolean,
-): ToggleGate {
-  if (gate?.enabled !== undefined) {
-    const next = enabled
-      ? [...new Set([...gate.enabled, name])].toSorted()
-      : gate.enabled.filter((entry) => entry !== name);
-    return { ...gate, enabled: next };
-  }
-  const disabled = new Set(gate?.disabled ?? []);
-  if (enabled) disabled.delete(name);
-  else disabled.add(name);
-  return { ...gate, disabled: [...disabled].toSorted() };
-}
-
-function readToggleGate(options: EffectiveProfileOptions): ToggleGate | undefined {
-  return parseToggleGate(readProfileBlock(options, "extensions"));
-}
-
-export function extensionGateName(path: string): string {
-  const file = basename(path);
-  const stem = file.slice(0, file.length - extname(file).length);
-  return stem === "index" ? basename(dirname(path)) : stem;
-}
-
-function stringRecord(value: unknown): Record<string, string> | undefined {
-  if (!isObject(value)) return undefined;
-  const entries = Object.entries(value).filter((entry): entry is [string, string] => {
-    const target = entry[1];
-    return typeof target === "string" && target !== "";
-  });
-  return entries.length === 0 ? undefined : Object.fromEntries(entries);
-}
-
-export interface CommandRules {
-  readonly hidden: ReadonlySet<string>;
-  readonly disabled: ReadonlySet<string>;
-  readonly rename: ReadonlyMap<string, string>;
-  readonly alias: ReadonlyMap<string, string>;
-}
-
-export interface NamedCommand {
-  readonly name: string;
-  readonly invocationName: string;
-}
-
-export function readCommandRules(options: EffectiveProfileOptions): CommandRules | undefined {
-  const raw = readProfileBlock(options, "commands");
-  if (raw === undefined) return undefined;
-  const hidden = stringArray(raw["hidden"]);
-  const disabled = stringArray(raw["disabled"]);
-  const rename = stringRecord(raw["rename"]);
-  const alias = stringRecord(raw["alias"]);
-  if (hidden === undefined && disabled === undefined && rename === undefined && alias === undefined)
-    return undefined;
-  return {
-    hidden: new Set(hidden ?? []),
-    disabled: new Set(disabled ?? []),
-    rename: new Map(Object.entries(rename ?? {})),
-    alias: new Map(Object.entries(alias ?? {})),
-  };
-}
-
-export function applyCommandRules<T extends NamedCommand>(
-  commands: readonly T[],
-  rules: CommandRules,
-): T[] {
-  const visible = commands.filter((command) => !rules.hidden.has(command.name));
-  const taken = new Set(visible.map((command) => command.invocationName));
-  const renamed = visible.map((command) => {
-    const to = rules.rename.get(command.name);
-    if (to === undefined || to === command.invocationName || taken.has(to)) return command;
-    taken.delete(command.invocationName);
-    taken.add(to);
-    return { ...command, invocationName: to };
-  });
-
-  const byInvocation = new Map(renamed.map((command) => [command.invocationName, command]));
-  const byName = new Map<string, T>();
-  for (const command of renamed) if (!byName.has(command.name)) byName.set(command.name, command);
-
-  const aliases: T[] = [];
-  for (const [alias, target] of rules.alias) {
-    if (taken.has(alias)) continue;
-    const found = byInvocation.get(target) ?? byName.get(target);
-    if (found === undefined) continue;
-    taken.add(alias);
-    aliases.push({ ...found, invocationName: alias });
-  }
-  return [...renamed, ...aliases];
-}
-
-export function readExtensionGate(options: EffectiveProfileOptions): ExtensionGate {
-  const gate = readToggleGate(options);
-  if (gate === undefined) return OPEN_GATE;
-  const enabled = gate.enabled === undefined ? undefined : new Set(gate.enabled);
-  const disabled = gate.disabled === undefined ? undefined : new Set(gate.disabled);
-  return {
-    allows(path: string): boolean {
-      const name = extensionGateName(path);
-      if (enabled !== undefined) return enabled.has(name);
-      if (disabled !== undefined) return !disabled.has(name);
-      return true;
-    },
-  };
+function readToolNames(raw: unknown): readonly string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return [
+    ...new Set(
+      raw
+        .filter((entry): entry is string => typeof entry === "string")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ""),
+    ),
+  ];
 }

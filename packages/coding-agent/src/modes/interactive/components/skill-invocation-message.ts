@@ -1,7 +1,7 @@
 import { Box, Markdown, type MarkdownTheme, Text } from "@synthryn/sypi-tui";
 import type { ParsedSkillBlock } from "../../../core/agent-session.ts";
+import { toolCardExpandHint } from "../../../core/tui/tool-card.ts";
 import { getMarkdownTheme, theme } from "../theme/theme.ts";
-import { keyText } from "./keybinding-hints.ts";
 
 /**
  * Component that renders a skill invocation message with collapsed/expanded state.
@@ -23,6 +23,10 @@ export class SkillInvocationMessageComponent extends Box {
   setExpanded(expanded: boolean): void {
     this.expanded = expanded;
     this.updateDisplay();
+  }
+
+  toggleTranscriptExpansion(): void {
+    this.setExpanded(!this.expanded);
   }
 
   override invalidate(): void {
@@ -48,7 +52,7 @@ export class SkillInvocationMessageComponent extends Box {
       const line =
         theme.fg("customMessageLabel", `\x1b[1m[skill]\x1b[22m `) +
         theme.fg("customMessageText", this.skillBlock.name) +
-        theme.fg("dim", ` (${keyText("app.tools.expand")} to expand)`);
+        theme.fg("dim", ` (${toolCardExpandHint()})`);
       this.addChild(new Text(line, 0, 0));
     }
   }

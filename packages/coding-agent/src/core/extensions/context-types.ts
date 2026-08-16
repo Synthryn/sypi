@@ -8,6 +8,7 @@ import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 import type { Api, ImageContent, Model, TextContent } from "@synthryn/sypi-ai";
 import type { CompactionResult } from "../compaction/index.ts";
 import type { ContextRuntimeSnapshot } from "../context-runtime-snapshot.ts";
+import type { ProfileIdentity } from "../profile-context.ts";
 import type { CustomMessage } from "../messages.ts";
 import type { ModelRegistry } from "../model-registry.ts";
 import type { RequirementDisclosure } from "../package-manager.ts";
@@ -59,6 +60,8 @@ export interface ExtensionContext {
   isProjectTrusted(): boolean;
   /** Host-resolved active profile name for status and settings surfaces. */
   readonly activeProfileName?: string;
+  /** Non-secret profile identity inherited by profile-bound child runtimes. */
+  readonly profileIdentity?: ProfileIdentity;
   /** Read one block from the active global profile and its trusted project layer. */
   readScopedSettings(name: string): Readonly<Record<string, unknown>> | undefined;
   /** Update one block in the active global profile while preserving sibling settings. */
@@ -74,6 +77,10 @@ export interface ExtensionContext {
   abort(): void;
   /** Whether there are queued messages waiting */
   hasPendingMessages(): boolean;
+  /** Subscribe to session queue changes without exposing session internals. */
+  subscribeQueueUpdates?: (
+    listener: (event: { steering: readonly string[]; followUp: readonly string[] }) => void,
+  ) => () => void;
   /** Rewind the active conversation after the current tool turn has settled. */
   rewindConversation?(targetId: string): Promise<{ cancelled: boolean }>;
   /** Gracefully shutdown pi and exit. Available in all contexts. */
@@ -101,6 +108,12 @@ export interface ExtensionContext {
  * Includes session control methods only safe in user-initiated commands.
  */
 export interface ExtensionCommandContext extends ExtensionContext {
+  /** Run user text through the same command, skill, and prompt-template path as CLI/TUI input. */
+  prompt?: (
+    text: string,
+    options?: { deliverAs?: "steer" | "followUp"; images?: ImageContent[] },
+  ) => Promise<void>;
+
   /** Get the current base system-prompt construction options. */
   getSystemPromptOptions(): BuildSystemPromptOptions;
 
@@ -139,6 +152,12 @@ export interface ExtensionCommandContext extends ExtensionContext {
     sessionPath: string,
     options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
   ): Promise<{ cancelled: boolean }>;
+
+  /** Rebind the active session and its cwd-scoped resources to another directory. */
+  changeDirectory(
+    cwd: string,
+    options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
+  ): Promise<void>;
 
   /** Reload extensions, skills, prompts, themes, and context files. */
   reload(): Promise<void>;

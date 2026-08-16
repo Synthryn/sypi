@@ -133,7 +133,7 @@ export interface ToolExecutionEndEvent {
   isError: boolean;
 }
 
-export type ModelSelectSource = "set" | "cycle" | "restore";
+export type ModelSelectSource = "set" | "cycle" | "restore" | "failover";
 
 /** Fired when a new model is selected */
 export interface ModelSelectEvent {

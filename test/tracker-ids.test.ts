@@ -1,11 +1,11 @@
 /**
  * Tracker-id hygiene, enforced: ticket ids are internal working state and
- * never belong in tracked file content or a commit subject — the tracker
+ * never belong in tracked file content or a commit subject: the tracker
  * is not part of the shipped artifact.
  *
  * The task-store code and its callers are the one substantive exemption: they
  * implement and test the generic `PREFIX-NUMBER` task-id format as their own
- * shipped default behavior — a fixture like `T-001` there is sample data for a
+ * shipped default behavior: a fixture like `T-001` there is sample data for a
  * feature that works on any prefix, not a reference to one of our own tickets.
  */
 import { execFileSync } from "node:child_process";

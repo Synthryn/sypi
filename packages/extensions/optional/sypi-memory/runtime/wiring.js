@@ -1,12 +1,12 @@
 /**
- * sypi-memory/wiring — the boundary-hook plumbing.
+ * sypi-memory/wiring: boundary-hook plumbing.
  *
- * Auto-capture, dream consolidation, and failure memory all ride host event
- * hooks that fire at session boundaries. Each is wired here with injectable
- * fakes for tests and production defaults that resolve the host seams live:
- * the bounded query (`ctx.cheapQuery`) and the effective profile
- * (`ctx.readScopedSettings`). Kept out of `index.ts` so the facade stays under
- * the repo's oversize gate.
+ * Auto-capture, dream consolidation, and failure memory use host event hooks
+ * that fire at session boundaries. This module wires them with injectable fakes
+ * for tests and production defaults that resolve the host seams live: the
+ * bounded query (`ctx.cheapQuery`) and effective profile
+ * (`ctx.readScopedSettings`). The wiring stays out of `index.ts` to keep the
+ * facade below the repository's size gate.
  */
 import { join } from "node:path";
 import { extensionStateDir, projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
@@ -16,8 +16,6 @@ import {
   acquireDreamLock,
   dreamConsolidate,
   dreamGateOpen,
-  DREAM_MIN_HOURS,
-  DREAM_MIN_SESSIONS,
   DREAM_STALE_LOCK_MS,
   readDreamState,
   releaseDreamLock,
@@ -102,34 +100,38 @@ export function wireCapture(api, getDeps, capture) {
  */
 export function wireDream(api, getDeps, dream) {
   const now = dream.now ?? Date.now;
-  const minHours = dream.minHours ?? DREAM_MIN_HOURS;
-  const minSessions = dream.minSessions ?? DREAM_MIN_SESSIONS;
   const staleLockMs = dream.staleLockMs ?? DREAM_STALE_LOCK_MS;
   api.on("session_shutdown", async (_event, ctx) => {
     const projectTrusted = ctx.isProjectTrusted();
+    const settings = resolveMemoryRuntimeSettings(ctx);
     const active =
-      dream.enabled === undefined
-        ? resolveMemoryRuntimeSettings(ctx).dream
-        : dream.enabled(ctx.cwd, projectTrusted);
+      dream.enabled === undefined ? settings.dream : dream.enabled(ctx.cwd, projectTrusted);
     if (!active) return;
     try {
       const dir = extensionStateDir("memory");
       const statePath = join(dir, "dream-state.json");
       const lockPath = join(dir, "dream.lock");
       const nowMs = now();
-      const state = readDreamState(statePath);
-      // Tick the session counter every boundary, even when the gate stays shut.
-      const ticked = { lastRunAt: state.lastRunAt, sessionsSinceRun: state.sessionsSinceRun + 1 };
-      writeDreamState(statePath, ticked);
-      if (!dreamGateOpen(ticked, nowMs, { minHours, minSessions })) return;
-      if (!acquireDreamLock(lockPath, nowMs, staleLockMs)) return;
+      const ownerToken = acquireDreamLock(lockPath, nowMs, staleLockMs);
+      if (ownerToken === undefined) return;
       try {
+        const state = readDreamState(statePath);
+        // Tick the session counter under the lock even when the gate stays shut.
+        const ticked = { lastRunAt: state.lastRunAt, sessionsSinceRun: state.sessionsSinceRun + 1 };
+        writeDreamState(statePath, ticked);
+        if (
+          !dreamGateOpen(ticked, nowMs, {
+            minHours: dream.minHours ?? settings.dreamMinHours,
+            minSessions: dream.minSessions ?? settings.dreamMinSessions,
+          })
+        )
+          return;
         const deps = await getDeps(ctx);
         const query = dream.cheapQuery ?? hostCheapQuery(ctx);
         await dreamConsolidate(deps, query, namespacesFor(ctx.cwd), { now });
         writeDreamState(statePath, { lastRunAt: now(), sessionsSinceRun: 0 });
       } finally {
-        releaseDreamLock(lockPath);
+        releaseDreamLock(lockPath, ownerToken);
       }
     } catch {
       // Best-effort: dream must never break a shutdown.

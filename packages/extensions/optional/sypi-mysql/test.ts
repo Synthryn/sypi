@@ -13,17 +13,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.ts";
-import { resetExtConfigWarnings } from "@synthryn/sypi-coding-agent/extension-api";
-import type { CredentialStore } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Config, Connection } from "./src/config.ts";
 import {
+  resetExtConfigWarnings,
+  type CredentialStore,
+  type ExtensionContext,
+} from "@synthryn/sypi-coding-agent/extension-api";
+
+import {
+  type Config,
+  type Connection,
   policyFor,
   readConfig,
   readMysqlSettings,
   resetMysqlProfileWarnings,
 } from "./src/config.ts";
-import type { QueryResult, Runner } from "./src/db.ts";
+
 import {
+  type QueryResult,
+  type Runner,
   clampRowLimit,
   clampTimeout,
   dispatchingRunner,
@@ -32,9 +39,13 @@ import {
   runnerFor,
   sslConfigFor,
 } from "./src/db.ts";
+
 import { dialectFor, MYSQL, supportedEngines, type SqlDialect } from "./src/dialect.ts";
-import type { GateContext, ParseFn, ParsedStatement, Policy } from "./src/gate.ts";
 import {
+  type GateContext,
+  type ParseFn,
+  type ParsedStatement,
+  type Policy,
   checkParsed,
   checkRaw,
   checkSql,
@@ -44,6 +55,7 @@ import {
   isAllowed,
   parseTableRef,
 } from "./src/gate.ts";
+
 import {
   costBudgetMessage,
   explainRowCeiling,
@@ -51,7 +63,11 @@ import {
   parseExplainTree,
   renderCostTree,
 } from "./src/explain.ts";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import {
+  type RenderContext as TuiRenderContext,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import sypiMysql, {
   ADD,
   BACK,
@@ -70,6 +86,7 @@ import sypiMysql, {
   KEY_DIR,
   LOCK_ALL,
   LOCK_ONE,
+  mainBoardLegend,
   mainBoardRows,
   type MysqlAction,
   orderSchemas,
@@ -83,17 +100,16 @@ import sypiMysql, {
   TEST,
   UNLOCK,
 } from "./src/index.ts";
-import type { ImportedConnection } from "./src/import.ts";
-import { describeCall, describeTarget, opOf, resultText, summarize } from "./src/render.ts";
-import type { TunnelAuth } from "./src/tunnel.ts";
-import { hostKeyStatus, splitSshHost } from "./src/tunnel.ts";
 import {
+  type ImportedConnection,
   mergeImport,
   parseJdbcText,
   parseJdbcUrl,
   parseWorkbenchXml,
   resolveKeyFile,
 } from "./src/import.ts";
+import { describeCall, describeTarget, opOf, resultText, summarize } from "./src/render.ts";
+import { type TunnelAuth, hostKeyStatus, splitSshHost } from "./src/tunnel.ts";
 
 it("defines and registers its card through the public package helpers", () => {
   for (const sourceFile of ["index.ts", "render.ts"]) {
@@ -1683,12 +1699,7 @@ describe("result card (shared core card)", () => {
       2,
     );
     const card = mysqlCard({ op: "query", conn: "dev-acme" }, body, false);
-    expect(card).toContain("mysql");
-    expect(card).toContain("query");
-    expect(card).toContain("2 rows");
-    expect(card).toContain("dev-acme");
-    expect(card).not.toContain("AAA"); // payload stays behind ctrl+o
-    expect(card).toContain("ctrl+o expand");
+    expect(card).toBe(""); // the host owns the collapsed card chrome
   });
 
   it("expanded card shows the full payload, no hint", () => {
@@ -1700,12 +1711,11 @@ describe("result card (shared core card)", () => {
     const card = mysqlCard({ op: "query", conn: "dev-acme" }, body, true);
     expect(card).toContain("AAA");
     expect(card).toContain("BBB");
-    expect(card).not.toContain("ctrl+o expand");
+    expect(card).not.toContain("click to expand");
   });
 
   it("error card keeps the refusal line visible while collapsed", () => {
     const card = mysqlCard({ op: "query" }, "Refused: DELETE is not read-only", false, true);
-    expect(card).toContain("query");
     expect(card).toContain("Refused: DELETE is not read-only");
   });
 
@@ -1725,9 +1735,7 @@ describe("result card (shared core card)", () => {
       )
       .render(120)
       .join("\n");
-    expect(line).toContain("mysql");
-    expect(line).toContain("query");
-    expect(line).toContain("dev-acme · SELECT 1");
+    expect(line).toContain("working");
     expect(line).toContain("…");
   });
 });
@@ -2012,6 +2020,45 @@ describe("/mysql without a UI", () => {
   });
 });
 
+describe("/mysql modal routing", () => {
+  it("keeps the cancellable activity surface centered", async () => {
+    const h = setup({
+      config: {
+        connections: { "dev-acme": { host: "h", port: 3306, user: "u", schema: "acme" } },
+      },
+      store: fakeStore({ "dev-acme": "pw" }),
+    });
+    const values: unknown[] = [
+      { kind: "connection", name: "dev-acme" } satisfies MysqlAction,
+      { kind: "test" } satisfies ConnAction,
+      undefined,
+      { kind: "back" } satisfies ConnAction,
+      { kind: "done" } satisfies MysqlAction,
+    ];
+    const overlays: Array<boolean | undefined> = [];
+    const base = h.ctx as unknown as Record<string, unknown>;
+    const ui = base["ui"] as Record<string, unknown>;
+    const ctx = {
+      ...base,
+      ui: {
+        ...ui,
+        custom: async (
+          _factory: unknown,
+          options?: { readonly overlay?: boolean },
+        ): Promise<unknown> => {
+          overlays.push(options?.overlay);
+          return values.shift();
+        },
+      },
+    } as unknown as ExtensionContext;
+
+    await h.commands.get("mysql")?.handler("", ctx);
+
+    expect(overlays).toEqual([true, true, true, true, true]);
+    expect(h.ran).toEqual(["SELECT 1"]);
+  });
+});
+
 // --- Convention-A board --------------------------------------------
 //
 // The command's board is a UX reshape only; these tests pin the row shape and
@@ -2135,6 +2182,17 @@ describe("/mysql board components", () => {
     const results: Array<MysqlAction | undefined> = [];
     const board = createMysqlBoard(rows, FAKE_LIST_THEME, (r) => results.push(r));
     expect(board.render(60).join("\n")).toContain("dev-acme");
+    expect(board.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+    expect(mainBoardLegend(20)).toContain("esc");
+    const regionIds: string[] = [];
+    const context: TuiRenderContext = {
+      publish: (region): void => {
+        regionIds.push(region.id);
+      },
+      offset: (): TuiRenderContext => context,
+    };
+    board.render(60, context);
+    expect(regionIds).toContain("select-item-0");
     board.handleInput("\r"); // Enter on the first row → drill into the connection
     board.handleInput("\u001b"); // Esc → cancel
     expect(results).toEqual([{ kind: "connection", name: "dev-acme" }, undefined]);

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { visibleWidth } from "@synthryn/sypi-tui";
+import type { MotionLevel } from "../../src/core/tui/motion.ts";
 import { expect } from "vitest";
 import { TerminalSession } from "../../../../test/bench/harness/driver.ts";
 import {
@@ -50,6 +51,11 @@ export interface RuntimeArtifact {
   readonly command: string;
   readonly args: readonly string[];
   readonly cleanup: () => void;
+}
+
+export interface RuntimeOptions {
+  readonly motion: MotionLevel;
+  readonly noColor: boolean;
 }
 
 interface LaunchedRuntime {
@@ -145,7 +151,7 @@ function hostBinaryArtifact(): RuntimeArtifact | undefined {
   };
 }
 
-function settings(state: WorkspaceState): Record<string, unknown> {
+function settings(state: WorkspaceState, motion: MotionLevel): Record<string, unknown> {
   const completed = {
     completedAt: 0,
     sceneRevision: state === "complete" ? 1 : 99,
@@ -161,13 +167,18 @@ function settings(state: WorkspaceState): Record<string, unknown> {
     defaultModel: "mock-model",
     quietStartup: true,
     updateCheck: true,
+    showStarInvite: true,
     theme: "dark",
-    ui: { motion: "none" },
+    ui: { motion },
     firstRun: completed,
   };
 }
 
-function createWorkspace(state: WorkspaceState, model: MockModel): AgentEnv {
+function createWorkspace(
+  state: WorkspaceState,
+  model: MockModel,
+  motion: MotionLevel = "none",
+): AgentEnv {
   const workspace = seedAgentDir({
     extensions: [],
     models: mockModels(model.url),
@@ -175,7 +186,7 @@ function createWorkspace(state: WorkspaceState, model: MockModel): AgentEnv {
   });
   writeFileSync(
     join(workspace.agentDir, "settings.json"),
-    `${JSON.stringify(settings(state), null, 2)}\n`,
+    `${JSON.stringify(settings(state, motion), null, 2)}\n`,
     "utf8",
   );
   return workspace;
@@ -186,8 +197,9 @@ async function launch(
   viewport: { readonly columns: number; readonly rows: number },
   state: WorkspaceState,
   model: MockModel,
+  options: RuntimeOptions,
 ): Promise<LaunchedRuntime> {
-  const workspace = createWorkspace(state, model);
+  const workspace = createWorkspace(state, model, options.motion);
   try {
     const terminal = await TerminalSession.start({
       command: artifact.command,
@@ -199,9 +211,10 @@ async function launch(
         PATH: process.env.PATH ?? "",
         HOME: workspace.agentDir,
         SYPI_CODING_AGENT_DIR: workspace.agentDir,
-        SYPI_MOTION: "none",
+        SYPI_MOTION: options.motion,
         SYPI_OFFLINE: "1",
         TERM: "xterm-256color",
+        ...(options.noColor ? { NO_COLOR: "1" } : {}),
       },
       cols: viewport.columns,
       rows: viewport.rows,
@@ -227,8 +240,9 @@ export async function withRuntime(
   state: WorkspaceState,
   model: MockModel,
   run: (terminal: TerminalSession) => Promise<void>,
+  options: RuntimeOptions = { motion: "none", noColor: false },
 ): Promise<void> {
-  const runtime = await launch(artifact, viewport, state, model);
+  const runtime = await launch(artifact, viewport, state, model, options);
   try {
     await run(runtime.terminal);
   } finally {
@@ -282,6 +296,26 @@ export async function renderedCell(
         if (column >= 0) return { column: column + 1, row: index + 1 };
       }
       throw new Error(`rendered text is missing: ${text}\n${terminal.screen()}`);
+    },
+    label,
+  );
+}
+
+export async function selectedTextCell(
+  terminal: TerminalSession,
+  text: string,
+  label = `selected rendered text ${text}`,
+): Promise<{ readonly column: number; readonly row: number }> {
+  const needle = text.toLowerCase();
+  return locateCell(
+    terminal,
+    () => {
+      for (const [index, line] of terminal.viewport().entries()) {
+        const lower = line.toLowerCase();
+        const column = lower.indexOf(needle);
+        if (column >= 0 && lower.includes("→")) return { column: column + 1, row: index + 1 };
+      }
+      throw new Error(`selected rendered text is missing: ${text}\n${terminal.screen()}`);
     },
     label,
   );
@@ -389,16 +423,16 @@ export function repairPrompt(columns: number): string {
 
 /**
  * Wait until no slash palette is open. The composer legend switches to
- * "tab choose" whenever a palette (autocomplete) is showing, so its absence is
- * the only reliable close signal — "input active" stays visible while the
- * palette is open, because the composer keeps focus for filtering.
+ * "tab/click choose" whenever a palette (autocomplete) is showing, so its absence is
+ * the only reliable close signal — the composer keeps focus while the palette
+ * is open for filtering.
  */
 export async function waitForPaletteClosed(
   terminal: TerminalSession,
   label: string,
   timeoutMs = 15_000,
 ): Promise<void> {
-  await terminal.waitFor((screen) => !screen.toLowerCase().includes("tab choose"), {
+  await terminal.waitFor((screen) => !screen.toLowerCase().includes("tab/click choose"), {
     timeoutMs,
     intervalMs: 50,
     message: `${label} palette closed`,
@@ -406,18 +440,17 @@ export async function waitForPaletteClosed(
 }
 
 export async function openSettingsPalette(terminal: TerminalSession, label: string): Promise<void> {
-  // Typing into an already-open palette doubles the slash draft, and the
-  // filter then matches nothing ("/settings" + "settings" =
-  // "/settingssettings"), so wait for the palette to be provably gone before
-  // typing. Escape closes a palette over the draft that opened it, so the
-  // composer a previous open left behind still holds "/settings"; ctrl+u
-  // clears the line so this open starts from an empty composer.
-  await waitForPaletteClosed(terminal, `${label} composer ready`);
+  const hasSelectedSettings = (): boolean => terminal.screen().toLowerCase().includes("→ settings");
+  if (hasSelectedSettings()) {
+    await stabilizeFrame(terminal, label);
+    if (hasSelectedSettings()) return;
+  }
+
   // A surface teardown right after the palette closes can drop keystrokes:
   // a dropped ctrl+u doubles the draft and empties the filter, and a dropped
   // retype leaves the composer without a palette. Settle the frame first,
-  // then re-clear-and-retype once before the real timeout; a missed clear is
-  // side-effect free (the filter matches nothing), so the retry is safe.
+  // then require the selected row to survive stabilization. Re-clear-and-retype
+  // once if startup churn closes the palette while preserving its draft.
   await settleBoard(terminal, `${label} composer settle`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     terminal.send("\x15");
@@ -428,11 +461,26 @@ export async function openSettingsPalette(terminal: TerminalSession, label: stri
         intervalMs: 50,
         message: label,
       });
-      return;
+      await stabilizeFrame(terminal, label);
+      if (hasSelectedSettings()) return;
     } catch (error) {
       if (attempt === 1) throw error;
     }
   }
+  throw new Error(`settings palette did not survive frame stabilization\n${terminal.screen()}`);
+}
+
+export function assertPaletteAboveComposer(terminal: TerminalSession, label: string): void {
+  const lines = terminal.viewport();
+  const top = lines.findIndex(
+    (line) => line.includes("command palette") || line.includes("commands"),
+  );
+  const bottom = lines.findIndex((line, index) => index > top && line.includes("╰"));
+  const draft = lines.findIndex((line) => line.includes("│ /settings"));
+
+  expect(top, `${label}: palette top frame`).toBeGreaterThanOrEqual(0);
+  expect(bottom, `${label}: palette bottom frame`).toBeGreaterThan(top);
+  expect(draft, `${label}: composer draft`).toBeGreaterThan(bottom);
 }
 
 function click(
@@ -478,6 +526,25 @@ export async function clickUntil(
   }
 }
 
+/** Click a settled pointer target exactly once; parity tests use this to prove hit testing. */
+export async function clickOnce(
+  terminal: TerminalSession,
+  locate: () =>
+    | { readonly column: number; readonly row: number }
+    | Promise<{ readonly column: number; readonly row: number }>,
+  expected: string,
+  label: string,
+  timeoutMs = 25_000,
+): Promise<void> {
+  const cell = await locate();
+  click(terminal, cell);
+  await terminal.waitFor((screen) => screen.toLowerCase().includes(expected), {
+    timeoutMs,
+    intervalMs: 50,
+    message: label,
+  });
+}
+
 export interface ArtifactFixture {
   readonly mock: MockModel;
   readonly npmArtifact: RuntimeArtifact;
@@ -493,7 +560,8 @@ export interface ArtifactFixture {
 export async function bootArtifacts(): Promise<ArtifactFixture> {
   const mock = await startMockModel(() => ({
     text: "trace-42",
-    firstTextDeltaDelayMs: 650,
+    firstTextDeltaDelayMs: 100,
+    stream: { textChunks: ["trace-", "42"], paceMs: 1_500 },
     stopReason: "end_turn",
   }));
   let npmArtifact: RuntimeArtifact;

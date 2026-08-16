@@ -1,10 +1,6 @@
 import { Type } from "typebox";
 import { withAuthorizedProjectWrites } from "@synthryn/sypi-coding-agent/extension-api";
-import {
-  astGrepInstallRemedy,
-  installedOptionalAstGrep,
-  installOptionalAstGrep,
-} from "./optional-tool.js";
+import { astGrepInstallRemedy, installedOptionalAstGrep } from "./optional-tool.js";
 
 export const DEFAULT_CONFIG = Object.freeze({ sgTimeoutMs: 120000 });
 
@@ -81,7 +77,7 @@ export function parseSgMatches(stdout) {
 
 // Only the launch-failure signals: a bare "not found" also matches ast-grep's
 // own "rule not found" and "language not found", which would answer an ordinary
-// tool error with "ast-grep is not installed - run /ast-edit install".
+// tool error with the binary-install remedy.
 function missingBinary(result) {
   if (result.code === 127) return true;
   const text = result.stderr.toLowerCase();
@@ -226,19 +222,4 @@ export function sgRunner(
 
 export default function astEdit(api) {
   buildAstEdit({ run: sgRunner(api) })(api);
-  api.registerCommand("ast-edit", {
-    description: "Install the pinned optional ast-grep tool",
-    async handler(args, ctx) {
-      if (args.trim() !== "install") {
-        ctx.ui.notify("ast-edit needs install - run /ast-edit install", "warning");
-        return;
-      }
-      const accepted = await ctx.ui.confirm(
-        "install optional ast-grep",
-        "Download the pinned ast-grep binary for this platform into SyPi state? No download occurs unless you accept.",
-      );
-      const result = await installOptionalAstGrep({ accepted });
-      ctx.ui.notify(result.message, result.ok ? "info" : "warning");
-    },
-  });
 }

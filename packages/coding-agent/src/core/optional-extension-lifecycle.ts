@@ -4,6 +4,12 @@ import { readProfileBlock, type EffectiveProfileOptions } from "./profile.ts";
 
 const DEFAULT_TRANSPILE_CACHE_MB = 32;
 const BYTES_PER_MB = 1024 * 1024;
+interface ScheduledSweep {
+  generation: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const scheduledSweeps = new Map<string, ScheduledSweep>();
 
 export interface OptionalExtensionLifecycleOptions extends EffectiveProfileOptions {
   readonly disabledExtensionPaths: readonly string[];
@@ -83,7 +89,14 @@ export function runOptionalExtensionLifecycle(options: OptionalExtensionLifecycl
   const warning = disabledExtensionWarning(options);
   if (warning !== undefined) options.notify?.(warning, "warning");
   const limit = transpileCacheLimit(options);
-  setTimeout(() => {
+  const previous = scheduledSweeps.get(options.agentDir);
+  if (previous !== undefined) clearTimeout(previous.timer);
+  const generation = (previous?.generation ?? 0) + 1;
+  const timer = setTimeout(() => {
+    const scheduled = scheduledSweeps.get(options.agentDir);
+    if (scheduled?.generation !== generation || scheduled.timer !== timer) return;
+    scheduledSweeps.delete(options.agentDir);
     sweepOptionalExtensionCache(options.agentDir, limit);
   }, 0).unref();
+  scheduledSweeps.set(options.agentDir, { generation, timer });
 }

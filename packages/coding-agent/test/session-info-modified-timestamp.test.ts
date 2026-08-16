@@ -1,10 +1,10 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { SessionHeader } from "../src/core/session-manager.ts";
-import { SessionManager } from "../src/core/session-manager.ts";
+import { type SessionHeader, SessionManager } from "../src/core/session-manager.ts";
+
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 function createSessionFile(path: string): void {
@@ -50,10 +50,6 @@ describe("SessionInfo.modified", () => {
     const filePath = join(mkdtempSync(join(tmpdir(), "sypi-session-modified-")), "session.jsonl");
     createSessionFile(filePath);
 
-    const before = await stat(filePath);
-    // Ensure the file mtime can differ from our message timestamp even on coarse filesystems.
-    await new Promise((r) => setTimeout(r, 10));
-
     const mgr = SessionManager.open(filePath);
     const msgTime = Date.now();
     mgr.appendMessage({
@@ -74,10 +70,16 @@ describe("SessionInfo.modified", () => {
       timestamp: msgTime,
     });
 
+    // Pin the file mtime to a fixed timestamp far from the message timestamp,
+    // so a coarse filesystem or a slow CI cannot blur the two: the listing
+    // must report the message timestamp, not the mtime the file carries.
+    const pinnedMtime = new Date("2020-01-01T00:00:00.000Z");
+    await utimes(filePath, pinnedMtime, pinnedMtime);
+
     const sessions = await SessionManager.list("/tmp", dirname(filePath));
     const s = sessions.find((x) => x.path === filePath);
     if (s === undefined) throw new Error(`session ${filePath} not listed`);
     expect(s.modified.getTime()).toBe(msgTime);
-    expect(s.modified.getTime()).not.toBe(before.mtime.getTime());
+    expect(s.modified.getTime()).not.toBe(pinnedMtime.getTime());
   });
 });

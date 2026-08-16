@@ -61,3 +61,20 @@ export function appendTranscriptLateResult(
   }
   container.addChild(component);
 }
+
+export function appendTranscriptAfter(
+  container: Container,
+  anchor: Component,
+  component: Component,
+): void {
+  if (container instanceof TranscriptComponent) {
+    container.appendAfter(anchor, component);
+    return;
+  }
+  const index = container.children.indexOf(anchor);
+  if (index < 0) {
+    container.addChild(component);
+    return;
+  }
+  container.children.splice(index + 1, 0, component);
+}

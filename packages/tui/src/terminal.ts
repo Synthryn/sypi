@@ -12,6 +12,7 @@ const TERMINAL_PROGRESS_KEEPALIVE_MS = 1000;
 const TERMINAL_PROGRESS_ACTIVE_SEQUENCE = "\x1b]9;4;3\x07";
 const TERMINAL_PROGRESS_CLEAR_SEQUENCE = "\x1b]9;4;0;\x07";
 const APPLE_TERMINAL_SHIFT_ENTER_SEQUENCE = "\x1b[13;2u";
+const OPTION_ENTER_SEQUENCE = "\x1b[13;3u";
 const DESIRED_KITTY_KEYBOARD_PROTOCOL_FLAGS = 7;
 const KEYBOARD_PROTOCOL_RESPONSE_FRAGMENT_TIMEOUT_MS = 150;
 const KITTY_KEYBOARD_PROTOCOL_QUERY = `\x1b[>${DESIRED_KITTY_KEYBOARD_PROTOCOL_FLAGS}u\x1b[?u\x1b[c`;
@@ -46,15 +47,28 @@ function isKeyboardProtocolNegotiationSequencePrefix(sequence: string): boolean 
   return sequence === "\x1b[" || KITTY_PROTOCOL_PREFIX_PATTERN.test(sequence);
 }
 
+function terminalDimension(value: unknown): number | undefined {
+  const dimension =
+    typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isFinite(dimension) && Number.isInteger(dimension) && dimension > 0
+    ? dimension
+    : undefined;
+}
+
 export function isAppleTerminalSession(): boolean {
-  return process.platform === "darwin" && process.env.TERM_PROGRAM === "Apple_Terminal";
+  return process.platform === "darwin" && process.env["TERM_PROGRAM"] === "Apple_Terminal";
 }
 
 export function normalizeAppleTerminalInput(
   data: string,
   isAppleTerminal: boolean,
   isShiftPressed: boolean,
+  isOptionPressed = false,
 ): string {
+  // Some macOS terminals keep sending the legacy ESC+Return form for
+  // Option+Enter after Kitty negotiation. Native modifier state disambiguates
+  // it from the configured Shift+Enter mapping.
+  if (data === "\x1b\r" && isOptionPressed && !isShiftPressed) return OPTION_ENTER_SEQUENCE;
   if (isAppleTerminal && data === "\r" && isShiftPressed)
     return APPLE_TERMINAL_SHIFT_ENTER_SEQUENCE;
   return data;
@@ -114,21 +128,21 @@ export interface Terminal {
  */
 export class ProcessTerminal implements Terminal {
   get supportsAlternateScreen(): boolean {
-    return process.stdout.isTTY === true && process.env.SYPI_TUI_SAFE_MODE !== "1";
+    return process.stdout.isTTY && process.env["SYPI_TUI_SAFE_MODE"] !== "1";
   }
   private wasRaw = false;
-  private inputHandler?: (data: string) => void;
-  private resizeHandler?: () => void;
+  private inputHandler: ((data: string) => void) | undefined;
+  private resizeHandler: (() => void) | undefined;
   private kittyProtocolActiveState = false;
   private modifyOtherKeysActiveState = false;
   private keyboardProtocolPushed = false;
   private keyboardProtocolNegotiationBuffer = "";
-  private keyboardProtocolBufferFlushTimer?: ReturnType<typeof setTimeout>;
-  private stdinBuffer?: StdinBuffer;
-  private stdinDataHandler?: (data: string) => void;
-  private progressInterval?: ReturnType<typeof setInterval>;
+  private keyboardProtocolBufferFlushTimer: ReturnType<typeof setTimeout> | undefined;
+  private stdinBuffer: StdinBuffer | undefined;
+  private stdinDataHandler: ((data: string) => void) | undefined;
+  private progressInterval: ReturnType<typeof setInterval> | undefined;
   private writeLogPath = (() => {
-    const env = process.env.SYPI_TUI_WRITE_LOG || "";
+    const env = process.env["SYPI_TUI_WRITE_LOG"] || "";
     if (!env) return "";
     try {
       if (fs.statSync(env).isDirectory()) {
@@ -327,10 +341,14 @@ export class ProcessTerminal implements Terminal {
   private forwardInputSequence(sequence: string): void {
     if (!this.inputHandler) return;
     const isAppleTerminal = sequence === "\r" && isAppleTerminalSession();
+    const isModifierEnter = sequence === "\r" || sequence === "\x1b\r";
+    const isShiftPressed = isModifierEnter && isNativeModifierPressed("shift");
+    const isOptionPressed = sequence === "\x1b\r" && isNativeModifierPressed("option");
     const input = normalizeAppleTerminalInput(
       sequence,
       isAppleTerminal,
-      isAppleTerminal && isNativeModifierPressed("shift"),
+      isShiftPressed,
+      isOptionPressed,
     );
     this.inputHandler(input);
   }
@@ -385,22 +403,15 @@ export class ProcessTerminal implements Terminal {
         }
       }
     } catch {
-      // Native helper not available — Shift+Tab won't be distinguishable from Tab.
+      // The native helper is unavailable. Shift+Tab will match Tab.
     }
   }
 
   async drainInput(maxMs = 1000, idleMs = 50): Promise<void> {
-    const shouldDisableKittyProtocol = this.keyboardProtocolPushed || this.kittyProtocolActiveState;
+    // Keep terminal modes active while draining. Kitty keeps keyboard-mode
+    // stacks per screen, so TUI.stop() must restore the alternate screen before
+    // terminal.stop() pops the mode that was pushed on the main screen.
     this.clearKeyboardProtocolNegotiationBuffer();
-    if (shouldDisableKittyProtocol) {
-      // Disable Kitty keyboard protocol first so any late key releases
-      // do not generate new Kitty escape sequences.
-      process.stdout.write("\x1b[<u");
-      this.keyboardProtocolPushed = false;
-      this.kittyProtocolActiveState = false;
-      setKittyProtocolActive(false);
-    }
-    this.disableModifyOtherKeys();
 
     const previousHandler = this.inputHandler;
     this.inputHandler = undefined;
@@ -438,7 +449,7 @@ export class ProcessTerminal implements Terminal {
     const shouldDisableKittyProtocol = this.keyboardProtocolPushed || this.kittyProtocolActiveState;
     this.clearKeyboardProtocolNegotiationBuffer();
 
-    // Disable Kitty keyboard protocol if not already done by drainInput()
+    // Disable Kitty keyboard protocol during final terminal teardown.
     if (shouldDisableKittyProtocol) {
       process.stdout.write("\x1b[<u");
       this.keyboardProtocolPushed = false;
@@ -495,11 +506,13 @@ export class ProcessTerminal implements Terminal {
   }
 
   get columns(): number {
-    return process.stdout.columns || Number(process.env.COLUMNS) || 80;
+    return (
+      terminalDimension(process.stdout.columns) ?? terminalDimension(process.env["COLUMNS"]) ?? 80
+    );
   }
 
   get rows(): number {
-    return process.stdout.rows || Number(process.env.LINES) || 24;
+    return terminalDimension(process.stdout.rows) ?? terminalDimension(process.env["LINES"]) ?? 24;
   }
 
   moveBy(lines: number): void {

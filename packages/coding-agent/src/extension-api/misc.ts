@@ -5,6 +5,9 @@
  */
 
 import { createHashlineToolDefinition as createCoreHashlineToolDefinition } from "../core/tools/hashline.ts";
+import type { FormTheme } from "../core/tui/form.ts";
+import { createFormTheme as createBoundFormTheme } from "../core/tui/theme-factories.ts";
+import { theme } from "../modes/interactive/theme/theme.ts";
 
 // ── hashline tooling ──
 
@@ -45,6 +48,13 @@ export { statePath } from "../core/paths.ts";
 
 /** Detect the stale-context guard error a captured API/ctx throws after replacement. */
 export { isStaleContextError } from "../core/stale.ts";
+
+// ── slash command surface ──
+
+/** Built-in slash command names; an extension must never shadow one. */
+export { getBuiltinSlashCommandNames } from "../core/command-manifest.ts";
+/** Built-in slash aliases and their canonical routing (name + route + bare flag). */
+export { getBuiltinSlashCommandAliases } from "../core/command-manifest.ts";
 
 // ── statusline live hooks ──
 
@@ -198,6 +208,12 @@ export type {
 
 // ── doctor diagnostics ──
 
+/** Byte-free prompt-cache audit facts available to read-only diagnostics. */
+export type {
+  PromptCacheAuditIssue,
+  PromptCacheAuditSeverity,
+  PromptCacheAuditSummary,
+} from "../core/prompt-cache-audit.ts";
 /** Doctor diagnostic health, probe, and report types. */
 export type {
   DoctorDiagnosticHealth,
@@ -277,9 +293,34 @@ export { sessionCost } from "../core/session-usage.ts";
 // ── theme ──
 
 /** Theme and its color token type. */
-export type { Theme, ThemeColor } from "../modes/interactive/theme/theme.ts";
-/** Resolve the select-list theme used by package boards. */
-export { getSelectListTheme } from "../modes/interactive/theme/theme.ts";
+export type { Theme } from "../modes/interactive/theme/theme-model.ts";
+export type { ThemeColor } from "../modes/interactive/theme/theme-palette.ts";
+/** Build picker, form, settings-list, and Markdown themes around a host theme. */
+export {
+  createFormTheme,
+  createMarkdownTheme,
+  createPickerTheme,
+  createSettingsListTheme,
+} from "../core/tui/theme-factories.ts";
+/** Theme-host contracts accepted by the bound theme factories. */
+export type {
+  FormThemeHost,
+  MarkdownThemeHost,
+  MarkdownThemeOptions,
+  PickerThemeHost,
+  SettingsListThemeHost,
+  ThemeFactoryHost,
+} from "../core/tui/theme-factories.ts";
+/** Resolve the package defaults for picker, form, settings-list, and Markdown themes. */
+export {
+  getMarkdownTheme,
+  getSelectListTheme,
+  getSettingsListTheme,
+} from "../modes/interactive/theme/theme.ts";
+/** Resolve the package-default form theme. */
+export function getFormTheme(): FormTheme {
+  return createBoundFormTheme(theme);
+}
 
 // ── session ledger and style ──
 
@@ -287,6 +328,8 @@ export { getSelectListTheme } from "../modes/interactive/theme/theme.ts";
 export { readSessionLedgerHistory } from "../core/session-manager.ts";
 /** Session ledger entry and read-options types. */
 export type { SessionLedgerEntry, SessionLedgerReadOptions } from "../core/session-manager.ts";
+/** List sessions belonging to the supplied project session manager. */
+export { listManagedSessions } from "../core/session-list.ts";
 /** Standing session style rules. */
 export type { SessionStyleRules } from "../core/session-style.ts";
 /** Terse output and minimal-solution standing rules. */

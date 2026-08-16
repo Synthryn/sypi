@@ -101,6 +101,30 @@ function assistantText(message) {
     .map((block) => block.text)
     .join(" ");
 }
+function registrationConfig(api) {
+  return readSessionsConfig({
+    readScopedSettings: (name) => api.readRegistrationScopedSettings(name),
+  });
+}
+function registerSessionSettings(api) {
+  if (typeof api.registerSettingsRow !== "function") return;
+  const currentNameMax = registrationConfig(api).nameMax;
+  api.registerSettingsRow({
+    id: "extension-sessions-name-max",
+    tab: "interaction",
+    group: "session naming",
+    label: "automatic title length",
+    description: "maximum characters used by automatic session titles",
+    currentValue: () => String(registrationConfig(api).nameMax),
+    values: [...new Set(["32", "48", "60", "80", "100", String(currentNameMax)])],
+    change: (value, ctx) => {
+      const nameMax = Number(value);
+      if (Number.isInteger(nameMax) && nameMax > 0) {
+        ctx.updateScopedSettings("sessions", (current) => ({ ...current, nameMax }));
+      }
+    },
+  });
+}
 /**
  * Substring of the host's stale-context guard message (session replacement).
  * Not re-exported by the extension-api barrel, so this package carries its own
@@ -170,5 +194,6 @@ export function registerAutoName(api, deps = {}) {
   });
 }
 export default function (api) {
+  registerSessionSettings(api);
   registerAutoName(api);
 }

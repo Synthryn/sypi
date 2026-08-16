@@ -219,4 +219,120 @@ describe("AgentManager — abort + tail", () => {
     await Promise.resolve();
     expect(mgr.status(r.id)?.status).toBe("failed");
   });
+
+  it("bounds active children and reserves a ticket exclusively", async () => {
+    const limited = new AgentManager(managerDeps({ maxConcurrent: 1 }));
+    await limited.spawn(DEF, "first");
+    await expect(limited.spawn(DEF, "second")).rejects.toThrow(/concurrency limit/);
+
+    const ticketed = new AgentManager(managerDeps({ maxConcurrent: 2 }));
+    await ticketed.spawn(DEF, "first", { ticket: "release-42" });
+    await expect(ticketed.spawn(DEF, "second", { ticket: " RELEASE-42 " })).rejects.toThrow(
+      /already owned/,
+    );
+  });
+
+  it("records launch failure and cleans up an isolated worktree", async () => {
+    const pruned: string[] = [];
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => {
+          throw new Error("child executable missing");
+        },
+        pruneWorktree: async (record) => {
+          pruned.push(record.id);
+        },
+      }),
+    );
+    await expect(mgr.spawn(DEF, "task", { worktree: true })).rejects.toThrow(
+      "child executable missing",
+    );
+    expect(mgr.status("agent-1")?.status).toBe("failed");
+    expect(mgr.status("agent-1")?.result).toContain("launch failed");
+    expect(pruned).toEqual(["agent-1"]);
+  });
+
+  it("cancels on shutdown without deleting an isolated worktree", async () => {
+    let settle: ((value: { ok: boolean }) => void) | undefined;
+    let cancelled = false;
+    const pruned: string[] = [];
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => ({
+          wait: new Promise<{ ok: boolean }>((resolve) => {
+            settle = resolve;
+          }),
+          cancel: () => {
+            cancelled = true;
+          },
+        }),
+        pruneWorktree: async (record) => {
+          pruned.push(record.id);
+        },
+        shutdownWaitMs: 100,
+      }),
+    );
+    await mgr.spawn(DEF, "task", { worktree: true });
+    const shuttingDown = mgr.shutdown();
+    expect(cancelled).toBe(true);
+    expect(pruned).toEqual([]);
+    settle?.({ ok: false });
+    await shuttingDown;
+    expect(mgr.status("agent-1")?.status).toBe("failed");
+    expect(pruned).toEqual([]);
+  });
+
+  it("releases an aborted waiter before the child settles", async () => {
+    let settle: ((value: { ok: boolean }) => void) | undefined;
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => ({
+          wait: new Promise<{ ok: boolean }>((resolve) => {
+            settle = resolve;
+          }),
+          cancel: () => {},
+        }),
+      }),
+    );
+    await mgr.spawn(DEF, "task");
+    const abort = new AbortController();
+    const pending = mgr.waitFor("agent-1", abort.signal);
+    abort.abort();
+    expect(await pending).toBeUndefined();
+    settle?.({ ok: true });
+    await Promise.resolve();
+    expect(mgr.status("agent-1")?.status).toBe("done");
+  });
+
+  it("serializes merge and prune for one finished agent", async () => {
+    let settle: ((value: { ok: boolean }) => void) | undefined;
+    let releaseMerge: ((value: { ok: boolean }) => void) | undefined;
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => ({
+          wait: new Promise<{ ok: boolean }>((resolve) => {
+            settle = resolve;
+          }),
+          cancel: () => {},
+        }),
+        mergeWorktree: () =>
+          new Promise<{ ok: boolean }>((resolve) => {
+            releaseMerge = resolve;
+          }),
+        pruneWorktree: async () => {},
+      }),
+    );
+    await mgr.spawn(DEF, "task", { worktree: true });
+    settle?.({ ok: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    const merging = mgr.merge("agent-1");
+    await Promise.resolve();
+    expect(await mgr.prune("agent-1")).toEqual({
+      ok: false,
+      reason: "agent finalization already in progress",
+    });
+    releaseMerge?.({ ok: true });
+    expect((await merging).ok).toBe(true);
+  });
 });

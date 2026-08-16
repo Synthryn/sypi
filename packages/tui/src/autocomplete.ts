@@ -1,7 +1,7 @@
-import { spawn } from "child_process";
-import { readdirSync, statSync } from "fs";
-import { homedir } from "os";
-import { basename, dirname, join } from "path";
+import { spawn } from "node:child_process";
+import { readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { fuzzyFilter, fuzzyMatch } from "./fuzzy.ts";
 
 const PATH_DELIMITERS = new Set([" ", "\t", '"', "'", "="]);
@@ -254,7 +254,8 @@ export type PaletteCandidate =
   | (PaletteCandidateBase & { readonly kind: "argument" })
   | (PaletteCandidateBase & { readonly kind: "path" })
   | (PaletteCandidateBase & { readonly kind: "reference" })
-  | (PaletteCandidateBase & { readonly kind: "extension" });
+  | (PaletteCandidateBase & { readonly kind: "extension" })
+  | (PaletteCandidateBase & { readonly kind: "shell" });
 
 export interface PaletteSlashCommand {
   readonly candidate: Extract<PaletteCandidate, { readonly kind: "command" | "extension" }>;
@@ -346,7 +347,7 @@ function asAutocompleteItem(candidate: PaletteCandidate): AutocompleteItem {
     ? `disabled${candidate.disabledRemedy ? `: ${candidate.disabledRemedy}` : ""}`
     : undefined;
   const sourceHint =
-    candidate.kind === "command" || candidate.kind === "extension"
+    candidate.kind === "command" || candidate.kind === "extension" || candidate.kind === "shell"
       ? undefined
       : `[${candidate.source}]`;
   const description = [sourceHint, ...hints, disabledHint]

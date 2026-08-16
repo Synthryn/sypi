@@ -27,7 +27,7 @@ interface ExtensionManifest {
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const PACKAGE_RUNTIME_MODULES = ["config", "index"] as const;
+const PACKAGE_RUNTIME_MODULES = ["config", "history", "picker-component", "index"] as const;
 const PACKED_FILES = [
   "LICENSE",
   "README.md",
@@ -134,25 +134,25 @@ describe("sypi-checkpoint package artifact", () => {
         ),
       ].map((match) => match[1]);
       expect(
-        imports.some((specifier) => specifier?.startsWith("../") === true),
+        imports.some((specifier) => specifier?.startsWith("../")),
         module,
       ).toBe(false);
     }
   });
 
-  it("keeps the packed review entrypoint on declared public package seams", () => {
+  it("keeps the packed entrypoint on declared public package seams", () => {
     const packageManifest = manifestAt(new URL("package.json", import.meta.url));
     const entrypoint = readFileSync(new URL("index.js", import.meta.url), "utf8");
     const imports = [...entrypoint.matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
 
     expect(imports).toContain("@synthryn/sypi-coding-agent/extension-api");
-    expect(imports.filter((specifier) => specifier?.startsWith("@synthryn/") === true)).toEqual(
+    expect(imports.filter((specifier) => specifier?.startsWith("@synthryn/"))).toEqual(
       ENTRYPOINT_IMPORTS,
     );
-    expect(imports.some((specifier) => specifier?.startsWith("../") === true)).toBe(false);
+    expect(imports.some((specifier) => specifier?.startsWith("../"))).toBe(false);
     expect(packageManifest.peerDependencies).toMatchObject({
-      "@synthryn/sypi-coding-agent": "0.4.0",
-      "@synthryn/sypi-tui": "0.4.0",
+      "@synthryn/sypi-coding-agent": "0.5.0",
+      "@synthryn/sypi-tui": "0.5.0",
       typebox: "^1",
     });
   });
@@ -170,7 +170,7 @@ describe("sypi-checkpoint package artifact", () => {
     const loaded = await import(`${pathToFileURL(join(copy, "index.js")).href}?copy=${Date.now()}`);
     const { api, commands, tools } = stubApi();
     (loaded.default as (host: ExtensionAPI) => void)(api);
-    expect(commands).toEqual(expect.arrayContaining(["review", "undo"]));
+    expect(commands).toEqual(["history", "undo"]);
     expect(tools).toContain("checkpoint");
   });
 });

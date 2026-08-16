@@ -10,8 +10,7 @@
  * and `response`), but real exports vary, so every field is read defensively:
  * a missing or malformed field is skipped, never thrown.
  */
-import type { NetworkEntry } from "./capture.ts";
-import { splitUrl } from "./capture.ts";
+import { type NetworkEntry, splitUrl } from "./capture.ts";
 
 export interface HarResult {
   entries: NetworkEntry[];

@@ -1,6 +1,7 @@
 # Sessions
 
-SyPi saves conversations as sessions so you can continue work, branch from earlier turns, and revisit previous paths.
+SyPi saves conversations as sessions. Sessions support continued work,
+branching from earlier turns, and navigation through previous paths.
 
 ## Session Storage
 
@@ -26,19 +27,21 @@ For the JSONL file format and SessionManager API, see [Session Format](session-f
 | `/resume`           | Browse and select previous sessions                      |
 | `/new`              | Start a new session                                      |
 | `/name <name>`      | Set the current session display name                     |
-| `/session`          | Show session info                                        |
-| `/tree`             | Navigate the current session tree                        |
-| `/fork`             | Create a new session from a previous user message        |
+| `/session`          | Show session stats and choose import or export           |
+| `/history`          | Browse recent turns; navigate, fork, or restore files    |
+| `/tree`             | Open history with navigation as the default              |
+| `/fork`             | Open history with forking as the default                 |
 | `/clone`            | Duplicate the current active branch into a new session   |
 | `/compact [prompt]` | Summarize older context; see [Compaction](compaction.md) |
-| `/export [file]`    | Export session to HTML                                   |
 | `/share`            | Upload as private GitHub gist with shareable HTML link   |
+
+Bare `/export` and `/import` open the same `/session` board. Enter file paths inside the board.
 
 ## Resuming and Deleting Sessions
 
 `/resume` opens an interactive session picker for the current project. `sypi -r` opens the same picker at startup.
 
-In the picker you can:
+The picker supports these actions:
 
 - search by typing
 - toggle path display with Ctrl+P
@@ -66,65 +69,35 @@ sypi --name "CI audit" -p "Review this build failure"
 
 Named sessions are easier to find in `/resume` and `sypi -r`.
 
-## Branching with `/tree`
+## Browsing and branching with `/history`
 
-Sessions are stored as trees. Every entry has an `id` and `parentId`, and the current position is the active leaf. `/tree` lets you jump to any previous point and continue from there without creating a new file.
+Sessions remain append-only trees internally, but the history UI presents them as a flat list of meaningful user turns. Active-path prompts appear first from newest to oldest; prompts from alternate paths follow with an `alternate` label. This keeps branch switching available without making you parse a graph.
 
-<p align="center"><img src="images/tree-view.png" alt="Tree View" width="600"></p>
+### History controls
 
-Example shape:
+| Key      | Action                                              |
+| -------- | --------------------------------------------------- |
+| ↑/↓      | Move through prompts                                |
+| Enter    | Navigate to the selected prompt                     |
+| `t`      | Navigate to the selected prompt                     |
+| `f`      | Fork a new session from the selected prompt         |
+| `r`      | Open bidirectional file-checkpoint restore          |
+| Escape/q | Close without changing the session                  |
+| Mouse    | Hover to select; click to use the command's default |
 
-```text
-├─ user: "Hello, can you help..."
-│  └─ assistant: "Of course! I can..."
-│     ├─ user: "Let's try approach A..."
-│     │  └─ assistant: "For approach A..."
-│     │     └─ user: "That worked..."  ← active
-│     └─ user: "Actually, approach B..."
-│        └─ assistant: "For approach B..."
-```
-
-### Tree Controls
-
-| Key                          | Action                                      |
-| ---------------------------- | ------------------------------------------- |
-| ↑/↓                          | Navigate visible entries                    |
-| ←/→                          | Page up/down                                |
-| Ctrl+←/Ctrl+→ or Alt+←/Alt+→ | Fold/unfold or jump between branch segments |
-| Shift+L                      | Set or clear a label on the selected entry  |
-| Shift+T                      | Toggle label timestamps                     |
-| Enter                        | Select entry                                |
-| Escape/Ctrl+C                | Cancel                                      |
-| Ctrl+O                       | Cycle filter mode                           |
-
-Filter modes are: default, no-tools, user-only, labeled-only, and all. Configure the default with `treeFilterMode` in [Settings](settings.md).
-
-### Selection Behavior
-
-Selecting a user or custom message:
-
-1. Moves the leaf to the selected message's parent.
-2. Places the selected message text in the editor.
-3. Lets you edit and resubmit, creating a new branch.
-
-Selecting an assistant, tool, compaction, or other non-user entry:
-
-1. Moves the leaf to that entry.
-2. Leaves the editor empty.
-3. Lets you continue from that point.
-
-Selecting the root user message resets the leaf to an empty conversation and places the original prompt in the editor.
+Navigation moves the conversation to the selected user turn so you can edit and resubmit it on a new path. Forking creates a separate session file and places the selected prompt in the editor. `/tree` and `/fork` are hidden compatibility routes that open this same list with navigation or forking as the Enter/click default.
 
 ## `/tree`, `/fork`, and `/clone`
 
-| Feature     | `/tree`                       | `/fork`                                    | `/clone`                                 |
+| Feature     | `/history` or `/tree`         | `/fork`                                    | `/clone`                                 |
 | ----------- | ----------------------------- | ------------------------------------------ | ---------------------------------------- |
 | Output      | Same session file             | New session file                           | New session file                         |
-| View        | Full tree                     | User-message selector                      | Current active branch                    |
+| View        | Flat recent-turn list         | Same list, fork is the default             | Current active path                      |
 | Typical use | Explore alternatives in place | Start a new session from an earlier prompt | Duplicate current work before continuing |
 | Summary     | Optional branch summary       | None                                       | None                                     |
 
-Use `/tree` when you want to keep alternatives together. Use `/fork` or `/clone` when you want a separate session file.
+Use `/history` with `t` to keep alternatives together. Use `f`, `/fork`, or `/clone` for a
+separate session file.
 
 ## Branch Summaries
 

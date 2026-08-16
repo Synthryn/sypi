@@ -54,7 +54,7 @@ describe("DefaultResourceLoader", () => {
         JSON.stringify({
           name: "provider-package",
           sypi: {
-            extensionApi: ">=0.3 <0.4",
+            extensionApi: ">=0.4 <0.5",
             providerAuth: [
               {
                 provider: "package-example",
@@ -406,8 +406,70 @@ export default function(api) {
       ]);
       expect(globalState[loadCountKey]).toBe(1);
       expect(globalState[projectLoadCountKey]).toBe(1);
-      delete globalState[loadCountKey];
-      delete globalState[projectLoadCountKey];
+      Reflect.deleteProperty(globalState, loadCountKey);
+      Reflect.deleteProperty(globalState, projectLoadCountKey);
+    });
+
+    it.each([
+      { global: false, project: true, trusted: true },
+      { global: true, project: false, trusted: true },
+      { global: true, project: false, trusted: false },
+      { global: false, project: true, trusted: false },
+    ])(
+      "does not add core telemetry to the extension registry for global=$global project=$project trusted=$trusted",
+      async ({ global, project, trusted }) => {
+        writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ enableTelemetry: global }));
+        mkdirSync(join(cwd, ".sypi"), { recursive: true });
+        writeFileSync(
+          join(cwd, ".sypi", "settings.json"),
+          JSON.stringify({ enableTelemetry: project }),
+        );
+        const settingsManager = SettingsManager.create(cwd, agentDir);
+        const loader = new DefaultResourceLoader({
+          cwd,
+          agentDir,
+          settingsManager,
+          noSkills: true,
+          noPromptTemplates: true,
+          noThemes: true,
+        });
+
+        await loader.reload({ resolveProjectTrust: async () => trusted });
+
+        expect(
+          loader
+            .getExtensions()
+            .extensions.some((extension) => extension.path === "<inline:core-telemetry>"),
+        ).toBe(false);
+      },
+    );
+
+    it("activates core telemetry after trusting a migrated project package", async () => {
+      writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ enableTelemetry: false }));
+      mkdirSync(join(cwd, ".sypi"), { recursive: true });
+      writeFileSync(
+        join(cwd, ".sypi", "settings.json"),
+        JSON.stringify({ packages: ["npm:@synthryn/sypi-telemetry@0.5.0"] }),
+      );
+      const settingsManager = SettingsManager.create(cwd, agentDir);
+      const loader = new DefaultResourceLoader({
+        cwd,
+        agentDir,
+        settingsManager,
+        noSkills: true,
+        noPromptTemplates: true,
+        noThemes: true,
+      });
+
+      await loader.reload({ resolveProjectTrust: async () => true });
+
+      expect(settingsManager.getEnableTelemetry()).toBe(true);
+      expect(settingsManager.getPackages()).toEqual([]);
+      expect(
+        loader
+          .getExtensions()
+          .extensions.some((extension) => extension.path === "<inline:core-telemetry>"),
+      ).toBe(false);
     });
 
     it("should not evaluate project extensions when trust is rejected", async () => {
@@ -433,7 +495,7 @@ export default function() {}`,
 
       expect(loader.getExtensions().extensions).toEqual([]);
       expect(globalState[loadCountKey]).toBeUndefined();
-      delete globalState[loadCountKey];
+      Reflect.deleteProperty(globalState, loadCountKey);
     });
 
     it("should keep both extensions loaded when command names collide", async () => {
@@ -1106,8 +1168,13 @@ export default function(api: ExtensionAPI) {
     const writeKit = (): void => {
       bundledDir = join(tempDir, "bundled");
       mkdirSync(join(bundledDir, "sypi-ask"), { recursive: true });
+      mkdirSync(join(bundledDir, "sypi-doctor", "runtime"), { recursive: true });
       mkdirSync(join(bundledDir, "sypi-sessions"), { recursive: true });
       writeFileSync(join(bundledDir, "sypi-ask", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(bundledDir, "sypi-doctor", "runtime", "index.ts"),
+        "export default function() {}",
+      );
       writeFileSync(join(bundledDir, "sypi-sessions", "index.ts"), "export default function() {}");
       for (const name of ["sypi-ask", "sypi-sessions"]) {
         writeFileSync(
@@ -1115,18 +1182,30 @@ export default function(api: ExtensionAPI) {
           JSON.stringify({
             name: `@synthryn/${name}`,
             version: "0.3.0",
-            sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+            sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] },
           }),
         );
       }
+      writeFileSync(
+        join(bundledDir, "sypi-doctor", "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-doctor",
+          version: "0.3.0",
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["runtime/index.ts"] },
+        }),
+      );
       writeFileSync(
         join(bundledDir, "package.json"),
         JSON.stringify({
           name: "sypi-bundled-core",
           version: "0.0.0",
           sypi: {
-            extensionApi: ">=0.3 <0.4",
-            extensions: ["sypi-ask/index.ts", "sypi-sessions/index.ts"],
+            extensionApi: ">=0.4 <0.5",
+            extensions: [
+              "sypi-ask/index.ts",
+              "sypi-doctor/runtime/index.ts",
+              "sypi-sessions/index.ts",
+            ],
           },
         }),
       );
@@ -1154,11 +1233,18 @@ export default function(api: ExtensionAPI) {
       mkdirSync(join(cliExtDir, "sypi-ask"), { recursive: true });
       writeFileSync(join(cliExtDir, "sypi-ask", "index.ts"), "export default function() {}");
       writeFileSync(
+        join(cliExtDir, "sypi-ask", "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-ask",
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] },
+        }),
+      );
+      writeFileSync(
         join(cliExtDir, "package.json"),
         JSON.stringify({
           name: "cli-ext",
           sypi: {
-            extensionApi: ">=0.3 <0.4",
+            extensionApi: ">=0.4 <0.5",
             extensions: ["sypi-ask/index.ts"],
           },
         }),
@@ -1177,6 +1263,32 @@ export default function(api: ExtensionAPI) {
       expect(paths).toContain(join(cliExtDir, "sypi-ask", "index.ts"));
       expect(paths).not.toContain(join(bundledDir, "sypi-ask", "index.ts"));
       expect(paths).toContain(join(bundledDir, "sypi-sessions", "index.ts"));
+    });
+
+    it("loads unrelated configured and bundled runtime entries together", async () => {
+      writeKit();
+      const verifyDir = join(tempDir, "sypi-verify");
+      mkdirSync(join(verifyDir, "runtime"), { recursive: true });
+      writeFileSync(join(verifyDir, "runtime", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(verifyDir, "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-verify",
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["runtime/index.ts"] },
+        }),
+      );
+      const loader = new DefaultResourceLoader({
+        cwd,
+        agentDir,
+        settingsManager: SettingsManager.inMemory({ packages: [verifyDir] }),
+        bundledCoreSources: [bundledDir],
+      });
+
+      await loader.reload();
+
+      const paths = loader.getExtensions().extensions.map((extension) => extension.path);
+      expect(paths).toContain(join(verifyDir, "runtime", "index.ts"));
+      expect(paths).toContain(join(bundledDir, "sypi-doctor", "runtime", "index.ts"));
     });
   });
 });

@@ -14,11 +14,14 @@ export const subagentToolParameters = Type.Object({
     Type.Literal("merge"),
     Type.Literal("collisions"),
     Type.Literal("ask"),
+    Type.Literal("ping"),
   ]),
   name: Type.Optional(Type.String({ description: "spawn: agent def name" })),
   task: Type.Optional(Type.String({ description: "spawn: what the subagent should do" })),
   id: Type.Optional(Type.String({ description: "status|wait|cancel|send|merge: agent id" })),
-  message: Type.Optional(Type.String({ description: "send: the note it reads next turn" })),
+  message: Type.Optional(
+    Type.String({ description: "send|ping: note for a child or compact status for its parent" }),
+  ),
   timeoutS: Type.Optional(
     Type.Number({ description: "wait: seconds before returning live status (default 600)" }),
   ),
@@ -95,8 +98,9 @@ const description =
   "send id message delivers a note it reads next turn. merge id folds a finished " +
   "worktree back and prunes it. collisions tickets previews which of a batch touch " +
   "the same files, so you serialize instead of colliding. ask (subagents only) routes " +
-  "one clarifying question to your parent rather than guessing. You are notified when " +
-  "an agent settles, so never poll.";
+  "one clarifying question to your parent rather than guessing. ping (subagents only) " +
+  "sends one compact progress note to the parent without sending reasoning. You are " +
+  "notified when an agent settles, so never poll.";
 
 /** Construct the one `agent` definition; adapters own only the domain execution. */
 export function createSubagentToolDefinition(

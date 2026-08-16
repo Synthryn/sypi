@@ -11,8 +11,9 @@ import {
   subagentStepAvailability,
   toSubagentProfile,
   walkSubagentFallback,
+  type SubagentAuthMap,
+  type SubagentFallbackStep,
 } from "../src/index.ts";
-import type { SubagentAuthMap, SubagentFallbackStep } from "../src/index.ts";
 
 const NOW = 1_900_000_000_000;
 
@@ -34,6 +35,15 @@ describe("subagent facade", () => {
       body: { style: { terseOutput: false, minimalSolution: "invalid" }, future: true },
       style: { terseOutput: false },
     });
+  });
+
+  it("fails malformed profile-owned tool ceilings closed", () => {
+    const profile = toSubagentProfile({
+      name: "locked",
+      body: { tools: "read", subagentTools: "read" },
+    });
+    expect(profile.tools).toEqual([]);
+    expect(profile.subagentTools).toEqual([]);
   });
 });
 

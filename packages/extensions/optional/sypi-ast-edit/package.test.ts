@@ -72,7 +72,7 @@ function catalogAstEdit(): CatalogEntry {
 }
 
 describe("sypi-ast-edit package", () => {
-  it("ships only runnable files and matches its immutable consent catalog record", () => {
+  it("ships only runnable files and matches its immutable catalog record", () => {
     const archive = packed();
     const catalog = catalogAstEdit();
 
@@ -89,13 +89,13 @@ describe("sypi-ast-edit package", () => {
     ]);
     expect(catalog.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-ast-edit@0.4.0",
+      spec: "npm:@synthryn/sypi-ast-edit@0.5.0",
       integrity: archive.integrity,
     });
     expect(catalog.requirements).toContainEqual({ kind: "system-tool", name: "npm" });
     expect(catalog.requirements).toContainEqual({
       kind: "system-tool",
-      name: "pinned ast-grep optional binary (explicit consent; PATH remains supported)",
+      name: "ast-grep on PATH",
     });
     expect(existsSync(join(ROOT, "extensions", "sypi-ast-edit"))).toBe(false);
   });

@@ -4,12 +4,12 @@
     {
       "name": "swagger",
       "extension": "@synthryn/sypi-swagger",
-      "summary": "bounded OpenAPI document loading and compact endpoint queries",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Load a bounded public OpenAPI document and answer compact endpoint and schema queries. Use it when the agent needs API-contract facts without sending requests to the service. Primary capability: the swagger tool; it needs no account, credential, or external binary.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-swagger@0.4.0",
-        "integrity": "sha512-a2H1/rBWfq98K5jSigBJ4qPYGgF8Bc3214TaY4tjWmrwUEX7RFEc/oGkC5GV/JLPLVGFLcrGu7gdJlV1KqArjA=="
+        "spec": "npm:@synthryn/sypi-swagger@0.5.0",
+        "integrity": "sha512-Ax8kaZFl1L4o+ZElXW5YuyqE+q7VUxNqjSLH2B9j0ERuee8rV6S2w9PlFQjqc7WwBpSuOyeZRlYIriRsrjvzoQ=="
       },
       "requirements": [
         {
@@ -31,12 +31,12 @@
     {
       "name": "verify",
       "extension": "@synthryn/sypi-verify",
-      "summary": "verification receipts and trusted configured gates",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Check done claims against recent commands, edits, diagnostics, and configured verification gates. Use it when successful results need deterministic evidence rather than prose. Primary capability: automatic verification hooks and receipts; it registers no model-facing tool and writes no project state.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-verify@0.4.0",
-        "integrity": "sha512-gsLtaHWay3CLgTghhwvDOutRQIy4b8WRAHphLvW4TjwzqTe+TttthsAxyT7BkjD9+APedGZRuWz7KAnORPJvMw=="
+        "spec": "npm:@synthryn/sypi-verify@0.5.0",
+        "integrity": "sha512-AJvPnNqPiZWG7xvq+uWJ+Rvopd42eGDzHIQHOclbb8T+xeJa5IO3t40L+Eyb0HaBjKyzlvu8+GVaqVY27w9zkA=="
       },
       "requirements": [
         {
@@ -58,12 +58,12 @@
     {
       "name": "survey",
       "extension": "@synthryn/sypi-survey",
-      "summary": "deterministic repository maps injected once at session start",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Build a deterministic map of nearby repositories, versions, branches, and working-tree facts at session start. Use it when the agent needs workspace orientation before reading project files. Primary capability: one-time survey context; git is required for git facts.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-survey@0.4.0",
-        "integrity": "sha512-SUBalN6sB950JtzipAyZngXMJdIIufRFRzm1C2br7b/gYEnc5OPXockp6P2YxoKj8JOl3oYl91D5/jGqlr5r8w=="
+        "spec": "npm:@synthryn/sypi-survey@0.5.0",
+        "integrity": "sha512-Py8SxJwBtcxITKhTDYl/ToCSj8LjEeTKYF0I92j4Tl8DkV/C+MPBSk2hXMUW9pCYlxE0FZflbDNNXDIzvlMI3w=="
       },
       "requirements": [
         {
@@ -89,12 +89,12 @@
     {
       "name": "plumber",
       "extension": "@synthryn/sypi-plumber",
-      "summary": "bounded JSON and CSV SQL queries",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Load a large JSON or CSV source and query only the rows needed through SQL. Use it when a captured response or file is too large to send wholesale into context. Primary capability: the plumber tool; normalized data stays in SyPi state rather than the repository.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-plumber@0.4.0",
-        "integrity": "sha512-fIxu8e6ryZOmLrs6MpS2PSM9PLNr5vuc1ro8jOmb7fsvW8ovevOGXJX30TL/A0q/OVIRoi/xZlJH1P5Hj2x/Gw=="
+        "spec": "npm:@synthryn/sypi-plumber@0.5.0",
+        "integrity": "sha512-QVvWbBRlKvqXKftbRuOOC55Lyu1a8t+4SnyCtcIPRo/iajWsrGdOyJ0A1rzAuRbIA7SdBELMTZefMbEMh1MXxQ=="
       },
       "requirements": [
         {
@@ -116,12 +116,12 @@
     {
       "name": "notify",
       "extension": "@synthryn/sypi-notify",
-      "summary": "local desktop notifications after long interactive turns",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Send local desktop notifications after long interactive turns finish. Use it when you may be away from the terminal and need a completion alert. Primary capability: background desktop notification; a platform notifier is required (terminal-notifier or osascript on macOS, notify-send on Linux, PowerShell on Windows).",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-notify@0.4.0",
-        "integrity": "sha512-ZHSy7wZ6O9IevFSKiP6f4jhptBQgAsx60Lgj5brpcq4yg7EW87mXJXlXVxJlQ4hWN7MwPKzXaaNC5xll6aErwg=="
+        "spec": "npm:@synthryn/sypi-notify@0.5.0",
+        "integrity": "sha512-iBnV1MKNxW8hWf/SVDhMyL88zifg0p40BafON9ZF/B5eYqn07w3b1fGECWXtWI+CTQvUM1brR0SDtgMFmz+9gg=="
       },
       "requirements": [
         {
@@ -155,12 +155,12 @@
     {
       "name": "google-oauth",
       "extension": "@synthryn/sypi-google-oauth",
-      "summary": "Google subscription providers through host-owned OAuth",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Built-in provider: add Gemini CLI and Antigravity subscription providers through host-owned Google OAuth. Use it when you have an eligible Google subscription and want those provider routes inside SyPi. Primary capability: provider registration and token handoff; core SyPi behavior does not require a Google account.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-google-oauth@0.4.0",
-        "integrity": "sha512-5M1pCoZuSQsRxOH/L4Us/FFO4MZuWIZub1xxJT+QYSlG1f3eFgHsZjroFYXiAu2qCcKYhqbNlPtFRdJ2+UAfrA=="
+        "spec": "npm:@synthryn/sypi-google-oauth@0.5.0",
+        "integrity": "sha512-6MFFChNiigm3bNHgy2/ShDtU1UGuZ3RA2cK8AavL8zIObUsdmuOgrCsBrybiSRxfOri+2+jyUWwgiKr76V4piQ=="
       },
       "requirements": [
         {
@@ -173,43 +173,12 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "tokenCost": 0,
       "category": "auth",
       "tags": ["oauth", "google", "subscription"],
-      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-google-oauth",
-      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-google-oauth/README.md",
-      "repository": "https://github.com/Synthryn/sypi",
-      "author": "Synthryn",
-      "license": "MIT"
-    },
-    {
-      "name": "kimi-oauth",
-      "extension": "@synthryn/sypi-kimi-oauth",
-      "summary": "Kimi subscription provider through host-owned device OAuth",
-      "extensionApi": ">=0.3 <0.4",
-      "source": {
-        "kind": "remote",
-        "spec": "npm:@synthryn/sypi-kimi-oauth@0.4.0",
-        "integrity": "sha512-zo+K6z0571Rw1RvGay/0midsFQ7EYSq2qfbQui2mYCqcgD0rQNXozkU0qyBj8WAMT4rl/zevqrzKI0tta93wdg=="
-      },
-      "requirements": [
-        {
-          "kind": "system-tool",
-          "name": "npm"
-        },
-        {
-          "kind": "external-account",
-          "name": "Kimi account with subscription access"
-        }
-      ],
-      "official": true,
-      "core": false,
-      "tokenCost": 0,
-      "category": "auth",
-      "tags": ["oauth", "kimi", "subscription"],
-      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-kimi-oauth",
-      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-kimi-oauth/README.md",
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-google-oauth",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-google-oauth/README.md",
       "repository": "https://github.com/Synthryn/sypi",
       "author": "Synthryn",
       "license": "MIT"
@@ -217,12 +186,12 @@
     {
       "name": "atlassian",
       "extension": "@synthryn/sypi-atlassian",
-      "summary": "host-owned Jira and Confluence access through Atlassian OAuth",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Read Jira and Confluence through Atlassian's hosted MCP endpoint and host-owned OAuth. Use it when a task needs issue or document context from an Atlassian account. Primary capability: the atlassian tool and /atlassian account board; an Atlassian account is required for access.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-atlassian@0.4.0",
-        "integrity": "sha512-WqnMCkPA8XVSoartzW9ZbXCb1q7uOTZat0A4/UBedYfZXAlvyWrkNht04/V6BQwTiCE9xmfO3vseCvP3p0sRdQ=="
+        "spec": "npm:@synthryn/sypi-atlassian@0.5.0",
+        "integrity": "sha512-ETUs6NvwZDuvKlCU2mCdRh1yzPq3pV6UUxf14A+LBg85jk7HFUQVirx14s4apGExAbCDQ53nxhnmPa05zNTz5Q=="
       },
       "requirements": [
         {
@@ -246,45 +215,14 @@
       "license": "MIT"
     },
     {
-      "name": "minimax-provider",
-      "extension": "@synthryn/sypi-minimax-provider",
-      "summary": "host-owned MiniMax provider login, status, and removal controls",
-      "extensionApi": ">=0.3 <0.4",
-      "source": {
-        "kind": "remote",
-        "spec": "npm:@synthryn/sypi-minimax-provider@0.4.0",
-        "integrity": "sha512-xGtomoLaSj4P2Y1n62OC3V1PwpVD9Bav03MbPq19UhVWex+SokEUSo/tjRHM2ROQuhn5fc7fklbKRc9aPukC/w=="
-      },
-      "requirements": [
-        {
-          "kind": "system-tool",
-          "name": "npm"
-        },
-        {
-          "kind": "external-account",
-          "name": "MiniMax account"
-        }
-      ],
-      "official": true,
-      "core": false,
-      "tokenCost": 0,
-      "category": "auth",
-      "tags": ["minimax", "oauth", "provider"],
-      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-minimax-provider",
-      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-minimax-provider/README.md",
-      "repository": "https://github.com/Synthryn/sypi",
-      "author": "Synthryn",
-      "license": "MIT"
-    },
-    {
       "name": "ast-edit",
       "extension": "@synthryn/sypi-ast-edit",
-      "summary": "structural search and project-authorized rewrites with ast-grep",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Search code structurally and preview or apply project-authorized rewrites through ast-grep. Use it when text search is too loose for a syntax-aware change. Primary capability: the ast_edit tool; ast-grep must be available on PATH before use.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-ast-edit@0.4.0",
-        "integrity": "sha512-DpGNnshyEXjZZ32EQwwY5bjs4Hrf3aIqi2hBE1EdS/GbBnfFbQJ5La7jkAge1/Ai+vuT+LlzEuyepmp39uQRdA=="
+        "spec": "npm:@synthryn/sypi-ast-edit@0.5.0",
+        "integrity": "sha512-HgB4TdRNHTavLFZDoeORh+FS57PndyRuEqECUIvKPvGNvgmDDkQbU1ke2q7kX55JvxLMhleD8sHs1lH/4VvlPA=="
       },
       "requirements": [
         {
@@ -293,7 +231,7 @@
         },
         {
           "kind": "system-tool",
-          "name": "pinned ast-grep optional binary (explicit consent; PATH remains supported)"
+          "name": "ast-grep on PATH"
         }
       ],
       "official": true,
@@ -310,12 +248,12 @@
     {
       "name": "checkpoint",
       "extension": "@synthryn/sypi-checkpoint",
-      "summary": "working-tree checkpoints and read-only branch review",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Create working-tree checkpoints, restore files or mapped conversation points, and review read-only branch diffs. Use it when you need a recovery point or a safe review of another branch. Primary capability: the checkpoint tool plus /undo and /review; git on PATH is required.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-checkpoint@0.4.0",
-        "integrity": "sha512-CZWUYR+LINoxV2JhcpluLwx7i4Kog3Frktk7H2SKLONsWnGsvHwGlKbeZjIQjU6NYNIOPtnwWf+evj5twMdV+Q=="
+        "spec": "npm:@synthryn/sypi-checkpoint@0.5.0",
+        "integrity": "sha512-2aY8PEM3uGLX9/+xtrB06Z612B19fAQfzm0Fn6RsyEGcKQvHbiIPKJYR7wL8K7b6jEP3U31kXnjbB13MXRsXww=="
       },
       "requirements": [
         {
@@ -341,12 +279,12 @@
     {
       "name": "hashline",
       "extension": "@synthryn/sypi-hashline",
-      "summary": "content-hash anchored edits with host-owned project trust",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Apply content-hash anchored edits that verify the target text and project trust before writing. Use it when edits must fail closed if the file changed or the project is untrusted. Primary capability: the edit tool.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-hashline@0.4.0",
-        "integrity": "sha512-HESdAP03k/3whWO+L82gVUMyXypez7MQPfvqSxR+y5tBzjAREyg4crJaWWTQtFgseGqpwwyyoCqk1kYspOjYfA=="
+        "spec": "npm:@synthryn/sypi-hashline@0.5.0",
+        "integrity": "sha512-Q8OrpE47mWg6vC9nsm4x1U6QulP07Aj5C1K8R3cIWY08EYxodSs0QV4CiRjX33pcpC5aypD88cL4Rq90+Ff3nw=="
       },
       "requirements": [
         {
@@ -368,12 +306,12 @@
     {
       "name": "code-intel",
       "extension": "@synthryn/sypi-code-intel",
-      "summary": "lsp intelligence as one tool - rename, diagnostics, defs, refs, hover",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Use language servers for diagnostics, definitions, references, hover, rename, code actions, workspace symbols, and inlay hints. Use it when a semantic code operation is safer than text search. Primary capability: the code_intel tool; a language server is required for each language you query.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-code-intel@0.4.0",
-        "integrity": "sha512-Qv9OPw2DQy5m1p8p+d30JXhHCFbgB4SlW5oPB038TWIFNGTcXQMglLLOR/SqAGpCArKlDnmZGtD23Y9y4EzjZA=="
+        "spec": "npm:@synthryn/sypi-code-intel@0.5.0",
+        "integrity": "sha512-UdfFN7Jz7EwD1LQzCFXQ5qMTEOwUCANnFreoyMlChOoAExq/VQBZ9SLo+zDaD1Q4RF3+TEy+9jSyNX0ImA8HWA=="
       },
       "requirements": [
         {
@@ -403,12 +341,12 @@
     {
       "name": "context",
       "extension": "@synthryn/sypi-context",
-      "summary": "context composition, spend, routing, and cache-savings reports",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Inspect context composition, per-turn spend, routing, cache savings, and history from /tokens or context_report. Use it when you need to find what fills the prompt or where token cost goes. Primary capability: the /tokens board and context_report tool.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-context@0.4.0",
-        "integrity": "sha512-jaP6/QdnJ43ZEXK+7M6HHN7O1xit/LYPmOA9+sGnHhWlIeV/z21Lyx0+m1Oaj5u53uy/89fEFGgRg622jZBlkA=="
+        "spec": "npm:@synthryn/sypi-context@0.5.0",
+        "integrity": "sha512-JKNwBczggLxePt6LjVzLLlSUZb9KEQ0nnezEHqMX4YlquyOwVv8zvjM2CzmhMGT0lyS72lHV91z2UdeHm8xlog=="
       },
       "requirements": [
         {
@@ -430,12 +368,12 @@
     {
       "name": "budget",
       "extension": "@synthryn/sypi-budget",
-      "summary": "preflight token budgeting and prefix-cache accounting",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Show preflight token budgets, prompt-cache accounting, and conversation spend in /budget. Use it when you need to understand or constrain context growth before a long run. Primary capability: a human-facing budgeting board with no model-facing tool.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-budget@0.4.0",
-        "integrity": "sha512-07Mf4l0WITRsHqTqiZrwOOhPXkQZ9h/RIomIKz1ZfDrYkX4WwguLH5MU1cNkENpRm01+XLodx58B6B1F/aPSng=="
+        "spec": "npm:@synthryn/sypi-budget@0.5.0",
+        "integrity": "sha512-yh8sTVD83hKAnghoFcbyNHXL88T2dX6RIt3PssKRNWWaWFYvbKLHJ/fDsesJxoa4vhI2t2nTKdYF1Wu93Qogaw=="
       },
       "requirements": [
         {
@@ -457,12 +395,12 @@
     {
       "name": "compaction",
       "extension": "@synthryn/sypi-compaction",
-      "summary": "model-requested conversation compaction at a natural task boundary",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Let the model request conversation compaction at a natural task boundary while the host owns automatic compaction and recovery. Use it when a model needs to release old context intentionally. Primary capability: the compact tool; it adds no account, key, token, password, network, or external binary requirement.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-compaction@0.4.0",
-        "integrity": "sha512-nzU2aOA0+xW5QgssHk+orxwDm0qj5NFyT/fPzDw0iPgzHut+zJm7qp32H8a3pLfcNbpVrWFGrH5brjKYWzhqOg=="
+        "spec": "npm:@synthryn/sypi-compaction@0.5.0",
+        "integrity": "sha512-li4p6rbvMOcIadkNE5ivXIhQSwrxqQ2993GRQeDv9kqk+m9c80MbCaRwx61WaNKe6GON9jxkM3W1z9MHHOCeaA=="
       },
       "requirements": [
         {
@@ -484,12 +422,12 @@
     {
       "name": "codegraph",
       "extension": "@synthryn/sypi-codegraph",
-      "summary": "local TypeScript and JavaScript structural code graph",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Build a local TypeScript and JavaScript code graph for symbol search, calls, impact, dead exports, maps, and status. Use it when repository relationships are hard to follow with text search alone. Primary capability: the codegraph tool and its SyPi-state cache.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-codegraph@0.4.0",
-        "integrity": "sha512-L8YZOJ/3R9uT7pzUyK+vU5oYIJRhpyHc57fc1udMZFpHH/1Fg8HQJmO2YYUUcvf/mJlKhA31tQLsFu5x6GpThA=="
+        "spec": "npm:@synthryn/sypi-codegraph@0.5.0",
+        "integrity": "sha512-sKb/56C8mDZ2F5J1kaErxNtAA/Fl5ZQ4xet0nTe1LG9H2QwNT18ncl+NN4slFpGHAOIJP9YdgC5dt37w2f7g3w=="
       },
       "requirements": [
         {
@@ -511,12 +449,12 @@
     {
       "name": "goal",
       "extension": "@synthryn/sypi-goal",
-      "summary": "one active persistent goal with bounded continuation backstops",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Keep one persistent task goal and continue bounded work across turns with explicit backstops. Use it when a task may span interruptions and needs durable progress state. Primary capability: /goal and the goal tool; it writes only SyPi goal state.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-goal@0.4.0",
-        "integrity": "sha512-fBjpGinJbTh3L7XSz88BjATdUpa5mH1SFjUUq0xeKYQHYr85gnSWxGC0EmJ+njwG6aelVu1yFaom65uflOPlTQ=="
+        "spec": "npm:@synthryn/sypi-goal@0.5.0",
+        "integrity": "sha512-5zYnWVaCNcIbGrEC1WXbHvFrDZSAdchmqmnN1YbJdKIKWJnUuW4z/FUGt+FhuKF5/+il8dcUqC8CgJPVfdOHgA=="
       },
       "requirements": [
         {
@@ -538,12 +476,12 @@
     {
       "name": "loopguard",
       "extension": "@synthryn/sypi-loopguard",
-      "summary": "block repeated non-read tool calls and configured session API-spend caps",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Stop repeated non-read tool calls and enforce configured session API-spend caps. Use it when runaway loops or budget overruns are a concern. Primary capability: an automatic session guard with no user-facing command or model tool.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-loopguard@0.4.0",
-        "integrity": "sha512-79Nj80FBVkQX9tRfsWv5PL2nFSRBL5ThqDpQeTUIScG+pZXo0pVm9CAgbUKuee1as00tGoGSkIVBI8knmFvwyw=="
+        "spec": "npm:@synthryn/sypi-loopguard@0.5.0",
+        "integrity": "sha512-v/08sudL4bujF2dWRQixqMkSKyfu7KCKk9HmYJMvMTG2I/4uCkrAm2RYecHia5x3AoIweYOBLzXBsPNSXDaEIA=="
       },
       "requirements": [
         {
@@ -563,14 +501,72 @@
       "license": "MIT"
     },
     {
-      "name": "scope",
-      "extension": "@synthryn/sypi-scope",
-      "summary": "guard unread edits, oversized batches, and declared change scope",
-      "extensionApi": ">=0.3 <0.4",
+      "name": "lazygit",
+      "extension": "@synthryn/sypi-lazygit",
+      "summary": "Optional extension: Show the installed lazygit terminal UI over SyPi for the current project with /lazygit. Use it when git work needs a focused terminal workspace. Primary capability: PTY-backed lazygit overlay; lazygit must be installed on PATH.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-scope@0.4.0",
-        "integrity": "sha512-iP82MkXR6EJisbMgFkdhAYplmMKMj3neJX8LVSDBh0VE6Pu0WYXr3HCSNpBv4cCs1J8a0DxGvFfjl8+cgSns6g=="
+        "spec": "npm:@synthryn/sypi-lazygit@0.5.0",
+        "integrity": "sha512-t24QvG7h1M/fkEUf4jdQXo5eXqlY/3VI3aq4SLBVXpR/uvcb2+lC51OM1Jfz6Yp5N2jU0nsHCWCxqgtTnAsyzg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "lazygit on PATH"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "developer-tools",
+      "tags": ["git", "lazygit", "terminal", "workflow"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-lazygit",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-lazygit/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "cd",
+      "extension": "@synthryn/sypi-cd",
+      "summary": "Optional extension: Change SyPi's active working directory in place with /cd while keeping the conversation and terminal session open. Use it when work needs to continue in another project or folder without restarting SyPi. Primary capability: live cwd rebinding for tools, project resources, and terminal commands.",
+      "extensionApi": ">=0.4 <0.5",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-cd@0.5.0",
+        "integrity": "sha512-/QRZvevuLEHqwCLvw00IormXWS4ejCEh51iXlSXYHmplU+j2lmjry5M8XpnZOKr0rc0M0P4ZkIUVpmO1RTnQOQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "developer-tools",
+      "tags": ["directory", "navigation", "terminal", "workflow"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-cd",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-cd/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "scope",
+      "extension": "@synthryn/sypi-scope",
+      "summary": "Optional extension: Block unread edits, require a deliberate repeat for oversized writes, and flag changes outside the active goal or task paths. Use it when edits need an explicit scope boundary. Primary capability: profile-driven edit hooks with no command and no project state.",
+      "extensionApi": ">=0.4 <0.5",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-scope@0.5.0",
+        "integrity": "sha512-7JqCyQiN9yhycv8QxNOZfHsy81KROxwGbBu6XDz3gfB3Jo26BhNcZe2CMnC8E7pKXky8fqyA5o00IC9Kqy6WKw=="
       },
       "requirements": [
         {
@@ -592,12 +588,12 @@
     {
       "name": "redact",
       "extension": "@synthryn/sypi-redact",
-      "summary": "mask secret values before model-visible tool results",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Mask likely secrets in model-visible tool results before they enter the conversation. Use it when command output may contain API keys, tokens, passwords, or other credentials. Primary capability: an automatic result-redaction hook with no separate command or tool.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-redact@0.4.0",
-        "integrity": "sha512-8g2OPJBhaea4+VdqYTuJZAd8uILQo6dMws+SMV/KSal3h7oP8IwAtpRijfBEt2fGdpTmkNnHHDKa5yFoCM8q7A=="
+        "spec": "npm:@synthryn/sypi-redact@0.5.0",
+        "integrity": "sha512-TO+5IEbvlXQuj3yaiq4Z9xTsjF+/CMrSJLuEHk1jzWx8YgUXHCdhfLaa9zf7eKeXKnu+kl6VtvINrFR3yrjfig=="
       },
       "requirements": [
         {
@@ -619,12 +615,12 @@
     {
       "name": "osc",
       "extension": "@synthryn/sypi-osc",
-      "summary": "terminal hyperlinks, shell marks, and taskbar progress when enabled",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Add terminal hyperlinks, shell marks, and taskbar progress when the terminal supports OSC. Use it when terminal navigation and long-running progress benefit from native escape-sequence affordances. Primary capability: automatic terminal OSC integration; unsupported terminals degrade without blocking the session.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-osc@0.4.0",
-        "integrity": "sha512-iaxSn4dLK3DAP7RXCDjHW4IVdMoEy4xPPzQK8AeCm+qmgmfVhBGYfL7mVOsUpulm+ovLwLZ4hKIo+NL5fPK5Gg=="
+        "spec": "npm:@synthryn/sypi-osc@0.5.0",
+        "integrity": "sha512-KAPCz/5a/InCbp+q0hK1fYd9YnscgvW8WyCGuK9BY63jU604KQ8ZHYddt5oWTzmuAEKq8kxrXk+0sXRkRjaOMQ=="
       },
       "requirements": [
         {
@@ -646,12 +642,12 @@
     {
       "name": "scratch",
       "extension": "@synthryn/sypi-scratch",
-      "summary": "a per-session throwaway workspace outside any repo",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Give each session a throwaway workspace outside the repository and expose it through the scratch tool. Use it when temporary files should not become project state. Primary capability: the scratch tool and session-local cleanup.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-scratch@0.4.0",
-        "integrity": "sha512-it/Yw9J59eKSZZCIfo574Sytyco/tHojmcet+idrhfVXbWrODcneu/OqmL9l64gLP+iSFv7nkwEj1CxFBPoNhQ=="
+        "spec": "npm:@synthryn/sypi-scratch@0.5.0",
+        "integrity": "sha512-tpBxYo/TEnUUmLsKOT0eP6kk5R2bj4sNGXkl7b8LyTuBM8SMKQaR0lV6IHf5EIIfbgY1JydXwAwAHo+0tAYSSg=="
       },
       "requirements": [
         {
@@ -673,12 +669,12 @@
     {
       "name": "slashguard",
       "extension": "@synthryn/sypi-slashguard",
-      "summary": "prevent unknown leading slash-command typos from reaching a model",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Reject unknown leading slash commands before they reach the model. Use it when a mistyped command should produce an actionable local error instead of becoming a prompt. Primary capability: an automatic input guard with no separate command or tool.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-slashguard@0.4.0",
-        "integrity": "sha512-05e/gvfGsDJHYtikXQE33ZgazUK6JbRsyV4f1KFB/RAGFMLe7Y4shmdre1Rg7XIxyH/A38EqXOp6PzgLgRNRNg=="
+        "spec": "npm:@synthryn/sypi-slashguard@0.5.0",
+        "integrity": "sha512-nu2DQCyUAcJ+FFzkmOzYqElSIHjkasWW+tTKofzoZ7m01FqigycEYrIMGVQyv0T522jbx2IUAaohQhdmmUOmyQ=="
       },
       "requirements": [
         {
@@ -700,12 +696,12 @@
     {
       "name": "playbook",
       "extension": "@synthryn/sypi-playbook",
-      "summary": "deterministic task guidance injected once on matching tool input",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Inject user-authored task guidance once when tool input matches configured paths or keywords. Use it when repeatable project instructions should appear at the relevant moment without a model call. Primary capability: profile-driven playbook hooks and local playbook state.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-playbook@0.4.0",
-        "integrity": "sha512-jxVQrPCj17rRkKQKVFaUMMtCxc9kRqpuxHnw3p9r5odU4b8NEliWEQPkJLexH7GN1t3D7EhbZdV0+n3CDyzWsA=="
+        "spec": "npm:@synthryn/sypi-playbook@0.5.0",
+        "integrity": "sha512-UBkSy+hEo+zj251af9+1DF9fnnV914r0UR1COzrkHcqjuN8VuJDG3MG5DYyTn3gIGZYeq8KdOlPm7WAD2U5jBw=="
       },
       "requirements": [
         {
@@ -727,12 +723,12 @@
     {
       "name": "slop",
       "extension": "@synthryn/sypi-slop",
-      "summary": "scan a repo or diff for ai-slop tells against editable rules",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Scan a repository, diff, or path list for recognizable low-quality generated-code patterns and return fix guidance. Use it when a change needs a focused quality pass before review. Primary capability: the slop tool and /slop board; the scanner never edits files.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-slop@0.4.0",
-        "integrity": "sha512-wXYxnewHh+ntjBWuNOSZamxb9k3+e6rhJlxs6DHB+GM3KNbHw+EJZD76iGVz1jAHGFiM3yFygafAhkJ88csV/g=="
+        "spec": "npm:@synthryn/sypi-slop@0.5.0",
+        "integrity": "sha512-68iepri07zMI2F9DzaR90KSdPGdpkI6N1e7JSXRW65KASAHW40LuUSOty/LKlkupu+uEwXwFqtKdYRH3Yr95aA=="
       },
       "requirements": [
         {
@@ -758,12 +754,12 @@
     {
       "name": "tasks",
       "extension": "@synthryn/sypi-plan",
-      "summary": "local markdown task boards and task tooling (ships with sypi-plan)",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Task-board catalog alias backed by the bundled sypi-plan package. Use it when work needs local markdown tasks, filtering, and status updates. Primary capability: the /tasks command and tasks tool; installing this alias is unnecessary when the bundled plan package is active.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-plan@0.4.0",
-        "integrity": "sha512-lQEtQNmX1xqMEkkqbd7SKJeZO09KnjmjUvww150H9dnNPJLqlM5q3phW1MGZ7ExA/p/5LJo4jRAh/DzEGXf4bg=="
+        "spec": "npm:@synthryn/sypi-plan@0.5.0",
+        "integrity": "sha512-yqD/Do0RiUAQYcF4cLYyIwuK1TS825VbKUuAYWuDWbTb4S3xq5if7ps/3r0PiQdKafmfw9wHjjwWQSjjMOmeBQ=="
       },
       "requirements": [
         {
@@ -785,12 +781,12 @@
     {
       "name": "plan",
       "extension": "@synthryn/sypi-plan",
-      "summary": "reviewed plans that seed the task board",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Create reviewed plans and markdown task boards that keep implementation work visible and gated. Use it when a task needs explicit steps, review choices, or resumable task state. Primary capability: /plan, /tasks, and the plan/tasks tools.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-plan@0.4.0",
-        "integrity": "sha512-lQEtQNmX1xqMEkkqbd7SKJeZO09KnjmjUvww150H9dnNPJLqlM5q3phW1MGZ7ExA/p/5LJo4jRAh/DzEGXf4bg=="
+        "spec": "npm:@synthryn/sypi-plan@0.5.0",
+        "integrity": "sha512-yqD/Do0RiUAQYcF4cLYyIwuK1TS825VbKUuAYWuDWbTb4S3xq5if7ps/3r0PiQdKafmfw9wHjjwWQSjjMOmeBQ=="
       },
       "requirements": [
         {
@@ -810,45 +806,14 @@
       "license": "MIT"
     },
     {
-      "name": "telemetry",
-      "extension": "@synthryn/sypi-telemetry",
-      "summary": "durable local metrics about sessions, tools and spend",
-      "extensionApi": ">=0.3 <0.4",
-      "source": {
-        "kind": "remote",
-        "spec": "npm:@synthryn/sypi-telemetry@0.4.0",
-        "integrity": "sha512-oiBOzFjI1vJ4cE+khAmC0/nKr0Y73SaE5Sws5xGolkjlW3ka/+fH95JYA62ibYii057NQuGy1gexik9CXxa7aQ=="
-      },
-      "requirements": [
-        {
-          "kind": "system-tool",
-          "name": "npm"
-        },
-        {
-          "kind": "system-tool",
-          "name": "Node.js >=22.5.0 for SQLite recording"
-        }
-      ],
-      "official": true,
-      "core": false,
-      "tokenCost": 0,
-      "category": "productivity",
-      "tags": ["telemetry", "metrics", "spend"],
-      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-telemetry",
-      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-telemetry/README.md",
-      "repository": "https://github.com/Synthryn/sypi",
-      "author": "Synthryn",
-      "license": "MIT"
-    },
-    {
       "name": "digest",
       "extension": "@synthryn/sypi-digest",
-      "summary": "session-start recap of commits since this machine last visited a project",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Report commits since the previous visit to a project at session start. Use it when you need a compact history handoff between sessions. Primary capability: a local git digest marker; git must be available on PATH and no data leaves the machine.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-digest@0.4.0",
-        "integrity": "sha512-AsJZ7TsBhYf3BcQERbTSMaTaq6RMbBOSxb35Cy6peojcuEU4eM0Dmuruo6y5Cq3frq5ZRbCdhCFGL0PxRhlSyQ=="
+        "spec": "npm:@synthryn/sypi-digest@0.5.0",
+        "integrity": "sha512-CPN1Wqp6YimoeV1/OwJJOxnkM/+8U8tcgG8A5+CTbemu6NYTWADokFIzVrqWI3KAEbuT6YwH4O5UNPCrqoYA2A=="
       },
       "requirements": [
         {
@@ -874,12 +839,12 @@
     {
       "name": "drift",
       "extension": "@synthryn/sypi-drift",
-      "summary": "ask-before-assume classifier and deterministic detour nudges",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Add configurable ask-before-assume checks and rate-limited detour nudges around interactive work. Use it when consequential edits need an explicit assumption check or a reminder to return from exploration to action. Primary capability: profile-driven hooks; no account, key, network, or external binary is required.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-drift@0.4.0",
-        "integrity": "sha512-7mLTPSn1RmTwq9h1fzxssiCMUzqdQSXnWdidBQNw63M7EZn1v7qQs5nzOpx+Zu7x6B4xD8Ue9KDL49KA6wGLjg=="
+        "spec": "npm:@synthryn/sypi-drift@0.5.0",
+        "integrity": "sha512-3rG0GOHPNyYqs2OwTa7G67tNLYnvFIeqq8ckiXhjZ2RS4Il9KZA2BiPEwgsNOAmYcgBlFMXgqmJlOlCozF/A6g=="
       },
       "requirements": [
         {
@@ -899,14 +864,14 @@
       "license": "MIT"
     },
     {
-      "name": "stdin",
-      "extension": "@synthryn/sypi-stdin",
-      "summary": "deliver bounded piped input as the first interactive user turn",
-      "extensionApi": ">=0.3 <0.4",
+      "name": "discovery",
+      "extension": "@synthryn/sypi-discovery",
+      "summary": "Optional extension: Discover skills, MCP servers, markdown commands, and executable tools from supported external harnesses under project-trust controls. Use it when you need to reuse existing harness configuration without executing foreign hooks or extensions. Primary capability: /discovery and its settings board; it needs no account, key, network, or external binary.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-stdin@0.4.0",
-        "integrity": "sha512-i8FDAe9v9EigHlZvsVPedQmObpA8yKsp4nvuk+sXc8OF2XPqHkmvQkgWlylEOnaIfjD2fCkzlRo7VUwnNIZJYQ=="
+        "spec": "npm:@synthryn/sypi-discovery@0.5.0",
+        "integrity": "sha512-X1i3NcqVFBhoR5LgmYnMzBISS1ESruvIIWQ/LyU/MA0rgCTMd175zZITysjSSZCs6YNEAPZ5ZbF6poxxqievyA=="
       },
       "requirements": [
         {
@@ -915,12 +880,12 @@
         }
       ],
       "official": true,
-      "core": true,
+      "core": false,
       "tokenCost": 0,
-      "category": "productivity",
-      "tags": ["stdin", "piped", "input"],
-      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-stdin",
-      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-stdin/README.md",
+      "category": "integrations",
+      "tags": ["discovery", "skills", "MCP", "commands", "tools"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-discovery",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-discovery/README.md",
       "repository": "https://github.com/Synthryn/sypi",
       "author": "Synthryn",
       "license": "MIT"
@@ -928,12 +893,12 @@
     {
       "name": "tracker",
       "extension": "@synthryn/sypi-tracker",
-      "summary": "GitHub issue tracker behind one profile-scoped tool",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Read and, when explicitly enabled, update GitHub Issues through one profile-scoped tracker tool. Use it when the agent needs issue context without embedding GitHub credentials in SyPi. Primary capability: the tracker tool; gh must be on PATH and authenticated with gh auth login.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-tracker@0.4.0",
-        "integrity": "sha512-lgomNVIolNiA1QFqe9n5wC+8+lqjTdhwxFNsdmUL/8AJHf1/zY9RHO4oUF18ews+ud0crUBuwTicujOSmNyaIg=="
+        "spec": "npm:@synthryn/sypi-tracker@0.5.0",
+        "integrity": "sha512-Q9LJbFuMOyDNYlhLdlLZiGQDsYE0gd07LY1yw/VL9CDTND/Lnv2iusJJFfazUz4RpclLBPUcbtzu4bSHbPN9Ig=="
       },
       "requirements": [
         {
@@ -963,12 +928,12 @@
     {
       "name": "openrouter",
       "extension": "@synthryn/sypi-openrouter",
-      "summary": "per-model upstream routing controls for OpenRouter",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Pin selected OpenRouter models to a specific upstream provider without changing other model requests. Use it when provider choice must be deterministic for a model. Primary capability: /provider and the provider-routing settings; an OpenRouter account is needed for authenticated catalog refresh or routing.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-openrouter@0.4.0",
-        "integrity": "sha512-dRyDCuW2fiZW+vaPzvd7mWQ2Bv1igvQX6gz3QDH1P6rW5JYy0wxpethzl44uHhIJ+yE+XfZ2PoYEObHJMT7DwA=="
+        "spec": "npm:@synthryn/sypi-openrouter@0.5.0",
+        "integrity": "sha512-bvRwiitfNXAzaneutJMHyfP8VYWdJRdP9CzBprujLW5pk4ZNbYGQJW63AhMGQoYLDwrB5w+yqx+dwXueCXk6+g=="
       },
       "requirements": [
         {
@@ -994,12 +959,12 @@
     {
       "name": "netpeek",
       "extension": "@synthryn/sypi-netpeek",
-      "summary": "browser network capture with credential redaction",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Capture and inspect Chromium Network traffic or imported HAR files with credential redaction. Use it when browser requests or responses are easier to inspect than copied cURL output. Primary capability: the netpeek tool; live capture needs a browser CDP endpoint, while HAR import works without one.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-netpeek@0.4.0",
-        "integrity": "sha512-/wSiK49EbwePEDNkIyRnzVWj963SDopCwb6a/7yXYcFL/nIp4KXCgBbMXwMvNBy4s84d7VwTqs8+smrZdRCZpg=="
+        "spec": "npm:@synthryn/sypi-netpeek@0.5.0",
+        "integrity": "sha512-5K2wnm/PdLaXXFnewiBF2lqEP174zvYGnz2/c3Z2Wj/1ATDinNHQgBbt0JBHaMUMQ9k3lMKcIIsntN/uZmSBHw=="
       },
       "requirements": [
         {
@@ -1019,14 +984,80 @@
       "license": "MIT"
     },
     {
-      "name": "scheduler",
-      "extension": "@synthryn/sypi-scheduler",
-      "summary": "persistent cron, interval, and one-time prompts",
-      "extensionApi": ">=0.3 <0.4",
+      "name": "refine",
+      "extension": "@synthryn/sypi-refine",
+      "summary": "Optional extension: Rewrite a text draft into a tighter coding-agent prompt, compare the original and rewrite, and accept, edit, retry, or keep the original. Use it when a rough request needs tighter wording without surrendering control of the submitted prompt. Primary capability: /refine and an exact trailing -refine marker; it registers no model-facing tool, defaults to the current session model, and may incur that model provider's normal usage cost.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-scheduler@0.4.0",
-        "integrity": "sha512-jblgOfLNYYTKPBpq3xiHDULxz9+otda44sdTvtzAASck+1SB/mypq4Vg8WYxHxCkN/V4Wio0QczlT+zXtIUZqQ=="
+        "spec": "npm:@synthryn/sypi-refine@0.5.0",
+        "integrity": "sha512-l8Ur6dE+Hvqt6TLGiMDzV2UDpIMovkPjLkWdnfpJdN/1uRI8C6PgnkG24ozbL0yRelg7ATsqBIgRd/53RNRRRw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["prompt", "rewrite", "review"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-refine",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-refine/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "caffeinate",
+      "extension": "@synthryn/sypi-caffeinate",
+      "summary": "Optional extension: Keep the system awake during long agent runs with the platform's native inhibitor. Use it when unattended work must not be interrupted by sleep. Primary capability: /caffeinate; it uses caffeinate, systemd-inhibit, or PowerShell when available and fails open if no inhibitor exists.",
+      "extensionApi": ">=0.4 <0.5",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-caffeinate@0.5.0",
+        "integrity": "sha512-eEa/EySLjuxX60ulXqj5FstcfYt+Xn7RhGub4OQdHaZIc58WA4g1Vn4GCE5KKBzvrInPAXLpfbSXxDP2nhc8xQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "caffeinate on macOS"
+        },
+        {
+          "kind": "system-tool",
+          "name": "systemd-inhibit or caffeinate on Linux"
+        },
+        {
+          "kind": "system-tool",
+          "name": "PowerShell on Windows and WSL"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["caffeinate", "sleep", "desktop"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-caffeinate",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-caffeinate/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "scheduler",
+      "extension": "@synthryn/sypi-scheduler",
+      "summary": "Optional extension: Schedule cron, interval, and one-time prompts and keep reusable prompt templates. Use it when work should recur or a saved prompt should be launched later. Primary capability: the schedule tool, /schedule board, and /prompt store; schedules remain in SyPi state.",
+      "extensionApi": ">=0.4 <0.5",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-scheduler@0.5.0",
+        "integrity": "sha512-Med3ujcSdC5tjkWdju3grG1c9DqHfwVqjNaNh5Pjhn8P5z7uejr6yD6Q8YlQWYH0Er3OlHG1O0CYAMBqys1EMw=="
       },
       "requirements": [
         {
@@ -1038,7 +1069,7 @@
       "core": false,
       "tokenCost": 373,
       "category": "productivity",
-      "tags": ["scheduler", "cron", "prompts"],
+      "tags": ["scheduler", "cron", "prompts", "templates"],
       "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-scheduler",
       "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-scheduler/README.md",
       "repository": "https://github.com/Synthryn/sypi",
@@ -1048,12 +1079,12 @@
     {
       "name": "view",
       "extension": "@synthryn/sypi-view",
-      "summary": "render project markdown as a display-only transcript entry",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Render a project markdown file as a display-only transcript entry while keeping its contents out of later model context. Use it when a human needs to inspect documentation without injecting the whole file into the session. Primary capability: /md and the md tool.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-view@0.4.0",
-        "integrity": "sha512-0y3NMBVtBUn4qc9osai0QqNa8YtrpuPsgMPQxX1Y81iMFc6DyCh61scC3FQrgNgyciPTPjVZbe5+qkeldYuPhA=="
+        "spec": "npm:@synthryn/sypi-view@0.5.0",
+        "integrity": "sha512-MM4aqCU5g2678bNAiWabb/INn3ppnHVi76e/GaxvZoP5HL7M3bTVN1AdLoXoSOD9/tP7HBkQz9ptIpVV5TakRg=="
       },
       "requirements": [
         {
@@ -1075,12 +1106,12 @@
     {
       "name": "ask",
       "extension": "@synthryn/sypi-ask",
-      "summary": "interactive 1-4 question prompt with validated options",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Ask the user 1-4 structured questions with validated choices, multi-select, previews, and an Other response. Use it when the agent needs an explicit decision before continuing. Primary capability: the ask_user tool and /btw side-question command.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-ask@0.4.0",
-        "integrity": "sha512-zCUEWDbGoagqYFd88uNMcVN39SP8QfHNgvq97r7jjxa8fGJ/kaNNSST90BarVs5NnfOj0bfG/KkeeIw+fEKhrQ=="
+        "spec": "npm:@synthryn/sypi-ask@0.5.0",
+        "integrity": "sha512-DD0NswB7cncGd+N4LIpnfHkiWYMruDnSjdTy3ixKtx5qMLA5plC5wBLGWkhCDl5o6aRyikN34upJvDHTe7YJCg=="
       },
       "requirements": [
         {
@@ -1101,12 +1132,12 @@
     {
       "name": "doctor",
       "extension": "@synthryn/sypi-doctor",
-      "summary": "read-only health aggregator surfacing silent failure classes",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Run a read-only /doctor health report covering runtime, auth, providers, extensions, MCP, profiles, sandbox, and workspace state. Use it when a feature fails silently or you need a bounded diagnosis. Primary capability: the /doctor command; it makes no model call.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-doctor@0.4.0",
-        "integrity": "sha512-VAKy55gPePGYYE8Gu4+TJZUQVtPZc6/+BOr7j7Fyn2VFzr5TIf/A0QccNh2TdUZwmohzzKdSX1H12EDlmNV5Tw=="
+        "spec": "npm:@synthryn/sypi-doctor@0.5.0",
+        "integrity": "sha512-H2s7EX/iHaOR92PaT1OjfwHS/GvZFWMyaZwZvPHRVVuYnNu26ZX1P2pUECsBvWL2oECifCdFb+a0PLrrVSs8CQ=="
       },
       "requirements": [
         {
@@ -1127,12 +1158,12 @@
     {
       "name": "editor",
       "extension": "@synthryn/sypi-editor",
-      "summary": "boxed prompt input that subclasses the host custom editor",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Replace the prompt composer with SyPi's rounded-box editor while retaining host editing, history, wrapping, autocomplete, and safe paste expansion. Use it when you want a denser visual composer. Primary capability: the interactive prompt editor; it only applies to interactive TUI sessions.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-editor@0.4.0",
-        "integrity": "sha512-yXy6k5dkcdBuwFfhKZnTf4Eu8tBoMmmjGkg6vG5ZD/FwiGBBTSmj/nkHZ5Y12P6mwnDzDwtChg4VlX/17ICRxw=="
+        "spec": "npm:@synthryn/sypi-editor@0.5.0",
+        "integrity": "sha512-+iah+BWUv4FpUcFc5YDXYnssLXYAZKCRkuzVoLSpGUIVk74BY7ASXKtqEf2pITCp5lA2TnISqK0myucZsA/H2w=="
       },
       "requirements": [
         {
@@ -1143,7 +1174,7 @@
       "official": true,
       "core": true,
       "category": "productivity",
-      "tags": ["editor", "prompt", "tui", "boxed"],
+      "tags": ["editor", "prompt", "tui", "boxed", "paste"],
       "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-editor",
       "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-editor/README.md",
       "repository": "https://github.com/Synthryn/sypi",
@@ -1153,12 +1184,12 @@
     {
       "name": "ext",
       "extension": "@synthryn/sypi-ext",
-      "summary": "install and remove optional extensions through the catalog",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Browse the extension catalog and install or remove optional packages with npm or git confirmation. Use it when you need to add a cataloged extension or manage its profile gate. Primary capability: /extensions and the ext install/remove commands.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-ext@0.4.0",
-        "integrity": "sha512-+F3XA5vTyIAcEvdROCqxJFh5+JlQdYpofJFN4fmTd8Ckh/vrg/DnbDbUOocReojHtTynG5n8LiJC+g7pScSSlw=="
+        "spec": "npm:@synthryn/sypi-ext@0.5.0",
+        "integrity": "sha512-w5NxqvXpWyC1nScp4rd23RkiO9RK87xI2Jdbpk5NHNgke2e6UUUqhhtec7lKOV1zryTD1K+1zUZ7xxipLF83oA=="
       },
       "requirements": [
         {
@@ -1179,12 +1210,12 @@
     {
       "name": "mcp",
       "extension": "@synthryn/sypi-mcp",
-      "summary": "one generic MCP client surfacing every server through one tool",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Connect configured MCP servers through one lazy-schema mcp tool, with server selection and lifecycle controls. Use it when the model needs external MCP capabilities without registering every server schema up front. Primary capability: /mcp and the mcp tool.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-mcp@0.4.0",
-        "integrity": "sha512-cxU+ECsQImQLrqDblw3wOdSMlGOOqpQEhhjK6CvoK94z8MGz+Zvv2Cf90BkXROjxYqQLELpTX4jStewRr0sv0Q=="
+        "spec": "npm:@synthryn/sypi-mcp@0.5.0",
+        "integrity": "sha512-ewCr/wU6kureI5mW8HO8mT22Up7V7ZS//84ugdhIcGxuHR5v+uwzozcU/SgSvWuOXT6n7GTox+kiL2iIvDNBzw=="
       },
       "requirements": [
         {
@@ -1205,12 +1236,12 @@
     {
       "name": "memory",
       "extension": "@synthryn/sypi-memory",
-      "summary": "local vector memory with semantic search and auto-capture",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Save notes locally, retrieve them by meaning, and auto-inject a bounded set of relevant memories into each turn. Use it when useful project or personal context should survive sessions without leaving the machine. Primary capability: the memory tool plus a context hook; storage and embedding data remain local.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-memory@0.4.0",
-        "integrity": "sha512-fNqLj92ulO1+aVRvqnLDgHpKgYJsi9Ty5QTSdJcROhZhdhAxzCMAHf/pm1pcfkT/cwfncz8y+ukJYaJgjt3+hQ=="
+        "spec": "npm:@synthryn/sypi-memory@0.5.0",
+        "integrity": "sha512-PwjhZtRabosvq+hs7z1IoUcmFim8y0+Q5jrYffkZcrIdoCPN2RjRH3h+VKivqqaUzAC7tUoMTDhM8PDILtmzJA=="
       },
       "requirements": [
         {
@@ -1231,12 +1262,12 @@
     {
       "name": "mysql",
       "extension": "@synthryn/sypi-mysql",
-      "summary": "gated read-only SQL access to MySQL and Postgres",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Optional extension: Run gated read-only SQL against configured MySQL and Postgres connections, with production unlocks and rollback-only transactions. Use it when the agent needs bounded database inspection rather than writes. Primary capability: the mysql tool and /mysql connection board; this package is not installable in the current build.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-mysql@0.4.0",
-        "integrity": "sha512-JfumoD1wj9xL96PU9mh/FH1/TPcpz6y42uPqxS5t2pYlnXvl10rolnMgZZpi2Q4MdYMz81EwyMLLowMzIaaRuw=="
+        "spec": "npm:@synthryn/sypi-mysql@0.5.0",
+        "integrity": "sha512-wL9gt7mKh2K3xRKa0hnsyp5KnKzeClg3Fs7ppCDrdNoLmDnimkV5CE9muGZSYpb+Jfr7vRSow2MMA/BbW4jCBw=="
       },
       "requirements": [
         {
@@ -1257,12 +1288,12 @@
     {
       "name": "permissions",
       "extension": "@synthryn/sypi-permissions",
-      "summary": "approval policy source driving the tool-call authority",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Define approval policy and quarantine untrusted content before tool calls reach host authority. Use it when you need explicit allow, deny, or ask rules for paths and commands. Primary capability: the permissions policy source; it has no separate command or model tool.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-permissions@0.4.0",
-        "integrity": "sha512-g+wNweQgXJu4iSFxK6cUCZY6VYIOI4Ld32Udc5nSGmC8qSg9wuG9qRpFG1KtrBdCLHBwpcEhpfNLfbGGrSfQHg=="
+        "spec": "npm:@synthryn/sypi-permissions@0.5.0",
+        "integrity": "sha512-h4bCrsBaZWUkK7CPPcwct2+3uYTcrcmDhoEiM8dcks2wb/YoUKHREwSouV9pj4doPc2SEpIUNkIa8CEGK0cYJw=="
       },
       "requirements": [
         {
@@ -1283,12 +1314,12 @@
     {
       "name": "report",
       "extension": "@synthryn/sypi-report",
-      "summary": "on-the-fly bug reports with session context captured",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Capture an on-the-fly bug report with session context and guide it through the report board. Use it when a reproducible problem should be recorded without leaving the current session. Primary capability: the /report command.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-report@0.4.0",
-        "integrity": "sha512-ecVRbOdiYAjoqZgPjMku96cdiSHmvqW9+nYazVGXif4B6aY4UiKBe97ovrRl20zTdL/egEA+rIWIEcZIPCXK6A=="
+        "spec": "npm:@synthryn/sypi-report@0.5.0",
+        "integrity": "sha512-JGuu0nvOm7QwbbqrktgkpoI3SKHZX9jp14F8GxmAy1YiDi/CpBbPwbSHNq5OIwCBQmM4o+1f/ZOavD+tUUgrfA=="
       },
       "requirements": [
         {
@@ -1309,12 +1340,12 @@
     {
       "name": "rtk",
       "extension": "@synthryn/sypi-rtk",
-      "summary": "forced rtk token-killer proxy over every bash command",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Route SyPi bash commands through the rtk token-killer proxy and retain honest command output. Use it when shell output volume and token spend need a bounded default. Primary capability: the automatic bash proxy; if the rtk binary is absent, commands degrade to raw execution with a notice.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-rtk@0.4.0",
-        "integrity": "sha512-o6zxJ2odGWgluK0NUWXhmkYVTfMlc4CsKGqoQIZHhfNI9fQKlG4rbS99Aq9mYLg0zpzFqfz+aw+n+jTqN8npeA=="
+        "spec": "npm:@synthryn/sypi-rtk@0.5.0",
+        "integrity": "sha512-o+gfY0C08GrSXPTeyrNuOr7cSk4QBxXrrW75x99CqhB183ePDdNSwLlm0RSM7fP4tbRUVxraBgMXgWO8mclfOA=="
       },
       "requirements": [
         {
@@ -1335,12 +1366,12 @@
     {
       "name": "sandbox",
       "extension": "@synthryn/sypi-sandbox",
-      "summary": "filesystem-sandbox hook half: wraps bash in seatbelt",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Wrap bash commands in SyPi's opt-in filesystem sandbox policy on macOS. Use it when you want shadow reporting or kernel-enforced write boundaries; it is inert unless the profile enables sandbox mode and does not restrict reads, network, or extension code. Primary capability: the bash tool hook.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-sandbox@0.4.0",
-        "integrity": "sha512-u/snquXEx4OEmRUdKuJ/8xAhs8IS8i/keevKnuoOrpOHRvkcpi3Soqq8MkhaewnZqu//eNBlYwEiG8VV1fdpIg=="
+        "spec": "npm:@synthryn/sypi-sandbox@0.5.0",
+        "integrity": "sha512-DzSTS52gsmQ18bIt2f5c4BKxQ8PWBIhpKEJygkMWVfLRoKD+kESDtR+zsin8Vjq9aKWEIWzNcEWNwEAQXkCXZQ=="
       },
       "requirements": [
         {
@@ -1361,12 +1392,12 @@
     {
       "name": "sessions",
       "extension": "@synthryn/sypi-sessions",
-      "summary": "automatic session naming after the first turn",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Name sessions automatically after the first user turn. Use it when saved sessions need useful titles without manual renaming. Primary capability: a session-start naming hook with no command or model-facing tool.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-sessions@0.4.0",
-        "integrity": "sha512-9V31NYc46pj1k4c0O8UKnk11F/9t55vpm9mxrAmv15jnk5Mt/PPlG2I4+XYZ8e+HsT8yvt+wM/0LFzpLyxGZ0A=="
+        "spec": "npm:@synthryn/sypi-sessions@0.5.0",
+        "integrity": "sha512-kxKIW+tIFgc/yqb7ZfyoeD5WoW8O+QVgvP9mk59qTxn+GQKDAydBygALOGkLxjaBo2uW1h8o2TMTKbFColY7qw=="
       },
       "requirements": [
         {
@@ -1387,12 +1418,12 @@
     {
       "name": "skills",
       "extension": "@synthryn/sypi-skills",
-      "summary": "pins host skills machinery to the two sypi roots",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Install, list, and gate Agent Skills across SyPi's user and project roots. Use it when you want reusable instructions or skill-backed commands without mixing project state into the repository. Primary capability: /skills and the host skills loader.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-skills@0.4.0",
-        "integrity": "sha512-paPkcyBqYX2+myPyKUOuDGUMsnx+qTcY23vxWoMxPiaqTTOa3OelgKIhgw8YM+9BeLEf7OablYRax3/mB5XLhA=="
+        "spec": "npm:@synthryn/sypi-skills@0.5.0",
+        "integrity": "sha512-maYa2HU2YbePPpvExN5U6/R75WINOf0npNgU/iM8hx2F/juISAtISQnCs+2qWjaq+VgtEdRqD6TDyGNipCmjRA=="
       },
       "requirements": [
         {
@@ -1413,12 +1444,12 @@
     {
       "name": "subagents",
       "extension": "@synthryn/sypi-subagents",
-      "summary": "background child sessions through one agent tool",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Run independent work in background child sessions with one agent tool and inspect it through /agents. Use it when tasks can be split into isolated parallel work or need visible child-session progress. Primary capability: the agent tool, picker, live widget, and lifecycle cards.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-subagents@0.4.0",
-        "integrity": "sha512-6+3q7hd+o05HLAy5uqDxEVLD/xQsEDxqLdKOXEaWa4y1LaZi8rMoM5sW1xHedBRWLjPOydd3vcEos7KWjJTKUA=="
+        "spec": "npm:@synthryn/sypi-subagents@0.5.0",
+        "integrity": "sha512-DZ8W+oXSWw/X2nCna5gc8sYX/vTh3avKJsuoeKVl0J9HZa6GIYZhvrmDBd47iGLN1FBtbRAyeh0z1msBLMWuYA=="
       },
       "requirements": [
         {
@@ -1439,12 +1470,12 @@
     {
       "name": "theme",
       "extension": "@synthryn/sypi-theme",
-      "summary": "shipped theme library, install location, and picker",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Browse and apply SyPi's shipped terminal themes from /theme. Use it when you want a consistent color system or need to inspect the available theme library. Primary capability: the /theme picker and theme installation location.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-theme@0.4.0",
-        "integrity": "sha512-OiC/FP0HTKZD2/1IFB0fdXNuoM/Pi9v2zCLG8ruajETWnBkBMBSPNJgK6HfXietviHDBlneOig/Nha9trdT/qQ=="
+        "spec": "npm:@synthryn/sypi-theme@0.5.0",
+        "integrity": "sha512-Jg2mZV2TrTMPaJd+7wz53Ws1hi1Y0ADFNGSvuGTFvuSwMeBetQmwi3SObunn5g5xB+FJMDupd8h/9SjlJnc6+Q=="
       },
       "requirements": [
         {
@@ -1465,12 +1496,12 @@
     {
       "name": "web",
       "extension": "@synthryn/sypi-web",
-      "summary": "key-free web fetch and ranked search as one tool",
-      "extensionApi": ">=0.3 <0.4",
+      "summary": "Fetch public HTML and PDF URLs and run chained web searches without a provider key. Use it when the agent needs current documentation or public web content. Primary capability: one web tool for fetch, search, and compact content extraction.",
+      "extensionApi": ">=0.4 <0.5",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-web@0.4.0",
-        "integrity": "sha512-w15b8+g+n628auH27vZwSzR1Sr9knW/C/YO21ucms/+TD8l83kzgg0KBXHXD97OlSr4LVDcf+JN4HWs9ibe9Sg=="
+        "spec": "npm:@synthryn/sypi-web@0.5.0",
+        "integrity": "sha512-+CvfgJt6YkskHmapIi2Xu15HJz0RSEoZkRElXB8oyphTsELyW4B0NP4pC4kR7otzDw8Q2t7AmRDSK8NHoXcS2g=="
       },
       "requirements": [
         {
@@ -1484,6 +1515,33 @@
       "tags": ["web", "fetch", "search", "markdown"],
       "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-web",
       "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/core/sypi-web/README.md",
+      "repository": "https://github.com/Synthryn/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "remote",
+      "extension": "@synthryn/sypi-remote",
+      "summary": "Optional extension: Serve SyPi's private authenticated web and mobile control surface. Use it when a remote browser or phone needs to control a running session. Primary capability: authenticated PWA session control; it uses the host's configured model credentials.",
+      "extensionApi": ">=0.4 <0.5",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-remote@0.5.0",
+        "integrity": "sha512-3c8f9fLgMiDuqAgKXKPu0SdK1ZWvgIN9IP1lKUZOjMesJgXUgn7t1/nP4zdMO90Kpt7ciroFX5M5TPRMsKv2cw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "remote",
+      "tags": ["remote", "pwa", "mobile", "control"],
+      "homepage": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-remote",
+      "docs": "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-remote/README.md",
       "repository": "https://github.com/Synthryn/sypi",
       "author": "Synthryn",
       "license": "MIT"

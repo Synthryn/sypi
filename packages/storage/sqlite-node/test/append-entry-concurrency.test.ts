@@ -23,9 +23,9 @@ function createDeferred<T>(): Deferred<T> {
   return { promise, resolve };
 }
 
-/** Drains the microtask queue until `predicate` holds, instead of a sleep —
- *  deterministic since it only waits on work already queued by settled
- *  deferreds, capped so a wrong assertion fails fast rather than hanging. */
+/** Drains the microtask queue until `predicate` holds. This avoids a sleep.
+ *  The function waits on queued work, with a cap so a wrong assertion fails
+ *  fast rather than hanging. */
 async function flushUntil(predicate: () => boolean, maxTicks = 50): Promise<void> {
   for (let i = 0; i < maxTicks && !predicate(); i += 1) await Promise.resolve();
 }
@@ -51,6 +51,15 @@ function customEntry(id: string): SessionTreeEntry {
     customType: "test-entry",
     data: { id },
   };
+}
+
+class IterationCountingMap<TKey, TValue> extends Map<TKey, TValue> {
+  iterations = 0;
+
+  override [Symbol.iterator](): MapIterator<[TKey, TValue]> {
+    this.iterations += 1;
+    return super[Symbol.iterator]();
+  }
 }
 
 describe("SqliteSessionStorage.appendEntry: concurrent calls", () => {
@@ -91,6 +100,8 @@ describe("SqliteSessionStorage.appendEntry: concurrent calls", () => {
       cwd: root,
       sessionId: "session-1",
     });
+    const cachedEntries = new IterationCountingMap<string, SessionTreeEntry>();
+    Reflect.set(storage, "byId", cachedEntries);
     const entryA = customEntry("entry-a");
     const entryB = customEntry("entry-b");
 
@@ -108,6 +119,7 @@ describe("SqliteSessionStorage.appendEntry: concurrent calls", () => {
 
     expect(transactionCount).toBe(2);
     expect(overlapDetected).toBe(false);
+    expect(cachedEntries.iterations).toBe(0);
 
     // The failing append never reached the DB; the succeeding one did.
     const rows = await realDb

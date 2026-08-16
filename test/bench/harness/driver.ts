@@ -1,22 +1,22 @@
 /**
- * test/bench/harness/driver — a Playwright-style user-simulation driver for a
+ * test/bench/harness/driver is a Playwright-style user-simulation driver for a
  * real terminal program, backed by node-pty + `@xterm/headless`.
  *
  * A `TerminalSession` spawns a real child at a fixed geometry inside a pty,
  * feeds every byte the child emits into a spec-grade VT emulator, and reads the
- * settled screen grid back with `viewport()` — so an assertion on the grid is an
+ * settled screen grid back with `viewport()`. An assertion on the grid is an
  * assertion on what a user would actually see. Keystrokes, pastes, mouse bytes
  * and resizes travel the other direction, delivered to the pty untouched, so the
  * child interprets them exactly as it would from a human at a real terminal.
  *
  * HARD BOUNDARY: this file (and its sibling `mock-model.ts`) import ZERO project
- * code — only Node builtins and the two test-only npm deps. The driver is a
+ * code. It imports only Node builtins and the two test-only npm deps. The driver is a
  * general terminal-automation kit, owned by the bench tier (`test/bench`); it
  * previously lived under the (now-removed) e2e user tier and was ported here
  * verbatim since bench is its only remaining consumer.
  *
  * Reliability contract: synchronisation is always a
- * `waitFor` poll against the screen predicate — never a fixed sleep. The poll
+ * `waitFor` poll against the screen predicate. The poll never uses a fixed sleep.
  * interval is a cadence, not a synchronisation delay. `snapshot()` redacts the
  * volatile cells (cost, throughput, elapsed, spinner, context %, temp paths) so
  * a normalised screen is stable across runs.
@@ -88,7 +88,7 @@ const DISPOSE_GRACE_MS = 1_500;
 
 /**
  * Volatile screen cells that differ run-to-run. Redacted before a snapshot so a
- * normalised screen is a deterministic assertion target. Order matters — the
+ * normalised screen is a deterministic assertion target. Order matters: the
  * temp-path rule runs before the shorter numeric rules so it can swallow a whole
  * path in one token.
  */
@@ -132,7 +132,7 @@ function delay(ms: number): Promise<void> {
 export class TerminalSession {
   private readonly term: Xterm;
   private readonly proc: IPty;
-  private readonly rows: number;
+  private rows: number;
   private log = "";
   private exitCode: number | undefined;
   private readonly exitPromise: Promise<number>;
@@ -229,6 +229,7 @@ export class TerminalSession {
   resize(cols: number, rows: number): void {
     this.proc.resize(cols, rows);
     this.term.resize(cols, rows);
+    this.rows = rows;
   }
 
   /** Drain the emulator's async write buffer so a grid read is settled. */

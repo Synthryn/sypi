@@ -1,6 +1,3 @@
-import { execFile } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import {
   Agent,
   type AgentMessage,
@@ -26,6 +23,7 @@ import { PermissionRulesetStore } from "./permission-ruleset-store.ts";
 import { PermissionGuardStore } from "./permission-guard-store.ts";
 import { PermissionAuthorityService } from "./permission-authority-service.ts";
 import type { CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
+import { createCheckpointHost } from "./checkpoint-host.ts";
 import { PromptCacheAuditService } from "./prompt-cache-audit.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
 import {
@@ -33,6 +31,7 @@ import {
   type ContextAppendAdmission,
 } from "./context-append.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
+import { clampDefaultThinkingLevel } from "./default-thinking-level.ts";
 import type {
   ExtensionRunner,
   LoadExtensionsResult,
@@ -43,10 +42,12 @@ import type { ProviderAuthHost } from "./extensions/types.ts";
 import { convertToLlm } from "./messages.ts";
 import { findInitialModel } from "./model-resolver.ts";
 import { ModelRuntime } from "./model-runtime.ts";
+import { legacyAuthPaths, profileAuthPaths } from "./profile-auth.ts";
+import { createProfileContext, type ProfileContext } from "./profile-context.ts";
 import { mergeProviderAttributionHeaders } from "./provider-attribution.ts";
-import type { ResourceLoader } from "./resource-loader.ts";
-import { DefaultResourceLoader } from "./resource-loader.ts";
-import { getDefaultSessionDir, SessionManager } from "./session-manager.ts";
+import { type ResourceLoader, DefaultResourceLoader } from "./resource-loader.ts";
+
+import { getDefaultSessionDir, getProfileSessionDir, SessionManager } from "./session-manager.ts";
 import { SettingsManager } from "./settings-manager.ts";
 import {
   createTelemetryRecorder,
@@ -73,26 +74,8 @@ import {
 
 // Preserve the pre-0.81 fallback for extensions that construct Agent instances
 // or invoke low-level agent loops without supplying streamFn. Agent core remains
-// provider-agnostic and does not import pi-ai/compat itself.
+// provider-agnostic and does not import sypi-ai/compat itself.
 setDefaultStreamFn(streamSimple);
-
-function checkpointExitCode(error: unknown): number {
-  if (typeof error !== "object" || error === null || !("code" in error)) return 1;
-  const code = error.code;
-  return typeof code === "number" ? code : 1;
-}
-
-function createCheckpointHost(): CheckpointLifecycleHost {
-  return {
-    run: async (command, args) =>
-      await new Promise((resolve) => {
-        execFile(command, args, { encoding: "utf8" }, (error, stdout, stderr) => {
-          resolve({ stdout, stderr, code: error === null ? 0 : checkpointExitCode(error) });
-        });
-      }),
-    config: () => ({ listLimit: 20, execOutputClamp: 500 }),
-  };
-}
 
 export interface CreateAgentSessionOptions {
   /** Working directory for project-local discovery. Default: process.cwd() */
@@ -100,8 +83,18 @@ export interface CreateAgentSessionOptions {
   /** Global config directory. Default: ~/.sypi */
   agentDir?: string;
 
-  /** Canonical model/auth runtime. Defaults to a runtime using agentDir/auth.json and models.json. */
+  /** Canonical model/auth runtime. Defaults to the effective profile's auth and models paths. */
   modelRuntime?: ModelRuntime;
+  /** Explicit credential file for a caller-owned runtime. */
+  authPath?: string;
+  /** Explicit model configuration file for a caller-owned runtime. Null keeps models in memory. */
+  modelsPath?: string | null;
+  /** Use pre-profile global auth paths while an explicit migration is in progress. */
+  useLegacyAuthPaths?: boolean;
+  /** Use the pre-profile global session directory while an explicit migration is in progress. */
+  useLegacySessionPaths?: boolean;
+  /** Runtime-owned immutable profile snapshot; used to keep services and child identity aligned. */
+  profileContext?: ProfileContext;
   /** Host-owned provider authentication exposed to optional packages without credentials. */
   providerAuth?: ProviderAuthHost;
 
@@ -204,12 +197,6 @@ export {
   createLsTool,
 };
 
-// Helper Functions
-
-function getDefaultAgentDir(): string {
-  return getAgentDir();
-}
-
 /**
  * Create an AgentSession with the specified options.
  *
@@ -242,28 +229,42 @@ function getDefaultAgentDir(): string {
  *   tools: ["read", "bash"],
  *   resourceLoader: loader,
  *   sessionManager: SessionManager.inMemory(),
- * });
- * ```
+ *  });
+ *  ```
  */
 export async function createAgentSession(
   options: CreateAgentSessionOptions = {},
 ): Promise<CreateAgentSessionResult> {
   const cwd = resolvePath(options.cwd ?? options.sessionManager?.getCwd() ?? process.cwd());
-  const agentDir = options.agentDir ? resolvePath(options.agentDir) : getDefaultAgentDir();
+  const agentDir = options.agentDir ? resolvePath(options.agentDir) : getAgentDir();
   let resourceLoader = options.resourceLoader;
-
-  const authPath = options.agentDir ? join(agentDir, "auth.json") : undefined;
-  const modelsPath = options.agentDir ? join(agentDir, "models.json") : undefined;
+  const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
+  const profileContext =
+    options.profileContext ??
+    createProfileContext({
+      cwd,
+      agentDir,
+      projectTrusted: settingsManager.isProjectTrusted(),
+      runtimeGeneration: 0,
+    });
+  const defaultAuthPaths = options.useLegacyAuthPaths
+    ? legacyAuthPaths(agentDir)
+    : profileAuthPaths(agentDir, profileContext.profileName);
   const modelRuntime =
     options.modelRuntime ??
     (await ModelRuntime.create({
-      ...(authPath === undefined ? {} : { authPath }),
-      ...(modelsPath === undefined ? {} : { modelsPath }),
+      authPath: options.authPath ?? defaultAuthPaths.authPath,
+      modelsPath:
+        options.modelsPath === undefined ? defaultAuthPaths.modelsPath : options.modelsPath,
     }));
-
-  const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
   const sessionManager =
-    options.sessionManager ?? SessionManager.create(cwd, getDefaultSessionDir(cwd, agentDir));
+    options.sessionManager ??
+    SessionManager.create(
+      cwd,
+      options.useLegacySessionPaths
+        ? getDefaultSessionDir(cwd, agentDir)
+        : getProfileSessionDir(cwd, profileContext.profileName, agentDir),
+    );
 
   if (!resourceLoader) {
     resourceLoader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
@@ -332,7 +333,13 @@ export async function createAgentSession(
   if (!model) {
     thinkingLevel = "off";
   } else {
-    thinkingLevel = clampThinkingLevel(model, thinkingLevel) as ThinkingLevel;
+    // An explicit request (CLI --thinking, a ":<level>" model suffix, or a
+    // stored/profile effort) may clamp up to the nearest supported level;
+    // a defaulted level never may, keeping DEFAULT_THINKING_LEVEL authoritative.
+    thinkingLevel =
+      options.thinkingLevel === undefined
+        ? clampDefaultThinkingLevel(model, thinkingLevel)
+        : (clampThinkingLevel(model, thinkingLevel) as ThinkingLevel);
   }
 
   const defaultActiveToolNames: string[] = ["read", "bash", "edit", "write"];
@@ -399,6 +406,7 @@ export async function createAgentSession(
       tools: [],
     },
     convertToLlm: convertToLlmWithBlockImages,
+    toolExecution: settingsManager.getToolExecutionMode(),
     streamFn: async (streamModel, context, streamOptions) => {
       session?.captureLiveSideRequestPrefix(streamModel, context, {
         sessionId: streamOptions?.sessionId,
@@ -472,7 +480,7 @@ export async function createAgentSession(
         auditTurn,
       );
       if (audit.published) session?.publishPromptCacheAudit(audit.summary, audit.notify);
-      session?.captureContextRuntimeSnapshot(transformed);
+      session?.captureContextRuntimeSnapshot(transformed, audit.summary);
       return transformed;
     },
     steeringMode: settingsManager.getSteeringMode(),
@@ -496,9 +504,13 @@ export async function createAgentSession(
     sessionManager.appendThinkingLevelChange(thinkingLevel);
   }
 
-  const permissionRulesetStore = new PermissionRulesetStore({
-    directory: () => join(agentDir, "permissions"),
-  });
+  // The profile name is trust-aware at session construction, so a project pin
+  // cannot redirect policy state until that project is trusted.
+  const permissionProfile = {
+    agentDir,
+    profile: profileContext.profileName,
+  };
+  const permissionRulesetStore = new PermissionRulesetStore({ profile: permissionProfile });
   // The service owns the taint state the approval fast path has to see, and it
   // needs the host to exist first; the closure only runs once both are built.
   let permissionAuthorityService: PermissionAuthorityService | undefined;
@@ -519,7 +531,6 @@ export async function createAgentSession(
         permissionAuthorityService?.quarantineState() ?? { tainted: true },
       ),
     remember: async (operation) => {
-      mkdirSync(join(agentDir, "permissions"), { recursive: true, mode: 0o700 });
       permissionRulesetStore.append(operation.ruleset, operation.rule);
       return true;
     },
@@ -527,8 +538,9 @@ export async function createAgentSession(
   permissionAuthorityService = new PermissionAuthorityService({
     approvalHost: permissionApprovalHost,
     rulesets: permissionRulesetStore,
-    guards: new PermissionGuardStore({ directory: () => join(agentDir, "permissions") }),
+    guards: new PermissionGuardStore({ profile: permissionProfile }),
     agentDir,
+    learnedStore: { profile: permissionProfile },
   });
   const contextAppendAdmission =
     options.contextAppendAdmission ??
@@ -557,6 +569,7 @@ export async function createAgentSession(
     modelRuntime,
     ...(options.providerAuth === undefined ? {} : { providerAuth: options.providerAuth }),
     contextAppendAdmission,
+    profileContext,
     initialActiveToolNames,
     ...(allowedToolNames === undefined ? {} : { allowedToolNames }),
     ...(excludedToolNames === undefined ? {} : { excludedToolNames }),

@@ -366,6 +366,35 @@ describe("DefaultPackageManager", () => {
       );
     });
 
+    it("should ignore an indexed local directory after its manifest is removed", async () => {
+      const packageRoot = join(agentDir, "indexed-extension");
+      mkdirSync(packageRoot, { recursive: true });
+      settingsManager.setPackages([{ source: "indexed-extension", extensionApi: ">=0.2 <0.3" }]);
+
+      const result = await packageManager.resolve();
+
+      expect(result.extensions).toEqual([]);
+    });
+
+    it("should compare an indexed local file with its containing manifest", async () => {
+      const packageRoot = join(agentDir, "indexed-extension");
+      const extensionPath = join(packageRoot, "index.ts");
+      mkdirSync(packageRoot, { recursive: true });
+      writeFileSync(extensionPath, "export default function() {}");
+      writeFileSync(
+        join(packageRoot, "package.json"),
+        JSON.stringify({
+          name: "indexed-extension",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+        }),
+      );
+      settingsManager.setPackages([{ source: extensionPath, extensionApi: ">=0.2 <0.3" }]);
+
+      await expect(packageManager.resolve()).rejects.toThrow(
+        `${extensionPath} declares extension api >=0.3 <0.4 but the persisted index says >=0.2 <0.3`,
+      );
+    });
+
     it("should fail closed on malformed persisted index metadata", async () => {
       const packageRoot = join(agentDir, "indexed-extension");
       mkdirSync(packageRoot, { recursive: true });
@@ -861,6 +890,40 @@ Content`,
 
       expect(authorize).toHaveBeenCalledWith({ source: "npm:remote-extension", reason: "missing" });
       expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("should resolve only the selected directory from a git monorepo source", async () => {
+      const source = "git:github.com/example/repo@main#packages/extensions/sample";
+      settingsManager.setPackages([source]);
+      const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+      const parsed = managerWithInternals.parseSource(source);
+      if (parsed.type !== "git") throw new Error("Expected git source");
+      const checkout = managerWithInternals.getGitInstallPath(parsed, "user");
+      const installParsedSourceSpy = vi
+        .spyOn(managerWithInternals, "installParsedSource")
+        .mockImplementation(async () => {
+          const packageRoot = join(checkout, "packages", "extensions", "sample");
+          mkdirSync(packageRoot, { recursive: true });
+          writeFileSync(
+            join(packageRoot, "package.json"),
+            JSON.stringify({
+              name: "sample",
+              sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+            }),
+          );
+          writeFileSync(join(packageRoot, "index.ts"), "export default function() {}");
+          mkdirSync(join(checkout, "other"), { recursive: true });
+          writeFileSync(join(checkout, "other", "ignored.ts"), "export default function() {}");
+        });
+
+      const result = await packageManager.resolve(async (request: MaterializationRequest) =>
+        acceptMaterialization(request),
+      );
+
+      expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
+      expect(result.extensions.map((resource) => resource.path)).toEqual([
+        join(checkout, "packages", "extensions", "sample", "index.ts"),
+      ]);
     });
 
     it("should preserve structured skip and error decisions", async () => {
@@ -2161,6 +2224,30 @@ Content`,
   });
 
   describe("settings source normalization", () => {
+    it("persists and reloads a local theme-only package", async () => {
+      const packageDir = join(tempDir, "theme-package");
+      const themePath = join(packageDir, "themes", "midnight.json");
+      mkdirSync(dirname(themePath), { recursive: true });
+      writeFileSync(
+        join(packageDir, "package.json"),
+        JSON.stringify({ name: "theme-package", sypi: { themes: ["themes/*.json"] } }),
+      );
+      writeFileSync(themePath, "{}");
+
+      await packageManager.installAndPersist("./theme-package");
+
+      expect(settingsManager.getGlobalSettings().packages).toHaveLength(1);
+      const reloaded = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+      });
+      const resolved = await reloaded.resolve();
+      expect(
+        resolved.themes.some((resource) => resource.path === themePath && resource.enabled),
+      ).toBe(true);
+    });
+
     it("persists a relative project extension source against its settings base and reloads it", async () => {
       const projectDir = join(tempDir, "project");
       const extensionDir = join(projectDir, "local-extension");
@@ -2169,7 +2256,7 @@ Content`,
       writeFileSync(
         join(extensionDir, "package.json"),
         JSON.stringify({
-          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["extensions/index.ts"] },
+          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["extensions/index.ts"] },
         }),
       );
       writeFileSync(extensionPath, "export default function() {}");
@@ -2229,12 +2316,31 @@ Content`,
       symlinkSync(outside, join(extensionDir, "index.ts"));
       writeFileSync(
         join(extensionDir, "package.json"),
-        JSON.stringify({ sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] } }),
+        JSON.stringify({ sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] } }),
       );
       const persisted = vi.spyOn(settingsManager, "setProjectPackages");
 
       await expect(
         packageManager.installAndPersist("./.sypi/linked-extension", { local: true }),
+      ).rejects.toThrow("outside its package root");
+
+      expect(persisted).not.toHaveBeenCalled();
+    });
+
+    it("refuses a symlinked theme entry outside its package root before persistence", async () => {
+      const themeDir = join(tempDir, ".sypi", "linked-theme-package");
+      const outside = join(tempDir, "outside-theme.json");
+      mkdirSync(join(themeDir, "themes"), { recursive: true });
+      writeFileSync(outside, "{}");
+      symlinkSync(outside, join(themeDir, "themes", "outside.json"));
+      writeFileSync(
+        join(themeDir, "package.json"),
+        JSON.stringify({ sypi: { themes: ["themes/*.json"] } }),
+      );
+      const persisted = vi.spyOn(settingsManager, "setProjectPackages");
+
+      await expect(
+        packageManager.installAndPersist("./.sypi/linked-theme-package", { local: true }),
       ).rejects.toThrow("outside its package root");
 
       expect(persisted).not.toHaveBeenCalled();
@@ -3767,12 +3873,23 @@ export default function(api) { api.registerTool({ name: "test", description: "te
     const writeKit = (): void => {
       bundledDir = join(tempDir, "bundled");
       mkdirSync(join(bundledDir, "sypi-ask"), { recursive: true });
+      mkdirSync(join(bundledDir, "sypi-doctor", "runtime"), { recursive: true });
+      mkdirSync(join(bundledDir, "sypi-plan", "tasks"), { recursive: true });
       mkdirSync(join(bundledDir, "sypi-sessions"), { recursive: true });
       // A directory without a package manifest is not a package: it never
       // joins the bundled set under the tier-directory taxonomy.
       mkdirSync(join(bundledDir, "sypi-debug"), { recursive: true });
       mkdirSync(join(bundledDir, "core"), { recursive: true });
       writeFileSync(join(bundledDir, "sypi-ask", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(bundledDir, "sypi-doctor", "runtime", "index.ts"),
+        "export default function() {}",
+      );
+      writeFileSync(join(bundledDir, "sypi-plan", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(bundledDir, "sypi-plan", "tasks", "index.ts"),
+        "export default function() {}",
+      );
       writeFileSync(join(bundledDir, "sypi-sessions", "index.ts"), "export default function() {}");
       writeFileSync(join(bundledDir, "sypi-debug", "index.ts"), "export default function() {}");
       writeFileSync(join(bundledDir, "core", "width.ts"), "export const width = 80;\n");
@@ -3787,13 +3904,35 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         );
       }
       writeFileSync(
+        join(bundledDir, "sypi-doctor", "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-doctor",
+          version: "0.3.0",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["runtime/index.ts"] },
+        }),
+      );
+      writeFileSync(
+        join(bundledDir, "sypi-plan", "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-plan",
+          version: "0.3.0",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts", "tasks/index.ts"] },
+        }),
+      );
+      writeFileSync(
         join(bundledDir, "package.json"),
         JSON.stringify({
           name: "sypi-bundled-core",
           version: "0.0.0",
           sypi: {
             extensionApi: ">=0.3 <0.4",
-            extensions: ["sypi-ask/index.ts", "sypi-sessions/index.ts"],
+            extensions: [
+              "sypi-ask/index.ts",
+              "sypi-doctor/runtime/index.ts",
+              "sypi-plan/index.ts",
+              "sypi-plan/tasks/index.ts",
+              "sypi-sessions/index.ts",
+            ],
           },
         }),
       );
@@ -3852,6 +3991,84 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       expect(enabledPaths).toContain(join(userPkg, "index.ts"));
       expect(enabledPaths).not.toContain(join(bundledDir, "sypi-ask", "index.ts"));
       expect(enabledPaths).toContain(join(bundledDir, "sypi-sessions", "index.ts"));
+    });
+
+    it("keeps unrelated packages whose entry files share a runtime directory name", async () => {
+      writeKit();
+      const userPkg = join(tempDir, "sypi-verify");
+      mkdirSync(join(userPkg, "runtime"), { recursive: true });
+      writeFileSync(join(userPkg, "runtime", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(userPkg, "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-verify",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["runtime/index.ts"] },
+        }),
+      );
+      settingsManager.setPackages([userPkg]);
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        bundledCoreSources: [bundledDir],
+      });
+
+      const result = await manager.resolve();
+      const enabledPaths = result.extensions
+        .filter((resource) => resource.enabled)
+        .map((resource) => resource.path);
+      expect(enabledPaths).toContain(join(userPkg, "runtime", "index.ts"));
+      expect(enabledPaths).toContain(join(bundledDir, "sypi-doctor", "runtime", "index.ts"));
+    });
+
+    it("does not let an unowned nested filename suppress a bundled package", async () => {
+      writeKit();
+      const looseRuntime = join(tempDir, "loose", "runtime", "index.ts");
+      mkdirSync(dirname(looseRuntime), { recursive: true });
+      writeFileSync(looseRuntime, "export default function() {}");
+      settingsManager.setPackages([looseRuntime]);
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        bundledCoreSources: [bundledDir],
+      });
+
+      const result = await manager.resolve();
+      const enabledPaths = result.extensions
+        .filter((resource) => resource.enabled)
+        .map((resource) => resource.path);
+      expect(enabledPaths).toContain(looseRuntime);
+      expect(enabledPaths).toContain(join(bundledDir, "sypi-doctor", "runtime", "index.ts"));
+    });
+
+    it("suppresses every bundled entry owned by a replacement package", async () => {
+      writeKit();
+      const userPkg = join(tempDir, "sypi-plan");
+      mkdirSync(userPkg, { recursive: true });
+      writeFileSync(join(userPkg, "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(userPkg, "package.json"),
+        JSON.stringify({
+          name: "@synthryn/sypi-plan",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+        }),
+      );
+      settingsManager.setPackages([userPkg]);
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        bundledCoreSources: [bundledDir],
+      });
+
+      const result = await manager.resolve();
+      const enabledPaths = result.extensions
+        .filter((resource) => resource.enabled)
+        .map((resource) => resource.path);
+      expect(enabledPaths).toContain(join(userPkg, "index.ts"));
+      expect(enabledPaths).not.toContain(join(bundledDir, "sypi-plan", "index.ts"));
+      expect(enabledPaths).not.toContain(join(bundledDir, "sypi-plan", "tasks", "index.ts"));
     });
 
     it("honors profile extension toggles for bundled core", async () => {
@@ -4585,10 +4802,16 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       ).resolves.toBeUndefined();
       expect(runCommandSpy).toHaveBeenCalledWith("git", [
         "clone",
+        "--no-checkout",
         "https://example.invalid/user/repo",
         targetDir,
       ]);
-      expect(runCommandSpy).toHaveBeenCalledWith("git", ["checkout", COMMIT], { cwd: targetDir });
+      expect(runCommandSpy).toHaveBeenCalledWith("git", ["fetch", "origin", COMMIT], {
+        cwd: targetDir,
+      });
+      expect(runCommandSpy).toHaveBeenCalledWith("git", ["checkout", "--detach", "FETCH_HEAD"], {
+        cwd: targetDir,
+      });
       expect(runCommandSpy).toHaveBeenCalledWith("npm", ["install", "--omit=dev"], {
         cwd: targetDir,
       });
@@ -4762,6 +4985,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         "editor",
         "ext",
         "goal",
+        "google-oauth",
         "hashline",
         "loopguard",
         "mcp",
@@ -4777,7 +5001,6 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         "sessions",
         "skills",
         "slashguard",
-        "stdin",
         "subagents",
         "theme",
         "web",
@@ -5122,7 +5345,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         async (command: string, args: string[]) => {
           calls.push({ command, args });
           if (command === "git" && args[0] === "clone") {
-            const target = args[2] ?? "";
+            const target = args.at(-1) ?? "";
             mkdirSync(target, { recursive: true });
             writeFileSync(
               join(target, "package.json"),

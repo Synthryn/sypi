@@ -22,7 +22,7 @@ describe("third-party binary inventory", () => {
     ]);
   });
 
-  it("embeds the core search binaries and keeps ast-grep's deferred route visible", () => {
+  it("embeds the core search binaries and keeps ast-grep's requirement visible", () => {
     const build = source("scripts/build-binaries.ts");
     const vendor = source("packages/coding-agent/vendor/manifest.json");
     const astScope = source("packages/extensions/optional/sypi-ast-edit/optional-tool.js");
@@ -33,9 +33,7 @@ describe("third-party binary inventory", () => {
     expect(astScope).toContain("OPTIONAL_AST_GREP_TARGETS");
     expect(astScope).toContain('version: "0.45.0"');
     expect(astScope).toContain("astGrepInstallRemedy");
-    expect(catalog).toContain(
-      '"name": "pinned ast-grep optional binary (explicit consent; PATH remains supported)"',
-    );
+    expect(catalog).toContain('"name": "ast-grep on PATH"');
   });
 
   describe("vendored binary pin", () => {

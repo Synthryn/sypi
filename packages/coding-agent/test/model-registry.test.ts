@@ -1,18 +1,17 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-  AnthropicMessagesCompat,
-  Api,
-  Context,
-  Model,
-  OpenAICompletionsCompat,
-} from "@synthryn/sypi-ai/compat";
 import {
+  type AnthropicMessagesCompat,
+  type Api,
+  type Context,
+  type Model,
+  type OpenAICompletionsCompat,
   getApiProvider,
   getSupportedThinkingLevels,
   type ApiStreamSimpleFunction,
 } from "@synthryn/sypi-ai/compat";
+
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import {
@@ -1175,7 +1174,7 @@ describe("ModelRegistry", () => {
       } finally {
         for (const key of envKeys) {
           if (savedEnv[key] === undefined) {
-            delete process.env[key];
+            Reflect.deleteProperty(process.env, key);
           } else {
             process.env[key] = savedEnv[key];
           }
@@ -1746,7 +1745,7 @@ describe("ModelRegistry", () => {
           });
         } finally {
           if (originalEnv === undefined) {
-            delete process.env[envVarName];
+            Reflect.deleteProperty(process.env, envVarName);
           } else {
             process.env[envVarName] = originalEnv;
           }
@@ -1776,12 +1775,12 @@ describe("ModelRegistry", () => {
           });
         } finally {
           if (originalEnvA === undefined) {
-            delete process.env[envVarNameA];
+            Reflect.deleteProperty(process.env, envVarNameA);
           } else {
             process.env[envVarNameA] = originalEnvA;
           }
           if (originalEnvB === undefined) {
-            delete process.env[envVarNameB];
+            Reflect.deleteProperty(process.env, envVarNameB);
           } else {
             process.env[envVarNameB] = originalEnvB;
           }
@@ -1804,7 +1803,7 @@ describe("ModelRegistry", () => {
       test("missing explicit env apiKey keeps provider unavailable", async () => {
         const envVarName = "TEST_API_KEY_MISSING_TEST_98765";
         const originalEnv = process.env[envVarName];
-        delete process.env[envVarName];
+        Reflect.deleteProperty(process.env, envVarName);
 
         try {
           writeRawModelsJson({
@@ -1819,7 +1818,7 @@ describe("ModelRegistry", () => {
           ).toBe(false);
         } finally {
           if (originalEnv === undefined) {
-            delete process.env[envVarName];
+            Reflect.deleteProperty(process.env, envVarName);
           } else {
             process.env[envVarName] = originalEnv;
           }
@@ -1866,7 +1865,7 @@ describe("ModelRegistry", () => {
           expect(key2).toBe("second-value");
         } finally {
           if (originalEnv === undefined) {
-            delete process.env[envVarName];
+            Reflect.deleteProperty(process.env, envVarName);
           } else {
             process.env[envVarName] = originalEnv;
           }

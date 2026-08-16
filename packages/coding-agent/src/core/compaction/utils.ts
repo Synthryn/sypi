@@ -3,7 +3,7 @@
  */
 
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
-import { contentText, type Message, type Usage } from "@synthryn/sypi-ai";
+import type { ImageContent, Message, TextContent, Usage } from "@synthryn/sypi-ai";
 
 export interface FileOperations {
   read: Set<string>;
@@ -120,6 +120,18 @@ export function truncateForSummary(text: string, maxChars: number): string {
   return `${text.slice(0, maxChars)}\n\n[... ${truncatedChars} more characters truncated]`;
 }
 
+function joinMessageText(
+  content: string | readonly (TextContent | ImageContent)[],
+  separator: string,
+): string {
+  if (typeof content === "string") return content;
+  const textParts: string[] = [];
+  for (const block of content) {
+    if (block.type === "text") textParts.push(block.text);
+  }
+  return textParts.join(separator);
+}
+
 /**
  * Serialize LLM messages to text for summarization.
  * This prevents the model from treating it as a conversation to continue.
@@ -133,35 +145,43 @@ export function serializeConversation(messages: Message[]): string {
 
   for (const msg of messages) {
     if (msg.role === "user") {
-      const content = contentText(msg.content, "");
+      const content = joinMessageText(msg.content, "");
       if (content) parts.push(`[User]: ${content}`);
     } else if (msg.role === "assistant") {
+      const textParts: string[] = [];
       const thinkingParts: string[] = [];
       const toolCalls: string[] = [];
 
       for (const block of msg.content) {
-        if (block.type === "thinking") {
-          thinkingParts.push(block.thinking);
-        } else if (block.type === "toolCall") {
-          const args = block.arguments as Record<string, unknown>;
-          const argsStr = Object.entries(args)
-            .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
-            .join(", ");
-          toolCalls.push(`${block.name}(${argsStr})`);
+        switch (block.type) {
+          case "text":
+            textParts.push(block.text);
+            break;
+          case "thinking":
+            thinkingParts.push(block.thinking);
+            break;
+          case "toolCall": {
+            const args = block.arguments as Record<string, unknown>;
+            const argsStr = Object.entries(args)
+              .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+              .join(", ");
+            toolCalls.push(`${block.name}(${argsStr})`);
+            break;
+          }
         }
       }
 
       if (thinkingParts.length > 0) {
         parts.push(`[Assistant thinking]: ${thinkingParts.join("\n")}`);
       }
-      if (msg.content.some((block) => block.type === "text")) {
-        parts.push(`[Assistant]: ${contentText(msg.content)}`);
+      if (textParts.length > 0) {
+        parts.push(`[Assistant]: ${textParts.join("\n")}`);
       }
       if (toolCalls.length > 0) {
         parts.push(`[Assistant tool calls]: ${toolCalls.join("; ")}`);
       }
     } else if (msg.role === "toolResult") {
-      const content = contentText(msg.content, "");
+      const content = joinMessageText(msg.content, "");
       if (content) {
         parts.push(`[Tool result]: ${truncateForSummary(content, TOOL_RESULT_MAX_CHARS)}`);
       }

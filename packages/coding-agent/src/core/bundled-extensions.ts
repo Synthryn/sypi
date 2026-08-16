@@ -1,6 +1,6 @@
 /**
- * The bundled core extension tier: locating, materializing, and selecting the
- * bundled extensions staged by `scripts/bundle-extensions.ts` — embedded in a
+ * The bundled core extension tier. Locates, materializes, and selects the
+ * extensions staged by `scripts/bundle-extensions.ts`. They are embedded in a
  * compiled binary, or read from `dist/` in a checkout or npm install.
  * Extracted verbatim from package-manager.ts, which re-exports the public
  * surface.
@@ -22,7 +22,7 @@ import type { PackageSource } from "./settings-manager.ts";
 
 /**
  * The bundled core extension set. There is NO name list: the set IS the
- * bundled core tier — the 28 self-contained, npm-shaped
+ * bundled core tier. The 28 self-contained, npm-shaped
  * packages staged by `scripts/bundle-extensions.ts` (the 11 legacy ports plus
  * web/mcp/skills and the 14 modern packages). The tier directory is the
  * taxonomy, so the shipped set and the tier cannot drift; the bundled
@@ -31,7 +31,7 @@ import type { PackageSource } from "./settings-manager.ts";
  * staged package loads in place, subject to the profile extension gate and
  * suppression by a user/project/CLI source that provides the same name.
  *
- * The catalog seed's `core` flag annotates the same tier set — see
+ * The catalog seed's `core` flag annotates the same tier set. See
  * {@link defaultCorePackages} — but it is not the bundled-set selector.
  */
 export function defaultCorePackages(): readonly IndexEntry[] {
@@ -214,7 +214,7 @@ async function materializeBundledExtensions(agentDir: string): Promise<string | 
       // hash of what is actually on disk, not the never-written content, so
       // the next start retries instead of treating the file as fresh.
       const previous = previousHashes[relativePath];
-      if (previous === undefined) delete currentHashes[relativePath];
+      if (previous === undefined) Reflect.deleteProperty(currentHashes, relativePath);
       else currentHashes[relativePath] = previous;
     }
   }
@@ -275,8 +275,8 @@ export const BUNDLED_OPT_IN_EXCLUDED = new Set(["sypi-editor", "sypi-budget"]);
  * bundled extensions directory, or undefined when it is empty. The bundled
  * set IS the core/
  * tier: every package directory with a declared extension entry is part of
- * it — except the documented composer-override opt-in (see
- * {@link BUNDLED_OPT_IN_EXCLUDED}) — and the entry is the package manifest's
+ * it, except for the documented composer-override opt-in (see
+ * {@link BUNDLED_OPT_IN_EXCLUDED}). The entry is the package manifest's
  * own first `sypi.extensions` declaration (an `index.ts`, an `index.js`, or
  * a nested runtime entry). Object form so the filter machinery selects the
  * core set only.
@@ -289,8 +289,8 @@ export function bundledCorePackageSource(bundledDir: string): PackageSource | un
 
 /**
  * The declared extension entries of every package in a bundled extensions
- * directory: every entry a package's own manifest declares, not just its
- * first — a package that ships more than one runtime entry point (e.g. a
+ * directory. It includes every entry a package's own manifest declares. A
+ * package that ships more than one runtime entry point, such as a
  * compiled `index.js` alongside a nested `tasks/index.js`) needs all of them
  * loaded, or the commands the later entries register never reach the
  * runtime. Sorted for deterministic selection.

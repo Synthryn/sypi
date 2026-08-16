@@ -37,6 +37,7 @@ class OptionRowText extends Text {
       row: 0,
       width: Math.max(1, width),
       height: Math.max(1, lines.length),
+      activateOnRelease: true,
       handlePointer: this.onPointer,
     });
     return lines;
@@ -52,6 +53,7 @@ export interface ExtensionSelectorOptions {
 }
 
 export class ExtensionSelectorComponent extends Container {
+  readonly pointerPolicy = "full" as const;
   /** Narrow frames drop the interleaved spacers and clamp the title and hint
    *  to one line each so the framed list fits an 8-row viewport (20x8).
    *  Wider terminals keep the padded layout. */
@@ -118,7 +120,9 @@ export class ExtensionSelectorComponent extends Container {
     this.addChild(this.listContainer);
     this.addChild(new Spacer(1));
     this.hintText = new Text(
-      rawKeyHint("↑↓", "navigate") +
+      rawKeyHint("↑↓/wheel", "navigate") +
+        "  " +
+        rawKeyHint("click", "select") +
         "  " +
         keyHint("tui.select.confirm", "select") +
         "  " +
@@ -182,6 +186,10 @@ export class ExtensionSelectorComponent extends Container {
   private updateList(): void {
     this.listContainer.clear();
     const total = this.options.length;
+    if (total === 0) {
+      this.listContainer.addChild(new Text(theme.fg("dim", "  no extensions available"), 1, 0));
+      return;
+    }
     const windowed = total > this.maxVisibleRows;
     // A windowed list gives one row to the scroll indicator.
     const visibleCount = windowed ? Math.max(1, this.maxVisibleRows - 1) : total;

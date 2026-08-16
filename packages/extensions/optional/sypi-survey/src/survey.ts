@@ -1,10 +1,10 @@
 /**
- * sypi-survey/survey — the deterministic repo walk.
+ * sypi-survey/survey: the deterministic repository walk.
  *
  * Everything here is computed by code from the filesystem: git roots (including
  * a parent-of-repos layout where cwd holds several sibling checkouts), each
  * repo's name@version, its formatter/lint/test commands, and a shallow
- * directory skeleton. No model call, no agent tokens, no `git` subprocess —
+ * directory skeleton. No model call, agent tokens, or `git` subprocess are
  * HEAD is resolved by reading `.git` directly so the walk stays fast and
  * side-effect free. Every read is bounded and failure-tolerant: an unreadable
  * file or a huge tree degrades the survey, it never throws.

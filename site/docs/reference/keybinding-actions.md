@@ -178,6 +178,6 @@ On every other action the extension takes the key, and SyPi warns that it did.
 
 ## Next
 
-- [Rebind a key](../configure/rebind-a-key.md) — the file format and how to apply a change
-- [Keyboard shortcuts](../session/keyboard-shortcuts.md) — the same keys, grouped by what you are doing
-- [Slash commands](slash-commands.md) — the commands behind the unbound session actions
+- [Rebind a key](../configure/rebind-a-key.md): the file format and how to apply a change
+- [Keyboard shortcuts](../session/keyboard-shortcuts.md): the same keys, grouped by task
+- [Slash commands](slash-commands.md): the commands behind the unbound session actions

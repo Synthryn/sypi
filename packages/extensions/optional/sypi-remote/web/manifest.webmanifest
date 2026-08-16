@@ -1,0 +1,18 @@
+{
+  "name": "SyPi",
+  "short_name": "SyPi",
+  "description": "Private web workspace for SyPi sessions.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f5f0",
+  "theme_color": "#4a4499",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -2,12 +2,11 @@ import {
   sessionCost,
   sessionTotals,
   type SessionTotals,
+  type BuildSystemPromptOptions,
+  type ContextUsage,
+  type ToolInfo,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type {
-  BuildSystemPromptOptions,
-  ContextUsage,
-  ToolInfo,
-} from "@synthryn/sypi-coding-agent/extension-api";
+
 import {
   buildUsageSnapshot,
   mcpServerCosts,

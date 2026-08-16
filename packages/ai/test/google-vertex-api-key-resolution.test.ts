@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stream as streamGoogleVertex } from "../src/api/google-vertex.ts";
+import { getModel } from "../src/compat.ts";
+import type { Context, Model } from "../src/types.ts";
 
 const googleGenAiMock = vi.hoisted(() => ({
   constructorCalls: [] as Array<Record<string, unknown>>,
@@ -44,10 +47,6 @@ vi.mock("@google/genai", () => {
     },
   };
 });
-
-import { stream as streamGoogleVertex } from "../src/api/google-vertex.ts";
-import { getModel } from "../src/compat.ts";
-import type { Context, Model } from "../src/types.ts";
 
 const model = getModel("google-vertex", "gemini-3-flash-preview");
 const context: Context = {

@@ -42,6 +42,7 @@ import { parseStreamingJson } from "../utils/json-parse.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { retryProviderRequest } from "../utils/provider-retry.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
+import { streamEofError, watchAsyncIterable } from "../utils/stream-watchdog.ts";
 import { normalizeToolParameters } from "../utils/tool-parameters.ts";
 import {
   appendGrammarToolInputJsonDelta,
@@ -516,7 +517,10 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
         return block;
       };
 
-      for await (const chunk of openaiStream) {
+      for await (const chunk of watchAsyncIterable(openaiStream, {
+        idleTimeoutMs: options?.streamIdleTimeoutMs,
+        signal: options?.signal,
+      })) {
         if (!chunk || typeof chunk !== "object") continue;
 
         // OpenAI documents ChatCompletionChunk.id as the unique chat completion identifier,
@@ -659,7 +663,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
         throw new Error(output.errorMessage || "Provider returned an error stop reason");
       }
       if (!hasFinishReason || output.stopReason === "pending") {
-        throw new Error("Stream ended without finish_reason");
+        throw streamEofError("Stream ended without finish_reason");
       }
 
       eventStream.push({ type: "done", reason: output.stopReason, message: output });
@@ -673,7 +677,11 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
         delete (block as { streamIndex?: number }).streamIndex;
       }
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-      output.errorMessage = formatProviderError(normalizeProviderError(error));
+      output.errorMessage = formatProviderError(
+        normalizeProviderError(error),
+        undefined,
+        model.provider,
+      );
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
       eventStream.end();
     }
@@ -777,7 +785,7 @@ function buildParams(
   // OpenAI-compatible providers extend the request body with their own fields.
   const providerParams = params as ChatCompletionProviderExtras;
 
-  if (compat.supportsUsageInStreaming !== false) {
+  if (compat.supportsUsageInStreaming) {
     providerParams.stream_options = { include_usage: true };
   }
 
@@ -1395,7 +1403,7 @@ function convertTools(
       };
     }
 
-    const strict = resolveJsonSchemaStrictSampling(tool, compat.supportsStrictMode !== false);
+    const strict = resolveJsonSchemaStrictSampling(tool, compat.supportsStrictMode);
     return {
       type: "function",
       function: {
@@ -1403,7 +1411,7 @@ function convertTools(
         description: tool.description,
         parameters: normalizeToolParameters(tool.parameters) as Record<string, unknown>,
         // Only include strict if provider supports it. Some reject unknown fields.
-        ...(compat.supportsStrictMode !== false && { strict: strict ?? false }),
+        ...(compat.supportsStrictMode && { strict: strict ?? false }),
       },
     };
   });
@@ -1442,7 +1450,7 @@ function parseChunkUsage(
   return usage;
 }
 
-function mapStopReason(reason: ChatCompletionChunk.Choice["finish_reason"] | string): {
+function mapStopReason(reason: string): {
   stopReason: StopReason;
   errorMessage?: string;
 } {

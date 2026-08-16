@@ -53,8 +53,7 @@ export function createProjectTrustContext(options: {
       },
       notify: (message, type = "info") => {
         if (options.mode !== "interactive") {
-          const color =
-            type === "error" ? chalk.red : type === "warning" ? chalk.yellow : chalk.cyan;
+          const color = type === "error" ? chalk.red : type === "warning" ? chalk.bold : chalk.cyan;
           process.stderr.write(`${color(message)}\n`);
         }
       },

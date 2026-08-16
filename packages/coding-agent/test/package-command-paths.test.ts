@@ -106,7 +106,7 @@ describe("package commands", () => {
     process.chdir(originalCwd);
     process.exitCode = originalExitCode;
     if (originalAgentDir === undefined) {
-      delete process.env[ENV_AGENT_DIR];
+      Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     } else {
       process.env[ENV_AGENT_DIR] = originalAgentDir;
     }
@@ -394,7 +394,7 @@ describe("package commands", () => {
 
       const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stderr).toContain(
-        "Project is not trusted. Use --approve to modify local package config.",
+        "package: project is not trusted; use --approve to modify local package config",
       );
       expect(process.exitCode).toBe(1);
     } finally {
@@ -462,6 +462,64 @@ describe("package commands", () => {
     expect(installSpy).toHaveBeenCalledOnce();
   });
 
+  it("installs multiple packages in argv order and keeps successful items after a failure", async () => {
+    const secondPackageDir = join(tempDir, "second-package");
+    const failedPackageDir = join(tempDir, "failed-package");
+    mkdirSync(secondPackageDir, { recursive: true });
+    mkdirSync(failedPackageDir, { recursive: true });
+    writeValidExtensionPackage(secondPackageDir);
+
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    try {
+      await expect(
+        main(["install", "--accept-requirements", packageDir, failedPackageDir, secondPackageDir]),
+      ).resolves.toBeUndefined();
+
+      const settings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf-8")) as {
+        packages?: string[];
+      };
+      expect(settings.packages).toHaveLength(2);
+      expect(settings.packages?.map((source) => realpathSync(source))).toEqual([
+        realpathSync(packageDir),
+        realpathSync(secondPackageDir),
+      ]);
+      expect(stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
+        `Installed 2 packages: ${packageDir}, ${secondPackageDir}`,
+      );
+      expect(stderrSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
+        `failed to install 1 package: ${failedPackageDir}`,
+      );
+      expect(process.exitCode).toBe(1);
+    } finally {
+      stdoutSpy.mockRestore();
+      stderrSpy.mockRestore();
+    }
+  });
+
+  it("requires acceptance for every source before starting a multi-package install", async () => {
+    const secondPackageDir = join(tempDir, "second-package");
+    mkdirSync(secondPackageDir, { recursive: true });
+    writeValidExtensionPackage(secondPackageDir);
+    const installSpy = vi.spyOn(DefaultPackageManager.prototype, "installAndPersist");
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    try {
+      await expect(main(["install", packageDir, secondPackageDir])).resolves.toBeUndefined();
+
+      const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
+      expect(stderr).toContain(`for ${packageDir}`);
+      expect(stderr).toContain(`for ${secondPackageDir}`);
+      expect(stderr).toContain("--accept-requirements");
+      expect(installSpy).not.toHaveBeenCalled();
+      expect(existsSync(join(agentDir, "settings.json"))).toBe(false);
+      expect(process.exitCode).toBe(1);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it("allows local package install to initialize fresh project settings", async () => {
     await main(["install", "-l", "--accept-requirements", packageDir]);
 
@@ -482,7 +540,7 @@ describe("package commands", () => {
 
       const stdout = stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stdout).toContain("Usage:");
-      expect(stdout).toContain("sypi install <source> [-l]");
+      expect(stdout).toContain("sypi install <source>...");
       expect(errorSpy).not.toHaveBeenCalled();
       expect(process.exitCode).toBeUndefined();
     } finally {
@@ -572,9 +630,9 @@ describe("package commands", () => {
       await expect(main(["install", "--unknown"])).resolves.toBeUndefined();
 
       const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
-      expect(stderr).toContain('Unknown option --unknown for "install".');
+      expect(stderr).toContain('package: unknown option --unknown for "install"');
       expect(stderr).toContain(
-        'Use "sypi --help" or "sypi install <source> [-l] --accept-requirements [--approve|--no-approve]".',
+        'package: use "sypi --help" or "sypi install <source>... [-l] --accept-requirements [--approve|--no-approve]"',
       );
       expect(process.exitCode).toBe(1);
     } finally {
@@ -589,8 +647,8 @@ describe("package commands", () => {
       await expect(main(["install"])).resolves.toBeUndefined();
 
       const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
-      expect(stderr).toContain("Missing install source.");
-      expect(stderr).toContain("Usage: sypi install <source> [-l]");
+      expect(stderr).toContain("package: missing install source");
+      expect(stderr).toContain("package: usage: sypi install <source>...");
       expect(stderr).not.toContain("at ");
       expect(process.exitCode).toBe(1);
     } finally {
@@ -664,5 +722,39 @@ describe("package commands", () => {
       errorSpy.mockRestore();
       stdoutSpy.mockRestore();
     }
+  });
+
+  it("keeps command and settings scope in malformed settings diagnostics", async () => {
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    writeFileSync(join(agentDir, "settings.json"), "{ malformed");
+
+    await runPackageCommandDirectly(["list"]);
+    expect(errorSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
+      "package: list global settings warning:",
+    );
+
+    errorSpy.mockClear();
+    writeFileSync(join(agentDir, "settings.json"), "{}");
+    mkdirSync(join(projectDir, ".sypi"), { recursive: true });
+    writeFileSync(join(projectDir, ".sypi", "settings.json"), "{ malformed");
+    new ProjectTrustStore(agentDir).set(projectDir, true);
+
+    await runPackageCommandDirectly(["list"]);
+    expect(errorSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
+      "package: list project settings warning:",
+    );
+  });
+
+  it("preserves caught Error text and renders it as a warning", async () => {
+    vi.spyOn(DefaultPackageManager.prototype, "update").mockRejectedValue(
+      new Error("Exact package failure."),
+    );
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    await runPackageCommandDirectly(["update", "npm:test-package"]);
+
+    const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
+    expect(stderr).toBe("Exact package failure.\n");
+    expect(process.exitCode).toBe(1);
   });
 });

@@ -1,12 +1,14 @@
-import type {
-  Component,
-  KeybindingsManager,
-  OverlayHandle,
-  OverlayOptions,
-  RenderContext,
-  TuiInputLayer,
+import {
+  type Component,
+  type KeybindingsManager,
+  type OverlayHandle,
+  type OverlayOptions,
+  type RenderContext,
+  type TuiInputLayer,
+  Container,
+  TUI,
 } from "@synthryn/sypi-tui";
-import { Container, TUI } from "@synthryn/sypi-tui";
+
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
@@ -191,8 +193,11 @@ function configureStopContext(fixture: SurfaceFixture): ReturnType<typeof vi.spy
     isStopped: false,
     runtimeHost: { session: { settingsManager: { getShowTerminalProgress: () => false } } },
     clearStatusIndicator: vi.fn<() => void>(),
+    streamingRenderGate: { clear: vi.fn<() => void>() },
     themeController: { disableAutoSync: vi.fn<() => void>() },
     clearExtensionTerminalInputListeners: vi.fn<() => void>(),
+    notificationCenter: { dispose: vi.fn<() => void>() },
+    herdrReporter: { dispose: vi.fn<() => Promise<void>>().mockResolvedValue(undefined) },
     footerDataProvider: { dispose: vi.fn<() => void>() },
     unsubscribe: undefined,
     unregisterSignalHandlers: vi.fn<() => void>(),

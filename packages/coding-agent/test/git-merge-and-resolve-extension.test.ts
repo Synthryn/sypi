@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import mergeAndResolve from "../examples/extensions/git-merge-and-resolve.ts";
+import mergeAndResolve from "../../../site/docs/extend/extension-examples/git-merge-and-resolve.ts";
 import type {
   ExecResult,
   ExtensionAPI,

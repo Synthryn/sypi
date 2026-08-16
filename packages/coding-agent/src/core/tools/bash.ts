@@ -1,21 +1,10 @@
-import { constants } from "node:fs";
-import { access as fsAccess } from "node:fs/promises";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Container, Text, truncateToWidth } from "@synthryn/sypi-tui";
-import { spawn } from "child_process";
 import { type Static, Type } from "typebox";
-import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import { truncateToVisualLines } from "../../modes/interactive/components/visual-truncate.ts";
 import { theme } from "../../modes/interactive/theme/theme.ts";
-import { waitForChildProcess } from "../../utils/child-process.ts";
 import { prepareBashSecrets, redactBashOutput } from "../bash-secrets.ts";
-import {
-  getShellConfig,
-  getShellEnv,
-  killProcessTree,
-  trackDetachedChildPid,
-  untrackDetachedChildPid,
-} from "../../utils/shell.ts";
+import { getShellEnv } from "../../utils/shell.ts";
 import type {
   ExtensionContext,
   ToolDefinition,
@@ -31,26 +20,18 @@ import {
   formatSize,
   type TruncationResult,
 } from "./truncate.ts";
+import {
+  createLocalBashOperations,
+  PROCESS_MAX_TIMEOUT_MS,
+  type BashOperations,
+} from "./bash-operations.ts";
 
-const PROCESS_MAX_TIMEOUT_MS = 2_147_483_647;
-const PROCESS_MAX_TIMEOUT_SECONDS = PROCESS_MAX_TIMEOUT_MS / 1000;
+export { createLocalBashOperations } from "./bash-operations.ts";
+export type { BashOperations } from "./bash-operations.ts";
 
 export interface BashTimeoutPolicy {
   readonly defaultMs: number;
   readonly maxMs: number;
-}
-
-function resolveTimeoutMs(timeout: number | undefined): number | undefined {
-  if (timeout === undefined) return undefined;
-  if (!Number.isFinite(timeout) || timeout <= 0) {
-    throw new Error("Invalid timeout: must be a finite number of seconds");
-  }
-
-  const timeoutMs = timeout * 1000;
-  if (timeoutMs > PROCESS_MAX_TIMEOUT_MS) {
-    throw new Error(`Invalid timeout: maximum is ${PROCESS_MAX_TIMEOUT_SECONDS} seconds`);
-  }
-  return timeoutMs;
 }
 
 const bashSchema = Type.Object({
@@ -65,111 +46,6 @@ export interface BashToolDetails {
   fullOutputPath?: string | undefined;
 }
 
-/**
- * Pluggable operations for the bash tool.
- * Override these to delegate command execution to remote systems (for example SSH).
- */
-export interface BashOperations {
-  /**
-   * Execute a command and stream output.
-   * @param command The command to execute
-   * @param cwd Working directory
-   * @param options Execution options
-   * @returns Promise resolving to exit code (null if killed)
-   */
-  exec: (
-    command: string,
-    cwd: string,
-    options: {
-      onData: (data: Buffer) => void;
-      signal?: AbortSignal | undefined;
-      timeout?: number | undefined;
-      env?: NodeJS.ProcessEnv | undefined;
-    },
-  ) => Promise<{ exitCode: number | null }>;
-}
-
-/**
- * Create bash operations using SyPi's built-in local shell execution backend.
- *
- * This is useful for extensions that intercept user_bash and still want SyPi's
- * standard local shell behavior while wrapping or rewriting commands.
- */
-export function createLocalBashOperations(options?: {
-  shellPath?: string | undefined;
-}): BashOperations {
-  return {
-    exec: async (command, cwd, { onData, signal, timeout, env }) => {
-      const timeoutMs = resolveTimeoutMs(timeout);
-      if (signal?.aborted) {
-        throw new Error("aborted");
-      }
-      const shellConfig = getShellConfig(options?.shellPath);
-      if (shellConfig.notice !== undefined) onData(Buffer.from(`${shellConfig.notice}\n`, "utf-8"));
-      try {
-        await fsAccess(cwd, constants.F_OK);
-      } catch {
-        throw new Error(`Working directory does not exist: ${cwd}\nCannot execute bash commands.`);
-      }
-
-      const commandFromStdin = shellConfig.commandTransport === "stdin";
-      const child = spawn(
-        shellConfig.shell,
-        commandFromStdin ? shellConfig.args : [...shellConfig.args, command],
-        {
-          cwd,
-          detached: process.platform !== "win32",
-          env: env ?? getShellEnv(),
-          stdio: [commandFromStdin ? "pipe" : "ignore", "pipe", "pipe"],
-          windowsHide: true,
-        },
-      );
-      if (commandFromStdin) {
-        child.stdin?.on("error", () => {});
-        child.stdin?.end(command);
-      }
-      if (child.pid) trackDetachedChildPid(child.pid);
-      let timedOut = false;
-      let timeoutHandle: NodeJS.Timeout | undefined;
-      const onAbort = () => {
-        if (child.pid) killProcessTree(child.pid);
-      };
-
-      try {
-        // Set timeout if provided.
-        if (timeoutMs !== undefined) {
-          timeoutHandle = setTimeout(() => {
-            timedOut = true;
-            if (child.pid) killProcessTree(child.pid);
-          }, timeoutMs);
-        }
-        // Stream stdout and stderr.
-        child.stdout?.on("data", onData);
-        child.stderr?.on("data", onData);
-        // Handle abort signal by killing the entire process tree.
-        if (signal) {
-          if (signal.aborted) onAbort();
-          else signal.addEventListener("abort", onAbort, { once: true });
-        }
-        // Handle shell spawn errors and wait for the process to terminate without hanging
-        // on inherited stdio handles held by detached descendants.
-        const exitCode = await waitForChildProcess(child);
-        if (signal?.aborted) {
-          throw new Error("aborted");
-        }
-        if (timedOut) {
-          throw new Error(`timeout:${timeout}`);
-        }
-        return { exitCode };
-      } finally {
-        if (child.pid) untrackDetachedChildPid(child.pid);
-        if (timeoutHandle) clearTimeout(timeoutHandle);
-        if (signal) signal.removeEventListener("abort", onAbort);
-      }
-    },
-  };
-}
-
 export interface BashSpawnContext {
   command: string;
   cwd: string;
@@ -177,6 +53,12 @@ export interface BashSpawnContext {
 }
 
 export type BashSpawnHook = (context: BashSpawnContext) => BashSpawnContext;
+
+function hasEnvironmentOverride(environment: Readonly<NodeJS.ProcessEnv>, key: string): boolean {
+  return process.platform === "win32"
+    ? Object.keys(environment).some((candidate) => candidate.toLowerCase() === key.toLowerCase())
+    : Object.hasOwn(environment, key);
+}
 
 function resolveSpawnContext(
   command: string,
@@ -186,22 +68,30 @@ function resolveSpawnContext(
   exposeSessionEnvironment: boolean,
   ctx: ExtensionContext | undefined,
 ): BashSpawnContext {
-  const env = { ...getShellEnv(), ...executionEnvironment };
-  delete env["SYPI_SESSION_ID"];
-  delete env["SYPI_SESSION_FILE"];
-  delete env["SYPI_PROVIDER"];
-  delete env["SYPI_MODEL"];
-  delete env["SYPI_REASONING_LEVEL"];
+  const env = getShellEnv(executionEnvironment);
   if (exposeSessionEnvironment && ctx) {
     const model = ctx.model;
-    env["SYPI_SESSION_ID"] = ctx.sessionManager.getSessionId();
-    const sessionFile = ctx.sessionManager.getSessionFile();
-    if (sessionFile) env["SYPI_SESSION_FILE"] = sessionFile;
-    if (model) {
-      env["SYPI_PROVIDER"] = model.provider;
-      env["SYPI_MODEL"] = model.id;
+    if (!hasEnvironmentOverride(executionEnvironment, "SYPI_SESSION_ID")) {
+      env["SYPI_SESSION_ID"] = ctx.sessionManager.getSessionId();
     }
-    if (ctx.thinkingLevel) env["SYPI_REASONING_LEVEL"] = ctx.thinkingLevel;
+    const sessionFile = ctx.sessionManager.getSessionFile();
+    if (sessionFile && !hasEnvironmentOverride(executionEnvironment, "SYPI_SESSION_FILE")) {
+      env["SYPI_SESSION_FILE"] = sessionFile;
+    }
+    if (model) {
+      if (!hasEnvironmentOverride(executionEnvironment, "SYPI_PROVIDER")) {
+        env["SYPI_PROVIDER"] = model.provider;
+      }
+      if (!hasEnvironmentOverride(executionEnvironment, "SYPI_MODEL")) {
+        env["SYPI_MODEL"] = model.id;
+      }
+    }
+    if (
+      ctx.thinkingLevel &&
+      !hasEnvironmentOverride(executionEnvironment, "SYPI_REASONING_LEVEL")
+    ) {
+      env["SYPI_REASONING_LEVEL"] = ctx.thinkingLevel;
+    }
   }
   const baseContext: BashSpawnContext = { command, cwd, env };
   return spawnHook ? spawnHook(baseContext) : baseContext;
@@ -314,7 +204,7 @@ function rebuildBashResultRenderComponent(
       .join("\n");
 
     if (options.expanded) {
-      component.addChild(new Text(`\n${styledOutput}`, 0, 0));
+      component.addChild(new Text(styledOutput, 0, 0));
     } else {
       component.addChild({
         render: (width: number) => {
@@ -325,12 +215,10 @@ function rebuildBashResultRenderComponent(
             state.cachedWidth = width;
           }
           if (state.cachedSkipped && state.cachedSkipped > 0) {
-            const hint =
-              theme.fg("muted", `... (${state.cachedSkipped} earlier lines,`) +
-              ` ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
-            return ["", truncateToWidth(hint, width, "..."), ...(state.cachedLines ?? [])];
+            const hint = theme.fg("muted", `... (${state.cachedSkipped} earlier lines)`);
+            return [truncateToWidth(hint, width, "..."), ...(state.cachedLines ?? [])];
           }
-          return ["", ...(state.cachedLines ?? [])];
+          return [...(state.cachedLines ?? [])];
         },
         invalidate: () => {
           state.cachedWidth = undefined;
@@ -353,18 +241,18 @@ function rebuildBashResultRenderComponent(
         );
       } else {
         warnings.push(
-          `Truncated: ${truncation.outputLines} lines shown (${formatSize(truncation.maxBytes ?? DEFAULT_MAX_BYTES)} limit)`,
+          `Truncated: ${truncation.outputLines} ${truncation.outputLines === 1 ? "line" : "lines"} shown (${formatSize(truncation.maxBytes ?? DEFAULT_MAX_BYTES)} limit)`,
         );
       }
     }
-    component.addChild(new Text(`\n${theme.fg("warning", `[${warnings.join(". ")}]`)}`, 0, 0));
+    component.addChild(new Text(theme.fg("warning", `[${warnings.join(". ")}]`), 0, 0));
   }
 
   if (startedAt !== undefined) {
     const label = options.isPartial ? "Elapsed" : "Took";
     const endTime = endedAt ?? Date.now();
     component.addChild(
-      new Text(`\n${theme.fg("muted", `${label} ${formatDuration(endTime - startedAt)}`)}`, 0, 0),
+      new Text(theme.fg("muted", `${label} ${formatDuration(endTime - startedAt)}`), 0, 0),
     );
   }
 }

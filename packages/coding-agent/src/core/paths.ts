@@ -6,16 +6,12 @@
 import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getAgentDir } from "../config.ts";
-import {
-  extensionStateDir,
-  productStateDir,
-  projectStateDir,
-  projectStateKey,
-} from "./state-paths.ts";
+import { productStateDir, projectStateDir, projectStateKey } from "./state-paths.ts";
 
 const DAY_MS = 86_400_000;
+const STATE_DOMAIN = /^[a-z][a-z0-9-]*$/u;
 
-/** The shipped binary — what a child session is launched with. */
+/** The shipped binary used to launch a child session. */
 const HOST_BINARY = "sypi";
 
 /** The command that re-launches this harness for a headless child session. */
@@ -43,9 +39,11 @@ export function projectSlug(cwd: string): string {
 }
 
 /** Global state subdir, created on demand: `<home>/<sub>`. */
-export function stateDir(sub: string): string {
-  if (sub === ".") return productStateDir();
-  const root = productStateDir();
+export function stateDir(sub: string, productRoot: string = productStateDir()): string {
+  const root = resolve(productRoot);
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  chmodSync(root, 0o700);
+  if (sub === ".") return root;
   const directory = resolve(root, sub);
   const stateRelative = relative(root, directory);
   if (
@@ -57,8 +55,9 @@ export function stateDir(sub: string): string {
     throw new Error("state directory must stay below product state root");
   }
   const [domain] = stateRelative.split(sep);
-  if (domain === undefined) throw new Error("state directory requires a domain");
-  extensionStateDir(domain);
+  if (domain === undefined || !STATE_DOMAIN.test(domain)) {
+    throw new Error("state directory requires a lowercase domain");
+  }
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   chmodSync(directory, 0o700);
   return directory;
@@ -87,7 +86,8 @@ export function scratchDir(session: string): string {
   const safe = basename(session).replace(/[^a-zA-Z0-9._-]/g, "_");
   const segment = safe === "" || safe === "." || safe === ".." ? "default" : safe;
   const dir = join(scratchRoot(), segment);
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
   return dir;
 }
 
@@ -179,7 +179,7 @@ export function sweepTranspileCache(maxMb: number): string[] {
       entries.push({ name, size: stat.size, mtimeMs: stat.mtimeMs });
       total += stat.size;
     } catch {
-      // vanished or unreadable entry — skip it, keep measuring the rest
+      // Skip vanished or unreadable entries and continue measuring.
     }
   }
   const budget = maxMb * MB;
@@ -192,15 +192,15 @@ export function sweepTranspileCache(maxMb: number): string[] {
       total -= entry.size;
       removed.push(entry.name);
     } catch {
-      // unreadable entry — leave it, the next sweep tries again
+      // Leave unreadable entries for the next sweep.
     }
   }
   return removed;
 }
 
 /**
- * Explicit user-created project override dir (`<cwd>/.sypi`) — the ONE
- * in-repo path sypi honors. Returns undefined when absent; never creates it.
+ * Explicit user-created project override dir (`<cwd>/.sypi`). This is the only
+ * in-repo path SyPi honors. Returns undefined when absent; never creates it.
  */
 export function projectOverrideDir(cwd: string): string | undefined {
   const dir = join(cwd, ".sypi");

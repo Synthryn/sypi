@@ -1,8 +1,10 @@
-> sypi can help you use the SDK. Ask it to build an integration for your use case.
+> Use the SDK to embed SyPi or build an integration.
 
 # SDK
 
-The SDK provides programmatic access to sypi's agent capabilities. Use it to embed sypi in other applications, build custom interfaces, or integrate with automated workflows.
+The SDK provides programmatic access to SyPi's agent capabilities. It supports
+embedding SyPi in other applications, building custom interfaces, and
+integrating with automated workflows.
 
 **Example use cases:**
 
@@ -12,7 +14,7 @@ The SDK provides programmatic access to sypi's agent capabilities. Use it to emb
 - Build custom tools that spawn sub-agents
 - Test agent behavior programmatically
 
-See [examples/sdk/](../examples/sdk/) for working examples from minimal to full control.
+See the [SDK examples](https://synthryn.com/sypi/build/sdk-examples/) for working examples from minimal to full control.
 
 ## Quick Start
 
@@ -428,7 +430,7 @@ if (cliModel.warning) console.warn(cliModel.warning);
 
 `resolveCliModel()` uses all registered models so `--api-key` style first-time setup can resolve a model before stored auth exists.
 
-> See [examples/sdk/02-custom-model.ts](../examples/sdk/02-custom-model.ts)
+> See [02-custom-model.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/02-custom-model.ts)
 
 ### API Keys and OAuth
 
@@ -461,7 +463,7 @@ const customRuntime = await ModelRuntime.create({
   modelsPath: "/my/app/models.json",
 });
 
-// Or inject any pi-ai CredentialStore
+// Or inject any sypi-ai CredentialStore
 const credentials = new InMemoryCredentialStore();
 const inMemoryRuntime = await ModelRuntime.create({ credentials });
 
@@ -470,7 +472,7 @@ const { session } = await createAgentSession({
 });
 ```
 
-> See [examples/sdk/09-api-keys-and-oauth.ts](../examples/sdk/09-api-keys-and-oauth.ts)
+> See [09-api-keys-and-oauth.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/09-api-keys-and-oauth.ts)
 
 ### System Prompt
 
@@ -487,7 +489,7 @@ await loader.reload();
 const { session } = await createAgentSession({ resourceLoader: loader });
 ```
 
-> See [examples/sdk/03-custom-prompt.ts](../examples/sdk/03-custom-prompt.ts)
+> See [03-custom-prompt.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/03-custom-prompt.ts)
 
 ### Tools
 
@@ -543,7 +545,7 @@ const { session } = await createAgentSession({
 });
 ```
 
-> See [examples/sdk/05-tools.ts](../examples/sdk/05-tools.ts)
+> See [05-tools.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/05-tools.ts)
 
 ### Custom Tools
 
@@ -577,7 +579,7 @@ Custom tools passed via `customTools` are combined with extension-registered too
 
 If you pass `tools`, include each custom or extension tool name you want enabled, for example `tools: ["read", "bash", "my_tool"]`.
 
-> See [examples/sdk/05-tools.ts](../examples/sdk/05-tools.ts)
+> See [05-tools.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/05-tools.ts)
 
 ### Extensions
 
@@ -638,7 +640,7 @@ await loader.reload();
 eventBus.on("my-extension:status", (data) => console.log(data));
 ```
 
-> See [examples/sdk/06-extensions.ts](../examples/sdk/06-extensions.ts) and [docs/extensions.md](extensions.md)
+> See [06-extensions.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/06-extensions.ts) and [docs/extensions.md](extensions.md)
 
 ### Skills
 
@@ -664,7 +666,7 @@ await loader.reload();
 const { session } = await createAgentSession({ resourceLoader: loader });
 ```
 
-> See [examples/sdk/04-skills.ts](../examples/sdk/04-skills.ts)
+> See [04-skills.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/04-skills.ts)
 
 ### Context Files
 
@@ -684,7 +686,7 @@ await loader.reload();
 const { session } = await createAgentSession({ resourceLoader: loader });
 ```
 
-> See [examples/sdk/07-context-files.ts](../examples/sdk/07-context-files.ts)
+> See [07-context-files.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/07-context-files.ts)
 
 ### Slash Commands
 
@@ -713,7 +715,7 @@ await loader.reload();
 const { session } = await createAgentSession({ resourceLoader: loader });
 ```
 
-> See [examples/sdk/08-prompt-templates.ts](../examples/sdk/08-prompt-templates.ts)
+> See [08-prompt-templates.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/08-prompt-templates.ts)
 
 ### Session Management
 
@@ -821,7 +823,7 @@ sm.branchWithSummary(id, "Summary..."); // Branch with context summary
 sm.createBranchedSession(leafId); // Extract path to new file
 ```
 
-> See [examples/sdk/11-sessions.ts](../examples/sdk/11-sessions.ts) and [Session Format](session-format.md)
+> See [11-sessions.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/11-sessions.ts) and [Session Format](session-format.md)
 
 ### Settings Management
 
@@ -874,7 +876,7 @@ Project overrides global. Nested objects merge keys. Setters modify global setti
 - Call `await settingsManager.flush()` when you need a durability boundary (for example, before process exit or before asserting file contents in tests).
 - `SettingsManager` does not print settings I/O errors. Use `settingsManager.drainErrors()` and report them in your app layer.
 
-> See [examples/sdk/10-settings.ts](../examples/sdk/10-settings.ts)
+> See [10-settings.ts](https://github.com/Synthryn/sypi/blob/dev/site/docs/build/sdk-examples/10-settings.ts)
 
 ## ResourceLoader
 
@@ -1156,7 +1158,7 @@ createAgentSessionRuntime
 AgentSessionRuntime
 
 // Auth and Models
-ModelRuntime // implements pi-ai Models and owns credential storage
+ModelRuntime // implements sypi-ai Models and owns credential storage
 ModelRegistry // synchronous extension compatibility facade
 resolveCliModel
 resolveModelScopeWithDiagnostics

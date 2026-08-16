@@ -1,4 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { isPermissionSecretFile, PermissionState } from "../src/core/permission-state.ts";
 import type { EffectiveProfileOptions } from "../src/core/profile.ts";
@@ -76,5 +78,31 @@ describe("permission state", () => {
     expect(
       existsSync(new URL("../../../extensions/sypi-permissions/state.ts", import.meta.url)),
     ).toBe(false);
+  });
+
+  it("stores rulesets below the validated profile namespace when selected", () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "sypi-permission-state-"));
+    const state = new PermissionState({
+      agentDir: () => agentDir,
+      profile: "work",
+    });
+
+    try {
+      expect(state.directory()).toBe(join(agentDir, "profiles", "work", "permissions"));
+      expect(state.path("strict")).toBe(
+        join(agentDir, "profiles", "work", "permissions", "strict.jsonl"),
+      );
+      expect(() =>
+        new PermissionState({
+          agentDir: () => agentDir,
+          profile: "../escape",
+        }).directory(),
+      ).toThrow("invalid profile name");
+      expect(
+        () => new PermissionState({ directory: () => "/state/permissions", profile: "work" }),
+      ).toThrow("cannot both be configured");
+    } finally {
+      rmSync(agentDir, { recursive: true, force: true });
+    }
   });
 });

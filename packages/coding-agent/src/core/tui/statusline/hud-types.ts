@@ -7,6 +7,7 @@
 import type { ExtensionUIContext, Theme, ThemeColor } from "../../../extension-api.ts";
 import type { TPS_NONE } from "./tempo.ts";
 import type { Thresholds, UsageReading } from "./usage.ts";
+import type { SessionMode } from "../../session-mode.ts";
 
 export type FooterFactory = NonNullable<Parameters<ExtensionUIContext["setFooter"]>[0]>;
 /** A background token name (`ThemeBg` is not re-exported, so derive it from Theme.bg). */
@@ -18,35 +19,43 @@ export type ThemeBgToken = Parameters<Theme["bg"]>[0];
 export type HudStyle = Pick<Parameters<FooterFactory>[1], "fg"> &
   Partial<Pick<Parameters<FooterFactory>[1], "bg">>;
 
+export type HudAction = "model" | "effort" | "profile" | "plan" | "context" | "usage";
+
 /** One colored fragment of a statusline line (optional chip background). */
 export interface Span {
   color: ThemeColor;
   text: string;
   bg?: ThemeBgToken;
+  /** Optional pointer action attached to this exact visible text span. */
+  action?: HudAction;
 }
 
 /** One footer segment: spans plus whether width degradation may drop it. */
 export interface Segment {
   spans: Span[];
-  /** Sticky segments are never dropped (user-explicit: cost, cache, first provider bars). */
+  /** Sticky segments identify user-important readings for any future degradation. */
   sticky?: boolean;
 }
 
 /**
- * Nerd Font glyphs (single-unit BMP private-use codepoints — the user runs an
- * NF-patched terminal). Kept as named constants; exported so tests reference
- * them by name instead of magic characters.
+ * Named HUD prefixes. The primary symbols stay in the Unicode symbol blocks so
+ * a terminal without Nerd Font support still gets a meaningful marker.
  */
 export const ICONS = {
-  branch: "",
-  elapsed: "",
+  branch: "⎇",
+  elapsed: "◷",
   reset: "",
   effort: "",
+  modeNormal: "\u{f4ad}", // fa-comment-alt - normal message mode
+  modePlan: "\u{f023}", // fa-lock - plan mode
+  modeAuto: "\u{f135}", // fa-rocket - automatic mode
   warning: "",
-  context: "",
+  debug: "\u{f188}", // fa bug - debug probes
+  context: "◔",
   cache: "",
   ultra: "",
   agent: "",
+  profile: "◎",
   claude: "",
   openai: "",
   grok: "",
@@ -56,7 +65,16 @@ export const ICONS = {
   gauge: "\u{f012}", // fa signal - usage-limit peak pill
   follow: "\u{f05b}", // fa crosshairs - file:line the agent is touching
   egress: "\u{f0ac}", // fa globe - egress-ledger host count
+  cost: "\u{f155}", // fa dollar - session spend
+  tokensUp: "\u{f062}", // fa arrow-up - prompt tokens
+  tokensDown: "\u{f063}", // fa arrow-down - output tokens
+  directory: "\u{f07b}", // fa folder - working directory
+  tps: "\u{f144}", // fa play-circle - generation speed
+  tempo: "\u{f017}", // fa clock - response tempo
+  goal: "\u{f140}", // fa bullseye - active goal
 } as const;
+
+export type StatuslineIconName = keyof typeof ICONS;
 
 export interface DiffStat {
   files: number;
@@ -84,7 +102,7 @@ export interface HudState {
   modelIcon?: string;
   effort?: string;
   contextPercent?: number;
-  /** Model context-window size in tokens (the "1.0M" after `ctx N%`). */
+  /** Model context-window size in tokens (the "1.0M" after `context N%`). */
   contextWindow?: number;
   tokensUp?: number;
   tokensDown?: number;
@@ -122,7 +140,7 @@ export interface HudState {
   usageThresholds?: Thresholds;
   /** Age past which a reading renders as stale rather than as current. */
   usageFreshnessMs?: number;
-  /** render the context cell as a fill meter (bar) rather than bare `ctx N%`. */
+  /** render the context cell as a fill meter (bar) rather than bare `context N%`. */
   contextMeter?: boolean;
   /** warn/critical thresholds for the context meter (profile-driven). */
   contextThresholds?: Thresholds;
@@ -130,8 +148,8 @@ export interface HudState {
   follow?: string;
   /** egress ledger: distinct hosts touched this session, first-seen flagged. */
   egress?: EgressReading;
-  /** Plan (read-only) mode is active (mutating tools are denied). */
-  planMode?: boolean;
+  /** Session-local approval mode selected with Shift+Tab. */
+  sessionMode?: SessionMode;
   /** A Convention-A board is open above the footer → render a separator rule. */
   overlayOpen?: boolean;
   /** Profile-ordered segment ids (whitelist; absent = built-in order). */

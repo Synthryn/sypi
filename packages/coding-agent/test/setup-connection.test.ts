@@ -131,7 +131,7 @@ describe("setup connection", () => {
       for (const colorDepth of SETUP_CONNECTION_PRESENTATION_MATRIX.colorDepth) {
         expect(
           renderSetupConnection({ kind: "choice" }, { width: 20, motion, colorDepth }),
-        ).toEqual(["model setup", "enter begin"]);
+        ).toEqual(["model setup", "enter/click begin"]);
       }
     }
     for (const width of SETUP_CONNECTION_PRESENTATION_MATRIX.widths) {

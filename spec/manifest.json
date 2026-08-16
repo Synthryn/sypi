@@ -1,11 +1,31 @@
 {
-  "specSet": "0.4",
-  "extensionApi": "0.3",
+  "specSet": "0.5",
+  "extensionApi": "0.4",
   "files": {
+    "browser-runtimes.md": {
+      "revision": 2,
+      "hash": "sha256:2b49c5e6685fb11e3a346efbc99fcacf7ee9f4ef38a758dd6bed5c61a0827003",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": [
+        {
+          "revision": 2,
+          "from": "sha256:a0ee77a132b541b8f0fb3c99d573b9c0bd88c174620205987ffc3a689669d945",
+          "to": "sha256:c447aac9e508315fee3676c9130cf9b13f4fa6ab1b6b731d2a4a8dd90e9aca8e",
+          "reason": "normalize the artifact table after formatting"
+        },
+        {
+          "revision": 2,
+          "from": "sha256:c447aac9e508315fee3676c9130cf9b13f4fa6ab1b6b731d2a4a8dd90e9aca8e",
+          "to": "sha256:2b49c5e6685fb11e3a346efbc99fcacf7ee9f4ef38a758dd6bed5c61a0827003",
+          "reason": "align the document heading with its recorded revision"
+        }
+      ]
+    },
     "extension-api.md": {
-      "revision": 32,
-      "hash": "sha256:3ccd6160924face41ac320635346508f177f081b919275d34fb402df89ba3d37",
-      "compat": "breaking",
+      "revision": 38,
+      "hash": "sha256:78b041de533761daed291ddbd973e6693bcbe8d38c1f4ec8b8742bd31478fbc7",
+      "compat": "compatible",
       "status": "provisional",
       "editorial": [
         {
@@ -43,12 +63,24 @@
           "from": "sha256:0f98ffee62a46563f70f7da9ec785e3b4bd23c796e1eb20f3145694ef89dfd98",
           "to": "sha256:3ccd6160924face41ac320635346508f177f081b919275d34fb402df89ba3d37",
           "reason": "document the optional sypi.tags manifest field and its derivation into entry tags; additive grammar description, no change to existing declarations"
+        },
+        {
+          "revision": 33,
+          "from": "sha256:3c57680fb4d5c4bb7bacf939ea15511f9912f4c691bcac872a6eee9ec734c543",
+          "to": "sha256:cf0d17e27295f771c7484f4b4680dfdb59bb987a7d73692015daffd94ae4920c",
+          "reason": "clarified the install bookkeeping diagnostic wording"
+        },
+        {
+          "revision": 35,
+          "from": "sha256:46f7f4766649982b25917a6857cce816e70de832e8a1a6c50d771ce344a83518",
+          "to": "sha256:2d350fce8486877e1adf3affa081199fb3f045882121ba46a82a60c934afab21",
+          "reason": "document byte-free prompt-cache audit facts in the context snapshot"
         }
       ]
     },
     "extension-index.md": {
-      "revision": 8,
-      "hash": "sha256:27496c91f58126a9cfe5e3f5f004663d717d251910fe42150cca5c3a8e4ae8b7",
+      "revision": 10,
+      "hash": "sha256:98960c97f1aa28d014b4ff55530adebd44c826be81819edb11e0c2a3bf4f873d",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -67,8 +99,8 @@
       ]
     },
     "packages.md": {
-      "revision": 39,
-      "hash": "sha256:2690b7db6ae83f5d7eeb43371427ae8fa438f9d87b5bd1598e0769aefd64d3cd",
+      "revision": 51,
+      "hash": "sha256:37522b9854951703016f5c1c09e022f8f911e88c17c27a36ddfcd3302d7031a2",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -83,22 +115,122 @@
           "from": "sha256:ed5f5edbcc7edfc0e67ae5bf86f8915e915f696bbeebf1a6ce7556c7810a3901",
           "to": "sha256:2690b7db6ae83f5d7eeb43371427ae8fa438f9d87b5bd1598e0769aefd64d3cd",
           "reason": "drop sypi-server and sypi-theme-pack-ember rows; no format change"
+        },
+        {
+          "revision": 40,
+          "from": "sha256:0a2c23eb788d1dcaff51e71273447a421504164db359bac38dc6319d5d3eaf15",
+          "to": "sha256:a4e4d39b160759aa74bec78b619bd66044c0fa93ef63858ecc3cd3565be9ac59",
+          "reason": "normalized package table spacing after adding the caffeinate row"
+        },
+        {
+          "revision": 42,
+          "from": "sha256:0d63b38efa16a09180907a43f9a08d8e21e56a630ccc7e159bfd03ee59d0e4bc",
+          "to": "sha256:f0d71f67de70458dee6106ff8197f0695fb42347e466684a727480a37d195d87",
+          "reason": "refresh export-map digest after provider packages moved into core"
+        },
+        {
+          "revision": 43,
+          "from": "sha256:f0d71f67de70458dee6106ff8197f0695fb42347e466684a727480a37d195d87",
+          "to": "sha256:06ed8b4894a3cb2e10e370b27c32bf7d0beb535dcce7ece6d9d8bdf995252571",
+          "reason": "add the ./discovery subpath export for the external resource registry; additive contract"
+        },
+        {
+          "revision": 43,
+          "from": "sha256:06ed8b4894a3cb2e10e370b27c32bf7d0beb535dcce7ece6d9d8bdf995252571",
+          "to": "sha256:844d866a55532833d5e4290618886851207434b00ec525fda8009275fe25139e",
+          "reason": "Added the optional discovery package to the published package table."
+        },
+        {
+          "revision": 45,
+          "from": "sha256:b832a60038f90f0730ad32da6666f7e39961e8f04460eaf0c0fd1e4f6ea5b637",
+          "to": "sha256:bc25104ebef186b50c073801a43094d0fb95836f8ea6f055258ef1d91cae58f2",
+          "reason": "rewrote editorial prose for direct technical wording"
+        },
+        {
+          "revision": 46,
+          "from": "sha256:bc25104ebef186b50c073801a43094d0fb95836f8ea6f055258ef1d91cae58f2",
+          "to": "sha256:c0911930d935eb2c616bd2e8fc105a9ef5619b24b35bb92e6cd26e9575791073",
+          "reason": "add the optional lazygit package to the published package table"
         }
       ]
     },
     "profile.md": {
-      "revision": 2,
-      "hash": "sha256:b7e8732819d270908a510c8d4f5fc049f65537b3626ec22f4dd43e69e88112ba",
-      "compat": "breaking",
-      "status": "provisional",
-      "editorial": []
-    },
-    "state-layout.md": {
-      "revision": 8,
-      "hash": "sha256:37e56479d400d284faa83aba01cde186a67cff97441a53a908d56fa9cbf58dfd",
+      "revision": 11,
+      "hash": "sha256:73098ad2405c0e4b84f967653d92b81e99d26acfdf3d8e19e962f9ce8292b48c",
       "compat": "compatible",
       "status": "provisional",
-      "editorial": []
+      "editorial": [
+        {
+          "revision": 5,
+          "from": "sha256:76e2f455d10174b807735e6b59343ed3832c7ff246e1805fd01a02fe58a002c3",
+          "to": "sha256:13dfb1a837a1289de15ae145ff25ad679e39ab78cd3628847271cc6f0e9d7675",
+          "reason": "refresh generated profile schema digest after the concurrent schema migration; no prose contract change"
+        },
+        {
+          "revision": 5,
+          "from": "sha256:13dfb1a837a1289de15ae145ff25ad679e39ab78cd3628847271cc6f0e9d7675",
+          "to": "sha256:b93c795ca187900df806eec5d730a937039b52f4222931edd66d8aa8a985eabc",
+          "reason": "rewrote editorial prose for direct technical wording"
+        },
+        {
+          "revision": 7,
+          "from": "sha256:4902695de411175c5dd5d5989fa8a50c1468cd70ff4d2cc3ef0437c438348d9b",
+          "to": "sha256:1f4ecd3343a5edf5d579ff8dc7dd3c38bbe46663fc27503e2193f82f25d36879",
+          "reason": "document machine-wide settings and extension-owned stores that remain outside profile authority"
+        },
+        {
+          "revision": 8,
+          "from": "sha256:1f4ecd3343a5edf5d579ff8dc7dd3c38bbe46663fc27503e2193f82f25d36879",
+          "to": "sha256:c485fd7b08ce52a0608e039017cc3e8f7eaa8ab982699aeb6e365c065acac96d",
+          "reason": "normalize the profile specification with the repository formatter"
+        },
+        {
+          "revision": 9,
+          "from": "sha256:c485fd7b08ce52a0608e039017cc3e8f7eaa8ab982699aeb6e365c065acac96d",
+          "to": "sha256:4839ae4e7f0edeb6b04cf99b5c2b9f3d07a0154dbf5be12a1047890bd75175eb",
+          "reason": "add familiar labels and clearer descriptions for the four bundled profiles"
+        },
+        {
+          "revision": 11,
+          "from": "sha256:3b5b82881b2a507b31ba42439e71bd63f6de9fc76d1a85887508641f9295675c",
+          "to": "sha256:73098ad2405c0e4b84f967653d92b81e99d26acfdf3d8e19e962f9ce8292b48c",
+          "reason": "refresh the generated profile schema digest"
+        }
+      ]
+    },
+    "remote-api.md": {
+      "revision": 3,
+      "hash": "sha256:fe73a9bd026bb5a725582cd34a223ea13468dac2f2c1fb4a77d66e0c5c52b2d6",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": [
+        {
+          "revision": 1,
+          "from": "sha256:683035e096f8bcabc6fbab0454a8c25f0c692ebfc16f4fab1c232e1d1e949a87",
+          "to": "sha256:c878188a3327f0c97b6eac30790ee588bccacfcb81a32f87eab1a4c46ac4cb12",
+          "reason": "clarify that pairing is the public API exception"
+        }
+      ]
+    },
+    "state-layout.md": {
+      "revision": 11,
+      "hash": "sha256:a621840c85338ed52bba154865d4e9afc03a255c0eed88d83356d5e552a79c4c",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": [
+        {
+          "revision": 8,
+          "from": "sha256:37e56479d400d284faa83aba01cde186a67cff97441a53a908d56fa9cbf58dfd",
+          "to": "sha256:3db328ca6a35139b51e1b4a005879ad3f97f62a9a3484ab821b9b0f03961c4c8",
+          "reason": "rewrote editorial prose for direct technical wording"
+        },
+        {
+          "revision": 10,
+          "from": "sha256:6212146a4f1c1fb4f930617eff6b0839279139481a239e75594d30a393784687",
+          "to": "sha256:37db3787375869a5ca46e21f6caacdeebdb85d3f88aba246fde59c3bfd1d2387",
+          "reason": "document global and extension-owned stores that have not adopted profile namespaces"
+        }
+      ]
     }
   }
 }

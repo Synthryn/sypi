@@ -2,12 +2,13 @@
  * sypi-atlassian/auth: zero-config OAuth 2.1 login via Atlassian's hosted
  * MCP server.
  *
- * Replicates the `mcp-remote` client flow natively (no npm dep, no shell out):
- * RFC 8414 metadata discovery → RFC 7591 Dynamic Client Registration (mints an
- * ephemeral `client_id` per login, no pre-registered app or secret) →
- * authorization-code + PKCE via core's oauth-code helper. The DCR
- * client_name is the honest "sypi" — first-party impersonation only
- * applies to model providers, never here.
+ * Reimplements the `mcp-remote` client flow without an npm dependency or shell
+ * command. The flow performs RFC 8414 metadata discovery, RFC 7591 Dynamic
+ * Client Registration, and authorization-code plus PKCE through core's
+ * oauth-code helper. Registration creates an ephemeral `client_id` for each
+ * login and does not require a pre-registered app or secret. The DCR
+ * `client_name` is the honest "sypi". First-party impersonation applies only
+ * to model providers.
  *
  * Scopes are the real read/write boundary: login defaults to read-only (a
  * leaked token can't write); `--write` step-up re-auths for write scopes.

@@ -6,7 +6,6 @@ import {
   clickUntil,
   openSettingsPalette,
   PROFILE_BOARD_WAIT_MS,
-  renderedCell,
   selectedCommandCell,
   settleBoard,
   stabilizeFrame,
@@ -30,16 +29,13 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
   it.each(VIEWPORTS)(
     "opens the profile board through Settings pointer regions in real artifacts at $columns columns",
     async (viewport) => {
-      const wide = viewport.columns >= 80;
-      // The Profiles category pane renders the profile workspace directly, so
-      // the workspace hints and board titles anchor each step (width-aware:
-      // hints and titles truncate at 20 columns).
-      const pickerHint = wide ? "enter or click open" : "enter or clic";
-      const editorHint = wide ? "enter or click choose" : "profile ·";
-      const settingsReturn = wide ? "settings · profiles" : "settings · cat";
+      const narrow = viewport.columns <= 20;
+      const threePane = viewport.columns >= 120;
+      // The source and compiled artifact use equivalent settings-footer copy;
+      // the narrow board title remains the stable return anchor.
       for (const artifact of artifactMatrix(fixture.npmArtifact, fixture.binaryArtifact)) {
         await withRuntime(artifact, viewport, "complete", fixture.mock, async (terminal) => {
-          await waitForText(terminal, "input active", `${artifact.kind} profile route composer`);
+          await waitForText(terminal, "enter send", `${artifact.kind} profile route composer`);
           await openSettingsPalette(terminal, `${artifact.kind} profile route palette`);
           await stabilizeFrame(terminal, `${artifact.kind} profile route palette`);
           await clickUntil(
@@ -48,39 +44,35 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
             "profiles",
             `${artifact.kind} profile route board`,
           );
-          // The board header and the active category both read "Profiles"; the
-          // board title truncates to the categories breadcrumb at 20 columns,
-          // so the case-insensitive match is the stable anchor at every width.
+          await settleBoard(terminal, `${artifact.kind} profile route category`);
+          terminal.press("enter");
           expect(terminal.screen().toLowerCase()).toContain("profiles");
-          // The Profiles category is active by default; selecting it moves focus
-          // into the settings pane at every viewport. Wait for the settings hint
-          // so the re-render has settled before locating the profile row.
-          await stabilizeFrame(terminal, `${artifact.kind} profile route category`);
-          await clickUntil(
-            terminal,
-            () => renderedCell(terminal, "→ profiles"),
-            "tab/← categories",
-            `${artifact.kind} profile route pane`,
-            PROFILE_BOARD_WAIT_MS,
-          );
-          await settleBoard(terminal, `${artifact.kind} profile route pane`);
-          // The active profile row opens the profile editor through its
-          // pointer region; the picker hint confirms the pane is focused.
+          if (narrow) {
+            await waitForText(
+              terminal,
+              "profiles: widen",
+              `${artifact.kind} profile route narrow notice`,
+            );
+            terminal.press("escape");
+            await waitForText(
+              terminal,
+              "settings · categori",
+              `${artifact.kind} profile route category return`,
+            );
+            terminal.press("escape");
+            await waitForText(terminal, "enter send", `${artifact.kind} profile route restore`);
+            return;
+          }
           await waitForText(
             terminal,
-            pickerHint,
+            "enter/click use",
             `${artifact.kind} profile route workspace`,
-            PROFILE_BOARD_WAIT_MS,
           );
           await settleBoard(terminal, `${artifact.kind} profile route workspace`);
-          // The picker lists profiles alphabetically; at 20 columns the narrow
-          // board shows only the first row (cautious), so the pointer target is
-          // that visible profile instead of the below-the-fold active one.
-          await clickUntil(
+          terminal.type("e");
+          await waitForText(
             terminal,
-            () =>
-              wide ? renderedCell(terminal, "→ personal") : renderedCell(terminal, "cautious"),
-            editorHint,
+            "profile ·",
             `${artifact.kind} profile route editor`,
             PROFILE_BOARD_WAIT_MS,
           );
@@ -89,21 +81,29 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           terminal.press("escape");
           await waitForText(
             terminal,
-            pickerHint,
+            "enter/click use",
             `${artifact.kind} profile route picker return`,
-            PROFILE_BOARD_WAIT_MS,
           );
           await settleBoard(terminal, `${artifact.kind} profile route picker return`);
           terminal.press("escape");
-          await waitForText(
-            terminal,
-            settingsReturn,
-            `${artifact.kind} profile route return`,
-            PROFILE_BOARD_WAIT_MS,
-          );
+          if (threePane) {
+            await terminal.waitFor(
+              (screen) => screen.toLowerCase().includes("enter/click/→ open"),
+              {
+                timeoutMs: PROFILE_BOARD_WAIT_MS,
+                message: `${artifact.kind} profile route return`,
+              },
+            );
+          } else {
+            await waitForText(
+              terminal,
+              "settings · categorie",
+              `${artifact.kind} profile route return`,
+            );
+          }
           await settleBoard(terminal, `${artifact.kind} profile route return`);
           terminal.press("escape");
-          await waitForText(terminal, "input active", `${artifact.kind} profile route restore`);
+          await waitForText(terminal, "enter send", `${artifact.kind} profile route restore`);
           assertViewport(terminal, viewport.columns);
         });
       }

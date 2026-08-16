@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { initTheme } from "@synthryn/sypi-coding-agent";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import { type ExtensionAPI, type ExtensionContext, initTheme } from "@synthryn/sypi-coding-agent";
+
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { createHarness, type ExecResult, type Harness } from "../../../../test/harness.ts";
 import contextExtension, {
   BOARD_HINT,
@@ -10,6 +15,7 @@ import contextExtension, {
   buildSavings,
   computeCost,
   type ContextDeps,
+  type ContextReport,
   createContextBoard,
   mcpServerCosts,
   mcpServerOf,
@@ -42,6 +48,10 @@ const FAKE_LIST_THEME: SelectListTheme = {
 
 /** Identity Fg so views render headless without an initialized theme. */
 const FAKE_FG = (_color: unknown, text: string): string => text;
+
+type UsageRenderedRegion = RenderedRegion & {
+  readonly activateOnRelease?: boolean;
+};
 
 /** No rtk tally, for the fixtures that are not about the tally. */
 const RTK_UNAVAILABLE: RtkGain = { measured: false, reason: "unavailable" };
@@ -360,6 +370,80 @@ describe("sypi-context composition view (map/legend/preview)", () => {
     expect(closed).toBe(1);
   });
 
+  it("moves, previews, scrolls, and returns through pointer regions", () => {
+    const regions: UsageRenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const view = freshView(() => {});
+
+    view.render(80, context);
+    expect(view.pointerPolicy).toBe("full");
+    const surface = regions.find((region) => region.id === "context-usage-surface");
+    expect(surface?.clickOnly).toBe(true);
+    const wheel = regions.find((region) => region.id === "context-usage-wheel");
+    expect(wheel?.wheelOnly).toBe(true);
+    wheel?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+
+    regions.length = 0;
+    expect(view.render(80, context).join("\n")).toMatch(/→ .*system tools/);
+    const row = regions.find((region) => region.id === "context-usage-row-1");
+    const rowClick = regions.find((region) => region.id === "context-usage-row-1-click");
+    expect(row?.activateOnRelease).toBe(true);
+    expect(row?.clickOnly).not.toBe(true);
+    expect(rowClick?.activateOnRelease).toBe(true);
+    expect(rowClick?.clickOnly).toBe(true);
+    row?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    row?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    rowClick?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    regions.length = 0;
+    const preview = view.render(80, context).join("\n");
+    expect(preview).toContain("↑↓/wheel scroll");
+    const previewRegion = regions.find((region) => region.id === "context-preview");
+    const previewWheel = regions.find((region) => region.id === "context-preview-wheel");
+    expect(previewRegion?.clickOnly).toBe(true);
+    expect(previewWheel?.wheelOnly).toBe(true);
+    previewWheel?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    previewRegion?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+    expect(view.render(80).join("\n")).toContain("system prompt");
+  });
+
+  it("keeps right-click dismissal on passive legend and preview surfaces", () => {
+    let closed = 0;
+    const regions: UsageRenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const view = freshView(() => {
+      closed += 1;
+    });
+
+    view.render(80, context);
+    regions
+      .find((region) => region.id === "context-usage-surface")
+      ?.handlePointer({
+        kind: "dismiss",
+        column: 0,
+        row: 0,
+      });
+    expect(closed).toBe(1);
+
+    view.handleInput?.("\r");
+    regions.length = 0;
+    view.render(80, context);
+    regions
+      .find((region) => region.id === "context-preview")
+      ?.handlePointer({
+        kind: "dismiss",
+        column: 0,
+        row: 0,
+      });
+    expect(view.render(80).join("\n")).toContain("system prompt");
+  });
+
   it("the system-prompt preview shows the whole prompt, scrolled, never elided", () => {
     const items = carvePrompt(fakePrompt(), PROMPT_SLICE, TOOL_SLICES);
     const snapshot = classifyUsage({
@@ -647,6 +731,118 @@ const report = await buildReport({
 });
 
 describe("sypi-context board (Convention A)", () => {
+  const visualReport: ContextReport = {
+    ...report,
+    turns: [{ turn: 1, model: "alpha", input: 12_000, output: 2_000, cacheRead: 6_000, cost: 0.4 }],
+    subagents: [
+      {
+        agent: "scout",
+        model: "beta",
+        input: 5_000,
+        output: 1_000,
+        cacheRead: 2_000,
+        cacheWrite: 500,
+        durationMs: 2400,
+        cost: 0.2,
+      },
+    ],
+    audit: {
+      totalTokens: 12_000,
+      totalTools: 9,
+      servers: [
+        { server: "atlas", tools: 6, tokens: 8_000 },
+        { server: "docs", tools: 3, tokens: 4_000 },
+      ],
+    },
+    savings: {
+      totalTokens: 9_000,
+      sources: [
+        {
+          plugin: "rtk",
+          tokensSaved: 6_000,
+          events: 24,
+          measured: true,
+          scope: "lifetime",
+        },
+        {
+          plugin: "compaction",
+          tokensSaved: 3_000,
+          events: 2,
+          measured: true,
+          scope: "session",
+        },
+      ],
+    },
+    metered: {
+      total: 0.6,
+      rows: [
+        {
+          provider: "openrouter",
+          model: "alpha",
+          turns: 2,
+          input: 12_000,
+          output: 2_000,
+          cacheRead: 6_000,
+          cost: 0.4,
+        },
+        {
+          provider: "openai",
+          model: "beta",
+          turns: 1,
+          input: 5_000,
+          output: 1_000,
+          cacheRead: 2_000,
+          cost: 0.2,
+        },
+      ],
+    },
+    routing: {
+      retries: { scheduled: 2, succeeded: 1, failed: 1, cancelled: 0 },
+      rows: [
+        {
+          provider: "openrouter",
+          model: "alpha",
+          requests: 2,
+          input: 12_000,
+          output: 2_000,
+          cacheRead: 6_000,
+          cacheWrite: 1_000,
+        },
+      ],
+    },
+    history: {
+      rows: [
+        {
+          day: "2026-08-09",
+          requests: 1,
+          input: 2_000,
+          output: 500,
+          cacheRead: 0,
+          cacheWrite: 0,
+          retries: { scheduled: 0, succeeded: 0, failed: 0, cancelled: 0 },
+        },
+        {
+          day: "2026-08-10",
+          requests: 2,
+          input: 5_000,
+          output: 1_000,
+          cacheRead: 2_000,
+          cacheWrite: 0,
+          retries: { scheduled: 1, succeeded: 1, failed: 0, cancelled: 0 },
+        },
+        {
+          day: "2026-08-11",
+          requests: 3,
+          input: 9_000,
+          output: 2_000,
+          cacheRead: 4_000,
+          cacheWrite: 1_000,
+          retries: { scheduled: 1, succeeded: 0, failed: 1, cancelled: 0 },
+        },
+      ],
+    },
+  };
+
   it("mounts the map/legend composition view and cycles to the list views on 'v'", () => {
     let closed = 0;
     const board = createContextBoard("composition", report, FAKE_LIST_THEME, FAKE_FG, () => {
@@ -654,14 +850,25 @@ describe("sypi-context board (Convention A)", () => {
     });
     const first = board.render(80).join("\n");
     expect(first).toContain("context — 5.0k/50k (10%)"); // host total verbatim in the header
-    expect(first).toContain("enter preview");
+    expect(first).toContain("enter/click preview");
 
     // 'v' cycles composition → spend in place.
     board.handleInput?.("v");
-    const second = board.render(80).join("\n");
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const second = board.render(80, context).join("\n");
     expect(second).toContain("spend ranking");
     expect(second).toContain(BOARD_HINT);
+    expect(board.pointerPolicy).toBe("full");
+    expect(regions.length).toBeGreaterThan(0);
     expect(closed).toBe(0);
+    regions
+      .find((region) => region.id === "select-item-0")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(closed).toBe(1);
   });
 
   it("framed (hint ref) routes the per-view legend to the footer, not inline", () => {
@@ -683,6 +890,9 @@ describe("sypi-context board (Convention A)", () => {
     const spend = board.render(80).join("\n");
     expect(hint.text).toBe(BOARD_HINT);
     expect(spend).not.toContain(BOARD_HINT);
+    board.render(20);
+    expect(hint.text).toContain("esc");
+    expect(visibleWidth(hint.text)).toBeLessThanOrEqual(20);
     for (let i = 0; i < 4; i += 1) board.handleInput?.("v");
     expect(board.render(80).join("\\n")).toContain("token routing");
   });
@@ -714,6 +924,43 @@ describe("sypi-context board (Convention A)", () => {
     const sideBySide = rows.find((r) => /[█▓▒░]/.test(r) && /\.{3,}/.test(r));
     expect(sideBySide).toBeDefined();
   });
+
+  it("renders a chart for every secondary view and stays usable at 20 columns", () => {
+    const board = createContextBoard("spend", visualReport, FAKE_LIST_THEME, FAKE_FG, () => {});
+    const views = [
+      ["spend ranking", "cost share"],
+      ["mcp standing surface", "standing share"],
+      ["savings leaderboard", "saved share"],
+      ["metered spend", "cost share"],
+      ["token routing", "traffic mix"],
+      ["token history", "daily volume"],
+    ] as const;
+
+    for (const [heading, chart] of views) {
+      const wide = board.render(80).join("\n");
+      expect(wide).toContain(heading);
+      expect(wide).toContain(chart);
+      expect(wide).toMatch(/[█▓▒░▁▂▃▄▅▆▇]/u);
+      expect(board.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+      board.handleInput?.("v");
+    }
+  });
+
+  it("uses token load when any subagent cost is unknown", () => {
+    const subagent = visualReport.subagents[0];
+    if (subagent === undefined) throw new Error("missing visual subagent fixture");
+    const board = createContextBoard(
+      "spend",
+      { ...visualReport, subagents: [{ ...subagent, cost: undefined }] },
+      FAKE_LIST_THEME,
+      FAKE_FG,
+      () => {},
+    );
+
+    const rendered = board.render(80).join("\n");
+    expect(rendered).toContain("token load");
+    expect(rendered).not.toContain("cost share");
+  });
 });
 
 describe("sypi-context extension wiring", () => {
@@ -742,7 +989,7 @@ describe("sypi-context extension wiring", () => {
     };
   }
 
-  it("registers exactly one tool and the /tokens command with a /context alias", async () => {
+  it("registers /tokens and keeps /context as a hidden compatibility alias", async () => {
     const harness = createHarness();
     await harness.load((api) => {
       register(api, () => fixtureDeps());
@@ -750,6 +997,8 @@ describe("sypi-context extension wiring", () => {
     expect([...harness.tools.keys()]).toEqual(["context_report"]);
     expect(harness.commands.has("tokens")).toBe(true);
     expect(harness.commands.has("context")).toBe(true);
+    expect(harness.commands.get("tokens")?.hidden).toBeUndefined();
+    expect(harness.commands.get("context")?.hidden).toBe(true);
   });
 
   it("the default export wires against a live pi/ctx without throwing", async () => {

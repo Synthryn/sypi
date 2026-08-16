@@ -30,6 +30,7 @@ import {
   createAssistantMessageDiagnostic,
 } from "../utils/diagnostics.ts";
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
+import { streamEofError, watchAsyncIterable } from "../utils/stream-watchdog.ts";
 import { headersToRecord, providerHeadersToRecord } from "../utils/headers.ts";
 import { parseStreamingJson } from "../utils/json-parse.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
@@ -294,7 +295,7 @@ function createEventConverter(model: Model<"pi-messages">) {
         }
         const json = `${toolJson.get(event.contentIndex) ?? ""}${event.delta}`;
         toolJson.set(event.contentIndex, json);
-        block.arguments = parseStreamingJson<ToolCall["arguments"]>(json);
+        block.arguments = parseStreamingJson(json);
         break;
       }
       case "toolcall_end": {
@@ -478,7 +479,10 @@ export const stream: StreamFunction<"pi-messages", PiMessagesOptions> = (
         throw new Error(`${model.provider} response has no body`);
       }
 
-      for await (const piEvent of readPiMessagesEvents(response.body)) {
+      for await (const piEvent of watchAsyncIterable(readPiMessagesEvents(response.body), {
+        idleTimeoutMs: options?.streamIdleTimeoutMs,
+        signal: options?.signal,
+      })) {
         const event = convertEvent(piEvent);
         eventStream.push(event);
         if (event.type === "done" || event.type === "error") {
@@ -486,7 +490,7 @@ export const stream: StreamFunction<"pi-messages", PiMessagesOptions> = (
         }
       }
 
-      throw new Error(`${model.provider} stream ended without a terminal event`);
+      throw streamEofError(`${model.provider} stream ended without a terminal event`);
     } catch (error) {
       eventStream.push(createErrorEvent(model, error, options?.signal?.aborted ?? false));
     }

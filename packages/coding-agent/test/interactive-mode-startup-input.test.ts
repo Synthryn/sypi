@@ -15,6 +15,7 @@ type SubmitContext = {
   };
   sessionManager: { getCwd: () => string };
   flushPendingBashComponents: () => void;
+  confirmPromptCacheIdle: () => Promise<boolean>;
   onInputCallback?: (input: { text: string; images: unknown[] }) => void;
   pendingUserInputs: Array<{ text: string; images: unknown[] }>;
 };
@@ -25,7 +26,12 @@ type InputContext = {
 };
 
 type InteractiveModePrivate = {
-  setupEditorSubmitHandler(this: SubmitContext): void;
+  setupEditorSubmitHandler(this: {
+    defaultEditor: { onSubmit?: (text: string) => void };
+    routeEditorSubmit(text: string): Promise<void>;
+    showError(message: string): void;
+  }): void;
+  routeEditorSubmit(this: SubmitContext, text: string): Promise<void>;
   getUserInput(this: InputContext): Promise<{ text: string; images: unknown[] }>;
   showSearchFallbackWarnings(
     this: { setStartupDiagnostic(diagnostic: unknown): void },
@@ -51,6 +57,7 @@ function createSubmitContext(): SubmitContext {
     },
     sessionManager: { getCwd: () => "/" },
     flushPendingBashComponents: vi.fn<() => void>(),
+    confirmPromptCacheIdle: vi.fn<() => Promise<boolean>>(async () => true),
     pendingUserInputs: [],
   };
 }
@@ -98,13 +105,29 @@ describe("InteractiveMode startup input", () => {
 
   it("queues a normal prompt submitted before the input callback is installed", async () => {
     const context = createSubmitContext();
-    interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-    await context.defaultEditor.onSubmit?.(" early prompt ");
+    await interactiveModePrototype.routeEditorSubmit.call(context, " early prompt ");
 
     expect(context.pendingUserInputs).toEqual([{ text: "early prompt", images: [] }]);
     expect(context.flushPendingBashComponents).toHaveBeenCalledTimes(1);
     expect(context.editor.addToHistory).toHaveBeenCalledWith("early prompt");
+  });
+
+  it("keeps editor submission void and reports async route failures", async () => {
+    const failure = new Error("route failed");
+    const defaultEditor: { onSubmit?: (text: string) => void } = {};
+    const showError = vi.fn<(message: string) => void>();
+    const routeEditorSubmit = vi.fn<(text: string) => Promise<void>>(async () => {
+      throw failure;
+    });
+    interactiveModePrototype.setupEditorSubmitHandler.call({
+      defaultEditor,
+      routeEditorSubmit,
+      showError,
+    });
+
+    expect(defaultEditor.onSubmit?.("prompt")).toBeUndefined();
+    await vi.waitFor(() => expect(showError).toHaveBeenCalledWith(failure.message));
   });
 
   it("returns queued startup input before installing a new input callback", async () => {

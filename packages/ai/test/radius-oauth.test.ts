@@ -48,6 +48,7 @@ describe("Radius OAuth", () => {
         const url = requestUrl(input);
         urls.push(url);
         if (url === `${GATEWAY}/v1/oauth/device`) {
+          // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
           deviceForms.push(new URLSearchParams(String(init?.body)));
           return jsonResponse({
             device_code: "device-code",
@@ -58,6 +59,7 @@ describe("Radius OAuth", () => {
           });
         }
         if (url === `${GATEWAY}/v1/oauth/token`) {
+          // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
           tokenForms.push(new URLSearchParams(String(init?.body)));
           return jsonResponse({
             access_token: "access-token",
@@ -103,6 +105,7 @@ describe("Radius OAuth", () => {
     const fetchMock = vi.fn<(input: unknown, init?: RequestInit) => Promise<Response>>(
       async (input: unknown, init?: RequestInit) => {
         expect(requestUrl(input)).toBe(`${GATEWAY}/v1/oauth/token`);
+        // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
         const form = new URLSearchParams(String(init?.body));
         expect(form.get("grant_type")).toBe("refresh_token");
         expect(form.get("client_id")).toBe("pi-gateway");

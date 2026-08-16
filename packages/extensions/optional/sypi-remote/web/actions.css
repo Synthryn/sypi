@@ -1,0 +1,229 @@
+.sypi-action-controller {
+  min-width: 0;
+  position: relative;
+}
+
+.sypi-action-rail {
+  max-width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  align-items: stretch;
+  gap: 6px;
+  overflow: hidden;
+  padding: 5px 0;
+  scrollbar-width: thin;
+}
+
+.sypi-action,
+.sypi-key,
+.sypi-action-close {
+  min-width: 44px;
+  min-height: 44px;
+  width: 100%;
+  padding: 0 11px;
+  border: 1px solid var(--hairline, #e6e1d6);
+  border-radius: 8px;
+  background: var(--surface, #f7f5f0);
+  color: var(--ink, #1b1840);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 650;
+  touch-action: manipulation;
+}
+
+.sypi-action:focus-visible,
+.sypi-key:focus-visible,
+.sypi-action-close:focus-visible,
+.sypi-command-input:focus-visible {
+  outline: 2px solid var(--indigo, #4a4499);
+  outline-offset: 2px;
+}
+
+.sypi-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.sypi-action:not(:disabled):active,
+.sypi-key:active {
+  background: var(--surface-active, #dedbf1);
+}
+
+.sypi-key-rail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  gap: 5px;
+  min-width: 0;
+  margin-left: 0;
+}
+
+.sypi-key {
+  padding-inline: 12px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.76rem;
+}
+
+.sypi-actions-status {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--quiet, #625e7f);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+
+.sypi-actions-connection {
+  min-width: 7ch;
+  color: var(--ink, #1b1840);
+  font-weight: 700;
+}
+
+.sypi-actions-status[data-state="offline"] .sypi-actions-connection {
+  color: var(--danger, #a23e2c);
+}
+
+.sypi-actions-status [data-sypi-status-message] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sypi-actions-status [data-kind="error"],
+.sypi-actions-status [data-kind="warning"] {
+  color: var(--danger, #a23e2c);
+}
+
+.sypi-action-reconnect {
+  margin-left: auto;
+}
+
+.sypi-command-palette {
+  position: fixed;
+  z-index: 30;
+  inset: 12vh 50% auto;
+  width: min(560px, calc(100vw - 30px));
+  max-height: min(70vh, 620px);
+  overflow: auto;
+  transform: translateX(-50%);
+  padding: 16px;
+  border: 1px solid var(--hairline, #e6e1d6);
+  border-radius: 12px;
+  background: var(--surface, #f7f5f0);
+  box-shadow: 0 20px 60px rgb(27 24 64 / 24%);
+  color: var(--ink, #1b1840);
+}
+
+.sypi-command-palette::before {
+  position: fixed;
+  z-index: -1;
+  inset: -100vh;
+  background: rgb(27 24 64 / 38%);
+  content: "";
+}
+
+.sypi-command-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.sypi-command-head h2 {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 500;
+}
+
+.sypi-command-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline, #e6e1d6);
+  border-radius: 8px;
+  background: var(--surface, #f7f5f0);
+  color: inherit;
+  font: inherit;
+}
+
+.sypi-command-list {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+}
+
+.sypi-command-item {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+.sypi-command-item[aria-selected="true"] {
+  border-color: var(--indigo, #4a4499);
+  background: var(--surface-active, #dedbf1);
+}
+
+.sypi-command-item .sypi-command-description {
+  overflow: hidden;
+  color: var(--quiet, #625e7f);
+  font-size: 0.7rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sypi-command-empty {
+  margin: 12px 2px 4px;
+  color: var(--quiet, #625e7f);
+}
+
+.sypi-action-controller > input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .sypi-action-rail {
+    padding-inline: 4px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sypi-key-rail {
+    margin-left: 0;
+  }
+
+  .sypi-actions-status [data-sypi-status-message] {
+    display: none;
+  }
+
+  .sypi-command-palette {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: 82dvh;
+    transform: none;
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-radius: 12px 12px 0 0;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sypi-command-palette {
+    scroll-behavior: auto;
+  }
+}

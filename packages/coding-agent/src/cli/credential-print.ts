@@ -15,6 +15,20 @@ export interface CredentialPrintCommand {
 
 export class CredentialPrintError extends Error {}
 
+function withoutGlobalProfile(args: readonly string[]): string[] {
+  const result: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--profile") {
+      index += 1;
+      continue;
+    }
+    if (arg?.startsWith("--profile=")) continue;
+    if (arg !== undefined) result.push(arg);
+  }
+  return result;
+}
+
 /**
  * Parse the small, extensible `sypi auth` command surface before normal startup.
  *
@@ -23,24 +37,25 @@ export class CredentialPrintError extends Error {}
  * that text. Only `print-api-key` and `print-bearer-token` reach here.
  */
 export function parseCredentialPrintCommand(args: string[]): CredentialPrintCommand | undefined {
-  if (args[0] !== "auth") return undefined;
+  const normalizedArgs = withoutGlobalProfile(args);
+  if (normalizedArgs[0] !== "auth") return undefined;
 
   const kind =
-    args[1] === "print-api-key"
+    normalizedArgs[1] === "print-api-key"
       ? "api_key"
-      : args[1] === "print-bearer-token"
+      : normalizedArgs[1] === "print-bearer-token"
         ? "bearer_token"
         : undefined;
   if (!kind) {
     throw new CredentialPrintError(
-      `Unknown auth command "${args[1] ?? ""}". Use "sypi auth print-api-key" or "sypi auth print-bearer-token".`,
+      `Unknown auth command "${normalizedArgs[1] ?? ""}". Use "sypi auth print-api-key" or "sypi auth print-bearer-token".`,
     );
   }
 
   const commandArgs: string[] = [];
   let minExpiryMs: number | undefined;
-  for (let index = 2; index < args.length; index++) {
-    const argument = args[index];
+  for (let index = 2; index < normalizedArgs.length; index++) {
+    const argument = normalizedArgs[index];
     if (argument === undefined) continue;
     if (argument !== "--min-expiry") {
       commandArgs.push(argument);

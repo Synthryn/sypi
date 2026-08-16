@@ -1,19 +1,25 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type {
-  ExtensionContext,
-  RequirementDisclosure,
-  ToolInfo,
-} from "@synthryn/sypi-coding-agent";
-import { initTheme } from "@synthryn/sypi-coding-agent";
-import { mountBoard, readSeedCatalog } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Component, RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import {
+  type ExtensionContext,
+  type RequirementDisclosure,
+  type ToolInfo,
+  initTheme,
+} from "@synthryn/sypi-coding-agent";
+
+import { mountBoard, readSeedCatalog } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  type Component,
+  type RenderContext,
+  type RenderedRegion,
   getKeybindings,
   KeybindingsManager,
   setKeybindings,
   TUI_KEYBINDINGS,
+  visibleWidth,
 } from "@synthryn/sypi-tui";
+
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   createHarness,
@@ -24,29 +30,36 @@ import {
   writeTestProfile,
 } from "../../../../test/harness.ts";
 import {
+  checkoutSourceForEntry,
   declarationRefusal,
   deriveEntryTags,
   editInstallList,
   entrySource,
+  gitSourceForEntry,
   gateNamesFor,
   installedManifest,
   isInstalled,
   isRemoteSource,
+  installSourceForEntry,
   looksLikeSource,
   readIndex,
   readInstallList,
   recordChoice,
+  resolveGitSourceForCwd,
   seedIndex,
   synthesizeEntry,
   undoInstallListAdd,
   type IndexEntry,
 } from "./catalog.ts";
+import { sourceRoutesForEntries } from "./source-routes.ts";
 import { registerExt, requirementDisclosure } from "./index.ts";
-import { HEADER_ROWS, requirementsText } from "./picker-support.ts";
+import { requirementsText } from "./picker-support.ts";
 import {
   ExtensionPicker,
   measureTokenFacts,
   toolWireTokens,
+  type Fg,
+  type LoadPickerCatalog,
   type PerformInstall,
   type PerformRemove,
   type PickerResult,
@@ -54,8 +67,28 @@ import {
   type TokenFact,
 } from "./picker.ts";
 
+interface RegisteredExtensionSettingsRoute {
+  readonly content: (
+    ctx: ExtensionContext,
+    host: {
+      readonly foreground: Fg;
+      requestRender(): void;
+      close(): void;
+    },
+  ) => ExtensionPicker;
+  open(ctx: ExtensionContext): Promise<void>;
+}
+
+function extensionSettingsRoute(h: Harness): RegisteredExtensionSettingsRoute {
+  const route = h.settingsRoutes.get("extension-ext-catalog") as
+    | RegisteredExtensionSettingsRoute
+    | undefined;
+  if (route === undefined) throw new Error("extension settings route not registered");
+  return route;
+}
+
 /**
- * Run `/extensions` with a scripted command ctx: `reload` stubbed and counted.
+ * Run the hidden compatibility command with a scripted command ctx: `reload` stubbed and counted.
  * `materialize` replaces the default fetch stub, so a failing fetch can be
  * scripted without a network.
  */
@@ -63,14 +96,24 @@ async function runExt(
   h: Harness,
   args: string,
   materialize?: (receipt: RequirementDisclosure) => Promise<void>,
-): Promise<{ materializations: RequirementDisclosure[]; reloads: number }> {
+  options: { readonly activeTurn?: boolean } = {},
+): Promise<{
+  materializations: RequirementDisclosure[];
+  reloads: number;
+  waitForIdleCalls: number;
+}> {
   const command = h.commands.get("ext");
   if (command === undefined) throw new Error("ext command not registered");
   let reloads = 0;
+  let waitForIdleCalls = 0;
   const materializations: RequirementDisclosure[] = [];
   const base = h.ctx as unknown as Record<string, unknown>;
   const ctx = {
     ...base,
+    isIdle: (): boolean => options.activeTurn !== true,
+    waitForIdle: async (): Promise<void> => {
+      waitForIdleCalls += 1;
+    },
     reload: (): Promise<void> => {
       reloads += 1;
       return Promise.resolve();
@@ -82,22 +125,21 @@ async function runExt(
     },
   } as unknown as ExtensionContext;
   await command.handler(args, ctx);
-  return { materializations, reloads };
+  return { materializations, reloads, waitForIdleCalls };
 }
 
 /**
- * Run `/extensions` with the board mounted for real: `ui.runBoard` invokes
+ * Run the Settings > extensions route with the board mounted for real: `ui.runBoard` invokes
  * the factory instead of resolving a queued receipt, so the picker's own
  * install and remove seams run and `drive` can script the keys the user
  * would press.
  */
 async function runExtBoard(
   h: Harness,
-  drive: (component: Component) => void,
+  drive: (component: Component) => void | Promise<void>,
   materialize: (receipt: RequirementDisclosure) => Promise<void>,
 ): Promise<{ reloads: number }> {
-  const command = h.commands.get("ext");
-  if (command === undefined) throw new Error("ext command not registered");
+  const route = extensionSettingsRoute(h);
   let reloads = 0;
   const base = h.ctx as unknown as Record<string, unknown>;
   const ui = base["ui"] as Record<string, unknown>;
@@ -115,15 +157,17 @@ async function runExtBoard(
           done: (result: PickerResult | undefined) => void,
         ) => Component;
       }): Promise<unknown> =>
-        new Promise((resolve) => {
-          drive(
+        new Promise((resolve, reject) => {
+          void Promise.resolve(
             factory(
               { requestRender: (): void => {} },
               { fg: identity, bg: identity, bold: (text) => text },
               new KeybindingsManager(TUI_KEYBINDINGS),
               (result) => resolve({ route: "overlay", value: result }),
             ),
-          );
+          )
+            .then(drive)
+            .catch(reject);
         }),
     },
     reload: (): Promise<void> => {
@@ -133,7 +177,22 @@ async function runExtBoard(
     materializeOptionalPackage: (receipt: RequirementDisclosure): Promise<void> =>
       materialize(receipt),
   } as unknown as ExtensionContext;
-  await command.handler("", ctx);
+  await route.open(ctx);
+  return { reloads };
+}
+
+async function runExtSettings(h: Harness): Promise<{ reloads: number }> {
+  const route = extensionSettingsRoute(h);
+  let reloads = 0;
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ctx = {
+    ...base,
+    reload: (): Promise<void> => {
+      reloads += 1;
+      return Promise.resolve();
+    },
+  } as unknown as ExtensionContext;
+  await route.open(ctx);
   return { reloads };
 }
 
@@ -154,9 +213,12 @@ function writeRemoteIndex(): void {
           name: "extra",
           extension: "sypi-extra",
           summary: "a packaged optional extension",
-          extensionApi: ">=0.3 <0.4",
+          extensionApi: ">=0.4 <0.5",
           source: { kind: "remote", spec: "npm:sypi-extra@0.2.0" },
           requirements: [],
+          homepage:
+            "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-extra",
+          repository: "https://github.com/Synthryn/sypi",
           author: "A. Third Party",
         },
       ],
@@ -180,10 +242,7 @@ const OFFICIAL_NAMES = [
   "survey",
   "plumber",
   "notify",
-  "google-oauth",
-  "kimi-oauth",
   "atlassian",
-  "minimax-provider",
   "ast-edit",
   "checkpoint",
   "hashline",
@@ -194,6 +253,8 @@ const OFFICIAL_NAMES = [
   "codegraph",
   "goal",
   "loopguard",
+  "lazygit",
+  "cd",
   "scope",
   "redact",
   "osc",
@@ -203,19 +264,19 @@ const OFFICIAL_NAMES = [
   "slop",
   "tasks",
   "plan",
-  "telemetry",
   "digest",
   "drift",
-  "stdin",
+  "discovery",
   "tracker",
   "openrouter",
   "netpeek",
+  "refine",
+  "caffeinate",
   "scheduler",
   "view",
   "ask",
   "doctor",
   "editor",
-  "ext",
   "mcp",
   "memory",
   "permissions",
@@ -227,20 +288,119 @@ const OFFICIAL_NAMES = [
   "subagents",
   "theme",
   "web",
+  "remote",
 ];
 
 describe("sypi-ext index", () => {
+  it("offers npm and monorepo git sources for every shipped entry", () => {
+    createHarness();
+    const index = readIndex(process.cwd());
+    for (const entry of index.extensions) {
+      expect(installSourceForEntry(entry, "npm")).toMatch(/^npm:/u);
+      expect(gitSourceForEntry(entry), entry.name).toMatch(/^git:[^#]+#[^#]+/u);
+    }
+  });
+
+  it("uses the current SyPi checkout branch for its Git source", () => {
+    const h = createHarness();
+    execFileSync("git", ["init", "--initial-branch=feature/lazygit"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+    execFileSync("git", ["remote", "add", "origin", "https://github.com/Synthryn/sypi"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+
+    const entry = pickerEntry();
+    expect(gitSourceForEntry(entry, h.cwd)).toBe(
+      "git:github.com/Synthryn/sypi@feature/lazygit#packages/extensions/optional/sypi-sample",
+    );
+    expect(
+      resolveGitSourceForCwd(
+        "git:github.com/Synthryn/sypi@main#packages/extensions/optional/sypi-sample",
+        h.cwd,
+      ),
+    ).toBe("git:github.com/Synthryn/sypi@feature/lazygit#packages/extensions/optional/sypi-sample");
+  });
+
+  it("uses the local package for a checkout install", () => {
+    const h = createHarness();
+    execFileSync("git", ["init", "--initial-branch=feature/lazygit"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+    writeFileSync(join(h.cwd, "package.json"), JSON.stringify({ name: "sypi" }));
+    mkdirSync(join(h.cwd, "packages/coding-agent"), { recursive: true });
+    mkdirSync(join(h.cwd, "packages/extensions"), { recursive: true });
+    const packagePath = join(h.cwd, "packages/extensions/optional/sypi-sample");
+    mkdirSync(packagePath, { recursive: true });
+    const packageDir = realpathSync(packagePath);
+    writeFileSync(
+      join(packageDir, "package.json"),
+      JSON.stringify({
+        name: "@synthryn/sypi-sample",
+        sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.js"] },
+      }),
+    );
+
+    const entry = pickerEntry();
+    expect(checkoutSourceForEntry(entry, h.cwd)).toBe(packageDir);
+    expect(installSourceForEntry(entry, "git", h.cwd)).toBe(packageDir);
+  });
+
+  it("resolves a catalog batch from one checkout snapshot", () => {
+    const h = createHarness();
+    execFileSync("git", ["init", "--initial-branch=feature/lazygit"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+    execFileSync("git", ["remote", "add", "origin", "https://github.com/Synthryn/sypi"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+    writeFileSync(join(h.cwd, "package.json"), JSON.stringify({ name: "sypi" }));
+    mkdirSync(join(h.cwd, "packages/coding-agent"), { recursive: true });
+    const packagePath = join(h.cwd, "packages/extensions/optional/sypi-sample");
+    mkdirSync(packagePath, { recursive: true });
+    writeFileSync(join(packagePath, "package.json"), JSON.stringify({ name: "sypi-sample" }));
+
+    expect(sourceRoutesForEntries([pickerEntry(), pickerEntry()], h.cwd)).toEqual([
+      {
+        localSource: realpathSync(packagePath),
+        gitSource:
+          "git:github.com/Synthryn/sypi@feature/lazygit#packages/extensions/optional/sypi-sample",
+      },
+      {
+        localSource: realpathSync(packagePath),
+        gitSource:
+          "git:github.com/Synthryn/sypi@feature/lazygit#packages/extensions/optional/sypi-sample",
+      },
+    ]);
+  });
+
+  it("uses master for the SyPi Git source outside a matching checkout", () => {
+    createHarness();
+    const entry = pickerEntry();
+    expect(gitSourceForEntry(entry)).toBe(
+      "git:github.com/Synthryn/sypi@master#packages/extensions/optional/sypi-sample",
+    );
+  });
+
   it("offers only declared versioned optional sources", () => {
     createHarness();
     const index = readIndex(process.cwd());
     expect(index.extensions).toHaveLength(OFFICIAL_NAMES.length);
+    expect(index.extensions.map((entry) => entry.name)).not.toEqual(
+      expect.arrayContaining(["ext", "google-oauth", "stdin"]),
+    );
     expect(index.extensions.find((entry) => entry.name === "notify")).toMatchObject({
       name: "notify",
       extension: "@synthryn/sypi-notify",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-notify@0.4.0",
+        spec: "npm:@synthryn/sypi-notify@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -253,10 +413,10 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "hashline")).toMatchObject({
       name: "hashline",
       extension: "@synthryn/sypi-hashline",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-hashline@0.4.0",
+        spec: "npm:@synthryn/sypi-hashline@0.5.0",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -264,10 +424,10 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "code-intel")).toMatchObject({
       name: "code-intel",
       extension: "@synthryn/sypi-code-intel",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-code-intel@0.4.0",
+        spec: "npm:@synthryn/sypi-code-intel@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -279,35 +439,21 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "codegraph")).toMatchObject({
       name: "codegraph",
       extension: "@synthryn/sypi-codegraph",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-codegraph@0.4.0",
+        spec: "npm:@synthryn/sypi-codegraph@0.5.0",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
-      official: true,
-    });
-    expect(index.extensions.find((entry) => entry.name === "telemetry")).toMatchObject({
-      name: "telemetry",
-      extension: "@synthryn/sypi-telemetry",
-      extensionApi: ">=0.3 <0.4",
-      source: {
-        kind: "remote",
-        spec: "npm:@synthryn/sypi-telemetry@0.4.0",
-      },
-      requirements: [
-        { kind: "system-tool", name: "npm" },
-        { kind: "system-tool", name: "Node.js >=22.5.0 for SQLite recording" },
-      ],
       official: true,
     });
     expect(index.extensions.find((entry) => entry.name === "digest")).toMatchObject({
       name: "digest",
       extension: "@synthryn/sypi-digest",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-digest@0.4.0",
+        spec: "npm:@synthryn/sypi-digest@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -318,21 +464,10 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "slashguard")).toMatchObject({
       name: "slashguard",
       extension: "@synthryn/sypi-slashguard",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-slashguard@0.4.0",
-      },
-      requirements: [{ kind: "system-tool", name: "npm" }],
-      official: true,
-    });
-    expect(index.extensions.find((entry) => entry.name === "stdin")).toMatchObject({
-      name: "stdin",
-      extension: "@synthryn/sypi-stdin",
-      extensionApi: ">=0.3 <0.4",
-      source: {
-        kind: "remote",
-        spec: "npm:@synthryn/sypi-stdin@0.4.0",
+        spec: "npm:@synthryn/sypi-slashguard@0.5.0",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -340,10 +475,10 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "slop")).toMatchObject({
       name: "slop",
       extension: "@synthryn/sypi-slop",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-slop@0.4.0",
+        spec: "npm:@synthryn/sypi-slop@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -351,27 +486,13 @@ describe("sypi-ext index", () => {
       ],
       official: true,
     });
-    expect(index.extensions.find((entry) => entry.name === "kimi-oauth")).toMatchObject({
-      name: "kimi-oauth",
-      extension: "@synthryn/sypi-kimi-oauth",
-      extensionApi: ">=0.3 <0.4",
-      source: {
-        kind: "remote",
-        spec: "npm:@synthryn/sypi-kimi-oauth@0.4.0",
-      },
-      requirements: [
-        { kind: "system-tool", name: "npm" },
-        { kind: "external-account", name: "Kimi account with subscription access" },
-      ],
-      official: true,
-    });
     expect(index.extensions.find((entry) => entry.name === "atlassian")).toMatchObject({
       name: "atlassian",
       extension: "@synthryn/sypi-atlassian",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-atlassian@0.4.0",
+        spec: "npm:@synthryn/sypi-atlassian@0.5.0",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -382,13 +503,21 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "scheduler")).toMatchObject({
       name: "scheduler",
       extension: "@synthryn/sypi-scheduler",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-scheduler@0.4.0",
+        spec: "npm:@synthryn/sypi-scheduler@0.5.0",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
+    });
+    expect(index.extensions.find((entry) => entry.name === "caffeinate")).toMatchObject({
+      requirements: [
+        { kind: "system-tool", name: "npm" },
+        { kind: "system-tool", name: "caffeinate on macOS" },
+        { kind: "system-tool", name: "systemd-inhibit or caffeinate on Linux" },
+        { kind: "system-tool", name: "PowerShell on Windows and WSL" },
+      ],
     });
   });
 
@@ -422,14 +551,16 @@ describe("sypi-ext index", () => {
   // The seed is read through the extension API's readSeedCatalog, which
   // resolves next to the product catalog module in every layout (source
   // checkout, bundled kit, dist) — never against a repo checkout path.
-  it("seeds exactly the product seed the extension api serves, minus unshipped entries", () => {
+  it("seeds exactly the installable product catalog", () => {
     createHarness();
     seedIndex();
     const seeded: unknown = JSON.parse(readFileSync(testStatePath("ext", "index.json"), "utf8"));
     const seed = readSeedCatalog();
     expect(seeded).toEqual({
       version: 2,
-      extensions: seed.extensions.filter((entry) => entry.name !== "mysql"),
+      extensions: seed.extensions.filter(
+        (entry) => !["mysql", "ext", "google-oauth", "stdin"].includes(entry.name),
+      ),
     });
   });
 
@@ -531,7 +662,7 @@ describe("sypi-ext index", () => {
       name: "official",
       extension: "@synthryn/official",
       summary: "official optional",
-      extensionApi: ">=0.3 <0.4",
+      extensionApi: ">=0.4 <0.5",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/official@0.1.0",
@@ -664,16 +795,16 @@ describe("sypi-ext install list", () => {
       testStatePath("settings.json"),
       JSON.stringify({ packages: ["npm:indexed@1.0.0"] }),
     );
-    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.3 <0.4")).toBe("updated");
+    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.4 <0.5")).toBe("updated");
     let settings = JSON.parse(readFileSync(testStatePath("settings.json"), "utf8")) as Record<
       string,
       unknown
     >;
     expect(settings["packages"]).toEqual([
-      { source: "npm:indexed@1.0.0", extensionApi: ">=0.3 <0.4" },
+      { source: "npm:indexed@1.0.0", extensionApi: ">=0.4 <0.5" },
     ]);
 
-    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.3 <0.4")).toBe("unchanged");
+    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.4 <0.5")).toBe("unchanged");
     expect(editInstallList("npm:indexed@1.0.0", true, "0.1")).toBe("updated");
     settings = JSON.parse(readFileSync(testStatePath("settings.json"), "utf8")) as Record<
       string,
@@ -688,8 +819,8 @@ describe("sypi-ext install list", () => {
       testStatePath("settings.json"),
       JSON.stringify({ theme: "maple", packages: ["npm:keep-me"] }),
     );
-    expect(editInstallList("npm:thing@1.0.0", true, ">=0.3 <0.4")).toBe("added");
-    expect(undoInstallListAdd("npm:thing@1.0.0", ">=0.3 <0.4")).toBe("removed");
+    expect(editInstallList("npm:thing@1.0.0", true, ">=0.4 <0.5")).toBe("added");
+    expect(undoInstallListAdd("npm:thing@1.0.0", ">=0.4 <0.5")).toBe("removed");
     const settings = JSON.parse(readFileSync(testStatePath("settings.json"), "utf8")) as Record<
       string,
       unknown
@@ -697,21 +828,21 @@ describe("sypi-ext install list", () => {
     expect(settings["theme"]).toBe("maple");
     expect(settings["packages"]).toEqual(["npm:keep-me"]);
     // Nothing left to undo, and an entry that never matched is never touched.
-    expect(undoInstallListAdd("npm:thing@1.0.0", ">=0.3 <0.4")).toBe("kept");
+    expect(undoInstallListAdd("npm:thing@1.0.0", ">=0.4 <0.5")).toBe("kept");
     expect(installedSources()).toEqual(["npm:keep-me"]);
   });
 
   it("keeps an entry that changed shape after the add", () => {
     createHarness();
     writeFileSync(testStatePath("settings.json"), JSON.stringify({ packages: [] }));
-    expect(editInstallList("npm:thing@1.0.0", true, ">=0.3 <0.4")).toBe("added");
+    expect(editInstallList("npm:thing@1.0.0", true, ">=0.4 <0.5")).toBe("added");
     writeFileSync(
       testStatePath("settings.json"),
       JSON.stringify({
-        packages: [{ source: "npm:thing@1.0.0", extensionApi: ">=0.3 <0.4", extensions: [] }],
+        packages: [{ source: "npm:thing@1.0.0", extensionApi: ">=0.4 <0.5", extensions: [] }],
       }),
     );
-    expect(undoInstallListAdd("npm:thing@1.0.0", ">=0.3 <0.4")).toBe("kept");
+    expect(undoInstallListAdd("npm:thing@1.0.0", ">=0.4 <0.5")).toBe("kept");
     expect(installedSources()).toEqual(["npm:thing@1.0.0"]);
   });
 
@@ -789,7 +920,7 @@ describe("sypi-ext declaration", () => {
       join(dir, "package.json"),
       JSON.stringify({ name: "x", sypi: { extensionApi: ">=99.0", extensions: ["index.ts"] } }),
     );
-    expect(declarationRefusal(dir)).toContain("but this build is 0.3");
+    expect(declarationRefusal(dir)).toContain("but this build is 0.4");
   });
 
   it("refuses disagreement between the index and local package", () => {
@@ -798,9 +929,9 @@ describe("sypi-ext declaration", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "package.json"),
-      JSON.stringify({ name: "x", sypi: { extensionApi: "0.3", extensions: ["index.ts"] } }),
+      JSON.stringify({ name: "x", sypi: { extensionApi: "0.4", extensions: ["index.ts"] } }),
     );
-    expect(declarationRefusal(dir, ">=0.3 <0.4")).toContain("the index says >=0.3 <0.4");
+    expect(declarationRefusal(dir, ">=0.4 <0.5")).toContain("the index says >=0.4 <0.5");
   });
 
   it("refuses a package that declares no usable extension module", () => {
@@ -831,18 +962,70 @@ describe("sypi-ext declaration", () => {
   );
 });
 
-describe("sypi-ext command", () => {
-  it("registers /extensions as the primary name and keeps /ext as a hidden alias", async () => {
+describe("sypi-ext command and settings route", () => {
+  it("keeps explicit command installs hidden and registers the Settings route", async () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     expect([...h.commands.keys()].toSorted()).toEqual(["ext", "extensions"]);
     expect(h.commands.get("ext")?.hidden).toBe(true);
-    expect(h.commands.get("extensions")?.hidden).toBeUndefined();
+    expect(h.commands.get("extensions")?.hidden).toBe(true);
+    expect(h.settingsRoutes.has("extension-ext-catalog")).toBe(true);
+    const route = h.settingsRoutes.get("extension-ext-catalog") as
+      | { readonly content?: unknown }
+      | undefined;
+    expect(route?.content).toBeTypeOf("function");
     await h.runCommand("ext", "frobnicate");
     expect(h.notifications.at(-1)?.message).toContain("does not know");
     await h.runCommand("extensions", "frobnicate");
-    expect(h.notifications.at(-1)?.message).toContain("/extensions install");
+    expect(h.notifications.at(-1)?.message).toContain("settings > extensions");
+  });
+
+  it("keeps the specialized picker contract when embedded in Settings", async () => {
+    const h = createHarness();
+    writeRemoteIndex();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    await h.load(registerExt);
+    const route = extensionSettingsRoute(h);
+    let closes = 0;
+    let renders = 0;
+    const picker = route.content(h.ctx, {
+      foreground: identity,
+      requestRender: (): void => {
+        renders += 1;
+      },
+      close: (): void => {
+        closes += 1;
+      },
+    });
+
+    const regions: RenderedRegion[] = [];
+    const wide = picker.render(100, regionsAt(regions, 0)).join("\n");
+    expect(wide).toContain("  third-party");
+    expect(wide).toContain("description");
+    expect(regions.map((region) => region.id)).toEqual([
+      "extension-picker-search-input",
+      "select-item-0",
+      "extension-picker-detail-detail",
+      "extension-picker-browse-action-toggle",
+      "extension-picker-browse-action-install-selected",
+      "extension-picker-browse-action-refresh",
+      "extension-picker-browse-action-install-all",
+    ]);
+
+    picker.handleInput(" ");
+    expect(picker.render(100).join("\n")).toContain("i/I install 1");
+    expect(renders).toBeGreaterThan(0);
+    expect(
+      picker
+        .render(20)
+        .filter((line) => visibleWidth(line) > 20)
+        .map(plainPickerText),
+    ).toEqual([]);
+
+    picker.handleInput("\u001b");
+    expect(closes).toBe(1);
+    picker.dispose();
   });
 
   it("installs a published index name and reloads so the host picks it up", async () => {
@@ -871,9 +1054,52 @@ describe("sypi-ext command", () => {
     // The argument path records the indexed extension-api contract with the
     // source, exactly like a picker install.
     expect(settings["packages"]).toEqual([
-      { source: "npm:sypi-extra@0.2.0", extensionApi: ">=0.3 <0.4" },
+      { source: "npm:sypi-extra@0.2.0", extensionApi: ">=0.4 <0.5" },
     ]);
     expect(h.notifications.at(-1)?.level).toBe("info");
+  });
+
+  it("waits for an active conversation before reloading after install", async () => {
+    const h = createHarness();
+    writeRemoteIndex();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    await h.load(registerExt);
+    const { reloads, waitForIdleCalls } = await runExt(h, "install extra", undefined, {
+      activeTurn: true,
+    });
+    expect(waitForIdleCalls).toBe(1);
+    expect(reloads).toBe(1);
+  });
+
+  it("installs an indexed extension from the current checkout without fetching", async () => {
+    const h = createHarness();
+    execFileSync("git", ["init", "--initial-branch=feature/lazygit"], {
+      cwd: h.cwd,
+      stdio: "ignore",
+    });
+    writeFileSync(join(h.cwd, "package.json"), JSON.stringify({ name: "sypi" }));
+    mkdirSync(join(h.cwd, "packages/coding-agent"), { recursive: true });
+    mkdirSync(join(h.cwd, "packages/extensions"), { recursive: true });
+    const packagePath = join(h.cwd, "packages/extensions/optional/sypi-extra");
+    mkdirSync(packagePath, { recursive: true });
+    const packageDir = realpathSync(packagePath);
+    writeFileSync(
+      join(packageDir, "package.json"),
+      JSON.stringify({
+        name: "sypi-extra",
+        sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.js"] },
+      }),
+    );
+    writeRemoteIndex();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    await h.load(registerExt);
+
+    const { materializations, reloads } = await runExt(h, "install extra");
+
+    expect(materializations).toEqual([]);
+    expect(reloads).toBe(1);
+    expect(installedSources()).toEqual([packageDir]);
+    expect(h.notifications.at(-1)?.message).toContain(`ext added ${packageDir}`);
   });
 
   it("does not write or reload when optional install confirmation is declined", async () => {
@@ -902,7 +1128,7 @@ describe("sypi-ext command", () => {
             name: "runtime-extra",
             extension: "sypi-runtime-extra",
             summary: "an extension with a runtime prerequisite",
-            extensionApi: ">=0.3 <0.4",
+            extensionApi: ">=0.4 <0.5",
             source: { kind: "remote", spec: "npm:sypi-runtime-extra@0.2.0" },
             requirements: [{ kind: "runtime", name: "node >=22" }],
             author: "A. Third Party",
@@ -1070,10 +1296,10 @@ describe("sypi-ext command", () => {
 
     expect(h.confirmations).toContainEqual({
       title: "install optional extension",
-      message: expect.stringContaining("npm:@synthryn/sypi-notify@0.4.0"),
+      message: expect.stringContaining("npm:@synthryn/sypi-notify@0.5.0"),
     });
     expect(h.confirmations.at(-1)?.message).toContain("notify-send on Linux");
-    expect(installedSources()).toEqual(["npm:@synthryn/sypi-notify@0.4.0"]);
+    expect(installedSources()).toEqual(["npm:@synthryn/sypi-notify@0.5.0"]);
 
     await runExt(h, "remove notify");
 
@@ -1094,7 +1320,7 @@ describe("sypi-ext command", () => {
             name: "gitthing",
             extension: "sypi-gitthing",
             summary: "a git-pinned extension",
-            extensionApi: ">=0.3 <0.4",
+            extensionApi: ">=0.4 <0.5",
             source: {
               kind: "remote",
               spec: gitSource,
@@ -1166,10 +1392,15 @@ describe("sypi-ext command", () => {
       message: "ext added npm:sypi-extra@0.2.0",
       ok: true,
     });
-    const { reloads } = await runExt(h, "");
+    const { reloads } = await runExtSettings(h);
     expect(reloads).toBe(1);
     expect(h.notifications.at(-1)?.message).toBe("ext added npm:sypi-extra@0.2.0");
     expect(h.notifications.at(-1)?.level).toBe("info");
+    expect(h.boardFrames.at(-1)).toEqual({
+      size: "full",
+      title: "extensions",
+      legend: [],
+    });
   });
 
   it("warns without reloading when the picker returns a refusal receipt", async () => {
@@ -1179,10 +1410,10 @@ describe("sypi-ext command", () => {
     await h.load(registerExt);
     h.queueCustom({
       source: "npm:sypi-extra@0.2.0",
-      message: "ext sypi-extra needs extension api >=99.0 but this build is 0.3",
+      message: "ext sypi-extra needs extension api >=99.0 but this build is 0.4",
       ok: false,
     });
-    const { reloads } = await runExt(h, "");
+    const { reloads } = await runExtSettings(h);
     expect(reloads).toBe(0);
     expect(h.notifications.at(-1)?.message).toContain("needs extension api");
     expect(h.notifications.at(-1)?.level).toBe("warning");
@@ -1192,7 +1423,7 @@ describe("sypi-ext command", () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
-    const { reloads } = await runExt(h, "");
+    const { reloads } = await runExtSettings(h);
     expect(reloads).toBe(0);
     expect(installedSources()).toEqual([]);
   });
@@ -1201,7 +1432,7 @@ describe("sypi-ext command", () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
-    const { reloads } = await runExt(h, "");
+    const { reloads } = await runExtSettings(h);
     expect(reloads).toBe(0);
     expect(installedSources()).toEqual([]);
     expect(h.notifications).toEqual([]);
@@ -1220,7 +1451,7 @@ describe("sypi-ext command", () => {
     expect(installedSources()).toEqual(["npm:kept@1.0.0"]);
     expect(h.notifications.at(-1)?.level).toBe("warning");
     expect(h.notifications.at(-1)?.message).toBe(
-      "ext install failed for npm:sypi-extra@0.2.0: registry 404",
+      "ext install failed for npm:sypi-extra@0.2.0: npm package is not published yet - choose script install (git:)",
     );
   });
 
@@ -1236,7 +1467,7 @@ describe("sypi-ext command", () => {
         testStatePath("settings.json"),
         JSON.stringify({
           packages: [
-            { source: "npm:sypi-extra@0.2.0", extensionApi: ">=0.3 <0.4", enabled: false },
+            { source: "npm:sypi-extra@0.2.0", extensionApi: ">=0.4 <0.5", enabled: false },
           ],
         }),
       );
@@ -1250,7 +1481,7 @@ describe("sypi-ext command", () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), "{ not json");
     await h.load(registerExt);
-    await runExt(h, "");
+    await runExtSettings(h);
     expect(h.notifications.at(-1)?.level).toBe("error");
     expect(readFileSync(testStatePath("settings.json"), "utf8")).toBe("{ not json");
   });
@@ -1263,10 +1494,12 @@ function pickerEntry(overrides: Partial<IndexEntry> = {}): IndexEntry {
     name: "sample",
     extension: "@synthryn/sypi-sample",
     summary: "a sample extension",
-    extensionApi: ">=0.3 <0.4",
+    extensionApi: ">=0.4 <0.5",
     author: "unknown",
     source: { kind: "remote", spec: SAMPLE_SOURCE, integrity: "sha512-AAAA" },
     requirements: [],
+    homepage: "https://github.com/Synthryn/sypi/tree/main/packages/extensions/optional/sypi-sample",
+    repository: "https://github.com/Synthryn/sypi",
     ...overrides,
   };
 }
@@ -1290,6 +1523,8 @@ function makePicker(options: {
   tokenFacts?: ReadonlyMap<string, TokenFact>;
   performInstall?: PerformInstall;
   performRemove?: PerformRemove;
+  debugInstallAll?: boolean;
+  loadCatalog?: LoadPickerCatalog;
 }): PickerFakes {
   const done: Array<PickerResult | undefined> = [];
   const picker = new ExtensionPicker({
@@ -1304,6 +1539,8 @@ function makePicker(options: {
       options.performInstall ?? (async (row) => ({ message: `ext added ${row.source}`, ok: true })),
     performRemove:
       options.performRemove ?? ((row) => ({ message: `ext removed ${row.source}`, ok: true })),
+    debugInstallAll: options.debugInstallAll,
+    loadCatalog: options.loadCatalog,
     now: () => 0,
   });
   return {
@@ -1315,6 +1552,21 @@ function makePicker(options: {
 
 /** Identity colouring for the mounted-board theme stub. */
 const identity = (_color: unknown, text: string): string => text;
+const ANSI_SGR = new RegExp(`${String.fromCodePoint(0x1b)}\\[[0-9;]*m`, "gu");
+
+function plainPickerText(text: string): string {
+  return text.replace(ANSI_SGR, "");
+}
+
+function collapsedPickerText(text: string): string {
+  return plainPickerText(text)
+    .replace(/[│█]/gu, " ")
+    .replace(/\s+/gu, " ");
+}
+
+function compactPickerText(text: string): string {
+  return plainPickerText(text).replace(/\s+/gu, "");
+}
 
 /** A capturing RenderContext: appends published regions, absolute offsets resolved. */
 function regionsAt(regions: RenderedRegion[], rows: number, columns = 0): RenderContext {
@@ -1373,47 +1625,89 @@ describe("sypi-ext picker", () => {
       ]),
     });
     const text = render().join("\n");
-    expect(text).toContain("  installed");
+    expect(text).toContain("third-party");
     expect(text).toContain("→ sample");
+    expect(text).toContain("[installed]");
+    expect(text).toContain("description");
+    expect(text).toContain("a sample extension");
+    expect(text).toContain("action  enter/click to remove");
+    expect(text).toContain("details");
     expect(text).toContain("~152 tok/request");
-    expect(text).toContain("always-on tool cost per request; cacheable");
-    expect(text).toContain("sample_read, sample_write");
+    expect(collapsedPickerText(text)).toContain("always-on tool cost per request; cacheable");
+    expect(collapsedPickerText(text)).toContain("sample_read, sample_write");
     expect(text).toContain("none declared");
+  });
+
+  it("shows actionable prose beside optional status, capability, and requirements", () => {
+    const { render } = makePicker({
+      rows: [
+        availableRow(
+          pickerEntry({
+            summary:
+              "Inspect API contracts before implementation. Use it when the endpoint shape is uncertain. Primary capability: the sample_lookup tool.",
+            requirements: [{ kind: "system-tool", name: "git on PATH" }],
+          }),
+        ),
+      ],
+    });
+    const text = collapsedPickerText(render(100).join("\n"));
+    expect(text).toContain("Use it when the endpoint shape is uncertain.");
+    expect(text).toContain("capability");
+    expect(text).toContain("the sample_lookup tool.");
+    expect(text).toContain("optional");
+    expect(text).toContain("system-tool: git on PATH");
+  });
+
+  it("uses a bounded split browser on wide terminals", () => {
+    const { picker, render } = makePicker({
+      rows: [installedRow(), availableRow(pickerEntry({ name: "second" }))],
+    });
+    const lines = render(100);
+
+    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(100);
+
+    const regions: RenderedRegion[] = [];
+    picker.render(100, regionsAt(regions, 0));
+    const rowRegion = regions.find((region) => region.id === "select-item-0");
+    const detailRegion = regions.find((region) => region.id === "extension-picker-detail-detail");
+    expect(rowRegion?.column).toBe(0);
+    expect(rowRegion?.width).toBeLessThan(100);
+    expect(detailRegion?.column).toBeGreaterThan(rowRegion?.column ?? 0);
   });
 
   it("shows an em dash for an available entry with no installed code", () => {
     const { render } = makePicker({ rows: [availableRow()] });
     const text = render().join("\n");
-    expect(text).toContain("  available");
+    expect(text).toContain("third-party");
     expect(text).toContain("→ sample");
+    expect(text).toContain("[available]");
+    expect(text).toContain("action  enter/click to install");
     expect(text).toContain("—");
-    expect(text).toContain("not installed - no code to measure");
+    expect(collapsedPickerText(text)).toContain("not installed - no code to measure");
   });
 
-  it("groups installed first with a visible header, core before optional, then alphabetical", () => {
+  it("groups core, official optional, then third-party with installed rows first", () => {
     const { render } = makePicker({
       rows: [
         availableRow(pickerEntry({ name: "zeta" })),
         installedRow(pickerEntry({ name: "alpha" })),
-        installedRow(pickerEntry({ name: "beta", core: true })),
-        availableRow(pickerEntry({ name: "gamma" })),
+        availableRow(pickerEntry({ name: "gamma", official: true })),
+        installedRow(pickerEntry({ name: "beta", official: true })),
+        installedRow(pickerEntry({ name: "core", core: true })),
       ],
     });
     const text = render().join("\n");
     const at = (needle: string): number => text.indexOf(needle);
-    expect(at("  installed")).toBeGreaterThanOrEqual(0);
-    // Installed group: the core row before the optional row, both alphabetical.
-    expect(at("→ beta")).toBeGreaterThan(at("  installed"));
-    expect(at("  alpha")).toBeGreaterThan(at("→ beta"));
-    // Available group after the installed one, alphabetical within.
-    expect(at("  available")).toBeGreaterThan(at("  alpha"));
-    expect(at("  gamma")).toBeGreaterThan(at("  available"));
-    expect(at("  zeta")).toBeGreaterThan(at("  gamma"));
-    // A search keeps the group order stable within the matches.
+    expect(at("→ core [installed] · core")).toBeGreaterThanOrEqual(0);
+    expect(at("beta [installed] · optional (official)")).toBeGreaterThan(at("→ core"));
+    expect(at("gamma [available] · optional (official)")).toBeGreaterThan(at("beta"));
+    expect(at("alpha [installed] · third-party")).toBeGreaterThan(at("gamma"));
+    expect(at("zeta [available] · third-party")).toBeGreaterThan(at("alpha"));
+    // A search keeps the ownership group stable within the matches.
     const second = makePicker({
       rows: [
-        installedRow(pickerEntry({ name: "alpha" })),
-        availableRow(pickerEntry({ name: "gamma" })),
+        installedRow(pickerEntry({ name: "alpha", official: true })),
+        availableRow(pickerEntry({ name: "gamma", official: true })),
       ],
     });
     for (const char of "alp") second.picker.handleInput(char);
@@ -1422,37 +1716,103 @@ describe("sypi-ext picker", () => {
     expect(filtered).not.toContain("  gamma");
   });
 
-  it("wraps the description at the surface width instead of a capped column", () => {
+  it("wraps the selected description responsively without repeating summaries in the list", () => {
     const summary = "a very long description ".repeat(30).trim();
-    const { render } = makePicker({ rows: [availableRow(pickerEntry({ summary }))] });
+    const otherSummary = "a different extension summary";
+    const { picker, render } = makePicker({
+      rows: [
+        availableRow(pickerEntry({ name: "alpha", summary })),
+        availableRow(pickerEntry({ name: "beta", summary: otherSummary })),
+      ],
+    });
     for (const width of [200, 40]) {
+      if (width === 40) picker.handleInput("\t");
       const lines = render(width);
-      const desc = lines.filter((line) => line.includes("description"));
-      expect(desc.length, `wrapped at ${width}`).toBeGreaterThan(1);
-      for (const line of desc) {
-        // Wrapped at word boundaries to the given width, never elided.
-        expect(line.length).toBeLessThanOrEqual(width);
-        expect(line).not.toContain("…");
-      }
-      // Wrapping is lossless at full width; a short viewport elides only at
-      // a line boundary. The shown text is always a verbatim prefix.
-      const joined = desc.map((line) => line.trim()).join(" ");
-      expect(summary.startsWith(joined)).toBe(true);
-      expect(joined.length).toBeGreaterThanOrEqual(200);
+      for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+      const detail = collapsedPickerText(lines.join("\n"));
+      expect(detail).toContain("a very long description a very long description");
+      expect(lines.join("\n")).not.toContain(otherSummary);
     }
+    picker.handleInput("\u001b[Z");
+    picker.handleInput("\u001b[B");
+    const selectedOther = collapsedPickerText(render().join("\n"));
+    expect(selectedOther).toContain("description");
+    expect(selectedOther).toContain(otherSummary);
   });
 
   it("enters the inline confirm step with disclosure and integrity on enter", () => {
     const { picker, render } = makePicker({ rows: [availableRow()] });
+    expect(picker.cancelClaim.isActive()).toBe(false);
     picker.handleInput("\r");
+    expect(picker.cancelClaim.isActive()).toBe(true);
     const text = render().join("\n");
     expect(text).toContain("install sample");
-    // The disclosure wraps across pane lines; the first chunk is contiguous.
-    expect(text).toContain("declared external requirements: none");
+    expect(collapsedPickerText(text)).toContain("declared external requirements:");
+    expect(collapsedPickerText(text)).toContain("none declared");
     expect(text).toContain("integrity: sha512-AAAA");
-    expect(text).toContain("› install now");
+    expect(text).toContain("> [1] npm install");
+    expect(text).toContain("[2] script install");
+    expect(text).toContain("[3] local checkout (unavailable)");
     expect(text).toContain("cancel");
-    expect(text).toContain("↑↓ choose · enter confirms · esc back");
+    expect(text).toContain("↑↓/wheel choose · enter/click confirms · esc back");
+    picker.cancelClaim.settle({ kind: "keyboard", data: "\u001b" });
+    expect(picker.cancelClaim.isActive()).toBe(false);
+  });
+
+  it("keeps npm, script, and local checkout as separate install channels", async () => {
+    const selectedSources: string[] = [];
+    const localSource = "/checkout/packages/extensions/optional/sypi-sample";
+    const { picker, render } = makePicker({
+      rows: [
+        {
+          ...availableRow(),
+          localSource,
+        },
+      ],
+      performInstall: async (row, onStage) => {
+        selectedSources.push(row.source);
+        onStage("done");
+        return { message: `ext added ${row.source}`, ok: true };
+      },
+    });
+    picker.handleInput("\r");
+    expect(render(200).join("\n")).toContain("[2] script install");
+    expect(render(200).join("\n")).toContain("[3] local checkout");
+    picker.handleInput("\u001b[B");
+    const scriptText = render(200).join("\n");
+    expect(scriptText).toContain("> [2] script install");
+    expect(scriptText).toContain("[3] local checkout");
+    expect(scriptText).not.toContain(localSource);
+    picker.handleInput("\r");
+    await Promise.resolve();
+    expect(selectedSources).toEqual([
+      "git:github.com/Synthryn/sypi@master#packages/extensions/optional/sypi-sample",
+    ]);
+    picker.handleInput("\r");
+
+    const local = makePicker({
+      rows: [{ ...availableRow(), localSource }],
+      performInstall: async (row, onStage) => {
+        selectedSources.push(row.source);
+        onStage("done");
+        return { message: `ext added ${row.source}`, ok: true };
+      },
+    });
+    local.picker.handleInput("\r");
+    local.picker.handleInput("\u001b[B");
+    local.picker.handleInput("\u001b[B");
+    const localText = local.render(200).join("\n");
+    expect(localText).toContain("[2] script install");
+    expect(localText).toContain("> [3] local checkout");
+    expect(localText).toContain(localSource);
+    local.picker.handleInput("\r");
+    await Promise.resolve();
+    expect(selectedSources).toEqual([
+      "git:github.com/Synthryn/sypi@master#packages/extensions/optional/sypi-sample",
+      localSource,
+    ]);
+    picker.dispose();
+    local.picker.dispose();
   });
 
   it("shows staged progress inside the picker while installing, then resolves", async () => {
@@ -1469,19 +1829,104 @@ describe("sypi-ext picker", () => {
       },
     });
     picker.handleInput("\r"); // enter the inline confirm step
-    picker.handleInput("\r"); // accept: install now
+    picker.handleInput("\r"); // accept: npm install
     const text = render().join("\n");
     expect(text).toContain("installing sample");
     expect(text).toContain("60%");
-    expect(text).toContain("fetching package");
-    expect(text).toContain("install in progress - esc cannot cancel");
+    expect(collapsedPickerText(text)).toContain("fetching pack");
+    expect(collapsedPickerText(text)).toContain("install in progress - esc cannot cancel");
     expect(done).toHaveLength(0);
     release?.({ message: `ext added ${SAMPLE_SOURCE}`, ok: true });
     await Promise.resolve();
     await Promise.resolve();
+    expect(render().join("\n")).toContain("install results");
+    picker.handleInput("\r");
     expect(done).toEqual([
       { source: SAMPLE_SOURCE, message: `ext added ${SAMPLE_SOURCE}`, ok: true },
     ]);
+    picker.dispose();
+  });
+
+  it("marks several rows and installs them in order with a visible receipt", async () => {
+    const installed: string[] = [];
+    const alpha = availableRow(
+      pickerEntry({
+        name: "alpha",
+        source: { kind: "remote", spec: "npm:@synthryn/sypi-alpha@0.4.0", integrity: "sha512-A" },
+      }),
+    );
+    const beta = availableRow(
+      pickerEntry({
+        name: "beta",
+        source: { kind: "remote", spec: "npm:@synthryn/sypi-beta@0.4.0", integrity: "sha512-B" },
+      }),
+    );
+    const localAlpha = "/checkout/packages/extensions/optional/sypi-alpha";
+    const localBeta = "/checkout/packages/extensions/optional/sypi-beta";
+    const alphaWithLocal = { ...alpha, localSource: localAlpha };
+    const betaWithLocal = { ...beta, localSource: localBeta };
+    const { picker, done, render } = makePicker({
+      rows: [alphaWithLocal, betaWithLocal],
+      performInstall: async (row, onStage) => {
+        installed.push(row.entry.name);
+        onStage("done");
+        return { message: `ext added ${row.source}`, ok: row.entry.name === "alpha" };
+      },
+    });
+
+    picker.handleInput(" ");
+    picker.handleInput("\u001b[B");
+    picker.handleInput(" ");
+    expect(render().join("\n")).toContain("*");
+    picker.handleInput("I");
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(installed).toEqual(["alpha", "beta"]);
+    expect(compactPickerText(render().join("\n"))).toContain(localAlpha);
+    expect(compactPickerText(render().join("\n"))).toContain(localBeta);
+    expect(render().join("\n")).toContain("install results");
+    expect(render().join("\n")).toContain("[ok]");
+    expect(render().join("\n")).toContain("[failed]");
+    expect(done).toHaveLength(0);
+
+    picker.handleInput("\r");
+    expect(done[0]?.ok).toBe(false);
+    expect(done[0]?.results).toHaveLength(2);
+    picker.dispose();
+  });
+
+  it("confirms a debug install-all queue for local checkout rows", async () => {
+    const installed: string[] = [];
+    const alpha = "/checkout/packages/extensions/optional/sypi-alpha";
+    const beta = "/checkout/packages/extensions/optional/sypi-beta";
+    const { picker, render } = makePicker({
+      rows: [
+        { ...availableRow(pickerEntry({ name: "alpha" })), localSource: alpha },
+        { ...availableRow(pickerEntry({ name: "beta" })), localSource: beta },
+        availableRow(pickerEntry({ name: "remote" })),
+      ],
+      debugInstallAll: true,
+      performInstall: async (row, onStage) => {
+        installed.push(row.source);
+        onStage("done");
+        return { message: `ext added ${row.source}`, ok: true };
+      },
+    });
+
+    expect(render().join("\n")).toContain("A install all (debug)");
+    picker.handleInput("A");
+    expect(collapsedPickerText(render().join("\n"))).toContain(
+      "install 2 local checkout extensions?",
+    );
+    picker.handleInput("\r");
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(installed).toEqual([alpha, beta]);
+    expect(render().join("\n")).toContain("install results");
     picker.dispose();
   });
 
@@ -1490,9 +1935,34 @@ describe("sypi-ext picker", () => {
     picker.handleInput("\r");
     picker.handleInput("\u001b");
     const text = render().join("\n");
-    expect(text).not.toContain("install now");
+    expect(text).not.toContain("npm install");
     expect(text).not.toContain("declared external requirements");
     expect(text).toContain("context cost");
+  });
+
+  it("executes the Git source beside npm instead of showing instructions", async () => {
+    let installedSource: string | undefined;
+    const { picker, render } = makePicker({
+      rows: [availableRow()],
+      performInstall: async (row, onStage) => {
+        installedSource = row.source;
+        onStage("done");
+        return { message: `ext added ${row.source}`, ok: true };
+      },
+    });
+    picker.handleInput("\r");
+    expect(render().join("\n")).toContain("script install");
+    picker.handleInput("\u001b[B");
+    const confirm = render(200).join("\n");
+    expect(confirm).toContain("source");
+    expect(confirm).toContain(
+      "git:github.com/Synthryn/sypi@master#packages/extensions/optional/sypi-sample",
+    );
+    picker.handleInput("\r");
+    await Promise.resolve();
+    expect(installedSource).toBe(
+      "git:github.com/Synthryn/sypi@master#packages/extensions/optional/sypi-sample",
+    );
   });
 
   it("esc from the browse list dismisses the board", () => {
@@ -1511,9 +1981,9 @@ describe("sypi-ext picker", () => {
     expect(done).toHaveLength(0);
     const text = render().join("\n");
     expect(text).toContain("remove sample");
-    // The disclosure wraps across pane lines; the first chunk is contiguous.
-    expect(text).toContain(`drops ${SAMPLE_SOURCE} from`);
-    expect(text).toContain("› remove now");
+    expect(compactPickerText(text)).toContain(`drops${SAMPLE_SOURCE}`);
+    expect(collapsedPickerText(text)).toContain("from your extension settings");
+    expect(text).toContain("> [y] remove now");
     expect(text).toContain("cancel");
     picker.handleInput("\r");
     expect(done).toEqual([
@@ -1554,12 +2024,14 @@ describe("sypi-ext picker", () => {
     expect(render().join("\n")).not.toContain("remove now");
   });
 
-  it("stacks list over pane on a narrow terminal", () => {
-    const { render } = makePicker({
+  it("expands the focused pane on a narrow terminal", () => {
+    const { picker, render } = makePicker({
       rows: [installedRow(), availableRow()],
       tokenFacts: new Map([[SAMPLE_SOURCE, { tokens: 12, tools: [] }]]),
     });
-    const text = render(40).join("\n");
+    expect(render(40).join("\n")).toContain("→ sample");
+    picker.handleInput("\t");
+    const text = collapsedPickerText(render(40).join("\n"));
     expect(text).toContain("extensions · sample");
     expect(text).toContain("no tools registered - commands cost nothing");
   });
@@ -1583,6 +2055,85 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("→ other");
   });
 
+  it("matches every whitespace token across catalog fields", () => {
+    const alpha = availableRow(
+      pickerEntry({
+        name: "alpha",
+        summary: "browser automation for extension authors",
+        tags: ["maintainer"],
+      }),
+    );
+    const beta = availableRow(
+      pickerEntry({
+        name: "beta",
+        summary: "browser storage inspection",
+        tags: ["storage"],
+      }),
+    );
+    const { picker, render } = makePicker({ rows: [alpha, beta] });
+
+    for (const character of "browser maintainer") picker.handleInput(character);
+
+    const text = render().join("\n");
+    expect(text).toContain("search: browser maintainer");
+    expect(text).toContain("→ alpha");
+    expect(text).not.toContain("beta [available]");
+  });
+
+  it("shows refresh errors and empty recovery through the shared async state", async () => {
+    let attempts = 0;
+    const loadCatalog: LoadPickerCatalog = async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("catalog temporarily unavailable");
+      return {
+        rows: [],
+        tokenFacts: new Map(),
+        catalogNote: "0 available",
+        debugInstallAll: false,
+      };
+    };
+    const { picker, render } = makePicker({ rows: [availableRow()], loadCatalog });
+
+    picker.handleInput("r");
+    expect(render().join("\n")).toContain("loading options");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(render().join("\n")).toContain("catalog temporarily unavailable");
+
+    const retryRegions: RenderedRegion[] = [];
+    picker.render(80, regionsAt(retryRegions, 0));
+    const retry = retryRegions.find((region) => region.id === "async-searchable-picker-retry");
+    expect(retry).toBeDefined();
+    retry?.handlePointer({ kind: "activate", row: 0, column: 0 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(render().join("\n")).toContain("no installable extensions");
+  });
+
+  it("preserves the selected catalog value across refresh", async () => {
+    const alpha = availableRow(pickerEntry({ name: "alpha" }));
+    const beta = availableRow(pickerEntry({ name: "beta" }));
+    const gamma = availableRow(pickerEntry({ name: "gamma" }));
+    const loadCatalog: LoadPickerCatalog = async () => ({
+      rows: [{ ...beta, installed: true }, gamma],
+      tokenFacts: new Map(),
+      catalogNote: "2 available",
+      debugInstallAll: false,
+    });
+    const { picker, render } = makePicker({ rows: [alpha, beta], loadCatalog });
+    picker.handleInput("\u001b[B");
+    expect(render().join("\n")).toContain("→ beta [available]");
+
+    picker.handleInput("r");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const text = render().join("\n");
+    expect(text).toContain("→ beta [installed]");
+    expect(text).toContain("gamma [available]");
+    expect(text).not.toContain("alpha [available]");
+  });
+
   it("shows a picker-owned empty state when a search matches nothing", () => {
     const { picker, render } = makePicker({ rows: [availableRow()] });
     picker.handleInput("z");
@@ -1601,7 +2152,7 @@ describe("sypi-ext picker", () => {
     const original = getKeybindings();
     try {
       setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.confirm": "ctrl+o" }));
-      expect(render().at(-1)).toContain("ctrl+o installs");
+      expect(render().join("\n")).toContain("ctrl+o/click installs");
     } finally {
       setKeybindings(original);
     }
@@ -1612,11 +2163,11 @@ describe("sypi-ext picker", () => {
       makePicker({ rows: [availableRow()] })
         .render()
         .at(-1),
-    ).toContain("enter installs");
+    ).toContain("enter/click installs");
     const installed = makePicker({ rows: [installedRow()] })
       .render()
       .at(-1);
-    expect(installed).toContain("enter removes");
+    expect(installed).toContain("enter/click removes");
     expect(installed).not.toContain("installs");
   });
 
@@ -1624,7 +2175,7 @@ describe("sypi-ext picker", () => {
     // 40 columns cannot hold the browse legend on one line; every advertised
     // key still has to survive, wrapped rather than cut mid-word.
     const lines = makePicker({ rows: [availableRow()] }).render(40);
-    const legend = lines.slice(lines.findIndex((line) => line.includes("↑↓ move")));
+    const legend = lines.slice(lines.findIndex((line) => line.includes("↑↓/wheel move")));
     expect(legend.length).toBeGreaterThan(1);
     expect(legend.join(" ")).toContain("q/esc close");
     for (const line of legend) {
@@ -1678,11 +2229,14 @@ describe("sypi-ext picker", () => {
       rows: [availableRow(pickerEntry({ core: true }))],
     });
     const text = render().join("\n");
-    expect(text).toContain("  installed");
+    expect(text).toContain("  core");
     expect(text).toContain("→ sample");
     expect(text).not.toContain("  available");
-    expect(text).toContain("core - ships in product");
-    expect(text).toContain("ships in product - nothing to install");
+    expect(collapsedPickerText(text)).toContain("core - ships in product");
+    expect(collapsedPickerText(text)).toContain(
+      "official entry - source pinned and integrity-checked at install",
+    );
+    expect(collapsedPickerText(text)).toContain("ships in product - nothing to install");
     // Enter offers nothing to confirm, so the legend never advertises it.
     expect(render().at(-1)).not.toContain("installs");
     picker.handleInput("\r");
@@ -1701,24 +2255,40 @@ describe("sypi-ext picker", () => {
     expect(facts.get(SAMPLE_SOURCE)?.tools).toEqual(["sample_read"]);
   });
 
-  it("publishes pointer regions for list rows while browsing, and none once confirming", () => {
+  it("publishes pointer regions for list rows and the active side pane", () => {
     const { picker } = makePicker({
       rows: [availableRow(), availableRow(pickerEntry({ name: "other" }))],
     });
     const browsing: RenderedRegion[] = [];
     picker.render(80, regionsAt(browsing, 0));
-    expect(browsing.map((region) => region.id)).toEqual(["select-item-0", "select-item-1"]);
-    // Each row sits under the group header and spans its name and summary.
-    expect(browsing.map((region) => region.row)).toEqual([HEADER_ROWS + 1, HEADER_ROWS + 3]);
-    expect(browsing.map((region) => region.height)).toEqual([2, 2]);
+    expect(browsing.map((region) => region.id)).toEqual([
+      "extension-picker-search-input",
+      "select-item-0",
+      "select-item-1",
+      "extension-picker-detail-detail",
+      "extension-picker-browse-action-toggle",
+      "extension-picker-browse-action-install-selected",
+    ]);
+    const rowRegions = browsing.filter((region) => region.id.startsWith("select-item-"));
+    // Each compact row sits under the group header and occupies one line.
+    expect(rowRegions[1]?.row).toBe((rowRegions[0]?.row ?? 0) + 1);
+    expect(rowRegions.map((region) => region.height)).toEqual([1, 1]);
 
-    // A click on the first row selects and activates it: the confirm step
-    // opens for that row, and the regions stop publishing.
-    browsing[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
+    rowRegions[0]?.handlePointer({ kind: "scroll", row: 0, column: 0, delta: -1 });
+    expect(picker.render(80).join("\n")).toContain("→ other");
+    rowRegions[0]?.handlePointer({ kind: "scroll", row: 0, column: 0, delta: 1 });
+    expect(picker.render(80).join("\n")).toContain("→ sample");
+
+    // A click matches Enter: it selects the hit row and opens confirmation.
+    rowRegions[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
     expect(picker.render(80).join("\n")).toContain("install other");
     const confirming: RenderedRegion[] = [];
     picker.render(80, regionsAt(confirming, 0));
-    expect(confirming).toEqual([]);
+    expect(confirming.map((region) => region.id)).toContain("extension-picker-confirm-cancel");
+    confirming
+      .find((region) => region.id === "extension-picker-confirm-cancel")
+      ?.handlePointer({ kind: "activate", row: 0, column: 0 });
+    expect(picker.render(80).join("\n")).not.toContain("install other");
   });
 
   it("publishes clickable row regions through the mounted centered board", async () => {
@@ -1739,8 +2309,9 @@ describe("sypi-ext picker", () => {
           resolve,
         );
         component.render(80, regionsAt(regions, 0));
-        // A click on the first row opens its confirm step through the frame.
-        regions[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
+        regions
+          .find((region) => region.id === "select-item-0")
+          ?.handlePointer({ kind: "activate", row: 0, column: 0 });
         expect(component.render(80).join("\n")).toContain("install other");
         component.handleInput?.("\u001b");
         component.handleInput?.("\u001b");
@@ -1761,12 +2332,11 @@ describe("sypi-ext picker", () => {
       { height: "centered", title: "extensions" },
     );
     expect(chosen).toBeUndefined();
-    // Frame chrome shifts rows by 1 (title border) and columns by 2 (`│ `);
-    // the picker's header and the group header shift each row's name below.
-    expect(regions.map((region) => [region.id, region.row, region.column])).toEqual([
-      ["select-item-0", 1 + HEADER_ROWS + 1, 2],
-      ["select-item-1", 1 + HEADER_ROWS + 3, 2],
-    ]);
+    const rowRegions = regions.filter((region) => region.id.startsWith("select-item-"));
+    expect(rowRegions).toHaveLength(2);
+    expect(rowRegions.map((region) => region.column)).toEqual([2, 2]);
+    expect(rowRegions[1]?.row).toBe((rowRegions[0]?.row ?? 0) + 1);
+    expect(regions.map((region) => region.id)).toContain("extension-picker-search-input");
   });
 
   it("esc clears the search before dismissing the board", () => {
@@ -1786,8 +2356,10 @@ describe("sypi-ext picker", () => {
     const available = makePicker({ rows: [availableRow(entry)] })
       .render()
       .join("\n");
-    expect(available).toContain("~150 tok/request (listing)");
-    expect(available).toContain("catalog estimate from registered tool schemas");
+    expect(collapsedPickerText(available)).toContain("~150 tok/request (listing)");
+    expect(collapsedPickerText(available)).toContain(
+      "catalog estimate from registered tool schemas",
+    );
     const installed = makePicker({
       rows: [installedRow(entry)],
       tokenFacts: new Map([[SAMPLE_SOURCE, { tokens: 152, tools: [] }]]),
@@ -1813,10 +2385,11 @@ describe("sypi-ext picker", () => {
     });
     const text = render().join("\n");
     expect(text).toContain("core sample");
-    expect(text).toContain("core - ships in product");
+    expect(collapsedPickerText(text)).toContain("core - ships in product");
     expect(text).toContain("category");
-    expect(text).toContain("https://example.test/thing");
-    expect(text).toContain("https://example.test/thing/README.md");
+    expect(compactPickerText(text)).toContain("https://example.test/thing");
+    expect(collapsedPickerText(text)).toContain("docs");
+    expect(collapsedPickerText(text).replaceAll(" ", "")).toContain("README.md");
   });
 
   it("shows author, license, and the trust line in the info pane", () => {
@@ -1828,12 +2401,13 @@ describe("sypi-ext picker", () => {
     expect(text).toContain("A. Third Party");
     expect(text).toContain("license");
     expect(text).toContain("MIT");
-    expect(text).toContain("third-party - not reviewed or verified by sypi");
+    expect(collapsedPickerText(text)).toContain("third-party - not reviewed or verified by");
     expect(text).not.toContain("official entry");
     const official = makePicker({ rows: [availableRow(pickerEntry({ official: true }))] })
       .render()
       .join("\n");
-    expect(official).toContain("official entry - source pinned and integrity-checked at install");
+    expect(collapsedPickerText(official)).toContain("official entry - source pinned and");
+    expect(collapsedPickerText(official)).toContain("integrity-checked at install");
     expect(official).not.toContain("third-party - not reviewed or verified by sypi");
   });
 
@@ -1849,16 +2423,16 @@ describe("sypi-ext picker", () => {
     const { picker, render } = makePicker({ rows: [availableRow()] });
     picker.handleInput("\r");
     const text = render().join("\n");
-    expect(text).toContain(
-      "third-party code not reviewed or verified by sypi. it will run with your user privileges.",
-    );
+    expect(collapsedPickerText(text)).toContain("third-party code not reviewed or verified by");
+    expect(collapsedPickerText(text)).toContain("sypi. it will run with your user privileges.");
     expect(text).toContain("author");
     expect(text).toContain("unknown");
     const official = makePicker({ rows: [availableRow(pickerEntry({ official: true }))] });
     official.picker.handleInput("\r");
-    expect(official.render().join("\n")).toContain(
-      "indexed and pinned by sypi - the recorded integrity is verified at install. it will run with your user privileges.",
-    );
+    const officialText = collapsedPickerText(official.render().join("\n"));
+    expect(officialText).toContain("indexed and pinned by sypi - the recorded");
+    expect(officialText).toContain("integrity is verified at install. it will run");
+    expect(officialText).toContain("your user privileges.");
   });
 
   it("discloses runtime requirements in the confirm step", () => {
@@ -1867,7 +2441,7 @@ describe("sypi-ext picker", () => {
     });
     picker.handleInput("\r");
     const text = render().join("\n");
-    expect(text).toContain("runtime: node >=22");
+    expect(collapsedPickerText(text)).toContain("runtime: node >=22");
   });
 
   it("measures each installed tool's wire shape and ignores foreign tools", () => {
@@ -1930,9 +2504,12 @@ describe("sypi-ext board", () => {
     await h.load(registerExt);
     const { reloads } = await runExtBoard(
       h,
-      (component) => {
+      async (component) => {
         component.handleInput?.("\r"); // open the install confirm
-        component.handleInput?.("\r"); // accept: install now
+        component.handleInput?.("\r"); // accept: npm install
+        await Promise.resolve();
+        await Promise.resolve();
+        component.handleInput?.("\r"); // close the visible failure receipt
       },
       () => {
         throw new Error("registry 404");
@@ -1947,7 +2524,7 @@ describe("sypi-ext board", () => {
     expect(settings["packages"]).toEqual([]);
     expect(h.notifications.at(-1)?.level).toBe("warning");
     expect(h.notifications.at(-1)?.message).toBe(
-      "ext install failed for npm:sypi-extra@0.2.0: registry 404",
+      "ext install failed for npm:sypi-extra@0.2.0: npm package is not published yet - choose script install (git:)",
     );
   });
 
@@ -2004,11 +2581,11 @@ describe("sypi-ext board", () => {
       () => Promise.reject(new Error("no fetch expected")),
     );
     const text = rendered.join("\n");
-    expect(text).toContain("  installed");
+    expect(text).toContain("  third-party");
     expect(text).toContain("third-party-ext");
-    expect(text).toContain("npm:third-party-ext@1.2.3");
+    expect(compactPickerText(text)).toContain("npm:third-party-ext@1.2.3");
     expect(text).toContain("A. Third Party");
-    expect(text).toContain("third-party - not reviewed or verified by sypi");
+    expect(collapsedPickerText(text)).toContain("third-party - not reviewed or verified by");
   });
 });
 
@@ -2126,7 +2703,7 @@ describe("sypi-ext gate bookkeeping", () => {
             name: "gitthing",
             extension: "sypi-gitthing",
             summary: "a git-pinned extension",
-            extensionApi: ">=0.3 <0.4",
+            extensionApi: ">=0.4 <0.5",
             source: { kind: "remote", spec: gitSource },
             requirements: [],
             author: "A. Third Party",

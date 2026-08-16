@@ -3,6 +3,9 @@
 // deliberate: they keep node builtins out of browser bundles. Renamed lazy
 // bindings (existsSyncFn etc.) carry the same lazy-load intent as the previous
 // underscore-prefixed names.
+import type { KnownProvider, ProviderEnv } from "./types.ts";
+import { getProviderEnvValue } from "./utils/provider-env.ts";
+
 // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
 let existsSyncFn: typeof import("node:fs").existsSync | null = null;
 // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
@@ -51,9 +54,6 @@ if (typeof process !== "undefined" && (process.versions?.node || process.version
     });
 }
 
-import type { KnownProvider, ProviderEnv } from "./types.ts";
-import { getProviderEnvValue } from "./utils/provider-env.ts";
-
 export const ANTHROPIC_AUTH_TOKEN_ENV = "ANTHROPIC_AUTH_TOKEN";
 export const ANTHROPIC_API_KEY_ENV = "ANTHROPIC_API_KEY";
 
@@ -73,7 +73,7 @@ function hasVertexAdcCredentials(env?: ProviderEnv): boolean {
       const isNode =
         typeof process !== "undefined" && (process.versions?.node || process.versions?.bun);
       if (!isNode) {
-        // Definitively in a browser — safe to cache false permanently
+        // This is a browser, so false is safe to cache permanently.
         cachedVertexAdcCredentialsExists = false;
       }
       return false;
@@ -123,6 +123,8 @@ function getApiKeyEnvVars(provider: string): readonly string[] | undefined {
     mistral: "MISTRAL_API_KEY",
     minimax: "MINIMAX_API_KEY",
     "minimax-cn": "MINIMAX_CN_API_KEY",
+    "minimax-code": "MINIMAX_CODE_API_KEY",
+    "minimax-code-cn": "MINIMAX_CODE_CN_API_KEY",
     moonshotai: "MOONSHOT_API_KEY",
     // A key is issued by one endpoint and is not valid at the other, so the
     // China provider reads its own variable and never falls back to the
@@ -167,9 +169,9 @@ export function findEnvKeys(provider: string, env?: ProviderEnv): string[] | und
  * What the environment can offer for a provider.
  *
  * `ambient` means the provider authenticates from credentials outside the
- * environment — Google Application Default Credentials, an AWS profile or role
- * — which the provider SDK reads for itself. There is no key to pass along, and
- * no caller may substitute one.
+ * environment. Examples include Google Application Default Credentials and an
+ * AWS profile or role. The provider SDK reads these credentials directly.
+ * No key is passed to the caller, and callers must not substitute one.
  */
 export type EnvAuth =
   | { readonly kind: "api-key"; readonly apiKey: string }

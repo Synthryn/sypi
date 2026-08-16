@@ -222,6 +222,9 @@ export async function runPrintMode(
         switchSession: async (sessionPath, switchOptions) => {
           return runtimeHost.switchSession(sessionPath, switchOptions);
         },
+        changeDirectory: async (cwd, changeOptions) => {
+          await runtimeHost.changeDirectory(cwd, changeOptions);
+        },
         reload: async () => {
           await session.reload();
         },
@@ -230,7 +233,7 @@ export async function runPrintMode(
         },
       },
       onError: (err) => {
-        process.stderr.write(`${`Extension error (${err.extensionPath}): ${err.error}`}\n`);
+        process.stderr.write(`Extension error (${err.extensionPath}): ${err.error}\n`);
       },
     });
 

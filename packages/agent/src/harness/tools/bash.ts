@@ -1,6 +1,6 @@
 import { type Static, Type } from "typebox";
-import type { AgentHarnessTool } from "../types.ts";
-import { getOrThrow } from "../types.ts";
+import { type AgentHarnessTool, getOrThrow } from "../types.ts";
+
 import { executeShellWithCapture, type ShellCaptureProgress } from "../utils/shell-output.ts";
 import {
   DEFAULT_MAX_BYTES,

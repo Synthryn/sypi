@@ -19,17 +19,19 @@ import {
   childCeiling,
   clampPosture,
   clearAuthorityLedger,
+  currentSessionMode,
   GATE_CLASS_CONTRACT,
   registerAuthorityDecider,
   resetToolAuthority,
   runWithToolAuthority,
   setAuthorityBypass,
+  setSessionMode,
   setSessionPosture,
   ToolAuthority,
 } from "../src/core/tool-authority.ts";
 
 function restore(key: string, value: string | undefined): void {
-  if (value === undefined) delete process.env[key];
+  if (value === undefined) Reflect.deleteProperty(process.env, key);
   else process.env[key] = value;
 }
 
@@ -70,7 +72,7 @@ describe("tool-call authority", () => {
     priorCeiling = process.env[AUTHORITY_CEILING_ENV];
     priorSubagent = process.env["SYPI_SUBAGENT"];
     process.env[ENV_AGENT_DIR] = tempDir;
-    delete process.env[AUTHORITY_CEILING_ENV];
+    Reflect.deleteProperty(process.env, AUTHORITY_CEILING_ENV);
     delete process.env["SYPI_SUBAGENT"];
     resetToolAuthority();
   });
@@ -469,13 +471,24 @@ describe("tool-call authority", () => {
 
   describe("subagent ceiling", () => {
     it("is unrestricted for a session no parent constrained", () => {
-      expect(authorityCeiling()).toEqual({ bypassAllowed: true, posture: "autopilot" });
+      expect(authorityCeiling()).toEqual({
+        bypassAllowed: true,
+        posture: "autopilot",
+        autoApproveAllowed: true,
+        initialMode: "normal",
+      });
     });
 
     it("grants a child the least when its parent published nothing", () => {
       process.env["SYPI_SUBAGENT"] = "1";
       resetToolAuthority();
-      expect(authorityCeiling()).toEqual({ tools: [], bypassAllowed: false, posture: "suggest" });
+      expect(authorityCeiling()).toEqual({
+        tools: [],
+        bypassAllowed: false,
+        posture: "suggest",
+        autoApproveAllowed: false,
+        initialMode: "normal",
+      });
     });
 
     it("rejects every tool for a child whose parent published nothing", async () => {
@@ -511,7 +524,7 @@ describe("tool-call authority", () => {
       resetToolAuthority();
       expect(setAuthorityBypass(true)).toBe(false);
       resetToolAuthority();
-      delete process.env[AUTHORITY_CEILING_ENV];
+      Reflect.deleteProperty(process.env, AUTHORITY_CEILING_ENV);
       expect(setAuthorityBypass(true)).toBe(true);
       expect(postureRecords().map((r) => [r.change, r.to])).toEqual([["bypass", "true"]]);
     });
@@ -526,6 +539,19 @@ describe("tool-call authority", () => {
       expect(clampPosture("suggest")).toBe("suggest");
     });
 
+    it("does not let a child enable auto mode beyond its ceiling", () => {
+      process.env[AUTHORITY_CEILING_ENV] = JSON.stringify({
+        bypassAllowed: false,
+        posture: "suggest",
+        autoApproveAllowed: false,
+        initialMode: "normal",
+        tools: ["bash"],
+      });
+      resetToolAuthority();
+      expect(setSessionMode("auto")).toBe(false);
+      expect(currentSessionMode()).toBe("normal");
+    });
+
     it("never hands a child more than this process holds", () => {
       process.env[AUTHORITY_CEILING_ENV] = JSON.stringify({
         bypassAllowed: false,
@@ -537,6 +563,8 @@ describe("tool-call authority", () => {
       expect(JSON.parse(childCeiling(["read", "bash", "write"]))).toEqual({
         bypassAllowed: false,
         posture: "copilot",
+        autoApproveAllowed: false,
+        initialMode: "normal",
         tools: ["read", "bash"],
       });
     });
@@ -545,7 +573,13 @@ describe("tool-call authority", () => {
       process.env["SYPI_SUBAGENT"] = "1";
       process.env[AUTHORITY_CEILING_ENV] = "{not json";
       resetToolAuthority();
-      expect(authorityCeiling()).toEqual({ tools: [], bypassAllowed: false, posture: "suggest" });
+      expect(authorityCeiling()).toEqual({
+        tools: [],
+        bypassAllowed: false,
+        posture: "suggest",
+        autoApproveAllowed: false,
+        initialMode: "normal",
+      });
     });
   });
 

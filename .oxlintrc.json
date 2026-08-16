@@ -14,29 +14,65 @@
     "eqeqeq": "error",
     "no-console": "error",
     "typescript/consistent-type-imports": "error",
-    // catch-or-return is the syntactic slice of no-floating-promises — every
+    // catch-or-return is the syntactic slice of no-floating-promises. Every
     // .then chain must be returned or end in a catch. It stays on because it
     // covers files the type-aware backend does not resolve.
     "promise/catch-or-return": "error",
     // Needs the type-aware backend, which `--type-aware` in the lint script
     // supplies; without that flag this line is silently inert.
     "typescript/no-floating-promises": "error",
-    // The rest of the type-aware set arrived with the backend rather than by
-    // a decision, and each has pre-existing findings across the tree. Off
-    // until a pass adopts it: turning one on is that pass's unit of work.
-    "typescript/await-thenable": "off",
+    "typescript/await-thenable": "error",
     "typescript/consistent-return": "off",
-    "typescript/no-base-to-string": "off",
-    "typescript/no-duplicate-type-constituents": "off",
-    "typescript/no-misused-spread": "off",
-    "typescript/no-redundant-type-constituents": "off",
-    "typescript/no-unnecessary-boolean-literal-compare": "off",
-    "typescript/no-unnecessary-template-expression": "off",
-    "typescript/no-unnecessary-type-arguments": "off",
+    "typescript/no-base-to-string": "error",
+    "typescript/no-duplicate-type-constituents": "error",
+    "typescript/no-misused-spread": "error",
+    "typescript/no-redundant-type-constituents": "error",
+    "typescript/no-unnecessary-boolean-literal-compare": "error",
+    "typescript/no-unnecessary-template-expression": "error",
+    "typescript/no-unnecessary-type-arguments": "error",
+    // Autofix removes casts that narrow platform errors and exact optional
+    // properties, producing invalid property access and assignments.
     "typescript/no-unnecessary-type-assertion": "off",
-    "typescript/no-unnecessary-type-conversion": "off",
+    "typescript/no-unnecessary-type-conversion": "error",
+    // Boundary parsing and test doubles still rely on assertions where no
+    // runtime type guard exists.
     "typescript/no-unsafe-type-assertion": "off",
-    "typescript/unbound-method": "off"
+    "typescript/unbound-method": "error",
+    "no-shadow": "error",
+    "no-duplicate-imports": "error",
+    "import/no-duplicates": "error",
+    "import/no-self-import": "error",
+    "import/first": "error",
+    "import/default": "error",
+    "import/named": "error",
+    "import/namespace": "error",
+    // Current package cycles make this rule fail before it can distinguish
+    // accidental new cycles from the existing dependency graph.
+    "import/no-cycle": "off",
+    "unicorn/prefer-node-protocol": "error",
+    "unicorn/throw-new-error": "error",
+    "unicorn/prefer-date-now": "error",
+    // Autofix removes explicit `undefined` arguments from required parameter
+    // positions, changing call arity and producing invalid calls.
+    "unicorn/no-useless-undefined": "off",
+    "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-array-some": "error",
+    "unicorn/no-instanceof-array": "error",
+    // node/no-deprecated-api is not implemented by oxlint's node plugin.
+    "promise/always-return": "error",
+    "promise/no-promise-in-callback": "error",
+    "promise/no-nesting": "error",
+    "promise/no-return-wrap": "error",
+    "typescript/ban-ts-comment": ["error", { "ts-expect-error": false }],
+    "typescript/prefer-ts-expect-error": "error",
+    "typescript/no-dynamic-delete": "error",
+    // Several switches intentionally handle `T | undefined` through defaults;
+    // forcing explicit cases would change their fallback behavior.
+    "typescript/switch-exhaustiveness-check": "off",
+    "typescript/no-misused-promises": "error",
+    "typescript/restrict-plus-operands": "error",
+    "typescript/restrict-template-expressions": "error",
+    "no-warning-comments": "error"
   },
   "overrides": [
     {
@@ -44,6 +80,21 @@
       // ctx.ui to route through and no session logger to attach to.
       "files": ["scripts/**", "tooling/**", "packages/storage/sqlite-node/scripts/**"],
       "rules": { "no-console": "off" }
+    },
+    {
+      // sypi-osc's committed index.js is byte-pinned by the immutable consent
+      // catalog record (packages/coding-agent/src/core/catalog/index.json),
+      // so `isTTY === true` cannot be rewritten to the narrower `isTTY` form.
+      "files": ["packages/extensions/core/sypi-osc/index.js"],
+      "rules": { "typescript/no-unnecessary-boolean-literal-compare": "off" }
+    },
+    {
+      // Tests must assert: a test file with no expectations is a broken test.
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/test/**/*.ts"],
+      "rules": {
+        "vitest/expect-expect": "error",
+        "vitest/no-standalone-expect": "error"
+      }
     }
   ],
   "ignorePatterns": [
@@ -52,6 +103,9 @@
     // Compiled extension runtimes are tsc output, not handwritten source; the
     // dist rule above cannot cover them because their output dir is `runtime/`.
     "packages/extensions/optional/*/runtime",
+    // The remote PWA bundle is a byte-pinned Vite artifact; its authored
+    // sources are checked in the frontend workspace before packaging.
+    "packages/extensions/optional/sypi-remote/web/app.js",
     // Benchmark fixtures are scored input trees, not project source
     "test/bench/edit/corpus"
   ]

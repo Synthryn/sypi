@@ -129,8 +129,10 @@ export function taskCommandParams(sub: string, args: ParsedArgs): TaskParams {
 }
 
 export const TASKS_USAGE =
-  "markdown tasks (in-repo source if present, else per-repo ~/.sypi store). " +
-  "/tasks — editable board · /tasks board — read-only Kanban · " +
+  "shared markdown task board for approved /plan groups and standalone tasks " +
+  "(in-repo source if present, else per-repo ~/.sypi store). Approved /plan steps " +
+  "keep their plan:<slug> tag so the group can be filtered here. " +
+  "/tasks — editable Kanban · /tasks board — Kanban (read-only text without TUI) · " +
   "/tasks list [-s status] [-a assignee] [-t tag] · /tasks show <id> · " +
   "/tasks create <title…> [-p prio] [-s status] [-a name] [-t tag]… [-d id]… · " +
   "/tasks move <id> <status> · /tasks assign <id> [name] · /tasks commit [-m msg] · " +

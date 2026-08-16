@@ -594,7 +594,9 @@ describe("openai-completions tool_choice", () => {
     ).result();
 
     expect(response.stopReason).toBe("error");
-    expect(response.errorMessage).toBe("provider.transport_failed");
+    expect(response.errorMessage).toBe(
+      "zai error: network request failed — check the network and proxy settings, then retry or choose another provider",
+    );
   });
 
   it("ignores null stream chunks from openai-compatible providers", async () => {
@@ -668,7 +670,9 @@ describe("openai-completions tool_choice", () => {
     ).result();
 
     expect(response.stopReason).toBe("error");
-    expect(response.errorMessage).toBe("provider.transport_failed");
+    expect(response.errorMessage).toBe(
+      "openai error: network request failed — check the network and proxy settings, then retry or choose another provider",
+    );
   });
 
   it("coalesces tool call deltas by stable index when provider mutates ids mid-stream", async () => {

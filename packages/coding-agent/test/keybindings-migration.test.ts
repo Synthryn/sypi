@@ -35,7 +35,7 @@ describe("keybindings migration", () => {
     process.env[ENV_AGENT_DIR] = agentDir;
     runMigrations(agentDir);
     if (previousAgentDir === undefined) {
-      delete process.env[ENV_AGENT_DIR];
+      Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     } else {
       process.env[ENV_AGENT_DIR] = previousAgentDir;
     }
@@ -58,7 +58,7 @@ describe("keybindings migration", () => {
     process.env[ENV_AGENT_DIR] = agentDir;
     runMigrations(agentDir);
     if (previousAgentDir === undefined) {
-      delete process.env[ENV_AGENT_DIR];
+      Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     } else {
       process.env[ENV_AGENT_DIR] = previousAgentDir;
     }

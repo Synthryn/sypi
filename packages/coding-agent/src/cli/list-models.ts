@@ -66,12 +66,11 @@ export async function listModels(
   options: ListModelsOptions = {},
 ): Promise<void> {
   const { provider, searchPattern, output = "text" } = options;
+  const models = [...(await modelRuntime.getAvailable(provider))];
   const loadError = modelRuntime.getError();
   if (loadError) {
-    process.stderr.write(`${chalk.yellow(`Warning: errors loading models.json:\n${loadError}`)}\n`);
+    process.stderr.write(`${chalk.bold(`Warning: errors loading models:\n${loadError}`)}\n`);
   }
-
-  const models = [...(await modelRuntime.getAvailable(provider))];
 
   if (models.length === 0) {
     if (output === "json") {

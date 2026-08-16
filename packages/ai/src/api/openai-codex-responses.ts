@@ -6,21 +6,6 @@ import type {
   ResponseInput,
   ResponseStreamEvent,
 } from "openai/resources/responses/responses.js";
-
-type ProcessWithOsBuiltinModule = typeof process & {
-  getBuiltinModule?: (id: "node:os") => typeof NodeOs;
-};
-
-function loadNodeOs(): typeof NodeOs | null {
-  if (typeof process === "undefined" || !(process.versions?.node || process.versions?.bun)) {
-    return null;
-  }
-  return (process as ProcessWithOsBuiltinModule).getBuiltinModule?.("node:os") ?? null;
-}
-
-// NEVER convert to top-level runtime imports - breaks browser/Vite builds
-const nodeOs: typeof NodeOs | null = loadNodeOs();
-
 import { clampThinkingLevel } from "../models.ts";
 import { registerSessionResourceCleanup } from "../session-resources.ts";
 import type {
@@ -47,6 +32,7 @@ import { formatProviderError, normalizeProviderError } from "../utils/error-body
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { headersToRecord } from "../utils/headers.ts";
 import { resolveHttpProxyUrlForTarget } from "../utils/node-http-proxy.ts";
+import { streamEofError } from "../utils/stream-watchdog.ts";
 import { uuidv7 } from "../utils/uuid.ts";
 import { createGrammarToolInputProperties } from "./constrained-sampling.ts";
 import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
@@ -56,6 +42,20 @@ import {
   processResponsesStream,
 } from "./openai-responses-shared.ts";
 import { buildBaseOptions } from "./simple-options.ts";
+
+type ProcessWithOsBuiltinModule = typeof process & {
+  getBuiltinModule?: (id: "node:os") => typeof NodeOs;
+};
+
+function loadNodeOs(): typeof NodeOs | null {
+  if (typeof process === "undefined" || !(process.versions?.node || process.versions?.bun)) {
+    return null;
+  }
+  return (process as ProcessWithOsBuiltinModule).getBuiltinModule?.("node:os") ?? null;
+}
+
+// NEVER convert to top-level runtime imports - breaks browser/Vite builds
+const nodeOs: typeof NodeOs | null = loadNodeOs();
 
 const DEFAULT_CODEX_BASE_URL = "https://chatgpt.com/backend-api";
 const JWT_CLAIM_PATH = "https://api.openai.com/auth" as const;
@@ -121,7 +121,7 @@ function assertSuccessfulOutput(
   output: AssistantMessage,
 ): asserts output is SuccessfulAssistantMessage {
   if (output.stopReason === "pending") {
-    throw new Error("Codex stream ended without a stop reason");
+    throw streamEofError("Codex stream ended without a stop reason");
   }
   if (output.stopReason === "error" || output.stopReason === "aborted") {
     throw new Error(output.errorMessage || "An unknown error occurred");
@@ -526,7 +526,11 @@ export const stream: StreamFunction<"openai-codex-responses", OpenAICodexRespons
         delete (block as { customInput?: unknown }).customInput;
       }
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-      output.errorMessage = formatProviderError(normalizeProviderError(error));
+      output.errorMessage = formatProviderError(
+        normalizeProviderError(error),
+        undefined,
+        model.provider,
+      );
       if (output.stopReason === "error" && error instanceof CodexApiError) {
         appendAssistantMessageDiagnostic(
           output,
@@ -592,7 +596,7 @@ function buildRequestBody(
   });
 
   const body: RequestBody = {
-    model: model.id,
+    model: model.requestModelId ?? model.id,
     store: false,
     stream: true,
     instructions: context.systemPrompt || "You are a helpful assistant.",
@@ -608,8 +612,9 @@ function buildRequestBody(
     body.temperature = options.temperature;
   }
 
-  if (options?.serviceTier !== undefined) {
-    body.service_tier = options.serviceTier;
+  const serviceTier = options?.serviceTier !== undefined ? options.serviceTier : model.serviceTier;
+  if (serviceTier !== undefined) {
+    body.service_tier = serviceTier;
   }
 
   if (toolPlacement.immediate.length > 0) {
@@ -637,14 +642,15 @@ function buildRequestBody(
 }
 
 function getServiceTierCostMultiplier(
-  model: Pick<Model<"openai-codex-responses">, "id">,
+  model: Pick<Model<"openai-codex-responses">, "id" | "requestModelId">,
   serviceTier: ResponseCreateParamsStreaming["service_tier"] | undefined,
 ): number {
+  const modelId = model.requestModelId ?? model.id;
   switch (serviceTier) {
     case "flex":
       return 0.5;
     case "priority":
-      return model.id === "gpt-5.5" ? 2.5 : 2;
+      return modelId === "gpt-5.5" ? 2.5 : 2;
     default:
       return 1;
   }
@@ -653,7 +659,7 @@ function getServiceTierCostMultiplier(
 function applyServiceTierPricing(
   usage: Usage,
   serviceTier: ResponseCreateParamsStreaming["service_tier"] | undefined,
-  model: Pick<Model<"openai-codex-responses">, "id">,
+  model: Pick<Model<"openai-codex-responses">, "id" | "requestModelId">,
 ) {
   const multiplier = getServiceTierCostMultiplier(model, serviceTier);
   if (multiplier === 1) return;
@@ -702,17 +708,18 @@ async function processStream(
   grammarToolInputProperties: ReadonlyMap<string, string>,
   options?: OpenAICodexResponsesOptions,
 ): Promise<void> {
+  const serviceTier = options?.serviceTier !== undefined ? options.serviceTier : model.serviceTier;
   await processResponsesStream(
     mapCodexEvents(parseSSE(response, options?.signal)),
     output,
     eventStream,
     model,
     {
-      serviceTier: options?.serviceTier,
+      serviceTier,
       grammarToolInputProperties,
       resolveServiceTier: resolveCodexServiceTier,
-      applyServiceTierPricing: (usage, serviceTier) =>
-        applyServiceTierPricing(usage, serviceTier, model),
+      applyServiceTierPricing: (usage, resolvedServiceTier) =>
+        applyServiceTierPricing(usage, resolvedServiceTier, model),
     },
   );
 }
@@ -1053,7 +1060,7 @@ async function getWebSocketConstructor(env?: ProviderEnv): Promise<WebSocketCons
   if (!env && cachedWebsocket) return cachedWebsocket;
 
   // bun doesn't respect http proxy envs, ref: https://github.com/oven-sh/bun/issues/15489
-  // TODO: remove this when bun supports proxy envs in websocket.
+  // Remove this when bun supports proxy envs in websocket.
   if (typeof process !== "undefined" && process.versions?.bun) {
     const WebSocketWithProxy = class extends WebSocket {
       constructor(url: string | URL, options?: string | string[] | Record<string, unknown>) {
@@ -1127,9 +1134,8 @@ function scheduleSessionWebSocketExpiry(sessionId: string, entry: CachedWebSocke
   entry.idleTimer = setTimeout(() => {
     if (entry.busy) return;
     closeWebSocketSilently(entry.socket, 1000, "idle_timeout");
-    // Only evict the cache slot if it still holds THIS entry — a superseded
-    // entry's own delayed expiry must never delete a newer live one keyed to
-    // the same sessionId.
+    // Evict the cache slot only when it still holds this entry. A superseded
+    // entry's delayed expiry must not delete a newer entry for the same sessionId.
     if (websocketSessionCache.get(sessionId) === entry) {
       websocketSessionCache.delete(sessionId);
     }
@@ -1280,9 +1286,8 @@ export async function acquireWebSocket(
     }
   }
 
-  // Someone else is already connecting this (currently cache-empty) session —
-  // treat it like a busy cached entry: dial a private, uncached connection
-  // rather than racing that connect to also populate the cache slot.
+  // Another request is connecting this cache-empty session. Treat it as a busy
+  // cached entry and use a private connection instead of racing to fill the slot.
   if (websocketConnectingSessions.has(sessionId)) {
     const socket = await connectWebSocket(url, headers, signal, connectTimeoutMs, env);
     return {
@@ -1616,6 +1621,7 @@ async function processWebSocketStream(
   const fullBody = body;
   const requestBody =
     useCachedContext && entry ? buildCachedWebSocketRequestBody(entry, fullBody) : fullBody;
+  const serviceTier = options?.serviceTier !== undefined ? options.serviceTier : model.serviceTier;
   const stats = cacheSessionId ? getOrCreateWebSocketDebugStats(cacheSessionId) : undefined;
   if (stats) {
     stats.requests++;
@@ -1645,11 +1651,11 @@ async function processWebSocketStream(
       eventStream,
       model,
       {
-        serviceTier: options?.serviceTier,
+        serviceTier,
         grammarToolInputProperties,
         resolveServiceTier: resolveCodexServiceTier,
-        applyServiceTierPricing: (usage, serviceTier) =>
-          applyServiceTierPricing(usage, serviceTier, model),
+        applyServiceTierPricing: (usage, resolvedServiceTier) =>
+          applyServiceTierPricing(usage, resolvedServiceTier, model),
       },
     );
     if (options?.signal?.aborted) {

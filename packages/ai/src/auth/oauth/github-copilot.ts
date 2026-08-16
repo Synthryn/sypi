@@ -367,9 +367,9 @@ async function enableGitHubCopilotModel(
 
 /**
  * Enable all known GitHub Copilot models that may require policy acceptance,
- * returning the ids still awaiting it. Login succeeds either way — the account
- * is valid — but a model whose policy was not accepted stays unusable, so the
- * caller has to be able to say which ones.
+ * returning the ids that still await acceptance. Login succeeds either way.
+ * The account is valid, but a model with an unaccepted policy stays unusable.
+ * The caller can report those model ids.
  */
 async function enableAllGitHubCopilotModels(
   token: string,

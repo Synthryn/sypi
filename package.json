@@ -1,6 +1,6 @@
 {
   "name": "sypi",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "license": "MIT",
   "workspaces": [
@@ -8,11 +8,7 @@
     "packages/extensions/core/*",
     "packages/extensions/optional/*",
     "packages/storage/*",
-    "packages/coding-agent/examples/extensions/with-deps",
-    "packages/coding-agent/examples/extensions/custom-provider-anthropic",
-    "packages/coding-agent/examples/extensions/custom-provider-gitlab-duo",
-    "packages/coding-agent/examples/extensions/sandbox",
-    "packages/coding-agent/examples/extensions/gondolin"
+    "packages/coding-agent/test/fixtures/extensions/with-deps"
   ],
   "files": [
     "THIRD-PARTY-NOTICES"
@@ -35,12 +31,16 @@
     "acceptance:natives": "vitest run --config vitest.natives.config.ts",
     "acceptance:clean-start": "vitest run test/coexistence.test.ts && npm --prefix packages/coding-agent test -- test/core-paths.test.ts test/state-paths.test.ts test/extension-api-sdk.test.ts test/setup-lifecycle.test.ts test/migrations.test.ts",
     "build:packages": "node scripts/build-packages.mjs",
-    "start": "npm run build:packages && node packages/coding-agent/dist/cli.js",
+    "build:extensions": "node scripts/check-extensions-fresh.mjs --write",
+    "start": "npm run build:extensions && npm run build:packages && node packages/coding-agent/dist/cli.js",
     "lint": "oxlint --type-aware --deny-warnings",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "vitest run",
-    "bench:edit": "vitest run test/edit-benchmark.test.ts",
+    "bench": "vitest run --config vitest.bench.config.ts",
+    "bench:edit": "vitest run --config vitest.benchmark.config.ts",
+    "bench:edit:live": "vitest run --config vitest.bench.config.ts test/bench/edit/edit.bench.ts",
+    "bench:isolated": "bash test/bench/isolated-harness/run-all.sh",
     "test:optional-packages": "vitest run --config vitest.optional-packages.config.ts",
     "test:packages": "node scripts/run-parallel.mjs --limit 2 test:pkg:coding-agent test:pkg:ai test:pkg:tui test:pkg:agent test:pkg:storage",
     "test:pkg:coding-agent": "npm --prefix packages/coding-agent run test",
@@ -54,12 +54,12 @@
     "boundaries": "tsx scripts/check-boundaries.ts",
     "commands": "tsx tooling/commands/scan.ts",
     "spec:check": "tsx scripts/check-spec.ts",
-    "bump:version": "tsx scripts/bump-version.ts",
-    "verify:published": "tsx scripts/verify-published.ts",
+    "bump:version": "tsx scripts/release/bump-version.ts",
+    "verify:published": "tsx scripts/release/verify-published.ts",
     "profile:readers": "tsx tooling/check-profile-readers.ts",
     "package-gate-policy": "tsx tooling/check-package-gate-policy.ts",
     "color-literals": "tsx tooling/check-color-literals.ts",
-    "spec:relock": "tsx scripts/spec-relock.ts",
+    "spec:relock": "tsx scripts/release/spec-relock.ts",
     "model-data": "node scripts/model-data.ts",
     "check": "npm run build:packages && npm run check:extensions && npm run check:static && npm run check:tests",
     "ci:local": "docker build -q -t sypi-local-ci - < scripts/local-ci-runner.Dockerfile && act push -W .github/workflows/ci.yml -j check",
@@ -67,18 +67,7 @@
     "check:static": "node scripts/run-parallel.mjs typecheck typecheck:packages lint format:check boundaries commands spec:check profile:readers package-gate-policy color-literals",
     "check:tests": "node scripts/run-parallel.mjs --limit 2 test:packages test test:optional-packages"
   },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^0.111.0",
-    "@extractus/article-extractor": "^8.1.0",
-    "@napi-rs/keyring": "1.3.0",
-    "@scalar/openapi-parser": "^0.28.10",
-    "fastembed": "^2.1.0",
-    "mysql2": "3.23.0",
-    "node-sql-parser": "5.4.0",
-    "sqlite-vec": "^0.1.9",
-    "ssh2": "^1.16.0",
-    "unpdf": "^1.6.2"
-  },
+  "dependencies": {},
   "devDependencies": {
     "@types/node": "^26.1.1",
     "@types/ssh2": "^1.15.5",
@@ -90,7 +79,7 @@
     "oxlint": "^1.73",
     "oxlint-tsgolint": "7.0.2001",
     "tsx": "^4",
-    "typebox": "^1",
+    "typebox": "1.1.38",
     "typescript": "^7.0.2",
     "typescript-compiler": "npm:typescript@5.9.3",
     "vitest": "^4.1.10",
@@ -98,13 +87,15 @@
   },
   "overrides": {
     "brace-expansion": "^5.0.9",
+    "fast-uri": "^3.1.5",
     "fastembed": {
-      "tar": "^6.2.1",
+      "tar": "^7.5.22",
       "onnxruntime-node": {
         "tar": "^7.5.22"
       }
     },
-    "postcss": "^8.5.25",
+    "nanoid": "^3.3.17",
+    "postcss": "^8.5.26",
     "tar": "^7.5.22"
   },
   "sypi": {

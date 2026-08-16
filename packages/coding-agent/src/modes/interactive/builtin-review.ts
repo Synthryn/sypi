@@ -2,14 +2,14 @@
  * Builtin `/review` — a read-only three-dot branch diff (merge-base "PR view"
  * of what `compare` adds over `base`). This is the same flow the optional
  * sypi-checkpoint package registers; the builtin only runs when that package
- * (or any other extension) does not own the `review` command, so /review is
- * reliably available without any optional package installed.
+ * (or any other extension) does not own the `review` command. Review is a
+ * core command and remains available without optional packages.
  *
  * Reuses the core review machinery (checkpoint-review.ts + core/tui
  * review-workspace.ts) and never touches the checkpoint shadow repo.
  */
-import type { OverlayHost } from "../../core/tui/overlay.ts";
-import { mountFramedOverlay } from "../../core/tui/overlay.ts";
+import { type OverlayHost, mountFramedOverlay } from "../../core/tui/overlay.ts";
+
 import {
   AGAINST,
   extractTicket,
@@ -141,8 +141,10 @@ async function mountReviewWorkspace(
       }),
     {
       title: "review branches",
-      size: "fullscreen",
-      legend: () => ["tab focus · type filter · enter review · esc cancel"],
+      size: "large",
+      legend: () => [
+        "tab/click focus · type filter · ↑↓/wheel move · enter/click select/review · esc close",
+      ],
       cancelValue: () => undefined,
     },
   );
@@ -156,6 +158,7 @@ function reviewTheme(theme: Theme): {
   readonly added: (text: string) => string;
   readonly removed: (text: string) => string;
   readonly warning: (text: string) => string;
+  readonly surface: (text: string, width: number) => string;
 } {
   return {
     accent: (text) => theme.fg("accent", text),
@@ -164,10 +167,11 @@ function reviewTheme(theme: Theme): {
     added: (text) => theme.fg("success", text),
     removed: (text) => theme.fg("error", text),
     warning: (text) => theme.fg("warning", text),
+    surface: (text, width) => theme.surface("panelBg", text, width),
   };
 }
 
-/** Run the builtin review. Returns false when an extension owns `/review`. */
+/** Run the core review command. */
 export async function runBuiltinReview(host: BuiltinReviewHost, raw: string): Promise<boolean> {
   const run: CommandRunner =
     host.run ??
@@ -213,7 +217,7 @@ export async function runBuiltinReview(host: BuiltinReviewHost, raw: string): Pr
     return true;
   }
 
-  // No explicit target → choose both ends in the fullscreen workspace. Esc cancels.
+  // No explicit target → choose both ends in the branch picker modal. Esc cancels.
   if (reviewRefs.compare === undefined && rest.trim() === "" && host.mode === "tui" && host.hasUI) {
     const defaults = await resolveReviewRefs(run, host.cwd, reviewRefs);
     const defaultRef = defaults.kind === "resolved" ? defaults.base : undefined;

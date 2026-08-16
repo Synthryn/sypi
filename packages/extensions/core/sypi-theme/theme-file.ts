@@ -23,7 +23,7 @@ export type Resolved =
 
 export interface ThemeDocument {
   readonly name: string;
-  readonly canvas: "dark" | "light";
+  readonly canvas: "dark";
   readonly colors: Record<Role, Resolved>;
 }
 
@@ -84,14 +84,15 @@ export function parseTheme(label: string, raw: unknown): ThemeDocument {
   }
   if (name.includes("/")) {
     throw new ThemeError(
-      `theme "${name}" cannot contain "/" - the separator selects a light/dark pair`,
+      `theme "${name}" cannot contain "/" - the separator is reserved for legacy settings`,
     );
   }
   const canvas = root["canvas"];
-  if (canvas !== "dark" && canvas !== "light") {
-    throw new ThemeError(
-      `theme "${name}" needs canvas "dark" or "light" to normalize every ordinary surface`,
-    );
+  if (canvas === "light") {
+    throw new ThemeError(`theme "${name}" uses an unsupported light canvas - use "dark"`);
+  }
+  if (canvas !== "dark") {
+    throw new ThemeError(`theme "${name}" needs canvas "dark" to normalize every semantic surface`);
   }
 
   const varsRaw = root["vars"] === undefined ? {} : asRecord(root["vars"], `theme "${name}" vars`);

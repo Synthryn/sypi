@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import {
+  type RenderContext,
+  type RenderedRegion,
+  type SelectListTheme,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import type {
   ExtensionContext,
   ExtensionOAuthHost,
@@ -49,13 +54,6 @@ import {
 } from "./src/api.ts";
 import { MCP_METADATA_URL, READ_SCOPES, WRITE_SCOPES } from "./src/auth.ts";
 import { atlassianSpec, describeCall, opOf, resultText } from "./src/render.ts";
-
-/** Identity colouring: strip theme escapes so assertions see plain text. */
-const cardTheme: BoundTheme = {
-  fg: (_color, text) => text,
-  bg: (_color, text) => text,
-  bold: (text) => text,
-};
 import {
   buildMainRows,
   buildScopeRows,
@@ -64,6 +62,13 @@ import {
   describeAuthStatus,
   type AtlassianBoardDeps,
 } from "./src/board.ts";
+
+/** Identity colouring: strip theme escapes so assertions see plain text. */
+const cardTheme: BoundTheme = {
+  fg: (_color, text) => text,
+  bg: (_color, text) => text,
+  bold: (text) => text,
+};
 
 const SITE = "https://acme.atlassian.net";
 
@@ -86,8 +91,10 @@ interface Scripted {
 function scriptedFetch(script: Scripted[], seen: Recorded[]): typeof fetch {
   return async (input, init) => {
     const next = script.shift();
+    // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
     if (next === undefined) throw new Error(`scripted fetch exhausted for ${String(input)}`);
     seen.push({
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       url: String(input),
       method: init?.method ?? "GET",
       headers: (init?.headers as Record<string, string> | undefined) ?? {},
@@ -118,6 +125,7 @@ function hangAfter(responses: Scripted[], seen: Recorded[]): typeof fetch {
   return (input, init) => {
     if (script.length > 0) return base(input, init);
     seen.push({
+      // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
       url: String(input),
       method: init?.method ?? "GET",
       headers: {},
@@ -1053,6 +1061,37 @@ describe("sypi-atlassian", () => {
       expect(state.auth?.scopes).toEqual([...READ_SCOPES]);
     });
 
+    it("pointer activation runs the same auth action through the shared picker", async () => {
+      const state = { auth: undefined as StoredAuth | undefined, readOnly: false };
+      const { deps } = boardDeps(state);
+      const board = createAtlassianBoard(deps);
+      const regions: RenderedRegion[] = [];
+      const contextAt = (rowOffset: number, columnOffset: number): RenderContext => ({
+        publish: (region): void => {
+          regions.push({
+            ...region,
+            row: region.row + rowOffset,
+            column: region.column + columnOffset,
+          });
+        },
+        offset: (rows, columns = 0): RenderContext =>
+          contextAt(rowOffset + rows, columnOffset + columns),
+      });
+      board.render(60, contextAt(0, 0));
+      expect(regions[0]?.id).toBe("select-item-0");
+      regions[0]?.handlePointer({ kind: "activate", column: 1, row: 0 });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(state.auth).toBeDefined();
+    });
+
+    it("keeps the shared picker and inline legend within 20 columns", () => {
+      const state = { auth: { ...baseAuth() } as StoredAuth | undefined, readOnly: false };
+      const { deps } = boardDeps(state);
+      const lines = createAtlassianBoard(deps).render(20);
+      expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    });
+
     it("write step-up row calls login(write: true)", async () => {
       const state = {
         auth: { ...baseAuth(), scopes: [...READ_SCOPES] } as StoredAuth | undefined,
@@ -1136,6 +1175,26 @@ describe("sypi-atlassian", () => {
       const { deps } = boardDeps(state);
       const board = createAtlassianBoard(deps);
       board.handleInput?.("l");
+      expect(state.auth).toBeUndefined();
+      expect(board.render(60).join("\n")).toContain("Not logged in");
+    });
+
+    it("clicking the logout row logs out and refreshes the auth row", () => {
+      const state = { auth: { ...baseAuth() } as StoredAuth | undefined, readOnly: false };
+      const { deps } = boardDeps(state);
+      const board = createAtlassianBoard(deps);
+      const regions: RenderedRegion[] = [];
+      const context: RenderContext = {
+        publish: (region): void => {
+          regions.push(region);
+        },
+        offset: () => context,
+      };
+
+      board.render(60, context);
+      const logoutRow = regions.find((region) => region.id === "select-item-3");
+      expect(logoutRow).toBeDefined();
+      logoutRow?.handlePointer({ kind: "activate", column: 1, row: 3 });
       expect(state.auth).toBeUndefined();
       expect(board.render(60).join("\n")).toContain("Not logged in");
     });
@@ -1902,7 +1961,7 @@ describe("sypi-atlassian", () => {
       expect(resultText([{ type: "image" }])).toBe("");
     });
 
-    it("collapsed card summarizes in the header and hides the body behind ctrl+o", () => {
+    it("collapsed card summarizes in the header and hides the body behind click", () => {
       const rendered = card(
         { op: "jira_search", jql: "project = X" },
         "3 issue(s)\nAAA\nBBB\nCCC\nDDD",
@@ -1913,7 +1972,7 @@ describe("sypi-atlassian", () => {
       // Shared chrome collapses success to header + footer only; body hidden.
       expect(rendered).not.toContain("AAA");
       expect(rendered).not.toContain("DDD");
-      expect(rendered).toContain("ctrl+o expand");
+      expect(rendered).toContain("click to expand");
     });
 
     it("expanded card shows the full (already-bounded) payload, no hint", () => {
@@ -1925,7 +1984,7 @@ describe("sypi-atlassian", () => {
       expect(rendered).toContain("AAA");
       expect(rendered).toContain("DDD");
       // The first line is the header summary, not repeated in the body.
-      expect(rendered).not.toContain("ctrl+o expand");
+      expect(rendered).not.toContain("click to expand");
     });
 
     it("error card carries the failure line as its summary", () => {

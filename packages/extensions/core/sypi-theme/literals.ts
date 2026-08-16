@@ -38,6 +38,9 @@ const CSS_FUNCTION = /\b(?:rgba?|hsla?|oklch|oklab)\s*\(/giu;
  */
 const SGR_COLOR = /\\x1b\[[0-9;]*?(?:3[0-7]|38|4[0-7]|48|9[0-7]|10[0-7])(?:[;m])/gu;
 
+/** Chalk's fixed yellow bypasses the active palette just as surely as raw SGR. */
+const CHALK_YELLOW = /\bchalk\.(?:yellow|yellowBright)\b/gu;
+
 /** Source that ships. Data files, the vendored tree, and tests are not it. */
 const SOURCE_SUFFIX = [".ts", ".tsx", ".mts", ".mjs", ".js"];
 
@@ -62,6 +65,9 @@ const THEME_DOMAIN = [
   // The palette for the browser page the OAuth callback serves. No terminal
   // theme reaches a browser, so this page carries its own.
   "packages/ai/src/auth/oauth/oauth-page-theme.ts",
+  // The official browser bundle contains its own CSS theme tokens and is
+  // checked separately by the remote package/UI gates.
+  "packages/extensions/optional/sypi-remote/web/app.js",
 ];
 
 const TEST_FILE = /(?:^|\/|\.)test\.[jt]s$/u;
@@ -249,6 +255,10 @@ export function scanSource(file: string, text: string): LiteralFinding[] {
     [
       SGR_COLOR,
       "an SGR colour escape bypasses the theme entirely — replace it with a theme colour from sypi-theme",
+    ],
+    [
+      CHALK_YELLOW,
+      "chalk yellow bypasses the active theme — use a semantic theme warning or non-colour CLI emphasis",
     ],
   ];
   const lines = codeOnly(text).split("\n");

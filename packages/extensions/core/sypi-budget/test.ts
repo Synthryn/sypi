@@ -275,6 +275,16 @@ describe("conversation budget is cumulative, not a per-turn cap", () => {
     expect(ledger.release(["missing"])).toBe(0);
   });
 
+  it("clears the complete resident window before a host-context rebuild", () => {
+    const ledger = new ConversationLedger(limits, 2_000);
+    ledger.append({ id: "a", kind: "tool-result", worstCase: 4_000 });
+    ledger.append({ id: "b", kind: "message", worstCase: 2_000 });
+    ledger.clear();
+    expect(ledger.resident()).toBe(0);
+    expect(ledger.requestTokens()).toBe(2_000);
+    expect(ledger.ranked()).toEqual([]);
+  });
+
   it("re-appending an id replaces its cost rather than double counting", () => {
     const ledger = new ConversationLedger(limits, 0);
     ledger.append({ id: "a", kind: "message", worstCase: 500 });

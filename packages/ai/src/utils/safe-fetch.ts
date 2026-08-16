@@ -55,6 +55,27 @@ export interface SafeFetchIO {
   readonly resolve: (hostname: string) => Promise<string[] | undefined>;
 }
 
+/** One exact response route for the deterministic guarded-fetch test boundary. */
+export interface SafeFetchRoute {
+  readonly url: string | URL;
+  readonly respond: (request: SafeFetchRecordedRequest) => Response | Promise<Response>;
+}
+
+/** Request metadata retained by the deterministic guarded-fetch test boundary. */
+export interface SafeFetchRecordedRequest {
+  readonly url: string;
+  readonly init: SafeFetchInit;
+}
+
+/**
+ * An allowlisted, credentialless network boundary for tests. Its resolver never
+ * consults DNS; callers must declare every URL that the guarded fetch reaches.
+ */
+export interface SafeFetchRouteTable {
+  readonly io: SafeFetchIO;
+  readonly requests: readonly SafeFetchRecordedRequest[];
+}
+
 export interface SafeFetchRequest {
   readonly url: string | URL;
   readonly headers: Record<string, string>;
@@ -136,7 +157,6 @@ async function loadNodeResolve(): Promise<SafeFetchIO["resolve"]> {
     return unavailableResolve;
   }
   try {
-    // oxlint-disable-next-line typescript/consistent-type-imports -- import() keeps node builtins out of browser bundles
     const dns = await import("node:dns/promises");
     return async (hostname) =>
       (await dns.lookup(hostname, { all: true })).map((record) => record.address);
@@ -177,6 +197,44 @@ export async function defaultSafeFetchIO(): Promise<SafeFetchIO> {
   cachedResolve ??= await loadNodeResolve();
   cachedFetch ??= await loadPinnedFetch();
   return { fetch: cachedFetch, resolve: cachedResolve };
+}
+
+function recordedSafeFetchInit(init: SafeFetchInit): SafeFetchInit {
+  return {
+    method: init.method,
+    headers: { ...init.headers },
+    redirect: init.redirect,
+    ...(init.pinnedAddresses === undefined ? {} : { pinnedAddresses: [...init.pinnedAddresses] }),
+    ...(init.signal === undefined ? {} : { signal: init.signal }),
+  };
+}
+
+/**
+ * Create a test-only `SafeFetchIO` that allows only explicitly declared URLs.
+ * It neither resolves names nor reaches the ambient fetch implementation.
+ */
+export function createSafeFetchRouteTable(routes: readonly SafeFetchRoute[]): SafeFetchRouteTable {
+  const table = new Map<string, SafeFetchRoute["respond"]>();
+  for (const route of routes) {
+    const url = new URL(route.url).toString();
+    if (table.has(url)) throw new SafeFetchError(`duplicate safe fetch route: ${url}`);
+    table.set(url, route.respond);
+  }
+  const requests: SafeFetchRecordedRequest[] = [];
+  return {
+    io: {
+      resolve: unavailableResolve,
+      fetch: async (url, init) => {
+        const request = { url, init: recordedSafeFetchInit(init) };
+        requests.push(request);
+        const respond = table.get(url);
+        if (respond === undefined)
+          throw new SafeFetchError(`unregistered safe fetch destination: ${init.method} ${url}`);
+        return await respond(request);
+      },
+    },
+    requests,
+  };
 }
 
 function assertUrlAllowed(url: URL, strict: boolean): void {

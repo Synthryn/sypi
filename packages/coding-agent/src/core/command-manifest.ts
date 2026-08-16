@@ -1,4 +1,9 @@
 import { APP_NAME } from "../config.ts";
+import {
+  getBuiltinSlashCommandAliases as deriveBuiltinSlashCommandAliases,
+  type BuiltinCommandAlias,
+} from "./command-manifest-aliases.ts";
+import { BUILTIN_SLASH_ORDER } from "./command-manifest-order.ts";
 
 export type CommandOutputMode = "text" | "json" | "rpc" | "interactive";
 
@@ -154,7 +159,13 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
       usage: "session <command>",
       outputModes: ["interactive", "text", "json"],
     },
-    slash: { name: "session" },
+    slash: {
+      name: "session",
+      aliases: [
+        { name: "export", bare: true },
+        { name: "import", bare: true },
+      ],
+    },
   },
   {
     id: "session.continue",
@@ -175,7 +186,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
       outputModes: ["interactive", "text", "json", "rpc"],
       dispatch: { kind: "legacy", prefix: ["--resume"] },
     },
-    slash: { name: "resume" },
+    slash: { name: "resume", aliases: [{ name: "continue", bare: true }] },
   },
   {
     id: "session.export",
@@ -186,7 +197,6 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
       outputModes: ["text", "json"],
       dispatch: { kind: "delegate", handler: "session", prefix: ["session", "export"] },
     },
-    slash: { name: "export", argumentHint: "[path]" },
   },
   {
     id: "session.import",
@@ -197,7 +207,6 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
       outputModes: ["text", "json"],
       dispatch: { kind: "delegate", handler: "session", prefix: ["session", "import"] },
     },
-    slash: { name: "import", argumentHint: "<path>" },
   },
   {
     id: "session.list",
@@ -232,17 +241,17 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
   {
     id: "session.name",
     description: "name this session",
-    slash: { name: "name", argumentHint: "<name>" },
+    slash: { name: "name", aliases: ["rename"], argumentHint: "<name>" },
   },
   {
     id: "session.fork",
     description: "start from an earlier message",
-    slash: { name: "fork", aliases: ["clone"] },
+    slash: { name: "fork", aliases: ["clone"], hiddenFromAutocomplete: true },
   },
   {
     id: "session.tree",
     description: "browse session branches",
-    slash: { name: "tree" },
+    slash: { name: "tree", hiddenFromAutocomplete: true },
   },
   {
     id: "session.new",
@@ -267,13 +276,10 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
         { name: "theme", bare: true, route: "appearance/theme" },
         { name: "presentation", bare: true, route: "appearance/presentation" },
         { name: "provider", bare: true, route: "models" },
+        { name: "providers", bare: true, route: "models" },
+        { name: "setup", bare: true, route: "models" },
       ],
     },
-  },
-  {
-    id: "release-notes",
-    description: "show release notes",
-    slash: { name: "changelog" },
   },
   {
     id: "presentation",
@@ -359,7 +365,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
     description: `serve ${APP_NAME} via stdio MCP`,
     cli: {
       path: ["mcp-serve"],
-      usage: "mcp-serve [--cwd <path>]",
+      usage: "mcp-serve [--cwd <path>] [--profile <name>]",
       outputModes: ["rpc"],
       dispatch: { kind: "delegate", handler: "mcp", prefix: [] },
     },
@@ -367,7 +373,11 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
   {
     id: "review",
     description: "review a branch diff",
-    slash: { name: "review", argumentHint: "[<base> against <compare>] [ticket:<KEY>]" },
+    slash: {
+      name: "review",
+      aliases: ["code-review"],
+      argumentHint: "[<base> against <compare>] [ticket:<KEY>]",
+    },
   },
   {
     id: "effort",
@@ -381,6 +391,15 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
   },
   { id: "interactive.compact", description: "shorten this chat", slash: { name: "compact" } },
   {
+    id: "interactive.usage",
+    description: "show local usage history",
+    slash: {
+      name: "usage",
+      aliases: [{ name: "cost", route: "provider" }],
+      argumentHint: "[provider [<provider>]]",
+    },
+  },
+  {
     id: "interactive.reload",
     description: "reload app additions",
     slash: { name: "reload" },
@@ -393,7 +412,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
   {
     id: "interactive.exit",
     description: `exit ${APP_NAME}`,
-    slash: { name: "exit", aliases: ["quit"] },
+    slash: { name: "exit", aliases: ["quit", { name: "q", bare: true }] },
   },
 ] as const;
 
@@ -403,64 +422,10 @@ export interface BuiltinCommandMetadata {
   argumentHint?: string;
 }
 
-const BUILTIN_SLASH_ORDER = [
-  "settings",
-  "model",
-  "export",
-  "import",
-  "name",
-  "session",
-  "fork",
-  "tree",
-  "trust",
-  "login",
-  "logout",
-  "new",
-  "compact",
-  "resume",
-  "reload",
-  "exit",
-] as const;
-
-export interface BuiltinCommandAlias {
-  name: string;
-  canonicalName: string;
-  bare?: boolean;
-  route?: string;
-}
+export type { BuiltinCommandAlias };
 
 export function getBuiltinSlashCommandAliases(): readonly BuiltinCommandAlias[] {
-  const canonicalNames = new Set<string>();
-  for (const command of COMMAND_MANIFEST) {
-    if (command.slash === undefined) continue;
-    if (canonicalNames.has(command.slash.name)) {
-      throw new Error(`Duplicate built-in slash command: /${command.slash.name}`);
-    }
-    canonicalNames.add(command.slash.name);
-  }
-
-  const aliasNames = new Set<string>();
-  const aliases: BuiltinCommandAlias[] = [];
-  for (const command of COMMAND_MANIFEST) {
-    if (command.slash === undefined) continue;
-    for (const entry of command.slash.aliases ?? []) {
-      const alias = typeof entry === "string" ? { name: entry } : entry;
-      if (canonicalNames.has(alias.name)) {
-        throw new Error(`Built-in slash alias /${alias.name} conflicts with a canonical command`);
-      }
-      if (aliasNames.has(alias.name)) {
-        throw new Error(`Duplicate built-in slash alias: /${alias.name}`);
-      }
-      aliasNames.add(alias.name);
-      aliases.push({
-        name: alias.name,
-        canonicalName: command.slash.name,
-        ...(alias.bare === true ? { bare: true } : {}),
-        ...(alias.route === undefined ? {} : { route: alias.route }),
-      });
-    }
-  }
-  return aliases;
+  return deriveBuiltinSlashCommandAliases(COMMAND_MANIFEST);
 }
 
 export function getBuiltinSlashCommands(): readonly BuiltinCommandMetadata[] {

@@ -1,7 +1,7 @@
 import type { LineBuilder } from "./component.ts";
 import type { BoundTheme } from "./span.ts";
 import { fitLine } from "./layout.ts";
-import type { RenderContext } from "@synthryn/sypi-tui";
+import { visibleWidth, type RenderContext } from "@synthryn/sypi-tui";
 
 const KEY_LEFT = "\u001b[D";
 const KEY_RIGHT = "\u001b[C";
@@ -28,6 +28,12 @@ export interface TabsOptions {
   readonly reviewLabel?: string;
   readonly legend?: string;
   readonly showLegend?: boolean;
+  /** Prefix used for the optional pointer regions published by the strip. */
+  readonly pointerPrefix?: string;
+  /** Keep caller-owned navigation state synchronized with pointer changes. */
+  readonly onActiveChange?: (index: number) => void;
+  /** Give pointer dismissal the same safe exit as Escape. */
+  readonly onCancel?: () => void;
 }
 
 export type TabsSignal = "cancel" | "moved" | "ignored";
@@ -53,13 +59,15 @@ export class Tabs {
   private readonly reviewLabel: string;
   private readonly legend: string;
   private readonly showLegend: boolean;
+  private readonly pointerPrefix: string;
 
   constructor(panes: readonly TabPane[], options: TabsOptions) {
     this.panes = panes;
     this.options = options;
     this.reviewLabel = options.reviewLabel ?? "review";
-    this.legend = options.legend ?? "←→/tab switch · esc close";
+    this.legend = options.legend ?? "←→/tab/wheel switch · esc close";
     this.showLegend = options.showLegend ?? true;
+    this.pointerPrefix = options.pointerPrefix ?? "tabs";
   }
 
   private get count(): number {
@@ -80,15 +88,18 @@ export class Tabs {
 
   setActive(index: number): void {
     if (this.count === 0) return;
-    this.active = Math.min(Math.max(0, Math.floor(index)), this.count - 1);
+    const next = Math.min(Math.max(0, Math.floor(index)), this.count - 1);
+    if (next === this.active) return;
+    this.active = next;
+    this.options.onActiveChange?.(next);
   }
 
   next(): void {
-    if (this.count > 0) this.active = (this.active + 1) % this.count;
+    if (this.count > 0) this.setActive((this.active + 1) % this.count);
   }
 
   prev(): void {
-    if (this.count > 0) this.active = (this.active + this.count - 1) % this.count;
+    if (this.count > 0) this.setActive((this.active + this.count - 1) % this.count);
   }
 
   handleInput(data: string): TabsSignal {
@@ -118,7 +129,7 @@ export class Tabs {
     return this.options.theme.fg(valid ? "success" : "dim", text);
   }
 
-  private strip(width: number): string {
+  private strip(width: number, context?: RenderContext): string {
     const chips = this.panes.map((pane, index) =>
       this.chip(pane.label, pane.valid, index === this.active),
     );
@@ -131,15 +142,38 @@ export class Tabs {
         ),
       );
     }
-    return fitLine(chips.join(this.options.theme.fg("dim", " · ")), width);
+    const separator = this.options.theme.fg("dim", " · ");
+    let column = 0;
+    chips.forEach((chip, index) => {
+      const chipWidth = visibleWidth(chip);
+      if (column + chipWidth <= width) {
+        context?.publish({
+          id: `${this.pointerPrefix}-tab-${index}`,
+          column,
+          row: 0,
+          width: Math.max(1, chipWidth),
+          height: 1,
+          activateOnRelease: true,
+          handlePointer: (intent) => {
+            if (intent.copyMode === true) return;
+            if (intent.kind === "hover" || intent.kind === "activate") this.setActive(index);
+            else if (intent.kind === "scroll") this.setActive(this.active + intent.delta);
+            else if (intent.kind === "dismiss") this.options.onCancel?.();
+          },
+        });
+      }
+      column += chipWidth;
+      if (index < chips.length - 1) column += visibleWidth(separator);
+    });
+    return fitLine(chips.join(separator), width);
   }
 
   render(width: number, context?: RenderContext): string[] {
-    const lines = [this.strip(width), ""];
+    const lines = [this.strip(width, context), ""];
     const body =
       this.onReview && this.options.review !== undefined
-        ? this.options.review(width, context)
-        : (this.panes[this.active]?.body(width, context) ?? []);
+        ? this.options.review(width, context?.offset(lines.length))
+        : (this.panes[this.active]?.body(width, context?.offset(lines.length)) ?? []);
     lines.push(...body.map((line) => fitLine(line, width)));
     if (this.showLegend) lines.push("", fitLine(this.options.theme.fg("dim", this.legend), width));
     return lines;

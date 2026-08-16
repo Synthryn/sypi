@@ -6,7 +6,7 @@ import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../../../src/utils/ansi.ts";
 
 vi.mock("../../../src/utils/open-browser.ts", () => ({
-  openBrowser: vi.fn<(target: string) => void>(),
+  openBrowser: vi.fn<(target: string) => Promise<void>>().mockResolvedValue(undefined),
 }));
 
 function createDialog(): LoginDialogComponent {
@@ -25,7 +25,7 @@ function renderDialog(dialog: LoginDialogComponent): string[] {
 }
 
 function countRenderedValue(lines: string[], value: string): number {
-  return lines.filter((line) => line.trim() === `> ${value}`).length;
+  return lines.filter((line) => line.includes(`> ${value}`)).length;
 }
 
 describe("LoginDialogComponent OAuth prompts", () => {

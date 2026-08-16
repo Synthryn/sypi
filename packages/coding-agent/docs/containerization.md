@@ -1,47 +1,21 @@
 # Containerization
 
-SyPi runs with all permissions by default, but in some cases, you will want to have more control over what directories SyPi can write to and which accesses it has.
+SyPi runs with all permissions by default. A container or sandbox can limit
+writable directories and other access.
 
-There are two general options. You can either
+There are two options:
 
 1. run the whole `sypi` process inside an isolated environment, or
 2. run `sypi` on the host and route tool execution into an isolated environment.
 
 ## Choose a pattern
 
-| Pattern            | What is isolated                                    | Best for                                            | Notes                                                                    |
-| ------------------ | --------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------ |
-| Gondolin extension | Built-in tools and `!` commands                     | Local micro-VM isolation while keeping auth on host | See [`examples/extensions/gondolin/`](../examples/extensions/gondolin/). |
-| Plain Docker       | Whole `sypi` process in a local container           | Simple local isolation                              | Provider API keys enter the container.                                   |
-| OpenShell          | Whole `sypi` process in a policy-controlled sandbox | Local or remote managed sandbox                     | Requires an OpenShell gateway                                            |
+| Pattern      | What is isolated                                    | Best for                        | Notes                                  |
+| ------------ | --------------------------------------------------- | ------------------------------- | -------------------------------------- |
+| Plain Docker | Whole `sypi` process in a local container           | Simple local isolation          | Provider API keys enter the container. |
+| OpenShell    | Whole `sypi` process in a policy-controlled sandbox | Local or remote managed sandbox | Requires an OpenShell gateway          |
 
-Extensions run wherever the `sypi` process runs. If you run host `sypi` with a tool-routing extension, other custom extension tools still run on the host unless they also delegate their operations.
-
-## Gondolin
-
-[Gondolin](https://github.com/earendil-works/gondolin) is a local Linux micro-VM.
-Use the [example extension](../examples/extensions/gondolin) when you want `sypi` on the host but all built-in tools routed into the VM.
-
-Setup:
-
-```bash
-cp -R packages/coding-agent/examples/extensions/gondolin ~/.sypi/extensions/gondolin
-cd ~/.sypi/extensions/gondolin
-npm install --ignore-scripts
-```
-
-Run from the project you want mounted:
-
-```bash
-cd /path/to/project
-sypi -e ~/.sypi/extensions/gondolin
-```
-
-The extension mounts the host cwd at `/workspace` in the VM and overrides `read`, `write`, `edit`, `bash`, `grep`, `find`, and `ls`.
-User `!` commands are routed into the VM, as well.
-File changes under `/workspace` write through to the host.
-
-Requirements: Node.js >= 23.6.0 for `@earendil-works/gondolin`, plus QEMU (requires installation through your package manager).
+Extensions run wherever the `sypi` process runs. Run the whole process inside your chosen isolation boundary so built-in tools, `!` commands, and extension tools share the same constraints. SyPi does not require or bundle a particular VM, container, or sandbox runtime.
 
 ## Plain Docker
 
@@ -73,9 +47,12 @@ docker run --rm -it \
   sypi-sandbox
 ```
 
-The `-v "$PWD:/workspace"` mounts your current directory into the container at /workspace such that reads and writes in `/workspace` inside Docker directly affect your host files, like in the Gondolin example.
+The `-v "$PWD:/workspace"` option mounts the current directory at `/workspace`.
+Reads and writes there affect the host files directly.
 
-Use a named volume for `/root/.sypi` if you want container-local settings and sessions. Mounting your host `~/.sypi` exposes host auth and session files to the container.
+Use a named volume for `/root/.sypi` for container-local settings and sessions.
+Mounting the host `~/.sypi` exposes host authentication and session files to
+the container.
 
 ## OpenShell
 

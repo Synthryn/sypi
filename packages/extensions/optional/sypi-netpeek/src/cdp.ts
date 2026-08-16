@@ -2,15 +2,13 @@
  * sypi-netpeek/cdp: a minimal Chrome DevTools Protocol client over an
  * injectable transport.
  *
- * CDP is JSON-RPC-shaped (`{id, method, params}` requests, `{id, result|error}`
- * responses, `{method, params}` events) carried over a WebSocket, where each
- * WebSocket message is exactly one complete JSON object, so there is nothing to
- * re-frame. All I/O goes through the `CdpTransport` seam, so tests drive the
- * whole client with an in-memory fake and no real browser. The one production
- * transport, `createWebSocketTransport`,
- * wraps the host's global `WebSocket` (Node 22+); it is feature-detected so a
- * host without it degrades to a clear error instead of crashing (HAR import
- * still works without any browser).
+ * CDP uses JSON-RPC-shaped requests (`{id, method, params}`), responses
+ * (`{id, result|error}`), and events (`{method, params}`) over WebSocket. Each
+ * WebSocket message is one complete JSON object, so no reframing is required.
+ * All I/O uses the `CdpTransport` seam. Tests therefore use an in-memory fake
+ * without a browser. `createWebSocketTransport` wraps the host's global
+ * `WebSocket` on Node 22 and later. Feature detection returns a clear error on
+ * hosts without it. HAR import still works without a browser.
  */
 
 /**
@@ -48,6 +46,8 @@ export interface ResponseBody {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+export const MAX_CDP_FRAME_BYTES = 1_000_000;
+export const MAX_CDP_BODY_BYTES = 8_000_000;
 
 /** Error carrying a CDP error code from the browser. */
 export class CdpError extends Error {
@@ -111,6 +111,9 @@ export class CdpClient {
   async getResponseBody(requestId: string): Promise<ResponseBody> {
     const result = await this.request("Network.getResponseBody", { requestId });
     if (isRecord(result) && typeof result["body"] === "string") {
+      if (Buffer.byteLength(result["body"], "utf8") > MAX_CDP_BODY_BYTES) {
+        throw new Error("CDP response body exceeds the 8 MiB limit");
+      }
       return { body: result["body"], base64Encoded: result["base64Encoded"] === true };
     }
     return { body: "", base64Encoded: false };
@@ -148,6 +151,7 @@ export class CdpClient {
   }
 
   private receive(frame: string): void {
+    if (Buffer.byteLength(frame, "utf8") > MAX_CDP_FRAME_BYTES) return;
     let message: unknown;
     try {
       message = JSON.parse(frame);
@@ -197,10 +201,17 @@ function isTarget(value: unknown): value is CdpTarget {
  * browser. Throws on a non-OK response so `attach` can turn a refused
  * connection into a launch hint.
  */
-export async function fetchTargets(base: string, fetchImpl: typeof fetch): Promise<CdpTarget[]> {
-  const response = await fetchImpl(`${base}/json`);
+export async function fetchTargets(
+  base: string,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<CdpTarget[]> {
+  const response = await fetchImpl(`${base}/json`, signal === undefined ? {} : { signal });
   if (!response.ok) throw new Error(`CDP HTTP ${response.status} from ${base}/json`);
-  const data: unknown = await response.json();
+  const raw = await response.text();
+  if (Buffer.byteLength(raw, "utf8") > MAX_CDP_BODY_BYTES)
+    throw new Error("CDP target list too large");
+  const data: unknown = JSON.parse(raw);
   if (!Array.isArray(data)) return [];
   const targets: CdpTarget[] = [];
   for (const entry of data) {
@@ -273,6 +284,10 @@ export function createWebSocketTransport(url: string): CdpTransport {
   return {
     send(frame: string): void {
       if (closed) return;
+      if (Buffer.byteLength(frame, "utf8") > MAX_CDP_FRAME_BYTES) {
+        emitClose();
+        return;
+      }
       if (open && socket.readyState === WS_OPEN) socket.send(frame);
       else outbox.push(frame);
     },

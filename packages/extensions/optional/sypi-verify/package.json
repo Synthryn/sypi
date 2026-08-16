@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-verify",
-  "version": "0.4.0",
-  "description": "Optional verification receipts and trusted configured gates for SyPi",
+  "version": "0.5.0",
+  "description": "Optional extension: Check done claims against recent commands, edits, diagnostics, and configured verification gates. Use it when successful results need deterministic evidence rather than prose. Primary capability: automatic verification hooks and receipts; it registers no model-facing tool and writes no project state.",
+  "keywords": [
+    "extension",
+    "sypi",
+    "verify"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -9,16 +18,20 @@
     "runtime"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./runtime/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && oxfmt runtime"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "typebox": "^1.0.0"
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "typebox": "^1"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "runtime/index.js"
     ]

@@ -2,11 +2,9 @@
 
 Add a capability SyPi does not ship with, and see what the package can reach on your machine.
 
-```
-/extensions
-```
-
-The board opens with the catalog on the left and a description pane on the right. Move with `↑↓`, type to search, press `tab` to open the pane, press `q` or `esc` to close.
+Open the Settings workspace and choose **Extensions**. The board opens with the
+catalog on the left and a description pane on the right. Move with `↑↓`, type
+to search, press `tab` to open the pane, press `q` or `esc` to close.
 
 ## Search the board
 
@@ -42,27 +40,45 @@ The pane names one selected entry:
 
 ## Install by name
 
-```
-/extensions install scope
-```
+When running the checkout with `npm start`, an indexed extension whose package
+exists in the current SyPi checkout uses that local package. Choose `local
+checkout` in the install pane to test uncommitted extension changes without
+publishing or pushing the branch. The `npm start` build refreshes the extension
+runtime before launch.
 
-A short name resolves through the catalog. SyPi asks you to confirm first, because a remote source downloads and runs third-party code. The confirm text names the declared requirements.
+In a checkout, the browse footer also exposes `A install all (debug)`. Confirm
+it to queue every available local extension, which is useful when changing
+several extension packages together.
 
-The catalog pins every official entry to an exact npm version with a sha512 tarball hash. **Those npm packages are not published yet.** An install by name reaches `registry.npmjs.org`, gets a 404, and fails. Install from a local path until a release exists.
+Select an available row and press `enter` to choose the install channel:
+
+- `npm install` passes the indexed `npm:` source to the package manager and uses its recorded integrity check. Official packages may return a structured `npm package is not published yet` warning until their release is uploaded.
+- `script install` passes the corresponding `git:` source to the same package manager, including the extension directory when the repository is a monorepo.
+
+Both choices persist the source they actually install and reload the extension after success. The board does not open a command screen or ask you to copy instructions.
+
+In Settings > Extensions, select an available row and press `enter`. A short
+name resolves through the catalog. SyPi asks you to confirm first, because a
+remote source downloads and runs third-party code. The confirm text names the
+declared requirements.
+
+The catalog pins every official entry to an exact npm version with a sha512 tarball hash. Packages publish to the registry under the `@synthryn` scope as nightly prereleases and at release; an install by name pulls the pinned tarball from `registry.npmjs.org` and verifies the hash. If the registry does not yet carry a package, install from a source instead (next section).
 
 ## Install from a source
 
-Anything that is not a catalog name is taken as a source and passed through unchanged:
+Anything that is not a catalog name is taken as a source and passed through unchanged. A Git
+source may use `#directory` to select one package inside a monorepo:
 
-| Form       | Example                                     |
-| ---------- | ------------------------------------------- |
-| npm        | `npm:@scope/pkg@1.2.3`                      |
-| git        | `git:github.com/user/repo@v1`               |
-| https      | `https://github.com/user/repo`              |
-| ssh        | `ssh://git@github.com/user/repo`            |
-| local path | `./packages/extensions/optional/sypi-scope` |
+| Form        | Example                                      |
+| ----------- | -------------------------------------------- |
+| npm         | `npm:@scope/pkg@1.2.3`                       |
+| git         | `git:github.com/user/repo@v1`                |
+| git package | `git:github.com/user/repo@main#packages/ext` |
+| https       | `https://github.com/user/repo`               |
+| ssh         | `ssh://git@github.com/user/repo`             |
+| local path  | `./packages/extensions/optional/sypi-scope`  |
 
-An argument that starts with `.`, is an absolute path, or carries one of those schemes is a source. Everything else is looked up as a name.
+An argument that starts with `.`, is an absolute path, or carries one of those schemes is a source. Everything else is looked up as a name. A Git source may use `#directory` to select one package inside a monorepo.
 
 ## Install from the command line
 
@@ -107,7 +123,7 @@ One source string lands in the `packages` array of `~/.sypi/settings.json`:
 
 ```json
 {
-  "packages": ["npm:@synthryn/sypi-scope@0.4.0"]
+  "packages": ["npm:@synthryn/sypi-scope@0.5.0"]
 }
 ```
 
@@ -115,7 +131,7 @@ An entry that came from the catalog carries the API range as well:
 
 ```json
 {
-  "packages": [{ "source": "npm:@synthryn/sypi-scope@0.4.0", "extensionApi": ">=0.3 <0.4" }]
+  "packages": [{ "source": "npm:@synthryn/sypi-scope@0.5.0", "extensionApi": ">=0.4 <0.5" }]
 }
 ```
 
@@ -127,15 +143,15 @@ The product's own manifest is never edited. Your chosen extras and the shipped s
 
 ## When an install takes effect
 
-The extension set resolves at load time. `/extensions` reloads for you after a successful install or removal, so the new tools and commands appear in the same session. After a hand-edited `settings.json`, run `/reload`.
+The extension set resolves at load time. The Settings > Extensions board reloads
+for you after a successful install or removal, so the new tools and commands
+appear in the same session. After a hand-edited `settings.json`, reload the
+session.
 
 ## Remove an extension
 
-```
-/extensions remove scope
-```
-
-On the board, `enter` on an installed row removes it, after a confirm step on the same pane.
+On the Settings > Extensions board, `enter` on an installed row removes it,
+after a confirm step on the same pane.
 
 Removing drops the source from `packages` and forgets the name in the profile gate. It does not write a deny entry, so a later reinstall is not silently disabled.
 
@@ -155,11 +171,11 @@ The board makes no network calls. Download counts and stars are never fetched fr
 
 Run the command again and read the last line. The receipt names the source and the reason.
 
-**404 from npm.** The package is not published:
+**404 from npm.** The registry does not know the name or version:
 
 ```
 npm error 404 Not Found - GET https://registry.npmjs.org/@synthryn%2fsypi-scope - Not found
-Error: npm install @synthryn/sypi-scope@0.4.0 --prefix ~/.sypi/npm --legacy-peer-deps failed with code 1
+Error: npm install @synthryn/sypi-scope@0.5.0 --prefix ~/.sypi/npm --legacy-peer-deps failed with code 1
 ```
 
 A failed fetch also removes the entry the attempt wrote, so a retry is not treated as an already-installed package. If the entry survives, the receipt says `- <source> is still in the install list, remove it before retrying`.
@@ -172,7 +188,7 @@ Error: /path/to/pkg does not declare sypi.extensionApi - update the extension pa
 
 Add `"sypi": { "extensionApi": "<range>", "extensions": ["index.js"] }` to the package's `package.json`.
 
-**The range excludes this build.** This build is extension API `0.3`. An entry outside that range is refused before any module loads: `ext <name> needs extension api <range> but this build is 0.3 - update the index or use a compatible build`.
+**The range excludes this build.** This build is extension API `0.4`. An entry outside that range is refused before any module loads: `ext <name> needs extension api <range> but this build is 0.4 - update the index or use a compatible build`.
 
 **The package and the catalog disagree.** A local package whose declared range differs from the catalog entry is refused: `<dir> declares extension api <a> but the index says <b> - update the index or package so they agree`.
 

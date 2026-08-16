@@ -1,8 +1,11 @@
 import type { AgentTool } from "@synthryn/sypi-agent-core";
-import { Box, Container, Spacer, Text } from "@synthryn/sypi-tui";
-import { constants } from "fs";
-import { access as fsAccess, readFile as fsReadFile, writeFile as fsWriteFile } from "fs/promises";
-import { type Static, Type } from "typebox";
+import { Box, Container, Text } from "@synthryn/sypi-tui";
+import { constants } from "node:fs";
+import {
+  access as fsAccess,
+  readFile as fsReadFile,
+  writeFile as fsWriteFile,
+} from "node:fs/promises";
 import { renderDiff } from "../../modes/interactive/components/diff.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import type { ToolDefinition, ToolRenderer } from "../extensions/types.ts";
@@ -27,70 +30,22 @@ import {
   type PatchTransactionOptions,
 } from "./patch-transaction.ts";
 import { applyParsedPatch, parseApplyPatch, type AppliedPatchChange } from "./apply-patch.ts";
+import {
+  editSchema,
+  patchInput,
+  prepareEditArguments,
+  validateEditInput,
+  type EditToolInput,
+} from "./edit-input.ts";
 import { resolveToCwd } from "./path-utils.ts";
-import { renderToolPath, str } from "./render-utils.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
 type EditPreview = EditDiffResult | EditDiffError;
 
+export type { EditToolInput } from "./edit-input.ts";
+
 type EditRenderState = {
   callComponent?: EditCallRenderComponent;
-};
-
-const replaceEditSchema = Type.Object(
-  {
-    oldText: Type.String({
-      description:
-        "Exact text for one targeted replacement. It must be unique in the original file and must not overlap with any other edits[].oldText in the same call.",
-    }),
-    newText: Type.String({ description: "Replacement text for this targeted edit." }),
-  },
-  {},
-);
-
-const replaceEditInputSchema = Type.Object(
-  {
-    kind: Type.Literal("replace", { description: "Replace exact text in one existing file." }),
-    path: Type.String({
-      minLength: 1,
-      description: "Path to the existing file to edit (relative or absolute)",
-    }),
-    edits: Type.Array(replaceEditSchema, {
-      minItems: 1,
-      description:
-        "One or more targeted replacements. Each edit is matched against the original file, not incrementally. Do not include overlapping or nested edits. If two changes touch the same block or nearby lines, merge them into one edit instead.",
-    }),
-  },
-  { additionalProperties: false },
-);
-
-const patchEditInputSchema = Type.Object(
-  {
-    kind: Type.Literal("patch", {
-      description: "Apply one atomic patch across one or more files.",
-    }),
-    patch: Type.String({
-      minLength: 1,
-      description:
-        "An atomic patch envelope with Add File, Update File, or Delete File sections. Add File is the supported path for creating a new file.",
-    }),
-  },
-  { additionalProperties: false },
-);
-
-const editSchema = Type.Union([replaceEditInputSchema, patchEditInputSchema], {
-  description:
-    "Choose kind replace for exact edits to one existing file or kind patch for atomic add, update, and delete operations across files.",
-});
-
-export type EditToolInput = Static<typeof editSchema>;
-type LegacyEditToolInput = {
-  kind?: unknown;
-  path?: unknown;
-  edits?: unknown;
-  patch?: unknown;
-  oldText?: unknown;
-  newText?: unknown;
 };
 
 export interface EditToolDetails {
@@ -170,53 +125,6 @@ function createPatchTransactionOptions(
   return transactionOptions;
 }
 
-function prepareEditArguments(input: unknown): EditToolInput {
-  if (!input || typeof input !== "object") {
-    return input as EditToolInput;
-  }
-
-  let args = input as Record<string, unknown>;
-
-  // Some models (Opus 4.6, GLM-5.1) send edits as a JSON string instead of an array
-  if (typeof args["edits"] === "string") {
-    try {
-      const parsed = JSON.parse(args["edits"]);
-      if (Array.isArray(parsed)) args = { ...args, edits: parsed };
-    } catch {} // not JSON: left as sent, so schema validation is what reports it
-  }
-
-  const legacy = args as LegacyEditToolInput;
-  if (typeof legacy.oldText === "string" && typeof legacy.newText === "string") {
-    const edits = Array.isArray(legacy.edits) ? [...legacy.edits] : [];
-    edits.push({ oldText: legacy.oldText, newText: legacy.newText });
-    const { oldText: _oldText, newText: _newText, ...rest } = legacy;
-    args = { ...rest, edits };
-  }
-
-  if (args["kind"] === undefined) {
-    return {
-      kind: typeof args["patch"] === "string" ? "patch" : "replace",
-      ...args,
-    } as EditToolInput;
-  }
-
-  return args as EditToolInput;
-}
-
-function validateEditInput(input: EditToolInput): { path: string; edits: Edit[] } {
-  if (input.kind !== "replace" || typeof input.path !== "string" || input.path === "") {
-    throw new Error("Edit tool input is invalid. path must be a non-empty string.");
-  }
-  if (!Array.isArray(input.edits) || input.edits.length === 0) {
-    throw new Error("Edit tool input is invalid. edits must contain at least one replacement.");
-  }
-  return { path: input.path, edits: input.edits };
-}
-
-function patchInput(input: EditToolInput): string | undefined {
-  return input.kind === "patch" && input.patch !== "" ? input.patch : undefined;
-}
-
 type RenderableEditArgs = {
   kind?: "replace" | "patch";
   path?: string;
@@ -237,12 +145,14 @@ type EditCallRenderComponent = Box & {
   previewArgsKey?: string;
   previewPending?: boolean;
   settledError?: boolean;
+  settled?: boolean;
 };
 
 function createEditCallRenderComponent(): EditCallRenderComponent {
   return Object.assign(new Box(1, 1, (text: string) => text), {
     previewPending: false,
     settledError: false,
+    settled: false,
   });
 }
 
@@ -297,14 +207,6 @@ function getRenderablePreviewInput(
   return null;
 }
 
-function formatEditCall(args: RenderableEditArgs | undefined, theme: Theme, cwd: string): string {
-  if (args?.kind === "patch" && typeof args.patch === "string" && args.patch !== "") {
-    return `${theme.fg("toolTitle", theme.bold("edit"))} ${theme.fg("accent", "patch")}`;
-  }
-  const pathDisplay = renderToolPath(str(args?.file_path ?? args?.path), theme, cwd);
-  return `${theme.fg("toolTitle", theme.bold("edit"))} ${pathDisplay}`;
-}
-
 function formatEditResult(
   preview: EditPreview | undefined,
   result: EditToolResultLike,
@@ -340,43 +242,22 @@ function formatEditResult(
   return undefined;
 }
 
-function getEditHeaderBg(
-  preview: EditPreview | undefined,
-  settledError: boolean | undefined,
-  theme: Theme,
-): (text: string) => string {
-  if (preview) {
-    if ("error" in preview) {
-      return (text: string) => theme.bg("toolErrorBg", text);
-    }
-    return (text: string) => theme.bg("toolSuccessBg", text);
-  }
-  if (settledError) {
-    return (text: string) => theme.bg("toolErrorBg", text);
-  }
-  return (text: string) => theme.bg("toolPendingBg", text);
-}
-
 function buildEditCallComponent(
   component: EditCallRenderComponent,
-  args: RenderableEditArgs | undefined,
   theme: Theme,
-  cwd: string,
+  expanded: boolean,
 ): EditCallRenderComponent {
-  component.setBgFn(getEditHeaderBg(component.preview, component.settledError, theme));
   component.clear();
-  component.addChild(new Text(formatEditCall(args, theme, cwd), 0, 0));
-
-  if (!component.preview) {
-    return component;
-  }
-
-  const body =
-    "error" in component.preview
-      ? theme.fg("error", component.preview.error)
-      : renderDiff(component.preview.diff);
-  component.addChild(new Spacer(1));
-  component.addChild(new Text(body, 0, 0));
+  const previewLines =
+    component.preview === undefined
+      ? [theme.fg("muted", component.previewPending ? "preparing preview …" : "awaiting edits")]
+      : "error" in component.preview
+        ? [theme.fg("error", component.preview.error)]
+        : renderDiff(component.preview.diff).split("\n");
+  const bodyLines = expanded ? previewLines : previewLines.slice(0, 1);
+  const waitingLine = component.previewPending ? "preparing preview …" : "awaiting edits";
+  const lines = component.preview === undefined ? [theme.fg("muted", waitingLine)] : bodyLines;
+  component.addChild(new Text(lines.join("\n"), 0, 0));
   return component;
 }
 
@@ -428,6 +309,7 @@ export function createEditToolRenderer(): ToolRenderer<
         }
         component.previewPending = false;
         component.settledError = false;
+        component.settled = false;
       }
 
       if (context.argsComplete && previewInput && !component.preview && !component.previewPending) {
@@ -444,9 +326,9 @@ export function createEditToolRenderer(): ToolRenderer<
         );
       }
 
-      return buildEditCallComponent(component, args, theme, context.cwd);
+      return buildEditCallComponent(component, theme, context.expanded);
     },
-    renderResult(result, _options, theme, context) {
+    renderResult(result, options, theme, context) {
       const callComponent = context.state.callComponent;
       const previewInput = getRenderablePreviewInput(
         context.args as RenderableEditArgs | undefined,
@@ -470,24 +352,24 @@ export function createEditToolRenderer(): ToolRenderer<
           callComponent.settledError = context.isError;
           changed = true;
         }
+        callComponent.settled = true;
         if (changed) {
-          buildEditCallComponent(
-            callComponent,
-            context.args as RenderableEditArgs | undefined,
-            theme,
-            context.cwd,
-          );
+          buildEditCallComponent(callComponent, theme, context.expanded);
         }
       }
 
-      const output = formatEditResult(callComponent?.preview, typedResult, theme, context.isError);
+      const output =
+        formatEditResult(callComponent?.preview, typedResult, theme, context.isError) ??
+        (callComponent?.preview !== undefined &&
+        !context.isError &&
+        !("error" in callComponent.preview)
+          ? renderDiff(callComponent.preview.diff)
+          : undefined);
       const component = (context.lastComponent as Container | undefined) ?? new Container();
       component.clear();
-      if (!output) {
-        return component;
-      }
-      component.addChild(new Spacer(1));
-      component.addChild(new Text(output, 1, 0));
+      const outputLines = output?.split("\n") ?? [context.isError ? "edit failed" : "done"];
+      const bodyLines = options.expanded ? outputLines : outputLines.slice(0, 1);
+      component.addChild(new Text(bodyLines.join("\n"), 0, 0));
       return component;
     },
   };

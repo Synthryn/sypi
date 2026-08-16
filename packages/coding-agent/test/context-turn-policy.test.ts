@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import { describe, expect, it, vi } from "vitest";
+import { pruneStaleToolOutput } from "../src/core/context-prune.ts";
 import { COMPACTION_NUDGE_TYPE, ContextTurnPolicy } from "../src/core/context-turn-policy.ts";
 
 function messages(): AgentMessage[] {
@@ -27,6 +28,30 @@ function messages(): AgentMessage[] {
 }
 
 describe("context turn policy", () => {
+  it("inspects each stale text block once while pruning", () => {
+    const staleOutput = "x".repeat(30_000);
+    let textReads = 0;
+    const staleText = {
+      type: "text" as const,
+      get text(): string {
+        textReads += 1;
+        return staleOutput;
+      },
+    };
+    const input = messages();
+    const staleTool = input[1];
+    if (staleTool?.role !== "toolResult") throw new Error("stale tool fixture missing");
+    staleTool.content = [staleText];
+
+    const result = pruneStaleToolOutput(input);
+
+    expect(textReads).toBe(1);
+    expect(result[1]).toMatchObject({
+      role: "toolResult",
+      content: [{ type: "text", text: expect.stringContaining("pruned to save context") }],
+    });
+  });
+
   it("nudges once and bounds stale output without extensions", async () => {
     const policy = new ContextTurnPolicy();
     const nudge = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);

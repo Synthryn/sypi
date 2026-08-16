@@ -46,6 +46,16 @@ export class WorkingStatusIndicator extends StatusIndicator {
       indicator,
       motion,
     );
+    this.setMessageRenderer((text, frame) => {
+      const start = (frame - 2) % (text.length + 2);
+      const highlightStart = Math.max(0, start);
+      const highlightEnd = Math.min(text.length, start + 2);
+      return (
+        theme.fg("muted", text.slice(0, highlightStart)) +
+        theme.fg("text", text.slice(highlightStart, highlightEnd).toUpperCase()) +
+        theme.fg("muted", text.slice(highlightEnd))
+      );
+    });
   }
 }
 

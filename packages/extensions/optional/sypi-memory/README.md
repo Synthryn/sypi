@@ -17,11 +17,32 @@ One `memory` tool with four ops:
 A `context` hook auto-retrieves the top-k relevant notes each turn and prepends
 them to the conversation. It is bounded to top-k, never the whole store.
 
-A human-facing `/memory` command inspects and prunes your own memory. Bare
-`/memory` lists the most recent notes, compact and newest first.
-`/memory <query>` runs the same semantic search as the tool. `/memory forget
-<id>` deletes one. The command and the tool share one store closure, so they
-never diverge.
+## Memory aggressiveness
+
+Set `memory.aggressiveness` to choose the amount of automatic recall and
+maintenance. The default preserves the behavior described below. Explicit
+`reSearch`, `autoCapture`, and `dream` switches override the selected level.
+
+- `low`: inject one high-confidence note; keep capture, re-search, and dream off.
+- `default`: inject up to three notes above the `0.35` score floor; failure
+  memory stays on, while durable capture and maintenance remain opt-in.
+- `high`: inject up to five notes, enable boundary capture, re-search after
+  compaction, and gated dream consolidation.
+- `max`: inject up to eight notes from a wider candidate pool, use a lower
+  relevance floor, and allow dream consolidation after one hour and one
+  session.
+
+Every level remains bounded by the host's optional context-append budget and
+keeps validation, deduplication, namespace boundaries, failure-safe hooks, and
+the injection-time prompt-injection scan. The level does not change explicit
+`memory` tool searches or manual writes.
+
+A human-facing `/memory` command opens a centered board for inspecting and
+pruning stored notes. Bare `/memory` shows the most recent notes, compact and
+newest first; `/memory <query>` runs the same semantic search as the tool. Use
+`a` or the `add memory` row to save a note from the board. `/memory forget <id>`
+deletes one as a direct fast path. The command and the tool share one store
+closure, so they never diverge.
 
 ## Where notes live
 
@@ -30,19 +51,19 @@ Notes are embedded with **bge-small-en-v1.5** (384-dim) via
 [`sqlite-vec`](https://github.com/asg017/sqlite-vec) file at
 `~/.sypi/memory/memory.db`, opened through Node's built-in `node:sqlite` and
 keyed by a per-project namespace plus a shared `global` bucket. Nothing is ever
-written into the user's repo.
+written into the project repository.
 
 ## How a note is ranked
 
-Retrieval does not stop at raw cosine. A vector candidate pool is reranked by a
-fully local **hybrid score**: `0.7·vector + 0.3·BM25`, where the BM25 runs
-in-memory over the candidate set and adds no dependency. That product is
+Retrieval does not use raw cosine alone. A vector candidate pool is reranked by
+a fully local **hybrid score**: `0.7·vector + 0.3·BM25`. BM25 runs in memory
+over the candidate set and adds no dependency. The product is
 multiplied by a per-source weight, so project notes edge out the shared
 `global` bucket, and by a session-scoped recency **decay** with a 7-day
 half-life on project notes. `global` facts are long-lived and undecayed.
 
 On top of that sits a **write-time importance** nudge,
-`+ IMPORTANCE_BONUS·(importance − 0.5)`. The term is additive and centered on
+`+ IMPORTANCE_BONUS·(importance - 0.5)`. The term is additive and centered on
 the neutral default, so a fact rated above neutral is lifted, one below is
 demoted, and an unrated fact contributes exactly zero and keeps its prior
 order. Importance is rated once, at write time, inside the same cheap-LLM
@@ -55,10 +76,10 @@ when requested.
 
 ## Post-compaction re-search (opt-in `memory.reSearch`)
 
-A lossy compaction summary can drop facts that are still in the durable store.
-When enabled, a `session_compact` handler re-runs the same local `retrieve()`
-against the fresh summary, which is the new leading context, and injects the
-recovered notes through `pi.sendMessage` so they are back in context next turn.
+A lossy compaction summary can drop facts that remain in the durable store.
+When enabled, a `session_compact` handler runs the same local `retrieve()`
+against the fresh summary. The summary becomes the leading context. The handler
+injects recovered notes through `pi.sendMessage` for the next turn.
 
 It fires only at compaction time, never per turn, reuses the existing retrieve
 machinery, and adds nothing to the default per-turn path. This half lives
@@ -67,48 +88,49 @@ separate segments half.
 
 ## Boundary auto-capture (opt-in `memory.autoCapture`)
 
-Before this existed, the store grew only when the model chose to call `op:add`,
-which it rarely did. This is the missing write path.
+The store previously grew only when the model called `op:add`. Boundary capture
+adds the other write path.
 
-A rolling buffer records the transcript the `context` hook already assembles
-each turn, at zero extra token cost. At a session boundary — `session_shutdown`
-or `session_before_compact`, extracted BEFORE context is discarded — it runs one
-cheap-LLM pass through the host's bounded query seam (`ctx.cheapQuery`, the
-cheapest currently-authed provider) to distil a bounded list of durable facts:
+A rolling buffer records the transcript that the `context` hook assembles each
+turn, at zero extra token cost. At a session boundary, either
+`session_shutdown` or `session_before_compact`, it extracts the transcript
+before context is discarded. It then runs one cheap-LLM pass through the host's
+bounded query seam (`ctx.cheapQuery`, the cheapest currently-authed provider)
+to distil a bounded list of durable facts:
 project conventions, commands, decisions, stable preferences. It skips
 ephemeral chatter.
 
-The model's output is UNTRUSTED. It is fence-stripped, JSON-parsed,
+The model output is UNTRUSTED. It is fence-stripped, JSON-parsed,
 Typebox-validated, and hard-capped at 12 facts of at most 240 characters each
 before anything is stored. Each survivor is embedded once and semantically
-de-duplicated against the target namespace: cosine at or above 0.92 means
-already-known, so it is skipped, which also catches intra-batch repeats. What
-remains is written through the same bge-small and sqlite-vec store with the
-right project or `global` scope.
+de-duplicated against the target namespace. A cosine score at or above 0.92
+means that the fact is already known, so it is skipped. This also catches
+intra-batch repeats. The remaining facts are written through the same bge-small
+and sqlite-vec store with the project or `global` scope.
 
-Every failure path — no authed provider, a timeout, malformed output, an empty
-transcript — is a safe no-op. Capture never breaks a shutdown or a compaction.
+Every failure path is a safe no-op. This includes an unavailable authenticated
+provider, a timeout, malformed output, and an empty transcript. Capture never
+breaks shutdown or compaction.
 
 ## Dream consolidation (opt-in `memory.dream`)
 
-Capture makes the store _grow_. Dream _curates_ it, so search quality holds as
-volume climbs. A gated `session_shutdown` pass clusters near-duplicate facts,
-merges each cluster into one consolidated fact with an optional topic heading,
-re-embeds the merged text through the same bge-small store, and prunes the
-originals.
+Capture grows the store. Dream curates it as volume increases. A gated
+`session_shutdown` pass clusters near-duplicate facts, merges each cluster into
+one consolidated fact with an optional topic heading, re-embeds the merged text
+through the same bge-small store, and prunes the originals.
 
 Two gates keep it cheap and rare, and both are required: at least `minHours` of
 wall-clock (default 4) since the last run, and at least `minSessions` sessions
 (default 3). A lock file under `~/.sypi/memory/` with a 30-minute
 stale-takeover TTL means two passes never overlap, and a crashed run self-heals.
 
-The one clustering call goes through the host's bounded query seam
-(`ctx.cheapQuery`). Its output is UNTRUSTED: fence-stripped, JSON-parsed,
-Typebox-validated, and hard-bounded — cluster and member caps, in-range fact
-indices, each fact merged at most once, merged length at most 240 — before
-anything is written.
+The clustering call goes through the host's bounded query seam
+(`ctx.cheapQuery`). Its output is UNTRUSTED. Before anything is written, it is
+fence-stripped, JSON-parsed, and Typebox-validated. Cluster and member caps,
+in-range fact indices, a one-merge limit per fact, and a merged length limit of
+240 are enforced.
 
-**No data loss is invariant.** A merged fact is written FORWARD before its
+**No data loss is invariant.** A merged fact is written forward before its
 originals are forgotten, so a crash mid-merge leaves a harmless duplicate and
 never a hole. A "cluster" of fewer than two known facts is dropped, so a lone
 fact is never deleted. Cross-namespace clusters (project to global) are skipped.
@@ -118,9 +140,8 @@ fact is never deleted. Cross-namespace clusters (project to global) are skipped.
 Every write stamps a `source` on the fact: a `trigger` (`manual` for a tool add,
 `capture:shutdown` or `capture:before_compact` for the boundary capture pass)
 and the `sessionId`, which is the session file's basename, alongside the write
-timestamp. `op:why <id>` reports that origin, so a recalled fact can be trusted
-before it is acted on. It serves ask-never-assume, and it feeds `/doctor`
-introspection.
+timestamp. `op:why <id>` reports that origin before a recalled fact is acted on.
+It serves ask-never-assume and feeds `/doctor` introspection.
 
 The importance and `source` columns are back-compatible. An older DB is
 migrated with `ALTER TABLE ADD COLUMN` on open. Older rows read back with no
@@ -133,24 +154,24 @@ Alongside durable _facts_, the extension remembers durable _mistakes_. A
 `tool_result` hook logs each tool call's normalized command and whether it
 errored (`isError`). At the same session boundary the capture pass already
 owns, it deterministically pairs each failed command with the fix that followed
-— the next successful call of the same tool — and stores a terse lesson keyed by
-a hash of the failing command in a distinct JSON store (`failures.json`,
+(the next successful call of the same tool) and stores a terse lesson keyed by a
+hash of the failing command in a distinct JSON store (`failures.json`,
 project-namespaced). The vector facts are untouched.
 
 When that exact command recurs in a later session, a `tool_call` hook injects
-one short Reflexion-style hint through `pi.sendMessage`: _"you're re-running
+one short Reflexion-style hint through `pi.sendMessage`: _"this repeats
 `X`, which failed before; last time `Y` worked"_. It is deduped to once per
 command per session and never blocks the call. A novel command injects nothing.
 
-Standing cost is about zero. Detection is fully deterministic with no LLM: the
-per-call work is a normalize, a sha256, and a Map hit. Every path is
-best-effort and treats a corrupt store as empty rather than throwing.
+Standing cost is about zero. Detection is deterministic and uses no LLM. Each
+call normalizes the command, computes a sha256, and checks a Map. Every path is
+best-effort. A corrupt store is treated as empty rather than throwing.
 
 ## Injection-time prompt-injection scan (always on)
 
-Recalled text enters model context, so a poisoned memory is a prompt-injection
-vector. Every recalled entry — the per-turn `context` hook, the post-compaction
-re-search, and `op:search` results — is scanned by `scan.ts` just before
+Recalled text enters model context, so poisoned memory can act as a
+prompt-injection vector. Every recalled entry from the per-turn `context` hook,
+post-compaction re-search, or `op:search` is scanned by `scan.ts` just before
 rendering, against a small and deliberately tight pattern list:
 instruction-override, role-impersonation, exfil and C2 shapes such as
 curl-pipe-sh and secret-carrying URLs, and unicode obfuscation (bidi controls,
@@ -161,15 +182,15 @@ appended to `~/.sypi/memory/blocked.log`. The on-disk store is never modified,
 and the human-facing `/memory` surface still shows the raw note so it can be
 inspected and forgotten.
 
-The bias is conservative by design: the patterns prefer to MISS an exotic attack
-over blocking a legitimate memory, so code snippets, URLs, doc placeholders, and
-non-Latin prose pass.
+The bias is conservative. The patterns may miss an exotic attack to avoid
+blocking a legitimate memory. Code snippets, URLs, documentation placeholders,
+and non-Latin prose therefore pass.
 
 ## Testing and seams
 
-The store and the embedder are dependency-injected, so the whole surface — tool,
+The store and the embedder are dependency-injected, so the whole surface - tool,
 hook, capture pipeline, dream consolidation, gate and lock lifecycle, real
-cosine KNN, provenance and migration, failure pairing and recurrence hints — is
+cosine KNN, provenance and migration, failure pairing and recurrence hints - is
 tested without a model download, using a pure lexical `hashEmbedder` and a fake
 `cheapQuery`. The real model downloads once on first use at runtime.
 

@@ -1,8 +1,19 @@
 # sypi-openrouter
 
-Per-model **OpenRouter provider pinning**. OpenRouter picks an upstream provider per request by default; this extension lets you force a specific upstream for a given model: e.g. route `deepseek/deepseek-v3` to `deepinfra` and `deepseek/deepseek-v4` to `deepseek`. A pin is keyed by model id and affects **only that model**; with no pins the extension is a pure no-op and OpenRouter routes as usual (the intended default).
+Per-model **OpenRouter provider pinning**. OpenRouter selects an upstream
+provider per request by default. This extension can force a provider for one
+model, such as routing `deepseek/deepseek-v3` to `deepinfra` and
+`deepseek/deepseek-v4` to `deepseek`. A pin is keyed by model ID and affects
+only that model. With no pins, the extension is a no-op and OpenRouter routes as
+usual.
 
-**How it works.** A `before_provider_request` hook injects OpenRouter's routing field (`provider: { only: [<slug>], allow_fallbacks: false }`) into the outgoing request payload when `payload.model` matches a pinned model id, returning the modified payload (it never mutates the original). Matching on `payload.model` (an OpenRouter slug like `vendor/model`) is the **safety gate**: Anthropic/xAI model ids never collide with a pinned OpenRouter slug, so a non-OpenRouter request is never touched; injecting a `provider` field into, say, an Anthropic payload could break the request, so the hook simply returns `undefined` (payload unchanged) unless a pin matches. With zero pins it early-returns before inspecting anything.
+**How it works.** A `before_provider_request` hook injects OpenRouter's routing
+field (`provider: { only: [<slug>], allow_fallbacks: false }`) when
+`payload.model` matches a pinned model ID. It returns a modified payload and
+never mutates the original. Matching `payload.model` against an OpenRouter slug
+such as `vendor/model` is the safety gate. A non-OpenRouter request is not
+changed. The hook returns `undefined` unless a pin matches. With zero pins, it
+returns before inspecting the payload.
 
 **Settings > Models > Provider routing** manages the pins with a two-step centered board: choose an available OpenRouter model, then automatic routing, explicit refresh, or a cached upstream provider. Both pickers type-to-filter; backspace edits the filter, Esc clears it before closing, and keyboard and pointer activation share the same rows. Network lookup happens only after explicit refresh. `/provider <model> [slug]` remains the direct fast path; bare `/provider` points to Settings.
 

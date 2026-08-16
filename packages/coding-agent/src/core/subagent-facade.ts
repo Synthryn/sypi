@@ -56,6 +56,8 @@ export interface SubagentAgentDef {
   tools?: ToolsSpec;
   spawns?: string[];
   delegate?: boolean;
+  /** Bundled roles must finish with the validated structured handoff block. */
+  handoffRequired?: boolean;
   model?: string;
   effort?: SubagentEffortLevel;
   fallback?: SubagentFallbackStep[];
@@ -122,6 +124,10 @@ export interface SubagentChildUsage {
   readonly output: number;
   readonly cacheRead: number;
   readonly cacheWrite: number;
+  readonly provider?: string;
+  readonly model?: string;
+  /** Provider-reported billed cost for this completed assistant message. */
+  readonly costUsd?: number;
 }
 
 export interface SubagentUsageAccount {
@@ -138,6 +144,10 @@ export interface SubagentProfile {
   readonly name: string;
   readonly body: Readonly<Record<string, unknown>>;
   readonly style?: SubagentStyle;
+  /** Main-agent tool ceiling from the effective profile, when explicitly set. */
+  readonly tools?: readonly string[];
+  /** Additional profile-owned ceiling applied to every newly launched child. */
+  readonly subagentTools?: readonly string[];
 }
 
 /** The child-prompt style subset shared across the package/host boundary. */
@@ -159,13 +169,36 @@ function readSubagentStyle(body: Readonly<Record<string, unknown>>): SubagentSty
   };
 }
 
+function readToolNames(
+  body: Readonly<Record<string, unknown>>,
+  field: "tools" | "subagentTools",
+): readonly string[] | undefined {
+  const raw = body[field];
+  if (!Array.isArray(raw)) return Object.hasOwn(body, field) ? [] : undefined;
+  return [
+    ...new Set(
+      raw
+        .filter((entry): entry is string => typeof entry === "string")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ""),
+    ),
+  ];
+}
+
 /** Project the effective package profile onto the child-runtime contract. */
 export function toSubagentProfile(profile: {
   readonly name: string;
   readonly body: Readonly<Record<string, unknown>>;
 }): SubagentProfile {
   const style = readSubagentStyle(profile.body);
-  return { ...profile, ...(style === undefined ? {} : { style }) };
+  const tools = readToolNames(profile.body, "tools");
+  const subagentTools = readToolNames(profile.body, "subagentTools");
+  return {
+    ...profile,
+    ...(style === undefined ? {} : { style }),
+    ...(tools === undefined ? {} : { tools }),
+    ...(subagentTools === undefined ? {} : { subagentTools }),
+  };
 }
 
 /** Resolve the profile through the package's trust-aware state policy. */
@@ -191,18 +224,4 @@ export interface SubagentRoleConfig {
   customModels: string[];
 }
 
-export type SubagentRoleId =
-  | "general"
-  | "orchestrator"
-  | "planner"
-  | "execution"
-  | "deep-frontend"
-  | "deep-backend"
-  | "reviewer"
-  | "quick"
-  | "bulk"
-  | "codebase-search"
-  | "repo-analyst"
-  | "docs-research"
-  | "debug-oracle"
-  | "git-glue";
+export type SubagentRoleId = "scout" | "builder" | "specialist" | "generalist" | "orchestrator";

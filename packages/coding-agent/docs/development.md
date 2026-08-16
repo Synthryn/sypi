@@ -61,8 +61,8 @@ npm test -- test/specific.test.ts # Run specific test
 npm run check:tests               # Root, package, and optional-package suites
 ```
 
-To run the CI `check` job locally in a Linux container before pushing, use
-`npm run ci:local` from the repository root — see "Local CI" in
+To run the CI `check` job locally in a Linux container, use
+`npm run ci:local` from the repository root. See "Local CI" in
 [CONTRIBUTING.md](../../../CONTRIBUTING.md).
 
 ## Project Structure

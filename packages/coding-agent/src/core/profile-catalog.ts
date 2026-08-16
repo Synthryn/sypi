@@ -10,7 +10,7 @@ import {
   isPlainObject,
 } from "./profile-schema.ts";
 
-/** How a field is edited. `opaque` = a record/union/nested shape only the JSON can express. */
+/** How a field is edited. `opaque` = a record/union/nested shape needing a guided editor. */
 export type ProfileFieldKind = "boolean" | "number" | "string" | "stringList" | "opaque";
 
 /** One editable field, derived from the registry so a new field needs no second edit. */
@@ -23,9 +23,56 @@ export interface ProfileField {
   readonly leaf: string;
   readonly kind: ProfileFieldKind;
   readonly description: string;
+  /** Closed scalar choices, when the registry expresses them as literals. */
+  readonly options?: readonly string[];
+}
+
+type PrimitiveKind = "string" | "number" | "boolean";
+
+interface LiteralOptions {
+  readonly kind: PrimitiveKind;
+  readonly values: readonly string[];
+}
+
+function primitiveLiteral(value: unknown): { kind: PrimitiveKind; value: string } | undefined {
+  if (typeof value === "string") return { kind: "string", value };
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return { kind: "number", value: String(value) };
+  }
+  if (typeof value === "boolean") return { kind: "boolean", value: String(value) };
+  return undefined;
+}
+
+function literalOptions(node: SchemaNode): LiteralOptions | undefined {
+  const literals: unknown[] = [];
+  if (node.const !== undefined) literals.push(node.const);
+  if (Array.isArray(node.enum)) literals.push(...node.enum);
+  if (Array.isArray(node.anyOf)) {
+    const branches = node.anyOf.map(asNode);
+    if (branches.length === 0 || branches.some((branch) => branch === undefined)) return undefined;
+    for (const branch of branches) {
+      if (branch?.const === undefined) return undefined;
+      literals.push(branch.const);
+    }
+  }
+  if (literals.length === 0) return undefined;
+  const values = literals.map(primitiveLiteral);
+  if (values.some((value) => value === undefined)) return undefined;
+  const first = values[0];
+  if (first === undefined || values.some((value) => value?.kind !== first.kind)) return undefined;
+  return {
+    kind: first.kind,
+    values: [
+      ...new Set(
+        values.map((value) => value?.value).filter((value): value is string => value !== undefined),
+      ),
+    ],
+  };
 }
 
 function fieldKind(node: SchemaNode): ProfileFieldKind {
+  const literals = literalOptions(node);
+  if (literals !== undefined) return literals.kind;
   switch (node.type) {
     case "boolean":
       return "boolean";
@@ -45,19 +92,22 @@ function describe(node: SchemaNode): string {
 }
 
 function catalogEntry(block: string, leaf: string, node: SchemaNode): ProfileField {
+  const literals = literalOptions(node);
   return {
     path: block === leaf ? block : `${block}.${leaf}`,
     block,
     leaf,
     kind: fieldKind(node),
     description: describe(node),
+    ...(literals === undefined ? {} : { options: literals.values }),
   };
 }
 
 /**
  * Every field the registry declares, flattened to at most `block.leaf`. Profile
  * blocks nest one object below the top by design, so a deeper shape stays
- * `opaque` and is edited in the JSON rather than mis-rendered as a scalar.
+ * `opaque` and is routed to a structure-specific control rather than
+ * mis-rendered as a scalar.
  */
 export function profileFieldCatalog(): ProfileField[] {
   const fields: ProfileField[] = [];
@@ -84,7 +134,7 @@ export function blockDescription(block: string): string {
 }
 
 /** Read a catalog field's current value (`undefined` when unset). */
-export function getProfileField(profile: Profile, path: string): unknown {
+export function getProfileField(profile: Readonly<Record<string, unknown>>, path: string): unknown {
   const [block, leaf] = path.split(".");
   if (block === undefined) return undefined;
   const top = (profile as Record<string, unknown>)[block];
@@ -97,20 +147,24 @@ export function getProfileField(profile: Profile, path: string): unknown {
  * `undefined`. Clearing the last key of a block drops the block too, so an
  * emptied block never lingers as `{}` in the file.
  */
-export function setProfileField(profile: Profile, path: string, value: unknown): Profile {
+export function setProfileField(
+  profile: Readonly<Record<string, unknown>>,
+  path: string,
+  value: unknown,
+): Profile {
   const [block, leaf] = path.split(".");
-  if (block === undefined) return profile;
+  if (block === undefined) return profile as Profile;
   const next: Record<string, unknown> = { ...profile };
   if (leaf === undefined) {
-    if (value === undefined) delete next[block];
+    if (value === undefined) Reflect.deleteProperty(next, block);
     else next[block] = value;
     return next as Profile;
   }
   const current = next[block];
   const body: Record<string, unknown> = isPlainObject(current) ? { ...current } : {};
-  if (value === undefined) delete body[leaf];
+  if (value === undefined) Reflect.deleteProperty(body, leaf);
   else body[leaf] = value;
-  if (Object.keys(body).length === 0) delete next[block];
+  if (Object.keys(body).length === 0) Reflect.deleteProperty(next, block);
   else next[block] = body;
   return next as Profile;
 }

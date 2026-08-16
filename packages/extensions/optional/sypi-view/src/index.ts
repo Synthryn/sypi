@@ -1,19 +1,28 @@
-import { type Dirent, readdirSync, readFileSync } from "node:fs";
+import { type Dirent, readFileSync, realpathSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ExtensionContext,
-  Theme,
+import {
+  type BoardHost,
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type ExtensionContext,
+  type PickerItem,
+  SearchablePicker,
+  type SearchablePickerTheme,
+  type Theme,
+  genericToolCard,
+  legend,
+  mountBoard,
+  toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { genericToolCard, toolCardRenderers } from "@synthryn/sypi-coding-agent/extension-api";
+
 import { Markdown, type MarkdownTheme } from "@synthryn/sypi-tui";
 
 export const ENTRY_TYPE = "sypi.view.md";
 export const MAX_MARKDOWN_CHARS = 65_536;
 export const MAX_MARKDOWN_LINES = 2_000;
 export const DEFAULT_MAX_FILES = 500;
+const MAX_READ_BYTES = 256 * 1024;
 
 const MARKDOWN_EXTENSIONS = new Set([".md", ".markdown"]);
 const IGNORED_DIRECTORIES = new Set([
@@ -26,6 +35,54 @@ const IGNORED_DIRECTORIES = new Set([
   ".next",
   "vendor",
 ]);
+const MARKDOWN_PICKER_LAYOUT = {
+  minPrimaryColumnWidth: 20,
+  maxPrimaryColumnWidth: 64,
+  regionIdPrefix: "md-file",
+} as const;
+const MARKDOWN_PICKER_LEGEND = legend({
+  bindings: [
+    {
+      kind: "text",
+      capability: "type",
+      keys: [["type", 0]],
+      keyHint: "type",
+      pointers: [],
+      pointerHint: "",
+      action: "filter",
+    },
+    {
+      kind: "move",
+      capability: "cursor",
+      keys: [
+        ["\x1b[A", -1],
+        ["\x1b[B", 1],
+      ],
+      keyHint: "↑↓",
+      pointers: ["wheel", "hover"],
+      pointerHint: "wheel",
+      action: "move",
+    },
+    {
+      kind: "activate",
+      capability: "commit",
+      keys: [["\r", 0]],
+      keyHint: "enter",
+      pointers: ["click"],
+      pointerHint: "click",
+      action: "open",
+    },
+    {
+      kind: "cancel",
+      capability: "dismiss",
+      keys: [["\x1b", 0]],
+      keyHint: "esc",
+      pointers: ["outside"],
+      pointerHint: "click outside",
+      action: "close",
+    },
+  ],
+});
 
 export interface ViewDetails {
   readonly markdown: string;
@@ -101,8 +158,17 @@ function loadFile(
   cwd: string,
   file: string,
 ): { readonly details: ViewDetails } | { readonly error: string } {
-  const source = resolve(cwd, file);
+  const candidate = resolve(cwd, file);
   try {
+    const root = realpathSync(cwd);
+    const source = realpathSync(candidate);
+    const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`;
+    if (source !== root && !source.startsWith(rootPrefix)) {
+      return { error: "md: file must stay inside the current project" };
+    }
+    const stat = statSync(source);
+    if (!stat.isFile()) return { error: "md: path is not a file" };
+    if (stat.size > MAX_READ_BYTES) return { error: "md: file exceeds the 256 KiB read limit" };
     const capped = capMarkdown(readFileSync(source, "utf8"));
     return {
       details: {
@@ -112,7 +178,7 @@ function loadFile(
       },
     };
   } catch (error) {
-    return { error: `md: cannot read ${source}: ${errorMessage(error)}` };
+    return { error: `md: cannot read project file: ${errorMessage(error)}` };
   }
 }
 
@@ -159,6 +225,49 @@ function renderEntry(details: ViewDetails, theme: Theme): Markdown {
     0,
     0,
     markdownTheme(theme),
+  );
+}
+
+function markdownPickerTheme(host: BoardHost): SearchablePickerTheme {
+  return {
+    selectedPrefix: (text): string => host.fg("accent", text),
+    selectedText: (text): string => host.fg("accent", text),
+    description: (text): string => host.fg("muted", text),
+    scrollInfo: (text): string => host.fg("muted", text),
+    noMatch: (text): string => host.fg("muted", text),
+    match: (text): string => host.fg("accent", host.bold(text)),
+    legend: (text): string => host.fg("dim", text),
+  };
+}
+
+async function chooseMarkdownFile(
+  ctx: ExtensionCommandContext,
+  files: readonly string[],
+): Promise<string | undefined> {
+  const dialog = (): Promise<string | undefined> => ctx.ui.select("md", [...files]);
+  if (typeof ctx.ui.runBoard !== "function") return dialog();
+  const items: PickerItem<string>[] = files.map((file) => ({ value: file, label: file }));
+  return mountBoard<string | undefined>(
+    ctx,
+    (done, host) =>
+      new SearchablePicker<string>({
+        items,
+        theme: markdownPickerTheme(host),
+        layout: MARKDOWN_PICKER_LAYOUT,
+        maxVisibleRows: 12,
+        legend: false,
+        searchText: (item) => item.value,
+        onSelect: ({ value }): void => done(value),
+        onCancel: (): void => done(undefined),
+      }),
+    {
+      height: "centered",
+      title: "md",
+      legend: MARKDOWN_PICKER_LEGEND,
+      cancelValue: (): undefined => undefined,
+      dialog,
+      headless: (): undefined => undefined,
+    },
   );
 }
 
@@ -228,7 +337,7 @@ export default function view(api: ExtensionAPI): void {
         ctx.ui.notify("md: no markdown files found in project", "info");
         return;
       }
-      const selected = await ctx.ui.select("md", files);
+      const selected = await chooseMarkdownFile(ctx, files);
       if (selected !== undefined) appendFile(selected, ctx);
     },
   });

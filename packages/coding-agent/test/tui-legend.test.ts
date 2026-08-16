@@ -12,6 +12,9 @@ import {
   STANDARD_BINDINGS,
 } from "../src/core/tui/list-surface-event.ts";
 import { legendCells, legendText } from "../src/core/tui/list-surface-legend.ts";
+import { legend, legendComponent, legendLine } from "../src/core/tui/legend.ts";
+
+const ANSI_DIM = (text: string): string => `\x1b[2m${text}\x1b[22m`;
 
 describe("legendCells", () => {
   it("reads the surface's own table, keys and pointer forms together", () => {
@@ -49,16 +52,16 @@ describe("legendText", () => {
     );
   });
 
-  it("drops the pointer hints before the verbs", () => {
+  it("keeps mouse and keyboard affordances together as the legend narrows", () => {
     const text = legendText(STANDARD_BINDINGS, 55);
-    expect(text).toBe("↑↓ move · pgup/pgdn page · enter open · q/esc close");
-    expect(text).not.toContain("wheel");
+    expect(text).toBe("↑↓/wheel · enter/click · q/esc");
   });
 
   it("keeps a way out and stays inside 20 columns", () => {
     const text = legendText(STANDARD_BINDINGS, 20);
     expect(visibleWidth(text)).toBeLessThanOrEqual(20);
     expect(text).toContain("esc");
+    expect(text).toContain("click");
   });
 
   it("never overflows at any width from 1 to 120", () => {
@@ -71,5 +74,60 @@ describe("legendText", () => {
     expect(legendText([], 80)).toBe("");
     expect(legendText(STANDARD_BINDINGS, 0)).toBe("");
     expect(legendText(STANDARD_BINDINGS, -5)).toBe("");
+  });
+});
+
+describe("core/tui legend", () => {
+  it("renders the widest complete binding-derived legend that fits", () => {
+    expect(legendLine(STANDARD_BINDINGS, 120)).toBe(
+      "↑↓/wheel move · pgup/pgdn page · enter/click open · q/esc/click outside close",
+    );
+    expect(legendLine(STANDARD_BINDINGS, 60)).toBe("↑↓/wheel · enter/click · q/esc");
+    expect(legendLine(STANDARD_BINDINGS, 20)).toBe("q/esc/click outside");
+  });
+
+  it("keeps dismissal visible through tiny layouts and never exceeds live width", () => {
+    for (const width of [1, 20, 60, 80, 120]) {
+      expect(visibleWidth(legendLine(STANDARD_BINDINGS, width))).toBeLessThanOrEqual(width);
+    }
+    expect(legendLine(STANDARD_BINDINGS, 1)).toBe("q");
+    expect(legendLine(STANDARD_BINDINGS, 3)).toBe("esc");
+    expect(legendLine(STANDARD_BINDINGS, 20)).toContain("q/esc");
+    expect(legendLine(STANDARD_BINDINGS, 20)).toContain("click outside");
+  });
+
+  it("derives pointer affordances only from the supplied bindings", () => {
+    const keyboardOnly = STANDARD_BINDINGS.map((binding) => ({
+      ...binding,
+      pointers: [],
+      pointerHint: "",
+    }));
+
+    expect(legendLine(STANDARD_BINDINGS, 120)).toContain("enter/click open");
+    expect(legendLine(keyboardOnly, 120)).toBe(
+      "↑↓ move · pgup/pgdn page · enter open · q/esc close",
+    );
+    expect(legendLine(keyboardOnly, 120)).not.toMatch(/wheel|click/);
+  });
+
+  it("returns no row for an empty binding table", () => {
+    expect(legendLine([], 80)).toBe("");
+    expect(legend({ bindings: [] })(80)).toEqual([]);
+    expect(legendComponent({ bindings: [] }).render(80)).toEqual([]);
+  });
+
+  it("keeps ANSI-styled builders and components width-safe", () => {
+    const build = legend({ bindings: STANDARD_BINDINGS, style: ANSI_DIM });
+    const component = legendComponent({ bindings: STANDARD_BINDINGS, style: ANSI_DIM });
+
+    for (const width of [1, 20, 60, 80, 120]) {
+      const built = build(width);
+      const rendered = component.render(width);
+      expect(built).toHaveLength(1);
+      expect(rendered).toHaveLength(1);
+      expect(built[0]).toContain("\x1b[2m");
+      expect(visibleWidth(built[0] ?? "")).toBeLessThanOrEqual(width);
+      expect(visibleWidth(rendered[0] ?? "")).toBeLessThanOrEqual(width);
+    }
   });
 });

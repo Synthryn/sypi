@@ -12,7 +12,7 @@ the product. There is no independent per-package version line. A consumer
 reading a version number learns which spec set every package in the set
 implements, without cross-referencing a compatibility table.
 
-Internal dependencies between these packages are pinned exactly — no range
+Internal dependencies between these packages are pinned exactly. No range
 operator. A range would let a resolver assemble a set spanning two spec
 sets, which is precisely what lockstep versioning exists to prevent.
 
@@ -46,6 +46,8 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-ast-edit`            | `.`                                                              | -         |
 | `@synthryn/sypi-atlassian`           | `.`                                                              | -         |
 | `@synthryn/sypi-budget`              | `.`                                                              | -         |
+| `@synthryn/sypi-caffeinate`          | `.`                                                              | -         |
+| `@synthryn/sypi-cd`                  | `.`                                                              | -         |
 | `@synthryn/sypi-checkpoint`          | `.`                                                              | -         |
 | `@synthryn/sypi-code-intel`          | `.`                                                              | -         |
 | `@synthryn/sypi-codegraph`           | `.`                                                              | -         |
@@ -54,13 +56,13 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-ai`                  | `.`, `./compat`, `./providers/*`, `./api/*`, `./oauth`, and more | `sypi-ai` |
 | `@synthryn/sypi-coding-agent`        | `.`, `./extension-api`, `./rpc-entry`                            | `sypi`    |
 | `@synthryn/sypi-digest`              | `.`                                                              | -         |
+| `@synthryn/sypi-discovery`           | `.`                                                              | -         |
 | `@synthryn/sypi-drift`               | `.`                                                              | -         |
 | `@synthryn/sypi-goal`                | `.`                                                              | -         |
 | `@synthryn/sypi-google-oauth`        | `.`                                                              | -         |
 | `@synthryn/sypi-hashline`            | `.`                                                              | -         |
-| `@synthryn/sypi-kimi-oauth`          | `.`                                                              | -         |
 | `@synthryn/sypi-loopguard`           | `.`                                                              | -         |
-| `@synthryn/sypi-minimax-provider`    | `.`                                                              | -         |
+| `@synthryn/sypi-lazygit`             | `.`                                                              | -         |
 | `@synthryn/sypi-netpeek`             | `.`                                                              | -         |
 | `@synthryn/sypi-notify`              | `.`                                                              | -         |
 | `@synthryn/sypi-openrouter`          | `.`                                                              | -         |
@@ -69,20 +71,20 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-plan`                | `.`                                                              | -         |
 | `@synthryn/sypi-plumber`             | `.`                                                              | -         |
 | `@synthryn/sypi-redact`              | `.`                                                              | -         |
+| `@synthryn/sypi-refine`              | `.`                                                              | -         |
+| `@synthryn/sypi-remote`              | `.`                                                              | -         |
 | `@synthryn/sypi-scratch`             | `.`                                                              | -         |
 | `@synthryn/sypi-scheduler`           | `.`                                                              | -         |
 | `@synthryn/sypi-scope`               | `.`                                                              | -         |
 | `@synthryn/sypi-slashguard`          | `.`                                                              | -         |
 | `@synthryn/sypi-slop`                | `.`                                                              | -         |
-| `@synthryn/sypi-stdin`               | `.`                                                              | -         |
 | `@synthryn/sypi-survey`              | `.`                                                              | -         |
 | `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -         |
 | `@synthryn/sypi-swagger`             | `.`                                                              | -         |
-| `@synthryn/sypi-telemetry`           | `.`                                                              | -         |
 | `@synthryn/sypi-verify`              | `.`                                                              | -         |
 | `@synthryn/sypi-tracker`             | `.`                                                              | -         |
 | `@synthryn/sypi-view`                | `.`                                                              | -         |
-| `@synthryn/sypi-tui`                 | package root                                                     | -         |
+| `@synthryn/sypi-tui`                 | `.`, `./components/*`                                            | -         |
 
 Every binary carries this project's name. None is the name of the tree it
 was forked from, and none is a bare word like `server` that any other
@@ -92,6 +94,13 @@ binaries collides with nothing.
 The subpath export map is the contract. A consumer imports a declared
 subpath; anything reachable only by a deep path into the package's internal
 file layout is not a contract and may move in a patch.
+
+Public export-map SHA-256: `sha256:6c686a5da714ddd8b2b7e5845a33873291a9731d40b6e294e318e3f8f54eadd3`.
+
+The digest is over the sorted public subpath keys for every package in the
+release inventory. It binds manifest export additions and removals to this
+normative table, so an export-map change requires a classified packages-spec
+revision.
 
 `./extension-api` is the narrow stable SDK for optional packages. It exports
 the running extension-API version and extension factory/context types. New
@@ -110,7 +119,7 @@ extension entry points:
 ```json
 {
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "providerAuth": [
       {
         "provider": "example",
@@ -139,8 +148,8 @@ remain host-owned through the AI provider contract.
 The behavior behind these entry points is inherited work under `packages/`,
 a third party's MIT-licensed code, credited in the license file, the
 third-party notice file, and the built binary's attribution surface. This
-project owns the packaging and versioning of that tree; it does not own —
-and does not publish as its own contract — the API shapes inside it.
+project owns the packaging and versioning of that tree. It does not own or
+publish the API shapes inside it as its own contract.
 
 That distinction is the reason this file stops at names, entry points, and
 versions. It does not enumerate exported symbols.
@@ -150,5 +159,5 @@ versions. It does not enumerate exported symbols.
 The package boundaries themselves are owned by the core-absorption work.
 Packages may merge, split, or become private as that lands, and section 2's
 table changes with them. The lockstep rule and the exact-pin rule in
-section 1 are not expected to move — they are the reason the version number
+section 1 are not expected to move. They give the version number
 means anything.

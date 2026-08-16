@@ -294,7 +294,7 @@ import { hasApi } from "@synthryn/sypi-ai";
 
 const m = models.getModel("anthropic", "claude-sonnet-4-5");
 if (m && hasApi(m, "anthropic-messages")) {
-  // m: Model<'anthropic-messages'> — stream options fully typed
+  // m: Model<'anthropic-messages'>. Stream options are fully typed.
   models.stream(m, context, { thinkingEnabled: true, thinkingBudgetTokens: 2048 });
 }
 ```
@@ -322,7 +322,7 @@ Providers may have dynamic model lists (a llama.cpp server, a live OpenRouter li
 ```typescript
 // getModels() returns the last-known list (empty before the first refresh)
 await models.refresh("llamacpp"); // fetch one provider's list; rejects on failure
-await models.refresh(); // refresh all providers concurrently, best-effort
+await models.refresh(); // refresh all providers concurrently; failed providers yield no models
 const fresh = models.getModel("llamacpp", "qwen3-30b");
 ```
 
@@ -386,7 +386,9 @@ Header names are merged case-insensitively. Explicit headers override auth/model
 
 ### Credential Store
 
-Stored credentials (API keys entered interactively, OAuth tokens) live in a `CredentialStore` — one type-tagged credential per provider. pi-ai ships an in-memory default; apps inject persistent storage:
+Stored credentials, including interactively entered API keys and OAuth tokens,
+live in a `CredentialStore`. Each provider has one type-tagged credential.
+sypi-ai ships an in-memory default. Applications can inject persistent storage:
 
 ```typescript
 import { createModels, type CredentialStore } from "@synthryn/sypi-ai";
@@ -396,7 +398,14 @@ const models = createModels({ credentials: myFileBackedStore });
 // const models = builtinModels({ credentials: myFileBackedStore });
 ```
 
-The contract is small: `read(providerId)`, `list()` for non-secret `{ providerId, type }` metadata, `modify(providerId, fn)` (the only write path — a serialized read-modify-write), and `delete(providerId)`. Enumeration must not resolve secrets or execute configured key commands. OAuth token refresh runs inside `modify`, so concurrent requests and processes cannot double-refresh a rotated token. A stored credential _owns_ its provider: environment variables are only consulted when nothing is stored, and a failed refresh never silently falls back to an env key.
+The contract has four operations: `read(providerId)`, `list()` for non-secret
+`{ providerId, type }` metadata, `modify(providerId, fn)`, and
+`delete(providerId)`. `modify` is the serialized read-modify-write path.
+Enumeration must not resolve secrets or execute configured key commands. OAuth
+token refresh runs inside `modify`, so concurrent requests and processes cannot
+double-refresh a rotated token. A stored credential owns its provider.
+Environment variables are consulted only when no credential is stored. A
+failed refresh does not fall back to an environment key.
 
 API-key credentials use the same discriminator as sypi's `auth.json` and can carry provider-scoped env/config values:
 
@@ -588,9 +597,9 @@ for await (const event of s) {
     const toolCall = event.partial.content[event.contentIndex];
 
     // toolCall.arguments contains partially parsed JSON during streaming
-    // This allows for progressive UI updates
+    // Update the UI while arguments arrive.
     if (toolCall.type === "toolCall" && toolCall.arguments) {
-      // BE DEFENSIVE: arguments may be incomplete
+      // Arguments may be incomplete.
       // Example: Show file path being written even before content is complete
       if (toolCall.name === "write_file" && toolCall.arguments.path) {
         console.log(`Writing to: ${toolCall.arguments.path}`);
@@ -613,13 +622,14 @@ for await (const event of s) {
 
 **Important notes about partial tool arguments:**
 
-- During `toolcall_delta` events, `arguments` contains the best-effort parse of partial JSON
-- Fields may be missing or incomplete - always check for existence before use
+- During `toolcall_delta` events, `arguments` contains the current parse of partial JSON
+- Fields may be missing or incomplete. Check for existence before use.
 - String values may be truncated mid-word
 - Arrays may be incomplete
 - Nested objects may be partially populated
 - At minimum, `arguments` will be an empty object `{}`, never `undefined`
-- The Google provider does not support function call streaming. Instead, you will receive a single `toolcall_delta` event with the full arguments.
+- The Google provider does not support function call streaming. It emits one
+  `toolcall_delta` event with the full arguments.
 
 ### Validating Tool Arguments
 
@@ -716,7 +726,11 @@ for (const block of response.content) {
 
 ## Image Generation
 
-Image generation uses a separate API surface from text/chat generation, mirroring the chat-side design: an `ImagesModels` collection holds `ImagesProvider`s, reads are sync, and auth resolves through the owning provider. Image generation is a one-shot API: `generateImages()` waits for the provider response and returns the final `AssistantImages` result — do not use the chat/stream APIs for it.
+Image generation uses a separate API surface from text and chat generation.
+An `ImagesModels` collection holds `ImagesProvider`s. Reads are synchronous and
+auth resolves through the owning provider. Image generation is a one-shot API.
+`generateImages()` waits for the provider response and returns the final
+`AssistantImages` result. Use it instead of the chat and stream APIs.
 
 ### Basic Image Generation
 
@@ -743,7 +757,16 @@ for (const block of result.output) {
 }
 ```
 
-Like the chat side, you can build the collection from parts: `createImagesModels({ credentials?, authContext? })`, the `openrouterImagesProvider()` factory from `@synthryn/sypi-ai/providers/openrouter-images`, and `createImagesProvider({ id, auth, models, refreshModels?, api })` for custom image providers (with `imagesModels.refresh(provider?)` for dynamic lists). Failures never reject — they return an `AssistantImages` with `stopReason: "error"`. The collection's provider-scoped `getAuth(providerId)` works exactly like the chat-side one.
+The collection can be built from these parts:
+
+- `createImagesModels({ credentials?, authContext? })`
+- `openrouterImagesProvider()` from `@synthryn/sypi-ai/providers/openrouter-images`
+- `createImagesProvider({ id, auth, models, refreshModels?, api })` for custom image providers
+
+Use `imagesModels.refresh(provider?)` for dynamic lists.
+Failures resolve to an `AssistantImages` with `stopReason: "error"`.
+The collection's provider-scoped `getAuth(providerId)` follows the chat-side
+contract.
 
 The old global API (`getImageModel()` / `getImageModels()` / `getImageProviders()` / `generateImages()`) remains available on the [compat entrypoint](#migrating-from-the-old-global-api):
 
@@ -806,7 +829,7 @@ Many models support thinking/reasoning capabilities where they can show their in
 const model = models.getModel("anthropic", "claude-sonnet-4-5")!;
 // or models.getModel('openai', 'gpt-5-mini');
 // or models.getModel('google', 'gemini-2.5-flash');
-// or models.getModel('xai', 'grok-4.5');
+// or models.getModel('xai', 'grok-4.6');
 
 // Check if model supports reasoning
 if (model.reasoning) {
@@ -1155,7 +1178,9 @@ const ollamaReasoningModel: Model<"openai-completions"> = {
 
 ### Calling API Implementations Directly
 
-The API implementations are importable on their own. Each module exports exactly `stream` and `streamSimple` with that API's full option typing. Direct calls bypass provider auth — pass `apiKey` explicitly:
+The API implementations are importable on their own. Each module exports
+`stream` and `streamSimple` with the API's full option typing. Direct calls
+bypass provider auth. Pass `apiKey` explicitly:
 
 ```typescript
 import { stream } from "@synthryn/sypi-ai/api/anthropic-messages";
@@ -1384,7 +1409,11 @@ context.messages.push({
 const geminiResponse = await models.complete(gemini, context);
 ```
 
-All providers can handle messages from other providers — text, tool calls and results (including images), thinking blocks (transformed to tagged text), and aborted messages with partial content. This enables flexible workflows: start with a fast model, switch to a more capable one for complex reasoning, or maintain continuity across provider outages.
+All providers can handle messages from other providers. Supported content
+includes text, tool calls and results, images, thinking blocks transformed to
+tagged text, and aborted messages with partial content. A context can move from
+a fast model to a model with stronger reasoning or continue across provider
+outages.
 
 ## Context Serialization
 
@@ -1419,13 +1448,18 @@ const newModel = models.getModel("anthropic", "claude-3-5-haiku-20241022")!;
 const continuation = await models.complete(newModel, restored);
 ```
 
-Models are plain serializable data too — no functions or implementations attached — so persisting "which model was this conversation using" is a `JSON.stringify` away.
+Models are plain serializable data. They have no attached functions or
+implementations, so `JSON.stringify` can persist the model used by a
+conversation.
 
 > **Note**: If the context contains images (encoded as base64 as shown in the Image Input section), those will also be serialized.
 
 ## Browser Usage
 
-The library supports browser environments. The core entrypoint and provider factories are side-effect free and bundle cleanly. Environment variables are not available in browsers, so pass API keys explicitly — or inject a `CredentialStore` (e.g. localStorage-backed) and let provider auth resolve from stored credentials:
+The library supports browser environments. The core entrypoint and provider
+factories are side-effect free and bundle cleanly. Browsers do not provide
+environment variables. Pass API keys explicitly or inject a `CredentialStore`,
+such as a `localStorage`-backed store:
 
 ```typescript
 import { createModels } from "@synthryn/sypi-ai";
@@ -1451,7 +1485,8 @@ const response = await models.complete(
 Browser compatibility notes:
 
 - Amazon Bedrock (`bedrock-converse-stream`) is not supported in browser environments. It can still appear in model lists; calls fail at runtime.
-- OAuth login flows are Node-only. They are lazy-loaded behind bundler-opaque imports, so registering an OAuth-capable provider does not pull Node-only code into a browser bundle — only actually logging in would.
+- OAuth login flows are Node-only. Lazy-loaded, bundler-opaque imports keep
+  Node-only code out of a browser bundle until login starts.
 - Use a server-side proxy or backend service if you need Bedrock or OAuth-based auth from a web app.
 
 ## Bundling and Tree Shaking

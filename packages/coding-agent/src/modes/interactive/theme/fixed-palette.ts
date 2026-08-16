@@ -18,4 +18,5 @@ export const BRAND = {
   violet: "#4A4499",
   violetLift: "#8783C9",
   terracotta: "#E8623D",
+  paper: "#F7F5F0",
 } as const;

@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { complete, getModel, stream } from "../src/compat.ts";
 import type { Api, Context, Model, StreamOptions } from "../src/types.ts";
-
-type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
-
 import { hasAzureOpenAICredentials, resolveAzureDeploymentName } from "./azure-utils.ts";
 import { hasBedrockCredentials } from "./bedrock-utils.ts";
 import { resolveApiKey } from "./oauth.ts";
+
+type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
 
 // Resolve OAuth tokens at module level (async, runs before tests)
 const openaiCodexToken = await resolveApiKey("openai-codex");
@@ -29,7 +28,7 @@ async function testAbortSignal<TApi extends Api>(
   let abortFired = false;
   let text = "";
   const controller = new AbortController();
-  const response = await stream(llm, context, { ...options, signal: controller.signal });
+  const response = stream(llm, context, { ...options, signal: controller.signal });
   for await (const event of response) {
     if (abortFired) return;
     if (event.type === "text_delta" || event.type === "thinking_delta") {

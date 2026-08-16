@@ -11,8 +11,8 @@ Extensions can register custom model providers via `sypi.registerProvider()`. Th
 
 See these complete provider examples:
 
-- [`examples/extensions/custom-provider-anthropic/`](../examples/extensions/custom-provider-anthropic/)
-- [`examples/extensions/custom-provider-gitlab-duo/`](../examples/extensions/custom-provider-gitlab-duo/)
+- [custom-provider-anthropic](https://github.com/Synthryn/sypi/tree/dev/site/docs/extend/extension-examples/custom-provider-anthropic)
+- [custom-provider-gitlab-duo](https://github.com/Synthryn/sypi/tree/dev/site/docs/extend/extension-examples/custom-provider-gitlab-duo)
 
 ## Table of Contents
 
@@ -30,7 +30,7 @@ See these complete provider examples:
 
 ## Quick Reference
 
-Extensions can register either a complete pi-ai `Provider` or use the legacy provider-config form. Prefer a complete provider when custom authentication, filtering, refresh, or streaming behavior is required. SyPi composes `models.json` overrides above registered native providers.
+Extensions can register either a complete sypi-ai `Provider` or use the legacy provider-config form. Prefer a complete provider when custom authentication, filtering, refresh, or streaming behavior is required. SyPi composes `models.json` overrides above registered native providers.
 
 ```typescript
 import { createProvider, openAICompletionsApi } from "@synthryn/sypi-ai";
@@ -405,8 +405,8 @@ For providers with non-standard APIs, implement `streamSimple`. Study the existi
 
 - [anthropic.ts](../../../packages/ai/src/providers/anthropic.ts) - Anthropic Messages API
 - [mistral.ts](../../../packages/ai/src/providers/mistral.ts) - Mistral Conversations API
-- [openai-completions.ts](../../../packages/ai/src/providers/openai-completions.ts) - OpenAI Chat Completions
-- [openai-responses.ts](../../../packages/ai/src/providers/openai-responses.ts) - OpenAI Responses API
+- [openai-completions.ts](../../../packages/ai/src/api/openai-completions.ts) - OpenAI Chat Completions
+- [openai-responses.ts](../../../packages/ai/src/api/openai-responses.ts) - OpenAI Responses API
 - [google.ts](../../../packages/ai/src/providers/google.ts) - Google Generative AI
 - [amazon-bedrock.ts](../../../packages/ai/src/providers/amazon-bedrock.ts) - AWS Bedrock
 

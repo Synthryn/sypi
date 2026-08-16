@@ -1,18 +1,10 @@
 /**
- * Estimator reconciliation.
+ * Reconciles estimates with provider-reported usage.
  *
- * Provider-reported usage arrives with the response, so it can never gate an
- * injection-time decision — but it is exact, and it is free. This module is the
- * feedback half of the loop: each turn compares what the estimator predicted
- * for the assembled request against what the provider actually billed, and
- * reports the observed error so the published bound stays a measurement rather
- * than a claim.
- *
- * Two outputs. `ratio` is a systematic-bias correction: multiply future
- * estimates by it and the average error goes to zero. `observedBound` is the
- * worst relative error seen, which is what admission control must inflate by —
- * if it climbs past the family's published bound, the bound is wrong for this
- * workload and the surface says so rather than quietly under-budgeting.
+ * Provider usage arrives after injection, so it cannot gate that decision. Each
+ * turn supplies exact feedback. `ratio` corrects systematic bias, and
+ * `observedBound` records the largest relative error. A bound that exceeds the
+ * published family bound is reported as invalid for the workload.
  */
 import { type TokenizerFamily, TOKEN_ERROR_BOUND } from "@synthryn/sypi-ai";
 

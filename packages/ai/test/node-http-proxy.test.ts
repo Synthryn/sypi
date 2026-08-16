@@ -26,7 +26,7 @@ for (const key of PROXY_ENV_KEYS) {
 
 function resetProxyEnv(): void {
   for (const key of PROXY_ENV_KEYS) {
-    delete process.env[key];
+    Reflect.deleteProperty(process.env, key);
   }
 }
 

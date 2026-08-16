@@ -32,9 +32,17 @@ Non-interactive modes (`-p`, `--mode json`, and `--mode rpc`) do not show a trus
 
 SyPi does not include a built-in sandbox. Built-in tools can read files, write files, edit files, and run shell commands with the permissions of the sypi process. Extensions are TypeScript modules that run with the same permissions. Package installs, shell commands, language servers, test commands, and other developer tools behave as ordinary local processes.
 
-This is intentional. SyPi is designed to operate on local source trees, invoke project toolchains, and integrate with the user's existing development environment. A partial in-process sandbox would be easy to misunderstand as a security boundary while still depending on the host shell, filesystem, package managers, credentials, and extension code. Real isolation needs to come from the operating system or a virtualization/container boundary.
+SyPi operates on local source trees, invokes project toolchains, and integrates
+with the existing development environment. A partial in-process sandbox could
+be mistaken for a security boundary while still depending on the host shell,
+filesystem, package managers, credentials, and extension code. Real isolation
+comes from the operating system or a virtualization or container boundary.
 
-Project trust is only an input-loading guard. It prevents a repository from silently changing sypi's settings or extensions before you approve it. It does not make untrusted code, untrusted prompts, or untrusted model output safe. Prompt injection from repository files, comments, documentation, context files, or build output is expected local-agent risk and cannot be reliably prevented by sypi.
+Project trust is only an input-loading guard. It prevents a repository from
+changing sypi's settings or extensions before approval. It does not make
+untrusted code, prompts, or model output safe. Prompt injection from repository
+files, comments, documentation, context files, or build output is expected
+local-agent risk and cannot be reliably prevented by sypi.
 
 ## Running Untrusted or Unmonitored Work
 
@@ -43,7 +51,6 @@ For untrusted repositories, generated code you do not intend to monitor closely,
 Common patterns are documented in [Containerization](containerization.md):
 
 - run the whole `sypi` process inside a container/sandbox
-- run host sypi while routing built-in tool execution into a Gondolin micro-VM
 - mount only the workspace paths the agent should access
 - avoid mounting host `~/.sypi` unless the container should access host sessions, settings, and credentials
 - pass the minimum required API keys or use short-lived credentials
@@ -56,4 +63,8 @@ If you bind-mount a host workspace read/write, writes from inside the container 
 
 To report a security issue, follow the repository [Security Policy](../../../SECURITY.md). Do not open a public issue for security-sensitive reports.
 
-Expected local-agent behavior, lack of a built-in sandbox, prompt injection from untrusted content, and behavior of user-installed extensions or skills are generally outside the security boundary unless the report demonstrates a real privilege-boundary bypass or shows how sypi grants access that the local user did not already have.
+Expected local-agent behavior, the lack of a built-in sandbox, prompt injection
+from untrusted content, and behavior from user-installed extensions or skills
+are outside the security boundary. A report is in scope when it demonstrates a
+privilege-boundary bypass or shows that sypi grants access beyond the local
+user's existing access.

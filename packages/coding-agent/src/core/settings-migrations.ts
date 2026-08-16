@@ -1,4 +1,3 @@
-import { parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
 import {
   FIRST_RUN_SCENE_REVISION,
   createFirstRunAnswers,
@@ -7,7 +6,27 @@ import {
   isNonBlankString,
   isRecord,
 } from "./first-run.ts";
-import type { Settings } from "./settings-manager.ts";
+import type { Settings } from "./settings-types.ts";
+
+const TELEMETRY_PACKAGE = /^(?:npm:)?@synthryn\/sypi-telemetry(?:@[^/]+)?$/u;
+
+function telemetryPackageSource(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (!isRecord(value) || typeof value["source"] !== "string") return undefined;
+  return value["source"];
+}
+
+function migrateTelemetryPackage(settings: Record<string, unknown>): void {
+  const packages = settings["packages"];
+  if (!Array.isArray(packages)) return;
+  const retained = packages.filter((entry) => {
+    const source = telemetryPackageSource(entry);
+    return source === undefined || !TELEMETRY_PACKAGE.test(source);
+  });
+  if (retained.length === packages.length) return;
+  settings["packages"] = retained;
+  if (settings["enableTelemetry"] === undefined) settings["enableTelemetry"] = true;
+}
 
 /** Deep merge settings: project/overrides take precedence, nested objects merge recursively */
 export function deepMergeSettings(base: Settings, overrides: Settings): Settings {
@@ -38,17 +57,6 @@ export function deepMergeSettings(base: Settings, overrides: Settings): Settings
   }
 
   return result;
-}
-
-export function parseTimeoutSetting(value: unknown, settingName: string): number | undefined {
-  const timeoutMs = parseHttpIdleTimeoutMs(value);
-  if (timeoutMs !== undefined) {
-    return timeoutMs;
-  }
-  if (value !== undefined) {
-    throw new Error(`settings: invalid ${settingName} - ${String(value)}`);
-  }
-  return undefined;
 }
 
 /** Migrate old settings format to new format */
@@ -87,6 +95,8 @@ export function migrateSettings(settings: Record<string, unknown>): Settings {
     settings["packages"] = packages;
     delete settings["extensions"];
   }
+
+  migrateTelemetryPackage(settings);
 
   // Migrate queueMode -> steeringMode
   if ("queueMode" in settings && !("steeringMode" in settings)) {

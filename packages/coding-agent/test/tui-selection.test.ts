@@ -1,13 +1,22 @@
 import type {
+  CancelClaim,
   Component,
   KeybindingsManager,
+  PointerPolicy,
   RenderContext,
   RenderedRegion,
+  TuiInputLayer,
   TUI,
 } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import type { ExtensionContext } from "../src/core/extensions/types.ts";
-import { INPUT_STEP_HINT, mountBoard, runForm, type BoardHost } from "../src/core/tui/selection.ts";
+import {
+  INPUT_STEP_HINT,
+  mountBoard,
+  runConfirm,
+  runForm,
+  type BoardHost,
+} from "../src/core/tui/selection.ts";
 import type { BoundTheme } from "../src/core/tui/span.ts";
 
 const identityTheme: BoundTheme = {
@@ -126,7 +135,7 @@ describe("core/tui selection mountBoard", () => {
     const ctx = boardCtx((component) => {
       const lines = component.render(60).join("\n");
       expect(lines).toContain(INPUT_STEP_HINT);
-      expect(lines).not.toContain("enter select · q/esc close");
+      expect(lines).not.toContain("↑↓/wheel move · enter/click select · q/esc close");
       component.handleInput?.("\x1b");
     });
     await runForm(ctx, [{ kind: "input", key: "name", title: "name" }], undefined, "centered");
@@ -147,12 +156,189 @@ describe("core/tui selection mountBoard", () => {
     expect(result).toEqual({ aborted: false, values: { name: "q" } });
   });
 
+  it("starts a centered text step from its initial value", async () => {
+    const ctx = boardCtx((component) => {
+      component.handleInput?.("!");
+      component.handleInput?.("\r");
+    });
+    const result = await runForm(
+      ctx,
+      [{ kind: "input", key: "name", title: "name", initialValue: "Ada" }],
+      undefined,
+      "centered",
+    );
+    expect(result).toEqual({ aborted: false, values: { name: "Ada!" } });
+  });
+
+  it("keeps confirm, decline, and dismissal as distinct typed results", async () => {
+    const options = {
+      title: "publish",
+      message: "publish this release?",
+      confirmValue: "yes",
+      cancelValue: "no",
+      confirmLabel: "yes",
+      cancelLabel: "no",
+      height: "centered" as const,
+    };
+
+    await expect(
+      runConfirm(
+        boardCtx((component) => component.handleInput?.("\r")),
+        options,
+      ),
+    ).resolves.toBe("yes");
+    await expect(
+      runConfirm(
+        boardCtx((component) => {
+          component.handleInput?.("\t");
+          component.handleInput?.("\r");
+        }),
+        options,
+      ),
+    ).resolves.toBe("no");
+    await expect(
+      runConfirm(
+        boardCtx((component) => component.handleInput?.("\x1b")),
+        options,
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it("treats a form's no choice as a value while escape still aborts", async () => {
+    const declined = await runForm(
+      boardCtx((component) => {
+        component.handleInput?.("\t");
+        component.handleInput?.("\r");
+      }),
+      [{ kind: "confirm", key: "publish", title: "publish?", yes: "ship", no: "hold" }],
+      undefined,
+      "centered",
+    );
+    expect(declined).toEqual({ aborted: false, values: { publish: "hold" } });
+
+    const aborted = await runForm(
+      boardCtx((component) => component.handleInput?.("\x1b")),
+      [{ kind: "confirm", key: "publish", title: "publish?" }],
+      undefined,
+      "centered",
+    );
+    expect(aborted).toEqual({ aborted: true });
+  });
+
+  it("keeps confirm pointer cancellation distinct from choosing the cancel action", async () => {
+    const options = {
+      title: "publish",
+      message: "publish this release?",
+      confirmValue: "yes",
+      cancelValue: "no",
+      height: "centered" as const,
+    };
+    const chooseNo = await runConfirm(
+      boardCtx((component) => {
+        const regions: RenderedRegion[] = [];
+        component.render(60, regionsInto(regions));
+        regions
+          .find((region) => region.id === "confirm-dialog-action-cancel")
+          ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+      }),
+      options,
+    );
+    expect(chooseNo).toBe("no");
+
+    const dismissed = await runConfirm(
+      boardCtx((component) => {
+        const regions: RenderedRegion[] = [];
+        component.render(60, regionsInto(regions));
+        regions
+          .find((region) => region.id === "confirm-dialog-action-cancel")
+          ?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+      }),
+      options,
+    );
+    expect(dismissed).toBeUndefined();
+  });
+
   it("keeps the default centered hint when no legend is passed (back-compat)", async () => {
     const ctx = boardCtx((component) => {
-      expect(component.render(60).join("\n")).toContain("enter select · q/esc close");
+      expect(component.render(60).join("\n")).toContain(
+        "↑↓/wheel move · enter/click select · q/esc close",
+      );
       component.handleInput?.("\x1b");
     });
     await mountBoard<string | undefined>(ctx, (done) => board(done), { height: "centered" });
+  });
+
+  it("keeps a centered board's mode-dependent pointer policy live", async () => {
+    let policy: PointerPolicy | undefined;
+    const ctx = boardCtx((component) => {
+      expect(component.pointerPolicy).toBeUndefined();
+      component.handleInput?.("x");
+      expect(component.pointerPolicy).toBe("full");
+      component.handleInput?.("\x1b");
+    });
+    await mountBoard<string | undefined>(
+      ctx,
+      (done) => ({
+        get pointerPolicy(): PointerPolicy | undefined {
+          return policy;
+        },
+        render: () => ["row"],
+        invalidate: () => {},
+        handleInput: (data) => {
+          if (data === "x") policy = "full";
+          else if (data === "\x1b") done(undefined);
+        },
+      }),
+      { height: "centered" },
+    );
+  });
+
+  it("forwards centered-board contracts that appear after mount", async () => {
+    const typedInput = vi.fn<TuiInputLayer["handleInput"]>();
+    const claim: CancelClaim = {
+      rung: "focused-layer",
+      isActive: () => true,
+      settle: () => {},
+    };
+    const layer: TuiInputLayer = { pointerPolicy: "full", handleInput: typedInput };
+    let active = false;
+    const ctx = boardCtx((component) => {
+      expect(component.cancelClaim).toBeUndefined();
+      expect(component.inputLayer).toBeUndefined();
+      expect(component.wantsKeyRelease).toBeUndefined();
+
+      active = true;
+      expect(component.cancelClaim).toBe(claim);
+      expect(component.inputLayer).toBe(layer);
+      expect(component.pointerPolicy).toBe("full");
+      expect(component.wantsKeyRelease).toBe(true);
+      component.inputLayer?.handleInput({ type: "key", data: "x" });
+      expect(typedInput).toHaveBeenCalledWith({ type: "key", data: "x" });
+      component.handleInput?.("\x1b");
+    });
+    await mountBoard<string | undefined>(
+      ctx,
+      (done) => ({
+        get cancelClaim(): CancelClaim | undefined {
+          return active ? claim : undefined;
+        },
+        get inputLayer(): TuiInputLayer | undefined {
+          return active ? layer : undefined;
+        },
+        get pointerPolicy(): PointerPolicy | undefined {
+          return active ? "full" : undefined;
+        },
+        get wantsKeyRelease(): boolean | undefined {
+          return active || undefined;
+        },
+        render: () => ["row"],
+        invalidate: () => {},
+        handleInput: (data): void => {
+          if (data === "\x1b") done(undefined);
+        },
+      }),
+      { height: "centered" },
+    );
   });
 
   it("returns the inner board unchanged for an anchored board without a legend (back-compat)", async () => {

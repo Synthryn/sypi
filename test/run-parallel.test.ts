@@ -81,4 +81,42 @@ describe("run-parallel", () => {
       expect(result.output).toContain("run-parallel: 1 of 1 phase(s) failed: one");
     },
   );
+
+  it("waits for dependencies before launching a phase", () => {
+    const cwd = scratchPackage({
+      prepare: "node -e \"console.log('prepare-finished')\"",
+      verify: "node -e \"console.log('verify-started')\"",
+    });
+    const result = runParallel(cwd, [
+      "--limit",
+      "2",
+      "--needs",
+      "verify=prepare",
+      "prepare",
+      "verify",
+    ]);
+    expect(result.status).toBe(0);
+    expect(result.output.indexOf("[prepare] prepare-finished")).toBeLessThan(
+      result.output.indexOf("[verify] verify-started"),
+    );
+  });
+
+  it("skips a dependent phase with its failed dependency in the diagnostic", () => {
+    const cwd = scratchPackage({
+      broken: 'node -e "process.exit(1)"',
+      downstream: "node -e \"console.log('should-not-run')\"",
+    });
+    const result = runParallel(cwd, ["--needs", "downstream=broken", "broken", "downstream"]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("downstream skipped; dependency failed: broken");
+    expect(result.output).not.toContain("should-not-run");
+    expect(result.output).toContain("failed: broken, downstream");
+  });
+
+  it("rejects cyclic gate dependencies before launching a phase", () => {
+    const cwd = scratchPackage({ one: 'node -e ""', two: 'node -e ""' });
+    const result = runParallel(cwd, ["--needs", "one=two", "--needs", "two=one", "one", "two"]);
+    expect(result.status).toBe(2);
+    expect(result.output).toContain("dependency cycle one -> two -> one");
+  });
 });

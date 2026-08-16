@@ -65,6 +65,7 @@ export class PendingQueueHintsComponent implements Component {
       row: 0,
       width: Math.min(editWidth, Math.max(1, columns - HORIZONTAL_PADDING)),
       height: 1,
+      clickOnly: true,
       handlePointer: (intent) => this.handleEditPointer(intent),
     });
     const removeColumn = HORIZONTAL_PADDING + editWidth + separatorWidth;
@@ -75,6 +76,7 @@ export class PendingQueueHintsComponent implements Component {
       row: 0,
       width: Math.min(visibleWidth(this.removeLabel), columns - removeColumn),
       height: 1,
+      clickOnly: true,
       handlePointer: (intent) => this.handleRemovePointer(intent),
     });
   }

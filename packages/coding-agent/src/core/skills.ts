@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import ignore from "ignore";
-import { basename, dirname, join, relative, resolve, sep } from "path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
+import { getExternalSkillRoots } from "./discovery/external.ts";
 import { parseFrontmatter } from "../utils/frontmatter.ts";
 import { canonicalizePath, resolvePath } from "../utils/paths.ts";
 import type { ResourceDiagnostic } from "./diagnostics.ts";
@@ -483,7 +484,9 @@ export function loadSkills(options: LoadSkillsOptions): LoadSkillsResult {
     return "path";
   };
 
-  for (const rawPath of skillPaths) {
+  // External roots always count as explicit "path" sources: they are not part
+  // of this project's tree, so project-scope provenance must not claim them.
+  const addSkillPath = (rawPath: string, forcePathSource = false): void => {
     const resolvedPath = resolvePath(rawPath, resolvedCwd, { trim: true });
     if (!existsSync(resolvedPath)) {
       allDiagnostics.push({
@@ -491,12 +494,12 @@ export function loadSkills(options: LoadSkillsOptions): LoadSkillsResult {
         message: "skill path does not exist",
         path: resolvedPath,
       });
-      continue;
+      return;
     }
 
     try {
       const stats = statSync(resolvedPath);
-      const source = getSource(resolvedPath);
+      const source = forcePathSource ? "path" : getSource(resolvedPath);
       if (stats.isDirectory()) {
         addSkills(loadSkillsFromDirInternal(resolvedPath, source, true));
       } else if (stats.isFile() && resolvedPath.endsWith(".md")) {
@@ -517,6 +520,16 @@ export function loadSkills(options: LoadSkillsOptions): LoadSkillsResult {
       const message = error instanceof Error ? error.message : "failed to read skill path";
       allDiagnostics.push({ type: "warning", message, path: resolvedPath });
     }
+  };
+
+  for (const rawPath of skillPaths) {
+    addSkillPath(rawPath);
+  }
+
+  // Extension-fed external roots load AFTER the SyPi roots, so first-wins name
+  // dedup keeps every SyPi skill regardless of the external claim.
+  for (const rawPath of getExternalSkillRoots()) {
+    addSkillPath(rawPath, true);
   }
 
   return {

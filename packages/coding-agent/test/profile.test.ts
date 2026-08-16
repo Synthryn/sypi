@@ -15,14 +15,19 @@ import { getAgentDir } from "../src/config.ts";
 import {
   listStoredProfileNames,
   onProfileChange,
+  readProfileDocumentText,
   readExtensionGate,
   readProfileDocument,
+  readProjectProfileName,
   readProfileState,
   refreshProfileChanges,
+  renameProfileDocument,
+  repairProfileDocument,
   resolveActiveProfileName,
   resolveEffectiveProfile,
   resolveEffectiveProfileWithWarning,
   setActiveProfile,
+  setProjectProfileName,
   writeProfileDocument,
   type EffectiveProfileOptions,
 } from "../src/core/profile.ts";
@@ -218,6 +223,47 @@ describe("core/profile", () => {
     setActiveProfile(agentDir(), "b");
     expect(seen).toContain("b");
     off();
+  });
+
+  it("reads and updates a trusted project pin without affecting untrusted resolution", () => {
+    const h = createHarness();
+    writeProfile({ name: "work" });
+    const trusted = options(h.cwd, true);
+
+    expect(readProjectProfileName(trusted)).toBeUndefined();
+    setProjectProfileName(trusted, "work");
+    expect(readProjectProfileName(trusted)).toBe("work");
+    expect(resolveActiveProfileName(h.cwd, true)).toBe("work");
+    expect(resolveActiveProfileName(h.cwd)).toBe("trusted");
+    expect(() => setProjectProfileName(options(h.cwd), "work")).toThrow("project is not trusted");
+  });
+
+  it("renames a stored profile without rewriting its document and follows global state", () => {
+    const h = createHarness();
+    writeRaw("personal", '{"future": [1, 2]}\n');
+    setActiveProfile(agentDir(), "personal");
+
+    renameProfileDocument(agentDir(), "personal", "renamed");
+
+    expect(readProfileDocumentText(agentDir(), "renamed")).toBe('{"future": [1, 2]}\n');
+    expect(readProfileDocumentText(agentDir(), "personal")).toBeUndefined();
+    expect(readProfileState(agentDir())).toEqual({ activeProfile: "renamed" });
+    expect(resolveActiveProfileName(h.cwd)).toBe("renamed");
+  });
+
+  it("repairs a malformed profile only after creating a timestamped backup", () => {
+    createHarness();
+    writeRaw("broken", "{ malformed\n");
+
+    const backup = repairProfileDocument(
+      agentDir(),
+      "broken",
+      { model: "provider/repaired" },
+      "2026-08-01T00-00-00-000Z",
+    );
+
+    expect(readProfileDocument(agentDir(), "broken")).toEqual({ model: "provider/repaired" });
+    expect(readFileSync(backup, "utf8")).toBe("{ malformed\n");
   });
 });
 

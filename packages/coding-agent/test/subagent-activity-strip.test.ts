@@ -9,8 +9,7 @@ import {
   type SubagentActivitySnapshot,
   type SubagentActivitySourceRecord,
 } from "../src/index.ts";
-import { visibleWidth } from "@synthryn/sypi-tui";
-import type { RenderedRegion } from "@synthryn/sypi-tui";
+import { visibleWidth, type RenderedRegion } from "@synthryn/sypi-tui";
 
 const fg = (_color: string, text: string): string => text;
 
@@ -160,11 +159,36 @@ describe("subagent activity strip", () => {
     };
 
     strip.render(20, context);
+    expect(published[0]).toEqual(expect.objectContaining({ clickOnly: true }));
     strip.handleInput?.("\x1ba");
     published[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
 
     expect(isSubagentActivityShortcut("\x1ba")).toBe(true);
     expect(opened).toEqual(["details", "details"]);
+  });
+
+  it("ignores a stale details click after active work finishes", () => {
+    let active: readonly SubagentActivityRecord[] = [record()];
+    const opened: string[] = [];
+    const published: RenderedRegion[] = [];
+    const strip = createSubagentActivityStrip({
+      snapshot: () => snapshot(active),
+      now: () => 2_000,
+      fg,
+      onOpen: () => opened.push("details"),
+    });
+    const context = {
+      publish: (region: RenderedRegion): void => {
+        published.push(region);
+      },
+      offset: () => context,
+    };
+
+    strip.render(80, context);
+    active = [];
+    published[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+    expect(opened).toEqual([]);
   });
 
   it("does not expose a keyboard-only details action when no pointer region renders", () => {

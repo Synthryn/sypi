@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setKeybindings } from "@synthryn/sypi-tui";
+import { type RenderContext, type RenderedRegion, setKeybindings } from "@synthryn/sypi-tui";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import type { SessionInfo } from "../src/core/session-manager.ts";
@@ -127,6 +127,127 @@ describe("session selector path/delete interactions", () => {
     list.handleInput(CTRL_BACKSPACE);
 
     expect(confirmationChanges).toEqual([]);
+  });
+
+  it("publishes mouse rows and clamps trackpad navigation at list boundaries", async () => {
+    const sessions = [
+      makeSession({ id: "first", modified: new Date(2) }),
+      makeSession({ id: "second", modified: new Date(1) }),
+    ];
+    const selectedPaths: string[] = [];
+    const selector = new SessionSelectorComponent(
+      async () => sessions,
+      async () => sessions,
+      (path) => {
+        selectedPaths.push(path);
+      },
+      () => {},
+      () => {},
+      () => {},
+      { keybindings },
+    );
+    await flushPromises();
+
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    selector.render(120, context);
+    const firstRegion = regions.find((region) => region.id === `session:${sessions[0]?.path}`);
+    const secondRegion = regions.find((region) => region.id === `session:${sessions[1]?.path}`);
+    expect(selector.pointerPolicy).toBe("full");
+    expect(firstRegion).toBeDefined();
+    expect(secondRegion).toBeDefined();
+
+    firstRegion?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    selector.getSessionList().handleInput("\x1b[A");
+    expect(selector.getSessionList().getSelectedSessionPath()).toBe(sessions[0]?.path);
+    firstRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    expect(selector.getSessionList().getSelectedSessionPath()).toBe(sessions[0]?.path);
+    firstRegion?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    expect(selector.getSessionList().getSelectedSessionPath()).toBe(sessions[1]?.path);
+    selector.getSessionList().handleInput("\x1b[B");
+    expect(selector.getSessionList().getSelectedSessionPath()).toBe(sessions[1]?.path);
+    secondRegion?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(selectedPaths).toEqual([sessions[1]?.path]);
+  });
+
+  it("publishes clickable scope, name, and sort header controls", async () => {
+    const sessions = [makeSession({ id: "first", modified: new Date(2) })];
+    const selector = new SessionSelectorComponent(
+      async () => sessions,
+      async () => sessions,
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      { keybindings },
+    );
+    await flushPromises();
+
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    selector.render(120, context);
+
+    regions
+      .find((region) => region.id === "session-header-scope")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    expect(stripAnsi(selector.render(120).join("\n"))).toContain("resume session (all)");
+
+    const allRegions: RenderedRegion[] = [];
+    const allContext: RenderContext = {
+      publish: (region) => allRegions.push(region),
+      offset: () => allContext,
+    };
+    selector.render(120, allContext);
+    allRegions
+      .find((region) => region.id === "session-header-name")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    allRegions
+      .find((region) => region.id === "session-header-sort")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+
+    const output = stripAnsi(selector.render(120).join("\n"));
+    expect(output).toContain("name: named");
+    expect(output).toContain("sort: recent");
+  });
+
+  it("preserves regex query semantics through the shared searchable picker", async () => {
+    const alpha = makeSession({ id: "alpha", name: "Alpha session" });
+    const beta = makeSession({ id: "beta", name: "Beta session" });
+    const selector = new SessionSelectorComponent(
+      async () => [alpha, beta],
+      async () => [],
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      { keybindings },
+    );
+    await flushPromises();
+
+    const list = selector.getSessionList();
+    for (const character of "re:^beta") list.handleInput(character);
+
+    const output = stripAnsi(selector.render(120).join("\n"));
+    expect(output).toContain("Beta session");
+    expect(output).not.toContain("Alpha session");
   });
 
   it("enters confirmation mode on Ctrl+D even with a non-empty search query", async () => {

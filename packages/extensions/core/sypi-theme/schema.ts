@@ -45,12 +45,12 @@ export function themeSchema(): Record<string, unknown> {
       name: {
         type: "string",
         pattern: "^[^/]+$",
-        description: 'Theme name. No "/": that separator selects a light/dark pair.',
+        description: 'Theme name. No "/": that separator is reserved for legacy settings.',
       },
       canvas: {
-        enum: ["dark", "light"],
+        const: "dark",
         description:
-          "Shared application canvas family. Every ordinary surface uses this family canvas.",
+          "Shared near-black application canvas. Every semantic surface uses this canvas.",
       },
       vars: {
         type: "object",

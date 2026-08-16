@@ -1,18 +1,10 @@
 /**
  * Prefix-invalidation catalogue.
  *
- * The cached prefix is not sealed. Compaction is the only rewrite the product
- * currently announces, and it is neither the most frequent nor the most
- * expensive one — a mid-session MCP connect rewrites strictly more than a
- * compaction does, and says nothing.
- *
- * Cost follows from prefix-match semantics: providers assemble the cached
- * prefix as tools, then system, then messages, and a change to one segment
- * invalidates that segment and every segment after it. So a tool-list change
- * costs the whole prefix while a message change costs only the conversation.
- * Every entry below states which segment it mutates and whether the rewrite
- * lands now or is deferred to the next reload; `rewriteTokens` derives the
- * token cost from live segment sizes rather than a guessed constant.
+ * Providers assemble the cached prefix as tools, system, then messages. A
+ * change invalidates its segment and every later segment. The catalogue records
+ * the affected segment, payment timing, and mitigation for each event.
+ * `rewriteTokens` uses live segment sizes to calculate the cost.
  */
 import { compactTokens } from "./budget.js";
 export const SEGMENT_ORDER = ["tools", "system", "messages"];

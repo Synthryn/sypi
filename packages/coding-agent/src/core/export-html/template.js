@@ -13,6 +13,8 @@
   }
   const data = JSON.parse(new TextDecoder("utf-8").decode(bytes));
   const { header, entries, leafId: defaultLeafId, systemPrompt, tools, renderedTools } = data;
+  const marked = globalThis.marked;
+  const hljs = globalThis.hljs;
 
   // ============================================================
   // URL PARAMETER HANDLING
@@ -1754,6 +1756,11 @@
       },
     },
     renderer: {
+      // Marked can emit HTML tokens even when the tokenizer declines them.
+      // Escape the raw token so unsupported markup never becomes executable HTML.
+      html(token) {
+        return escapeHtml(token.raw);
+      },
       // Sanitize link URLs with a scheme allow-list. Browsers strip C0
       // controls from schemes, so strip them before checking and emitting.
       link(token) {

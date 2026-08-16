@@ -1,5 +1,5 @@
 /**
- * sypi-survey/store — where the computed survey lives.
+ * sypi-survey/store: where the computed survey lives.
  *
  * One plain JSON artifact per project, under
  * `~/.sypi/survey/<slug>/survey.json`. It is both the recompute

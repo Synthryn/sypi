@@ -37,6 +37,7 @@ import { parseJsonWithRepair, parseStreamingJson } from "../utils/json-parse.ts"
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { retryProviderRequest } from "../utils/provider-retry.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
+import { streamEofError, watchAsyncIterable } from "../utils/stream-watchdog.ts";
 
 import { resolveJsonSchemaStrictSampling } from "./constrained-sampling.ts";
 import { buildCopilotDynamicHeaders, hasCopilotVisionInput } from "./github-copilot-headers.ts";
@@ -115,6 +116,7 @@ const toCanonicalToolName = (name: string): string =>
 /** Anthropic subscription OAuth tokens use the `sk-ant-oat` prefix. */
 const isSubscriptionOAuthToken = (apiKey: string | undefined): boolean =>
   typeof apiKey === "string" && apiKey.startsWith("sk-ant-oat");
+const OAUTH_BETA_HEADER = "oauth-2025-04-20";
 
 /**
  * Convert content blocks to Anthropic API format
@@ -461,6 +463,7 @@ async function* iterateSseMessages(
 async function* iterateAnthropicEvents(
   response: Response,
   signal?: AbortSignal,
+  providerId = "anthropic",
 ): AsyncGenerator<RawMessageStreamEvent> {
   if (!response.body) {
     throw new Error("Attempted to iterate over an Anthropic response with no body");
@@ -472,7 +475,7 @@ async function* iterateAnthropicEvents(
   for await (const sse of iterateSseMessages(response.body, signal)) {
     if (sse.event === "error") {
       throw new Error(
-        formatProviderError(normalizeProviderError(undefined), "Anthropic API error"),
+        formatProviderError(normalizeProviderError(undefined), "Anthropic API error", providerId),
       );
     }
 
@@ -490,13 +493,13 @@ async function* iterateAnthropicEvents(
       yield event;
     } catch {
       throw new Error(
-        formatProviderError(normalizeProviderError(undefined), "Anthropic API error"),
+        formatProviderError(normalizeProviderError(undefined), "Anthropic API error", providerId),
       );
     }
   }
 
   if (sawMessageStart && !sawMessageEnd) {
-    throw new Error("Anthropic stream ended before message_stop");
+    throw streamEofError("Anthropic stream ended before message_stop");
   }
 }
 
@@ -587,7 +590,10 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
       };
       const blocks = output.content as Block[];
 
-      for await (const event of iterateAnthropicEvents(response, options?.signal)) {
+      for await (const event of watchAsyncIterable(
+        iterateAnthropicEvents(response, options?.signal, model.provider),
+        { idleTimeoutMs: options?.streamIdleTimeoutMs, signal: options?.signal },
+      )) {
         if (event.type === "message_start") {
           output.responseId = event.message.id;
           // Capture initial token usage from message_start event
@@ -794,7 +800,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
       }
 
       if (output.stopReason === "pending") {
-        throw new Error("Anthropic stream ended without a stop reason");
+        throw streamEofError("Anthropic stream ended without a stop reason");
       }
       if (output.stopReason === "aborted" || output.stopReason === "error") {
         throw new Error(output.errorMessage || "An unknown error occurred");
@@ -809,9 +815,11 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
         delete (block as { partialJson?: string }).partialJson;
       }
       output.stopReason = options?.signal?.aborted ? "aborted" : "error";
+      const providerLabel = model.provider === "anthropic" ? "Anthropic" : model.provider;
       output.errorMessage = formatProviderError(
         normalizeProviderError(error),
-        "Anthropic API error",
+        `${providerLabel} API error`,
+        model.provider,
       );
       eventStream.push({ type: "error", reason: output.stopReason, error: output });
       eventStream.end();
@@ -931,6 +939,27 @@ function createClient(
     return client;
   }
 
+  if (model.provider === "anthropic" && isSubscriptionOAuthToken(apiKey)) {
+    const defaultHeaders = mergeHeaders(
+      {
+        accept: "application/json",
+        "anthropic-dangerous-direct-browser-access": "true",
+        "anthropic-beta": [OAUTH_BETA_HEADER, ...betaFeatures].join(","),
+        "x-app": "cli",
+      },
+      model.headers,
+      optionsHeaders,
+    );
+    return new Anthropic({
+      apiKey: null,
+      authToken: apiKey,
+      baseURL: model.baseUrl,
+      dangerouslyAllowBrowser: true,
+      fetch,
+      defaultHeaders,
+    });
+  }
+
   // API key or header-owned auth.
   const sessionAffinityHeaders: ProviderHeaders =
     sessionId && getAnthropicCompat(model).sendSessionAffinityHeaders
@@ -982,7 +1011,7 @@ function buildParams(
   }
   const deferredToolNames = new Set(deferredTools.map((tool) => normalizeToolName(tool.name)));
   const params: MessageCreateParamsStreaming = {
-    model: model.id,
+    model: model.requestModelId ?? model.id,
     messages: convertMessages(
       transformedMessages,
       cacheControl,
@@ -993,6 +1022,10 @@ function buildParams(
     max_tokens: options?.maxTokens ?? model.maxTokens,
     stream: true,
   };
+  if (model.speed !== undefined) {
+    // Fast Mode is beta-only and may not exist in the SDK's typed parameters.
+    Object.assign(params, { speed: model.speed });
+  }
 
   if (context.systemPrompt) {
     params.system = [
@@ -1340,7 +1373,7 @@ function convertTools(
 }
 
 function mapStopReason(
-  reason: Anthropic.Messages.StopReason | string,
+  reason: string,
   stopDetails?: RefusalStopDetails | null,
 ): { stopReason: StopReason; errorMessage?: string } {
   switch (reason) {

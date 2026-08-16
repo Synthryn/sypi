@@ -6,6 +6,10 @@ import { streamSimple as streamSimpleBedrock } from "../src/api/bedrock-converse
 import { stream as streamOpenAICompletions } from "../src/api/openai-completions.ts";
 import { stream as streamOpenAIResponses } from "../src/api/openai-responses.ts";
 import type { Context, Model } from "../src/types.ts";
+import { getModel } from "../src/compat.ts";
+
+// Per-tier provider bridge regression. SDK bodies must not cross provider API
+// boundaries; retained output is local category plus HTTP status.
 
 // openai SDK APIError shape: "<status> status code (no body)" message, the
 // parsed body kept on `.error`.
@@ -80,8 +84,6 @@ vi.mock("@aws-sdk/client-bedrock-runtime", () => {
   };
 });
 
-import { getModel } from "../src/compat.ts";
-
 const context: Context = {
   systemPrompt: "",
   messages: [{ role: "user", content: [{ type: "text", text: "hi" }], timestamp: 0 }],
@@ -135,7 +137,9 @@ describe("provider diagnostic bridge (per-tier regression)", () => {
     );
 
     expect(output.stopReason).toBe("error");
-    expect(output.errorMessage).toBe("provider.response_failed (403)");
+    expect(output.errorMessage).toBe(
+      "openrouter error: access denied (403) — check that this account can use the selected model",
+    );
     expect(output.errorMessage).not.toContain("blocked by gateway WAF");
   });
 
@@ -150,7 +154,9 @@ describe("provider diagnostic bridge (per-tier regression)", () => {
       streamOpenAICompletions(completionsModel, context, { apiKey: "test" }),
     );
 
-    expect(output.errorMessage).toBe("provider.response_failed (403)");
+    expect(output.errorMessage).toBe(
+      "openrouter error: access denied (403) — check that this account can use the selected model",
+    );
     expect(output.errorMessage).not.toContain("upstream WAF blocked policy XYZ");
   });
 
@@ -160,7 +166,9 @@ describe("provider diagnostic bridge (per-tier regression)", () => {
     );
 
     expect(output.stopReason).toBe("error");
-    expect(output.errorMessage).toBe("OpenAI API error: provider.response_failed (403)");
+    expect(output.errorMessage).toBe(
+      "OpenAI API error: access denied (403) — check that this account can use the selected model",
+    );
     expect(output.errorMessage).not.toContain("blocked by gateway WAF");
   });
 
@@ -177,7 +185,9 @@ describe("provider diagnostic bridge (per-tier regression)", () => {
     );
 
     expect(output.stopReason).toBe("error");
-    expect(output.errorMessage).toBe("provider.response_failed (403)");
+    expect(output.errorMessage).toBe(
+      "Amazon Bedrock error: access denied (403) — check that this account can use the selected model",
+    );
     expect(output.errorMessage).not.toContain("blocked by gateway WAF");
   });
 
@@ -202,7 +212,9 @@ describe("provider diagnostic bridge (per-tier regression)", () => {
     );
 
     expect(output.stopReason).toBe("error");
-    expect(output.errorMessage).toBe("provider.response_failed (400)");
+    expect(output.errorMessage).toBe(
+      "Amazon Bedrock error: provider rejected the request (400) — check the selected model and provider settings, then retry",
+    );
     expect(output.errorMessage).not.toContain("on-demand throughput");
   });
 });

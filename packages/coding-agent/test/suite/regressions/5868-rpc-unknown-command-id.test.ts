@@ -20,7 +20,10 @@ vi.mock("../../../src/core/output-guard.js", () => ({
   },
 }));
 
-vi.mock("../../../src/modes/interactive/theme/theme.js", () => ({ theme: {} }));
+vi.mock("../../../src/modes/interactive/theme/theme.js", () => ({
+  theme: {},
+  darkCanvas: "#15121f",
+}));
 
 vi.mock("../../../src/modes/rpc/jsonl.js", () => ({
   attachJsonlLineReader: vi.fn<

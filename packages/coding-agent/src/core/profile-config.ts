@@ -9,7 +9,7 @@ import { Check } from "typebox/value";
  */
 export type ConfigCoercer<V> = (raw: unknown) => V | undefined;
 
-/** A coercer per field of a config `T` — every key of the defaults is covered. */
+/** A coercer per field of config `T`; every default key is covered. */
 export type ConfigCoercers<T> = {
   readonly [K in keyof T]: ConfigCoercer<T[K]>;
 };
@@ -71,9 +71,9 @@ function warnBadKey(raw: unknown, key: string, options: ReadExtConfigOptions | u
 /**
  * Derive per-key {@link ConfigCoercers} from a TypeBox Object schema.
  *
- * Each coercer accepts exactly what the property schema accepts (string,
- * number/integer with bounds, boolean, array, enum/union of literals, object,
- * record — anything TypeBox can `Check`), rejecting present-but-malformed
+ * Each coercer accepts exactly what the property schema accepts, including
+ * bounded numbers and integers, booleans, arrays, enum or literal unions,
+ * objects, and records. It rejects present but malformed
  * values so readExtConfig falls back to the default and warns once. Strict by
  * design: it never type-coerces, matching the package's hand-rolled coercers.
  */

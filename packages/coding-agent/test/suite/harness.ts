@@ -1,15 +1,17 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentMessage, AgentTool } from "@synthryn/sypi-agent-core";
-import { Agent } from "@synthryn/sypi-agent-core";
-import type {
-  FauxModelDefinition,
-  FauxProviderRegistration,
-  FauxResponseStep,
-  Model,
+import { type AgentMessage, type AgentTool, Agent } from "@synthryn/sypi-agent-core";
+
+import {
+  type FauxModelDefinition,
+  type FauxProviderRegistration,
+  type FauxResponseStep,
+  type Model,
+  registerFauxProvider,
+  streamSimple,
 } from "@synthryn/sypi-ai/compat";
-import { registerFauxProvider, streamSimple } from "@synthryn/sypi-ai/compat";
+
 import { AgentSession, type AgentSessionEvent } from "../../src/core/agent-session.ts";
 import type { CheckpointLifecycleHost } from "../../src/core/checkpoint-lifecycle.ts";
 import type { AskUserToolAdapter } from "../../src/core/tools/ask-user.ts";
@@ -19,8 +21,8 @@ import type { ExtensionRunner } from "../../src/core/extensions/index.ts";
 import { convertToLlm } from "../../src/core/messages.ts";
 import type { ProjectWriteConsentProvider } from "../../src/core/project-write-authority.ts";
 import { SessionManager } from "../../src/core/session-manager.ts";
-import type { Settings } from "../../src/core/settings-manager.ts";
-import { SettingsManager } from "../../src/core/settings-manager.ts";
+import { type Settings, SettingsManager } from "../../src/core/settings-manager.ts";
+
 import type { InlineExtension, ResourceLoader } from "../../src/index.ts";
 import {
   createInMemoryModelRegistry,
@@ -66,6 +68,7 @@ export function getAssistantTexts(harness: Harness): string[] {
 }
 
 export interface HarnessOptions {
+  provider?: string;
   models?: FauxModelDefinition[];
   settings?: Partial<Settings>;
   systemPrompt?: string;
@@ -112,6 +115,7 @@ function createTempDir(): string {
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
   const tempDir = createTempDir();
   const fauxProvider: FauxProviderRegistration = registerFauxProvider({
+    ...(options.provider === undefined ? {} : { provider: options.provider }),
     models: options.models,
   });
   fauxProvider.setResponses([]);
@@ -224,6 +228,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     authStorage,
     faux: fauxProvider,
     models: fauxProvider.models,
+    // oxlint-disable-next-line typescript/unbound-method -- test spy/expect references must stay unbound: binding would break vitest spy identity
     getModel: fauxProvider.getModel,
     setResponses: fauxProvider.setResponses,
     appendResponses: fauxProvider.appendResponses,

@@ -11,8 +11,8 @@
  * The isContextOverflow() function must return true for all providers.
  */
 
-import type { ChildProcess } from "child_process";
-import { execSync, spawn } from "child_process";
+import { type ChildProcess, execSync, spawn } from "node:child_process";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { complete, getModel, getModels } from "../src/compat.ts";
 import type { Api, AssistantMessage, Context, Model, Usage } from "../src/types.ts";
@@ -583,13 +583,13 @@ describe("Context overflow error handling", () => {
             if (response.ok) {
               resolve();
             } else {
-              setTimeout(checkServer, 500);
+              setTimeout(() => void checkServer(), 500);
             }
           } catch {
-            setTimeout(checkServer, 500);
+            setTimeout(() => void checkServer(), 500);
           }
         };
-        setTimeout(checkServer, 1000);
+        setTimeout(() => void checkServer(), 1000);
       });
 
       model = {

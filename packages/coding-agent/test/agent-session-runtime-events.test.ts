@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, registerFauxProvider } from "@synthryn/sypi-ai/compat";
@@ -96,11 +96,13 @@ describe("AgentSessionRuntime session lifecycle events", () => {
     const createRuntime: CreateAgentSessionRuntimeFactory = async ({
       cwd,
       sessionManager,
+      runtimeGeneration,
       sessionStartEvent,
     }) => {
       const services = await createAgentSessionServices({
         ...runtimeOptions,
         cwd,
+        ...(runtimeGeneration === undefined ? {} : { runtimeGeneration }),
       });
       return {
         ...(await createAgentSessionFromServices({
@@ -152,9 +154,11 @@ describe("AgentSessionRuntime session lifecycle events", () => {
     await runtimeHost.session.prompt("hello");
     const originalSessionFile = runtimeHost.session.sessionFile;
     expect(originalSessionFile).toBeTruthy();
+    runtimeHost.runtimeLog.record({ level: "info", source: "test", message: "first session" });
 
     const newSessionResult = await runtimeHost.newSession();
     expect(newSessionResult.cancelled).toBe(false);
+    expect(runtimeHost.runtimeLog.snapshot()).toEqual([]);
     await runtimeHost.session.bindExtensions({});
     const secondSessionFile = runtimeHost.session.sessionFile;
     expect(events).toEqual([
@@ -165,18 +169,83 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 
     events.length = 0;
     expect(secondSessionFile).toBeTruthy();
+    runtimeHost.runtimeLog.record({ level: "warning", source: "test", message: "second session" });
 
     if (!originalSessionFile) {
       throw new Error("expected original session file");
     }
     const switchResult = await runtimeHost.switchSession(originalSessionFile);
     expect(switchResult.cancelled).toBe(false);
+    expect(runtimeHost.runtimeLog.snapshot()).toEqual([]);
     await runtimeHost.session.bindExtensions({});
     expect(events).toEqual([
       { type: "session_before_switch", reason: "resume", targetSessionFile: originalSessionFile },
       { type: "session_shutdown", reason: "resume", targetSessionFile: originalSessionFile },
       { type: "session_start", reason: "resume", previousSessionFile: secondSessionFile },
     ]);
+  });
+
+  it("hot-switches the session namespace and increments profile runtime identity", async () => {
+    const { runtimeHost } = await createRuntimeHost(() => {});
+    mkdirSync(join(runtimeHost.services.agentDir, "profiles"), { recursive: true });
+    writeFileSync(join(runtimeHost.services.agentDir, "profiles", "focused.json"), "{}\n");
+    const initialGeneration = runtimeHost.profileContext.runtimeGeneration;
+
+    await runtimeHost.session.prompt("/profile focused");
+
+    expect(runtimeHost.profileContext.profileName).toBe("focused");
+    expect(runtimeHost.profileContext.runtimeGeneration).toBeGreaterThan(initialGeneration);
+    expect(runtimeHost.session.sessionManager.getSessionDir()).toContain(
+      "/profiles/focused/sessions/",
+    );
+  });
+
+  it("rebinds the active session and cwd-scoped runtime in place", async () => {
+    const events: RecordedSessionEvent[] = [];
+    const { runtimeHost } = await createRuntimeHost((api) => {
+      api.on("session_shutdown", (event) => {
+        events.push(event);
+      });
+      api.on("session_start", (event) => {
+        events.push(event);
+      });
+    });
+    const targetCwd = join(runtimeHost.services.agentDir, "next-project");
+    mkdirSync(targetCwd);
+    await runtimeHost.session.prompt("keep this history");
+    const sessionManager = runtimeHost.session.sessionManager;
+    const sessionFile = runtimeHost.session.sessionFile;
+    const storedCwd = sessionManager.getHeader()?.cwd;
+    const oldContext = runtimeHost.session.extensionRunner.createCommandContext();
+    let reboundCwd: string | undefined;
+    runtimeHost.setRebindSession(async (session) => {
+      await session.bindExtensions({});
+    });
+
+    await runtimeHost.changeDirectory(targetCwd, {
+      withSession: async (ctx) => {
+        reboundCwd = ctx.cwd;
+      },
+    });
+
+    expect(runtimeHost.cwd).toBe(targetCwd);
+    expect(runtimeHost.session.sessionManager).toBe(sessionManager);
+    expect(sessionManager.getCwd()).toBe(targetCwd);
+    expect(sessionManager.getHeader()?.cwd).toBe(storedCwd);
+    expect(runtimeHost.session.sessionFile).toBe(sessionFile);
+    expect(runtimeHost.session.state.messages).toContainEqual(
+      expect.objectContaining({
+        role: "user",
+        content: [{ type: "text", text: "keep this history" }],
+      }),
+    );
+    expect(reboundCwd).toBe(targetCwd);
+    expect(runtimeHost.session.systemPrompt).toContain(`Current working directory: ${targetCwd}`);
+    expect(events.slice(-2)).toEqual([
+      { type: "session_shutdown", reason: "reload" },
+      { type: "session_start", reason: "reload" },
+    ]);
+    expect(() => oldContext.cwd).toThrow("ctx.changeDirectory()");
   });
 
   it("honors session_before_switch cancellation", async () => {
@@ -240,7 +309,7 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 
     expect(phases).toEqual(["session_shutdown", "beforeSessionInvalidate", "rebindSession"]);
     expect(() => oldSession.extensionRunner.createContext().cwd).toThrow(
-      "This extension ctx is stale after session replacement or reload. Do not use a captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().",
+      "This extension ctx is stale after session replacement or reload. Do not use a captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), ctx.changeDirectory(), or ctx.reload(). For newSession, fork, switchSession, and changeDirectory, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().",
     );
     runtimeHost.setBeforeSessionInvalidate(undefined);
     runtimeHost.setRebindSession(undefined);

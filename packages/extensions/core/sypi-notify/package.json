@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-notify",
-  "version": "0.4.0",
-  "description": "Optional local desktop notifications for SyPi",
+  "version": "0.5.0",
+  "description": "Send local desktop notifications after long interactive turns finish. Use it when you may be away from the terminal and need a completion alert. Primary capability: background desktop notification; a platform notifier is required (terminal-notifier or osascript on macOS, notify-send on Linux, PowerShell on Windows).",
+  "keywords": [
+    "extension",
+    "notify",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -12,13 +21,17 @@
     "platform.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "types": "./index.d.ts",
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0"
+    "@synthryn/sypi-coding-agent": "0.5.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

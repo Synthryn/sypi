@@ -5,7 +5,7 @@ surfaces. Extend it with TypeScript [extensions](#extensions), [skills](#skills)
 [prompt templates](#prompt-templates), [themes](#themes), and optional packages.
 
 [Documentation](https://synthryn.com/sypi/) |
-[Examples](https://github.com/Synthryn/sypi/tree/dev/examples) |
+[Examples](https://synthryn.com/sypi/extend/extension-examples/) |
 [Release notes](https://synthryn.com/sypi/releases/)
 
 ## Table of Contents
@@ -42,6 +42,12 @@ npm install -g --ignore-scripts @synthryn/sypi-coding-agent
 
 `--ignore-scripts` disables dependency lifecycle scripts during install. SyPi does not require install scripts for normal npm installs.
 
+Without `--ignore-scripts`, the optional `node-pty` dependency may run native
+install or build tooling. npm treats it as optional, so a missing or failed
+native build does not block the core install or runtime. Only PTY-backed
+benchmark and native probes become unavailable; the rest of SyPi remains
+available.
+
 Authenticate with an API key:
 
 ```bash
@@ -56,9 +62,12 @@ sypi
 /login  # Then select provider
 ```
 
-Then talk to SyPi. By default, SyPi gives the model four tools: `read`, `write`, `edit`, and `bash`. The model uses these to fulfill your requests. Add capabilities via [skills](#skills), [prompt templates](#prompt-templates), [extensions](#extensions), or [packages](#sypi-packages).
+The default model has four tools: `read`, `write`, `edit`, and `bash`. It uses
+these tools to complete requests. Add capabilities with [skills](#skills),
+[prompt templates](#prompt-templates), [extensions](#extensions), or
+[packages](#sypi-packages).
 
-**Platform notes:** [Windows](docs/windows.md) | [Termux (Android)](docs/termux.md) | [tmux](docs/tmux.md) | [Terminal setup](docs/terminal-setup.md) | [Shell aliases](docs/shell-aliases.md)
+**Platform notes:** [Windows](docs/windows.md) | [Termux (Android)](docs/termux.md) | [tmux](docs/tmux.md) | [Herdr](docs/herdr.md) | [Terminal setup](docs/terminal-setup.md) | [Shell aliases](docs/shell-aliases.md)
 
 ---
 
@@ -120,28 +129,40 @@ See [docs/providers.md](docs/providers.md) for other provider setup instructions
 The interface from top to bottom:
 
 - **Startup header** - Shows focused shortcuts, loaded AGENTS.md files, prompt templates, skills, and extensions
-- **Messages** - Your messages, assistant responses, tool calls and results, notifications, errors, and extension UI
-- **Editor** - Where you type; border color indicates thinking level
-- **Footer** - Working directory, session name, total token/cache usage (`↑` input, `↓` output, `R` cache read, `W` cache write, `CH` latest cache hit rate), cost, context usage, current model. Totals include assistant responses, usage reported by tools, and summary generation.
+- **Messages** - User messages, assistant responses, tool calls and results, notifications, errors, and extension UI
+- **Editor** - Input area; border color indicates the thinking level
+- **Footer** - Working directory, session name, total token/cache usage (`↑` input, `↓` output, `R` cache read, `W` cache write, `CH` latest cache hit rate), running cost for the main session and subagents, context usage, current model. Totals include assistant responses, usage reported by tools, and summary generation.
 
 The editor can be temporarily replaced by other UI, like built-in `/settings` or custom UI from extensions (e.g., a Q&A tool that lets the user answer model questions in a structured format). [Extensions](#extensions) can also replace the editor, add widgets above/below it, a status line, custom footer, or overlays.
 
 ### Editor
 
-| Feature         | How                                                                                          |
-| --------------- | -------------------------------------------------------------------------------------------- |
-| File reference  | Type `@` to fuzzy-search project files                                                       |
-| Path completion | Tab to complete paths                                                                        |
-| Multi-line      | Shift+Enter (or Ctrl+Enter on Windows Terminal)                                              |
-| External editor | Ctrl+G opens `externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere |
-| Clipboard       | Ctrl+V to paste an image or text (Alt+V on Windows), or drag images onto terminal            |
-| Bash commands   | `!command` runs and sends output to LLM, `!!command` runs without sending                    |
+| Feature            | How                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------- |
+| Context            | Type `@` for files, diff, diagnostics, clipboard, latest output, or indexed symbols          |
+| Path completion    | Tab to complete paths                                                                        |
+| Multi-line         | Shift+Enter (or Ctrl+Enter on Windows Terminal)                                              |
+| External editor    | Ctrl+G opens `externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere |
+| Clipboard          | Ctrl+V to paste an image or text (Alt+V on Windows), or drag images onto terminal            |
+| Skills             | Type `$` to fuzzy-search installed skills                                                    |
+| SyPi commands      | Type `/` to fuzzy-search built-in, installed extension, and prompt-template commands         |
+| Inherited commands | Type `>` to fuzzy-search commands imported from supported external agent configurations      |
+| Bash commands      | Type `!` for recent commands and project scripts; `!!` excludes output from model context    |
+| Quick access       | On empty input, `?` opens help and `=` opens live controls; Ctrl+R searches sent input       |
 
 Standard editing keybindings for delete word, undo, etc. See [docs/keybindings.md](docs/keybindings.md).
 
+The model, effort, profile, plan, context, and usage sections of the footer are clickable. Each
+opens the same picker or settings destination available from the keyboard.
+
 ### Commands
 
-Type `/` in the editor to trigger commands. [Extensions](#extensions) can register custom commands, [skills](#skills) are available as `/skill:name`, and [prompt templates](#prompt-templates) expand via `/templatename`.
+Type `/` in the editor to search built-in commands, installed [extension](#extensions) commands,
+and native [prompt templates](#prompt-templates). Official, optional, and third-party SyPi
+extensions all use this palette. Type `>` to search commands inherited from supported external
+agent configurations; choosing one invokes its `/name` command. Type `:` to search settings by
+name, category, or current value and deep-link to the selected row. [Skills](#skills) are available
+as `$name`.
 
 | Command                       | Description                                                                |
 | ----------------------------- | -------------------------------------------------------------------------- |
@@ -152,17 +173,17 @@ Type `/` in the editor to trigger commands. [Extensions](#extensions) can regist
 | `/resume`                     | Pick from previous sessions                                                |
 | `/new`                        | Start a new session                                                        |
 | `/name <name>`                | Set session display name                                                   |
-| `/session`                    | Show session info (file, ID, messages, tokens, cost)                       |
-| `/tree`                       | Jump to any point in the session and continue from there                   |
+| `/session`                    | Show session stats and choose import or export                             |
+| `/history`                    | Browse recent turns: `t` navigate, `f` fork, or `r` restore files          |
+| `/tree`                       | Open the history board with navigation as the default (`/history tree`)    |
 | `/trust`                      | Save project trust decision for future sessions (restart required)         |
-| `/fork`                       | Create a new session from a previous user message                          |
+| `/fork`                       | Open the history board with fork as the default (`/history fork`)          |
 | `/clone`                      | Duplicate the current active branch into a new session                     |
 | `/compact [prompt]`           | Manually compact context, optional custom instructions                     |
-| `/export [file]`              | Export session to HTML or JSONL file                                       |
-| `/import <file>`              | Import and resume a session from a JSONL file                              |
 | `/reload`                     | Reload keybindings, extensions, skills, prompts, themes, and context files |
-| `/changelog`                  | Show the owned release-notes URL                                           |
 | `/exit`                       | Exit SyPi (`/quit` is a compatibility alias)                               |
+
+Bare `/export` and `/import` open `/session`; choose the action and enter its path in the board.
 
 ### Keyboard Shortcuts
 
@@ -175,7 +196,7 @@ Controls show relevant shortcuts inline. Customize them via `~/.sypi/keybindings
 | Ctrl+C                | Clear editor                            |
 | Ctrl+C twice          | Quit                                    |
 | Escape                | Cancel/abort                            |
-| Escape twice          | Open `/tree`                            |
+| Escape twice          | Open `/history tree`                    |
 | Ctrl+L                | Open model selector                     |
 | Ctrl+P / Shift+Ctrl+P | Cycle available models forward/backward |
 | Shift+Tab             | Cycle thinking level                    |
@@ -219,16 +240,11 @@ Use `/session` in interactive mode to see the current session ID before reusing 
 
 ### Branching
 
-**`/tree`** - Navigate the session tree in-place. Select any previous point, continue from there, and switch between branches. All history preserved in a single file.
+**`/history`** - Open a flat, latest-first list of user turns. The active path comes first and alternate-path turns follow without tree chrome. Select a prompt, then press `t` to navigate, `f` to fork, or `r` to restore files. Enter navigates by default; `/history files`, `/history tree`, and `/history fork` remain direct routes.
 
-<p align="center"><img src="docs/images/tree-view.png" alt="Tree View" width="600"></p>
+**`/tree`** - Hidden compatibility route to `/history tree`. It opens the same recent-turn list with navigation as the default. Select any previous prompt to continue from there or switch paths; all history remains in one session file.
 
-- Search by typing, fold/unfold and jump between branches with Ctrl+←/Ctrl+→ or Alt+←/Alt+→, page with ←/→
-- Filter modes (Ctrl+O): default → no-tools → user-only → labeled-only → all
-- Press Ctrl+X to copy the selected message
-- Press Shift+L to label entries as bookmarks and Shift+T to toggle label timestamps
-
-**`/fork`** - Create a new session file from a previous user message on the active branch. Opens a selector, copies the active path up to that point, and places the selected prompt in the editor for modification.
+**`/fork`** - Hidden compatibility route to `/history fork`. It opens the same recent-turn list with forking as the default. Select a prompt to create a new session file, copying the path up to that point and placing the prompt in the editor for modification.
 
 **`/clone`** - Duplicate the current active branch into a new session file at the current position. The new session keeps the full active-path history and opens with an empty editor.
 
@@ -314,7 +330,7 @@ Place in `~/.sypi/prompts/`, `.sypi/prompts/`, or a [SyPi package](#sypi-package
 
 ### Skills
 
-On-demand capability packages following the [Agent Skills standard](https://agentskills.io). Invoke via `/skill:name` or let the agent load them automatically.
+On-demand capability packages following the [Agent Skills standard](https://agentskills.io). Invoke via `$name` or let the agent load them automatically.
 
 ```markdown
 <!-- ~/.sypi/skills/my-skill/SKILL.md -->
@@ -357,9 +373,9 @@ The default export can also be `async`. SyPi waits for async extension factories
 - SSH and sandbox execution
 - MCP server integration
 - Customize SyPi appearance and behavior
-- ...anything you can dream up
+- Other extension capabilities
 
-Place in `~/.sypi/extensions/`, `.sypi/extensions/`, or a [SyPi package](#sypi-packages) to share with others. See [docs/extensions.md](docs/extensions.md) and [examples/extensions/](examples/extensions/).
+Place in `~/.sypi/extensions/`, `.sypi/extensions/`, or a [SyPi package](#sypi-packages) to share with others. See [docs/extensions.md](docs/extensions.md) and the [extension examples](https://synthryn.com/sypi/extend/extension-examples/).
 
 ### Themes
 
@@ -442,7 +458,7 @@ await session.prompt("What files are in the current directory?");
 
 For advanced multi-session runtime replacement, use `createAgentSessionRuntime()` and `AgentSessionRuntime`.
 
-See [docs/sdk.md](docs/sdk.md) and [examples/sdk/](examples/sdk/).
+See [docs/sdk.md](docs/sdk.md) and the [SDK examples](https://synthryn.com/sypi/build/sdk-examples/).
 
 ### RPC Mode
 
@@ -460,17 +476,24 @@ See [docs/rpc.md](docs/rpc.md) for the protocol.
 
 ## Philosophy
 
-SyPi is aggressively extensible so it doesn't have to dictate your workflow. Features that other tools bake in can be built with [extensions](#extensions), [skills](#skills), or installed from third-party [SyPi packages](#sypi-packages). This keeps the core minimal while letting you shape SyPi to fit how you work.
+SyPi is extensible and does not impose a workflow. Features that other tools
+provide can be built with [extensions](#extensions), [skills](#skills), or
+installed from third-party [SyPi packages](#sypi-packages). The core remains
+minimal while supporting additional workflows.
 
 **No MCP.** Build CLI tools with READMEs (see [Skills](#skills)), or build an extension that adds MCP support.
 
-**No sub-agents.** There are many ways to do this. Spawn SyPi instances via tmux, or build your own with [extensions](#extensions), or install a package that does it your way.
+**No sub-agents.** Spawn SyPi instances with tmux, add sub-agent support with
+[extensions](#extensions), or install a package that provides it.
 
-**No permission popups.** Run in a container, or build your own confirmation flow with [extensions](#extensions) inline with your environment and security requirements.
+**No permission popups.** Run in a container or add a confirmation flow with
+[extensions](#extensions) that matches the environment and security
+requirements.
 
 **No plan mode.** Write plans to files, or build it with [extensions](#extensions), or install a package.
 
-**No built-in to-dos.** They confuse models. Use a TODO.md file, or build your own with [extensions](#extensions).
+**No built-in to-dos.** A `TODO.md` file or an [extension](#extensions) can
+provide task tracking.
 
 **No background bash.** Use tmux. Full observability, direct interaction.
 
@@ -633,6 +656,7 @@ sypi --thinking high "Solve this complex problem"
 | `SYPI_CODING_AGENT_SESSION_DIR` | Override session storage directory (overridden by `--session-dir`)                                                                                                                             |
 | `SYPI_PACKAGE_DIR`              | Override package directory (useful for Nix/Guix where store paths tokenize poorly)                                                                                                             |
 | `SYPI_OFFLINE`                  | Disable startup network operations, including update checks and package update checks                                                                                                          |
+| `SYPI_PROFILE`                  | Save an interactive CPU, event-loop, and TUI profile on exit when set to `1`/`true`/`yes`                                                                                                      |
 | `SYPI_TELEMETRY`                | Override the `enableInstallTelemetry` setting, which controls provider attribution headers. Use `1`/`true`/`yes` to enable or `0`/`false`/`no` to disable. This does not disable update checks |
 | `SYPI_CACHE_RETENTION`          | Set to `long` for extended prompt cache (Anthropic: 1h, OpenAI: 24h)                                                                                                                           |
 | `VISUAL`, `EDITOR`              | Fallback external editor for Ctrl+G when `externalEditor` is unset; defaults to Notepad on Windows and `nano` elsewhere                                                                        |

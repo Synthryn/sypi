@@ -1,6 +1,6 @@
 {
   "budget": {
-    "max": 28,
+    "max": 27,
     "maxUnused": 0,
     "raises": [
       {
@@ -47,6 +47,26 @@
         "date": "2026-08-04",
         "max": 28,
         "reason": "Removed the effort command after folding it into core as a builtin (extension registry row retired)."
+      },
+      {
+        "date": "2026-08-09",
+        "max": 29,
+        "reason": "Added /btw as the human-initiated side-question route; it keeps a bounded query out of the main conversation and has no existing surface."
+      },
+      {
+        "date": "2026-08-10",
+        "max": 28,
+        "reason": "Release tooling consolidation retired /changelog and optional /minimax while adding /discovery; the measured palette now has 28 commands."
+      },
+      {
+        "date": "2026-08-11",
+        "max": 29,
+        "reason": "Added hidden /usage and its /cost migration alias while keeping one usage surface."
+      },
+      {
+        "date": "2026-08-12",
+        "max": 27,
+        "reason": "Folded session import and export into the /session board while retaining both spellings as bare compatibility aliases."
       }
     ],
     "tools": {
@@ -95,18 +115,6 @@
       "why": "A compatibility spelling that routes to the canonical settings surface without another palette concept."
     },
     {
-      "name": "changelog",
-      "kind": "command",
-      "surface": "builtin",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Release history is a human-facing destination; the command opens the owned release-notes page without assuming adjacent files exist."
-    },
-    {
       "name": "model",
       "kind": "command",
       "surface": "builtin",
@@ -127,27 +135,17 @@
     },
     {
       "name": "export",
-      "kind": "command",
+      "kind": "alias",
+      "aliasOf": "session",
       "surface": "builtin",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Writing the session out is a human act with a file at the end of it."
+      "why": "Existing export muscle memory opens the canonical session board without another palette row."
     },
     {
       "name": "import",
-      "kind": "command",
+      "kind": "alias",
+      "aliasOf": "session",
       "surface": "builtin",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "The other half of export; a user looking for one looks for the other under the same word."
+      "why": "Existing import muscle memory opens the canonical session board without another palette row."
     },
     {
       "name": "copy",
@@ -175,6 +173,13 @@
       "why": "Sets a memorable session name so a person can find it again later or replace an automatic name."
     },
     {
+      "name": "rename",
+      "kind": "alias",
+      "aliasOf": "name",
+      "surface": "builtin",
+      "why": "Existing session terminology reaches the canonical naming flow without another palette row."
+    },
+    {
       "name": "session",
       "kind": "command",
       "surface": "builtin",
@@ -184,7 +189,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "Reads out where this session stands - a surface, asked for by a person."
+      "why": "One session board shows where the current session stands and moves session files in or out."
     },
     {
       "name": "hotkeys",
@@ -200,6 +205,19 @@
       "instead": "focus-local legends and inline key hints"
     },
     {
+      "name": "history",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/core/sypi-checkpoint",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "One centered history picker gives a person one place to restore files, navigate session branches, or fork a session."
+    },
+    {
       "name": "fork",
       "kind": "command",
       "surface": "builtin",
@@ -209,14 +227,14 @@
         "b3": true,
         "b4": true
       },
-      "why": "Branching the conversation from an earlier point is a deliberate act with a new session as its receipt."
+      "why": "Existing session-branching muscle memory reaches the canonical history picker through a compatibility route."
     },
     {
       "name": "clone",
       "kind": "alias",
       "aliasOf": "fork",
       "surface": "builtin",
-      "why": "Existing muscle memory opens the canonical fork picker without a second session-branching surface."
+      "why": "Existing clone muscle memory reaches the canonical history picker through the fork compatibility route."
     },
     {
       "name": "tree",
@@ -228,7 +246,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "Navigating between branches is standing state with its own surface; fork and clone create, tree moves."
+      "why": "Existing session-tree muscle memory reaches the canonical history picker through a compatibility route."
     },
     {
       "name": "trust",
@@ -303,6 +321,13 @@
       "why": "Picking up an earlier session is human-initiated and opens a picker."
     },
     {
+      "name": "continue",
+      "kind": "alias",
+      "aliasOf": "resume",
+      "surface": "builtin",
+      "why": "The familiar continuation spelling reaches the canonical resume picker without another palette row."
+    },
+    {
       "name": "reload",
       "kind": "command",
       "surface": "builtin",
@@ -334,6 +359,13 @@
       "why": "Existing muscle memory still exits through the canonical handler without adding a second palette candidate."
     },
     {
+      "name": "q",
+      "kind": "alias",
+      "aliasOf": "exit",
+      "surface": "builtin",
+      "why": "The compact exit spelling reaches the canonical handler without another palette candidate."
+    },
+    {
       "name": "agents",
       "kind": "command",
       "surface": "packages/extensions/core/sypi-subagents",
@@ -359,30 +391,23 @@
       "why": "Where the prefix and conversation budgets stand is standing state with its own board, and no tool exposes it to the model."
     },
     {
-      "name": "ast-edit",
+      "name": "usage",
       "kind": "command",
-      "optional": true,
-      "surface": "packages/extensions/optional/sypi-ast-edit",
+      "surface": "builtin",
       "bar": {
         "b1": true,
         "b2": true,
         "b3": true,
         "b4": true
       },
-      "why": "Installing the optional ast-grep binary requires a person's consent; model ast_edit operations can only use an already available tool."
+      "why": "Usage details let a person inspect the session ledger without adding another model-facing tool."
     },
     {
-      "name": "minimax",
-      "kind": "command",
-      "optional": true,
-      "surface": "packages/extensions/optional/sypi-minimax-provider",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Optional MiniMax authentication and status are decisions a person makes, with login and logout receipts under the provider's familiar name."
+      "name": "cost",
+      "kind": "alias",
+      "aliasOf": "usage",
+      "surface": "builtin",
+      "why": "The cost spelling remains a compatibility route to the canonical usage surface."
     },
     {
       "name": "review",
@@ -394,7 +419,14 @@
         "b3": true,
         "b4": true
       },
-      "why": "Reading a diff before trusting it is the human half of the checkpoint domain; the tool half never shows a diff to a person. Builtin fallback so /review works without the optional checkpoint package; the package overrides it when installed."
+      "why": "Reading a diff before trusting it is a core review concern. It neither depends on nor alters checkpoint state."
+    },
+    {
+      "name": "code-review",
+      "kind": "alias",
+      "aliasOf": "review",
+      "surface": "builtin",
+      "why": "The explicit review spelling reaches the canonical diff-review workspace without another palette row."
     },
     {
       "name": "undo",
@@ -407,7 +439,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "Reverting the model's writes is the one action that must never require the model's cooperation, and 'undo' is the only word for it."
+      "why": "Undo remains the familiar files-only compatibility spelling for the canonical history command."
     },
     {
       "name": "tokens",
@@ -441,6 +473,19 @@
         "b4": true
       },
       "why": "The read-only health aggregator a user runs when something is wrong, and the word is standard across developer tooling."
+    },
+    {
+      "name": "discovery",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-discovery",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "A person reruns external-harness discovery and reads its trust-gated status; discovery is the established name for that action."
     },
     {
       "name": "effort",
@@ -526,6 +571,20 @@
       "why": "Pinning which upstream serves a model is a routing choice with cost and latency consequences; no other surface exposes it."
     },
     {
+      "name": "providers",
+      "kind": "alias",
+      "aliasOf": "provider",
+      "surface": "builtin",
+      "why": "The plural spelling reaches the canonical provider route without another palette row."
+    },
+    {
+      "name": "setup",
+      "kind": "alias",
+      "aliasOf": "settings",
+      "surface": "builtin",
+      "why": "The setup spelling routes to the canonical settings workspace without another palette row."
+    },
+    {
       "name": "report",
       "kind": "command",
       "surface": "packages/extensions/core/sypi-report",
@@ -538,6 +597,31 @@
       "why": "Filing a report is a one-line human act at the moment of annoyance; making it two steps means it never happens."
     },
     {
+      "name": "remote",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-remote",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "A person starts the private web app when they want remote access; it opens a paired surface, and 'remote' is the word they use."
+    },
+    {
+      "name": "btw",
+      "kind": "command",
+      "surface": "packages/extensions/core/sypi-ask",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "A person can ask a quick context-aware side question without steering the main conversation, and btw is the established shorthand for that request."
+    },
+    {
       "name": "schedule",
       "kind": "command",
       "surface": "packages/extensions/optional/sypi-scheduler",
@@ -548,6 +632,79 @@
         "b4": true
       },
       "why": "Standing scheduled prompts are state a person owns and must be able to review; the board is that review."
+    },
+    {
+      "name": "caffeinate",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-caffeinate",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "A long agent run may need a user's machine to stay awake; the optional board exposes that platform-specific choice without adding a model tool."
+    },
+    {
+      "name": "cd",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-cd",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "A person deliberately moves the live workspace; no existing surface does it, the rebind reports its destination, and cd is the established terminal command."
+    },
+    {
+      "name": "refine",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-refine",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "A person may want to improve their own draft before submitting it; the optional review flow makes the model call and editor replacement explicit without adding a model tool."
+    },
+    {
+      "name": "lazygit",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-lazygit",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "Git work is a human-directed terminal session; the optional command overlays the installed lazygit workspace without recreating its UI or pausing the agent session."
+    },
+    {
+      "name": "git",
+      "kind": "alias",
+      "aliasOf": "lazygit",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-lazygit",
+      "why": "The legacy git spelling reaches the canonical lazygit modal without adding a second palette command."
+    },
+    {
+      "name": "prompt",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/optional/sypi-scheduler",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "Reusable prompts are human-owned standing text; the centered board keeps saving, editing, and pasting on one surface."
     },
     {
       "name": "exit",
@@ -721,7 +878,7 @@
       "domain": "checkpoint",
       "optional": true,
       "surface": "packages/extensions/core/sypi-checkpoint",
-      "why": "The model's half of the snapshot domain; the human half is /review and /undo, which is the split, not a duplicate."
+      "why": "The model's half of the snapshot domain; the human half is /history, which is the split, not a duplicate."
     },
     {
       "name": "code_intel",
@@ -735,6 +892,14 @@
       "domain": "codegraph",
       "surface": "packages/extensions/optional/sypi-codegraph",
       "why": "Callers, callees and impact are questions the model asks while working, at a rate no person would."
+    },
+    {
+      "name": "discovery",
+      "domain": "discovery",
+      "optional": true,
+      "dynamic": true,
+      "surface": "packages/extensions/optional/sypi-discovery",
+      "why": "The extension exposes discovered executable tools under names found in external harness directories; one dynamic registry entry records that bounded optional domain."
     },
     {
       "name": "compact",

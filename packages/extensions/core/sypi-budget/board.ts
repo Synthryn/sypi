@@ -1,11 +1,9 @@
 /**
- * The `/budget` report: where the tokens went, what the window holds, what the
- * cache did, and how far the estimate can be trusted.
+ * The `/budget` report for prefix tokens, conversation capacity, cache state,
+ * and estimator drift.
  *
- * One report, built once as data and rendered twice — the board and the
- * headless fallback read the same rows, so a surface with no terminal cannot
- * drift from the one with one. Rows carry a summary that stands alone and a
- * detail that only costs rendering when the cursor is on it.
+ * The board and headless fallback render the same rows. Each row has a summary
+ * and detail that renders when the row receives focus.
  */
 import type { Component } from "@synthryn/sypi-tui";
 import { describeCount, PREFIX_AGGREGATE_BOUND, type TokenCount } from "@synthryn/sypi-ai";
@@ -18,12 +16,11 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-ui";
 import { contributions, formatReconciliation, largestReducible, reconcile } from "./attribution.ts";
 import { compactTokens, type ConversationLedger, type PrefixPlan } from "./budget.ts";
-import type { BreakpointPlan } from "./breakpoints.ts";
-import { formatBreakpointPlan } from "./breakpoints.ts";
-import type { CacheHistory } from "./cachestate.ts";
-import { formatCacheVerdict } from "./cachestate.ts";
-import type { EstimatorDrift } from "./drift.ts";
-import { formatDrift } from "./drift.ts";
+import { type BreakpointPlan, formatBreakpointPlan } from "./breakpoints.ts";
+
+import { type CacheHistory, formatCacheVerdict } from "./cachestate.ts";
+
+import { type EstimatorDrift, formatDrift } from "./drift.ts";
 
 /** Everything the report reads, rebuilt from live state on each open. */
 export interface BudgetState {
@@ -181,8 +178,7 @@ export function reportRows(state: BudgetState): readonly ReportRow[] {
 /** The report as plain lines, for a session with no terminal to draw on. */
 export function reportText(state: BudgetState): string {
   return reportRows(state)
-    .map((row) => [`${row.label}: ${row.summary}`, ...row.detail.map((line) => `  ${line}`)])
-    .flat()
+    .flatMap((row) => [`${row.label}: ${row.summary}`, ...row.detail.map((line) => `  ${line}`)])
     .join("\n");
 }
 

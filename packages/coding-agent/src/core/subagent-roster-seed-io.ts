@@ -16,6 +16,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  unlinkSync,
   type Stats,
   writeSync,
 } from "node:fs";
@@ -46,6 +47,7 @@ export type BoundRead =
   | ({ readonly kind: "file" } & BoundFile);
 
 export type BoundWrite = "written" | "changed" | "unwritable";
+export type BoundRemove = "removed" | "changed" | "unwritable";
 
 export function isErrorCode(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === code;
@@ -194,6 +196,31 @@ export function updateBoundFile(
     return "changed";
   } finally {
     if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** Remove a file only while its bound inode and private-file shape still hold. */
+export function removeBoundFile(path: string, bound: BoundFile, policy: FilePolicy): BoundRemove {
+  if (policy.noFollow === undefined) return "unwritable";
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, constants.O_RDONLY | policy.noFollow);
+    const opened = fstatSync(fd);
+    if (!sameFile(bound.stat, opened) || !opened.isFile() || opened.nlink !== 1) return "changed";
+  } catch (error) {
+    return isErrorCode(error, "EACCES") || isErrorCode(error, "EPERM") ? "unwritable" : "changed";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+
+  try {
+    const current = lstatSync(path);
+    if (!sameFile(bound.stat, current) || !current.isFile() || current.nlink !== 1)
+      return "changed";
+    unlinkSync(path);
+    return "removed";
+  } catch (error) {
+    return isErrorCode(error, "EACCES") || isErrorCode(error, "EPERM") ? "unwritable" : "changed";
   }
 }
 

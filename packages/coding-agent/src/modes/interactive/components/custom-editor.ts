@@ -73,9 +73,12 @@ export class CustomEditor extends Editor {
 
     // Check all other app actions
     for (const [action, handler] of this.actionHandlers) {
+      const requiresEmptyComposer =
+        action === "app.composer.help" || action === "app.composer.controls";
       if (
         action !== "app.interrupt" &&
         action !== "app.exit" &&
+        (!requiresEmptyComposer || this.getText().length === 0) &&
         this.keybindings.matches(data, action)
       ) {
         handler();

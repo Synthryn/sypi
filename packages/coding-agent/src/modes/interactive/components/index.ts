@@ -68,6 +68,8 @@ export {
   type ThemeGalleryOptions,
 } from "./theme-gallery.ts";
 export { ToolExecutionComponent, type ToolExecutionOptions } from "./tool-execution.ts";
+export { ThemePackagesSubmenu, themePackagesSettingRow } from "./settings-theme-package-rows.ts";
+export { TranscriptSection, type TranscriptSectionOptions } from "./transcript-section.ts";
 export { TreeSelectorComponent } from "./tree-selector.ts";
 export { TrustSelectorComponent } from "./trust-selector.ts";
 export { UserMessageComponent } from "./user-message.ts";

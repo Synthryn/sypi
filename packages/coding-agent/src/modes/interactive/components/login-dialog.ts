@@ -1,58 +1,86 @@
 import type { AuthInfoLink, OAuthDeviceCodeInfo } from "@synthryn/sypi-ai";
 import {
+  type CancelClaim,
   Container,
   type Focusable,
   getKeybindings,
-  Input,
+  type PointerPolicy,
+  type RenderContext,
   Spacer,
   Text,
+  type TuiInputEvent,
+  type TuiInputLayer,
   type TUI,
 } from "@synthryn/sypi-tui";
+import {
+  FocusScope,
+  Form,
+  modalComponent,
+  ScrollFrame,
+  type ModalComponent,
+  type ScrollFrameState,
+  type TextFormField,
+} from "../../../core/tui/index.ts";
+import { modalBodyRows } from "../../../core/tui/overlay.ts";
+import { copyToClipboardVerified } from "../../../utils/clipboard.ts";
 import { openBrowser } from "../../../utils/open-browser.ts";
 import { theme } from "../theme/theme.ts";
-import { DynamicBorder } from "./dynamic-border.ts";
-import { keyHint } from "./keybinding-hints.ts";
-
-/** Control characters (C0 and C1), which a terminal reads as instructions. */
-const CONTROL_CHARACTERS = /\p{Cc}/gu;
-
-/**
- * An OSC-8 hyperlink around remote text.
- *
- * The target and the label are spliced straight into an escape sequence, so a
- * control character inside either one ends that sequence early and everything
- * after it is read by the terminal as its own command. The urls here are named by
- * whatever server the user is signing in to, which makes them untrusted input
- * until the control characters are gone.
- */
-function hyperlink(target: string, label: string): string {
-  return `\x1b]8;;${withoutControlCharacters(target)}\x07${withoutControlCharacters(label)}\x1b]8;;\x07`;
-}
-
-function withoutControlCharacters(value: string): string {
-  return value.replace(CONTROL_CHARACTERS, "");
-}
+import { keyHint, rawKeyHint } from "./keybinding-hints.ts";
+import {
+  AuthUrlText,
+  LoginDialogBody,
+  MODAL_THEME,
+  hyperlink,
+  withoutControlCharacters,
+  type LoginInputFields,
+} from "./login-dialog-support.ts";
 
 /**
  * Login dialog component - replaces editor during OAuth login flow
  */
 export class LoginDialogComponent extends Container implements Focusable {
-  private contentContainer: Container;
-  private input: Input;
-  private tui: TUI;
+  private readonly contentContainer: Container;
+  private readonly tui: TUI;
+  private readonly copyText: ((text: string) => Promise<boolean>) | undefined;
+  private readonly openUrl: ((url: string) => Promise<void>) | undefined;
+  private readonly bodyScroll: ScrollFrame;
+  private readonly bodyInputLayer: TuiInputLayer;
+  private readonly focusScope: FocusScope;
+  private readonly modal: ModalComponent;
+  private readonly dialogCancelClaim: CancelClaim;
   private abortController = new AbortController();
+  private activeForm: Form<LoginInputFields> | undefined;
   private inputResolver: ((value: string) => void) | undefined;
   private inputRejecter: ((error: Error) => void) | undefined;
   private onComplete: (success: boolean, message?: string) => void;
+  private currentAuthUrl: string | undefined;
+  private actionHint: Text | undefined;
+  private actionStatus: Text | undefined;
+  private dragCopyAvailable: boolean;
+  private inputHint: Text | undefined;
+  private inputMode: "manual" | "prompt" | undefined;
+  private urlEnterArmed = false;
+  private bodyFocused = false;
+  private disposed = false;
 
-  // Focusable implementation - propagate to input for IME cursor positioning
-  private isFocused = false;
   get focused(): boolean {
-    return this.isFocused;
+    return this.focusScope.focused;
   }
+
   set focused(value: boolean) {
-    this.isFocused = value;
-    this.input.focused = value;
+    this.focusScope.focused = value;
+  }
+
+  get cancelClaim(): CancelClaim | undefined {
+    return this.modal.cancelClaim;
+  }
+
+  get inputLayer(): TuiInputLayer | undefined {
+    return this.modal.inputLayer;
+  }
+
+  get pointerPolicy(): PointerPolicy | undefined {
+    return this.modal.pointerPolicy;
   }
 
   constructor(
@@ -61,41 +89,59 @@ export class LoginDialogComponent extends Container implements Focusable {
     onComplete: (success: boolean, message?: string) => void,
     providerNameOverride?: string,
     titleOverride?: string,
+    capabilities: {
+      readonly copyText: ((text: string) => Promise<boolean>) | undefined;
+      readonly openUrl: ((url: string) => Promise<void>) | undefined;
+    } = {
+      copyText: copyToClipboardVerified,
+      openUrl: openBrowser,
+    },
   ) {
     super();
     this.tui = tui;
     this.onComplete = onComplete;
+    this.copyText = capabilities.copyText;
+    this.openUrl = capabilities.openUrl;
+    this.dragCopyAvailable = capabilities.copyText !== undefined;
 
     const providerName = providerNameOverride || providerId;
     const title = titleOverride ?? `login to ${providerName}`;
-
-    // Top border
-    this.addChild(new DynamicBorder());
-
-    // Title
-    this.addChild(new Text(theme.fg("accent", theme.bold(title)), 1, 0));
-
-    // Dynamic content area
     this.contentContainer = new Container();
-    this.addChild(this.contentContainer);
-
-    // Input (always present, used when needed)
-    this.input = new Input();
-    this.input.onSubmit = () => {
-      if (this.inputResolver) {
-        const value = this.input.getValue();
-        this.replaceInputWithSubmittedText(value);
-        this.inputResolver(value);
-        this.inputResolver = undefined;
-        this.inputRejecter = undefined;
-      }
+    this.bodyScroll = new ScrollFrame({
+      child: this.contentContainer,
+      childOwnership: "borrowed",
+      columns: 1,
+      rows: modalBodyRows("large"),
+      id: "login-dialog-body",
+      overflowHint: (state): string => this.scrollHint(state),
+    });
+    this.dialogCancelClaim = {
+      rung: "focused-layer",
+      isActive: (): boolean => !this.abortController.signal.aborted,
+      settle: (): void => this.cancel(),
     };
-    this.input.onEscape = () => {
-      this.cancel();
+    this.bodyInputLayer = {
+      pointerPolicy: "full",
+      directPointer: true,
+      handleInput: (event): void => this.handleBodyInput(event),
     };
-
-    // Bottom border
-    this.addChild(new DynamicBorder());
+    const body = new LoginDialogBody({
+      cancelClaim: this.dialogCancelClaim,
+      inputLayer: this.bodyInputLayer,
+      setFocused: (focused): void => {
+        this.bodyFocused = focused;
+        if (this.activeForm !== undefined) this.activeForm.focused = focused;
+      },
+      render: (width, rows, context): string[] => this.renderBody(width, rows, context),
+      invalidate: (): void => this.bodyScroll.invalidate(),
+      dispose: (): void => this.disposeBody(),
+    });
+    this.focusScope = new FocusScope([body], { childOwnership: "owned" });
+    this.modal = modalComponent(this.focusScope, {
+      title,
+      theme: MODAL_THEME,
+      size: "large",
+    });
   }
 
   get signal(): AbortSignal {
@@ -103,12 +149,17 @@ export class LoginDialogComponent extends Container implements Focusable {
   }
 
   private replaceInputWithSubmittedText(value: string): void {
+    const form = this.activeForm;
+    if (form === undefined) return;
     this.contentContainer.children = this.contentContainer.children.map((child) =>
-      child === this.input ? new Text(`> ${value}`, 0, 0) : child,
+      child === form ? new Text(`> ${value}`, 0, 0) : child,
     );
+    this.activeForm = undefined;
+    form.dispose();
   }
 
   private cancel(): void {
+    if (this.abortController.signal.aborted) return;
     this.abortController.abort();
     if (this.inputRejecter) {
       this.inputRejecter(new Error("Login cancelled"));
@@ -118,23 +169,197 @@ export class LoginDialogComponent extends Container implements Focusable {
     this.onComplete(false, "login cancelled");
   }
 
+  private clearContent(): void {
+    this.activeForm?.dispose();
+    this.activeForm = undefined;
+    this.currentAuthUrl = undefined;
+    this.actionHint = undefined;
+    this.actionStatus = undefined;
+    this.dragCopyAvailable = this.copyText !== undefined;
+    this.inputHint = undefined;
+    this.inputMode = undefined;
+    this.urlEnterArmed = false;
+    this.contentContainer.clear();
+    this.bodyScroll.scrollToStart();
+  }
+
+  private addAuthUrl(url: string): void {
+    const safeUrl = withoutControlCharacters(url);
+    this.currentAuthUrl = safeUrl;
+    this.urlEnterArmed = true;
+    this.contentContainer.addChild(
+      new AuthUrlText(safeUrl, {
+        canDragCopy: () => this.dragCopyAvailable,
+        copy: () => this.copyAuthUrl(safeUrl),
+        dismiss: () => this.cancel(),
+        open: () => this.openAuthUrl(safeUrl),
+        requestRender: () => this.tui.requestRender(),
+      }),
+    );
+  }
+
+  private addAuthActions(): void {
+    this.actionHint = new Text(this.authActionHint(), 1, 0);
+    this.actionStatus = new Text("", 1, 0);
+    this.contentContainer.addChild(new Spacer(1));
+    this.contentContainer.addChild(this.actionHint);
+    this.contentContainer.addChild(this.actionStatus);
+  }
+
+  private authActionHint(): string {
+    const hints: string[] = [];
+    if (this.shouldEnterOpenUrl()) hints.push(keyHint("tui.select.confirm", "open"));
+    if (this.shouldCopyAuthUrl()) hints.push(rawKeyHint("c", "copy"));
+    hints.push(theme.fg("muted", "click open"));
+    hints.push(theme.fg("muted", this.dragCopyAvailable ? "drag copy" : "shift+drag select"));
+    hints.push(keyHint("tui.select.cancel", "close"));
+    return `(${hints.join(theme.fg("dim", "  "))})`;
+  }
+
+  private updateAuthActionHint(): void {
+    this.actionHint?.setText(this.authActionHint());
+  }
+
+  private shouldEnterOpenUrl(): boolean {
+    return (
+      this.currentAuthUrl !== undefined &&
+      this.urlEnterArmed &&
+      (this.inputMode === undefined || this.inputValue() === "")
+    );
+  }
+
+  private shouldCopyAuthUrl(): boolean {
+    return (
+      this.currentAuthUrl !== undefined &&
+      this.copyText !== undefined &&
+      (this.inputMode === undefined || this.inputValue() === "")
+    );
+  }
+
+  private inputActionHint(): string {
+    const confirm = this.shouldEnterOpenUrl()
+      ? keyHint("tui.select.confirm", "open url first; type or paste to submit")
+      : keyHint("tui.select.confirm", this.inputMode === "manual" ? "submit" : "save");
+    return `(${keyHint("tui.select.cancel", "close")} ${confirm})`;
+  }
+
+  private updateInteractionHints(): void {
+    this.updateAuthActionHint();
+    this.inputHint?.setText(this.inputActionHint());
+  }
+
+  private setActionStatus(message: string, tone: "success" | "warning"): void {
+    const status = theme.fg(tone, withoutControlCharacters(message));
+    if (this.actionStatus === undefined) {
+      this.actionStatus = new Text(status, 1, 0);
+      this.contentContainer.addChild(this.actionStatus);
+    } else {
+      this.actionStatus.setText(status);
+    }
+    this.tui.requestRender();
+  }
+
+  private async copyAuthUrl(url: string): Promise<boolean> {
+    if (this.copyText === undefined) {
+      this.dragCopyAvailable = false;
+      this.updateAuthActionHint();
+      this.setActionStatus(
+        "login: clipboard unavailable; shift+drag to select the url, then copy it from the terminal",
+        "warning",
+      );
+      return false;
+    }
+
+    try {
+      const verified = await this.copyText(url);
+      if (this.currentAuthUrl !== url) return false;
+      if (verified) {
+        this.setActionStatus("login: url copied; paste it into a browser", "success");
+        return true;
+      }
+      this.dragCopyAvailable = false;
+      this.updateAuthActionHint();
+      this.setActionStatus(
+        "login: sent url to the terminal clipboard; if paste is empty, shift+drag to select it",
+        "warning",
+      );
+      return false;
+    } catch (error: unknown) {
+      if (this.currentAuthUrl !== url) return false;
+      this.dragCopyAvailable = false;
+      this.updateAuthActionHint();
+      const message = error instanceof Error ? error.message : String(error);
+      this.setActionStatus(
+        `login: clipboard unavailable: ${message}; shift+drag to select the url, then copy it`,
+        "warning",
+      );
+      return false;
+    }
+  }
+
+  private async openAuthUrl(url: string): Promise<void> {
+    if (this.inputMode !== undefined) {
+      this.urlEnterArmed = false;
+      this.updateInteractionHints();
+    }
+    if (this.openUrl === undefined) {
+      this.setActionStatus(
+        "login: browser unavailable; copy the url and paste it into a browser you can reach",
+        "warning",
+      );
+      return;
+    }
+
+    try {
+      await this.openUrl(url);
+      if (this.currentAuthUrl !== url) return;
+      this.setActionStatus(
+        "login: browser opened; finish sign-in there, then return here",
+        "success",
+      );
+    } catch (error: unknown) {
+      if (this.currentAuthUrl !== url) return;
+      const message = error instanceof Error ? error.message : String(error);
+      this.setActionStatus(
+        `login: browser unavailable: ${message}; copy the url and paste it into a browser you can reach`,
+        "warning",
+      );
+    }
+  }
+
   /**
    * Called by onAuth callback - show URL and optional instructions
    */
   showAuth(url: string, instructions?: string): void {
-    this.contentContainer.clear();
+    this.clearContent();
     this.contentContainer.addChild(new Spacer(1));
-    this.contentContainer.addChild(new Text(theme.fg("accent", hyperlink(url, url)), 1, 0));
-
-    const clickHint = process.platform === "darwin" ? "Cmd+click to open" : "Ctrl+click to open";
-    this.contentContainer.addChild(new Text(theme.fg("dim", hyperlink(url, clickHint)), 1, 0));
+    this.addAuthUrl(url);
 
     if (instructions) {
       this.contentContainer.addChild(new Spacer(1));
-      this.contentContainer.addChild(new Text(theme.fg("warning", instructions), 1, 0));
+      this.contentContainer.addChild(
+        new Text(theme.fg("accent", withoutControlCharacters(instructions)), 1, 0),
+      );
     }
-
-    openBrowser(url);
+    this.contentContainer.addChild(new Spacer(1));
+    this.contentContainer.addChild(
+      new Text(
+        theme.fg("text", "remote or headless: copy this url into a browser you can reach"),
+        1,
+        0,
+      ),
+    );
+    this.contentContainer.addChild(
+      new Text(
+        theme.fg(
+          "dim",
+          "if localhost cannot connect back, copy the final callback url and paste it here",
+        ),
+        1,
+        0,
+      ),
+    );
+    this.addAuthActions();
     this.tui.requestRender();
   }
 
@@ -142,19 +367,23 @@ export class LoginDialogComponent extends Container implements Focusable {
    * Called by onDeviceCode callback - show URL and user code.
    */
   showDeviceCode(info: OAuthDeviceCodeInfo): void {
-    this.contentContainer.clear();
+    this.clearContent();
     this.contentContainer.addChild(new Spacer(1));
-    const uri = info.verificationUri;
-    this.contentContainer.addChild(new Text(theme.fg("accent", hyperlink(uri, uri)), 1, 0));
-
-    const clickHint = process.platform === "darwin" ? "Cmd+click to open" : "Ctrl+click to open";
-    this.contentContainer.addChild(new Text(theme.fg("dim", hyperlink(uri, clickHint)), 1, 0));
+    this.addAuthUrl(info.verificationUri);
     this.contentContainer.addChild(new Spacer(1));
     // The code is the provider's text too, so it is rendered without whatever
     // instructions a control character in it would carry.
     this.contentContainer.addChild(
-      new Text(theme.fg("warning", `enter code: ${withoutControlCharacters(info.userCode)}`), 1, 0),
+      new Text(theme.fg("accent", `enter code: ${withoutControlCharacters(info.userCode)}`), 1, 0),
     );
+    this.contentContainer.addChild(
+      new Text(
+        theme.fg("dim", "remote or headless: open this url on any device, then return here"),
+        1,
+        0,
+      ),
+    );
+    this.addAuthActions();
 
     this.tui.requestRender();
   }
@@ -163,17 +392,16 @@ export class LoginDialogComponent extends Container implements Focusable {
    * Show input for manual code/URL entry (for callback server providers)
    */
   showManualInput(prompt: string): Promise<string> {
-    this.input.setValue("");
+    this.inputMode = "manual";
     this.contentContainer.addChild(new Spacer(1));
     this.contentContainer.addChild(new Text(theme.fg("dim", prompt), 1, 0));
-    this.contentContainer.addChild(this.input);
-    this.contentContainer.addChild(new Text(`(${keyHint("tui.select.cancel", "close")})`, 1, 0));
+    const promise = this.addInputForm();
+    this.inputHint = new Text(this.inputActionHint(), 1, 0);
+    this.contentContainer.addChild(this.inputHint);
+    this.updateAuthActionHint();
+    this.bodyScroll.scrollToEnd();
     this.tui.requestRender();
-
-    return new Promise((resolve, reject) => {
-      this.inputResolver = resolve;
-      this.inputRejecter = reject;
-    });
+    return promise;
   }
 
   /**
@@ -181,32 +409,24 @@ export class LoginDialogComponent extends Container implements Focusable {
    * Note: Does NOT clear content, appends to existing (preserves URL from showAuth)
    */
   showPrompt(message: string, placeholder?: string): Promise<string> {
+    this.inputMode = "prompt";
     this.contentContainer.addChild(new Spacer(1));
     this.contentContainer.addChild(new Text(theme.fg("text", message), 1, 0));
     if (placeholder) {
       this.contentContainer.addChild(new Text(theme.fg("dim", `e.g., ${placeholder}`), 1, 0));
     }
-    this.contentContainer.addChild(this.input);
-    this.contentContainer.addChild(
-      new Text(
-        `(${keyHint("tui.select.cancel", "close")} ${keyHint("tui.select.confirm", "save")})`,
-        1,
-        0,
-      ),
-    );
-
-    this.input.setValue("");
+    const promise = this.addInputForm(placeholder);
+    this.inputHint = new Text(this.inputActionHint(), 1, 0);
+    this.contentContainer.addChild(this.inputHint);
+    this.updateInteractionHints();
+    this.bodyScroll.scrollToEnd();
     this.tui.requestRender();
-
-    return new Promise((resolve, reject) => {
-      this.inputResolver = resolve;
-      this.inputRejecter = reject;
-    });
+    return promise;
   }
 
   /** Show informational text before another login step. */
   showDetails(lines: string[]): void {
-    this.contentContainer.clear();
+    this.clearContent();
     this.contentContainer.addChild(new Spacer(1));
     for (const line of lines) {
       this.contentContainer.addChild(new Text(line, 1, 0));
@@ -248,6 +468,77 @@ export class LoginDialogComponent extends Container implements Focusable {
   }
 
   handleInput(data: string): void {
+    this.modal.handleInput?.(data);
+  }
+
+  override render(width: number, context?: RenderContext): string[] {
+    return this.modal.render(width, context);
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    return this.modal.renderViewport(width, rows, context);
+  }
+
+  override invalidate(): void {
+    this.modal.invalidate();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.modal.dispose?.();
+  }
+
+  private addInputForm(placeholder?: string): Promise<string> {
+    const promise = new Promise<string>((resolve, reject) => {
+      this.inputResolver = resolve;
+      this.inputRejecter = reject;
+    });
+    const field: TextFormField<"value"> = {
+      kind: "text",
+      key: "value",
+      label: "value",
+      initialValue: "",
+      ...(placeholder === undefined || placeholder === "" ? {} : { placeholder }),
+    };
+    const form = new Form<LoginInputFields>({
+      fields: [field],
+      requestRender: (): void => this.tui.requestRender(),
+      onSubmit: (values): void => this.submitInput(values.value),
+      onCancel: (): void => this.cancel(),
+    });
+    form.focused = this.bodyFocused;
+    this.activeForm = form;
+    this.contentContainer.addChild(form);
+    return promise;
+  }
+
+  private submitInput(value: string): void {
+    const resolve = this.inputResolver;
+    if (resolve === undefined || this.activeForm === undefined) return;
+    this.replaceInputWithSubmittedText(value);
+    this.inputMode = undefined;
+    this.inputResolver = undefined;
+    this.inputRejecter = undefined;
+    resolve(value);
+    this.updateInteractionHints();
+  }
+
+  private inputValue(): string {
+    return this.activeForm?.getValues().value ?? "";
+  }
+
+  private handleBodyInput(event: TuiInputEvent): void {
+    if (event.type === "pointer") {
+      const before = this.bodyScroll.scrollOffset;
+      this.bodyScroll.inputLayer.handleInput(event);
+      if (this.bodyScroll.scrollOffset !== before) this.tui.requestRender();
+      return;
+    }
+    this.handleKey(event.data);
+  }
+
+  private handleKey(data: string): void {
     const kb = getKeybindings();
 
     if (kb.matches(data, "tui.select.cancel")) {
@@ -255,7 +546,52 @@ export class LoginDialogComponent extends Container implements Focusable {
       return;
     }
 
-    // Pass to input
-    this.input.handleInput(data);
+    const authUrl = this.currentAuthUrl;
+    if (authUrl !== undefined && data === "c" && this.shouldCopyAuthUrl()) {
+      void this.copyAuthUrl(authUrl);
+      return;
+    }
+    if (
+      authUrl !== undefined &&
+      kb.matches(data, "tui.select.confirm") &&
+      this.shouldEnterOpenUrl()
+    ) {
+      void this.openAuthUrl(authUrl);
+      return;
+    }
+
+    const before = this.bodyScroll.scrollOffset;
+    const shouldScroll =
+      data === "\x1b[5~" ||
+      data === "\x1b[6~" ||
+      (this.activeForm === undefined && this.bodyScroll.handleKey(data));
+    if (shouldScroll) {
+      if (data === "\x1b[5~" || data === "\x1b[6~") this.bodyScroll.handleKey(data);
+      if (this.bodyScroll.scrollOffset !== before) this.tui.requestRender();
+      return;
+    }
+
+    this.activeForm?.handleInput(data);
+    this.updateInteractionHints();
+  }
+
+  private renderBody(width: number, rows: number, context?: RenderContext): string[] {
+    this.bodyScroll.setViewport(width, Math.max(1, rows));
+    return this.bodyScroll.render(width, context);
+  }
+
+  private scrollHint(state: ScrollFrameState): string {
+    const remaining = Math.max(0, state.contentRows - state.offset - state.viewportRows);
+    const hints = [
+      state.canScrollUp ? `↑ ${state.offset} more lines` : "",
+      state.canScrollDown ? `↓ ${remaining} more lines` : "",
+    ].filter((hint) => hint !== "");
+    return theme.fg("dim", hints.join(" · "));
+  }
+
+  private disposeBody(): void {
+    this.activeForm = undefined;
+    this.bodyScroll.dispose();
+    this.contentContainer.disposeChildren();
   }
 }

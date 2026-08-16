@@ -1,6 +1,9 @@
 import { Type } from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { stream as streamOpenAIResponses } from "../src/api/openai-responses.ts";
+import {
+  stream as streamOpenAIResponses,
+  streamSimple as streamSimpleOpenAIResponses,
+} from "../src/api/openai-responses.ts";
 import { getModel } from "../src/compat.ts";
 import type { Model } from "../src/types.ts";
 
@@ -8,8 +11,11 @@ import type { Model } from "../src/types.ts";
 type CapturedHeaders = RequestInit["headers"];
 
 interface CapturedResponsesPayload {
+  model?: string;
   prompt_cache_key?: string;
   session_id?: string;
+  service_tier?: string;
+  text?: { verbosity?: string };
 }
 
 function getHeader(headers: CapturedHeaders, name: string): string | null {
@@ -67,6 +73,46 @@ async function captureOpenAIResponseHeaders(
   return captured;
 }
 
+function completedResponse(): Response {
+  const event = {
+    type: "response.completed",
+    sequence_number: 0,
+    response: {
+      id: "resp_verbosity_test",
+      status: "completed",
+      output: [],
+      usage: {
+        input_tokens: 1,
+        output_tokens: 1,
+        total_tokens: 2,
+        input_tokens_details: { cached_tokens: 0 },
+      },
+    },
+  };
+  return new Response(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`, {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+async function captureSerializedOpenAIResponse(
+  createStream: () => ReturnType<typeof streamOpenAIResponses>,
+): Promise<CapturedResponsesPayload> {
+  let capturedPayload: CapturedResponsesPayload | undefined;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    capturedPayload = JSON.parse(await request.clone().text()) as CapturedResponsesPayload;
+    return completedResponse();
+  });
+
+  const result = await createStream().result();
+  expect(result.stopReason, result.errorMessage).toBe("stop");
+  if (capturedPayload === undefined) {
+    throw new Error("No request captured by fetch mock");
+  }
+  return capturedPayload;
+}
+
 describe("openai-responses provider defaults", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -105,6 +151,78 @@ describe("openai-responses provider defaults", () => {
     expect(capturedPayload).not.toMatchObject({
       reasoning: expect.anything(),
     });
+  });
+
+  it("serializes the model text verbosity default", async () => {
+    const model: Model<"openai-responses"> = {
+      ...getModel("openai", "gpt-5.4"),
+      textVerbosity: "high",
+    };
+    const capturedPayload = await captureSerializedOpenAIResponse(() =>
+      streamOpenAIResponses(
+        model,
+        {
+          systemPrompt: "sys",
+          messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
+        },
+        { apiKey: "test-key" },
+      ),
+    );
+
+    expect(capturedPayload.text).toEqual({ verbosity: "high" });
+  });
+
+  it("lets an explicit text verbosity override the model default", async () => {
+    const model: Model<"openai-responses"> = {
+      ...getModel("openai", "gpt-5.4"),
+      textVerbosity: "high",
+    };
+    const capturedPayload = await captureSerializedOpenAIResponse(() =>
+      streamOpenAIResponses(
+        model,
+        {
+          systemPrompt: "sys",
+          messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
+        },
+        { apiKey: "test-key", textVerbosity: "low" },
+      ),
+    );
+
+    expect(capturedPayload.text).toEqual({ verbosity: "low" });
+  });
+
+  it("omits text verbosity when neither the request nor model configures it", async () => {
+    const capturedPayload = await captureSerializedOpenAIResponse(() =>
+      streamOpenAIResponses(
+        getModel("openai", "gpt-5.4"),
+        {
+          systemPrompt: "sys",
+          messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
+        },
+        { apiKey: "test-key" },
+      ),
+    );
+
+    expect(capturedPayload).not.toHaveProperty("text");
+  });
+
+  it("serializes the model text verbosity through streamSimple", async () => {
+    const model: Model<"openai-responses"> = {
+      ...getModel("openai", "gpt-5.4"),
+      textVerbosity: "medium",
+    };
+    const capturedPayload = await captureSerializedOpenAIResponse(() =>
+      streamSimpleOpenAIResponses(
+        model,
+        {
+          systemPrompt: "sys",
+          messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
+        },
+        { apiKey: "test-key" },
+      ),
+    );
+
+    expect(capturedPayload.text).toEqual({ verbosity: "medium" });
   });
 
   it("forwards required tool choice", async () => {
@@ -435,9 +553,31 @@ describe("openai-responses provider defaults", () => {
     expect(captured.clientRequestId).toBeNull();
   });
 
+  it("routes fast model variants to the base model at priority tier", async () => {
+    const model = getModel("openai", "gpt-5.4-fast");
+
+    expect(model.requestModelId).toBe("gpt-5.4");
+    expect(model.serviceTier).toBe("priority");
+
+    const payload = await captureSerializedOpenAIResponse(() =>
+      streamOpenAIResponses(
+        model,
+        {
+          systemPrompt: "sys",
+          messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
+        },
+        { apiKey: "test-key" },
+      ),
+    );
+
+    expect(payload.model).toBe("gpt-5.4");
+    expect(payload.service_tier).toBe("priority");
+  });
+
   it.each([
     ["gpt-5.4", "priority", 2],
     ["gpt-5.5", "priority", 2.5],
+    ["gpt-5.5-fast", "priority", 2.5],
     ["gpt-5.5", "flex", 0.5],
   ] as const)(
     "applies %s %s service-tier cost multiplier",

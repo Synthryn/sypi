@@ -1,20 +1,21 @@
 /**
- * coding-agent/natives — probes native dependencies by behavior and declares fallbacks.
+ * SyPi native dependency probes. Each probe declares its fallback.
  * Import success is not evidence: a well-known N-API SQLite binding imported
  * cleanly under Bun and then aborted the process on its first query. So every
  * entry here carries a probe that performs the dependency's actual job, and
  * every probe records the behaviour it ran rather than the module it loaded.
  *
- * Three outcomes, and the distinction is the point. `ok` means the dependency
- * did the work. `degraded` means the dependency is fine but the host cannot
- * supply what it needs — a headless session has no keychain to unlock, a
- * sandbox has no pty to allocate — and the declared fallback takes over.
+ * The probe has three outcomes. `ok` means the dependency
+ * did the work. `degraded` means the dependency is available but the host
+ * cannot provide a required capability. A headless session may have no
+ * keychain, and a sandbox may have no pty, so the declared fallback takes over.
  * `failed` means the dependency itself did not work on this runtime.
  */
-import { createServer, type Server, type Socket } from "node:net";
 import { platform } from "node:os";
 import { openSqlite, sqliteVecLibrary } from "./sqlite.ts";
 import { CredentialStoreUnavailableError, keyringStore } from "./credentials.ts";
+import { createNativeSelector } from "./native-selection.ts";
+import { probeMysql2 } from "./natives-mysql.ts";
 
 /** How a dependency reaches the machine. */
 export type NativeKind = "addon" | "loadable-library" | "runtime-builtin" | "pure-js";
@@ -124,8 +125,8 @@ export function degradationNotice(probe: NativeProbe): string | undefined {
 /**
  * Store, read back and delete a throwaway secret. macOS refuses the keychain
  * outright without a GUI login session and Linux without a running Secret
- * Service, which is the host's answer rather than the binding's — hence
- * degraded, and hence the delete runs even when the read did not.
+ * Service. This is a host limitation, so the result is degraded. The delete
+ * runs even when the read fails.
  */
 async function probeKeyring(): Promise<NativeProbe> {
   const id = "keyring";
@@ -184,8 +185,7 @@ function blob(values: readonly number[]): Uint8Array {
   return new Uint8Array(Float32Array.from(values).buffer);
 }
 
-/** Two orthogonal vectors, then a nearest-neighbour query that must rank the
- * matching one first — the extension is doing the distance work, not JavaScript. */
+/** Index two orthogonal vectors and verify nearest-neighbour ranking. */
 export async function probeSqliteVec(): Promise<NativeProbe> {
   const id = "sqlite-vec";
   const exercised = "loaded vec0, indexed two vectors and ranked a nearest-neighbour query";
@@ -254,70 +254,6 @@ export async function probeOnnxRuntime(): Promise<NativeProbe> {
     }
   } catch (error) {
     return { id, status: "failed", exercised, detail: message(error).slice(0, 400) };
-  }
-}
-
-/** A server socket that answers once and closes, so no probe leaves a listener. */
-function onceServer(reply: (socket: Socket) => void): Promise<{ port: number; server: Server }> {
-  return new Promise((resolve, reject) => {
-    const server = createServer((socket) => {
-      reply(socket);
-    });
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (address === null || typeof address === "string") {
-        reject(new Error("the probe server reported no port"));
-        return;
-      }
-      resolve({ port: address.port, server });
-    });
-  });
-}
-
-/** MySQL error packet: 3-byte length, sequence, 0xff, error number, SQL state. */
-function mysqlErrorPacket(errorNumber: number, sqlState: string, text: string): Buffer {
-  const payload = Buffer.concat([
-    Buffer.from([0xff, errorNumber & 0xff, (errorNumber >> 8) & 0xff]),
-    Buffer.from(`#${sqlState}`, "ascii"),
-    Buffer.from(text, "ascii"),
-  ]);
-  const header = Buffer.alloc(4);
-  header.writeUIntLE(payload.length, 0, 3);
-  return Buffer.concat([header, payload]);
-}
-
-/**
- * Answer a real connection attempt with a real protocol packet and require the
- * driver to decode it. That is the packet reader doing its job, which a
- * connection to a closed port would not have proved.
- */
-async function probeMysql2(): Promise<NativeProbe> {
-  const id = "mysql2";
-  const exercised = "decoded a server error packet off a live socket";
-  const { port, server } = await onceServer((socket) => {
-    socket.end(mysqlErrorPacket(1045, "28000", "probe refusal"));
-  });
-  try {
-    const mod: unknown = await import("mysql2/promise");
-    const connect = (mod as { createConnection?: (config: unknown) => Promise<unknown> })
-      .createConnection;
-    if (typeof connect !== "function") {
-      return { id, status: "failed", exercised, detail: "no createConnection" };
-    }
-    try {
-      await connect({ host: "127.0.0.1", port, user: "probe", connectTimeout: 5_000 });
-      return { id, status: "failed", exercised, detail: "the refusal packet was not raised" };
-    } catch (error) {
-      const code = (error as { errno?: unknown }).errno;
-      return code === 1045
-        ? { id, status: "ok", exercised, detail: message(error) }
-        : { id, status: "failed", exercised, detail: `errno ${String(code)}: ${message(error)}` };
-    }
-  } catch (error) {
-    return { id, status: "failed", exercised, detail: message(error) };
-  } finally {
-    server.close();
   }
 }
 
@@ -459,8 +395,8 @@ interface PtyModule {
 
 /**
  * Allocate a pty and read a child's output back through it. A sandbox that
- * refuses `posix_spawn` is the host's restriction, not the addon's, so that
- * answer is degraded — the harness this powers is not part of the product.
+ * refuses `posix_spawn` is a host restriction, so the result is degraded.
+ * The harness that uses this dependency is not part of the product.
  */
 async function probeNodePty(): Promise<NativeProbe> {
   const id = "node-pty";
@@ -578,21 +514,11 @@ export interface NativeSelection {
   readonly notice?: string;
 }
 
-const selections = new Map<string, Promise<NativeSelection>>();
-
-function runSelection(id: string, runProbe: NativeProbeRunner): Promise<NativeSelection> {
-  return (async (): Promise<NativeSelection> => {
-    let probe: NativeProbe;
-    try {
-      probe = await runProbe(id);
-    } catch (error) {
-      probe = { id, status: "failed", exercised: "the probe itself", detail: message(error) };
-    }
-    if (probe.status === "ok") return { probe, available: true };
-    const notice = degradationNotice(probe);
-    return notice === undefined ? { probe, available: false } : { probe, available: false, notice };
-  })();
-}
+const nativeSelector = createNativeSelector({
+  isRegistered: (id) => nativeDependency(id) !== undefined,
+  probeNative,
+  degradationNotice,
+});
 
 /**
  * Probe once per process and remember the answer, so every caller choosing
@@ -604,19 +530,10 @@ export function selectNative(
   id: string,
   runProbe: NativeProbeRunner = probeNative,
 ): Promise<NativeSelection> {
-  if (nativeDependency(id) === undefined) {
-    throw new Error(`no native dependency is registered as '${id}'`);
-  }
-  if (runProbe !== probeNative) return runSelection(id, runProbe);
-  let selection = selections.get(id);
-  if (selection === undefined) {
-    selection = runSelection(id, probeNative);
-    selections.set(id, selection);
-  }
-  return selection;
+  return nativeSelector.selectNative(id, runProbe);
 }
 
 /** Forget remembered selections, so tests can re-probe under changed conditions. */
 export function resetNativeSelections(): void {
-  selections.clear();
+  nativeSelector.resetNativeSelections();
 }

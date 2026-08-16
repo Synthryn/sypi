@@ -1,5 +1,5 @@
-import type { Component } from "@synthryn/sypi-tui";
-import { Box, Container, Spacer, Text } from "@synthryn/sypi-tui";
+import { type Component, Box, Container, Spacer, Text } from "@synthryn/sypi-tui";
+
 import type { EntryRenderer } from "../../../core/extensions/types.ts";
 import type { CustomEntry } from "../../../core/session-manager.ts";
 import { theme } from "../theme/theme.ts";
@@ -9,12 +9,12 @@ import { theme } from "../theme/theme.ts";
  * The host owns transcript spacing; renderer output should provide only its content.
  */
 export class CustomEntryComponent extends Container {
-  private entry: CustomEntry<unknown>;
+  private entry: CustomEntry;
   private renderer: EntryRenderer;
   private customComponent: Component | undefined;
   private isExpanded = false;
 
-  constructor(entry: CustomEntry<unknown>, renderer: EntryRenderer) {
+  constructor(entry: CustomEntry, renderer: EntryRenderer) {
     super();
     this.entry = entry;
     this.renderer = renderer;

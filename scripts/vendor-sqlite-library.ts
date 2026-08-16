@@ -3,7 +3,7 @@
  *
  * `libsqlite3` is compiled here from the published amalgamation rather than
  * taken from the machine: macOS ships a library built without extension
- * support. Only the macOS targets need it — every other platform links a build
+ * support. Only the macOS targets need it: every other platform links a build
  * that already loads extensions. Its absence never blocks a core release.
  *
  * `vec0` is copied out of whichever platform packages are installed. It serves
@@ -12,6 +12,10 @@
  * The archive is pinned by version and digest, exactly as the search binaries
  * are. No digest means no build: an unverified download is an unreviewed
  * dependency, and this one is compiled into the product.
+ *
+ * External tools: `clang` compiles the amalgamation and `lipo` verifies the
+ * universal binary slices, so the macOS targets require the Xcode command
+ * line toolchain; `tar` unpacks the pinned archive.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

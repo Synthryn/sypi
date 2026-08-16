@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from "fs";
-import { homedir } from "os";
-import { dirname, join, resolve } from "path";
-import { fileURLToPath } from "url";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   requireSypiProductPackageMetadata,
   type SypiProductPackageMetadata,
@@ -167,8 +167,7 @@ export const APP_TITLE = "sypi";
 export const CONFIG_DIR_NAME = pkg.sypi.stateDir;
 export const VERSION: string = pkg.version;
 export const DOCUMENTATION_URL = "https://synthryn.com/sypi/";
-export const EXAMPLES_URL = "https://github.com/Synthryn/sypi/tree/dev/examples";
-export const RELEASE_NOTES_URL = "https://synthryn.com/sypi/releases/";
+export const EXAMPLES_URL = "https://synthryn.com/sypi/extend/extension-examples/";
 export const STAR_REPO_URL = "https://github.com/Synthryn/sypi";
 
 export const ENV_AGENT_DIR = "SYPI_CODING_AGENT_DIR";

@@ -5,11 +5,17 @@
 export { InteractiveMode, type InteractiveModeOptions } from "./interactive/interactive-mode.ts";
 export { type PrintModeOptions, runPrintMode } from "./print-mode.ts";
 export {
+  RpcClientError,
+  RpcRequestAbortedError,
   type ModelInfo,
   RpcClient,
+  RpcTransportClosedError,
+  RpcTransportError,
   type RpcClientOptions,
+  type RpcErrorListener,
   type RpcEventListener,
 } from "./rpc/rpc-client.ts";
+export type { RpcRequestOptions } from "./rpc/rpc-client-commands.ts";
 export { runRpcMode } from "./rpc/rpc-mode.ts";
 export {
   parseRpcCommand,

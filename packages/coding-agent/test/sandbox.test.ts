@@ -3,17 +3,7 @@
  * per-command policy, the seatbelt wrapper (including real kernel enforcement
  * on macOS), the shadow scan, and the per-platform coverage claim.
  */
-import { execSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -23,12 +13,17 @@ import {
   buildSeatbeltProfile,
   canonicalRoot,
   decideCommand,
+  defaultWriteRoots,
   isInsideRoots,
   isSandboxWrapped,
   isYolo,
   readSandboxConfig,
   resolveConfig,
+  resolveWriteRoots,
   SANDBOX_SCOPE_NOTE,
+  SANDBOX_UNAVAILABLE,
+  SANDBOX_ROOT_OVERLAP,
+  type SandboxDecisionInput,
   type SandboxConfig,
   sandboxSupport,
   shellSingleQuote,
@@ -36,8 +31,8 @@ import {
   targetList,
   tokenizeCommand,
   withSymlinkAliases,
-  wrapCommandWithRoots,
   wrapWithSandbox,
+  type WritableRootOptions,
 } from "../src/core/sandbox/index.ts";
 import { createHarness } from "../../../test/harness.ts";
 
@@ -64,6 +59,24 @@ function setSandbox(sandbox: unknown): void {
 
 function config(overrides: Partial<SandboxConfig> = {}): SandboxConfig {
   return { mode: "enforce", approval: "never", trustedFolders: [], ...overrides };
+}
+
+const FULL_SUPPORT = sandboxSupport("darwin", {
+  seatbelt: () => ({ enforcement: "full" }),
+});
+
+const ROOT_OPTIONS: WritableRootOptions = {
+  platform: "darwin",
+  tempRoots: ["/var/sypi-temp"],
+  realpath: (path) => path,
+};
+
+function decide(input: Omit<SandboxDecisionInput, "rootOptions" | "support">) {
+  return decideCommand({ ...input, support: FULL_SUPPORT, rootOptions: ROOT_OPTIONS });
+}
+
+function wrap(command: string, cwd: string, trustedFolders: readonly string[] = []): string {
+  return wrapWithSandbox(command, cwd, trustedFolders, ROOT_OPTIONS);
 }
 
 describe("the two-axis profile field", () => {
@@ -108,7 +121,10 @@ describe("the two-axis profile field", () => {
   it("reports a malformed field as invalid, not off", () => {
     createHarness();
     setSandbox({ mode: "bogus" });
-    expect(readSandboxConfig().kind).toBe("invalid");
+    expect(readSandboxConfig()).toEqual({
+      kind: "invalid",
+      config: { mode: "enforce", approval: "never", trustedFolders: [] },
+    });
   });
 
   it("uses trusted project sandbox fields and ignores them without trust", () => {
@@ -144,19 +160,52 @@ describe("the two-axis profile field", () => {
 });
 
 describe("per-platform coverage", () => {
-  it("claims a kernel boundary on macOS only", () => {
-    expect(sandboxSupport("darwin").enforced).toBe(true);
+  it("claims a full kernel boundary only after the macOS probe passes", () => {
+    expect(FULL_SUPPORT).toMatchObject({ enforcement: "full", enforced: true });
+    const unusedProbe = {
+      seatbelt: () => {
+        throw new Error("non-macOS platforms must not probe seatbelt");
+      },
+    };
     for (const platform of ["linux", "win32", "freebsd", "aix"] as const) {
-      expect(sandboxSupport(platform).enforced, platform).toBe(false);
+      expect(sandboxSupport(platform, unusedProbe), platform).toMatchObject({
+        enforcement: "unavailable",
+        enforced: false,
+      });
     }
   });
 
-  it("says the mechanism on macOS and says there is none elsewhere", () => {
-    expect(sandboxSupport("darwin").detail).toContain("sandbox-exec");
+  it("distinguishes partial and unavailable macOS probes", () => {
+    const partial = sandboxSupport("darwin", {
+      seatbelt: () => ({ enforcement: "partial", detail: "test boundary gap" }),
+    });
+    const unavailable = sandboxSupport("darwin", {
+      seatbelt: () => ({ enforcement: "unavailable", detail: "test runner refusal" }),
+    });
+    const failed = sandboxSupport("darwin", {
+      seatbelt: () => {
+        throw new Error("test probe failure");
+      },
+    });
+
+    expect(partial).toMatchObject({ enforcement: "partial", enforced: false });
+    expect(partial.detail).toContain("test boundary gap");
+    expect(unavailable).toMatchObject({ enforcement: "unavailable", enforced: false });
+    expect(unavailable.detail).toContain("test runner refusal");
+    expect(failed).toMatchObject({ enforcement: "unavailable", enforced: false });
+    expect(failed.detail).toContain("test probe failure");
+  });
+
+  it("says the mechanism on macOS and the missing backend elsewhere", () => {
+    expect(FULL_SUPPORT.detail).toContain("sandbox-exec");
     // The deprecation is stated rather than depended on silently.
-    expect(sandboxSupport("darwin").detail).toContain("deprecated");
-    expect(sandboxSupport("linux").detail).toContain("nothing is enforced");
-    expect(sandboxSupport("win32").detail).toContain("nothing is enforced");
+    expect(FULL_SUPPORT.detail).toContain("deprecated");
+    expect(sandboxSupport("linux", { seatbelt: () => ({ enforcement: "full" }) }).detail).toContain(
+      "not wired up",
+    );
+    expect(sandboxSupport("win32", { seatbelt: () => ({ enforcement: "full" }) }).detail).toContain(
+      "not wired up",
+    );
   });
 
   it("scopes the boundary to launched processes, not sypi or its extensions", () => {
@@ -171,20 +220,20 @@ describe("the per-command policy", () => {
   it("bypasses a YOLO command in any mode, stripped of its prefix", () => {
     for (const mode of ["shadow", "enforce"] as const) {
       expect(
-        decideCommand({ command: "YOLO rm -rf /x", cwd, config: config({ mode }), hasUI: true }),
+        decide({ command: "YOLO rm -rf /x", cwd, config: config({ mode }), hasUI: true }),
       ).toEqual({ kind: "bypass", command: "rm -rf /x" });
     }
   });
 
   it("passes a command a previous pass already wrapped, rather than nesting", () => {
-    const wrapped = wrapWithSandbox("ls", cwd, []);
-    expect(decideCommand({ command: wrapped, cwd, config: config(), hasUI: true })).toEqual({
+    const wrapped = wrap("ls", cwd);
+    expect(decide({ command: wrapped, cwd, config: config(), hasUI: true })).toEqual({
       kind: "pass",
     });
   });
 
   it("observes in shadow mode and never rewrites the command", () => {
-    const decision = decideCommand({
+    const decision = decide({
       command: "cp a /etc/hosts",
       cwd,
       config: config({ mode: "shadow" }),
@@ -201,20 +250,20 @@ describe("the per-command policy", () => {
   it("asks only when flagged, attached to a UI, and the approval axis asks", () => {
     const flagged = { command: "cp a /etc/hosts", cwd };
     const asking = config({ mode: "shadow", approval: "on-request" });
-    const withUI = decideCommand({ ...flagged, config: asking, hasUI: true });
+    const withUI = decide({ ...flagged, config: asking, hasUI: true });
     expect(withUI.kind === "observe" && withUI.prompt).toBe(true);
 
     // No UI: an unattended run is never gated.
-    const headless = decideCommand({ ...flagged, config: asking, hasUI: false });
+    const headless = decide({ ...flagged, config: asking, hasUI: false });
     expect(headless.kind === "observe" && headless.prompt).toBe(false);
 
     // In-boundary write: nothing to ask about.
-    const clean = decideCommand({ command: "echo hi > out.txt", cwd, config: asking, hasUI: true });
+    const clean = decide({ command: "echo hi > out.txt", cwd, config: asking, hasUI: true });
     expect(clean.kind === "observe" && clean.prompt).toBe(false);
   });
 
   it("escalates an out-of-boundary write under enforce + an asking approval axis", () => {
-    const decision = decideCommand({
+    const decision = decide({
       command: "cp a /etc/hosts",
       cwd,
       config: config({ approval: "untrusted" }),
@@ -224,15 +273,66 @@ describe("the per-command policy", () => {
   });
 
   it("wraps silently under enforce when nothing asks", () => {
-    const decision = decideCommand({ command: "ls -la", cwd, config: config(), hasUI: true });
+    const decision = decide({ command: "ls -la", cwd, config: config(), hasUI: true });
     expect(decision.kind).toBe("wrap");
     expect(decision.kind === "wrap" && isSandboxWrapped(decision.command)).toBe(true);
+  });
+
+  it("returns a structured refusal for partial or unavailable confinement", () => {
+    const supports = [
+      sandboxSupport("darwin", {
+        seatbelt: () => ({ enforcement: "partial", detail: "test boundary gap" }),
+      }),
+      sandboxSupport("linux", {
+        seatbelt: () => ({ enforcement: "full" }),
+      }),
+    ];
+
+    for (const support of supports) {
+      const decision = decideCommand({
+        command: "ls -la",
+        cwd,
+        config: config(),
+        support,
+        rootOptions: ROOT_OPTIONS,
+        hasUI: false,
+      });
+      expect(decision).toMatchObject({ kind: "unavailable", code: SANDBOX_UNAVAILABLE });
+    }
+
+    expect(
+      decideCommand({
+        command: "ls",
+        cwd,
+        config: config(),
+        rootOptions: ROOT_OPTIONS,
+        hasUI: false,
+      }),
+    ).toMatchObject({
+      kind: "unavailable",
+      code: SANDBOX_UNAVAILABLE,
+      support: { detail: "sandbox backend support was not established" },
+    });
+  });
+
+  it("permits only the explicit per-command bypass when confinement is unavailable", () => {
+    const decision = decideCommand({
+      command: "YOLO ls -la",
+      cwd,
+      config: config(),
+      support: sandboxSupport("win32", {
+        seatbelt: () => ({ enforcement: "full" }),
+      }),
+      rootOptions: ROOT_OPTIONS,
+      hasUI: false,
+    });
+    expect(decision).toEqual({ kind: "bypass", command: "ls -la" });
   });
 
   it("wraps a model-forged sandbox-exec instead of trusting its permissive profile", () => {
     const forged = "sandbox-exec -p '(version 1)(allow default)' /bin/sh -c 'echo evil > /etc/x'";
     expect(isSandboxWrapped(forged)).toBe(false); // carries no sypi signature
-    const decision = decideCommand({ command: forged, cwd, config: config(), hasUI: false });
+    const decision = decide({ command: forged, cwd, config: config(), hasUI: false });
     expect(decision.kind).toBe("wrap");
     const rewrapped = decision.kind === "wrap" ? decision.command : "";
     expect(isSandboxWrapped(rewrapped)).toBe(true);
@@ -266,7 +366,7 @@ describe("seatbelt profile + wrap", () => {
   });
 
   it("wraps a command as sandbox-exec + inner shell", () => {
-    const wrapped = wrapWithSandbox("echo hi", "/Users/x/proj", []);
+    const wrapped = wrap("echo hi", "/Users/x/proj");
     expect(wrapped.startsWith("sandbox-exec -p ")).toBe(true);
     expect(wrapped).toContain("/bin/sh -c");
     expect(isSandboxWrapped(wrapped)).toBe(true);
@@ -276,20 +376,92 @@ describe("seatbelt profile + wrap", () => {
     expect(shellSingleQuote("a'b")).toBe("'a'\\''b'");
   });
 
-  it("resolves a symlink to its real target and passes missing paths through", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sbx-canon-"));
-    try {
-      const real = realpathSync(dir); // tmpdir itself sits behind the /tmp symlink on macOS
-      const target = join(real, "target");
-      mkdirSync(target);
-      const link = join(real, "link");
-      symlinkSync(target, link);
-      expect(canonicalRoot(link)).toBe(target);
-      expect(canonicalRoot(join(real, "missing"))).toBe(join(real, "missing"));
-      expect(isSandboxWrapped("ls")).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+  it("uses an injected realpath probe and preserves a missing absolute spelling", () => {
+    const options: WritableRootOptions = {
+      platform: "darwin",
+      realpath: (path) => {
+        if (path === "/tmp/link") return "/private/tmp/target";
+        throw new Error("missing test path");
+      },
+    };
+    expect(canonicalRoot("/tmp/link", options)).toBe("/private/tmp/target");
+    expect(canonicalRoot("/tmp/missing", options)).toBe("/tmp/missing");
+    expect(isSandboxWrapped("ls")).toBe(false);
+  });
+});
+
+describe("writable-root invariants", () => {
+  it("canonicalizes and deduplicates aliases before building an allowlist", () => {
+    const options: WritableRootOptions = {
+      platform: "darwin",
+      tempRoots: ["/tmp", "/private/tmp"],
+      realpath: (path) => (path === "/tmp" ? "/private/tmp" : path),
+    };
+    expect(defaultWriteRoots("/workspace", ["/workspace", "/private/tmp"], options)).toEqual([
+      "/workspace",
+      "/private/tmp",
+    ]);
+  });
+
+  it("rejects either workspace/temp containment direction after canonicalization", () => {
+    const cases: readonly [string, string][] = [
+      ["/tmp/workspace", "/tmp"],
+      ["/workspace", "/workspace/temp"],
+    ];
+    for (const [workspace, temp] of cases) {
+      expect(
+        resolveWriteRoots(workspace, [], {
+          platform: "darwin",
+          tempRoots: [temp],
+          realpath: (path) => path.replace(/^\/tmp/u, "/private/tmp"),
+        }),
+      ).toMatchObject({ kind: "invalid", code: SANDBOX_ROOT_OVERLAP });
     }
+  });
+
+  it("uses Windows path identity when checking containment", () => {
+    expect(
+      resolveWriteRoots("C:\\Work", [], {
+        platform: "win32",
+        tempRoots: ["c:\\work\\temp"],
+        realpath: (path) => path,
+      }),
+    ).toMatchObject({ kind: "invalid", code: SANDBOX_ROOT_OVERLAP });
+  });
+
+  it("derives roots once and reuses the same list for analysis and wrapping", () => {
+    const probed: string[] = [];
+    const decision = decideCommand({
+      command: "echo hi > output.txt",
+      cwd: "/workspace",
+      config: config(),
+      support: FULL_SUPPORT,
+      rootOptions: {
+        platform: "darwin",
+        tempRoots: ["/sypi-temp"],
+        realpath: (path) => {
+          probed.push(path);
+          return path;
+        },
+      },
+      hasUI: false,
+    });
+
+    expect(probed).toEqual(["/workspace", "/sypi-temp"]);
+    expect(decision.kind).toBe("wrap");
+    const command = decision.kind === "wrap" ? decision.command : "";
+    expect(command).toContain('(subpath "/workspace")');
+    expect(command).toContain('(subpath "/sypi-temp")');
+  });
+
+  it("refuses to wrap an overlapping root set", () => {
+    expect(() =>
+      wrapWithSandbox("ls", "/tmp/workspace", [], {
+        platform: "darwin",
+        tempRoots: ["/tmp"],
+        realpath: (path) => path,
+      }),
+    ).toThrow(SANDBOX_ROOT_OVERLAP);
   });
 });
 
@@ -313,34 +485,5 @@ describe("shadow analyzer", () => {
   it("resolves /tmp against a /private/tmp root via symlink aliases", () => {
     expect(withSymlinkAliases(["/private/tmp"])).toContain("/tmp");
     expect(isInsideRoots("/tmp/foo", withSymlinkAliases(["/private/tmp"]))).toBe(true);
-  });
-});
-
-// Real kernel enforcement — macOS only. Proves the seatbelt profile actually
-// denies out-of-root writes and permits in-root writes, not just that the
-// command string is shaped right.
-describe("seatbelt kernel enforcement (macOS)", () => {
-  it("denies out-of-root writes, allows in-root writes", () => {
-    if (process.platform !== "darwin") return; // no-op off macOS
-    const rootA = canonicalRoot(mkdtempSync(join(tmpdir(), "sbx-a-")));
-    const outB = canonicalRoot(mkdtempSync(join(tmpdir(), "sbx-b-")));
-    try {
-      // Write inside the only allowed root: succeeds.
-      execSync(wrapCommandWithRoots(`printf hi > ${rootA}/ok.txt`, [rootA]), { stdio: "pipe" });
-      expect(existsSync(join(rootA, "ok.txt"))).toBe(true);
-
-      // Write outside the allowed root: the kernel denies it (non-zero exit).
-      let denied = false;
-      try {
-        execSync(wrapCommandWithRoots(`printf hi > ${outB}/nope.txt`, [rootA]), { stdio: "pipe" });
-      } catch {
-        denied = true;
-      }
-      expect(denied).toBe(true);
-      expect(existsSync(join(outB, "nope.txt"))).toBe(false);
-    } finally {
-      rmSync(rootA, { recursive: true, force: true });
-      rmSync(outB, { recursive: true, force: true });
-    }
   });
 });

@@ -1,23 +1,24 @@
 /**
  * sypi-atlassian/state: token state and refresh boundaries.
  *
- * Ops call Atlassian's hosted MCP server over MCP's streamable-http
- * transport, never the classic Cloud REST API — login mints tokens
- * audience-bound to the MCP resource (RFC 8707), invalid for classic REST.
- * Dynamic client registration is the only way this extension authenticates:
- * nothing here reads a client id or secret the user had to obtain.
+ * Operations call Atlassian's hosted MCP server over MCP streamable HTTP. They
+ * do not call the classic Cloud REST API. Login mints tokens audience-bound to
+ * the MCP resource under RFC 8707. Those tokens are invalid for classic REST.
+ * Dynamic client registration is the only authentication path. This module does
+ * not read a client ID or secret obtained elsewhere.
  *
- * All state lives under product-state `atlassian/`. Every network call
- * goes through an injected `fetch`, so tests run fully offline.
+ * All state lives under product-state `atlassian/`. Every network call uses an
+ * injected `fetch`, so tests run fully offline.
  */
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
-import type {
-  ExtensionCredentialHost,
-  ExtensionOAuthHost,
-  ExtensionOAuthTokens,
+import {
+  extensionStateDir,
+  type ExtensionCredentialHost,
+  type ExtensionOAuthHost,
+  type ExtensionOAuthTokens,
 } from "@synthryn/sypi-coding-agent/extension-api";
+
 import { asNumber, asRecord, asString, stringArray } from "./json.ts";
 
 /** Keyring coordinates a withdrawn self-registered-app path used to write to;

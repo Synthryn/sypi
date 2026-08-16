@@ -11,6 +11,7 @@ import {
   createAgentSessionServices,
 } from "../../src/core/agent-session-runtime.ts";
 import { AuthStorage } from "../../src/core/auth-storage.ts";
+import { profilePermissionDirectory } from "../../src/core/permission-ruleset-store.ts";
 import { SessionManager } from "../../src/core/session-manager.ts";
 import type {
   AgentToolResult,
@@ -249,9 +250,10 @@ describe("AgentSessionRuntime characterization", () => {
     // sessions deny unapproved extension tool calls), so approve the block
     // tool through the default "trusted" ruleset to restore the blocking
     // scenario this regression exercises.
-    mkdirSync(join(tempDir, "permissions"), { recursive: true });
+    const permissionsDir = profilePermissionDirectory({ agentDir: tempDir, profile: "trusted" });
+    mkdirSync(permissionsDir, { recursive: true });
     writeFileSync(
-      join(tempDir, "permissions", "trusted.jsonl"),
+      join(permissionsDir, "trusted.jsonl"),
       '{"action":"allow","tool":"block"}\n',
       "utf8",
     );
@@ -364,9 +366,10 @@ describe("AgentSessionRuntime characterization", () => {
     // it makes is a read of sypi's own agent directory and keeps its approval
     // prompt. Take the remedy the rejection names, so the cache - not the
     // approval gate - is what this test measures.
-    mkdirSync(join(tempDir, "permissions"), { recursive: true });
+    const permissionsDir = profilePermissionDirectory({ agentDir: tempDir, profile: "trusted" });
+    mkdirSync(permissionsDir, { recursive: true });
     writeFileSync(
-      join(tempDir, "permissions", "trusted.jsonl"),
+      join(permissionsDir, "trusted.jsonl"),
       '{"action":"allow","tool":"read"}\n',
       "utf8",
     );

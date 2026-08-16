@@ -7,8 +7,7 @@
  * numerically, everything else by string form).
  */
 import type { AggFn, Expr, OrderKey, SelectItem, SelectQuery } from "./sql.ts";
-import type { Cell, Row, Table } from "./types.ts";
-import { LIMITS, PlumberError } from "./types.ts";
+import { type Cell, type Row, type Table, LIMITS, PlumberError } from "./types.ts";
 
 export interface QueryResult {
   rows: Row[];
@@ -151,7 +150,7 @@ function groupRows(rows: Row[], groupBy: string[]): Array<{ key: Cell[]; members
   return [...map.values()];
 }
 
-function computeAgg(fn: AggFn, arg: string | "*", rows: Row[]): Cell {
+function computeAgg(fn: AggFn, arg: string, rows: Row[]): Cell {
   if (fn === "count") {
     if (arg === "*") return rows.length;
     return rows.filter((row) => row[arg] !== undefined && row[arg] !== null).length;
@@ -173,7 +172,7 @@ function computeAgg(fn: AggFn, arg: string | "*", rows: Row[]): Cell {
 function outputName(item: SelectItem): string {
   if (item.alias !== undefined) return item.alias;
   if (item.kind === "column") return item.name;
-  return item.arg === "*" ? `${item.fn}` : `${item.fn}_${item.arg}`;
+  return item.arg === "*" ? item.fn : `${item.fn}_${item.arg}`;
 }
 
 // ── ordering ──────────────────────────────────────────────────────────────

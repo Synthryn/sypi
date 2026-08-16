@@ -2,10 +2,7 @@ import { type Component, truncateToWidth } from "@synthryn/sypi-tui";
 import type { ReadonlyFooterDataProvider } from "../../../core/footer-data-provider.ts";
 import { theme } from "../theme/theme.ts";
 
-/**
- * Status keys the HUD statusline already paints (its subagents pill). Repeating
- * them here would rebuild the duplicate bottom row this component replaced.
- */
+/** Status keys the HUD statusline already paints. */
 const HUD_OWNED_STATUS_KEYS = new Set(["subagents"]);
 
 function normalizeWidth(width: number): number {
@@ -21,10 +18,8 @@ function sanitizeStatusText(text: string): string {
 }
 
 /**
- * The core and extension notices row: native/search fallbacks, the prompt-cache
- * audit, and whatever extensions publish through `ctx.ui.setStatus`. None of it
- * has a HUD statusline equivalent. Renders no lines at all when there is nothing
- * to say, so the HUD stays the only permanent bottom chrome.
+ * Standalone projection of core and extension statuses for consumers that need
+ * a one-line component. Interactive mode mounts it in the floating status rail.
  */
 export class NoticesComponent implements Component {
   private readonly footerData: ReadonlyFooterDataProvider;
@@ -47,6 +42,6 @@ export class NoticesComponent implements Component {
     if (notices.length === 0) return [];
 
     const line = truncateToWidth(notices.join(" "), columns, theme.fg("dim", "..."));
-    return [theme.surfaceFor("footer", line, columns)];
+    return [theme.surfaceFor("panel", line, columns)];
   }
 }

@@ -1,3 +1,4 @@
+import { formatThrownValue } from "@synthryn/sypi-ai";
 import type { ExtensionAPI, ExtensionCommandContext } from "../../core/extensions/types.ts";
 import {
   formatBytes,
@@ -24,6 +25,10 @@ function isConnectionError(error: unknown): boolean {
 function connectionErrorMessage(error: unknown): string {
   if (isConnectionError(error)) return "Could not connect to the server.";
   return error instanceof Error ? error.message : String(error);
+}
+
+export function formatLlamaActionError(error: unknown): string {
+  return formatThrownValue(error);
 }
 
 function parseHuggingFaceModel(value: string): { repository: string; quantization?: string } {
@@ -216,24 +221,22 @@ export default function llamaExtension(api: ExtensionAPI): void {
         while (true) {
           const action = await ui.showModels(client.serverUrl, catalog);
           if (action.type === "close") return;
-          let actionError: unknown;
+          let actionError: { value: unknown } | undefined;
           try {
             if (action.type === "download") await downloadModel(ctx, ui, client);
             else if (modelIsLoaded(action.model)) await unloadModel(ctx, ui, client, action.model);
             else if (action.model.status.value === "unloaded")
               await loadModel(ctx, ui, client, catalog, action.model);
-            else ctx.ui.notify(`${action.model.id} is ${action.model.status.value}`, "warning");
+            else
+              ctx.ui.notify(`llama: ${action.model.id} is ${action.model.status.value}`, "warning");
           } catch (error) {
-            actionError = error;
+            actionError = { value: error };
           }
           const refreshed = await readCatalog();
           if (!refreshed) return;
           catalog = refreshed;
-          if (actionError && !isConnectionError(actionError)) {
-            ctx.ui.notify(
-              actionError instanceof Error ? actionError.message : String(actionError),
-              "error",
-            );
+          if (actionError && !isConnectionError(actionError.value)) {
+            ctx.ui.notify(formatLlamaActionError(actionError.value), "error");
           }
         }
       });

@@ -1,14 +1,16 @@
 import {
   Spacer,
   Text,
+  ViewportLayout,
   type Component,
   type PointerIntent,
   type RenderContext,
+  type VirtualizedLines,
   visibleWidth,
 } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TranscriptComponent } from "../../../src/modes/interactive/components/transcript.ts";
-import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
+import { initTheme, theme } from "../../../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../../../src/utils/ansi.ts";
 
 vi.mock("../../../src/utils/ansi.ts", async (importOriginal) => {
@@ -23,13 +25,56 @@ function text(value: string): Text {
 /** A message-shaped row: notice rows are Text/Spacer and must not open. */
 class MessageRow implements Component {
   readonly lines: string[];
+  renders = 0;
 
   constructor(value: string) {
     this.lines = [value];
   }
 
   render(): string[] {
+    this.renders += 1;
     return this.lines;
+  }
+
+  invalidate(): void {}
+}
+
+class ExpandableRow implements Component {
+  expanded = false;
+  private readonly label: string;
+
+  constructor(label: string) {
+    this.label = label;
+  }
+
+  render(): string[] {
+    return this.expanded ? [this.label, `${this.label} detail`] : [`${this.label} preview`];
+  }
+
+  toggleTranscriptExpansion(): void {
+    this.expanded = !this.expanded;
+  }
+
+  invalidate(): void {}
+}
+
+class VirtualizedRow implements Component {
+  renders = 0;
+  readonly reads: number[] = [];
+
+  render(): string[] {
+    this.renders += 1;
+    return Array.from({ length: 10_000 }, (_, index) => `materialized ${index}`);
+  }
+
+  getContentLines(): VirtualizedLines {
+    return {
+      length: 10_000,
+      lineAt: (index) => {
+        this.reads.push(index);
+        return `visible ${index}`;
+      },
+    };
   }
 
   invalidate(): void {}
@@ -80,6 +125,77 @@ describe("responsive transcript", () => {
     expect(transcript.stablePrefixLength()).toBe(4);
   });
 
+  it("reuses settled row layout across repeated repaint passes", () => {
+    const transcript = new TranscriptComponent();
+    const settled = new MessageRow("settled message");
+    const live = new MessageRow("live message");
+    transcript.appendSettled(settled);
+    transcript.appendLive(live);
+
+    transcript.render(40);
+    const settledRenders = settled.renders;
+    const liveRenders = live.renders;
+    transcript.render(40);
+
+    expect(settled.renders).toBe(settledRenders);
+    expect(live.renders).toBeGreaterThan(liveRenders);
+
+    transcript.render(20);
+    expect(settled.renders).toBe(settledRenders + 1);
+
+    transcript.invalidate();
+    transcript.render(20);
+    expect(settled.renders).toBe(settledRenders + 2);
+  });
+
+  it("keeps virtualized viewport refreshes at the live suffix", () => {
+    const transcript = new TranscriptComponent();
+    const history = Array.from({ length: 256 }, (_, index) => new MessageRow(`history ${index}`));
+    const live = new MessageRow("live tail");
+    for (const row of history) transcript.appendSettled(row);
+    transcript.appendLive(live);
+
+    transcript.renderViewport(40, 8);
+    const historyRenders = history.map((row) => row.renders);
+    const liveRenders = live.renders;
+    transcript.renderViewport(40, 8);
+
+    expect(history.map((row) => row.renders)).toEqual(historyRenders);
+    expect(live.renders).toBeGreaterThan(liveRenders);
+  });
+
+  it("uses random-access row lines without materializing a large row", () => {
+    const transcript = new TranscriptComponent();
+    const row = new VirtualizedRow();
+    transcript.appendSettled(row);
+
+    const lines = transcript.renderViewport(40, 8);
+
+    expect(lines).toHaveLength(8);
+    expect(row.renders).toBe(0);
+    expect(row.reads.length).toBeLessThan(32);
+    expect(lines[0]).toContain("visible 9992");
+  });
+
+  it("reuses a viewport measurement only within the current synchronous pass", async () => {
+    const transcript = new TranscriptComponent();
+    const live = new MessageRow("live tail");
+    for (let index = 0; index < 256; index += 1) {
+      transcript.appendSettled(new MessageRow(`history ${index}`));
+    }
+    transcript.appendLive(live);
+
+    transcript.getContentRows(40);
+    transcript.getContentRows(39);
+    const measuredRenders = live.renders;
+    transcript.renderViewport(40, 8);
+    expect(live.renders).toBe(measuredRenders);
+
+    await Promise.resolve();
+    transcript.renderViewport(40, 8);
+    expect(live.renders).toBeGreaterThan(measuredRenders);
+  });
+
   it("reflows ANSI and wide-glyph live content at 20, 40, and 80 columns", () => {
     const transcript = new TranscriptComponent();
     const live = text(
@@ -111,20 +227,76 @@ describe("responsive transcript", () => {
     expectWidthBound(short, 20);
 
     const narrow = transcript.renderViewport(20, 3);
-    expect(narrow.join("\n")).toContain(" |");
+    expect(narrow.join("\n")).toMatch(/[│█]/u);
     expectWidthBound(narrow, 20);
     expect(narrow.length).toBe(3);
   });
 
-  it("renders useful empty guidance without taking input focus", () => {
+  it("keeps the selectable surface out of the scrollbar column", () => {
+    const regions: Array<{
+      readonly id: string;
+      readonly width: number;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) =>
+        regions.push({
+          id: region.id,
+          width: region.width,
+          handlePointer: (intent) => region.handlePointer(intent),
+        }),
+      offset: () => context,
+    };
     const transcript = new TranscriptComponent();
-    const lines = transcript.render(20);
-    expect(lines.join("\n")).toContain("no messages yet");
-    // The idle surface is where a user goes looking for how to copy, so the
-    // legend must carry the selection-mode key alongside the basics.
+    for (let index = 0; index < 8; index += 1) {
+      transcript.appendSettled(text(`row ${index}`));
+    }
+
+    transcript.renderViewport(20, 3, context);
+
+    expect(regions.find((region) => region.id === "transcript-select-surface")?.width).toBe(19);
+    expect(regions.find((region) => region.id === "transcript-scroll-scrollbar")?.width).toBe(1);
+    const viewport = regions.find((region) => region.id === "transcript-scroll-viewport");
+    if (viewport === undefined) throw new Error("shared transcript viewport must publish");
+    viewport.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    expect(transcript.scrollOffset).toBe(1);
+  });
+
+  it("accounts for the scrollbar column before deciding whether content overflows", () => {
+    const transcript = new TranscriptComponent();
+    transcript.appendSettled(text("1234567890123456789"));
+
+    const lines = transcript.renderViewport(10, 2);
+
+    expect(lines).toHaveLength(2);
+    expect(lines.join("\n")).toMatch(/[│█]/u);
+    expectWidthBound(lines, 10);
+  });
+
+  it("anchors the transcript thumb to conversation start and end", () => {
+    const transcript = new TranscriptComponent();
+    for (let index = 0; index < 20; index += 1) {
+      transcript.appendSettled(text(`conversation row ${index}`));
+    }
+
+    const atTail = transcript.renderViewport(20, 5);
+    const maxOffset = transcript.getContentRows(19) - 5;
+    transcript.setScrollOffset(maxOffset);
+    const atStart = transcript.renderViewport(20, 5);
+    const tailThumb = atTail.findIndex((line) => line.includes("█"));
+    const startThumb = atStart.findIndex((line) => line.includes("█"));
+
+    expect(tailThumb).toBe(atTail.length - 1);
+    expect(startThumb).toBe(0);
+  });
+
+  it("leaves an empty transcript visually blank without taking input focus", () => {
+    const transcript = new TranscriptComponent();
+    expect(transcript.render(20)).toEqual([]);
+    expect(transcript.renderViewport(20, 8)).toEqual([]);
+    expect(transcript.getContentRows(20)).toBe(0);
     expect(transcript.legend()).toEqual(["enter send", "esc cancel", "f2 select text"]);
     expect("inputLayer" in transcript).toBe(false);
-    expectWidthBound(lines, 20);
   });
 
   it("opens the same transcript row through keyboard and rendered pointer activation at 20 columns", () => {
@@ -147,7 +319,83 @@ describe("responsive transcript", () => {
     regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
     regions[0]?.handlePointer({ kind: "drag", phase: "end", column: 0, row: 0 });
     expect(opened).toEqual([1, 0]);
+    regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0, copyMode: true });
+    regions[0]?.handlePointer({ kind: "drag", phase: "end", column: 0, row: 0, copyMode: true });
+    expect(opened).toEqual([1, 0]);
     expectWidthBound(transcript.render(20), 20);
+  });
+
+  it("publishes one click region per expandable row", () => {
+    const regions: Array<{
+      readonly id: string;
+      readonly clickOnly?: boolean;
+      readonly supportsDrag?: boolean;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const first = new ExpandableRow("first tool");
+    const second = new ExpandableRow("second tool");
+    const transcript = new TranscriptComponent();
+    transcript.appendSettled(first);
+    transcript.appendSettled(text("ordinary message"));
+    transcript.appendSettled(second);
+
+    transcript.render(40, context);
+
+    expect(regions.map((region) => region.id)).toEqual([
+      "transcript-select-surface",
+      "transcript-expand-0",
+      "transcript-expand-1",
+    ]);
+    expect(regions.every((region) => region.clickOnly === true)).toBe(true);
+    expect(regions.every((region) => region.supportsDrag === true)).toBe(true);
+
+    const firstRegion = regions[1];
+    if (firstRegion === undefined) throw new Error("first expandable region must publish");
+    firstRegion.handlePointer({ kind: "activate", column: 0, row: 0 });
+    firstRegion.handlePointer({ kind: "drag", phase: "end", column: 0, row: 0 });
+
+    expect(first.expanded).toBe(true);
+    expect(second.expanded).toBe(false);
+  });
+
+  it("publishes expandable regions from the real virtualized viewport", () => {
+    const first = new ExpandableRow("older tool");
+    const last = new ExpandableRow("latest tool");
+    const transcript = new TranscriptComponent();
+    for (let index = 0; index < 12; index += 1) {
+      transcript.appendSettled(
+        index === 0 ? first : index === 11 ? last : text(`message ${index}`),
+      );
+    }
+
+    const regions: Array<{
+      readonly id: string;
+      readonly row: number;
+      readonly height: number;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: (rows) => ({
+        publish: (region) => regions.push({ ...region, row: region.row + rows }),
+        offset: (nestedRows) => context.offset(rows + nestedRows),
+      }),
+    };
+    const viewport = new ViewportLayout(new Spacer(0), transcript, new Spacer(0));
+
+    viewport.renderViewport(40, 5, context);
+
+    const expand = regions.find((region) => region.id === "transcript-expand-11");
+    if (expand === undefined) throw new Error("virtualized expandable region must publish");
+    expand.handlePointer({ kind: "activate", column: 1, row: 0 });
+    expand.handlePointer({ kind: "drag", phase: "end", column: 1, row: 0 });
+
+    expect(last.expanded).toBe(true);
+    expect(first.expanded).toBe(false);
   });
 
   it("keeps status and banner rows from opening as fullscreen surfaces", () => {
@@ -208,7 +456,7 @@ describe("responsive transcript", () => {
     transcript.render(20, context);
     const surface = regions[0];
     if (surface === undefined) throw new Error("select surface must publish");
-    // A drag beyond the threshold selects and copies on release.
+    // The first moved cell selects and copies on release.
     surface.handlePointer({ kind: "activate", column: 0, row: 0 });
     surface.handlePointer({ kind: "drag", phase: "move", column: 3, row: 0 });
     surface.handlePointer({ kind: "drag", phase: "move", column: 5, row: 1 });
@@ -218,7 +466,7 @@ describe("responsive transcript", () => {
     // The selection renders as inverse spans with a copied hint.
     await settleCopy();
     const selected = transcript.render(20).join("\n");
-    expect(selected).toContain("\x1b[7m");
+    expect(selected).toContain(theme.getBgAnsi("selectedBg"));
     expect(selected).toContain("copied");
     expect(transcript.cancelClaim.isActive()).toBe(true);
 
@@ -242,6 +490,67 @@ describe("responsive transcript", () => {
     surface.handlePointer({ kind: "activate", column: 0, row: 0 });
     surface.handlePointer({ kind: "drag", phase: "end", column: 0, row: 0 });
     expect(opened).toEqual([0]);
+  });
+
+  it("keeps highlighting stable across ANSI resets and trims terminal padding on copy", () => {
+    const copied: string[] = [];
+    const regions: Array<{
+      readonly id: string;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const transcript = new TranscriptComponent({
+      copy: async (plain) => {
+        copied.push(plain);
+      },
+    });
+    transcript.appendSettled(new MessageRow("\x1b[31malpha\x1b[0m  \x1b[32mbeta\x1b[0m   "));
+
+    transcript.render(40, context);
+    const surface = regions[0];
+    if (surface === undefined) throw new Error("select surface must publish");
+    surface.handlePointer({ kind: "activate", column: 0, row: 0 });
+    surface.handlePointer({ kind: "drag", phase: "move", column: 30, row: 0 });
+    surface.handlePointer({ kind: "drag", phase: "end", column: 30, row: 0 });
+
+    expect(copied).toEqual(["alpha  beta"]);
+    const selected = transcript.render(40).join("\n");
+    const selectionBg = theme.getBgAnsi("selectedBg");
+    const firstSelection = selected.indexOf(selectionBg);
+    expect(firstSelection).toBeGreaterThanOrEqual(0);
+    expect(selected.indexOf(selectionBg, firstSelection + selectionBg.length)).toBeGreaterThan(
+      firstSelection,
+    );
+  });
+
+  it("uses the same grapheme-cell boundaries for highlight and clipboard text", () => {
+    const copied: string[] = [];
+    const regions: Array<{
+      readonly id: string;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const transcript = new TranscriptComponent({
+      copy: async (plain) => {
+        copied.push(plain);
+      },
+    });
+    transcript.appendSettled(new MessageRow("界xyz"));
+
+    transcript.render(20, context);
+    const surface = regions[0];
+    if (surface === undefined) throw new Error("select surface must publish");
+    surface.handlePointer({ kind: "activate", column: 1, row: 0 });
+    surface.handlePointer({ kind: "drag", phase: "move", column: 4, row: 0 });
+    surface.handlePointer({ kind: "drag", phase: "end", column: 4, row: 0 });
+
+    expect(copied).toEqual(["界xy"]);
   });
 
   it("says the copy failed when the clipboard rejects, and asks for that frame", async () => {
@@ -369,11 +678,12 @@ describe("responsive transcript", () => {
 
     transcript.render(20, context);
     expect(transcript.scrollOffset).toBe(0);
-    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
-    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    // Raw pointer deltas use screen direction: -1 is wheel-up/older content.
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
     expect(transcript.scrollOffset).toBe(2);
     // Scrolling never opens a row, and the live tail is the floor.
-    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
     expect(transcript.scrollOffset).toBe(1);
     expect(opened).toEqual([]);
     // The viewport reconciles an out-of-window offset back into range.

@@ -3,7 +3,7 @@
  *
  * This entry exists so the same behaviour can be measured three ways: under
  * Node, under Bun from source, and inside a `bun build --compile` binary run
- * from a directory with no checkout beside it — the only way to learn what a
+ * from a directory with no checkout beside it. This is the only way to learn what a
  * downloaded release can do with its session store.
  */
 import { mkdtempSync } from "node:fs";

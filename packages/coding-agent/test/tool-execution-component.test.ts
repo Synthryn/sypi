@@ -1,7 +1,7 @@
 import { join, resolve } from "node:path";
 import { resetCapabilitiesCache, setCapabilities, Text, type TUI } from "@synthryn/sypi-tui";
 import { Type, type TSchema } from "typebox";
-import { afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { getReadmePath } from "../src/config.ts";
 import type { ToolDefinition } from "../src/core/extensions/types.ts";
 import { toolActivity } from "../src/core/tui/activity.ts";
@@ -16,6 +16,8 @@ import { createAllToolDefinitions } from "../src/core/tools/index.ts";
 import { ToolExecutionComponent } from "../src/modes/interactive/components/tool-execution.ts";
 import { initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
+
+type ExecutionDefinition = ConstructorParameters<typeof ToolExecutionComponent>[4];
 
 const LONG_FIXTURE_CWD = join("/tmp", "sypi-tool-render-fixture", "long-".repeat(32), "project");
 
@@ -111,7 +113,34 @@ describe("ToolExecutionComponent parity", () => {
     expect(component.render(80).join("\n")).toContain("\x1b_G");
   });
 
-  test("stacks custom call and result renderers like the old implementation", () => {
+  test("keeps an inline fallback when Kitty image conversion fails", async () => {
+    setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
+    const requestRender = vi.fn<() => void>();
+    const component = new ToolExecutionComponent(
+      "custom_tool",
+      "image-conversion-failure",
+      {},
+      {},
+      createBaseToolDefinition(),
+      { requestRender } as unknown as TUI,
+      process.cwd(),
+    );
+
+    component.updateResult(
+      {
+        content: [{ type: "image", data: "not-an-image", mimeType: "image/jpeg" }],
+        isError: false,
+      },
+      false,
+    );
+
+    await vi.waitFor(() => expect(requestRender).toHaveBeenCalled());
+    const rendered = component.render(80).join("\n");
+    expect(stripAnsi(rendered)).toContain("[image: [image/jpeg] 800x600]");
+    expect(rendered).not.toContain("\x1b_G");
+  });
+
+  test("replaces the live call with its result inside one card", () => {
     const toolDefinition: ToolDefinition = {
       ...createBaseToolDefinition(),
       renderCall: () => new Text("custom call", 0, 0),
@@ -139,11 +168,13 @@ describe("ToolExecutionComponent parity", () => {
     );
 
     const rendered = stripAnsi(component.render(120).join("\n"));
-    expect(rendered).toContain("custom call");
     expect(rendered).toContain("custom result");
+    expect(rendered).not.toContain("custom call");
+    expect((rendered.match(/╭─/g) ?? []).length).toBe(1);
+    expect((rendered.match(/╰─/g) ?? []).length).toBe(1);
   });
 
-  test("self-rendered empty tool rows take no layout space", () => {
+  test("keeps an empty self-rendered tool visible as a command card", () => {
     const toolDefinition: ToolDefinition = {
       ...createBaseToolDefinition(),
       renderShell: "self",
@@ -160,7 +191,7 @@ describe("ToolExecutionComponent parity", () => {
       createFakeTui(),
       process.cwd(),
     );
-    expect(component.render(120)).toEqual([]);
+    expect(stripAnsi(component.render(120).join("\n"))).toContain("custom_tool");
 
     component.updateResult(
       {
@@ -171,7 +202,79 @@ describe("ToolExecutionComponent parity", () => {
       false,
     );
 
-    expect(component.render(120)).toEqual([]);
+    expect(stripAnsi(component.render(120).join("\n"))).toContain("done");
+  });
+
+  test("does not promote renderer spacer rows into card height", () => {
+    const toolDefinition: ToolDefinition = {
+      ...createBaseToolDefinition(),
+      renderResult: () => new Text("\nfirst\n\nsecond", 0, 0),
+    };
+    const component = new ToolExecutionComponent(
+      "custom_tool",
+      "tool-spacers",
+      {},
+      {},
+      toolDefinition,
+      createFakeTui(),
+      process.cwd(),
+    );
+
+    component.updateResult({ content: [], isError: false });
+    const lines = component.render(80).map(stripAnsi);
+
+    expect(lines.filter((line) => line.trim() === "")).toHaveLength(0);
+    expect(lines.join("\n")).toContain("first");
+    expect(lines.join("\n")).toContain("second");
+  });
+
+  test("gives every built-in and generic tool one bordered lifecycle card", () => {
+    const cwd = process.cwd();
+    const definitions = createAllToolDefinitions(cwd);
+    const cases: Array<{
+      readonly name: string;
+      readonly args: Record<string, unknown>;
+      readonly definition?: ExecutionDefinition;
+    }> = [
+      { name: "read", args: { path: "README.md" }, definition: definitions.read },
+      { name: "bash", args: { command: "printf hello" }, definition: definitions.bash },
+      {
+        name: "edit",
+        args: { path: "README.md", edits: [{ oldText: "before", newText: "after" }] },
+        definition: definitions.edit,
+      },
+      {
+        name: "write",
+        args: { path: "notes.md", content: "hello" },
+        definition: definitions.write,
+      },
+      { name: "grep", args: { pattern: "hello", path: "." }, definition: definitions.grep },
+      { name: "find", args: { pattern: "*.ts", path: "." }, definition: definitions.find },
+      { name: "ls", args: { path: "." }, definition: definitions.ls },
+      { name: "plan", args: { op: "review", steps: ["inspect"] } },
+      { name: "scratch", args: { input: "temporary notes" } },
+    ];
+
+    for (const scenario of cases) {
+      const component = new ToolExecutionComponent(
+        scenario.name,
+        `card-${scenario.name}`,
+        scenario.args,
+        {},
+        scenario.definition,
+        createFakeTui(),
+        cwd,
+      );
+      const running = stripAnsi(component.render(120).join("\n"));
+      expect(running).toContain(scenario.name);
+      expect((running.match(/╭─/g) ?? []).length).toBe(1);
+      expect((running.match(/╰─/g) ?? []).length).toBe(1);
+
+      component.updateResult({ content: [{ type: "text", text: "result" }], isError: false });
+      const settled = stripAnsi(component.render(120).join("\n"));
+      expect((settled.match(/╭─/g) ?? []).length).toBe(1);
+      expect((settled.match(/╰─/g) ?? []).length).toBe(1);
+    }
   });
 
   test("uses built-in rendering for built-in overrides without custom renderers", () => {
@@ -354,8 +457,7 @@ describe("ToolExecutionComponent parity", () => {
 
     const rendered = stripAnsi(component.render(200).join("\n"));
     expect(rendered.match(/Full output:/g)?.length ?? 0).toBe(1);
-    expect(rendered).toMatch(/line-4000[^\n]*\n[^\S\n]*\n \[Full output:/);
-    expect(rendered).not.toMatch(/line-4000[^\n]*\n[^\S\n]*\n[^\S\n]*\n \[Full output:/);
+    expect(rendered).toContain("line-4000");
     expect(rendered).toContain("Truncated: showing 2000 of 4000 lines");
     expect(rendered).not.toContain("[Showing lines 2001-4000 of 4000. Full output:");
   });
@@ -375,7 +477,7 @@ describe("ToolExecutionComponent parity", () => {
       false,
     );
     const rendered = stripAnsi(component.render(120).join("\n"));
-    expect(rendered.match(/\bread\b/g)?.length ?? 0).toBe(1);
+    expect((rendered.match(/╭─/g) ?? []).length).toBe(1);
   });
 
   test("inherits missing built-in result renderer slot from the built-in tool", () => {
@@ -399,8 +501,8 @@ describe("ToolExecutionComponent parity", () => {
     );
     component.setExpanded(true);
     const rendered = stripAnsi(component.render(120).join("\n"));
-    expect(rendered).toContain("override call");
     expect(rendered).toContain("hello");
+    expect(rendered).not.toContain("override call");
   });
 
   test("inherits missing built-in call renderer slot from the built-in tool", () => {
@@ -448,8 +550,8 @@ describe("ToolExecutionComponent parity", () => {
       false,
     );
     const rendered = stripAnsi(component.render(120).join("\n"));
-    expect(rendered).toContain("override call");
     expect(rendered).toContain("override result");
+    expect(rendered).not.toContain("override call");
     expect(rendered).not.toContain("read README.md");
   });
 
@@ -474,8 +576,8 @@ describe("ToolExecutionComponent parity", () => {
       false,
     );
     const rendered = stripAnsi(component.render(120).join("\n"));
-    expect(rendered).toContain("wrapped override call");
     expect(rendered).toContain("wrapped override result");
+    expect(rendered).not.toContain("wrapped override call");
   });
 
   test("shares renderer state across custom call and result slots", () => {
@@ -505,8 +607,8 @@ describe("ToolExecutionComponent parity", () => {
       false,
     );
     const rendered = stripAnsi(component.render(120).join("\n"));
-    expect(rendered).toContain("custom call shared-token");
     expect(rendered).toContain("custom result shared-token");
+    expect(rendered).not.toContain("custom call shared-token");
   });
 
   test("exposes args in render result context", () => {
@@ -514,7 +616,7 @@ describe("ToolExecutionComponent parity", () => {
       ...createBaseToolDefinition(),
       renderCall: () => new Text("call", 0, 0),
       renderResult: (_result, _options, _theme, context) =>
-        new Text(`arg:${String((context.args as { foo: string }).foo)}`, 0, 0),
+        new Text(`arg:${(context.args as { foo: string }).foo}`, 0, 0),
     };
 
     const component = new ToolExecutionComponent(
@@ -555,6 +657,8 @@ describe("ToolExecutionComponent parity", () => {
     const rendered = stripAnsi(component.render(120).join("\n"));
     expect(rendered).toContain("custom_tool");
     expect(rendered).toContain("done");
+    expect(rendered).toContain("click to expand");
+    expect(rendered).not.toContain('"foo"');
   });
 
   test("trims trailing blank display lines from write previews", () => {

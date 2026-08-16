@@ -1,7 +1,16 @@
 {
   "name": "@synthryn/sypi-sandbox",
-  "version": "0.4.0",
-  "description": "Optional kernel filesystem sandbox hook for SyPi (macOS seatbelt)",
+  "version": "0.5.0",
+  "description": "Wrap bash commands in SyPi's opt-in filesystem sandbox policy on macOS. Use it when you want shadow reporting or kernel-enforced write boundaries; it is inert unless the profile enables sandbox mode and does not restrict reads, network, or extension code. Primary capability: the bash tool hook.",
+  "keywords": [
+    "extension",
+    "sandbox",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
@@ -10,17 +19,21 @@
     "index.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "scripts": {
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

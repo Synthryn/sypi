@@ -9,23 +9,66 @@
 import { resolveActiveProfileName } from "@synthryn/sypi-coding-agent/extension-api";
 import { createHttpTransport, describeMcpError, McpClient } from "./client.js";
 import { stdioSpawnConfig } from "./spawn-env.js";
+import { getExternalMcpServers } from "@synthryn/sypi-coding-agent/discovery";
 import { classifyServers } from "./validate.js";
 /** All active (spawnable) servers for a profile's `mcp` block, sorted by name. */
 export function activeServers(mcp, activeName) {
   return classifyServers(mcp, activeName).active;
 }
+/**
+ * Merge the extension-fed external servers (core discovery registry) under the
+ * profile block. PROFILE (SyPi) servers win on name: a name the profile block
+ * claims — active, inactive, or malformed — is never overridden. External
+ * servers reuse the profile classifier's own validation by being folded into
+ * the same raw block shape, so a malformed external entry lands in `inactive`
+ * exactly like a malformed profile entry would. The sse transport has no
+ * stdio/http route here and classifies inactive.
+ */
+function mergeExternalServers(profileBlock, profileName) {
+  const profileNames = new Set(Object.keys(profileBlock ?? {}));
+  const externalBlock = {};
+  for (const server of getExternalMcpServers()) {
+    if (profileNames.has(server.name)) continue;
+    const transport = server.transport;
+    if (transport.type === "stdio") {
+      externalBlock[server.name] = {
+        command: transport.command,
+        args: transport.args,
+        env: transport.env,
+      };
+    } else if (transport.type === "http") {
+      externalBlock[server.name] = {
+        url: transport.url,
+        headers: transport.headers,
+        bearerTokenEnvVar: transport.bearerTokenEnvVar,
+      };
+    } else {
+      externalBlock[server.name] = {};
+    }
+  }
+  if (Object.keys(externalBlock).length === 0) {
+    return classifyServers(profileBlock, profileName);
+  }
+  return classifyServers({ ...profileBlock, ...externalBlock }, profileName);
+}
 /** Resolve MCP servers from the host's active-profile settings projection. */
 export function resolveServers(ctx) {
   const profileName = resolveActiveProfileName(ctx.cwd, ctx.isProjectTrusted());
+  const profileBlock = ctx.readScopedSettings("mcp");
   return {
-    ...classifyServers(ctx.readScopedSettings("mcp"), profileName),
+    ...mergeExternalServers(profileBlock, profileName),
     profileName,
   };
 }
 /** Open the transport a classified-active server needs (stdio spawn or http POST). */
 function openTransport(deps, server) {
   if (server.transport === "stdio") return deps.spawn(stdioSpawnConfig(server));
-  return (deps.spawnHttp ?? createHttpTransport)({ url: server.url });
+  const bearerTokenEnvVar = server.bearerTokenEnvVar;
+  return (deps.spawnHttp ?? createHttpTransport)({
+    url: server.url,
+    ...(server.headers === undefined ? {} : { headers: server.headers }),
+    ...(bearerTokenEnvVar === undefined ? {} : { getToken: () => process.env[bearerTokenEnvVar] }),
+  });
 }
 /**
  * Move a server into `state.failed` and say so. Shared by the connect failure

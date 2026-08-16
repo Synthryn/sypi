@@ -41,6 +41,10 @@ export interface SelectListLayoutOptions {
   minPrimaryColumnWidth?: number;
   maxPrimaryColumnWidth?: number;
   truncatePrimary?: (context: SelectListTruncatePrimaryContext) => string;
+  /** Blank rows between choices; pointer regions follow the added rows. */
+  itemGap?: number;
+  /** Prefix for pointer regions when more than one list shares a render context. */
+  regionIdPrefix?: string;
 }
 
 export class SelectList implements Component {
@@ -91,6 +95,11 @@ export class SelectList implements Component {
     this.selectedIndex = Math.max(0, Math.min(index, this.filteredItems.length - 1));
   }
 
+  /** Grow or shrink the rendered choice budget to match a parent viewport. */
+  setMaxVisible(rows: number): void {
+    this.maxVisible = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : 1;
+  }
+
   invalidate(): void {}
 
   render(width: number, context?: RenderContext): string[] {
@@ -104,20 +113,17 @@ export class SelectList implements Component {
 
     const primaryColumnWidth = this.getPrimaryColumnWidth();
 
-    // Calculate visible range with scrolling
-    const startIndex = Math.max(
-      0,
-      Math.min(
-        this.selectedIndex - Math.floor(this.maxVisible / 2),
-        this.filteredItems.length - this.maxVisible,
-      ),
-    );
-    const endIndex = Math.min(startIndex + this.maxVisible, this.filteredItems.length);
+    const { startIndex, endIndex } = this.visibleRange();
 
     // Render visible items
     for (let i = startIndex; i < endIndex; i++) {
       const item = this.filteredItems[i];
       if (!item) continue;
+
+      const itemGap = this.getItemGap();
+      if (i > startIndex && itemGap > 0) {
+        for (let gap = 0; gap < itemGap; gap += 1) lines.push("");
+      }
 
       const isSelected = i === this.selectedIndex;
       const descriptionSingleLine = item.description
@@ -139,6 +145,43 @@ export class SelectList implements Component {
     return lines;
   }
 
+  private visibleRange(): { startIndex: number; endIndex: number } {
+    const itemCount = this.filteredItems.length;
+    const itemGap = this.getItemGap();
+    if (itemGap === 0) {
+      const startIndex = Math.max(
+        0,
+        Math.min(this.selectedIndex - Math.floor(this.maxVisible / 2), itemCount - this.maxVisible),
+      );
+      return {
+        startIndex,
+        endIndex: Math.min(startIndex + this.maxVisible, itemCount),
+      };
+    }
+
+    const itemWindow = this.itemsForBudget(itemCount, itemGap);
+    const startIndex = Math.max(
+      0,
+      Math.min(this.selectedIndex - Math.floor(itemWindow / 2), itemCount - itemWindow),
+    );
+    return {
+      startIndex,
+      endIndex: Math.min(startIndex + itemWindow, itemCount),
+    };
+  }
+
+  private itemsForBudget(itemCount: number, itemGap: number): number {
+    const allRows = itemCount + Math.max(0, itemCount - 1) * itemGap;
+    if (allRows <= this.maxVisible) return itemCount;
+    const rowsForItems = Math.max(1, this.maxVisible - 1);
+    return Math.max(1, Math.min(itemCount, Math.floor((rowsForItems + itemGap) / (itemGap + 1))));
+  }
+
+  private getItemGap(): number {
+    const itemGap = this.layout.itemGap ?? 0;
+    return Number.isFinite(itemGap) ? Math.max(0, Math.floor(itemGap)) : 0;
+  }
+
   handleInput(keyData: string): void {
     const kb = getKeybindings();
     // Up arrow - wrap to bottom when at top
@@ -149,12 +192,19 @@ export class SelectList implements Component {
     else if (kb.matches(keyData, "tui.select.down")) {
       this.moveSelection(1);
     }
+    // Page navigation uses the rendered item window, preserving one row of
+    // context while honoring custom keybindings.
+    else if (kb.matches(keyData, "tui.select.pageUp")) {
+      this.moveSelection(-this.pageSize, false);
+    } else if (kb.matches(keyData, "tui.select.pageDown")) {
+      this.moveSelection(this.pageSize, false);
+    }
     // Enter
     else if (kb.matches(keyData, "tui.select.confirm")) {
       this.activateSelection();
     }
-    // Escape or Ctrl+C
-    else if (kb.matches(keyData, "tui.select.cancel")) {
+    // Escape, q, or Ctrl+C
+    else if (keyData === "q" || kb.matches(keyData, "tui.select.cancel")) {
       if (this.onCancel) {
         this.onCancel();
       }
@@ -173,11 +223,12 @@ export class SelectList implements Component {
   ): void {
     if (context === undefined) return;
     context.publish({
-      id: `select-item-${index}`,
+      id: `${this.layout.regionIdPrefix ?? "select-item"}-${index}`,
       column: 0,
       row,
       width: Math.max(1, width),
       height: 1,
+      activateOnRelease: true,
       handlePointer: (intent) => this.handlePointerIntent(index, intent),
     });
   }
@@ -195,16 +246,23 @@ export class SelectList implements Component {
         this.onCancel?.();
         return;
       case "scroll":
-        this.moveSelection(intent.delta);
+        // Momentum from a wheel or trackpad stops at list boundaries. Arrow
+        // keys retain their deliberate wrap behavior.
+        this.moveSelection(intent.delta, false);
         return;
     }
   }
 
-  private moveSelection(delta: -1 | 1): void {
+  private moveSelection(delta: number, wrap = true): void {
     if (this.filteredItems.length === 0) return;
     const lastIndex = this.filteredItems.length - 1;
-    const next = this.selectedIndex + delta;
-    this.selectIndex(next < 0 ? lastIndex : next > lastIndex ? 0 : next);
+    const next = this.selectedIndex + Math.trunc(delta);
+    this.selectIndex(wrap ? (next < 0 ? lastIndex : next > lastIndex ? 0 : next) : next);
+  }
+
+  private get pageSize(): number {
+    const { startIndex, endIndex } = this.visibleRange();
+    return Math.max(1, endIndex - startIndex - 1);
   }
 
   private selectIndex(index: number): void {

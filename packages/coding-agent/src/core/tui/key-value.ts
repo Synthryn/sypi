@@ -1,8 +1,7 @@
 import { visibleWidth } from "@synthryn/sypi-tui";
 import { fitLine } from "./layout.ts";
 import type { LineBuilder } from "./component.ts";
-import type { Foreground, StyledText } from "./span.ts";
-import { renderStyledText, styledWidth } from "./span.ts";
+import { type Foreground, type StyledText, renderStyledText, styledWidth } from "./span.ts";
 
 export interface KeyValueRow {
   readonly label: StyledText;

@@ -1,7 +1,7 @@
 /** Repair safely double-encoded structural tool arguments before validation. */
 
-import { validateToolArguments } from "@synthryn/sypi-ai";
-import type { Tool, ToolCall } from "@synthryn/sypi-ai";
+import { validateToolArguments, type Tool, type ToolCall } from "@synthryn/sypi-ai";
+
 import type { TSchema } from "typebox";
 
 export type StructuredJsonType = "array" | "object";
@@ -264,7 +264,7 @@ function matchesStructuredJsonType(value: unknown, expected: StructuredJsonType)
   return expected === "array" ? Array.isArray(value) : isRecord(value);
 }
 
-export function healJsonArgument(value: string, expected: StructuredJsonType): unknown | undefined {
+export function healJsonArgument(value: string, expected: StructuredJsonType): unknown {
   const trimmed = value.trim();
   const [opening, closing] = expected === "array" ? (["[", "]"] as const) : (["{", "}"] as const);
   if (!trimmed.startsWith(opening) || !trimmed.endsWith(closing)) return undefined;

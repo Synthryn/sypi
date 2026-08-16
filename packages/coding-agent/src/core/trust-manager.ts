@@ -28,6 +28,8 @@ type TrustFile = Record<string, boolean | null | undefined>;
 
 const TRUST_REQUIRING_PROJECT_CONFIG_RESOURCES = [
   "settings.json",
+  "profile",
+  "profile.json",
   "extensions",
   "skills",
   "prompts",
@@ -249,7 +251,7 @@ export class ProjectTrustStore {
       for (const { path, decision } of decisions) {
         const key = normalizeCwd(path);
         if (decision === null) {
-          delete data[key];
+          Reflect.deleteProperty(data, key);
         } else {
           data[key] = decision;
         }

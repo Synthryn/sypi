@@ -1,12 +1,12 @@
 import { readProfileBlock } from "./profile.ts";
 import { sessionCost } from "./session-usage.ts";
-import type {
-  AuthorityDecider,
-  AuthorityRequest,
-  AuthorityVerdict,
-  ToolAuthority,
+import {
+  type AuthorityDecider,
+  type AuthorityRequest,
+  type AuthorityVerdict,
+  type ToolAuthority,
+  registerMandatoryAuthorityDecider,
 } from "./tool-authority.ts";
-import { registerMandatoryAuthorityDecider } from "./tool-authority.ts";
 
 export interface LoopGuardConfig {
   readonly window: number;

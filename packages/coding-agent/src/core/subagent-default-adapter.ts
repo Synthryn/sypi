@@ -12,14 +12,17 @@ import {
   resolveSubagentDefinition,
   subagentStatusText,
   SUBAGENT_ASK_NO_PARENT,
-  SUBAGENT_WAIT_TIMEOUT_MS,
   waitForSubagentSettle,
 } from "./subagent-host-policy.ts";
 import { readSubagentAuthMap } from "./subagent-auth-policy.ts";
-import { resolveSubagentProfile } from "./subagent-facade.ts";
+import {
+  resolveSubagentProfile,
+  type SubagentAgentRecord,
+  type SubagentUsageReporter,
+} from "./subagent-facade.ts";
 import { launchChild } from "./subagent-child.ts";
 import { collisionReport, renderCollisionReport } from "./subagent-tasks.ts";
-import type { SubagentAgentRecord, SubagentUsageReporter } from "./subagent-facade.ts";
+
 import {
   mergeSubagentWorktree,
   pruneSubagentWorktree,
@@ -33,8 +36,15 @@ import {
   type SubagentToolResult,
 } from "./tools/subagent.ts";
 import { projectStateDir } from "./state-paths.ts";
+import { normalizeSubagentSettings, type SubagentSettings } from "./subagent-settings.ts";
 
 const noUsage: SubagentUsageReporter = { begin: () => ({ observe: () => {}, end: () => {} }) };
+
+type ScopedSettingsReader = (name: string) => Readonly<Record<string, unknown>> | undefined;
+
+function isScopedSettingsReader(value: unknown): value is ScopedSettingsReader {
+  return typeof value === "function";
+}
 
 function ok(text: string, details: SubagentToolDetails): SubagentToolResult {
   return { content: [{ type: "text", text }], details };
@@ -53,6 +63,13 @@ function summary(record: SubagentAgentRecord): Promise<string> {
   return Promise.resolve(words === "" ? "working" : `working: ${words}`);
 }
 
+function settingsFor(ctx: ExtensionContext): SubagentSettings {
+  const reader: unknown = Reflect.get(ctx, "readScopedSettings");
+  return normalizeSubagentSettings(
+    isScopedSettingsReader(reader) ? reader("subagents") : undefined,
+  );
+}
+
 /**
  * Create the package's actual child-manager adapter for an extension-free
  * session. Interactive roster editing and monitor presentation intentionally
@@ -67,6 +84,7 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
     if (existing !== undefined) return existing;
     const trusted = ctx.isProjectTrusted();
     const defs = loadAllSubagentDefinitions(ctx.cwd, trusted);
+    const settings = (): SubagentSettings => settingsFor(ctx);
     const manager = new AgentManager({
       repoRoot: ctx.cwd,
       worktreeRoot: join(projectStateDir("subagents", ctx.cwd), "worktrees"),
@@ -82,6 +100,7 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
           profile.name,
           defs,
           profile,
+          ctx.profileIdentity,
         );
         void handle.wait.then(
           (outcome) => noteSubagentExhaustion(cooldowns, definition, outcome),
@@ -102,6 +121,10 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
       mergeWorktree: async (record) => await mergeSubagentWorktree(record, ctx.cwd),
       pruneWorktree: async (record) => await pruneSubagentWorktree(record, ctx.cwd),
       onChange: () => {},
+      maxConcurrent: () => settings().maxConcurrent,
+      shutdownWaitMs: () => settings().shutdownWaitMs,
+      preserveCancelledWorktrees: () => settings().preserveCancelledWorktrees,
+      activityTailLines: () => settings().activityTailLines,
     });
     managers.set(key(ctx), manager);
     return manager;
@@ -111,8 +134,10 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
       run: async (_name, execute, signal) => await execute(signal ?? new AbortController().signal),
     },
     async execute(params, ctx, signal): Promise<SubagentToolResult> {
+      if (params.op === "ping") return fail("op:ping requires a live parent channel");
       if (params.op === "ask") return ok(SUBAGENT_ASK_NO_PARENT, { op: "ask" });
       const manager = managerFor(ctx);
+      const settings = settingsFor(ctx);
       if (params.op === "list") {
         const records = manager.list();
         return ok(
@@ -135,8 +160,8 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
         if (params.id === undefined || params.id === "") return fail("op:wait requires an id");
         const timeout =
           params.timeoutS !== undefined && Number.isFinite(params.timeoutS) && params.timeoutS > 0
-            ? Math.min(params.timeoutS * 1_000, SUBAGENT_WAIT_TIMEOUT_MS)
-            : SUBAGENT_WAIT_TIMEOUT_MS;
+            ? Math.min(params.timeoutS * 1_000, settings.waitTimeoutMs)
+            : settings.waitTimeoutMs;
         const record = await waitForSubagentSettle(manager, params.id, timeout, signal);
         return record === undefined
           ? fail(`no agent ${params.id}`)
@@ -182,7 +207,7 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
       });
       if (typeof resolved === "string") return fail(resolved);
       const record = await manager.spawn(resolved, task, {
-        worktree: params.worktree === true,
+        worktree: params.worktree ?? settings.defaultWorktree,
         ...(params.ticket === undefined ? {} : { ticket: params.ticket }),
       });
       return ok(`spawned ${record.id} (${record.name})`, { op: "spawn", id: record.id });

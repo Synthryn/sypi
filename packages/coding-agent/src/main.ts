@@ -22,12 +22,10 @@ import { processFileArguments } from "./cli/file-processor.ts";
 import { printHelp } from "./cli/help-text.ts";
 import { buildInitialMessage, type InitialMessageResult } from "./cli/initial-message.ts";
 import { listModels } from "./cli/list-models.ts";
-import { runMcpServeCommand } from "./cli/mcp-serve.ts";
 import { formatInteractivePipedStdin, readInteractivePipedStdin } from "./cli/piped-stdin.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
-import { resolveRunCommand } from "./cli/run-command.ts";
-import { runSessionCommand } from "./cli/session-commands.ts";
 import { selectSession } from "./cli/session-picker.ts";
+import { routeStartupCommand } from "./cli/startup-command.ts";
 import {
   resolveFirstTimeSetupLaunch,
   shouldRunFirstTimeSetup,
@@ -46,7 +44,6 @@ import {
   createAgentSessionServices,
 } from "./core/agent-session-services.ts";
 import { formatNoModelsAvailableMessage } from "./core/auth-guidance.ts";
-import { formatCommandHelp, resolveCommandInvocation } from "./core/command-manifest.ts";
 import type {
   NativeSelectionStatusProvider,
   ToolResolutionStatusProvider,
@@ -59,9 +56,10 @@ import { resolveCliModel } from "./core/model-resolver.ts";
 import { ModelRuntime } from "./core/model-runtime.ts";
 import { restoreStdout, takeOverStdout } from "./core/output-guard.ts";
 import { EffortPreferences } from "./core/effort.ts";
-import { extensionGateName } from "./core/profile.ts";
+import { extensionGateName, resolveEffectiveProfile } from "./core/profile.ts";
 import { readThirdPartyNotices } from "./core/third-party-notices.ts";
 import { type AppMode, resolveProjectTrusted } from "./core/project-trust.ts";
+import { profileAuthPaths } from "./core/profile-auth.ts";
 import type { CreateAgentSessionOptions } from "./core/sdk.ts";
 import {
   formatMissingSessionCwdPrompt,
@@ -69,7 +67,11 @@ import {
   MissingSessionCwdError,
   type SessionCwdIssue,
 } from "./core/session-cwd.ts";
-import { assertValidSessionId, SessionManager } from "./core/session-manager.ts";
+import {
+  assertValidSessionId,
+  getProfileSessionDirPath,
+  SessionManager,
+} from "./core/session-manager.ts";
 import { resolveBundledCorePackageSources } from "./core/package-manager.ts";
 import { SettingsManager, type PackageSource } from "./core/settings-manager.ts";
 import { bootstrapStartupSettings, seedStartupProfiles } from "./core/startup-bootstrap.ts";
@@ -103,7 +105,7 @@ async function readPipedStdin(): Promise<string | undefined> {
     let data = "";
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", (chunk) => {
-      data += chunk;
+      data += typeof chunk === "string" ? chunk : chunk.toString();
     });
     process.stdin.on("end", () => {
       resolve(data.trim() || undefined);
@@ -171,7 +173,7 @@ function reportDiagnostics(diagnostics: readonly AgentSessionRuntimeDiagnostic[]
       diagnostic.type === "error"
         ? chalk.red
         : diagnostic.type === "warning"
-          ? chalk.yellow
+          ? chalk.bold
           : chalk.dim;
     const prefix =
       diagnostic.type === "error" ? "Error: " : diagnostic.type === "warning" ? "Warning: " : "";
@@ -181,7 +183,7 @@ function reportDiagnostics(diagnostics: readonly AgentSessionRuntimeDiagnostic[]
 
 function reportCliDiagnostics(parsed: Args): boolean {
   for (const diagnostic of parsed.diagnostics) {
-    const color = diagnostic.type === "error" ? chalk.red : chalk.yellow;
+    const color = diagnostic.type === "error" ? chalk.red : chalk.bold;
     process.stderr.write(
       `${color(`${diagnostic.type === "error" ? "Error" : "Warning"}: ${diagnostic.message}`)}\n`,
     );
@@ -250,6 +252,7 @@ async function runCredentialPrintCommand(args: string[]): Promise<boolean> {
   }
   if (!command) return false;
 
+  const requestedProfile = parseArgs(args).profile;
   const parsed = parseArgs(command.args);
   if (parsed.diagnostics.length > 0) {
     for (const diagnostic of parsed.diagnostics) {
@@ -261,7 +264,16 @@ async function runCredentialPrintCommand(args: string[]): Promise<boolean> {
 
   try {
     validateCredentialPrintArgs(parsed);
-    const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false });
+    const agentDir = getAgentDir();
+    const profileName =
+      requestedProfile ??
+      resolveEffectiveProfile({ cwd: process.cwd(), agentDir, projectTrusted: false }).name;
+    const authPaths = profileAuthPaths(agentDir, profileName);
+    const modelRuntime = await ModelRuntime.create({
+      allowModelNetwork: false,
+      authPath: authPaths.authPath,
+      modelsPath: authPaths.modelsPath,
+    });
     const credential = await resolveCredentialForPrint(
       parsed,
       modelRuntime,
@@ -489,7 +501,7 @@ async function createSessionManager(
 
       case "global": {
         process.stdout.write(
-          `${chalk.yellow(`Session found in different project: ${resolved.cwd}`)}\n`,
+          `${chalk.bold(`Session found in different project: ${resolved.cwd}`)}\n`,
         );
         const shouldFork = await promptConfirm("Fork this session into current directory?");
         if (!shouldFork) {
@@ -532,7 +544,7 @@ async function createSessionManager(
       return SessionManager.open(existingSession.path, sessionDir);
     }
     process.stderr.write(
-      `${chalk.yellow(`Warning: No project session found with id '${parsed.sessionId}'; creating a new session with that id.`)}\n`,
+      `${chalk.bold(`Warning: No project session found with id '${parsed.sessionId}'; creating a new session with that id.`)}\n`,
     );
   }
 
@@ -555,7 +567,6 @@ function buildSessionOptions(
   const diagnostics: AgentSessionRuntimeDiagnostic[] = [];
   let cliThinkingFromModel = false;
 
-  // Model from CLI
   // - supports --provider <name> --model <pattern>
   // - supports --model <provider>/<pattern>
   if (parsed.model) {
@@ -582,7 +593,6 @@ function buildSessionOptions(
     }
   }
 
-  // Thinking level from CLI
   if (parsed.thinking) {
     options.thinkingLevel = parsed.thinking;
   }
@@ -590,7 +600,6 @@ function buildSessionOptions(
   // API key from CLI - set as a non-persistent runtime override
   // (handled by caller before createAgentSession)
 
-  // Tools
   if (parsed.noTools) {
     options.noTools = "all";
   } else if (parsed.noBuiltinTools) {
@@ -633,63 +642,9 @@ export interface MainOptions {
 
 export async function main(args: string[], options?: MainOptions): Promise<void> {
   resetTimings();
-  const runCommand = resolveRunCommand(args);
-  if (runCommand.kind === "error") {
-    process.stderr.write(`${chalk.red(`Error: ${runCommand.message}`)}\n`);
-    process.exitCode = 2;
-    return;
-  }
-  if (runCommand.kind === "success") {
-    if (runCommand.command.cwd !== undefined) {
-      try {
-        process.chdir(runCommand.command.cwd);
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Unable to change working directory";
-        process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
-        process.exitCode = 2;
-        return;
-      }
-    }
-    args = runCommand.command.args;
-  }
-  const invocation = resolveCommandInvocation(args);
-  if (invocation.kind === "help") {
-    const help = formatCommandHelp(invocation.path, invocation.format);
-    if (help !== undefined) process.stdout.write(`${help}\n`);
-    return;
-  }
-  if (invocation.kind === "error") {
-    process.stderr.write(`${chalk.red(`Error: ${invocation.message}`)}\n`);
-    process.exitCode = 2;
-    return;
-  }
-  if (invocation.kind === "delegate") {
-    if (invocation.handler === "session") {
-      // Match startup session lookup precedence: --session-dir > env > settings.
-      const settingsSessionDir = SettingsManager.create(process.cwd(), getAgentDir(), {
-        projectTrusted: false,
-      }).getSessionDir();
-      const result = await runSessionCommand(invocation.args, {
-        cwd: process.cwd(),
-        ...(settingsSessionDir === undefined ? {} : { settingsSessionDir }),
-      });
-      process.exitCode = result.exitCode ?? 0;
-      return;
-    }
-    if (invocation.handler === "mcp") {
-      try {
-        const exitCode = await runMcpServeCommand(invocation.args);
-        process.exitCode = exitCode;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "mcp-serve failed";
-        process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
-        process.exitCode = 1;
-      }
-      return;
-    }
-  }
-  args = invocation.args;
+  const startupCommand = await routeStartupCommand(args);
+  if (startupCommand.kind === "handled") return;
+  args = startupCommand.args;
   const parsed = parseArgs(args);
 
   // Metadata is always safe to inspect. In particular, it must not trust or
@@ -796,7 +751,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
   let pipedStdin: string | undefined;
   let pipedStdinConsumed = false;
   if (
-    shouldHandOffPipedStdin(parsed, Boolean(process.stdin.isTTY), Boolean(process.stdout.isTTY))
+    shouldHandOffPipedStdin(parsed, process.stdin.isTTY ?? false, process.stdout.isTTY ?? false)
   ) {
     const piped = await readInteractivePipedStdin(process.stdin);
     pipedStdin = piped && formatInteractivePipedStdin(piped);
@@ -879,10 +834,16 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
   // the target session cwd is known. The startup-cwd settings manager is used only for
   // sessionDir lookup during session selection.
   const envSessionDir = process.env[ENV_SESSION_DIR];
+  const startupProfile = resolveEffectiveProfile({
+    cwd,
+    agentDir,
+    projectTrusted: startupSettingsManager.isProjectTrusted(),
+  });
   const sessionDir =
     (parsed.sessionDir ? normalizePath(parsed.sessionDir) : undefined) ??
     (envSessionDir ? expandTildePath(envSessionDir) : undefined) ??
-    startupSettingsManager.getSessionDir();
+    startupSettingsManager.getSessionDir() ??
+    getProfileSessionDirPath(cwd, startupProfile.name, agentDir);
   let sessionManager = await createSessionManager(parsed, cwd, sessionDir, startupSettingsManager);
   const missingSessionCwdIssue = getMissingSessionCwdIssue(sessionManager, cwd);
   if (missingSessionCwdIssue) {
@@ -935,6 +896,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
     cwd: runtimeCwd,
     agentDir: runtimeAgentDir,
     sessionManager: runtimeSessionManager,
+    runtimeGeneration,
     sessionStartEvent,
     projectTrustContext,
   }) => {
@@ -989,6 +951,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
       cwd: runtimeCwd,
       agentDir: runtimeAgentDir,
       settingsManager: runtimeSettingsManager,
+      ...(runtimeGeneration === undefined ? {} : { runtimeGeneration }),
       extensionFlagValues: parsed.unknownFlags,
       ...(resourceLoaderReloadOptions === undefined ? {} : { resourceLoaderReloadOptions }),
       resourceLoaderOptions: {
@@ -1015,6 +978,16 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
           : { appendSystemPrompt: parsed.appendSystemPrompt }),
       },
     });
+    const profileSessionDir = getProfileSessionDirPath(
+      runtimeCwd,
+      services.profileContext.profileName,
+      runtimeAgentDir,
+    );
+    const sessionManagerForRuntime =
+      runtimeSessionManager.usesDefaultSessionDir() &&
+      runtimeSessionManager.getSessionDir() !== profileSessionDir
+        ? SessionManager.continueRecent(runtimeCwd, profileSessionDir)
+        : runtimeSessionManager;
     const { settingsManager, modelRuntime, resourceLoader } = services;
     telemetryWiring ??= createTelemetryWiring({
       consent: () => settingsManager.getEnableAnalytics(),
@@ -1036,7 +1009,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
       diagnostics: sessionOptionDiagnostics,
     } = buildSessionOptions(parsed, modelRuntime);
     diagnostics.push(...sessionOptionDiagnostics);
-    const hasExistingSession = runtimeSessionManager.buildSessionContext().messages.length > 0;
+    const hasExistingSession = sessionManagerForRuntime.buildSessionContext().messages.length > 0;
     if (!hasExistingSession && sessionOptions.thinkingLevel === undefined) {
       const thinkingLevel = new EffortPreferences({
         cwd: runtimeCwd,
@@ -1064,7 +1037,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 
     const created = await createAgentSessionFromServices({
       services,
-      sessionManager: runtimeSessionManager,
+      sessionManager: sessionManagerForRuntime,
       ...(sessionStartEvent === undefined ? {} : { sessionStartEvent }),
       ...(sessionOptions.model === undefined ? {} : { model: sessionOptions.model }),
       ...(sessionOptions.thinkingLevel === undefined
@@ -1162,7 +1135,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
         diagnostic.message.includes("Failed to load extension"),
       )
     ) {
-      process.stderr.write(`${chalk.yellow(EXTENSION_LOAD_FAILURE_HINT)}\n`);
+      process.stderr.write(`${chalk.bold(EXTENSION_LOAD_FAILURE_HINT)}\n`);
     }
     process.exit(1);
   }

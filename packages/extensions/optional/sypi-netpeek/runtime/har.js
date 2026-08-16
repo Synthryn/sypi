@@ -1,3 +1,15 @@
+/**
+ * sypi-netpeek/har: parse a Chrome DevTools "Export HAR" file into the same
+ * `NetworkEntry` shape live capture produces, so `list` / `get` / `curl` work
+ * identically on imported traffic. This is the fallback for locked-down work
+ * browsers where the `--remote-debugging-port` flag is blocked: the user
+ * exports a HAR from the Network panel and points netpeek at it; no live
+ * connection, no debug port.
+ *
+ * HAR is a well-specified JSON envelope (`log.entries[]`, each with `request`
+ * and `response`), but real exports vary, so every field is read defensively:
+ * a missing or malformed field is skipped, never thrown.
+ */
 import { splitUrl } from "./capture.js";
 function isRecord(value) {
   return typeof value === "object" && value !== null;

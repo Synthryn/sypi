@@ -1,4 +1,4 @@
-name: natives
+name: Native hosts
 
 # CI runs the required Linux acceptance leg. This workflow remains the manual
 # full-platform matrix for investigating platform-specific native behavior.
@@ -24,7 +24,7 @@ defaults:
     shell: bash
 
 env:
-  NODE_VERSION: "26"
+  NODE_VERSION: "26.7.0"
   # Keep platform evidence on the same compiler/runtime as release artifacts.
   BUN_VERSION: "1.3.14"
 
@@ -44,22 +44,23 @@ jobs:
             || '["ubuntu-latest"]'
           ) }}
     steps:
-      - if: runner.os == 'Windows'
+      - name: preserve LF checkout on Windows
+        if: runner.os == 'Windows'
         run: |
           git config --global core.autocrlf false
           git config --global core.eol lf
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           # See ci.yml: this job runs repository and dependency code, so the
           # token does not stay in local Git config where any of it can reuse it.
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       # The compiled-binary leg is the one that answers what a downloaded
       # release can do, and it cannot run without Bun.
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: npm ci
@@ -97,7 +98,7 @@ jobs:
       # deliberately recorded gap.
       - run: npm run acceptance:natives
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: natives-${{ matrix.os }}
           path: natives-*.json

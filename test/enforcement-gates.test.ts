@@ -2,8 +2,8 @@
  * The gate roster, checked against the source rather than trusted.
  *
  * A registry nobody verifies is a comment. These tests scan every shipped source
- * file for the shapes that refuse something — a `tool_call` block, an `input`
- * cancellation, an authority rejection, a forced turn — and require each one to
+ * file for the shapes that refuse something: a `tool_call` block, an `input`
+ * cancellation, an authority rejection, or a forced turn. Each one must be
  * be classified or explicitly excused. A gate that classifies itself by habit
  * rather than by declaration fails here.
  */
@@ -61,7 +61,7 @@ const sources: string[] = [
   ...PACKAGED_RUNTIME_SOURCES,
 ];
 
-/** Every (file, shape) pair present in the tree — the ground truth the roster is checked against. */
+/** Every (file, shape) pair present in the tree. The roster is checked against this set. */
 const found: Array<{ source: string; shape: EnforcementShape }> = [];
 for (const source of sources) {
   const text = readFileSync(join(ROOT, source), "utf8");
@@ -258,7 +258,7 @@ describe("the permissions decider", () => {
     // replay it for the session and bury the remedy that names where it can be
     // answered. The ported decider keeps that path correctness-classed.
     const text = readFileSync(
-      join(ROOT, "packages/extensions/core/sypi-permissions/index.ts"),
+      join(ROOT, "packages/extensions/core/sypi-permissions/policy.ts"),
       "utf8",
     );
     expect(text).toContain('gate: "correctness"');
@@ -266,7 +266,7 @@ describe("the permissions decider", () => {
 
   it("never uses a class its source does not actually return", () => {
     const text = readFileSync(
-      join(ROOT, "packages/extensions/core/sypi-permissions/index.ts"),
+      join(ROOT, "packages/extensions/core/sypi-permissions/policy.ts"),
       "utf8",
     );
     const returned = new Set([...text.matchAll(/\bgate:\s*"(\w+)"/g)].map((match) => match[1]));

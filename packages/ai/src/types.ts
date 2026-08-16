@@ -10,6 +10,7 @@ import type { OpenAIResponsesOptions } from "./api/openai-responses.ts";
 import type { PiMessagesOptions } from "./api/pi-messages.ts";
 import type { AssistantMessageDiagnostic } from "./utils/diagnostics.ts";
 import type { AssistantMessageEventStream } from "./utils/event-stream.ts";
+import type { TSchema } from "typebox";
 
 export type { AssistantMessageEventStream } from "./utils/event-stream.ts";
 
@@ -54,6 +55,8 @@ export type KnownProvider =
   | "mistral"
   | "minimax"
   | "minimax-cn"
+  | "minimax-code"
+  | "minimax-code-cn"
   | "moonshotai"
   | "moonshotai-cn"
   | "huggingface"
@@ -70,14 +73,15 @@ export type KnownProvider =
   | "xiaomi-token-plan-cn"
   | "xiaomi-token-plan-ams"
   | "xiaomi-token-plan-sgp";
-export type ProviderId = KnownProvider | string;
+export type ProviderId = string;
 
 export type KnownImagesProvider = "openrouter";
 
-export type ImagesProviderId = KnownImagesProvider | string;
+export type ImagesProviderId = string;
 
 export type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type ModelThinkingLevel = "off" | ThinkingLevel;
+export type TextVerbosity = "low" | "medium" | "high";
 export type ThinkingLevelMap = Partial<Record<ModelThinkingLevel, string | null>>;
 export type ChatTemplateKwargValue =
   | string
@@ -140,14 +144,13 @@ export interface StreamOptions {
    * session-aware features. Ignored by providers that don't support it.
    */
   sessionId?: string;
+  /** Optional idle timeout for provider stream iterators; zero or absent disables it. */
+  streamIdleTimeoutMs?: number;
   /**
    * Optional callback for inspecting or replacing provider payloads before sending.
    * Return undefined to keep the payload unchanged.
    */
-  onPayload?: (
-    payload: unknown,
-    model: Model<Api>,
-  ) => unknown | undefined | Promise<unknown | undefined>;
+  onPayload?: (payload: unknown, model: Model<Api>) => unknown;
   /**
    * Optional callback invoked after an HTTP response is received and before
    * its body stream is consumed.
@@ -273,10 +276,7 @@ export interface ImagesOptions {
    * Optional callback for inspecting or replacing provider payloads before sending.
    * Return undefined to keep the payload unchanged.
    */
-  onPayload?: (
-    payload: unknown,
-    model: ImagesModel<ImagesApi>,
-  ) => unknown | undefined | Promise<unknown | undefined>;
+  onPayload?: (payload: unknown, model: ImagesModel<ImagesApi>) => unknown;
   /**
    * Optional callback invoked after an HTTP response is received.
    */
@@ -373,8 +373,7 @@ export interface ToolCall {
   type: "toolCall";
   id: string;
   name: string;
-  // oxlint-disable-next-line typescript/no-explicit-any -- free-form tool-argument JSON boundary; out-of-package consumers destructure arbitrary properties
-  arguments: Record<string, any>;
+  arguments: Record<string, unknown>;
   thoughtSignature?: string; // Google-specific: opaque signature for reusing thought context
 }
 
@@ -425,7 +424,7 @@ export interface AssistantMessage {
 }
 
 // oxlint-disable-next-line typescript/no-explicit-any -- tool-result details boundary; out-of-package consumers read arbitrary details properties
-export interface ToolResultMessage<TDetails = any> {
+export interface ToolResultMessage<TDetails = unknown> {
   role: "toolResult";
   toolCallId: string;
   toolName: string;
@@ -465,8 +464,6 @@ export interface AssistantImages {
   errorMessage?: string;
   timestamp: number; // Unix timestamp in milliseconds
 }
-
-import type { TSchema } from "typebox";
 
 /** OpenAI grammar variants for constrained sampling. */
 export type GrammarFormat = "openai_lark" | "openai_regex";
@@ -777,11 +774,17 @@ export interface ModelCost extends ModelCostRates {
 // Model interface for the unified model system
 export interface Model<TApi extends Api> {
   id: string;
+  /** Model id sent to the provider when it differs from the local model id. */
+  requestModelId?: string;
   name: string;
   api: TApi;
   provider: ProviderId;
   baseUrl: string;
   reasoning: boolean;
+  /** Default provider service tier for this model variant. */
+  serviceTier?: "priority";
+  /** Default provider speed for this model variant. */
+  speed?: "fast";
   /**
    * Maps SyPi thinking levels to provider/model-specific values.
    * Missing keys use provider defaults. null marks a level as unsupported.
@@ -791,6 +794,8 @@ export interface Model<TApi extends Api> {
   cost: ModelCost;
   contextWindow: number;
   maxTokens: number;
+  /** OpenAI Responses visible-text length preference, when configured. */
+  textVerbosity?: TextVerbosity;
   headers?: Record<string, string>;
   /** Compatibility overrides for OpenAI-compatible APIs. If not set, auto-detected from baseUrl. */
   compat?: TApi extends "openai-completions"

@@ -1,5 +1,5 @@
 /**
- * sypi-memory/score — local hybrid ranking of the store's vector-similarity
+ * sypi-memory/score: local hybrid ranking of the store's vector-similarity
  * candidate set. All signals are local and cheap (no LLM, no API):
  *
  *   final = (0.7·vector + 0.3·BM25) · sourceWeight · decay + importanceBonus

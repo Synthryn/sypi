@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 import { type AutocompleteProvider, CombinedAutocompleteProvider } from "../src/autocomplete.ts";
 import { Editor, wordWrapLine } from "../src/components/editor.ts";
-import { TUI } from "../src/tui.ts";
+import { Container, TUI, type Component } from "../src/tui.ts";
 import { visibleWidth } from "../src/utils.ts";
 import { defaultEditorTheme } from "./test-themes.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
@@ -73,6 +73,53 @@ function bigPaste(tag: string): string {
 async function flushAutocomplete(): Promise<void> {
   await Promise.resolve();
   await new Promise((resolve) => setImmediate(resolve));
+}
+
+function fixedRows(rows: number): Component {
+  return {
+    render: () => Array.from({ length: rows }, () => ""),
+    invalidate: () => {},
+  };
+}
+
+async function renderAnchoredPalette(
+  columns: number,
+  rows: number,
+  rowsAbove: number,
+  rowsBelow: number,
+): Promise<string[]> {
+  const terminal = new VirtualTerminal(columns, rows);
+  const tui = new TUI(terminal);
+  tui.setApplicationViewport(true);
+  const editor = new Editor(tui, defaultEditorTheme);
+  editor.setAutocompleteProvider({
+    getSuggestions: async () => ({
+      items: Array.from({ length: 8 }, (_, index) => ({
+        value: `/command-${index}`,
+        label: `command-${index}`,
+      })),
+      prefix: "/",
+    }),
+    applyCompletion,
+  });
+  const frame = new Container();
+  frame.addChild(fixedRows(rowsAbove));
+  frame.addChild(editor);
+  frame.addChild(fixedRows(rowsBelow));
+  tui.addChild(frame);
+  tui.setFocus(editor);
+  tui.start();
+
+  try {
+    await terminal.waitForRender();
+    editor.handleInput("/");
+    editor.handleInput("z");
+    await flushAutocomplete();
+    await terminal.waitForRender();
+    return terminal.getViewport().map((line) => stripVTControlCharacters(line));
+  } finally {
+    tui.stop();
+  }
 }
 
 void describe("Editor component", () => {
@@ -267,6 +314,38 @@ void describe("Editor component", () => {
       // One more Up should not change anything
       editor.handleInput("\x1b[A");
       assert.strictEqual(editor.getText(), "prompt 5");
+    });
+
+    void it("uses a configured prompt history limit", () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme, { historyLimit: 2 });
+
+      editor.addToHistory("first");
+      editor.addToHistory("second");
+      editor.addToHistory("third");
+
+      editor.handleInput("\x1b[A");
+      editor.handleInput("\x1b[A");
+      editor.handleInput("\x1b[A");
+
+      assert.strictEqual(editor.getText(), "second");
+    });
+
+    void it("can disable prompt recall and trim existing history live", () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme);
+      editor.addToHistory("first");
+      editor.addToHistory("second");
+
+      editor.setHistoryLimit(1);
+      assert.strictEqual(editor.getHistoryLimit(), 1);
+      editor.handleInput("\x1b[A");
+      editor.handleInput("\x1b[A");
+      assert.strictEqual(editor.getText(), "second");
+
+      editor.setText("");
+      editor.setHistoryLimit(0);
+      editor.addToHistory("third");
+      editor.handleInput("\x1b[A");
+      assert.strictEqual(editor.getText(), "");
     });
 
     void it("places cursor at start after browsing history upward", () => {
@@ -1649,6 +1728,30 @@ void describe("Editor component", () => {
       assert.strictEqual(editor.getText(), "");
     });
 
+    void it("redoes an undone edit", () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme);
+
+      editor.handleInput("h");
+      editor.handleInput("i");
+      editor.handleInput("\x1b[45;5u"); // Ctrl+- (undo)
+      assert.strictEqual(editor.getText(), "");
+
+      editor.handleInput("\x1b[122;6u"); // Ctrl+Shift+Z (redo)
+      assert.strictEqual(editor.getText(), "hi");
+    });
+
+    void it("clears redo history after a new edit", () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme);
+
+      editor.handleInput("a");
+      editor.handleInput("b");
+      editor.handleInput("\x1b[45;5u"); // Ctrl+- (undo)
+      editor.handleInput("c");
+
+      editor.handleInput("\x1b[122;6u"); // Ctrl+Shift+Z (redo)
+      assert.strictEqual(editor.getText(), "c");
+    });
+
     void it("coalesces consecutive word characters into one undo unit", () => {
       const editor = new Editor(createTestTUI(), defaultEditorTheme);
 
@@ -2250,6 +2353,35 @@ void describe("Editor component", () => {
       assert.strictEqual(editor.getText(), "Work");
     });
 
+    void it("uses command-palette completion for colon settings routes", async () => {
+      const editor = new Editor(createTestTUI(), defaultEditorTheme);
+      const forceValues: boolean[] = [];
+      const mockProvider: AutocompleteProvider = {
+        triggerCharacters: [":"],
+        getSuggestions: async (lines, _cursorLine, cursorCol, options) => {
+          const prefix = (lines[0] || "").slice(0, cursorCol);
+          if (prefix !== ":ap") return null;
+          forceValues.push(options.force ?? false);
+          if (options.force) return null;
+          return {
+            items: [{ value: ":appearance/theme", label: "theme" }],
+            prefix,
+          };
+        },
+        applyCompletion,
+      };
+
+      editor.setAutocompleteProvider(mockProvider);
+      editor.setText(":ap");
+      editor.handleInput("\t");
+      await flushAutocomplete();
+
+      assert.deepStrictEqual(forceValues, [false]);
+      assert.strictEqual(editor.isShowingAutocomplete(), true);
+      editor.handleInput("\t");
+      assert.strictEqual(editor.getText(), ":appearance/theme");
+    });
+
     void it("shows menu when force-file has multiple suggestions", async () => {
       const editor = new Editor(createTestTUI(), defaultEditorTheme);
 
@@ -2488,6 +2620,156 @@ void describe("Editor component", () => {
       editor.handleInput("\x1b");
       assert.strictEqual(editor.isShowingAutocomplete(), false);
       assert.strictEqual(editor.getText(), "/");
+    });
+
+    void it("opens every command palette on its bare launcher prefix", async () => {
+      for (const trigger of ["/", "$", "!", ":", ">"] as const) {
+        const editor = new Editor(createTestTUI(), defaultEditorTheme);
+        editor.setAutocompleteProvider({
+          triggerCharacters: ["$", "!", ":", ">"],
+          getSuggestions: async () => ({
+            items: [{ value: "help", label: "help" }],
+            prefix: trigger,
+          }),
+          applyCompletion,
+        });
+
+        editor.handleInput(trigger);
+        await flushAutocomplete();
+
+        assert.strictEqual(editor.isShowingAutocomplete(), true, `${trigger} palette should open`);
+      }
+    });
+
+    void it("keeps the nested draft below a compact palette at 20x10", async () => {
+      const viewport = await renderAnchoredPalette(20, 10, 6, 1);
+      const top = viewport.findIndex((line) => line.startsWith("╭"));
+      const bottom = viewport.findIndex((line, index) => index > top && line.startsWith("╰"));
+      const draft = viewport.findIndex((line) => line.includes("/z"));
+
+      assert.ok(top >= 0, "compact palette should keep its top frame");
+      assert.ok(bottom > top, "compact palette should keep its bottom frame");
+      assert.ok(draft > bottom, "palette should end above the typed draft");
+      assert.ok(viewport.slice(top, bottom + 1).every((line) => visibleWidth(line) <= 20));
+    });
+
+    void it("accounts for rows below the composer at 40x16", async () => {
+      const viewport = await renderAnchoredPalette(40, 16, 9, 4);
+      const top = viewport.findIndex((line) => line.startsWith("╭"));
+      const bottom = viewport.findIndex((line, index) => index > top && line.startsWith("╰"));
+      const draft = viewport.findIndex((line) => line.includes("/z"));
+
+      assert.ok(top >= 0, "palette should keep its top frame");
+      assert.ok(bottom > top, "palette should keep its bottom frame");
+      assert.ok(draft > bottom, "palette should end above the typed draft");
+      assert.ok(viewport.slice(top, bottom + 1).every((line) => visibleWidth(line) <= 40));
+    });
+
+    void it("renders the same left-aligned board for launcher palettes", async () => {
+      const renderPalette = async (trigger: "/" | "$" | "!" | ">"): Promise<string[]> => {
+        const terminal = new VirtualTerminal(20, 12);
+        const tui = new TUI(terminal);
+        const editor = new Editor(tui, defaultEditorTheme);
+        const provider: AutocompleteProvider = {
+          triggerCharacters: ["$", "!", ">"],
+          getSuggestions: async (lines, _line, col) => {
+            const before = (lines[0] ?? "").slice(0, col);
+            if (!before.startsWith(trigger)) return null;
+            return { items: [{ value: "help", label: "help" }], prefix: trigger };
+          },
+          applyCompletion,
+        };
+        editor.setAutocompleteProvider(provider);
+        tui.addChild(editor);
+        tui.setFocus(editor);
+        tui.start();
+
+        try {
+          await terminal.waitForRender();
+          editor.handleInput(trigger);
+          if (trigger !== "/") {
+            await new Promise((resolve) => setTimeout(resolve, 30));
+          }
+          await flushAutocomplete();
+          await terminal.waitForRender();
+
+          const viewport = terminal.getViewport().map((line) => stripVTControlCharacters(line));
+          const top = viewport.findIndex((line) => line.includes("╭"));
+          assert.ok(top >= 0, `${trigger} palette should render a top frame`);
+          assert.strictEqual(
+            viewport[top]?.indexOf("╭"),
+            0,
+            `${trigger} board should be left-aligned`,
+          );
+          assert.ok(
+            viewport[top]?.includes("commands"),
+            `${trigger} board should identify the command context`,
+          );
+          assert.ok(
+            viewport.some((line) => line.includes("enter/esc")),
+            `${trigger} board should show a footer`,
+          );
+
+          const bottom = viewport.findIndex((line, index) => index > top && line.includes("╰"));
+          assert.ok(bottom > top, `${trigger} palette should render a bottom frame`);
+          assert.ok(viewport.slice(top, bottom + 1).every((line) => visibleWidth(line) <= 20));
+          return viewport.slice(top, bottom + 1);
+        } finally {
+          tui.stop();
+        }
+      };
+
+      const slashBoard = await renderPalette("/");
+      const dollarBoard = await renderPalette("$");
+      const shellBoard = await renderPalette("!");
+      const extensionBoard = await renderPalette(">");
+      assert.deepStrictEqual(dollarBoard, slashBoard, "slash and dollar boards should match");
+      assert.deepStrictEqual(shellBoard, slashBoard, "slash and shell boards should match");
+      assert.deepStrictEqual(extensionBoard, slashBoard, "slash and extension boards should match");
+    });
+
+    void it("confirms shell palette entries as ! and !! submissions", async () => {
+      for (const marker of ["!", "!!"] as const) {
+        const editor = new Editor(createTestTUI(), defaultEditorTheme);
+        let submitted = "";
+        editor.onSubmit = (text) => {
+          submitted = text;
+        };
+        editor.setAutocompleteProvider({
+          triggerCharacters: ["!"],
+          getSuggestions: async (lines, _line, col) => {
+            const before = (lines[0] ?? "").slice(0, col);
+            if (before !== marker) return null;
+            return {
+              items: [
+                {
+                  value: "echo hi",
+                  label: "echo hi",
+                  candidate: {
+                    kind: "shell",
+                    id: "shell:" + marker,
+                    displayLabel: "echo hi",
+                    invocationText: marker + "echo hi",
+                    source: "shell",
+                  },
+                },
+              ],
+              prefix: marker,
+            };
+          },
+          applyCompletion,
+        });
+
+        editor.handleInput("!");
+        if (marker === "!!") editor.handleInput("!");
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        await flushAutocomplete();
+        assert.strictEqual(editor.isShowingAutocomplete(), true);
+
+        editor.handleInput("\r");
+        assert.strictEqual(submitted, marker + "echo hi");
+        assert.strictEqual(editor.getText(), "");
+      }
     });
 
     void it("debounces # autocomplete while typing", async () => {

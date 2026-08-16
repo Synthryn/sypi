@@ -38,7 +38,7 @@ function runProbe(action: string): ProbeResult {
 
 		const mod = await import(${JSON.stringify(aiEntryUrl)});
 		${action}
-		console.log(JSON.stringify({ loadedSpecifiers: [...new Set(loaded)] }));
+		process.stdout.write(JSON.stringify({ loadedSpecifiers: [...new Set(loaded)] }) + "\\n");
 	`;
 
   const result = spawnSync(process.execPath, ["--input-type=module", "--eval", script], {

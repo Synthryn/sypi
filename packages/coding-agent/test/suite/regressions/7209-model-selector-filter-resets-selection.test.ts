@@ -1,6 +1,7 @@
-import { setKeybindings, type TUI } from "@synthryn/sypi-tui";
+import { setKeybindings, type TUI, visibleWidth } from "@synthryn/sypi-tui";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeybindingsManager } from "../../../src/core/keybindings.ts";
+import { ICONS } from "../../../src/core/tui/statusline/hud-types.ts";
 import { ModelSelectorComponent } from "../../../src/modes/interactive/components/model-selector.ts";
 import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../../../src/utils/ansi.ts";
@@ -112,5 +113,80 @@ describe("model selector filter resets selection to top", () => {
     for (const char of "zzz") selector.handleInput(char);
     const rendered = stripAnsi(selector.render(120).join("\n"));
     expect(rendered).toContain('no models matching "zzz" — backspace to clear');
+  });
+
+  it("preserves wrapped model navigation through the shared picker adapter", async () => {
+    const harness = await createHarness({
+      models: [
+        { id: "alpha-1", name: "Alpha One", reasoning: true },
+        { id: "beta-1", name: "Beta One", reasoning: true },
+      ],
+    });
+    harnesses.push(harness);
+
+    const current = harness.getModel("alpha-1");
+    if (!current) throw new Error("Expected alpha-1 in harness models");
+    const selector = new ModelSelectorComponent(
+      createFakeTui(),
+      current,
+      harness.settingsManager,
+      harness.session.modelRuntime,
+      () => {},
+      () => {},
+    );
+
+    await vi.waitFor(() => {
+      expect(stripAnsi(selector.render(120).join("\n"))).toContain("model catalogs refreshed");
+    });
+
+    selector.handleInput("\x1b[A");
+    expect(selectedModelId(stripAnsi(selector.render(120).join("\n")))).toBe("beta-1");
+    selector.handleInput("\x1b[B");
+    expect(selectedModelId(stripAnsi(selector.render(120).join("\n")))).toBe("alpha-1");
+  });
+
+  it("renders the framed picker as provider and model panes", async () => {
+    const harness = await createHarness({
+      models: [
+        { id: "alpha-1", name: "Alpha One", reasoning: true },
+        { id: "alpha-2", name: "Alpha Two", reasoning: false },
+      ],
+    });
+    harnesses.push(harness);
+
+    const current = harness.getModel("alpha-1");
+    if (!current) {
+      throw new Error("Expected alpha-1 in harness models");
+    }
+    const selector = new ModelSelectorComponent(
+      createFakeTui(),
+      current,
+      harness.settingsManager,
+      harness.session.modelRuntime,
+      () => {},
+      () => {},
+      undefined,
+      true,
+    );
+
+    await vi.waitFor(() => {
+      const rendered = stripAnsi(selector.render(120).join("\n"));
+      expect(rendered).toContain("model catalogs refreshed");
+    });
+
+    const rendered = stripAnsi(selector.render(120).join("\n"));
+    expect(rendered).toContain("providers");
+    expect(rendered).toContain("models");
+    expect(rendered).toContain("all providers");
+    expect(rendered).toContain("Alpha One");
+    expect(rendered).toContain(ICONS.agent);
+    for (const width of [20, 71, 72, 120]) {
+      expect(selector.render(width).every((line) => visibleWidth(line) <= width)).toBe(true);
+    }
+
+    selector.handleInput("\t");
+    expect(stripAnsi(selector.render(120).join("\n"))).toContain("enter/click open provider");
+    selector.handleInput("\r");
+    expect(stripAnsi(selector.render(120).join("\n"))).toContain("tab/left/click focus providers");
   });
 });

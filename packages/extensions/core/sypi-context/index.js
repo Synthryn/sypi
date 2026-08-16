@@ -7,18 +7,15 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import {
   bindTheme,
-  clampLines,
   genericToolCard,
   readSessionLedgerHistory,
   getSelectListTheme,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { SelectList } from "@synthryn/sypi-tui";
 import { carvePrompt } from "./measure.js";
 import { computeCost, toPromptSlice, toToolSlices } from "./composition.js";
 import {
   buildReportWithHistory,
-  MAX_ROWS,
   renderAuditLines,
   renderHistoryLines,
   renderMeteredLines,
@@ -28,181 +25,14 @@ import {
   renderSpendLines,
   sessionLine,
 } from "./report.js";
-import { bar, fmtCost, fmtDuration } from "./routing.js";
-import { fmtTokens } from "./usage.js";
-import { createUsageView, renderUsageLines } from "./view.js";
+import { renderUsageLines } from "./view.js";
+import { BOARD_HINT, createContextBoard, VIEW_ARGS } from "./board.js";
 export { fmtPercent, fmtTokens, mcpServerOf } from "./usage.js";
 export * from "./composition.js";
 export * from "./report.js";
 export * from "./routing.js";
 export * from "./savings.js";
-/** Order the board's `v` key cycles through. */
-const VIEW_CYCLE = ["composition", "spend", "audit", "savings", "metered", "routing", "history"];
-/**
- * The argument list `/tokens` advertises, generated from the cycle so a view
- * added there cannot go unadvertised. `composition` is omitted: it is what a
- * bare `/tokens` opens, not something you name.
- */
-const VIEW_ARGS = VIEW_CYCLE.filter((view) => view !== "composition").join("|");
-const BOARD_MAX_VISIBLE = 12;
-const BOARD_LAYOUT = {
-  minPrimaryColumnWidth: 16,
-  maxPrimaryColumnWidth: 32,
-};
-export const BOARD_HINT = "v cycle view · enter/esc close";
-function stringArgument(args, key) {
-  if (typeof args !== "object" || args === null) return undefined;
-  const value = args[key];
-  return typeof value === "string" ? value : undefined;
-}
-function auditRows(audit) {
-  if (audit.servers.length === 0) return [{ value: "none", label: "(no MCP servers active)" }];
-  const denom = Math.max(1, audit.totalTokens);
-  return audit.servers.map((s) => ({
-    value: `srv:${s.server}`,
-    label: s.server,
-    description: `${fmtTokens(s.tokens)}  ${bar(s.tokens, denom)} ${s.tools} tool(s)`,
-  }));
-}
-function savingsRows(ledger) {
-  const denom = Math.max(1, ...ledger.sources.map((s) => s.tokensSaved));
-  return ledger.sources.map((s) => ({
-    value: `sav:${s.plugin}`,
-    label: s.plugin,
-    description: s.measured
-      ? `${fmtTokens(s.tokensSaved)}  ${bar(s.tokensSaved, denom)} ${s.events} ev`
-      : `—  ${s.note ?? ""}`,
-  }));
-}
-function meteredRows(ledger) {
-  if (ledger.rows.length === 0)
-    return [{ value: "none", label: "(all subscription — $0 metered)" }];
-  return ledger.rows.map((r) => ({
-    value: `met:${r.provider}/${r.model}`,
-    label: `${r.provider}/${r.model}`,
-    description: `${fmtCost(r.cost)}  ↑${fmtTokens(r.input)} ↓${fmtTokens(r.output)} ${r.turns} turn(s)`,
-  }));
-}
-function routingRows(ledger) {
-  if (ledger.rows.length === 0)
-    return [{ value: "none", label: "(no provider-reported usage yet)" }];
-  return ledger.rows.map((row) => ({
-    value: `route:${row.provider}/${row.model}`,
-    label: `${row.provider}/${row.model}`,
-    description: `${row.requests} request(s)  ↑${fmtTokens(row.input)} ↓${fmtTokens(row.output)} cache ${fmtTokens(row.cacheRead)} read / ${fmtTokens(row.cacheWrite)} write`,
-  }));
-}
-function historyRows(ledger) {
-  if (ledger.rows.length === 0)
-    return [{ value: "none", label: "(no persisted ledger entries yet)" }];
-  return ledger.rows.slice(-MAX_ROWS).map((row) => ({
-    value: `history:${row.day}`,
-    label: row.day,
-    description: `${row.requests} request(s)  ↑${fmtTokens(row.input)} ↓${fmtTokens(row.output)} cache ${fmtTokens(row.cacheRead)} read / ${fmtTokens(row.cacheWrite)} write · retry ${row.retries.succeeded}/${row.retries.failed}/${row.retries.cancelled}`,
-  }));
-}
-function spendRows(turns, subagents) {
-  const rows = [];
-  turns.slice(0, MAX_ROWS).forEach((t) => {
-    rows.push({
-      value: `turn:${t.turn}`,
-      label: `turn ${t.turn}`,
-      description: `${fmtCost(t.cost)}  ↑${fmtTokens(t.input)} ↓${fmtTokens(t.output)}${t.model !== "" ? `  ${t.model}` : ""}`,
-    });
-  });
-  subagents.slice(0, MAX_ROWS).forEach((s, i) => {
-    rows.push({
-      value: `sub:${i}`,
-      label: s.agent === "" ? "subagent" : s.agent,
-      description: `${fmtCost(s.cost)}  ↑${fmtTokens(s.input)} ↓${fmtTokens(s.output)}  ${fmtDuration(s.durationMs)}`,
-    });
-  });
-  if (rows.length === 0) rows.push({ value: "none", label: "(no spend recorded)" });
-  return rows;
-}
-function boardHeader(view, report) {
-  if (view === "spend") {
-    return [
-      `spend ranking — ${report.turns.length} turns · ${report.subagents.length} subagents`,
-      sessionLine(report),
-    ];
-  }
-  if (view === "audit") {
-    return [
-      `mcp standing surface — ${fmtTokens(report.audit.totalTokens)} · ${report.audit.servers.length} server(s) · ${report.audit.totalTools} tool(s)`,
-    ];
-  }
-  if (view === "savings") {
-    return [`savings leaderboard — ${fmtTokens(report.savings.totalTokens)} tokens saved`];
-  }
-  if (view === "routing") {
-    return [
-      `token routing — ${report.routing.rows.length} provider/model route(s) · ${report.routing.retries.succeeded} retry recovery`,
-    ];
-  }
-  if (view === "history") return [`token history — ${report.history.rows.length} recorded day(s)`];
-  return [`metered spend — ${fmtCost(report.metered.total)} on paid providers`];
-}
-/** Board rows for a SelectList view (composition mounts its own component). */
-function viewRows(view, report) {
-  if (view === "spend") return spendRows(report.turns, report.subagents);
-  if (view === "audit") return auditRows(report.audit);
-  if (view === "savings") return savingsRows(report.savings);
-  if (view === "routing") return routingRows(report.routing);
-  if (view === "history") return historyRows(report.history);
-  return meteredRows(report.metered);
-}
-/**
- * The /tokens board (anchored — never a fullscreen overlay). `v` cycles
- * through `VIEW_CYCLE` in place; composition is the interactive
- * map/legend/preview, the rest are read-only `SelectList`s.
- */
-export function createContextBoard(initialView, report, listTheme, fg, done, hint) {
-  let view = initialView;
-  const build = () => {
-    if (view === "composition") {
-      return createUsageView(
-        hint !== undefined
-          ? { snapshot: report.usage, fg, done, hint }
-          : { snapshot: report.usage, fg, done },
-      );
-    }
-    const list = new SelectList(viewRows(view, report), BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
-    list.onSelect = () => {
-      done();
-    };
-    list.onCancel = () => {
-      done();
-    };
-    return list;
-  };
-  let inner = build();
-  return {
-    render(width) {
-      if (view === "composition") return inner.render(width);
-      const head = boardHeader(view, report);
-      const body = inner.render(width);
-      // Framed: the legend goes to the frame footer; standalone: inline it.
-      if (hint !== undefined) {
-        hint.text = BOARD_HINT;
-        return clampLines([...head, ...body], width);
-      }
-      return clampLines([...head, ...body, BOARD_HINT], width);
-    },
-    handleInput(data) {
-      if (data === "v" || data === "\t") {
-        const idx = VIEW_CYCLE.indexOf(view);
-        view = VIEW_CYCLE[(idx + 1) % VIEW_CYCLE.length] ?? "composition";
-        inner = build();
-        return;
-      }
-      inner.handleInput?.(data);
-    },
-    invalidate() {
-      inner.invalidate?.();
-    },
-  };
-}
+export { BOARD_HINT, createContextBoard, VIEW_ARGS } from "./board.js";
 // ── the one tool ──────────────────────────────────────────────────────────────
 const parameters = Type.Object({
   op: Type.Union(
@@ -224,6 +54,11 @@ const parameters = Type.Object({
     },
   ),
 });
+function stringArgument(args, key) {
+  if (typeof args !== "object" || args === null) return undefined;
+  const value = args[key];
+  return typeof value === "string" ? value : undefined;
+}
 function toolError(text) {
   return { content: [{ type: "text", text }], details: undefined, isError: true };
 }
@@ -444,7 +279,7 @@ export function register(api, getDeps) {
         ),
       frame: {
         title: "tokens",
-        // A fixed large modal: roomier than the normal default, and never
+        // A fixed large modal: roomier than the medium default, and never
         // reflowed as the board cycles views or the legend grows.
         size: "large",
         legend: () => [hint.text],
@@ -461,6 +296,7 @@ export function register(api, getDeps) {
   api.registerCommand("context", {
     description:
       "alias of /tokens — context composition, spend, MCP audit, savings, metered, routing, history",
+    hidden: true,
     handler,
   });
 }

@@ -1,20 +1,17 @@
 /**
  * Shared token accounting for every SyPi package.
  *
- * Three tiers, best first. A provider-reported count is exact but arrives with
- * the response, so it can reconcile and report and never gate an injection. A
- * per-model tokenizer is the enforcement tier: calibrated per family, with a
- * measured error bound admission inflates by. A model matching no family falls
- * through to the third tier, which is the same walk under the most conservative
- * family and a deliberately wide bound — and which says so, because a count
- * nobody can tell apart from a calibrated one is worse than no count.
+ * The estimator uses three tiers. A provider-reported count is exact but arrives
+ * with the response. It can reconcile and report usage, but cannot gate an
+ * injection. A per-model tokenizer is the enforcement tier. It is calibrated
+ * per family and has a measured error bound. A model with no matching family
+ * uses the same walk with the most conservative family and a wide bound.
  *
  * A budget has to be enforced BEFORE a request is sent, and provider-reported
- * usage only arrives afterwards, so counting has to be local. No provider
- * publishes a tokenizer for its current models, so an exact local count is not
- * available at any price — what is available is a calibrated estimate with a
- * measured error bound, which is enough to enforce a budget as long as
- * admission spends the WORST case rather than the point estimate.
+ * usage only arrives afterwards, so counting has to be local. Providers do not
+ * publish tokenizers for their current models. The local count is therefore a
+ * calibrated estimate with a measured error bound. Admission enforces the
+ * budget by spending the WORST case rather than the point estimate.
  *
  * The estimator walks the text once, classifying maximal runs (identifier,
  * digits, punctuation, indentation, CJK, other non-ASCII) and charging each run
@@ -40,7 +37,7 @@ export interface FamilyRates {
   readonly punct: number;
   /** Interior run of spaces, beyond the first (which merges into the next word). */
   readonly space: number;
-  /** Run of spaces at the start of a line — BPE has dedicated indent tokens. */
+  /** Run of spaces at the start of a line. BPE has dedicated indent tokens. */
   readonly indent: number;
   readonly newline: number;
   /** Tokens charged per `_` inside an identifier. */
@@ -138,6 +135,7 @@ export const UNKNOWN_MODEL_BOUND = 0.5;
  * conservative of the three; it is a proxy, never a claim of calibration.
  */
 const UNCALIBRATED_PROXY: TokenizerFamily = "cl100k";
+const EMPTY_FAMILY_OVERRIDES: Readonly<Record<string, TokenizerFamily>> = {};
 
 /** Model-id substrings that pin a family, in precedence order. */
 const FAMILY_RULES: readonly {
@@ -164,12 +162,16 @@ export interface TokenizerChoice {
  */
 export function resolveTokenizer(
   modelId: string | undefined,
-  overrides: Readonly<Record<string, TokenizerFamily>> = {},
+  overrides: Readonly<Record<string, TokenizerFamily>> = EMPTY_FAMILY_OVERRIDES,
 ): TokenizerChoice {
   if (modelId === undefined) return { family: DEFAULT_FAMILY, calibrated: true };
   const id = modelId.toLowerCase();
-  for (const [needle, family] of Object.entries(overrides)) {
-    if (needle !== "" && id.includes(needle.toLowerCase())) return { family, calibrated: true };
+  for (const needle in overrides) {
+    if (!Object.hasOwn(overrides, needle) || needle === "") continue;
+    const family = overrides[needle];
+    if (family !== undefined && id.includes(needle.toLowerCase())) {
+      return { family, calibrated: true };
+    }
   }
   for (const rule of FAMILY_RULES) {
     if (rule.match.some((needle) => id.includes(needle))) {
@@ -236,8 +238,9 @@ function utf8Bytes(code: number): number {
 
 /**
  * Fraction of adjacent characters that switch class (case, or letter/digit).
- * Prose and identifiers sit low, hex/base64/uuid sit high — the cheapest
- * signal that separates "merges into words" from "barely merges at all".
+ * Prose and identifiers have low opacity. Hex, base64, and UUID text has high
+ * opacity. The signal separates text that merges into words from text that
+ * barely merges at all.
  */
 function opacity(text: string, start: number, end: number): number {
   if (end - start < 2) return 0;
@@ -427,7 +430,7 @@ export interface TokenCount {
   readonly family: TokenizerFamily;
   /** Relative error the count may carry. Zero only for a provider count. */
   readonly bound: number;
-  /** `tokens` inflated by `bound` — what admission control spends. */
+  /** `tokens` inflated by `bound`, which is what admission control spends. */
   readonly worstCase: number;
 }
 
@@ -438,7 +441,7 @@ export interface CountOptions {
    * response, which is why it can reconcile a budget but never enforce one.
    */
   readonly reported?: number | undefined;
-  /** Per-model family overrides — see {@link resolveTokenizer}. */
+  /** Per-model family overrides. See {@link resolveTokenizer}. */
   readonly families?: Readonly<Record<string, TokenizerFamily>> | undefined;
   /**
    * Systematic-bias correction from reconciliation: the estimate is multiplied
@@ -465,7 +468,7 @@ function isCredibleReportedCount(reported: number | undefined, text: string): re
  * inferred.
  */
 export function countTokens(text: string, options: CountOptions = {}): TokenCount {
-  const choice = resolveTokenizer(options.model, options.families ?? {});
+  const choice = resolveTokenizer(options.model, options.families);
   const reported = options.reported;
   if (isCredibleReportedCount(reported, text)) {
     const tokens = Math.ceil(reported);

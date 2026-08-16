@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { ComposerEditor } from "../src/modes/interactive/components/composer-editor.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
-import { getEditorTheme, initTheme } from "../src/modes/interactive/theme/theme.ts";
+import { getEditorTheme, initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
 
 class TestEditor implements EditorComponent {
   text = "draft";
@@ -48,9 +48,9 @@ type ReplacementContext = {
   ui: { setFocus: (component: Component) => void; requestRender: () => void };
   editorContainer: { clear: () => void; addChild: (component: Component) => void };
   showWarning: (message: string) => void;
-  captureEditorDraft: unknown;
-  restoreEditorDraft: unknown;
-  configureReplacementEditor: unknown;
+  captureEditorDraft(editor: EditorComponent): unknown;
+  restoreEditorDraft(editor: EditorComponent, snapshot: unknown): void;
+  configureReplacementEditor(editor: EditorComponent, snapshot: unknown): void;
 };
 
 type InteractiveModePrivate = {
@@ -118,9 +118,163 @@ describe("package composer", () => {
     composer.focused = true;
     const lines = composer.render(20);
 
-    expect(lines.some((line) => line.includes("sypi"))).toBe(true);
+    expect(lines.some((line) => line.includes("sypi"))).toBe(false);
+    expect(lines.some((line) => line.includes("input active"))).toBe(false);
     expect(lines.some((line) => line.includes("enter send"))).toBe(true);
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+  });
+
+  it("shows a useful prompt starter until the first character is typed", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(80, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.focused = true;
+
+    expect(composer.render(80).join("\n")).toContain("Ask anything, edit files, run tools");
+    composer.handleInput("x");
+    expect(composer.render(80).join("\n")).not.toContain("Ask anything, edit files, run tools");
+  });
+
+  it("highlights command and skill invocations without styling their arguments", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(100, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.setText("/name example text here $review with notes !git status");
+
+    const body = composer.render(100).find((line) => stripSgr(line).includes("/name")) ?? "";
+    const accent = theme.getFgAnsi("accent");
+    expect(body).toContain(`${accent}/name`);
+    expect(body).toContain(`${accent}$review`);
+    expect(body).toContain(`${accent}!git`);
+    expect(body).not.toContain(`${accent}example`);
+    expect(body).not.toContain(`${accent}with`);
+    expect(body).not.toContain(`${accent}status`);
+  });
+
+  it("renders a live, inert custom placeholder without changing composer input", () => {
+    initTheme("dark");
+    const tui = new TUI(new VirtualTerminal(160, 24));
+    const requestRender = vi.spyOn(tui, "requestRender");
+    const composer = new ComposerEditor(tui, getEditorTheme(), KeybindingsManager.create(), {
+      placeholder: "Start with the smallest useful change",
+    });
+    composer.focused = true;
+
+    for (const width of [20, 80, 160]) {
+      const lines = composer.render(width);
+      expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+    }
+    expect(composer.render(80).join("\n")).toContain("Start with the smallest useful change");
+
+    composer.setPlaceholder("\x1b[31m  Make it yours\nnow  \x1b[0m");
+    expect(requestRender).toHaveBeenCalledOnce();
+    expect(composer.getText()).toBe("");
+    expect(composer.render(80).join("\n")).toContain("Make it yours now");
+    expect(composer.render(80).join("\n")).not.toContain("[31m");
+
+    composer.handleInput("x");
+    expect(composer.render(80).join("\n")).not.toContain("Make it yours now");
+  });
+
+  it("keeps the idle hint concise and leaves launcher inventory to help", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(100, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+
+    const bottom = stripSgr(composer.render(100).at(-1) ?? "");
+    expect(bottom).toContain("enter send");
+    expect(bottom).toContain("? help");
+    expect(bottom).toContain("normal: ask");
+    expect(bottom).toContain("shift+tab plan");
+    expect(bottom).not.toContain("/ commands");
+    expect(bottom).not.toContain(": settings");
+    expect(bottom).not.toContain("> inherited");
+    expect(bottom).not.toContain("$ skills");
+    expect(bottom).not.toContain("@ context");
+    expect(bottom).not.toContain("! shell");
+    expect(bottom).not.toContain("= controls");
+  });
+
+  it("reserves ? and = only for an empty composer and keeps ctrl+r global", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(80, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    const help = vi.fn<() => void>();
+    const controls = vi.fn<() => void>();
+    const history = vi.fn<() => void>();
+    composer.onAction("app.composer.help", help);
+    composer.onAction("app.composer.controls", controls);
+    composer.onAction("app.history.search", history);
+
+    composer.handleInput("?");
+    composer.handleInput("=");
+    expect(help).toHaveBeenCalledOnce();
+    expect(controls).toHaveBeenCalledOnce();
+    expect(composer.getText()).toBe("");
+
+    composer.handleInput("x");
+    composer.handleInput("?");
+    composer.handleInput("=");
+    composer.handleInput("\u0012");
+    expect(help).toHaveBeenCalledOnce();
+    expect(controls).toHaveBeenCalledOnce();
+    expect(history).toHaveBeenCalledOnce();
+    expect(composer.getText()).toBe("x?=");
+  });
+
+  it("keeps the active goal on the right side of the composer frame", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(80, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.setGoal("ship the release");
+
+    const top = stripSgr(composer.render(80)[0] ?? "");
+    expect(top).toContain(" ship the release");
+    expect(top.indexOf(" ship the release")).toBeGreaterThan(top.indexOf("prompt"));
+    expect(top.endsWith("╮")).toBe(true);
+    expect(visibleWidth(top)).toBe(80);
+  });
+
+  it("truncates a long goal without overflowing a narrow composer", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(20, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.setGoal("ship the release before the deadline");
+
+    const top = stripSgr(composer.render(20)[0] ?? "");
+    expect(top).toContain("");
+    expect(top.endsWith("╮")).toBe(true);
+    expect(visibleWidth(top)).toBe(20);
+  });
+
+  it("keeps the frame bounded when the terminal is below the normal minimum", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(5, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.setGoal("goal");
+
+    expect(composer.render(5).every((line) => visibleWidth(line) <= 5)).toBe(true);
   });
 
   it("draws a fully bordered field, sides included, at every realistic width", () => {
@@ -141,7 +295,8 @@ describe("package composer", () => {
       expect(top.endsWith("╮"), `top corner at ${width}`).toBe(true);
       expect(bottom.startsWith("╰"), `bottom corner at ${width}`).toBe(true);
       expect(bottom.endsWith("╯"), `bottom corner at ${width}`).toBe(true);
-      expect(top, `status at ${width}`).toContain("input active");
+      expect(top, `top edge at ${width}`).not.toContain("input active");
+      expect(top, `top edge brand at ${width}`).not.toContain("sypi");
       expect(bottom, `legend at ${width}`).toContain("enter send");
       expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
     }
@@ -150,6 +305,22 @@ describe("package composer", () => {
     // side walls survive at 20 columns exactly as they do at 80.
     expect(stripSgr(composer.render(20)[1] ?? "").startsWith("│")).toBe(true);
     expect(stripSgr(composer.render(80)[1] ?? "").startsWith("│")).toBe(true);
+  });
+
+  it("does not leave a gap after an empty top-edge corner", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(20, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    const edge = (
+      composer as unknown as {
+        edge(label: string, width: number, left: string, right: string): string;
+      }
+    ).edge("", 20, "╭", "╮");
+
+    expect(stripSgr(edge)).toBe("╭──────────────────╮");
   });
 
   it("never draws a three-sided box: the frame is complete or deliberately absent", () => {
@@ -221,7 +392,7 @@ describe("package composer", () => {
     expect(narrowLines.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
-  it("advertises shift+tab plan and swaps the legend while plan mode is on", () => {
+  it("shows the normal, plan, and auto Shift+Tab cycle", () => {
     initTheme("dark");
     const composer = new ComposerEditor(
       new TUI(new VirtualTerminal(80, 8)),
@@ -230,14 +401,20 @@ describe("package composer", () => {
     );
     composer.focused = true;
 
-    expect(composer.render(80).some((line) => line.includes("shift+tab plan"))).toBe(true);
-    composer.setPlanMode(true);
+    const normalLines = composer.render(80);
+    expect(normalLines.some((line) => line.includes("normal: ask"))).toBe(true);
+    expect(normalLines.some((line) => line.includes("shift+tab plan"))).toBe(true);
+    composer.setSessionMode("plan");
     const planLines = composer.render(80);
     expect(planLines.some((line) => line.includes("plan: read-only"))).toBe(true);
-    expect(planLines.some((line) => line.includes("shift+tab normal"))).toBe(true);
+    expect(planLines.some((line) => line.includes("shift+tab auto"))).toBe(true);
     const narrowPlan = composer.render(20);
     expect(narrowPlan.some((line) => line.includes("plan: read-only"))).toBe(true);
     expect(narrowPlan.every((line) => visibleWidth(line) <= 20)).toBe(true);
+    composer.setSessionMode("auto");
+    const autoLines = composer.render(80);
+    expect(autoLines.some((line) => line.includes("auto: no prompts"))).toBe(true);
+    expect(autoLines.some((line) => line.includes("shift+tab normal"))).toBe(true);
   });
 
   it("restores only the newest queued item without replacing the current draft", () => {
@@ -251,7 +428,9 @@ describe("package composer", () => {
       },
       showStatus: (message) => statuses.push(message),
       updatePendingMessagesDisplay: vi.fn<() => void>(),
-      takeLatestQueuedMessage: interactiveQueuePrototype.takeLatestQueuedMessage,
+      takeLatestQueuedMessage() {
+        return interactiveQueuePrototype.takeLatestQueuedMessage.call(this);
+      },
     };
 
     interactiveQueuePrototype.handleDequeue.call(context);
@@ -273,7 +452,9 @@ describe("package composer", () => {
       session: { removeLastQueuedMessage: () => undefined },
       showStatus: (message) => statuses.push(message),
       updatePendingMessagesDisplay: vi.fn<() => void>(),
-      takeLatestQueuedMessage: interactiveQueuePrototype.takeLatestQueuedMessage,
+      takeLatestQueuedMessage() {
+        return interactiveQueuePrototype.takeLatestQueuedMessage.call(this);
+      },
     };
 
     interactiveQueuePrototype.handleDiscardQueued.call(context);
@@ -307,9 +488,15 @@ describe("package composer", () => {
         addChild: (component) => children.push(component),
       },
       showWarning: (message) => warnings.push(message),
-      captureEditorDraft: interactiveModePrototype.captureEditorDraft,
-      restoreEditorDraft: interactiveModePrototype.restoreEditorDraft,
-      configureReplacementEditor: interactiveModePrototype.configureReplacementEditor,
+      captureEditorDraft(editor) {
+        return interactiveModePrototype.captureEditorDraft.call(this, editor);
+      },
+      restoreEditorDraft(editor, snapshot) {
+        interactiveModePrototype.restoreEditorDraft.call(this, editor, snapshot);
+      },
+      configureReplacementEditor(editor, snapshot) {
+        interactiveModePrototype.configureReplacementEditor.call(this, editor, snapshot);
+      },
     };
 
     interactiveModePrototype.setCustomEditorComponent.call(context, () => {

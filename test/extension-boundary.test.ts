@@ -78,10 +78,9 @@ function isOptionalManifest(
 const productManifest = readSypi(join(ROOT, "package.json"));
 
 const exampleOptionalManifests = [
-  "packages/coding-agent/examples/extensions/custom-provider-anthropic/package.json",
-  "packages/coding-agent/examples/extensions/custom-provider-gitlab-duo/package.json",
-  "packages/coding-agent/examples/extensions/gondolin/package.json",
-  "packages/coding-agent/examples/extensions/sandbox/package.json",
+  "site/docs/extend/extension-examples/custom-provider-anthropic/package.json",
+  "site/docs/extend/extension-examples/custom-provider-gitlab-duo/package.json",
+  "site/docs/extend/extension-examples/sandbox/package.json",
 ] as const;
 
 interface IndexEntry {
@@ -98,8 +97,13 @@ const index = JSON.parse(
   extensions: IndexEntry[];
 };
 
-const BUNDLED_EXTENSION_API_RANGE = ">=0.3 <0.4";
-const NEXT_EXTENSION_API_REVISION = "0.4";
+const DOCUMENTATION_EXAMPLE_SOURCE_DIRECTORIES = new Set([
+  join(ROOT, "site/docs/build/sdk-examples"),
+  join(ROOT, "site/docs/extend/extension-examples"),
+]);
+
+const BUNDLED_EXTENSION_API_RANGE = ">=0.4 <0.5";
+const NEXT_EXTENSION_API_REVISION = "0.5";
 
 /**
  * Optional commands the documentation may name. Each pair is a proof
@@ -107,25 +111,33 @@ const NEXT_EXTENSION_API_REVISION = "0.4";
  * command registers, so a name reaches the docs only with a working route.
  */
 const PUBLIC_OPTIONAL_COMMANDS = [
-  ["ast-edit", "ast-edit"],
   ["atlassian", "atlassian"],
   ["budget", "budget"],
+  ["caffeinate", "caffeinate"],
+  ["cd", "cd"],
   ["context", "context"],
+  ["discovery", "discovery"],
   ["goal", "goal"],
+  ["lazygit", "lazygit"],
+  ["git", "lazygit"],
   ["mcp", "mcp"],
   ["md", "view"],
   ["memory", "memory"],
-  ["minimax", "minimax-provider"],
   ["mysql", "mysql"],
   ["plan", "plan"],
+  ["prompt", "scheduler"],
+  ["refine", "refine"],
+  ["remote", "remote"],
   ["skills", "skills"],
   ["slop", "slop"],
   ["tasks", "tasks"],
   ["tokens", "context"],
+  ["history", "checkpoint"],
   ["undo", "checkpoint"],
 ] as const;
 
 function markdownFiles(dir: string): string[] {
+  if (DOCUMENTATION_EXAMPLE_SOURCE_DIRECTORIES.has(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return markdownFiles(path);
@@ -156,6 +168,21 @@ function documentedSlashCommands(): string[] {
     }
   }
   return [...commands].toSorted();
+}
+
+function slashReferenceNames(section: "Every command" | "Aliases"): string[] {
+  const source = readFileSync(join(ROOT, "site/docs/reference/slash-commands.md"), "utf8");
+  const heading = `## ${section}`;
+  const start = source.indexOf(heading);
+  if (start < 0) return [];
+  const next = source.indexOf("\n## ", start + heading.length);
+  const body = source.slice(start, next < 0 ? undefined : next);
+  const names: string[] = [];
+  for (const match of body.matchAll(/^\| `\/([a-z][a-z0-9-]*)\b/gmu)) {
+    const name = match[1];
+    if (name !== undefined) names.push(name);
+  }
+  return names.toSorted();
 }
 
 const temporary: string[] = [];
@@ -214,6 +241,24 @@ describe("advertised command contracts", () => {
     expect(registered).toEqual(declared);
   });
 
+  it("documents every registered slash command and alias", () => {
+    const commands = registry.commands
+      .filter((command) => command.kind === "command")
+      .map((command) => command.name)
+      .toSorted();
+    const aliases = registry.commands
+      .filter((command) => command.kind === "alias")
+      .map((command) => command.name)
+      .toSorted();
+    const reference = readFileSync(join(ROOT, "site/docs/reference/slash-commands.md"), "utf8");
+
+    expect(slashReferenceNames("Every command")).toEqual(commands);
+    expect(slashReferenceNames("Aliases")).toEqual(aliases);
+    expect(reference).toContain(
+      `SyPi registers ${commands.length} commands and ${aliases.length} aliases.`,
+    );
+  });
+
   it("parses documented CLI examples", () => {
     expect(parseArgs(["--model", "provider/model"]).model).toBe("provider/model");
     expect(parseArgs(["--version"]).version).toBe(true);
@@ -255,7 +300,7 @@ describe("optional example manifests", () => {
       const packageJson = parsed as { pi?: unknown; sypi?: unknown };
       expect(packageJson.pi, relativePath).toBeUndefined();
       expect(packageJson.sypi, relativePath).toEqual({
-        extensionApi: ">=0.3 <0.4",
+        extensionApi: ">=0.4 <0.5",
         extensions: ["./index.ts"],
       });
     }
@@ -278,6 +323,7 @@ describe("the extension index", () => {
 
   it("bounds every bundled declaration to the active provisional family", () => {
     for (const entry of index.extensions) {
+      if (entry.name === "remote") continue;
       expect(entry.extensionApi, entry.name).toBe(BUNDLED_EXTENSION_API_RANGE);
       expect(satisfiesExtensionApi(EXTENSION_API_VERSION, entry.extensionApi), entry.name).toBe(
         true,
@@ -287,6 +333,15 @@ describe("the extension index", () => {
         entry.name,
       ).toBe(false);
     }
+  });
+
+  it("keeps the remote entry on the active API range", () => {
+    const remote = index.extensions.find((entry) => entry.name === "remote");
+    expect(remote).toBeDefined();
+    if (remote === undefined) return;
+    expect(remote.extensionApi).toBe(BUNDLED_EXTENSION_API_RANGE);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, remote.extensionApi)).toBe(true);
+    expect(satisfiesExtensionApi(NEXT_EXTENSION_API_REVISION, remote.extensionApi)).toBe(false);
   });
 
   it("names each entry's own directory", () => {
@@ -302,13 +357,13 @@ describe("the extension index", () => {
     if (swagger === undefined) return;
     expect(swagger.source.kind).toBe("remote");
     expect(swagger.source.path).toBeUndefined();
-    expect(swagger.source.spec).toBe("npm:@synthryn/sypi-swagger@0.4.0");
+    expect(swagger.source.spec).toBe("npm:@synthryn/sypi-swagger@0.5.0");
   });
 });
 
 describe("the extension-api range gate", () => {
   it("exports the active version from the stable package SDK", () => {
-    expect(EXTENSION_API_VERSION).toBe("0.3");
+    expect(EXTENSION_API_VERSION).toBe("0.4");
   });
 
   it("gives the bundled kit root a range that admits the build staging it", () => {
@@ -508,7 +563,7 @@ describe("an optional extension installed by path", () => {
   );
 });
 
-const EXPECTED_COMMAND_COUNT = 16;
+const EXPECTED_COMMAND_COUNT = 17;
 const EXPECTED_TOOL_COUNT = 11;
 
 describe("absorbed core ownership", () => {
@@ -578,20 +633,15 @@ describe("the bundled core tier", () => {
     // The core tier IS the set: every registry command whose package the tier
     // stages must be covered by loading the tier (the legacy kit was the
     // subset; the tier now is the whole bundled set).
-    const declaredCommands = [
-      ...registry.commands
-        .filter(
-          (command) =>
-            command.surface.startsWith("packages/extensions/core/") &&
-            kitNames.includes(command.surface.split("/").at(-1) ?? "") &&
-            command.kind !== "rejected",
-        )
-        .map((command) => command.name),
-      // The tier ships sypi-checkpoint, whose /review overrides the builtin
-      // fallback; the registry attributes the command to the builtin it folds
-      // into, so the loaded surface carries it instead.
-      "review",
-    ].toSorted();
+    const declaredCommands = registry.commands
+      .filter(
+        (command) =>
+          command.surface.startsWith("packages/extensions/core/") &&
+          kitNames.includes(command.surface.split("/").at(-1) ?? "") &&
+          command.kind !== "rejected",
+      )
+      .map((command) => command.name)
+      .toSorted();
     expect(registeredCommands).toEqual(declaredCommands);
   }, 120_000);
 });

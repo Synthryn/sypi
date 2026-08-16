@@ -17,6 +17,7 @@ function requestUrl(input: unknown): string {
 }
 
 function requestForm(init: RequestInit | undefined): URLSearchParams {
+  // oxlint-disable-next-line typescript/no-base-to-string -- BodyInit union is narrower-safe here: tests pass string or URLSearchParams bodies whose toString matches String()
   return new URLSearchParams(String(init?.body));
 }
 

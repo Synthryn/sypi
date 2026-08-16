@@ -130,6 +130,7 @@ describe("regression #6363: agent settled event and idle waiting", () => {
         fork: async () => ({ cancelled: false }),
         navigateTree: async () => ({ cancelled: false }),
         switchSession: async () => ({ cancelled: false }),
+        changeDirectory: async () => {},
         materializeOptionalPackage: async () => {},
         reload: async () => {},
       },

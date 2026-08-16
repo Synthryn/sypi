@@ -1,29 +1,47 @@
 {
   "name": "@synthryn/sypi-skills",
-  "version": "0.4.0",
-  "description": "Optional SyPi skills: install, list, and gate skills across the two SyPi roots",
+  "version": "0.5.0",
+  "description": "Install, list, and gate Agent Skills across SyPi's user and project roots. Use it when you want reusable instructions or skill-backed commands without mixing project state into the repository. Primary capability: /skills and the host skills loader.",
+  "keywords": [
+    "extension",
+    "skills",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
     "THIRD-PARTY-NOTICES",
     "index.ts",
     "index.js",
+    "skill-policy.ts",
+    "skill-policy.js",
+    "inline.js",
     "install.ts",
     "install.js",
     "skills"
   ],
   "type": "module",
+  "sideEffects": [
+    "./index.js"
+  ],
   "main": "./index.js",
   "scripts": {
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

@@ -98,9 +98,9 @@ const PermRequestSchema = Type.Object({
 
 const ChildMessageSchema = Type.Object({
   type: Type.Literal(CHILD_MESSAGE),
-  id: Type.String(),
+  id: Type.String({ maxLength: 128 }),
   kind: Type.Union([Type.Literal("progress"), Type.Literal("question"), Type.Literal("confirm")]),
-  text: Type.String(),
+  text: Type.String({ maxLength: 2_000 }),
 });
 
 /** The parent→child answer, as it arrives in a `<id>.json` reply file. */

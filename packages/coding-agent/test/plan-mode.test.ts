@@ -1,19 +1,20 @@
-/**
- * Plan (read-only) mode: the Shift+Tab toggle, the tool-authority gate (read
- * allowed / mutating denied with a clear message), and the mode's
- * session-local state. Plan mode is module state, so every test resets it.
- */
+/** Shift+Tab session modes and the plan-mode authority gate. */
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
-import { isMutatingTool, isPlanMode, setPlanMode } from "../src/core/plan-mode.ts";
+import { isMutatingTool, nextSessionMode } from "../src/core/session-mode.ts";
 import {
   type AuthorityRequest,
   authorizeToolCall,
+  currentSessionMode,
+  cycleSessionMode,
+  resetAuthoritySession,
   resetToolAuthority,
+  setSessionMode,
+  type SessionMode,
 } from "../src/core/tool-authority.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
@@ -27,32 +28,39 @@ function request(tool: string, args: Record<string, unknown>): AuthorityRequest 
   };
 }
 
-describe("plan mode", () => {
+describe("session mode", () => {
   let tempDir: string;
   let priorAgentDir: string | undefined;
 
   beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sypi-plan-mode-test-"));
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sypi-session-mode-test-"));
     priorAgentDir = process.env[ENV_AGENT_DIR];
     process.env[ENV_AGENT_DIR] = tempDir;
-    setPlanMode(false);
+    resetToolAuthority();
   });
 
   afterEach(() => {
-    setPlanMode(false);
     resetToolAuthority();
-    if (priorAgentDir === undefined) delete process.env[ENV_AGENT_DIR];
+    if (priorAgentDir === undefined) Reflect.deleteProperty(process.env, ENV_AGENT_DIR);
     else process.env[ENV_AGENT_DIR] = priorAgentDir;
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it("toggles session-local state on and off", () => {
-    expect(isPlanMode()).toBe(false);
-    expect(setPlanMode(true)).toBe(true);
-    expect(isPlanMode()).toBe(true);
-    expect(setPlanMode(true)).toBe(false);
-    expect(setPlanMode(false)).toBe(true);
-    expect(isPlanMode()).toBe(false);
+  it("cycles normal to plan to auto to normal", () => {
+    expect(nextSessionMode("normal")).toBe("plan");
+    expect(nextSessionMode("plan")).toBe("auto");
+    expect(nextSessionMode("auto")).toBe("normal");
+    expect(currentSessionMode()).toBe("normal");
+    expect(cycleSessionMode()).toBe("plan");
+    expect(cycleSessionMode()).toBe("auto");
+    expect(cycleSessionMode()).toBe("normal");
+  });
+
+  it("resets the mode at a session boundary", () => {
+    expect(setSessionMode("auto")).toBe(true);
+    expect(currentSessionMode()).toBe("auto");
+    resetAuthoritySession();
+    expect(currentSessionMode()).toBe("normal");
   });
 
   it("classifies mutating tools by name and leaves read-only tools open", () => {
@@ -65,8 +73,8 @@ describe("plan mode", () => {
     expect(isMutatingTool("unknown-tool")).toBe(false);
   });
 
-  it("denies mutating tools with a clear message and allows reads while active", async () => {
-    setPlanMode(true);
+  it("denies mutations in plan and re-authorizes them after the mode advances", async () => {
+    setSessionMode("plan");
     expect(await authorizeToolCall(request("read", { path: "/tmp/a.txt" }))).toEqual({
       authorized: true,
     });
@@ -75,22 +83,16 @@ describe("plan mode", () => {
     expect(edit.reason).toContain("plan mode");
     expect(edit.reason).toContain("`edit` denied");
     expect(edit.reason).toContain("Shift+Tab");
-    const bash = await authorizeToolCall(request("bash", { command: "ls" }));
-    expect(bash.authorized).toBe(false);
-  });
+    expect((await authorizeToolCall(request("bash", { command: "ls" }))).authorized).toBe(false);
 
-  it("re-authorizes the same call once plan mode ends", async () => {
-    setPlanMode(true);
-    expect((await authorizeToolCall(request("write", { path: "/tmp/a.txt" }))).authorized).toBe(
-      false,
-    );
-    setPlanMode(false);
-    expect((await authorizeToolCall(request("write", { path: "/tmp/a.txt" }))).authorized).toBe(
+    cycleSessionMode();
+    expect(currentSessionMode()).toBe("auto");
+    expect((await authorizeToolCall(request("edit", { filePath: "/tmp/a.txt" }))).authorized).toBe(
       true,
     );
   });
 
-  it("binds shift+tab to plan mode and frees it from thinking-level cycling", () => {
+  it("binds shift+tab to the session-mode cycle and not thinking-level cycling", () => {
     const keybindings = new KeybindingsManager();
     expect(keybindings.getKeys("app.planMode")).toEqual(["shift+tab"]);
     expect(keybindings.matches("\x1b[Z", "app.planMode")).toBe(true);
@@ -98,32 +100,32 @@ describe("plan mode", () => {
     expect(keybindings.matches("\x1b[Z", "app.thinking.cycle")).toBe(false);
   });
 
-  it("dispatches the composer toggle into mode state, editor, and status", () => {
-    const editorCalls: boolean[] = [];
+  it("dispatches all three modes into authority state, editor, and lowercase status", () => {
+    const modes: SessionMode[] = ["plan", "auto", "normal"];
+    const editorCalls: SessionMode[] = [];
     const statuses: string[] = [];
     const context = {
-      defaultEditor: { setPlanMode: (planMode: boolean) => editorCalls.push(planMode) },
+      session: { cycleSessionMode: () => modes.shift() ?? "normal" },
+      defaultEditor: { setSessionMode: (mode: SessionMode) => editorCalls.push(mode) },
       showStatus: (message: string) => statuses.push(message),
       ui: { requestRender: vi.fn<() => void>() },
     };
-    const togglePlanMode = (
+    const cycle = (
       InteractiveMode.prototype as unknown as {
-        togglePlanMode(this: typeof context): void;
+        cycleSessionMode(this: typeof context): void;
       }
-    ).togglePlanMode;
+    ).cycleSessionMode.bind(context);
 
-    togglePlanMode.call(context);
-    expect(isPlanMode()).toBe(true);
-    expect(editorCalls).toEqual([true]);
-    expect(statuses).toEqual(["plan mode: on - edits and side-effectful commands are blocked"]);
-    expect(context.ui.requestRender).toHaveBeenCalledOnce();
+    cycle.call(context);
+    cycle.call(context);
+    cycle.call(context);
 
-    togglePlanMode.call(context);
-    expect(isPlanMode()).toBe(false);
-    expect(editorCalls).toEqual([true, false]);
+    expect(editorCalls).toEqual(["plan", "auto", "normal"]);
     expect(statuses).toEqual([
-      "plan mode: on - edits and side-effectful commands are blocked",
-      "plan mode: off",
+      "sypi mode: plan - edits and side-effectful commands are blocked",
+      "sypi mode: auto - ordinary approvals run without asking",
+      "sypi mode: normal - approvals ask when needed",
     ]);
+    expect(context.ui.requestRender).toHaveBeenCalledTimes(3);
   });
 });

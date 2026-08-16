@@ -1,33 +1,60 @@
 {
   "name": "@synthryn/sypi-ext",
-  "version": "0.4.0",
-  "description": "Optional extension installer for SyPi",
+  "version": "0.5.0",
+  "description": "Browse the extension catalog and install or remove optional packages with npm or git confirmation. Use it when you need to add a cataloged extension or manage its profile gate. Primary capability: the Settings > extensions catalog.",
+  "keywords": [
+    "ext",
+    "extension",
+    "sypi"
+  ],
+  "homepage": "https://github.com/Synthryn/sypi",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
   "files": [
     "README.md",
     "THIRD-PARTY-NOTICES",
     "catalog.ts",
     "catalog.js",
+    "source-routes.ts",
+    "source-routes.js",
     "index.ts",
     "index.js",
     "picker-support.ts",
     "picker-support.js",
+    "picker-details.ts",
+    "picker-details.js",
+    "picker-legend.ts",
+    "picker-legend.js",
+    "picker-input.ts",
+    "picker-input.js",
+    "picker-render.ts",
+    "picker-render.js",
+    "picker-layout.ts",
+    "picker-layout.js",
     "picker.ts",
-    "picker.js"
+    "picker.js",
+    "settings-route.ts",
+    "settings-route.js"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "scripts": {
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
   },
   "peerDependencies": {
-    "@synthryn/sypi-ai": "0.4.0",
-    "@synthryn/sypi-coding-agent": "0.4.0",
-    "@synthryn/sypi-tui": "0.4.0",
+    "@synthryn/sypi-ai": "0.5.0",
+    "@synthryn/sypi-coding-agent": "0.5.0",
+    "@synthryn/sypi-tui": "0.5.0",
     "typebox": "^1"
   },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "sypi": {
-    "extensionApi": ">=0.3 <0.4",
+    "extensionApi": ">=0.4 <0.5",
     "extensions": [
       "index.js"
     ]

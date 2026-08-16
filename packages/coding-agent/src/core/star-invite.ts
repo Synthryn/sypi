@@ -115,6 +115,8 @@ export interface StarInviteOptions extends StarInviteIo {
   readonly cachePath: string;
   /** Banner text and link shown on the home surface when the ask lands. */
   readonly notice: StarInviteNotice;
+  /** Live preference gate; default enabled. */
+  readonly isEnabled?: () => boolean;
   /** Offline gate; mirrors the update-notice SYPI_OFFLINE check. Default false. */
   readonly offline?: boolean;
   /** Clock; default Date.now. */
@@ -138,6 +140,8 @@ export class StarInvite {
 
   /** The banner fact to show, decided once per launch and undefined otherwise. */
   get value(): StarInviteNotice | undefined {
+    const enabled = this.options.isEnabled?.() ?? true;
+    if (!enabled) return undefined;
     if (!this.decided) {
       this.decided = true;
       const state = readStarInviteState(this.options.cachePath, this.options.readFile);
@@ -146,6 +150,7 @@ export class StarInvite {
         now: (this.options.now ?? Date.now)(),
         random: this.options.random,
         offline: this.options.offline,
+        enabled,
       });
       if (decision.shouldAsk) {
         writeStarInviteState(this.options.cachePath, decision.nextState, this.options);

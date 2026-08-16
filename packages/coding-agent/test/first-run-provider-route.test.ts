@@ -1,6 +1,11 @@
 import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
+import { builtinProviders } from "../../ai/src/providers/all.ts";
 import { persistFirstTimeSetup } from "../src/cli/startup-ui.ts";
+import {
+  createFirstRunProviderRoute,
+  firstRunProviderCatalog,
+} from "../src/core/first-run-provider-route.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import {
@@ -134,6 +139,121 @@ describe("first-run provider route", () => {
     setKeybindings(new KeybindingsManager());
   });
 
+  it("offers Anthropic subscription setup from the native catalog before credentials exist", () => {
+    const providers = builtinProviders();
+    const runtime: Parameters<typeof firstRunProviderCatalog>[0] = {
+      getAvailableSnapshot: () => [],
+      getModels: (providerId) =>
+        providers.find((provider) => provider.id === providerId)?.getModels() ?? [],
+      getProvider: (providerId) => providers.find((provider) => provider.id === providerId),
+      getProviders: () => providers,
+      refresh: async () => ({ aborted: false, errors: new Map() }),
+      login: async () => {
+        throw new Error("not called while building the catalog");
+      },
+    };
+
+    const providerCatalog = firstRunProviderCatalog(runtime);
+    const anthropic = providerCatalog.providers.find((provider) => provider.id === "anthropic");
+    const deepseek = providerCatalog.providers.find((provider) => provider.id === "deepseek");
+    const openrouter = providerCatalog.providers.find((provider) => provider.id === "openrouter");
+
+    expect(anthropic).toMatchObject({
+      name: "Anthropic",
+      configured: false,
+      authorization: "oauth",
+      authorizations: ["api_key", "oauth"],
+    });
+    expect(anthropic?.models.some((model) => model.model === "claude-haiku-4-5")).toBe(true);
+    expect(deepseek).toMatchObject({ name: "DeepSeek", authorizations: ["api_key"] });
+    expect(openrouter).toMatchObject({
+      name: "OpenRouter",
+      authorizations: ["api_key", "oauth"],
+    });
+  });
+
+  it("searches the configured provider list by name", async () => {
+    const searchableCatalog: FirstRunProviderCatalog = {
+      providers: [
+        {
+          id: "deepseek",
+          name: "DeepSeek",
+          configured: true,
+          authorizations: ["api_key"],
+          models: [{ provider: "deepseek", model: "deepseek-v4-flash" }],
+        },
+        {
+          id: "openrouter",
+          name: "OpenRouter",
+          configured: true,
+          authorizations: ["api_key", "oauth"],
+          models: [{ provider: "openrouter", model: "deepseek/deepseek-v4-flash" }],
+        },
+      ],
+    };
+    const setup = component(
+      route(
+        async () => {},
+        async () => searchableCatalog,
+      ),
+      () => undefined,
+    );
+
+    await enterProvider(setup);
+    setup.handleInput(CONFIRM);
+    setup.handleInput("/");
+    setup.handleInput("deepseek");
+
+    const rendered = plain(setup.render(80).join("\n"));
+    expect(rendered).toContain("DeepSeek");
+    expect(rendered).not.toContain("OpenRouter");
+    setup.dispose();
+  });
+
+  it("honors the selected API-key method when a provider also supports browser sign-in", async () => {
+    const loginTypes: string[] = [];
+    const providers = builtinProviders();
+    const runtime: Parameters<typeof createFirstRunProviderRoute>[0] = {
+      getAvailableSnapshot: () => [],
+      getModels: (providerId) =>
+        providers.find((provider) => provider.id === providerId)?.getModels() ?? [],
+      getProvider: (providerId) => providers.find((provider) => provider.id === providerId),
+      getProviders: () => providers,
+      refresh: async () => ({ aborted: false, errors: new Map() }),
+      login: async (_provider, type) => {
+        loginTypes.push(type);
+        return { type: "api_key", key: "placeholder" };
+      },
+    };
+
+    await createFirstRunProviderRoute(runtime).authorize(
+      "anthropic",
+      {
+        prompt: async () => "",
+        notify: () => undefined,
+      },
+      "api_key",
+    );
+
+    expect(loginTypes).toEqual(["api_key"]);
+  });
+
+  it("returns to provider choices when authorization is cancelled", async () => {
+    const setup = await beginAuthorization("api_key", false, async (_provider, interaction) => {
+      const signal = interaction.signal;
+      if (signal === undefined) throw new Error("test authorization signal missing");
+      await new Promise<void>((resolve) => {
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    });
+
+    setup.handleInput("\x1b");
+    await settle();
+
+    expect(plain(setup.render(60).join("\n"))).toContain("setup · connect a provider");
+    setup.dispose();
+  });
+
   it("continues offline without a network discovery or default model", async () => {
     const reads: boolean[] = [];
     let result: FirstTimeSetupResult | undefined;
@@ -157,7 +277,7 @@ describe("first-run provider route", () => {
     setup.handleInput(CONFIRM);
 
     expect(reads).toEqual([false]);
-    expect(result).toEqual({ kind: "completed", theme: "dark", shareAnalytics: false });
+    expect(result).toEqual({ kind: "completed", theme: "synthryn", shareAnalytics: true });
   });
 
   it("keeps a failed optional discovery local and exposes retry plus offline choices", async () => {
@@ -201,8 +321,8 @@ describe("first-run provider route", () => {
 
     expect(result).toEqual({
       kind: "completed",
-      theme: "dark",
-      shareAnalytics: false,
+      theme: "synthryn",
+      shareAnalytics: true,
       modelSelection: { provider: "bundled", model: "local-small" },
     });
     const settings = SettingsManager.inMemory();
@@ -348,6 +468,40 @@ describe("first-run provider route", () => {
     expect(rendered).not.toContain(UNUSABLE_KEY);
   });
 
+  it("shows API key as an explicit provider setup choice", async () => {
+    let selected: FirstRunAuthorization | undefined;
+    const dualCatalog: FirstRunProviderCatalog = {
+      providers: [
+        {
+          id: "connect",
+          name: "Example provider",
+          configured: false,
+          authorization: "oauth",
+          authorizations: ["api_key", "oauth"],
+          models: [{ provider: "connect", model: "example-small" }],
+        },
+      ],
+    };
+    const setup = component(
+      route(
+        async (_provider, _interaction, authorization) => {
+          selected = authorization;
+        },
+        async () => dualCatalog,
+      ),
+      () => undefined,
+    );
+
+    await enterProvider(setup);
+    setup.handleInput(DOWN);
+    setup.handleInput(CONFIRM);
+    expect(plain(setup.render(80).join("\n"))).toContain("Example provider · API key");
+    setup.handleInput(CONFIRM);
+    await settle();
+
+    expect(selected).toBe("api_key");
+  });
+
   it("calls an oauth exchange signed in because the provider answered it", async () => {
     const setup = await beginAuthorization("oauth", true, async () => {});
     await settle();
@@ -398,7 +552,7 @@ describe("first-run provider route", () => {
     });
     await enterProvider(pointer);
     const rendered = pointer.render(20);
-    const row = rendered.findIndex((line) => plain(line).includes("continue offline"));
+    const row = rendered.findIndex((line) => plain(line).includes("continue"));
     if (row < 0) throw new Error("offline row missing");
     pointer.inputLayer.handleInput({
       type: "pointer",
@@ -409,7 +563,9 @@ describe("first-run provider route", () => {
       rawButton: 0,
       data: "\x1b[<0;1;1M",
     });
-    expect(keyboardResults).toEqual([{ kind: "completed", theme: "dark", shareAnalytics: false }]);
+    expect(keyboardResults).toEqual([
+      { kind: "completed", theme: "synthryn", shareAnalytics: true },
+    ]);
     expect(pointerResults).toEqual(keyboardResults);
   });
 
@@ -509,7 +665,7 @@ describe("first-run provider route", () => {
       expect(text).toContain("provider 01");
       expect(text).toContain("(1/32)");
       expect(plain(lines.at(-1) ?? "")).toContain("esc back");
-      expect(plain(lines.at(-2) ?? "")).toContain("●");
+      expect(text).toContain("●");
 
       for (let press = 0; press < 30; press += 1) setup.handleInput(DOWN);
       lines = setup.render(40);
@@ -553,7 +709,7 @@ describe("first-run provider route", () => {
   it("keeps product copy and every provider route within twenty columns", async () => {
     const setup = component(route(), () => undefined);
 
-    expect(plain(setup.render(80).join("\n"))).toContain("welcome to sypi");
+    expect(plain(setup.render(80).join("\n"))).toContain("sypi");
     setup.handleInput(CONFIRM);
     assertNarrow(setup);
     setup.handleInput(CONFIRM);
@@ -561,7 +717,9 @@ describe("first-run provider route", () => {
     setup.handleInput(CONFIRM);
     await settle();
     assertNarrow(setup);
-    expect(plain(setup.render(80).join("\n"))).toContain("known model, or an offline start");
+    expect(plain(setup.render(80).join("\n"))).toContain(
+      "add an API key, pick a model, or start offline",
+    );
 
     setup.handleInput(CONFIRM);
     assertNarrow(setup);

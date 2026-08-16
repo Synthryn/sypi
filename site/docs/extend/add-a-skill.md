@@ -9,7 +9,7 @@ A skill is a Markdown file of instructions the agent reads when your task matche
 The skills board opens. It lists every skill SyPi found, then two action rows that are always there: **install a skill** and **search skills**. The legend reads:
 
 ```
-enter select · u update · q/esc close
+up/down move · enter · u update · q/esc
 ```
 
 `/skills` comes from `sypi-skills`, a core extension. It is already loaded. Do not install it.
@@ -67,6 +67,9 @@ A local path also works, and a leading `~` expands.
 SyPi shallow-clones the repository, finds every `SKILL.md` under it, and shows you exactly what it would write before writing anything:
 
 ```
+warning: skills can be malicious — only install skills from sources you trust
+review the skill files before enabling them
+
 these skills will be written from an untrusted source:
 
   release-notes — Draft release notes from a range of commits
@@ -77,9 +80,11 @@ nothing in a skill runs on install — install these?
 
 Confirm and SyPi copies the skill directories into `~/.sypi/skills/`.
 
-## Search GitHub for a skill
+## Search skills.sh for a skill
 
-Move to **search skills** and press `enter`. Type a query. SyPi runs the search through the `gh` command-line tool when it is on your `PATH`, and falls back to the public GitHub search API otherwise. Pick a repository from the results to install it.
+Move to **search skills** and press `enter`. Type a query. SyPi searches the public skills.sh registry first and shows each result's install count. Pick a skill to install its GitHub source. If skills.sh is unavailable or has no matching results, SyPi falls back to the public GitHub search API (using `gh` when it is on your `PATH`).
+
+Skills can be malicious. Only install skills from sources you trust, review their files before enabling them, and do not treat an install count as a safety guarantee.
 
 If neither route is reachable, SyPi reports `skills: search failed — <reason>` and changes nothing.
 
@@ -97,7 +102,7 @@ Move to a skill row and press `enter` to flip it. The same change from the comma
 ```
 
 ```
-skills: release-notes disabled (profile personal)
+skills: release-notes disabled (profile trusted)
 ```
 
 The toggle is written to the active profile's `skills` block, so a profile can carry its own set:
@@ -145,7 +150,7 @@ skills: "foo" is not an enabled sypi skill — see /skills
 In a non-interactive context `/skills` prints text instead of opening the board:
 
 ```
-skills: on (global — /skills on|off) · toggles: profile "personal"
+skills: on (global — /skills on|off) · toggles: profile "trusted"
 on  release-notes — Draft release notes from a range of commits [user, trusted]
 off help-desk — Answer support tickets from the runbook [project, trusted, manual]
 ```

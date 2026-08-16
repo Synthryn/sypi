@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import type { AutocompleteProvider } from "../src/autocomplete.ts";
+import type { CancelClaim } from "../src/cancel-resolver.ts";
 import { Editor } from "../src/components/editor.ts";
 import { SelectList, type SelectItem } from "../src/components/select-list.ts";
 import { Text } from "../src/components/text.ts";
@@ -8,7 +9,6 @@ import type { PointerIntent, RenderContext } from "../src/pointer-regions.ts";
 import {
   Container,
   POINTER_TRACKING_CLICK,
-  POINTER_TRACKING_DRAG,
   POINTER_TRACKING_FULL,
   POINTER_TRACKING_OFF,
   type Component,
@@ -29,6 +29,14 @@ class CenteredPicker extends Container {
   handleInput(data: string): void {
     this.list.handleInput(data);
   }
+}
+
+class FullPointerCenteredPicker extends CenteredPicker {
+  readonly pointerPolicy = "full" as const;
+}
+
+class KeyboardOnlyFullscreenPicker extends CenteredPicker {
+  readonly pointerPolicy = "none" as const;
 }
 
 class TranscriptAction implements Component {
@@ -157,6 +165,58 @@ class SelectableSurface implements Component {
   invalidate(): void {}
 }
 
+class LayeredTranscriptSurface implements Component {
+  readonly actionIntents: PointerIntent[] = [];
+  readonly transcriptIntents: PointerIntent[] = [];
+  readonly pointerPolicy = "full" as const;
+
+  render(width: number, context?: RenderContext): string[] {
+    context?.publish({
+      id: "tool-action",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 1,
+      clickOnly: true,
+      handlePointer: (intent) => this.actionIntents.push(intent),
+    });
+    // Published last so the transcript remains visually frontmost. Event-kind
+    // filtering still lets the local action receive a left click.
+    context?.publish({
+      id: "transcript-surface",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 2,
+      wheelOnly: true,
+      supportsDrag: true,
+      handlePointer: (intent) => this.transcriptIntents.push(intent),
+    });
+    return ["tool action", "transcript only"];
+  }
+
+  invalidate(): void {}
+}
+
+class PassiveClickAction implements Component {
+  readonly intents: PointerIntent[] = [];
+
+  render(width: number, context?: RenderContext): string[] {
+    context?.publish({
+      id: "passive-click-action",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 1,
+      clickOnly: true,
+      handlePointer: (intent) => this.intents.push(intent),
+    });
+    return ["click action"];
+  }
+
+  invalidate(): void {}
+}
+
 class FocusTransferTarget implements Component {
   readonly inputLayer = {
     pointerPolicy: "full" as const,
@@ -165,6 +225,101 @@ class FocusTransferTarget implements Component {
 
   render(): string[] {
     return [];
+  }
+
+  invalidate(): void {}
+}
+
+class RekeyedHoverSurface implements Component {
+  readonly hoveredGenerations: number[] = [];
+  readonly inputLayer = {
+    pointerPolicy: "full" as const,
+    handleInput: (): void => {},
+  };
+  private generation = 0;
+
+  render(width: number, context?: RenderContext): string[] {
+    const generation = this.generation;
+    context?.publish({
+      id: "stable-hover-row",
+      captureKey: `hover-generation-${generation}`,
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 1,
+      handlePointer: (intent) => {
+        if (intent.kind !== "hover") return;
+        this.hoveredGenerations.push(generation);
+        this.generation += 1;
+      },
+    });
+    return [`hover ${generation}`];
+  }
+
+  invalidate(): void {}
+}
+
+class DismissibleOverlay implements Component {
+  cancels = 0;
+  readonly cancelClaim: CancelClaim = {
+    rung: "focused-layer",
+    isActive: () => true,
+    settle: () => {
+      this.cancels += 1;
+    },
+  };
+
+  render(): string[] {
+    return ["modal"];
+  }
+
+  invalidate(): void {}
+}
+
+class RepeatingDragSurface implements Component {
+  readonly intents: PointerIntent[] = [];
+  readonly inputLayer = {
+    pointerPolicy: "full" as const,
+    handleInput: (): void => {},
+  };
+
+  render(width: number, context?: RenderContext): string[] {
+    context?.publish({
+      id: "repeating-drag",
+      captureKey: "repeating-drag",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 1,
+      supportsDrag: true,
+      handlePointer: (intent) => this.intents.push(intent),
+    });
+    return ["drag here", "hold here"];
+  }
+
+  invalidate(): void {}
+}
+
+class ResizableOverlayAction implements Component {
+  activations = 0;
+  readonly inputLayer = {
+    pointerPolicy: "full" as const,
+    handleInput: (): void => {},
+  };
+
+  render(width: number, context?: RenderContext): string[] {
+    context?.publish({
+      id: "resizable-overlay-action",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 1,
+      activateOnRelease: true,
+      handlePointer: (intent) => {
+        if (intent.kind === "activate") this.activations += 1;
+      },
+    });
+    return ["resize action"];
   }
 
   invalidate(): void {}
@@ -209,7 +364,9 @@ void describe("TUI rendered pointer regions", () => {
     terminal.sendInput("\x1b[<32;1;3M");
     terminal.sendInput("\x1b[<64;1;3M");
     terminal.sendInput("\x1b[<0;1;2M");
+    terminal.sendInput("\x1b[<0;1;2m");
     terminal.sendInput("\x1b[<0;1;3M");
+    terminal.sendInput("\x1b[<0;1;3m");
     terminal.sendInput("\x1b[<2;1;1M");
 
     assert.deepStrictEqual(selected, ["second", "second"]);
@@ -233,6 +390,7 @@ void describe("TUI rendered pointer regions", () => {
     await settleFrame();
 
     terminal.sendInput("\x1b[<0;1;2M");
+    terminal.sendInput("\x1b[<0;1;2m");
     terminal.sendInput("x");
 
     assert.deepStrictEqual(selected, ["second"]);
@@ -255,6 +413,7 @@ void describe("TUI rendered pointer regions", () => {
     assert.deepStrictEqual(selected, []);
     await settleFrame();
     terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
     assert.deepStrictEqual(selected, ["first"]);
 
     const cover = tui.showOverlay(new Text("cover", 0, 0), {
@@ -269,7 +428,25 @@ void describe("TUI rendered pointer regions", () => {
     cover.hide();
     await settleFrame();
     terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
     assert.deepStrictEqual(selected, ["first", "first"]);
+    tui.stop();
+  });
+
+  void it("cancels a pending click when resize replaces its frame geometry", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const action = new PassiveClickAction();
+    tui.addChild(action);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.resize(21, 8);
+    await settleFrame();
+    terminal.sendInput("\x1b[<0;1;1m");
+
+    assert.deepStrictEqual(action.intents, []);
     tui.stop();
   });
 
@@ -307,6 +484,101 @@ void describe("TUI rendered pointer regions", () => {
     tui.stop();
   });
 
+  void it("routes local clicks through a frontmost transcript wheel and selection surface", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const transcript = new LayeredTranscriptSurface();
+    const editor = new Editor(tui, defaultEditorTheme);
+    tui.addChild(transcript);
+    tui.addChild(editor);
+    tui.setFocus(editor);
+    tui.start();
+    await settleFrame();
+
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    terminal.sendInput("\x1b[<64;1;1M");
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+    terminal.sendInput("\x1b[<0;1;2M");
+    terminal.sendInput("\x1b[<0;1;2m");
+    terminal.sendInput("x");
+
+    assert.deepStrictEqual(transcript.actionIntents, [{ kind: "activate", column: 0, row: 0 }]);
+    assert.deepStrictEqual(transcript.transcriptIntents, [
+      { kind: "scroll", column: 0, row: 0, delta: -1 },
+      { kind: "activate", column: 0, row: 1 },
+      { kind: "drag", phase: "end", column: 0, row: 1 },
+    ]);
+    assert.strictEqual(editor.getText(), "x");
+
+    tui.setFocus(transcript);
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+    assert.deepStrictEqual(transcript.actionIntents, [
+      { kind: "activate", column: 0, row: 0 },
+      { kind: "activate", column: 0, row: 0 },
+    ]);
+    tui.stop();
+  });
+
+  void it("lets an explicit passive click region coexist with a keyboard-only owner", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const action = new PassiveClickAction();
+    const editor = new Editor(tui, defaultEditorTheme);
+    tui.addChild(action);
+    tui.addChild(editor);
+    tui.setFocus(editor);
+    tui.start();
+    await settleFrame();
+
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+    terminal.sendInput("\x1b[<4;1;1M");
+    terminal.sendInput("\x1b[<64;1;1M");
+    terminal.sendInput("x");
+
+    assert.deepStrictEqual(action.intents, [{ kind: "activate", column: 0, row: 0 }]);
+    assert.strictEqual(editor.getText(), "x");
+    tui.stop();
+  });
+
+  void it("keeps passive chrome inert while copy mode owns the pointer", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const action = new PassiveClickAction();
+    tui.addChild(action);
+    tui.start();
+    await settleFrame();
+
+    tui.setTextSelectionMode(true);
+    await settleFrame();
+    terminal.sendInput("\x1b[<32;1;1M");
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+
+    assert.deepStrictEqual(action.intents, []);
+    tui.stop();
+  });
+
+  void it("drops a passive click when release lands outside the captured region", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const action = new PassiveClickAction();
+    tui.addChild(action);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;2m");
+    assert.deepStrictEqual(action.intents, []);
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+    assert.deepStrictEqual(action.intents, [{ kind: "activate", column: 0, row: 0 }]);
+    tui.stop();
+  });
+
   void it("lets a passive overlay request hover and wheel while editor retains keyboard focus", async () => {
     const terminal = new RecordingTerminal();
     const tui = new TUI(terminal);
@@ -327,17 +599,131 @@ void describe("TUI rendered pointer regions", () => {
     await settleFrame();
     assert.ok(terminal.writes.includes(POINTER_TRACKING_FULL));
     terminal.sendInput("\x1b[<32;1;1M");
+    await settleFrame();
+    terminal.sendInput("\x1b[<32;2;1M");
     terminal.sendInput("\x1b[<64;1;1M");
     terminal.sendInput("x");
+    terminal.sendInput("\x1b[<32;3;1M");
+    terminal.sendInput("\x1b[<0;4;1M");
+    terminal.sendInput("\x1b[<32;5;1M");
 
     assert.deepStrictEqual(overlay.intents, [
       { kind: "hover", column: 0, row: 0 },
+      { kind: "hover", column: 1, row: 0 },
       { kind: "scroll", column: 0, row: 0, delta: -1 },
+      { kind: "hover", column: 2, row: 0 },
+      { kind: "activate", column: 3, row: 0 },
+      { kind: "hover", column: 4, row: 0 },
     ]);
     assert.strictEqual(editor.getText(), "x");
     handle.hide();
     await settleFrame();
     assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
+    tui.stop();
+  });
+
+  void it("replays hover when a painted row keeps its rectangle but changes target identity", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const surface = new RekeyedHoverSurface();
+    tui.addChild(surface);
+    tui.setFocus(surface);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<32;1;1M");
+    await settleFrame();
+    terminal.sendInput("\x1b[<32;1;1M");
+
+    assert.deepStrictEqual(surface.hoveredGenerations, [0, 1]);
+    tui.stop();
+  });
+
+  void it("settles a modal outside click on matching release, not press or drag-in", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const overlay = new DismissibleOverlay();
+    tui.addChild(new Text("base"));
+    tui.showOverlay(overlay, { col: 5, row: 2, width: 10 });
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    assert.strictEqual(overlay.cancels, 0);
+    terminal.sendInput("\x1b[<0;6;3m");
+    assert.strictEqual(overlay.cancels, 0);
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+    assert.strictEqual(overlay.cancels, 1);
+    tui.stop();
+  });
+
+  void it("repeats an edge drag until release so scroll owners can autoscroll", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const surface = new RepeatingDragSurface();
+    tui.addChild(surface);
+    tui.setFocus(surface);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<32;1;2M");
+    await new Promise<void>((resolve) => setTimeout(resolve, 180));
+    const repeatedMoves = surface.intents.filter(
+      (intent) => intent.kind === "drag" && intent.phase === "move",
+    ).length;
+    assert.ok(repeatedMoves >= 2, `expected repeated drag moves, received ${repeatedMoves}`);
+
+    terminal.sendInput("\x1b[<0;1;2m");
+    const settledCount = surface.intents.length;
+    await new Promise<void>((resolve) => setTimeout(resolve, 120));
+    assert.strictEqual(surface.intents.length, settledCount);
+    tui.stop();
+  });
+
+  void it("keeps a margin-constrained overlay clickable after a smaller resize", async () => {
+    const terminal = new RecordingTerminal(20, 12);
+    const tui = new TUI(terminal);
+    const overlay = new ResizableOverlayAction();
+    tui.addChild(new Text("base"));
+    tui.showOverlay(overlay, { margin: 5, width: 5, pointerPolicy: "full" });
+    tui.start();
+    await settleFrame();
+
+    terminal.resize(4, 3);
+    await settleFrame();
+    terminal.sendInput("\x1b[<0;4;2M");
+    terminal.sendInput("\x1b[<0;4;2m");
+
+    assert.strictEqual(overlay.activations, 1);
+    tui.stop();
+  });
+
+  void it("routes only the pointer intents each specialized region declares", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const surface = new LayeredTranscriptSurface();
+    tui.addChild(surface);
+    tui.setFocus(surface);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<32;1;1M");
+    terminal.sendInput("\x1b[<64;1;1M");
+    assert.deepStrictEqual(surface.actionIntents, []);
+    assert.deepStrictEqual(surface.transcriptIntents, [
+      { kind: "scroll", column: 0, row: 0, delta: -1 },
+    ]);
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<0;1;1m");
+    assert.deepStrictEqual(surface.actionIntents, [{ kind: "activate", column: 0, row: 0 }]);
+    terminal.sendInput("\x1b[<0;1;2M");
+    assert.deepStrictEqual(surface.transcriptIntents, [
+      { kind: "scroll", column: 0, row: 0, delta: -1 },
+    ]);
     tui.stop();
   });
 
@@ -388,7 +774,7 @@ void describe("TUI rendered pointer regions", () => {
     tui.stop();
   });
 
-  void it("cancels an active drag when the terminal resizes", async () => {
+  void it("suspends an active drag while resized geometry is stale", async () => {
     const terminal = new RecordingTerminal(20, 8);
     const tui = new TUI(terminal);
     const overlay = new PassiveInteractiveOverlay(true);
@@ -439,17 +825,35 @@ void describe("TUI rendered pointer regions", () => {
 
     assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
     terminal.sendInput("\x1b[<0;1;1M");
-    assert.ok(terminal.writes.includes(POINTER_TRACKING_DRAG));
+    assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_FULL);
     terminal.sendInput("\x1b[<32;1;2M");
     terminal.sendInput("\x1b[<0;1;2m");
-    await settleFrame();
 
     assert.deepStrictEqual(surface.intents, [
       { kind: "activate", column: 0, row: 0 },
       { kind: "drag", phase: "move", column: 0, row: 1 },
       { kind: "drag", phase: "end", column: 0, row: 1 },
     ]);
-    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_CLICK);
+    tui.stop();
+  });
+
+  void it("restores click tracking when shift-release cancels a captured drag", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const surface = new SelectableSurface();
+    tui.addChild(surface);
+    tui.setFocus(surface);
+    tui.start();
+    await settleFrame();
+
+    terminal.sendInput("\x1b[<0;1;1M");
+    assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_FULL);
+    terminal.sendInput("\x1b[<4;1;1m");
+    assert.strictEqual(terminal.writes.at(-1), POINTER_TRACKING_CLICK);
+    terminal.sendInput("\x1b[<32;1;2M");
+
+    assert.deepStrictEqual(surface.intents, [{ kind: "activate", column: 0, row: 0 }]);
     tui.stop();
   });
 
@@ -592,10 +996,35 @@ void describe("TUI rendered pointer regions", () => {
     assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
     terminal.sendInput("\x1b[<64;1;6M");
     terminal.sendInput("\x1b[<0;1;6M");
+    terminal.sendInput("\x1b[<0;1;6m");
     assert.deepStrictEqual(selected, ["first"]);
     tui.stop();
     tui.stop();
     assert.strictEqual(terminal.writes.filter((write) => write === POINTER_TRACKING_OFF).length, 1);
+  });
+
+  void it("honors an explicit full-pointer request from a centered picker", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const picker = new FullPointerCenteredPicker([{ value: "first", label: "first" }]);
+    tui.showOverlay(picker);
+    tui.start();
+    await settleFrame();
+
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_FULL));
+    tui.stop();
+  });
+
+  void it("honors an explicit keyboard-only request before the fullscreen fallback", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const picker = new KeyboardOnlyFullscreenPicker([{ value: "first", label: "first" }]);
+    tui.showOverlay(picker, { fullscreen: true });
+    tui.start();
+    await settleFrame();
+
+    assert.ok(!terminal.writes.includes(POINTER_TRACKING_FULL));
+    tui.stop();
   });
 
   void it("routes slash-palette activation through published editor regions", async () => {
@@ -635,10 +1064,10 @@ void describe("TUI rendered pointer regions", () => {
     await settleFrame();
 
     assert.ok(terminal.writes.includes(POINTER_TRACKING_FULL));
-    // The palette floats as an overlay above the editor instead of growing
-    // its layout: on this 12-row terminal the editor spans rows 0-2, so the
-    // lifted single-item row lands at terminal row 7 (0-based) = 1-based 8.
-    terminal.sendInput("\x1b[<0;1;8M");
+    // The palette floats as a centered board above the editor instead of
+    // growing its layout: the item row lands at terminal row 6 (0-based).
+    terminal.sendInput("\x1b[<0;5;7M");
+    terminal.sendInput("\x1b[<0;5;7m");
     assert.deepStrictEqual(submitted, ["/help"]);
     tui.stop();
   });

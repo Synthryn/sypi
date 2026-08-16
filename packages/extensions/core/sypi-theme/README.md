@@ -1,44 +1,42 @@
 # sypi-theme
 
-Owns the shipped theme library, where it lands on disk, and which member of it a
-terminal gets. 28 visual identities ship (`BUILTIN_THEME_IDENTITY_COUNT` in
-`library.ts`), each with light/dark and reduced-colour siblings on disk, led by
-the Synthryn-branded default. `/theme` opens a centred board that previews live
-as the cursor moves and restores the starting theme on cancel; `/theme <name>`
-applies one directly.
+Owns the shipped theme library, its on-disk location, and terminal selection.
+Fourteen dark visual identities ship (`BUILTIN_THEME_IDENTITY_COUNT` in
+`library.ts`), with reduced-colour depth variants where needed. The SyPi theme
+is the default. `/theme` opens a centred board with live
+preview and restores the starting theme on cancel. `/theme <name>` applies one
+directly.
 
-**Components name a role, never a colour.** The vocabulary is the host's own —
-`accent`, `error`, `toolDiffAdded`, `syntaxKeyword`, the six `*Bg` surfaces, and
-the rest, 50 roles in all — and a theme answers every one of them. There is no
-generic `surface` role: the interface only ever paints a _named_ surface
-(`userMessageBg`, `toolErrorBg`, …), so a generic one would be a second home for
-the same pixels. `literals.ts` scans every tracked source file that ships — all
-of it except tests, the vendored tree, the repo's own tooling, and the theme
-domain itself — for a hex, a colour function, or an SGR colour escape, and both
-the suite and `check:static` fail on any hit. That check is the reason a theme
-can be a data file.
+**Components name a role, never a colour.** The host vocabulary contains 50
+roles, including `accent`, `error`, `toolDiffAdded`, `syntaxKeyword`, and the
+`*Bg` surfaces. Every theme defines every role. There is no generic `surface`
+role. The interface paints named surfaces such as `userMessageBg` and
+`toolErrorBg`.
+
+`literals.ts` scans every shipped tracked source file except tests, vendored
+code, repository tooling, and this theme domain. It rejects hex values, colour
+functions, and SGR colour escapes. The suite and `check:static` enforce this
+rule. Themes can therefore remain data files.
 
 **A theme that cannot express a role does not load.** `theme-file.ts` refuses a
-missing role, an unknown role, a dangling or circular variable, and a malformed
-value — naming every missing role in one message rather than one per restart.
-Nothing substitutes a default for a role, because the failure that hides is a
-destructive-action prompt rendering as ordinary text. When the applied theme
-will not load, the session says so and points at `/theme`; it never swaps one in
-silently.
+missing or unknown role, a dangling or circular variable, and a malformed
+value. One message names every missing role. No role receives a default because
+that could render a destructive-action prompt as ordinary text. When the
+applied theme fails to load, the session reports the failure and points to
+`/theme`; it never swaps in another theme silently.
 
 ## Deriving a terminal palette from a web brand
 
 `brand.json` holds the brand tokens as published: indigo grounds, lighter
 violets, terracotta accents, warm neutrals. Those are values chosen against a
-white page. A terminal background belongs to the user, so the tokens are not
-pasted — `derive.ts` reads each token's **hue** and solves for a new colour at a
+web canvas. The terminal uses one dark canvas, so the tokens are not pasted —
+`derive.ts` reads each token's **hue** and solves for a new colour at a
 stated CIELAB lightness, carrying as much of the brand's chroma as the sRGB gamut
 allows. A recipe is therefore a lightness plan (`recipes.ts`), and the brand
 survives as hue while lightness moves to wherever the terminal needs it.
 
-Dark plans hold every primary role at or above L\* 64 and light plans at or below
-L\* 45 — the lightnesses those roles need to clear 4.5:1 against the extremes of
-the background range the theme declares.
+Dark plans hold every primary role at or above L\* 64 — the lightnesses those
+roles need to clear 4.5:1 against the shared near-black canvas.
 
 Three hues leave the brand, each for a stated reason: caution and danger are
 rotations off the accent so a warning is not the brand's own colour, and success

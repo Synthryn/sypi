@@ -35,7 +35,7 @@ const IDENTITY_THEME = {
 const PANEL_OPEN = "\x1b[48;5;236m";
 const BG_RESET = "\x1b[49m";
 
-/** Like IDENTITY_THEME but with a real (non-identity) surface — fg stays
+/** Like IDENTITY_THEME but with a real (non-identity) surface. fg stays
  * verbatim so frame glyphs read plainly, while surface wraps text in a
  * distinct panel colour. */
 const PANEL_THEME = {
@@ -59,7 +59,7 @@ describe("core/tui/board rowBudget", () => {
 
   it("shrinks below 12 on a short terminal (rows minus 5 chrome)", () => {
     expect(rowBudget(15)).toBe(10); // 15 - 5
-    expect(rowBudget(12)).toBe(7); // 12 - 5 — an iPhone portrait viewport
+    expect(rowBudget(12)).toBe(7); // 12 - 5, an iPhone portrait viewport
   });
 
   it("floors at 3 on a pathologically short terminal", () => {
@@ -70,28 +70,28 @@ describe("core/tui/board rowBudget", () => {
 
 describe("core/tui/overlay centered sizing", () => {
   it("goes (near-)full-width on a narrow terminal, guarded to never exceed cols", () => {
-    expect(modalOverlayWidth("normal", 40)).toBe(40);
-    expect(modalOverlayWidth("normal", 50)).toBe(50);
-    expect(modalOverlayWidth("normal", 32)).toBe(32);
+    expect(modalOverlayWidth("medium", 40)).toBe(40);
+    expect(modalOverlayWidth("medium", 50)).toBe(50);
+    expect(modalOverlayWidth("medium", 32)).toBe(32);
   });
 
   it("keeps the historical modal on a wide terminal (byte-identical desktop)", () => {
-    expect(modalOverlayWidth("normal", 60)).toBe(42); // floor(60 * 0.7)
-    expect(modalOverlayWidth("normal", 90)).toBe(62); // floor(90 * 0.7) — 62.999… in IEEE754
-    expect(modalOverlayWidth("normal", 200)).toBe(90); // capped at 90
+    expect(modalOverlayWidth("medium", 60)).toBe(42); // floor(60 * 0.7)
+    expect(modalOverlayWidth("medium", 90)).toBe(62); // floor(90 * 0.7), 62.999… in IEEE754
+    expect(modalOverlayWidth("medium", 200)).toBe(90); // capped at 90
   });
 
   it("falls back to a percentage when the column count is unknown", () => {
-    expect(modalOverlayWidth("normal", undefined)).toBe("70%");
-    expect(modalOverlayWidth("normal", 0)).toBe("70%");
+    expect(modalOverlayWidth("medium", undefined)).toBe("70%");
+    expect(modalOverlayWidth("medium", 0)).toBe("70%");
   });
 
   it("goes full-height on a short terminal, keeps the 80% cap on a tall one", () => {
-    expect(modalOverlayMaxHeight("normal", 12)).toBe("100%"); // phone rows
-    expect(modalOverlayMaxHeight("normal", 15)).toBe("100%");
-    expect(modalOverlayMaxHeight("normal", 20)).toBe("80%"); // at the breakpoint, still capped
-    expect(modalOverlayMaxHeight("normal", 40)).toBe("80%");
-    expect(modalOverlayMaxHeight("normal", undefined)).toBe("80%");
+    expect(modalOverlayMaxHeight("medium", 12)).toBe("100%"); // phone rows
+    expect(modalOverlayMaxHeight("medium", 15)).toBe("100%");
+    expect(modalOverlayMaxHeight("medium", 20)).toBe("80%"); // at the breakpoint, still capped
+    expect(modalOverlayMaxHeight("medium", 40)).toBe("80%");
+    expect(modalOverlayMaxHeight("medium", undefined)).toBe("80%");
   });
 });
 
@@ -308,7 +308,7 @@ describe("core/tui/board centered overlay", () => {
       notify: (): void => {},
     } as unknown as OverlayHost;
 
-    const { result } = await mountFramedOverlay<string>(
+    const { result } = mountFramedOverlay<string>(
       host,
       (_tui, _theme, _keybindings, done) => ({
         // An inner row that resets its own bg mid-line (a SelectList selected row).
@@ -322,7 +322,7 @@ describe("core/tui/board centered overlay", () => {
     );
     await result;
 
-    // Every frame line — top rule, body, bottom rule — opens on the panel bg and
+    // Every frame line, including the top rule, body, and bottom rule, opens on the panel bg and
     // closes it, so the whole card is one solid block over the transcript.
     expect(framed.length).toBeGreaterThan(0);
     for (const line of framed) {
@@ -336,7 +336,7 @@ describe("core/tui/board centered overlay", () => {
   it("renders sane with no panel bg when the theme surface is absent (fallback path)", async () => {
     const h = framedHost((component) => component.handleInput?.("\r"));
 
-    const { result } = await mountFramedOverlay<string>(
+    const { result } = mountFramedOverlay<string>(
       h.host,
       (_tui, _theme, _keybindings, done) => ({
         render: (): string[] => ["row"],
@@ -349,7 +349,7 @@ describe("core/tui/board centered overlay", () => {
     );
     await result;
 
-    // An identity theme without a `surface` yields no panel arming at all — the
+    // An identity theme without a `surface` yields no panel arming. The
     // frame is exactly the plain card, so no line carries the panel-open SGR.
     for (const line of h.framed()) expect(line.includes(PANEL_OPEN)).toBe(false);
     expect(h.framed()[0]).toContain("agents");

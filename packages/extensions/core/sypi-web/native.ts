@@ -21,7 +21,7 @@
  * throws, the chain records it and moves to the keyless scrape legs.
  */
 import type { SearchItem } from "./search.ts";
-import type { WebIo } from "./guard.ts";
+import { boundedWebResponse, parseBoundedJson, type WebIo } from "./guard.ts";
 
 /**
  * What the host knows about the active model's credential, narrowed for this
@@ -253,10 +253,9 @@ export function nativeSearchRefusal(access: NativeSearchAccess | undefined): str
 /**
  * Ask the active provider's server-side search.
  *
- * Deliberately not SSRF-guarded: the base URL comes from the host's model
- * registry, never from the model, and a self-hosted gateway on a private
- * address is a normal way to configure a provider — the same reasoning the
- * self-hosted search backend is exempted under.
+ * The production transport applies the same scheme, literal-address, and DNS
+ * checks as SafeHttp before it sends this POST. Its response is then read under
+ * a deadline and byte budget before parsing.
  */
 export async function nativeSearch(
   query: string,
@@ -272,16 +271,21 @@ export async function nativeSearch(
     throw new Error(`native search unavailable — no spec for ${access.provider}`);
   }
   const base = access.baseUrl.endsWith("/") ? access.baseUrl.slice(0, -1) : access.baseUrl;
-  const init: Parameters<WebIo["transport"]>[1] = {
+  const init: Omit<Parameters<WebIo["transport"]>[1], "signal"> = {
     method: "POST",
     headers: spec.headers(access.apiKey),
     redirect: "manual",
     body: JSON.stringify(spec.body(query, limit, access.modelId)),
   };
-  if (signal !== undefined) init.signal = signal;
-  const response = await io.transport(`${base}${spec.path(access)}`, init);
+  const response = await boundedWebResponse(io, `${base}${spec.path(access)}`, init, signal);
   if (response.status >= 400) {
     throw new Error(`${spec.label} returned HTTP ${response.status}`);
   }
-  return spec.parse(await response.json()).slice(0, limit);
+  let payload: unknown;
+  try {
+    payload = parseBoundedJson(response.body);
+  } catch {
+    throw new Error(`${spec.label} did not return JSON`);
+  }
+  return spec.parse(payload).slice(0, limit);
 }

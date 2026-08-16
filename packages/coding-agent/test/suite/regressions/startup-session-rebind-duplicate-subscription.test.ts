@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode.ts";
 
 type RebindContext = {
-  session: object;
+  session: RebindSession;
+  herdrReporter: { bindSession: () => void };
+  herdrSessionBound: boolean;
+  notificationCenter: { clear(): void };
   unsubscribe?: () => void;
   applyRuntimeSettings: () => void;
   renderCurrentSessionState: () => void;
@@ -12,6 +15,20 @@ type RebindContext = {
   updateEditorBorderColor: () => void;
   updateTerminalTitle: () => void;
 };
+
+type RebindSession = {
+  readonly isIdle: boolean;
+  readonly sessionFile: undefined;
+  readonly sessionManager: { getSessionId: () => string };
+};
+
+function rebindSession(id: string): RebindSession {
+  return {
+    isIdle: true,
+    sessionFile: undefined,
+    sessionManager: { getSessionId: () => id },
+  };
+}
 
 type InteractiveModePrototype = {
   rebindCurrentSession(
@@ -24,8 +41,8 @@ const interactiveModePrototype = InteractiveMode.prototype as unknown as Interac
 
 describe("overlapping startup and replacement session rebinds", () => {
   it("does not subscribe from the stale startup rebind", async () => {
-    const startupSession = {};
-    const replacementSession = {};
+    const startupSession = rebindSession("startup");
+    const replacementSession = rebindSession("replacement");
     let resolveStartupBind!: () => void;
     let resolveReplacementBind!: () => void;
 
@@ -42,6 +59,9 @@ describe("overlapping startup and replacement session rebinds", () => {
 
     const context: RebindContext = {
       session: startupSession,
+      herdrReporter: { bindSession: () => {} },
+      herdrSessionBound: false,
+      notificationCenter: { clear: () => {} },
       applyRuntimeSettings: () => {},
       renderCurrentSessionState: () => {},
       bindCurrentSessionExtensions: () => {

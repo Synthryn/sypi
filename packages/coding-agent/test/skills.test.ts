@@ -1,7 +1,15 @@
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
-import { join, resolve } from "path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ResourceDiagnostic } from "../src/core/diagnostics.ts";
 import {
   formatSkillsForPrompt,
@@ -9,6 +17,7 @@ import {
   loadSkillsFromDir,
   type Skill,
 } from "../src/core/skills.ts";
+import { clearExternalResources, setExternalSkillRoots } from "../src/core/discovery/external.ts";
 import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
 
 const fixturesDir = resolve(__dirname, "fixtures/skills");
@@ -503,6 +512,87 @@ describe("skills", () => {
         if (originalHome === undefined) delete process.env.HOME;
         else process.env.HOME = originalHome;
       }
+    });
+  });
+
+  describe("loadSkills with external roots", () => {
+    const emptyAgentDir = resolve(__dirname, "fixtures/empty-agent");
+    const emptyCwd = resolve(__dirname, "fixtures/empty-cwd");
+    let externalDir: string;
+    let sypiSkillDir: string;
+
+    beforeEach(() => {
+      clearExternalResources();
+      externalDir = mkdtempSync(join(tmpdir(), "sypi-skill-external-"));
+      sypiSkillDir = mkdtempSync(join(tmpdir(), "sypi-skill-sypi-"));
+      writeTestSkill(externalDir, "external-skill");
+      writeTestSkill(sypiSkillDir, "sypi-skill");
+    });
+
+    afterEach(() => {
+      clearExternalResources();
+      rmSync(externalDir, { recursive: true, force: true });
+      rmSync(sypiSkillDir, { recursive: true, force: true });
+    });
+
+    it("loads skills from external roots alongside the SyPi roots", () => {
+      setExternalSkillRoots([externalDir]);
+      const { skills, diagnostics } = loadSkills({
+        agentDir: emptyAgentDir,
+        cwd: emptyCwd,
+        skillPaths: [sypiSkillDir],
+        includeDefaults: true,
+      });
+      expect(skills.map((skill) => skill.name).toSorted()).toEqual([
+        "external-skill",
+        "sypi-skill",
+      ]);
+      expect(diagnostics).toHaveLength(0);
+    });
+
+    it("keeps the SyPi skill on a name collision: external roots append after SyPi roots", () => {
+      writeTestSkill(externalDir, "shared");
+      writeTestSkill(sypiSkillDir, "shared");
+      setExternalSkillRoots([externalDir]);
+      const { skills, diagnostics } = loadSkills({
+        agentDir: emptyAgentDir,
+        cwd: emptyCwd,
+        skillPaths: [sypiSkillDir],
+        includeDefaults: true,
+      });
+      expect(skills).toHaveLength(1);
+      expect(skills[0]?.filePath).toBe(join(sypiSkillDir, "SKILL.md"));
+      expect(
+        diagnostics.some(
+          (d: ResourceDiagnostic) =>
+            d.type === "collision" && d.collision?.winnerPath === join(sypiSkillDir, "SKILL.md"),
+        ),
+      ).toBe(true);
+    });
+
+    it("warns when an external root does not exist", () => {
+      setExternalSkillRoots(["/non/existent/external-root"]);
+      const { skills, diagnostics } = loadSkills({
+        agentDir: emptyAgentDir,
+        cwd: emptyCwd,
+        skillPaths: [],
+        includeDefaults: true,
+      });
+      expect(skills).toHaveLength(0);
+      expect(
+        diagnostics.some((d: ResourceDiagnostic) => d.message.includes("does not exist")),
+      ).toBe(true);
+    });
+
+    it("leaves loadSkills unchanged when the external registry is empty", () => {
+      const { skills, diagnostics } = loadSkills({
+        agentDir: emptyAgentDir,
+        cwd: emptyCwd,
+        skillPaths: [],
+        includeDefaults: true,
+      });
+      expect(skills).toHaveLength(0);
+      expect(diagnostics).toHaveLength(0);
     });
   });
 

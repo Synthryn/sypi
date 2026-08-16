@@ -1,5 +1,5 @@
 /**
- * sypi-slop/rules — the Typebox `Rule` schema and the layered rule loader.
+ * sypi-slop/rules: the Typebox `Rule` schema and layered rule loader.
  *
  * A rule is seeded, hand-editable JSON (`rules/*.json`), not a frozen `const`,
  * discriminated on `engine`: `regex` (byte-faithful, regex required),
@@ -42,7 +42,7 @@ const HeuristicRuleSchema = Type.Object(
   CLOSED,
 );
 const AgentRuleSchema = Type.Object({ ...BASE_PROPERTIES, engine: Type.Literal("agent") }, CLOSED);
-/** The discriminated union — the single validation gate for anything rule-shaped. */
+/** The discriminated union and validation gate for rule-shaped values. */
 export const RuleSchema = Type.Union([RegexRuleSchema, HeuristicRuleSchema, AgentRuleSchema]);
 /** Typebox gate: returns the rule when valid, else undefined (never throws). */
 export function validateRule(value) {

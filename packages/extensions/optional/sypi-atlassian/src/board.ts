@@ -1,23 +1,24 @@
 /**
  * sypi-atlassian/board: the `/atlassian` Convention-A board.
  *
- * Bare `/atlassian` mounts one `SelectList`-backed overlay with three rows —
- * auth/login state, granted scopes (drill-in), live tool catalogue (drill-in,
- * lazily fetched, never on render) — plus a write step-up row when the stored
- * token can't write. Login/logout re-render the same overlay in place; `Esc`
- * backs out of a drill-in before closing the board.
+ * Bare `/atlassian` mounts one shared picker overlay. Its rows show
+ * auth/login state, granted scopes, and the live tool catalogue. Scope and tool
+ * views drill in and fetch their data lazily. A write step-up row appears when
+ * the stored token cannot write. Login and logout re-render the same overlay.
+ * `Esc` backs out of a drill-in before closing the board.
  *
- * Every side effect is injected via {@link AtlassianBoardDeps}, so
- * `createAtlassianBoard` tests fully offline with no real TUI.
+ * {@link AtlassianBoardDeps} injects every side effect. Tests for
+ * `createAtlassianBoard` run offline without a real TUI.
  */
 import type {
   Component,
+  RenderContext,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
 } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
-import { clampLines } from "@synthryn/sypi-coding-agent/extension-api";
+
+import { clampLines, legendLine, Picker } from "@synthryn/sypi-coding-agent/extension-api";
 import { tokenAllowsWrite, type McpToolSchema, type StoredAuth } from "./api.ts";
 
 const BOARD_MAX_VISIBLE = 8;
@@ -26,11 +27,64 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   // Wider label column so the auth-row description (site, mode, expiry) breathes
   // in the centered frame instead of crowding the primary column.
   maxPrimaryColumnWidth: 40,
+  regionIdPrefix: "select-item",
 };
+const MOVE_BINDING = {
+  kind: "move",
+  capability: "cursor",
+  keys: [
+    ["\x1b[A", -1],
+    ["\x1b[B", 1],
+  ],
+  keyHint: "↑↓",
+  pointers: ["wheel", "hover"],
+  pointerHint: "wheel",
+  action: "move",
+} as const;
+const ACT_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["\r", 0]],
+  keyHint: "enter",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "act",
+} as const;
+const LOGOUT_BINDING = {
+  kind: "activate",
+  capability: "commit",
+  keys: [["l", 0]],
+  keyHint: "l",
+  pointers: ["click"],
+  pointerHint: "click",
+  action: "logout",
+} as const;
+const CLOSE_BINDING = {
+  kind: "cancel",
+  capability: "dismiss",
+  keys: [
+    ["q", 0],
+    ["\x1b", 0],
+  ],
+  keyHint: "q/esc",
+  pointers: ["outside"],
+  pointerHint: "click outside",
+  action: "close",
+} as const;
+const BACK_BINDING = { ...CLOSE_BINDING, action: "back" } as const;
+const MAIN_BINDINGS = [
+  MOVE_BINDING,
+  ACT_BINDING,
+  LOGOUT_BINDING,
+  CLOSE_BINDING,
+] as const satisfies Parameters<typeof legendLine>[0];
+const SUB_BINDINGS = [MOVE_BINDING, BACK_BINDING] as const satisfies Parameters<
+  typeof legendLine
+>[0];
 /** One-line key hint shown under the main view. */
-export const BOARD_HINT_MAIN = "enter act · l logout · q/esc close";
+export const BOARD_HINT_MAIN = legendLine(MAIN_BINDINGS, Number.MAX_SAFE_INTEGER);
 /** One-line key hint shown under a drill-in view. */
-export const BOARD_HINT_SUB = "q/esc back";
+export const BOARD_HINT_SUB = legendLine(SUB_BINDINGS, Number.MAX_SAFE_INTEGER);
 /** Shown while an async action (login/tool fetch) is in flight. */
 export const BOARD_WORKING = "Atlassian: working…";
 
@@ -67,6 +121,13 @@ export function buildMainRows(auth: StoredAuth | undefined, readOnly: boolean): 
       value: "stepup",
       label: "Step up to read-write",
       description: "Enter to request write scopes",
+    });
+  }
+  if (auth !== undefined) {
+    rows.push({
+      value: "logout",
+      label: "log out",
+      description: `end the session for ${auth.siteName}`,
     });
   }
   return rows;
@@ -108,7 +169,7 @@ export interface AtlassianBoardDeps {
 }
 
 /**
- * The board: a `SelectList` of the current view's rows (main/scopes/tools),
+ * The board: a shared picker of the current view's rows (main/scopes/tools),
  * with row actions performed in place: login/logout/tool-fetch re-render the
  * same overlay instead of closing it. Esc backs out one view, then closes.
  */
@@ -117,7 +178,7 @@ export function createAtlassianBoard(deps: AtlassianBoardDeps): Component {
   let busy = false;
   let toolsCache: McpToolSchema[] | undefined;
 
-  function makeList(next: View): SelectList {
+  function makeList(next: View): Picker<string> {
     const { auth, readOnly } = deps.readState();
     const items =
       next === "main"
@@ -125,15 +186,25 @@ export function createAtlassianBoard(deps: AtlassianBoardDeps): Component {
         : next === "scopes"
           ? buildScopeRows(auth)
           : buildToolRows(toolsCache ?? []);
-    const created = new SelectList(items, BOARD_MAX_VISIBLE, deps.listTheme, BOARD_LAYOUT);
-    created.onCancel = (): void => {
-      if (next === "main") deps.done(undefined);
-      else switchTo("main");
-    };
-    created.onSelect = (item): void => {
-      if (next === "main") handleMainSelect(item.value);
-    };
-    return created;
+    return new Picker<string>({
+      items: items.map((item) => ({
+        value: item.value,
+        label: item.label,
+        ...(item.description === undefined ? {} : { description: item.description }),
+        ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
+      })),
+      theme: deps.listTheme,
+      layout: BOARD_LAYOUT,
+      maxVisibleRows: BOARD_MAX_VISIBLE,
+      legend: false,
+      onCancel: (): void => {
+        if (next === "main") deps.done(undefined);
+        else switchTo("main");
+      },
+      onSelect: ({ value }): void => {
+        if (next === "main") handleMainSelect(value);
+      },
+    });
   }
 
   function switchTo(next: View): void {
@@ -145,6 +216,12 @@ export function createAtlassianBoard(deps: AtlassianBoardDeps): Component {
     const { auth } = deps.readState();
     if (value === "auth") {
       if (auth === undefined) void performLogin(false);
+      return;
+    }
+    if (value === "logout") {
+      deps.logout();
+      switchTo("main");
+      deps.requestRender();
       return;
     }
     if (value === "scopes") {
@@ -192,13 +269,27 @@ export function createAtlassianBoard(deps: AtlassianBoardDeps): Component {
     deps.requestRender();
   }
 
-  let list: SelectList = makeList("main");
+  let list = makeList("main");
+
+  function hintFor(width: number): string {
+    if (view === "main") {
+      const bindings =
+        deps.readState().auth === undefined
+          ? MAIN_BINDINGS.filter((binding) => binding !== LOGOUT_BINDING)
+          : MAIN_BINDINGS;
+      return legendLine(bindings, width);
+    }
+    if (BOARD_HINT_SUB.length <= width) return BOARD_HINT_SUB;
+    return legendLine([BACK_BINDING], width);
+  }
 
   return {
-    render(width: number): string[] {
+    get pointerPolicy(): "full" | "none" {
+      return busy ? "none" : "full";
+    },
+    render(width: number, context?: RenderContext): string[] {
       if (busy) return clampLines([BOARD_WORKING], width);
-      const hint = view === "main" ? BOARD_HINT_MAIN : BOARD_HINT_SUB;
-      return clampLines([...list.render(width), hint], width);
+      return clampLines([...list.render(width, context), hintFor(width)], width);
     },
     handleInput(data: string): void {
       if (busy) return;
@@ -207,6 +298,7 @@ export function createAtlassianBoard(deps: AtlassianBoardDeps): Component {
         if (auth !== undefined) {
           deps.logout();
           switchTo("main");
+          deps.requestRender();
         }
         return;
       }

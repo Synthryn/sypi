@@ -33,8 +33,11 @@ export class SessionEntryIndex {
 
   constructor(entries: SessionTreeEntry[] = [], leafId: string | null = null) {
     this.entries = entries;
-    this.byId = new Map(entries.map((entry) => [entry.id, entry]));
-    for (const entry of entries) updateLabelCache(this.labelsById, entry);
+    this.byId = new Map();
+    for (const entry of entries) {
+      this.byId.set(entry.id, entry);
+      updateLabelCache(this.labelsById, entry);
+    }
     this.leafId = leafId;
   }
 
@@ -153,7 +156,7 @@ export class SessionEntryIndex {
         throw new SessionError("invalid_session", `Entry ${current.id} is part of a parent cycle`);
       }
       visited.add(current.id);
-      path.unshift(current);
+      path.push(current);
       if (stopAtEntryId !== null && current.id === stopAtEntryId) break;
       if (current.type === "compaction") {
         if (current.retainedTail) break;
@@ -163,6 +166,11 @@ export class SessionEntryIndex {
       const parent = this.byId.get(current.parentId);
       if (!parent) throw new SessionError("invalid_session", `Entry ${current.parentId} not found`);
       current = parent;
+    }
+    for (let left = 0, right = path.length - 1; left < right; left++, right--) {
+      const entry = path[left];
+      path[left] = path[right];
+      path[right] = entry;
     }
     return path;
   }
