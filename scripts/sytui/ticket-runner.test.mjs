@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { afterEach, test } from "node:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { TicketRunnerError, runAction } from "./ticket-runner.mjs";
@@ -22,19 +29,22 @@ function writeJson(file, value) {
 function fixture({
   malformed = false,
   stale = false,
-  worktree = "/repo",
+  worktree,
   branch = "agent/test",
-  ticket = "P0-01",
+  includeP002 = false,
+  p002Artifact = "spec/sytui/manifest.json",
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "sytui-ticket-runner-"));
   roots.push(root);
+  const repository = worktree ?? join(root, "repo");
   const controlRoot = join(root, "control");
   const docs = join(root, "docs");
+  mkdirSync(repository, { recursive: true });
   mkdirSync(controlRoot, { recursive: true });
   mkdirSync(docs, { recursive: true });
   const tech = "tech\n";
   const agents = "agents\n";
-  const plan = `#### P0-00 - Bootstrap\n\n- \`source\`: \`scripts/sytui/**\`\n- \`artifacts\`: \`bootstrap.json\`\n\n#### P0-01 - Runner\n\n- \`source\`: root workspace manifests/scripts; \`scripts/sytui/**\`\n- \`artifacts\`: \`runner-contract.json\`\n`;
+  const plan = `#### P0-00 - Bootstrap\n\n- \`source\`: \`scripts/sytui/**\`\n- \`artifacts\`: \`bootstrap.json\`\n\n#### P0-01 - Runner\n\n- \`source\`: root workspace manifests/scripts; \`scripts/sytui/**\`\n- \`artifacts\`: \`runner-contract.json\`\n\n#### P0-02 - Spec\n\n- \`source\`: \`spec/sytui/**\`; \`packages/sytui-spec/**\`\n- \`artifacts\`: \`${p002Artifact}\`\n`;
   writeFileSync(join(docs, "TECH.md"), tech);
   writeFileSync(join(docs, "AGENTS.md"), agents);
   writeFileSync(join(docs, "PLAN.md"), plan);
@@ -71,28 +81,38 @@ function fixture({
     reviewer: null,
     state: "accepted",
     title: "Bootstrap",
-    worktree,
+    worktree: repository,
   };
   const p000 = { ...common, ticket: "P0-00" };
   const p001 = {
     ...common,
     authority: { ...common.authority, branch },
-    gate: "in_progress",
+    gate: includeP002 ? "accepted" : "in_progress",
     handoff: "P0-02",
     prerequisiteArtifacts: ["P0-00"],
-    state: "in_progress",
-    ticket,
+    state: includeP002 ? "accepted" : "in_progress",
+    ticket: "P0-01",
     title: "Runner",
+  };
+  const p002 = {
+    ...common,
+    authority: { ...common.authority, branch },
+    gate: "in_progress",
+    handoff: "P0-03",
+    prerequisiteArtifacts: ["P0-01"],
+    state: "in_progress",
+    ticket: "P0-02",
+    title: "Spec",
   };
   const register = {
     authority: "authority.json",
     baseline: "baseline.json",
     registerSchema: "register-schema.json",
     schemaVersion: 1,
-    tickets: malformed ? {} : [p000, p001],
+    tickets: malformed ? {} : [p000, p001, ...(includeP002 ? [p002] : [])],
   };
   writeJson(join(controlRoot, "tickets.json"), register);
-  return { branch, controlRoot, root, worktree };
+  return { branch, controlRoot, root, worktree: repository };
 }
 
 function command({ branch, changed = [], worktree }) {
@@ -169,9 +189,9 @@ test("rejects a wrong branch or worktree", () => {
 });
 
 test("rejects missing tickets and malformed control data", () => {
-  const missing = fixture({ ticket: "P0-02" });
+  const missing = fixture();
   assert.throws(
-    () => runAction("entry", ["--ticket", "P0-01"], options(missing)),
+    () => runAction("entry", ["--ticket", "P0-02"], options(missing)),
     (error) => error instanceof TicketRunnerError && error.code === "AUTH",
   );
   const malformed = fixture({ malformed: true });
@@ -193,6 +213,70 @@ test("rejects missing named artifacts", () => {
   assert.match(
     runAction("artifacts", ["--ticket", "P0-01"], options(value)),
     /artifacts and digests verified/,
+  );
+});
+
+test("hashes repository artifacts and registers the P0-02 package test", () => {
+  const value = fixture({ includeP002: true });
+  writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  const artifact = "spec/sytui/manifest.json";
+  const artifactPath = join(value.worktree, artifact);
+  assert.throws(
+    () => runAction("artifacts", ["--ticket", "P0-02"], options(value)),
+    (error) => error instanceof TicketRunnerError && error.code === "GATE",
+  );
+  mkdirSync(dirname(artifactPath), { recursive: true });
+  writeFileSync(artifactPath, "manifest\n");
+  const calls = [];
+  assert.match(
+    runAction("test", ["--ticket", "P0-02"], {
+      ...options(value),
+      spawn: (executable, args, spawnOptions) => {
+        calls.push({ args, executable, spawnOptions });
+        return { status: 0, stderr: "", stdout: "spec passed\n" };
+      },
+    }),
+    /focused checks passed/,
+  );
+  assert.deepEqual(calls, [
+    {
+      args: ["--prefix", "packages/sytui-spec", "run", "test"],
+      executable: "npm",
+      spawnOptions: { cwd: value.worktree, encoding: "utf8" },
+    },
+  ]);
+  assert.match(
+    runAction("artifacts", ["--ticket", "P0-02"], options(value)),
+    /artifacts and digests verified/,
+  );
+  const result = JSON.parse(
+    readFileSync(join(value.controlRoot, "artifacts", "P0-02", "result.json"), "utf8"),
+  );
+  assert.equal(result.artifactDigests[artifact], hash("manifest\n"));
+});
+
+test("rejects a repository artifact symlink that escapes the registered root", () => {
+  const value = fixture({ includeP002: true });
+  writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  const artifactPath = join(value.worktree, "spec", "sytui", "manifest.json");
+  const outside = join(value.root, "outside.json");
+  mkdirSync(dirname(artifactPath), { recursive: true });
+  writeFileSync(outside, "outside\n");
+  symlinkSync(outside, artifactPath);
+  assert.throws(
+    () => runAction("artifacts", ["--ticket", "P0-02"], options(value)),
+    (error) => error instanceof TicketRunnerError && error.code === "GATE",
+  );
+});
+
+test("rejects a packet artifact path that escapes its root", () => {
+  const value = fixture({ includeP002: true, p002Artifact: "../escape.json" });
+  writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
+  assert.throws(
+    () => runAction("artifacts", ["--ticket", "P0-02"], options(value)),
+    (error) => error instanceof TicketRunnerError && error.code === "CONTRACT",
   );
 });
 

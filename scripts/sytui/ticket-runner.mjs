@@ -10,7 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 const TICKET_PATTERN = /^P[0-5]-[0-9]{2}$/;
 const PHASE_PATTERN = /^P[0-5]$/;
@@ -19,6 +19,7 @@ const COMMIT_PATTERN = /^[a-f0-9]{40}$/;
 const COMMON_ARTIFACTS = ["entry.json", "result.json", "commands.txt", "handoff.md"];
 const FOCUSED_COMMANDS = new Map([
   ["P0-01", [process.execPath, "--test", "scripts/sytui/ticket-runner.test.mjs"]],
+  ["P0-02", ["npm", "--prefix", "packages/sytui-spec", "run", "test"]],
 ]);
 
 export class TicketRunnerError extends Error {
@@ -252,6 +253,7 @@ function loadContext(options = {}) {
     now: options.now ?? process.env.SYTUI_NOW ?? new Date().toISOString(),
     repoRoot,
     schema,
+    spawn: options.spawn ?? spawnSync,
   };
 }
 
@@ -411,12 +413,7 @@ function validatePrerequisiteArtifacts(ticket, context) {
   }
 }
 
-function allowedSourcePath(path, source) {
-  if (
-    source.includes("root workspace manifests/scripts") &&
-    (path.startsWith("scripts/") || !path.includes("/"))
-  )
-    return true;
+function matchesDeclaredSourcePath(path, source) {
   const paths = [...source.matchAll(/`([^`]+)`/g)].map((entry) => entry[1]);
   return paths.some((allowed) => {
     if (allowed.endsWith("/**")) return path.startsWith(allowed.slice(0, -2));
@@ -428,6 +425,15 @@ function allowedSourcePath(path, source) {
     }
     return path === allowed;
   });
+}
+
+function allowedSourcePath(path, source) {
+  if (
+    source.includes("root workspace manifests/scripts") &&
+    (path.startsWith("scripts/") || !path.includes("/"))
+  )
+    return true;
+  return matchesDeclaredSourcePath(path, source);
 }
 
 function validateScope(ticket, packet, context) {
@@ -546,6 +552,44 @@ function artifactDigest(file) {
   return sha256(file, "artifact");
 }
 
+function artifactPath(ticket, packet, name, context) {
+  const repositoryOutput = matchesDeclaredSourcePath(name, packet.source);
+  const root = repositoryOutput ? context.repoRoot : artifactDirectory(ticket.ticket, context);
+  const file = resolve(root, name);
+  const rootPath = resolve(root);
+  const pathWithinRoot = relative(rootPath, file);
+  if (
+    pathWithinRoot === "" ||
+    pathWithinRoot === ".." ||
+    pathWithinRoot.startsWith(`..${process.platform === "win32" ? "\\\\" : "/"}`) ||
+    isAbsolute(pathWithinRoot)
+  ) {
+    fail(
+      "CONTRACT",
+      `${ticket.ticket} artifact path escapes its ${repositoryOutput ? "repository" : "control-plane"} root: ${name}`,
+      "declare an artifact path inside its registered root",
+    );
+  }
+  if (existsSync(file)) {
+    const actualRoot = realpathSync(root);
+    const actualFile = realpathSync(file);
+    const actualRelative = relative(actualRoot, actualFile);
+    if (
+      actualRelative === "" ||
+      actualRelative === ".." ||
+      actualRelative.startsWith(`..${process.platform === "win32" ? "\\\\" : "/"}`) ||
+      isAbsolute(actualRelative)
+    ) {
+      fail(
+        "GATE",
+        `${ticket.ticket} artifact path resolves outside its ${repositoryOutput ? "repository" : "control-plane"} root: ${name}`,
+        "replace the path or symlink with an artifact inside the registered root",
+      );
+    }
+  }
+  return file;
+}
+
 function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
   const ticket = getTicket(context.control, ticketId);
   const packet = loadPacket(context.authority.documents.plan.path, ticketId);
@@ -572,7 +616,10 @@ function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
   const digests = {};
   const mustMatch = requiredDigestNames ?? required;
   for (const name of required) {
-    const digest = artifactDigest(join(directory, name));
+    const file = COMMON_ARTIFACTS.includes(name) || name === basename(diffPath)
+      ? join(directory, name)
+      : artifactPath(ticket, packet, name, context);
+    const digest = artifactDigest(file);
     digests[name] = digest;
     if (name === "result.json") continue;
     const expected = result.artifactDigests[name];
@@ -617,7 +664,7 @@ function runFocusedTest(ticket, context) {
     );
   }
   const [executable, ...arguments_] = command;
-  const result = spawnSync(executable, arguments_, { cwd: context.repoRoot, encoding: "utf8" });
+  const result = context.spawn(executable, arguments_, { cwd: context.repoRoot, encoding: "utf8" });
   if (result.error !== undefined || result.status !== 0) {
     const detail = result.error?.message ?? result.stderr.trim() ?? "unknown test failure";
     fail(
