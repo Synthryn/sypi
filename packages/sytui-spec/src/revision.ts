@@ -6,6 +6,9 @@ import {
 } from "./errors.ts";
 
 const REVISION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const CONTRACT_IDENTIFIER_PATTERN =
+  /^(?:@[A-Za-z0-9][A-Za-z0-9._-]{0,62}\/)?[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const MAX_CONTRACT_IDENTIFIER_LENGTH = 128;
 
 export interface RevisionIdentity {
   readonly major: string;
@@ -31,6 +34,14 @@ export function parseRevision(value: unknown): ContractResult<RevisionIdentity> 
 export function isExactV0Revision(value: unknown): value is string {
   const parsed = parseRevision(value);
   return parsed.ok && parsed.value.major === "0";
+}
+
+export function isContractIdentifier(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= MAX_CONTRACT_IDENTIFIER_LENGTH &&
+    CONTRACT_IDENTIFIER_PATTERN.test(value)
+  );
 }
 
 export function revisionsMatch(expected: RevisionReference, received: RevisionReference): boolean {

@@ -30,94 +30,111 @@
     },
     {
       "axis": "capability",
-      "identity": "observed-route-generation",
+      "identity": "route-generation-bound-observation",
       "authority": "runtime-evidence-only"
     }
   ],
   "cases": [
     {
       "id": "current-exact",
-      "changedAxis": "none",
-      "received": "sytui.core:0.1",
+      "mutation": { "kind": "none", "value": "0.1" },
       "outcome": "accepted"
     },
     {
       "id": "previous-revision",
-      "changedAxis": "spec",
-      "received": "sytui.core:0.0",
+      "mutation": { "kind": "spec-revision", "value": "0.0" },
       "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
     {
       "id": "next-revision",
-      "changedAxis": "spec",
-      "received": "sytui.core:0.2",
+      "mutation": { "kind": "spec-revision", "value": "0.2" },
       "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
     {
       "id": "mutable-revision",
-      "changedAxis": "spec",
-      "received": "sytui.core:latest",
+      "mutation": { "kind": "spec-revision", "value": "latest" },
       "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
     {
       "id": "malformed-manifest",
-      "changedAxis": "manifest",
-      "received": "missing revision",
+      "mutation": { "kind": "remove-manifest-field", "value": "revision" },
       "outcome": "SYTUI_MANIFEST_MALFORMED"
     },
     {
       "id": "semantic-hash-mismatch",
-      "changedAxis": "spec",
-      "received": "different semantic hash",
+      "mutation": {
+        "kind": "semantic-hash",
+        "value": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "outcome": "SYTUI_HASH_MISMATCH"
+    },
+    {
+      "id": "same-revision-content-mutation",
+      "mutation": { "kind": "trusted-baseline-content", "value": "optional-feature" },
       "outcome": "SYTUI_HASH_MISMATCH"
     },
     {
       "id": "unknown-critical-feature",
-      "changedAxis": "feature",
-      "received": "future-critical:0.1",
+      "mutation": { "kind": "required-feature", "value": "future-critical:0.1" },
       "outcome": "SYTUI_UNKNOWN_CRITICAL_FEATURE"
     },
     {
       "id": "unknown-optional-feature",
-      "changedAxis": "feature",
-      "received": "future-optional:0.1",
+      "mutation": { "kind": "optional-feature", "value": "future-optional:0.1" },
       "outcome": "accepted-unavailable-optional"
     },
     {
       "id": "stale-generation",
-      "changedAxis": "generation",
-      "received": "6",
+      "mutation": { "kind": "generation", "value": "6" },
       "outcome": "SYTUI_STALE_GENERATION"
     },
     {
       "id": "package-cannot-substitute",
-      "changedAxis": "package-and-spec",
-      "received": "@sytui/spec:0.1.0 with sytui.core:0.2",
+      "mutation": { "kind": "package-and-spec-revision", "value": "0.1.0/0.2" },
       "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
     {
       "id": "package-mismatch-only",
-      "changedAxis": "package",
-      "received": "@sytui/spec:0.1.0 with sytui.core:0.1",
+      "mutation": { "kind": "package-version", "value": "0.1.0" },
       "outcome": "SYTUI_PACKAGE_VERSION_UNSUPPORTED"
     },
     {
       "id": "adapter-mismatch-only",
-      "changedAxis": "adapter",
-      "received": "native-tsx:0.2",
+      "mutation": { "kind": "adapter-revision", "value": "0.2" },
       "outcome": "SYTUI_ADAPTER_REVISION_UNSUPPORTED"
     },
     {
+      "id": "feature-mismatch-only",
+      "mutation": { "kind": "required-feature", "value": "accessibility-bridge:0.2" },
+      "outcome": "SYTUI_FEATURE_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "required-feature-unavailable",
+      "mutation": {
+        "kind": "required-feature-unavailable",
+        "value": "complete-scene-replacement:0.1"
+      },
+      "outcome": "SYTUI_REQUIRED_FEATURE_UNAVAILABLE"
+    },
+    {
+      "id": "optional-feature-degrades",
+      "mutation": { "kind": "optional-feature-unavailable", "value": "accessibility-bridge:0.1" },
+      "outcome": "accepted-unavailable-optional"
+    },
+    {
       "id": "profile-mismatch-only",
-      "changedAxis": "profile",
-      "received": "unknown-profile-v1",
+      "mutation": { "kind": "profile", "value": "unknown-profile-v1" },
       "outcome": "SYTUI_PROFILE_UNSUPPORTED"
     },
     {
-      "id": "capability-not-observed",
-      "changedAxis": "capability",
-      "received": "kitty-keyboard",
+      "id": "capability-not-reported",
+      "mutation": { "kind": "capability-not-reported", "value": "kitty-keyboard" },
       "outcome": "accepted-unknown-capability"
+    },
+    {
+      "id": "capability-stale-observation",
+      "mutation": { "kind": "capability-stale-observation", "value": "mouse" },
+      "outcome": "accepted-unknown-stale-capability"
     }
   ]
 }

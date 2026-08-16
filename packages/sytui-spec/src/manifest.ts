@@ -6,7 +6,8 @@ import {
   safeContractValue,
   type ContractResult,
 } from "./errors.ts";
-import { isExactV0Revision } from "./revision.ts";
+import { TRUSTED_REVISION_LEDGER } from "./ledger.ts";
+import { isContractIdentifier, isExactV0Revision } from "./revision.ts";
 
 export const SYTUI_CORE_CONTRACT_ID = "sytui.core";
 export const SYTUI_CORE_REVISION = "0.1";
@@ -33,6 +34,20 @@ export interface ContractRevisionRecord {
   readonly semanticHash: string;
   readonly schemaHash: string;
   readonly vectorSetDigest: string;
+}
+
+export type CanonicalJsonValue =
+  | null
+  | boolean
+  | string
+  | readonly CanonicalJsonValue[]
+  | Readonly<{ readonly [key: string]: CanonicalJsonValue }>;
+
+export interface RevisionIdentityRecord {
+  readonly contractId: ContractId;
+  readonly identity: Readonly<{ readonly [key: string]: CanonicalJsonValue }>;
+  readonly identityKind: "schema" | "semantic";
+  readonly revision: string;
 }
 
 export interface SchemaHashes {
@@ -102,13 +117,8 @@ export function sha256Text(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
-export function computeRevisionDigest(
-  kind: "schema" | "semantic",
-  contractId: ContractId,
-  revision: string,
-  descriptor: string,
-): string {
-  return sha256Text(`sytui.${kind}\0${contractId}:${revision}\0${descriptor}`);
+export function computeRevisionDigest(record: RevisionIdentityRecord): string {
+  return sha256Text(canonicalJson(record));
 }
 
 export function isSha256Digest(value: unknown): value is string {
@@ -189,6 +199,21 @@ export function verifyManifest(value: unknown): ContractResult<ContractManifest>
       remedy: "restore the immutable manifest bytes or publish a new major.minor revision",
     });
   }
+  const baseline = TRUSTED_REVISION_LEDGER.entries.find(
+    (entry) => entry.contractId === manifest.contractId && entry.revision === manifest.revision,
+  );
+  if (baseline === undefined || baseline.manifestDigest !== manifest.manifestDigest) {
+    return contractFailure({
+      code: "SYTUI_HASH_MISMATCH",
+      class: "contract-mismatch",
+      operation: "manifest.verify",
+      expected: [baseline?.manifestDigest ?? "trusted revision ledger entry"],
+      received: [manifest.manifestDigest],
+      remedy:
+        "restore the accepted revision content or publish and trust a new major.minor ledger entry",
+      retryability: "never",
+    });
+  }
   return contractSuccess(manifest);
 }
 
@@ -233,8 +258,7 @@ function parseFeatures(value: unknown): readonly FeatureRevision[] | null {
     if (
       !isUnknownObject(candidate) ||
       !hasExactKeys(candidate, FEATURE_KEYS) ||
-      typeof candidate.featureId !== "string" ||
-      candidate.featureId.length === 0 ||
+      !isContractIdentifier(candidate.featureId) ||
       !isExactV0Revision(candidate.revision)
     ) {
       return null;

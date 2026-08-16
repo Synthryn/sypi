@@ -5,6 +5,7 @@ export type ContractErrorCode =
   | "SYTUI_FEATURE_REVISION_UNSUPPORTED"
   | "SYTUI_HASH_MISMATCH"
   | "SYTUI_MANIFEST_MALFORMED"
+  | "SYTUI_NEGOTIATION_MALFORMED"
   | "SYTUI_PACKAGE_VERSION_UNSUPPORTED"
   | "SYTUI_PROFILE_UNSUPPORTED"
   | "SYTUI_REQUIRED_FEATURE_UNAVAILABLE"
@@ -58,9 +59,9 @@ export function contractFailure(input: FailureInput): ContractResult<never> {
       severity: "error",
       retryability: input.retryability ?? "after-correction",
       terminalOutcome: input.terminalOutcome ?? "rejected",
-      expected: Object.freeze([...input.expected]),
-      received: Object.freeze([...input.received]),
-      remedy: input.remedy,
+      expected: Object.freeze(input.expected.map(redactContractText)),
+      received: Object.freeze(input.received.map(redactContractText)),
+      remedy: redactContractText(input.remedy),
     }),
   });
 }
@@ -71,9 +72,21 @@ export function contractSuccess<Value>(value: Value): ContractResult<Value> {
 
 export function safeContractValue(value: unknown): string {
   if (typeof value === "string") {
+    const redacted = redactContractText(value);
+    if (redacted !== value) return redacted;
     return /^[A-Za-z0-9@._:+/-]{1,128}$/.test(value) ? value : `<string:${value.length}>`;
   }
   if (value === null) return "null";
   if (Array.isArray(value)) return `<array:${value.length}>`;
   return `<${typeof value}>`;
+}
+
+const MAX_CONTRACT_DIAGNOSTIC_LENGTH = 512;
+const SECRET_TOKEN_PATTERN =
+  /\b(?:ghp|github_pat|pk|rk|sk)[-_][A-Za-z0-9_-]{4,}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{4,}|\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|passwd|password|secret)\b\s*[:=]\s*[^\s,;]+|-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/giu;
+
+function redactContractText(value: string): string {
+  const redacted = value.replace(SECRET_TOKEN_PATTERN, "<redacted>");
+  if (redacted.length <= MAX_CONTRACT_DIAGNOSTIC_LENGTH) return redacted;
+  return `<string:${value.length}>`;
 }

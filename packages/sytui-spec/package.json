@@ -2,7 +2,7 @@
   "name": "@sytui/spec",
   "version": "0.0.0",
   "private": true,
-  "description": "SyTUI versioned semantic contract placeholder",
+  "description": "Versioned framework-neutral SyTUI semantic contract",
   "license": "MIT",
   "files": [
     "dist",
