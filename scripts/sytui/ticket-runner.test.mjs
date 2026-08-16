@@ -146,7 +146,7 @@ function options(fixtureValue, changed = []) {
   };
 }
 
-test("accepts a valid entry with accepted prerequisite evidence", () => {
+void test("accepts a valid entry with accepted prerequisite evidence", () => {
   const value = fixture();
   writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
   assert.match(
@@ -155,7 +155,7 @@ test("accepts a valid entry with accepted prerequisite evidence", () => {
   );
 });
 
-test("rejects stale authority", () => {
+void test("rejects stale authority", () => {
   const value = fixture({ stale: true });
   writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
   assert.throws(
@@ -164,7 +164,7 @@ test("rejects stale authority", () => {
   );
 });
 
-test("rejects a wrong branch or worktree", () => {
+void test("rejects a wrong branch or worktree", () => {
   const value = fixture();
   writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
   assert.throws(
@@ -181,7 +181,7 @@ test("rejects a wrong branch or worktree", () => {
   );
 });
 
-test("rejects missing tickets and malformed control data", () => {
+void test("rejects missing tickets and malformed control data", () => {
   const missing = fixture();
   assert.throws(
     () => runAction("entry", ["--ticket", "P0-02"], options(missing)),
@@ -194,7 +194,7 @@ test("rejects missing tickets and malformed control data", () => {
   );
 });
 
-test("rejects missing named artifacts", () => {
+void test("rejects missing named artifacts", () => {
   const value = fixture();
   writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
   writePassedArtifacts(value.controlRoot, "P0-01", {});
@@ -209,7 +209,7 @@ test("rejects missing named artifacts", () => {
   );
 });
 
-test("hashes repository artifacts and registers the P0-02 package test", () => {
+void test("hashes repository artifacts and registers the P0-02 package test", () => {
   const value = fixture({ includeP002: true });
   writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
   writePassedArtifacts(value.controlRoot, "P0-02", {});
@@ -249,7 +249,7 @@ test("hashes repository artifacts and registers the P0-02 package test", () => {
   assert.equal(result.artifactDigests[artifact], hash("manifest\n"));
 });
 
-test("excludes the receipt from artifact digests after recording", () => {
+void test("excludes the receipt from artifact digests after recording", () => {
   const value = fixture();
   writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
   writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
@@ -265,7 +265,7 @@ test("excludes the receipt from artifact digests after recording", () => {
   }
 });
 
-test("rejects a repository artifact symlink that escapes the registered root", () => {
+void test("rejects a repository artifact symlink that escapes the registered root", () => {
   const value = fixture({ includeP002: true });
   writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
   writePassedArtifacts(value.controlRoot, "P0-02", {});
@@ -280,7 +280,7 @@ test("rejects a repository artifact symlink that escapes the registered root", (
   );
 });
 
-test("rejects a packet artifact path that escapes its root", () => {
+void test("rejects a packet artifact path that escapes its root", () => {
   const value = fixture({ includeP002: true, p002Artifact: "../escape.json" });
   writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
   assert.throws(
@@ -289,7 +289,7 @@ test("rejects a packet artifact path that escapes its root", () => {
   );
 });
 
-test("validates phase and ticket arguments", () => {
+void test("validates phase and ticket arguments", () => {
   const value = fixture();
   assert.throws(
     () => runAction("entry", ["--ticket", "bad"], options(value)),
