@@ -425,6 +425,32 @@ describe("package lockstep", () => {
     const out = checkLockstep("0.1.0", [pkg({ isPrivate: true })]);
     expect(out.map((p) => p.message).join()).toMatch(/stay at 0\.0\.0/u);
   });
+
+  it("allows private incubator packages to pin private dependencies at 0.0.0", () => {
+    const set = [
+      pkg({ name: "@scope/a", path: "packages/a/package.json", isPrivate: true, version: "0.0.0" }),
+      pkg({
+        name: "@scope/b",
+        path: "packages/b/package.json",
+        isPrivate: true,
+        version: "0.0.0",
+        deps: { "@scope/a": "0.0.0" },
+      }),
+    ];
+    expect(checkLockstep("0.1.0", set)).toEqual([]);
+  });
+
+  it("keeps publishable packages from pinning private dependencies", () => {
+    const set = [
+      pkg({ name: "@scope/a", path: "packages/a/package.json", isPrivate: true, version: "0.0.0" }),
+      pkg({
+        name: "@scope/b",
+        path: "packages/b/package.json",
+        deps: { "@scope/a": "0.0.0" },
+      }),
+    ];
+    expect(checkLockstep("0.1.0", set)).toHaveLength(1);
+  });
 });
 
 describe("published package contract", () => {

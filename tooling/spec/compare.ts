@@ -413,8 +413,9 @@ export function checkPublishedPackageContract(
 
 /**
  * Lockstep: every publishable package carries the product version, and every
- * internal dependency is pinned exactly. A range operator would let a resolver
- * assemble a set spanning two spec sets, which is what lockstep prevents.
+ * dependency on a publishable package is pinned exactly. Private incubator
+ * packages may pin other private packages at 0.0.0 because they are not yet
+ * installable or publishable.
  */
 export function checkLockstep(
   productVersion: string,
@@ -422,7 +423,7 @@ export function checkLockstep(
 ): Problem[] {
   const problems: Problem[] = [];
   const scope = "lockstep";
-  const internal = new Set(packages.map((p) => p.name));
+  const internal = new Map(packages.map((p) => [p.name, p]));
 
   for (const pkg of packages) {
     if (pkg.isPrivate) {
@@ -440,7 +441,9 @@ export function checkLockstep(
     }
 
     for (const [dep, range] of Object.entries(pkg.deps)) {
-      if (!internal.has(dep)) continue;
+      const dependency = internal.get(dep);
+      if (dependency === undefined) continue;
+      if (pkg.isPrivate && dependency.isPrivate && range === "0.0.0") continue;
       if (range !== productVersion) {
         problems.push({
           scope,

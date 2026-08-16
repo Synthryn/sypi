@@ -1,0 +1,102 @@
+[
+  {
+    "id": "invalid-input",
+    "code": "invalid-input",
+    "class": "invalid-input",
+    "terminalOutcome": "rejected",
+    "retryability": "never",
+    "mutation": "none",
+    "redacted": true,
+    "remedy": "repair the input"
+  },
+  {
+    "id": "contract-mismatch",
+    "code": "contract-mismatch",
+    "class": "contract-mismatch",
+    "terminalOutcome": "rejected",
+    "retryability": "never",
+    "mutation": "none",
+    "redacted": true,
+    "remedy": "use the declared contract revision"
+  },
+  {
+    "id": "stale-generation",
+    "code": "stale-generation",
+    "class": "stale-generation",
+    "terminalOutcome": "rejected",
+    "retryability": "safe",
+    "mutation": "none",
+    "redacted": true,
+    "remedy": "refresh the current generation"
+  },
+  {
+    "id": "unavailable-capability",
+    "code": "unavailable-capability",
+    "class": "unavailable-capability",
+    "terminalOutcome": "unavailable",
+    "retryability": "after-reset",
+    "mutation": "none",
+    "redacted": true,
+    "remedy": "use the declared fallback"
+  },
+  {
+    "id": "resource-limit",
+    "code": "resource-limit",
+    "class": "resource-limit",
+    "terminalOutcome": "failed",
+    "retryability": "after-reset",
+    "mutation": "bounded",
+    "redacted": true,
+    "remedy": "reduce the request or wait for capacity"
+  },
+  {
+    "id": "cancelled",
+    "code": "cancelled",
+    "class": "cancelled",
+    "terminalOutcome": "cancelled",
+    "retryability": "safe",
+    "mutation": "bounded",
+    "redacted": true,
+    "remedy": "start the operation again if needed"
+  },
+  {
+    "id": "host-failure",
+    "code": "host-failure",
+    "class": "host-failure",
+    "terminalOutcome": "failed",
+    "retryability": "after-reset",
+    "mutation": "bounded",
+    "redacted": true,
+    "remedy": "inspect diagnostics and retry after recovery"
+  },
+  {
+    "id": "terminal-desynchronized",
+    "code": "terminal-desynchronized",
+    "class": "terminal-desynchronized",
+    "terminalOutcome": "desynchronized",
+    "retryability": "after-reset",
+    "mutation": "unknown",
+    "redacted": true,
+    "remedy": "reconcile the route with a full frame"
+  },
+  {
+    "id": "security-refusal",
+    "code": "security-refusal",
+    "class": "security-refusal",
+    "terminalOutcome": "rejected",
+    "retryability": "never",
+    "mutation": "none",
+    "redacted": true,
+    "remedy": "change the request or policy"
+  },
+  {
+    "id": "internal-invariant",
+    "code": "internal-invariant",
+    "class": "internal-invariant",
+    "terminalOutcome": "failed",
+    "retryability": "never",
+    "mutation": "unknown",
+    "redacted": true,
+    "remedy": "stop and report the invariant failure"
+  }
+]

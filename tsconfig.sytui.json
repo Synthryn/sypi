@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "paths": {
+      "@sytui/spec": ["./packages/sytui-spec/src/index.ts"],
+      "@sytui/core": ["./packages/sytui-core/src/index.ts"],
+      "@sytui/controllers": ["./packages/sytui-controllers/src/index.ts"],
+      "@sytui/jsx": ["./packages/sytui-jsx/src/index.ts"],
+      "@sytui/primitives": ["./packages/sytui-primitives/src/index.ts"],
+      "@sytui/ui": ["./packages/sytui-ui/src/index.ts"],
+      "@sytui/host-node": ["./packages/sytui-host-node/src/index.ts"],
+      "@sytui/testing": ["./packages/sytui-testing/src/index.ts"],
+      "@sytui/extension-sdk": ["./packages/sytui-extension-sdk/src/index.ts"],
+      "@sytui/extension-host": ["./packages/sytui-extension-host/src/index.ts"]
+    }
+  },
+  "include": ["packages/sytui-*/src/**/*.ts", "packages/sytui-*/test/**/*.ts"]
+}
