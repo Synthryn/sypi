@@ -1,0 +1,123 @@
+{
+  "matrixRevision": "0.1",
+  "contract": "sytui.core:0.1",
+  "matching": "exact-v0",
+  "axes": [
+    {
+      "axis": "package",
+      "identity": "@sytui/spec:0.0.0",
+      "authority": "package-build-only"
+    },
+    {
+      "axis": "spec",
+      "identity": "sytui.core:0.1",
+      "authority": "semantic-contract"
+    },
+    {
+      "axis": "adapter",
+      "identity": "native-tsx:0.1",
+      "authority": "lifecycle-adapter"
+    },
+    {
+      "axis": "feature",
+      "identity": "complete-scene-replacement:0.1",
+      "authority": "required-or-optional-negotiation"
+    },
+    {
+      "axis": "profile",
+      "identity": "sytui-unicode-17-narrow-v1",
+      "authority": "profile-specific-vectors"
+    },
+    {
+      "axis": "capability",
+      "identity": "observed-route-generation",
+      "authority": "runtime-evidence-only"
+    }
+  ],
+  "cases": [
+    {
+      "id": "current-exact",
+      "changedAxis": "none",
+      "received": "sytui.core:0.1",
+      "outcome": "accepted"
+    },
+    {
+      "id": "previous-revision",
+      "changedAxis": "spec",
+      "received": "sytui.core:0.0",
+      "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "next-revision",
+      "changedAxis": "spec",
+      "received": "sytui.core:0.2",
+      "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "mutable-revision",
+      "changedAxis": "spec",
+      "received": "sytui.core:latest",
+      "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "malformed-manifest",
+      "changedAxis": "manifest",
+      "received": "missing revision",
+      "outcome": "SYTUI_MANIFEST_MALFORMED"
+    },
+    {
+      "id": "semantic-hash-mismatch",
+      "changedAxis": "spec",
+      "received": "different semantic hash",
+      "outcome": "SYTUI_HASH_MISMATCH"
+    },
+    {
+      "id": "unknown-critical-feature",
+      "changedAxis": "feature",
+      "received": "future-critical:0.1",
+      "outcome": "SYTUI_UNKNOWN_CRITICAL_FEATURE"
+    },
+    {
+      "id": "unknown-optional-feature",
+      "changedAxis": "feature",
+      "received": "future-optional:0.1",
+      "outcome": "accepted-unavailable-optional"
+    },
+    {
+      "id": "stale-generation",
+      "changedAxis": "generation",
+      "received": "6",
+      "outcome": "SYTUI_STALE_GENERATION"
+    },
+    {
+      "id": "package-cannot-substitute",
+      "changedAxis": "package-and-spec",
+      "received": "@sytui/spec:0.1.0 with sytui.core:0.2",
+      "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "package-mismatch-only",
+      "changedAxis": "package",
+      "received": "@sytui/spec:0.1.0 with sytui.core:0.1",
+      "outcome": "SYTUI_PACKAGE_VERSION_UNSUPPORTED"
+    },
+    {
+      "id": "adapter-mismatch-only",
+      "changedAxis": "adapter",
+      "received": "native-tsx:0.2",
+      "outcome": "SYTUI_ADAPTER_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "profile-mismatch-only",
+      "changedAxis": "profile",
+      "received": "unknown-profile-v1",
+      "outcome": "SYTUI_PROFILE_UNSUPPORTED"
+    },
+    {
+      "id": "capability-not-observed",
+      "changedAxis": "capability",
+      "received": "kitty-keyboard",
+      "outcome": "accepted-unknown-capability"
+    }
+  ]
+}

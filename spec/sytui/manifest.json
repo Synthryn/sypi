@@ -1,0 +1,88 @@
+{
+  "contractId": "sytui.core",
+  "revision": "0.1",
+  "hashAlgorithm": "sha256",
+  "semanticHash": "39764599f504f55e4b82d8d041f2a38140224f86a03214518e86aa060f8fa9ab",
+  "schemaHashes": {
+    "sytui.core": "0f6fa1e14eb105488f5f514b64b83eed43f718ffa8564153f026c57e99eee440",
+    "events": "7b442c863691fd74713ab5b7d23f3f144843c1652ca9cf8c6935fdaf70cee452",
+    "CellFrame": "0879f8ccacb15fca4190658ca98365e6d518ab598d18b41ea40ec4234de74d46",
+    "TerminalTransaction": "ca522c2fa1ff3f0399a928084aa19b2e266c99b80487beda200a6fcdd1ece01e",
+    "accessibility": "87f6e0f935ce93cb080d65be579f46db1a1b4fdb0f07f7dd7f85fb67e2255b11",
+    "scenarios": "d03e3180f7bfeb580f0bca6c8f9b42947b49aeb5227f1495e23c2f79654bb0c4",
+    "traces": "ae5cf50119082201511da6c4970bcc624e1ff2e441485a450518e00bce739e6a"
+  },
+  "vectorSetDigest": "803247a527e2b9e1f513b324c3b6550fc4fa5f82983dbe08d646c1c61d981520",
+  "requiredFeatures": [
+    {
+      "featureId": "complete-scene-replacement",
+      "revision": "0.1"
+    }
+  ],
+  "optionalFeatures": [
+    {
+      "featureId": "accessibility-bridge",
+      "revision": "0.1"
+    }
+  ],
+  "revisions": [
+    {
+      "contractId": "sytui.core",
+      "revision": "0.1",
+      "semanticHash": "39764599f504f55e4b82d8d041f2a38140224f86a03214518e86aa060f8fa9ab",
+      "schemaHash": "0f6fa1e14eb105488f5f514b64b83eed43f718ffa8564153f026c57e99eee440",
+      "vectorSetDigest": "803247a527e2b9e1f513b324c3b6550fc4fa5f82983dbe08d646c1c61d981520"
+    },
+    {
+      "contractId": "events",
+      "revision": "0.1",
+      "semanticHash": "7fe16f294158de074f1faf7bf86439b14a69edec0128b8ad1f5d199491df4cf0",
+      "schemaHash": "7b442c863691fd74713ab5b7d23f3f144843c1652ca9cf8c6935fdaf70cee452",
+      "vectorSetDigest": "803247a527e2b9e1f513b324c3b6550fc4fa5f82983dbe08d646c1c61d981520"
+    },
+    {
+      "contractId": "CellFrame",
+      "revision": "0.1",
+      "semanticHash": "873f17f33e1a6bf4a6f811312b1ad7e877d5a47b4efa490b381b0f477f748187",
+      "schemaHash": "0879f8ccacb15fca4190658ca98365e6d518ab598d18b41ea40ec4234de74d46",
+      "vectorSetDigest": "803247a527e2b9e1f513b324c3b6550fc4fa5f82983dbe08d646c1c61d981520"
+    },
+    {
+      "contractId": "TerminalTransaction",
+      "revision": "0.1",
+      "semanticHash": "7364a41fcdacc402f62deb0ef80887581e10a85d2e037a1c67d9f8ad5f47df45",
+      "schemaHash": "ca522c2fa1ff3f0399a928084aa19b2e266c99b80487beda200a6fcdd1ece01e",
+      "vectorSetDigest": "803247a527e2b9e1f513b324c3b6550fc4fa5f82983dbe08d646c1c61d981520"
+    },
+    {
+      "contractId": "accessibility",
+      "revision": "0.1",
+      "semanticHash": "d1d451c3221e11074b4696a71b51f97bf39fcdfd8969593d24d16cc2aee77695",
+      "schemaHash": "87f6e0f935ce93cb080d65be579f46db1a1b4fdb0f07f7dd7f85fb67e2255b11",
+      "vectorSetDigest": "803247a527e2b9e1f513b324c3b6550fc4fa5f82983dbe08d646c1c61d981520"
+    },
+    {
+      "contractId": "scenarios",
+      "revision": "0.1",
+      "semanticHash": "5e5cabf0f90644577f3f757fdbef760b1b0b95ed3afbf15e428e2ec1046f2f9c",
+      "schemaHash": "d03e3180f7bfeb580f0bca6c8f9b42947b49aeb5227f1495e23c2f79654bb0c4",
+      "vectorSetDigest": "803247a527e2b9e1f513b324c3b6550fc4fa5f82983dbe08d646c1c61d981520"
+    },
+    {
+      "contractId": "traces",
+      "revision": "0.1",
+      "semanticHash": "8720be9426a312fbd14f9f56feb8a270ebdebcb698b51a118bc2c1d57a2a82e8",
+      "schemaHash": "ae5cf50119082201511da6c4970bcc624e1ff2e441485a450518e00bce739e6a",
+      "vectorSetDigest": "803247a527e2b9e1f513b324c3b6550fc4fa5f82983dbe08d646c1c61d981520"
+    }
+  ],
+  "compatibilityAxes": {
+    "package": "exact-semver-independent",
+    "spec": "exact-v0",
+    "adapter": "exact-v0",
+    "feature": "required-refuses-optional-degrades",
+    "profile": "exact-profile-id",
+    "capability": "observed-route-evidence"
+  },
+  "manifestDigest": "03f3cfbbc185ac7cbcaecc219eff6341c5473a1af582db992636d210b44b991a"
+}

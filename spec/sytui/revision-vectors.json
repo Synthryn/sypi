@@ -1,0 +1,110 @@
+{
+  "fixtureRevision": "0.1",
+  "hashAlgorithm": "sha256",
+  "digestInputs": [
+    {
+      "contractId": "sytui.core",
+      "revision": "0.1",
+      "semanticDescriptor": "complete immutable semantic scene replacement with exact revision, feature, profile, and capability negotiation",
+      "schemaDescriptor": "contract revision record with identity, semantic hash, schema hash, vector digest, feature policy, and independent compatibility axes"
+    },
+    {
+      "contractId": "events",
+      "revision": "0.1",
+      "semanticDescriptor": "ordered normalized lifecycle, input, terminal, and capability event contract",
+      "schemaDescriptor": "events revision record for ordered normalized event values"
+    },
+    {
+      "contractId": "CellFrame",
+      "revision": "0.1",
+      "semanticDescriptor": "complete immutable dimension-bounded owner-aware cell frame contract",
+      "schemaDescriptor": "CellFrame revision record for complete frame identity and ownership values"
+    },
+    {
+      "contractId": "TerminalTransaction",
+      "revision": "0.1",
+      "semanticDescriptor": "typed offset-tracked terminal transaction with one terminal outcome",
+      "schemaDescriptor": "TerminalTransaction revision record for baseline, target, offsets, leases, and outcome values"
+    },
+    {
+      "contractId": "accessibility",
+      "revision": "0.1",
+      "semanticDescriptor": "textual accessibility projection and optional stale-safe bridge action contract",
+      "schemaDescriptor": "accessibility revision record for projection, action, generation, revision, and redaction values"
+    },
+    {
+      "contractId": "scenarios",
+      "revision": "0.1",
+      "semanticDescriptor": "deterministic scenario inputs with injected time, route, capability, external result, fault, and close behavior",
+      "schemaDescriptor": "scenario revision record for deterministic inputs and evidence references"
+    },
+    {
+      "contractId": "traces",
+      "revision": "0.1",
+      "semanticDescriptor": "bounded privacy-denying trace identity with explicit gaps and stable outcomes",
+      "schemaDescriptor": "trace revision record for bounded identity, phase, result, error, and redaction values"
+    }
+  ],
+  "cases": [
+    {
+      "id": "current-exact",
+      "change": "none",
+      "value": "0.1",
+      "expected": "accepted"
+    },
+    {
+      "id": "previous-revision",
+      "change": "spec-revision",
+      "value": "0.0",
+      "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "next-revision",
+      "change": "spec-revision",
+      "value": "0.2",
+      "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "mutable-latest-revision",
+      "change": "spec-revision",
+      "value": "latest",
+      "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    },
+    {
+      "id": "malformed-manifest",
+      "change": "remove-manifest-field",
+      "value": "revision",
+      "expected": "SYTUI_MANIFEST_MALFORMED"
+    },
+    {
+      "id": "semantic-hash-mismatch",
+      "change": "semantic-hash",
+      "value": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "expected": "SYTUI_HASH_MISMATCH"
+    },
+    {
+      "id": "unknown-critical-feature",
+      "change": "required-feature",
+      "value": "future-critical:0.1",
+      "expected": "SYTUI_UNKNOWN_CRITICAL_FEATURE"
+    },
+    {
+      "id": "unknown-optional-feature",
+      "change": "optional-feature",
+      "value": "future-optional:0.1",
+      "expected": "accepted-unavailable-optional"
+    },
+    {
+      "id": "stale-generation",
+      "change": "generation",
+      "value": "6",
+      "expected": "SYTUI_STALE_GENERATION"
+    },
+    {
+      "id": "package-version-cannot-substitute",
+      "change": "package-and-spec-revision",
+      "value": "0.1.0/0.2",
+      "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
+    }
+  ]
+}
