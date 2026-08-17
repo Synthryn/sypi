@@ -245,12 +245,14 @@ export function resolveTheme(
   environment: StyleEnvironment = {},
 ): ContractResult<ResolvedTheme> {
   try {
+    validateEnvironment(environment);
     validateTheme(theme);
     const mode = theme.mode === "adaptive" ? (environment.colorScheme ?? "dark") : theme.mode;
     const branch = theme.branches?.[mode];
     const tokens = Object.freeze({ ...theme.tokens, ...branch?.tokens });
-    const glyphs = Object.freeze({ ...theme.glyphs, ...branch?.glyphs });
-    const colorDepth = environment.colorDepth ?? theme.colorDepth;
+    const glyphs = freezeGlyphs({ ...theme.glyphs, ...branch?.glyphs });
+    const colorDepth =
+      environment.noColor === true ? "monochrome" : (environment.colorDepth ?? theme.colorDepth);
     const noColor = environment.noColor === true || colorDepth === "monochrome";
     const ascii = environment.ascii === true;
     return contractSuccess(
@@ -285,6 +287,16 @@ export function resolveGlyph(
   } catch (cause: unknown) {
     return styleFailure(cause);
   }
+}
+
+function freezeGlyphs(
+  glyphs: Readonly<Record<string, ThemeGlyph>>,
+): Readonly<Record<string, ThemeGlyph>> {
+  const frozen: Record<string, ThemeGlyph> = {};
+  for (const [name, glyph] of Object.entries(glyphs)) {
+    frozen[name] = Object.freeze({ unicode: glyph.unicode, ascii: glyph.ascii });
+  }
+  return Object.freeze(frozen);
 }
 
 export function compileStyle(input: StyleCompileInput): ContractResult<StyleCompilation> {
@@ -358,7 +370,8 @@ function compileUncached(input: StyleCompileInput): ContractResult<StyleCompilat
     reducedMotion: input.capabilities?.reducedMotion ?? environment.reducedMotion ?? false,
   };
   validateCapabilities(capabilities);
-  const conditions = new Set(input.conditions ?? []);
+  const conditions = new Set<string>();
+  for (const condition of input.conditions ?? []) conditions.add(condition);
   const mutable = createMutableStyle();
   const appliedVariants: string[] = [];
   applyAuthorStyle(mutable, input.defaults, "defaults");
@@ -522,7 +535,11 @@ function predicateMatches(
 
 function resolveRecipe(input: StyleCompileInput, theme: ResolvedTheme): StyleRecipe | undefined {
   if (input.themeRecipe !== undefined) return input.themeRecipe;
-  if (typeof input.recipe === "string") return theme.recipes[input.recipe];
+  if (typeof input.recipe === "string") {
+    const recipe = theme.recipes[input.recipe];
+    if (recipe === undefined) invalid("a declared theme recipe", input.recipe);
+    return recipe;
+  }
   return undefined;
 }
 
@@ -552,6 +569,7 @@ function expandUtility(
   const alias = aliases[parsed.utility];
   if (alias === undefined) {
     output.push(token);
+    if (output.length > MAX_UTILITY_COUNT) limit("utility alias expansion", output.length);
     return;
   }
   if (stack.length >= MAX_ALIAS_DEPTH || stack.includes(parsed.utility)) {
@@ -884,6 +902,7 @@ function validateCompileInput(input: StyleCompileInput): void {
   }
   if ((input.conditions ?? []).length > MAX_TOKEN_COUNT)
     limit("style condition count", (input.conditions ?? []).length);
+  for (const condition of input.conditions ?? []) validateIdentifier(condition, "style condition");
 }
 
 function validateAuthorStyle(style: AuthorStyle, label: string): void {
@@ -902,6 +921,29 @@ function validateAuthorStyle(style: AuthorStyle, label: string): void {
     if (paint.background !== undefined) validateIdentifier(paint.background, `${label} background`);
     if (paint.border !== undefined) validateIdentifier(paint.border, `${label} border`);
     if (paint.emphasis !== undefined) validateAttributes(paint.emphasis, label);
+  }
+}
+
+function validateEnvironment(environment: StyleEnvironment): void {
+  if (environment.colorDepth !== undefined) validateColorDepth(environment.colorDepth);
+  if (
+    environment.colorScheme !== undefined &&
+    environment.colorScheme !== "dark" &&
+    environment.colorScheme !== "light"
+  ) {
+    invalid("a supported terminal color scheme", environment.colorScheme);
+  }
+  if (environment.mouse !== undefined && typeof environment.mouse !== "boolean") {
+    invalid("a boolean mouse environment value", "invalid");
+  }
+  if (environment.reducedMotion !== undefined && typeof environment.reducedMotion !== "boolean") {
+    invalid("a boolean reduced-motion environment value", "invalid");
+  }
+  if (environment.noColor !== undefined && typeof environment.noColor !== "boolean") {
+    invalid("a boolean NO_COLOR environment value", "invalid");
+  }
+  if (environment.ascii !== undefined && typeof environment.ascii !== "boolean") {
+    invalid("a boolean ASCII environment value", "invalid");
   }
 }
 
