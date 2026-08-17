@@ -87,7 +87,10 @@ export {
 export {
   createSyPiSettingsSurface,
   SyTuiSettingsSurface,
+  SyTuiSettingsSurfaceError,
   type SyPiSurfaceSwitchOptions,
+  type SyTuiSettingsSurfaceErrorCode,
+  type SyTuiSettingsSurfaceRecovery,
   type SyTuiSettingsSurfaceOptions,
 } from "./sytui-settings-surface.ts";
 export { Spacer } from "./components/spacer.ts";

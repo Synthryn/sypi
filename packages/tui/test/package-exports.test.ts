@@ -1,6 +1,14 @@
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -123,6 +131,17 @@ void describe("published package exports", () => {
 
         renameSync(join(extracted, "package"), join(packageParent, "sypi-tui"));
         linkRuntimeDependencies(join(installRoot, "node_modules"));
+        const packedMetadata: unknown = JSON.parse(
+          readFileSync(join(packageParent, "sypi-tui", "package.json"), "utf8"),
+        );
+        assert.equal(typeof packedMetadata, "object");
+        assert.notEqual(packedMetadata, null);
+        assert.deepEqual(
+          (packedMetadata as { dependencies?: Record<string, unknown> }).dependencies?.[
+            "@sytui/jsx"
+          ],
+          "0.0.0",
+        );
 
         const imported = spawnSync(
           process.execPath,
@@ -134,6 +153,14 @@ void describe("published package exports", () => {
               'const component = await import("@synthryn/sypi-tui/components/text");',
               'if (typeof root.TUI !== "function") throw new Error("missing TUI export");',
               'if (typeof component.Text !== "function") throw new Error("missing Text export");',
+              'if (typeof root.SyTuiSettingsSurface !== "function") throw new Error("missing SyTUI surface export");',
+              'if (typeof root.createSyPiSettingsSurface !== "function") throw new Error("missing SyTUI factory export");',
+              'if (typeof root.SyTuiSettingsSurfaceError !== "function") throw new Error("missing SyTUI error export");',
+              'const theme = { label: (text) => text, value: (text) => text, description: (text) => text, cursor: "> ", hint: (text) => text };',
+              'const settings = { items: [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], maxVisible: 1, theme, onChange: () => {}, onCancel: () => {} };',
+              "const surface = root.createSyPiSettingsSurface({ useSyTui: true, legacy: { render: () => [], invalidate: () => {} }, settings });",
+              'if (!(surface instanceof root.SyTuiSettingsSurface)) throw new Error("SyTUI factory did not create public surface");',
+              'if (!surface.render(20).some((line) => line.includes("Theme"))) throw new Error("SyTUI public surface did not render");',
               'process.stdout.write("exports-ok\\n");',
             ].join("\n"),
           ],

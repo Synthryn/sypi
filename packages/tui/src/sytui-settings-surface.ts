@@ -8,11 +8,53 @@ import {
   type SettingsListTheme,
 } from "./components/settings-list.ts";
 import type { Component } from "./tui.ts";
-import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "./utils.ts";
+import { extractAnsiCode, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "./utils.ts";
 
 const DEFAULT_VIEWPORT_WIDTH = 80;
-const MAX_SURFACE_ITEMS = 1024;
-const MAX_SURFACE_ERROR_LENGTH = 160;
+const MAX_VIEWPORT_WIDTH = 240;
+const MAX_SURFACE_ITEMS = 256;
+const MAX_VISIBLE_ITEMS = 64;
+const MAX_VALUES_PER_ITEM = 32;
+const MAX_ITEM_ID_LENGTH = 128;
+const MAX_LABEL_LENGTH = 160;
+const MAX_VALUE_LENGTH = 160;
+const MAX_DESCRIPTION_LENGTH = 512;
+const MAX_GROUP_LENGTH = 96;
+const MAX_GROUP_SPACING = 4;
+const MAX_SURFACE_ERROR_LENGTH = 64;
+const MAX_THEME_OUTPUT_LENGTH = 1024;
+
+export type SyTuiSettingsSurfaceErrorCode =
+  | "invalid-options"
+  | "mount-failed"
+  | "render-failed"
+  | "command-failed"
+  | "cancel-failed"
+  | "restore-failed";
+
+export type SyTuiSettingsSurfaceRecovery = "preserved" | "disabled";
+
+/** A stable, redacted error exposed by the public SyTUI settings adapter. */
+export class SyTuiSettingsSurfaceError extends Error {
+  readonly name = "SyTuiSettingsSurfaceError";
+  readonly code: SyTuiSettingsSurfaceErrorCode;
+  readonly retryable: boolean;
+  readonly recovery: SyTuiSettingsSurfaceRecovery;
+  readonly remedy: string;
+
+  constructor(
+    code: SyTuiSettingsSurfaceErrorCode,
+    retryable: boolean,
+    recovery: SyTuiSettingsSurfaceRecovery,
+    remedy: string,
+  ) {
+    super(`sytui settings: ${code}`);
+    this.code = code;
+    this.retryable = retryable;
+    this.recovery = recovery;
+    this.remedy = remedy;
+  }
+}
 
 /** Application-owned choice between the established and SyTUI-backed paths. */
 export interface SyPiSurfaceSwitchOptions {
@@ -30,6 +72,27 @@ export interface SyTuiSettingsSurfaceOptions {
   readonly onCancel: () => void;
   readonly initialItemId?: string;
   readonly display?: Pick<SettingsListOptions, "groupSpacing" | "showDescription" | "showHint">;
+}
+
+interface PreparedTheme {
+  readonly label: (text: string, selected: boolean) => string;
+  readonly value: (text: string, selected: boolean) => string;
+  readonly description: (text: string) => string;
+  readonly cursor: string;
+  readonly hint: (text: string) => string;
+  readonly group?: (text: string) => string;
+}
+
+interface PreparedOptions {
+  readonly items: readonly SurfaceItem[];
+  readonly maxVisible: number;
+  readonly theme: PreparedTheme;
+  readonly onChange: (id: string, newValue: string) => void;
+  readonly onCancel: () => void;
+  readonly selectedIndex: number;
+  readonly groupSpacing: number;
+  readonly showDescription: boolean;
+  readonly showHint: boolean;
 }
 
 /**
@@ -53,20 +116,29 @@ export class SyTuiSettingsSurface implements Component {
   readonly #source: SettingsSurfaceSource;
   readonly #mount: MountedApp<SettingsSurfaceState>;
   #disposed = false;
+  #lastError: SyTuiSettingsSurfaceError | null = null;
 
   constructor(options: SyTuiSettingsSurfaceOptions) {
-    validateOptions(options);
-    this.#source = new SettingsSurfaceSource(options);
-    this.#mount = mount(this.#source);
+    const prepared = prepareOptions(options);
+    try {
+      this.#source = new SettingsSurfaceSource(prepared);
+      this.#mount = mount(this.#source);
+    } catch {
+      throw surfaceError("mount-failed", false, "disabled");
+    }
+  }
+
+  /** Last classified adapter failure; its message is always redacted. */
+  get lastError(): SyTuiSettingsSurfaceError | null {
+    return this.#lastError;
   }
 
   render(width: number, context?: RenderContext): string[] {
     if (this.#disposed) return [];
     const viewportWidth = normalizeWidth(width);
     const state = this.#source.state;
-    if (state.width !== viewportWidth) {
-      this.refresh({ ...state, width: viewportWidth });
-    }
+    if (state.width !== viewportWidth) this.admit({ ...state, width: viewportWidth });
+    if (this.#disposed) return [];
 
     const rows = buildRows(this.#source.state);
     for (const [row, entry] of rows.entries()) {
@@ -92,7 +164,7 @@ export class SyTuiSettingsSurface implements Component {
   }
 
   invalidate(): void {
-    if (!this.#disposed) this.refresh(this.#source.state);
+    if (!this.#disposed) this.admit(this.#source.state);
   }
 
   dispose(): void {
@@ -102,18 +174,13 @@ export class SyTuiSettingsSurface implements Component {
   }
 
   private handleTuiInput(event: TuiInputEvent): void {
-    if (event.type === "key") {
-      this.handleKey(event.data);
-      return;
-    }
-
-    const rows = buildRows(this.#source.state);
-    const entry = rows[event.row];
-    if (entry?.itemIndex === undefined) return;
-    this.handlePointerIntent(entry.itemIndex, pointerIntentFromInput(event));
+    if (event.type === "key") this.handleKey(event.data);
+    // Pointer reports are resolved by the TUI's rendered-region authority. A
+    // raw pointer event has terminal coordinates and cannot safely bypass it.
   }
 
   private handleKey(data: string): void {
+    if (this.#disposed) return;
     const keybindings = getKeybindings();
     const state = this.#source.state;
     if (keybindings.matches(data, "tui.select.up")) {
@@ -127,13 +194,14 @@ export class SyTuiSettingsSurface implements Component {
     } else if (keybindings.matches(data, "tui.select.confirm") || data === " ") {
       this.activateSelection();
     } else if (keybindings.matches(data, "tui.select.cancel")) {
-      this.#source.onCancel();
+      this.cancel();
     } else if (state.error !== null) {
-      this.refresh({ ...state, error: null });
+      if (this.admit({ ...state, error: null })) this.#lastError = null;
     }
   }
 
   private handlePointerIntent(index: number, intent: PointerIntent): void {
+    if (intent.copyMode) return;
     switch (intent.kind) {
       case "hover":
         this.selectIndex(index);
@@ -143,14 +211,13 @@ export class SyTuiSettingsSurface implements Component {
         this.activateSelection();
         return;
       case "dismiss":
-        this.#source.onCancel();
+        this.cancel();
         return;
       case "scroll":
         this.moveSelection(intent.delta, false);
         return;
       case "drag":
         this.selectIndex(index);
-        return;
     }
   }
 
@@ -174,7 +241,9 @@ export class SyTuiSettingsSurface implements Component {
     const selectedIndex = Math.max(0, Math.min(Math.trunc(index), itemCount - 1));
     if (selectedIndex === this.#source.state.selectedIndex && this.#source.state.error === null)
       return;
-    this.refresh({ ...this.#source.state, selectedIndex, error: null });
+    if (this.admit({ ...this.#source.state, selectedIndex, error: null })) {
+      this.#lastError = null;
+    }
   }
 
   private activateSelection(): void {
@@ -186,18 +255,33 @@ export class SyTuiSettingsSurface implements Component {
     const nextValue = item.values[(currentIndex + 1) % item.values.length];
     if (nextValue === undefined) return;
 
-    try {
-      if (item.onChange !== undefined) item.onChange(nextValue);
-      else this.#source.onChange(item.id, nextValue);
-    } catch (cause: unknown) {
-      this.refresh({ ...state, error: formatSurfaceError(cause) });
-      return;
-    }
-
     const items = state.items.map((candidate, index) =>
       index === state.selectedIndex ? { ...candidate, currentValue: nextValue } : candidate,
     );
-    this.refresh({ ...state, items, error: null });
+    const candidate = { ...state, items, error: null };
+    // Admit the candidate before the application command. If JSX cannot admit
+    // it, no command has run and the previously admitted state remains intact.
+    if (!this.admit(candidate)) {
+      this.presentFailure(surfaceError("render-failed", true, "preserved"));
+      return;
+    }
+
+    try {
+      if (item.onChange !== undefined) item.onChange(nextValue);
+      else this.#source.onChange(item.id, nextValue);
+      this.#lastError = null;
+    } catch {
+      if (!this.restoreAfterCommandFailure(state)) return;
+      this.presentFailure(surfaceError("command-failed", true, "preserved"));
+    }
+  }
+
+  private cancel(): void {
+    try {
+      this.#source.onCancel();
+    } catch {
+      this.presentFailure(surfaceError("cancel-failed", true, "preserved"));
+    }
   }
 
   private pageSize(): number {
@@ -205,15 +289,43 @@ export class SyTuiSettingsSurface implements Component {
     return Math.max(1, range.endIndex - range.startIndex);
   }
 
-  private refresh(state: SettingsSurfaceState): void {
+  /** Admit a complete state or restore the prior JSX revision before returning. */
+  private admit(candidate: SettingsSurfaceState): boolean {
+    if (this.#disposed) return false;
     const previous = this.#source.state;
-    this.#source.setState(state);
-    const result = this.#mount.refresh();
-    if (result.ok) return;
-
+    this.#source.setState(candidate);
+    if (this.#mount.refresh().ok) return true;
     this.#source.setState(previous);
-    const restored = this.#mount.refresh();
-    if (!restored.ok) throw new Error("sytui settings: failed to restore the previous surface");
+    if (this.#mount.refresh().ok) {
+      this.#lastError = surfaceError("render-failed", true, "preserved");
+      return false;
+    }
+    this.failClosed(surfaceError("restore-failed", false, "disabled"));
+    return false;
+  }
+
+  /** Restore application-visible state after a command rejection or stop safely. */
+  private restoreAfterCommandFailure(previous: SettingsSurfaceState): boolean {
+    const candidate = this.#source.state;
+    this.#source.setState(previous);
+    if (this.#mount.refresh().ok) return true;
+    this.#source.setState(candidate);
+    this.#mount.refresh();
+    this.failClosed(surfaceError("restore-failed", false, "disabled"));
+    return false;
+  }
+
+  private presentFailure(error: SyTuiSettingsSurfaceError): void {
+    if (this.#disposed) return;
+    const state = this.#source.state;
+    if (this.admit({ ...state, error: error.code })) this.#lastError = error;
+    else if (!this.#disposed) this.#lastError = error;
+  }
+
+  private failClosed(error: SyTuiSettingsSurfaceError): void {
+    this.#lastError = error;
+    this.#disposed = true;
+    this.#mount.dispose();
   }
 }
 
@@ -231,8 +343,8 @@ interface SettingsSurfaceState {
   readonly items: readonly SurfaceItem[];
   readonly selectedIndex: number;
   readonly width: number;
-  readonly error: string | null;
-  readonly theme: SettingsListTheme;
+  readonly error: SyTuiSettingsSurfaceErrorCode | null;
+  readonly theme: PreparedTheme;
   readonly maxVisible: number;
   readonly groupSpacing: number;
   readonly showDescription: boolean;
@@ -250,20 +362,19 @@ class SettingsSurfaceSource implements AppSource<SettingsSurfaceState> {
   #disposed = false;
   #state: SettingsSurfaceState;
 
-  constructor(options: SyTuiSettingsSurfaceOptions) {
+  constructor(options: PreparedOptions) {
     this.onChange = options.onChange;
     this.onCancel = options.onCancel;
-    const display = options.display ?? {};
     this.#state = {
-      items: Object.freeze(options.items.map(cloneItem)),
-      selectedIndex: selectedIndexFor(options.items, options.initialItemId),
+      items: options.items,
+      selectedIndex: options.selectedIndex,
       width: DEFAULT_VIEWPORT_WIDTH,
       error: null,
       theme: options.theme,
-      maxVisible: Math.max(1, Math.floor(options.maxVisible)),
-      groupSpacing: normalizeNonNegative(display.groupSpacing),
-      showDescription: display.showDescription ?? true,
-      showHint: display.showHint ?? true,
+      maxVisible: options.maxVisible,
+      groupSpacing: options.groupSpacing,
+      showDescription: options.showDescription,
+      showHint: options.showHint,
     };
   }
 
@@ -296,61 +407,175 @@ class SettingsSurfaceSource implements AppSource<SettingsSurfaceState> {
   }
 }
 
-function validateOptions(options: SyTuiSettingsSurfaceOptions): void {
-  if (!Number.isFinite(options.maxVisible) || options.maxVisible < 1) {
-    throw new RangeError("sytui settings: maxVisible must be positive");
-  }
-  if (options.items.length > MAX_SURFACE_ITEMS) {
-    throw new RangeError(`sytui settings: at most ${MAX_SURFACE_ITEMS} items are supported`);
-  }
-  const ids = new Set<string>();
-  for (const item of options.items) {
-    if (item.id.length === 0 || item.id.length > 128) {
-      throw new RangeError("sytui settings: item IDs must be bounded and non-empty");
+function prepareOptions(options: SyTuiSettingsSurfaceOptions): PreparedOptions {
+  try {
+    if (!isRecord(options)) throw surfaceError("invalid-options", false, "preserved");
+    if (!Array.isArray(options.items) || options.items.length > MAX_SURFACE_ITEMS) {
+      throw surfaceError("invalid-options", false, "preserved");
     }
-    if (ids.has(item.id)) throw new RangeError("sytui settings: item IDs must be unique");
-    if (item.submenu !== undefined) {
-      throw new RangeError("sytui settings: scalar surface does not accept submenu items");
+    if (
+      !Number.isSafeInteger(options.maxVisible) ||
+      options.maxVisible < 1 ||
+      options.maxVisible > MAX_VISIBLE_ITEMS
+    ) {
+      throw surfaceError("invalid-options", false, "preserved");
     }
-    ids.add(item.id);
+    if (typeof options.onChange !== "function" || typeof options.onCancel !== "function") {
+      throw surfaceError("invalid-options", false, "preserved");
+    }
+    const theme = prepareTheme(options.theme);
+    const display = prepareDisplay(options.display);
+    const items = Object.freeze(options.items.map(prepareItem));
+    const initialItemId =
+      options.initialItemId === undefined
+        ? undefined
+        : boundedText(options.initialItemId, MAX_ITEM_ID_LENGTH);
+    const selectedIndex = selectedIndexFor(items, initialItemId);
+    return Object.freeze({
+      items,
+      maxVisible: options.maxVisible,
+      theme,
+      onChange: options.onChange,
+      onCancel: options.onCancel,
+      selectedIndex,
+      ...display,
+    });
+  } catch (cause: unknown) {
+    if (cause instanceof SyTuiSettingsSurfaceError) throw cause;
+    throw surfaceError("invalid-options", false, "preserved");
   }
 }
 
-function cloneItem(item: SettingItem): SurfaceItem {
-  return {
-    id: item.id,
-    label: item.label,
-    ...(item.description === undefined ? {} : { description: item.description }),
-    currentValue: item.currentValue,
-    values: Object.freeze([...(item.values ?? [])]),
-    ...(item.group === undefined ? {} : { group: item.group }),
+function prepareTheme(theme: SettingsListTheme): PreparedTheme {
+  if (!isRecord(theme)) throw surfaceError("invalid-options", false, "preserved");
+  if (
+    typeof theme.label !== "function" ||
+    typeof theme.value !== "function" ||
+    typeof theme.description !== "function" ||
+    typeof theme.hint !== "function" ||
+    typeof theme.cursor !== "string" ||
+    (theme.group !== undefined && typeof theme.group !== "function")
+  ) {
+    throw surfaceError("invalid-options", false, "preserved");
+  }
+  return Object.freeze({
+    label: theme.label,
+    value: theme.value,
+    description: theme.description,
+    hint: theme.hint,
+    cursor: themeCursor(theme.cursor),
+    ...(theme.group === undefined ? {} : { group: theme.group }),
+  });
+}
+
+function prepareDisplay(
+  display: SyTuiSettingsSurfaceOptions["display"],
+): Pick<PreparedOptions, "groupSpacing" | "showDescription" | "showHint"> {
+  if (display === undefined) {
+    return { groupSpacing: 0, showDescription: true, showHint: true };
+  }
+  if (!isRecord(display)) throw surfaceError("invalid-options", false, "preserved");
+  const groupSpacing = display.groupSpacing ?? 0;
+  const showDescription = display.showDescription ?? true;
+  const showHint = display.showHint ?? true;
+  if (
+    !Number.isSafeInteger(groupSpacing) ||
+    groupSpacing < 0 ||
+    groupSpacing > MAX_GROUP_SPACING ||
+    typeof showDescription !== "boolean" ||
+    typeof showHint !== "boolean"
+  ) {
+    throw surfaceError("invalid-options", false, "preserved");
+  }
+  return { groupSpacing, showDescription, showHint };
+}
+
+function prepareItem(item: SettingItem): SurfaceItem {
+  if (!isRecord(item)) throw surfaceError("invalid-options", false, "preserved");
+  if (item.submenu !== undefined) throw surfaceError("invalid-options", false, "preserved");
+  if (item.onChange !== undefined && typeof item.onChange !== "function") {
+    throw surfaceError("invalid-options", false, "preserved");
+  }
+  const values = item.values ?? [];
+  if (!Array.isArray(values) || values.length > MAX_VALUES_PER_ITEM) {
+    throw surfaceError("invalid-options", false, "preserved");
+  }
+  return Object.freeze({
+    id: boundedText(item.id, MAX_ITEM_ID_LENGTH, true),
+    label: boundedText(item.label, MAX_LABEL_LENGTH),
+    currentValue: boundedText(item.currentValue, MAX_VALUE_LENGTH),
+    values: Object.freeze(values.map((value) => boundedText(value, MAX_VALUE_LENGTH))),
+    ...(item.description === undefined
+      ? {}
+      : { description: boundedText(item.description, MAX_DESCRIPTION_LENGTH) }),
+    ...(item.group === undefined ? {} : { group: boundedText(item.group, MAX_GROUP_LENGTH) }),
     ...(item.onChange === undefined ? {} : { onChange: item.onChange }),
-  };
+  });
 }
 
-function selectedIndexFor(items: readonly SettingItem[], itemId: string | undefined): number {
+function boundedText(value: unknown, limit: number, requireContent = false): string {
+  if (typeof value !== "string" || value.length > limit || (requireContent && value.length === 0)) {
+    throw surfaceError("invalid-options", false, "preserved");
+  }
+  if (sanitizeDisplayText(value) !== value)
+    throw surfaceError("invalid-options", false, "preserved");
+  return value;
+}
+
+function themeCursor(value: unknown): string {
+  if (typeof value !== "string" || value.length > MAX_LABEL_LENGTH) {
+    throw surfaceError("invalid-options", false, "preserved");
+  }
+  return sanitizeDisplayText(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function selectedIndexFor(items: readonly SurfaceItem[], itemId: string | undefined): number {
   if (itemId === undefined) return 0;
   const index = items.findIndex((item) => item.id === itemId);
   return index >= 0 ? index : 0;
 }
 
 function normalizeWidth(width: number): number {
-  return Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-}
-
-function normalizeNonNegative(value: number | undefined): number {
-  return value === undefined || !Number.isFinite(value) ? 0 : Math.max(0, Math.floor(value));
+  if (!Number.isFinite(width)) return 1;
+  return Math.max(1, Math.min(MAX_VIEWPORT_WIDTH, Math.floor(width)));
 }
 
 function visibleRange(state: SettingsSurfaceState): { startIndex: number; endIndex: number } {
   const itemCount = state.items.length;
   if (itemCount === 0) return { startIndex: 0, endIndex: 0 };
-  const window = Math.max(1, Math.min(itemCount, state.maxVisible));
-  const startIndex = Math.max(
+  const itemWindow = Math.max(1, Math.min(itemCount, state.maxVisible));
+  let startIndex = Math.max(
     0,
-    Math.min(state.selectedIndex - Math.floor(window / 2), itemCount - window),
+    Math.min(state.selectedIndex - Math.floor(itemWindow / 2), itemCount - itemWindow),
   );
-  return { startIndex, endIndex: Math.min(startIndex + window, itemCount) };
+  let endIndex = Math.min(startIndex + itemWindow, itemCount);
+  while (
+    renderedRows(state, startIndex, endIndex) > state.maxVisible &&
+    endIndex - startIndex > 1
+  ) {
+    const before = state.selectedIndex - startIndex;
+    const after = endIndex - 1 - state.selectedIndex;
+    if (after >= before) endIndex -= 1;
+    else startIndex += 1;
+  }
+  return { startIndex, endIndex };
+}
+
+function renderedRows(state: SettingsSurfaceState, startIndex: number, endIndex: number): number {
+  let rows = endIndex - startIndex;
+  for (let index = startIndex; index < endIndex; index += 1) {
+    const item = state.items[index];
+    const previous = state.items[index - 1];
+    if (item?.group !== undefined && (index === startIndex || item.group !== previous?.group)) {
+      rows += 1 + (index === startIndex ? 0 : state.groupSpacing);
+    }
+  }
+  if (startIndex > 0 || endIndex < state.items.length) rows += 1;
+  return rows;
 }
 
 function buildRows(state: SettingsSurfaceState): readonly SurfaceRow[] {
@@ -358,17 +583,16 @@ function buildRows(state: SettingsSurfaceState): readonly SurfaceRow[] {
   const width = state.width;
   if (state.error !== null) {
     rows.push({
-      text: truncateToWidth(
-        state.theme.hint(`  settings update failed: ${state.error}; press enter to retry`),
-        width,
+      text: themed(
+        state.theme.hint,
+        `  settings update failed: ${formatSurfaceError(state.error)}; press enter to retry`,
       ),
     });
   }
 
   if (state.items.length === 0) {
-    rows.push({ text: truncateToWidth(state.theme.hint("  no settings available"), width) });
-    appendHint(rows, state);
-    return rows;
+    rows.push({ text: themed(state.theme.hint, "  no settings available") });
+    return truncateRows(rows, width);
   }
 
   const range = visibleRange(state);
@@ -389,13 +613,12 @@ function buildRows(state: SettingsSurfaceState): readonly SurfaceRow[] {
       if (index > range.startIndex && state.groupSpacing > 0) {
         for (let gap = 0; gap < state.groupSpacing; gap += 1) rows.push({ text: "" });
       }
-      const renderGroup = state.theme.group ?? state.theme.hint;
-      rows.push({ text: truncateToWidth(renderGroup(`  ── ${item.group}`), width) });
+      rows.push({ text: themed(state.theme.group ?? state.theme.hint, `  ── ${item.group}`) });
     }
 
     const selected = index === state.selectedIndex;
     const indent = item.group === undefined ? "" : "  ";
-    const prefix = indent + (selected ? state.theme.cursor : "  ");
+    const prefix = indent + (selected ? safeCursor(state.theme.cursor) : "  ");
     const label = item.label + " ".repeat(Math.max(0, maxLabelWidth - visibleWidth(item.label)));
     const separator = "  ";
     const usedWidth = visibleWidth(prefix) + maxLabelWidth + visibleWidth(separator);
@@ -403,68 +626,119 @@ function buildRows(state: SettingsSurfaceState): readonly SurfaceRow[] {
     const value = truncateToWidth(item.currentValue, valueWidth, "…");
     rows.push({
       itemIndex: index,
-      text: truncateToWidth(
+      text:
         prefix +
-          state.theme.label(label, selected) +
-          separator +
-          state.theme.value(value, selected),
-        width,
-      ),
+        themed(state.theme.label, label, selected) +
+        separator +
+        themed(state.theme.value, value, selected),
     });
   }
 
   if (range.startIndex > 0 || range.endIndex < state.items.length) {
     rows.push({
-      text: state.theme.hint(
+      text: themed(
+        state.theme.hint,
         truncateToWidth(`  (${state.selectedIndex + 1}/${state.items.length})`, width - 2, ""),
       ),
     });
   }
 
   const selectedItem = state.items[state.selectedIndex];
-  if (state.showDescription && selectedItem?.description !== undefined) {
+  if (state.showDescription && selectedItem?.description) {
     rows.push({ text: "" });
     for (const line of wrapTextWithAnsi(selectedItem.description, Math.max(1, width - 4))) {
-      rows.push({ text: state.theme.description(`  ${line}`) });
+      rows.push({ text: themed(state.theme.description, `  ${line}`) });
     }
   }
-  appendHint(rows, state);
-  return rows;
+  if (state.showHint) {
+    rows.push({ text: "" });
+    rows.push({
+      text: themed(
+        state.theme.hint,
+        "  ↑↓/wheel move  pgup/pgdn page  enter/space/click change  esc cancel",
+      ),
+    });
+  }
+  return truncateRows(rows, width);
 }
 
-function appendHint(rows: SurfaceRow[], state: SettingsSurfaceState): void {
-  if (!state.showHint) return;
-  rows.push({ text: "" });
-  rows.push({
-    text: truncateToWidth(
-      state.theme.hint("  ↑↓/wheel move  pgup/pgdn page  enter/space/click change  esc cancel"),
-      state.width,
-    ),
-  });
+function truncateRows(rows: readonly SurfaceRow[], width: number): readonly SurfaceRow[] {
+  return rows.map((row) => ({
+    ...row,
+    text: truncateToWidth(sanitizeDisplayText(row.text), width),
+  }));
+}
+
+function themed(
+  decorate: (text: string, selected: boolean) => string,
+  text: string,
+  selected = false,
+): string {
+  try {
+    const result = decorate(text, selected);
+    return typeof result === "string" && result.length <= MAX_THEME_OUTPUT_LENGTH
+      ? sanitizeDisplayText(result)
+      : text;
+  } catch {
+    return text;
+  }
+}
+
+function safeCursor(cursor: string): string {
+  return sanitizeDisplayText(cursor);
 }
 
 function flattenText(element: UIElement): string[] {
   if (element.kind === "text") {
     const text = element.props.text;
-    return typeof text === "string" ? [text] : [];
+    return typeof text === "string" ? [sanitizeDisplayText(text)] : [];
   }
   return element.children.flatMap(flattenText);
 }
 
-function pointerIntentFromInput(
-  event: Extract<TuiInputEvent, { readonly type: "pointer" }>,
-): PointerIntent {
-  if (event.action === "wheel") {
-    return { kind: "scroll", column: event.column, row: event.row, delta: event.delta };
+function sanitizeDisplayText(value: string): string {
+  let result = "";
+  for (let index = 0; index < value.length;) {
+    const ansi = extractAnsiCode(value, index);
+    if (ansi !== null) {
+      index += ansi.length;
+      continue;
+    }
+    const codePoint = value.codePointAt(index);
+    if (codePoint === undefined) break;
+    const character = String.fromCodePoint(codePoint);
+    index += character.length;
+    if (
+      codePoint < 0x20 ||
+      (codePoint >= 0x7f && codePoint <= 0x9f) ||
+      codePoint === 0x61c ||
+      codePoint === 0x200e ||
+      codePoint === 0x200f ||
+      (codePoint >= 0x202a && codePoint <= 0x202e) ||
+      (codePoint >= 0x2066 && codePoint <= 0x2069)
+    ) {
+      continue;
+    }
+    result += character;
   }
-  if (event.action === "move") {
-    return { kind: "hover", column: event.column, row: event.row };
-  }
-  return { kind: "activate", column: event.column, row: event.row };
+  return result;
 }
 
-function formatSurfaceError(cause: unknown): string {
-  const detail =
-    cause instanceof Error && cause.message.length > 0 ? cause.message : "unknown failure";
-  return detail.replace(/\s+/gu, " ").slice(0, MAX_SURFACE_ERROR_LENGTH);
+function formatSurfaceError(code: SyTuiSettingsSurfaceErrorCode): string {
+  return code.slice(0, MAX_SURFACE_ERROR_LENGTH);
+}
+
+function surfaceError(
+  code: SyTuiSettingsSurfaceErrorCode,
+  retryable: boolean,
+  recovery: SyTuiSettingsSurfaceRecovery,
+): SyTuiSettingsSurfaceError {
+  return new SyTuiSettingsSurfaceError(
+    code,
+    retryable,
+    recovery,
+    recovery === "disabled"
+      ? "create a new settings surface"
+      : "retry the requested settings action",
+  );
 }
