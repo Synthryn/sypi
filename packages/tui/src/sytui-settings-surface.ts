@@ -1,4 +1,11 @@
-import { createElement, mount, type AppSource, type MountedApp, type UIElement } from "@sytui/jsx";
+import {
+  createElement,
+  mount,
+  type AppSource,
+  type MountedSnapshot,
+  type MountResult,
+  type UIElement,
+} from "@sytui/jsx";
 import { getKeybindings } from "./keybindings.ts";
 import type { TuiInputEvent, TuiInputLayer } from "./input-authority.ts";
 import type { PointerIntent, RenderContext } from "./pointer-regions.ts";
@@ -8,6 +15,11 @@ import {
   type SettingsListTheme,
 } from "./components/settings-list.ts";
 import type { Component } from "./tui.ts";
+import {
+  settingsListHintLines,
+  settingsRetryHintLines,
+  type SettingsListHintAction,
+} from "./settings-list-hints.ts";
 import { extractAnsiCode, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "./utils.ts";
 
 const DEFAULT_VIEWPORT_WIDTH = 80;
@@ -68,10 +80,26 @@ export interface SyTuiSettingsSurfaceOptions {
   readonly items: readonly SettingItem[];
   readonly maxVisible: number;
   readonly theme: SettingsListTheme;
-  readonly onChange: (id: string, newValue: string) => void;
-  readonly onCancel: () => void;
+  readonly onChange: (id: string, newValue: string) => void | Promise<void>;
+  readonly onCancel: () => void | Promise<void>;
   readonly initialItemId?: string;
   readonly display?: Pick<SettingsListOptions, "groupSpacing" | "showDescription" | "showHint">;
+}
+
+/** Public mount contract for deterministic adapter fault tests and host integration. */
+export interface SyTuiSettingsSurfaceMountedApp<State> {
+  readonly snapshot: MountedSnapshot<State>;
+  refresh(): MountResult<MountedSnapshot<State>>;
+  dispose(): unknown;
+}
+
+/** Public mount seam; applications may supply a deterministic public JSX mount. */
+export interface SyTuiSettingsSurfaceMount {
+  <State>(source: AppSource<State>): SyTuiSettingsSurfaceMountedApp<State>;
+}
+
+export interface SyTuiSettingsSurfaceDependencies {
+  readonly mount?: SyTuiSettingsSurfaceMount;
 }
 
 interface PreparedTheme {
@@ -87,8 +115,8 @@ interface PreparedOptions {
   readonly items: readonly SurfaceItem[];
   readonly maxVisible: number;
   readonly theme: PreparedTheme;
-  readonly onChange: (id: string, newValue: string) => void;
-  readonly onCancel: () => void;
+  readonly onChange: (id: string, newValue: string) => void | Promise<void>;
+  readonly onCancel: () => void | Promise<void>;
   readonly selectedIndex: number;
   readonly groupSpacing: number;
   readonly showDescription: boolean;
@@ -114,16 +142,23 @@ export class SyTuiSettingsSurface implements Component {
   };
 
   readonly #source: SettingsSurfaceSource;
-  readonly #mount: MountedApp<SettingsSurfaceState>;
+  readonly #mount: SyTuiSettingsSurfaceMountedApp<SettingsSurfaceState>;
   #disposed = false;
   #lastError: SyTuiSettingsSurfaceError | null = null;
+  #pendingAction: SettingsListHintAction | null = null;
 
-  constructor(options: SyTuiSettingsSurfaceOptions) {
+  constructor(
+    options: SyTuiSettingsSurfaceOptions,
+    dependencies: SyTuiSettingsSurfaceDependencies = {},
+  ) {
     const prepared = prepareOptions(options);
+    const source = new SettingsSurfaceSource(prepared);
     try {
-      this.#source = new SettingsSurfaceSource(prepared);
-      this.#mount = mount(this.#source);
+      const mountSurface = dependencies.mount ?? mount;
+      this.#mount = mountSurface(source);
+      this.#source = source;
     } catch {
+      source.dispose();
       throw surfaceError("mount-failed", false, "disabled");
     }
   }
@@ -180,9 +215,13 @@ export class SyTuiSettingsSurface implements Component {
   }
 
   private handleKey(data: string): void {
-    if (this.#disposed) return;
+    if (this.#disposed || this.#pendingAction !== null) return;
     const keybindings = getKeybindings();
     const state = this.#source.state;
+    if (state.error !== null) {
+      this.retryAction(data, state, keybindings);
+      return;
+    }
     if (keybindings.matches(data, "tui.select.up")) {
       this.moveSelection(-1);
     } else if (keybindings.matches(data, "tui.select.down")) {
@@ -191,17 +230,28 @@ export class SyTuiSettingsSurface implements Component {
       this.moveSelection(-this.pageSize(), false);
     } else if (keybindings.matches(data, "tui.select.pageDown")) {
       this.moveSelection(this.pageSize(), false);
-    } else if (keybindings.matches(data, "tui.select.confirm") || data === " ") {
+    } else if (this.isActivationKey(data, keybindings)) {
       this.activateSelection();
     } else if (keybindings.matches(data, "tui.select.cancel")) {
       this.cancel();
-    } else if (state.error !== null) {
-      if (this.admit({ ...state, error: null })) this.#lastError = null;
     }
   }
 
   private handlePointerIntent(index: number, intent: PointerIntent): void {
-    if (intent.copyMode) return;
+    if (intent.copyMode || this.#disposed || this.#pendingAction !== null) return;
+    const state = this.#source.state;
+    if (state.error !== null) {
+      if (
+        state.retryAction === "activate" &&
+        intent.kind === "activate" &&
+        index === state.selectedIndex
+      ) {
+        this.activateSelection();
+      } else if (state.retryAction === "cancel" && intent.kind === "dismiss") {
+        this.cancel();
+      }
+      return;
+    }
     switch (intent.kind) {
       case "hover":
         this.selectIndex(index);
@@ -247,6 +297,7 @@ export class SyTuiSettingsSurface implements Component {
   }
 
   private activateSelection(): void {
+    if (this.#pendingAction !== null) return;
     const state = this.#source.state;
     const item = state.items[state.selectedIndex];
     if (item === undefined || item.values.length === 0) return;
@@ -258,30 +309,87 @@ export class SyTuiSettingsSurface implements Component {
     const items = state.items.map((candidate, index) =>
       index === state.selectedIndex ? { ...candidate, currentValue: nextValue } : candidate,
     );
-    const candidate = { ...state, items, error: null };
+    const candidate = { ...state, items, error: null, retryAction: null };
     // Admit the candidate before the application command. If JSX cannot admit
     // it, no command has run and the previously admitted state remains intact.
     if (!this.admit(candidate)) {
-      this.presentFailure(surfaceError("render-failed", true, "preserved"));
+      this.presentFailure(surfaceError("render-failed", true, "preserved"), "activate");
       return;
     }
 
+    this.#pendingAction = "activate";
     try {
-      if (item.onChange !== undefined) item.onChange(nextValue);
-      else this.#source.onChange(item.id, nextValue);
-      this.#lastError = null;
+      const outcome =
+        item.onChange !== undefined
+          ? item.onChange(nextValue)
+          : this.#source.onChange(item.id, nextValue);
+      this.observeAction(outcome, "activate", state);
     } catch {
-      if (!this.restoreAfterCommandFailure(state)) return;
-      this.presentFailure(surfaceError("command-failed", true, "preserved"));
+      this.rejectAction("activate", state);
     }
   }
 
   private cancel(): void {
+    if (this.#pendingAction !== null) return;
+    this.#pendingAction = "cancel";
     try {
-      this.#source.onCancel();
+      this.observeAction(this.#source.onCancel(), "cancel");
     } catch {
-      this.presentFailure(surfaceError("cancel-failed", true, "preserved"));
+      this.rejectAction("cancel");
     }
+  }
+
+  private retryAction(
+    data: string,
+    state: SettingsSurfaceState,
+    keybindings: ReturnType<typeof getKeybindings>,
+  ): void {
+    if (state.retryAction === "activate" && this.isActivationKey(data, keybindings)) {
+      this.activateSelection();
+    } else if (state.retryAction === "cancel" && keybindings.matches(data, "tui.select.cancel")) {
+      this.cancel();
+    }
+  }
+
+  private isActivationKey(data: string, keybindings: ReturnType<typeof getKeybindings>): boolean {
+    return keybindings.matches(data, "tui.select.confirm") || data === " ";
+  }
+
+  private observeAction(
+    outcome: void | Promise<void>,
+    action: SettingsListHintAction,
+    previous?: SettingsSurfaceState,
+  ): void {
+    if (!isPromiseLike(outcome)) {
+      this.completeAction();
+      return;
+    }
+    void Promise.resolve(outcome).then(
+      () => this.completeAction(),
+      () => this.rejectAction(action, previous),
+    );
+  }
+
+  private completeAction(): void {
+    this.#pendingAction = null;
+    if (this.#disposed) return;
+    const state = this.#source.state;
+    if (state.error === null) {
+      this.#lastError = null;
+      return;
+    }
+    if (this.admit({ ...state, error: null, retryAction: null })) this.#lastError = null;
+  }
+
+  private rejectAction(action: SettingsListHintAction, previous?: SettingsSurfaceState): void {
+    this.#pendingAction = null;
+    if (this.#disposed) return;
+    if (action === "activate") {
+      if (previous === undefined || !this.restoreAfterCommandFailure(previous)) return;
+      this.presentFailure(surfaceError("command-failed", true, "preserved"), action);
+      return;
+    }
+    this.presentFailure(surfaceError("cancel-failed", true, "preserved"), action);
   }
 
   private pageSize(): number {
@@ -307,7 +415,7 @@ export class SyTuiSettingsSurface implements Component {
   /** Restore application-visible state after a command rejection or stop safely. */
   private restoreAfterCommandFailure(previous: SettingsSurfaceState): boolean {
     const candidate = this.#source.state;
-    this.#source.setState(previous);
+    this.#source.setState({ ...previous, width: candidate.width, retryAction: null });
     if (this.#mount.refresh().ok) return true;
     this.#source.setState(candidate);
     this.#mount.refresh();
@@ -315,10 +423,13 @@ export class SyTuiSettingsSurface implements Component {
     return false;
   }
 
-  private presentFailure(error: SyTuiSettingsSurfaceError): void {
+  private presentFailure(
+    error: SyTuiSettingsSurfaceError,
+    retryAction: SettingsListHintAction,
+  ): void {
     if (this.#disposed) return;
     const state = this.#source.state;
-    if (this.admit({ ...state, error: error.code })) this.#lastError = error;
+    if (this.admit({ ...state, error: error.code, retryAction })) this.#lastError = error;
     else if (!this.#disposed) this.#lastError = error;
   }
 
@@ -336,7 +447,7 @@ interface SurfaceItem {
   readonly currentValue: string;
   readonly values: readonly string[];
   readonly group?: string;
-  readonly onChange?: (newValue: string) => void;
+  readonly onChange?: (newValue: string) => void | Promise<void>;
 }
 
 interface SettingsSurfaceState {
@@ -344,6 +455,7 @@ interface SettingsSurfaceState {
   readonly selectedIndex: number;
   readonly width: number;
   readonly error: SyTuiSettingsSurfaceErrorCode | null;
+  readonly retryAction: SettingsListHintAction | null;
   readonly theme: PreparedTheme;
   readonly maxVisible: number;
   readonly groupSpacing: number;
@@ -357,8 +469,8 @@ interface SurfaceRow {
 }
 
 class SettingsSurfaceSource implements AppSource<SettingsSurfaceState> {
-  readonly onChange: (id: string, newValue: string) => void;
-  readonly onCancel: () => void;
+  readonly onChange: (id: string, newValue: string) => void | Promise<void>;
+  readonly onCancel: () => void | Promise<void>;
   #disposed = false;
   #state: SettingsSurfaceState;
 
@@ -370,6 +482,7 @@ class SettingsSurfaceSource implements AppSource<SettingsSurfaceState> {
       selectedIndex: options.selectedIndex,
       width: DEFAULT_VIEWPORT_WIDTH,
       error: null,
+      retryAction: null,
       theme: options.theme,
       maxVisible: options.maxVisible,
       groupSpacing: options.groupSpacing,
@@ -425,7 +538,7 @@ function prepareOptions(options: SyTuiSettingsSurfaceOptions): PreparedOptions {
     }
     const theme = prepareTheme(options.theme);
     const display = prepareDisplay(options.display);
-    const items = Object.freeze(options.items.map(prepareItem));
+    const items = prepareItems(options.items);
     const initialItemId =
       options.initialItemId === undefined
         ? undefined
@@ -500,17 +613,35 @@ function prepareItem(item: SettingItem): SurfaceItem {
   if (!Array.isArray(values) || values.length > MAX_VALUES_PER_ITEM) {
     throw surfaceError("invalid-options", false, "preserved");
   }
+  const preparedValues: string[] = [];
+  for (let index = 0; index < values.length; index += 1) {
+    if (!(index in values)) throw surfaceError("invalid-options", false, "preserved");
+    preparedValues.push(boundedText(values[index], MAX_VALUE_LENGTH));
+  }
   return Object.freeze({
     id: boundedText(item.id, MAX_ITEM_ID_LENGTH, true),
     label: boundedText(item.label, MAX_LABEL_LENGTH),
     currentValue: boundedText(item.currentValue, MAX_VALUE_LENGTH),
-    values: Object.freeze(values.map((value) => boundedText(value, MAX_VALUE_LENGTH))),
+    values: Object.freeze(preparedValues),
     ...(item.description === undefined
       ? {}
       : { description: boundedText(item.description, MAX_DESCRIPTION_LENGTH) }),
     ...(item.group === undefined ? {} : { group: boundedText(item.group, MAX_GROUP_LENGTH) }),
     ...(item.onChange === undefined ? {} : { onChange: item.onChange }),
   });
+}
+
+function prepareItems(items: readonly SettingItem[]): readonly SurfaceItem[] {
+  const prepared: SurfaceItem[] = [];
+  const ids = new Set<string>();
+  for (let index = 0; index < items.length; index += 1) {
+    if (!(index in items)) throw surfaceError("invalid-options", false, "preserved");
+    const item = prepareItem(items[index]);
+    if (ids.has(item.id)) throw surfaceError("invalid-options", false, "preserved");
+    ids.add(item.id);
+    prepared.push(item);
+  }
+  return Object.freeze(prepared);
 }
 
 function boundedText(value: unknown, limit: number, requireContent = false): string {
@@ -531,6 +662,15 @@ function themeCursor(value: unknown): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isPromiseLike(value: unknown): value is PromiseLike<void> {
+  return (
+    value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    "then" in value &&
+    typeof value.then === "function"
+  );
 }
 
 function selectedIndexFor(items: readonly SurfaceItem[], itemId: string | undefined): number {
@@ -582,16 +722,17 @@ function buildRows(state: SettingsSurfaceState): readonly SurfaceRow[] {
   const rows: SurfaceRow[] = [];
   const width = state.width;
   if (state.error !== null) {
-    rows.push({
-      text: themed(
-        state.theme.hint,
-        `  settings update failed: ${formatSurfaceError(state.error)}; press enter to retry`,
-      ),
-    });
+    for (const line of failureRows(state)) rows.push({ text: themed(state.theme.hint, line) });
   }
 
   if (state.items.length === 0) {
     rows.push({ text: themed(state.theme.hint, "  no settings available") });
+    if (state.showHint) {
+      rows.push({ text: "" });
+      for (const hint of settingsListHintLines(width, false)) {
+        rows.push({ text: themed(state.theme.hint, hint) });
+      }
+    }
     return truncateRows(rows, width);
   }
 
@@ -652,14 +793,21 @@ function buildRows(state: SettingsSurfaceState): readonly SurfaceRow[] {
   }
   if (state.showHint) {
     rows.push({ text: "" });
-    rows.push({
-      text: themed(
-        state.theme.hint,
-        "  ↑↓/wheel move  pgup/pgdn page  enter/space/click change  esc cancel",
-      ),
-    });
+    for (const hint of settingsListHintLines(width, false)) {
+      rows.push({ text: themed(state.theme.hint, hint) });
+    }
   }
   return truncateRows(rows, width);
+}
+
+function failureRows(state: SettingsSurfaceState): readonly string[] {
+  const code = formatSurfaceError(state.error ?? "render-failed");
+  const failure = `  settings update failed: ${code}`;
+  const rows =
+    visibleWidth(failure) <= state.width ? [failure] : ["  settings update failed", `  ${code}`];
+  return state.retryAction === null
+    ? rows
+    : [...rows, ...settingsRetryHintLines(state.width, state.retryAction)];
 }
 
 function truncateRows(rows: readonly SurfaceRow[], width: number): readonly SurfaceRow[] {

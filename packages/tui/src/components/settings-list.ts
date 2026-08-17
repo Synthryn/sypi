@@ -1,6 +1,7 @@
 import { fuzzyFilter } from "../fuzzy.ts";
 import { getKeybindings } from "../keybindings.ts";
 import type { PointerIntent, RenderContext } from "../pointer-regions.ts";
+import { settingsListHintLines } from "../settings-list-hints.ts";
 import type { Component } from "../tui.ts";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "../utils.ts";
 import { Input } from "./input.ts";
@@ -197,17 +198,15 @@ export class SettingsList implements Component {
     }
 
     if (this.items.length === 0) {
-      lines.push(this.theme.hint("  no settings available"));
-      if (this.searchEnabled && this.showHint) {
-        this.addHintLine(lines, width);
-      }
+      lines.push(truncateToWidth(this.theme.hint("  no settings available"), width));
+      if (this.showHint) this.addHintLines(lines, width);
       return lines;
     }
 
     const displayItems = this.searchEnabled ? this.filteredItems : this.items;
     if (displayItems.length === 0) {
       lines.push(truncateToWidth(this.theme.hint("  no matching settings"), width));
-      if (this.showHint) this.addHintLine(lines, width);
+      if (this.showHint) this.addHintLines(lines, width);
       return lines;
     }
 
@@ -287,7 +286,7 @@ export class SettingsList implements Component {
     }
 
     // Add hint
-    if (this.showHint) this.addHintLine(lines, width);
+    if (this.showHint) this.addHintLines(lines, width);
 
     return lines;
   }
@@ -463,17 +462,10 @@ export class SettingsList implements Component {
     this.selectedIndex = 0;
   }
 
-  private addHintLine(lines: string[], width: number): void {
+  private addHintLines(lines: string[], width: number): void {
     lines.push("");
-    lines.push(
-      truncateToWidth(
-        this.theme.hint(
-          this.searchEnabled
-            ? "  ↑↓/wheel move  pgup/pgdn page  type to search  enter/space/click change  esc cancel"
-            : "  ↑↓/wheel move  pgup/pgdn page  enter/space/click change  esc cancel",
-        ),
-        width,
-      ),
-    );
+    for (const hint of settingsListHintLines(width, this.searchEnabled)) {
+      lines.push(truncateToWidth(this.theme.hint(hint), width));
+    }
   }
 }

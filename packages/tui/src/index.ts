@@ -88,8 +88,11 @@ export {
   createSyPiSettingsSurface,
   SyTuiSettingsSurface,
   SyTuiSettingsSurfaceError,
+  type SyTuiSettingsSurfaceDependencies,
   type SyPiSurfaceSwitchOptions,
   type SyTuiSettingsSurfaceErrorCode,
+  type SyTuiSettingsSurfaceMount,
+  type SyTuiSettingsSurfaceMountedApp,
   type SyTuiSettingsSurfaceRecovery,
   type SyTuiSettingsSurfaceOptions,
 } from "./sytui-settings-surface.ts";

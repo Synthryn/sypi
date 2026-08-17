@@ -47,6 +47,17 @@ function packFilename(output: string): string {
   return entry.filename;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function packedDependencies(value: unknown): Record<string, unknown> {
+  if (!isRecord(value) || !isRecord(value.dependencies)) {
+    throw new Error("package exports: packed metadata has invalid dependencies");
+  }
+  return value.dependencies;
+}
+
 function copyPackageMetadata(stage: string): void {
   for (const name of ["package.json", "README.md", "LICENSE", "THIRD-PARTY-NOTICES"]) {
     cpSync(join(PACKAGE_ROOT, name), join(stage, name));
@@ -134,14 +145,7 @@ void describe("published package exports", () => {
         const packedMetadata: unknown = JSON.parse(
           readFileSync(join(packageParent, "sypi-tui", "package.json"), "utf8"),
         );
-        assert.equal(typeof packedMetadata, "object");
-        assert.notEqual(packedMetadata, null);
-        assert.deepEqual(
-          (packedMetadata as { dependencies?: Record<string, unknown> }).dependencies?.[
-            "@sytui/jsx"
-          ],
-          "0.0.0",
-        );
+        assert.strictEqual(packedDependencies(packedMetadata)["@sytui/jsx"], "0.0.0");
 
         const imported = spawnSync(
           process.execPath,

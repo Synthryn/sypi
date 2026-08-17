@@ -7,6 +7,7 @@ import {
 } from "../src/components/settings-list.ts";
 import type { Component } from "../src/tui.ts";
 import type { RenderContext, RenderedRegion } from "../src/pointer-regions.ts";
+import { visibleWidth } from "../src/utils.ts";
 
 const testTheme = {
   label: (text: string) => text,
@@ -41,7 +42,7 @@ void describe("SettingsList", () => {
     assert.ok(after.some((line) => line.startsWith("> al")));
   });
 
-  void it("renders the lowercase two-space legend", () => {
+  void it("renders resolved responsive legends, including cancel for empty lists", () => {
     const searchable = makeList(
       [{ id: "a", label: "Alpha", currentValue: "on", values: ["on", "off"] }],
       { enableSearch: true },
@@ -50,7 +51,7 @@ void describe("SettingsList", () => {
       searchable
         .render(100)
         .includes(
-          "  ↑↓/wheel move  pgup/pgdn page  type to search  enter/space/click change  esc cancel",
+          "  up/down/wheel move  pgup/pgdn page  type search  enter/space/click change  esc/ctrl+c cancel",
         ),
     );
 
@@ -60,8 +61,15 @@ void describe("SettingsList", () => {
     assert.ok(
       plain
         .render(100)
-        .includes("  ↑↓/wheel move  pgup/pgdn page  enter/space/click change  esc cancel"),
+        .includes(
+          "  up/down/wheel move  pgup/pgdn page  enter/space/click change  esc/ctrl+c cancel",
+        ),
     );
+
+    const empty = makeList([], { enableSearch: true });
+    const narrow = empty.render(20);
+    assert.ok(narrow.some((line) => line.includes("cancel")));
+    assert.ok(narrow.every((line) => visibleWidth(line) <= 20));
   });
 
   void it("marks a clipped value with an ellipsis", () => {
