@@ -431,6 +431,38 @@ void test("registers the P0-05 scenario runner focused test", () => {
   ]);
 });
 
+void test("hashes a declared P0-05 directory artifact deterministically", () => {
+  const value = fixture({ includeP005: true });
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  writePassedArtifacts(value.controlRoot, "P0-03", { "closed-schema-report.json": "report\n" });
+  writePassedArtifacts(value.controlRoot, "P0-04", {
+    "validator-matrix.json": "matrix\n",
+    "error-catalog.md": "catalog\n",
+    "normalization-vectors.json": "vectors\n",
+    "failure-matrix.json": "failure\n",
+    "redaction-vectors.json": "redaction\n",
+  });
+  const optionsValue = options(value);
+  runAction("test", ["--ticket", "P0-05"], {
+    ...optionsValue,
+    spawn: () => ({ status: 0, stderr: "", stdout: "scenario runner passed\n" }),
+  });
+  const directory = join(value.controlRoot, "artifacts", "P0-05", "golden-diffs");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(value.controlRoot, "artifacts", "P0-05", "scenario-format.json"), "format\n");
+  writeFileSync(join(value.controlRoot, "artifacts", "P0-05", "runner-report.md"), "report\n");
+  writeFileSync(join(directory, "replay.json"), "replay\n");
+
+  assert.match(
+    runAction("artifacts", ["--ticket", "P0-05"], optionsValue),
+    /artifacts and digests verified/,
+  );
+  const result = JSON.parse(
+    readFileSync(join(value.controlRoot, "artifacts", "P0-05", "result.json"), "utf8"),
+  );
+  assert.match(result.artifactDigests["golden-diffs/"], /^[0-9a-f]{64}$/u);
+});
+
 void test("hashes P0-03 artifacts from its declared repository root", () => {
   const value = fixture({ includeP003: true, p003ArtifactRoot: "spec/sytui" });
   prepareP002Prerequisite(value);
