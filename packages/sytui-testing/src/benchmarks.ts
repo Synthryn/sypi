@@ -186,6 +186,12 @@ export function validateBenchmarkRecord(record: BenchmarkResult): ContractResult
 
 export function runTierABenchmarks(options: BenchmarkRunOptions = {}): TierABenchmarkReport {
   const workloads = options.workloads ?? TIER_A_WORKLOADS;
+  if (workloads.length === 0 || workloads.length > TIER_A_WORKLOADS.length) {
+    throw new BenchmarkFailure(
+      "SYTUI_BENCHMARK_INVALID_MEASUREMENT",
+      `workloads must contain one through ${TIER_A_WORKLOADS.length} entries`,
+    );
+  }
   const samples = boundedCount(options.samples ?? 3, "samples", 1, 100);
   const warmup = boundedCount(options.warmup ?? 1, "warmup", 0, 10);
   const environment = createBenchmarkEnvironment(options.environment);
@@ -856,6 +862,19 @@ function runW04(): WorkloadExecution {
 function runW07(): WorkloadExecution {
   const phases = emptyPhases();
   const counters = baseCounters();
+  const host = createRetainedHost(1n, { viewport: { columns: 80, rows: 24 } });
+  const scene = sceneFor(4, "1", null, 0);
+  phase(phases, "interaction", () => {
+    requireValue(host.open(), "focus.open");
+    requireValue(host.admitScene(scene), "focus.admit");
+    drainHost(host, counters);
+    requireValue(host.setFocus(2n), "focus.trap");
+    requireValue(
+      host.enqueue({ inputRoute: "keyboard", kind: "command", commandId: "dialog.close" }),
+      "focus.escape",
+    );
+    drainHost(host, counters);
+  });
   const layout = phase(phases, "layout", () =>
     requireValue(
       solveLayout({
@@ -908,11 +927,11 @@ function runW07(): WorkloadExecution {
   counters.bytes = JSON.stringify(frame).length;
   counters.cellsScanned = frame.cells.length;
   counters.changedCells = frame.spans.length;
-  counters.nodesVisited = layout.placements.length;
+  counters.nodesVisited += layout.placements.length;
   counters.writeCalls = 1;
   return finish(
     "overlays-transparency-clipping-scrolling-wide-spans-focus-trap",
-    { frame: frameHash(frame), layout: layout.semanticHash },
+    { focus: host.state.focus.focusedNodeId, frame: frameHash(frame), layout: layout.semanticHash },
     phases,
     counters,
   );
