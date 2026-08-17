@@ -17,6 +17,48 @@ import {
 } from "./scene-admission.ts";
 
 export type { SceneCommand, SemanticActionMessage } from "./commands.ts";
+export {
+  createRetainedHost,
+  createRetainedHostState,
+  DEFAULT_RETAINED_QUEUE_CAPACITY,
+  MAX_RETAINED_HIT_REGIONS,
+  MAX_RETAINED_QUEUE_CAPACITY,
+  reduceRetainedHostState,
+  RetainedHost,
+} from "./lifecycle.ts";
+export type {
+  RetainedCancellationReceipt,
+  RetainedCloseReason,
+  RetainedCloseReceipt,
+  RetainedCommandState,
+  RetainedFocusState,
+  RetainedFrameBuild,
+  RetainedFrameBuildReceipt,
+  RetainedFrameCancellation,
+  RetainedHitMapState,
+  RetainedHitRegion,
+  RetainedHitRegionInput,
+  RetainedHostError,
+  RetainedHostErrorCode,
+  RetainedHostEvent,
+  RetainedHostOperation,
+  RetainedHostOptions,
+  RetainedHostPhase,
+  RetainedHostResult,
+  RetainedHostState,
+  RetainedInputRoute,
+  RetainedInvalidationReason,
+  RetainedPointerState,
+  RetainedQueuedWork,
+  RetainedQueueReceipt,
+  RetainedRecoveryState,
+  RetainedReductionReceipt,
+  RetainedSceneAdmissionReceipt,
+  RetainedSceneState,
+  RetainedSchedulerInput,
+  RetainedSchedulerState,
+  RetainedViewport,
+} from "./lifecycle.ts";
 export type { NormalizedScene, SceneIdScopes } from "./scene-admission.ts";
 
 export interface CommittedScene {

@@ -34,6 +34,7 @@ cleanup outcomes are returned as typed results. The memory terminal is a
 bounded byte surface used as a correctness oracle; it is not a terminal
 adapter or a claim about physical paint.
 
-The package remains framework-neutral and terminal-free. Layout, focus,
-controllers, terminal sessions, and renderer behavior arrive in later PLAN
-phases behind this admission boundary.
+The package remains framework-neutral and terminal-free. Its retained host
+keeps focus, hit-map, lifecycle, and bounded scheduling state separate from
+framework callbacks, terminal sessions, and renderer behavior, which arrive in
+later PLAN phases behind this admission boundary.
