@@ -27,6 +27,7 @@ function fixture({
   includeP002 = false,
   includeP003 = false,
   includeP004 = false,
+  includeP005 = false,
   p002Artifact = "spec/sytui/manifest.json",
   p003ArtifactRoot,
 } = {}) {
@@ -40,7 +41,7 @@ function fixture({
   mkdirSync(docs, { recursive: true });
   const tech = "tech\n";
   const agents = "agents\n";
-  const plan = `#### P0-00 - Bootstrap\n\n- \`source\`: \`scripts/sytui/**\`\n- \`artifacts\`: \`bootstrap.json\`\n\n#### P0-01 - Runner\n\n- \`source\`: root workspace manifests/scripts; \`scripts/sytui/**\`\n- \`artifacts\`: \`runner-contract.json\`\n\n#### P0-02 - Spec\n\n- \`source\`: \`spec/sytui/**\`; \`packages/sytui-spec/**\`\n- \`artifacts\`: \`${p002Artifact}\`\n\n#### P0-03 - Schemas\n\n- \`source\`: \`packages/sytui-spec/**\`; schema and vector fixtures\n- \`artifacts\`: \`closed-schema-report.json\`\n\n#### P0-04 - Admission\n\n- \`source\`: \`packages/sytui-spec/**\`; \`packages/sytui-core/**\`\n- \`artifacts\`: \`validator-matrix.json\`\n`;
+  const plan = `#### P0-00 - Bootstrap\n\n- \`source\`: \`scripts/sytui/**\`\n- \`artifacts\`: \`bootstrap.json\`\n\n#### P0-01 - Runner\n\n- \`source\`: root workspace manifests/scripts; \`scripts/sytui/**\`\n- \`artifacts\`: \`runner-contract.json\`\n\n#### P0-02 - Spec\n\n- \`source\`: \`spec/sytui/**\`; \`packages/sytui-spec/**\`\n- \`artifacts\`: \`${p002Artifact}\`\n\n#### P0-03 - Schemas\n\n- \`source\`: \`packages/sytui-spec/**\`; schema and vector fixtures\n- \`artifacts\`: \`closed-schema-report.json\`\n\n#### P0-04 - Admission\n\n- \`source\`: \`packages/sytui-spec/**\`; \`packages/sytui-core/**\`\n- \`artifacts\`: \`validator-matrix.json\`\n\n#### P0-05 - Scenario runner\n\n- \`source\`: \`packages/sytui-testing/**\`\n- \`artifacts\`: \`scenario-format.json\`; \`runner-report.md\`; \`golden-diffs/\`\n`;
   writeFileSync(join(docs, "TECH.md"), tech);
   writeFileSync(join(docs, "AGENTS.md"), agents);
   writeFileSync(join(docs, "PLAN.md"), plan);
@@ -80,7 +81,8 @@ function fixture({
     worktree: repository,
   };
   const p000 = { ...common, ticket: "P0-00" };
-  const hasP003 = includeP003 || includeP004;
+  const hasP004 = includeP004 || includeP005;
+  const hasP003 = includeP003 || hasP004;
   const hasP002 = includeP002 || hasP003;
   const p001 = {
     ...common,
@@ -106,10 +108,10 @@ function fixture({
     ...common,
     allowedScopes: ["C", "K"],
     authority: { ...common.authority, branch },
-    gate: includeP004 ? "accepted" : "in_progress",
+    gate: hasP004 ? "accepted" : "in_progress",
     handoff: "P0-04",
     prerequisiteArtifacts: ["P0-02"],
-    state: includeP004 ? "accepted" : "in_progress",
+    state: hasP004 ? "accepted" : "in_progress",
     ticket: "P0-03",
     title: "Schemas",
     ...(p003ArtifactRoot === undefined ? {} : { repositoryArtifactRoot: p003ArtifactRoot }),
@@ -118,12 +120,23 @@ function fixture({
     ...common,
     allowedScopes: ["C", "D"],
     authority: { ...common.authority, branch },
-    gate: "in_progress",
+    gate: includeP005 ? "accepted" : "in_progress",
     handoff: "P0-05",
     prerequisiteArtifacts: ["P0-03"],
-    state: "in_progress",
+    state: includeP005 ? "accepted" : "in_progress",
     ticket: "P0-04",
     title: "Admission",
+  };
+  const p005 = {
+    ...common,
+    allowedScopes: ["C", "G"],
+    authority: { ...common.authority, branch },
+    gate: "in_progress",
+    handoff: "P0-06",
+    prerequisiteArtifacts: ["P0-04"],
+    state: "in_progress",
+    ticket: "P0-05",
+    title: "Scenario runner",
   };
   const register = {
     authority: "authority.json",
@@ -137,7 +150,8 @@ function fixture({
           p001,
           ...(hasP002 ? [p002] : []),
           ...(hasP003 ? [p003] : []),
-          ...(includeP004 ? [p004] : []),
+          ...(hasP004 ? [p004] : []),
+          ...(includeP005 ? [p005] : []),
         ],
   };
   writeJson(join(controlRoot, "tickets.json"), register);
@@ -369,6 +383,45 @@ void test("registers the P0-04 core admission focused test", () => {
         "run",
         "--root",
         "packages/sytui-core",
+        "--config",
+        "vitest.config.ts",
+      ],
+      executable: process.execPath,
+      spawnOptions: { cwd: value.worktree, encoding: "utf8" },
+    },
+  ]);
+});
+
+void test("registers the P0-05 scenario runner focused test", () => {
+  const value = fixture({ includeP005: true });
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  writePassedArtifacts(value.controlRoot, "P0-03", { "closed-schema-report.json": "report\n" });
+  writePassedArtifacts(value.controlRoot, "P0-04", {
+    "validator-matrix.json": "matrix\n",
+    "error-catalog.md": "catalog\n",
+    "normalization-vectors.json": "vectors\n",
+    "failure-matrix.json": "failure\n",
+    "redaction-vectors.json": "redaction\n",
+  });
+
+  const calls = [];
+  assert.match(
+    runAction("test", ["--ticket", "P0-05"], {
+      ...options(value),
+      spawn: (executable, args, spawnOptions) => {
+        calls.push({ args, executable, spawnOptions });
+        return { status: 0, stderr: "", stdout: "scenario runner passed\n" };
+      },
+    }),
+    /focused checks passed/,
+  );
+  assert.deepEqual(calls, [
+    {
+      args: [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--root",
+        "packages/sytui-testing",
         "--config",
         "vitest.config.ts",
       ],
