@@ -69,6 +69,8 @@ const SYTUI_STANDALONE_STAGES = [
   "sytui:errors",
   "sytui:package:build",
   "sytui:package:test",
+  "sytui:testing:package:build",
+  "sytui:testing:package:test",
   "sytui:artifacts:check",
   "sytui:runner:test",
 ];
