@@ -30,6 +30,7 @@ function fixture({
   includeP005 = false,
   includeP006 = false,
   includeP007 = false,
+  includeP008 = false,
   p002Artifact = "spec/sytui/manifest.json",
   p003ArtifactRoot,
 } = {}) {
@@ -43,7 +44,7 @@ function fixture({
   mkdirSync(docs, { recursive: true });
   const tech = "tech\n";
   const agents = "agents\n";
-  const plan = `#### P0-00 - Bootstrap\n\n- \`source\`: \`scripts/sytui/**\`\n- \`artifacts\`: \`bootstrap.json\`\n\n#### P0-01 - Runner\n\n- \`source\`: root workspace manifests/scripts; \`scripts/sytui/**\`\n- \`artifacts\`: \`runner-contract.json\`\n\n#### P0-02 - Spec\n\n- \`source\`: \`spec/sytui/**\`; \`packages/sytui-spec/**\`\n- \`artifacts\`: \`${p002Artifact}\`\n\n#### P0-03 - Schemas\n\n- \`source\`: \`packages/sytui-spec/**\`; schema and vector fixtures\n- \`artifacts\`: \`closed-schema-report.json\`\n\n#### P0-04 - Admission\n\n- \`source\`: \`packages/sytui-spec/**\`; \`packages/sytui-core/**\`\n- \`artifacts\`: \`validator-matrix.json\`\n\n#### P0-05 - Scenario runner\n\n- \`source\`: \`packages/sytui-testing/**\`\n- \`artifacts\`: \`scenario-format.json\`; \`runner-report.md\`; \`golden-diffs/\`\n\n#### P0-06 - Memory host\n\n- \`source\`: \`packages/sytui-core/**\`; memory-host and fault-writer tests\n- \`artifacts\`: \`memory-host-traces.json\`; \`fault-injection-matrix.md\`; \`recovery-vectors.json\`\n\n#### P0-07 - Localization\n\n- \`source\`: \`packages/sytui-testing/**\`; \`scripts/sytui/**\`; \`benchmarks/sytui/**\`\n- \`artifacts\`: \`localization-matrix.json\`; \`defect-register.md\`; \`thirty-defect-report.md\`\n`;
+  const plan = `#### P0-00 - Bootstrap\n\n- \`source\`: \`scripts/sytui/**\`\n- \`artifacts\`: \`bootstrap.json\`\n\n#### P0-01 - Runner\n\n- \`source\`: root workspace manifests/scripts; \`scripts/sytui/**\`\n- \`artifacts\`: \`runner-contract.json\`\n\n#### P0-02 - Spec\n\n- \`source\`: \`spec/sytui/**\`; \`packages/sytui-spec/**\`\n- \`artifacts\`: \`${p002Artifact}\`\n\n#### P0-03 - Schemas\n\n- \`source\`: \`packages/sytui-spec/**\`; schema and vector fixtures\n- \`artifacts\`: \`closed-schema-report.json\`\n\n#### P0-04 - Admission\n\n- \`source\`: \`packages/sytui-spec/**\`; \`packages/sytui-core/**\`\n- \`artifacts\`: \`validator-matrix.json\`\n\n#### P0-05 - Scenario runner\n\n- \`source\`: \`packages/sytui-testing/**\`\n- \`artifacts\`: \`scenario-format.json\`; \`runner-report.md\`; \`golden-diffs/\`\n\n#### P0-06 - Memory host\n\n- \`source\`: \`packages/sytui-core/**\`; memory-host and fault-writer tests\n- \`artifacts\`: \`memory-host-traces.json\`; \`fault-injection-matrix.md\`; \`recovery-vectors.json\`\n\n#### P0-07 - Localization\n\n- \`source\`: \`packages/sytui-testing/**\`; \`scripts/sytui/**\`; \`benchmarks/sytui/**\`\n- \`artifacts\`: \`localization-matrix.json\`; \`defect-register.md\`; \`thirty-defect-report.md\`\n\n#### P0-08 - Quality\n\n- \`source\`: package manifests, nested lint configs, notices, SBOM/check scripts, policy/error runners, and package tests\n- \`artifacts\`: \`attribution-report.json\`; \`package-check-report.md\`; \`offline-install-report.md\`; \`strict-gate-report.json\`; \`suppression-audit.md\`\n`;
   writeFileSync(join(docs, "TECH.md"), tech);
   writeFileSync(join(docs, "AGENTS.md"), agents);
   writeFileSync(join(docs, "PLAN.md"), plan);
@@ -86,7 +87,8 @@ function fixture({
   const hasP004 = includeP004 || includeP005;
   const hasP003 = includeP003 || hasP004;
   const hasP002 = includeP002 || hasP003;
-  const hasP006 = includeP006 || includeP007;
+  const hasP007 = includeP007 || includeP008;
+  const hasP006 = includeP006 || hasP007;
   const p001 = {
     ...common,
     authority: { ...common.authority, branch },
@@ -145,10 +147,10 @@ function fixture({
     ...common,
     allowedScopes: ["D", "G"],
     authority: { ...common.authority, branch },
-    gate: includeP007 ? "accepted" : "in_progress",
+    gate: hasP007 ? "accepted" : "in_progress",
     handoff: "P0-07",
     prerequisiteArtifacts: ["P0-05"],
-    state: includeP007 ? "accepted" : "in_progress",
+    state: hasP007 ? "accepted" : "in_progress",
     ticket: "P0-06",
     title: "Memory host",
   };
@@ -156,12 +158,23 @@ function fixture({
     ...common,
     allowedScopes: ["G", "K"],
     authority: { ...common.authority, branch },
-    gate: "in_progress",
+    gate: includeP008 ? "accepted" : "in_progress",
     handoff: "P0-08",
     prerequisiteArtifacts: ["P0-06"],
-    state: "in_progress",
+    state: includeP008 ? "accepted" : "in_progress",
     ticket: "P0-07",
     title: "Localization",
+  };
+  const p008 = {
+    ...common,
+    allowedScopes: ["B", "K", "L"],
+    authority: { ...common.authority, branch },
+    gate: "in_progress",
+    handoff: "P1-01",
+    prerequisiteArtifacts: ["P0-07"],
+    state: "in_progress",
+    ticket: "P0-08",
+    title: "Quality",
   };
   const register = {
     authority: "authority.json",
@@ -178,7 +191,8 @@ function fixture({
           ...(hasP004 ? [p004] : []),
           ...(includeP005 ? [p005] : []),
           ...(hasP006 ? [p006] : []),
-          ...(includeP007 ? [p007] : []),
+          ...(hasP007 ? [p007] : []),
+          ...(includeP008 ? [p008] : []),
         ],
   };
   writeJson(join(controlRoot, "tickets.json"), register);
@@ -571,6 +585,57 @@ void test("registers the P0-07 localization focused test", () => {
   assert.deepEqual(calls, [
     {
       args: ["--test", "scripts/sytui/localization.test.mjs"],
+      executable: process.execPath,
+      spawnOptions: { cwd: value.worktree, encoding: "utf8" },
+    },
+  ]);
+});
+
+void test("registers the P0-08 quality focused test", () => {
+  const value = fixture({ includeP005: true, includeP008: true });
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  writePassedArtifacts(value.controlRoot, "P0-03", { "closed-schema-report.json": "report\n" });
+  writePassedArtifacts(value.controlRoot, "P0-04", {
+    "validator-matrix.json": "matrix\n",
+    "error-catalog.md": "catalog\n",
+    "normalization-vectors.json": "vectors\n",
+    "failure-matrix.json": "failure\n",
+    "redaction-vectors.json": "redaction\n",
+  });
+  writePassedArtifacts(value.controlRoot, "P0-05", {
+    "scenario-format.json": "scenario\n",
+    "runner-report.md": "report\n",
+  });
+  mkdirSync(join(value.controlRoot, "artifacts", "P0-05", "golden-diffs"), { recursive: true });
+  writeFileSync(
+    join(value.controlRoot, "artifacts", "P0-05", "golden-diffs", "diff.md"),
+    "golden\n",
+  );
+  writePassedArtifacts(value.controlRoot, "P0-06", {
+    "memory-host-traces.json": "traces\n",
+    "fault-injection-matrix.md": "faults\n",
+    "recovery-vectors.json": "recovery\n",
+  });
+  writePassedArtifacts(value.controlRoot, "P0-07", {
+    "localization-matrix.json": "matrix\n",
+    "defect-register.md": "register\n",
+    "thirty-defect-report.md": "report\n",
+  });
+
+  const calls = [];
+  assert.match(
+    runAction("test", ["--ticket", "P0-08"], {
+      ...options(value),
+      spawn: (executable, args, spawnOptions) => {
+        calls.push({ args, executable, spawnOptions });
+        return { status: 0, stderr: "", stdout: "quality passed\n" };
+      },
+    }),
+    /focused checks passed/,
+  );
+  assert.deepEqual(calls, [
+    {
+      args: ["scripts/sytui/check-quality.mjs", "--check"],
       executable: process.execPath,
       spawnOptions: { cwd: value.worktree, encoding: "utf8" },
     },

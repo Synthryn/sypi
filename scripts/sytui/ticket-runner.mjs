@@ -60,6 +60,7 @@ const FOCUSED_COMMANDS = new Map([
     ],
   ],
   ["P0-07", [process.execPath, "--test", "scripts/sytui/localization.test.mjs"]],
+  ["P0-08", [process.execPath, "scripts/sytui/check-quality.mjs", "--check"]],
 ]);
 
 export class TicketRunnerError extends Error {
