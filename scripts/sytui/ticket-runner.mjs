@@ -210,6 +210,20 @@ const FOCUSED_COMMANDS = new Map([
       "test/probe.test.ts",
     ],
   ],
+  [
+    "P2-05",
+    [
+      process.execPath,
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "--root",
+      "packages/sytui-host-node",
+      "--config",
+      "vitest.config.ts",
+      "test/host-node.test.ts",
+      "test/platform-adapter.test.ts",
+    ],
+  ],
 ]);
 
 export class TicketRunnerError extends Error {
