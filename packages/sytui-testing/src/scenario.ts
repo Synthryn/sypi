@@ -14,6 +14,7 @@ import {
 
 import { scenarioFailure, scenarioSuccess } from "./errors.ts";
 import { isScenario } from "./guards.ts";
+import { redactJsonValue, type PrivacyMode } from "./privacy.ts";
 import {
   EVIDENCE_CLASSES,
   type EvidenceArtifact,
@@ -366,6 +367,7 @@ export function replayScenario(
     const appendedEvidence = appendEvidenceObservations(
       evidenceObservations,
       validatedDispatch.value.evidence,
+      options.privacyMode ?? "redacted",
     );
     if (!appendedEvidence.ok) return appendedEvidence;
     if (status === "failed") sawFailure = true;
@@ -459,6 +461,7 @@ function mergeEventStatus(
 function appendEvidenceObservations(
   target: ReplayEvidenceObservation[],
   observations: readonly ReplayEvidenceObservation[] | undefined,
+  privacyMode: PrivacyMode,
 ): ScenarioRunnerResult<null> {
   if (observations === undefined) return scenarioSuccess(null);
   for (const observation of observations) {
@@ -497,7 +500,10 @@ function appendEvidenceObservations(
         { operation: "scenario.replay" },
       );
     }
-    target.push({ class: candidate.class, payload: normalized.value });
+    target.push({
+      class: candidate.class,
+      payload: redactJsonValue(normalized.value, privacyMode),
+    });
   }
   return scenarioSuccess(null);
 }
@@ -610,6 +616,12 @@ function isScenarioRunnerErrorCode(value: unknown): value is ScenarioRunnerError
     value === "SYTUI_SCENARIO_ORDER_INVALID" ||
     value === "SYTUI_SCENARIO_UNAVAILABLE" ||
     value === "SYTUI_SCENARIO_UNSUPPORTED" ||
+    value === "SYTUI_SCENARIO_MINIMIZATION_BUDGET" ||
+    value === "SYTUI_DIAGNOSTIC_INVALID" ||
+    value === "SYTUI_INSPECTOR_MALFORMED" ||
+    value === "SYTUI_INSPECTOR_BACKPRESSURE" ||
+    value === "SYTUI_INSPECTOR_DISCONNECTED" ||
+    value === "SYTUI_INSPECTOR_FAILURE" ||
     value === "SYTUI_GOLDEN_AUTHORIZATION_REQUIRED"
   );
 }
@@ -624,6 +636,10 @@ function isScenarioRunnerOperation(value: unknown): value is ScenarioRunnerError
     value === "scenario.clock" ||
     value === "scenario.replay" ||
     value === "scenario.diff" ||
+    value === "scenario.minimize" ||
+    value === "diagnostics.doctor" ||
+    value === "diagnostics.trace" ||
+    value === "diagnostics.inspect" ||
     value === "golden.update"
   );
 }

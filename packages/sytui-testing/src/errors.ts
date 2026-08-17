@@ -61,6 +61,16 @@ export function scenarioSuccess<Value>(value: Value): ScenarioRunnerResult<Value
 
 function defaultOperation(code: ScenarioRunnerErrorCode): ScenarioRunnerOperation {
   if (code === "SYTUI_GOLDEN_AUTHORIZATION_REQUIRED") return "golden.update";
+  if (code === "SYTUI_SCENARIO_MINIMIZATION_BUDGET") return "scenario.minimize";
+  if (code === "SYTUI_DIAGNOSTIC_INVALID") return "diagnostics.doctor";
+  if (
+    code === "SYTUI_INSPECTOR_MALFORMED" ||
+    code === "SYTUI_INSPECTOR_BACKPRESSURE" ||
+    code === "SYTUI_INSPECTOR_DISCONNECTED" ||
+    code === "SYTUI_INSPECTOR_FAILURE"
+  ) {
+    return "diagnostics.inspect";
+  }
   if (
     code === "SYTUI_SCENARIO_ORDER_INVALID" ||
     code === "SYTUI_SCENARIO_UNAVAILABLE" ||
