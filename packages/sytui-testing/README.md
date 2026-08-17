@@ -41,8 +41,10 @@ P3-08 adds bounded diagnostics without adding terminal ownership. `minimizeScena
 uses a deterministic failure predicate and a hard evaluation/pass budget to
 remove events while preserving the predicate. `serializeReplayArtifact` and
 `formatReplayDiff` provide stable, payload-free replay records and readable
-outcome diffs. Replay evidence is redacted and length/depth bounded by default;
-`privacyMode: "full"` is an explicit caller opt-in and remains resource-bounded.
+outcome diffs. Replay evidence is canonicalized and deeply immutable before it
+is hashed. Redacted mode replaces unknown text and keys, strips control/bidi
+characters, and bounds depth, entries, and strings; `privacyMode: "full"` is
+an explicit bounded opt-in, while malformed modes are rejected.
 
 `createPhaseProfiler` requires an injected microsecond clock for reproducible
 phase measurements. `runDoctor` reports route, capability, Unicode-profile, and
@@ -50,6 +52,8 @@ scenario findings from declarations; it does not claim physical terminal
 support. `createTraceViewer` accepts only closed `TraceRecord` and `TraceGap`
 values and exposes a read-only text model. `createTraceInspector` is an
 optional bounded request queue over that model. Malformed requests,
-disconnects, queue saturation, viewer exceptions, and transport exceptions
-fail closed inside the inspector; no render, input, scheduler, or restoration
-callback is accepted by its public API.
+disconnects, queue saturation, viewer exceptions, and synchronous or
+asynchronous transport failures fail closed inside the inspector. Accepted
+queued requests receive explicit terminal failure responses on disconnect; no
+render, input, scheduler, or restoration callback is accepted by its public
+API.

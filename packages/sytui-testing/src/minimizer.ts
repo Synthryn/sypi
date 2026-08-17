@@ -27,6 +27,11 @@ export interface ScenarioMinimizationResult {
   readonly evaluations: number;
   readonly passes: number;
   readonly budgetExhausted: boolean;
+  readonly stopReason:
+    | "evaluation-budget"
+    | "minimum-events"
+    | "pass-budget"
+    | "predicate-minimized";
   readonly predicatePreserved: true;
 }
 
@@ -73,12 +78,14 @@ export function minimizeScenario(
   let current = original;
   let chunkSize = Math.max(1, Math.ceil(current.events.length / 2));
   let budgetExhausted = false;
+  let stopReason: ScenarioMinimizationResult["stopReason"] = "predicate-minimized";
   while (current.events.length > limits.value.minimumEvents && passes < limits.value.maxPasses) {
     passes += 1;
     let reduced = false;
     for (let start = 0; start < current.events.length; start += chunkSize) {
       if (evaluations >= limits.value.maxEvaluations) {
         budgetExhausted = true;
+        stopReason = "evaluation-budget";
         break;
       }
       const end = Math.min(current.events.length, start + chunkSize);
@@ -99,10 +106,17 @@ export function minimizeScenario(
     if (reduced) {
       chunkSize = Math.max(1, Math.min(chunkSize, Math.ceil(current.events.length / 2)));
     } else if (chunkSize === 1) {
+      stopReason = "predicate-minimized";
       break;
     } else {
       chunkSize = Math.max(1, Math.floor(chunkSize / 2));
     }
+  }
+  if (!budgetExhausted && current.events.length <= limits.value.minimumEvents) {
+    stopReason = "minimum-events";
+  } else if (!budgetExhausted && passes >= limits.value.maxPasses) {
+    budgetExhausted = true;
+    stopReason = "pass-budget";
   }
 
   const minimized = loadScenario(current);
@@ -118,6 +132,7 @@ export function minimizeScenario(
       evaluations,
       passes,
       budgetExhausted,
+      stopReason,
       predicatePreserved: true,
     }),
   );

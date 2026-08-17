@@ -39,7 +39,7 @@ export interface ScenarioRunnerError {
     | "failed"
     | "rejected"
     | "unavailable";
-  readonly contractId: "scenarios" | null;
+  readonly contractId: "scenarios" | "traces" | null;
   readonly contractRevision: "0.2" | null;
   readonly instanceId: string | null;
   readonly generation: string | null;

@@ -88,7 +88,7 @@ describe("SyTUI replay and diagnostics", () => {
 
   it("profiles injected phases without ambient time", () => {
     let now = "10";
-    const profiler = createPhaseProfiler({ nowMicros: () => now });
+    const profiler = requireSuccess(createPhaseProfiler({ nowMicros: () => now }));
     const span = requireSuccess(profiler.start("layout"));
     now = "25";
     expect(requireSuccess(profiler.end(span))).toMatchObject({

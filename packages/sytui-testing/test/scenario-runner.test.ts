@@ -299,7 +299,11 @@ describe("SyTUI deterministic scenario runner", () => {
     });
 
     expect(requireError(malformedSuccess).received).toEqual(["missing typed result discriminant"]);
-    expect(requireError(malformedFailure).received).toEqual(["malformed typed failure"]);
+    expect(requireError(malformedFailure)).toMatchObject({
+      code: "SYTUI_SCENARIO_UNAVAILABLE",
+      received: ["replay target reported a failure"],
+      redacted: true,
+    });
   });
 
   it("records virtual time, route generation, resize, and seeded randomness", () => {
