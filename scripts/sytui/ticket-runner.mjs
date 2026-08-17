@@ -224,6 +224,7 @@ const FOCUSED_COMMANDS = new Map([
       "test/platform-adapter.test.ts",
     ],
   ],
+  ["P2-06", ["npm", "--prefix", "packages/tui", "run", "test"]],
 ]);
 
 export class TicketRunnerError extends Error {
