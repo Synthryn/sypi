@@ -2,7 +2,7 @@
   "name": "@sytui/controllers",
   "version": "0.0.0",
   "private": true,
-  "description": "SyTUI framework-neutral controllers placeholder",
+  "description": "SyTUI framework-neutral controllers with keyboard and pointer parity",
   "license": "MIT",
   "files": [
     "dist",
@@ -20,7 +20,8 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
     "@sytui/core": "0.0.0",

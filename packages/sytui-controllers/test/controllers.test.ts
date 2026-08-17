@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  DialogController,
+  SelectionController,
+  TextInputController,
+  VirtualizationController,
+  type ControllerResult,
+} from "../src/index.ts";
+
+function requireSuccess<Value>(result: ControllerResult<Value>): Value {
+  if (!result.ok) throw new Error(`unexpected controller failure: ${result.error.code}`);
+  return result.value;
+}
+
+describe("SyTUI headless controllers", () => {
+  it("keeps keyboard, pointer, and command selection on one semantic path", () => {
+    const controller = new SelectionController({
+      items: [
+        { id: "one", label: "one" },
+        { id: "two", label: "two" },
+        { id: "three", label: "three" },
+      ],
+    });
+    const revisions: bigint[] = [];
+    const unsubscribe = controller.subscribe((snapshot) => revisions.push(snapshot.revision));
+
+    const keyboard = requireSuccess(controller.dispatch({ kind: "keyboard", key: "ArrowDown" }));
+    const pointer = requireSuccess(
+      controller.dispatch({ kind: "pointer", gesture: "activate", index: 2 }),
+    );
+    const command = requireSuccess(
+      controller.dispatch({ kind: "command", commandId: "selection.select", index: 1 }),
+    );
+
+    expect(keyboard.commandId).toBe("selection.next");
+    expect(pointer.commandId).toBe("selection.select");
+    expect(command.commandId).toBe(pointer.commandId);
+    expect(command.snapshot.activeIndex).toBe(1);
+    expect(command.snapshot.selectedIndices).toEqual([1]);
+    expect(revisions).toEqual([1n, 2n, 3n]);
+    unsubscribe();
+    expect(controller.dispose()).toEqual({ ok: true, value: null });
+    expect(controller.dispatch({ kind: "command", commandId: "selection.next" })).toMatchObject({
+      ok: false,
+      error: { code: "controller-disposed" },
+    });
+  });
+
+  it("traps dialog dismissal and preserves text editing state", () => {
+    const dialog = new DialogController({ focusableIds: ["confirm", "cancel"] });
+    expect(requireSuccess(dialog.open("open-button")).open).toBe(true);
+    const closed = requireSuccess(dialog.dispatch({ kind: "keyboard", key: "Escape" }));
+    expect(closed.commandId).toBe("dialog.close");
+    expect(closed.snapshot.open).toBe(false);
+
+    const input = new TextInputController({ value: "ok" });
+    requireSuccess(input.dispatch({ kind: "pointer", gesture: "activate" }));
+    requireSuccess(input.dispatch({ kind: "keyboard", key: "ArrowLeft" }));
+    requireSuccess(input.dispatch({ kind: "keyboard", key: "Backspace" }));
+    expect(input.snapshot).toMatchObject({ value: "k", cursor: 0, focused: true });
+    requireSuccess(input.dispatch({ kind: "command", commandId: "input.insert", text: "O" }));
+    expect(input.snapshot.value).toBe("Ok");
+  });
+
+  it("bounds virtualization and cleans subscriptions without retaining listeners", () => {
+    const virtualization = new VirtualizationController({
+      itemCount: 100,
+      viewportSize: 5,
+      overscan: 2,
+    });
+    const updates: bigint[] = [];
+    const unsubscribe = virtualization.subscribe((snapshot) => updates.push(snapshot.revision));
+    requireSuccess(virtualization.dispatch({ kind: "pointer", gesture: "scroll", delta: 20 }));
+    expect(virtualization.snapshot).toMatchObject({ offset: 20, start: 18, end: 27 });
+    requireSuccess(virtualization.resize(10));
+    expect(virtualization.snapshot).toMatchObject({ offset: 20, start: 18, end: 32 });
+    unsubscribe();
+    requireSuccess(virtualization.scrollTo(99));
+    expect(updates).toEqual([1n, 2n]);
+    expect(virtualization.snapshot.offset).toBe(90);
+  });
+});

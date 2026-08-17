@@ -2,7 +2,7 @@
   "name": "@sytui/jsx",
   "version": "0.0.0",
   "private": true,
-  "description": "SyTUI native JSX authoring placeholder",
+  "description": "SyTUI native JSX runtime and semantic authoring model",
   "license": "MIT",
   "files": [
     "dist",
@@ -17,10 +17,19 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./jsx-runtime": {
+      "types": "./dist/jsx-runtime.d.ts",
+      "import": "./dist/jsx-runtime.js"
+    },
+    "./jsx-dev-runtime": {
+      "types": "./dist/jsx-dev-runtime.d.ts",
+      "import": "./dist/jsx-dev-runtime.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
     "@sytui/controllers": "0.0.0",
