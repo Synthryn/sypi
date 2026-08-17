@@ -32,6 +32,7 @@ function fixture({
   includeP007 = false,
   includeP008 = false,
   includeP101 = false,
+  includeP102 = false,
   p002Artifact = "spec/sytui/manifest.json",
   p003ArtifactRoot,
 } = {}) {
@@ -46,16 +47,17 @@ function fixture({
   const tech = "tech\n";
   const agents = "agents\n";
   const plan = `#### P0-00 - Bootstrap\n\n- \`source\`: \`scripts/sytui/**\`\n- \`artifacts\`: \`bootstrap.json\`\n\n#### P0-01 - Runner\n\n- \`source\`: root workspace manifests/scripts; \`scripts/sytui/**\`\n- \`artifacts\`: \`runner-contract.json\`\n\n#### P0-02 - Spec\n\n- \`source\`: \`spec/sytui/**\`; \`packages/sytui-spec/**\`\n- \`artifacts\`: \`${p002Artifact}\`\n\n#### P0-03 - Schemas\n\n- \`source\`: \`packages/sytui-spec/**\`; schema and vector fixtures\n- \`artifacts\`: \`closed-schema-report.json\`\n\n#### P0-04 - Admission\n\n- \`source\`: \`packages/sytui-spec/**\`; \`packages/sytui-core/**\`\n- \`artifacts\`: \`validator-matrix.json\`\n\n#### P0-05 - Scenario runner\n\n- \`source\`: \`packages/sytui-testing/**\`\n- \`artifacts\`: \`scenario-format.json\`; \`runner-report.md\`; \`golden-diffs/\`\n\n#### P0-06 - Memory host\n\n- \`source\`: \`packages/sytui-core/**\`; memory-host and fault-writer tests\n- \`artifacts\`: \`memory-host-traces.json\`; \`fault-injection-matrix.md\`; \`recovery-vectors.json\`\n\n#### P0-07 - Localization\n\n- \`source\`: \`packages/sytui-testing/**\`; \`scripts/sytui/**\`; \`benchmarks/sytui/**\`\n- \`artifacts\`: \`localization-matrix.json\`; \`defect-register.md\`; \`thirty-defect-report.md\`\n\n#### P0-08 - Quality\n\n- \`source\`: package manifests, nested lint configs, notices, SBOM/check scripts, policy/error runners, and package tests\n- \`artifacts\`: \`attribution-report.json\`; \`package-check-report.md\`; \`offline-install-report.md\`; \`strict-gate-report.json\`; \`suppression-audit.md\`\n\n#### P1-01 - Scene admission\n\n- \`source\`: \`packages/sytui-spec/**\`; \`packages/sytui-core/**\`; admission tests\n- \`artifacts\`: \`admission-vectors.json\`; \`generation-rejection-report.md\`; \`value-boundary-report.md\`\n`;
+  const planWithP102 = `${plan}\n\n#### P1-02 - Lifecycle\n\n- \`source\`: \`packages/sytui-core/**\`; lifecycle and scheduler tests\n- \`artifacts\`: \`lifecycle-traces.json\`; \`queue-policy-report.md\`; \`cancellation-vectors.json\`\n`;
   writeFileSync(join(docs, "TECH.md"), tech);
   writeFileSync(join(docs, "AGENTS.md"), agents);
-  writeFileSync(join(docs, "PLAN.md"), plan);
+  writeFileSync(join(docs, "PLAN.md"), planWithP102);
   const document = (file, content, changed = false) => ({
     path: join(docs, file),
     sha256: changed ? hash(`${content}stale`) : hash(content),
   });
   const authority = {
     documents: {
-      plan: document("PLAN.md", plan),
+      plan: document("PLAN.md", planWithP102),
       sytuiAgents: document("AGENTS.md", agents),
       tech: document("TECH.md", tech, stale),
     },
@@ -85,10 +87,11 @@ function fixture({
     worktree: repository,
   };
   const p000 = { ...common, ticket: "P0-00" };
-  const hasP004 = includeP004 || includeP005 || includeP101;
+  const hasP101 = includeP101 || includeP102;
+  const hasP004 = includeP004 || includeP005 || hasP101;
   const hasP003 = includeP003 || hasP004;
   const hasP002 = includeP002 || hasP003;
-  const hasP007 = includeP007 || includeP008 || includeP101;
+  const hasP007 = includeP007 || includeP008 || hasP101;
   const hasP006 = includeP006 || hasP007;
   const p001 = {
     ...common,
@@ -126,10 +129,10 @@ function fixture({
     ...common,
     allowedScopes: ["C", "D"],
     authority: { ...common.authority, branch },
-    gate: includeP005 || includeP101 ? "accepted" : "in_progress",
+    gate: includeP005 || hasP101 ? "accepted" : "in_progress",
     handoff: "P0-05",
     prerequisiteArtifacts: ["P0-03"],
-    state: includeP005 || includeP101 ? "accepted" : "in_progress",
+    state: includeP005 || hasP101 ? "accepted" : "in_progress",
     ticket: "P0-04",
     title: "Admission",
   };
@@ -159,10 +162,10 @@ function fixture({
     ...common,
     allowedScopes: ["G", "K"],
     authority: { ...common.authority, branch },
-    gate: includeP008 || includeP101 ? "accepted" : "in_progress",
+    gate: includeP008 || hasP101 ? "accepted" : "in_progress",
     handoff: "P0-08",
     prerequisiteArtifacts: ["P0-06"],
-    state: includeP008 || includeP101 ? "accepted" : "in_progress",
+    state: includeP008 || hasP101 ? "accepted" : "in_progress",
     ticket: "P0-07",
     title: "Localization",
   };
@@ -173,7 +176,7 @@ function fixture({
     gate: "in_progress",
     handoff: "P1-01",
     prerequisiteArtifacts: ["P0-07"],
-    state: includeP101 ? "accepted" : "in_progress",
+    state: hasP101 ? "accepted" : "in_progress",
     ticket: "P0-08",
     title: "Quality",
   };
@@ -181,13 +184,25 @@ function fixture({
     ...common,
     allowedScopes: ["C", "D"],
     authority: { ...common.authority, branch },
-    gate: "in_progress",
+    gate: includeP102 ? "accepted" : "in_progress",
     handoff: "P1-02",
     phase: "P1",
     prerequisiteArtifacts: ["P0-08"],
-    state: "in_progress",
+    state: includeP102 ? "accepted" : "in_progress",
     ticket: "P1-01",
     title: "Scene admission",
+  };
+  const p102 = {
+    ...common,
+    allowedScopes: ["D"],
+    authority: { ...common.authority, branch },
+    gate: "in_progress",
+    handoff: "P1-03",
+    phase: "P1",
+    prerequisiteArtifacts: ["P1-01"],
+    state: "in_progress",
+    ticket: "P1-02",
+    title: "Lifecycle",
   };
   const register = {
     authority: "authority.json",
@@ -202,11 +217,12 @@ function fixture({
           ...(hasP002 ? [p002] : []),
           ...(hasP003 ? [p003] : []),
           ...(hasP004 ? [p004] : []),
-          ...(includeP005 || includeP101 ? [p005] : []),
+          ...(includeP005 || hasP101 ? [p005] : []),
           ...(hasP006 ? [p006] : []),
           ...(hasP007 ? [p007] : []),
-          ...(includeP008 || includeP101 ? [p008] : []),
-          ...(includeP101 ? [p101] : []),
+          ...(includeP008 || hasP101 ? [p008] : []),
+          ...(hasP101 ? [p101] : []),
+          ...(includeP102 ? [p102] : []),
         ],
   };
   writeJson(join(controlRoot, "tickets.json"), register);
@@ -686,6 +702,42 @@ void test("registers the P1-01 scene admission focused test", () => {
         "packages/sytui-core",
         "--config",
         "vitest.config.ts",
+      ],
+      executable: process.execPath,
+      spawnOptions: { cwd: value.worktree, encoding: "utf8" },
+    },
+  ]);
+});
+
+void test("registers the P1-02 lifecycle focused test", () => {
+  const value = fixture({ includeP102: true });
+  writePassedArtifacts(value.controlRoot, "P1-01", {
+    "admission-vectors.json": "vectors\n",
+    "generation-rejection-report.md": "generation\n",
+    "value-boundary-report.md": "values\n",
+  });
+
+  const calls = [];
+  assert.match(
+    runAction("test", ["--ticket", "P1-02"], {
+      ...options(value),
+      spawn: (executable, args, spawnOptions) => {
+        calls.push({ args, executable, spawnOptions });
+        return { status: 0, stderr: "", stdout: "lifecycle passed\n" };
+      },
+    }),
+    /focused checks passed/,
+  );
+  assert.deepEqual(calls, [
+    {
+      args: [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--root",
+        "packages/sytui-core",
+        "--config",
+        "vitest.config.ts",
+        "test/lifecycle.test.ts",
       ],
       executable: process.execPath,
       spawnOptions: { cwd: value.worktree, encoding: "utf8" },
