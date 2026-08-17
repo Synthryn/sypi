@@ -26,6 +26,7 @@ function fixture({
   branch = "agent/test",
   includeP002 = false,
   includeP003 = false,
+  includeP004 = false,
   p002Artifact = "spec/sytui/manifest.json",
   p003ArtifactRoot,
 } = {}) {
@@ -39,7 +40,7 @@ function fixture({
   mkdirSync(docs, { recursive: true });
   const tech = "tech\n";
   const agents = "agents\n";
-  const plan = `#### P0-00 - Bootstrap\n\n- \`source\`: \`scripts/sytui/**\`\n- \`artifacts\`: \`bootstrap.json\`\n\n#### P0-01 - Runner\n\n- \`source\`: root workspace manifests/scripts; \`scripts/sytui/**\`\n- \`artifacts\`: \`runner-contract.json\`\n\n#### P0-02 - Spec\n\n- \`source\`: \`spec/sytui/**\`; \`packages/sytui-spec/**\`\n- \`artifacts\`: \`${p002Artifact}\`\n\n#### P0-03 - Schemas\n\n- \`source\`: \`packages/sytui-spec/**\`; schema and vector fixtures\n- \`artifacts\`: \`closed-schema-report.json\`\n`;
+  const plan = `#### P0-00 - Bootstrap\n\n- \`source\`: \`scripts/sytui/**\`\n- \`artifacts\`: \`bootstrap.json\`\n\n#### P0-01 - Runner\n\n- \`source\`: root workspace manifests/scripts; \`scripts/sytui/**\`\n- \`artifacts\`: \`runner-contract.json\`\n\n#### P0-02 - Spec\n\n- \`source\`: \`spec/sytui/**\`; \`packages/sytui-spec/**\`\n- \`artifacts\`: \`${p002Artifact}\`\n\n#### P0-03 - Schemas\n\n- \`source\`: \`packages/sytui-spec/**\`; schema and vector fixtures\n- \`artifacts\`: \`closed-schema-report.json\`\n\n#### P0-04 - Admission\n\n- \`source\`: \`packages/sytui-spec/**\`; \`packages/sytui-core/**\`\n- \`artifacts\`: \`validator-matrix.json\`\n`;
   writeFileSync(join(docs, "TECH.md"), tech);
   writeFileSync(join(docs, "AGENTS.md"), agents);
   writeFileSync(join(docs, "PLAN.md"), plan);
@@ -79,7 +80,8 @@ function fixture({
     worktree: repository,
   };
   const p000 = { ...common, ticket: "P0-00" };
-  const hasP002 = includeP002 || includeP003;
+  const hasP003 = includeP003 || includeP004;
+  const hasP002 = includeP002 || hasP003;
   const p001 = {
     ...common,
     authority: { ...common.authority, branch },
@@ -93,10 +95,10 @@ function fixture({
   const p002 = {
     ...common,
     authority: { ...common.authority, branch },
-    gate: includeP003 ? "accepted" : "in_progress",
+    gate: hasP003 ? "accepted" : "in_progress",
     handoff: "P0-03",
     prerequisiteArtifacts: ["P0-01"],
-    state: includeP003 ? "accepted" : "in_progress",
+    state: hasP003 ? "accepted" : "in_progress",
     ticket: "P0-02",
     title: "Spec",
   };
@@ -104,13 +106,24 @@ function fixture({
     ...common,
     allowedScopes: ["C", "K"],
     authority: { ...common.authority, branch },
-    gate: "in_progress",
+    gate: includeP004 ? "accepted" : "in_progress",
     handoff: "P0-04",
     prerequisiteArtifacts: ["P0-02"],
-    state: "in_progress",
+    state: includeP004 ? "accepted" : "in_progress",
     ticket: "P0-03",
     title: "Schemas",
     ...(p003ArtifactRoot === undefined ? {} : { repositoryArtifactRoot: p003ArtifactRoot }),
+  };
+  const p004 = {
+    ...common,
+    allowedScopes: ["C", "D"],
+    authority: { ...common.authority, branch },
+    gate: "in_progress",
+    handoff: "P0-05",
+    prerequisiteArtifacts: ["P0-03"],
+    state: "in_progress",
+    ticket: "P0-04",
+    title: "Admission",
   };
   const register = {
     authority: "authority.json",
@@ -119,7 +132,13 @@ function fixture({
     schemaVersion: 1,
     tickets: malformed
       ? {}
-      : [p000, p001, ...(hasP002 ? [p002] : []), ...(includeP003 ? [p003] : [])],
+      : [
+          p000,
+          p001,
+          ...(hasP002 ? [p002] : []),
+          ...(hasP003 ? [p003] : []),
+          ...(includeP004 ? [p004] : []),
+        ],
   };
   writeJson(join(controlRoot, "tickets.json"), register);
   return { branch, controlRoot, root, worktree: repository };
@@ -322,6 +341,37 @@ void test("registers the P0-03 package and artifact verification command", () =>
     {
       args: ["--prefix", "packages/sytui-spec", "run", "ticket:p0-03"],
       executable: "npm",
+      spawnOptions: { cwd: value.worktree, encoding: "utf8" },
+    },
+  ]);
+});
+
+void test("registers the P0-04 core admission focused test", () => {
+  const value = fixture({ includeP004: true });
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  writePassedArtifacts(value.controlRoot, "P0-03", { "closed-schema-report.json": "report\n" });
+
+  const calls = [];
+  assert.match(
+    runAction("test", ["--ticket", "P0-04"], {
+      ...options(value),
+      spawn: (executable, args, spawnOptions) => {
+        calls.push({ args, executable, spawnOptions });
+        return { status: 0, stderr: "", stdout: "core admission passed\n" };
+      },
+    }),
+    /focused checks passed/,
+  );
+  assert.deepEqual(calls, [
+    {
+      args: [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--config",
+        "packages/sytui-core/vitest.config.ts",
+        "packages/sytui-core/test",
+      ],
+      executable: process.execPath,
       spawnOptions: { cwd: value.worktree, encoding: "utf8" },
     },
   ]);
