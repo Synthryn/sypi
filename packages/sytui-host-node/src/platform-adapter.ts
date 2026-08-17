@@ -6,9 +6,12 @@ const MINIMUM_CONPTY_BUILD = 17_763;
 const MAX_TEXT_LENGTH = 128;
 const MAX_IDENTIFIER_LENGTH = 64;
 const MAX_BUILD_PART = 65_535;
+const MAX_ROUTE_HOPS = 32;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 const PLATFORM_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+:-]*$/u;
 const VERSION_PATTERN = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/u;
+const SENSITIVE_DIAGNOSTIC_PATTERN =
+  /\b(?:gh[oprsu]|github_pat|glpat|npm|pk|rk|sk|xox[baprs])[-_][A-Za-z0-9_-]{4,}\b|\bAKIA[0-9A-Z]{16}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{4,}|\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|passwd|password|secret)\b\s*[:=]\s*[^\s,;]+|-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/iu;
 
 export type PlatformAdapterKind = "conpty" | "posix-tty";
 export type PlatformAdapterVersion = typeof ADAPTER_VERSION;
@@ -248,14 +251,14 @@ function validateConptyRoute(configuration: unknown): PlatformAdapterValidation 
 function parsePosixTtyRoute(configuration: unknown): ParsedPosixTtyRoute | PlatformAdapterError {
   if (
     !isRecord(configuration) ||
-    configuration.kind !== "posix-tty" ||
-    !hasOnlyKeys(configuration, [
+    !hasExactOwnDataProperties(configuration, [
       "adapterVersion",
       "configurationRevision",
       "kind",
       "profile",
       "route",
-    ])
+    ]) ||
+    configuration.kind !== "posix-tty"
   ) {
     return configurationFailure("a POSIX TTY route configuration", "a different route kind");
   }
@@ -269,8 +272,7 @@ function parsePosixTtyRoute(configuration: unknown): ParsedPosixTtyRoute | Platf
 function parseConptyRoute(configuration: unknown): ParsedConptyRoute | PlatformAdapterError {
   if (
     !isRecord(configuration) ||
-    configuration.kind !== "conpty" ||
-    !hasOnlyKeys(configuration, [
+    !hasExactOwnDataProperties(configuration, [
       "adapterVersion",
       "build",
       "configurationRevision",
@@ -278,7 +280,8 @@ function parseConptyRoute(configuration: unknown): ParsedConptyRoute | PlatformA
       "profile",
       "route",
       "teardown",
-    ])
+    ]) ||
+    configuration.kind !== "conpty"
   ) {
     return configurationFailure("a ConPTY route configuration", "a different route kind");
   }
@@ -332,7 +335,7 @@ function parseCommonConfiguration(
 function parsePosixProfile(value: unknown): PosixTtyProfile | PlatformAdapterError {
   if (
     !isRecord(value) ||
-    !hasOnlyKeys(value, ["kind", "revision", "terminfoProfile"]) ||
+    !hasExactOwnDataProperties(value, ["kind", "revision", "terminfoProfile"]) ||
     value.kind !== "posix-tty" ||
     value.revision !== CONFIGURATION_REVISION ||
     !isPlatformIdentifier(value.terminfoProfile)
@@ -352,7 +355,7 @@ function parsePosixProfile(value: unknown): PosixTtyProfile | PlatformAdapterErr
 function parseConptyProfile(value: unknown): ConptyAnsiVtProfile | PlatformAdapterError {
   if (
     !isRecord(value) ||
-    !hasOnlyKeys(value, ["kind", "revision"]) ||
+    !hasExactOwnDataProperties(value, ["kind", "revision"]) ||
     value.kind !== "conpty-ansi-vt" ||
     value.revision !== CONFIGURATION_REVISION
   ) {
@@ -367,7 +370,7 @@ function parseConptyProfile(value: unknown): ConptyAnsiVtProfile | PlatformAdapt
 function parseBuild(value: unknown): ConptyBuildConfiguration | PlatformAdapterError {
   if (
     !isRecord(value) ||
-    !hasOnlyKeys(value, ["build", "major", "minor"]) ||
+    !hasExactOwnDataProperties(value, ["build", "major", "minor"]) ||
     !isBuildPart(value.major) ||
     !isBuildPart(value.minor) ||
     !isBuildPart(value.build)
@@ -380,7 +383,7 @@ function parseBuild(value: unknown): ConptyBuildConfiguration | PlatformAdapterE
 function parseConptyTeardown(value: unknown): ConptyTeardownConfiguration | PlatformAdapterError {
   if (
     !isRecord(value) ||
-    !hasOnlyKeys(value, ["kind", "revision"]) ||
+    !hasExactOwnDataProperties(value, ["kind", "revision"]) ||
     value.kind !== "close-pseudoconsole-handle" ||
     value.revision !== CONFIGURATION_REVISION
   ) {
@@ -393,38 +396,48 @@ function parseConptyTeardown(value: unknown): ConptyTeardownConfiguration | Plat
 }
 
 function parseRouteEvidence(value: unknown): RouteEvidence | PlatformAdapterError {
-  const validation = validateContractValue("RouteEvidence", value);
-  if (!validation.ok) {
-    return configurationFailure("valid closed route evidence", validation.error.code);
-  }
-  if (!isRecord(value) || !isBoundedText(value.routeId) || !isUint64String(value.routeGeneration)) {
+  if (
+    !isRecord(value) ||
+    !hasExactOwnDataProperties(value, ["observedAt", "routeGeneration", "routeId", "topology"]) ||
+    !isBoundedText(value.routeId) ||
+    !isUint64String(value.routeGeneration)
+  ) {
     return configurationFailure(
       "a bounded route ID and uint64 route generation",
       "an invalid route",
     );
   }
-  if (!isUint64String(value.observedAt) || !Array.isArray(value.topology)) {
+  const topologyValues = readClosedArray(value.topology, MAX_ROUTE_HOPS);
+  if (!isUint64String(value.observedAt) || topologyValues === null) {
     return configurationFailure(
       "a versioned route evidence record",
       "an invalid route evidence record",
     );
   }
   const topology: RouteHop[] = [];
-  for (const hop of value.topology) {
+  for (const hop of topologyValues) {
     const parsed = parseRouteHop(hop);
     if (parsed instanceof PlatformAdapterError) return parsed;
     topology.push(parsed);
   }
-  return Object.freeze({
+  const parsed = Object.freeze({
     routeId: value.routeId,
     routeGeneration: value.routeGeneration,
     observedAt: value.observedAt,
     topology: Object.freeze(topology),
   });
+  const validation = validateContractValue("RouteEvidence", parsed);
+  return validation.ok
+    ? parsed
+    : configurationFailure("valid closed route evidence", validation.error.code);
 }
 
 function parseRouteHop(value: unknown): RouteHop | PlatformAdapterError {
-  if (!isRecord(value) || !isBoundedText(value.name)) {
+  if (
+    !isRecord(value) ||
+    !hasExactOwnDataProperties(value, ["configurationHash", "kind", "name", "version"]) ||
+    !isBoundedText(value.name)
+  ) {
     return configurationFailure("a bounded route hop", "an invalid route hop");
   }
   if (
@@ -490,11 +503,61 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function hasOnlyKeys(
+function hasExactOwnDataProperties(
   value: Readonly<Record<string, unknown>>,
-  allowed: readonly string[],
+  expected: readonly string[],
 ): boolean {
-  return Object.keys(value).every((key) => allowed.includes(key));
+  try {
+    const prototype: unknown = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    const keys = Reflect.ownKeys(value);
+    if (
+      keys.length !== expected.length ||
+      keys.some((key) => typeof key !== "string" || !expected.includes(key))
+    ) {
+      return false;
+    }
+    return expected.every((key) => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return descriptor !== undefined && "value" in descriptor && descriptor.enumerable === true;
+    });
+  } catch {
+    return false;
+  }
+}
+
+function readClosedArray(value: unknown, maximumLength: number): readonly unknown[] | null {
+  if (!Array.isArray(value)) return null;
+  try {
+    const prototype: unknown = Object.getPrototypeOf(value);
+    if (prototype !== Array.prototype) return null;
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, "length");
+    const rawLength: unknown = lengthDescriptor?.value;
+    if (
+      lengthDescriptor === undefined ||
+      !("value" in lengthDescriptor) ||
+      typeof rawLength !== "number" ||
+      !Number.isSafeInteger(rawLength) ||
+      rawLength < 0 ||
+      rawLength > maximumLength
+    ) {
+      return null;
+    }
+    const length = rawLength;
+    const keys = Reflect.ownKeys(value);
+    if (keys.length !== length + 1) return null;
+    const entries: unknown[] = [];
+    for (let index = 0; index < length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, `${index}`);
+      if (descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable) {
+        return null;
+      }
+      entries.push(descriptor.value);
+    }
+    return Object.freeze(entries);
+  } catch {
+    return null;
+  }
 }
 
 function isBoundedText(value: unknown): value is string {
@@ -546,9 +609,10 @@ function isSha256(value: unknown): value is string {
 }
 
 function safeDiagnostic(value: string, fallback: string): string {
-  return value.length > 0 && value.length <= MAX_TEXT_LENGTH && !hasControlCharacter(value)
-    ? value
-    : fallback;
+  if (value.length === 0 || value.length > MAX_TEXT_LENGTH || hasControlCharacter(value)) {
+    return fallback;
+  }
+  return SENSITIVE_DIAGNOSTIC_PATTERN.test(value) ? "<redacted>" : value;
 }
 
 function hasControlCharacter(value: string): boolean {

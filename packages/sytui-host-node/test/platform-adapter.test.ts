@@ -69,6 +69,10 @@ function refused(validation: PlatformAdapterValidation): PlatformAdapterError {
   return validation.error;
 }
 
+function publicErrorDiagnostics(error: PlatformAdapterError): readonly string[] {
+  return [error.message, error.expected, error.received, error.remedy];
+}
+
 function containsTerminalBytes(value: unknown): boolean {
   if (value instanceof Uint8Array) return true;
   if (typeof value === "string") {
@@ -163,6 +167,35 @@ describe("SyTUI platform adapters", () => {
     });
   });
 
+  it("accepts plain and null-prototype configuration but refuses inherited or accessor data", () => {
+    const valid = posixConfiguration();
+    const inherited: unknown = Object.create(valid);
+    let accessorReads = 0;
+    const accessorBacked = { ...valid };
+    Object.defineProperty(accessorBacked, "kind", {
+      enumerable: true,
+      get() {
+        accessorReads += 1;
+        return "posix-tty";
+      },
+    });
+    const nullPrototype: unknown = Object.assign(Object.create(null), valid);
+
+    expect(POSIX_TTY_ADAPTER.validate(inherited)).toMatchObject({
+      outcome: "refused",
+      error: { code: "SYTUI_PLATFORM_CONFIGURATION_INVALID" },
+    });
+    expect(POSIX_TTY_ADAPTER.validate(accessorBacked)).toMatchObject({
+      outcome: "refused",
+      error: { code: "SYTUI_PLATFORM_CONFIGURATION_INVALID" },
+    });
+    expect(accessorReads).toBe(0);
+    expect(accepted(POSIX_TTY_ADAPTER.validate(nullPrototype))).toMatchObject({
+      kind: "posix-tty",
+      route: { routeId: "route-1" },
+    });
+  });
+
   it("keeps raw terminal bytes and universal close frames outside adapters", () => {
     const posix = accepted(POSIX_TTY_ADAPTER.validate(posixConfiguration()));
     const conpty = accepted(CONPTY_ADAPTER.validate(conptyConfiguration()));
@@ -208,17 +241,30 @@ describe("SyTUI platform adapters", () => {
     }
   });
 
-  it("sanitizes every public platform error diagnostic", () => {
+  it("redacts secrets from direct and configuration platform diagnostics", () => {
+    const secret = "api_key=live-test-secret";
     const error = new PlatformAdapterError(
       "SYTUI_PLATFORM_CONFIGURATION_INVALID",
-      `expected\u0000${"x".repeat(256)}`,
-      `received\u001b${"x".repeat(256)}`,
-      `remedy\u007f${"x".repeat(256)}`,
+      secret,
+      secret,
+      secret,
+    );
+    const configurationError = refused(
+      POSIX_TTY_ADAPTER.validate({
+        ...posixConfiguration(),
+        profile: { ...posixConfiguration().profile, terminfoProfile: secret },
+      }),
     );
 
-    expect(error.expected).toBe("a bounded platform expectation");
-    expect(error.received).toBe("an invalid platform diagnostic");
-    expect(error.remedy).toBe("supply a valid platform configuration");
+    expect(publicErrorDiagnostics(error)).toEqual([
+      "SYTUI_PLATFORM_CONFIGURATION_INVALID: <redacted>",
+      "<redacted>",
+      "<redacted>",
+      "<redacted>",
+    ]);
     expect(containsTerminalBytes(error)).toBe(false);
+    expect(
+      [...publicErrorDiagnostics(error), ...publicErrorDiagnostics(configurationError)].join(" "),
+    ).not.toContain(secret);
   });
 });

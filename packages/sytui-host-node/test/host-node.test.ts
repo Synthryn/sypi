@@ -5,8 +5,10 @@ import type { CellFrame, ResourceProfile, RouteEvidence, TerminalTransaction } f
 import {
   CapabilityLedger,
   InputParser,
+  ModeLeaseError,
   ModeLeaseManager,
   NodeTerminalHost,
+  NodeTerminalHostError,
   POSIX_TTY_ADAPTER,
   ProbeBroker,
   SerializedWriter,
@@ -137,6 +139,51 @@ function queuedHandleReads(
   const queue = [...reads];
   return () =>
     queue.shift() ?? Promise.resolve({ outcome: "unavailable", reason: "read queue empty" });
+}
+
+interface InjectedSessionCloseOptions {
+  readonly activeAcceptedByteOffset?: number;
+  readonly activeTransactionId?: string | null;
+  readonly modeErrors?: SessionCloseReport["modeReport"]["errors"];
+  readonly queuedBytes?: number;
+  readonly queuedTransactions?: number;
+  readonly writerState?: SessionCloseReport["writer"]["state"];
+}
+
+function injectedSessionCloseReport(options: InjectedSessionCloseOptions = {}): SessionCloseReport {
+  return {
+    state: "closed",
+    modeReport: { restored: [], errors: options.modeErrors ?? [] },
+    writer: {
+      state: options.writerState ?? "closed",
+      queuedTransactions: options.queuedTransactions ?? 0,
+      queuedBytes: options.queuedBytes ?? 0,
+      activeTransactionId: options.activeTransactionId ?? null,
+      activeAcceptedByteOffset: options.activeAcceptedByteOffset ?? 0,
+    },
+    errors: [],
+  };
+}
+
+function injectedProbeCloseSnapshot(
+  overrides: Readonly<Partial<ProbeBrokerSnapshot>> = {},
+): ProbeBrokerSnapshot {
+  return {
+    route: "route-1",
+    routeGeneration: "1",
+    epoch: "0",
+    firstUsableFrame: false,
+    active: null,
+    quarantinedReplies: 0,
+    cleanupPending: false,
+    cleanupState: "clean",
+    closed: true,
+    ...overrides,
+  };
+}
+
+function publicErrorDiagnostics(error: NodeTerminalHostError): readonly string[] {
+  return [error.message, error.expected, error.received, error.remedy];
 }
 
 function route(): RouteEvidence {
@@ -659,6 +706,7 @@ describe("SyTUI native-free Node host", () => {
   });
 
   it("uses one teardown deadline and records late cleanup failures", async () => {
+    const secret = "api_key=late-test-secret";
     const expiration = deferred<void>();
     const probeClose = deferred<ProbeBrokerSnapshot>();
     const sessionClose = deferred<SessionCloseReport>();
@@ -709,7 +757,7 @@ describe("SyTUI native-free Node host", () => {
 
     probeClose.reject(new Error("late probe failure"));
     sessionClose.reject(new Error("late session failure"));
-    handleClose.resolve({ outcome: "uncertain", reason: "late handle uncertainty" });
+    handleClose.resolve({ outcome: "uncertain", reason: secret });
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -720,6 +768,11 @@ describe("SyTUI native-free Node host", () => {
     expect(lateStages).toContain("handle");
     expect(lateStages).toContain("probes");
     expect(lateStages).toContain("session");
+    const lateDiagnostics = harness.host.snapshot.lateTeardownIssues.flatMap((issue) =>
+      publicErrorDiagnostics(issue.error),
+    );
+    expect(lateDiagnostics.join(" ")).not.toContain(secret);
+    expect(lateDiagnostics.join(" ")).not.toContain("late-test-secret");
   });
 
   it("turns malformed injected close results into one typed closed outcome", async () => {
@@ -745,19 +798,146 @@ describe("SyTUI native-free Node host", () => {
     expect(harness.closePlans).toHaveLength(1);
   });
 
-  it("bounds and removes controls from injected handle diagnostics", async () => {
+  it("requires a terminally closed probe result before reporting teardown completion", async () => {
     const harness = createHarness({
-      reads: [{ outcome: "unavailable", reason: `bad\u001b[31m${"x".repeat(512)}` }],
+      probeClose: () => Promise.resolve(injectedProbeCloseSnapshot({ closed: false })),
+    });
+    await harness.host.open();
+
+    const report = await harness.host.close();
+
+    expect(report).toMatchObject({
+      outcome: "uncertain",
+      steps: [
+        { stage: "probes", outcome: "uncertain" },
+        { stage: "session", outcome: "completed" },
+        { stage: "handle", outcome: "completed" },
+      ],
+      issues: [
+        {
+          stage: "probes",
+          outcome: "uncertain",
+          error: { code: "SYTUI_HOST_TEARDOWN_UNCERTAIN" },
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ["writing writer", { writerState: "writing" as const }],
+    [
+      "queued writer output",
+      {
+        queuedTransactions: 1,
+        queuedBytes: 8,
+        activeTransactionId: "pending-output",
+        activeAcceptedByteOffset: 2,
+      },
+    ],
+  ])("keeps an injected session close with %s uncertain", async (_label, sessionOptions) => {
+    const harness = createHarness({
+      sessionClose: () => Promise.resolve(injectedSessionCloseReport(sessionOptions)),
+    });
+    await harness.host.open();
+
+    const report = await harness.host.close();
+
+    expect(report).toMatchObject({
+      outcome: "uncertain",
+      steps: [
+        { stage: "probes", outcome: "completed" },
+        { stage: "session", outcome: "uncertain" },
+        { stage: "handle", outcome: "completed" },
+      ],
+      issues: [
+        {
+          stage: "session",
+          outcome: "uncertain",
+          error: { code: "SYTUI_HOST_TEARDOWN_UNCERTAIN" },
+        },
+      ],
+    });
+  });
+
+  it("records an injected unreported mode restoration error as failed", async () => {
+    const modeError = new ModeLeaseError(
+      "SYTUI_MODE_CONTROLLER_FAILURE",
+      "successful mode restoration",
+      "injected mode restoration failure",
+      "restore terminal mode state before reopening the route",
+    );
+    const harness = createHarness({
+      sessionClose: () => Promise.resolve(injectedSessionCloseReport({ modeErrors: [modeError] })),
+    });
+    await harness.host.open();
+
+    const report = await harness.host.close();
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      steps: [
+        { stage: "probes", outcome: "completed" },
+        { stage: "session", outcome: "failed" },
+        { stage: "handle", outcome: "completed" },
+      ],
+      issues: [
+        {
+          stage: "session",
+          outcome: "failed",
+          error: {
+            code: "SYTUI_HOST_TEARDOWN_FAILURE",
+            received: "SYTUI_MODE_CONTROLLER_FAILURE",
+          },
+        },
+      ],
+    });
+  });
+
+  it("redacts public host errors and replaces injected handle reasons", async () => {
+    const secret = "api_key=live-test-secret";
+    const harness = createHarness({
+      reads: [{ outcome: "unavailable", reason: secret }],
+      handleCloseResult: { outcome: "uncertain", reason: secret },
     });
     await harness.host.open();
 
     const receipt = await harness.host.read();
-    expect(receipt.error?.received).toBe("an invalid injected handle reason");
-    expect(receipt.error?.received.length).toBeLessThanOrEqual(256);
-    expect(receipt.error?.message).toBe(
-      "SYTUI_HOST_HANDLE_FAILURE: an invalid injected handle reason",
-    );
-    await harness.host.close();
+    expect(receipt.error?.received).toBe("injected terminal handle reported input unavailable");
+    const close = await harness.host.close();
+    const direct = new NodeTerminalHostError("SYTUI_HOST_HANDLE_FAILURE", secret, secret, secret);
+    const refusedHarness = createHarness({
+      handleOpenResult: { outcome: "refused", reason: secret },
+    });
+    const refusal = refusedHarness.host.open();
+
+    expect(close).toMatchObject({
+      outcome: "uncertain",
+      issues: [{ stage: "handle", outcome: "uncertain" }],
+    });
+    expect(publicErrorDiagnostics(direct)).toEqual([
+      "SYTUI_HOST_HANDLE_FAILURE: <redacted>",
+      "<redacted>",
+      "<redacted>",
+      "<redacted>",
+    ]);
+    await expect(refusal).rejects.toMatchObject({
+      message: "SYTUI_HOST_HANDLE_REFUSED: injected terminal handle refused the open request",
+      expected: "an opened injected terminal handle",
+      received: "injected terminal handle refused the open request",
+      remedy: "correct the route configuration or inject an available terminal handle",
+    });
+    expect(receipt.error).toMatchObject({
+      message: "SYTUI_HOST_HANDLE_FAILURE: injected terminal handle reported input unavailable",
+      expected: "an available injected terminal handle",
+      received: "injected terminal handle reported input unavailable",
+      remedy: "repair or replace the injected terminal handle",
+    });
+    const diagnostics = [
+      ...publicErrorDiagnostics(direct),
+      ...close.issues.flatMap((issue) => publicErrorDiagnostics(issue.error)),
+    ];
+    expect(diagnostics.join(" ")).not.toContain(secret);
+    expect(diagnostics.join(" ")).not.toContain("live-test-secret");
   });
 
   it("continues ordered teardown and records restoration failure evidence", async () => {

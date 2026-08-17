@@ -17,6 +17,7 @@ import {
   type PlatformTeardownPlan,
 } from "./platform-adapter.ts";
 import type { ProbeBroker, ProbeBrokerSnapshot } from "./probe.ts";
+import { ModeLeaseError } from "./mode-lease.ts";
 import {
   TerminalSessionError,
   type SessionCloseReport,
@@ -27,6 +28,12 @@ import {
 
 const MAX_TEARDOWN_TIMEOUT_MS = 5_000;
 const MAX_DIAGNOSTIC_LENGTH = 256;
+const SENSITIVE_DIAGNOSTIC_PATTERN =
+  /\b(?:gh[oprsu]|github_pat|glpat|npm|pk|rk|sk|xox[baprs])[-_][A-Za-z0-9_-]{4,}\b|\bAKIA[0-9A-Z]{16}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{4,}|\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|passwd|password|secret)\b\s*[:=]\s*[^\s,;]+|-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/iu;
+
+const HANDLE_OPEN_REFUSAL = "injected terminal handle refused the open request";
+const HANDLE_READ_UNAVAILABLE = "injected terminal handle reported input unavailable";
+const HANDLE_CLOSE_UNCONFIRMED = "injected terminal handle did not confirm closure";
 
 export type NodeTerminalHostState = "active" | "closed" | "closing" | "failed" | "new" | "opening";
 
@@ -114,15 +121,15 @@ export class NodeTerminalHostError extends Error {
 
 function requireHandleOpenResult(value: unknown): NodeTerminalHandleOpenResult {
   if (!isRecord(value)) throw invalidHandleResult("open");
-  if (value.outcome === "opened" && hasOnlyKeys(value, ["outcome"])) {
+  if (hasExactOwnDataProperties(value, ["outcome"]) && value.outcome === "opened") {
     return Object.freeze({ outcome: "opened" });
   }
   if (
+    hasExactOwnDataProperties(value, ["outcome", "reason"]) &&
     value.outcome === "refused" &&
-    typeof value.reason === "string" &&
-    hasOnlyKeys(value, ["outcome", "reason"])
+    typeof value.reason === "string"
   ) {
-    return Object.freeze({ outcome: "refused", reason: boundedReason(value.reason) });
+    return Object.freeze({ outcome: "refused", reason: HANDLE_OPEN_REFUSAL });
   }
   throw invalidHandleResult("open");
 }
@@ -130,44 +137,44 @@ function requireHandleOpenResult(value: unknown): NodeTerminalHandleOpenResult {
 function requireHandleReadResult(value: unknown): NodeTerminalHandleReadResult {
   if (!isRecord(value)) throw invalidHandleResult("read");
   if (
+    hasExactOwnDataProperties(value, ["input", "outcome"]) &&
     value.outcome === "input" &&
-    (typeof value.input === "string" || value.input instanceof Uint8Array) &&
-    hasOnlyKeys(value, ["input", "outcome"])
+    (typeof value.input === "string" || value.input instanceof Uint8Array)
   ) {
     return Object.freeze({ outcome: "input", input: value.input });
   }
   if (
+    hasExactOwnDataProperties(value, ["columns", "outcome", "rows"]) &&
     value.outcome === "resize" &&
     isPositiveSafeInteger(value.columns) &&
-    isPositiveSafeInteger(value.rows) &&
-    hasOnlyKeys(value, ["columns", "outcome", "rows"])
+    isPositiveSafeInteger(value.rows)
   ) {
     return Object.freeze({ outcome: "resize", columns: value.columns, rows: value.rows });
   }
-  if (value.outcome === "eof" && hasOnlyKeys(value, ["outcome"])) {
+  if (hasExactOwnDataProperties(value, ["outcome"]) && value.outcome === "eof") {
     return Object.freeze({ outcome: "eof" });
   }
   if (
+    hasExactOwnDataProperties(value, ["outcome", "reason"]) &&
     value.outcome === "unavailable" &&
-    typeof value.reason === "string" &&
-    hasOnlyKeys(value, ["outcome", "reason"])
+    typeof value.reason === "string"
   ) {
-    return Object.freeze({ outcome: "unavailable", reason: boundedReason(value.reason) });
+    return Object.freeze({ outcome: "unavailable", reason: HANDLE_READ_UNAVAILABLE });
   }
   throw invalidHandleResult("read");
 }
 
 function requireHandleCloseResult(value: unknown): NodeTerminalHandleCloseResult {
   if (!isRecord(value)) throw invalidHandleResult("close", "SYTUI_HOST_TEARDOWN_FAILURE");
-  if (value.outcome === "closed" && hasOnlyKeys(value, ["outcome"])) {
+  if (hasExactOwnDataProperties(value, ["outcome"]) && value.outcome === "closed") {
     return Object.freeze({ outcome: "closed" });
   }
   if (
+    hasExactOwnDataProperties(value, ["outcome", "reason"]) &&
     value.outcome === "uncertain" &&
-    typeof value.reason === "string" &&
-    hasOnlyKeys(value, ["outcome", "reason"])
+    typeof value.reason === "string"
   ) {
-    return Object.freeze({ outcome: "uncertain", reason: boundedReason(value.reason) });
+    return Object.freeze({ outcome: "uncertain", reason: HANDLE_CLOSE_UNCONFIRMED });
   }
   throw invalidHandleResult("close", "SYTUI_HOST_TEARDOWN_FAILURE");
 }
@@ -228,13 +235,24 @@ function parseProbeBrokerSnapshot(value: unknown): ProbeBrokerSnapshot | NodeTer
 function isSessionCloseReport(value: unknown): value is SessionCloseReport {
   if (
     !isRecord(value) ||
+    !hasExactOwnDataProperties(value, ["errors", "modeReport", "state", "writer"]) ||
     value.state !== "closed" ||
     !Array.isArray(value.errors) ||
     !value.errors.every((error) => error instanceof TerminalSessionError) ||
     !isRecord(value.modeReport) ||
+    !hasExactOwnDataProperties(value.modeReport, ["errors", "restored"]) ||
     !Array.isArray(value.modeReport.restored) ||
+    !value.modeReport.restored.every(isTerminalModeRestoreRecord) ||
     !Array.isArray(value.modeReport.errors) ||
-    !isRecord(value.writer)
+    !value.modeReport.errors.every((error) => error instanceof ModeLeaseError) ||
+    !isRecord(value.writer) ||
+    !hasExactOwnDataProperties(value.writer, [
+      "activeAcceptedByteOffset",
+      "activeTransactionId",
+      "queuedBytes",
+      "queuedTransactions",
+      "state",
+    ])
   ) {
     return false;
   }
@@ -251,6 +269,17 @@ function isSessionCloseReport(value: unknown): value is SessionCloseReport {
 function isProbeBrokerSnapshot(value: unknown): value is ProbeBrokerSnapshot {
   return (
     isRecord(value) &&
+    hasExactOwnDataProperties(value, [
+      "active",
+      "cleanupPending",
+      "cleanupState",
+      "closed",
+      "epoch",
+      "firstUsableFrame",
+      "quarantinedReplies",
+      "route",
+      "routeGeneration",
+    ]) &&
     typeof value.route === "string" &&
     typeof value.routeGeneration === "string" &&
     typeof value.epoch === "string" &&
@@ -263,6 +292,47 @@ function isProbeBrokerSnapshot(value: unknown): value is ProbeBrokerSnapshot {
       value.cleanupState === "uncertain") &&
     typeof value.closed === "boolean"
   );
+}
+
+function isTerminalModeRestoreRecord(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasExactOwnDataProperties(value, [
+      "count",
+      "mode",
+      "priorState",
+      "state",
+      "surfaceId",
+      "surfaceKind",
+      "targetState",
+    ]) &&
+    isTerminalMode(value.mode) &&
+    typeof value.surfaceId === "string" &&
+    isModeSurfaceKind(value.surfaceKind) &&
+    value.count === 0 &&
+    isModePriorState(value.priorState) &&
+    value.targetState === "enabled" &&
+    value.state === "released"
+  );
+}
+
+function isTerminalMode(value: unknown): boolean {
+  return (
+    value === "alternate-screen" ||
+    value === "bracketed-paste" ||
+    value === "cursor" ||
+    value === "focus" ||
+    value === "mouse" ||
+    value === "raw"
+  );
+}
+
+function isModeSurfaceKind(value: unknown): boolean {
+  return value === "fixed" || value === "fullscreen" || value === "inline";
+}
+
+function isModePriorState(value: unknown): boolean {
+  return value === "disabled" || value === "enabled" || value === "unknown";
 }
 
 function isWriterState(value: unknown): boolean {
@@ -344,38 +414,12 @@ function lateResultIssues(
     if (snapshot instanceof NodeTerminalHostError) {
       return Object.freeze([teardownIssue("probes", "failed", snapshot)]);
     }
-    if (snapshot.cleanupState === "clean") return Object.freeze([]);
-    const outcome = snapshot.cleanupState === "uncertain" ? "uncertain" : "failed";
-    return Object.freeze([
-      teardownIssue(
-        "probes",
-        outcome,
-        new NodeTerminalHostError(
-          outcome === "uncertain" ? "SYTUI_HOST_TEARDOWN_UNCERTAIN" : "SYTUI_HOST_TEARDOWN_FAILURE",
-          "a clean late probe broker teardown",
-          snapshot.cleanupState,
-          "inspect the late probe cleanup state before reopening the route",
-        ),
-      ),
-    ]);
+    return probeCloseIssues(snapshot, true);
   }
   if (stage === "session") {
     try {
       const report = requireSessionCloseReport(value);
-      return Object.freeze(
-        report.errors.map((error) =>
-          teardownIssue(
-            "session",
-            "failed",
-            new NodeTerminalHostError(
-              "SYTUI_HOST_TEARDOWN_FAILURE",
-              "successful late terminal state restoration",
-              error.code,
-              error.remedy,
-            ),
-          ),
-        ),
-      );
+      return sessionCloseIssues(report, true);
     } catch (cause: unknown) {
       return Object.freeze([
         teardownIssue(
@@ -396,7 +440,7 @@ function lateResultIssues(
         new NodeTerminalHostError(
           "SYTUI_HOST_TEARDOWN_UNCERTAIN",
           "a confirmed late terminal handle close",
-          boundedReason(result.reason),
+          result.reason,
           "discard the route and verify the declared platform teardown externally",
         ),
       ),
@@ -615,7 +659,7 @@ export class NodeTerminalHost {
         throw new NodeTerminalHostError(
           "SYTUI_HOST_HANDLE_REFUSED",
           "an opened injected terminal handle",
-          boundedReason(opened.reason),
+          opened.reason,
           "correct the route configuration or inject an available terminal handle",
         );
       }
@@ -720,7 +764,7 @@ export class NodeTerminalHost {
         new NodeTerminalHostError(
           "SYTUI_HOST_HANDLE_FAILURE",
           "an available injected terminal handle",
-          boundedReason(result.reason),
+          result.reason,
           "repair or replace the injected terminal handle",
         ),
       );
@@ -954,26 +998,14 @@ export class NodeTerminalHost {
         issues.push(teardownIssue("probes", "failed", snapshot));
         return;
       }
-      if (snapshot.cleanupState === "clean") {
+      const probeIssues = probeCloseIssues(snapshot, false);
+      if (probeIssues.length === 0) {
         steps.push(Object.freeze({ stage: "probes", outcome: "completed" }));
         return;
       }
-      const outcome = snapshot.cleanupState === "uncertain" ? "uncertain" : "failed";
+      const outcome = stepOutcome(probeIssues);
       steps.push(Object.freeze({ stage: "probes", outcome }));
-      issues.push(
-        teardownIssue(
-          "probes",
-          outcome,
-          new NodeTerminalHostError(
-            outcome === "uncertain"
-              ? "SYTUI_HOST_TEARDOWN_UNCERTAIN"
-              : "SYTUI_HOST_TEARDOWN_FAILURE",
-            "a clean probe broker teardown",
-            snapshot.cleanupState,
-            "inspect the probe cleanup state before reopening the route",
-          ),
-        ),
-      );
+      issues.push(...probeIssues);
       return;
     }
     this.recordRejectedOrTimedOut("probes", result, steps, issues);
@@ -985,22 +1017,10 @@ export class NodeTerminalHost {
     issues: NodeHostTeardownIssue[],
   ): void {
     if (result.kind === "fulfilled") {
-      const outcome = result.value.errors.length === 0 ? "completed" : "failed";
+      const sessionIssues = sessionCloseIssues(result.value, false);
+      const outcome = stepOutcome(sessionIssues);
       steps.push(Object.freeze({ stage: "session", outcome }));
-      for (const error of result.value.errors) {
-        issues.push(
-          teardownIssue(
-            "session",
-            "failed",
-            new NodeTerminalHostError(
-              "SYTUI_HOST_TEARDOWN_FAILURE",
-              "successful terminal state restoration",
-              error.code,
-              error.remedy,
-            ),
-          ),
-        );
-      }
+      issues.push(...sessionIssues);
       return;
     }
     this.recordRejectedOrTimedOut("session", result, steps, issues);
@@ -1024,7 +1044,7 @@ export class NodeTerminalHost {
           new NodeTerminalHostError(
             "SYTUI_HOST_TEARDOWN_UNCERTAIN",
             "a confirmed terminal handle close",
-            boundedReason(result.value.reason),
+            result.value.reason,
             "discard the route and verify the declared platform teardown externally",
           ),
         ),
@@ -1184,16 +1204,11 @@ function toHostError(
   );
 }
 
-function boundedReason(value: unknown): string {
-  return typeof value === "string"
-    ? safeDiagnostic(value, "an invalid injected handle reason")
-    : "an invalid injected handle reason";
-}
-
 function safeDiagnostic(value: string, fallback: string): string {
-  return value.length > 0 && value.length <= MAX_DIAGNOSTIC_LENGTH && !hasControlCharacter(value)
-    ? value
-    : fallback;
+  if (value.length === 0 || value.length > MAX_DIAGNOSTIC_LENGTH || hasControlCharacter(value)) {
+    return fallback;
+  }
+  return SENSITIVE_DIAGNOSTIC_PATTERN.test(value) ? "<redacted>" : value;
 }
 
 function hasControlCharacter(value: string): boolean {
@@ -1208,11 +1223,27 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function hasOnlyKeys(
+function hasExactOwnDataProperties(
   value: Readonly<Record<string, unknown>>,
-  allowed: readonly string[],
+  expected: readonly string[],
 ): boolean {
-  return Object.keys(value).every((key) => allowed.includes(key));
+  try {
+    const prototype: unknown = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    const keys = Reflect.ownKeys(value);
+    if (
+      keys.length !== expected.length ||
+      keys.some((key) => typeof key !== "string" || !expected.includes(key))
+    ) {
+      return false;
+    }
+    return expected.every((key) => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return descriptor !== undefined && "value" in descriptor && descriptor.enumerable === true;
+    });
+  } catch {
+    return false;
+  }
 }
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
@@ -1237,6 +1268,109 @@ function teardownIssue(
   error: NodeTerminalHostError,
 ): NodeHostTeardownIssue {
   return Object.freeze({ stage, outcome, error });
+}
+
+function probeCloseIssues(
+  snapshot: ProbeBrokerSnapshot,
+  late: boolean,
+): readonly NodeHostTeardownIssue[] {
+  const terminallyClosed = snapshot.closed && snapshot.active === null && !snapshot.cleanupPending;
+  if (!terminallyClosed) {
+    const outcome = snapshot.cleanupState === "failed" ? "failed" : "uncertain";
+    return Object.freeze([
+      teardownIssue(
+        "probes",
+        outcome,
+        new NodeTerminalHostError(
+          outcome === "uncertain" ? "SYTUI_HOST_TEARDOWN_UNCERTAIN" : "SYTUI_HOST_TEARDOWN_FAILURE",
+          `a terminally closed ${late ? "late " : ""}probe broker with no active or pending cleanup`,
+          "probe broker closure was not confirmed",
+          "discard the route and finish probe cleanup before reopening it",
+        ),
+      ),
+    ]);
+  }
+  if (snapshot.cleanupState === "clean") return Object.freeze([]);
+  const outcome = snapshot.cleanupState === "uncertain" ? "uncertain" : "failed";
+  return Object.freeze([
+    teardownIssue(
+      "probes",
+      outcome,
+      new NodeTerminalHostError(
+        outcome === "uncertain" ? "SYTUI_HOST_TEARDOWN_UNCERTAIN" : "SYTUI_HOST_TEARDOWN_FAILURE",
+        `a clean ${late ? "late " : ""}probe broker teardown`,
+        `probe cleanup ${snapshot.cleanupState}`,
+        `inspect the ${late ? "late " : ""}probe cleanup state before reopening the route`,
+      ),
+    ),
+  ]);
+}
+
+function sessionCloseIssues(
+  report: SessionCloseReport,
+  late: boolean,
+): readonly NodeHostTeardownIssue[] {
+  const issues = report.errors.map((error) =>
+    teardownIssue(
+      "session",
+      "failed",
+      new NodeTerminalHostError(
+        "SYTUI_HOST_TEARDOWN_FAILURE",
+        `successful ${late ? "late " : ""}terminal state restoration`,
+        error.code,
+        error.remedy,
+      ),
+    ),
+  );
+  const modeFailureReported = report.errors.some(
+    (error) => error.code === "SYTUI_SESSION_RESTORE_FAILURE",
+  );
+  if (report.modeReport.errors.length > 0 && !modeFailureReported) {
+    issues.push(
+      ...report.modeReport.errors.map((error) =>
+        teardownIssue(
+          "session",
+          "failed",
+          new NodeTerminalHostError(
+            "SYTUI_HOST_TEARDOWN_FAILURE",
+            `a reported ${late ? "late " : ""}terminal mode restoration failure`,
+            error.code,
+            "discard the route and verify terminal mode restoration before reopening it",
+          ),
+        ),
+      ),
+    );
+  }
+  if (!writerIsTerminallyClosed(report.writer)) {
+    issues.push(
+      teardownIssue(
+        "session",
+        "uncertain",
+        new NodeTerminalHostError(
+          "SYTUI_HOST_TEARDOWN_UNCERTAIN",
+          `a terminally closed ${late ? "late " : ""}writer with no queued or active output`,
+          "terminal writer closure was not confirmed",
+          "discard the route and settle all writer output before reopening it",
+        ),
+      ),
+    );
+  }
+  return Object.freeze(issues);
+}
+
+function writerIsTerminallyClosed(writer: SessionCloseReport["writer"]): boolean {
+  return (
+    writer.state === "closed" &&
+    writer.queuedTransactions === 0 &&
+    writer.queuedBytes === 0 &&
+    writer.activeTransactionId === null &&
+    writer.activeAcceptedByteOffset === 0
+  );
+}
+
+function stepOutcome(issues: readonly NodeHostTeardownIssue[]): NodeHostTeardownStep["outcome"] {
+  if (issues.some((issue) => issue.outcome === "uncertain")) return "uncertain";
+  return issues.length === 0 ? "completed" : "failed";
 }
 
 function closeOutcome(issues: readonly NodeHostTeardownIssue[]): NodeHostCloseReport["outcome"] {
