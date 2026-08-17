@@ -21,5 +21,13 @@ route generations quarantine delayed bytes from a previous terminal owner.
 Unsupported controls are consumed as controls and never become application
 text. `encodeTerminalTransaction` is the pure frame-to-transaction boundary:
 plain output is control-free, ANSI is conservative, and named terminfo profiles
-fall back to a native-free ANSI profile. Capability probes, native POSIX
-handles, and ConPTY adapters remain separate host responsibilities.
+fall back to a native-free ANSI profile.
+
+`CapabilityLedger` resolves independent per-feature evidence for one route and
+capability epoch. User disable and end-to-end observations take precedence;
+conflicting peers, identity-only hints, silence, and stale evidence stay
+unknown. `ProbeBroker` starts typed optional queries only after the first usable
+frame, holds one exclusive parser lease, bounds replies and time, and
+quarantines stale route, epoch, and lease tails. Probe queries contain no
+terminal bytes. Native POSIX handles and ConPTY adapters remain separate host
+responsibilities.

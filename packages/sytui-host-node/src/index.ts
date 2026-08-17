@@ -1497,3 +1497,38 @@ export type {
   ResolvedEncoderProfile,
   TerminalEncoderInput,
 } from "./encoder.ts";
+export { CapabilityLedger, CapabilityLedgerError } from "./capability.ts";
+export type {
+  CapabilityEvidenceSource,
+  CapabilityLedgerErrorCode,
+  CapabilityLedgerOptions,
+  CapabilityLedgerRecord,
+  CapabilityLedgerSnapshot,
+  CapabilityModeState,
+  CapabilityObservation,
+  CapabilityObservationOutcome,
+  CapabilityObservationReceipt,
+  CapabilityRecognition,
+  CapabilityState,
+} from "./capability.ts";
+export { ProbeBroker, ProbeBrokerError } from "./probe.ts";
+export type {
+  ActiveProbeSnapshot,
+  CapabilityProbe,
+  ProbeAdvanceOutcome,
+  ProbeAdvanceReceipt,
+  ProbeBrokerErrorCode,
+  ProbeBrokerOptions,
+  ProbeBrokerSnapshot,
+  ProbeLeaseContext,
+  ProbeParserLeaseController,
+  ProbeParserLeaseToken,
+  ProbeQuerySink,
+  ProbeReplyEnvelope,
+  ProbeReplyOutcome,
+  ProbeReplyReceipt,
+  ProbeResolution,
+  ProbeStartOutcome,
+  ProbeStartReceipt,
+  TerminalProbeQuery,
+} from "./probe.ts";

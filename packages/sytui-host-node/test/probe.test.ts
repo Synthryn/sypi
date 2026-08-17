@@ -1,0 +1,389 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  CapabilityLedger,
+  ProbeBroker,
+  ProbeBrokerError,
+  type ActiveProbeSnapshot,
+  type CapabilityProbe,
+  type InputReplyEvent,
+  type ProbeLeaseContext,
+  type ProbeParserLeaseController,
+  type ProbeQuerySink,
+  type ProbeReplyEnvelope,
+  type TerminalProbeQuery,
+} from "../src/index.ts";
+
+interface ProbeHarness {
+  readonly ledger: CapabilityLedger;
+  readonly broker: ProbeBroker;
+  readonly contexts: ProbeLeaseContext[];
+  readonly queries: TerminalProbeQuery[];
+  readonly calls: string[];
+}
+
+interface Deferred<Value> {
+  readonly promise: Promise<Value>;
+  resolve(value: Value): void;
+}
+
+function deferred<Value>(): Deferred<Value> {
+  let resolvePromise: ((value: Value) => void) | undefined;
+  const promise = new Promise<Value>((resolve) => {
+    resolvePromise = resolve;
+  });
+  return {
+    promise,
+    resolve(value) {
+      if (resolvePromise === undefined) throw new Error("missing deferred resolver");
+      resolvePromise(value);
+    },
+  };
+}
+
+function createHarness(): ProbeHarness {
+  const contexts: ProbeLeaseContext[] = [];
+  const queries: TerminalProbeQuery[] = [];
+  const calls: string[] = [];
+  const parserLeases: ProbeParserLeaseController = {
+    acquire(context) {
+      contexts.push(context);
+      calls.push(`acquire:${context.leaseId}`);
+      return {
+        ...context,
+        release() {
+          calls.push(`release:${context.leaseId}`);
+        },
+      };
+    },
+  };
+  const querySink: ProbeQuerySink = {
+    send(query, context) {
+      queries.push(query);
+      calls.push(`send:${context.leaseId}`);
+    },
+  };
+  const ledger = new CapabilityLedger({
+    route: "terminal-route",
+    routeGeneration: "1",
+    epoch: "4",
+  });
+  const broker = new ProbeBroker({ ledger, parserLeases, querySink });
+  return { ledger, broker, contexts, queries, calls };
+}
+
+function capabilityProbe(
+  feature = "osc-8",
+  overrides: Readonly<Partial<CapabilityProbe>> = {},
+): CapabilityProbe {
+  return {
+    probeId: `probe-${feature}`,
+    feature,
+    query: { family: "terminal", operation: "capability", parameters: [feature] },
+    timeoutMs: 20,
+    maxReplies: 2,
+    resolve(normalizedReply) {
+      if (normalizedReply.kind !== "osc" || normalizedReply.command !== "777") return null;
+      return normalizedReply.payload === "ok"
+        ? { state: "observed", recognition: "confirmed" }
+        : { state: "unsupported", recognition: "confirmed" };
+    },
+    ...overrides,
+  };
+}
+
+function currentContext(harness: ProbeHarness): ProbeLeaseContext {
+  const context = harness.contexts.at(-1);
+  if (context === undefined) throw new Error("missing probe lease context");
+  return context;
+}
+
+function activeProbe(broker: ProbeBroker): ActiveProbeSnapshot {
+  const active = broker.snapshot.active;
+  if (active === null) throw new Error("missing active probe");
+  return active;
+}
+
+function reply(
+  context: ProbeLeaseContext,
+  overrides: Readonly<Partial<InputReplyEvent>> = {},
+  envelope: Readonly<Partial<Omit<ProbeReplyEnvelope, "reply">>> = {},
+): ProbeReplyEnvelope {
+  return {
+    reply: {
+      type: "reply",
+      kind: "osc",
+      command: "777",
+      payload: "ok",
+      routeGeneration: context.routeGeneration,
+      ...overrides,
+    },
+    routeGeneration: context.routeGeneration,
+    epoch: context.epoch,
+    leaseId: context.leaseId,
+    atMs: 2,
+    ...envelope,
+  };
+}
+
+describe("SyTUI capability probe broker", () => {
+  it("defers optional probes until the first usable frame", async () => {
+    const harness = createHarness();
+
+    await expect(harness.broker.start(capabilityProbe(), 1)).resolves.toMatchObject({
+      outcome: "deferred",
+      leaseId: null,
+    });
+    expect(harness.contexts).toEqual([]);
+    expect(harness.queries).toEqual([]);
+  });
+
+  it("holds one exclusive parser lease from query through completion", async () => {
+    const harness = createHarness();
+    expect(harness.broker.markFirstUsableFrame("1")).toBe("ready");
+
+    const started = await harness.broker.start(capabilityProbe(), 1);
+    await expect(harness.broker.start(capabilityProbe("mouse"), 1)).resolves.toMatchObject({
+      outcome: "busy",
+    });
+    expect(started.outcome).toBe("started");
+    expect(harness.calls).toEqual([`acquire:${started.leaseId}`, `send:${started.leaseId}`]);
+
+    await harness.broker.handleReply(reply(currentContext(harness)));
+    expect(harness.calls).toEqual([
+      `acquire:${started.leaseId}`,
+      `send:${started.leaseId}`,
+      `release:${started.leaseId}`,
+    ]);
+  });
+
+  it("reserves parser ownership while an asynchronous lease is pending", async () => {
+    const pendingLease = deferred<ProbeParserLeaseToken>();
+    const contexts: ProbeLeaseContext[] = [];
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire(context) {
+          contexts.push(context);
+          return pendingLease.promise;
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+
+    const first = broker.start(capabilityProbe(), 1);
+    await expect(broker.start(capabilityProbe("mouse"), 1)).resolves.toMatchObject({
+      outcome: "busy",
+    });
+    expect(contexts).toHaveLength(1);
+    const context = currentContext({
+      ledger,
+      broker,
+      contexts,
+      queries: [],
+      calls: [],
+    });
+    pendingLease.resolve({ ...context, release: () => undefined });
+
+    await expect(first).resolves.toMatchObject({ outcome: "started", leaseId: context.leaseId });
+  });
+
+  it("records one resolved feature without enabling a sibling", async () => {
+    const harness = createHarness();
+    harness.broker.markFirstUsableFrame("1");
+    await harness.broker.start(capabilityProbe("mouse"), 1);
+
+    await expect(harness.broker.handleReply(reply(currentContext(harness)))).resolves.toMatchObject(
+      {
+        outcome: "resolved",
+        feature: "mouse",
+        state: "observed",
+      },
+    );
+    expect(harness.ledger.get("mouse")).toMatchObject({
+      state: "observed",
+      source: "probe-reply",
+      epoch: "4",
+    });
+    expect(harness.ledger.get("kitty-keyboard").state).toBe("unknown");
+    expect(harness.broker.snapshot.active).toBeNull();
+  });
+
+  it("bounds unmatched replies and leaves the feature unknown", async () => {
+    const harness = createHarness();
+    harness.broker.markFirstUsableFrame("1");
+    await harness.broker.start(capabilityProbe(), 1);
+    const context = currentContext(harness);
+
+    await expect(
+      harness.broker.handleReply(reply(context, { command: "unrelated" })),
+    ).resolves.toMatchObject({ outcome: "unmatched", state: null });
+    await expect(
+      harness.broker.handleReply(reply(context, { command: "unrelated" }, { atMs: 3 })),
+    ).resolves.toMatchObject({
+      outcome: "quarantined",
+      reason: "reply-limit",
+      state: "unknown",
+    });
+    expect(harness.ledger.get("osc-8")).toMatchObject({
+      state: "unknown",
+      recognition: "unknown",
+    });
+    expect(harness.calls.filter((call) => call.startsWith("release:"))).toHaveLength(1);
+  });
+
+  it("treats probe silence as unknown after the bounded deadline", async () => {
+    const harness = createHarness();
+    harness.broker.markFirstUsableFrame("1");
+    await harness.broker.start(capabilityProbe("pixel-geometry"), 10);
+
+    await expect(harness.broker.advance(30)).resolves.toMatchObject({
+      outcome: "pending",
+      feature: "pixel-geometry",
+    });
+    await expect(harness.broker.advance(31)).resolves.toMatchObject({
+      outcome: "timed-out",
+      feature: "pixel-geometry",
+      state: "unknown",
+    });
+    expect(harness.ledger.get("pixel-geometry")).toMatchObject({
+      state: "unknown",
+      recognition: "unknown",
+    });
+  });
+
+  it("quarantines an old route tail without mutating the newer route", async () => {
+    const harness = createHarness();
+    harness.broker.markFirstUsableFrame("1");
+    await harness.broker.start(capabilityProbe("mouse"), 1);
+    const oldContext = currentContext(harness);
+
+    await harness.broker.beginRoute("next-route", "2", "0", 2);
+    expect(harness.broker.markFirstUsableFrame("2")).toBe("ready");
+    await harness.broker.start(capabilityProbe("images"), 3);
+    const newContext = currentContext(harness);
+
+    await expect(
+      harness.broker.handleReply(reply(oldContext, {}, { atMs: 4 })),
+    ).resolves.toMatchObject({ outcome: "quarantined", reason: "stale-route" });
+    expect(harness.ledger.get("images").state).toBe("unknown");
+    await expect(
+      harness.broker.handleReply(reply(newContext, {}, { atMs: 5 })),
+    ).resolves.toMatchObject({ outcome: "resolved", feature: "images", state: "observed" });
+    expect(harness.ledger.snapshot.routeGeneration).toBe("2");
+    expect(harness.ledger.get("mouse").state).toBe("unknown");
+  });
+
+  it("quarantines a route tail even when no replacement probe is active", async () => {
+    const harness = createHarness();
+    harness.broker.markFirstUsableFrame("1");
+    await harness.broker.start(capabilityProbe("mouse"), 1);
+    const oldContext = currentContext(harness);
+
+    await harness.broker.beginRoute("next-route", "2", "0", 2);
+
+    await expect(
+      harness.broker.handleReply(reply(oldContext, {}, { atMs: 3 })),
+    ).resolves.toMatchObject({ outcome: "quarantined", reason: "stale-route" });
+    expect(harness.ledger.snapshot.routeGeneration).toBe("2");
+    expect(harness.ledger.get("mouse").state).toBe("unknown");
+  });
+
+  it("quarantines a stale epoch and lease on the same route", async () => {
+    const harness = createHarness();
+    harness.broker.markFirstUsableFrame("1");
+    await harness.broker.start(capabilityProbe("sync-output"), 1);
+    const oldContext = currentContext(harness);
+
+    await harness.broker.beginEpoch("5", 2);
+    await harness.broker.start(capabilityProbe("sync-output"), 3);
+    const newContext = currentContext(harness);
+
+    await expect(
+      harness.broker.handleReply(
+        reply(oldContext, { routeGeneration: "1" }, { routeGeneration: "1", atMs: 4 }),
+      ),
+    ).resolves.toMatchObject({ outcome: "quarantined", reason: "stale-epoch" });
+    await expect(
+      harness.broker.handleReply(reply(newContext, {}, { leaseId: oldContext.leaseId, atMs: 5 })),
+    ).resolves.toMatchObject({ outcome: "quarantined", reason: "stale-lease" });
+    expect(harness.ledger.get("sync-output").state).toBe("unknown");
+    await harness.broker.handleReply(reply(newContext, {}, { atMs: 6 }));
+    expect(harness.ledger.get("sync-output").state).toBe("observed");
+  });
+
+  it("rejects raw controls in semantic queries before acquiring a lease", async () => {
+    const harness = createHarness();
+    harness.broker.markFirstUsableFrame("1");
+    const control = String.fromCharCode(0x1b);
+
+    await expect(
+      harness.broker.start(
+        capabilityProbe("osc-8", {
+          query: { family: "terminal", operation: "capability", parameters: [control] },
+        }),
+        1,
+      ),
+    ).rejects.toBeInstanceOf(ProbeBrokerError);
+    expect(harness.contexts).toEqual([]);
+  });
+
+  it("releases an active parser lease when the broker closes", async () => {
+    const harness = createHarness();
+    harness.broker.markFirstUsableFrame("1");
+    await harness.broker.start(capabilityProbe(), 1);
+    const context = currentContext(harness);
+
+    await expect(harness.broker.close()).resolves.toMatchObject({ closed: true, active: null });
+    expect(harness.calls.at(-1)).toBe(`release:${context.leaseId}`);
+    await expect(harness.broker.close()).resolves.toMatchObject({ closed: true });
+  });
+
+  it("fails closed when exclusive parser ownership cannot be restored", async () => {
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire(context) {
+          return {
+            ...context,
+            release() {
+              throw new Error("lease release failed");
+            },
+          };
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+    await broker.start(capabilityProbe(), 1);
+    const active = activeProbe(broker);
+
+    await expect(
+      broker.handleReply(
+        reply({
+          leaseId: active.leaseId,
+          probeId: active.probeId,
+          feature: active.feature,
+          route: "terminal-route",
+          routeGeneration: active.routeGeneration,
+          epoch: active.epoch,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "SYTUI_PROBE_LEASE_FAILURE" });
+    expect(broker.snapshot.closed).toBe(true);
+    await expect(broker.start(capabilityProbe(), 3)).rejects.toMatchObject({
+      code: "SYTUI_PROBE_CLOSED",
+    });
+  });
+});
