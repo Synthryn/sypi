@@ -9,6 +9,7 @@ import {
   type InputReplyEvent,
   type ProbeLeaseContext,
   type ProbeParserLeaseController,
+  type ProbeParserLeaseToken,
   type ProbeQuerySink,
   type ProbeReplyEnvelope,
   type TerminalProbeQuery,
