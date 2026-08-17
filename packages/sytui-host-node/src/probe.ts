@@ -497,6 +497,9 @@ export class ProbeBroker {
     atMs: number,
     resolution: ProbeCompletion,
   ): Promise<boolean> {
+    await this.release(active);
+    if (resolution.state === "unknown") return true;
+
     let accepted: boolean;
     try {
       const observation = this.#ledger.observe({
@@ -514,7 +517,6 @@ export class ProbeBroker {
       });
       accepted = observation.outcome === "accepted";
     } catch (cause: unknown) {
-      await this.release(active);
       if (cause instanceof ProbeBrokerError) throw cause;
       if (cause instanceof CapabilityLedgerError) {
         throw brokerFailure(
@@ -527,7 +529,6 @@ export class ProbeBroker {
       }
       throw cause;
     }
-    await this.release(active);
     return accepted;
   }
 

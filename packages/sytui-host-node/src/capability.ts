@@ -6,6 +6,9 @@ import {
 
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 const DEFAULT_MAX_FEATURES = 256;
+const MAX_FEATURES = 256;
+const DEFAULT_MAX_EVIDENCE_PER_FEATURE = 16;
+const MAX_EVIDENCE_PER_FEATURE = 64;
 
 export type CapabilityState = CapabilityEvidenceRecord["state"];
 export type CapabilityRecognition = CapabilityEvidenceRecord["recognition"];
@@ -72,6 +75,7 @@ export interface CapabilityLedgerOptions {
   readonly routeGeneration: string;
   readonly epoch?: string;
   readonly maxFeatures?: number;
+  readonly maxEvidencePerFeature?: number;
   readonly forceableFeatures?: readonly string[];
 }
 
@@ -106,6 +110,7 @@ interface StoredObservation extends CapabilityObservation {
 
 export class CapabilityLedger {
   readonly #maxFeatures: number;
+  readonly #maxEvidencePerFeature: number;
   readonly #forceableFeatures: ReadonlySet<string>;
   readonly #evidence = new Map<string, Map<string, StoredObservation>>();
   #route: string;
@@ -118,9 +123,15 @@ export class CapabilityLedger {
     this.#route = validateIdentifier(options.route, "route");
     this.#routeGeneration = validateUint64(options.routeGeneration, "route generation");
     this.#epoch = validateUint64(options.epoch ?? "0", "capability epoch");
-    this.#maxFeatures = validatePositiveLimit(
+    this.#maxFeatures = validateBoundedLimit(
       options.maxFeatures ?? DEFAULT_MAX_FEATURES,
+      MAX_FEATURES,
       "feature limit",
+    );
+    this.#maxEvidencePerFeature = validateBoundedLimit(
+      options.maxEvidencePerFeature ?? DEFAULT_MAX_EVIDENCE_PER_FEATURE,
+      MAX_EVIDENCE_PER_FEATURE,
+      "evidence-per-feature limit",
     );
     const forceableFeatures = options.forceableFeatures ?? [];
     if (forceableFeatures.length > this.#maxFeatures) {
@@ -213,7 +224,16 @@ export class CapabilityLedger {
       evidence = new Map<string, StoredObservation>();
       this.#evidence.set(normalized.feature, evidence);
     }
-    evidence.set(evidenceKey(normalized), normalized);
+    const key = evidenceKey(normalized);
+    if (!evidence.has(key) && evidence.size >= this.#maxEvidencePerFeature) {
+      throw new CapabilityLedgerError(
+        "SYTUI_CAPABILITY_LIMIT_EXCEEDED",
+        `at most ${this.#maxEvidencePerFeature} evidence records per feature`,
+        `${evidence.size + 1} evidence records for ${normalized.feature}`,
+        "retry with an existing evidence source or begin a fresh route",
+      );
+    }
+    evidence.set(key, normalized);
     return Object.freeze({
       outcome: "accepted",
       reason: "current",
@@ -486,11 +506,11 @@ function validateUint64(value: string, label: string): string {
   );
 }
 
-function validatePositiveLimit(value: number, label: string): number {
-  if (Number.isSafeInteger(value) && value > 0) return value;
+function validateBoundedLimit(value: number, maximum: number, label: string): number {
+  if (Number.isSafeInteger(value) && value > 0 && value <= maximum) return value;
   throw new CapabilityLedgerError(
     "SYTUI_CAPABILITY_LIMIT_EXCEEDED",
-    `a positive safe ${label}`,
+    `a positive ${label} no greater than ${maximum}`,
     `${value}`,
     `configure a positive bounded ${label}`,
   );

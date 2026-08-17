@@ -200,6 +200,36 @@ describe("SyTUI capability ledger", () => {
     );
   });
 
+  it("rejects a new evidence source at the per-feature bound", () => {
+    const capabilities = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+      maxEvidencePerFeature: 2,
+    });
+    capabilities.observe(
+      observation("clipboard", "environment", "observed", { immediatePeer: "tmux" }),
+    );
+    capabilities.observe(observation("clipboard", "platform", "unsupported"));
+
+    expect(() => capabilities.observe(observation("clipboard", "identity", "observed"))).toThrow(
+      CapabilityLedgerError,
+    );
+    expect(capabilities.get("clipboard")).toMatchObject({
+      state: "unsupported",
+      source: "platform",
+    });
+    expect(capabilities.snapshot.capabilities.evidence).toHaveLength(1);
+    expect(
+      () =>
+        new CapabilityLedger({
+          route: "terminal-route",
+          routeGeneration: "1",
+          maxEvidencePerFeature: 0,
+        }),
+    ).toThrow(CapabilityLedgerError);
+  });
+
   it("clears all evidence when the terminal route changes", () => {
     const capabilities = ledger();
     capabilities.observe(observation("mouse", "environment", "observed"));
