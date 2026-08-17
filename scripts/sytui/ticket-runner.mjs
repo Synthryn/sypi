@@ -28,9 +28,10 @@ const FOCUSED_COMMANDS = new Map([
       process.execPath,
       "node_modules/vitest/vitest.mjs",
       "run",
+      "--root",
+      "packages/sytui-core",
       "--config",
-      "packages/sytui-core/vitest.config.ts",
-      "packages/sytui-core/test",
+      "vitest.config.ts",
     ],
   ],
 ]);

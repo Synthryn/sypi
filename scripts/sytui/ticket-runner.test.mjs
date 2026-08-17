@@ -367,9 +367,10 @@ void test("registers the P0-04 core admission focused test", () => {
       args: [
         "node_modules/vitest/vitest.mjs",
         "run",
+        "--root",
+        "packages/sytui-core",
         "--config",
-        "packages/sytui-core/vitest.config.ts",
-        "packages/sytui-core/test",
+        "vitest.config.ts",
       ],
       executable: process.execPath,
       spawnOptions: { cwd: value.worktree, encoding: "utf8" },
