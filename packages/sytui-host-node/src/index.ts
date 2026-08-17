@@ -1449,3 +1449,44 @@ function mouseButton(code: number): InputMouseButton {
       return "none";
   }
 }
+
+export { ModeLeaseError, ModeLeaseManager, NOOP_MODE_CONTROLLER } from "./mode-lease.ts";
+export type {
+  ModeController,
+  ModeLeaseErrorCode,
+  ModeLeaseRecord,
+  ModeLeaseRequest,
+  ModeLeaseResult,
+  ModeLeaseSnapshot,
+  ModeLeaseState,
+  ModeLeaseToken,
+  ModePriorState,
+  ModeRestoreReport,
+  ModeSurfaceKind,
+  TerminalMode,
+} from "./mode-lease.ts";
+export { SerializedWriter, WriterError, DEFAULT_WRITER_LIMITS } from "./writer.ts";
+export type {
+  WriterErrorCode,
+  WriterLimits,
+  WriterOutcome,
+  WriterReceipt,
+  WriterSink,
+  WriterSnapshot,
+  WriterState,
+  WriterSubmission,
+  WriterWriteResult,
+  WriterWriteStatus,
+} from "./writer.ts";
+export { TerminalSession, TerminalSessionError } from "./session.ts";
+export type {
+  SessionCloseReport,
+  SessionOutput,
+  SessionOutputReceipt,
+  SessionParser,
+  SessionRecoveryState,
+  TerminalSessionErrorCode,
+  TerminalSessionOptions,
+  TerminalSessionSnapshot,
+  TerminalSessionState,
+} from "./session.ts";

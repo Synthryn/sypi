@@ -1,0 +1,165 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  InputParser,
+  ModeLeaseManager,
+  SerializedWriter,
+  TerminalSession,
+  type ModeController,
+  type ModePriorState,
+  type TerminalMode,
+  type WriterSink,
+  type WriterWriteResult,
+} from "../src/index.ts";
+
+interface SessionHarness {
+  readonly session: TerminalSession;
+  readonly modeCalls: string[];
+  readonly writeOffsets: number[];
+}
+
+function createSession(
+  plan: readonly WriterWriteResult[] = [],
+  initialModes: readonly TerminalMode[] = [],
+): SessionHarness {
+  const modeCalls: string[] = [];
+  const writeOffsets: number[] = [];
+  let writeIndex = 0;
+  const controller: ModeController = {
+    read: (_mode: TerminalMode): ModePriorState => "disabled",
+    set(mode, enabled) {
+      modeCalls.push(`${mode}:${enabled ? "enabled" : "disabled"}`);
+    },
+  };
+  const sink: WriterSink = {
+    write(bytes, offset) {
+      writeOffsets.push(offset);
+      const result = plan[writeIndex];
+      writeIndex += 1;
+      return result ?? { status: "accepted", acceptedBytes: bytes.byteLength - offset };
+    },
+  };
+  const session = new TerminalSession({
+    parser: new InputParser(),
+    writer: new SerializedWriter(sink),
+    modes: new ModeLeaseManager(controller),
+    surfaceId: "app",
+    surfaceKind: "fullscreen",
+    initialModes,
+  });
+  return { session, modeCalls, writeOffsets };
+}
+
+function output(
+  transactionId: string,
+  targetFrameId: string,
+  completeFrame: boolean,
+): {
+  readonly transactionId: string;
+  readonly targetFrameId: string;
+  readonly bytes: Uint8Array;
+  readonly completeFrame: boolean;
+} {
+  return {
+    transactionId,
+    targetFrameId,
+    bytes: Uint8Array.from([1, 2, 3]),
+    completeFrame,
+  };
+}
+
+describe("SyTUI terminal session", () => {
+  it("opens one owner and restores initial modes in reverse order", async () => {
+    const harness = createSession([], ["raw", "cursor"]);
+    const opened = await harness.session.open();
+
+    expect(opened.state).toBe("active");
+    const report = await harness.session.close();
+    expect(report.errors).toEqual([]);
+    expect(harness.modeCalls).toEqual([
+      "raw:enabled",
+      "cursor:enabled",
+      "cursor:disabled",
+      "raw:disabled",
+    ]);
+    await expect(harness.session.close()).resolves.toBe(report);
+  });
+
+  it("advances the baseline only after a complete accepted frame", async () => {
+    const harness = createSession();
+    await harness.session.open();
+
+    await expect(harness.session.send(output("tx-1", "frame-1", true))).resolves.toMatchObject({
+      outcome: "completed",
+      baselineFrameId: "frame-1",
+      recoveryState: "none",
+    });
+    harness.session.resize(80, 24, 1);
+    expect(harness.session.snapshot.recoveryState).toBe("full-frame-required");
+    await expect(harness.session.send(output("tx-2", "frame-2", false))).rejects.toThrow(
+      "SYTUI_SESSION_RECOVERY_REQUIRED",
+    );
+    await expect(harness.session.send(output("tx-3", "frame-3", true))).resolves.toMatchObject({
+      outcome: "completed",
+      baselineFrameId: "frame-3",
+    });
+  });
+
+  it("recovers from uncertain output only with a complete frame", async () => {
+    const harness = createSession([
+      { status: "uncertain", acceptedBytes: 1 },
+      { status: "accepted", acceptedBytes: 3 },
+    ]);
+    await harness.session.open();
+
+    await expect(harness.session.send(output("tx-1", "frame-1", true))).resolves.toMatchObject({
+      outcome: "desynchronized",
+      baselineFrameId: null,
+      recoveryState: "full-frame-required",
+      state: "desynchronized",
+    });
+    await expect(harness.session.send(output("tx-2", "frame-2", false))).rejects.toThrow(
+      "SYTUI_SESSION_RECOVERY_REQUIRED",
+    );
+    await expect(harness.session.send(output("tx-3", "frame-3", true))).resolves.toMatchObject({
+      outcome: "completed",
+      baselineFrameId: "frame-3",
+      state: "active",
+    });
+    expect(harness.writeOffsets).toEqual([0, 0]);
+  });
+
+  it("restores modes during suspend and reacquires them on resume", async () => {
+    const harness = createSession([], ["mouse"]);
+    await harness.session.open();
+
+    await expect(harness.session.suspend()).resolves.toMatchObject({ errors: [] });
+    expect(harness.session.snapshot.state).toBe("suspended");
+    await expect(harness.session.resume()).resolves.toMatchObject({ errors: [] });
+    expect(harness.session.snapshot.state).toBe("active");
+    expect(harness.modeCalls).toEqual(["mouse:enabled", "mouse:disabled", "mouse:enabled"]);
+  });
+
+  it("closes safely after a caught failure and reports the failure", async () => {
+    const harness = createSession([], ["raw"]);
+    await harness.session.open();
+
+    const report = await harness.session.fail(new Error("render failed"));
+
+    expect(report.state).toBe("closed");
+    expect(report.errors).toHaveLength(1);
+    expect(report.errors[0]).toMatchObject({ code: "SYTUI_SESSION_WRITE_FAILURE" });
+    expect(harness.modeCalls).toEqual(["raw:enabled", "raw:disabled"]);
+  });
+
+  it("rejects stale route output before it reaches the writer", async () => {
+    const harness = createSession();
+    await harness.session.open();
+    harness.session.beginRoute("next", { atMs: 1 });
+
+    await expect(
+      harness.session.send({ ...output("stale", "frame-stale", true), routeGeneration: "old" }),
+    ).rejects.toThrow("SYTUI_SESSION_ROUTE_MISMATCH");
+    expect(harness.writeOffsets).toEqual([]);
+  });
+});

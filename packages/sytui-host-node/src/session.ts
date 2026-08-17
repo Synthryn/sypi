@@ -1,0 +1,505 @@
+import type { InputParserEvent, InputParserFeedOptions, InputParserSignal } from "./index.ts";
+import {
+  ModeLeaseError,
+  ModeLeaseManager,
+  type ModeLeaseToken,
+  type ModeLeaseRequest,
+  type ModeLeaseSnapshot,
+  type ModeRestoreReport,
+  type ModeSurfaceKind,
+  type TerminalMode,
+} from "./mode-lease.ts";
+import {
+  WriterError,
+  type SerializedWriter,
+  type WriterReceipt,
+  type WriterSnapshot,
+} from "./writer.ts";
+
+export type TerminalSessionState =
+  | "new"
+  | "opening"
+  | "active"
+  | "suspended"
+  | "desynchronized"
+  | "recovering"
+  | "failed"
+  | "closing"
+  | "closed";
+
+export type SessionRecoveryState = "full-frame-required" | "none";
+
+export type TerminalSessionErrorCode =
+  | "SYTUI_SESSION_INVALID_STATE"
+  | "SYTUI_SESSION_OPEN_FAILURE"
+  | "SYTUI_SESSION_WRITE_FAILURE"
+  | "SYTUI_SESSION_RECOVERY_REQUIRED"
+  | "SYTUI_SESSION_ROUTE_MISMATCH"
+  | "SYTUI_SESSION_RESTORE_FAILURE"
+  | "SYTUI_SESSION_CLOSED";
+
+export class TerminalSessionError extends Error {
+  readonly code: TerminalSessionErrorCode;
+  readonly expected: string;
+  readonly received: string;
+  readonly remedy: string;
+
+  constructor(code: TerminalSessionErrorCode, expected: string, received: string, remedy: string) {
+    super(`${code}: ${received}`);
+    this.name = "TerminalSessionError";
+    this.code = code;
+    this.expected = expected;
+    this.received = received;
+    this.remedy = remedy;
+  }
+}
+
+export interface SessionParser {
+  feed(input: Uint8Array | string, options?: InputParserFeedOptions): readonly InputParserEvent[];
+  resize(columns: number, rows: number, atMs?: number): readonly InputParserEvent[];
+  signal(signal: InputParserSignal, atMs?: number): readonly InputParserEvent[];
+  beginRoute(
+    routeGeneration: string,
+    options?: Readonly<{ readonly atMs?: number }>,
+  ): readonly InputParserEvent[];
+  reset(): void;
+}
+
+export interface TerminalSessionOptions {
+  readonly parser: SessionParser;
+  readonly writer: SerializedWriter;
+  readonly modes?: ModeLeaseManager;
+  readonly surfaceId?: string;
+  readonly surfaceKind?: ModeSurfaceKind;
+  readonly initialModes?: readonly TerminalMode[];
+  readonly routeGeneration?: string;
+}
+
+export interface SessionOutput {
+  readonly transactionId: string;
+  readonly targetFrameId: string;
+  readonly bytes: Uint8Array;
+  readonly routeGeneration?: string;
+  readonly completeFrame: boolean;
+}
+
+export interface SessionOutputReceipt {
+  readonly transactionId: string;
+  readonly targetFrameId: string;
+  readonly outcome: WriterReceipt["outcome"];
+  readonly acceptedByteOffset: number;
+  readonly baselineFrameId: string | null;
+  readonly recoveryState: SessionRecoveryState;
+  readonly state: TerminalSessionState;
+  readonly writer: WriterReceipt;
+}
+
+export interface SessionCloseReport {
+  readonly state: "closed";
+  readonly modeReport: ModeRestoreReport;
+  readonly writer: WriterSnapshot;
+  readonly errors: readonly TerminalSessionError[];
+}
+
+export interface TerminalSessionSnapshot {
+  readonly state: TerminalSessionState;
+  readonly surfaceId: string;
+  readonly surfaceKind: ModeSurfaceKind;
+  readonly routeGeneration: string;
+  readonly baselineFrameId: string | null;
+  readonly recoveryState: SessionRecoveryState;
+  readonly mode: ModeLeaseSnapshot;
+  readonly writer: WriterSnapshot;
+}
+
+export class TerminalSession {
+  readonly #parser: SessionParser;
+  readonly #writer: SerializedWriter;
+  readonly #modes: ModeLeaseManager;
+  readonly #surfaceId: string;
+  readonly #surfaceKind: ModeSurfaceKind;
+  readonly #initialModes: readonly TerminalMode[];
+  readonly #routeGeneration: { value: string };
+  readonly #modeTokens: ModeLeaseToken[] = [];
+  #state: TerminalSessionState = "new";
+  #recoveryState: SessionRecoveryState = "full-frame-required";
+  #baselineFrameId: string | null = null;
+  #closeReport: SessionCloseReport | null = null;
+
+  constructor(options: TerminalSessionOptions) {
+    this.#parser = options.parser;
+    this.#writer = options.writer;
+    this.#modes = options.modes ?? new ModeLeaseManager();
+    this.#surfaceId = validateSurfaceId(options.surfaceId ?? "session");
+    this.#surfaceKind = options.surfaceKind ?? "fullscreen";
+    this.#initialModes = Object.freeze([...(options.initialModes ?? [])]);
+    this.#routeGeneration = { value: validateRouteGeneration(options.routeGeneration ?? "0") };
+  }
+
+  get snapshot(): TerminalSessionSnapshot {
+    return Object.freeze({
+      state: this.#state,
+      surfaceId: this.#surfaceId,
+      surfaceKind: this.#surfaceKind,
+      routeGeneration: this.#routeGeneration.value,
+      baselineFrameId: this.#baselineFrameId,
+      recoveryState: this.#recoveryState,
+      mode: this.#modes.snapshot,
+      writer: this.#writer.snapshot,
+    });
+  }
+
+  async open(): Promise<TerminalSessionSnapshot> {
+    if (this.#state === "active") return this.snapshot;
+    if (this.#state !== "new") {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_INVALID_STATE",
+        "a new or active session",
+        this.#state,
+        "open a session only once",
+      );
+    }
+    this.#state = "opening";
+    try {
+      for (const mode of this.#initialModes) {
+        const token = await this.acquireModeInternal(mode, {});
+        this.#modeTokens.push(token);
+      }
+      this.#state = "active";
+      return this.snapshot;
+    } catch (cause: unknown) {
+      this.#state = "failed";
+      await this.close();
+      throw toSessionError(cause, "open");
+    }
+  }
+
+  feedInput(
+    input: Uint8Array | string,
+    options: InputParserFeedOptions = {},
+  ): readonly InputParserEvent[] {
+    this.assertInteractive();
+    if (options.routeGeneration !== undefined) this.assertRoute(options.routeGeneration);
+    return this.#parser.feed(input, { ...options, routeGeneration: this.#routeGeneration.value });
+  }
+
+  resize(columns: number, rows: number, atMs?: number): readonly InputParserEvent[] {
+    this.assertInteractive();
+    const events = this.#parser.resize(columns, rows, atMs);
+    if (hasEvent(events, "resize")) this.invalidateBaseline();
+    return events;
+  }
+
+  signal(signal: InputParserSignal, atMs?: number): readonly InputParserEvent[] {
+    this.assertInteractive();
+    const events = this.#parser.signal(signal, atMs);
+    if (signal === "window-change") this.invalidateBaseline();
+    return events;
+  }
+
+  beginRoute(
+    routeGeneration: string,
+    options: Readonly<{ readonly atMs?: number }> = {},
+  ): readonly InputParserEvent[] {
+    this.assertInteractive();
+    const nextGeneration = validateRouteGeneration(routeGeneration);
+    const events = this.#parser.beginRoute(nextGeneration, options);
+    this.#routeGeneration.value = nextGeneration;
+    this.invalidateBaseline();
+    return events;
+  }
+
+  async acquireMode(
+    mode: TerminalMode,
+    request: Readonly<Partial<ModeLeaseRequest>> = {},
+  ): Promise<ModeLeaseToken> {
+    this.assertInteractive();
+    return this.acquireModeInternal(mode, request);
+  }
+
+  private async acquireModeInternal(
+    mode: TerminalMode,
+    request: Readonly<Partial<ModeLeaseRequest>>,
+  ): Promise<ModeLeaseToken> {
+    const token = await this.#modes.acquire(mode, {
+      surfaceId: request.surfaceId ?? this.#surfaceId,
+      surfaceKind: request.surfaceKind ?? this.#surfaceKind,
+    });
+    this.#modeTokens.push(token);
+    return token;
+  }
+
+  async send(output: SessionOutput): Promise<SessionOutputReceipt> {
+    this.assertOutputState();
+    validateOutput(output);
+    if (output.routeGeneration !== undefined) this.assertRoute(output.routeGeneration);
+    if (this.#recoveryState === "full-frame-required" && !output.completeFrame) {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_RECOVERY_REQUIRED",
+        "a complete frame after invalidation or uncertain output",
+        "incremental output while a full frame is required",
+        "rebuild and submit a complete frame",
+      );
+    }
+    if (this.#state === "desynchronized") {
+      if (!output.completeFrame) {
+        throw new TerminalSessionError(
+          "SYTUI_SESSION_RECOVERY_REQUIRED",
+          "a complete recovery frame",
+          "ordinary output while desynchronized",
+          "submit a complete frame before resuming ordinary output",
+        );
+      }
+      this.#writer.recover();
+      this.#state = "recovering";
+    }
+    const writer = await this.#writer.submit({
+      transactionId: output.transactionId,
+      bytes: output.bytes,
+    });
+    if (writer.outcome === "completed") {
+      this.#baselineFrameId = output.targetFrameId;
+      this.#recoveryState = "none";
+      this.#state = "active";
+    } else if (writer.outcome === "desynchronized") {
+      this.#baselineFrameId = null;
+      this.#recoveryState = "full-frame-required";
+      this.#state = "desynchronized";
+    } else {
+      this.#baselineFrameId = null;
+      this.#recoveryState = "full-frame-required";
+      this.#state = "failed";
+    }
+    return Object.freeze({
+      transactionId: output.transactionId,
+      targetFrameId: output.targetFrameId,
+      outcome: writer.outcome,
+      acceptedByteOffset: writer.acceptedByteOffset,
+      baselineFrameId: this.#baselineFrameId,
+      recoveryState: this.#recoveryState,
+      state: this.#state,
+      writer,
+    });
+  }
+
+  async flushWriter(): Promise<WriterSnapshot> {
+    this.assertOutputState();
+    return this.#writer.flush().then((snapshot) => Object.freeze(snapshot));
+  }
+
+  async suspend(): Promise<ModeRestoreReport> {
+    this.assertInteractive();
+    try {
+      this.#writer.suspend();
+      this.#state = "suspended";
+      this.invalidateBaseline();
+      const report = await this.#modes.suspend();
+      if (report.errors.length > 0) this.#state = "failed";
+      return report;
+    } catch (cause: unknown) {
+      this.#state = "failed";
+      throw toSessionError(cause, "suspend");
+    }
+  }
+
+  async resume(): Promise<ModeRestoreReport> {
+    if (this.#state !== "suspended") {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_INVALID_STATE",
+        "a suspended session",
+        this.#state,
+        "resume only after suspend or detach",
+      );
+    }
+    try {
+      const report = await this.#modes.resume();
+      if (report.errors.length > 0) {
+        this.#state = "failed";
+        return report;
+      }
+      this.#writer.resume();
+      this.#state = "active";
+      this.invalidateBaseline();
+      return report;
+    } catch (cause: unknown) {
+      this.#state = "failed";
+      throw toSessionError(cause, "resume");
+    }
+  }
+
+  async detach(): Promise<ModeRestoreReport> {
+    return this.suspend();
+  }
+
+  async reattach(): Promise<ModeRestoreReport> {
+    return this.resume();
+  }
+
+  async fail(cause: unknown): Promise<SessionCloseReport> {
+    this.#state = "failed";
+    const report = await this.close();
+    const error = toSessionError(cause, "failure");
+    return Object.freeze({
+      ...report,
+      errors: Object.freeze([...report.errors, error]),
+    });
+  }
+
+  async close(): Promise<SessionCloseReport> {
+    if (this.#closeReport !== null) return this.#closeReport;
+    this.#state = "closing";
+    const errors: TerminalSessionError[] = [];
+    for (let index = this.#modeTokens.length - 1; index >= 0; index -= 1) {
+      const token = this.#modeTokens[index];
+      if (token === undefined) continue;
+      const result = await token.release();
+      if (result.error !== null) errors.push(toSessionError(result.error, "restore"));
+    }
+    const modeReport = await this.#modes.close();
+    errors.push(...modeReport.errors.map((error) => toSessionError(error, "restore")));
+    let writer: WriterSnapshot;
+    try {
+      writer = await this.#writer.close();
+    } catch (cause: unknown) {
+      errors.push(toSessionError(cause, "close writer"));
+      writer = this.#writer.snapshot;
+    }
+    this.#parser.reset();
+    this.#state = "closed";
+    this.#closeReport = Object.freeze({
+      state: "closed",
+      modeReport,
+      writer,
+      errors: Object.freeze(errors),
+    });
+    return this.#closeReport;
+  }
+
+  private assertInteractive(): void {
+    if (this.#state === "closed") {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_CLOSED",
+        "an open terminal session",
+        "closed session",
+        "create a new terminal session",
+      );
+    }
+    if (this.#state !== "active") {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_INVALID_STATE",
+        "an active terminal session",
+        this.#state,
+        "open or resume the session before using terminal input",
+      );
+    }
+  }
+
+  private assertOutputState(): void {
+    if (this.#state === "closed") {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_CLOSED",
+        "an open terminal session",
+        "closed session",
+        "create a new terminal session",
+      );
+    }
+    if (
+      this.#state === "failed" ||
+      this.#state === "closing" ||
+      this.#state === "new" ||
+      this.#state === "suspended"
+    ) {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_INVALID_STATE",
+        "an active or recovering terminal session",
+        this.#state,
+        "open a healthy session before submitting output",
+      );
+    }
+  }
+
+  private assertRoute(routeGeneration: string): void {
+    if (routeGeneration !== this.#routeGeneration.value) {
+      throw new TerminalSessionError(
+        "SYTUI_SESSION_ROUTE_MISMATCH",
+        this.#routeGeneration.value,
+        routeGeneration,
+        "drop stale bytes and relabel input for the current route",
+      );
+    }
+  }
+
+  private invalidateBaseline(): void {
+    this.#baselineFrameId = null;
+    this.#recoveryState = "full-frame-required";
+  }
+}
+
+function validateSurfaceId(value: string): string {
+  if (value.length === 0 || value.length > 128) {
+    throw new TerminalSessionError(
+      "SYTUI_SESSION_INVALID_STATE",
+      "a bounded non-empty surface ID",
+      "invalid surface ID",
+      "provide a surface ID of at most 128 characters",
+    );
+  }
+  return value;
+}
+
+function validateRouteGeneration(value: string): string {
+  if (value.length === 0 || value.length > 64) {
+    throw new TerminalSessionError(
+      "SYTUI_SESSION_ROUTE_MISMATCH",
+      "a bounded non-empty route generation",
+      "invalid route generation",
+      "provide a route generation of at most 64 characters",
+    );
+  }
+  return value;
+}
+
+function validateOutput(output: SessionOutput): void {
+  if (output.transactionId.length === 0 || output.targetFrameId.length === 0) {
+    throw new TerminalSessionError(
+      "SYTUI_SESSION_WRITE_FAILURE",
+      "bounded transaction and target frame IDs",
+      "missing output identity",
+      "provide non-empty output identities",
+    );
+  }
+}
+
+function hasEvent(events: readonly InputParserEvent[], type: InputParserEvent["type"]): boolean {
+  return events.some((event) => event.type === type);
+}
+
+function toSessionError(cause: unknown, operation: string): TerminalSessionError {
+  if (cause instanceof TerminalSessionError) return cause;
+  if (cause instanceof WriterError) {
+    return new TerminalSessionError(
+      "SYTUI_SESSION_WRITE_FAILURE",
+      cause.expected,
+      cause.received,
+      cause.remedy,
+    );
+  }
+  if (cause instanceof ModeLeaseError) {
+    return new TerminalSessionError(
+      operation === "restore" ? "SYTUI_SESSION_RESTORE_FAILURE" : "SYTUI_SESSION_OPEN_FAILURE",
+      cause.expected,
+      cause.received,
+      cause.remedy,
+    );
+  }
+  return new TerminalSessionError(
+    operation === "restore" || operation === "close writer"
+      ? "SYTUI_SESSION_RESTORE_FAILURE"
+      : operation === "open"
+        ? "SYTUI_SESSION_OPEN_FAILURE"
+        : "SYTUI_SESSION_WRITE_FAILURE",
+    `successful session ${operation}`,
+    cause instanceof Error ? cause.message : "unknown session failure",
+    "inspect the typed failure and create a fresh terminal route",
+  );
+}
