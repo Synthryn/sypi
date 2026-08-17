@@ -1,0 +1,294 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  CommandRegistry,
+  CompositeKeyRouter,
+  EventDispatcher,
+  FocusManager,
+  HitTester,
+  PointerRouter,
+  type CommandContext,
+  type InteractionInput,
+} from "../src/index.ts";
+
+const context: CommandContext = {
+  focusedNodeId: 2n,
+  modalScopeId: null,
+  selectedNodeIds: [],
+  inputRoute: "keyboard",
+};
+
+function stroke(name: string, modifiers: readonly ("alt" | "control" | "meta" | "shift")[] = []) {
+  return { key: name, modifiers };
+}
+
+function pointerTarget(
+  nodeId: bigint,
+  parentId: bigint | null,
+  disabled = false,
+): {
+  readonly nodeId: bigint;
+  readonly parentId: bigint | null;
+  readonly layer: "content";
+  readonly visible: true;
+  readonly pointerEvents: "auto";
+  readonly focusable: true;
+  readonly disabled: boolean;
+} {
+  return {
+    nodeId,
+    parentId,
+    layer: "content",
+    visible: true,
+    pointerEvents: "auto",
+    focusable: true,
+    disabled,
+  };
+}
+
+describe("SyTUI interaction kernel", () => {
+  it("uses one command registry with deterministic precedence and conflict diagnostics", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "app.open",
+        title: "open",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("Enter")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "modal.open",
+        title: "open modal",
+        source: "modal-scope",
+        keyboardRoutes: [{ keys: [stroke("Enter")] }],
+      }).ok,
+    ).toBe(true);
+
+    const selected = registry.dispatch({ kind: "keyboard", sequence: [stroke("Enter")] }, context);
+    expect(selected).toMatchObject({
+      ok: true,
+      value: { commandId: "modal.open", inputRoute: "keyboard" },
+    });
+    expect(registry.diagnostics()).toEqual([
+      {
+        input: "keyboard",
+        signature: "Enter",
+        winner: "modal.open",
+        loser: "app.open",
+        winnerSource: "modal-scope",
+        loserSource: "application",
+      },
+    ]);
+
+    const conflict = registry.register({
+      id: "other.open",
+      title: "other",
+      source: "application",
+      keyboardRoutes: [{ sequence: [stroke("Enter")] }],
+    });
+    expect(conflict).toMatchObject({ ok: false, error: { code: "interaction-command-conflict" } });
+  });
+
+  it("validates programmatic arguments and supports bounded composite contracts", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "editor.goto",
+        title: "go to line",
+        source: "focused-component",
+        argumentSchema: {
+          fields: [{ name: "line", kind: "number", required: true }],
+        },
+      }).ok,
+    ).toBe(true);
+    const invocation = registry.dispatch(
+      { kind: "programmatic", commandId: "editor.goto", arguments: { line: 12 } },
+      { ...context, inputRoute: "programmatic" },
+    );
+    expect(invocation).toMatchObject({
+      ok: true,
+      value: { commandId: "editor.goto", arguments: { line: 12 } },
+    });
+    const invalid = registry.dispatch(
+      { kind: "programmatic", commandId: "editor.goto", arguments: { line: "12" } },
+      { ...context, inputRoute: "programmatic" },
+    );
+    expect(invalid).toMatchObject({ ok: false, error: { code: "interaction-command-invalid" } });
+
+    const composites = new CompositeKeyRouter();
+    expect(
+      composites.register({
+        id: "leader",
+        commandId: "palette.open",
+        sequence: [stroke("Control+K"), stroke("P")],
+      }),
+    ).toEqual({
+      ok: true,
+      value: true,
+    });
+    expect(composites.resolve([stroke("Control+K")])).toEqual({
+      status: "prefix",
+      contractId: "leader",
+    });
+    expect(composites.resolve([stroke("Control+K"), stroke("P")])).toEqual({
+      status: "match",
+      contractId: "leader",
+      commandId: "palette.open",
+    });
+  });
+
+  it("propagates synthetic events through capture, target, and bubble phases", () => {
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(1n, null)).ok).toBe(true);
+    expect(dispatcher.registerTarget(pointerTarget(2n, 1n)).ok).toBe(true);
+    expect(dispatcher.registerTarget(pointerTarget(3n, 2n)).ok).toBe(true);
+    const trace: string[] = [];
+    dispatcher.addListener(1n, "capture", (event) =>
+      trace.push(`capture:${event.currentTargetId}`),
+    );
+    dispatcher.addListener(2n, "capture", (event) =>
+      trace.push(`capture:${event.currentTargetId}`),
+    );
+    dispatcher.addListener(3n, "target", (event) => {
+      trace.push(`target:${event.currentTargetId}`);
+      event.preventDefault();
+    });
+    dispatcher.addListener(2n, "bubble", (event) => {
+      trace.push(`bubble:${event.currentTargetId}`);
+      event.stopPropagation();
+    });
+    dispatcher.addListener(1n, "bubble", (event) => trace.push(`bubble:${event.currentTargetId}`));
+
+    const input: InteractionInput = { kind: "programmatic", commandId: "test" };
+    const result = dispatcher.dispatch(3n, input);
+    expect(result).toMatchObject({ ok: true, value: { path: [3n, 2n, 1n] } });
+    expect(trace).toEqual(["capture:1", "capture:2", "target:3", "bubble:2"]);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { event: { defaultPrevented: true, propagationStopped: true } },
+    });
+  });
+
+  it("keeps focus separate from selection, traps modals, and consumes one Escape action", () => {
+    const focus = new FocusManager();
+    expect(focus.registerScope({ id: "main", nodeIds: [1n, 2n, 3n] }).ok).toBe(true);
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    expect(focus.select(3n, true)).toEqual({ ok: true, value: [3n] });
+    expect(focus.move("next")).toEqual({ ok: true, value: 3n });
+    expect(focus.state.selectedNodeIds).toEqual([3n]);
+
+    expect(
+      focus.registerScope({
+        id: "dialog",
+        nodeIds: [10n, 11n],
+        modal: true,
+        parentId: "main",
+        invokerId: 2n,
+      }).ok,
+    ).toBe(true);
+    expect(focus.pushModal("dialog")).toEqual({ ok: true, value: 2n });
+    expect(focus.focus(1n)).toMatchObject({
+      ok: false,
+      error: { code: "interaction-focus-invalid" },
+    });
+    expect(focus.focus(11n)).toEqual({ ok: true, value: 11n });
+    expect(focus.handleEscape()).toMatchObject({
+      ok: true,
+      value: { handled: true, action: { kind: "modal" } },
+    });
+    expect(focus.state.focusedNodeId).toBe(2n);
+    expect(focus.state.modalScopeIds).toEqual([]);
+
+    const dismiss = focus.registerEscape({ id: "editor", kind: "editing" });
+    expect(dismiss.ok).toBe(true);
+    expect(focus.handleEscape()).toMatchObject({ ok: true, value: { action: { id: "editor" } } });
+    expect(focus.handleEscape()).toEqual({ ok: true, value: { handled: false, action: null } });
+  });
+
+  it("hits only visible owner spans in final layer/paint order and activates on matching release", () => {
+    const hitTester = new HitTester();
+    expect(
+      hitTester.replace([
+        {
+          targetId: 1n,
+          ownerId: 1n,
+          rect: { column: 0, row: 0, width: 8, height: 2 },
+          ownerSpan: { column: 0, row: 0, width: 4, height: 1 },
+          layer: "content",
+          paintOrder: 1,
+          visible: true,
+          pointerEvents: "auto",
+        },
+        {
+          targetId: 2n,
+          ownerId: 2n,
+          rect: { column: 0, row: 0, width: 8, height: 2 },
+          clipRect: { column: 2, row: 0, width: 4, height: 2 },
+          layer: "modal",
+          paintOrder: 0,
+          visible: true,
+          pointerEvents: "auto",
+        },
+      ]),
+    ).toEqual({ ok: true, value: true });
+    expect(hitTester.hitTest(3, 0)).toMatchObject({
+      ok: true,
+      value: { targetId: 2n, layer: "modal" },
+    });
+    expect(hitTester.hitTest(6, 0)).toEqual({ ok: true, value: null });
+
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(1n, null)).ok).toBe(true);
+    expect(dispatcher.registerTarget(pointerTarget(2n, null)).ok).toBe(true);
+    const router = new PointerRouter(hitTester, dispatcher);
+    const press = router.press({
+      kind: "pointer",
+      pointerId: 1,
+      phase: "press",
+      column: 3,
+      row: 0,
+      gesture: "activate",
+      button: "primary",
+    });
+    expect(press).toMatchObject({ ok: true, value: { targetId: 2n, activated: false } });
+    const releaseAway = router.release({
+      kind: "pointer",
+      pointerId: 1,
+      phase: "release",
+      column: 0,
+      row: 0,
+      gesture: "activate",
+      button: "primary",
+    });
+    expect(releaseAway).toMatchObject({ ok: true, value: { activated: false, cancelled: true } });
+  });
+
+  it("rejects malformed geometry and duplicate targets with typed errors", () => {
+    const hitTester = new HitTester({ maxRegions: 1 });
+    const malformed = hitTester.replace([
+      {
+        targetId: 1n,
+        ownerId: 1n,
+        rect: { column: 0.5, row: 0, width: 1, height: 1 },
+        layer: "content",
+        paintOrder: 0,
+        visible: true,
+        pointerEvents: "auto",
+      },
+    ]);
+    expect(malformed).toMatchObject({ ok: false, error: { code: "interaction-hit-test-invalid" } });
+
+    const dispatcher = new EventDispatcher({ maxTargets: 1 });
+    expect(dispatcher.registerTarget(pointerTarget(1n, null)).ok).toBe(true);
+    expect(dispatcher.registerTarget(pointerTarget(1n, null))).toMatchObject({
+      ok: false,
+      error: { code: "interaction-target-invalid" },
+    });
+    expect(dispatcher.registerTarget(pointerTarget(2n, null))).toMatchObject({
+      ok: false,
+      error: { code: "interaction-limit-exceeded" },
+    });
+  });
+});

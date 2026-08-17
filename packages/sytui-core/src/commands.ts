@@ -1,4 +1,7 @@
-import type { ActionId, Generation, NodeId, Revision } from "@sytui/spec";
+type ActionId = bigint;
+type Generation = bigint;
+type NodeId = bigint;
+type Revision = bigint;
 
 export type SceneCommand =
   | Readonly<{ readonly kind: "prevent-default" }>
