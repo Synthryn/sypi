@@ -19,6 +19,7 @@ export default defineConfig({
       "**/node_modules/**",
       "**/.claude/**",
       "packages/**",
+      "test/sytui-*.test.ts",
       "test/natives-smoke.test.ts",
       "test/edit-benchmark.test.ts",
       // private benchmark workspace (gitignored): harness result trees and

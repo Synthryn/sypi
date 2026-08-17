@@ -2,22 +2,27 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseJsonStrict } from "../packages/sytui-spec/src/json.ts";
-import { directStages, reachableStages } from "../tooling/gate-stages.ts";
+import { parseJsonStrict } from "../src/json.ts";
+import { directStages, reachableStages } from "../../../tooling/gate-stages.ts";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+type JsonObject = Record<string, unknown>;
 
-interface Manifest {
-  readonly scripts?: Readonly<Record<string, string>>;
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readJson(path: string): Manifest {
+function readObject(path: string): JsonObject {
   const parsed = parseJsonStrict(readFileSync(join(ROOT, path), "utf8"));
   if (!parsed.ok) throw new Error(`strict JSON parse failed: ${parsed.error.code}`);
-  if (typeof parsed.value !== "object" || parsed.value === null || Array.isArray(parsed.value)) {
+  if (!isJsonObject(parsed.value)) {
     throw new Error(`${path} must contain a JSON object`);
   }
-  const scriptsValue = parsed.value["scripts"];
+  return parsed.value;
+}
+
+function readScripts(path: string): Record<string, string> {
+  const scriptsValue = readObject(path)["scripts"];
   if (scriptsValue === undefined) return {};
   if (typeof scriptsValue !== "object" || scriptsValue === null || Array.isArray(scriptsValue)) {
     throw new Error(`${path} scripts must be a JSON object`);
@@ -27,11 +32,21 @@ function readJson(path: string): Manifest {
     if (typeof script !== "string") throw new Error(`${path} script ${name} must be a string`);
     scripts[name] = script;
   }
-  return { scripts };
+  return scripts;
 }
 
-const rootScripts = readJson("package.json").scripts ?? {};
-const SYPI_GATES = ["check", "test", "check:static", "check:tests", "test:packages"];
+const rootScripts = readScripts("package.json");
+const SYPI_GATES = [
+  "check",
+  "test",
+  "check:static",
+  "check:tests",
+  "test:packages",
+  "typecheck:packages",
+  "lint",
+  "format",
+  "format:check",
+];
 const SYTUI_STANDALONE_STAGES = [
   "sytui:typecheck",
   "sytui:lint",
@@ -41,6 +56,7 @@ const SYTUI_STANDALONE_STAGES = [
   "sytui:package:build",
   "sytui:package:test",
   "sytui:artifacts:check",
+  "sytui:runner:test",
 ];
 
 describe("SyTUI script topology", () => {
@@ -49,9 +65,28 @@ describe("SyTUI script topology", () => {
       const stages = new Set([gate, ...reachableStages(rootScripts, gate)]);
       for (const stage of stages) {
         expect(rootScripts[stage], `${stage} is missing from package.json`).toBeTypeOf("string");
-        expect(rootScripts[stage], `${stage} invokes SyTUI`).not.toMatch(/sytui|packages\/sytui/iu);
+        expect(stage, `${stage} is a SyTUI stage`).not.toMatch(/^sytui(?::|$)/u);
+        expect(stage, `${stage} names a SyTUI package`).not.toMatch(/packages\/sytui/iu);
       }
     }
+  });
+
+  it("keeps root compiler, linter, formatter, and test inputs SyTUI-free", () => {
+    const packageConfigText = readFileSync(join(ROOT, "tsconfig.packages.json"), "utf8");
+    expect(packageConfigText).toContain('"packages/sytui-*/**"');
+
+    const lint = rootScripts["lint"] ?? "";
+    for (const pattern of ["packages/sytui-*", "scripts/sytui/**", "test/sytui-*"]) {
+      expect(lint).toContain(`--ignore-pattern '${pattern}'`);
+    }
+    for (const pattern of ["!packages/sytui-*", "!scripts/sytui/**", "!test/sytui-*"]) {
+      expect(rootScripts["format"] ?? "").toContain(pattern);
+      expect(rootScripts["format:check"] ?? "").toContain(pattern);
+    }
+
+    const vitestConfig = readFileSync(join(ROOT, "vitest.config.ts"), "utf8");
+    expect(vitestConfig).toContain('"packages/**"');
+    expect(vitestConfig).toContain('"test/sytui-*.test.ts"');
   });
 
   it("makes the standalone gate explicit and complete", () => {
@@ -76,9 +111,18 @@ describe("SyTUI script topology", () => {
     expect(sypiEnd).toBeGreaterThanOrEqual(0);
     expect(sytuiStart).toBeGreaterThan(sypiEnd);
     expect(packageText.slice(sypiEnd, sytuiStart)).toMatch(/"check:tests":[^\n]*,\n$/u);
-    expect(packageText.slice(sytuiStart)).toMatch(
-      /"sytui:phase": "node scripts\/sytui\/ticket-runner\.mjs phase"\n  \},/u,
-    );
+
+    const scriptsEnd = packageText.indexOf('\n  },\n  "dependencies"', sytuiStart);
+    expect(scriptsEnd).toBeGreaterThan(sytuiStart);
+    const keysAfterBoundary = [
+      ...packageText.slice(sytuiStart, scriptsEnd).matchAll(/^    "([^"]+)":/gmu),
+    ]
+      .map((match) => match[1])
+      .filter((key): key is string => key !== undefined);
+    expect(keysAfterBoundary.length).toBeGreaterThan(0);
+    expect(
+      keysAfterBoundary.every((key) => key.startsWith("sytui:") || key.includes(":sytui")),
+    ).toBe(true);
   });
 
   it("keeps package work scoped and preserves the P0-03 package runner", () => {
@@ -88,8 +132,15 @@ describe("SyTUI script topology", () => {
       "npm --prefix packages/sytui-spec run artifacts:check",
     );
     expect(rootScripts["sytui:test"]).toBe("node scripts/sytui/ticket-runner.mjs test");
+    expect(rootScripts["typecheck:sytui"]).toBe("npm run sytui:typecheck");
+    expect(rootScripts["lint:sytui"]).toBe("npm run sytui:lint");
+    expect(rootScripts["format:sytui:check"]).toBe("npm run sytui:format:check");
+    expect(rootScripts["boundaries:sytui"]).toBe("npm run sytui:boundaries");
+    expect(rootScripts["errors:sytui"]).toBe("npm run sytui:errors");
+    expect(rootScripts["test:sytui"]).toBe("npm run sytui:package:test");
+    expect(rootScripts["artifacts:sytui:check"]).toBe("npm run sytui:artifacts:check");
 
-    const packageScripts = readJson("packages/sytui-spec/package.json").scripts ?? {};
+    const packageScripts = readScripts("packages/sytui-spec/package.json");
     expect(packageScripts["ticket:p0-03"]).toBe("npm run test && npm run artifacts:check");
   });
 });
