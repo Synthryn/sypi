@@ -20,7 +20,10 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run --config vitest.config.ts",
+    "ticket:p0-05": "npm run build && npm run test",
+    "golden:update": "tsx scripts/update-golden.ts"
   },
   "dependencies": {
     "@sytui/core": "0.0.0",
