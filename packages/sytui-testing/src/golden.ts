@@ -6,13 +6,8 @@ import {
 } from "@sytui/spec";
 
 import { scenarioFailure, scenarioSuccess } from "./errors.ts";
-import { loadScenario } from "./scenario.ts";
-import type {
-  GoldenArtifact,
-  GoldenUpdateAuthorization,
-  LoadedScenario,
-  ScenarioRunnerResult,
-} from "./types.ts";
+import { isLoadedScenario, loadScenario } from "./scenario.ts";
+import type { GoldenArtifact, GoldenUpdateAuthorization, ScenarioRunnerResult } from "./types.ts";
 
 const SCENARIO_CONTRACT_REVISION = "scenarios:0.2";
 
@@ -22,17 +17,23 @@ export function authorizeGoldenUpdate(
   const reason = authorization.reason?.trim() ?? "";
   const contractRevision = authorization.contractRevision?.trim() ?? "";
   const profileVersion = authorization.profileVersion?.trim() ?? "";
-  if (reason.length === 0 || contractRevision.length === 0 || profileVersion.length === 0) {
+  if (
+    reason.length === 0 ||
+    contractRevision.length === 0 ||
+    profileVersion.length === 0 ||
+    authorization.reviewedDiff !== true
+  ) {
     return scenarioFailure(
       "SYTUI_GOLDEN_AUTHORIZATION_REQUIRED",
       "invalid-input",
-      ["a non-empty reason, contract revision, and profile version"],
+      ["a non-empty reason, contract revision, profile version, and reviewed diff"],
       [
         reason.length === 0 ? "missing reason" : "reason present",
         contractRevision.length === 0 ? "missing contract revision" : "contract revision present",
         profileVersion.length === 0 ? "missing profile version" : "profile version present",
+        authorization.reviewedDiff === true ? "reviewed diff present" : "missing reviewed diff",
       ],
-      "provide --reason, --contract, and --profile before updating a golden artifact",
+      "provide --reason, --contract, --profile, and --reviewed-diff after reviewing the diff",
     );
   }
   if (contractRevision !== SCENARIO_CONTRACT_REVISION) {
@@ -44,7 +45,9 @@ export function authorizeGoldenUpdate(
       "use the exact scenarios contract revision for the fixture being updated",
     );
   }
-  return scenarioSuccess(Object.freeze({ reason, contractRevision, profileVersion }));
+  return scenarioSuccess(
+    Object.freeze({ reason, contractRevision, profileVersion, reviewedDiff: true }),
+  );
 }
 
 export function createGoldenArtifact(
@@ -53,7 +56,8 @@ export function createGoldenArtifact(
 ): ScenarioRunnerResult<GoldenArtifact> {
   const authorized = authorizeGoldenUpdate(authorization);
   if (!authorized.ok) return authorized;
-  const loaded = isLoadedScenario(input) ? scenarioSuccess(input) : loadScenario(input);
+  const source = isLoadedScenario(input) ? input.value : input;
+  const loaded = loadScenario(source);
   if (!loaded.ok) return loaded;
 
   const normalizedScenario = normalizeJsonValue(loaded.value.value);
@@ -70,6 +74,7 @@ export function createGoldenArtifact(
   const authorizationValue: JsonObject = {
     contractRevision: authorized.value.contractRevision,
     profileVersion: authorized.value.profileVersion,
+    reviewedDiff: authorized.value.reviewedDiff,
     reason: authorized.value.reason,
   };
   const artifact: JsonObject = {
@@ -84,15 +89,5 @@ export function createGoldenArtifact(
       canonicalJson,
       sha256: sha256Text(canonicalJson),
     }),
-  );
-}
-
-function isLoadedScenario(value: unknown): value is LoadedScenario {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "value" in value &&
-    "canonicalJson" in value &&
-    "scenarioHash" in value
   );
 }

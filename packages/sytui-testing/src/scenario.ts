@@ -2,6 +2,7 @@ import {
   canonicalizeContractValue,
   normalizeJsonValue,
   parseJsonStrict,
+  redactedCauseMetadata,
   serializeCanonicalJson,
   sha256Text,
   validateContractValue,
@@ -19,14 +20,34 @@ import {
   type LoadedScenario,
   type ReplayEventRecord,
   type ReplayEventStatus,
+  type ReplayEvidenceObservation,
   type ReplayOptions,
   type ReplayOutcome,
   type ReplayResult,
+  type ReplayTarget,
   type ScenarioRunnerResult,
 } from "./types.ts";
 
 const UINT64_MASK = (1n << 64n) - 1n;
 const RANDOM_FALLBACK_SEED = 0x9e3779b97f4a7c15n;
+const MAX_EVIDENCE_OBSERVATIONS = 256;
+const LOADED_SCENARIOS = new WeakSet();
+
+const DEFAULT_REPLAY_TARGET: ReplayTarget = Object.freeze({
+  dispatch: () => scenarioSuccess(Object.freeze({})),
+});
+
+const EVIDENCE_AUTHORITIES: Readonly<Record<EvidenceClass, string>> = Object.freeze({
+  semantic: "SemanticSnapshot and ordered semantic trace",
+  "cell-frame": "immutable complete CellFrame",
+  "encoder-session": "TerminalTransaction and bytes at a named boundary",
+  "input-parser-pty": "chunked byte trace and normalized events",
+  "route-multiplexer": "boundary-labeled RouteTrace",
+  "pixel-physical": "profile manifest and physical capture",
+  accessibility: "AccessibilitySnapshot, text projection, and action trace",
+  security: "threat fixture and policy/recovery record",
+  adapter: "normalized scene, event, and lifecycle trace",
+});
 
 export function loadScenario(input: unknown): ScenarioRunnerResult<LoadedScenario> {
   const parsed = typeof input === "string" ? parseJsonStrict(input) : normalizeJsonValue(input);
@@ -74,13 +95,13 @@ export function loadScenario(input: unknown): ScenarioRunnerResult<LoadedScenari
     );
   }
 
-  return scenarioSuccess(
-    Object.freeze({
-      value: validated.value,
-      canonicalJson: canonical.value.canonicalJson,
-      scenarioHash: canonical.value.sha256,
-    }),
-  );
+  const loaded = Object.freeze({
+    value: validated.value,
+    canonicalJson: canonical.value.canonicalJson,
+    scenarioHash: canonical.value.sha256,
+  });
+  LOADED_SCENARIOS.add(loaded);
+  return scenarioSuccess(loaded);
 }
 
 export function serializeScenario(
@@ -145,22 +166,35 @@ export function replayScenario(
   input: unknown,
   options: ReplayOptions = {},
 ): ScenarioRunnerResult<ReplayResult> {
-  const loaded = isLoadedScenario(input) ? scenarioSuccess(input) : loadScenario(input);
+  const source = isLoadedScenario(input) ? input.value : input;
+  const loaded = loadScenario(source);
   if (!loaded.ok) return loaded;
 
   const scenario = loaded.value.value;
+  const target = options.target ?? DEFAULT_REPLAY_TARGET;
   const clock = new VirtualClock();
   const random = new SeededRandom(scenario.seed);
   let lastSequence = -1n;
   let routeGeneration = BigInt(scenario.routeEvidence.routeGeneration);
   let viewport = scenario.initialViewport;
+  let outputCapacityBytes: number | null = null;
   let sawFailure = false;
   let sawDesynchronization = false;
   let sawUnavailable = false;
   let closeReason: "cancelled" | "failure" | "normal" | null = null;
+  let closed = false;
   const eventRecords: ReplayEventRecord[] = [];
-  const traceRecords: JsonObject[] = [];
+  const evidenceObservations: ReplayEvidenceObservation[] = [];
   for (const event of scenario.events) {
+    if (closed) {
+      return scenarioFailure(
+        "SYTUI_SCENARIO_ORDER_INVALID",
+        "invalid-input",
+        ["no events after the first close event"],
+        [`event kind ${event.kind} after close`],
+        "move close to the final event or remove later events",
+      );
+    }
     const sequence = BigInt(event.sequence);
     if (sequence <= lastSequence) {
       return scenarioFailure(
@@ -185,6 +219,7 @@ export function replayScenario(
         routeGeneration = BigInt(event.routeGeneration);
         break;
       case "output-capacity":
+        outputCapacityBytes = event.bytes;
         break;
       case "external-result":
         if (
@@ -215,6 +250,38 @@ export function replayScenario(
     }
 
     const randomSample = random.nextUint64().toString();
+    const dispatchContext = Object.freeze({
+      nowMicros: clock.nowMicros,
+      randomSample,
+      viewport: Object.freeze({ ...viewport }),
+      routeGeneration: routeGeneration.toString(),
+      outputCapacityBytes,
+    });
+    let dispatched: ReturnType<ReplayTarget["dispatch"]>;
+    try {
+      dispatched = target.dispatch(event, dispatchContext);
+    } catch (error: unknown) {
+      return scenarioFailure(
+        "SYTUI_SCENARIO_INVALID",
+        "invalid-input",
+        ["a replay target that returns a typed result"],
+        ["replay target threw during dispatch"],
+        "repair the replay target to return a typed failure instead of throwing",
+        null,
+        { operation: "scenario.replay", cause: redactedCauseMetadata(error) },
+      );
+    }
+    if (!dispatched.ok) return dispatched;
+    status = mergeEventStatus(status, dispatched.value.status);
+    const appendedEvidence = appendEvidenceObservations(
+      evidenceObservations,
+      dispatched.value.evidence,
+    );
+    if (!appendedEvidence.ok) return appendedEvidence;
+    if (status === "failed") sawFailure = true;
+    if (status === "cancelled") sawFailure = true;
+    if (status === "unavailable") sawUnavailable = true;
+    if (event.kind === "close") closed = true;
     const record: ReplayEventRecord = Object.freeze({
       sequence: event.sequence,
       virtualTimeMicros: event.virtualTimeMicros,
@@ -223,30 +290,11 @@ export function replayScenario(
       randomSample,
     });
     eventRecords.push(record);
-    traceRecords.push({
-      kind: event.kind,
-      sequence: event.sequence,
-      status,
-      virtualTimeMicros: event.virtualTimeMicros,
-      randomSample,
-    });
   }
 
   const outcome = resolveOutcome(sawFailure, sawDesynchronization, sawUnavailable, closeReason);
-  const runtime: JsonObject = {
-    closeReason,
-    eventCount: eventRecords.length,
-    finalRouteGeneration: routeGeneration.toString(),
-    finalVirtualTimeMicros: clock.nowMicros,
-    outcome,
-    scenarioHash: loaded.value.scenarioHash,
-    scenarioId: scenario.scenarioId,
-    seed: scenario.seed,
-    trace: traceRecords,
-    viewport: { columns: viewport.columns, rows: viewport.rows },
-  };
   const evidence = EVIDENCE_CLASSES.map((evidenceClass) =>
-    createEvidenceArtifact(evidenceClass, runtime, options),
+    createEvidenceArtifact(evidenceClass, evidenceObservations, options),
   );
   const hashes = Object.freeze({
     semanticHash: findHash(evidence, "semantic"),
@@ -281,26 +329,95 @@ export function replayScenario(
 
 function createEvidenceArtifact(
   evidenceClass: EvidenceClass,
-  runtime: JsonObject,
+  observations: readonly ReplayEvidenceObservation[],
   options: ReplayOptions,
 ): EvidenceArtifact {
   const unavailable = options.unavailableClasses?.includes(evidenceClass) ?? false;
   const unsupported = options.unsupportedClasses?.includes(evidenceClass) ?? false;
-  const status = unavailable ? "unavailable" : unsupported ? "unsupported" : "emitted";
-  if (status !== "emitted") {
+  const requestedStatus = unavailable ? "unavailable" : unsupported ? "unsupported" : "emitted";
+  const classObservations = observations.filter(
+    (observation) => observation.class === evidenceClass,
+  );
+  if (requestedStatus !== "emitted" || classObservations.length === 0) {
+    const status = requestedStatus === "emitted" ? "unavailable" : requestedStatus;
     return Object.freeze({ class: evidenceClass, status, hash: null, payload: null });
   }
   const payload: JsonObject = {
+    authority: EVIDENCE_AUTHORITIES[evidenceClass],
     class: evidenceClass,
-    source: "virtual-scenario-runner",
-    runtime,
+    observations: classObservations.map((observation) => observation.payload),
   };
   return Object.freeze({
     class: evidenceClass,
-    status,
+    status: "emitted",
     hash: hashJson(payload),
     payload: Object.freeze(payload),
   });
+}
+
+function mergeEventStatus(
+  current: ReplayEventStatus,
+  next: ReplayEventStatus | undefined,
+): ReplayEventStatus {
+  if (next === undefined) return current;
+  if (current === "unavailable" || next === "unavailable") return "unavailable";
+  if (current === "failed" || next === "failed") return "failed";
+  if (current === "cancelled" || next === "cancelled") return "cancelled";
+  return "accepted";
+}
+
+function appendEvidenceObservations(
+  target: ReplayEvidenceObservation[],
+  observations: readonly ReplayEvidenceObservation[] | undefined,
+): ScenarioRunnerResult<null> {
+  if (observations === undefined) return scenarioSuccess(null);
+  for (const observation of observations) {
+    const candidate: unknown = observation;
+    if (!isRecord(candidate) || !isEvidenceClass(candidate.class)) {
+      return scenarioFailure(
+        "SYTUI_SCENARIO_INVALID",
+        "invalid-input",
+        ["evidence observations with a known class"],
+        ["malformed replay target evidence"],
+        "return one of the published evidence classes from the replay target",
+        null,
+        { operation: "scenario.replay" },
+      );
+    }
+    if (target.length >= MAX_EVIDENCE_OBSERVATIONS) {
+      return scenarioFailure(
+        "SYTUI_SCENARIO_UNSUPPORTED",
+        "unavailable",
+        [`at most ${MAX_EVIDENCE_OBSERVATIONS} evidence observations`],
+        [`${target.length + 1} evidence observations`],
+        "reduce target evidence observations and replay again",
+        null,
+        { operation: "scenario.replay" },
+      );
+    }
+    const normalized = normalizeJsonValue(candidate.payload);
+    if (!normalized.ok) {
+      return scenarioFailure(
+        "SYTUI_SCENARIO_INVALID",
+        "invalid-input",
+        ["JSON-compatible evidence payload"],
+        ["non-JSON evidence payload"],
+        "return a bounded JSON evidence payload from the replay target",
+        normalized.error.code,
+        { operation: "scenario.replay" },
+      );
+    }
+    target.push({ class: candidate.class, payload: normalized.value });
+  }
+  return scenarioSuccess(null);
+}
+
+function isEvidenceClass(value: unknown): value is EvidenceClass {
+  return typeof value === "string" && EVIDENCE_CLASSES.some((candidate) => candidate === value);
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function findHash(
@@ -326,14 +443,8 @@ function resolveOutcome(
   return closeReason === "normal" ? "closed" : "completed";
 }
 
-function isLoadedScenario(value: unknown): value is LoadedScenario {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "value" in value &&
-    "canonicalJson" in value &&
-    "scenarioHash" in value
-  );
+export function isLoadedScenario(value: unknown): value is LoadedScenario {
+  return typeof value === "object" && value !== null && LOADED_SCENARIOS.has(value);
 }
 
 export function scenarioEventJson(event: ScenarioEvent): JsonObject {
