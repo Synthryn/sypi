@@ -14,6 +14,8 @@ export {
 } from "./compatibility.ts";
 export {
   contractErrorContext,
+  contractFailure,
+  contractSuccess,
   redactedCauseMetadata,
   type ContractError,
   type ContractCauseMetadata,
@@ -23,6 +25,13 @@ export {
   type ContractOperation,
   type ContractResult,
 } from "./errors.ts";
+export {
+  normalizeJsonValue,
+  parseJsonStrict,
+  serializeCanonicalJson,
+  type JsonObject,
+  type JsonValue,
+} from "./json.ts";
 export {
   TRUSTED_REVISION_LEDGER,
   type RevisionLedger,
@@ -74,6 +83,7 @@ export {
   type JsonSchemaNode,
   type SchemaEntrypoint,
 } from "./schema-documents.ts";
+export { validateContractValue } from "./validation.ts";
 export type {
   AccessibilityNode,
   AccessibilitySnapshot,

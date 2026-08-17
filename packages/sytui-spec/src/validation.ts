@@ -222,7 +222,7 @@ function validateSchemaNode(
         if (schema.additionalProperties === false) {
           return issue(
             "SYTUI_SCHEMA_VALIDATION_FAILED",
-            appendValidationPath(path, key),
+            appendUnknownValidationPath(path, key),
             "only declared closed-schema fields",
             "remove the unknown field or negotiate a schema revision that declares it",
           );
@@ -1268,4 +1268,8 @@ function schemaContractId(schemaId: ContractSchemaId): string {
 function appendValidationPath(path: string, key: string): string {
   if (/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u.test(key)) return `${path}.${key}`;
   return `${path}[<key:length=${key.length}>]`;
+}
+
+function appendUnknownValidationPath(path: string, key: string): string {
+  return `${path}[<unknown-key:length=${key.length}>]`;
 }

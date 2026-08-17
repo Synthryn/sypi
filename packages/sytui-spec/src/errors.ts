@@ -3,6 +3,7 @@ import { types } from "node:util";
 export type ContractErrorCode =
   | "SYTUI_ADAPTER_REVISION_UNSUPPORTED"
   | "SYTUI_AXIS_LIMIT_EXCEEDED"
+  | "SYTUI_BASE_REVISION_MISMATCH"
   | "SYTUI_BOUNDARY_CYCLE"
   | "SYTUI_BOUNDARY_DUPLICATE_KEY"
   | "SYTUI_BOUNDARY_INVALID_UNICODE"
@@ -38,6 +39,7 @@ export type ContractOperation =
   | "compatibility.negotiate"
   | "manifest.verify"
   | "revision.parse"
+  | "scene.admit"
   | "schema.validate"
   | "value.canonicalize";
 
