@@ -1,0 +1,230 @@
+import { describe, expect, it } from "vitest";
+
+import { InputParser, InputParserConfigurationError, type InputParserEvent } from "../src/index.ts";
+
+const escape = String.fromCharCode(0x1b);
+
+function errorCodes(events: readonly InputParserEvent[]): readonly string[] {
+  return events.flatMap((event) => (event.type === "error" ? [event.code] : []));
+}
+
+function feedOneByteAtATime(input: Uint8Array): readonly InputParserEvent[] {
+  const parser = new InputParser();
+  const events: InputParserEvent[] = [];
+  for (let index = 0; index < input.length; index += 1) {
+    events.push(...parser.feed(Uint8Array.of(input[index] ?? 0), { atMs: index + 1 }));
+  }
+  return events;
+}
+
+describe("SyTUI bounded input parser", () => {
+  it("buffers split UTF-8 and emits text without leaking controls", () => {
+    const parser = new InputParser();
+
+    expect(parser.feed(Uint8Array.from([0xe7, 0x95]), { atMs: 1 })).toEqual([]);
+    expect(parser.feed(Uint8Array.from([0x8c]), { atMs: 2 })).toEqual([
+      { type: "text", text: "界", routeGeneration: "0" },
+    ]);
+    expect(parser.feed(`${escape}[?25h`, { atMs: 3 })).toEqual([
+      {
+        type: "control",
+        kind: "csi",
+        command: "h",
+        recognized: false,
+        routeGeneration: "0",
+      },
+    ]);
+  });
+
+  it("normalizes split CSI and SS3 keys with modifiers", () => {
+    const parser = new InputParser();
+
+    expect(parser.feed(`${escape}[1;5`, { atMs: 1 })).toEqual([]);
+    expect(parser.feed("A", { atMs: 2 })).toEqual([
+      { type: "key", key: "up", modifiers: ["ctrl"], routeGeneration: "0" },
+    ]);
+    expect(parser.feed(`${escape}OP`, { atMs: 3 })).toEqual([
+      { type: "key", key: "f1", modifiers: [], routeGeneration: "0" },
+    ]);
+  });
+
+  it("preserves control semantics across every byte split", () => {
+    const input = new TextEncoder().encode(
+      `${escape}[1;5A${escape}OP${escape}[<0;4;2M${escape}]2;title${String.fromCharCode(0x07)}${escape}P1;reply${escape}\\`,
+    );
+    const expected = new InputParser().feed(input, { atMs: 1 });
+
+    expect(feedOneByteAtATime(input)).toEqual(expected);
+  });
+
+  it("normalizes focus and SGR mouse reports with terminal coordinates", () => {
+    const parser = new InputParser();
+    const events = parser.feed(
+      `${escape}[I${escape}[O${escape}[<0;10;4M${escape}[<64;10;4M${escape}[<0;10;4m`,
+      { atMs: 1 },
+    );
+
+    expect(events.map((event) => event.type)).toEqual([
+      "focus",
+      "focus",
+      "mouse",
+      "mouse",
+      "mouse",
+    ]);
+    expect(events[0]).toMatchObject({ type: "focus", focused: true });
+    expect(events[1]).toMatchObject({ type: "focus", focused: false });
+    expect(events[2]).toMatchObject({
+      type: "mouse",
+      action: "press",
+      button: "primary",
+      column: 9,
+      row: 3,
+      delta: 0,
+    });
+    expect(events[3]).toMatchObject({ type: "mouse", action: "wheel", delta: 1, button: "none" });
+    expect(events[4]).toMatchObject({ type: "mouse", action: "release", button: "primary" });
+  });
+
+  it("keeps bracketed paste opaque and handles a split terminator", () => {
+    const parser = new InputParser();
+
+    expect(parser.feed(`${escape}[200~hello`, { atMs: 1 })).toEqual([]);
+    expect(
+      parser.feed(Uint8Array.from([escape.charCodeAt(0), 0x5b, 0x32, 0x30]), { atMs: 2 }),
+    ).toEqual([]);
+    expect(parser.feed("1~", { atMs: 3 })).toEqual([
+      { type: "paste", text: "hello", routeGeneration: "0" },
+    ]);
+  });
+
+  it("consumes OSC, DCS, and APC strings as replies instead of text", () => {
+    const parser = new InputParser();
+    const stringTerminator = `${escape}${String.fromCharCode(0x5c)}`;
+    const prefix = new TextEncoder().encode(
+      `${escape}]2;title${String.fromCharCode(0x07)}${escape}P1;reply${stringTerminator}${escape}_payload${stringTerminator}${escape}]3;cursor`,
+    );
+    const events = parser.feed(Uint8Array.from([...prefix, 0x9c]), { atMs: 1 });
+
+    expect(events.map((event) => event.type)).toEqual(["reply", "reply", "reply", "reply"]);
+    expect(events[0]).toMatchObject({ type: "reply", kind: "osc", command: "2", payload: "title" });
+    expect(events[1]).toMatchObject({ type: "reply", kind: "dcs", command: "1", payload: "reply" });
+    expect(events[2]).toMatchObject({
+      type: "reply",
+      kind: "apc",
+      command: "payload",
+      payload: "",
+    });
+    expect(events[3]).toMatchObject({
+      type: "reply",
+      kind: "osc",
+      command: "3",
+      payload: "cursor",
+    });
+  });
+
+  it("times out incomplete sequences and rejects malformed UTF-8", () => {
+    const parser = new InputParser({ limits: { sequenceTimeoutMs: 10 } });
+
+    expect(parser.feed(Uint8Array.from([escape.charCodeAt(0), 0x5b]), { atMs: 1 })).toEqual([]);
+    expect(errorCodes(parser.advance(12))).toEqual(["SYTUI_INPUT_SEQUENCE_TIMEOUT"]);
+    expect(errorCodes(parser.feed(Uint8Array.from([0xff]), { atMs: 13 }))).toEqual([
+      "SYTUI_INPUT_MALFORMED_UTF8",
+    ]);
+  });
+
+  it("keeps text before controls and malformed bytes in input order", () => {
+    const parser = new InputParser();
+    const events = parser.feed(Uint8Array.from([0x61, 0x00, 0x62, 0xff, 0x63]), { atMs: 1 });
+
+    expect(events.map((event) => event.type)).toEqual(["text", "control", "text", "error", "text"]);
+    expect(events[0]).toEqual({ type: "text", text: "a", routeGeneration: "0" });
+    expect(events[1]).toMatchObject({ type: "control", kind: "c0", command: "nul" });
+    expect(events[2]).toEqual({ type: "text", text: "b", routeGeneration: "0" });
+    expect(events[3]).toMatchObject({ type: "error", code: "SYTUI_INPUT_MALFORMED_UTF8" });
+    expect(events[4]).toEqual({ type: "text", text: "c", routeGeneration: "0" });
+  });
+
+  it("bounds CSI, OSC, DCS, and APC independently", () => {
+    const parser = new InputParser({
+      limits: {
+        maxSequenceBytes: 32,
+        maxCsiBytes: 4,
+        maxOscBytes: 4,
+        maxDcsBytes: 4,
+        maxApcBytes: 4,
+      },
+    });
+
+    expect(errorCodes(parser.feed(`${escape}[12345`, { atMs: 1 }))).toEqual([
+      "SYTUI_INPUT_LIMIT_EXCEEDED",
+    ]);
+    expect(errorCodes(parser.feed(`${escape}]12345`, { atMs: 2 }))).toEqual([
+      "SYTUI_INPUT_LIMIT_EXCEEDED",
+    ]);
+    expect(errorCodes(parser.feed(`${escape}P12345`, { atMs: 3 }))).toEqual([
+      "SYTUI_INPUT_LIMIT_EXCEEDED",
+    ]);
+    expect(errorCodes(parser.feed(`${escape}_12345`, { atMs: 4 }))).toEqual([
+      "SYTUI_INPUT_LIMIT_EXCEEDED",
+    ]);
+  });
+
+  it("bounds controls and quarantines stale route tails", () => {
+    const parser = new InputParser({
+      limits: { maxCsiBytes: 4, maxSequenceBytes: 8, maxPasteBytes: 3 },
+      routeGeneration: "1",
+    });
+
+    expect(errorCodes(parser.feed(`${escape}[12345`, { atMs: 1 }))).toEqual([
+      "SYTUI_INPUT_LIMIT_EXCEEDED",
+    ]);
+    expect(parser.beginRoute("2", { atMs: 2 })).toEqual([]);
+    expect(errorCodes(parser.feed("A", { atMs: 3, routeGeneration: "1" }))).toEqual([
+      "SYTUI_INPUT_ROUTE_TAIL_QUARANTINED",
+    ]);
+    expect(parser.feed(`${escape}[A`, { atMs: 4, routeGeneration: "2" })).toEqual([
+      { type: "key", key: "up", modifiers: [], routeGeneration: "2" },
+    ]);
+  });
+
+  it("normalizes external resize, signal, and EOF events", () => {
+    const parser = new InputParser();
+
+    expect(parser.feed("ready", { atMs: 1 })).toEqual([
+      { type: "text", text: "ready", routeGeneration: "0" },
+    ]);
+    expect(parser.resize(120, 40, 2)).toEqual([
+      { type: "resize", columns: 120, rows: 40, routeGeneration: "0" },
+    ]);
+    expect(parser.signal("window-change", 3)).toEqual([
+      { type: "signal", signal: "window-change", routeGeneration: "0" },
+    ]);
+    expect(parser.eof(4)).toEqual([{ type: "eof", routeGeneration: "0" }]);
+  });
+
+  it("quarantines delayed duplicate replies from an old route generation", () => {
+    const parser = new InputParser({ routeGeneration: "old" });
+
+    expect(parser.beginRoute("new", { atMs: 1 })).toEqual([]);
+    const stale = parser.feed(`${escape}]1;ok${String.fromCharCode(0x07)}`, {
+      atMs: 2,
+      routeGeneration: "old",
+    });
+    expect(errorCodes(stale)).toEqual(["SYTUI_INPUT_ROUTE_TAIL_QUARANTINED"]);
+
+    const replies = parser.feed(
+      `${escape}]1;ok${String.fromCharCode(0x07)}${escape}]1;ok${String.fromCharCode(0x07)}`,
+      { atMs: 3, routeGeneration: "new" },
+    );
+    expect(replies.filter((event) => event.type === "reply")).toHaveLength(2);
+    expect(parser.snapshot.quarantinedBytes).toBeGreaterThan(0);
+  });
+
+  it("rejects unsafe configuration and dimensions", () => {
+    expect(() => new InputParser({ limits: { maxEventsPerFeed: 1 } })).toThrow(
+      InputParserConfigurationError,
+    );
+    const parser = new InputParser();
+    expect(errorCodes(parser.resize(0, 24, 1))).toEqual(["SYTUI_INPUT_MALFORMED_CONTROL"]);
+  });
+});
