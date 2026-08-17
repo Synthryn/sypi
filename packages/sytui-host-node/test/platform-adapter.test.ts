@@ -5,6 +5,7 @@ import {
   CONPTY_ADAPTER,
   POSIX_TTY_ADAPTER,
   type ConptyRouteConfiguration,
+  PlatformAdapterError,
   type PlatformAdapterAccepted,
   type PlatformAdapterValidation,
   type PosixTtyRouteConfiguration,
@@ -59,6 +60,13 @@ function accepted(validation: PlatformAdapterValidation): PlatformAdapterAccepte
     throw new Error(`unexpected adapter refusal: ${validation.error.code}`);
   }
   return validation.value;
+}
+
+function refused(validation: PlatformAdapterValidation): PlatformAdapterError {
+  if (validation.outcome === "accepted") {
+    throw new Error(`unexpected adapter acceptance: ${validation.value.kind}`);
+  }
+  return validation.error;
 }
 
 function containsTerminalBytes(value: unknown): boolean {
@@ -170,5 +178,47 @@ describe("SyTUI platform adapters", () => {
       outcome: "refused",
       error: { code: "SYTUI_PLATFORM_CONFIGURATION_INVALID" },
     });
+  });
+
+  it("refuses unbounded or control-bearing platform identifiers with generic diagnostics", () => {
+    const oversizedVersion = POSIX_TTY_ADAPTER.validate({
+      ...posixConfiguration(),
+      adapterVersion: `0.${"1".repeat(1024)}`,
+    });
+    const controlProfile = POSIX_TTY_ADAPTER.validate({
+      ...posixConfiguration(),
+      profile: {
+        ...posixConfiguration().profile,
+        terminfoProfile: "xterm\u001b[31m",
+      },
+    });
+    const oversizedBuild = CONPTY_ADAPTER.validate({
+      ...conptyConfiguration(),
+      build: { major: 10, minor: 0, build: 1_000_000 },
+    });
+
+    for (const error of [
+      refused(oversizedVersion),
+      refused(controlProfile),
+      refused(oversizedBuild),
+    ]) {
+      expect(error.code).toBe("SYTUI_PLATFORM_CONFIGURATION_INVALID");
+      expect(error.received.length).toBeLessThanOrEqual(128);
+      expect(containsTerminalBytes(error.message)).toBe(false);
+    }
+  });
+
+  it("sanitizes every public platform error diagnostic", () => {
+    const error = new PlatformAdapterError(
+      "SYTUI_PLATFORM_CONFIGURATION_INVALID",
+      `expected\u0000${"x".repeat(256)}`,
+      `received\u001b${"x".repeat(256)}`,
+      `remedy\u007f${"x".repeat(256)}`,
+    );
+
+    expect(error.expected).toBe("a bounded platform expectation");
+    expect(error.received).toBe("an invalid platform diagnostic");
+    expect(error.remedy).toBe("supply a valid platform configuration");
+    expect(containsTerminalBytes(error)).toBe(false);
   });
 });

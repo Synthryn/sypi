@@ -4,7 +4,11 @@ const ADAPTER_VERSION = "0.1";
 const CONFIGURATION_REVISION = "0.1";
 const MINIMUM_CONPTY_BUILD = 17_763;
 const MAX_TEXT_LENGTH = 128;
+const MAX_IDENTIFIER_LENGTH = 64;
+const MAX_BUILD_PART = 65_535;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
+const PLATFORM_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+:-]*$/u;
+const VERSION_PATTERN = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/u;
 
 export type PlatformAdapterKind = "conpty" | "posix-tty";
 export type PlatformAdapterVersion = typeof ADAPTER_VERSION;
@@ -129,12 +133,15 @@ export class PlatformAdapterError extends Error {
   readonly remedy: string;
 
   constructor(code: PlatformAdapterErrorCode, expected: string, received: string, remedy: string) {
-    super(`${code}: ${received}`);
+    const safeExpected = safeDiagnostic(expected, "a bounded platform expectation");
+    const safeReceived = safeDiagnostic(received, "an invalid platform diagnostic");
+    const safeRemedy = safeDiagnostic(remedy, "supply a valid platform configuration");
+    super(`${code}: ${safeReceived}`);
     this.name = "PlatformAdapterError";
     this.code = code;
-    this.expected = expected;
-    this.received = received;
-    this.remedy = remedy;
+    this.expected = safeExpected;
+    this.received = safeReceived;
+    this.remedy = safeRemedy;
   }
 }
 
@@ -168,7 +175,7 @@ function validatePosixTtyRoute(configuration: unknown): PlatformAdapterValidatio
       new PlatformAdapterError(
         "SYTUI_PLATFORM_VERSION_UNSUPPORTED",
         `POSIX TTY adapter version ${ADAPTER_VERSION}`,
-        `POSIX TTY adapter version ${parsed.adapterVersion}`,
+        "an unsupported POSIX TTY adapter version",
         "select a supported POSIX TTY adapter version",
       ),
     );
@@ -201,7 +208,7 @@ function validateConptyRoute(configuration: unknown): PlatformAdapterValidation 
       new PlatformAdapterError(
         "SYTUI_PLATFORM_VERSION_UNSUPPORTED",
         `ConPTY adapter version ${ADAPTER_VERSION}`,
-        `ConPTY adapter version ${parsed.adapterVersion}`,
+        "an unsupported ConPTY adapter version",
         "select a supported ConPTY adapter version",
       ),
     );
@@ -295,13 +302,16 @@ function parseConptyRoute(configuration: unknown): ParsedConptyRoute | PlatformA
 function parseCommonConfiguration(
   value: Readonly<Record<string, unknown>>,
 ): ParsedCommonConfiguration | PlatformAdapterError {
-  if (typeof value.adapterVersion !== "string") {
-    return configurationFailure("a string adapter version", "a missing or invalid adapter version");
-  }
-  if (typeof value.configurationRevision !== "string") {
+  if (!isAdapterVersion(value.adapterVersion)) {
     return configurationFailure(
-      "a string configuration revision",
-      "a missing configuration revision",
+      "a bounded major.minor adapter version",
+      "a missing or invalid adapter version",
+    );
+  }
+  if (!isAdapterVersion(value.configurationRevision)) {
+    return configurationFailure(
+      "a bounded major.minor configuration revision",
+      "a missing or invalid configuration revision",
     );
   }
   if (value.configurationRevision !== CONFIGURATION_REVISION) {
@@ -325,7 +335,7 @@ function parsePosixProfile(value: unknown): PosixTtyProfile | PlatformAdapterErr
     !hasOnlyKeys(value, ["kind", "revision", "terminfoProfile"]) ||
     value.kind !== "posix-tty" ||
     value.revision !== CONFIGURATION_REVISION ||
-    !isBoundedText(value.terminfoProfile)
+    !isPlatformIdentifier(value.terminfoProfile)
   ) {
     return configurationFailure(
       "a versioned POSIX TTY profile with a bounded terminfo profile",
@@ -488,11 +498,38 @@ function hasOnlyKeys(
 }
 
 function isBoundedText(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= MAX_TEXT_LENGTH;
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_TEXT_LENGTH &&
+    !hasControlCharacter(value)
+  );
+}
+
+function isPlatformIdentifier(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_IDENTIFIER_LENGTH &&
+    PLATFORM_IDENTIFIER_PATTERN.test(value)
+  );
+}
+
+function isAdapterVersion(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= MAX_IDENTIFIER_LENGTH &&
+    VERSION_PATTERN.test(value)
+  );
 }
 
 function isBuildPart(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= MAX_BUILD_PART
+  );
 }
 
 function isUint64String(value: unknown): value is string {
@@ -506,4 +543,18 @@ function isUint64String(value: unknown): value is string {
 
 function isSha256(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/u.test(value);
+}
+
+function safeDiagnostic(value: string, fallback: string): string {
+  return value.length > 0 && value.length <= MAX_TEXT_LENGTH && !hasControlCharacter(value)
+    ? value
+    : fallback;
+}
+
+function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const codeUnit = value.charCodeAt(index);
+    if (codeUnit <= 0x1f || (codeUnit >= 0x7f && codeUnit <= 0x9f)) return true;
+  }
+  return false;
 }

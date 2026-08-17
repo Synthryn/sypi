@@ -32,10 +32,18 @@ const HASH = "a".repeat(64);
 const NEVER = new Promise<void>(() => undefined);
 
 interface HarnessOptions {
+  readonly clockNow?: () => number;
+  readonly handleClose?: NodeTerminalHandle["close"];
   readonly handleCloseResult?: NodeTerminalHandleCloseResult;
+  readonly handleOpen?: NodeTerminalHandle["open"];
   readonly handleOpenResult?: NodeTerminalHandleOpenResult;
+  readonly handleRead?: NodeTerminalHandle["read"];
+  readonly probeClose?: () => Promise<ProbeBrokerSnapshot>;
   readonly reads?: readonly NodeTerminalHandleReadResult[];
+  readonly scheduler?: NodeHostTeardownScheduler;
+  readonly sessionClose?: () => Promise<SessionCloseReport>;
   readonly sessionRouteGeneration?: string;
+  readonly writerWrite?: WriterSink["write"];
   readonly writerCloseFailure?: boolean;
 }
 
@@ -52,31 +60,83 @@ interface HostHarness {
 }
 
 class OrderedTerminalSession extends TerminalSession {
+  readonly #closeAction: (() => Promise<SessionCloseReport>) | undefined;
   readonly #teardownOrder: string[];
 
-  constructor(options: TerminalSessionOptions, teardownOrder: string[]) {
+  constructor(
+    options: TerminalSessionOptions,
+    teardownOrder: string[],
+    closeAction?: () => Promise<SessionCloseReport>,
+  ) {
     super(options);
     this.#teardownOrder = teardownOrder;
+    this.#closeAction = closeAction;
   }
 
   override close(): Promise<SessionCloseReport> {
     this.#teardownOrder.push("session");
+    if (this.#closeAction !== undefined) return this.#closeAction();
     return super.close();
   }
 }
 
 class OrderedProbeBroker extends ProbeBroker {
+  readonly #closeAction: (() => Promise<ProbeBrokerSnapshot>) | undefined;
   readonly #teardownOrder: string[];
 
-  constructor(options: ProbeBrokerOptions, teardownOrder: string[]) {
+  constructor(
+    options: ProbeBrokerOptions,
+    teardownOrder: string[],
+    closeAction?: () => Promise<ProbeBrokerSnapshot>,
+  ) {
     super(options);
     this.#teardownOrder = teardownOrder;
+    this.#closeAction = closeAction;
   }
 
   override close(): Promise<ProbeBrokerSnapshot> {
     this.#teardownOrder.push("probes");
+    if (this.#closeAction !== undefined) return this.#closeAction();
     return super.close();
   }
+}
+
+interface Deferred<Value> {
+  readonly promise: Promise<Value>;
+  reject(cause: unknown): void;
+  resolve(value: Value): void;
+}
+
+function deferred<Value>(): Deferred<Value> {
+  const callbacks: {
+    reject?: (cause: unknown) => void;
+    resolve?: (value: Value) => void;
+  } = {};
+  const promise = new Promise<Value>((resolve, reject) => {
+    callbacks.resolve = resolve;
+    callbacks.reject = reject;
+  });
+  return Object.freeze({
+    promise,
+    resolve(value: Value) {
+      const resolve = callbacks.resolve;
+      if (resolve === undefined) throw new Error("deferred resolve callback unavailable");
+      resolve(value);
+    },
+    reject(cause: unknown) {
+      const reject = callbacks.reject;
+      if (reject === undefined) throw new Error("deferred reject callback unavailable");
+      reject(cause);
+    },
+  });
+}
+
+function queuedHandleReads(
+  reads: readonly Promise<NodeTerminalHandleReadResult>[],
+): NodeTerminalHandle["read"] {
+  const queue = [...reads];
+  return () =>
+    queue.shift() ?? Promise.resolve({ outcome: "unavailable", reason: "read queue empty" });
 }
 
 function route(): RouteEvidence {
@@ -131,6 +191,7 @@ function createHarness(options: HarnessOptions = {}): HostHarness {
     write(bytes, offset) {
       calls.push(`writer:write:${offset}`);
       written.push(...bytes.subarray(offset));
+      if (options.writerWrite !== undefined) return options.writerWrite(bytes, offset);
       return { status: "accepted", acceptedBytes: bytes.byteLength - offset };
     },
     close() {
@@ -148,6 +209,7 @@ function createHarness(options: HarnessOptions = {}): HostHarness {
       surfaceId: "host-test",
     },
     teardownOrder,
+    options.sessionClose,
   );
   const capabilities = new CapabilityLedger({
     route: routeEvidence.routeId,
@@ -164,29 +226,35 @@ function createHarness(options: HarnessOptions = {}): HostHarness {
       querySink: { send: () => undefined },
     },
     teardownOrder,
+    options.probeClose,
   );
   const handle: NodeTerminalHandle = {
     open(plan) {
       calls.push(`handle:open:${plan.kind}`);
       openPlans.push(plan);
+      if (options.handleOpen !== undefined) return options.handleOpen(plan);
       return options.handleOpenResult ?? { outcome: "opened" };
     },
     read() {
       calls.push("handle:read");
+      if (options.handleRead !== undefined) return options.handleRead();
       return reads.shift() ?? { outcome: "unavailable", reason: "no injected read" };
     },
     close(plan) {
       teardownOrder.push("handle");
       calls.push(`handle:close:${plan.kind}`);
       closePlans.push(plan);
+      if (options.handleClose !== undefined) return options.handleClose(plan);
       return options.handleCloseResult ?? { outcome: "closed" };
     },
   };
-  const scheduler: NodeHostTeardownScheduler = {
-    schedule() {
-      return { expired: NEVER, cancel: () => undefined };
-    },
-  };
+  const scheduler =
+    options.scheduler ??
+    Object.freeze<NodeHostTeardownScheduler>({
+      schedule() {
+        return { expired: NEVER, cancel: () => undefined };
+      },
+    });
   const host = new NodeTerminalHost({
     adapter: POSIX_TTY_ADAPTER,
     route: configuration(routeEvidence),
@@ -194,7 +262,7 @@ function createHarness(options: HarnessOptions = {}): HostHarness {
     probes,
     session,
     handle,
-    clock: { now: () => 10 },
+    clock: { now: options.clockNow ?? (() => 10) },
     teardown: { scheduler, timeoutMs: 100 },
   });
   return {
@@ -210,9 +278,9 @@ function createHarness(options: HarnessOptions = {}): HostHarness {
   };
 }
 
-function frame(): CellFrame {
+function frame(frameId = "1", text = "hi"): CellFrame {
   const input: CellFrameInput = {
-    frameId: "1",
+    frameId,
     sceneRevision: "1",
     columns: 2,
     rows: 1,
@@ -226,7 +294,7 @@ function frame(): CellFrame {
         row: 0,
         startColumn: 0,
         width: 2,
-        text: "hi",
+        text,
         linkId: null,
         semanticOwner: "surface",
         hitOwner: null,
@@ -259,14 +327,24 @@ function resource(): ResourceProfile {
   };
 }
 
-function transaction(harness: HostHarness): TerminalTransaction {
+interface TransactionOptions {
+  readonly baselineFrame?: CellFrame | null;
+  readonly capabilitySnapshot?: TerminalTransaction["capabilitySnapshot"];
+  readonly modeEpoch?: string;
+  readonly routeEvidence?: RouteEvidence;
+  readonly targetFrame?: CellFrame;
+  readonly transactionId?: string;
+}
+
+function transaction(harness: HostHarness, options: TransactionOptions = {}): TerminalTransaction {
   const result = encodeTerminalTransaction({
-    transactionId: "1",
-    targetFrame: frame(),
-    routeEvidence: harness.route,
-    capabilitySnapshot: harness.capabilities.snapshot.capabilities,
+    transactionId: options.transactionId ?? "1",
+    targetFrame: options.targetFrame ?? frame(),
+    baselineFrame: options.baselineFrame,
+    routeEvidence: options.routeEvidence ?? harness.route,
+    capabilitySnapshot: options.capabilitySnapshot ?? harness.capabilities.snapshot.capabilities,
     resourceProfile: resource(),
-    modeEpoch: harness.session.snapshot.mode.epoch,
+    modeEpoch: options.modeEpoch ?? harness.session.snapshot.mode.epoch,
     profile: { kind: "terminfo", name: "xterm-256color" },
   });
   if (!result.ok) throw new Error(`unexpected encoder failure: ${result.error.code}`);
@@ -306,7 +384,8 @@ describe("SyTUI native-free Node host", () => {
     ]);
 
     const output = transaction(harness);
-    await expect(harness.host.write(output)).resolves.toMatchObject({
+    const writeReceipt = await harness.host.write(output);
+    expect(writeReceipt).toMatchObject({
       probeError: null,
       probeReadiness: "ready",
       session: { outcome: "completed", acceptedByteOffset: harness.written.length },
@@ -347,6 +426,338 @@ describe("SyTUI native-free Node host", () => {
     expect(harness.openPlans).toEqual([]);
     expect(harness.calls).toEqual([]);
     expect(harness.teardownOrder).toEqual([]);
+  });
+
+  it("invalidates a delayed open and closes the acquired handle exactly once", async () => {
+    const handleOpen = deferred<NodeTerminalHandleOpenResult>();
+    let handleCloseCalls = 0;
+    const harness = createHarness({
+      handleOpen: () => handleOpen.promise,
+      handleClose: () => {
+        handleCloseCalls += 1;
+        return { outcome: "closed" };
+      },
+    });
+    const open = harness.host.open().then(
+      () => Object.freeze({ outcome: "resolved" as const }),
+      (error: unknown) => Object.freeze({ outcome: "rejected" as const, error }),
+    );
+    await Promise.resolve();
+    expect(harness.openPlans).toHaveLength(1);
+
+    const close = harness.host.close();
+    handleOpen.resolve({ outcome: "opened" });
+
+    await expect(close).resolves.toMatchObject({ outcome: "closed" });
+    await expect(open).resolves.toMatchObject({
+      outcome: "rejected",
+      error: { code: "SYTUI_HOST_OPEN_FAILURE" },
+    });
+    expect(handleCloseCalls).toBe(1);
+    expect(harness.closePlans).toHaveLength(1);
+    expect(harness.host.snapshot.state).toBe("closed");
+    await harness.host.close();
+    expect(handleCloseCalls).toBe(1);
+  });
+
+  it("settles close at its deadline and retires a handle acquired afterward", async () => {
+    const handleOpen = deferred<NodeTerminalHandleOpenResult>();
+    const expiration = deferred<void>();
+    let handleCloseCalls = 0;
+    const harness = createHarness({
+      handleOpen: () => handleOpen.promise,
+      handleClose: () => {
+        handleCloseCalls += 1;
+        return { outcome: "closed" };
+      },
+      scheduler: {
+        schedule() {
+          return { expired: expiration.promise, cancel: () => undefined };
+        },
+      },
+    });
+    const open = harness.host.open().then(
+      () => Object.freeze({ outcome: "resolved" as const }),
+      (error: unknown) => Object.freeze({ outcome: "rejected" as const, error }),
+    );
+    await Promise.resolve();
+
+    const close = harness.host.close();
+    await Promise.resolve();
+    await Promise.resolve();
+    expiration.resolve(undefined);
+
+    await expect(close).resolves.toMatchObject({
+      outcome: "uncertain",
+      steps: [
+        { stage: "probes", outcome: "completed" },
+        { stage: "session", outcome: "uncertain" },
+        { stage: "handle", outcome: "uncertain" },
+      ],
+    });
+    await expect(open).resolves.toMatchObject({ outcome: "rejected" });
+    expect(handleCloseCalls).toBe(0);
+
+    handleOpen.resolve({ outcome: "opened" });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(handleCloseCalls).toBe(1);
+    expect(harness.host.snapshot.state).toBe("closed");
+  });
+
+  it("retires attempted handle ownership when open throws after allocation", async () => {
+    let partialAllocation = false;
+    let handleCloseCalls = 0;
+    const harness = createHarness({
+      handleOpen() {
+        partialAllocation = true;
+        throw new Error("injected partial allocation failure");
+      },
+      handleClose() {
+        handleCloseCalls += 1;
+        partialAllocation = false;
+        return { outcome: "closed" };
+      },
+    });
+
+    await expect(harness.host.open()).rejects.toMatchObject({ code: "SYTUI_HOST_OPEN_FAILURE" });
+    expect(partialAllocation).toBe(false);
+    expect(handleCloseCalls).toBe(1);
+    await expect(harness.host.close()).resolves.toMatchObject({ outcome: "closed" });
+    expect(handleCloseCalls).toBe(1);
+    expect(harness.host.snapshot.state).toBe("closed");
+  });
+
+  it("serializes reads, latches EOF, and preserves invocation order", async () => {
+    const firstRead = deferred<NodeTerminalHandleReadResult>();
+    const secondRead = deferred<NodeTerminalHandleReadResult>();
+    const harness = createHarness({
+      handleRead: queuedHandleReads([firstRead.promise, secondRead.promise]),
+    });
+    await harness.host.open();
+
+    const first = harness.host.read();
+    const second = harness.host.read();
+    await Promise.resolve();
+    expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(1);
+
+    firstRead.resolve({ outcome: "input", input: "a" });
+    await expect(first).resolves.toMatchObject({
+      outcome: "events",
+      events: [{ type: "text", text: "a" }],
+    });
+    await Promise.resolve();
+    expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(2);
+
+    secondRead.resolve({ outcome: "eof" });
+    const eof = await second;
+    expect(eof).toMatchObject({ outcome: "eof", events: [{ type: "eof" }] });
+    await expect(harness.host.read()).resolves.toBe(eof);
+    expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(2);
+    await harness.host.close();
+  });
+
+  it("ignores a handle read that settles after close", async () => {
+    const delayedRead = deferred<NodeTerminalHandleReadResult>();
+    const harness = createHarness({ handleRead: () => delayedRead.promise });
+    await harness.host.open();
+
+    const read = harness.host.read();
+    await Promise.resolve();
+    await harness.host.close();
+    delayedRead.resolve({ outcome: "input", input: "late" });
+
+    await expect(read).resolves.toMatchObject({
+      outcome: "unavailable",
+      events: [],
+      error: { code: "SYTUI_HOST_INVALID_STATE" },
+    });
+  });
+
+  it("serializes transaction validation with writer acceptance", async () => {
+    const harness = createHarness();
+    await harness.host.open();
+    const firstFrame = frame("1", "hi");
+    const secondFrame = frame("2", "ho");
+    const first = transaction(harness, {
+      transactionId: "1",
+      targetFrame: firstFrame,
+    });
+    const second = transaction(harness, {
+      transactionId: "2",
+      baselineFrame: firstFrame,
+      targetFrame: secondFrame,
+    });
+
+    const receipts = await Promise.all([harness.host.write(first), harness.host.write(second)]);
+    expect(receipts.map((receipt) => receipt.session.outcome)).toEqual(["completed", "completed"]);
+    expect(harness.session.snapshot.baselineFrameId).toBe("2");
+    await harness.host.close();
+  });
+
+  it("rejects stale route, capability, mode, baseline, and writer evidence before send", async () => {
+    const harness = createHarness();
+    await harness.host.open();
+
+    const staleRoute = transaction(harness, {
+      transactionId: "1",
+      routeEvidence: { ...harness.route, observedAt: "2" },
+    });
+    await expect(harness.host.write(staleRoute)).rejects.toMatchObject({
+      code: "SYTUI_HOST_ROUTE_MISMATCH",
+    });
+    expect(harness.written).toEqual([]);
+
+    harness.capabilities.observe({
+      feature: "osc8",
+      state: "observed",
+      source: "terminfo",
+      route: harness.route.routeId,
+      routeGeneration: harness.route.routeGeneration,
+      observedAt: "2",
+    });
+    const incompleteCapabilities = transaction(harness, {
+      transactionId: "2",
+      capabilitySnapshot: { routeGeneration: harness.route.routeGeneration, evidence: [] },
+    });
+    await expect(harness.host.write(incompleteCapabilities)).rejects.toMatchObject({
+      code: "SYTUI_HOST_TRANSACTION_INVALID",
+    });
+    expect(harness.written).toEqual([]);
+
+    const staleMode = transaction(harness, { transactionId: "3" });
+    await harness.session.acquireMode("cursor");
+    await expect(harness.host.write(staleMode)).rejects.toMatchObject({
+      code: "SYTUI_HOST_TRANSACTION_INVALID",
+    });
+    expect(harness.written).toEqual([]);
+
+    const firstFrame = frame("4", "hi");
+    await harness.host.write(transaction(harness, { transactionId: "4", targetFrame: firstFrame }));
+    const acceptedBytes = harness.written.length;
+    const staleBaseline = transaction(harness, {
+      transactionId: "5",
+      baselineFrame: frame("9", "ha"),
+      targetFrame: frame("5", "ho"),
+    });
+    await expect(harness.host.write(staleBaseline)).rejects.toMatchObject({
+      code: "SYTUI_HOST_TRANSACTION_INVALID",
+    });
+
+    const fresh = transaction(harness, {
+      transactionId: "6",
+      targetFrame: frame("6", "hu"),
+    });
+    const activeWriter: TerminalTransaction = { ...fresh, writerState: "writing" };
+    await expect(harness.host.write(activeWriter)).rejects.toMatchObject({
+      code: "SYTUI_HOST_TRANSACTION_INVALID",
+    });
+    expect(harness.written).toHaveLength(acceptedBytes);
+    await harness.host.close();
+  });
+
+  it("uses one teardown deadline and records late cleanup failures", async () => {
+    const expiration = deferred<void>();
+    const probeClose = deferred<ProbeBrokerSnapshot>();
+    const sessionClose = deferred<SessionCloseReport>();
+    const handleClose = deferred<NodeTerminalHandleCloseResult>();
+    const scheduled: number[] = [];
+    let cancellations = 0;
+    const scheduler: NodeHostTeardownScheduler = {
+      schedule(timeoutMs) {
+        scheduled.push(timeoutMs);
+        return {
+          expired: expiration.promise,
+          cancel() {
+            cancellations += 1;
+          },
+        };
+      },
+    };
+    const harness = createHarness({
+      scheduler,
+      probeClose: () => probeClose.promise,
+      sessionClose: () => sessionClose.promise,
+      handleClose: () => handleClose.promise,
+    });
+    await harness.host.open();
+
+    const close = harness.host.close();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(harness.teardownOrder).toEqual(["probes"]);
+    expiration.resolve(undefined);
+
+    await expect(close).resolves.toMatchObject({
+      outcome: "uncertain",
+      steps: [
+        { stage: "probes", outcome: "uncertain" },
+        { stage: "session", outcome: "uncertain" },
+        { stage: "handle", outcome: "uncertain" },
+      ],
+      issues: [
+        { error: { code: "SYTUI_HOST_TEARDOWN_TIMEOUT" } },
+        { error: { code: "SYTUI_HOST_TEARDOWN_TIMEOUT" } },
+        { error: { code: "SYTUI_HOST_TEARDOWN_TIMEOUT" } },
+      ],
+    });
+    expect(scheduled).toEqual([100]);
+    expect(cancellations).toBe(1);
+    expect(harness.teardownOrder).toEqual(["probes", "session", "handle"]);
+
+    probeClose.reject(new Error("late probe failure"));
+    sessionClose.reject(new Error("late session failure"));
+    handleClose.resolve({ outcome: "uncertain", reason: "late handle uncertainty" });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    const lateStages = harness.host.snapshot.lateTeardownIssues.map((issue) => issue.stage);
+    expect(lateStages).toHaveLength(3);
+    expect(lateStages).toContain("handle");
+    expect(lateStages).toContain("probes");
+    expect(lateStages).toContain("session");
+  });
+
+  it("turns malformed injected close results into one typed closed outcome", async () => {
+    const malformed: NodeTerminalHandleCloseResult = { outcome: "closed" };
+    Reflect.deleteProperty(malformed, "outcome");
+    const harness = createHarness({ handleCloseResult: malformed });
+    await harness.host.open();
+
+    const first = harness.host.close();
+    const duplicate = harness.host.close();
+    expect(duplicate).toBe(first);
+    await expect(first).resolves.toMatchObject({
+      outcome: "failed",
+      steps: [{ stage: "probes" }, { stage: "session" }, { stage: "handle", outcome: "failed" }],
+      issues: [
+        {
+          stage: "handle",
+          error: { code: "SYTUI_HOST_TEARDOWN_FAILURE" },
+        },
+      ],
+    });
+    expect(harness.host.snapshot.state).toBe("closed");
+    expect(harness.closePlans).toHaveLength(1);
+  });
+
+  it("bounds and removes controls from injected handle diagnostics", async () => {
+    const harness = createHarness({
+      reads: [{ outcome: "unavailable", reason: `bad\u001b[31m${"x".repeat(512)}` }],
+    });
+    await harness.host.open();
+
+    const receipt = await harness.host.read();
+    expect(receipt.error?.received).toBe("an invalid injected handle reason");
+    expect(receipt.error?.received.length).toBeLessThanOrEqual(256);
+    expect(receipt.error?.message).toBe(
+      "SYTUI_HOST_HANDLE_FAILURE: an invalid injected handle reason",
+    );
+    await harness.host.close();
   });
 
   it("continues ordered teardown and records restoration failure evidence", async () => {
