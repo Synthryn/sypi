@@ -2,6 +2,7 @@ const MAX_CHILDREN = 65_536;
 const MAX_PROPS = 256;
 const MAX_PROP_DEPTH = 32;
 const MAX_MOUNT_REQUESTS = 1_024;
+const MAX_MOUNT_LISTENERS = 4_096;
 
 export type UIKey = string | number | bigint;
 
@@ -299,6 +300,9 @@ export class MountedApp<State> {
 
   subscribe(listener: MountListener<State>): () => void {
     if (this.#disposed) return () => undefined;
+    if (this.#listeners.length >= MAX_MOUNT_LISTENERS) {
+      throw new UIInputError(`at most ${MAX_MOUNT_LISTENERS} mount listeners are supported`);
+    }
     this.#listeners.push(listener);
     let subscribed = true;
     return () => {
@@ -348,6 +352,9 @@ export class MountedApp<State> {
   }
 
   handle(nodeId: string): NodeHandle<State> {
+    if (nodeId.length === 0 || nodeId.length > 256) {
+      throw new UIInputError("node IDs must be non-empty and bounded");
+    }
     return new NodeHandle(this, nodeId);
   }
 
@@ -402,6 +409,17 @@ export class MountedApp<State> {
           ["the current session generation"],
           [String(generation)],
           "recreate the handle from the active mount",
+        ),
+      );
+    }
+    if (request.nodeId.length === 0 || request.nodeId.length > 256) {
+      return failure(
+        mountError(
+          "mount-invalid-input",
+          "mount.request",
+          ["a non-empty bounded node ID"],
+          [request.nodeId],
+          "create the handle with the semantic node ID from the admitted tree",
         ),
       );
     }
