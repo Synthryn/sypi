@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   statSync,
   writeFileSync,
@@ -594,14 +595,59 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
 }
 
 function artifactDigest(file) {
-  if (!existsSync(file) || !statSync(file).isFile()) {
+  if (!existsSync(file)) {
     fail(
       "GATE",
       `required artifact is missing: ${file}`,
       "write the named artifact before running sytui:artifacts",
     );
   }
+  if (statSync(file).isDirectory()) return directoryDigest(file);
+  if (!statSync(file).isFile()) {
+    fail(
+      "GATE",
+      `required artifact is not a regular file or directory: ${file}`,
+      "replace the artifact with a regular file or deterministic directory",
+    );
+  }
   return sha256(file, "artifact");
+}
+
+function directoryDigest(directory) {
+  const hash = createHash("sha256");
+  const visit = (current, prefix) => {
+    const entries = readdirSync(current, { withFileTypes: true }).toSorted((left, right) =>
+      left.name.localeCompare(right.name),
+    );
+    for (const entry of entries) {
+      const relativePath = prefix.length === 0 ? entry.name : `${prefix}/${entry.name}`;
+      const entryPath = join(current, entry.name);
+      if (entry.isSymbolicLink()) {
+        fail(
+          "GATE",
+          `directory artifact contains a symlink: ${entryPath}`,
+          "replace directory artifact symlinks with deterministic regular files",
+        );
+      }
+      if (entry.isDirectory()) {
+        visit(entryPath, relativePath);
+        continue;
+      }
+      if (!entry.isFile()) {
+        fail(
+          "GATE",
+          `directory artifact contains a non-regular entry: ${entryPath}`,
+          "replace special directory entries with deterministic regular files",
+        );
+      }
+      hash.update(relativePath, "utf8");
+      hash.update("\0", "utf8");
+      hash.update(readFileSync(entryPath));
+      hash.update("\0", "utf8");
+    }
+  };
+  visit(directory, "");
+  return hash.digest("hex");
 }
 
 function immutableArtifactSources(ticketId, directory, result) {
