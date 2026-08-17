@@ -42,6 +42,17 @@ function deferred<Value>(): Deferred<Value> {
   };
 }
 
+async function captureProbeError(action: () => Promise<unknown>): Promise<ProbeBrokerError> {
+  try {
+    await action();
+  } catch (cause: unknown) {
+    if (cause instanceof ProbeBrokerError) return cause;
+    if (cause instanceof Error) throw cause;
+    throw new Error("expected probe broker error", { cause });
+  }
+  throw new Error("expected probe broker error");
+}
+
 function createHarness(): ProbeHarness {
   const contexts: ProbeLeaseContext[] = [];
   const queries: TerminalProbeQuery[] = [];
@@ -218,7 +229,15 @@ describe("SyTUI capability probe broker", () => {
     const first = broker.start(capabilityProbe(), 1);
     const context = currentContext({ ledger, broker, contexts, queries: [], calls: [] });
 
-    const changed = broker.beginRoute("next-route", "2", "0", 2);
+    let changedCompleted = false;
+    const changed = broker.beginRoute("next-route", "2", "0", 2).then((snapshot) => {
+      changedCompleted = true;
+      return snapshot;
+    });
+    await Promise.resolve();
+    expect(changedCompleted).toBe(false);
+    expect(releaseCount).toBe(0);
+
     pendingLease.resolve({
       ...context,
       release() {
@@ -227,6 +246,51 @@ describe("SyTUI capability probe broker", () => {
     });
 
     await expect(changed).resolves.toMatchObject({ routeGeneration: "2", active: null });
+    await expect(first).resolves.toMatchObject({ outcome: "deferred", leaseId: null });
+    expect(releaseCount).toBe(1);
+    expect(broker.snapshot.active).toBeNull();
+  });
+
+  it("waits for a pending lease before completing an epoch transition", async () => {
+    const pendingLease = deferred<ProbeParserLeaseToken>();
+    const contexts: ProbeLeaseContext[] = [];
+    let releaseCount = 0;
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire(context) {
+          contexts.push(context);
+          return pendingLease.promise;
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+    const first = broker.start(capabilityProbe(), 1);
+    const context = currentContext({ ledger, broker, contexts, queries: [], calls: [] });
+
+    let changedCompleted = false;
+    const changed = broker.beginEpoch("5", 2).then((snapshot) => {
+      changedCompleted = true;
+      return snapshot;
+    });
+    await Promise.resolve();
+    expect(changedCompleted).toBe(false);
+    expect(releaseCount).toBe(0);
+
+    pendingLease.resolve({
+      ...context,
+      release() {
+        releaseCount += 1;
+      },
+    });
+
+    await expect(changed).resolves.toMatchObject({ epoch: "5", active: null });
     await expect(first).resolves.toMatchObject({ outcome: "deferred", leaseId: null });
     expect(releaseCount).toBe(1);
     expect(broker.snapshot.active).toBeNull();
@@ -255,7 +319,15 @@ describe("SyTUI capability probe broker", () => {
     const first = broker.start(capabilityProbe(), 1);
     const context = currentContext({ ledger, broker, contexts, queries: [], calls: [] });
 
-    const closed = broker.close();
+    let closeCompleted = false;
+    const closed = broker.close().then((snapshot) => {
+      closeCompleted = true;
+      return snapshot;
+    });
+    await Promise.resolve();
+    expect(closeCompleted).toBe(false);
+    expect(releaseCount).toBe(0);
+
     pendingLease.resolve({
       ...context,
       release() {
@@ -267,6 +339,145 @@ describe("SyTUI capability probe broker", () => {
     await expect(first).resolves.toMatchObject({ outcome: "deferred", leaseId: null });
     expect(releaseCount).toBe(1);
     expect(broker.snapshot.active).toBeNull();
+  });
+
+  it("waits for an in-flight query send before completing a route transition", async () => {
+    const pendingSend = deferred<void>();
+    let releaseCount = 0;
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire(context) {
+          return {
+            ...context,
+            release() {
+              releaseCount += 1;
+            },
+          };
+        },
+      },
+      querySink: { send: () => pendingSend.promise },
+    });
+    broker.markFirstUsableFrame("1");
+    const first = broker.start(capabilityProbe(), 1);
+    await Promise.resolve();
+    expect(broker.snapshot.active).not.toBeNull();
+
+    let changedCompleted = false;
+    const changed = broker.beginRoute("next-route", "2", "0", 2).then((snapshot) => {
+      changedCompleted = true;
+      return snapshot;
+    });
+    await Promise.resolve();
+    expect(changedCompleted).toBe(false);
+    expect(releaseCount).toBe(1);
+
+    pendingSend.resolve();
+
+    await expect(changed).resolves.toMatchObject({ routeGeneration: "2", active: null });
+    await expect(first).resolves.toMatchObject({ outcome: "deferred", leaseId: null });
+    expect(releaseCount).toBe(1);
+  });
+
+  it("does not commit a reply when close joins an in-flight settlement", async () => {
+    const pendingRelease = deferred<void>();
+    let releaseCount = 0;
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const contexts: ProbeLeaseContext[] = [];
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire(context) {
+          contexts.push(context);
+          return {
+            ...context,
+            release() {
+              releaseCount += 1;
+              return pendingRelease.promise;
+            },
+          };
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+    await broker.start(capabilityProbe(), 1);
+    const context = currentContext({ ledger, broker, contexts, queries: [], calls: [] });
+
+    const resolving = broker.handleReply(reply(context));
+    let closeCompleted = false;
+    const closed = broker.close().then((snapshot) => {
+      closeCompleted = true;
+      return snapshot;
+    });
+    await Promise.resolve();
+    expect(closeCompleted).toBe(false);
+    expect(releaseCount).toBe(1);
+    expect(ledger.get("osc-8").state).toBe("unknown");
+
+    pendingRelease.resolve();
+
+    await expect(resolving).resolves.toMatchObject({ outcome: "quarantined", state: null });
+    await expect(closed).resolves.toMatchObject({ closed: true, active: null });
+    expect(releaseCount).toBe(1);
+    expect(ledger.get("osc-8").state).toBe("unknown");
+  });
+
+  it("does not commit a reply when an epoch change joins settlement", async () => {
+    const pendingRelease = deferred<void>();
+    let releaseCount = 0;
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const contexts: ProbeLeaseContext[] = [];
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire(context) {
+          contexts.push(context);
+          return {
+            ...context,
+            release() {
+              releaseCount += 1;
+              return pendingRelease.promise;
+            },
+          };
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+    await broker.start(capabilityProbe(), 1);
+    const context = currentContext({ ledger, broker, contexts, queries: [], calls: [] });
+
+    const resolving = broker.handleReply(reply(context));
+    let changedCompleted = false;
+    const changed = broker.beginEpoch("5", 3).then((snapshot) => {
+      changedCompleted = true;
+      return snapshot;
+    });
+    await Promise.resolve();
+    expect(changedCompleted).toBe(false);
+    expect(releaseCount).toBe(1);
+    expect(ledger.get("osc-8").state).toBe("unknown");
+
+    pendingRelease.resolve();
+
+    await expect(resolving).resolves.toMatchObject({ outcome: "quarantined", state: null });
+    await expect(changed).resolves.toMatchObject({ epoch: "5", active: null });
+    expect(releaseCount).toBe(1);
+    expect(ledger.get("osc-8").state).toBe("unknown");
   });
 
   it("records one resolved feature without enabling a sibling", async () => {
@@ -437,6 +648,20 @@ describe("SyTUI capability probe broker", () => {
         1,
       ),
     ).rejects.toBeInstanceOf(ProbeBrokerError);
+    expect(harness.contexts).toEqual([]);
+  });
+
+  it("keeps control-bearing probe identifiers out of typed errors", async () => {
+    const harness = createHarness();
+    harness.broker.markFirstUsableFrame("1");
+    const control = String.fromCharCode(0x1b);
+    const error = await captureProbeError(() =>
+      harness.broker.start(capabilityProbe("osc-8", { probeId: `probe${control}` }), 1),
+    );
+
+    expect(error.message).not.toContain(control);
+    expect(error.received).not.toContain(control);
+    expect(error.received).toBe("control-containing value");
     expect(harness.contexts).toEqual([]);
   });
 

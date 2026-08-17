@@ -174,6 +174,7 @@ interface ActiveProbe {
   readonly definition: NormalizedProbe;
   readonly context: ProbeLeaseContext;
   readonly lease: ProbeParserLeaseToken;
+  readonly lifecycleGeneration: number;
   readonly startedAtMs: number;
   readonly deadlineMs: number;
   replyCount: number;
@@ -190,8 +191,14 @@ export class ProbeBroker {
   #quarantinedReplies = 0;
   #lastAtMs = 0;
   #leaseSequence = 0;
+  #lifecycleGeneration = 0;
   #starting = false;
   #settling = false;
+  #transitioning = 0;
+  #pendingStart: Promise<unknown> | null = null;
+  #pendingSettlement: Promise<unknown> | null = null;
+  #transitionTail: Promise<void> = Promise.resolve();
+  #closeOperation: Promise<ProbeBrokerSnapshot> | null = null;
   #closed = false;
 
   constructor(options: ProbeBrokerOptions) {
@@ -238,7 +245,7 @@ export class ProbeBroker {
         epoch: ledger.epoch,
       });
     }
-    if (this.#active !== null || this.#starting || this.#settling) {
+    if (this.#active !== null || this.#starting || this.#settling || this.#transitioning > 0) {
       return Object.freeze({
         outcome: "busy",
         probeId: definition.probeId,
@@ -247,97 +254,94 @@ export class ProbeBroker {
         epoch: ledger.epoch,
       });
     }
+    const lifecycleGeneration = this.#lifecycleGeneration;
     this.#starting = true;
+    const operation = this.startOperation(definition, timestamp, ledger, lifecycleGeneration);
+    this.#pendingStart = operation;
     try {
-      const context = this.nextContext(definition, ledger);
-      let lease: ProbeParserLeaseToken;
-      try {
-        lease = await this.#parserLeases.acquire(context);
-      } catch (cause: unknown) {
-        throw brokerFailure(
-          "SYTUI_PROBE_LEASE_FAILURE",
-          "an exclusive parser lease",
-          "parser lease acquisition failed",
-          "restore the parser lease boundary before starting another probe",
-          cause,
-        );
-      }
-      try {
-        validateLease(lease, context);
-      } catch (cause: unknown) {
-        try {
-          await releaseLeaseAfterFailure(lease);
-        } catch (releaseCause: unknown) {
-          this.#closed = true;
-          throw releaseCause;
-        }
-        throw cause;
-      }
-      const current = this.#ledger.snapshot;
-      if (
-        this.#closed ||
-        current.route !== context.route ||
-        current.routeGeneration !== context.routeGeneration ||
-        current.epoch !== context.epoch
-      ) {
-        try {
-          await releaseLeaseAfterFailure(lease);
-        } catch (cause: unknown) {
-          this.#closed = true;
-          throw cause;
-        }
-        return Object.freeze({
-          outcome: "deferred",
-          probeId: definition.probeId,
-          leaseId: null,
-          routeGeneration: current.routeGeneration,
-          epoch: current.epoch,
-        });
-      }
-      const active: ActiveProbe = {
-        definition,
-        context,
-        lease,
-        startedAtMs: timestamp,
-        deadlineMs: timestamp + definition.timeoutMs,
-        replyCount: 0,
-        phase: "sending",
-        released: false,
-      };
-      this.#active = active;
-      try {
-        await this.#querySink.send(definition.query, context);
-      } catch (cause: unknown) {
-        if (this.#active === active) this.#active = null;
-        await this.release(active);
-        throw brokerFailure(
-          "SYTUI_PROBE_QUERY_FAILURE",
-          "a successful typed probe query submission",
-          "probe query submission failed",
-          "keep controls inside the encoder and restore the typed query sink",
-          cause,
-        );
-      }
-      if (this.#active !== active) {
-        return Object.freeze({
-          outcome: "deferred",
-          probeId: definition.probeId,
-          leaseId: null,
-          routeGeneration: this.#ledger.snapshot.routeGeneration,
-          epoch: this.#ledger.snapshot.epoch,
-        });
-      }
-      active.phase = "waiting";
-      return Object.freeze({
-        outcome: "started",
-        probeId: definition.probeId,
-        leaseId: context.leaseId,
-        routeGeneration: context.routeGeneration,
-        epoch: context.epoch,
-      });
+      return await operation;
     } finally {
+      if (this.#pendingStart === operation) this.#pendingStart = null;
       this.#starting = false;
     }
+  }
+
+  private async startOperation(
+    definition: NormalizedProbe,
+    timestamp: number,
+    ledger: ReturnType<CapabilityLedger["beginEpoch"]>,
+    lifecycleGeneration: number,
+  ): Promise<ProbeStartReceipt> {
+    const context = this.nextContext(definition, ledger);
+    let lease: ProbeParserLeaseToken;
+    try {
+      lease = await this.#parserLeases.acquire(context);
+    } catch (cause: unknown) {
+      if (!this.isCurrentContext(context, lifecycleGeneration)) {
+        return this.deferredReceipt(definition);
+      }
+      throw brokerFailure(
+        "SYTUI_PROBE_LEASE_FAILURE",
+        "an exclusive parser lease",
+        "parser lease acquisition failed",
+        "restore the parser lease boundary before starting another probe",
+        cause,
+      );
+    }
+    try {
+      validateLease(lease, context);
+    } catch (cause: unknown) {
+      try {
+        await releaseLeaseAfterFailure(lease);
+      } catch (releaseCause: unknown) {
+        this.failClosed();
+        throw releaseCause;
+      }
+      if (!this.isCurrentContext(context, lifecycleGeneration)) {
+        return this.deferredReceipt(definition);
+      }
+      throw cause;
+    }
+    if (!this.isCurrentContext(context, lifecycleGeneration)) {
+      await this.releaseUnstartedLease(lease);
+      return this.deferredReceipt(definition);
+    }
+    const active: ActiveProbe = {
+      definition,
+      context,
+      lease,
+      lifecycleGeneration,
+      startedAtMs: timestamp,
+      deadlineMs: timestamp + definition.timeoutMs,
+      replyCount: 0,
+      phase: "sending",
+      released: false,
+    };
+    this.#active = active;
+    try {
+      await this.#querySink.send(definition.query, context);
+    } catch (cause: unknown) {
+      const current = this.isCurrent(active);
+      if (this.#active === active) this.#active = null;
+      await this.release(active);
+      if (!current) return this.deferredReceipt(definition);
+      throw brokerFailure(
+        "SYTUI_PROBE_QUERY_FAILURE",
+        "a successful typed probe query submission",
+        "probe query submission failed",
+        "keep controls inside the encoder and restore the typed query sink",
+        cause,
+      );
+    }
+    if (this.#active !== active || !this.isCurrent(active)) return this.deferredReceipt(definition);
+    active.phase = "waiting";
+    return Object.freeze({
+      outcome: "started",
+      probeId: definition.probeId,
+      leaseId: context.leaseId,
+      routeGeneration: context.routeGeneration,
+      epoch: context.epoch,
+    });
   }
 
   async handleReply(envelope: ProbeReplyEnvelope): Promise<ProbeReplyReceipt> {
@@ -356,6 +360,9 @@ export class ProbeBroker {
     if (epoch !== ledger.epoch) return this.quarantine("stale-epoch", null);
     const active = this.#active;
     if (active === null) return this.quarantine("no-active-probe", null);
+    if (!this.isCurrent(active)) {
+      return this.quarantine(this.staleReason(active), active.definition.feature);
+    }
     if (leaseId !== active.context.leaseId) {
       return this.quarantine("stale-lease", active.definition.feature);
     }
@@ -445,33 +452,47 @@ export class ProbeBroker {
     atMs: number,
   ): Promise<ProbeBrokerSnapshot> {
     this.assertOpen();
+    const nextRoute = validateIdentifier(route, "route");
+    const nextRouteGeneration = validateUint64(routeGeneration, "route generation");
+    const nextEpoch = validateUint64(epoch, "capability epoch");
     this.prepareTimestamp(atMs);
-    const active = this.#active;
-    if (active !== null) {
-      await this.discard(active);
-    }
-    this.#ledger.beginRoute(route, routeGeneration, epoch);
-    this.#firstUsableFrame = false;
+    const lifecycleGeneration = this.invalidateLifecycle();
+    const transition = this.finishTransition(lifecycleGeneration, () => {
+      this.#ledger.beginRoute(nextRoute, nextRouteGeneration, nextEpoch);
+      this.#firstUsableFrame = false;
+    });
+    this.#transitionTail = transition.then(
+      () => undefined,
+      () => undefined,
+    );
+    await transition;
     return this.snapshot;
   }
 
   async beginEpoch(epoch: string, atMs: number): Promise<ProbeBrokerSnapshot> {
     this.assertOpen();
+    const nextEpoch = validateUint64(epoch, "capability epoch");
     this.prepareTimestamp(atMs);
-    const active = this.#active;
-    if (active !== null) {
-      await this.discard(active);
-    }
-    this.#ledger.beginEpoch(epoch);
+    const lifecycleGeneration = this.invalidateLifecycle();
+    const transition = this.finishTransition(lifecycleGeneration, () => {
+      this.#ledger.beginEpoch(nextEpoch);
+    });
+    this.#transitionTail = transition.then(
+      () => undefined,
+      () => undefined,
+    );
+    await transition;
     return this.snapshot;
   }
 
-  async close(): Promise<ProbeBrokerSnapshot> {
-    if (this.#closed) return this.snapshot;
+  close(): Promise<ProbeBrokerSnapshot> {
+    if (this.#closeOperation !== null) return this.#closeOperation;
+    if (this.#closed) return Promise.resolve(this.snapshot);
     this.#closed = true;
-    const active = this.#active;
-    if (active !== null) await this.discard(active);
-    return this.snapshot;
+    this.invalidateLifecycle();
+    const operation = this.finishClose();
+    this.#closeOperation = operation;
+    return operation;
   }
 
   private nextContext(
@@ -498,6 +519,7 @@ export class ProbeBroker {
     resolution: ProbeCompletion,
   ): Promise<boolean> {
     await this.release(active);
+    if (!this.isCurrent(active)) return false;
     if (resolution.state === "unknown") return true;
 
     let accepted: boolean;
@@ -543,10 +565,13 @@ export class ProbeBroker {
   ): Promise<boolean> {
     if (this.#active !== active) return false;
     this.#active = null;
+    const operation = this.complete(active, atMs, resolution);
+    this.#pendingSettlement = operation;
     this.#settling = true;
     try {
-      return await this.complete(active, atMs, resolution);
+      return await operation;
     } finally {
+      if (this.#pendingSettlement === operation) this.#pendingSettlement = null;
       this.#settling = false;
     }
   }
@@ -554,13 +579,103 @@ export class ProbeBroker {
   private async discard(active: ActiveProbe): Promise<boolean> {
     if (this.#active !== active) return false;
     this.#active = null;
+    const operation = this.release(active);
+    this.#pendingSettlement = operation;
     this.#settling = true;
     try {
-      await this.release(active);
+      await operation;
       return true;
     } finally {
+      if (this.#pendingSettlement === operation) this.#pendingSettlement = null;
       this.#settling = false;
     }
+  }
+
+  private deferredReceipt(definition: NormalizedProbe): ProbeStartReceipt {
+    const ledger = this.#ledger.snapshot;
+    return Object.freeze({
+      outcome: "deferred",
+      probeId: definition.probeId,
+      leaseId: null,
+      routeGeneration: ledger.routeGeneration,
+      epoch: ledger.epoch,
+    });
+  }
+
+  private invalidateLifecycle(): number {
+    this.#lifecycleGeneration += 1;
+    this.#transitioning += 1;
+    return this.#lifecycleGeneration;
+  }
+
+  private async finishTransition(lifecycleGeneration: number, apply: () => void): Promise<void> {
+    const previous = this.#transitionTail;
+    try {
+      await previous;
+      await this.drainLifecycle();
+      if (this.#closed || lifecycleGeneration !== this.#lifecycleGeneration) return;
+      apply();
+    } finally {
+      this.#transitioning -= 1;
+    }
+  }
+
+  private async finishClose(): Promise<ProbeBrokerSnapshot> {
+    const previous = this.#transitionTail;
+    try {
+      await previous;
+      await this.drainLifecycle();
+      return this.snapshot;
+    } finally {
+      this.#transitioning -= 1;
+    }
+  }
+
+  private async drainLifecycle(): Promise<void> {
+    while (true) {
+      const active = this.#active;
+      if (active !== null) {
+        await this.discard(active);
+        continue;
+      }
+      const pendingStart = this.#pendingStart;
+      const pendingSettlement = this.#pendingSettlement;
+      if (pendingStart === null && pendingSettlement === null) return;
+      const pending: Promise<unknown>[] = [];
+      if (pendingStart !== null) pending.push(pendingStart);
+      if (pendingSettlement !== null) pending.push(pendingSettlement);
+      await Promise.all(pending);
+    }
+  }
+
+  private isCurrent(active: ActiveProbe): boolean {
+    return this.isCurrentContext(active.context, active.lifecycleGeneration);
+  }
+
+  private isCurrentContext(context: ProbeLeaseContext, lifecycleGeneration: number): boolean {
+    const ledger = this.#ledger.snapshot;
+    return (
+      !this.#closed &&
+      lifecycleGeneration === this.#lifecycleGeneration &&
+      ledger.route === context.route &&
+      ledger.routeGeneration === context.routeGeneration &&
+      ledger.epoch === context.epoch
+    );
+  }
+
+  private async releaseUnstartedLease(lease: ProbeParserLeaseToken): Promise<void> {
+    try {
+      await releaseLeaseAfterFailure(lease);
+    } catch (cause: unknown) {
+      this.failClosed();
+      throw cause;
+    }
+  }
+
+  private failClosed(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#lifecycleGeneration += 1;
   }
 
   private staleReason(active: ActiveProbe): "stale-epoch" | "stale-route" {
@@ -580,7 +695,7 @@ export class ProbeBroker {
     try {
       await active.lease.release();
     } catch (cause: unknown) {
-      this.#closed = true;
+      this.failClosed();
       throw brokerFailure(
         "SYTUI_PROBE_LEASE_FAILURE",
         "a released exclusive parser lease",
@@ -787,7 +902,17 @@ function containsControl(value: string): boolean {
 }
 
 function invalidDefinition(expected: string, received: string, remedy: string): ProbeBrokerError {
-  return new ProbeBrokerError("SYTUI_PROBE_INVALID_DEFINITION", expected, received, remedy);
+  return new ProbeBrokerError(
+    "SYTUI_PROBE_INVALID_DEFINITION",
+    expected,
+    safeReceived(received),
+    remedy,
+  );
+}
+
+function safeReceived(value: string): string {
+  if (containsControl(value)) return "control-containing value";
+  return value;
 }
 
 function brokerFailure(

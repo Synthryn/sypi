@@ -26,19 +26,33 @@ export type CapabilityEvidenceSource =
 
 export type CapabilityObservationOutcome = "accepted" | "quarantined";
 
-export interface CapabilityObservation {
+interface CapabilityObservationBase {
   readonly feature: string;
   readonly state: CapabilityState;
   readonly route: string;
   readonly routeGeneration: string;
-  readonly epoch?: string;
-  readonly source: CapabilityEvidenceSource;
   readonly observedAt: string;
   readonly recognition?: CapabilityRecognition;
   readonly modeState?: CapabilityModeState;
   readonly immediatePeer?: string | null;
   readonly presentationObservation?: boolean;
 }
+
+type EpochScopedCapabilityEvidenceSource = "live-behavior" | "probe-reply";
+
+interface EpochScopedCapabilityObservation extends CapabilityObservationBase {
+  readonly epoch: string;
+  readonly source: EpochScopedCapabilityEvidenceSource;
+}
+
+interface NonEpochCapabilityObservation extends CapabilityObservationBase {
+  readonly epoch?: string;
+  readonly source: Exclude<CapabilityEvidenceSource, EpochScopedCapabilityEvidenceSource>;
+}
+
+export type CapabilityObservation =
+  | EpochScopedCapabilityObservation
+  | NonEpochCapabilityObservation;
 
 export interface CapabilityLedgerRecord {
   readonly feature: string;
@@ -99,14 +113,14 @@ export class CapabilityLedgerError extends Error {
   }
 }
 
-interface StoredObservation extends CapabilityObservation {
+type StoredObservation = CapabilityObservation & {
   readonly epoch: string;
   readonly recognition: CapabilityRecognition;
   readonly modeState: CapabilityModeState;
   readonly immediatePeer: string | null;
   readonly presentationObservation: boolean;
   readonly sequence: number;
-}
+};
 
 export class CapabilityLedger {
   readonly #maxFeatures: number;
@@ -173,9 +187,12 @@ export class CapabilityLedger {
   }
 
   beginRoute(route: string, routeGeneration: string, epoch = "0"): CapabilityLedgerSnapshot {
-    this.#route = validateIdentifier(route, "route");
-    this.#routeGeneration = validateUint64(routeGeneration, "route generation");
-    this.#epoch = validateUint64(epoch, "capability epoch");
+    const nextRoute = validateIdentifier(route, "route");
+    const nextRouteGeneration = validateUint64(routeGeneration, "route generation");
+    const nextEpoch = validateUint64(epoch, "capability epoch");
+    this.#route = nextRoute;
+    this.#routeGeneration = nextRouteGeneration;
+    this.#epoch = nextEpoch;
     this.#evidence.clear();
     return this.snapshot;
   }
@@ -249,9 +266,11 @@ export class CapabilityLedger {
     const feature = validateIdentifier(observation.feature, "feature");
     const route = validateIdentifier(observation.route, "route");
     const routeGeneration = validateUint64(observation.routeGeneration, "route generation");
-    const epoch = validateUint64(observation.epoch ?? this.#epoch, "capability epoch");
-    const observedAt = validateUint64(observation.observedAt, "observation timestamp");
     const source = validateEvidenceSource(observation.source);
+    const epoch = requiresCurrentEpoch(source)
+      ? validateRequiredEpoch(observation.epoch)
+      : validateUint64(observation.epoch ?? this.#epoch, "capability epoch");
+    const observedAt = validateUint64(observation.observedAt, "observation timestamp");
     const state = validateState(observation.state);
     const recognition = observation.recognition ?? defaultRecognition(state);
     const modeState = observation.modeState ?? "unknown";
@@ -394,7 +413,7 @@ function requiresCurrentEpoch(source: CapabilityEvidenceSource): boolean {
 }
 
 function evidenceKey(observation: StoredObservation): string {
-  return `${observation.source}:${observation.immediatePeer ?? "route"}`;
+  return JSON.stringify([observation.source, observation.immediatePeer]);
 }
 
 function validateEvidenceSource(value: string): CapabilityEvidenceSource {
@@ -459,7 +478,7 @@ function latest(observations: readonly StoredObservation[]): StoredObservation |
 function sortedStrings(values: Iterable<string>): readonly string[] {
   const sorted: string[] = [];
   for (const value of values) {
-    const insertion = sorted.findIndex((candidate) => value.localeCompare(candidate) < 0);
+    const insertion = sorted.findIndex((candidate) => value < candidate);
     if (insertion < 0) sorted.push(value);
     else sorted.splice(insertion, 0, value);
   }
@@ -497,6 +516,17 @@ function validateIdentifier(value: string, label: string): string {
   );
 }
 
+function validateRequiredEpoch(value: string | undefined): string {
+  if (value === undefined) {
+    throw invalidEvidence(
+      "an explicit current capability epoch",
+      "missing capability epoch",
+      "include the observed epoch for live or probe evidence",
+    );
+  }
+  return validateUint64(value, "capability epoch");
+}
+
 function validateUint64(value: string, label: string): string {
   if (/^(0|[1-9]\d{0,19})$/u.test(value) && BigInt(value) <= UINT64_MAX) return value;
   throw invalidEvidence(
@@ -521,5 +551,24 @@ function invalidEvidence(
   received: string,
   remedy: string,
 ): CapabilityLedgerError {
-  return new CapabilityLedgerError("SYTUI_CAPABILITY_INVALID_EVIDENCE", expected, received, remedy);
+  return new CapabilityLedgerError(
+    "SYTUI_CAPABILITY_INVALID_EVIDENCE",
+    expected,
+    safeReceived(received),
+    remedy,
+  );
+}
+
+function safeReceived(value: string): string {
+  if (containsControl(value)) return "control-containing value";
+  return value;
+}
+
+function containsControl(value: string): boolean {
+  for (const character of value) {
+    const codePoint = character.codePointAt(0);
+    if (codePoint === undefined) return true;
+    if (codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f)) return true;
+  }
+  return false;
 }

@@ -36,6 +36,17 @@ function observation(
   };
 }
 
+function captureLedgerError(action: () => void): CapabilityLedgerError {
+  try {
+    action();
+  } catch (cause: unknown) {
+    if (cause instanceof CapabilityLedgerError) return cause;
+    if (cause instanceof Error) throw cause;
+    throw new Error("expected capability ledger error", { cause });
+  }
+  throw new Error("expected capability ledger error");
+}
+
 describe("SyTUI capability ledger", () => {
   it("makes user disable authoritative over every enabling signal", () => {
     const capabilities = ledger();
@@ -243,5 +254,76 @@ describe("SyTUI capability ledger", () => {
       records: [],
     });
     expect(capabilities.get("mouse").state).toBe("unknown");
+  });
+
+  it("validates a route transition before changing any capability state", () => {
+    const capabilities = ledger();
+    capabilities.observe(observation("mouse", "environment", "observed"));
+    const before = capabilities.snapshot;
+
+    expect(() => capabilities.beginRoute("next route", "2", "0")).toThrow(CapabilityLedgerError);
+    expect(capabilities.snapshot).toEqual(before);
+    expect(() => capabilities.beginRoute("next-route", "not-a-generation", "0")).toThrow(
+      CapabilityLedgerError,
+    );
+    expect(capabilities.snapshot).toEqual(before);
+    expect(() => capabilities.beginRoute("next-route", "2", "not-an-epoch")).toThrow(
+      CapabilityLedgerError,
+    );
+    expect(capabilities.snapshot).toEqual(before);
+  });
+
+  it("requires an explicit epoch for direct live and probe observations", () => {
+    const capabilities = ledger();
+    const epochlessProbe = observation("mouse", "probe-reply", "observed");
+    const epochlessLive = observation("focus", "live-behavior", "observed");
+    expect(Reflect.deleteProperty(epochlessProbe, "epoch")).toBe(true);
+    expect(Reflect.deleteProperty(epochlessLive, "epoch")).toBe(true);
+
+    expect(() => capabilities.observe(epochlessProbe)).toThrow(CapabilityLedgerError);
+    expect(() => capabilities.observe(epochlessLive)).toThrow(CapabilityLedgerError);
+    expect(capabilities.snapshot.capabilities.evidence).toEqual([]);
+  });
+
+  it("keeps a route peer distinct from an absent peer", () => {
+    const capabilities = ledger();
+    capabilities.observe(
+      observation("clipboard", "route-observation", "observed", {
+        presentationObservation: true,
+      }),
+    );
+    capabilities.observe(
+      observation("clipboard", "route-observation", "unsupported", {
+        immediatePeer: "route",
+        presentationObservation: true,
+      }),
+    );
+
+    expect(capabilities.get("clipboard")).toMatchObject({ state: "unknown", conflict: true });
+  });
+
+  it("uses code-unit ordering for capability snapshots", () => {
+    const capabilities = ledger();
+    capabilities.observe(observation("a-feature", "environment", "observed"));
+    capabilities.observe(observation("Z-feature", "environment", "observed"));
+    capabilities.observe(observation("z-feature", "environment", "observed"));
+
+    expect(capabilities.snapshot.records.map((record) => record.feature)).toEqual([
+      "Z-feature",
+      "a-feature",
+      "z-feature",
+    ]);
+  });
+
+  it("keeps control-bearing identifiers out of typed errors", () => {
+    const capabilities = ledger();
+    const control = String.fromCharCode(0x1b);
+    const error = captureLedgerError(() => {
+      capabilities.observe(observation(`mouse${control}`, "environment", "observed"));
+    });
+
+    expect(error.message).not.toContain(control);
+    expect(error.received).not.toContain(control);
+    expect(error.received).toBe("control-containing value");
   });
 });
