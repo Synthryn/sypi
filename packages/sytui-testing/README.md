@@ -33,3 +33,6 @@ environment is explicitly marked undedicated: measurements are diagnostic and
 reproducible, but wall-time budgets are not claimed or enforced until the
 dedicated hosts required by TECH.md exist. No terminal, PTY, native binary,
 network, credential, wall-clock sleep, or global timer replacement is used.
+The `allocations` counter is a deterministic bounded object-work estimate from
+the workload, not a claim about VM allocator events; RSS is sampled from the
+owning process.

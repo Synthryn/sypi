@@ -192,9 +192,24 @@ export function runTierABenchmarks(options: BenchmarkRunOptions = {}): TierABenc
       `workloads must contain one through ${TIER_A_WORKLOADS.length} entries`,
     );
   }
+  for (let index = 0; index < workloads.length; index += 1) {
+    if (workloads.indexOf(workloads[index]) !== index) {
+      throw new BenchmarkFailure(
+        "SYTUI_BENCHMARK_INVALID_MEASUREMENT",
+        "workloads must not contain duplicate IDs",
+      );
+    }
+  }
   const samples = boundedCount(options.samples ?? 3, "samples", 1, 100);
   const warmup = boundedCount(options.warmup ?? 1, "warmup", 0, 10);
   const environment = createBenchmarkEnvironment(options.environment);
+  const validEnvironment = validateContractValue("BenchmarkEnvironment", environment);
+  if (!validEnvironment.ok) {
+    throw new BenchmarkFailure(
+      "SYTUI_BENCHMARK_INVALID_MEASUREMENT",
+      `benchmark environment is invalid: ${validEnvironment.error.code}`,
+    );
+  }
   const measurements: BenchmarkMeasurement[] = [];
 
   for (const workloadId of workloads) {
