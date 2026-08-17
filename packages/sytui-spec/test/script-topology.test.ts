@@ -35,6 +35,20 @@ function readScripts(path: string): Record<string, string> {
   return scripts;
 }
 
+function scriptValue(name: string): string {
+  return rootScripts[name] ?? "";
+}
+
+function packageScriptKeys(packageText: string, start: number, end: number): readonly string[] {
+  return [...packageText.slice(start, end).matchAll(/^    "([^"]+)":/gmu)]
+    .map((match) => match[1])
+    .filter((key): key is string => key !== undefined);
+}
+
+function isSytuiScriptName(key: string): boolean {
+  return key.startsWith("sytui:") || key.includes(":sytui");
+}
+
 const rootScripts = readScripts("package.json");
 const SYPI_GATES = [
   "check",
@@ -75,13 +89,13 @@ describe("SyTUI script topology", () => {
     const packageConfigText = readFileSync(join(ROOT, "tsconfig.packages.json"), "utf8");
     expect(packageConfigText).toContain('"packages/sytui-*/**"');
 
-    const lint = rootScripts["lint"] ?? "";
+    const lint = scriptValue("lint");
     for (const pattern of ["packages/sytui-*", "scripts/sytui/**", "test/sytui-*"]) {
       expect(lint).toContain(`--ignore-pattern '${pattern}'`);
     }
     for (const pattern of ["!packages/sytui-*", "!scripts/sytui/**", "!test/sytui-*"]) {
-      expect(rootScripts["format"] ?? "").toContain(pattern);
-      expect(rootScripts["format:check"] ?? "").toContain(pattern);
+      expect(scriptValue("format")).toContain(pattern);
+      expect(scriptValue("format:check")).toContain(pattern);
     }
 
     const vitestConfig = readFileSync(join(ROOT, "vitest.config.ts"), "utf8");
@@ -95,8 +109,8 @@ describe("SyTUI script topology", () => {
     for (const stage of SYTUI_STANDALONE_STAGES) {
       expect(rootScripts[stage], `${stage} is missing from package.json`).toBeTypeOf("string");
     }
-    const stages = directStages(check ?? "");
-    expect([...stages].toSorted()).toEqual(SYTUI_STANDALONE_STAGES.toSorted());
+    const stages = directStages(scriptValue("sytui:check"));
+    expect(new Set(stages)).toEqual(new Set(SYTUI_STANDALONE_STAGES));
     expect(
       [...reachableStages(rootScripts, "sytui:check")].every((stage) => stage.startsWith("sytui:")),
     ).toBe(true);
@@ -114,15 +128,9 @@ describe("SyTUI script topology", () => {
 
     const scriptsEnd = packageText.indexOf('\n  },\n  "dependencies"', sytuiStart);
     expect(scriptsEnd).toBeGreaterThan(sytuiStart);
-    const keysAfterBoundary = [
-      ...packageText.slice(sytuiStart, scriptsEnd).matchAll(/^    "([^"]+)":/gmu),
-    ]
-      .map((match) => match[1])
-      .filter((key): key is string => key !== undefined);
+    const keysAfterBoundary = packageScriptKeys(packageText, sytuiStart, scriptsEnd);
     expect(keysAfterBoundary.length).toBeGreaterThan(0);
-    expect(
-      keysAfterBoundary.every((key) => key.startsWith("sytui:") || key.includes(":sytui")),
-    ).toBe(true);
+    expect(keysAfterBoundary.every(isSytuiScriptName)).toBe(true);
   });
 
   it("keeps package work scoped and preserves the P0-03 package runner", () => {

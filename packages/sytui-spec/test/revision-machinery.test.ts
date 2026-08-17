@@ -69,6 +69,24 @@ function requireSuccess<Value>(result: ContractResult<Value>): Value {
   return result.value;
 }
 
+function requireDefined<Value>(value: Value | undefined, message: string): Value {
+  if (value === undefined) throw new Error(message);
+  return value;
+}
+
+function requestOrDefault(value: unknown, manifest: ContractManifest): unknown {
+  return value ?? request(manifest);
+}
+
+function findManifestRevision(
+  manifest: ContractManifest,
+  input: IdentityDigestInput,
+): ContractManifest["revisions"][number] | undefined {
+  return manifest.revisions.find(
+    (record) => record.contractId === input.contractId && record.revision === input.revision,
+  );
+}
+
 function requireFailureCode<Value>(result: ContractResult<Value>): string {
   if (result.ok) throw new Error("expected a typed contract failure");
   expect(result.error.expected.length).toBeGreaterThan(0);
@@ -467,20 +485,23 @@ describe("SyTUI contract manifest", () => {
       const semanticRecord = semanticRecords.find(
         (record) => record.contractId === input.contractId,
       );
-      const manifestRecord = manifest.revisions.find(
-        (record) => record.contractId === input.contractId && record.revision === input.revision,
+      const manifestRecord = findManifestRevision(manifest, input);
+      const requiredSemanticRecord = requireDefined(
+        semanticRecord,
+        `missing ${input.contractId} semantic identity`,
       );
-      expect(semanticRecord, `${input.contractId} semantic identity`).toBeDefined();
-      expect(manifestRecord, `${input.contractId} manifest revision`).toBeDefined();
-      if (semanticRecord === undefined || manifestRecord === undefined) {
-        throw new Error(`missing ${input.contractId} identity record`);
-      }
-      const schemaUrl = revisionVectors.schemaDocumentUrls.get(input.contractId);
-      if (schemaUrl === undefined) throw new Error(`missing ${input.contractId} schema document`);
+      const requiredManifestRecord = requireDefined(
+        manifestRecord,
+        `missing ${input.contractId} manifest revision`,
+      );
+      const schemaUrl = requireDefined(
+        revisionVectors.schemaDocumentUrls.get(input.contractId),
+        `missing ${input.contractId} schema document`,
+      );
       expect(sha256Text(serializeCanonicalJson(readJson(schemaUrl)))).toBe(input.schemaHash);
-      expect(computeRevisionDigest(semanticRecord)).toBe(input.semanticHash);
-      expect(manifestRecord.schemaHash).toBe(input.schemaHash);
-      expect(manifestRecord.semanticHash).toBe(input.semanticHash);
+      expect(computeRevisionDigest(requiredSemanticRecord)).toBe(input.semanticHash);
+      expect(requiredManifestRecord.schemaHash).toBe(input.schemaHash);
+      expect(requiredManifestRecord.semanticHash).toBe(input.semanticHash);
       expect(manifest.schemaHashes[input.contractId]).toBe(input.schemaHash);
     }
   });
@@ -489,7 +510,10 @@ describe("SyTUI contract manifest", () => {
     const semanticRecords = loadIdentityRecords(revisionVectors.semanticArtifactUrl, "semantic");
     const core = semanticRecords.find((record) => record.contractId === "sytui.core");
     const events = readJson(
-      revisionVectors.schemaDocumentUrls.get("events") ?? new URL("missing:", import.meta.url),
+      requireDefined(
+        revisionVectors.schemaDocumentUrls.get("events"),
+        "missing events schema document",
+      ),
     );
 
     expect(JSON.stringify(core?.identity)).toContain("keyboard-pointer-command-parity");
@@ -598,7 +622,27 @@ describe("SyTUI compatibility negotiation", () => {
     const result = negotiateCompatibility(
       manifest,
       supportValue,
-      requestValue ?? request(manifest),
+      requestOrDefault(requestValue, manifest),
+    );
+    expect(requireFailureCode(result)).toBe("SYTUI_NEGOTIATION_MALFORMED");
+  });
+
+  it("rejects inherited entries in sparse compatibility arrays", () => {
+    const manifest = loadManifest();
+    const inheritedAdapters: unknown[] = [];
+    inheritedAdapters.length = 1;
+    const inheritedPrototype: { [key: string]: unknown } = {};
+    Object.setPrototypeOf(inheritedPrototype, Array.prototype);
+    Object.defineProperty(inheritedPrototype, "0", {
+      enumerable: true,
+      value: { contractId: "native-tsx", revision: "0.1" },
+    });
+    Object.setPrototypeOf(inheritedAdapters, inheritedPrototype);
+
+    const result = negotiateCompatibility(
+      manifest,
+      { ...support(), adapters: inheritedAdapters },
+      request(manifest),
     );
     expect(requireFailureCode(result)).toBe("SYTUI_NEGOTIATION_MALFORMED");
   });

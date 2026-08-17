@@ -1,3 +1,5 @@
+import { types } from "node:util";
+
 export type ContractErrorCode =
   | "SYTUI_ADAPTER_REVISION_UNSUPPORTED"
   | "SYTUI_AXIS_LIMIT_EXCEEDED"
@@ -132,7 +134,7 @@ export function contractErrorContext(
 }
 
 export function redactedCauseMetadata(cause: unknown): ContractCauseMetadata {
-  if (!(cause instanceof Error)) {
+  if (!types.isNativeError(cause)) {
     return Object.freeze({ kind: "unknown", name: "unknown", messageLength: null, redacted: true });
   }
   const descriptor = Object.getOwnPropertyDescriptor(cause, "message");
@@ -160,11 +162,12 @@ export function safeContractValue(value: unknown): string {
 
 const MAX_CONTRACT_DIAGNOSTIC_LENGTH = 512;
 const SECRET_TOKEN_PATTERN =
-  /\b(?:ghp|github_pat|pk|rk|sk)[-_][A-Za-z0-9_-]{4,}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{4,}|\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|passwd|password|secret)\b\s*[:=]\s*[^\s,;]+|-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/giu;
+  /\b(?:gh[oprsu]|github_pat|glpat|npm|pk|rk|sk|xox[baprs])[-_][A-Za-z0-9_-]{4,}\b|\bAKIA[0-9A-Z]{16}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{4,}|\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|passwd|password|secret)\b\s*[:=]\s*[^\s,;]+|-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/iu;
 
 function redactContractText(value: string): string {
-  const redacted = replaceTerminalControls(value).replace(SECRET_TOKEN_PATTERN, "<redacted>");
-  if (redacted.length <= MAX_CONTRACT_DIAGNOSTIC_LENGTH) return redacted;
+  const sanitized = replaceTerminalControls(value);
+  if (SECRET_TOKEN_PATTERN.test(sanitized)) return "<redacted>";
+  if (sanitized.length <= MAX_CONTRACT_DIAGNOSTIC_LENGTH) return sanitized;
   return `<text:length=${value.length}>`;
 }
 

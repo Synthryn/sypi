@@ -8,6 +8,7 @@ import {
   type ContractResult,
 } from "./errors.ts";
 import { TRUSTED_REVISION_LEDGER } from "./ledger.ts";
+import { normalizeJsonValue } from "./json.ts";
 import { isContractIdentifier, isExactV0Revision } from "./revision.ts";
 
 export const SYTUI_CORE_CONTRACT_ID = "sytui.core";
@@ -137,26 +138,35 @@ export function computeManifestDigest(manifest: ContractManifest): string {
 }
 
 export function verifyManifest(value: unknown): ContractResult<ContractManifest> {
-  const context = manifestErrorContext(value);
-  if (!isUnknownObject(value) || !hasExactKeys(value, MANIFEST_KEYS)) {
-    return malformedManifest("contract manifest fields", safeContractValue(value), context);
+  const normalized = normalizeJsonValue(value);
+  if (!normalized.ok) {
+    return malformedManifest(
+      "a descriptor-safe closed contract manifest",
+      "malformed boundary value",
+      contractErrorContext({ contractId: SYTUI_CORE_CONTRACT_ID }),
+    );
+  }
+  const candidate = normalized.value;
+  const context = manifestErrorContext(candidate);
+  if (!isUnknownObject(candidate) || !hasExactKeys(candidate, MANIFEST_KEYS)) {
+    return malformedManifest("contract manifest fields", safeContractValue(candidate), context);
   }
   if (
-    value.contractId !== SYTUI_CORE_CONTRACT_ID ||
-    !isSupportedSytuiCoreRevision(value.revision) ||
-    value.hashAlgorithm !== "sha256" ||
-    !isSha256Digest(value.semanticHash) ||
-    !isSha256Digest(value.vectorSetDigest) ||
-    !isSha256Digest(value.manifestDigest)
+    candidate.contractId !== SYTUI_CORE_CONTRACT_ID ||
+    !isSupportedSytuiCoreRevision(candidate.revision) ||
+    candidate.hashAlgorithm !== "sha256" ||
+    !isSha256Digest(candidate.semanticHash) ||
+    !isSha256Digest(candidate.vectorSetDigest) ||
+    !isSha256Digest(candidate.manifestDigest)
   ) {
     return malformedManifest(
       `${SYTUI_CORE_CONTRACT_ID} at a trusted exact revision with sha256 digests`,
-      `${safeContractValue(value.contractId)}:${safeContractValue(value.revision)}`,
+      `${safeContractValue(candidate.contractId)}:${safeContractValue(candidate.revision)}`,
       context,
     );
   }
 
-  const schemaHashes = parseSchemaHashes(value.schemaHashes);
+  const schemaHashes = parseSchemaHashes(candidate.schemaHashes);
   if (schemaHashes === null) {
     return malformedManifest(
       "one sha256 schema hash per contract",
@@ -164,8 +174,8 @@ export function verifyManifest(value: unknown): ContractResult<ContractManifest>
       context,
     );
   }
-  const requiredFeatures = parseFeatures(value.requiredFeatures);
-  const optionalFeatures = parseFeatures(value.optionalFeatures);
+  const requiredFeatures = parseFeatures(candidate.requiredFeatures);
+  const optionalFeatures = parseFeatures(candidate.optionalFeatures);
   if (requiredFeatures === null || optionalFeatures === null) {
     return malformedManifest("bounded exact feature revisions", "invalid feature list", context);
   }
@@ -176,7 +186,11 @@ export function verifyManifest(value: unknown): ContractResult<ContractManifest>
       context,
     );
   }
-  const revisions = parseRevisionRecords(value.revisions, value.revision, value.vectorSetDigest);
+  const revisions = parseRevisionRecords(
+    candidate.revisions,
+    candidate.revision,
+    candidate.vectorSetDigest,
+  );
   if (revisions === null) {
     return malformedManifest(
       "ordered exact revision records for all contracts",
@@ -184,11 +198,11 @@ export function verifyManifest(value: unknown): ContractResult<ContractManifest>
       context,
     );
   }
-  const compatibilityAxes = parseCompatibilityAxes(value.compatibilityAxes);
+  const compatibilityAxes = parseCompatibilityAxes(candidate.compatibilityAxes);
   if (compatibilityAxes === null) {
     return malformedManifest("six independent compatibility axes", "invalid axes", context);
   }
-  if (!revisionHashesAgree(revisions, schemaHashes, value.semanticHash)) {
+  if (!revisionHashesAgree(revisions, schemaHashes, candidate.semanticHash)) {
     return malformedManifest(
       "top-level hashes matching revision records",
       "inconsistent hashes",
@@ -197,17 +211,17 @@ export function verifyManifest(value: unknown): ContractResult<ContractManifest>
   }
 
   const manifest = freezeManifest({
-    contractId: value.contractId,
-    revision: value.revision,
-    hashAlgorithm: value.hashAlgorithm,
-    semanticHash: value.semanticHash,
+    contractId: candidate.contractId,
+    revision: candidate.revision,
+    hashAlgorithm: candidate.hashAlgorithm,
+    semanticHash: candidate.semanticHash,
     schemaHashes,
-    vectorSetDigest: value.vectorSetDigest,
+    vectorSetDigest: candidate.vectorSetDigest,
     requiredFeatures,
     optionalFeatures,
     revisions,
     compatibilityAxes,
-    manifestDigest: value.manifestDigest,
+    manifestDigest: candidate.manifestDigest,
   });
   const digest = computeManifestDigest(manifest);
   if (digest !== manifest.manifestDigest) {
@@ -300,7 +314,7 @@ function parseRevisionRecords(
   if (!Array.isArray(value) || value.length !== CONTRACT_IDS.length) return null;
   const revisions: ContractRevisionRecord[] = [];
   for (let index = 0; index < CONTRACT_IDS.length; index += 1) {
-    const candidate = value[index];
+    const candidate: unknown = value[index];
     const expectedId = CONTRACT_IDS[index];
     if (
       expectedId === undefined ||
@@ -402,11 +416,11 @@ function canonicalJson(value: unknown): string {
   if (value === null || typeof value === "boolean" || typeof value === "string") {
     return JSON.stringify(value);
   }
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (isUnknownArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
   if (isUnknownObject(value)) {
-    const entries = Object.keys(value)
-      .toSorted()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`);
+    const entries = sortedKeys(value).map(
+      (key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`,
+    );
     return `{${entries.join(",")}}`;
   }
   throw new TypeError("manifest digest input must contain only JSON values");
@@ -416,13 +430,25 @@ function isUnknownObject(value: unknown): value is UnknownObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
 function hasExactKeys(value: UnknownObject, expected: readonly string[]): boolean {
-  const actual = Object.keys(value).toSorted();
-  const sortedExpected = expected.toSorted();
   return (
-    actual.length === sortedExpected.length &&
-    actual.every((key, index) => key === sortedExpected[index])
+    Object.keys(value).length === expected.length &&
+    expected.every((key) => Object.hasOwn(value, key))
   );
+}
+
+function sortedKeys(value: UnknownObject): readonly string[] {
+  const sorted: string[] = [];
+  for (const key of Object.keys(value)) {
+    let index = 0;
+    while (index < sorted.length && (sorted[index] ?? "") < key) index += 1;
+    sorted.splice(index, 0, key);
+  }
+  return sorted;
 }
 
 function malformedManifest(

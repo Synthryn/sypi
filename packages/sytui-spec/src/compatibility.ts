@@ -13,6 +13,7 @@ import {
   type ContractManifest,
   type FeatureRevision,
 } from "./manifest.ts";
+import { normalizeJsonValue } from "./json.ts";
 import {
   isContractIdentifier,
   isExactV0Revision,
@@ -270,13 +271,18 @@ function parseSupport(
   value: unknown,
   context: ContractErrorContext,
 ): ContractResult<CompatibilitySupport> {
-  if (!isUnknownObject(value) || !hasExactKeys(value, SUPPORT_KEYS)) {
+  const normalized = normalizeJsonValue(value);
+  if (!normalized.ok) {
+    return malformedNegotiation("descriptor-safe compatibility support", value, context);
+  }
+  const envelope = normalized.value;
+  if (!isUnknownObject(envelope) || !hasExactKeys(envelope, SUPPORT_KEYS)) {
     return malformedNegotiation("closed compatibility support envelope", value, context);
   }
-  const adaptersValue = value.adapters;
-  const featuresValue = value.features;
-  const profilesValue = value.profiles;
-  const capabilitiesValue = value.capabilities;
+  const adaptersValue = envelope.adapters;
+  const featuresValue = envelope.features;
+  const profilesValue = envelope.profiles;
+  const capabilitiesValue = envelope.capabilities;
   if (
     !Array.isArray(adaptersValue) ||
     !Array.isArray(featuresValue) ||
@@ -291,13 +297,13 @@ function parseSupport(
   );
   if (limitFailure !== null) return limitFailure;
 
-  const packageAxis = parsePackage(value.package);
+  const packageAxis = parsePackage(envelope.package);
   const adapters = parseRevisions(adaptersValue);
   const features = parseFeatures(featuresValue);
   const profiles = parseIdentifiers(profilesValue);
   const capabilities = parseCapabilities(capabilitiesValue);
   if (
-    !isCanonicalGeneration(value.generation) ||
+    !isCanonicalGeneration(envelope.generation) ||
     packageAxis === null ||
     adapters === null ||
     features === null ||
@@ -308,7 +314,7 @@ function parseSupport(
   }
   return contractSuccess(
     Object.freeze({
-      generation: value.generation,
+      generation: envelope.generation,
       package: packageAxis,
       adapters,
       features,
@@ -322,14 +328,19 @@ function parseRequest(
   value: unknown,
   context: ContractErrorContext,
 ): ContractResult<CompatibilityRequest> {
-  if (!isUnknownObject(value) || !hasExactKeys(value, REQUEST_KEYS)) {
+  const normalized = normalizeJsonValue(value);
+  if (!normalized.ok) {
+    return malformedNegotiation("descriptor-safe compatibility request", value, context);
+  }
+  const envelope = normalized.value;
+  if (!isUnknownObject(envelope) || !hasExactKeys(envelope, REQUEST_KEYS)) {
     return malformedNegotiation("closed compatibility request envelope", value, context);
   }
-  const adaptersValue = value.adapters;
-  const requiredFeaturesValue = value.requiredFeatures;
-  const optionalFeaturesValue = value.optionalFeatures;
-  const profilesValue = value.profiles;
-  const capabilitiesValue = value.capabilities;
+  const adaptersValue = envelope.adapters;
+  const requiredFeaturesValue = envelope.requiredFeatures;
+  const optionalFeaturesValue = envelope.optionalFeatures;
+  const profilesValue = envelope.profiles;
+  const capabilitiesValue = envelope.capabilities;
   if (
     !Array.isArray(adaptersValue) ||
     !Array.isArray(requiredFeaturesValue) ||
@@ -345,15 +356,15 @@ function parseRequest(
   );
   if (limitFailure !== null) return limitFailure;
 
-  const packageAxis = parsePackage(value.package);
-  const spec = parseSpec(value.spec);
+  const packageAxis = parsePackage(envelope.package);
+  const spec = parseSpec(envelope.spec);
   const adapters = parseRevisions(adaptersValue);
   const requiredFeatures = parseFeatures(requiredFeaturesValue);
   const optionalFeatures = parseFeatures(optionalFeaturesValue);
   const profiles = parseIdentifiers(profilesValue);
   const capabilities = parseIdentifiers(capabilitiesValue);
   if (
-    !isCanonicalGeneration(value.generation) ||
+    !isCanonicalGeneration(envelope.generation) ||
     packageAxis === null ||
     spec === null ||
     adapters === null ||
@@ -367,7 +378,7 @@ function parseRequest(
   }
   return contractSuccess(
     Object.freeze({
-      generation: value.generation,
+      generation: envelope.generation,
       package: packageAxis,
       spec,
       adapters,
@@ -672,10 +683,8 @@ function isUnknownObject(value: unknown): value is UnknownObject {
 }
 
 function hasExactKeys(value: UnknownObject, expected: readonly string[]): boolean {
-  const actual = Object.keys(value).toSorted();
-  const sortedExpected = expected.toSorted();
   return (
-    actual.length === sortedExpected.length &&
-    actual.every((key, index) => key === sortedExpected[index])
+    Object.keys(value).length === expected.length &&
+    expected.every((key) => Object.hasOwn(value, key))
   );
 }

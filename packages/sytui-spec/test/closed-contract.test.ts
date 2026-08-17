@@ -12,6 +12,7 @@ import {
   SCHEMA_ENTRYPOINTS,
   sha256Text,
   verifyManifest,
+  type ContractError,
   type ContractManifest,
   type ContractResult,
   type ContractSchemaId,
@@ -269,17 +270,62 @@ function requireFailure<Value>(result: ContractResult<Value>): string {
   return result.error.code;
 }
 
+function requireContractError<Value>(result: ContractResult<Value>): ContractError {
+  if (result.ok) throw new Error("expected a typed contract failure");
+  return result.error;
+}
+
+function requireUnknownObject(value: unknown, message: string): UnknownObject {
+  if (!isUnknownObject(value)) throw new Error(message);
+  return value;
+}
+
+function requireValidVector(schemaId: ContractSchemaId): ValidVector {
+  const vector = vectors.cases.find((fixture) => fixture.schemaId === schemaId);
+  if (vector === undefined) throw new Error(`${schemaId} fixture is missing`);
+  return vector;
+}
+
+function requireVectorObject(schemaId: ContractSchemaId): UnknownObject {
+  return requireUnknownObject(
+    requireValidVector(schemaId).value,
+    `${schemaId} fixture is malformed`,
+  );
+}
+
+function requireInvalidValueVector(id: string): Extract<InvalidVector, { kind: "value" }> {
+  const vector = vectors.invalidCases.find((fixture) => fixture.id === id);
+  if (vector === undefined || vector.kind !== "value") {
+    throw new Error(`${id} invalid value fixture is missing`);
+  }
+  return vector;
+}
+
+function invalidVectorSnapshot(vector: InvalidVector): string | null {
+  return vector.kind === "value" ? JSON.stringify(vector.value) : null;
+}
+
 function reverseObjectKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(reverseObjectKeys);
+  if (isUnknownArray(value)) return value.map(reverseObjectKeys);
   if (!isUnknownObject(value)) return value;
   const output: { [key: string]: unknown } = {};
-  for (const key of Object.keys(value).toReversed()) output[key] = reverseObjectKeys(value[key]);
+  const keys = Object.keys(value);
+  for (let index = keys.length - 1; index >= 0; index -= 1) {
+    const key = keys[index];
+    if (key !== undefined) output[key] = reverseObjectKeys(value[key]);
+  }
   return output;
 }
 
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
 function countClosedObjectSchemas(value: unknown): number {
-  if (Array.isArray(value)) {
-    return value.reduce((total, candidate) => total + countClosedObjectSchemas(candidate), 0);
+  if (isUnknownArray(value)) {
+    let total = 0;
+    for (const candidate of value) total += countClosedObjectSchemas(candidate);
+    return total;
   }
   if (!isUnknownObject(value)) return 0;
   let count = 0;
@@ -360,9 +406,9 @@ describe("SyTUI closed JSON Schema contract", () => {
       expect(new Set(record.entrypoints).size).toBe(record.entrypoints.length);
       for (const entrypoint of record.entrypoints) coveredEntrypoints.add(entrypoint);
     }
-    expect([...coveredEntrypoints].toSorted()).toEqual(Object.keys(SCHEMA_ENTRYPOINTS).toSorted());
-    expect(vectors.cases.map((fixture) => fixture.schemaId).toSorted()).toEqual(
-      Object.keys(SCHEMA_ENTRYPOINTS).toSorted(),
+    expect(coveredEntrypoints).toEqual(new Set(Object.keys(SCHEMA_ENTRYPOINTS)));
+    expect(new Set(vectors.cases.map((fixture) => fixture.schemaId))).toEqual(
+      new Set(Object.keys(SCHEMA_ENTRYPOINTS)),
     );
   });
 
@@ -379,13 +425,14 @@ describe("SyTUI closed JSON Schema contract", () => {
   });
 
   it("matches every concrete schema hash to the current trusted manifest", () => {
-    const manifest = readJson(manifestUrl);
-    if (!isUnknownObject(manifest) || !isUnknownObject(manifest.schemaHashes)) {
-      throw new Error("current manifest is malformed");
-    }
+    const manifest = requireUnknownObject(readJson(manifestUrl), "current manifest is malformed");
+    const schemaHashes = requireUnknownObject(
+      manifest.schemaHashes,
+      "current schema hashes are malformed",
+    );
     expect(manifest.manifestDigest).toBe(schemaReport.manifestDigest);
     for (const record of schemaReport.documents) {
-      expect(manifest.schemaHashes[record.contractId]).toBe(record.canonicalSha256);
+      expect(schemaHashes[record.contractId]).toBe(record.canonicalSha256);
     }
   });
 
@@ -435,27 +482,16 @@ describe("SyTUI canonical boundary values", () => {
 
 describe("SyTUI malformed boundary rejection", () => {
   it.each(vectors.invalidCases)("rejects $id before canonical hashing", (fixture) => {
-    const before = fixture.kind === "value" ? JSON.stringify(fixture.value) : null;
+    const before = invalidVectorSnapshot(fixture);
     const result = runInvalidVector(fixture);
     expect(requireFailure(result)).toBe(fixture.expectedCode);
-    const after = fixture.kind === "value" ? JSON.stringify(fixture.value) : null;
+    const after = invalidVectorSnapshot(fixture);
     expect(after).toBe(before);
   });
 
   it("leaves a prior accepted value and hash unchanged after rejection", () => {
-    const acceptedFixture = vectors.cases.find((fixture) => fixture.schemaId === "SceneSnapshot");
-    const rejectedFixture = vectors.invalidCases.find(
-      (fixture) => fixture.id === "dangling-scene-child" && fixture.kind === "value",
-    );
-    expect(acceptedFixture).toBeDefined();
-    expect(rejectedFixture).toBeDefined();
-    if (
-      acceptedFixture === undefined ||
-      rejectedFixture === undefined ||
-      rejectedFixture.kind !== "value"
-    ) {
-      throw new Error("state preservation fixtures are missing");
-    }
+    const acceptedFixture = requireValidVector("SceneSnapshot");
+    const rejectedFixture = requireInvalidValueVector("dangling-scene-child");
     const before = requireSuccess(
       canonicalizeContractValue(acceptedFixture.schemaId, acceptedFixture.value),
     );
@@ -470,36 +506,39 @@ describe("SyTUI malformed boundary rejection", () => {
   });
 
   it("redacts secret-like unknown field names from typed failures", () => {
-    const scene = vectors.cases.find((fixture) => fixture.schemaId === "SceneSnapshot");
-    if (scene === undefined || !isUnknownObject(scene.value))
-      throw new Error("scene fixture is missing");
+    const scene = requireVectorObject("SceneSnapshot");
     const result = canonicalizeContractValue("SceneSnapshot", {
-      ...scene.value,
+      ...scene,
       "sk-secret-value": true,
     });
     expect(requireFailure(result)).toBe("SYTUI_SCHEMA_VALIDATION_FAILED");
   });
 
   it("summarizes terminal-control and oversized field names in diagnostics", () => {
-    const scene = vectors.cases.find((fixture) => fixture.schemaId === "SceneSnapshot");
-    if (scene === undefined || !isUnknownObject(scene.value)) {
-      throw new Error("scene fixture is missing");
-    }
+    const scene = requireVectorObject("SceneSnapshot");
     const hostileKey = `future\u001b[31m\u009b${"x".repeat(1024)}`;
     const result = canonicalizeContractValue("SceneSnapshot", {
-      ...scene.value,
+      ...scene,
       [hostileKey]: true,
     });
     expect(requireFailure(result)).toBe("SYTUI_SCHEMA_VALIDATION_FAILED");
-    if (result.ok) throw new Error("hostile field unexpectedly passed");
-    const diagnostic = [
-      ...result.error.expected,
-      ...result.error.received,
-      result.error.remedy,
-    ].join(" ");
+    const error = requireContractError(result);
+    const diagnostic = [...error.expected, ...error.received, error.remedy].join(" ");
     expect(diagnostic).not.toContain("[31m");
     expect(diagnostic).not.toContain("x".repeat(128));
   });
+
+  it.each(["__proto__", "constructor"])(
+    "rejects inherited schema-map key %s as an unknown field",
+    (key) => {
+      const scene = requireVectorObject("SceneSnapshot");
+      const candidate: { [key: string]: unknown } = { ...scene };
+      Object.defineProperty(candidate, key, { enumerable: true, value: true });
+      expect(requireFailure(validateContractValue("SceneSnapshot", candidate))).toBe(
+        "SYTUI_SCHEMA_VALIDATION_FAILED",
+      );
+    },
+  );
 
   it("rejects hostile arrays without invoking dynamic methods or accessors", () => {
     let methodInvoked = false;
@@ -546,12 +585,42 @@ describe("SyTUI malformed boundary rejection", () => {
     );
   });
 
+  it("returns a typed failure when normalization throws a hostile cause", () => {
+    const hostileCause = new Proxy(new Error("hidden"), {
+      getOwnPropertyDescriptor: () => {
+        throw new Error("must not inspect");
+      },
+      getPrototypeOf: () => {
+        throw new Error("must not inspect");
+      },
+    });
+    const candidate = new Proxy(
+      {},
+      {
+        getPrototypeOf: () => {
+          throw hostileCause;
+        },
+      },
+    );
+    const result = normalizeJsonValue(candidate);
+    expect(requireFailure(result)).toBe("SYTUI_BOUNDARY_MALFORMED_VALUE");
+    expect(requireContractError(result).cause).toEqual({
+      kind: "unknown",
+      name: "unknown",
+      messageLength: null,
+      redacted: true,
+    });
+  });
+
   it("enforces trusted manifest invariants after closed structural validation", () => {
     const verified = requireSuccess(verifyManifest(readJson(manifestUrl)));
     expect(requireSuccess(validateContractValue("ContractManifest", verified))).toEqual(verified);
 
     const cases: readonly ContractManifest[] = [
-      { ...verified, revisions: verified.revisions.toReversed() },
+      {
+        ...verified,
+        revisions: [...verified.revisions.slice(1), ...verified.revisions.slice(0, 1)],
+      },
       { ...verified, semanticHash: "f".repeat(64) },
       { ...verified, vectorSetDigest: "e".repeat(64) },
       { ...verified, manifestDigest: "d".repeat(64) },
@@ -580,6 +649,68 @@ describe("SyTUI malformed boundary rejection", () => {
     expect(serializeCanonicalJson(requireSuccess(normalizeJsonValue(selfConsistent)))).toBe(before);
   });
 
+  it("returns a malformed manifest for throwing accessors and proxies", () => {
+    let getterInvoked = false;
+    const accessor = {};
+    Object.defineProperty(accessor, "contractId", {
+      enumerable: true,
+      get: () => {
+        getterInvoked = true;
+        throw new Error("must not run");
+      },
+    });
+    const hostileProxy = new Proxy(
+      {},
+      {
+        ownKeys: () => {
+          throw new Error("must not escape");
+        },
+      },
+    );
+    for (const candidate of [accessor, hostileProxy]) {
+      expect(requireFailure(verifyManifest(candidate))).toBe("SYTUI_MANIFEST_MALFORMED");
+    }
+    expect(getterInvoked).toBe(false);
+  });
+
+  it.each([
+    {
+      name: "failed writer with pending outcome",
+      changes: { acceptedByteOffset: 1, writerState: "failed", outcome: "pending" },
+    },
+    {
+      name: "writing writer with failed outcome",
+      changes: { acceptedByteOffset: 1, writerState: "writing", outcome: "failed" },
+    },
+    {
+      name: "recovering writer without reconciliation",
+      changes: {
+        acceptedByteOffset: 1,
+        writerState: "recovering",
+        recoveryState: "none",
+        outcome: "pending",
+      },
+    },
+    {
+      name: "idle writer with accepted bytes",
+      changes: { acceptedByteOffset: 1, writerState: "idle", outcome: "pending" },
+    },
+    {
+      name: "failed writer with full acceptance",
+      changes: { acceptedByteOffset: 2, writerState: "failed", outcome: "failed" },
+    },
+  ])("rejects transaction state inconsistency: $name", ({ changes }) => {
+    const transaction = requireVectorObject("TerminalTransaction");
+    expect(
+      requireFailure(
+        validateContractValue("TerminalTransaction", {
+          ...transaction,
+          ...changes,
+        }),
+      ),
+    ).toBe("SYTUI_CROSS_REFERENCE_INVALID");
+  });
+
   it("freezes complete redacted public error context without retaining cause text", () => {
     const result = contractFailure({
       code: "SYTUI_SCHEMA_VALIDATION_FAILED",
@@ -598,8 +729,8 @@ describe("SyTUI malformed boundary rejection", () => {
         cause: redactedCauseMetadata(new Error("sk-secret-value\u001b")),
       }),
     });
-    if (result.ok) throw new Error("failure helper returned success");
-    expect(result.error).toMatchObject({
+    const error = requireContractError(result);
+    expect(error).toMatchObject({
       contractId: "sytui.core",
       contractRevision: "0.2",
       instanceId: "7",
@@ -608,8 +739,28 @@ describe("SyTUI malformed boundary rejection", () => {
       traceId: "10",
       cause: { kind: "error", name: "Error", redacted: true },
     });
-    expect(JSON.stringify(result.error)).not.toContain("sk-secret-value");
-    expect(Object.isFrozen(result.error.cause)).toBe(true);
+    expect(JSON.stringify(error)).not.toContain("sk-secret-value");
+    expect(Object.isFrozen(error.cause)).toBe(true);
+  });
+
+  it.each([
+    "gho_0123456789abcdefghijklmnopqrstuvwxyz",
+    "glpat-0123456789abcdefghijklmnopqrstuvwxyz",
+    "xoxb-0123456789-abcdefghijklmnopqrstuvwxyz",
+  ])("replaces token-shaped diagnostics with opaque summaries", (secret) => {
+    const result = contractFailure({
+      code: "SYTUI_SCHEMA_VALIDATION_FAILED",
+      class: "invalid-input",
+      operation: "schema.validate",
+      expected: [`expected ${secret}`],
+      received: [`received ${secret}`],
+      remedy: "correct the input",
+      context: contractErrorContext(),
+    });
+    const error = requireContractError(result);
+    expect(JSON.stringify(error)).not.toContain(secret);
+    expect(error.expected[0]).toBe("<redacted>");
+    expect(error.received[0]).toBe("<redacted>");
   });
 
   it("rejects excessive direct-value depth before schema traversal", () => {

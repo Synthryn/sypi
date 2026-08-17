@@ -120,7 +120,7 @@ function deepFreeze<Value extends object>(value: Value): Value {
   for (const key of Reflect.ownKeys(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (descriptor === undefined || !("value" in descriptor)) continue;
-    const child = descriptor.value;
+    const child: unknown = descriptor.value;
     if (typeof child === "object" && child !== null) deepFreeze(child);
   }
   return Object.freeze(value);

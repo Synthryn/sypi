@@ -81,7 +81,9 @@ function validateSchemaNode(
       );
     }
     const name = schema.$ref.slice(prefix.length);
-    const referenced = documentValue.$defs[name];
+    const referenced = Object.hasOwn(documentValue.$defs, name)
+      ? documentValue.$defs[name]
+      : undefined;
     if (referenced === undefined) {
       return issue(
         "SYTUI_SCHEMA_VALIDATION_FAILED",
@@ -163,7 +165,7 @@ function validateSchemaNode(
     if (schema.maximum !== undefined && value > schema.maximum)
       return rangeIssue(path, schema.maximum, "maximum");
   }
-  if (Array.isArray(value)) {
+  if (isJsonArray(value)) {
     if (schema.minItems !== undefined && value.length < schema.minItems) {
       return lengthIssue(path, "array", schema.minItems, "minimum");
     }
@@ -213,7 +215,9 @@ function validateSchemaNode(
       }
     }
     for (const key of Object.keys(objectValue)) {
-      const propertySchema = schema.properties[key];
+      const propertySchema = Object.hasOwn(schema.properties, key)
+        ? schema.properties[key]
+        : undefined;
       if (propertySchema === undefined) {
         if (schema.additionalProperties === false) {
           return issue(
@@ -695,31 +699,73 @@ function validateTerminalTransaction(value: JsonValue): ValidationIssue | null {
     const leaseIssue = validateModeLease(leases[index] ?? null);
     if (leaseIssue !== null) return leaseIssue;
   }
-  if (transaction.writerState === "writerAccepted" || transaction.outcome === "completed") {
-    if (
-      accepted !== byteLength ||
-      transaction.writerState !== "writerAccepted" ||
-      transaction.outcome !== "completed"
-    ) {
-      return crossReferenceIssue(
-        "$.writerState",
-        "completed writer acceptance at the full byte length",
-      );
-    }
+  const stateIssue = validateTransactionState(transaction, accepted, byteLength);
+  if (stateIssue !== null) return stateIssue;
+  return null;
+}
+
+function validateTransactionState(
+  transaction: JsonObject,
+  accepted: number,
+  byteLength: number,
+): ValidationIssue | null {
+  const writerState = stringField(transaction, "writerState");
+  const outcome = stringField(transaction, "outcome");
+  const recoveryState = stringField(transaction, "recoveryState");
+  if (writerState === null || outcome === null || recoveryState === null) {
+    return internalShapeIssue("$.writerState");
   }
-  if (transaction.writerState === "desynchronized" || transaction.outcome === "desynchronized") {
-    if (
-      transaction.writerState !== "desynchronized" ||
-      transaction.outcome !== "desynchronized" ||
-      transaction.recoveryState !== "full-frame-required"
-    ) {
-      return crossReferenceIssue(
-        "$.recoveryState",
-        "full-frame recovery for desynchronized output",
-      );
-    }
+  const expected = transactionStateExpectation(writerState);
+  if (
+    expected === null ||
+    outcome !== expected.outcome ||
+    (recoveryState !== expected.recovery &&
+      !(expected.allowsRestored === true && recoveryState === "restored"))
+  ) {
+    return crossReferenceIssue(
+      "$.writerState",
+      "writer, outcome, and recovery states from one declared transaction phase",
+    );
+  }
+  if (writerState === "writerAccepted" && accepted !== byteLength) {
+    return crossReferenceIssue(
+      "$.acceptedByteOffset",
+      "full-byte acceptance only for a completed writer",
+    );
+  }
+  if (writerState === "idle" && accepted !== 0) {
+    return crossReferenceIssue(
+      "$.acceptedByteOffset",
+      "zero accepted bytes while the writer is idle",
+    );
+  }
+  if (writerState !== "writerAccepted" && byteLength > 0 && accepted >= byteLength) {
+    return crossReferenceIssue(
+      "$.acceptedByteOffset",
+      "a partial accepted-byte offset until writer acceptance completes",
+    );
   }
   return null;
+}
+
+function transactionStateExpectation(
+  writerState: string,
+): Readonly<{ outcome: string; recovery: string; allowsRestored?: true }> | null {
+  switch (writerState) {
+    case "desynchronized":
+      return { outcome: "desynchronized", recovery: "full-frame-required" };
+    case "failed":
+      return { outcome: "failed", recovery: "none" };
+    case "idle":
+    case "writing":
+      return { outcome: "pending", recovery: "none" };
+    case "recovering":
+      return { outcome: "pending", recovery: "reconciling" };
+    case "writerAccepted":
+      return { outcome: "completed", recovery: "none", allowsRestored: true };
+    default:
+      return null;
+  }
 }
 
 function validateCapabilitySnapshot(

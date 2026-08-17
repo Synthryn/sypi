@@ -1,0 +1,38 @@
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../.oxlintrc.json"],
+  "rules": {
+    "no-empty": "error",
+    "no-unused-expressions": "error",
+    "no-fallthrough": "error",
+    "promise/no-multiple-resolved": "error",
+    "promise/param-names": "error",
+    "promise/valid-params": "error",
+    "vitest/no-conditional-expect": "error",
+    "vitest/no-conditional-in-test": "error",
+    "vitest/no-focused-tests": "error",
+    "vitest/no-disabled-tests": "error",
+    "vitest/no-identical-title": "error",
+    "vitest/no-test-return-statement": "error",
+    "vitest/require-top-level-describe": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.ts", "**/*.tsx"],
+      "rules": {
+        "typescript/ban-types": "error",
+        "typescript/no-empty-object-type": "error",
+        "typescript/require-await": "error",
+        "typescript/only-throw-error": "error",
+        "typescript/no-unsafe-assignment": "error",
+        "typescript/no-unsafe-member-access": "error",
+        "typescript/no-unsafe-call": "error",
+        "typescript/no-unsafe-return": "error",
+        "typescript/no-unsafe-argument": "error",
+        "typescript/no-unnecessary-type-assertion": "error",
+        "typescript/no-unsafe-type-assertion": "error",
+        "typescript/switch-exhaustiveness-check": "error"
+      }
+    }
+  ]
+}

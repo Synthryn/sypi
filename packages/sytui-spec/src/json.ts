@@ -22,6 +22,8 @@ interface TraversalBudget {
   remainingNodes: number;
 }
 
+const JSON_BOUNDARY_FAULTS: WeakSet<object> = new WeakSet();
+
 class JsonBoundaryFault extends Error {
   readonly code: ContractErrorCode;
   readonly expected: string;
@@ -30,6 +32,7 @@ class JsonBoundaryFault extends Error {
 
   constructor(code: ContractErrorCode, expected: string, received: string, remedy: string) {
     super(expected);
+    JSON_BOUNDARY_FAULTS.add(this);
     this.name = "JsonBoundaryFault";
     this.code = code;
     this.expected = expected;
@@ -292,7 +295,7 @@ export function parseJsonStrict(text: string): ContractResult<JsonValue> {
     const parsed = new StrictJsonParser(text).parse();
     return normalizeJsonValue(parsed);
   } catch (cause: unknown) {
-    if (cause instanceof JsonBoundaryFault) return boundaryFailure(cause, "boundary.parse");
+    if (isJsonBoundaryFault(cause)) return boundaryFailure(cause, "boundary.parse");
     return contractFailure({
       code: "SYTUI_BOUNDARY_MALFORMED_JSON",
       class: "invalid-input",
@@ -313,7 +316,7 @@ export function normalizeJsonValue(value: unknown): ContractResult<JsonValue> {
       }),
     );
   } catch (cause: unknown) {
-    if (cause instanceof JsonBoundaryFault) return boundaryFailure(cause, "schema.validate");
+    if (isJsonBoundaryFault(cause)) return boundaryFailure(cause, "schema.validate");
     return contractFailure({
       code: "SYTUI_BOUNDARY_MALFORMED_VALUE",
       class: "invalid-input",
@@ -348,7 +351,7 @@ export function serializeCanonicalJson(value: JsonValue): string {
     return `[${entries.join(",")}]`;
   }
   const entries: string[] = [];
-  for (const key of Object.keys(value).toSorted(compareUtf16)) {
+  for (const key of sortedUtf16Keys(value)) {
     const child = value[key];
     if (child === undefined) throw new Error("normalized JSON object field is missing");
     entries.push(`${serializeCanonicalJson(key)}:${serializeCanonicalJson(child)}`);
@@ -397,13 +400,14 @@ function normalizeValue(
       "replace object cycles with explicit decimal-string references",
     );
   }
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null && !Array.isArray(value)) {
+  const arrayValue = Array.isArray(value);
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null && !arrayValue) {
     return malformedValue(path);
   }
   active.add(value);
   try {
-    if (Array.isArray(value)) {
+    if (arrayValue) {
       return normalizeArray(value, active, path, depth, budget);
     }
     const output: { [key: string]: JsonValue } = {};
@@ -423,10 +427,11 @@ function normalizeValue(
       ) {
         return malformedValue(childPath);
       }
+      const child: unknown = descriptor.value;
       Object.defineProperty(output, key, {
         configurable: false,
         enumerable: true,
-        value: normalizeValue(descriptor.value, active, childPath, depth + 1, budget),
+        value: normalizeValue(child, active, childPath, depth + 1, budget),
         writable: false,
       });
     }
@@ -437,7 +442,7 @@ function normalizeValue(
 }
 
 function normalizeArray(
-  value: readonly unknown[],
+  value: object,
   active: WeakSet<object>,
   path: string,
   depth: number,
@@ -476,10 +481,11 @@ function normalizeArray(
     ) {
       return malformedValue(`${path}[${index}]`);
     }
+    const child: unknown = descriptor.value;
     Object.defineProperty(output, String(index), {
       configurable: false,
       enumerable: true,
-      value: normalizeValue(descriptor.value, active, `${path}[${index}]`, depth + 1, budget),
+      value: normalizeValue(child, active, `${path}[${index}]`, depth + 1, budget),
       writable: false,
     });
   }
@@ -558,10 +564,28 @@ function boundaryFailure(
   });
 }
 
+function isJsonBoundaryFault(value: unknown): value is JsonBoundaryFault {
+  return isWeakKey(value) && JSON_BOUNDARY_FAULTS.has(value);
+}
+
+function isWeakKey(value: unknown): value is object {
+  return (typeof value === "object" && value !== null) || typeof value === "function";
+}
+
 function compareUtf16(left: string, right: string): number {
   if (left < right) return -1;
   if (left > right) return 1;
   return 0;
+}
+
+function sortedUtf16Keys(value: JsonObject): readonly string[] {
+  const sorted: string[] = [];
+  for (const key of Object.keys(value)) {
+    let index = 0;
+    while (index < sorted.length && compareUtf16(sorted[index] ?? "", key) < 0) index += 1;
+    sorted.splice(index, 0, key);
+  }
+  return sorted;
 }
 
 function isDigit(value: string): boolean {
