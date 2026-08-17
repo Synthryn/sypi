@@ -27,6 +27,7 @@ function fixture({
   includeP002 = false,
   includeP003 = false,
   p002Artifact = "spec/sytui/manifest.json",
+  p003ArtifactRoot,
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "sytui-ticket-runner-"));
   roots.push(root);
@@ -109,6 +110,7 @@ function fixture({
     state: "in_progress",
     ticket: "P0-03",
     title: "Schemas",
+    ...(p003ArtifactRoot === undefined ? {} : { repositoryArtifactRoot: p003ArtifactRoot }),
   };
   const register = {
     authority: "authority.json",
@@ -174,6 +176,19 @@ function options(fixtureValue, changed = []) {
     now: "2029-01-01T00:00:00Z",
     repoRoot: fixtureValue.worktree,
   };
+}
+
+function prepareP002Prerequisite(value) {
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  const manifest = "spec/sytui/manifest.json";
+  const manifestText = "manifest\n";
+  const manifestPath = join(value.worktree, manifest);
+  mkdirSync(dirname(manifestPath), { recursive: true });
+  writeFileSync(manifestPath, manifestText);
+  const resultPath = join(value.controlRoot, "artifacts", "P0-02", "result.json");
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  result.artifactDigests[manifest] = hash(manifestText);
+  writeJson(resultPath, result);
 }
 
 void test("accepts a valid entry with accepted prerequisite evidence", () => {
@@ -310,6 +325,85 @@ void test("registers the P0-03 package and artifact verification command", () =>
       spawnOptions: { cwd: value.worktree, encoding: "utf8" },
     },
   ]);
+});
+
+void test("hashes P0-03 artifacts from its declared repository root", () => {
+  const value = fixture({ includeP003: true, p003ArtifactRoot: "spec/sytui" });
+  prepareP002Prerequisite(value);
+  const artifact = "closed-schema-report.json";
+  const artifactPath = join(value.worktree, "spec", "sytui", artifact);
+  mkdirSync(dirname(artifactPath), { recursive: true });
+  writeFileSync(artifactPath, "report\n");
+
+  assert.match(
+    runAction("test", ["--ticket", "P0-03"], {
+      ...options(value),
+      spawn: () => ({ status: 0, stderr: "", stdout: "schema artifacts passed\n" }),
+    }),
+    /focused checks passed/,
+  );
+  assert.match(
+    runAction("artifacts", ["--ticket", "P0-03"], options(value)),
+    /artifacts and digests verified/,
+  );
+  const result = JSON.parse(
+    readFileSync(join(value.controlRoot, "artifacts", "P0-03", "result.json"), "utf8"),
+  );
+  assert.equal(result.artifactDigests[artifact], hash("report\n"));
+});
+
+void test("rejects a missing P0-03 repository artifact", () => {
+  const value = fixture({ includeP003: true, p003ArtifactRoot: "spec/sytui" });
+  prepareP002Prerequisite(value);
+  assert.match(
+    runAction("test", ["--ticket", "P0-03"], {
+      ...options(value),
+      spawn: () => ({ status: 0, stderr: "", stdout: "schema artifacts passed\n" }),
+    }),
+    /focused checks passed/,
+  );
+  assert.throws(
+    () => runAction("artifacts", ["--ticket", "P0-03"], options(value)),
+    (error) => error instanceof TicketRunnerError && error.code === "GATE",
+  );
+});
+
+void test("rejects an escaping P0-03 repository artifact root", () => {
+  const value = fixture({ includeP003: true, p003ArtifactRoot: "../outside" });
+  prepareP002Prerequisite(value);
+  assert.match(
+    runAction("test", ["--ticket", "P0-03"], {
+      ...options(value),
+      spawn: () => ({ status: 0, stderr: "", stdout: "schema artifacts passed\n" }),
+    }),
+    /focused checks passed/,
+  );
+  assert.throws(
+    () => runAction("artifacts", ["--ticket", "P0-03"], options(value)),
+    (error) => error instanceof TicketRunnerError && error.code === "CONTRACT",
+  );
+});
+
+void test("rejects a P0-03 repository artifact symlink escape", () => {
+  const value = fixture({ includeP003: true, p003ArtifactRoot: "spec/sytui" });
+  prepareP002Prerequisite(value);
+  const artifact = "closed-schema-report.json";
+  const artifactPath = join(value.worktree, "spec", "sytui", artifact);
+  const outside = join(value.root, "outside-report.json");
+  mkdirSync(dirname(artifactPath), { recursive: true });
+  writeFileSync(outside, "outside\n");
+  symlinkSync(outside, artifactPath);
+  assert.match(
+    runAction("test", ["--ticket", "P0-03"], {
+      ...options(value),
+      spawn: () => ({ status: 0, stderr: "", stdout: "schema artifacts passed\n" }),
+    }),
+    /focused checks passed/,
+  );
+  assert.throws(
+    () => runAction("artifacts", ["--ticket", "P0-03"], options(value)),
+    (error) => error instanceof TicketRunnerError && error.code === "GATE",
+  );
 });
 
 void test("rejects P0-03 when an accepted P0-02 receipt is stale", () => {

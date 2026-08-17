@@ -623,10 +623,33 @@ function immutableArtifactSource(sources, name) {
   return { commit: source.commit, path: source.path };
 }
 
+function repositoryArtifactRoot(ticket) {
+  if (!Object.hasOwn(ticket, "repositoryArtifactRoot")) return null;
+  const root = ticket.repositoryArtifactRoot;
+  if (
+    typeof root !== "string" ||
+    root.length === 0 ||
+    isAbsolute(root) ||
+    root.split(/[\\/]/u).includes("..")
+  ) {
+    fail(
+      "CONTRACT",
+      `${ticket.ticket} repositoryArtifactRoot is invalid`,
+      "record a non-empty repository-relative artifact root without parent traversal",
+    );
+  }
+  return root;
+}
+
 function artifactPath(ticket, packet, name, context) {
-  const repositoryOutput = matchesDeclaredSourcePath(name, packet.source);
+  const declaredRepositoryPath = matchesDeclaredSourcePath(name, packet.source) ? name : null;
+  const configuredRoot = declaredRepositoryPath === null ? repositoryArtifactRoot(ticket) : null;
+  const repositoryArtifact =
+    declaredRepositoryPath ?? (configuredRoot === null ? null : join(configuredRoot, name));
+  const repositoryOutput = repositoryArtifact !== null;
   const root = repositoryOutput ? context.repoRoot : artifactDirectory(ticket.ticket, context);
-  const file = resolve(root, name);
+  const artifactName = repositoryArtifact ?? name;
+  const file = resolve(root, artifactName);
   const rootPath = resolve(root);
   const pathWithinRoot = relative(rootPath, file);
   if (
@@ -637,13 +660,28 @@ function artifactPath(ticket, packet, name, context) {
   ) {
     fail(
       "CONTRACT",
-      `${ticket.ticket} artifact path escapes its ${repositoryOutput ? "repository" : "control-plane"} root: ${name}`,
+      `${ticket.ticket} artifact path escapes its ${repositoryOutput ? "repository" : "control-plane"} root: ${artifactName}`,
       "declare an artifact path inside its registered root",
     );
   }
   if (existsSync(file)) {
     const actualRoot = realpathSync(root);
     const actualFile = realpathSync(file);
+    if (repositoryOutput) {
+      const actualRepository = realpathSync(context.repoRoot);
+      const actualRootRelative = relative(actualRepository, actualRoot);
+      if (
+        actualRootRelative === ".." ||
+        actualRootRelative.startsWith(`..${process.platform === "win32" ? "\\\\" : "/"}`) ||
+        isAbsolute(actualRootRelative)
+      ) {
+        fail(
+          "GATE",
+          `${ticket.ticket} repository artifact root resolves outside the repository: ${actualRoot}`,
+          "replace the artifact root with a directory inside the registered repository",
+        );
+      }
+    }
     const actualRelative = relative(actualRoot, actualFile);
     if (
       actualRelative === "" ||
@@ -653,7 +691,7 @@ function artifactPath(ticket, packet, name, context) {
     ) {
       fail(
         "GATE",
-        `${ticket.ticket} artifact path resolves outside its ${repositoryOutput ? "repository" : "control-plane"} root: ${name}`,
+        `${ticket.ticket} artifact path resolves outside its ${repositoryOutput ? "repository" : "control-plane"} root: ${artifactName}`,
         "replace the path or symlink with an artifact inside the registered root",
       );
     }
