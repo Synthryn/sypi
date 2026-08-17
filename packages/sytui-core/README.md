@@ -10,6 +10,30 @@ base revision, and publishes an immutable committed revision only after every
 check succeeds. A rejected candidate returns a typed redacted error and leaves
 the previous state and invalidation epoch unchanged.
 
+P0-06 adds the native-free `MemoryHost`, `MemoryTerminal`, and
+`FaultingWriter` reference path. `MemoryHost` keeps scene admission separate
+from output, tracks the writer-accepted baseline, stops at backpressure,
+enters `desynchronized` after uncertain partial progress, and repaints the
+complete committed scene during recovery. `FaultingWriter` can short-write at
+exact offsets, return deterministic backpressure, fail, or cancel, while the
+memory terminal records only accepted bytes. No state is called `presented`.
+
+The headless path is deterministic and terminal-free:
+
+```ts
+const host = createMemoryHost(1n, {
+  faults: [{ kind: "short-write", offset: 0, acceptedBytes: 1 }],
+});
+host.open();
+host.replaceScene(scene);
+host.render();
+```
+
+All lifecycle, writer, resize, cancellation, desynchronization, recovery, and
+cleanup outcomes are returned as typed results. The memory terminal is a
+bounded byte surface used as a correctness oracle; it is not a terminal
+adapter or a claim about physical paint.
+
 The package remains framework-neutral and terminal-free. Layout, focus,
 controllers, terminal sessions, and renderer behavior arrive in later PLAN
 phases behind this admission boundary.
