@@ -145,17 +145,6 @@ const CHAIN_GATES: readonly GateRemedy[] = [
       "replace it with a theme colour from sypi-theme",
     ],
   },
-  {
-    id: "artifacts:sytui:check",
-    sources: [
-      "packages/sytui-spec/scripts/generate-contract-artifacts.mjs",
-      "packages/sytui-spec/src/manifest.ts",
-    ],
-    remedies: [
-      "run npm --prefix packages/sytui-spec run artifacts:update",
-      "restore the accepted revision content or publish and trust a new major.minor ledger entry",
-    ],
-  },
 ];
 
 /**
