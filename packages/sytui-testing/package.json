@@ -2,7 +2,7 @@
   "name": "@sytui/testing",
   "version": "0.0.0",
   "private": true,
-  "description": "SyTUI deterministic conformance harness placeholder",
+  "description": "SyTUI deterministic conformance and headless benchmark harness",
   "license": "MIT",
   "files": [
     "dist",
@@ -23,7 +23,8 @@
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run --config vitest.config.ts",
     "ticket:p0-05": "npm run build && npm run test",
-    "golden:update": "tsx scripts/update-golden.ts"
+    "golden:update": "tsx scripts/update-golden.ts",
+    "benchmark": "tsx ../../benchmarks/sytui/run.ts"
   },
   "dependencies": {
     "@sytui/core": "0.0.0",

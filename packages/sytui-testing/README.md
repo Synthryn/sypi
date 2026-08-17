@@ -1,8 +1,9 @@
 # @sytui/testing
 
 Owns deterministic scenarios, replay, evidence hashes, structural diffs, golden
-authorization, and later headless host helpers. Tests use injected time,
-routes, capabilities, and external results rather than ambient process state.
+authorization, headless host helpers, and the native-free Tier A benchmark
+harness. Tests use injected time, routes, capabilities, and external results
+rather than ambient process state.
 
 P0-05 provides a pure scenario loader and replay projection. It validates the
 closed `scenarios:0.2` contract, canonicalizes one stable identity, advances a
@@ -23,3 +24,12 @@ P0-07 also provides a deterministic evidence-localization suite. It runs
 isolated semantic, cell/layout, and encoder/session mutations, records the
 first changed evidence layer, and rejects unrelated golden churn. The suite
 requires at least 28 of 30 seeded defects to localize correctly.
+
+P1-10 exports `runTierABenchmarks`, which covers W00-W04 and W07-W09 through
+the memory host, Unicode renderer, CellFrame composer, controllers, and native
+JSX runtime. Every record is checked against `BenchmarkResult` from the closed
+`traces:0.2` contract and carries an artifact and correctness hash. The local
+environment is explicitly marked undedicated: measurements are diagnostic and
+reproducible, but wall-time budgets are not claimed or enforced until the
+dedicated hosts required by TECH.md exist. No terminal, PTY, native binary,
+network, credential, wall-clock sleep, or global timer replacement is used.

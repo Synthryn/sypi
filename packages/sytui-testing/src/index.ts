@@ -28,6 +28,23 @@ export type {
   LocalizationRun,
 } from "./localization.ts";
 export {
+  BENCHMARK_REVISION,
+  BenchmarkFailure,
+  TIER_A_WORKLOADS,
+  createBenchmarkEnvironment,
+  runTierABenchmarks,
+  validateBenchmarkRecord,
+  type BenchmarkAdapterResult,
+  type BenchmarkCounters,
+  type BenchmarkEnvironmentOptions,
+  type BenchmarkMeasurement,
+  type BenchmarkPhase,
+  type BenchmarkRecord,
+  type BenchmarkRunOptions,
+  type TierABenchmarkReport,
+  type TierAWorkload,
+} from "./benchmarks.ts";
+export {
   EVIDENCE_CLASSES,
   type EvidenceArtifact,
   type EvidenceClass,
