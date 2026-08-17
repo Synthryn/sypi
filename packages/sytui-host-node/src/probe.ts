@@ -15,7 +15,7 @@ import type { InputReplyEvent } from "./index.ts";
 
 const DEFAULT_TIMEOUT_MS = 250;
 const DEFAULT_MAX_REPLIES = 8;
-const MAX_TIMEOUT_MS = 5_000;
+export const MAX_PROBE_TIMEOUT_MS = 5_000;
 const DEFAULT_LIFECYCLE_TIMEOUT_MS = 250;
 const MAX_LIFECYCLE_TIMEOUT_MS = 5_000;
 const MAX_REPLIES = 64;
@@ -1077,7 +1077,7 @@ function normalizeProbe(probe: CapabilityProbe): NormalizedProbe {
     timeoutMs: validateBoundedLimit(
       probe.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       1,
-      MAX_TIMEOUT_MS,
+      MAX_PROBE_TIMEOUT_MS,
       "probe timeout",
     ),
     maxReplies: validateBoundedLimit(

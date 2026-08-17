@@ -998,16 +998,26 @@ describe("SyTUI native-free Node host", () => {
     ["feature", { ...injectedActiveProbeSnapshot(), feature: "" }],
     ["lease ID", { ...injectedActiveProbeSnapshot(), leaseId: "" }],
     ["route generation", { ...injectedActiveProbeSnapshot(), routeGeneration: "01" }],
+    [
+      "outer route generation relationship",
+      { ...injectedActiveProbeSnapshot(), routeGeneration: "2" },
+    ],
     ["epoch", { ...injectedActiveProbeSnapshot(), epoch: "-1" }],
+    ["outer epoch relationship", { ...injectedActiveProbeSnapshot(), epoch: "9" }],
     ["start timestamp", { ...injectedActiveProbeSnapshot(), startedAtMs: Number.NaN }],
     [
       "deadline timestamp",
       { ...injectedActiveProbeSnapshot(), deadlineMs: Number.POSITIVE_INFINITY },
     ],
     ["timestamp order", { ...injectedActiveProbeSnapshot(), deadlineMs: 9 }],
+    ["timeout ceiling", { ...injectedActiveProbeSnapshot(), deadlineMs: 5_011 }],
     ["reply count", { ...injectedActiveProbeSnapshot(), replyCount: -1 }],
     ["reply limit", { ...injectedActiveProbeSnapshot(), maxReplies: 65 }],
     ["count relationship", { ...injectedActiveProbeSnapshot(), replyCount: 9 }],
+    [
+      "sending reply count relationship",
+      { ...injectedActiveProbeSnapshot(), phase: "sending", replyCount: 1 },
+    ],
     ["phase", { ...injectedActiveProbeSnapshot(), phase: "settled" }],
     ["extra property", { ...injectedActiveProbeSnapshot(), injected: true }],
   ] as const)("rejects malformed active probe cleanup: %s", async (_label, malformedActive) => {
@@ -1038,6 +1048,12 @@ describe("SyTUI native-free Node host", () => {
       ],
     });
     expect(report.issues).toHaveLength(1);
+    expect(report.issues.flatMap((issue) => publicErrorDiagnostics(issue.error))).toEqual([
+      "SYTUI_HOST_TEARDOWN_FAILURE: terminal host teardown failed",
+      "successful terminal host teardown",
+      "terminal host teardown failed",
+      "discard the route and verify terminal restoration before reopening it",
+    ]);
     expect(harness.teardownOrder).toEqual(["probes", "session", "handle"]);
   });
 

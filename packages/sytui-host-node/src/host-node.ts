@@ -19,7 +19,12 @@ import {
   type PlatformRouteConfiguration,
   type PlatformTeardownPlan,
 } from "./platform-adapter.ts";
-import type { ActiveProbeSnapshot, ProbeBroker, ProbeBrokerSnapshot } from "./probe.ts";
+import {
+  MAX_PROBE_TIMEOUT_MS,
+  type ActiveProbeSnapshot,
+  type ProbeBroker,
+  type ProbeBrokerSnapshot,
+} from "./probe.ts";
 import { ModeLeaseError } from "./mode-lease.ts";
 import {
   TerminalSessionError,
@@ -400,7 +405,8 @@ function isProbeBrokerSnapshot(value: unknown): value is ProbeBrokerSnapshot {
     isUint64String(value.routeGeneration) &&
     isUint64String(value.epoch) &&
     typeof value.firstUsableFrame === "boolean" &&
-    (value.active === null || isActiveProbeSnapshot(value.active)) &&
+    (value.active === null ||
+      isActiveProbeSnapshot(value.active, value.routeGeneration, value.epoch)) &&
     isNonNegativeSafeInteger(value.quarantinedReplies) &&
     typeof value.cleanupPending === "boolean" &&
     (value.cleanupState === "clean" ||
@@ -410,7 +416,11 @@ function isProbeBrokerSnapshot(value: unknown): value is ProbeBrokerSnapshot {
   );
 }
 
-function isActiveProbeSnapshot(value: unknown): value is ActiveProbeSnapshot {
+function isActiveProbeSnapshot(
+  value: unknown,
+  routeGeneration: string,
+  epoch: string,
+): value is ActiveProbeSnapshot {
   if (
     !isRecord(value) ||
     !hasExactOwnDataProperties(value, [
@@ -433,15 +443,18 @@ function isActiveProbeSnapshot(value: unknown): value is ActiveProbeSnapshot {
     isContractIdentifier(value.feature) &&
     isContractIdentifier(value.leaseId) &&
     isUint64String(value.routeGeneration) &&
+    value.routeGeneration === routeGeneration &&
     isUint64String(value.epoch) &&
+    value.epoch === epoch &&
     isNonNegativeSafeInteger(value.startedAtMs) &&
     isNonNegativeSafeInteger(value.deadlineMs) &&
     value.deadlineMs >= value.startedAtMs &&
+    value.deadlineMs - value.startedAtMs <= MAX_PROBE_TIMEOUT_MS &&
     isNonNegativeSafeInteger(value.replyCount) &&
     isPositiveSafeInteger(value.maxReplies) &&
     value.maxReplies <= MAX_ACTIVE_PROBE_REPLIES &&
     value.replyCount <= value.maxReplies &&
-    (value.phase === "sending" || value.phase === "waiting")
+    (value.phase === "waiting" || (value.phase === "sending" && value.replyCount === 0))
   );
 }
 
