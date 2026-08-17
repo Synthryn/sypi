@@ -55,6 +55,9 @@ describe("SyTUI exact layout solver", () => {
 
     expect(placement(result, "left").rect).toEqual({ height: 1, width: 2, x: 0, y: 0 });
     expect(placement(result, "right").rect).toEqual({ height: 1, width: 3, x: 2, y: 0 });
+    expect(Object.isFrozen(result.placements)).toBe(true);
+    expect(Object.isFrozen(placement(result, "left"))).toBe(true);
+    expect(Object.isFrozen(placement(result, "left").rect)).toBe(true);
     expect(result.semanticHash).toHaveLength(64);
   });
 
@@ -272,9 +275,27 @@ describe("SyTUI exact layout solver", () => {
         viewport: { columns: 4, rows: 1 },
       }),
     );
+    const overlayCode = requireFailure(
+      solveLayout({
+        overlays: [
+          {
+            height: 1,
+            id: "too-wide",
+            ownerId: "root",
+            width: 2 ** 31,
+            x: 0,
+            y: 0,
+            zIndex: 0,
+          },
+        ],
+        root: { id: "root" },
+        viewport: { columns: 4, rows: 1 },
+      }),
+    );
 
     expect(duplicateCode).toBe("SYTUI_BOUNDARY_MALFORMED_VALUE");
     expect(decimalCode).toBe("SYTUI_BOUNDARY_MALFORMED_VALUE");
     expect(constraintCode).toBe("SYTUI_BOUNDARY_MALFORMED_VALUE");
+    expect(overlayCode).toBe("SYTUI_BOUNDARY_UNSAFE_NUMBER");
   });
 });

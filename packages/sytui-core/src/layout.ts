@@ -340,8 +340,8 @@ function validateRequest(request: LayoutRequest): void {
     overlayIds.push(overlay.id);
     validateInt32(overlay.x, "overlay x");
     validateInt32(overlay.y, "overlay y");
-    validateNonnegativeInt(overlay.width, "overlay width");
-    validateNonnegativeInt(overlay.height, "overlay height");
+    validateNonnegativeInt32(overlay.width, "overlay width");
+    validateNonnegativeInt32(overlay.height, "overlay height");
     validateInt32(overlay.zIndex, "overlay zIndex");
   }
 }
@@ -450,6 +450,11 @@ function validateNonnegativeInt(value: number, label: string): void {
 
 function validateInt32(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < INT32_MIN || value > INT32_MAX) unsafe(label, value);
+}
+
+function validateNonnegativeInt32(value: number, label: string): void {
+  validateInt32(value, label);
+  if (value < 0) unsafe(label, value);
 }
 
 function invalid(expected: string, received: string): never {
