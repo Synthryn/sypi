@@ -6,6 +6,8 @@ export const PRIVACY_LIMITS = Object.freeze({
   maxDepth: 8,
   maxEntries: 64,
   maxStringLength: 256,
+  maxViewportDimension: 1_000_000,
+  maxOutputCapacityBytes: 16 * 1024 * 1024,
 });
 
 const SECRET_KEY_PATTERN =
@@ -15,9 +17,11 @@ const SECRET_VALUE_PATTERN =
 const SAFE_REDACTED_KEY_NAMES = new Set<string>([
   "class",
   "columns",
+  "conflict",
   "eventKind",
   "kind",
   "outputCapacityBytes",
+  "outcomeMatches",
   "rows",
   "routeGeneration",
   "sequence",
@@ -51,6 +55,7 @@ const SAFE_STATUSES = new Set<string>([
   "unsupported",
 ]);
 const UINT64_TEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/u;
+const UINT64_MAX = (1n << 64n) - 1n;
 
 export function isPrivacyMode(value: unknown): value is PrivacyMode {
   return value === "redacted" || value === "full";
@@ -80,7 +85,9 @@ function redactValue(
 ): JsonValue {
   if (key !== null && SECRET_KEY_PATTERN.test(key)) return "<redacted>";
   if (typeof value === "string") return redactString(value, mode, key);
-  if (typeof value === "number" || typeof value === "boolean" || value === null) return value;
+  if (value === null || mode === "full") return value;
+  if (typeof value === "number") return isSafeRedactedNumber(key, value) ? value : "<redacted>";
+  if (typeof value === "boolean") return isSafeRedactedBoolean(key) ? value : "<redacted>";
   if (depth >= PRIVACY_LIMITS.maxDepth) return "<depth-limit>";
   if (isJsonArray(value)) return redactArray(value, mode, depth);
   return redactObject(value, mode, depth);
@@ -99,9 +106,28 @@ function redactString(value: string, mode: PrivacyMode, key: string | null): str
 function isSafeRedactedText(key: string | null, value: string): boolean {
   if (key === "class") return SAFE_EVIDENCE_CLASSES.has(value);
   if (key === "kind") return SAFE_EVENT_KINDS.has(value);
-  if (key === "sequence" || key === "routeGeneration") return UINT64_TEXT_PATTERN.test(value);
+  if (key === "sequence" || key === "routeGeneration") return isUint64Text(value);
   if (key === "status") return SAFE_STATUSES.has(value);
   return false;
+}
+
+function isSafeRedactedNumber(key: string | null, value: number): boolean {
+  if (!Number.isSafeInteger(value) || value < 0) return false;
+  if (key === "columns" || key === "rows") return value <= PRIVACY_LIMITS.maxViewportDimension;
+  return key === "outputCapacityBytes" && value <= PRIVACY_LIMITS.maxOutputCapacityBytes;
+}
+
+function isSafeRedactedBoolean(key: string | null): boolean {
+  return key === "conflict" || key === "outcomeMatches";
+}
+
+function isUint64Text(value: string): boolean {
+  if (!UINT64_TEXT_PATTERN.test(value)) return false;
+  try {
+    return BigInt(value) <= UINT64_MAX;
+  } catch {
+    return false;
+  }
 }
 
 function redactArray(value: readonly JsonValue[], mode: PrivacyMode, depth: number): JsonValue {

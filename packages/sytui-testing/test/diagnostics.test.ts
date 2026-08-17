@@ -54,9 +54,9 @@ describe("SyTUI replay and diagnostics", () => {
   it("keeps replay artifacts deterministic and diffs readable", () => {
     const first = requireSuccess(replayScenario(scenario));
     const second = requireSuccess(replayScenario({ ...scenario, expectedOutcome: "completed" }));
-    const artifact = serializeReplayArtifact(first);
+    const artifact = requireSuccess(serializeReplayArtifact(first));
 
-    expect(artifact).toBe(serializeReplayArtifact(first));
+    expect(artifact).toBe(requireSuccess(serializeReplayArtifact(first)));
     expect(artifact).not.toContain("terminal bytes");
     expect(formatReplayDiff(first, second)).toContain("outcome");
   });
@@ -157,7 +157,7 @@ describe("SyTUI replay and diagnostics", () => {
     expect(requireError(inspector.submit({ requestId: "two", op: "snapshot" })).code).toBe(
       "SYTUI_INSPECTOR_BACKPRESSURE",
     );
-    expect(inspector.pump()).toHaveLength(1);
+    expect(requireSuccess(inspector.pump())).toHaveLength(1);
     expect(sent[0]?.ok).toBe(true);
     expect(inspector.state()).toMatchObject({
       disconnected: true,
@@ -179,7 +179,7 @@ describe("SyTUI replay and diagnostics", () => {
     };
     const crashing = createTraceInspector(crashingViewer);
     requireSuccess(crashing.submit({ requestId: "crash", op: "snapshot" }));
-    const response = crashing.pump()[0];
+    const response = requireSuccess(crashing.pump())[0];
     expect(response).toMatchObject({ ok: false, error: { code: "SYTUI_INSPECTOR_FAILURE" } });
   });
 });

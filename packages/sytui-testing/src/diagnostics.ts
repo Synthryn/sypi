@@ -12,7 +12,12 @@ import {
 
 import { scenarioFailure, scenarioSuccess } from "./errors.ts";
 import { isLoadedScenario, loadScenario } from "./scenario.ts";
-import type { ReplayResult, ScenarioRunnerError, ScenarioRunnerResult } from "./types.ts";
+import {
+  EVIDENCE_CLASSES,
+  type ReplayResult,
+  type ScenarioRunnerError,
+  type ScenarioRunnerResult,
+} from "./types.ts";
 
 const MAX_TRACE_ENTRIES = 2_048;
 const MAX_INSPECTOR_QUEUE = 128;
@@ -23,6 +28,34 @@ const UINT64_MAX = (1n << 64n) - 1n;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
 const SNAPSHOT_KEYS = Object.freeze(["selectedIndex", "rows", "recordCount", "gapCount"]);
 const TRACE_VIEWER_ROW_KEYS = Object.freeze(["kind", "sequence", "label", "detail"]);
+const SAFE_REPLAY_DIFF_TEXT = new Set<string>([
+  "accepted",
+  "accessibility",
+  "adapter",
+  "cancelled",
+  "cell-frame",
+  "close",
+  "closed",
+  "completed",
+  "desynchronized",
+  "emitted",
+  "encoder-session",
+  "external-result",
+  "failed",
+  "failure",
+  "fault",
+  "input",
+  "input-parser-pty",
+  "normal",
+  "output-capacity",
+  "pixel-physical",
+  "resize",
+  "route-multiplexer",
+  "security",
+  "semantic",
+  "unavailable",
+  "unsupported",
+]);
 
 export type DiagnosticPhase =
   | "admission"
@@ -69,7 +102,7 @@ export interface PhaseProfile {
 
 export interface PhaseProfiler {
   readonly start: (phase: DiagnosticPhase) => ScenarioRunnerResult<ProfilerSpan>;
-  readonly end: (span: ProfilerSpan) => ScenarioRunnerResult<PhaseMeasurement>;
+  readonly end: (span: unknown) => ScenarioRunnerResult<PhaseMeasurement>;
   readonly snapshot: () => PhaseProfile;
 }
 
@@ -130,49 +163,61 @@ export function createPhaseProfiler(
     return scenarioSuccess(span);
   };
 
-  const end = (span: ProfilerSpan): ScenarioRunnerResult<PhaseMeasurement> => {
-    if (!isProfilerSpan(span)) {
-      return diagnosticFailure(
-        "profiler span is malformed",
-        "end the exact span returned by start",
-        "diagnostics.doctor",
+  const end = (span: unknown): ScenarioRunnerResult<PhaseMeasurement> => {
+    try {
+      if (!isProfilerSpan(span)) {
+        return diagnosticFailure(
+          "profiler span is malformed",
+          "end the exact span returned by start",
+          "diagnostics.doctor",
+        );
+      }
+      const active = open.get(span.id);
+      if (
+        active === undefined ||
+        active.phase !== span.phase ||
+        active.startedMicros !== span.startedMicros
+      ) {
+        return diagnosticFailure(
+          "profiler span is not active",
+          "end the exact span returned by start",
+          "diagnostics.doctor",
+        );
+      }
+      const finished = readMicros(nowMicros);
+      if (!finished.ok) return finished;
+      const duration = parseUint64(finished.value);
+      const started = parseUint64(active.startedMicros);
+      if (duration === null || started === null || duration < started) {
+        return diagnosticFailure(
+          "profiler clock moved backwards or returned an invalid value",
+          "inject a monotonic uint64 microsecond clock",
+          "diagnostics.doctor",
+        );
+      }
+      open.delete(span.id);
+      const previous = totals.get(span.phase) ?? { calls: 0, durationMicros: 0n };
+      const measurement = Object.freeze({
+        phase: span.phase,
+        calls: previous.calls + 1,
+        durationMicros: (previous.durationMicros + duration - started).toString(),
+      });
+      totals.set(span.phase, {
+        calls: measurement.calls,
+        durationMicros: BigInt(measurement.durationMicros),
+      });
+      return scenarioSuccess(measurement);
+    } catch (cause: unknown) {
+      return scenarioFailure(
+        "SYTUI_DIAGNOSTIC_INVALID",
+        "invalid-input",
+        ["an exact immutable profiler span"],
+        ["profiler span could not be read safely"],
+        "end only a span returned by this profiler",
+        null,
+        diagnosticContext("diagnostics.doctor", cause),
       );
     }
-    const active = open.get(span.id);
-    if (
-      active === undefined ||
-      active.phase !== span.phase ||
-      active.startedMicros !== span.startedMicros
-    ) {
-      return diagnosticFailure(
-        "profiler span is not active",
-        "end the exact span returned by start",
-        "diagnostics.doctor",
-      );
-    }
-    const finished = readMicros(nowMicros);
-    if (!finished.ok) return finished;
-    const duration = parseUint64(finished.value);
-    const started = parseUint64(active.startedMicros);
-    if (duration === null || started === null || duration < started) {
-      return diagnosticFailure(
-        "profiler clock moved backwards or returned an invalid value",
-        "inject a monotonic uint64 microsecond clock",
-        "diagnostics.doctor",
-      );
-    }
-    open.delete(span.id);
-    const previous = totals.get(span.phase) ?? { calls: 0, durationMicros: 0n };
-    const measurement = Object.freeze({
-      phase: span.phase,
-      calls: previous.calls + 1,
-      durationMicros: (previous.durationMicros + duration - started).toString(),
-    });
-    totals.set(span.phase, {
-      calls: measurement.calls,
-      durationMicros: BigInt(measurement.durationMicros),
-    });
-    return scenarioSuccess(measurement);
   };
 
   const snapshot = (): PhaseProfile => {
@@ -476,11 +521,17 @@ export interface TraceInspectorState {
   readonly transportFailures: number;
 }
 
+interface InFlightInspectorSend {
+  readonly request: TraceInspectorRequest;
+  settled: boolean;
+  terminalized: boolean;
+}
+
 export interface ReadOnlyTraceInspector {
   readonly submit: (
     input: unknown,
   ) => ScenarioRunnerResult<Readonly<{ accepted: true; pendingRequests: number }>>;
-  readonly pump: (limit?: number) => readonly TraceInspectorResponse[];
+  readonly pump: (limit?: unknown) => ScenarioRunnerResult<readonly TraceInspectorResponse[]>;
   readonly disconnect: () => void;
   readonly state: () => TraceInspectorState;
 }
@@ -500,8 +551,9 @@ export function createTraceInspector(
   }
   const pending: TraceInspectorRequest[] = [];
   const terminated: TraceInspectorResponse[] = [];
+  const inFlight = new Map<number, InFlightInspectorSend>();
   let disconnected = false;
-  let inFlightSends = 0;
+  let nextInFlightId = 1;
   let terminatedRequests = 0;
   let transportFailures = 0;
 
@@ -514,10 +566,22 @@ export function createTraceInspector(
     }
   };
 
+  const terminateInFlightSends = (): void => {
+    for (const inFlightSend of inFlight.values()) {
+      if (inFlightSend.terminalized) continue;
+      inFlightSend.terminalized = true;
+      terminated.push(
+        makeInspectorFailureResponse(inFlightSend.request, "inspector disconnected during send"),
+      );
+      terminatedRequests += 1;
+    }
+  };
+
   const disconnectTransport = (): void => {
     if (disconnected) return;
     disconnected = true;
     terminatePendingRequests();
+    terminateInFlightSends();
   };
 
   const recordTransportFailure = (): void => {
@@ -525,25 +589,31 @@ export function createTraceInspector(
     disconnectTransport();
   };
 
-  const sendResponse = (response: TraceInspectorResponse): void => {
-    if (send === undefined || disconnected) return;
+  const sendResponse = (
+    request: TraceInspectorRequest,
+    response: TraceInspectorResponse,
+  ): TraceInspectorResponse => {
+    if (send === undefined || disconnected) return response;
     try {
       const completion = send(response);
-      if (!isPromiseLike(completion)) return;
-      inFlightSends += 1;
+      if (!isPromiseLike(completion)) return response;
+      const sendId = nextInFlightId;
+      nextInFlightId += 1;
+      inFlight.set(sendId, { request, settled: false, terminalized: false });
       void Promise.resolve(completion).then(
         () => {
-          inFlightSends = Math.max(0, inFlightSends - 1);
+          settleInFlightSend(inFlight, sendId, false, recordTransportFailure);
           return undefined;
         },
         () => {
-          inFlightSends = Math.max(0, inFlightSends - 1);
-          recordTransportFailure();
+          settleInFlightSend(inFlight, sendId, true, recordTransportFailure);
           return undefined;
         },
       );
+      return response;
     } catch {
       recordTransportFailure();
+      return makeInspectorFailureResponse(request, "inspector transport failed during send");
     }
   };
 
@@ -578,24 +648,27 @@ export function createTraceInspector(
     return scenarioSuccess(Object.freeze({ accepted: true, pendingRequests: pending.length }));
   };
 
-  const pump = (limit = MAX_INSPECTOR_RESPONSES): readonly TraceInspectorResponse[] => {
+  const pump = (
+    limit: unknown = MAX_INSPECTOR_RESPONSES,
+  ): ScenarioRunnerResult<readonly TraceInspectorResponse[]> => {
+    const normalizedLimit = normalizeInspectorPumpLimit(limit);
+    if (!normalizedLimit.ok) return normalizedLimit;
     const responses: TraceInspectorResponse[] = [];
-    const boundedLimit = Math.min(Math.max(1, limit), MAX_INSPECTOR_RESPONSES);
+    const boundedLimit = normalizedLimit.value;
     while (terminated.length > 0 && responses.length < boundedLimit) {
       const response = terminated.shift();
       if (response === undefined) break;
       responses.push(response);
     }
-    if (disconnected || inFlightSends > 0) return Object.freeze(responses);
+    if (disconnected || inFlight.size > 0) return scenarioSuccess(Object.freeze(responses));
     while (pending.length > 0 && responses.length < boundedLimit) {
       const request = pending.shift();
       if (request === undefined) break;
       const response = makeInspectorResponse(viewer, request);
-      responses.push(response);
-      sendResponse(response);
-      if (disconnected || inFlightSends > 0) break;
+      responses.push(sendResponse(request, response));
+      if (disconnected || inFlight.size > 0) break;
     }
-    return Object.freeze(responses);
+    return scenarioSuccess(Object.freeze(responses));
   };
 
   const disconnect = (): void => {
@@ -606,7 +679,7 @@ export function createTraceInspector(
     Object.freeze({
       disconnected,
       pendingRequests: pending.length,
-      inFlightSends,
+      inFlightSends: inFlight.size,
       terminatedRequests,
       transportFailures,
     });
@@ -614,25 +687,65 @@ export function createTraceInspector(
   return Object.freeze({ submit, pump, disconnect, state });
 }
 
-export function serializeReplayArtifact(result: ReplayResult): string {
-  return serializeCanonicalJson(replayArtifactValue(result));
+export function serializeReplayArtifact(result: unknown): ScenarioRunnerResult<string> {
+  try {
+    const normalized = normalizeJsonValue(result);
+    if (!normalized.ok || !isJsonObject(normalized.value)) return replayArtifactFailure();
+    const artifact = replayArtifactValue(normalized.value);
+    if (artifact === null) return replayArtifactFailure();
+    return scenarioSuccess(serializeCanonicalJson(artifact));
+  } catch (cause: unknown) {
+    return replayArtifactFailure(cause);
+  }
 }
 
-function replayArtifactValue(result: ReplayResult): JsonObject {
+function replayArtifactValue(result: JsonObject): JsonObject | null {
+  const scenarioHash = result.scenarioHash;
+  const outcome = result.outcome;
+  const expectedOutcome = result.expectedOutcome;
+  const outcomeMatches = result.outcomeMatches;
+  const artifactHash = result.artifactHash;
+  const hashes = result.hashes;
+  const events = result.events;
+  const evidence = result.evidence;
+  const finalVirtualTimeMicros = result.finalVirtualTimeMicros;
+  const finalRouteGeneration = result.finalRouteGeneration;
+  const finalViewport = result.finalViewport;
+  const closeReason = result.closeReason;
+  if (
+    !isSha256(scenarioHash) ||
+    !isReplayOutcome(outcome) ||
+    !isReplayOutcome(expectedOutcome) ||
+    typeof outcomeMatches !== "boolean" ||
+    !isSha256(artifactHash) ||
+    !isReplayHashes(hashes) ||
+    !Array.isArray(events) ||
+    events.length > MAX_TRACE_ENTRIES ||
+    !events.every(isReplayArtifactEvent) ||
+    !Array.isArray(evidence) ||
+    evidence.length > EVIDENCE_CLASSES.length ||
+    !evidence.every(isReplayArtifactEvidence) ||
+    !isUint64Text(finalVirtualTimeMicros) ||
+    !isUint64Text(finalRouteGeneration) ||
+    !isReplayViewport(finalViewport) ||
+    !isCloseReason(closeReason)
+  ) {
+    return null;
+  }
   return {
     schema: "sytui.replay-artifact:0.1",
-    scenarioHash: result.scenarioHash,
-    outcome: result.outcome,
-    expectedOutcome: result.expectedOutcome,
-    outcomeMatches: result.outcomeMatches,
-    artifactHash: result.artifactHash,
+    scenarioHash,
+    outcome,
+    expectedOutcome,
+    outcomeMatches,
+    artifactHash,
     hashes: {
-      semanticHash: result.hashes.semanticHash,
-      cellFrameHash: result.hashes.cellFrameHash,
-      transactionHash: result.hashes.transactionHash,
-      traceHash: result.hashes.traceHash,
+      semanticHash: hashes.semanticHash,
+      cellFrameHash: hashes.cellFrameHash,
+      transactionHash: hashes.transactionHash,
+      traceHash: hashes.traceHash,
     },
-    events: result.events.map(
+    events: events.map(
       (event): JsonObject => ({
         sequence: event.sequence,
         virtualTimeMicros: event.virtualTimeMicros,
@@ -641,22 +754,161 @@ function replayArtifactValue(result: ReplayResult): JsonObject {
         randomSample: event.randomSample,
       }),
     ),
-    evidence: result.evidence.map((evidence) => ({
-      class: evidence.class,
-      hash: evidence.hash,
-      status: evidence.status,
+    evidence: evidence.map((artifact) => ({
+      class: artifact.class,
+      hash: artifact.hash,
+      status: artifact.status,
     })),
-    finalVirtualTimeMicros: result.finalVirtualTimeMicros,
-    finalRouteGeneration: result.finalRouteGeneration,
+    finalVirtualTimeMicros,
+    finalRouteGeneration,
     finalViewport: {
-      columns: result.finalViewport.columns,
-      rows: result.finalViewport.rows,
+      columns: finalViewport.columns,
+      rows: finalViewport.rows,
     },
-    closeReason: result.closeReason,
+    closeReason,
   };
 }
 
+function replayArtifactFailure(cause?: unknown): ScenarioRunnerResult<never> {
+  return scenarioFailure(
+    "SYTUI_SCENARIO_INVALID",
+    "invalid-input",
+    ["a complete bounded ReplayResult"],
+    ["replay artifact input is malformed or unreadable"],
+    "serialize only an immutable ReplayResult returned by replayScenario",
+    null,
+    {
+      operation: "scenario.diff",
+      cause: cause === undefined ? null : redactedCauseMetadata(cause),
+    },
+  );
+}
+
+interface ReplayArtifactHashes extends JsonObject {
+  readonly semanticHash: string | null;
+  readonly cellFrameHash: string | null;
+  readonly transactionHash: string | null;
+  readonly traceHash: string | null;
+}
+
+interface ReplayArtifactEvent extends JsonObject {
+  readonly sequence: string;
+  readonly virtualTimeMicros: string;
+  readonly kind: string;
+  readonly status: string;
+  readonly randomSample: string;
+}
+
+interface ReplayArtifactEvidence extends JsonObject {
+  readonly class: string;
+  readonly status: string;
+  readonly hash: string | null;
+}
+
+interface ReplayArtifactViewport extends JsonObject {
+  readonly columns: number;
+  readonly rows: number;
+}
+
+function isReplayHashes(value: JsonValue): value is ReplayArtifactHashes {
+  return (
+    isJsonObject(value) &&
+    isSha256OrNull(value.semanticHash) &&
+    isSha256OrNull(value.cellFrameHash) &&
+    isSha256OrNull(value.transactionHash) &&
+    isSha256OrNull(value.traceHash)
+  );
+}
+
+function isReplayArtifactEvent(value: JsonValue): value is ReplayArtifactEvent {
+  return (
+    isJsonObject(value) &&
+    isUint64Text(value.sequence) &&
+    isUint64Text(value.virtualTimeMicros) &&
+    typeof value.kind === "string" &&
+    SAFE_REPLAY_DIFF_TEXT.has(value.kind) &&
+    (value.kind === "close" ||
+      value.kind === "external-result" ||
+      value.kind === "fault" ||
+      value.kind === "input" ||
+      value.kind === "output-capacity" ||
+      value.kind === "resize") &&
+    typeof value.status === "string" &&
+    (value.status === "accepted" ||
+      value.status === "cancelled" ||
+      value.status === "failed" ||
+      value.status === "unavailable") &&
+    isUint64Text(value.randomSample)
+  );
+}
+
+function isReplayArtifactEvidence(value: JsonValue): value is ReplayArtifactEvidence {
+  return (
+    isJsonObject(value) &&
+    typeof value.class === "string" &&
+    EVIDENCE_CLASSES.some((candidate) => candidate === value.class) &&
+    typeof value.status === "string" &&
+    (value.status === "emitted" ||
+      value.status === "unavailable" ||
+      value.status === "unsupported") &&
+    isSha256OrNull(value.hash)
+  );
+}
+
+function isReplayViewport(value: JsonValue): value is ReplayArtifactViewport {
+  return (
+    isJsonObject(value) &&
+    typeof value.columns === "number" &&
+    typeof value.rows === "number" &&
+    isBoundedInteger(value.columns, 0, 1_000_000) &&
+    isBoundedInteger(value.rows, 0, 1_000_000)
+  );
+}
+
+function isReplayOutcome(value: JsonValue): value is string {
+  return (
+    value === "closed" ||
+    value === "completed" ||
+    value === "desynchronized" ||
+    value === "failed" ||
+    value === "unavailable"
+  );
+}
+
+function isCloseReason(value: JsonValue): value is "cancelled" | "failure" | "normal" | null {
+  return value === "cancelled" || value === "failure" || value === "normal" || value === null;
+}
+
+function isSha256OrNull(value: JsonValue): value is string | null {
+  return value === null || isSha256(value);
+}
+
+function isSha256(value: JsonValue): value is string {
+  return typeof value === "string" && /^[a-f0-9]{64}$/u.test(value);
+}
+
+function isUint64Text(value: JsonValue): value is string {
+  return typeof value === "string" && parseUint64(value) !== null;
+}
+
 export function formatReplayDiff(expected: ReplayResult, received: ReplayResult): string {
+  try {
+    const normalizedExpected = normalizeReplayDiffInput(expected);
+    const normalizedReceived = normalizeReplayDiffInput(received);
+    if (normalizedExpected === null || normalizedReceived === null)
+      return "replay diff unavailable";
+    return formatNormalizedReplayDiff(normalizedExpected, normalizedReceived);
+  } catch {
+    return "replay diff unavailable";
+  }
+}
+
+function normalizeReplayDiffInput(input: unknown): JsonObject | null {
+  const normalized = normalizeJsonValue(input);
+  return normalized.ok && isJsonObject(normalized.value) ? normalized.value : null;
+}
+
+function formatNormalizedReplayDiff(expected: JsonObject, received: JsonObject): string {
   const differences: string[] = [];
   appendReplayDifference(differences, "scenarioHash", expected.scenarioHash, received.scenarioHash);
   appendReplayDifference(differences, "outcome", expected.outcome, received.outcome);
@@ -669,114 +921,13 @@ export function formatReplayDiff(expected: ReplayResult, received: ReplayResult)
   appendReplayDifference(
     differences,
     "outcomeMatches",
-    String(expected.outcomeMatches),
-    String(received.outcomeMatches),
+    expected.outcomeMatches,
+    received.outcomeMatches,
   );
   appendReplayDifference(differences, "artifactHash", expected.artifactHash, received.artifactHash);
-  const hashKeys = ["semanticHash", "cellFrameHash", "transactionHash", "traceHash"] as const;
-  for (const key of hashKeys) {
-    appendReplayDifference(
-      differences,
-      `hashes.${key}`,
-      expected.hashes[key] ?? "null",
-      received.hashes[key] ?? "null",
-    );
-  }
-  if (expected.events.length !== received.events.length) {
-    appendReplayDifference(
-      differences,
-      "events.length",
-      String(expected.events.length),
-      String(received.events.length),
-    );
-  }
-  for (
-    let index = 0;
-    index < Math.min(expected.events.length, received.events.length);
-    index += 1
-  ) {
-    const expectedEvent = expected.events[index];
-    const receivedEvent = received.events[index];
-    appendReplayDifference(
-      differences,
-      `events[${index}].sequence`,
-      expectedEvent?.sequence ?? "missing",
-      receivedEvent?.sequence ?? "missing",
-    );
-    appendReplayDifference(
-      differences,
-      `events[${index}].virtualTimeMicros`,
-      expectedEvent?.virtualTimeMicros ?? "missing",
-      receivedEvent?.virtualTimeMicros ?? "missing",
-    );
-    appendReplayDifference(
-      differences,
-      `events[${index}].kind`,
-      expectedEvent?.kind ?? "missing",
-      receivedEvent?.kind ?? "missing",
-    );
-    appendReplayDifference(
-      differences,
-      `events[${index}].status`,
-      expectedEvent?.status ?? "missing",
-      receivedEvent?.status ?? "missing",
-    );
-    appendReplayDifference(
-      differences,
-      `events[${index}].randomSample`,
-      expectedEvent?.randomSample ?? "missing",
-      receivedEvent?.randomSample ?? "missing",
-    );
-    if (differences.length >= MAX_REPLAY_DIFF_LINES) break;
-  }
-  if (expected.evidence.length !== received.evidence.length) {
-    appendReplayDifference(
-      differences,
-      "evidence.length",
-      String(expected.evidence.length),
-      String(received.evidence.length),
-    );
-  }
-  for (
-    let index = 0;
-    index < Math.min(expected.evidence.length, received.evidence.length);
-    index += 1
-  ) {
-    const expectedEvidence = expected.evidence[index];
-    const receivedEvidence = received.evidence[index];
-    appendReplayDifference(
-      differences,
-      `evidence[${index}].class`,
-      expectedEvidence?.class ?? "missing",
-      receivedEvidence?.class ?? "missing",
-    );
-    appendReplayDifference(
-      differences,
-      `evidence[${index}].status`,
-      expectedEvidence?.status ?? "missing",
-      receivedEvidence?.status ?? "missing",
-    );
-    appendReplayDifference(
-      differences,
-      `evidence[${index}].hash`,
-      expectedEvidence?.hash ?? "null",
-      receivedEvidence?.hash ?? "null",
-    );
-    if (
-      expectedEvidence?.class === receivedEvidence?.class &&
-      (expectedEvidence.class === "semantic" ||
-        expectedEvidence.class === "cell-frame" ||
-        expectedEvidence.class === "encoder-session")
-    ) {
-      appendReplayPayloadDifferences(
-        differences,
-        `evidence[${index}].payload`,
-        expectedEvidence.payload,
-        receivedEvidence.payload,
-      );
-    }
-    if (differences.length >= MAX_REPLAY_DIFF_LINES) break;
-  }
+  appendReplayHashDifferences(differences, expected.hashes, received.hashes);
+  appendReplayEventDifferences(differences, expected.events, received.events);
+  appendReplayEvidenceDifferences(differences, expected.evidence, received.evidence);
   appendReplayDifference(
     differences,
     "finalVirtualTimeMicros",
@@ -789,24 +940,8 @@ export function formatReplayDiff(expected: ReplayResult, received: ReplayResult)
     expected.finalRouteGeneration,
     received.finalRouteGeneration,
   );
-  appendReplayDifference(
-    differences,
-    "finalViewport.columns",
-    String(expected.finalViewport.columns),
-    String(received.finalViewport.columns),
-  );
-  appendReplayDifference(
-    differences,
-    "finalViewport.rows",
-    String(expected.finalViewport.rows),
-    String(received.finalViewport.rows),
-  );
-  appendReplayDifference(
-    differences,
-    "closeReason",
-    expected.closeReason ?? "null",
-    received.closeReason ?? "null",
-  );
+  appendReplayViewportDifferences(differences, expected.finalViewport, received.finalViewport);
+  appendReplayDifference(differences, "closeReason", expected.closeReason, received.closeReason);
   if (differences.length === 0) return "no replay differences";
   if (differences.length >= MAX_REPLAY_DIFF_LINES) {
     differences[MAX_REPLAY_DIFF_LINES - 1] =
@@ -815,32 +950,171 @@ export function formatReplayDiff(expected: ReplayResult, received: ReplayResult)
   return differences.join("\n");
 }
 
+function appendReplayHashDifferences(
+  differences: string[],
+  expected: JsonValue | undefined,
+  received: JsonValue | undefined,
+): void {
+  const expectedHashes = isJsonObject(expected) ? expected : null;
+  const receivedHashes = isJsonObject(received) ? received : null;
+  if (expectedHashes === null || receivedHashes === null) {
+    appendReplayDifference(differences, "hashes", expected, received);
+    return;
+  }
+  const hashKeys = ["semanticHash", "cellFrameHash", "transactionHash", "traceHash"] as const;
+  for (const key of hashKeys) {
+    appendReplayDifference(differences, `hashes.${key}`, expectedHashes[key], receivedHashes[key]);
+  }
+}
+
+function appendReplayEventDifferences(
+  differences: string[],
+  expected: JsonValue | undefined,
+  received: JsonValue | undefined,
+): void {
+  if (!isJsonArray(expected) || !isJsonArray(received)) {
+    appendReplayDifference(differences, "events", expected, received);
+    return;
+  }
+  appendReplayDifference(differences, "events.length", expected.length, received.length);
+  const length = Math.min(expected.length, received.length);
+  for (let index = 0; index < length && differences.length < MAX_REPLAY_DIFF_LINES; index += 1) {
+    const expectedValue = expected[index];
+    const receivedValue = received[index];
+    const expectedEvent = isJsonObject(expectedValue) ? expectedValue : null;
+    const receivedEvent = isJsonObject(receivedValue) ? receivedValue : null;
+    if (expectedEvent === null || receivedEvent === null) {
+      appendReplayDifference(differences, `events[${index}]`, expectedValue, receivedValue);
+      continue;
+    }
+    for (const key of [
+      "sequence",
+      "virtualTimeMicros",
+      "kind",
+      "status",
+      "randomSample",
+    ] as const) {
+      appendReplayDifference(
+        differences,
+        `events[${index}].${key}`,
+        expectedEvent[key],
+        receivedEvent[key],
+      );
+    }
+  }
+}
+
+function appendReplayEvidenceDifferences(
+  differences: string[],
+  expected: JsonValue | undefined,
+  received: JsonValue | undefined,
+): void {
+  if (!isJsonArray(expected) || !isJsonArray(received)) {
+    appendReplayDifference(differences, "evidence", expected, received);
+    return;
+  }
+  appendReplayDifference(differences, "evidence.length", expected.length, received.length);
+  const length = Math.min(expected.length, received.length);
+  for (let index = 0; index < length && differences.length < MAX_REPLAY_DIFF_LINES; index += 1) {
+    const expectedValue = expected[index];
+    const receivedValue = received[index];
+    const expectedEvidence = isJsonObject(expectedValue) ? expectedValue : null;
+    const receivedEvidence = isJsonObject(receivedValue) ? receivedValue : null;
+    if (expectedEvidence === null || receivedEvidence === null) {
+      appendReplayDifference(differences, `evidence[${index}]`, expectedValue, receivedValue);
+      continue;
+    }
+    appendReplayDifference(
+      differences,
+      `evidence[${index}].class`,
+      expectedEvidence.class,
+      receivedEvidence.class,
+    );
+    appendReplayDifference(
+      differences,
+      `evidence[${index}].status`,
+      expectedEvidence.status,
+      receivedEvidence.status,
+    );
+    appendReplayDifference(
+      differences,
+      `evidence[${index}].hash`,
+      expectedEvidence.hash,
+      receivedEvidence.hash,
+    );
+    if (
+      isPayloadDiffEvidenceClass(expectedEvidence.class) &&
+      expectedEvidence.class === receivedEvidence.class
+    ) {
+      appendReplayPayloadDifferences(
+        differences,
+        `evidence[${index}].payload`,
+        Object.hasOwn(expectedEvidence, "payload"),
+        expectedEvidence.payload ?? null,
+        Object.hasOwn(receivedEvidence, "payload"),
+        receivedEvidence.payload ?? null,
+      );
+    }
+  }
+}
+
+function appendReplayViewportDifferences(
+  differences: string[],
+  expected: JsonValue | undefined,
+  received: JsonValue | undefined,
+): void {
+  const expectedViewport = isJsonObject(expected) ? expected : null;
+  const receivedViewport = isJsonObject(received) ? received : null;
+  if (expectedViewport === null || receivedViewport === null) {
+    appendReplayDifference(differences, "finalViewport", expected, received);
+    return;
+  }
+  appendReplayDifference(
+    differences,
+    "finalViewport.columns",
+    expectedViewport.columns,
+    receivedViewport.columns,
+  );
+  appendReplayDifference(
+    differences,
+    "finalViewport.rows",
+    expectedViewport.rows,
+    receivedViewport.rows,
+  );
+}
+
 function appendReplayDifference(
   differences: string[],
   label: string,
-  expected: string,
-  received: string,
+  expected: unknown,
+  received: unknown,
 ): void {
-  if (differences.length >= MAX_REPLAY_DIFF_LINES) return;
-  if (expected !== received)
-    differences.push(`${label}: expected ${expected}; received ${received}`);
+  if (differences.length >= MAX_REPLAY_DIFF_LINES || expected === received) return;
+  differences.push(
+    `${label}: expected ${summarizeReplayDifferenceValue(expected)}; received ${summarizeReplayDifferenceValue(received)}`,
+  );
 }
 
 function appendReplayPayloadDifferences(
   differences: string[],
   path: string,
-  expected: JsonValue | null,
-  received: JsonValue | null,
+  expectedPresent: boolean,
+  expected: JsonValue,
+  receivedPresent: boolean,
+  received: JsonValue,
 ): void {
   if (differences.length >= MAX_REPLAY_DIFF_LINES) return;
-  if (expected === received) return;
-  if (expected === null || received === null) {
+  if (!expectedPresent || !receivedPresent) {
     appendReplayDifference(
       differences,
       path,
-      expected === null ? "null" : "present",
-      received === null ? "null" : "present",
+      expectedPresent ? expected : undefined,
+      receivedPresent ? received : undefined,
     );
+    return;
+  }
+  if (expected === received || expected === null || received === null) {
+    appendReplayDifference(differences, path, expected, received);
     return;
   }
   if (isJsonArray(expected) && isJsonArray(received)) {
@@ -849,7 +1123,9 @@ function appendReplayPayloadDifferences(
       appendReplayPayloadDifferences(
         differences,
         `${path}[${index}]`,
+        Object.hasOwn(expected, index),
         expected[index] ?? null,
+        Object.hasOwn(received, index),
         received[index] ?? null,
       );
       if (differences.length >= MAX_REPLAY_DIFF_LINES) return;
@@ -860,25 +1136,46 @@ function appendReplayPayloadDifferences(
     const keys = Object.keys(expected).concat(Object.keys(received));
     sortStrings(keys);
     let previous: string | null = null;
+    let fieldIndex = 0;
     for (const key of keys) {
       if (key === previous) continue;
       previous = key;
+      fieldIndex += 1;
       appendReplayPayloadDifferences(
         differences,
-        `${path}.${key}`,
-        isJsonValueAt(expected, key) ? expected[key] : null,
-        isJsonValueAt(received, key) ? received[key] : null,
+        `${path}.field-${fieldIndex}`,
+        Object.hasOwn(expected, key),
+        expected[key] ?? null,
+        Object.hasOwn(received, key),
+        received[key] ?? null,
       );
       if (differences.length >= MAX_REPLAY_DIFF_LINES) return;
     }
     return;
   }
-  appendReplayDifference(
-    differences,
-    path,
-    summarizeReplayValue(expected),
-    summarizeReplayValue(received),
-  );
+  appendReplayDifference(differences, path, expected, received);
+}
+
+function isPayloadDiffEvidenceClass(value: JsonValue | undefined): boolean {
+  return value === "semantic" || value === "cell-frame" || value === "encoder-session";
+}
+
+function summarizeReplayDifferenceValue(value: unknown): string {
+  if (value === undefined) return "<missing>";
+  if (value === null) return "null";
+  if (typeof value === "string") {
+    return isSafeReplayDiffText(value) ? value : `<text:length=${Math.min(value.length, 512)}>`;
+  }
+  if (typeof value === "number") {
+    return isBoundedInteger(value, 0, MAX_TRACE_ENTRIES) ? String(value) : "<invalid-number>";
+  }
+  if (typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) return `<array:length=${Math.min(value.length, MAX_TRACE_ENTRIES)}>`;
+  return "<object>";
+}
+
+function isSafeReplayDiffText(value: string): boolean {
+  return isUint64Text(value) || isSha256(value) || SAFE_REPLAY_DIFF_TEXT.has(value);
 }
 
 function parseInspectorRequest(input: unknown): ScenarioRunnerResult<TraceInspectorRequest> {
@@ -1021,11 +1318,17 @@ function normalizeTraceViewerSnapshot(input: unknown): ScenarioRunnerResult<Trac
       "diagnostics.inspect",
     );
   }
+  if (recordCount + gapCount !== rows.length) {
+    return diagnosticFailure(
+      "trace viewer snapshot has inconsistent selection or counts",
+      "return a bounded consistent TraceViewerSnapshot",
+      "diagnostics.inspect",
+    );
+  }
   if (
-    recordCount + gapCount !== rows.length ||
+    (rows.length === 0 && selectedIndex !== null) ||
     (selectedIndex !== null &&
-      (typeof selectedIndex !== "number" ||
-        !isBoundedInteger(selectedIndex, 0, rows.length === 0 ? 0 : rows.length - 1)))
+      (typeof selectedIndex !== "number" || !isBoundedInteger(selectedIndex, 0, rows.length - 1)))
   ) {
     return diagnosticFailure(
       "trace viewer snapshot has inconsistent selection or counts",
@@ -1036,6 +1339,7 @@ function normalizeTraceViewerSnapshot(input: unknown): ScenarioRunnerResult<Trac
   const copiedRows: TraceViewerRow[] = [];
   let copiedRecords = 0;
   let copiedGaps = 0;
+  let previousSequence = -1n;
   for (const row of rows) {
     if (!isRecord(row) || !hasExactKeys(row, TRACE_VIEWER_ROW_KEYS)) {
       return diagnosticFailure(
@@ -1059,6 +1363,15 @@ function normalizeTraceViewerSnapshot(input: unknown): ScenarioRunnerResult<Trac
         "diagnostics.inspect",
       );
     }
+    const sequence = parseUint64(row.sequence);
+    if (sequence === null || sequence <= previousSequence) {
+      return diagnosticFailure(
+        "trace viewer rows are not ordered uint64 sequences",
+        "return strictly increasing uint64 trace row sequences",
+        "diagnostics.inspect",
+      );
+    }
+    previousSequence = sequence;
     if (row.kind === "record") copiedRecords += 1;
     else copiedGaps += 1;
     copiedRows.push(
@@ -1096,13 +1409,40 @@ function inspectorFailure(
 ): ScenarioRunnerResult<never> {
   return scenarioFailure(
     code,
-    code === "SYTUI_INSPECTOR_BACKPRESSURE" ? "unavailable" : "invalid-input",
+    code === "SYTUI_INSPECTOR_BACKPRESSURE" || code === "SYTUI_INSPECTOR_DISCONNECTED"
+      ? "unavailable"
+      : "invalid-input",
     ["a bounded read-only inspector request"],
     [received],
-    "repair or disconnect the inspector without changing the host session",
+    code === "SYTUI_INSPECTOR_DISCONNECTED"
+      ? "reconnect the inspector without changing the host session"
+      : "repair the inspector request without changing the host session",
     null,
     diagnosticContext("diagnostics.inspect"),
   );
+}
+
+function normalizeInspectorPumpLimit(value: unknown): ScenarioRunnerResult<number> {
+  if (typeof value !== "number" || !isBoundedInteger(value, 1, MAX_INSPECTOR_RESPONSES)) {
+    return inspectorFailure(
+      "SYTUI_INSPECTOR_MALFORMED",
+      "inspector pump limit must be a bounded positive safe integer",
+    );
+  }
+  return scenarioSuccess(value);
+}
+
+function settleInFlightSend(
+  inFlight: Map<number, InFlightInspectorSend>,
+  sendId: number,
+  rejected: boolean,
+  recordTransportFailure: () => void,
+): void {
+  const entry = inFlight.get(sendId);
+  if (entry === undefined || entry.settled) return;
+  entry.settled = true;
+  if (rejected && !entry.terminalized) recordTransportFailure();
+  inFlight.delete(sendId);
 }
 
 function diagnosticFailure(
@@ -1241,24 +1581,12 @@ function isSafeViewerText(value: string): boolean {
   return true;
 }
 
-function isJsonObject(value: JsonValue): value is JsonObject {
+function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isJsonArray(value: JsonValue): value is readonly JsonValue[] {
+function isJsonArray(value: unknown): value is readonly JsonValue[] {
   return Array.isArray(value);
-}
-
-function isJsonValueAt(value: JsonObject, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(value, key);
-}
-
-function summarizeReplayValue(value: JsonValue): string {
-  if (typeof value === "string") return `<string:length=${value.length}>`;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (value === null) return "null";
-  if (Array.isArray(value)) return `<array:length=${value.length}>`;
-  return `<object:keys=${Object.keys(value).length}>`;
 }
 
 function sortStrings(values: string[]): void {

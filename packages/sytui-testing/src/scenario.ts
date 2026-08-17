@@ -314,7 +314,7 @@ export function replayScenario(
       case "external-result":
         if (
           event.outcome === "unavailable" ||
-          (options.unavailableResultIds?.includes(event.resultId) ?? false)
+          normalizedOptions.value.unavailableResultIds.includes(event.resultId)
         ) {
           status = "unavailable";
           sawUnavailable = true;

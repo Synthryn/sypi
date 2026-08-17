@@ -78,6 +78,7 @@ export function minimizeScenario(
   let current = original;
   let chunkSize = Math.max(1, Math.ceil(current.events.length / 2));
   let budgetExhausted = false;
+  let provenMinimal = false;
   let stopReason: ScenarioMinimizationResult["stopReason"] = "predicate-minimized";
   while (current.events.length > limits.value.minimumEvents && passes < limits.value.maxPasses) {
     passes += 1;
@@ -106,6 +107,7 @@ export function minimizeScenario(
     if (reduced) {
       chunkSize = Math.max(1, Math.min(chunkSize, Math.ceil(current.events.length / 2)));
     } else if (chunkSize === 1) {
+      provenMinimal = true;
       stopReason = "predicate-minimized";
       break;
     } else {
@@ -114,7 +116,7 @@ export function minimizeScenario(
   }
   if (!budgetExhausted && current.events.length <= limits.value.minimumEvents) {
     stopReason = "minimum-events";
-  } else if (!budgetExhausted && passes >= limits.value.maxPasses) {
+  } else if (!budgetExhausted && !provenMinimal && passes >= limits.value.maxPasses) {
     budgetExhausted = true;
     stopReason = "pass-budget";
   }
@@ -183,14 +185,19 @@ function readLimits(options: ScenarioMinimizerOptions): ScenarioRunnerResult<{
   readonly maxPasses: number;
   readonly minimumEvents: number;
 }> {
-  const maxEvaluations = options.maxEvaluations ?? DEFAULT_MAX_EVALUATIONS;
-  const maxPasses = options.maxPasses ?? DEFAULT_MAX_PASSES;
-  const minimumEvents = options.minimumEvents ?? 1;
-  if (
-    !isBoundedInteger(maxEvaluations, 1, MAX_ALLOWED_EVALUATIONS) ||
-    !isBoundedInteger(maxPasses, 1, MAX_ALLOWED_PASSES) ||
-    !isBoundedInteger(minimumEvents, 0, Number.MAX_SAFE_INTEGER)
-  ) {
+  try {
+    const maxEvaluations = options.maxEvaluations ?? DEFAULT_MAX_EVALUATIONS;
+    const maxPasses = options.maxPasses ?? DEFAULT_MAX_PASSES;
+    const minimumEvents = options.minimumEvents ?? 1;
+    if (
+      !isBoundedInteger(maxEvaluations, 1, MAX_ALLOWED_EVALUATIONS) ||
+      !isBoundedInteger(maxPasses, 1, MAX_ALLOWED_PASSES) ||
+      !isBoundedInteger(minimumEvents, 0, Number.MAX_SAFE_INTEGER)
+    ) {
+      return minimizationLimitFailure();
+    }
+    return scenarioSuccess(Object.freeze({ maxEvaluations, maxPasses, minimumEvents }));
+  } catch (cause: unknown) {
     return scenarioFailure(
       "SYTUI_SCENARIO_MINIMIZATION_BUDGET",
       "invalid-input",
@@ -199,13 +206,28 @@ function readLimits(options: ScenarioMinimizerOptions): ScenarioRunnerResult<{
         `maxPasses 1..${MAX_ALLOWED_PASSES}`,
         "minimumEvents a non-negative safe integer",
       ],
-      ["invalid minimization bounds"],
+      ["minimization options could not be read safely"],
       "provide bounded minimization limits",
       null,
-      { operation: "scenario.minimize" },
+      { operation: "scenario.minimize", cause: redactedCauseMetadata(cause) },
     );
   }
-  return scenarioSuccess(Object.freeze({ maxEvaluations, maxPasses, minimumEvents }));
+}
+
+function minimizationLimitFailure(): ScenarioRunnerResult<never> {
+  return scenarioFailure(
+    "SYTUI_SCENARIO_MINIMIZATION_BUDGET",
+    "invalid-input",
+    [
+      `maxEvaluations 1..${MAX_ALLOWED_EVALUATIONS}`,
+      `maxPasses 1..${MAX_ALLOWED_PASSES}`,
+      "minimumEvents a non-negative safe integer",
+    ],
+    ["invalid minimization bounds"],
+    "provide bounded minimization limits",
+    null,
+    { operation: "scenario.minimize" },
+  );
 }
 
 function isBoundedInteger(value: number, minimum: number, maximum: number): boolean {

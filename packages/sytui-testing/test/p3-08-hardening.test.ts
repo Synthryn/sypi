@@ -1,4 +1,5 @@
 import canonicalValues from "../../../spec/sytui/canonical-values.json" with { type: "json" };
+import { createMemoryHost, createRetainedHost } from "@sytui/core";
 import type { JsonObject, JsonValue } from "@sytui/spec";
 import { describe, expect, it } from "vitest";
 
@@ -11,6 +12,7 @@ import {
   minimizeScenario,
   redactJsonValue,
   replayScenario,
+  serializeReplayArtifact,
   type EvidenceArtifact,
   type ReadOnlyTraceViewer,
   type ReplayOptions,
@@ -59,6 +61,33 @@ describe("P3-08 hostile diagnostic boundaries", () => {
       operation: "scenario.replay",
       redacted: true,
     });
+  });
+
+  it("preserves only bounded allowlisted primitives in redacted output", () => {
+    const redacted = requireJsonObject(
+      redactJsonValue({
+        cards: 42,
+        columns: 1_000_001,
+        conflict: false,
+        flags: true,
+        outputCapacityBytes: 16 * 1024 * 1024 + 1,
+        routeGeneration: "18446744073709551616",
+        rows: 24,
+        sequence: "18446744073709551616",
+      }),
+    );
+    const text = JSON.stringify(redacted);
+
+    expect(redacted.columns).toBe("<redacted>");
+    expect(redacted.outputCapacityBytes).toBe("<redacted>");
+    expect(redacted.conflict).toBe(false);
+    expect(redacted.rows).toBe(24);
+    expect(redacted.sequence).toBe("<text:length=20>");
+    expect(redacted.routeGeneration).toBe("<text:length=20>");
+    expect(text).toContain("<redacted>");
+    expect(text).not.toContain("18446744073709551616");
+    expect(text).not.toContain("42");
+    expect(text).not.toContain("true");
   });
 
   it("rejects proxies without leaking trap data at privacy and replay boundaries", () => {
@@ -150,6 +179,41 @@ describe("P3-08 hostile diagnostic boundaries", () => {
     expect(requireError(backwards.end(backwardsSpan)).code).toBe("SYTUI_DIAGNOSTIC_INVALID");
   });
 
+  it("contains hostile spans, pump limits, and replay artifacts in typed failures", () => {
+    const profiler = requireSuccess(createPhaseProfiler({ nowMicros: () => "0" }));
+    const hostileSpan = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error("password=hunter2");
+        },
+      },
+    );
+    const inspector = createTraceInspector(createValidViewer());
+    const artifact = serializeReplayArtifact(
+      new Proxy(
+        {},
+        {
+          get: () => {
+            throw new Error("password=hunter2");
+          },
+        },
+      ),
+    );
+
+    expect(requireError(profiler.end(hostileSpan))).toMatchObject({
+      code: "SYTUI_DIAGNOSTIC_INVALID",
+      operation: "diagnostics.doctor",
+      redacted: true,
+    });
+    expect(requireError(inspector.pump(Symbol("hostile-limit")))).toMatchObject({
+      code: "SYTUI_INSPECTOR_MALFORMED",
+      operation: "diagnostics.inspect",
+    });
+    expect(requireError(artifact)).toMatchObject({ code: "SYTUI_SCENARIO_INVALID" });
+    expect(JSON.stringify(requireError(artifact))).not.toContain("hunter2");
+  });
+
   it("reports pass-budget exhaustion when a further minimization pass could reduce", () => {
     const result = requireSuccess(
       minimizeScenario(scenario, () => true, { maxPasses: 1, minimumEvents: 0 }),
@@ -157,6 +221,57 @@ describe("P3-08 hostile diagnostic boundaries", () => {
 
     expect(result).toMatchObject({ budgetExhausted: true, stopReason: "pass-budget" });
     expect(result.minimizedEventCount).toBeGreaterThan(0);
+  });
+
+  it("preserves a proven-minimal result and safely reads hostile minimizer options", () => {
+    const minimal = requireSuccess(
+      minimizeScenario(
+        scenario,
+        (candidate) => candidate.events.length === scenario.events.length,
+        {
+          maxPasses: 2,
+        },
+      ),
+    );
+    const hostileOptions = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error("password=hunter2");
+        },
+      },
+    );
+    const hostile = minimizeScenario(scenario, () => true, hostileOptions);
+
+    expect(minimal).toMatchObject({ budgetExhausted: false, stopReason: "predicate-minimized" });
+    expect(requireError(hostile)).toMatchObject({
+      code: "SYTUI_SCENARIO_MINIMIZATION_BUDGET",
+      operation: "scenario.minimize",
+      redacted: true,
+    });
+    expect(JSON.stringify(requireError(hostile))).not.toContain("hunter2");
+  });
+
+  it("uses the normalized unavailable result IDs without rereading option accessors", () => {
+    const replayable = createExternalResultScenario();
+    let unavailableReads = 0;
+    const unavailableValues: Record<string, unknown> = {};
+    Object.defineProperty(unavailableValues, "0", { value: Object.freeze(["probe"]) });
+    Object.defineProperty(unavailableValues, "1", {
+      get: () => {
+        throw new Error("password=hunter2");
+      },
+    });
+    const options: ReplayOptions = {};
+    Object.defineProperty(options, "unavailableResultIds", {
+      get: () => Reflect.get(unavailableValues, String(unavailableReads++)),
+    });
+    const replayed = requireSuccess(replayScenario(replayable, options));
+
+    expect(unavailableReads).toBe(1);
+    expect(replayed.events.find((event) => event.kind === "external-result")).toMatchObject({
+      status: "unavailable",
+    });
   });
 
   it("diffs all replay fields and bounded semantic payload details", () => {
@@ -191,6 +306,51 @@ describe("P3-08 hostile diagnostic boundaries", () => {
     expect(diff).toContain("evidence[0].payload");
   });
 
+  it("distinguishes missing replay payload fields from null without exposing forged text", () => {
+    const baseline = requireSuccess(replayScenario(scenario));
+    const expected = changeSemanticPayload(baseline, Object.freeze({ marker: null }));
+    const received = changeSemanticPayload(baseline, Object.freeze({}));
+    const missingDiff = formatReplayDiff(expected, received);
+    const forgedDiff = formatReplayDiff(
+      baseline,
+      Object.freeze({ ...baseline, scenarioHash: "\u001b[2Jpassword=hunter2" }),
+    );
+
+    expect(missingDiff).toContain("null");
+    expect(missingDiff).toContain("<missing>");
+    expect(forgedDiff).toContain("<text:length=");
+    expect(forgedDiff).not.toContain("\u001b");
+    expect(forgedDiff).not.toContain("hunter2");
+  });
+
+  it("rejects empty selected snapshots and unordered uint64 trace rows", () => {
+    const empty = createTraceInspector(
+      createForgedViewer({ selectedIndex: 0, rows: [], recordCount: 0, gapCount: 0 }),
+    );
+    const unordered = createTraceInspector(
+      createForgedViewer({
+        selectedIndex: null,
+        rows: [
+          { kind: "record", sequence: "1", label: "frame", detail: "ready" },
+          { kind: "gap", sequence: "0", label: "gap dropped", detail: "0 records 0-0" },
+        ],
+        recordCount: 1,
+        gapCount: 1,
+      }),
+    );
+    requireSuccess(empty.submit({ requestId: "empty", op: "snapshot" }));
+    requireSuccess(unordered.submit({ requestId: "unordered", op: "snapshot" }));
+
+    expect(requireSuccess(empty.pump())[0]).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_INSPECTOR_FAILURE" },
+    });
+    expect(requireSuccess(unordered.pump())[0]).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_INSPECTOR_FAILURE" },
+    });
+  });
+
   it("isolates async transport rejection, stalled backpressure, and disconnect terminals", async () => {
     const viewer = createValidViewer();
     const rejected = createTraceInspector(viewer, {
@@ -199,19 +359,24 @@ describe("P3-08 hostile diagnostic boundaries", () => {
     });
     requireSuccess(rejected.submit({ requestId: "one", op: "snapshot" }));
     requireSuccess(rejected.submit({ requestId: "two", op: "snapshot" }));
-    expect(rejected.pump()).toHaveLength(1);
+    expect(requireSuccess(rejected.pump())).toHaveLength(1);
     await Promise.resolve();
     await Promise.resolve();
-    const terminated = rejected.pump();
+    const terminated = requireSuccess(rejected.pump());
 
     expect(rejected.state()).toMatchObject({
       disconnected: true,
       pendingRequests: 0,
-      terminatedRequests: 1,
+      terminatedRequests: 2,
       transportFailures: 1,
     });
     expect(terminated[0]).toMatchObject({
       requestId: "two",
+      ok: false,
+      error: { code: "SYTUI_INSPECTOR_FAILURE", contractId: "traces" },
+    });
+    expect(terminated[1]).toMatchObject({
+      requestId: "one",
       ok: false,
       error: { code: "SYTUI_INSPECTOR_FAILURE", contractId: "traces" },
     });
@@ -222,18 +387,41 @@ describe("P3-08 hostile diagnostic boundaries", () => {
     });
     requireSuccess(stalled.submit({ requestId: "one", op: "snapshot" }));
     requireSuccess(stalled.submit({ requestId: "two", op: "snapshot" }));
-    stalled.pump();
+    requireSuccess(stalled.pump());
     expect(stalled.state()).toMatchObject({ inFlightSends: 1, pendingRequests: 1 });
-    expect(stalled.pump()).toHaveLength(0);
+    expect(requireSuccess(stalled.pump())).toHaveLength(0);
     stalled.disconnect();
-    expect(stalled.pump()[0]).toMatchObject({
+    const disconnected = requireSuccess(stalled.pump());
+    expect(disconnected[0]).toMatchObject({
       requestId: "two",
       ok: false,
       error: { code: "SYTUI_INSPECTOR_FAILURE" },
     });
+    expect(disconnected[1]).toMatchObject({
+      requestId: "one",
+      ok: false,
+      error: { code: "SYTUI_INSPECTOR_FAILURE" },
+    });
+    const unavailable = requireError(stalled.submit({ requestId: "three", op: "snapshot" }));
+    expect(unavailable).toMatchObject({ class: "unavailable", terminalOutcome: "unavailable" });
+    expect(unavailable.remedy).toContain("reconnect");
+
+    const lateSettlement = createDeferred<void>();
+    const late = createTraceInspector(viewer, { send: () => lateSettlement.promise });
+    requireSuccess(late.submit({ requestId: "late", op: "snapshot" }));
+    requireSuccess(late.pump());
+    late.disconnect();
+    expect(requireSuccess(late.pump())).toMatchObject([
+      { requestId: "late", ok: false, error: { code: "SYTUI_INSPECTOR_FAILURE" } },
+    ]);
+    lateSettlement.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(requireSuccess(late.pump())).toHaveLength(0);
+    expect(late.state()).toMatchObject({ inFlightSends: 0, terminatedRequests: 1 });
   });
 
-  it("contains malformed viewers and inspector failures without touching host-state fingerprints", () => {
+  it("contains malformed viewers and inspector failures without touching public host state", () => {
     const hostileEntries = new Proxy([], {
       get: () => {
         throw new Error("password=hunter2");
@@ -259,13 +447,8 @@ describe("P3-08 hostile diagnostic boundaries", () => {
     inspector.disconnect();
     expect(fingerprintHost(host)).toBe(before);
 
-    host.input.push("keyboard:confirm");
-    host.scheduler += 1;
-    host.render.push("frame:2");
-    host.restored = true;
-    expect(fingerprintHost(host)).toContain("keyboard:confirm");
-    expect(fingerprintHost(host)).toContain("frame:2");
-    expect(host.restored).toBe(true);
+    requireCoreSuccess(host.session.reduceNext());
+    expect(fingerprintHost(host)).not.toBe(before);
   });
 });
 
@@ -292,6 +475,65 @@ function createMalformedPrivacyOptions(): ReplayOptions {
       get: (_target, property) => (property === "privacyMode" ? "typo" : undefined),
     },
   );
+}
+
+function createExternalResultScenario() {
+  const closing = scenario.events.at(-1);
+  if (closing?.kind !== "close") throw new Error("scenario fixture has no closing event");
+  return {
+    ...scenario,
+    events: Object.freeze([
+      ...scenario.events.slice(0, -1),
+      {
+        kind: "external-result" as const,
+        outcome: "completed" as const,
+        resultId: "probe",
+        sequence: "3",
+        virtualTimeMicros: "2",
+      },
+      Object.freeze({ ...closing, sequence: "4", virtualTimeMicros: "3" }),
+    ]),
+  };
+}
+
+function changeSemanticPayload(baseline: ReplayResult, payload: JsonObject): ReplayResult {
+  return Object.freeze({
+    ...baseline,
+    evidence: Object.freeze(
+      baseline.evidence.map((artifact) =>
+        artifact.class === "semantic" ? Object.freeze({ ...artifact, payload }) : artifact,
+      ),
+    ),
+  });
+}
+
+function createForgedViewer(snapshot: {
+  readonly selectedIndex: number | null;
+  readonly rows: readonly {
+    readonly kind: "record" | "gap";
+    readonly sequence: string;
+    readonly label: string;
+    readonly detail: string;
+  }[];
+  readonly recordCount: number;
+  readonly gapCount: number;
+}): ReadOnlyTraceViewer {
+  const frozen = Object.freeze({
+    selectedIndex: snapshot.selectedIndex,
+    rows: Object.freeze(snapshot.rows.map((row) => Object.freeze({ ...row }))),
+    recordCount: snapshot.recordCount,
+    gapCount: snapshot.gapCount,
+  });
+  return Object.freeze({
+    render: () => "forged trace viewer",
+    select: () => Object.freeze({ ok: true as const, value: frozen }),
+    snapshot: () => frozen,
+  });
+}
+
+function requireJsonObject(value: JsonValue): JsonObject {
+  if (!isJsonObject(value)) throw new Error("expected a JSON object");
+  return value;
 }
 
 function requireSemanticEvidence(result: ReplayResult): EvidenceArtifact {
@@ -333,6 +575,18 @@ function createSequenceClock(values: readonly string[]): () => string {
   };
 }
 
+function createDeferred<Value>(): {
+  readonly promise: Promise<Value>;
+  readonly resolve: (value: Value) => void;
+} {
+  let resolver: ((value: Value) => void) | null = null;
+  const promise = new Promise<Value>((resolve) => {
+    resolver = resolve;
+  });
+  if (resolver === null) throw new Error("deferred resolver is missing");
+  return { promise, resolve: resolver };
+}
+
 function changeReplayResult(baseline: ReplayResult, semantic: EvidenceArtifact): ReplayResult {
   return Object.freeze({
     ...baseline,
@@ -362,26 +616,43 @@ function changeFirstReplayEvent(
 }
 
 function createHostFixture(): {
-  readonly input: string[];
-  readonly render: string[];
-  scheduler: number;
-  restored: boolean;
+  readonly memory: ReturnType<typeof createMemoryHost>;
+  readonly session: ReturnType<typeof createRetainedHost>;
 } {
-  return { input: ["keyboard:open"], render: ["frame:1"], scheduler: 1, restored: false };
+  const memory = createMemoryHost(1n);
+  const session = createRetainedHost(1n, { viewport: { columns: 80, rows: 24 } });
+  requireCoreSuccess(memory.open());
+  requireCoreSuccess(session.open());
+  requireCoreSuccess(
+    session.enqueue({ inputRoute: "keyboard", kind: "command", commandId: "dialog.open" }),
+  );
+  return { memory, session };
 }
 
 function fingerprintHost(host: {
-  readonly input: readonly string[];
-  readonly render: readonly string[];
-  readonly scheduler: number;
-  readonly restored: boolean;
+  readonly memory: ReturnType<typeof createMemoryHost>;
+  readonly session: ReturnType<typeof createRetainedHost>;
 }): string {
   return JSON.stringify({
-    input: host.input,
-    render: host.render,
-    scheduler: host.scheduler,
-    restored: host.restored,
+    input: {
+      lastCommand: host.session.state.lastCommand,
+      lastPointer: host.session.state.lastPointer,
+    },
+    render: host.memory.state.terminal,
+    restore: {
+      memory: host.memory.state.recoveryState,
+      session: host.session.state.recoveryState,
+    },
+    scheduler: host.session.state.scheduler,
+    writer: host.memory.state.writer,
   });
+}
+
+function requireCoreSuccess<Value>(
+  result: Readonly<{ readonly ok: true; readonly value: Value }> | Readonly<{ readonly ok: false }>,
+): Value {
+  if (!result.ok) throw new Error("public memory host fixture failed");
+  return result.value;
 }
 
 function requireError<Value>(result: ScenarioRunnerResult<Value>): ScenarioRunnerError {
