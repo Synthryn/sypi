@@ -78,6 +78,22 @@ export type {
   LayoutResult,
   LayoutViewport,
 } from "./layout.ts";
+export { getUnicodeProfile, renderUnicode, segmentUnicode, UNICODE_PROFILES } from "./unicode.ts";
+export type {
+  UnicodeCell,
+  UnicodeCluster,
+  UnicodeClusterKind,
+  UnicodeDiagnostic,
+  UnicodeDiagnosticCode,
+  UnicodeProfile,
+  UnicodeProfileId,
+  UnicodeRenderRequest,
+  UnicodeRenderResult,
+  UnicodeSegmentRequest,
+  UnicodeSegmentation,
+  UnicodeSpan,
+  UnicodeTextInput,
+} from "./unicode.ts";
 
 export interface CommittedScene {
   readonly canonicalJson: string;
