@@ -1490,3 +1490,10 @@ export type {
   TerminalSessionSnapshot,
   TerminalSessionState,
 } from "./session.ts";
+export { EncoderInputError, encodeTerminalTransaction, resolveEncoderProfile } from "./encoder.ts";
+export type {
+  EncoderErrorCode,
+  EncoderProfile,
+  ResolvedEncoderProfile,
+  TerminalEncoderInput,
+} from "./encoder.ts";

@@ -1,0 +1,572 @@
+import {
+  contractErrorContext,
+  contractFailure,
+  contractSuccess,
+  redactedCauseMetadata,
+  validateContractValue,
+  type CapabilitySnapshot,
+  type CellFrame,
+  type CellStyleRecord,
+  type ContractResult,
+  type ModeLease,
+  type ResourceProfile,
+  type RouteEvidence,
+  type TerminalOperation,
+  type TerminalTransaction,
+} from "@sytui/spec";
+
+const ESC = 0x1b;
+const BEL = 0x07;
+const CSI = 0x5b;
+const OSC = 0x5d;
+const MAX_ID_LENGTH = 20;
+const UINT64_MAX = 18_446_744_073_709_551_615n;
+const KNOWN_TERMINFO_PROFILES = [
+  "ansi",
+  "screen",
+  "tmux-256color",
+  "vt100",
+  "xterm",
+  "xterm-256color",
+] as const;
+const TEXT_ENCODER = new TextEncoder();
+
+export type EncoderProfile =
+  | Readonly<{ readonly kind: "plain" }>
+  | Readonly<{ readonly kind: "ansi"; readonly osc8?: boolean }>
+  | Readonly<{ readonly kind: "terminfo"; readonly name: string; readonly osc8?: boolean }>;
+
+export interface ResolvedEncoderProfile {
+  readonly kind: "plain" | "ansi";
+  readonly name: string;
+  readonly osc8: boolean;
+  readonly usedFallback: boolean;
+}
+
+export interface TerminalEncoderInput {
+  readonly transactionId: string;
+  readonly targetFrame: CellFrame;
+  readonly baselineFrame?: CellFrame | null;
+  readonly routeEvidence: RouteEvidence;
+  readonly capabilitySnapshot: CapabilitySnapshot;
+  readonly resourceProfile: ResourceProfile;
+  readonly modeEpoch: string;
+  readonly profile: EncoderProfile;
+  readonly modeLeases?: readonly ModeLease[];
+  readonly forceFullFrame?: boolean;
+}
+
+export type EncoderErrorCode =
+  | "SYTUI_BOUNDARY_INVALID_UNICODE"
+  | "SYTUI_BOUNDARY_LIMIT_EXCEEDED"
+  | "SYTUI_BOUNDARY_MALFORMED_VALUE";
+
+export class EncoderInputError extends Error {
+  readonly code: EncoderErrorCode;
+  readonly expected: string;
+  readonly received: string;
+  readonly remedy: string;
+
+  constructor(code: EncoderErrorCode, expected: string, received: string, remedy: string) {
+    super(`${code}: ${received}`);
+    this.name = "EncoderInputError";
+    this.code = code;
+    this.expected = expected;
+    this.received = received;
+    this.remedy = remedy;
+  }
+}
+
+export function resolveEncoderProfile(profile: EncoderProfile): ResolvedEncoderProfile {
+  if (profile.kind === "plain") {
+    return Object.freeze({ kind: "plain", name: "plain", osc8: false, usedFallback: false });
+  }
+  if (profile.kind === "ansi") {
+    return Object.freeze({
+      kind: "ansi",
+      name: "ansi",
+      osc8: profile.osc8 === true,
+      usedFallback: false,
+    });
+  }
+  if (KNOWN_TERMINFO_PROFILES.some((name) => name === profile.name)) {
+    return Object.freeze({
+      kind: "ansi",
+      name: profile.name,
+      osc8: profile.osc8 === true,
+      usedFallback: false,
+    });
+  }
+  return Object.freeze({
+    kind: "ansi",
+    name: "ansi",
+    osc8: profile.osc8 === true,
+    usedFallback: true,
+  });
+}
+
+export function encodeTerminalTransaction(
+  input: TerminalEncoderInput,
+): ContractResult<TerminalTransaction> {
+  try {
+    validateInput(input);
+    const profile = resolveEncoderProfile(input.profile);
+    const fullFrame =
+      profile.kind === "plain" ||
+      input.forceFullFrame === true ||
+      input.baselineFrame === null ||
+      input.baselineFrame === undefined ||
+      input.baselineFrame.columns !== input.targetFrame.columns ||
+      input.baselineFrame.rows !== input.targetFrame.rows;
+    const writer = new TransactionByteWriter(input.resourceProfile);
+    const operations: TerminalOperation[] = [];
+    if (profile.kind === "plain") {
+      encodePlain(input.targetFrame, writer, operations);
+    } else {
+      encodeAnsi(
+        input.targetFrame,
+        input.baselineFrame ?? null,
+        fullFrame,
+        profile,
+        input.capabilitySnapshot,
+        writer,
+        operations,
+      );
+    }
+    const transaction = Object.freeze({
+      spec: Object.freeze({ contractId: "TerminalTransaction" as const, revision: "0.2" as const }),
+      transactionId: input.transactionId,
+      baselineFrameId: fullFrame ? null : (input.baselineFrame?.frameId ?? null),
+      targetFrameId: input.targetFrame.frameId,
+      routeEvidence: input.routeEvidence,
+      capabilitySnapshot: input.capabilitySnapshot,
+      resourceProfile: input.resourceProfile,
+      modeEpoch: input.modeEpoch,
+      operations: Object.freeze(operations),
+      encodedBase64: Buffer.from(writer.bytes).toString("base64"),
+      writeBoundaries: Object.freeze(writer.boundaries),
+      acceptedByteOffset: 0,
+      writerState: "idle" as const,
+      recoveryState: "none" as const,
+      modeLeases: Object.freeze([...(input.modeLeases ?? [])]),
+      outcome: "pending" as const,
+    });
+    const validated = validateContractValue("TerminalTransaction", transaction);
+    if (!validated.ok) return validated;
+    return contractSuccess(transaction);
+  } catch (cause: unknown) {
+    return encoderFailure(cause, input);
+  }
+}
+
+class TransactionByteWriter {
+  readonly #maxBytes: number;
+  readonly #maxBoundaries: number;
+  readonly #maxOperations: number;
+  readonly #bytes: number[] = [];
+  readonly #boundaries: number[] = [];
+
+  constructor(profile: ResourceProfile) {
+    this.#maxBytes = profile.outputBytes;
+    this.#maxBoundaries = profile.writeBoundaries;
+    this.#maxOperations = profile.terminalOperations;
+  }
+
+  get bytes(): readonly number[] {
+    return this.#bytes;
+  }
+
+  get boundaries(): readonly number[] {
+    return this.#boundaries;
+  }
+
+  get maxOperations(): number {
+    return this.#maxOperations;
+  }
+
+  append(bytes: Uint8Array): void {
+    if (bytes.byteLength === 0) return;
+    if (this.#bytes.length + bytes.byteLength > this.#maxBytes) {
+      throw new EncoderInputError(
+        "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+        `at most ${this.#maxBytes} encoded bytes`,
+        "encoded output budget",
+        "reduce the frame or increase the bounded output profile",
+      );
+    }
+    if (this.#boundaries.length >= this.#maxBoundaries) {
+      throw new EncoderInputError(
+        "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+        `at most ${this.#maxBoundaries} write boundaries`,
+        "write-boundary budget",
+        "reduce terminal operations or increase the bounded boundary profile",
+      );
+    }
+    for (const byte of bytes) this.#bytes.push(byte);
+    this.#boundaries.push(this.#bytes.length);
+  }
+}
+
+function encodePlain(
+  frame: CellFrame,
+  writer: TransactionByteWriter,
+  operations: TerminalOperation[],
+): void {
+  for (let row = 0; row < frame.rows; row += 1) {
+    const text = rowText(frame, row).trimEnd();
+    const suffix = row + 1 < frame.rows ? "\n" : "";
+    appendOperation(
+      operations,
+      { kind: "text", text: `${text}${suffix}` },
+      writer,
+      `${text}${suffix}`,
+    );
+  }
+}
+
+function encodeAnsi(
+  frame: CellFrame,
+  baseline: CellFrame | null,
+  fullFrame: boolean,
+  profile: ResolvedEncoderProfile,
+  capabilities: CapabilitySnapshot,
+  writer: TransactionByteWriter,
+  operations: TerminalOperation[],
+): void {
+  const osc8 = profile.osc8 && hasCapability(capabilities, "osc-8");
+  if (fullFrame) {
+    appendBytes(writer, csi("2J"));
+    appendOperation(operations, { kind: "erase", cells: frame.columns * frame.rows }, writer);
+  }
+  for (let row = 0; row < frame.rows; row += 1) {
+    if (
+      !fullFrame &&
+      baseline !== null &&
+      rowSignature(frame, row) === rowSignature(baseline, row)
+    ) {
+      continue;
+    }
+    appendOperation(operations, { kind: "cursor", column: 0, row }, writer);
+    appendBytes(writer, cursor(row, 0));
+    if (!fullFrame) {
+      appendOperation(operations, { kind: "erase", cells: frame.columns }, writer);
+      appendBytes(writer, csi("2K"));
+    }
+    const spans = frame.spans.filter((span) => span.row === row);
+    let activeLink: string | null = null;
+    for (const span of spans) {
+      if (span.startColumn !== 0) {
+        appendOperation(operations, { kind: "cursor", column: span.startColumn, row }, writer);
+        appendBytes(writer, cursor(row, span.startColumn));
+      }
+      const style = frame.styles.find((record) => record.id === span.styleId);
+      if (style === undefined) {
+        throw new EncoderInputError(
+          "SYTUI_BOUNDARY_MALFORMED_VALUE",
+          "a style referenced by every frame span",
+          "missing frame style",
+          "compose a CellFrame with cross-referenced styles",
+        );
+      }
+      appendOperation(operations, { kind: "style", styleId: style.id }, writer);
+      appendBytes(writer, styleBytes(style));
+      if (osc8 && span.linkId !== null && activeLink !== span.linkId) {
+        if (activeLink !== null) appendBytes(writer, linkBytes(null, frame.links));
+        appendOperation(operations, { kind: "link", linkId: span.linkId }, writer);
+        appendBytes(writer, linkBytes(span.linkId, frame.links));
+        activeLink = span.linkId;
+      }
+      appendOperation(operations, { kind: "text", text: span.text }, writer, span.text);
+    }
+    if (activeLink !== null) {
+      appendOperation(operations, { kind: "link", linkId: null }, writer);
+      appendBytes(writer, linkBytes(null, frame.links));
+    }
+    appendOperation(operations, { kind: "style", styleId: "0" }, writer);
+    appendBytes(writer, csi("0m"));
+    appendOperation(operations, { kind: "erase", cells: frame.columns }, writer);
+    appendBytes(writer, csi("K"));
+  }
+  if (frame.cursor !== null) {
+    appendOperation(
+      operations,
+      { kind: "cursor", column: frame.cursor.column, row: frame.cursor.row },
+      writer,
+    );
+    appendBytes(writer, cursor(frame.cursor.row, frame.cursor.column));
+    appendBytes(writer, csi(frame.cursor.visible ? "?25h" : "?25l"));
+  }
+}
+
+function appendOperation(
+  operations: TerminalOperation[],
+  operation: TerminalOperation,
+  writer: TransactionByteWriter,
+  text?: string,
+): void {
+  if (operations.length >= writer.maxOperations) {
+    throw new EncoderInputError(
+      "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+      `at most ${writer.maxOperations} terminal operations`,
+      "terminal-operation budget",
+      "reduce the frame or increase the bounded operation profile",
+    );
+  }
+  operations.push(operation);
+  if (text !== undefined) appendText(writer, text);
+}
+
+function appendText(writer: TransactionByteWriter, text: string): void {
+  writer.append(TEXT_ENCODER.encode(text));
+}
+
+function appendBytes(writer: TransactionByteWriter, bytes: readonly number[]): void {
+  writer.append(Uint8Array.from(bytes));
+}
+
+function csi(payload: string): number[] {
+  return [ESC, CSI, ...TEXT_ENCODER.encode(payload)];
+}
+
+function cursor(row: number, column: number): number[] {
+  return csi(`${row + 1};${column + 1}H`);
+}
+
+function linkBytes(
+  linkId: string | null,
+  links: readonly { readonly id: string; readonly uri: string }[],
+): number[] {
+  if (linkId === null) return [ESC, OSC, ...TEXT_ENCODER.encode("8;;"), BEL];
+  const link = links.find((record) => record.id === linkId);
+  if (link === undefined) {
+    throw new EncoderInputError(
+      "SYTUI_BOUNDARY_MALFORMED_VALUE",
+      "a link referenced by every encoded span",
+      "missing frame link",
+      "compose a CellFrame with cross-referenced links",
+    );
+  }
+  return [ESC, OSC, ...TEXT_ENCODER.encode(`8;;${link.uri}`), BEL];
+}
+
+function styleBytes(style: CellStyleRecord): number[] {
+  const codes: string[] = ["0"];
+  for (const attribute of style.attributes) {
+    codes.push(
+      attribute === "bold"
+        ? "1"
+        : attribute === "dim"
+          ? "2"
+          : attribute === "italic"
+            ? "3"
+            : attribute === "underline"
+              ? "4"
+              : "7",
+    );
+  }
+  codes.push(colorCode(style.foreground, false), colorCode(style.background, true));
+  return csi(`${codes.join(";")}m`);
+}
+
+function colorCode(color: string, background: boolean): string {
+  const defaultCode = background ? "49" : "39";
+  if (color === "default") return defaultCode;
+  const rgb = parseRgb(color);
+  if (rgb !== null) return `${background ? "48" : "38"};2;${rgb[0]};${rgb[1]};${rgb[2]}`;
+  const named = ansiColorCode(color, background);
+  return named ?? defaultCode;
+}
+
+function parseRgb(value: string): readonly [number, number, number] | null {
+  if (!/^#[0-9a-f]{6}$/iu.test(value)) return null;
+  return Object.freeze([
+    Number.parseInt(value.slice(1, 3), 16),
+    Number.parseInt(value.slice(3, 5), 16),
+    Number.parseInt(value.slice(5, 7), 16),
+  ]);
+}
+
+function ansiColorCode(color: string, background: boolean): string | null {
+  const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+  const index = names.indexOf(color.toLowerCase());
+  if (index < 0) return null;
+  return String((background ? 40 : 30) + index);
+}
+
+function rowText(frame: CellFrame, row: number): string {
+  const spans = frame.spans.filter((span) => span.row === row);
+  let text = "";
+  let column = 0;
+  for (const span of spans) {
+    while (column < span.startColumn) {
+      text += " ";
+      column += 1;
+    }
+    text += span.text;
+    column += span.width;
+  }
+  while (column < frame.columns) {
+    text += " ";
+    column += 1;
+  }
+  return text;
+}
+
+function rowSignature(frame: CellFrame, row: number): string {
+  const spans = frame.spans
+    .filter((span) => span.row === row)
+    .map((span) => `${span.startColumn}:${span.width}:${span.styleId}:${span.linkId ?? ""}`)
+    .join(";");
+  return `${rowText(frame, row)}|${spans}`;
+}
+
+function hasCapability(snapshot: CapabilitySnapshot, feature: string): boolean {
+  return snapshot.evidence.some(
+    (record) => record.feature === feature && record.state === "observed",
+  );
+}
+
+function validateInput(input: TerminalEncoderInput): void {
+  validateIdentity(input.transactionId, "transaction ID");
+  validateIdentity(input.modeEpoch, "mode epoch");
+  if (input.targetFrame.frameId.length > MAX_ID_LENGTH) {
+    throw new EncoderInputError(
+      "SYTUI_BOUNDARY_MALFORMED_VALUE",
+      "a bounded frame ID",
+      "oversized frame ID",
+      "use the canonical bounded frame identity",
+    );
+  }
+  validateFrameText(input.targetFrame);
+  if (input.baselineFrame !== undefined && input.baselineFrame !== null) {
+    validateFrameText(input.baselineFrame);
+  }
+  const frame = validateContractValue("CellFrame", input.targetFrame);
+  if (!frame.ok)
+    throw new EncoderInputError(
+      "SYTUI_BOUNDARY_MALFORMED_VALUE",
+      "a valid CellFrame",
+      "invalid target frame",
+      "compose a valid CellFrame",
+    );
+  if (input.baselineFrame !== undefined && input.baselineFrame !== null) {
+    const baseline = validateContractValue("CellFrame", input.baselineFrame);
+    if (!baseline.ok)
+      throw new EncoderInputError(
+        "SYTUI_BOUNDARY_MALFORMED_VALUE",
+        "a valid CellFrame",
+        "invalid baseline frame",
+        "compose a valid CellFrame",
+      );
+  }
+  const route = validateContractValue("RouteEvidence", input.routeEvidence);
+  if (!route.ok)
+    throw new EncoderInputError(
+      "SYTUI_BOUNDARY_MALFORMED_VALUE",
+      "valid route evidence",
+      "invalid route evidence",
+      "provide current route evidence",
+    );
+  const capability = validateContractValue("CapabilitySnapshot", input.capabilitySnapshot);
+  if (!capability.ok)
+    throw new EncoderInputError(
+      "SYTUI_BOUNDARY_MALFORMED_VALUE",
+      "a valid capability snapshot",
+      "invalid capability snapshot",
+      "provide current capability evidence",
+    );
+  const profile = validateContractValue("ResourceProfile", input.resourceProfile);
+  if (!profile.ok)
+    throw new EncoderInputError(
+      "SYTUI_BOUNDARY_MALFORMED_VALUE",
+      "a valid resource profile",
+      "invalid resource profile",
+      "provide a bounded output profile",
+    );
+}
+
+function validateIdentity(value: string, label: string): void {
+  if (!/^(?:0|[1-9][0-9]{0,19})$/u.test(value) || BigInt(value) > UINT64_MAX) {
+    throw new EncoderInputError(
+      "SYTUI_BOUNDARY_MALFORMED_VALUE",
+      `a canonical uint64 ${label}`,
+      "invalid identity",
+      `provide a decimal ${label} within uint64 range`,
+    );
+  }
+}
+
+function validateFrameText(frame: CellFrame): void {
+  for (const span of frame.spans) {
+    if (hasUnpairedSurrogate(span.text) || hasTerminalControl(span.text)) {
+      throw new EncoderInputError(
+        "SYTUI_BOUNDARY_INVALID_UNICODE",
+        "well-formed printable Unicode frame text",
+        "malformed or terminal-control text",
+        "normalize text before composing the CellFrame",
+      );
+    }
+    if (span.linkId !== null) {
+      const link = frame.links.find((record) => record.id === span.linkId);
+      if (link !== undefined && hasTerminalControl(link.uri)) {
+        throw new EncoderInputError(
+          "SYTUI_BOUNDARY_MALFORMED_VALUE",
+          "a printable link URI",
+          "terminal-control link URI",
+          "remove controls from the link URI",
+        );
+      }
+    }
+  }
+}
+
+function hasUnpairedSurrogate(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasTerminalControl(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if ((code < 0x20 && code !== 0x09) || (code >= 0x7f && code <= 0x9f)) return true;
+  }
+  return false;
+}
+
+function encoderFailure(cause: unknown, input: TerminalEncoderInput): ContractResult<never> {
+  const context = contractErrorContext({
+    contractId: "TerminalTransaction",
+    contractRevision: "0.2",
+    correlationId: input.transactionId,
+    cause: redactedCauseMetadata(cause),
+  });
+  if (cause instanceof EncoderInputError) {
+    return contractFailure({
+      code: cause.code,
+      class: cause.code === "SYTUI_BOUNDARY_LIMIT_EXCEEDED" ? "resource-limit" : "invalid-input",
+      operation: "schema.validate",
+      expected: [cause.expected],
+      received: [cause.received],
+      remedy: cause.remedy,
+      context,
+    });
+  }
+  return contractFailure({
+    code: "SYTUI_BOUNDARY_MALFORMED_VALUE",
+    class: "invalid-input",
+    operation: "schema.validate",
+    expected: ["a deterministic terminal transaction"],
+    received: ["encoder failure"],
+    remedy: "inspect the typed failure and correct the frame or profile",
+    context,
+  });
+}

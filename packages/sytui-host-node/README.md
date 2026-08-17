@@ -19,5 +19,7 @@ Every CSI, OSC, DCS, APC, UTF-8, paste, text, and event stream has an explicit
 limit. Incomplete sequences can be advanced by an injected monotonic timestamp;
 route generations quarantine delayed bytes from a previous terminal owner.
 Unsupported controls are consumed as controls and never become application
-text. Encoder transactions, capability probes, native POSIX handles, and
-ConPTY adapters remain separate follow-on host responsibilities.
+text. `encodeTerminalTransaction` is the pure frame-to-transaction boundary:
+plain output is control-free, ANSI is conservative, and named terminfo profiles
+fall back to a native-free ANSI profile. Capability probes, native POSIX
+handles, and ConPTY adapters remain separate host responsibilities.

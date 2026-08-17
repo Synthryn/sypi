@@ -1,0 +1,240 @@
+import { describe, expect, it } from "vitest";
+
+import { composeCellFrame, type CellFrameInput } from "@sytui/core";
+import {
+  encodeTerminalTransaction,
+  resolveEncoderProfile,
+  type TerminalEncoderInput,
+} from "../src/index.ts";
+import {
+  validateContractValue,
+  type CapabilitySnapshot,
+  type CellFrame,
+  type ResourceProfile,
+  type RouteEvidence,
+  type TerminalTransaction,
+} from "@sytui/spec";
+
+const HASH_A = "a".repeat(64);
+
+function frame(
+  frameId: string,
+  rows: readonly string[],
+  options: Readonly<{ readonly link?: boolean }> = {},
+): CellFrame {
+  const columns = Math.max(...rows.map((row) => row.length), 1);
+  const frameInput: CellFrameInput = {
+    frameId,
+    sceneRevision: "1",
+    columns,
+    rows: rows.length,
+    unicodeProfileHash: HASH_A,
+    themeProfileHash: HASH_A,
+    cursor: null,
+    links: options.link === true ? [{ id: "docs", uri: "https://example.test/docs" }] : [],
+    spans: rows.flatMap((text, row) =>
+      text.length === 0
+        ? []
+        : [
+            {
+              id: `row-${row}`,
+              row,
+              startColumn: 0,
+              width: text.length,
+              text,
+              linkId: options.link === true ? "docs" : null,
+              semanticOwner: "surface",
+              hitOwner: null,
+            },
+          ],
+    ),
+  };
+  const result = composeCellFrame(frameInput);
+  if (!result.ok) throw new Error(`unexpected frame failure: ${result.error.code}`);
+  return result.value;
+}
+
+function routeEvidence(): RouteEvidence {
+  return {
+    routeId: "test-route",
+    routeGeneration: "1",
+    observedAt: "1",
+    topology: [
+      {
+        kind: "terminal",
+        name: "test-terminal",
+        version: "0.1",
+        configurationHash: HASH_A,
+      },
+    ],
+  };
+}
+
+function capabilities(osc8 = false): CapabilitySnapshot {
+  return {
+    routeGeneration: "1",
+    evidence: [
+      {
+        feature: osc8 ? "osc-8" : "mouse",
+        state: "observed",
+        source: "route-observation",
+        routeGeneration: "1",
+        recognition: "confirmed",
+        conflict: false,
+      },
+    ],
+  };
+}
+
+function resource(overrides: Readonly<Partial<ResourceProfile>> = {}): ResourceProfile {
+  return {
+    profileId: "test",
+    revision: "0.1",
+    memoryBytes: 1_048_576,
+    stackBytes: 65_536,
+    executionMicros: 100_000,
+    hostCallMicros: 10_000,
+    messageBytes: 1_048_576,
+    sceneNodes: 256,
+    sceneDepth: 32,
+    pendingTasks: 8,
+    eventsPerSecond: 100,
+    outputBytes: 1_048_576,
+    terminalOperations: 4096,
+    writeBoundaries: 4096,
+    persistentStateBytes: 0,
+    restartsPerMinute: 3,
+    ...overrides,
+  };
+}
+
+function input(
+  targetFrame: CellFrame,
+  profile: TerminalEncoderInput["profile"],
+  overrides: Readonly<Partial<TerminalEncoderInput>> = {},
+): TerminalEncoderInput {
+  return {
+    transactionId: "1",
+    modeEpoch: "1",
+    targetFrame,
+    routeEvidence: routeEvidence(),
+    capabilitySnapshot: capabilities(),
+    resourceProfile: resource(),
+    profile,
+    ...overrides,
+  };
+}
+
+function requireTransaction(
+  result: ReturnType<typeof encodeTerminalTransaction>,
+): TerminalTransaction {
+  if (!result.ok) throw new Error(`unexpected encoder failure: ${result.error.code}`);
+  return result.value;
+}
+
+function bytes(transaction: TerminalTransaction): number[] {
+  return [...Buffer.from(transaction.encodedBase64, "base64")];
+}
+
+function csi(payload: string): number[] {
+  return [0x1b, 0x5b, ...new TextEncoder().encode(payload)];
+}
+
+describe("SyTUI terminal encoder", () => {
+  it("emits a deterministic full ANSI transaction with exact control bytes", () => {
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(input(frame("1", ["hi"]), { kind: "ansi" })),
+    );
+
+    expect(bytes(transaction)).toEqual([
+      ...csi("2J"),
+      ...csi("1;1H"),
+      ...csi("0;39;49m"),
+      0x68,
+      0x69,
+      ...csi("0m"),
+      ...csi("K"),
+    ]);
+    expect(transaction.operations).toEqual([
+      { kind: "erase", cells: 2 },
+      { kind: "cursor", column: 0, row: 0 },
+      { kind: "style", styleId: "0" },
+      { kind: "text", text: "hi" },
+      { kind: "style", styleId: "0" },
+      { kind: "erase", cells: 2 },
+    ]);
+    expect(transaction.acceptedByteOffset).toBe(0);
+    expect(transaction.writerState).toBe("idle");
+    expect(transaction.outcome).toBe("pending");
+    expect(validateContractValue("TerminalTransaction", transaction)).toMatchObject({ ok: true });
+  });
+
+  it("uses the baseline for deterministic incremental rows", () => {
+    const baseline = frame("1", ["hi"]);
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(
+        input(frame("2", ["ho"]), { kind: "ansi" }, { baselineFrame: baseline }),
+      ),
+    );
+
+    expect(transaction.baselineFrameId).toBe("1");
+    expect(bytes(transaction)).not.toContain(0x4a);
+    expect(transaction.operations).toContainEqual({ kind: "text", text: "ho" });
+  });
+
+  it("falls back to visible text when OSC 8 is unavailable", () => {
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(
+        input(frame("1", ["docs"], { link: true }), { kind: "ansi", osc8: true }),
+      ),
+    );
+
+    expect(bytes(transaction)).not.toContain(0x5d);
+    expect(transaction.operations).not.toContainEqual({ kind: "link", linkId: "0" });
+    expect(transaction.operations).toContainEqual({ kind: "text", text: "docs" });
+  });
+
+  it("emits OSC 8 only when the route evidence enables it", () => {
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(
+        input(
+          frame("1", ["docs"], { link: true }),
+          { kind: "ansi", osc8: true },
+          {
+            capabilitySnapshot: capabilities(true),
+          },
+        ),
+      ),
+    );
+
+    expect(bytes(transaction)).toContain(0x5d);
+    expect(transaction.operations).toContainEqual({ kind: "link", linkId: "0" });
+    expect(transaction.operations).toContainEqual({ kind: "link", linkId: null });
+  });
+
+  it("rejects output that exceeds the declared resource profile", () => {
+    const result = encodeTerminalTransaction(
+      input(
+        frame("1", ["this is bounded text"]),
+        { kind: "ansi" },
+        {
+          resourceProfile: resource({ outputBytes: 1 }),
+        },
+      ),
+    );
+
+    expect(result).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" } });
+  });
+
+  it("reports whether a terminfo name uses the native-free fallback", () => {
+    expect(resolveEncoderProfile({ kind: "terminfo", name: "xterm-256color" })).toMatchObject({
+      kind: "ansi",
+      usedFallback: false,
+    });
+    expect(resolveEncoderProfile({ kind: "terminfo", name: "unknown-term" })).toMatchObject({
+      kind: "ansi",
+      name: "ansi",
+      usedFallback: true,
+    });
+  });
+});
