@@ -1,3 +1,5 @@
+import { types as nodeTypes } from "node:util";
+
 import { validateContractValue, type RouteEvidence, type RouteHop } from "@sytui/spec";
 
 const ADAPTER_VERSION = "0.1";
@@ -10,8 +12,6 @@ const MAX_ROUTE_HOPS = 32;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 const PLATFORM_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+:-]*$/u;
 const VERSION_PATTERN = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/u;
-const SENSITIVE_DIAGNOSTIC_PATTERN =
-  /\b(?:gh[oprsu]|github_pat|glpat|npm|pk|rk|sk|xox[baprs])[-_][A-Za-z0-9_-]{4,}\b|\bAKIA[0-9A-Z]{16}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{4,}|\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|passwd|password|secret)\b\s*[:=]\s*[^\s,;]+|-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/iu;
 
 export type PlatformAdapterKind = "conpty" | "posix-tty";
 export type PlatformAdapterVersion = typeof ADAPTER_VERSION;
@@ -129,22 +129,54 @@ export type PlatformAdapterErrorCode =
   | "SYTUI_PLATFORM_ROUTE_MISMATCH"
   | "SYTUI_PLATFORM_VERSION_UNSUPPORTED";
 
+interface PlatformAdapterErrorSummary {
+  readonly expected: string;
+  readonly received: string;
+  readonly remedy: string;
+}
+
+const PLATFORM_ERROR_SUMMARIES = Object.freeze({
+  SYTUI_PLATFORM_BUILD_UNSUPPORTED: Object.freeze({
+    expected: "a supported declared platform build",
+    received: "unsupported declared platform build",
+    remedy: "supply a tested platform build configuration or select another route",
+  }),
+  SYTUI_PLATFORM_CONFIGURATION_INVALID: Object.freeze({
+    expected: "a complete versioned platform route configuration",
+    received: "invalid platform route configuration",
+    remedy: "supply a complete versioned platform route configuration",
+  }),
+  SYTUI_PLATFORM_ROUTE_MISMATCH: Object.freeze({
+    expected: "matching platform route evidence",
+    received: "platform route evidence mismatch",
+    remedy: "rebuild the platform route from current evidence",
+  }),
+  SYTUI_PLATFORM_VERSION_UNSUPPORTED: Object.freeze({
+    expected: "a supported platform adapter version",
+    received: "unsupported platform adapter version",
+    remedy: "select a supported platform adapter version",
+  }),
+}) satisfies Readonly<Record<PlatformAdapterErrorCode, PlatformAdapterErrorSummary>>;
+
 export class PlatformAdapterError extends Error {
   readonly code: PlatformAdapterErrorCode;
   readonly expected: string;
   readonly received: string;
   readonly remedy: string;
 
-  constructor(code: PlatformAdapterErrorCode, expected: string, received: string, remedy: string) {
-    const safeExpected = safeDiagnostic(expected, "a bounded platform expectation");
-    const safeReceived = safeDiagnostic(received, "an invalid platform diagnostic");
-    const safeRemedy = safeDiagnostic(remedy, "supply a valid platform configuration");
-    super(`${code}: ${safeReceived}`);
+  constructor(
+    code: PlatformAdapterErrorCode,
+    _expected: string,
+    _received: string,
+    _remedy: string,
+  ) {
+    const summary = PLATFORM_ERROR_SUMMARIES[code];
+    super(`${code}: ${summary.received}`);
     this.name = "PlatformAdapterError";
     this.code = code;
-    this.expected = safeExpected;
-    this.received = safeReceived;
-    this.remedy = safeRemedy;
+    this.expected = summary.expected;
+    this.received = summary.received;
+    this.remedy = summary.remedy;
   }
 }
 
@@ -500,7 +532,12 @@ function formatBuild(build: ConptyBuildConfiguration): string {
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return (
+    !nodeTypes.isProxy(value) &&
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value)
+  );
 }
 
 function hasExactOwnDataProperties(
@@ -527,7 +564,7 @@ function hasExactOwnDataProperties(
 }
 
 function readClosedArray(value: unknown, maximumLength: number): readonly unknown[] | null {
-  if (!Array.isArray(value)) return null;
+  if (nodeTypes.isProxy(value) || !Array.isArray(value)) return null;
   try {
     const prototype: unknown = Object.getPrototypeOf(value);
     if (prototype !== Array.prototype) return null;
@@ -596,7 +633,9 @@ function isBuildPart(value: unknown): value is number {
 }
 
 function isUint64String(value: unknown): value is string {
-  if (typeof value !== "string" || !/^(?:0|[1-9][0-9]*)$/u.test(value)) return false;
+  if (typeof value !== "string" || value.length > 20 || !/^(?:0|[1-9][0-9]*)$/u.test(value)) {
+    return false;
+  }
   try {
     return BigInt(value) <= UINT64_MAX;
   } catch {
@@ -606,13 +645,6 @@ function isUint64String(value: unknown): value is string {
 
 function isSha256(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/u.test(value);
-}
-
-function safeDiagnostic(value: string, fallback: string): string {
-  if (value.length === 0 || value.length > MAX_TEXT_LENGTH || hasControlCharacter(value)) {
-    return fallback;
-  }
-  return SENSITIVE_DIAGNOSTIC_PATTERN.test(value) ? "<redacted>" : value;
 }
 
 function hasControlCharacter(value: string): boolean {

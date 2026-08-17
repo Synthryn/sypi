@@ -1,4 +1,7 @@
+import { types as nodeTypes } from "node:util";
+
 import {
+  isContractIdentifier,
   validateContractValue,
   type CapabilityEvidenceRecord,
   type CapabilitySnapshot,
@@ -16,7 +19,7 @@ import {
   type PlatformRouteConfiguration,
   type PlatformTeardownPlan,
 } from "./platform-adapter.ts";
-import type { ProbeBroker, ProbeBrokerSnapshot } from "./probe.ts";
+import type { ActiveProbeSnapshot, ProbeBroker, ProbeBrokerSnapshot } from "./probe.ts";
 import { ModeLeaseError } from "./mode-lease.ts";
 import {
   TerminalSessionError,
@@ -27,9 +30,10 @@ import {
 } from "./session.ts";
 
 const MAX_TEARDOWN_TIMEOUT_MS = 5_000;
-const MAX_DIAGNOSTIC_LENGTH = 256;
-const SENSITIVE_DIAGNOSTIC_PATTERN =
-  /\b(?:gh[oprsu]|github_pat|glpat|npm|pk|rk|sk|xox[baprs])[-_][A-Za-z0-9_-]{4,}\b|\bAKIA[0-9A-Z]{16}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{4,}|\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|passwd|password|secret)\b\s*[:=]\s*[^\s,;]+|-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/iu;
+const MAX_SESSION_CLOSE_ERRORS = 32;
+const MAX_MODE_RESTORE_RECORDS = 64;
+const MAX_ACTIVE_PROBE_REPLIES = 64;
+const UINT64_MAX = 18_446_744_073_709_551_615n;
 
 const HANDLE_OPEN_REFUSAL = "injected terminal handle refused the open request";
 const HANDLE_READ_UNAVAILABLE = "injected terminal handle reported input unavailable";
@@ -100,22 +104,84 @@ export type NodeTerminalHostErrorCode =
   | "SYTUI_HOST_TEARDOWN_UNCERTAIN"
   | "SYTUI_HOST_TRANSACTION_INVALID";
 
+interface NodeTerminalHostErrorSummary {
+  readonly expected: string;
+  readonly received: string;
+  readonly remedy: string;
+}
+
+const HOST_ERROR_SUMMARIES = Object.freeze({
+  SYTUI_HOST_CLOCK_INVALID: Object.freeze({
+    expected: "a finite non-negative monotonic clock value",
+    received: "invalid host clock value",
+    remedy: "inject a finite monotonic clock",
+  }),
+  SYTUI_HOST_HANDLE_FAILURE: Object.freeze({
+    expected: "a successful terminal handle operation",
+    received: "terminal handle operation failed",
+    remedy: "repair or replace the injected terminal handle",
+  }),
+  SYTUI_HOST_HANDLE_REFUSED: Object.freeze({
+    expected: "an opened terminal handle",
+    received: "terminal handle refused the request",
+    remedy: "correct route configuration or inject an available terminal handle",
+  }),
+  SYTUI_HOST_INVALID_STATE: Object.freeze({
+    expected: "a valid terminal host state",
+    received: "terminal host state rejected the operation",
+    remedy: "finish the current lifecycle and create a fresh host when required",
+  }),
+  SYTUI_HOST_OPEN_FAILURE: Object.freeze({
+    expected: "a successfully opened terminal host",
+    received: "terminal host open failed",
+    remedy: "close the route and create a fresh terminal host",
+  }),
+  SYTUI_HOST_ROUTE_MISMATCH: Object.freeze({
+    expected: "matching current terminal route evidence",
+    received: "terminal route evidence mismatch",
+    remedy: "rebuild the host from current route evidence",
+  }),
+  SYTUI_HOST_TEARDOWN_FAILURE: Object.freeze({
+    expected: "successful terminal host teardown",
+    received: "terminal host teardown failed",
+    remedy: "discard the route and verify terminal restoration before reopening it",
+  }),
+  SYTUI_HOST_TEARDOWN_TIMEOUT: Object.freeze({
+    expected: "terminal host teardown within the configured deadline",
+    received: "terminal host teardown deadline elapsed",
+    remedy: "discard the route and complete restoration before reopening it",
+  }),
+  SYTUI_HOST_TEARDOWN_UNCERTAIN: Object.freeze({
+    expected: "confirmed terminal host teardown",
+    received: "terminal host teardown could not be confirmed",
+    remedy: "discard the route and verify terminal restoration before reopening it",
+  }),
+  SYTUI_HOST_TRANSACTION_INVALID: Object.freeze({
+    expected: "a fresh transaction for the current terminal state",
+    received: "invalid or stale terminal transaction",
+    remedy: "re-encode the transaction from current terminal evidence",
+  }),
+}) satisfies Readonly<Record<NodeTerminalHostErrorCode, NodeTerminalHostErrorSummary>>;
+
 export class NodeTerminalHostError extends Error {
   readonly code: NodeTerminalHostErrorCode;
   readonly expected: string;
   readonly received: string;
   readonly remedy: string;
 
-  constructor(code: NodeTerminalHostErrorCode, expected: string, received: string, remedy: string) {
-    const safeExpected = safeDiagnostic(expected, "a bounded host expectation");
-    const safeReceived = safeDiagnostic(received, "an invalid host diagnostic");
-    const safeRemedy = safeDiagnostic(remedy, "inspect the typed host failure");
-    super(`${code}: ${safeReceived}`);
+  constructor(
+    code: NodeTerminalHostErrorCode,
+    _expected: string,
+    _received: string,
+    _remedy: string,
+  ) {
+    const summary = HOST_ERROR_SUMMARIES[code];
+    super(`${code}: ${summary.received}`);
     this.name = "NodeTerminalHostError";
     this.code = code;
-    this.expected = safeExpected;
-    this.received = safeReceived;
-    this.remedy = safeRemedy;
+    this.expected = summary.expected;
+    this.received = summary.received;
+    this.remedy = summary.remedy;
   }
 }
 
@@ -211,15 +277,18 @@ function requireTeardownTimer(value: unknown): NodeHostTeardownTimer {
 }
 
 function requireSessionCloseReport(value: unknown): SessionCloseReport {
-  if (!isSessionCloseReport(value)) {
+  const validation = validateSessionCloseReport(value);
+  if (validation.kind !== "accepted") {
     throw new NodeTerminalHostError(
       "SYTUI_HOST_TEARDOWN_FAILURE",
       "a closed valid terminal session report",
-      "an invalid injected terminal session close result",
+      validation.kind === "overflow"
+        ? "an oversized injected terminal session close result"
+        : "an invalid injected terminal session close result",
       "repair or replace the injected terminal session",
     );
   }
-  return value;
+  return validation.value;
 }
 
 function parseProbeBrokerSnapshot(value: unknown): ProbeBrokerSnapshot | NodeTerminalHostError {
@@ -232,19 +301,17 @@ function parseProbeBrokerSnapshot(value: unknown): ProbeBrokerSnapshot | NodeTer
   );
 }
 
-function isSessionCloseReport(value: unknown): value is SessionCloseReport {
+type SessionCloseReportValidation =
+  | Readonly<{ readonly kind: "accepted"; readonly value: SessionCloseReport }>
+  | Readonly<{ readonly kind: "invalid" | "overflow" }>;
+
+function validateSessionCloseReport(value: unknown): SessionCloseReportValidation {
   if (
     !isRecord(value) ||
     !hasExactOwnDataProperties(value, ["errors", "modeReport", "state", "writer"]) ||
     value.state !== "closed" ||
-    !Array.isArray(value.errors) ||
-    !value.errors.every((error) => error instanceof TerminalSessionError) ||
     !isRecord(value.modeReport) ||
     !hasExactOwnDataProperties(value.modeReport, ["errors", "restored"]) ||
-    !Array.isArray(value.modeReport.restored) ||
-    !value.modeReport.restored.every(isTerminalModeRestoreRecord) ||
-    !Array.isArray(value.modeReport.errors) ||
-    !value.modeReport.errors.every((error) => error instanceof ModeLeaseError) ||
     !isRecord(value.writer) ||
     !hasExactOwnDataProperties(value.writer, [
       "activeAcceptedByteOffset",
@@ -254,16 +321,65 @@ function isSessionCloseReport(value: unknown): value is SessionCloseReport {
       "state",
     ])
   ) {
-    return false;
+    return Object.freeze({ kind: "invalid" });
   }
-  return (
-    isWriterState(value.writer.state) &&
-    isNonNegativeSafeInteger(value.writer.queuedTransactions) &&
-    isNonNegativeSafeInteger(value.writer.queuedBytes) &&
-    (value.writer.activeTransactionId === null ||
-      typeof value.writer.activeTransactionId === "string") &&
-    isNonNegativeSafeInteger(value.writer.activeAcceptedByteOffset)
-  );
+  const sessionErrors = readClosedArray(value.errors, MAX_SESSION_CLOSE_ERRORS);
+  const modeErrors = readClosedArray(value.modeReport.errors, MAX_SESSION_CLOSE_ERRORS);
+  const restored = readClosedArray(value.modeReport.restored, MAX_MODE_RESTORE_RECORDS);
+  if (
+    sessionErrors.kind === "overflow" ||
+    modeErrors.kind === "overflow" ||
+    restored.kind === "overflow"
+  ) {
+    return Object.freeze({ kind: "overflow" });
+  }
+  if (
+    sessionErrors.kind !== "accepted" ||
+    modeErrors.kind !== "accepted" ||
+    restored.kind !== "accepted"
+  ) {
+    return Object.freeze({ kind: "invalid" });
+  }
+  const acceptedSessionErrors = readTerminalSessionErrors(sessionErrors.values);
+  const acceptedModeErrors = readModeLeaseErrors(modeErrors.values);
+  const acceptedRestoreRecords = readTerminalModeRestoreRecords(restored.values);
+  if (
+    acceptedSessionErrors === null ||
+    acceptedModeErrors === null ||
+    acceptedRestoreRecords === null
+  ) {
+    return Object.freeze({ kind: "invalid" });
+  }
+  if (
+    !(
+      isWriterState(value.writer.state) &&
+      isNonNegativeSafeInteger(value.writer.queuedTransactions) &&
+      isNonNegativeSafeInteger(value.writer.queuedBytes) &&
+      (value.writer.activeTransactionId === null ||
+        isBoundedString(value.writer.activeTransactionId, 128)) &&
+      isNonNegativeSafeInteger(value.writer.activeAcceptedByteOffset)
+    )
+  ) {
+    return Object.freeze({ kind: "invalid" });
+  }
+  return Object.freeze({
+    kind: "accepted",
+    value: Object.freeze({
+      state: "closed",
+      modeReport: Object.freeze({
+        errors: acceptedModeErrors,
+        restored: acceptedRestoreRecords,
+      }),
+      writer: Object.freeze({
+        state: value.writer.state,
+        queuedTransactions: value.writer.queuedTransactions,
+        queuedBytes: value.writer.queuedBytes,
+        activeTransactionId: value.writer.activeTransactionId,
+        activeAcceptedByteOffset: value.writer.activeAcceptedByteOffset,
+      }),
+      errors: acceptedSessionErrors,
+    }),
+  });
 }
 
 function isProbeBrokerSnapshot(value: unknown): value is ProbeBrokerSnapshot {
@@ -280,11 +396,11 @@ function isProbeBrokerSnapshot(value: unknown): value is ProbeBrokerSnapshot {
       "route",
       "routeGeneration",
     ]) &&
-    typeof value.route === "string" &&
-    typeof value.routeGeneration === "string" &&
-    typeof value.epoch === "string" &&
+    isContractIdentifier(value.route) &&
+    isUint64String(value.routeGeneration) &&
+    isUint64String(value.epoch) &&
     typeof value.firstUsableFrame === "boolean" &&
-    (value.active === null || isRecord(value.active)) &&
+    (value.active === null || isActiveProbeSnapshot(value.active)) &&
     isNonNegativeSafeInteger(value.quarantinedReplies) &&
     typeof value.cleanupPending === "boolean" &&
     (value.cleanupState === "clean" ||
@@ -294,7 +410,83 @@ function isProbeBrokerSnapshot(value: unknown): value is ProbeBrokerSnapshot {
   );
 }
 
-function isTerminalModeRestoreRecord(value: unknown): boolean {
+function isActiveProbeSnapshot(value: unknown): value is ActiveProbeSnapshot {
+  if (
+    !isRecord(value) ||
+    !hasExactOwnDataProperties(value, [
+      "deadlineMs",
+      "epoch",
+      "feature",
+      "leaseId",
+      "maxReplies",
+      "phase",
+      "probeId",
+      "replyCount",
+      "routeGeneration",
+      "startedAtMs",
+    ])
+  ) {
+    return false;
+  }
+  return (
+    isContractIdentifier(value.probeId) &&
+    isContractIdentifier(value.feature) &&
+    isContractIdentifier(value.leaseId) &&
+    isUint64String(value.routeGeneration) &&
+    isUint64String(value.epoch) &&
+    isNonNegativeSafeInteger(value.startedAtMs) &&
+    isNonNegativeSafeInteger(value.deadlineMs) &&
+    value.deadlineMs >= value.startedAtMs &&
+    isNonNegativeSafeInteger(value.replyCount) &&
+    isPositiveSafeInteger(value.maxReplies) &&
+    value.maxReplies <= MAX_ACTIVE_PROBE_REPLIES &&
+    value.replyCount <= value.maxReplies &&
+    (value.phase === "sending" || value.phase === "waiting")
+  );
+}
+
+function isTerminalSessionError(value: unknown): value is TerminalSessionError {
+  return !nodeTypes.isProxy(value) && value instanceof TerminalSessionError;
+}
+
+function isModeLeaseError(value: unknown): value is ModeLeaseError {
+  return !nodeTypes.isProxy(value) && value instanceof ModeLeaseError;
+}
+
+function readTerminalSessionErrors(
+  values: readonly unknown[],
+): readonly TerminalSessionError[] | null {
+  const accepted: TerminalSessionError[] = [];
+  for (const value of values) {
+    if (!isTerminalSessionError(value)) return null;
+    accepted.push(value);
+  }
+  return Object.freeze(accepted);
+}
+
+function readModeLeaseErrors(values: readonly unknown[]): readonly ModeLeaseError[] | null {
+  const accepted: ModeLeaseError[] = [];
+  for (const value of values) {
+    if (!isModeLeaseError(value)) return null;
+    accepted.push(value);
+  }
+  return Object.freeze(accepted);
+}
+
+function readTerminalModeRestoreRecords(
+  values: readonly unknown[],
+): SessionCloseReport["modeReport"]["restored"] | null {
+  const accepted: SessionCloseReport["modeReport"]["restored"][number][] = [];
+  for (const value of values) {
+    if (!isTerminalModeRestoreRecord(value)) return null;
+    accepted.push(value);
+  }
+  return Object.freeze(accepted);
+}
+
+function isTerminalModeRestoreRecord(
+  value: unknown,
+): value is SessionCloseReport["modeReport"]["restored"][number] {
   return (
     isRecord(value) &&
     hasExactOwnDataProperties(value, [
@@ -307,7 +499,7 @@ function isTerminalModeRestoreRecord(value: unknown): boolean {
       "targetState",
     ]) &&
     isTerminalMode(value.mode) &&
-    typeof value.surfaceId === "string" &&
+    isBoundedString(value.surfaceId, 128) &&
     isModeSurfaceKind(value.surfaceKind) &&
     value.count === 0 &&
     isModePriorState(value.priorState) &&
@@ -335,7 +527,7 @@ function isModePriorState(value: unknown): boolean {
   return value === "disabled" || value === "enabled" || value === "unknown";
 }
 
-function isWriterState(value: unknown): boolean {
+function isWriterState(value: unknown): value is SessionCloseReport["writer"]["state"] {
   return (
     value === "backpressure" ||
     value === "closed" ||
@@ -524,6 +716,7 @@ export class NodeTerminalHost {
   readonly #teardownScheduler: NodeHostTeardownScheduler;
   readonly #teardownTimeoutMs: number;
   readonly #lateTeardownIssues: NodeHostTeardownIssue[] = [];
+  #activeHandleRead: Promise<ObservedOperation<NodeTerminalHandleReadResult>> | null = null;
   #accepted: PlatformAdapterAccepted | null = null;
   #closeOperation: Promise<NodeHostCloseReport> | null = null;
   #eofReceipt: NodeHostReadReceipt | null = null;
@@ -533,6 +726,8 @@ export class NodeTerminalHost {
   readonly #openCancellation: Promise<void>;
   #openCancellationResolve: (() => void) | null = null;
   #openOperation: Promise<NodeTerminalHostSnapshot> | null = null;
+  readonly #readCancellation: Promise<void>;
+  #readCancellationResolve: (() => void) | null = null;
   #readTail: Promise<void> = Promise.resolve();
   #sessionCloseOperation: Promise<SessionCloseReport> | null = null;
   #sessionOpenAttempt: Promise<ObservedOperation<TerminalSessionSnapshot>> | null = null;
@@ -551,6 +746,9 @@ export class NodeTerminalHost {
     this.#teardownTimeoutMs = validateTeardownTimeout(options.teardown.timeoutMs);
     this.#openCancellation = new Promise<void>((resolve) => {
       this.#openCancellationResolve = resolve;
+    });
+    this.#readCancellation = new Promise<void>((resolve) => {
+      this.#readCancellationResolve = resolve;
     });
   }
 
@@ -622,6 +820,9 @@ export class NodeTerminalHost {
     const cancelOpen = this.#openCancellationResolve;
     this.#openCancellationResolve = null;
     if (cancelOpen !== null) cancelOpen();
+    const cancelReads = this.#readCancellationResolve;
+    this.#readCancellationResolve = null;
+    if (cancelReads !== null) cancelReads();
     const operation = Promise.resolve().then(() => this.finishClose());
     this.#closeOperation = operation;
     return operation;
@@ -723,19 +924,42 @@ export class NodeTerminalHost {
         ),
       );
     }
+    const operation = observeOperation(() => this.#handle.read());
+    this.#activeHandleRead = operation;
+    void operation.then(() => {
+      if (this.#activeHandleRead === operation) this.#activeHandleRead = null;
+      return undefined;
+    });
+    const observed = await Promise.race([
+      operation.then((result) => Object.freeze({ kind: "read" as const, result })),
+      this.#readCancellation.then(() => Object.freeze({ kind: "closed" as const })),
+    ]);
+    if (observed.kind === "closed") {
+      this.trackLateRead(operation);
+      return unavailableReceipt(
+        new NodeTerminalHostError(
+          "SYTUI_HOST_INVALID_STATE",
+          "an active terminal host",
+          this.#state,
+          "discard the late read result and create a fresh route after close",
+        ),
+      );
+    }
+    if (observed.result.kind === "rejected") {
+      return unavailableReceipt(toHostError("read terminal input", observed.result.cause));
+    }
+    if (this.#state !== "active") {
+      return unavailableReceipt(
+        new NodeTerminalHostError(
+          "SYTUI_HOST_INVALID_STATE",
+          "an active terminal host",
+          this.#state,
+          "discard the late read result and create a fresh route after close",
+        ),
+      );
+    }
     try {
-      const rawResult: unknown = await this.#handle.read();
-      if (this.#state !== "active") {
-        return unavailableReceipt(
-          new NodeTerminalHostError(
-            "SYTUI_HOST_INVALID_STATE",
-            "an active terminal host",
-            this.#state,
-            "discard the late read result and create a fresh route after close",
-          ),
-        );
-      }
-      const result = requireHandleReadResult(rawResult);
+      const result = requireHandleReadResult(observed.result.value);
       const timestamp = this.readClock();
       if (result.outcome === "input") {
         return Object.freeze({
@@ -1032,7 +1256,7 @@ export class NodeTerminalHost {
     issues: NodeHostTeardownIssue[],
   ): void {
     if (result.kind === "fulfilled") {
-      if (result.value.outcome === "closed") {
+      if (result.value.outcome === "closed" && this.#activeHandleRead === null) {
         steps.push(Object.freeze({ stage: "handle", outcome: "completed" }));
         return;
       }
@@ -1044,7 +1268,7 @@ export class NodeTerminalHost {
           new NodeTerminalHostError(
             "SYTUI_HOST_TEARDOWN_UNCERTAIN",
             "a confirmed terminal handle close",
-            result.value.reason,
+            "terminal handle close or active read cleanup was not confirmed",
             "discard the route and verify the declared platform teardown externally",
           ),
         ),
@@ -1166,6 +1390,25 @@ export class NodeTerminalHost {
       return undefined;
     });
   }
+
+  private trackLateRead(operation: Promise<ObservedOperation<NodeTerminalHandleReadResult>>): void {
+    void operation.then((result) => {
+      const outcome = result.kind === "rejected" ? "failed" : "uncertain";
+      this.#lateTeardownIssues.push(
+        teardownIssue(
+          "handle",
+          outcome,
+          new NodeTerminalHostError(
+            outcome === "failed" ? "SYTUI_HOST_TEARDOWN_FAILURE" : "SYTUI_HOST_TEARDOWN_UNCERTAIN",
+            "a terminal handle with no active read after close",
+            "a terminal handle read settled after close",
+            "discard the route and verify terminal input cleanup before reopening it",
+          ),
+        ),
+      );
+      return undefined;
+    });
+  }
 }
 
 function validateTeardownTimeout(value: number): number {
@@ -1204,23 +1447,13 @@ function toHostError(
   );
 }
 
-function safeDiagnostic(value: string, fallback: string): string {
-  if (value.length === 0 || value.length > MAX_DIAGNOSTIC_LENGTH || hasControlCharacter(value)) {
-    return fallback;
-  }
-  return SENSITIVE_DIAGNOSTIC_PATTERN.test(value) ? "<redacted>" : value;
-}
-
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const codeUnit = value.charCodeAt(index);
-    if (codeUnit <= 0x1f || (codeUnit >= 0x7f && codeUnit <= 0x9f)) return true;
-  }
-  return false;
-}
-
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return (
+    !nodeTypes.isProxy(value) &&
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value)
+  );
 }
 
 function hasExactOwnDataProperties(
@@ -1250,12 +1483,66 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return isRecord(value) && typeof value.then === "function";
 }
 
+type ClosedArrayRead =
+  | Readonly<{ readonly kind: "accepted"; readonly values: readonly unknown[] }>
+  | Readonly<{ readonly kind: "invalid" | "overflow" }>;
+
+function readClosedArray(value: unknown, maximumLength: number): ClosedArrayRead {
+  if (nodeTypes.isProxy(value) || !Array.isArray(value)) {
+    return Object.freeze({ kind: "invalid" });
+  }
+  try {
+    const prototype: unknown = Object.getPrototypeOf(value);
+    if (prototype !== Array.prototype) return Object.freeze({ kind: "invalid" });
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, "length");
+    const rawLength: unknown = lengthDescriptor?.value;
+    if (
+      lengthDescriptor === undefined ||
+      !("value" in lengthDescriptor) ||
+      typeof rawLength !== "number" ||
+      !Number.isSafeInteger(rawLength) ||
+      rawLength < 0
+    ) {
+      return Object.freeze({ kind: "invalid" });
+    }
+    if (rawLength > maximumLength) return Object.freeze({ kind: "overflow" });
+    const keys = Reflect.ownKeys(value);
+    if (keys.length !== rawLength + 1) return Object.freeze({ kind: "invalid" });
+    const values: unknown[] = [];
+    for (let index = 0; index < rawLength; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, `${index}`);
+      if (descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable) {
+        return Object.freeze({ kind: "invalid" });
+      }
+      values.push(descriptor.value);
+    }
+    return Object.freeze({ kind: "accepted", values: Object.freeze(values) });
+  } catch {
+    return Object.freeze({ kind: "invalid" });
+  }
+}
+
 function isPositiveSafeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
 function isNonNegativeSafeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isBoundedString(value: unknown, maximumLength: number): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= maximumLength;
+}
+
+function isUint64String(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 20 || !/^(?:0|[1-9][0-9]*)$/u.test(value)) {
+    return false;
+  }
+  try {
+    return BigInt(value) <= UINT64_MAX;
+  } catch {
+    return false;
+  }
 }
 
 function decodeBase64(value: string): Uint8Array {

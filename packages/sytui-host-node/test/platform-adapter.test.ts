@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import type { RouteEvidence } from "@sytui/spec";
+import type { RouteEvidence, RouteHop } from "@sytui/spec";
 import {
   CONPTY_ADAPTER,
   POSIX_TTY_ADAPTER,
   type ConptyRouteConfiguration,
+  type PlatformAdapter,
   PlatformAdapterError,
   type PlatformAdapterAccepted,
   type PlatformAdapterValidation,
@@ -71,6 +72,49 @@ function refused(validation: PlatformAdapterValidation): PlatformAdapterError {
 
 function publicErrorDiagnostics(error: PlatformAdapterError): readonly string[] {
   return [error.message, error.expected, error.received, error.remedy];
+}
+
+interface ProxyTrapCounter {
+  count: number;
+}
+
+function transparentProxy<Value extends object>(value: Value, counter: ProxyTrapCounter): Value {
+  return new Proxy(value, {
+    get(target, property, receiver) {
+      counter.count += 1;
+      return Reflect.get(target, property, receiver);
+    },
+    getOwnPropertyDescriptor(target, property) {
+      counter.count += 1;
+      return Reflect.getOwnPropertyDescriptor(target, property);
+    },
+    getPrototypeOf(target) {
+      counter.count += 1;
+      return Reflect.getPrototypeOf(target);
+    },
+    ownKeys(target) {
+      counter.count += 1;
+      return Reflect.ownKeys(target);
+    },
+  });
+}
+
+function nullPrototypeRecord(value: object): Readonly<Record<string, unknown>> {
+  const target: unknown = Object.create(null);
+  if (!isUnknownRecord(target)) {
+    throw new Error("null-prototype record allocation failed");
+  }
+  return Object.assign(target, value);
+}
+
+function isUnknownRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function firstRouteHop(value: RouteEvidence): RouteHop {
+  const hop = value.topology[0];
+  if (hop === undefined) throw new Error("expected fixture route hop");
+  return hop;
 }
 
 function containsTerminalBytes(value: unknown): boolean {
@@ -196,6 +240,90 @@ describe("SyTUI platform adapters", () => {
     });
   });
 
+  it("accepts recursively null-prototype ConPTY records", () => {
+    const valid = conptyConfiguration();
+    const configuration = nullPrototypeRecord({
+      ...valid,
+      route: nullPrototypeRecord({
+        ...valid.route,
+        topology: [nullPrototypeRecord(firstRouteHop(valid.route))],
+      }),
+      profile: nullPrototypeRecord(valid.profile),
+      build: nullPrototypeRecord(valid.build),
+      teardown: nullPrototypeRecord(valid.teardown),
+    });
+
+    expect(accepted(CONPTY_ADAPTER.validate(configuration))).toMatchObject({
+      kind: "conpty",
+      route: { routeId: "route-1" },
+      open: { build: { major: 10, minor: 0, build: 17_763 } },
+    });
+  });
+
+  it("refuses proxies at every configuration layer without executing traps", () => {
+    const cases: Array<
+      Readonly<{
+        adapter: PlatformAdapter;
+        configuration: unknown;
+        counter: ProxyTrapCounter;
+        label: string;
+      }>
+    > = [];
+    const addCase = (
+      label: string,
+      adapter: PlatformAdapter,
+      configuration: (counter: ProxyTrapCounter) => unknown,
+    ): void => {
+      const counter = { count: 0 };
+      cases.push({ label, adapter, configuration: configuration(counter), counter });
+    };
+
+    addCase("top level", POSIX_TTY_ADAPTER, (counter) =>
+      transparentProxy(posixConfiguration(), counter),
+    );
+    addCase("route", POSIX_TTY_ADAPTER, (counter) => {
+      const valid = posixConfiguration();
+      return { ...valid, route: transparentProxy(valid.route, counter) };
+    });
+    addCase("profile", POSIX_TTY_ADAPTER, (counter) => {
+      const valid = posixConfiguration();
+      return { ...valid, profile: transparentProxy(valid.profile, counter) };
+    });
+    addCase("topology", POSIX_TTY_ADAPTER, (counter) => {
+      const valid = posixConfiguration();
+      return {
+        ...valid,
+        route: { ...valid.route, topology: transparentProxy([...valid.route.topology], counter) },
+      };
+    });
+    addCase("route hop", POSIX_TTY_ADAPTER, (counter) => {
+      const valid = posixConfiguration();
+      return {
+        ...valid,
+        route: {
+          ...valid.route,
+          topology: [transparentProxy(firstRouteHop(valid.route), counter)],
+        },
+      };
+    });
+    addCase("build", CONPTY_ADAPTER, (counter) => {
+      const valid = conptyConfiguration();
+      return { ...valid, build: transparentProxy(valid.build, counter) };
+    });
+    addCase("teardown", CONPTY_ADAPTER, (counter) => {
+      const valid = conptyConfiguration();
+      return { ...valid, teardown: transparentProxy(valid.teardown, counter) };
+    });
+
+    for (const testCase of cases) {
+      expect(testCase.adapter.validate(testCase.configuration), testCase.label).toMatchObject({
+        outcome: "refused",
+        error: { code: "SYTUI_PLATFORM_CONFIGURATION_INVALID" },
+      });
+      expect(testCase.counter.count, testCase.label).toBe(0);
+    }
+  });
+
   it("keeps raw terminal bytes and universal close frames outside adapters", () => {
     const posix = accepted(POSIX_TTY_ADAPTER.validate(posixConfiguration()));
     const conpty = accepted(CONPTY_ADAPTER.validate(conptyConfiguration()));
@@ -241,13 +369,13 @@ describe("SyTUI platform adapters", () => {
     }
   });
 
-  it("redacts secrets from direct and configuration platform diagnostics", () => {
+  it("uses closed diagnostics for direct and configuration platform errors", () => {
     const secret = "api_key=live-test-secret";
     const error = new PlatformAdapterError(
       "SYTUI_PLATFORM_CONFIGURATION_INVALID",
-      secret,
-      secret,
-      secret,
+      "arbitrary expected text",
+      "Authorization: Basic dXNlcjpwYXNz",
+      "token=live-test-secret",
     );
     const configurationError = refused(
       POSIX_TTY_ADAPTER.validate({
@@ -256,12 +384,13 @@ describe("SyTUI platform adapters", () => {
       }),
     );
 
-    expect(publicErrorDiagnostics(error)).toEqual([
-      "SYTUI_PLATFORM_CONFIGURATION_INVALID: <redacted>",
-      "<redacted>",
-      "<redacted>",
-      "<redacted>",
-    ]);
+    for (const diagnostic of publicErrorDiagnostics(error)) {
+      expect(diagnostic).not.toContain("arbitrary expected text");
+      expect(diagnostic).not.toContain("Authorization: Basic");
+      expect(diagnostic).not.toContain("dXNlcjpwYXNz");
+      expect(diagnostic).not.toContain("token=");
+      expect(diagnostic).not.toContain("live-test-secret");
+    }
     expect(containsTerminalBytes(error)).toBe(false);
     expect(
       [...publicErrorDiagnostics(error), ...publicErrorDiagnostics(configurationError)].join(" "),
