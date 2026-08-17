@@ -135,7 +135,7 @@ function command({ branch, changed = [], worktree }) {
   };
 }
 
-function writePassedArtifacts(controlRoot, ticket, artifacts) {
+function writePassedArtifacts(controlRoot, ticket, artifacts, artifactSources = {}) {
   const directory = join(controlRoot, "artifacts", ticket);
   mkdirSync(directory, { recursive: true });
   const files = {
@@ -149,7 +149,22 @@ function writePassedArtifacts(controlRoot, ticket, artifacts) {
   const artifactDigests = Object.fromEntries(
     Object.entries(files).map(([name, value]) => [name, hash(value)]),
   );
-  writeJson(join(directory, "result.json"), { artifactDigests, status: "passed", ticket });
+  writeJson(join(directory, "result.json"), {
+    artifactDigests,
+    artifactSources,
+    status: "passed",
+    ticket,
+  });
+}
+
+function writeImmutableSources(controlRoot, ticket, artifacts) {
+  const directory = join(controlRoot, "artifacts", ticket);
+  const receipt = readFileSync(join(directory, "result.json"));
+  writeJson(join(directory, "immutable-sources.json"), {
+    artifacts,
+    receiptSha256: hash(receipt),
+    ticket,
+  });
 }
 
 function options(fixtureValue, changed = []) {
@@ -313,6 +328,63 @@ void test("rejects P0-03 when an accepted P0-02 receipt is stale", () => {
 
   assert.throws(
     () => runAction("test", ["--ticket", "P0-03"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "DEP" &&
+      error.message.includes(`stale for ${manifest}`),
+  );
+});
+
+void test("validates accepted prerequisite artifacts from immutable Git sources", () => {
+  const value = fixture({ includeP003: true });
+  const manifest = "spec/sytui/manifest.json";
+  const historicalManifest = "manifest-v0.1\n";
+  const commit = "b".repeat(40);
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  const resultPath = join(value.controlRoot, "artifacts", "P0-02", "result.json");
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  result.artifactDigests[manifest] = hash(historicalManifest);
+  writeJson(resultPath, result);
+  writeImmutableSources(value.controlRoot, "P0-02", { [manifest]: { commit, path: manifest } });
+  const manifestPath = join(value.worktree, manifest);
+  mkdirSync(dirname(manifestPath), { recursive: true });
+  writeFileSync(manifestPath, "manifest-v0.2\n");
+
+  assert.match(
+    runAction("test", ["--ticket", "P0-03"], {
+      ...options(value),
+      readImmutableArtifact: (sourceCommit, sourcePath) => {
+        assert.equal(sourceCommit, commit);
+        assert.equal(sourcePath, manifest);
+        return Buffer.from(historicalManifest);
+      },
+      spawn: () => ({ status: 0, stderr: "", stdout: "schema artifacts passed\n" }),
+    }),
+    /focused checks passed/,
+  );
+});
+
+void test("rejects an immutable prerequisite source whose bytes changed", () => {
+  const value = fixture({ includeP003: true });
+  const manifest = "spec/sytui/manifest.json";
+  const commit = "c".repeat(40);
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  const resultPath = join(value.controlRoot, "artifacts", "P0-02", "result.json");
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  result.artifactDigests[manifest] = hash("manifest-v0.1\n");
+  writeJson(resultPath, result);
+  writeImmutableSources(value.controlRoot, "P0-02", { [manifest]: { commit, path: manifest } });
+  const manifestPath = join(value.worktree, manifest);
+  mkdirSync(dirname(manifestPath), { recursive: true });
+  writeFileSync(manifestPath, "manifest-v0.2\n");
+
+  assert.throws(
+    () =>
+      runAction("test", ["--ticket", "P0-03"], {
+        ...options(value),
+        readImmutableArtifact: () => Buffer.from("tampered\n"),
+        spawn: () => ({ status: 0, stderr: "", stdout: "schema artifacts passed\n" }),
+      }),
     (error) =>
       error instanceof TicketRunnerError &&
       error.code === "DEP" &&

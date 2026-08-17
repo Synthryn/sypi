@@ -71,6 +71,29 @@ function sha256(file, label) {
   return createHash("sha256").update(readText(file, label)).digest("hex");
 }
 
+function sha256ImmutableArtifact(commit, path, context) {
+  const source = context.readImmutableArtifact?.(commit, path, context.repoRoot);
+  if (source !== undefined) {
+    return createHash("sha256")
+      .update(Buffer.isBuffer(source) ? source : Buffer.from(source))
+      .digest("hex");
+  }
+  const result = spawnSync("git", ["show", `${commit}:${path}`], {
+    cwd: context.repoRoot,
+    encoding: null,
+  });
+  if (result.error !== undefined || result.status !== 0 || !Buffer.isBuffer(result.stdout)) {
+    const detail =
+      result.error?.message ?? result.stderr?.toString().trim() ?? "unknown git failure";
+    fail(
+      "GATE",
+      `immutable artifact ${commit}:${path} is unavailable: ${detail}`,
+      "restore the pinned Git object or record a new accepted prerequisite receipt",
+    );
+  }
+  return createHash("sha256").update(result.stdout).digest("hex");
+}
+
 function requireString(value, label, code = "AUTH") {
   if (typeof value !== "string" || value.length === 0) {
     fail(code, `${label} must be a non-empty string`, "repair the registered control data");
@@ -254,6 +277,7 @@ function loadContext(options = {}) {
     controlRoot,
     now: options.now ?? process.env.SYTUI_NOW ?? new Date().toISOString(),
     repoRoot,
+    readImmutableArtifact: options.readImmutableArtifact,
     schema,
     spawn: options.spawn ?? spawnSync,
   };
@@ -401,7 +425,9 @@ function validatePrerequisiteArtifacts(ticket, context) {
       );
     }
     try {
-      validateArtifactDirectory(prerequisiteId, context);
+      validateArtifactDirectory(prerequisiteId, context, undefined, {
+        allowImmutableSources: true,
+      });
     } catch (error) {
       if (error instanceof TicketRunnerError) {
         fail(
@@ -554,6 +580,49 @@ function artifactDigest(file) {
   return sha256(file, "artifact");
 }
 
+function immutableArtifactSources(ticketId, directory, result) {
+  const sidecar = join(directory, "immutable-sources.json");
+  if (!existsSync(sidecar)) return result.artifactSources;
+  const value = readJson(sidecar, `${ticketId} immutable artifact sources`);
+  if (
+    !isRecord(value) ||
+    value.ticket !== ticketId ||
+    typeof value.receiptSha256 !== "string" ||
+    value.receiptSha256 !== sha256(join(directory, RECEIPT_ARTIFACT), `${ticketId} result`) ||
+    !isRecord(value.artifacts)
+  ) {
+    fail(
+      "GATE",
+      `${ticketId} immutable artifact source sidecar is not bound to its receipt`,
+      "recreate immutable-sources.json from the unchanged accepted result.json",
+    );
+  }
+  return value.artifacts;
+}
+
+function immutableArtifactSource(sources, name) {
+  if (!isRecord(sources) || !Object.hasOwn(sources, name)) {
+    return null;
+  }
+  const source = sources[name];
+  if (
+    !isRecord(source) ||
+    typeof source.commit !== "string" ||
+    !COMMIT_PATTERN.test(source.commit) ||
+    typeof source.path !== "string" ||
+    source.path !== name ||
+    isAbsolute(source.path) ||
+    source.path.split(/[\\/]/u).includes("..")
+  ) {
+    fail(
+      "GATE",
+      `${name} has an invalid immutable artifact source`,
+      "record a full commit and the exact registered repository artifact path",
+    );
+  }
+  return { commit: source.commit, path: source.path };
+}
+
 function artifactPath(ticket, packet, name, context) {
   const repositoryOutput = matchesDeclaredSourcePath(name, packet.source);
   const root = repositoryOutput ? context.repoRoot : artifactDirectory(ticket.ticket, context);
@@ -592,7 +661,7 @@ function artifactPath(ticket, packet, name, context) {
   return file;
 }
 
-function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
+function validateArtifactDirectory(ticketId, context, requiredDigestNames, options = {}) {
   const ticket = getTicket(context.control, ticketId);
   const packet = loadPacket(context.authority.documents.plan.path, ticketId);
   const directory = artifactDirectory(ticketId, context);
@@ -618,12 +687,20 @@ function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
   const digestNames = required.filter((name) => name !== RECEIPT_ARTIFACT);
   const digests = {};
   const mustMatch = requiredDigestNames ?? digestNames;
+  const immutableSources = options.allowImmutableSources
+    ? immutableArtifactSources(ticketId, directory, result)
+    : undefined;
   for (const name of digestNames) {
+    const source =
+      immutableSources === undefined ? null : immutableArtifactSource(immutableSources, name);
     const file =
       COMMON_ARTIFACTS.includes(name) || name === basename(diffPath)
         ? join(directory, name)
         : artifactPath(ticket, packet, name, context);
-    const digest = artifactDigest(file);
+    const digest =
+      source === null
+        ? artifactDigest(file)
+        : sha256ImmutableArtifact(source.commit, source.path, context);
     digests[name] = digest;
     const expected = result.artifactDigests[name];
     if (mustMatch.includes(name) && expected !== digest) {
@@ -732,7 +809,7 @@ function actionPhase(args, context) {
         "accept or block every phase ticket before the phase gate",
       );
     }
-    validateArtifactDirectory(ticket.ticket, context);
+    validateArtifactDirectory(ticket.ticket, context, undefined, { allowImmutableSources: true });
   }
   return `sytui-phase: ${phase} accepted`;
 }
