@@ -18,3 +18,8 @@ profile version, and an explicit reviewed diff. Use `npm run golden:update --
 --input ... --output ... --reason ... --contract scenarios:0.2 --profile ...
 --reviewed-diff` from this package; the command prints the readable diff and
 refuses incomplete authorization.
+
+P0-07 also provides a deterministic evidence-localization suite. It runs
+isolated semantic, cell/layout, and encoder/session mutations, records the
+first changed evidence layer, and rejects unrelated golden churn. The suite
+requires at least 28 of 30 seeded defects to localize correctly.

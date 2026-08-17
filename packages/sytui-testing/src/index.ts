@@ -15,6 +15,19 @@ export {
 } from "./diff.ts";
 export { authorizeGoldenUpdate, createGoldenArtifact } from "./golden.ts";
 export {
+  LOCALIZATION_LAYERS,
+  createLocalizationBaseline,
+  runLocalizationSuite,
+  serializeLocalizationEvidence,
+} from "./localization.ts";
+export type {
+  LocalizationCase,
+  LocalizationEvidence,
+  LocalizationLayer,
+  LocalizationObservation,
+  LocalizationRun,
+} from "./localization.ts";
+export {
   EVIDENCE_CLASSES,
   type EvidenceArtifact,
   type EvidenceClass,

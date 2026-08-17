@@ -1,0 +1,212 @@
+[
+  {
+    "id": "semantic-01",
+    "layer": "semantic",
+    "field": "revision",
+    "defect": "stale revision accepted",
+    "claim": "scene revision admission"
+  },
+  {
+    "id": "semantic-02",
+    "layer": "semantic",
+    "field": "focusNode",
+    "defect": "focus moved outside semantic order",
+    "claim": "focus ownership"
+  },
+  {
+    "id": "semantic-03",
+    "layer": "semantic",
+    "field": "actionId",
+    "defect": "unknown action emitted",
+    "claim": "command identity"
+  },
+  {
+    "id": "semantic-04",
+    "layer": "semantic",
+    "field": "selection",
+    "defect": "selection changed without command",
+    "claim": "selection transition"
+  },
+  {
+    "id": "semantic-05",
+    "layer": "semantic",
+    "field": "errorCode",
+    "defect": "untyped failure crossed boundary",
+    "claim": "typed error"
+  },
+  {
+    "id": "semantic-06",
+    "layer": "semantic",
+    "field": "cancellation",
+    "defect": "cancel outcome omitted",
+    "claim": "cancellation terminal state"
+  },
+  {
+    "id": "semantic-07",
+    "layer": "semantic",
+    "field": "generation",
+    "defect": "stale generation reused",
+    "claim": "session generation"
+  },
+  {
+    "id": "semantic-08",
+    "layer": "semantic",
+    "field": "portalOwner",
+    "defect": "portal changed logical owner",
+    "claim": "visual and logical ownership"
+  },
+  {
+    "id": "semantic-09",
+    "layer": "semantic",
+    "field": "accessibleText",
+    "defect": "text projection lost an action label",
+    "claim": "textual accessibility"
+  },
+  {
+    "id": "semantic-10",
+    "layer": "semantic",
+    "field": "closeReason",
+    "defect": "close reason changed terminal outcome",
+    "claim": "lifecycle outcome"
+  },
+  {
+    "id": "cell-layout-01",
+    "layer": "cell-layout",
+    "field": "viewportColumns",
+    "defect": "viewport width off by one",
+    "claim": "viewport geometry"
+  },
+  {
+    "id": "cell-layout-02",
+    "layer": "cell-layout",
+    "field": "viewportRows",
+    "defect": "viewport height off by one",
+    "claim": "viewport geometry"
+  },
+  {
+    "id": "cell-layout-03",
+    "layer": "cell-layout",
+    "field": "panelWidth",
+    "defect": "panel allocation changed",
+    "claim": "layout allocation"
+  },
+  {
+    "id": "cell-layout-04",
+    "layer": "cell-layout",
+    "field": "panelHeight",
+    "defect": "panel height changed",
+    "claim": "layout allocation"
+  },
+  {
+    "id": "cell-layout-05",
+    "layer": "cell-layout",
+    "field": "spanOwner",
+    "defect": "cell span owner changed",
+    "claim": "owner-aware spans"
+  },
+  {
+    "id": "cell-layout-06",
+    "layer": "cell-layout",
+    "field": "clipRect",
+    "defect": "clip rectangle leaked a cell",
+    "claim": "clipping"
+  },
+  {
+    "id": "cell-layout-07",
+    "layer": "cell-layout",
+    "field": "styleId",
+    "defect": "style identity changed",
+    "claim": "cell paint"
+  },
+  {
+    "id": "cell-layout-08",
+    "layer": "cell-layout",
+    "field": "hitOwner",
+    "defect": "hit owner differs from painted owner",
+    "claim": "hit testing"
+  },
+  {
+    "id": "cell-layout-09",
+    "layer": "cell-layout",
+    "field": "cursorIntent",
+    "defect": "cursor intent changed",
+    "claim": "cursor projection"
+  },
+  {
+    "id": "cell-layout-10",
+    "layer": "cell-layout",
+    "field": "unicodeWidth",
+    "defect": "cluster width changed",
+    "claim": "Unicode cell width"
+  },
+  {
+    "id": "encoder-session-01",
+    "layer": "encoder-session",
+    "field": "route",
+    "defect": "route label changed",
+    "claim": "route evidence"
+  },
+  {
+    "id": "encoder-session-02",
+    "layer": "encoder-session",
+    "field": "modeLease",
+    "defect": "mode lease omitted",
+    "claim": "terminal mode ownership"
+  },
+  {
+    "id": "encoder-session-03",
+    "layer": "encoder-session",
+    "field": "transactionId",
+    "defect": "transaction identity changed",
+    "claim": "transaction framing"
+  },
+  {
+    "id": "encoder-session-04",
+    "layer": "encoder-session",
+    "field": "writeOffset",
+    "defect": "writer resumed at wrong offset",
+    "claim": "offset tracking"
+  },
+  {
+    "id": "encoder-session-05",
+    "layer": "encoder-session",
+    "field": "bytes",
+    "defect": "encoded control changed",
+    "claim": "encoder bytes"
+  },
+  {
+    "id": "encoder-session-06",
+    "layer": "encoder-session",
+    "field": "backpressure",
+    "defect": "backpressure state lost",
+    "claim": "writer flow control"
+  },
+  {
+    "id": "encoder-session-07",
+    "layer": "encoder-session",
+    "field": "capability",
+    "defect": "unsupported capability emitted",
+    "claim": "capability fallback"
+  },
+  {
+    "id": "encoder-session-08",
+    "layer": "encoder-session",
+    "field": "cleanup",
+    "defect": "owned mode was not restored",
+    "claim": "cleanup"
+  },
+  {
+    "id": "encoder-session-09",
+    "layer": "encoder-session",
+    "field": "boundary",
+    "defect": "bytes crossed the semantic boundary",
+    "claim": "boundary ownership"
+  },
+  {
+    "id": "encoder-session-10",
+    "layer": "encoder-session",
+    "field": "writerOutcome",
+    "defect": "writer failure looked successful",
+    "claim": "typed writer outcome"
+  }
+]
