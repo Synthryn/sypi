@@ -116,7 +116,9 @@ function visit(
     return;
   }
   if (isObject(expected) && isObject(received)) {
-    const keys = [...new Set([...Object.keys(expected), ...Object.keys(received)])];
+    const keys: string[] = [];
+    appendKeys(Object.keys(expected), keys);
+    appendKeys(Object.keys(received), keys);
     sortKeys(keys);
     for (const key of keys) {
       if (differences.length >= MAX_DIFFERENCES) return;
@@ -185,5 +187,12 @@ function sortKeys(keys: string[]): void {
       insertion -= 1;
     }
     keys[insertion + 1] = current;
+  }
+}
+
+function appendKeys(source: readonly string[], target: string[]): void {
+  for (const key of source) {
+    if (target.length >= MAX_DIFFERENCES) return;
+    if (!target.includes(key)) target.push(key);
   }
 }

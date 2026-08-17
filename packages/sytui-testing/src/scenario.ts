@@ -160,8 +160,6 @@ export function replayScenario(
   let closeReason: "cancelled" | "failure" | "normal" | null = null;
   const eventRecords: ReplayEventRecord[] = [];
   const traceRecords: JsonObject[] = [];
-  const unavailableResultIds = new Set(options.unavailableResultIds ?? []);
-
   for (const event of scenario.events) {
     const sequence = BigInt(event.sequence);
     if (sequence <= lastSequence) {
@@ -189,7 +187,10 @@ export function replayScenario(
       case "output-capacity":
         break;
       case "external-result":
-        if (event.outcome === "unavailable" || unavailableResultIds.has(event.resultId)) {
+        if (
+          event.outcome === "unavailable" ||
+          (options.unavailableResultIds?.includes(event.resultId) ?? false)
+        ) {
           status = "unavailable";
           sawUnavailable = true;
         } else if (event.outcome === "failed") {
