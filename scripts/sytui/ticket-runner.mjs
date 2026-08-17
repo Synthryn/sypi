@@ -158,10 +158,9 @@ const FOCUSED_COMMANDS = new Map([
       "node_modules/vitest/vitest.mjs",
       "run",
       "--root",
-      "packages/sytui-core",
-      "--config",
-      "vitest.config.ts",
-      "test/responsive.test.ts",
+      ".",
+      "packages/sytui-core/test/responsive.test.ts",
+      "packages/sytui-primitives/test/responsive.test.ts",
     ],
   ],
 ]);
