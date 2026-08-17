@@ -11,6 +11,7 @@ import {
 } from "@sytui/spec";
 
 import { scenarioFailure, scenarioSuccess } from "./errors.ts";
+import { redactText } from "./privacy.ts";
 import { isLoadedScenario, loadScenario } from "./scenario.ts";
 import {
   EVIDENCE_CLASSES,
@@ -28,6 +29,38 @@ const UINT64_MAX = (1n << 64n) - 1n;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
 const SNAPSHOT_KEYS = Object.freeze(["selectedIndex", "rows", "recordCount", "gapCount"]);
 const TRACE_VIEWER_ROW_KEYS = Object.freeze(["kind", "sequence", "label", "detail"]);
+const PROFILER_OPTION_KEYS = Object.freeze(["nowMicros", "maxSpans"]);
+const INSPECTOR_REQUEST_KEYS = Object.freeze(["requestId", "op", "index"]);
+const REPLAY_RESULT_KEYS = Object.freeze([
+  "scenarioHash",
+  "outcome",
+  "expectedOutcome",
+  "outcomeMatches",
+  "hashes",
+  "artifactHash",
+  "evidence",
+  "events",
+  "finalVirtualTimeMicros",
+  "finalRouteGeneration",
+  "finalViewport",
+  "closeReason",
+]);
+const REPLAY_HASH_KEYS = Object.freeze([
+  "semanticHash",
+  "cellFrameHash",
+  "transactionHash",
+  "traceHash",
+]);
+const REPLAY_EVENT_KEYS = Object.freeze([
+  "sequence",
+  "virtualTimeMicros",
+  "kind",
+  "status",
+  "randomSample",
+]);
+const REPLAY_EVIDENCE_KEYS = Object.freeze(["class", "status", "hash", "payload"]);
+const REPLAY_VIEWPORT_KEYS = Object.freeze(["columns", "rows"]);
+const LIBRARY_TRACE_VIEWERS = new WeakSet();
 const SAFE_REPLAY_DIFF_TEXT = new Set<string>([
   "accepted",
   "accessibility",
@@ -106,33 +139,23 @@ export interface PhaseProfiler {
   readonly snapshot: () => PhaseProfile;
 }
 
+interface ActiveProfilerSpan {
+  readonly phase: DiagnosticPhase;
+  readonly startedMicros: string;
+}
+
+interface NormalizedPhaseProfilerOptions {
+  readonly nowMicros: () => string;
+  readonly maxSpans: unknown;
+}
+
 export function createPhaseProfiler(
   options: PhaseProfilerOptions = {},
 ): ScenarioRunnerResult<PhaseProfiler> {
-  let nowMicros: () => string;
-  let maxSpans: number;
-  try {
-    if (typeof options.nowMicros !== "function") {
-      return diagnosticFailure(
-        "profiler requires an injected microsecond clock",
-        "inject a deterministic monotonic uint64 microsecond clock",
-        "diagnostics.doctor",
-      );
-    }
-    nowMicros = options.nowMicros;
-    maxSpans = options.maxSpans ?? 1_024;
-  } catch (cause: unknown) {
-    return scenarioFailure(
-      "SYTUI_DIAGNOSTIC_INVALID",
-      "invalid-input",
-      ["plain profiler options with an injected clock"],
-      ["profiler options could not be read safely"],
-      "provide a plain deterministic profiler configuration",
-      null,
-      diagnosticContext("diagnostics.doctor", cause),
-    );
-  }
-  const open = new Map<number, ProfilerSpan>();
+  const normalizedOptions = normalizePhaseProfilerOptions(options);
+  if (!normalizedOptions.ok) return normalizedOptions;
+  const { nowMicros, maxSpans } = normalizedOptions.value;
+  const open = new Map<object, ActiveProfilerSpan>();
   const totals = new Map<DiagnosticPhase, { calls: number; durationMicros: bigint }>();
   let nextId = 1;
 
@@ -144,11 +167,15 @@ export function createPhaseProfiler(
         "diagnostics.doctor",
       );
     }
-    if (!isBoundedInteger(maxSpans, 1, MAX_TRACE_ENTRIES) || open.size >= maxSpans) {
+    if (
+      typeof maxSpans !== "number" ||
+      !isBoundedInteger(maxSpans, 1, MAX_TRACE_ENTRIES) ||
+      open.size >= maxSpans
+    ) {
       return scenarioFailure(
         "SYTUI_DIAGNOSTIC_INVALID",
         "unavailable",
-        [`at most ${maxSpans} active profiler spans`],
+        ["a bounded number of active profiler spans"],
         ["profiler span budget exhausted"],
         "close active spans or increase the bounded profiler limit",
         null,
@@ -159,25 +186,21 @@ export function createPhaseProfiler(
     if (!started.ok) return started;
     const span = Object.freeze({ id: nextId, phase, startedMicros: started.value });
     nextId += 1;
-    open.set(span.id, span);
+    open.set(span, { phase, startedMicros: started.value });
     return scenarioSuccess(span);
   };
 
   const end = (span: unknown): ScenarioRunnerResult<PhaseMeasurement> => {
     try {
-      if (!isProfilerSpan(span)) {
+      if (!isObject(span)) {
         return diagnosticFailure(
           "profiler span is malformed",
           "end the exact span returned by start",
           "diagnostics.doctor",
         );
       }
-      const active = open.get(span.id);
-      if (
-        active === undefined ||
-        active.phase !== span.phase ||
-        active.startedMicros !== span.startedMicros
-      ) {
+      const active = open.get(span);
+      if (active === undefined) {
         return diagnosticFailure(
           "profiler span is not active",
           "end the exact span returned by start",
@@ -195,14 +218,14 @@ export function createPhaseProfiler(
           "diagnostics.doctor",
         );
       }
-      open.delete(span.id);
-      const previous = totals.get(span.phase) ?? { calls: 0, durationMicros: 0n };
+      open.delete(span);
+      const previous = totals.get(active.phase) ?? { calls: 0, durationMicros: 0n };
       const measurement = Object.freeze({
-        phase: span.phase,
+        phase: active.phase,
         calls: previous.calls + 1,
         durationMicros: (previous.durationMicros + duration - started).toString(),
       });
-      totals.set(span.phase, {
+      totals.set(active.phase, {
         calls: measurement.calls,
         durationMicros: BigInt(measurement.durationMicros),
       });
@@ -485,7 +508,9 @@ function createTraceViewerInternal(input: unknown): ScenarioRunnerResult<ReadOnl
               `${selectedIndex === index ? ">" : " "} ${row.sequence} ${row.label} ${row.detail}`,
           )
           .join("\n");
-  return scenarioSuccess(Object.freeze({ snapshot, select, render }));
+  const viewer = Object.freeze({ snapshot, select, render });
+  LIBRARY_TRACE_VIEWERS.add(viewer);
+  return scenarioSuccess(viewer);
 }
 
 export type InspectorOperation = "snapshot" | "select";
@@ -537,7 +562,7 @@ export interface ReadOnlyTraceInspector {
 }
 
 export function createTraceInspector(
-  viewer: ReadOnlyTraceViewer,
+  viewer: unknown,
   options: TraceInspectorOptions = {},
 ): ReadOnlyTraceInspector {
   let maxPendingRequests: unknown;
@@ -556,6 +581,7 @@ export function createTraceInspector(
   let nextInFlightId = 1;
   let terminatedRequests = 0;
   let transportFailures = 0;
+  const trustedViewer = isLibraryTraceViewer(viewer) ? viewer : null;
 
   const terminatePendingRequests = (): void => {
     while (pending.length > 0) {
@@ -664,7 +690,7 @@ export function createTraceInspector(
     while (pending.length > 0 && responses.length < boundedLimit) {
       const request = pending.shift();
       if (request === undefined) break;
-      const response = makeInspectorResponse(viewer, request);
+      const response = makeInspectorResponse(trustedViewer, request);
       responses.push(sendResponse(request, response));
       if (disconnected || inFlight.size > 0) break;
     }
@@ -700,6 +726,7 @@ export function serializeReplayArtifact(result: unknown): ScenarioRunnerResult<s
 }
 
 function replayArtifactValue(result: JsonObject): JsonObject | null {
+  if (!hasExactKeys(result, REPLAY_RESULT_KEYS)) return null;
   const scenarioHash = result.scenarioHash;
   const outcome = result.outcome;
   const expectedOutcome = result.expectedOutcome;
@@ -721,17 +748,28 @@ function replayArtifactValue(result: JsonObject): JsonObject | null {
     !isReplayHashes(hashes) ||
     !Array.isArray(events) ||
     events.length > MAX_TRACE_ENTRIES ||
-    !events.every(isReplayArtifactEvent) ||
     !Array.isArray(evidence) ||
-    evidence.length > EVIDENCE_CLASSES.length ||
-    !evidence.every(isReplayArtifactEvidence) ||
     !isUint64Text(finalVirtualTimeMicros) ||
     !isUint64Text(finalRouteGeneration) ||
     !isReplayViewport(finalViewport) ||
-    !isCloseReason(closeReason)
+    !isCloseReason(closeReason) ||
+    outcomeMatches !== (outcome === expectedOutcome)
   ) {
     return null;
   }
+  const replayEvents = normalizeReplayArtifactEvents(events);
+  const replayEvidence = normalizeReplayArtifactEvidence(evidence);
+  if (
+    replayEvents === null ||
+    replayEvidence === null ||
+    !hasReplayEventInvariants(replayEvents, finalVirtualTimeMicros, closeReason, outcome) ||
+    !hasCompleteReplayEvidence(replayEvidence) ||
+    !hasProjectedReplayHashes(hashes, replayEvidence)
+  ) {
+    return null;
+  }
+  const projectedEvidence = projectReplayEvidence(replayEvidence);
+  if (artifactHash !== hashJson(projectedEvidence)) return null;
   return {
     schema: "sytui.replay-artifact:0.1",
     scenarioHash,
@@ -745,7 +783,7 @@ function replayArtifactValue(result: JsonObject): JsonObject | null {
       transactionHash: hashes.transactionHash,
       traceHash: hashes.traceHash,
     },
-    events: events.map(
+    events: replayEvents.map(
       (event): JsonObject => ({
         sequence: event.sequence,
         virtualTimeMicros: event.virtualTimeMicros,
@@ -754,7 +792,7 @@ function replayArtifactValue(result: JsonObject): JsonObject | null {
         randomSample: event.randomSample,
       }),
     ),
-    evidence: evidence.map((artifact) => ({
+    evidence: projectedEvidence.map((artifact) => ({
       class: artifact.class,
       hash: artifact.hash,
       status: artifact.status,
@@ -803,6 +841,7 @@ interface ReplayArtifactEvidence extends JsonObject {
   readonly class: string;
   readonly status: string;
   readonly hash: string | null;
+  readonly payload: JsonValue;
 }
 
 interface ReplayArtifactViewport extends JsonObject {
@@ -813,6 +852,7 @@ interface ReplayArtifactViewport extends JsonObject {
 function isReplayHashes(value: JsonValue): value is ReplayArtifactHashes {
   return (
     isJsonObject(value) &&
+    hasExactKeys(value, REPLAY_HASH_KEYS) &&
     isSha256OrNull(value.semanticHash) &&
     isSha256OrNull(value.cellFrameHash) &&
     isSha256OrNull(value.transactionHash) &&
@@ -823,6 +863,7 @@ function isReplayHashes(value: JsonValue): value is ReplayArtifactHashes {
 function isReplayArtifactEvent(value: JsonValue): value is ReplayArtifactEvent {
   return (
     isJsonObject(value) &&
+    hasExactKeys(value, REPLAY_EVENT_KEYS) &&
     isUint64Text(value.sequence) &&
     isUint64Text(value.virtualTimeMicros) &&
     typeof value.kind === "string" &&
@@ -845,19 +886,22 @@ function isReplayArtifactEvent(value: JsonValue): value is ReplayArtifactEvent {
 function isReplayArtifactEvidence(value: JsonValue): value is ReplayArtifactEvidence {
   return (
     isJsonObject(value) &&
+    hasExactKeys(value, REPLAY_EVIDENCE_KEYS) &&
     typeof value.class === "string" &&
     EVIDENCE_CLASSES.some((candidate) => candidate === value.class) &&
     typeof value.status === "string" &&
     (value.status === "emitted" ||
       value.status === "unavailable" ||
       value.status === "unsupported") &&
-    isSha256OrNull(value.hash)
+    isSha256OrNull(value.hash) &&
+    Object.hasOwn(value, "payload")
   );
 }
 
 function isReplayViewport(value: JsonValue): value is ReplayArtifactViewport {
   return (
     isJsonObject(value) &&
+    hasExactKeys(value, REPLAY_VIEWPORT_KEYS) &&
     typeof value.columns === "number" &&
     typeof value.rows === "number" &&
     isBoundedInteger(value.columns, 0, 1_000_000) &&
@@ -889,6 +933,143 @@ function isSha256(value: JsonValue): value is string {
 
 function isUint64Text(value: JsonValue): value is string {
   return typeof value === "string" && parseUint64(value) !== null;
+}
+
+function normalizeReplayArtifactEvents(
+  events: readonly JsonValue[],
+): readonly ReplayArtifactEvent[] | null {
+  const normalized: ReplayArtifactEvent[] = [];
+  for (const event of events) {
+    if (!isReplayArtifactEvent(event)) return null;
+    normalized.push(event);
+  }
+  return Object.freeze(normalized);
+}
+
+function normalizeReplayArtifactEvidence(
+  evidence: readonly JsonValue[],
+): readonly ReplayArtifactEvidence[] | null {
+  const normalized: ReplayArtifactEvidence[] = [];
+  for (const artifact of evidence) {
+    if (!isReplayArtifactEvidence(artifact)) return null;
+    normalized.push(artifact);
+  }
+  return Object.freeze(normalized);
+}
+
+function hasReplayEventInvariants(
+  events: readonly ReplayArtifactEvent[],
+  finalVirtualTimeMicros: string,
+  closeReason: "cancelled" | "failure" | "normal" | null,
+  outcome: string,
+): boolean {
+  if (events.length === 0) {
+    return finalVirtualTimeMicros === "0" && closeReason === null && outcome === "completed";
+  }
+  let previousSequence = -1n;
+  let previousVirtualTime = 0n;
+  let closeIndex = -1;
+  let sawUnavailable = false;
+  let sawFailure = closeReason === "cancelled" || closeReason === "failure";
+  let sawFault = false;
+  for (let index = 0; index < events.length; index += 1) {
+    const event = events[index];
+    if (event === undefined) return false;
+    const sequence = parseUint64(event.sequence);
+    const virtualTime = parseUint64(event.virtualTimeMicros);
+    if (
+      sequence === null ||
+      virtualTime === null ||
+      sequence <= previousSequence ||
+      virtualTime < previousVirtualTime
+    ) {
+      return false;
+    }
+    previousSequence = sequence;
+    previousVirtualTime = virtualTime;
+    if (event.kind === "close") {
+      if (index !== events.length - 1) return false;
+      closeIndex = index;
+    }
+    if (event.kind === "fault") sawFault = true;
+    if (event.status === "unavailable") sawUnavailable = true;
+    if (event.status === "cancelled" || event.status === "failed") sawFailure = true;
+  }
+  const lastEvent = events.at(-1);
+  if (lastEvent === undefined || lastEvent.virtualTimeMicros !== finalVirtualTimeMicros)
+    return false;
+  if ((closeIndex === -1) !== (closeReason === null)) return false;
+  if (sawUnavailable) return outcome === "unavailable";
+  if (sawFault) return outcome === "desynchronized" || outcome === "failed";
+  if (sawFailure) return outcome === "failed";
+  return closeReason === "normal" ? outcome === "closed" : outcome === "completed";
+}
+
+function hasCompleteReplayEvidence(evidence: readonly ReplayArtifactEvidence[]): boolean {
+  if (evidence.length !== EVIDENCE_CLASSES.length) return false;
+  for (let index = 0; index < EVIDENCE_CLASSES.length; index += 1) {
+    const expectedClass = EVIDENCE_CLASSES[index];
+    const artifact = evidence[index];
+    if (expectedClass === undefined || artifact === undefined || artifact.class !== expectedClass) {
+      return false;
+    }
+    if (artifact.status === "emitted") {
+      if (
+        artifact.hash === null ||
+        !isReplayEvidencePayload(artifact.payload, artifact.class) ||
+        artifact.hash !== hashJson(artifact.payload)
+      ) {
+        return false;
+      }
+      continue;
+    }
+    if (artifact.hash !== null || artifact.payload !== null) return false;
+  }
+  return true;
+}
+
+function isReplayEvidencePayload(value: JsonValue, evidenceClass: string): boolean {
+  return (
+    isJsonObject(value) &&
+    hasExactKeys(value, ["authority", "class", "observations"]) &&
+    value.class === evidenceClass &&
+    typeof value.authority === "string" &&
+    isJsonArray(value.observations) &&
+    value.observations.length > 0 &&
+    value.observations.length <= MAX_TRACE_ENTRIES
+  );
+}
+
+function hasProjectedReplayHashes(
+  hashes: ReplayArtifactHashes,
+  evidence: readonly ReplayArtifactEvidence[],
+): boolean {
+  return (
+    hashes.semanticHash === findReplayEvidenceHash(evidence, "semantic") &&
+    hashes.cellFrameHash === findReplayEvidenceHash(evidence, "cell-frame") &&
+    hashes.transactionHash === findReplayEvidenceHash(evidence, "encoder-session") &&
+    hashes.traceHash === findReplayEvidenceHash(evidence, "input-parser-pty")
+  );
+}
+
+function findReplayEvidenceHash(
+  evidence: readonly ReplayArtifactEvidence[],
+  evidenceClass: string,
+): string | null {
+  for (const artifact of evidence) {
+    if (artifact.class === evidenceClass) return artifact.hash;
+  }
+  return null;
+}
+
+function projectReplayEvidence(evidence: readonly ReplayArtifactEvidence[]): JsonObject[] {
+  return evidence.map(
+    (artifact): JsonObject => ({
+      class: artifact.class,
+      hash: artifact.hash,
+      status: artifact.status,
+    }),
+  );
 }
 
 export function formatReplayDiff(expected: ReplayResult, received: ReplayResult): string {
@@ -1105,7 +1286,7 @@ function appendReplayPayloadDifferences(
 ): void {
   if (differences.length >= MAX_REPLAY_DIFF_LINES) return;
   if (!expectedPresent || !receivedPresent) {
-    appendReplayDifference(
+    appendReplayPayloadDifference(
       differences,
       path,
       expectedPresent ? expected : undefined,
@@ -1113,8 +1294,9 @@ function appendReplayPayloadDifferences(
     );
     return;
   }
-  if (expected === received || expected === null || received === null) {
-    appendReplayDifference(differences, path, expected, received);
+  if (expected === received) return;
+  if (expected === null || received === null) {
+    appendReplayPayloadDifference(differences, path, expected, received);
     return;
   }
   if (isJsonArray(expected) && isJsonArray(received)) {
@@ -1153,7 +1335,19 @@ function appendReplayPayloadDifferences(
     }
     return;
   }
-  appendReplayDifference(differences, path, expected, received);
+  appendReplayPayloadDifference(differences, path, expected, received);
+}
+
+function appendReplayPayloadDifference(
+  differences: string[],
+  path: string,
+  expected: JsonValue | undefined,
+  received: JsonValue | undefined,
+): void {
+  if (differences.length >= MAX_REPLAY_DIFF_LINES || expected === received) return;
+  differences.push(
+    `${path}: expected ${summarizeReplayPayloadValue(expected)}; received ${summarizeReplayPayloadValue(received)}`,
+  );
 }
 
 function isPayloadDiffEvidenceClass(value: JsonValue | undefined): boolean {
@@ -1166,12 +1360,20 @@ function summarizeReplayDifferenceValue(value: unknown): string {
   if (typeof value === "string") {
     return isSafeReplayDiffText(value) ? value : `<text:length=${Math.min(value.length, 512)}>`;
   }
-  if (typeof value === "number") {
-    return isBoundedInteger(value, 0, MAX_TRACE_ENTRIES) ? String(value) : "<invalid-number>";
-  }
-  if (typeof value === "boolean") return String(value);
+  if (typeof value === "number") return "<number>";
+  if (typeof value === "boolean") return "<boolean>";
   if (Array.isArray(value)) return `<array:length=${Math.min(value.length, MAX_TRACE_ENTRIES)}>`;
   return "<object>";
+}
+
+function summarizeReplayPayloadValue(value: JsonValue | undefined): string {
+  if (value === undefined) return "<missing>";
+  if (value === null) return "<payload:null>";
+  if (typeof value === "string") return "<payload:text>";
+  if (typeof value === "number") return "<payload:number>";
+  if (typeof value === "boolean") return "<payload:boolean>";
+  if (Array.isArray(value)) return "<payload:array>";
+  return "<payload:object>";
 }
 
 function isSafeReplayDiffText(value: string): boolean {
@@ -1179,23 +1381,33 @@ function isSafeReplayDiffText(value: string): boolean {
 }
 
 function parseInspectorRequest(input: unknown): ScenarioRunnerResult<TraceInspectorRequest> {
+  const normalized = copyClosedDataRecord(input, INSPECTOR_REQUEST_KEYS);
   if (
-    !isRecord(input) ||
-    typeof input.requestId !== "string" ||
-    !IDENTIFIER_PATTERN.test(input.requestId)
+    normalized === null ||
+    (!hasExactKeys(normalized, ["requestId", "op"]) &&
+      !hasExactKeys(normalized, INSPECTOR_REQUEST_KEYS))
   ) {
     return inspectorFailure(
       "SYTUI_INSPECTOR_MALFORMED",
       "inspector request requires a bounded requestId",
     );
   }
-  if (input.op !== "snapshot" && input.op !== "select") {
+  const requestId = normalized.requestId;
+  const op = normalized.op;
+  const hasIndex = Object.hasOwn(normalized, "index");
+  const rawIndex = hasIndex ? normalized.index : undefined;
+  if (typeof requestId !== "string" || !isSafeInspectorRequestId(requestId)) {
+    return inspectorFailure(
+      "SYTUI_INSPECTOR_MALFORMED",
+      "inspector request requires a bounded requestId",
+    );
+  }
+  if (op !== "snapshot" && op !== "select") {
     return inspectorFailure(
       "SYTUI_INSPECTOR_MALFORMED",
       "inspector request has an unknown operation",
     );
   }
-  const rawIndex = input.index;
   const index: number | null | undefined =
     rawIndex === undefined || rawIndex === null
       ? rawIndex
@@ -1215,7 +1427,13 @@ function parseInspectorRequest(input: unknown): ScenarioRunnerResult<TraceInspec
       "inspector selection is outside the bounded range",
     );
   }
-  if (input.op === "select" && index === undefined) {
+  if (op === "snapshot" && hasIndex) {
+    return inspectorFailure(
+      "SYTUI_INSPECTOR_MALFORMED",
+      "snapshot requests must not include a selection",
+    );
+  }
+  if (op === "select" && index === undefined) {
     return inspectorFailure(
       "SYTUI_INSPECTOR_MALFORMED",
       "select requests require an index or null",
@@ -1223,18 +1441,24 @@ function parseInspectorRequest(input: unknown): ScenarioRunnerResult<TraceInspec
   }
   return scenarioSuccess(
     Object.freeze({
-      requestId: input.requestId,
-      op: input.op,
+      requestId,
+      op,
       ...(index === undefined ? {} : { index }),
     }),
   );
 }
 
 function makeInspectorResponse(
-  viewer: ReadOnlyTraceViewer,
+  viewer: ReadOnlyTraceViewer | null,
   request: TraceInspectorRequest,
 ): TraceInspectorResponse {
   try {
+    if (viewer === null) {
+      return makeInspectorFailureResponse(
+        request,
+        "trace viewer was not created by the diagnostics trace viewer factory",
+      );
+    }
     const candidate =
       request.op === "snapshot"
         ? scenarioSuccess(viewer.snapshot())
@@ -1432,6 +1656,85 @@ function normalizeInspectorPumpLimit(value: unknown): ScenarioRunnerResult<numbe
   return scenarioSuccess(value);
 }
 
+function normalizePhaseProfilerOptions(
+  options: unknown,
+): ScenarioRunnerResult<NormalizedPhaseProfilerOptions> {
+  const copied = copyClosedDataRecord(options, PROFILER_OPTION_KEYS);
+  if (copied === null) {
+    return diagnosticFailure(
+      "profiler options could not be read safely",
+      "provide plain deterministic profiler options without accessors or proxy traps",
+      "diagnostics.doctor",
+    );
+  }
+  const nowMicros = copied.nowMicros;
+  const maxSpans = copied.maxSpans;
+  if (!isMicrosecondClock(nowMicros)) {
+    return diagnosticFailure(
+      "profiler requires an injected microsecond clock",
+      "inject a deterministic monotonic uint64 microsecond clock",
+      "diagnostics.doctor",
+    );
+  }
+  const normalized: NormalizedPhaseProfilerOptions = Object.freeze({
+    nowMicros,
+    maxSpans: maxSpans ?? 1_024,
+  });
+  return scenarioSuccess(normalized);
+}
+
+function isMicrosecondClock(value: unknown): value is () => string {
+  return typeof value === "function";
+}
+
+function copyClosedDataRecord(
+  input: unknown,
+  allowedKeys: readonly string[],
+): Readonly<Record<string, unknown>> | null {
+  if (!isRecord(input)) return null;
+  try {
+    const prototype = Reflect.getPrototypeOf(input);
+    if (prototype !== Object.prototype && prototype !== null) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(input);
+    const output: Record<string, unknown> = {};
+    Object.setPrototypeOf(output, null);
+    for (const key of Reflect.ownKeys(descriptors)) {
+      if (typeof key !== "string" || !allowedKeys.includes(key)) return null;
+      const descriptorEntry = Object.getOwnPropertyDescriptor(descriptors, key);
+      const descriptor: unknown =
+        descriptorEntry !== undefined && "value" in descriptorEntry ? descriptorEntry.value : null;
+      if (
+        !isRecord(descriptor) ||
+        !descriptor.enumerable ||
+        !Object.hasOwn(descriptor, "value") ||
+        descriptor.get !== undefined ||
+        descriptor.set !== undefined
+      ) {
+        return null;
+      }
+      Object.defineProperty(output, key, {
+        configurable: false,
+        enumerable: true,
+        value: descriptor.value,
+        writable: false,
+      });
+    }
+    return Object.freeze(output);
+  } catch {
+    return null;
+  }
+}
+
+function isLibraryTraceViewer(value: unknown): value is ReadOnlyTraceViewer {
+  return isObject(value) && LIBRARY_TRACE_VIEWERS.has(value);
+}
+
+function isSafeInspectorRequestId(value: string): boolean {
+  return (
+    IDENTIFIER_PATTERN.test(value) && isSafeViewerText(value) && redactText(value, "full") === value
+  );
+}
+
 function settleInFlightSend(
   inFlight: Map<number, InFlightInspectorSend>,
   sendId: number,
@@ -1501,15 +1804,6 @@ function hashJson(value: JsonValue): string {
 
 function isBoundedInteger(value: number, minimum: number, maximum: number): boolean {
   return Number.isSafeInteger(value) && value >= minimum && value <= maximum;
-}
-
-function isProfilerSpan(value: unknown): value is ProfilerSpan {
-  return (
-    isRecord(value) &&
-    Number.isSafeInteger(value.id) &&
-    typeof value.phase === "string" &&
-    typeof value.startedMicros === "string"
-  );
 }
 
 function isTraceRecord(value: unknown): value is TraceRecord {
@@ -1602,6 +1896,10 @@ function sortStrings(values: string[]): void {
   }
 }
 
+function isObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
+}
+
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return isObject(value) && !Array.isArray(value);
 }
