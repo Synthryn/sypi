@@ -18,6 +18,21 @@ import {
 
 export type { SceneCommand, SemanticActionMessage } from "./commands.ts";
 export {
+  accessibility,
+  createAccessibilitySnapshot,
+  openAccessibilityView,
+} from "./accessibility.ts";
+export type {
+  AccessibilityAction,
+  AccessibilityOpenViewOptions,
+  AccessibilityProjectionInput,
+  AccessibilityRole,
+  AccessibilitySourceBounds,
+  AccessibilitySourceNode,
+  AccessibilityTextLine,
+  AccessibilityView,
+} from "./accessibility.ts";
+export {
   CommandRegistry,
   CompositeKeyRouter,
   EventDispatcher,
