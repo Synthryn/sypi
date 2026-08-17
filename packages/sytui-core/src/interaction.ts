@@ -1754,7 +1754,10 @@ export class PointerRouter {
     const targetId = state.capturedTargetId ?? hit.value?.targetId ?? null;
     const ownerId =
       state.capturedTargetId === null ? (hit.value?.ownerId ?? null) : state.pressedOwnerId;
-    const activated = targetId === state.pressedTargetId && input.button === state.button;
+    const activated =
+      targetId === state.pressedTargetId &&
+      input.button === state.button &&
+      hit.value?.targetId === state.pressedTargetId;
     if (targetId === null)
       return success(Object.freeze({ ...this.emptyPointerOutcome(true), cancelled: !activated }));
     const event = this.#dispatcher.dispatch(targetId, input);

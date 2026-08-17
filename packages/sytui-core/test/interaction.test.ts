@@ -55,6 +55,7 @@ describe("SyTUI interaction kernel", () => {
         title: "open",
         source: "application",
         keyboardRoutes: [{ keys: [stroke("Enter")] }],
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
       }).ok,
     ).toBe(true);
     expect(
@@ -63,6 +64,7 @@ describe("SyTUI interaction kernel", () => {
         title: "open modal",
         source: "modal-scope",
         keyboardRoutes: [{ keys: [stroke("Enter")] }],
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
       }).ok,
     ).toBe(true);
 
@@ -71,10 +73,24 @@ describe("SyTUI interaction kernel", () => {
       ok: true,
       value: { commandId: "modal.open", inputRoute: "keyboard" },
     });
+    expect(
+      registry.dispatch(
+        { kind: "pointer", gesture: "activate", button: "primary", targetId: null },
+        { ...context, inputRoute: "pointer" },
+      ),
+    ).toMatchObject({ ok: true, value: { commandId: "modal.open", inputRoute: "pointer" } });
     expect(registry.diagnostics()).toEqual([
       {
         input: "keyboard",
         signature: "Enter",
+        winner: "modal.open",
+        loser: "app.open",
+        winnerSource: "modal-scope",
+        loserSource: "application",
+      },
+      {
+        input: "pointer",
+        signature: "activate:primary",
         winner: "modal.open",
         loser: "app.open",
         winnerSource: "modal-scope",
@@ -263,6 +279,44 @@ describe("SyTUI interaction kernel", () => {
       button: "primary",
     });
     expect(releaseAway).toMatchObject({ ok: true, value: { activated: false, cancelled: true } });
+
+    expect(dispatcher.addListener(2n, "target", (event) => event.preventDefault()).ok).toBe(true);
+    expect(
+      router.wheel({
+        kind: "wheel",
+        pointerId: 2,
+        column: 3,
+        row: 0,
+        deltaColumn: 0,
+        deltaRow: 1,
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { targetId: 2n, event: { event: { defaultPrevented: true } } },
+    });
+
+    const capturedPress = router.press({
+      kind: "pointer",
+      pointerId: 3,
+      phase: "press",
+      column: 3,
+      row: 0,
+      gesture: "activate",
+      button: "primary",
+    });
+    expect(capturedPress).toMatchObject({ ok: true });
+    expect(router.capture(3, 2n)).toEqual({ ok: true, value: true });
+    expect(
+      router.release({
+        kind: "pointer",
+        pointerId: 3,
+        phase: "release",
+        column: 7,
+        row: 0,
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).toMatchObject({ ok: true, value: { targetId: 2n, activated: false, captured: true } });
   });
 
   it("rejects malformed geometry and duplicate targets with typed errors", () => {
