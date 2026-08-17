@@ -46,6 +46,12 @@ function copyPackageMetadata(stage: string): void {
 }
 
 function linkRuntimeDependencies(nodeModules: string): void {
+  mkdirSync(join(nodeModules, "@sytui"), { recursive: true });
+  symlinkSync(
+    join(REPOSITORY_ROOT, "node_modules", "@sytui", "jsx"),
+    join(nodeModules, "@sytui", "jsx"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
   for (const name of ["get-east-asian-width", "marked"]) {
     symlinkSync(
       join(REPOSITORY_ROOT, "node_modules", name),

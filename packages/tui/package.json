@@ -53,6 +53,7 @@
     "prepublishOnly": "npm run clean && npm run build"
   },
   "dependencies": {
+    "@sytui/jsx": "0.0.0",
     "get-east-asian-width": "1.6.0",
     "marked": "18.0.5"
   },
