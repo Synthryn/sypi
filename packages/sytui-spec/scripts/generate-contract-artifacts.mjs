@@ -1,14 +1,22 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, resolve } from "node:path";
 
-import { canonicalizeContractValue } from "../dist/canonical.js";
-import { normalizeJsonValue, serializeCanonicalJson } from "../dist/json.js";
-import { SCHEMA_DOCUMENTS, SCHEMA_ENTRYPOINTS } from "../dist/schema-documents.js";
+import { canonicalizeContractValue } from "../src/canonical.ts";
+import { normalizeJsonValue, parseJsonStrict, serializeCanonicalJson } from "../src/json.ts";
+import { SCHEMA_DOCUMENTS, SCHEMA_ENTRYPOINTS } from "../src/schema-documents.ts";
 
-const outputRoot = resolve(import.meta.dirname, "../../../spec/sytui");
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
+const checkedOutputRoot = resolve(repositoryRoot, "spec/sytui");
+const mode = process.argv[2] ?? "--write";
+if (mode !== "--write" && mode !== "--check") {
+  throw new Error("use --write to regenerate artifacts or --check to verify them");
+}
+const temporaryOutputRoot =
+  mode === "--check" ? mkdtempSync(resolve(tmpdir(), "sytui-contract-artifacts-")) : null;
+const outputRoot = temporaryOutputRoot ?? checkedOutputRoot;
 const schemaRoot = resolve(outputRoot, "schemas");
 const shaA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const shaB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -28,13 +36,20 @@ function resourceProfile() {
     pendingTasks: 32,
     eventsPerSecond: 1000,
     outputBytes: 1048576,
+    terminalOperations: 4096,
+    writeBoundaries: 65536,
     persistentStateBytes: 0,
     restartsPerMinute: 3,
   };
 }
 
 function contractManifest() {
-  return JSON.parse(readFileSync(resolve(outputRoot, "manifest.json"), "utf8"));
+  const parsed = parseJsonStrict(readFileSync(resolve(checkedOutputRoot, "manifest.json"), "utf8"));
+  if (!parsed.ok) throw new Error(`contract manifest parse failed: ${parsed.error.code}`);
+  if (parsed.value === null || typeof parsed.value !== "object" || Array.isArray(parsed.value)) {
+    throw new Error("contract manifest root must be an object");
+  }
+  return parsed.value;
 }
 
 function routeEvidence() {
@@ -99,7 +114,7 @@ function semantic(role, name, relationships = []) {
 
 function sceneSnapshot() {
   return {
-    spec: { contractId: "sytui.core", revision: "0.1" },
+    spec: { contractId: "sytui.core", revision: "0.2" },
     sessionGeneration: "1",
     baseRevision: null,
     revision: "1",
@@ -183,7 +198,7 @@ function sceneSnapshot() {
 
 function semanticSnapshot() {
   return {
-    spec: { contractId: "events", revision: "0.1" },
+    spec: { contractId: "events", revision: "0.2" },
     sessionGeneration: "1",
     revision: "1",
     focusedNodeId: "1",
@@ -223,7 +238,7 @@ function semanticSnapshot() {
 
 function cellFrame() {
   return {
-    spec: { contractId: "CellFrame", revision: "0.1" },
+    spec: { contractId: "CellFrame", revision: "0.2" },
     frameId: "1",
     sceneRevision: "1",
     columns: 4,
@@ -273,7 +288,7 @@ function cellFrame() {
 
 function terminalTransaction() {
   return {
-    spec: { contractId: "TerminalTransaction", revision: "0.1" },
+    spec: { contractId: "TerminalTransaction", revision: "0.2" },
     transactionId: "1",
     baselineFrameId: null,
     targetFrameId: "1",
@@ -299,7 +314,7 @@ function terminalTransaction() {
 
 function accessibilitySnapshot() {
   return {
-    spec: { contractId: "accessibility", revision: "0.1" },
+    spec: { contractId: "accessibility", revision: "0.2" },
     sessionGeneration: "1",
     revision: "1",
     focusedNodeId: "1",
@@ -334,10 +349,14 @@ function failureRecord() {
     retryability: "bounded",
     remedy: "retry the task after checking the extension state",
     terminalOutcome: "failed",
+    contractId: "sytui.core",
+    contractRevision: "0.2",
+    instanceId: "1",
     correlationId: "1",
     generation: "1",
-    revision: "1",
-    causeClass: "Error",
+    traceId: "1",
+    committedRevision: "1",
+    cause: { kind: "error", name: "Error", messageLength: 19, redacted: true },
     redacted: true,
   };
 }
@@ -349,7 +368,7 @@ function extensionManifest() {
     artifactVersion: "1.0.0",
     artifactDigest: shaA,
     contractId: "sytui.core",
-    contractRevision: "0.1",
+    contractRevision: "0.2",
     semanticHash: shaB,
     contributionId: "example.extension",
     displayName: "Example extension",
@@ -366,7 +385,7 @@ function extensionManifest() {
 
 function scenario() {
   return {
-    spec: { contractId: "scenarios", revision: "0.1" },
+    spec: { contractId: "scenarios", revision: "0.2" },
     scenarioId: "keyboard-pointer-parity",
     contractHash: shaA,
     seed: "7",
@@ -400,7 +419,7 @@ function scenario() {
 
 function traceRecord() {
   return {
-    spec: { contractId: "traces", revision: "0.1" },
+    spec: { contractId: "traces", revision: "0.2" },
     traceSchema: "0.1",
     contractHash: shaA,
     buildHash: shaB,
@@ -485,7 +504,7 @@ const validInputs = [
     "bridge-action",
     "BridgeAction",
     {
-      spec: { contractId: "accessibility", revision: "0.1" },
+      spec: { contractId: "accessibility", revision: "0.2" },
       sessionGeneration: "1",
       revision: "1",
       nodeId: "1",
@@ -511,7 +530,7 @@ const validInputs = [
     "trace-gap",
     "TraceGap",
     {
-      spec: { contractId: "traces", revision: "0.1" },
+      spec: { contractId: "traces", revision: "0.2" },
       traceSchema: "0.1",
       sessionId: "1",
       runId: "1",
@@ -620,11 +639,99 @@ const invalidInputs = [
     expectedCode: "SYTUI_CROSS_REFERENCE_INVALID",
   },
   {
+    id: "cell-head-at-wrong-position",
+    schemaId: "CellFrame",
+    kind: "value",
+    value: (() => {
+      const input = cellFrame();
+      input.cells[2] = { kind: "head", spanId: "1" };
+      return input;
+    })(),
+    expectedCode: "SYTUI_CROSS_REFERENCE_INVALID",
+  },
+  {
+    id: "continuation-outside-owner-width",
+    schemaId: "CellFrame",
+    kind: "value",
+    value: (() => {
+      const input = cellFrame();
+      input.spans[0].width = 1;
+      return input;
+    })(),
+    expectedCode: "SYTUI_CROSS_REFERENCE_INVALID",
+  },
+  {
+    id: "duplicate-cell-span-ownership",
+    schemaId: "CellFrame",
+    kind: "value",
+    value: (() => {
+      const input = cellFrame();
+      input.spans.push({ ...input.spans[0], id: "3" });
+      return input;
+    })(),
+    expectedCode: "SYTUI_CROSS_REFERENCE_INVALID",
+  },
+  {
+    id: "span-exceeds-frame-row",
+    schemaId: "CellFrame",
+    kind: "value",
+    value: (() => {
+      const input = cellFrame();
+      input.spans[1].width = 2;
+      return input;
+    })(),
+    expectedCode: "SYTUI_CROSS_REFERENCE_INVALID",
+  },
+  {
     id: "writer-offset-out-of-range",
     schemaId: "TerminalTransaction",
     kind: "value",
     value: { ...terminalTransaction(), acceptedByteOffset: 3 },
     expectedCode: "SYTUI_CROSS_REFERENCE_INVALID",
+  },
+  {
+    id: "transaction-output-budget-exceeded",
+    schemaId: "TerminalTransaction",
+    kind: "value",
+    value: (() => {
+      const input = terminalTransaction();
+      input.resourceProfile.outputBytes = 1;
+      return input;
+    })(),
+    expectedCode: "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+  },
+  {
+    id: "transaction-operation-budget-exceeded",
+    schemaId: "TerminalTransaction",
+    kind: "value",
+    value: (() => {
+      const input = terminalTransaction();
+      input.resourceProfile.terminalOperations = 1;
+      return input;
+    })(),
+    expectedCode: "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+  },
+  {
+    id: "transaction-boundary-budget-exceeded",
+    schemaId: "TerminalTransaction",
+    kind: "value",
+    value: (() => {
+      const input = terminalTransaction();
+      input.resourceProfile.writeBoundaries = 1;
+      return input;
+    })(),
+    expectedCode: "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+  },
+  {
+    id: "transaction-message-budget-exceeded",
+    schemaId: "TerminalTransaction",
+    kind: "value",
+    value: (() => {
+      const input = terminalTransaction();
+      input.resourceProfile.messageBytes = 1;
+      return input;
+    })(),
+    expectedCode: "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
   },
   {
     id: "unordered-semantic-trace",
@@ -673,6 +780,25 @@ const invalidInputs = [
       return input;
     })(),
     expectedCode: "SYTUI_CROSS_REFERENCE_INVALID",
+  },
+  {
+    id: "untrusted-critical-manifest-feature",
+    schemaId: "ContractManifest",
+    kind: "value",
+    value: Object.assign({}, contractManifest(), {
+      requiredFeatures: [
+        ...contractManifest().requiredFeatures,
+        { featureId: "future-critical", revision: "0.1" },
+      ],
+    }),
+    expectedCode: "SYTUI_HASH_MISMATCH",
+  },
+  {
+    id: "terminal-control-in-unknown-field",
+    schemaId: "SceneSnapshot",
+    kind: "value",
+    value: { ...sceneSnapshot(), ["future\u001b[31m\u009b"]: true },
+    expectedCode: "SYTUI_SCHEMA_VALIDATION_FAILED",
   },
   {
     id: "direct-object-cycle",
@@ -730,7 +856,7 @@ for (const [contractId, schemaDocument] of Object.entries(SCHEMA_DOCUMENTS)) {
   writeFileSync(resolve(schemaRoot, fileName), json(normalizedDocument), "utf8");
   documentReports.push({
     contractId,
-    revision: "0.1",
+    revision: "0.2",
     path: `schemas/${fileName}`,
     canonicalSha256: sha256(canonical),
     closedObjectSchemas: countClosedObjects(normalizedDocument),
@@ -742,20 +868,40 @@ for (const [contractId, schemaDocument] of Object.entries(SCHEMA_DOCUMENTS)) {
 }
 
 const sortedDocumentReports = documentReports.toSorted((left, right) =>
-  left.contractId.localeCompare(right.contractId),
+  compareUtf16(left.contractId, right.contractId),
 );
+const manifest = contractManifest();
+for (const documentReport of sortedDocumentReports) {
+  if (manifest.schemaHashes?.[documentReport.contractId] !== documentReport.canonicalSha256) {
+    throw new Error(`manifest schema hash is stale for ${documentReport.contractId}`);
+  }
+}
 const reportPayload = {
-  reportRevision: "0.1",
+  reportRevision: "0.2",
+  contractRevision: "sytui.core:0.2",
   schemaDialect: "https://json-schema.org/draft/2020-12/schema",
   canonicalization: "RFC8785",
   closure: "additionalProperties-false-on-every-object-schema",
-  acceptedIdentityManifestDigest:
-    "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
-  acceptedIdentityMutated: false,
+  manifestDigest: manifest.manifestDigest,
+  identityDecision: {
+    kind: "new-minor-revision",
+    from: "sytui.core:0.1",
+    to: "sytui.core:0.2",
+    previousManifestDigest: "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
+    reason: "the first concrete closed schemas replace provisional identity records",
+  },
   documents: sortedDocumentReports,
 };
-const reportCanonical = serializeCanonicalJson(normalized(reportPayload));
-const report = { ...reportPayload, catalogDigest: sha256(reportCanonical) };
+const catalogCanonical = serializeCanonicalJson(
+  normalized({
+    contractRevision: reportPayload.contractRevision,
+    schemaDialect: reportPayload.schemaDialect,
+    canonicalization: reportPayload.canonicalization,
+    closure: reportPayload.closure,
+    documents: reportPayload.documents,
+  }),
+);
+const report = { ...reportPayload, catalogDigest: sha256(catalogCanonical) };
 writeFileSync(resolve(outputRoot, "closed-schema-report.json"), json(report), "utf8");
 
 const cases = validInputs.map(([id, schemaId, value]) => {
@@ -775,8 +921,8 @@ const cases = validInputs.map(([id, schemaId, value]) => {
 writeFileSync(
   resolve(outputRoot, "canonical-values.json"),
   json({
-    fixtureRevision: "0.1",
-    contractRevision: "sytui.core:0.1",
+    fixtureRevision: "0.2",
+    contractRevision: "sytui.core:0.2",
     canonicalization: "RFC8785-after-closed-schema-validation",
     schemaCatalogDigest: report.catalogDigest,
     cases,
@@ -791,7 +937,7 @@ const invalidLines = invalidInputs.map(
 );
 const invalidReport = `# SyTUI malformed boundary fixtures
 
-Contract: \`sytui.core:0.1\`
+Contract: \`sytui.core:0.2\`
 
 These vectors are rejected before canonical hashing. Diagnostics contain only
 stable codes, bounded structural paths, and actionable remedies; fixture
@@ -808,20 +954,59 @@ paired keyboard/pointer routes for every declared action binding.
 `;
 writeFileSync(resolve(outputRoot, "invalid-fixtures.md"), invalidReport, "utf8");
 
+const formatterPackage = JSON.parse(
+  readFileSync(resolve(repositoryRoot, "node_modules/oxfmt/package.json"), "utf8"),
+);
+const formatterBin =
+  typeof formatterPackage.bin === "string" ? formatterPackage.bin : formatterPackage.bin?.oxfmt;
+if (typeof formatterBin !== "string") throw new Error("oxfmt package does not declare its CLI");
+const formatterCli = resolve(
+  dirname(resolve(repositoryRoot, "node_modules/oxfmt/package.json")),
+  formatterBin,
+);
 execFileSync(
-  resolve(repositoryRoot, "node_modules/.bin/oxfmt"),
+  process.execPath,
   [
+    formatterCli,
     "--config",
     resolve(repositoryRoot, ".oxfmtrc.json"),
     "--write",
-    "spec/sytui/canonical-values.json",
-    "spec/sytui/closed-schema-report.json",
-    "spec/sytui/invalid-fixtures.md",
-    "spec/sytui/schemas",
+    resolve(outputRoot, "canonical-values.json"),
+    resolve(outputRoot, "closed-schema-report.json"),
+    resolve(outputRoot, "invalid-fixtures.md"),
+    schemaRoot,
   ],
   { cwd: repositoryRoot, stdio: "inherit" },
 );
 
+const generatedFiles = [
+  "canonical-values.json",
+  "closed-schema-report.json",
+  "invalid-fixtures.md",
+  ...Object.values(fileNames).map((fileName) => `schemas/${fileName}`),
+];
+if (mode === "--check") {
+  try {
+    for (const relativePath of generatedFiles) {
+      const generated = readFileSync(resolve(outputRoot, relativePath), "utf8");
+      const checked = readFileSync(resolve(checkedOutputRoot, relativePath), "utf8");
+      if (generated !== checked) {
+        throw new Error(
+          `contract artifact ${relativePath} is stale; run npm --prefix packages/sytui-spec run artifacts:update`,
+        );
+      }
+    }
+  } finally {
+    if (temporaryOutputRoot !== null) rmSync(temporaryOutputRoot, { force: true, recursive: true });
+  }
+}
+
 process.stdout.write(
   `generated ${sortedDocumentReports.length} closed schemas, ${cases.length} canonical vectors, and ${invalidInputs.length} invalid vectors\n`,
 );
+
+function compareUtf16(left, right) {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}

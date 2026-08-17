@@ -1,6 +1,8 @@
 import {
+  contractErrorContext,
   contractFailure,
   contractSuccess,
+  redactedCauseMetadata,
   type ContractErrorCode,
   type ContractResult,
 } from "./errors.ts";
@@ -13,6 +15,12 @@ export interface JsonObject {
 
 const MAX_JSON_INPUT_CODE_UNITS = 16_777_216;
 const MAX_JSON_DEPTH = 512;
+const MAX_JSON_CONTAINER_ENTRIES = 1_048_576;
+const MAX_JSON_TRAVERSAL_NODES = 1_048_576;
+
+interface TraversalBudget {
+  remainingNodes: number;
+}
 
 class JsonBoundaryFault extends Error {
   readonly code: ContractErrorCode;
@@ -277,6 +285,7 @@ export function parseJsonStrict(text: string): ContractResult<JsonValue> {
       expected: [`JSON input no longer than ${MAX_JSON_INPUT_CODE_UNITS} UTF-16 code units`],
       received: [`<string:${text.length}>`],
       remedy: "send a bounded complete candidate within the declared message profile",
+      context: contractErrorContext(),
     });
   }
   try {
@@ -291,13 +300,18 @@ export function parseJsonStrict(text: string): ContractResult<JsonValue> {
       expected: ["valid JSON input"],
       received: ["<unrecognized-parser-failure>"],
       remedy: "send a complete validated JSON value",
+      context: contractErrorContext({ cause: redactedCauseMetadata(cause) }),
     });
   }
 }
 
 export function normalizeJsonValue(value: unknown): ContractResult<JsonValue> {
   try {
-    return contractSuccess(normalizeValue(value, new WeakSet(), "$", 0));
+    return contractSuccess(
+      normalizeValue(value, new WeakSet(), "$", 0, {
+        remainingNodes: MAX_JSON_TRAVERSAL_NODES,
+      }),
+    );
   } catch (cause: unknown) {
     if (cause instanceof JsonBoundaryFault) return boundaryFailure(cause, "schema.validate");
     return contractFailure({
@@ -307,6 +321,7 @@ export function normalizeJsonValue(value: unknown): ContractResult<JsonValue> {
       expected: ["an acyclic JSON value"],
       received: ["<unrecognized-value-failure>"],
       remedy: "remove executable or non-JSON values before validation",
+      context: contractErrorContext({ cause: redactedCauseMetadata(cause) }),
     });
   }
 }
@@ -323,14 +338,21 @@ export function serializeCanonicalJson(value: JsonValue): string {
     if (serialized === undefined) throw new Error("normalized JSON string did not serialize");
     return serialized;
   }
-  if (isJsonArray(value)) return `[${value.map(serializeCanonicalJson).join(",")}]`;
-  const entries = Object.keys(value)
-    .toSorted(compareUtf16)
-    .map((key) => {
-      const child = value[key];
-      if (child === undefined) throw new Error("normalized JSON object field is missing");
-      return `${serializeCanonicalJson(key)}:${serializeCanonicalJson(child)}`;
-    });
+  if (isJsonArray(value)) {
+    const entries: string[] = [];
+    for (let index = 0; index < value.length; index += 1) {
+      const child = value[index];
+      if (child === undefined) throw new Error("normalized JSON array slot is missing");
+      entries.push(serializeCanonicalJson(child));
+    }
+    return `[${entries.join(",")}]`;
+  }
+  const entries: string[] = [];
+  for (const key of Object.keys(value).toSorted(compareUtf16)) {
+    const child = value[key];
+    if (child === undefined) throw new Error("normalized JSON object field is missing");
+    entries.push(`${serializeCanonicalJson(key)}:${serializeCanonicalJson(child)}`);
+  }
   return `{${entries.join(",")}}`;
 }
 
@@ -339,7 +361,9 @@ function normalizeValue(
   active: WeakSet<object>,
   path: string,
   depth: number,
+  budget: TraversalBudget,
 ): JsonValue {
+  consumeTraversalBudget(budget, path);
   if (depth > MAX_JSON_DEPTH) {
     throw new JsonBoundaryFault(
       "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
@@ -380,15 +404,15 @@ function normalizeValue(
   active.add(value);
   try {
     if (Array.isArray(value)) {
-      const output = value.map((item, index) =>
-        normalizeValue(item, active, `${path}[${index}]`, depth + 1),
-      );
-      return Object.freeze(output);
+      return normalizeArray(value, active, path, depth, budget);
     }
     const output: { [key: string]: JsonValue } = {};
-    for (const key of Reflect.ownKeys(value)) {
+    const keys = Reflect.ownKeys(value);
+    if (keys.length > MAX_JSON_CONTAINER_ENTRIES) return traversalLimit(path);
+    for (const key of keys) {
       if (typeof key !== "string") return malformedValue(path);
       assertValidUnicode(key, `${path}.<key>`);
+      const childPath = appendObjectPath(path, key);
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (
         descriptor === undefined ||
@@ -397,12 +421,12 @@ function normalizeValue(
         descriptor.get !== undefined ||
         descriptor.set !== undefined
       ) {
-        return malformedValue(`${path}.${key}`);
+        return malformedValue(childPath);
       }
       Object.defineProperty(output, key, {
         configurable: false,
         enumerable: true,
-        value: normalizeValue(descriptor.value, active, `${path}.${key}`, depth + 1),
+        value: normalizeValue(descriptor.value, active, childPath, depth + 1, budget),
         writable: false,
       });
     }
@@ -410,6 +434,81 @@ function normalizeValue(
   } finally {
     active.delete(value);
   }
+}
+
+function normalizeArray(
+  value: readonly unknown[],
+  active: WeakSet<object>,
+  path: string,
+  depth: number,
+  budget: TraversalBudget,
+): readonly JsonValue[] {
+  const lengthDescriptor = Object.getOwnPropertyDescriptor(value, "length");
+  if (
+    lengthDescriptor === undefined ||
+    !("value" in lengthDescriptor) ||
+    typeof lengthDescriptor.value !== "number" ||
+    !Number.isSafeInteger(lengthDescriptor.value) ||
+    lengthDescriptor.value < 0 ||
+    lengthDescriptor.value > MAX_JSON_CONTAINER_ENTRIES
+  ) {
+    return traversalLimit(path);
+  }
+  const length = lengthDescriptor.value;
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== length + 1) return malformedValue(path);
+  for (const key of keys) {
+    if (key === "length") continue;
+    if (typeof key !== "string" || !isCanonicalArrayIndex(key, length)) {
+      return malformedValue(path);
+    }
+  }
+  const output: JsonValue[] = [];
+  output.length = length;
+  for (let index = 0; index < length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (
+      descriptor === undefined ||
+      !descriptor.enumerable ||
+      !("value" in descriptor) ||
+      descriptor.get !== undefined ||
+      descriptor.set !== undefined
+    ) {
+      return malformedValue(`${path}[${index}]`);
+    }
+    Object.defineProperty(output, String(index), {
+      configurable: false,
+      enumerable: true,
+      value: normalizeValue(descriptor.value, active, `${path}[${index}]`, depth + 1, budget),
+      writable: false,
+    });
+  }
+  return Object.freeze(output);
+}
+
+function consumeTraversalBudget(budget: TraversalBudget, path: string): void {
+  if (budget.remainingNodes <= 0) traversalLimit(path);
+  budget.remainingNodes -= 1;
+}
+
+function traversalLimit(path: string): never {
+  throw new JsonBoundaryFault(
+    "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+    `JSON traversal no larger than ${MAX_JSON_TRAVERSAL_NODES} nodes and ${MAX_JSON_CONTAINER_ENTRIES} entries per container`,
+    `<value-limit-at:${path}>`,
+    "split the candidate into bounded closed JSON values before retrying",
+  );
+}
+
+function isCanonicalArrayIndex(key: string, length: number): boolean {
+  if (!/^(0|[1-9][0-9]*)$/u.test(key)) return false;
+  const index = Number(key);
+  return Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key;
+}
+
+function appendObjectPath(path: string, key: string): string {
+  if (/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u.test(key)) return `${path}.${key}`;
+  return `${path}[<key:length=${key.length}>]`;
 }
 
 function malformedValue(path: string): never {
@@ -455,6 +554,7 @@ function boundaryFailure(
     expected: [fault.expected],
     received: [fault.received],
     remedy: fault.remedy,
+    context: contractErrorContext(),
   });
 }
 

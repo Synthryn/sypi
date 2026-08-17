@@ -1,9 +1,11 @@
 import {
+  contractErrorContext,
   contractFailure,
   contractSuccess,
   type ContractErrorCode,
   type ContractResult,
 } from "./errors.ts";
+import { verifyManifest } from "./manifest.ts";
 import {
   normalizeJsonValue,
   serializeCanonicalJson,
@@ -43,9 +45,13 @@ export function validateContractValue(
     "$",
     0,
   );
-  if (schemaIssue !== null) return issueFailure(schemaId, schemaIssue);
+  if (schemaIssue !== null) return issueFailure(schemaId, normalized.value, schemaIssue);
+  if (schemaId === "ContractManifest") {
+    const verified = verifyManifest(normalized.value);
+    if (!verified.ok) return Object.freeze({ ok: false, error: verified.error });
+  }
   const crossIssue = validateCrossReferences(schemaId, normalized.value);
-  if (crossIssue !== null) return issueFailure(schemaId, crossIssue);
+  if (crossIssue !== null) return issueFailure(schemaId, normalized.value, crossIssue);
   return contractSuccess(normalized.value);
 }
 
@@ -200,7 +206,7 @@ function validateSchemaNode(
       if (!Object.hasOwn(objectValue, key)) {
         return issue(
           "SYTUI_SCHEMA_VALIDATION_FAILED",
-          `${path}.${key}`,
+          appendValidationPath(path, key),
           "a required closed-schema field",
           "provide every required field for this exact schema revision",
         );
@@ -212,7 +218,7 @@ function validateSchemaNode(
         if (schema.additionalProperties === false) {
           return issue(
             "SYTUI_SCHEMA_VALIDATION_FAILED",
-            `${path}.${key}`,
+            appendValidationPath(path, key),
             "only declared closed-schema fields",
             "remove the unknown field or negotiate a schema revision that declares it",
           );
@@ -225,7 +231,7 @@ function validateSchemaNode(
         propertySchema,
         propertyValue,
         documentValue,
-        `${path}.${key}`,
+        appendValidationPath(path, key),
         depth + 1,
       );
       if (propertyIssue !== null) return propertyIssue;
@@ -262,7 +268,7 @@ function validateCrossReferences(
     case "ExtensionManifest":
       return validateExtensionManifest(value);
     case "ContractManifest":
-      return validateContractManifest(value);
+      return null;
     case "TraceGap":
       return validateTraceGap(value);
     case "BenchmarkEnvironment":
@@ -496,6 +502,8 @@ function validateCellFrame(value: JsonValue): ValidationIssue | null {
   if (linkIds.issue !== null) return linkIds.issue;
   const spanIds = collectUniqueIds(spans, "$.spans");
   if (spanIds.issue !== null) return spanIds.issue;
+  const occupiedBy: (string | null)[] = [];
+  for (let index = 0; index < cells.length; index += 1) occupiedBy.push(null);
   for (let index = 0; index < spans.length; index += 1) {
     const span = asJsonObject(spans[index]);
     const id = stringField(span, "id");
@@ -521,29 +529,49 @@ function validateCellFrame(value: JsonValue): ValidationIssue | null {
     ) {
       return crossReferenceIssue(`$.spans[${index}]`, "ordered paired source offsets");
     }
-    const headIndex = row * columns + start;
-    const head = asJsonObject(cells[headIndex]);
-    if (head?.kind !== "head" || head.spanId !== id) {
-      return crossReferenceIssue(`$.cells[${headIndex}]`, "the owner span head cell");
-    }
-    for (let offset = 1; offset < width; offset += 1) {
-      const continuation = asJsonObject(cells[headIndex + offset]);
-      if (
-        continuation?.kind !== "continuation" ||
-        continuation.spanId !== id ||
-        continuation.headOffset !== offset
-      ) {
+    const headIndex: number = row * columns + start;
+    for (let offset = 0; offset < width; offset += 1) {
+      const cellIndex = headIndex + offset;
+      if (occupiedBy[cellIndex] !== null) {
         return crossReferenceIssue(
-          `$.cells[${headIndex + offset}]`,
-          "a continuation resolving directly to its owner span head",
+          `$.spans[${index}]`,
+          "nonoverlapping spans with one exact owner per occupied cell",
         );
+      }
+      occupiedBy[cellIndex] = id;
+      const cell = asJsonObject(cells[cellIndex]);
+      if (offset === 0) {
+        if (cell?.kind !== "head" || cell.spanId !== id) {
+          return crossReferenceIssue(`$.cells[${cellIndex}]`, "the owner span head cell");
+        }
+      } else {
+        const headOffset = numberField(cell, "headOffset");
+        if (
+          cell?.kind !== "continuation" ||
+          cell.spanId !== id ||
+          headOffset !== offset ||
+          headOffset < 1 ||
+          headOffset >= width
+        ) {
+          return crossReferenceIssue(
+            `$.cells[${cellIndex}]`,
+            "a continuation at offset 1 through owner width minus one",
+          );
+        }
       }
     }
   }
   for (let index = 0; index < cells.length; index += 1) {
     const cell = asJsonObject(cells[index]);
     if (cell === null) return internalShapeIssue(`$.cells[${index}]`);
-    if (cell.kind === "empty") {
+    const owner = occupiedBy[index];
+    if (owner === null) {
+      if (cell.kind !== "empty") {
+        return crossReferenceIssue(
+          `$.cells[${index}]`,
+          "an empty cell outside every declared owner span",
+        );
+      }
       const styleId = stringField(cell, "styleId");
       const linkId = cell.linkId;
       if (styleId === null || !styleIds.ids.has(styleId)) {
@@ -554,20 +582,11 @@ function validateCellFrame(value: JsonValue): ValidationIssue | null {
       }
     } else {
       const spanId = stringField(cell, "spanId");
-      if (spanId === null || !spanIds.ids.has(spanId)) {
-        return crossReferenceIssue(`$.cells[${index}].spanId`, "an existing owner span");
-      }
-      if (cell.kind === "continuation") {
-        const offset = numberField(cell, "headOffset");
-        const head = offset === null ? null : asJsonObject(cells[index - offset]);
-        if (
-          offset === null ||
-          index - offset < 0 ||
-          head?.kind !== "head" ||
-          head.spanId !== spanId
-        ) {
-          return crossReferenceIssue(`$.cells[${index}]`, "a continuation with an O(1) owner head");
-        }
+      if (cell.kind === "empty" || spanId !== owner || !spanIds.ids.has(owner)) {
+        return crossReferenceIssue(
+          `$.cells[${index}]`,
+          "the exact head or continuation declared by its owner span",
+        );
       }
     }
   }
@@ -587,11 +606,54 @@ function validateTerminalTransaction(value: JsonValue): ValidationIssue | null {
   if (transaction === null) return internalShapeIssue("$");
   const encoded = stringField(transaction, "encodedBase64");
   const boundaries = asJsonArray(transaction.writeBoundaries);
+  const operations = asJsonArray(transaction.operations);
   const accepted = numberField(transaction, "acceptedByteOffset");
-  if (encoded === null || boundaries === null || accepted === null) return internalShapeIssue("$");
+  const profile = asJsonObject(transaction.resourceProfile);
+  const messageBytes = numberField(profile, "messageBytes");
+  const outputBytes = numberField(profile, "outputBytes");
+  const operationLimit = numberField(profile, "terminalOperations");
+  const boundaryLimit = numberField(profile, "writeBoundaries");
+  if (
+    encoded === null ||
+    boundaries === null ||
+    operations === null ||
+    accepted === null ||
+    profile === null ||
+    messageBytes === null ||
+    outputBytes === null ||
+    operationLimit === null ||
+    boundaryLimit === null
+  ) {
+    return internalShapeIssue("$");
+  }
   const byteLength = base64ByteLength(encoded);
   if (byteLength === null || accepted > byteLength) {
     return crossReferenceIssue("$.acceptedByteOffset", "an accepted offset within encoded bytes");
+  }
+  if (byteLength > outputBytes) {
+    return resourceIssue(
+      "$.encodedBase64",
+      `encoded output no larger than the resource profile outputBytes limit ${outputBytes}`,
+    );
+  }
+  if (operations.length > operationLimit) {
+    return resourceIssue(
+      "$.operations",
+      `an operation count no larger than the terminalOperations limit ${operationLimit}`,
+    );
+  }
+  if (boundaries.length > boundaryLimit) {
+    return resourceIssue(
+      "$.writeBoundaries",
+      `a write-boundary count no larger than the writeBoundaries limit ${boundaryLimit}`,
+    );
+  }
+  const canonicalMessageBytes = Buffer.byteLength(serializeCanonicalJson(value), "utf8");
+  if (canonicalMessageBytes > messageBytes) {
+    return resourceIssue(
+      "$",
+      `a canonical transaction no larger than the resource profile messageBytes limit ${messageBytes}`,
+    );
   }
   let previousBoundary = 0;
   for (let index = 0; index < boundaries.length; index += 1) {
@@ -881,54 +943,6 @@ function validateExtensionManifest(value: JsonValue): ValidationIssue | null {
   return null;
 }
 
-function validateContractManifest(value: JsonValue): ValidationIssue | null {
-  const manifest = asJsonObject(value);
-  const required = asJsonArray(manifest?.requiredFeatures);
-  const optional = asJsonArray(manifest?.optionalFeatures);
-  const revisions = asJsonArray(manifest?.revisions);
-  const schemaHashes = asJsonObject(manifest?.schemaHashes);
-  if (
-    manifest === null ||
-    required === null ||
-    optional === null ||
-    revisions === null ||
-    schemaHashes === null
-  ) {
-    return internalShapeIssue("$");
-  }
-  const featureIds = new Set<string>();
-  for (const feature of [...required, ...optional]) {
-    const featureId = stringField(asJsonObject(feature), "featureId");
-    if (featureId === null || featureIds.has(featureId)) {
-      return crossReferenceIssue("$.requiredFeatures", "disjoint unique feature declarations");
-    }
-    featureIds.add(featureId);
-  }
-  const contractIds = new Set<string>();
-  for (let index = 0; index < revisions.length; index += 1) {
-    const revision = asJsonObject(revisions[index]);
-    const contractId = stringField(revision, "contractId");
-    const schemaHash = stringField(revision, "schemaHash");
-    if (
-      contractId === null ||
-      schemaHash === null ||
-      contractIds.has(contractId) ||
-      schemaHashes[contractId] !== schemaHash ||
-      revision?.vectorSetDigest !== manifest.vectorSetDigest
-    ) {
-      return crossReferenceIssue(
-        `$.revisions[${index}]`,
-        "one hash-consistent revision record per declared contract",
-      );
-    }
-    contractIds.add(contractId);
-  }
-  if (contractIds.size !== 7) {
-    return crossReferenceIssue("$.revisions", "all seven accepted contract identities");
-  }
-  return null;
-}
-
 function validateTraceGap(value: JsonValue): ValidationIssue | null {
   const gap = asJsonObject(value);
   const from = uint64Field(gap, "fromSequence");
@@ -1089,6 +1103,15 @@ function crossReferenceIssue(path: string, expected: string): ValidationIssue {
   );
 }
 
+function resourceIssue(path: string, expected: string): ValidationIssue {
+  return issue(
+    "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+    path,
+    expected,
+    "reduce the candidate to the negotiated numeric resource profile before retrying",
+  );
+}
+
 function orderedIssue(path: string): ValidationIssue {
   return crossReferenceIssue(
     path,
@@ -1132,13 +1155,71 @@ function rangeIssue(
   );
 }
 
-function issueFailure(schemaId: ContractSchemaId, value: ValidationIssue): ContractResult<never> {
+function issueFailure(
+  schemaId: ContractSchemaId,
+  candidate: JsonValue,
+  value: ValidationIssue,
+): ContractResult<never> {
   return contractFailure({
     code: value.code,
-    class: "invalid-input",
+    class: value.code === "SYTUI_BOUNDARY_LIMIT_EXCEEDED" ? "resource-limit" : "invalid-input",
     operation: "schema.validate",
     expected: [`${schemaId}: ${value.expected}`],
     received: [`<invalid-at:${value.path}>`],
     remedy: value.remedy,
+    context: validationContext(schemaId, candidate),
   });
+}
+
+function validationContext(schemaId: ContractSchemaId, candidate: JsonValue) {
+  const value = asJsonObject(candidate);
+  const generation = stringField(value, "sessionGeneration") ?? stringField(value, "generation");
+  return contractErrorContext({
+    contractId: schemaContractId(schemaId),
+    contractRevision: "0.2",
+    generation,
+    correlationId: stringField(value, "correlationId"),
+    traceId: schemaId === "TraceRecord" ? stringField(value, "runId") : null,
+    instanceId: stringField(value, "instanceId"),
+  });
+}
+
+function schemaContractId(schemaId: ContractSchemaId): string {
+  switch (schemaId) {
+    case "AccessibilitySnapshot":
+    case "BridgeAction":
+      return "accessibility";
+    case "CellFrame":
+      return "CellFrame";
+    case "SemanticSnapshot":
+      return "events";
+    case "Scenario":
+      return "scenarios";
+    case "CapabilitySnapshot":
+    case "ModeLease":
+    case "RouteEvidence":
+    case "TerminalTransaction":
+      return "TerminalTransaction";
+    case "BenchmarkEnvironment":
+    case "BenchmarkResult":
+    case "TraceGap":
+    case "TraceRecord":
+      return "traces";
+    case "CapabilityRequest":
+    case "CompatibilityAxes":
+    case "ContractManifest":
+    case "ContractRevisionRecord":
+    case "ExtensionManifest":
+    case "FailureRecord":
+    case "FeatureRevision":
+    case "ResourceProfile":
+    case "SceneSnapshot":
+    case "TaskOutcome":
+      return "sytui.core";
+  }
+}
+
+function appendValidationPath(path: string, key: string): string {
+  if (/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u.test(key)) return `${path}.${key}`;
+  return `${path}[<key:length=${key.length}>]`;
 }

@@ -3,7 +3,7 @@ export type Sha256Digest = string;
 
 export interface ContractIdentity {
   readonly contractId: "sytui.core";
-  readonly revision: "0.1";
+  readonly revision: "0.2";
 }
 
 export type SurfaceKind = "fixed" | "fullscreen" | "inline" | "virtual";
@@ -210,7 +210,7 @@ export type SemanticEvent =
     }>;
 
 export interface SemanticSnapshot {
-  readonly spec: Readonly<{ readonly contractId: "events"; readonly revision: "0.1" }>;
+  readonly spec: Readonly<{ readonly contractId: "events"; readonly revision: "0.2" }>;
   readonly sessionGeneration: Uint64String;
   readonly revision: Uint64String;
   readonly focusedNodeId: Uint64String | null;
@@ -259,7 +259,7 @@ export type FrameCell =
     }>;
 
 export interface CellFrame {
-  readonly spec: Readonly<{ readonly contractId: "CellFrame"; readonly revision: "0.1" }>;
+  readonly spec: Readonly<{ readonly contractId: "CellFrame"; readonly revision: "0.2" }>;
   readonly frameId: Uint64String;
   readonly sceneRevision: Uint64String;
   readonly columns: number;
@@ -320,6 +320,8 @@ export interface ResourceProfile {
   readonly pendingTasks: number;
   readonly eventsPerSecond: number;
   readonly outputBytes: number;
+  readonly terminalOperations: number;
+  readonly writeBoundaries: number;
   readonly persistentStateBytes: number;
   readonly restartsPerMinute: number;
 }
@@ -343,7 +345,7 @@ export type TerminalOperation =
 export interface TerminalTransaction {
   readonly spec: Readonly<{
     readonly contractId: "TerminalTransaction";
-    readonly revision: "0.1";
+    readonly revision: "0.2";
   }>;
   readonly transactionId: Uint64String;
   readonly baselineFrameId: Uint64String | null;
@@ -390,7 +392,7 @@ export interface AccessibilityNode {
 }
 
 export interface AccessibilitySnapshot {
-  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.1" }>;
+  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.2" }>;
   readonly sessionGeneration: Uint64String;
   readonly revision: Uint64String;
   readonly focusedNodeId: Uint64String | null;
@@ -409,7 +411,7 @@ export interface AccessibilitySnapshot {
 }
 
 export interface BridgeAction {
-  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.1" }>;
+  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.2" }>;
   readonly sessionGeneration: Uint64String;
   readonly revision: Uint64String;
   readonly nodeId: Uint64String;
@@ -429,7 +431,7 @@ export interface ExtensionManifest {
   readonly artifactVersion: string;
   readonly artifactDigest: Sha256Digest;
   readonly contractId: "sytui.core";
-  readonly contractRevision: "0.1";
+  readonly contractRevision: "0.2";
   readonly semanticHash: Sha256Digest;
   readonly contributionId: string;
   readonly displayName: string;
@@ -467,10 +469,19 @@ export interface FailureRecord {
     | "failed"
     | "rejected"
     | "unavailable";
-  readonly correlationId: Uint64String;
-  readonly generation: Uint64String;
-  readonly revision: Uint64String;
-  readonly causeClass: string;
+  readonly contractId: string | null;
+  readonly contractRevision: string | null;
+  readonly instanceId: Uint64String | null;
+  readonly generation: Uint64String | null;
+  readonly correlationId: Uint64String | null;
+  readonly traceId: Uint64String | null;
+  readonly committedRevision: Uint64String | null;
+  readonly cause: Readonly<{
+    readonly kind: "error" | "unknown";
+    readonly name: "Error" | "unknown";
+    readonly messageLength: number | null;
+    readonly redacted: true;
+  }> | null;
   readonly redacted: true;
 }
 
@@ -493,7 +504,7 @@ export type TaskOutcome =
     }>;
 
 export interface Scenario {
-  readonly spec: Readonly<{ readonly contractId: "scenarios"; readonly revision: "0.1" }>;
+  readonly spec: Readonly<{ readonly contractId: "scenarios"; readonly revision: "0.2" }>;
   readonly scenarioId: string;
   readonly contractHash: Sha256Digest;
   readonly seed: Uint64String;
@@ -552,7 +563,7 @@ export type ScenarioEvent =
     }>;
 
 export interface TraceRecord {
-  readonly spec: Readonly<{ readonly contractId: "traces"; readonly revision: "0.1" }>;
+  readonly spec: Readonly<{ readonly contractId: "traces"; readonly revision: "0.2" }>;
   readonly traceSchema: "0.1";
   readonly contractHash: Sha256Digest;
   readonly buildHash: Sha256Digest;
@@ -580,7 +591,7 @@ export interface TraceRecord {
 }
 
 export interface TraceGap {
-  readonly spec: Readonly<{ readonly contractId: "traces"; readonly revision: "0.1" }>;
+  readonly spec: Readonly<{ readonly contractId: "traces"; readonly revision: "0.2" }>;
   readonly traceSchema: "0.1";
   readonly sessionId: Uint64String;
   readonly runId: Uint64String;

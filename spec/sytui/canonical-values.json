@@ -1,8 +1,8 @@
 {
-  "fixtureRevision": "0.1",
-  "contractRevision": "sytui.core:0.1",
+  "fixtureRevision": "0.2",
+  "contractRevision": "sytui.core:0.2",
   "canonicalization": "RFC8785-after-closed-schema-validation",
-  "schemaCatalogDigest": "06b4c32344bc3084c2c24ba4582d129dfa2d3f808332471f717eca807c534d9e",
+  "schemaCatalogDigest": "6a768fda2ee6366d407a6c8469cf013a73a3a663f8e9d2f8e7fc7f9e8e040175",
   "cases": [
     {
       "id": "scene",
@@ -10,7 +10,7 @@
       "value": {
         "spec": {
           "contractId": "sytui.core",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "1",
         "baseRevision": null,
@@ -298,8 +298,8 @@
           }
         ]
       },
-      "canonicalJson": "{\"baseRevision\":null,\"nodes\":[{\"bindings\":[],\"children\":[\"2\",\"3\"],\"id\":\"1\",\"kind\":\"View\",\"portalTarget\":null,\"props\":{\"kind\":\"view\",\"label\":\"main\"},\"semantics\":{\"description\":null,\"live\":\"off\",\"name\":\"example application\",\"relationships\":[],\"role\":\"application\",\"sensitive\":false,\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"value\":null},\"style\":{\"interaction\":{\"disabled\":false,\"focusable\":false,\"pointerEvents\":\"auto\"},\"layout\":{\"direction\":\"column\",\"gap\":0,\"height\":{\"kind\":\"auto\"},\"overflow\":\"visible\",\"padding\":0,\"width\":{\"kind\":\"auto\"}},\"paint\":{\"background\":\"canvas\",\"emphasis\":[],\"foreground\":\"text\"}}},{\"bindings\":[{\"actionId\":\"10\",\"commandId\":\"dialog.open\",\"disabled\":false,\"keyboardRoutes\":[{\"keys\":[\"Enter\"]}],\"pointerRoutes\":[{\"button\":\"primary\",\"gesture\":\"activate\"}],\"title\":\"Open dialog\"}],\"children\":[],\"id\":\"2\",\"kind\":\"Text\",\"portalTarget\":null,\"props\":{\"kind\":\"text\",\"selectable\":false,\"text\":\"Open\"},\"semantics\":{\"description\":null,\"live\":\"off\",\"name\":\"Open\",\"relationships\":[\"4\"],\"role\":\"button\",\"sensitive\":false,\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"value\":null},\"style\":{\"interaction\":{\"disabled\":false,\"focusable\":false,\"pointerEvents\":\"auto\"},\"layout\":{\"direction\":\"column\",\"gap\":0,\"height\":{\"kind\":\"auto\"},\"overflow\":\"visible\",\"padding\":0,\"width\":{\"kind\":\"auto\"}},\"paint\":{\"background\":\"canvas\",\"emphasis\":[],\"foreground\":\"text\"}}},{\"bindings\":[],\"children\":[\"4\"],\"id\":\"3\",\"kind\":\"Portal\",\"portalTarget\":\"2\",\"props\":{\"kind\":\"portal\"},\"semantics\":null,\"style\":{\"interaction\":{\"disabled\":false,\"focusable\":false,\"pointerEvents\":\"auto\"},\"layout\":{\"direction\":\"column\",\"gap\":0,\"height\":{\"kind\":\"auto\"},\"overflow\":\"visible\",\"padding\":0,\"width\":{\"kind\":\"auto\"}},\"paint\":{\"background\":\"canvas\",\"emphasis\":[],\"foreground\":\"text\"}}},{\"bindings\":[],\"children\":[],\"id\":\"4\",\"kind\":\"Overlay\",\"portalTarget\":null,\"props\":{\"kind\":\"overlay\",\"layer\":\"modal\"},\"semantics\":{\"description\":null,\"live\":\"off\",\"name\":\"Example dialog\",\"relationships\":[],\"role\":\"dialog\",\"sensitive\":false,\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"value\":null},\"style\":{\"interaction\":{\"disabled\":false,\"focusable\":false,\"pointerEvents\":\"auto\"},\"layout\":{\"direction\":\"column\",\"gap\":0,\"height\":{\"kind\":\"auto\"},\"overflow\":\"visible\",\"padding\":0,\"width\":{\"kind\":\"auto\"}},\"paint\":{\"background\":\"canvas\",\"emphasis\":[],\"foreground\":\"text\"}}},{\"bindings\":[],\"children\":[],\"id\":\"5\",\"kind\":\"View\",\"portalTarget\":null,\"props\":{\"kind\":\"view\",\"label\":\"overlay surface\"},\"semantics\":{\"description\":null,\"live\":\"off\",\"name\":\"Overlay surface\",\"relationships\":[],\"role\":\"region\",\"sensitive\":false,\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"value\":null},\"style\":{\"interaction\":{\"disabled\":false,\"focusable\":false,\"pointerEvents\":\"auto\"},\"layout\":{\"direction\":\"column\",\"gap\":0,\"height\":{\"kind\":\"auto\"},\"overflow\":\"visible\",\"padding\":0,\"width\":{\"kind\":\"auto\"}},\"paint\":{\"background\":\"canvas\",\"emphasis\":[],\"foreground\":\"text\"}}}],\"revision\":\"1\",\"roots\":[{\"nodeId\":\"1\",\"surfaceId\":\"1\"},{\"nodeId\":\"5\",\"surfaceId\":\"2\"}],\"sessionGeneration\":\"1\",\"spec\":{\"contractId\":\"sytui.core\",\"revision\":\"0.1\"},\"surfaces\":[{\"columns\":80,\"id\":\"1\",\"kind\":\"fullscreen\",\"ownership\":\"entire-viewport\",\"rows\":24},{\"columns\":40,\"id\":\"2\",\"kind\":\"virtual\",\"ownership\":\"owned-region\",\"rows\":10}]}",
-      "sha256": "256d0e78fa296ff1a6f1a385e9d8f70aeaf79843467b2e7f6676c6ea60f839f4"
+      "canonicalJson": "{\"baseRevision\":null,\"nodes\":[{\"bindings\":[],\"children\":[\"2\",\"3\"],\"id\":\"1\",\"kind\":\"View\",\"portalTarget\":null,\"props\":{\"kind\":\"view\",\"label\":\"main\"},\"semantics\":{\"description\":null,\"live\":\"off\",\"name\":\"example application\",\"relationships\":[],\"role\":\"application\",\"sensitive\":false,\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"value\":null},\"style\":{\"interaction\":{\"disabled\":false,\"focusable\":false,\"pointerEvents\":\"auto\"},\"layout\":{\"direction\":\"column\",\"gap\":0,\"height\":{\"kind\":\"auto\"},\"overflow\":\"visible\",\"padding\":0,\"width\":{\"kind\":\"auto\"}},\"paint\":{\"background\":\"canvas\",\"emphasis\":[],\"foreground\":\"text\"}}},{\"bindings\":[{\"actionId\":\"10\",\"commandId\":\"dialog.open\",\"disabled\":false,\"keyboardRoutes\":[{\"keys\":[\"Enter\"]}],\"pointerRoutes\":[{\"button\":\"primary\",\"gesture\":\"activate\"}],\"title\":\"Open dialog\"}],\"children\":[],\"id\":\"2\",\"kind\":\"Text\",\"portalTarget\":null,\"props\":{\"kind\":\"text\",\"selectable\":false,\"text\":\"Open\"},\"semantics\":{\"description\":null,\"live\":\"off\",\"name\":\"Open\",\"relationships\":[\"4\"],\"role\":\"button\",\"sensitive\":false,\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"value\":null},\"style\":{\"interaction\":{\"disabled\":false,\"focusable\":false,\"pointerEvents\":\"auto\"},\"layout\":{\"direction\":\"column\",\"gap\":0,\"height\":{\"kind\":\"auto\"},\"overflow\":\"visible\",\"padding\":0,\"width\":{\"kind\":\"auto\"}},\"paint\":{\"background\":\"canvas\",\"emphasis\":[],\"foreground\":\"text\"}}},{\"bindings\":[],\"children\":[\"4\"],\"id\":\"3\",\"kind\":\"Portal\",\"portalTarget\":\"2\",\"props\":{\"kind\":\"portal\"},\"semantics\":null,\"style\":{\"interaction\":{\"disabled\":false,\"focusable\":false,\"pointerEvents\":\"auto\"},\"layout\":{\"direction\":\"column\",\"gap\":0,\"height\":{\"kind\":\"auto\"},\"overflow\":\"visible\",\"padding\":0,\"width\":{\"kind\":\"auto\"}},\"paint\":{\"background\":\"canvas\",\"emphasis\":[],\"foreground\":\"text\"}}},{\"bindings\":[],\"children\":[],\"id\":\"4\",\"kind\":\"Overlay\",\"portalTarget\":null,\"props\":{\"kind\":\"overlay\",\"layer\":\"modal\"},\"semantics\":{\"description\":null,\"live\":\"off\",\"name\":\"Example dialog\",\"relationships\":[],\"role\":\"dialog\",\"sensitive\":false,\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"value\":null},\"style\":{\"interaction\":{\"disabled\":false,\"focusable\":false,\"pointerEvents\":\"auto\"},\"layout\":{\"direction\":\"column\",\"gap\":0,\"height\":{\"kind\":\"auto\"},\"overflow\":\"visible\",\"padding\":0,\"width\":{\"kind\":\"auto\"}},\"paint\":{\"background\":\"canvas\",\"emphasis\":[],\"foreground\":\"text\"}}},{\"bindings\":[],\"children\":[],\"id\":\"5\",\"kind\":\"View\",\"portalTarget\":null,\"props\":{\"kind\":\"view\",\"label\":\"overlay surface\"},\"semantics\":{\"description\":null,\"live\":\"off\",\"name\":\"Overlay surface\",\"relationships\":[],\"role\":\"region\",\"sensitive\":false,\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"value\":null},\"style\":{\"interaction\":{\"disabled\":false,\"focusable\":false,\"pointerEvents\":\"auto\"},\"layout\":{\"direction\":\"column\",\"gap\":0,\"height\":{\"kind\":\"auto\"},\"overflow\":\"visible\",\"padding\":0,\"width\":{\"kind\":\"auto\"}},\"paint\":{\"background\":\"canvas\",\"emphasis\":[],\"foreground\":\"text\"}}}],\"revision\":\"1\",\"roots\":[{\"nodeId\":\"1\",\"surfaceId\":\"1\"},{\"nodeId\":\"5\",\"surfaceId\":\"2\"}],\"sessionGeneration\":\"1\",\"spec\":{\"contractId\":\"sytui.core\",\"revision\":\"0.2\"},\"surfaces\":[{\"columns\":80,\"id\":\"1\",\"kind\":\"fullscreen\",\"ownership\":\"entire-viewport\",\"rows\":24},{\"columns\":40,\"id\":\"2\",\"kind\":\"virtual\",\"ownership\":\"owned-region\",\"rows\":10}]}",
+      "sha256": "5c018dc8fc410d33b6777c87fe3eed8c951c47c71e5f19fd0cd3932345cd24ff"
     },
     {
       "id": "semantic",
@@ -307,7 +307,7 @@
       "value": {
         "spec": {
           "contractId": "events",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "1",
         "revision": "1",
@@ -371,8 +371,8 @@
           }
         ]
       },
-      "canonicalJson": "{\"focusedNodeId\":\"1\",\"nodes\":[{\"actionIds\":[\"10\"],\"id\":\"1\",\"parentId\":null,\"semantics\":{\"description\":null,\"live\":\"off\",\"name\":\"Open\",\"relationships\":[],\"role\":\"button\",\"sensitive\":false,\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"value\":null}}],\"revision\":\"1\",\"selectedNodeIds\":[],\"sessionGeneration\":\"1\",\"spec\":{\"contractId\":\"events\",\"revision\":\"0.1\"},\"trace\":[{\"key\":\"Enter\",\"kind\":\"keyboard\",\"modifiers\":[],\"sequence\":\"1\",\"targetId\":\"1\"},{\"actionId\":\"10\",\"commandId\":\"dialog.open\",\"inputRoute\":\"keyboard\",\"kind\":\"action\",\"outcome\":\"completed\",\"sequence\":\"2\",\"targetId\":\"1\"},{\"column\":2,\"gesture\":\"activate\",\"kind\":\"pointer\",\"row\":1,\"sequence\":\"3\",\"targetId\":\"1\"},{\"actionId\":\"10\",\"commandId\":\"dialog.open\",\"inputRoute\":\"pointer\",\"kind\":\"action\",\"outcome\":\"completed\",\"sequence\":\"4\",\"targetId\":\"1\"}]}",
-      "sha256": "c5dbb72a12f553454d2233abc7d3a49296ea9aba4eb6805fa4dde8a8406768e7"
+      "canonicalJson": "{\"focusedNodeId\":\"1\",\"nodes\":[{\"actionIds\":[\"10\"],\"id\":\"1\",\"parentId\":null,\"semantics\":{\"description\":null,\"live\":\"off\",\"name\":\"Open\",\"relationships\":[],\"role\":\"button\",\"sensitive\":false,\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"value\":null}}],\"revision\":\"1\",\"selectedNodeIds\":[],\"sessionGeneration\":\"1\",\"spec\":{\"contractId\":\"events\",\"revision\":\"0.2\"},\"trace\":[{\"key\":\"Enter\",\"kind\":\"keyboard\",\"modifiers\":[],\"sequence\":\"1\",\"targetId\":\"1\"},{\"actionId\":\"10\",\"commandId\":\"dialog.open\",\"inputRoute\":\"keyboard\",\"kind\":\"action\",\"outcome\":\"completed\",\"sequence\":\"2\",\"targetId\":\"1\"},{\"column\":2,\"gesture\":\"activate\",\"kind\":\"pointer\",\"row\":1,\"sequence\":\"3\",\"targetId\":\"1\"},{\"actionId\":\"10\",\"commandId\":\"dialog.open\",\"inputRoute\":\"pointer\",\"kind\":\"action\",\"outcome\":\"completed\",\"sequence\":\"4\",\"targetId\":\"1\"}]}",
+      "sha256": "e1dbd22613b18c477449819c39151686a0dc3fe6eeb224cdc22690aaa76d8edb"
     },
     {
       "id": "cell-frame",
@@ -380,7 +380,7 @@
       "value": {
         "spec": {
           "contractId": "CellFrame",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "frameId": "1",
         "sceneRevision": "1",
@@ -453,8 +453,8 @@
         ],
         "frameHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       },
-      "canonicalJson": "{\"cells\":[{\"kind\":\"head\",\"spanId\":\"1\"},{\"headOffset\":1,\"kind\":\"continuation\",\"spanId\":\"1\"},{\"kind\":\"empty\",\"linkId\":null,\"styleId\":\"1\"},{\"kind\":\"head\",\"spanId\":\"2\"}],\"columns\":4,\"cursor\":{\"column\":3,\"row\":0,\"shape\":\"block\",\"visible\":true},\"frameHash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"frameId\":\"1\",\"links\":[],\"rows\":1,\"sceneRevision\":\"1\",\"spans\":[{\"hitOwner\":\"2\",\"id\":\"1\",\"linkId\":null,\"row\":0,\"semanticOwner\":\"2\",\"sourceEnd\":1,\"sourceStart\":0,\"startColumn\":0,\"styleId\":\"1\",\"text\":\"界\",\"width\":2},{\"hitOwner\":\"2\",\"id\":\"2\",\"linkId\":null,\"row\":0,\"semanticOwner\":\"2\",\"sourceEnd\":2,\"sourceStart\":1,\"startColumn\":3,\"styleId\":\"1\",\"text\":\"!\",\"width\":1}],\"spec\":{\"contractId\":\"CellFrame\",\"revision\":\"0.1\"},\"styles\":[{\"attributes\":[],\"background\":\"canvas\",\"foreground\":\"text\",\"id\":\"1\"}],\"themeProfileHash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"unicodeProfileHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
-      "sha256": "38650bf960d6aed972a3b2880766c908d8128547f4b622231905e95b97d601f6"
+      "canonicalJson": "{\"cells\":[{\"kind\":\"head\",\"spanId\":\"1\"},{\"headOffset\":1,\"kind\":\"continuation\",\"spanId\":\"1\"},{\"kind\":\"empty\",\"linkId\":null,\"styleId\":\"1\"},{\"kind\":\"head\",\"spanId\":\"2\"}],\"columns\":4,\"cursor\":{\"column\":3,\"row\":0,\"shape\":\"block\",\"visible\":true},\"frameHash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"frameId\":\"1\",\"links\":[],\"rows\":1,\"sceneRevision\":\"1\",\"spans\":[{\"hitOwner\":\"2\",\"id\":\"1\",\"linkId\":null,\"row\":0,\"semanticOwner\":\"2\",\"sourceEnd\":1,\"sourceStart\":0,\"startColumn\":0,\"styleId\":\"1\",\"text\":\"界\",\"width\":2},{\"hitOwner\":\"2\",\"id\":\"2\",\"linkId\":null,\"row\":0,\"semanticOwner\":\"2\",\"sourceEnd\":2,\"sourceStart\":1,\"startColumn\":3,\"styleId\":\"1\",\"text\":\"!\",\"width\":1}],\"spec\":{\"contractId\":\"CellFrame\",\"revision\":\"0.2\"},\"styles\":[{\"attributes\":[],\"background\":\"canvas\",\"foreground\":\"text\",\"id\":\"1\"}],\"themeProfileHash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"unicodeProfileHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "sha256": "ad286dc25297c86e5afe9f785b4fb04653747389482290347c9eea15ed943718"
     },
     {
       "id": "terminal-transaction",
@@ -462,7 +462,7 @@
       "value": {
         "spec": {
           "contractId": "TerminalTransaction",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "transactionId": "1",
         "baselineFrameId": null,
@@ -506,6 +506,8 @@
           "pendingTasks": 32,
           "eventsPerSecond": 1000,
           "outputBytes": 1048576,
+          "terminalOperations": 4096,
+          "writeBoundaries": 65536,
           "persistentStateBytes": 0,
           "restartsPerMinute": 3
         },
@@ -537,8 +539,8 @@
         ],
         "outcome": "completed"
       },
-      "canonicalJson": "{\"acceptedByteOffset\":2,\"baselineFrameId\":null,\"capabilitySnapshot\":{\"evidence\":[{\"conflict\":false,\"feature\":\"mouse\",\"recognition\":\"confirmed\",\"routeGeneration\":\"1\",\"source\":\"route-observation\",\"state\":\"observed\"}],\"routeGeneration\":\"1\"},\"encodedBase64\":\"SGk=\",\"modeEpoch\":\"1\",\"modeLeases\":[{\"count\":1,\"mode\":\"raw\",\"priorState\":\"disabled\",\"state\":\"acquired\",\"targetState\":\"enabled\"}],\"operations\":[{\"column\":0,\"kind\":\"cursor\",\"row\":0},{\"kind\":\"text\",\"text\":\"Hi\"}],\"outcome\":\"completed\",\"recoveryState\":\"none\",\"resourceProfile\":{\"eventsPerSecond\":1000,\"executionMicros\":100000,\"hostCallMicros\":10000,\"memoryBytes\":67108864,\"messageBytes\":1048576,\"outputBytes\":1048576,\"pendingTasks\":32,\"persistentStateBytes\":0,\"profileId\":\"default\",\"restartsPerMinute\":3,\"revision\":\"0.1\",\"sceneDepth\":128,\"sceneNodes\":4096,\"stackBytes\":1048576},\"routeEvidence\":{\"observedAt\":\"10\",\"routeGeneration\":\"1\",\"routeId\":\"direct-test-route\",\"topology\":[{\"configurationHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"terminal\",\"name\":\"memory-terminal\",\"version\":\"0.1\"}]},\"spec\":{\"contractId\":\"TerminalTransaction\",\"revision\":\"0.1\"},\"targetFrameId\":\"1\",\"transactionId\":\"1\",\"writeBoundaries\":[1,2],\"writerState\":\"writerAccepted\"}",
-      "sha256": "084e2cde9053a488efac40fa97283bd72ab4a23acee78d3e1940d90cce76b021"
+      "canonicalJson": "{\"acceptedByteOffset\":2,\"baselineFrameId\":null,\"capabilitySnapshot\":{\"evidence\":[{\"conflict\":false,\"feature\":\"mouse\",\"recognition\":\"confirmed\",\"routeGeneration\":\"1\",\"source\":\"route-observation\",\"state\":\"observed\"}],\"routeGeneration\":\"1\"},\"encodedBase64\":\"SGk=\",\"modeEpoch\":\"1\",\"modeLeases\":[{\"count\":1,\"mode\":\"raw\",\"priorState\":\"disabled\",\"state\":\"acquired\",\"targetState\":\"enabled\"}],\"operations\":[{\"column\":0,\"kind\":\"cursor\",\"row\":0},{\"kind\":\"text\",\"text\":\"Hi\"}],\"outcome\":\"completed\",\"recoveryState\":\"none\",\"resourceProfile\":{\"eventsPerSecond\":1000,\"executionMicros\":100000,\"hostCallMicros\":10000,\"memoryBytes\":67108864,\"messageBytes\":1048576,\"outputBytes\":1048576,\"pendingTasks\":32,\"persistentStateBytes\":0,\"profileId\":\"default\",\"restartsPerMinute\":3,\"revision\":\"0.1\",\"sceneDepth\":128,\"sceneNodes\":4096,\"stackBytes\":1048576,\"terminalOperations\":4096,\"writeBoundaries\":65536},\"routeEvidence\":{\"observedAt\":\"10\",\"routeGeneration\":\"1\",\"routeId\":\"direct-test-route\",\"topology\":[{\"configurationHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"terminal\",\"name\":\"memory-terminal\",\"version\":\"0.1\"}]},\"spec\":{\"contractId\":\"TerminalTransaction\",\"revision\":\"0.2\"},\"targetFrameId\":\"1\",\"transactionId\":\"1\",\"writeBoundaries\":[1,2],\"writerState\":\"writerAccepted\"}",
+      "sha256": "857abd257ddb1639d5bc799e16586ee80a8e71ee601e52f0ef00b6d62677e91a"
     },
     {
       "id": "capabilities",
@@ -575,11 +577,13 @@
         "pendingTasks": 32,
         "eventsPerSecond": 1000,
         "outputBytes": 1048576,
+        "terminalOperations": 4096,
+        "writeBoundaries": 65536,
         "persistentStateBytes": 0,
         "restartsPerMinute": 3
       },
-      "canonicalJson": "{\"eventsPerSecond\":1000,\"executionMicros\":100000,\"hostCallMicros\":10000,\"memoryBytes\":67108864,\"messageBytes\":1048576,\"outputBytes\":1048576,\"pendingTasks\":32,\"persistentStateBytes\":0,\"profileId\":\"default\",\"restartsPerMinute\":3,\"revision\":\"0.1\",\"sceneDepth\":128,\"sceneNodes\":4096,\"stackBytes\":1048576}",
-      "sha256": "4933aaff7af44eec9cf7b9b5d2edf8747360a038446fb974bfec75d396817abf"
+      "canonicalJson": "{\"eventsPerSecond\":1000,\"executionMicros\":100000,\"hostCallMicros\":10000,\"memoryBytes\":67108864,\"messageBytes\":1048576,\"outputBytes\":1048576,\"pendingTasks\":32,\"persistentStateBytes\":0,\"profileId\":\"default\",\"restartsPerMinute\":3,\"revision\":\"0.1\",\"sceneDepth\":128,\"sceneNodes\":4096,\"stackBytes\":1048576,\"terminalOperations\":4096,\"writeBoundaries\":65536}",
+      "sha256": "42fa1edd909808aaae294b4849d2c53d0981ba51bdcbf8eddf8376ce52ec80ae"
     },
     {
       "id": "route-evidence",
@@ -619,7 +623,7 @@
       "value": {
         "spec": {
           "contractId": "accessibility",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "1",
         "revision": "1",
@@ -661,8 +665,8 @@
         "liveUpdates": [],
         "fullResync": true
       },
-      "canonicalJson": "{\"focusedNodeId\":\"1\",\"fullResync\":true,\"liveUpdates\":[],\"nodes\":[{\"actions\":[\"activate\",\"focus\"],\"bounds\":{\"column\":0,\"coordinateSpace\":\"surface-cells\",\"height\":1,\"row\":0,\"width\":4},\"description\":null,\"id\":\"1\",\"name\":\"Open\",\"parentId\":null,\"redacted\":false,\"relationships\":[],\"role\":\"button\",\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"textRange\":null,\"value\":null}],\"revision\":\"1\",\"sessionGeneration\":\"1\",\"spec\":{\"contractId\":\"accessibility\",\"revision\":\"0.1\"},\"textualProjection\":[{\"nodeId\":\"1\",\"order\":0,\"text\":\"Open, button\"}]}",
-      "sha256": "b9ae9ebca986c146b79a6991402802de8b254f4077d5fa63cdb791d63ca7f31f"
+      "canonicalJson": "{\"focusedNodeId\":\"1\",\"fullResync\":true,\"liveUpdates\":[],\"nodes\":[{\"actions\":[\"activate\",\"focus\"],\"bounds\":{\"column\":0,\"coordinateSpace\":\"surface-cells\",\"height\":1,\"row\":0,\"width\":4},\"description\":null,\"id\":\"1\",\"name\":\"Open\",\"parentId\":null,\"redacted\":false,\"relationships\":[],\"role\":\"button\",\"state\":{\"checked\":null,\"disabled\":false,\"expanded\":null,\"selected\":false},\"textRange\":null,\"value\":null}],\"revision\":\"1\",\"sessionGeneration\":\"1\",\"spec\":{\"contractId\":\"accessibility\",\"revision\":\"0.2\"},\"textualProjection\":[{\"nodeId\":\"1\",\"order\":0,\"text\":\"Open, button\"}]}",
+      "sha256": "b9526d2d144d383ead73af9388678b9d8d461d179ccdb121475528af726a5345"
     },
     {
       "id": "bridge-action",
@@ -670,7 +674,7 @@
       "value": {
         "spec": {
           "contractId": "accessibility",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "1",
         "revision": "1",
@@ -678,8 +682,8 @@
         "action": "activate",
         "value": null
       },
-      "canonicalJson": "{\"action\":\"activate\",\"nodeId\":\"1\",\"revision\":\"1\",\"sessionGeneration\":\"1\",\"spec\":{\"contractId\":\"accessibility\",\"revision\":\"0.1\"},\"value\":null}",
-      "sha256": "b6920074570a0a5c1609f5db55025bb9fb5dc1486fab93c4d2147606f035761d"
+      "canonicalJson": "{\"action\":\"activate\",\"nodeId\":\"1\",\"revision\":\"1\",\"sessionGeneration\":\"1\",\"spec\":{\"contractId\":\"accessibility\",\"revision\":\"0.2\"},\"value\":null}",
+      "sha256": "8b9a4d155e86a831e382f2edc19e14795deef023e502ea44cd1bb9ee86dd37e9"
     },
     {
       "id": "extension-manifest",
@@ -690,7 +694,7 @@
         "artifactVersion": "1.0.0",
         "artifactDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "contractId": "sytui.core",
-        "contractRevision": "0.1",
+        "contractRevision": "0.2",
         "semanticHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "contributionId": "example.extension",
         "displayName": "Example extension",
@@ -715,6 +719,8 @@
           "pendingTasks": 32,
           "eventsPerSecond": 1000,
           "outputBytes": 1048576,
+          "terminalOperations": 4096,
+          "writeBoundaries": 65536,
           "persistentStateBytes": 0,
           "restartsPerMinute": 3
         },
@@ -727,8 +733,8 @@
         },
         "provenanceDigest": null
       },
-      "canonicalJson": "{\"artifactDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"artifactVersion\":\"1.0.0\",\"capabilityRequests\":[{\"capability\":\"task.timer\",\"required\":false,\"scope\":\"instance\"}],\"contractId\":\"sytui.core\",\"contractRevision\":\"0.1\",\"contributionId\":\"example.extension\",\"displayName\":\"Example extension\",\"extensionClass\":\"component\",\"licenseExpression\":\"MIT\",\"manifestRevision\":\"0.1\",\"packageId\":\"@example/extension\",\"platforms\":[\"any\"],\"provenanceDigest\":null,\"publisher\":{\"name\":\"Example\",\"source\":\"https://example.invalid/source\"},\"resourceProfile\":{\"eventsPerSecond\":1000,\"executionMicros\":100000,\"hostCallMicros\":10000,\"memoryBytes\":67108864,\"messageBytes\":1048576,\"outputBytes\":1048576,\"pendingTasks\":32,\"persistentStateBytes\":0,\"profileId\":\"default\",\"restartsPerMinute\":3,\"revision\":\"0.1\",\"sceneDepth\":128,\"sceneNodes\":4096,\"stackBytes\":1048576},\"semanticHash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"stateSchemaRevision\":\"0\"}",
-      "sha256": "ce192146662eb1479def601b1b1166e962175859aebdd0f327d64fe6387796d1"
+      "canonicalJson": "{\"artifactDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"artifactVersion\":\"1.0.0\",\"capabilityRequests\":[{\"capability\":\"task.timer\",\"required\":false,\"scope\":\"instance\"}],\"contractId\":\"sytui.core\",\"contractRevision\":\"0.2\",\"contributionId\":\"example.extension\",\"displayName\":\"Example extension\",\"extensionClass\":\"component\",\"licenseExpression\":\"MIT\",\"manifestRevision\":\"0.1\",\"packageId\":\"@example/extension\",\"platforms\":[\"any\"],\"provenanceDigest\":null,\"publisher\":{\"name\":\"Example\",\"source\":\"https://example.invalid/source\"},\"resourceProfile\":{\"eventsPerSecond\":1000,\"executionMicros\":100000,\"hostCallMicros\":10000,\"memoryBytes\":67108864,\"messageBytes\":1048576,\"outputBytes\":1048576,\"pendingTasks\":32,\"persistentStateBytes\":0,\"profileId\":\"default\",\"restartsPerMinute\":3,\"revision\":\"0.1\",\"sceneDepth\":128,\"sceneNodes\":4096,\"stackBytes\":1048576,\"terminalOperations\":4096,\"writeBoundaries\":65536},\"semanticHash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"stateSchemaRevision\":\"0\"}",
+      "sha256": "10fd03be8d1badc0218114f76a11f06c11ad5a967e23db3221ab5026f16a689b"
     },
     {
       "id": "capability-request",
@@ -746,19 +752,19 @@
       "schemaId": "ContractManifest",
       "value": {
         "contractId": "sytui.core",
-        "revision": "0.1",
+        "revision": "0.2",
         "hashAlgorithm": "sha256",
         "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
         "schemaHashes": {
-          "sytui.core": "e977cc51908a02e40336c1d8cf07a3c7c9fdbb890724935b704b938952962b36",
-          "events": "c8c5114ac42d9ec939c69a348704fb4dc2fe37d598c25b4f9f327914cc0223f9",
-          "CellFrame": "757be056269bf226471a1d512f7c28b12a350c87458403d4db55ea92c06b789e",
-          "TerminalTransaction": "278e99bc9a50d18f622cf6f765f1f693cf756345620480a7d891c286a43048da",
-          "accessibility": "ab94487734706d5a05b99bb6fba4ff5bebbee5a00499213b044dfd5c7b216745",
-          "scenarios": "5f68507780d53f749a994bbec734cbd50da1052db49f6c4d1b65549425b42964",
-          "traces": "db28f667608d473a62756c68eb958aa70ffaee23297483d0088720e0f647bbe1"
+          "sytui.core": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e",
+          "events": "53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48",
+          "CellFrame": "0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2",
+          "TerminalTransaction": "ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae",
+          "accessibility": "5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca",
+          "scenarios": "70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f",
+          "traces": "b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a"
         },
-        "vectorSetDigest": "b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31",
+        "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276",
         "requiredFeatures": [
           {
             "featureId": "complete-scene-replacement",
@@ -774,52 +780,52 @@
         "revisions": [
           {
             "contractId": "sytui.core",
-            "revision": "0.1",
+            "revision": "0.2",
             "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
-            "schemaHash": "e977cc51908a02e40336c1d8cf07a3c7c9fdbb890724935b704b938952962b36",
-            "vectorSetDigest": "b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31"
+            "schemaHash": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
           },
           {
             "contractId": "events",
-            "revision": "0.1",
+            "revision": "0.2",
             "semanticHash": "5845a59f79fde2cb4f5eedc89d91461d93ae47b07c330eed8d36cd012dd517eb",
-            "schemaHash": "c8c5114ac42d9ec939c69a348704fb4dc2fe37d598c25b4f9f327914cc0223f9",
-            "vectorSetDigest": "b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31"
+            "schemaHash": "53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
           },
           {
             "contractId": "CellFrame",
-            "revision": "0.1",
+            "revision": "0.2",
             "semanticHash": "5521f70614c0d4da6eef2b01abcca03c32a4090adbeefa6726b106c9615755e0",
-            "schemaHash": "757be056269bf226471a1d512f7c28b12a350c87458403d4db55ea92c06b789e",
-            "vectorSetDigest": "b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31"
+            "schemaHash": "0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
           },
           {
             "contractId": "TerminalTransaction",
-            "revision": "0.1",
+            "revision": "0.2",
             "semanticHash": "cb3dd8ac28ceed09af2335db3aaf829b674b0e82d62e17554c5d3bcb41d0a2d3",
-            "schemaHash": "278e99bc9a50d18f622cf6f765f1f693cf756345620480a7d891c286a43048da",
-            "vectorSetDigest": "b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31"
+            "schemaHash": "ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
           },
           {
             "contractId": "accessibility",
-            "revision": "0.1",
+            "revision": "0.2",
             "semanticHash": "085073e068113acf65ca7167404c3cd18c4c1c1e0e182a81fcf17c43fc7f9695",
-            "schemaHash": "ab94487734706d5a05b99bb6fba4ff5bebbee5a00499213b044dfd5c7b216745",
-            "vectorSetDigest": "b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31"
+            "schemaHash": "5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
           },
           {
             "contractId": "scenarios",
-            "revision": "0.1",
+            "revision": "0.2",
             "semanticHash": "b718ca0cbb5278a92242918ab56e6870ebced64184760a6be317bce11a69f876",
-            "schemaHash": "5f68507780d53f749a994bbec734cbd50da1052db49f6c4d1b65549425b42964",
-            "vectorSetDigest": "b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31"
+            "schemaHash": "70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
           },
           {
             "contractId": "traces",
-            "revision": "0.1",
+            "revision": "0.2",
             "semanticHash": "7f756393c3997294db9eec5e63392bf29ed89306e84bc529fbe2c93c144f5226",
-            "schemaHash": "db28f667608d473a62756c68eb958aa70ffaee23297483d0088720e0f647bbe1",
-            "vectorSetDigest": "b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31"
+            "schemaHash": "b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
           }
         ],
         "compatibilityAxes": {
@@ -830,23 +836,23 @@
           "profile": "exact-profile-id",
           "capability": "observed-route-evidence"
         },
-        "manifestDigest": "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055"
+        "manifestDigest": "b7e572a8b9dd346bffaaeb916015abfda0b09ee918fe58aabf0d5fafb9a0d4fe"
       },
-      "canonicalJson": "{\"compatibilityAxes\":{\"adapter\":\"exact-v0\",\"capability\":\"observed-route-evidence\",\"feature\":\"required-refuses-optional-degrades\",\"package\":\"exact-semver-independent\",\"profile\":\"exact-profile-id\",\"spec\":\"exact-v0\"},\"contractId\":\"sytui.core\",\"hashAlgorithm\":\"sha256\",\"manifestDigest\":\"504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055\",\"optionalFeatures\":[{\"featureId\":\"accessibility-bridge\",\"revision\":\"0.1\"}],\"requiredFeatures\":[{\"featureId\":\"complete-scene-replacement\",\"revision\":\"0.1\"}],\"revision\":\"0.1\",\"revisions\":[{\"contractId\":\"sytui.core\",\"revision\":\"0.1\",\"schemaHash\":\"e977cc51908a02e40336c1d8cf07a3c7c9fdbb890724935b704b938952962b36\",\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31\"},{\"contractId\":\"events\",\"revision\":\"0.1\",\"schemaHash\":\"c8c5114ac42d9ec939c69a348704fb4dc2fe37d598c25b4f9f327914cc0223f9\",\"semanticHash\":\"5845a59f79fde2cb4f5eedc89d91461d93ae47b07c330eed8d36cd012dd517eb\",\"vectorSetDigest\":\"b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31\"},{\"contractId\":\"CellFrame\",\"revision\":\"0.1\",\"schemaHash\":\"757be056269bf226471a1d512f7c28b12a350c87458403d4db55ea92c06b789e\",\"semanticHash\":\"5521f70614c0d4da6eef2b01abcca03c32a4090adbeefa6726b106c9615755e0\",\"vectorSetDigest\":\"b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31\"},{\"contractId\":\"TerminalTransaction\",\"revision\":\"0.1\",\"schemaHash\":\"278e99bc9a50d18f622cf6f765f1f693cf756345620480a7d891c286a43048da\",\"semanticHash\":\"cb3dd8ac28ceed09af2335db3aaf829b674b0e82d62e17554c5d3bcb41d0a2d3\",\"vectorSetDigest\":\"b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31\"},{\"contractId\":\"accessibility\",\"revision\":\"0.1\",\"schemaHash\":\"ab94487734706d5a05b99bb6fba4ff5bebbee5a00499213b044dfd5c7b216745\",\"semanticHash\":\"085073e068113acf65ca7167404c3cd18c4c1c1e0e182a81fcf17c43fc7f9695\",\"vectorSetDigest\":\"b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31\"},{\"contractId\":\"scenarios\",\"revision\":\"0.1\",\"schemaHash\":\"5f68507780d53f749a994bbec734cbd50da1052db49f6c4d1b65549425b42964\",\"semanticHash\":\"b718ca0cbb5278a92242918ab56e6870ebced64184760a6be317bce11a69f876\",\"vectorSetDigest\":\"b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31\"},{\"contractId\":\"traces\",\"revision\":\"0.1\",\"schemaHash\":\"db28f667608d473a62756c68eb958aa70ffaee23297483d0088720e0f647bbe1\",\"semanticHash\":\"7f756393c3997294db9eec5e63392bf29ed89306e84bc529fbe2c93c144f5226\",\"vectorSetDigest\":\"b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31\"}],\"schemaHashes\":{\"CellFrame\":\"757be056269bf226471a1d512f7c28b12a350c87458403d4db55ea92c06b789e\",\"TerminalTransaction\":\"278e99bc9a50d18f622cf6f765f1f693cf756345620480a7d891c286a43048da\",\"accessibility\":\"ab94487734706d5a05b99bb6fba4ff5bebbee5a00499213b044dfd5c7b216745\",\"events\":\"c8c5114ac42d9ec939c69a348704fb4dc2fe37d598c25b4f9f327914cc0223f9\",\"scenarios\":\"5f68507780d53f749a994bbec734cbd50da1052db49f6c4d1b65549425b42964\",\"sytui.core\":\"e977cc51908a02e40336c1d8cf07a3c7c9fdbb890724935b704b938952962b36\",\"traces\":\"db28f667608d473a62756c68eb958aa70ffaee23297483d0088720e0f647bbe1\"},\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31\"}",
-      "sha256": "639e0f827f0aa1b939b10e2ad68af58ed14ff6245e763124cb59d5232f95cfaa"
+      "canonicalJson": "{\"compatibilityAxes\":{\"adapter\":\"exact-v0\",\"capability\":\"observed-route-evidence\",\"feature\":\"required-refuses-optional-degrades\",\"package\":\"exact-semver-independent\",\"profile\":\"exact-profile-id\",\"spec\":\"exact-v0\"},\"contractId\":\"sytui.core\",\"hashAlgorithm\":\"sha256\",\"manifestDigest\":\"b7e572a8b9dd346bffaaeb916015abfda0b09ee918fe58aabf0d5fafb9a0d4fe\",\"optionalFeatures\":[{\"featureId\":\"accessibility-bridge\",\"revision\":\"0.1\"}],\"requiredFeatures\":[{\"featureId\":\"complete-scene-replacement\",\"revision\":\"0.1\"}],\"revision\":\"0.2\",\"revisions\":[{\"contractId\":\"sytui.core\",\"revision\":\"0.2\",\"schemaHash\":\"b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e\",\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"events\",\"revision\":\"0.2\",\"schemaHash\":\"53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48\",\"semanticHash\":\"5845a59f79fde2cb4f5eedc89d91461d93ae47b07c330eed8d36cd012dd517eb\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"CellFrame\",\"revision\":\"0.2\",\"schemaHash\":\"0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2\",\"semanticHash\":\"5521f70614c0d4da6eef2b01abcca03c32a4090adbeefa6726b106c9615755e0\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"TerminalTransaction\",\"revision\":\"0.2\",\"schemaHash\":\"ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae\",\"semanticHash\":\"cb3dd8ac28ceed09af2335db3aaf829b674b0e82d62e17554c5d3bcb41d0a2d3\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"accessibility\",\"revision\":\"0.2\",\"schemaHash\":\"5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca\",\"semanticHash\":\"085073e068113acf65ca7167404c3cd18c4c1c1e0e182a81fcf17c43fc7f9695\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"scenarios\",\"revision\":\"0.2\",\"schemaHash\":\"70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f\",\"semanticHash\":\"b718ca0cbb5278a92242918ab56e6870ebced64184760a6be317bce11a69f876\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"traces\",\"revision\":\"0.2\",\"schemaHash\":\"b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a\",\"semanticHash\":\"7f756393c3997294db9eec5e63392bf29ed89306e84bc529fbe2c93c144f5226\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"}],\"schemaHashes\":{\"CellFrame\":\"0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2\",\"TerminalTransaction\":\"ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae\",\"accessibility\":\"5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca\",\"events\":\"53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48\",\"scenarios\":\"70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f\",\"sytui.core\":\"b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e\",\"traces\":\"b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a\"},\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"}",
+      "sha256": "f803779274c818bff0abd732cfa5504ae4549020b69f49ddfe21ed60108aa99a"
     },
     {
       "id": "contract-revision",
       "schemaId": "ContractRevisionRecord",
       "value": {
         "contractId": "sytui.core",
-        "revision": "0.1",
+        "revision": "0.2",
         "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
-        "schemaHash": "e977cc51908a02e40336c1d8cf07a3c7c9fdbb890724935b704b938952962b36",
-        "vectorSetDigest": "b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31"
+        "schemaHash": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e",
+        "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
       },
-      "canonicalJson": "{\"contractId\":\"sytui.core\",\"revision\":\"0.1\",\"schemaHash\":\"e977cc51908a02e40336c1d8cf07a3c7c9fdbb890724935b704b938952962b36\",\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"b1ca86defa8769fa6af0358aa6b5d0ad9b604f4981eed488fa7d0140c3d6aa31\"}",
-      "sha256": "4b39955ced8694991e7071f9973a55942b9952ee75361acbb39c971325296c60"
+      "canonicalJson": "{\"contractId\":\"sytui.core\",\"revision\":\"0.2\",\"schemaHash\":\"b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e\",\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"}",
+      "sha256": "63673b000b5a57222bd487f7d2b346944912d834bd6139fcfeebe0a7e97b8c27"
     },
     {
       "id": "feature-revision",
@@ -883,14 +889,23 @@
         "retryability": "bounded",
         "remedy": "retry the task after checking the extension state",
         "terminalOutcome": "failed",
+        "contractId": "sytui.core",
+        "contractRevision": "0.2",
+        "instanceId": "1",
         "correlationId": "1",
         "generation": "1",
-        "revision": "1",
-        "causeClass": "Error",
+        "traceId": "1",
+        "committedRevision": "1",
+        "cause": {
+          "kind": "error",
+          "name": "Error",
+          "messageLength": 19,
+          "redacted": true
+        },
         "redacted": true
       },
-      "canonicalJson": "{\"causeClass\":\"Error\",\"class\":\"host-failure\",\"code\":\"SYTUI_TASK_FAILED\",\"correlationId\":\"1\",\"generation\":\"1\",\"operation\":\"task.run\",\"redacted\":true,\"remedy\":\"retry the task after checking the extension state\",\"retryability\":\"bounded\",\"revision\":\"1\",\"severity\":\"error\",\"terminalOutcome\":\"failed\"}",
-      "sha256": "e8c6d27779a14b96bb27144d7732bbff4b7650fd983c6de4020531f3990a3121"
+      "canonicalJson": "{\"cause\":{\"kind\":\"error\",\"messageLength\":19,\"name\":\"Error\",\"redacted\":true},\"class\":\"host-failure\",\"code\":\"SYTUI_TASK_FAILED\",\"committedRevision\":\"1\",\"contractId\":\"sytui.core\",\"contractRevision\":\"0.2\",\"correlationId\":\"1\",\"generation\":\"1\",\"instanceId\":\"1\",\"operation\":\"task.run\",\"redacted\":true,\"remedy\":\"retry the task after checking the extension state\",\"retryability\":\"bounded\",\"severity\":\"error\",\"terminalOutcome\":\"failed\",\"traceId\":\"1\"}",
+      "sha256": "cce30c7f4361733018605841b00cda6392c060e4ca61e467ed8556916b34ba68"
     },
     {
       "id": "task-outcome",
@@ -906,15 +921,24 @@
           "retryability": "bounded",
           "remedy": "retry the task after checking the extension state",
           "terminalOutcome": "failed",
+          "contractId": "sytui.core",
+          "contractRevision": "0.2",
+          "instanceId": "1",
           "correlationId": "1",
           "generation": "1",
-          "revision": "1",
-          "causeClass": "Error",
+          "traceId": "1",
+          "committedRevision": "1",
+          "cause": {
+            "kind": "error",
+            "name": "Error",
+            "messageLength": 19,
+            "redacted": true
+          },
           "redacted": true
         }
       },
-      "canonicalJson": "{\"failure\":{\"causeClass\":\"Error\",\"class\":\"host-failure\",\"code\":\"SYTUI_TASK_FAILED\",\"correlationId\":\"1\",\"generation\":\"1\",\"operation\":\"task.run\",\"redacted\":true,\"remedy\":\"retry the task after checking the extension state\",\"retryability\":\"bounded\",\"revision\":\"1\",\"severity\":\"error\",\"terminalOutcome\":\"failed\"},\"kind\":\"failed\",\"taskId\":\"1\"}",
-      "sha256": "619a428ff4fc958ff3ab787c9fdba6d42e33a4ec649f489660310f3f1a243a77"
+      "canonicalJson": "{\"failure\":{\"cause\":{\"kind\":\"error\",\"messageLength\":19,\"name\":\"Error\",\"redacted\":true},\"class\":\"host-failure\",\"code\":\"SYTUI_TASK_FAILED\",\"committedRevision\":\"1\",\"contractId\":\"sytui.core\",\"contractRevision\":\"0.2\",\"correlationId\":\"1\",\"generation\":\"1\",\"instanceId\":\"1\",\"operation\":\"task.run\",\"redacted\":true,\"remedy\":\"retry the task after checking the extension state\",\"retryability\":\"bounded\",\"severity\":\"error\",\"terminalOutcome\":\"failed\",\"traceId\":\"1\"},\"kind\":\"failed\",\"taskId\":\"1\"}",
+      "sha256": "d58d68caf5f650b287a1f3d4f84f781006e0a886e07e54a275a225a289e7d6a0"
     },
     {
       "id": "scenario",
@@ -922,7 +946,7 @@
       "value": {
         "spec": {
           "contractId": "scenarios",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "scenarioId": "keyboard-pointer-parity",
         "contractHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -985,8 +1009,8 @@
         ],
         "expectedOutcome": "closed"
       },
-      "canonicalJson": "{\"capabilitySnapshot\":{\"evidence\":[{\"conflict\":false,\"feature\":\"mouse\",\"recognition\":\"confirmed\",\"routeGeneration\":\"1\",\"source\":\"route-observation\",\"state\":\"observed\"}],\"routeGeneration\":\"1\"},\"contractHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"events\":[{\"commandId\":\"dialog.open\",\"inputId\":\"keyboard-activate\",\"kind\":\"input\",\"route\":\"keyboard\",\"sequence\":\"1\",\"virtualTimeMicros\":\"0\"},{\"commandId\":\"dialog.open\",\"inputId\":\"pointer-activate\",\"kind\":\"input\",\"route\":\"pointer\",\"sequence\":\"2\",\"virtualTimeMicros\":\"1\"},{\"kind\":\"close\",\"reason\":\"normal\",\"sequence\":\"3\",\"virtualTimeMicros\":\"2\"}],\"expectedOutcome\":\"closed\",\"initialViewport\":{\"columns\":80,\"rows\":24},\"routeEvidence\":{\"observedAt\":\"10\",\"routeGeneration\":\"1\",\"routeId\":\"direct-test-route\",\"topology\":[{\"configurationHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"terminal\",\"name\":\"memory-terminal\",\"version\":\"0.1\"}]},\"scenarioId\":\"keyboard-pointer-parity\",\"seed\":\"7\",\"spec\":{\"contractId\":\"scenarios\",\"revision\":\"0.1\"},\"themeHash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"unicodeProfileHash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
-      "sha256": "6145bb001187b3326d5765db872d58c71dd56b73ad2dac33ba326395e240ecf7"
+      "canonicalJson": "{\"capabilitySnapshot\":{\"evidence\":[{\"conflict\":false,\"feature\":\"mouse\",\"recognition\":\"confirmed\",\"routeGeneration\":\"1\",\"source\":\"route-observation\",\"state\":\"observed\"}],\"routeGeneration\":\"1\"},\"contractHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"events\":[{\"commandId\":\"dialog.open\",\"inputId\":\"keyboard-activate\",\"kind\":\"input\",\"route\":\"keyboard\",\"sequence\":\"1\",\"virtualTimeMicros\":\"0\"},{\"commandId\":\"dialog.open\",\"inputId\":\"pointer-activate\",\"kind\":\"input\",\"route\":\"pointer\",\"sequence\":\"2\",\"virtualTimeMicros\":\"1\"},{\"kind\":\"close\",\"reason\":\"normal\",\"sequence\":\"3\",\"virtualTimeMicros\":\"2\"}],\"expectedOutcome\":\"closed\",\"initialViewport\":{\"columns\":80,\"rows\":24},\"routeEvidence\":{\"observedAt\":\"10\",\"routeGeneration\":\"1\",\"routeId\":\"direct-test-route\",\"topology\":[{\"configurationHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"terminal\",\"name\":\"memory-terminal\",\"version\":\"0.1\"}]},\"scenarioId\":\"keyboard-pointer-parity\",\"seed\":\"7\",\"spec\":{\"contractId\":\"scenarios\",\"revision\":\"0.2\"},\"themeHash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"unicodeProfileHash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
+      "sha256": "f8de110520e32284bea445360e5f507c50f74b322b9b09cab6bcaa1df3bc5fcd"
     },
     {
       "id": "trace-record",
@@ -994,7 +1018,7 @@
       "value": {
         "spec": {
           "contractId": "traces",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "traceSchema": "0.1",
         "contractHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -1024,8 +1048,8 @@
         "bytesAccepted": 2,
         "droppedTraceRecords": 0
       },
-      "canonicalJson": "{\"boundary\":\"writer\",\"buildHash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"bytesAccepted\":2,\"bytesAttempted\":2,\"capabilityProfileHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"contractHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"direction\":\"out\",\"droppedTraceRecords\":0,\"errorCode\":null,\"eventKind\":\"transaction\",\"frameId\":\"1\",\"monotonicMicros\":\"10\",\"phase\":\"write\",\"queueDepth\":0,\"result\":\"completed\",\"routeGeneration\":\"1\",\"runId\":\"1\",\"semanticRevision\":\"1\",\"sequence\":\"1\",\"sessionId\":\"1\",\"spec\":{\"contractId\":\"traces\",\"revision\":\"0.1\"},\"themeHash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"traceSchema\":\"0.1\",\"unicodeProfileHash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"viewport\":{\"columns\":80,\"rows\":24}}",
-      "sha256": "c6fbc8231338f0b9bc83e38b894d156aef7a04871e91e76eb3b5d8d87da56117"
+      "canonicalJson": "{\"boundary\":\"writer\",\"buildHash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"bytesAccepted\":2,\"bytesAttempted\":2,\"capabilityProfileHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"contractHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"direction\":\"out\",\"droppedTraceRecords\":0,\"errorCode\":null,\"eventKind\":\"transaction\",\"frameId\":\"1\",\"monotonicMicros\":\"10\",\"phase\":\"write\",\"queueDepth\":0,\"result\":\"completed\",\"routeGeneration\":\"1\",\"runId\":\"1\",\"semanticRevision\":\"1\",\"sequence\":\"1\",\"sessionId\":\"1\",\"spec\":{\"contractId\":\"traces\",\"revision\":\"0.2\"},\"themeHash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"traceSchema\":\"0.1\",\"unicodeProfileHash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"viewport\":{\"columns\":80,\"rows\":24}}",
+      "sha256": "f4e7b0c99dbd1cd2350f38b32f81cc5d3c2a27fabc1011048c6f4c9da8dfbff8"
     },
     {
       "id": "trace-gap",
@@ -1033,7 +1057,7 @@
       "value": {
         "spec": {
           "contractId": "traces",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "traceSchema": "0.1",
         "sessionId": "1",
@@ -1043,8 +1067,8 @@
         "droppedRecords": 3,
         "reason": "buffer-overflow"
       },
-      "canonicalJson": "{\"droppedRecords\":3,\"fromSequence\":\"2\",\"reason\":\"buffer-overflow\",\"runId\":\"1\",\"sessionId\":\"1\",\"spec\":{\"contractId\":\"traces\",\"revision\":\"0.1\"},\"toSequence\":\"4\",\"traceSchema\":\"0.1\"}",
-      "sha256": "fda2196ccc7c936ef37beb037b78fc329e9bfadb5530eb9e86e053ec0d058844"
+      "canonicalJson": "{\"droppedRecords\":3,\"fromSequence\":\"2\",\"reason\":\"buffer-overflow\",\"runId\":\"1\",\"sessionId\":\"1\",\"spec\":{\"contractId\":\"traces\",\"revision\":\"0.2\"},\"toSequence\":\"4\",\"traceSchema\":\"0.1\"}",
+      "sha256": "e6232c72b42469d09118414e10e6f95e4ba231166b94b0b64d56c44d5bcddad8"
     },
     {
       "id": "benchmark-environment",
@@ -1121,7 +1145,7 @@
       "value": {
         "spec": {
           "contractId": "sytui.core",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "1",
         "baseRevision": null,
@@ -1419,7 +1443,7 @@
       "value": {
         "spec": {
           "contractId": "sytui.core",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "1",
         "baseRevision": null,
@@ -1715,7 +1739,7 @@
       "value": {
         "spec": {
           "contractId": "sytui.core",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "18446744073709551616",
         "baseRevision": null,
@@ -2012,7 +2036,7 @@
       "value": {
         "spec": {
           "contractId": "sytui.core",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "1",
         "baseRevision": null,
@@ -2304,7 +2328,7 @@
       "value": {
         "spec": {
           "contractId": "sytui.core",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "1",
         "baseRevision": null,
@@ -2601,7 +2625,7 @@
       "value": {
         "spec": {
           "contractId": "sytui.core",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "1",
         "baseRevision": null,
@@ -2898,7 +2922,7 @@
       "value": {
         "spec": {
           "contractId": "CellFrame",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "frameId": "1",
         "sceneRevision": "1",
@@ -2974,13 +2998,353 @@
       "expectedCode": "SYTUI_CROSS_REFERENCE_INVALID"
     },
     {
+      "id": "cell-head-at-wrong-position",
+      "schemaId": "CellFrame",
+      "kind": "value",
+      "value": {
+        "spec": {
+          "contractId": "CellFrame",
+          "revision": "0.2"
+        },
+        "frameId": "1",
+        "sceneRevision": "1",
+        "columns": 4,
+        "rows": 1,
+        "unicodeProfileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "themeProfileHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cursor": {
+          "column": 3,
+          "row": 0,
+          "visible": true,
+          "shape": "block"
+        },
+        "styles": [
+          {
+            "id": "1",
+            "foreground": "text",
+            "background": "canvas",
+            "attributes": []
+          }
+        ],
+        "links": [],
+        "spans": [
+          {
+            "id": "1",
+            "row": 0,
+            "startColumn": 0,
+            "width": 2,
+            "text": "界",
+            "styleId": "1",
+            "linkId": null,
+            "semanticOwner": "2",
+            "hitOwner": "2",
+            "sourceStart": 0,
+            "sourceEnd": 1
+          },
+          {
+            "id": "2",
+            "row": 0,
+            "startColumn": 3,
+            "width": 1,
+            "text": "!",
+            "styleId": "1",
+            "linkId": null,
+            "semanticOwner": "2",
+            "hitOwner": "2",
+            "sourceStart": 1,
+            "sourceEnd": 2
+          }
+        ],
+        "cells": [
+          {
+            "kind": "head",
+            "spanId": "1"
+          },
+          {
+            "kind": "continuation",
+            "spanId": "1",
+            "headOffset": 1
+          },
+          {
+            "kind": "head",
+            "spanId": "1"
+          },
+          {
+            "kind": "head",
+            "spanId": "2"
+          }
+        ],
+        "frameHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expectedCode": "SYTUI_CROSS_REFERENCE_INVALID"
+    },
+    {
+      "id": "continuation-outside-owner-width",
+      "schemaId": "CellFrame",
+      "kind": "value",
+      "value": {
+        "spec": {
+          "contractId": "CellFrame",
+          "revision": "0.2"
+        },
+        "frameId": "1",
+        "sceneRevision": "1",
+        "columns": 4,
+        "rows": 1,
+        "unicodeProfileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "themeProfileHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cursor": {
+          "column": 3,
+          "row": 0,
+          "visible": true,
+          "shape": "block"
+        },
+        "styles": [
+          {
+            "id": "1",
+            "foreground": "text",
+            "background": "canvas",
+            "attributes": []
+          }
+        ],
+        "links": [],
+        "spans": [
+          {
+            "id": "1",
+            "row": 0,
+            "startColumn": 0,
+            "width": 1,
+            "text": "界",
+            "styleId": "1",
+            "linkId": null,
+            "semanticOwner": "2",
+            "hitOwner": "2",
+            "sourceStart": 0,
+            "sourceEnd": 1
+          },
+          {
+            "id": "2",
+            "row": 0,
+            "startColumn": 3,
+            "width": 1,
+            "text": "!",
+            "styleId": "1",
+            "linkId": null,
+            "semanticOwner": "2",
+            "hitOwner": "2",
+            "sourceStart": 1,
+            "sourceEnd": 2
+          }
+        ],
+        "cells": [
+          {
+            "kind": "head",
+            "spanId": "1"
+          },
+          {
+            "kind": "continuation",
+            "spanId": "1",
+            "headOffset": 1
+          },
+          {
+            "kind": "empty",
+            "styleId": "1",
+            "linkId": null
+          },
+          {
+            "kind": "head",
+            "spanId": "2"
+          }
+        ],
+        "frameHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expectedCode": "SYTUI_CROSS_REFERENCE_INVALID"
+    },
+    {
+      "id": "duplicate-cell-span-ownership",
+      "schemaId": "CellFrame",
+      "kind": "value",
+      "value": {
+        "spec": {
+          "contractId": "CellFrame",
+          "revision": "0.2"
+        },
+        "frameId": "1",
+        "sceneRevision": "1",
+        "columns": 4,
+        "rows": 1,
+        "unicodeProfileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "themeProfileHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cursor": {
+          "column": 3,
+          "row": 0,
+          "visible": true,
+          "shape": "block"
+        },
+        "styles": [
+          {
+            "id": "1",
+            "foreground": "text",
+            "background": "canvas",
+            "attributes": []
+          }
+        ],
+        "links": [],
+        "spans": [
+          {
+            "id": "1",
+            "row": 0,
+            "startColumn": 0,
+            "width": 2,
+            "text": "界",
+            "styleId": "1",
+            "linkId": null,
+            "semanticOwner": "2",
+            "hitOwner": "2",
+            "sourceStart": 0,
+            "sourceEnd": 1
+          },
+          {
+            "id": "2",
+            "row": 0,
+            "startColumn": 3,
+            "width": 1,
+            "text": "!",
+            "styleId": "1",
+            "linkId": null,
+            "semanticOwner": "2",
+            "hitOwner": "2",
+            "sourceStart": 1,
+            "sourceEnd": 2
+          },
+          {
+            "id": "3",
+            "row": 0,
+            "startColumn": 0,
+            "width": 2,
+            "text": "界",
+            "styleId": "1",
+            "linkId": null,
+            "semanticOwner": "2",
+            "hitOwner": "2",
+            "sourceStart": 0,
+            "sourceEnd": 1
+          }
+        ],
+        "cells": [
+          {
+            "kind": "head",
+            "spanId": "1"
+          },
+          {
+            "kind": "continuation",
+            "spanId": "1",
+            "headOffset": 1
+          },
+          {
+            "kind": "empty",
+            "styleId": "1",
+            "linkId": null
+          },
+          {
+            "kind": "head",
+            "spanId": "2"
+          }
+        ],
+        "frameHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expectedCode": "SYTUI_CROSS_REFERENCE_INVALID"
+    },
+    {
+      "id": "span-exceeds-frame-row",
+      "schemaId": "CellFrame",
+      "kind": "value",
+      "value": {
+        "spec": {
+          "contractId": "CellFrame",
+          "revision": "0.2"
+        },
+        "frameId": "1",
+        "sceneRevision": "1",
+        "columns": 4,
+        "rows": 1,
+        "unicodeProfileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "themeProfileHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cursor": {
+          "column": 3,
+          "row": 0,
+          "visible": true,
+          "shape": "block"
+        },
+        "styles": [
+          {
+            "id": "1",
+            "foreground": "text",
+            "background": "canvas",
+            "attributes": []
+          }
+        ],
+        "links": [],
+        "spans": [
+          {
+            "id": "1",
+            "row": 0,
+            "startColumn": 0,
+            "width": 2,
+            "text": "界",
+            "styleId": "1",
+            "linkId": null,
+            "semanticOwner": "2",
+            "hitOwner": "2",
+            "sourceStart": 0,
+            "sourceEnd": 1
+          },
+          {
+            "id": "2",
+            "row": 0,
+            "startColumn": 3,
+            "width": 2,
+            "text": "!",
+            "styleId": "1",
+            "linkId": null,
+            "semanticOwner": "2",
+            "hitOwner": "2",
+            "sourceStart": 1,
+            "sourceEnd": 2
+          }
+        ],
+        "cells": [
+          {
+            "kind": "head",
+            "spanId": "1"
+          },
+          {
+            "kind": "continuation",
+            "spanId": "1",
+            "headOffset": 1
+          },
+          {
+            "kind": "empty",
+            "styleId": "1",
+            "linkId": null
+          },
+          {
+            "kind": "head",
+            "spanId": "2"
+          }
+        ],
+        "frameHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expectedCode": "SYTUI_CROSS_REFERENCE_INVALID"
+    },
+    {
       "id": "writer-offset-out-of-range",
       "schemaId": "TerminalTransaction",
       "kind": "value",
       "value": {
         "spec": {
           "contractId": "TerminalTransaction",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "transactionId": "1",
         "baselineFrameId": null,
@@ -3024,6 +3388,8 @@
           "pendingTasks": 32,
           "eventsPerSecond": 1000,
           "outputBytes": 1048576,
+          "terminalOperations": 4096,
+          "writeBoundaries": 65536,
           "persistentStateBytes": 0,
           "restartsPerMinute": 3
         },
@@ -3058,13 +3424,357 @@
       "expectedCode": "SYTUI_CROSS_REFERENCE_INVALID"
     },
     {
+      "id": "transaction-output-budget-exceeded",
+      "schemaId": "TerminalTransaction",
+      "kind": "value",
+      "value": {
+        "spec": {
+          "contractId": "TerminalTransaction",
+          "revision": "0.2"
+        },
+        "transactionId": "1",
+        "baselineFrameId": null,
+        "targetFrameId": "1",
+        "routeEvidence": {
+          "routeId": "direct-test-route",
+          "routeGeneration": "1",
+          "observedAt": "10",
+          "topology": [
+            {
+              "kind": "terminal",
+              "name": "memory-terminal",
+              "version": "0.1",
+              "configurationHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ]
+        },
+        "capabilitySnapshot": {
+          "routeGeneration": "1",
+          "evidence": [
+            {
+              "feature": "mouse",
+              "state": "observed",
+              "source": "route-observation",
+              "routeGeneration": "1",
+              "recognition": "confirmed",
+              "conflict": false
+            }
+          ]
+        },
+        "resourceProfile": {
+          "profileId": "default",
+          "revision": "0.1",
+          "memoryBytes": 67108864,
+          "stackBytes": 1048576,
+          "executionMicros": 100000,
+          "hostCallMicros": 10000,
+          "messageBytes": 1048576,
+          "sceneNodes": 4096,
+          "sceneDepth": 128,
+          "pendingTasks": 32,
+          "eventsPerSecond": 1000,
+          "outputBytes": 1,
+          "terminalOperations": 4096,
+          "writeBoundaries": 65536,
+          "persistentStateBytes": 0,
+          "restartsPerMinute": 3
+        },
+        "modeEpoch": "1",
+        "operations": [
+          {
+            "kind": "cursor",
+            "column": 0,
+            "row": 0
+          },
+          {
+            "kind": "text",
+            "text": "Hi"
+          }
+        ],
+        "encodedBase64": "SGk=",
+        "writeBoundaries": [1, 2],
+        "acceptedByteOffset": 2,
+        "writerState": "writerAccepted",
+        "recoveryState": "none",
+        "modeLeases": [
+          {
+            "mode": "raw",
+            "count": 1,
+            "priorState": "disabled",
+            "targetState": "enabled",
+            "state": "acquired"
+          }
+        ],
+        "outcome": "completed"
+      },
+      "expectedCode": "SYTUI_BOUNDARY_LIMIT_EXCEEDED"
+    },
+    {
+      "id": "transaction-operation-budget-exceeded",
+      "schemaId": "TerminalTransaction",
+      "kind": "value",
+      "value": {
+        "spec": {
+          "contractId": "TerminalTransaction",
+          "revision": "0.2"
+        },
+        "transactionId": "1",
+        "baselineFrameId": null,
+        "targetFrameId": "1",
+        "routeEvidence": {
+          "routeId": "direct-test-route",
+          "routeGeneration": "1",
+          "observedAt": "10",
+          "topology": [
+            {
+              "kind": "terminal",
+              "name": "memory-terminal",
+              "version": "0.1",
+              "configurationHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ]
+        },
+        "capabilitySnapshot": {
+          "routeGeneration": "1",
+          "evidence": [
+            {
+              "feature": "mouse",
+              "state": "observed",
+              "source": "route-observation",
+              "routeGeneration": "1",
+              "recognition": "confirmed",
+              "conflict": false
+            }
+          ]
+        },
+        "resourceProfile": {
+          "profileId": "default",
+          "revision": "0.1",
+          "memoryBytes": 67108864,
+          "stackBytes": 1048576,
+          "executionMicros": 100000,
+          "hostCallMicros": 10000,
+          "messageBytes": 1048576,
+          "sceneNodes": 4096,
+          "sceneDepth": 128,
+          "pendingTasks": 32,
+          "eventsPerSecond": 1000,
+          "outputBytes": 1048576,
+          "terminalOperations": 1,
+          "writeBoundaries": 65536,
+          "persistentStateBytes": 0,
+          "restartsPerMinute": 3
+        },
+        "modeEpoch": "1",
+        "operations": [
+          {
+            "kind": "cursor",
+            "column": 0,
+            "row": 0
+          },
+          {
+            "kind": "text",
+            "text": "Hi"
+          }
+        ],
+        "encodedBase64": "SGk=",
+        "writeBoundaries": [1, 2],
+        "acceptedByteOffset": 2,
+        "writerState": "writerAccepted",
+        "recoveryState": "none",
+        "modeLeases": [
+          {
+            "mode": "raw",
+            "count": 1,
+            "priorState": "disabled",
+            "targetState": "enabled",
+            "state": "acquired"
+          }
+        ],
+        "outcome": "completed"
+      },
+      "expectedCode": "SYTUI_BOUNDARY_LIMIT_EXCEEDED"
+    },
+    {
+      "id": "transaction-boundary-budget-exceeded",
+      "schemaId": "TerminalTransaction",
+      "kind": "value",
+      "value": {
+        "spec": {
+          "contractId": "TerminalTransaction",
+          "revision": "0.2"
+        },
+        "transactionId": "1",
+        "baselineFrameId": null,
+        "targetFrameId": "1",
+        "routeEvidence": {
+          "routeId": "direct-test-route",
+          "routeGeneration": "1",
+          "observedAt": "10",
+          "topology": [
+            {
+              "kind": "terminal",
+              "name": "memory-terminal",
+              "version": "0.1",
+              "configurationHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ]
+        },
+        "capabilitySnapshot": {
+          "routeGeneration": "1",
+          "evidence": [
+            {
+              "feature": "mouse",
+              "state": "observed",
+              "source": "route-observation",
+              "routeGeneration": "1",
+              "recognition": "confirmed",
+              "conflict": false
+            }
+          ]
+        },
+        "resourceProfile": {
+          "profileId": "default",
+          "revision": "0.1",
+          "memoryBytes": 67108864,
+          "stackBytes": 1048576,
+          "executionMicros": 100000,
+          "hostCallMicros": 10000,
+          "messageBytes": 1048576,
+          "sceneNodes": 4096,
+          "sceneDepth": 128,
+          "pendingTasks": 32,
+          "eventsPerSecond": 1000,
+          "outputBytes": 1048576,
+          "terminalOperations": 4096,
+          "writeBoundaries": 1,
+          "persistentStateBytes": 0,
+          "restartsPerMinute": 3
+        },
+        "modeEpoch": "1",
+        "operations": [
+          {
+            "kind": "cursor",
+            "column": 0,
+            "row": 0
+          },
+          {
+            "kind": "text",
+            "text": "Hi"
+          }
+        ],
+        "encodedBase64": "SGk=",
+        "writeBoundaries": [1, 2],
+        "acceptedByteOffset": 2,
+        "writerState": "writerAccepted",
+        "recoveryState": "none",
+        "modeLeases": [
+          {
+            "mode": "raw",
+            "count": 1,
+            "priorState": "disabled",
+            "targetState": "enabled",
+            "state": "acquired"
+          }
+        ],
+        "outcome": "completed"
+      },
+      "expectedCode": "SYTUI_BOUNDARY_LIMIT_EXCEEDED"
+    },
+    {
+      "id": "transaction-message-budget-exceeded",
+      "schemaId": "TerminalTransaction",
+      "kind": "value",
+      "value": {
+        "spec": {
+          "contractId": "TerminalTransaction",
+          "revision": "0.2"
+        },
+        "transactionId": "1",
+        "baselineFrameId": null,
+        "targetFrameId": "1",
+        "routeEvidence": {
+          "routeId": "direct-test-route",
+          "routeGeneration": "1",
+          "observedAt": "10",
+          "topology": [
+            {
+              "kind": "terminal",
+              "name": "memory-terminal",
+              "version": "0.1",
+              "configurationHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ]
+        },
+        "capabilitySnapshot": {
+          "routeGeneration": "1",
+          "evidence": [
+            {
+              "feature": "mouse",
+              "state": "observed",
+              "source": "route-observation",
+              "routeGeneration": "1",
+              "recognition": "confirmed",
+              "conflict": false
+            }
+          ]
+        },
+        "resourceProfile": {
+          "profileId": "default",
+          "revision": "0.1",
+          "memoryBytes": 67108864,
+          "stackBytes": 1048576,
+          "executionMicros": 100000,
+          "hostCallMicros": 10000,
+          "messageBytes": 1,
+          "sceneNodes": 4096,
+          "sceneDepth": 128,
+          "pendingTasks": 32,
+          "eventsPerSecond": 1000,
+          "outputBytes": 1048576,
+          "terminalOperations": 4096,
+          "writeBoundaries": 65536,
+          "persistentStateBytes": 0,
+          "restartsPerMinute": 3
+        },
+        "modeEpoch": "1",
+        "operations": [
+          {
+            "kind": "cursor",
+            "column": 0,
+            "row": 0
+          },
+          {
+            "kind": "text",
+            "text": "Hi"
+          }
+        ],
+        "encodedBase64": "SGk=",
+        "writeBoundaries": [1, 2],
+        "acceptedByteOffset": 2,
+        "writerState": "writerAccepted",
+        "recoveryState": "none",
+        "modeLeases": [
+          {
+            "mode": "raw",
+            "count": 1,
+            "priorState": "disabled",
+            "targetState": "enabled",
+            "state": "acquired"
+          }
+        ],
+        "outcome": "completed"
+      },
+      "expectedCode": "SYTUI_BOUNDARY_LIMIT_EXCEEDED"
+    },
+    {
       "id": "unordered-semantic-trace",
       "schemaId": "SemanticSnapshot",
       "kind": "value",
       "value": {
         "spec": {
           "contractId": "events",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "1",
         "revision": "1",
@@ -3137,7 +3847,7 @@
       "value": {
         "spec": {
           "contractId": "accessibility",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "sessionGeneration": "1",
         "revision": "1",
@@ -3188,7 +3898,7 @@
       "value": {
         "spec": {
           "contractId": "scenarios",
-          "revision": "0.1"
+          "revision": "0.2"
         },
         "scenarioId": "keyboard-pointer-parity",
         "contractHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -3289,7 +3999,7 @@
         "artifactVersion": "1.0.0",
         "artifactDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "contractId": "sytui.core",
-        "contractRevision": "0.1",
+        "contractRevision": "0.2",
         "semanticHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "contributionId": "example.extension",
         "displayName": "Example extension",
@@ -3319,6 +4029,8 @@
           "pendingTasks": 32,
           "eventsPerSecond": 1000,
           "outputBytes": 1048576,
+          "terminalOperations": 4096,
+          "writeBoundaries": 65536,
           "persistentStateBytes": 0,
           "restartsPerMinute": 3
         },
@@ -3332,6 +4044,402 @@
         "provenanceDigest": null
       },
       "expectedCode": "SYTUI_CROSS_REFERENCE_INVALID"
+    },
+    {
+      "id": "untrusted-critical-manifest-feature",
+      "schemaId": "ContractManifest",
+      "kind": "value",
+      "value": {
+        "contractId": "sytui.core",
+        "revision": "0.2",
+        "hashAlgorithm": "sha256",
+        "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
+        "schemaHashes": {
+          "sytui.core": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e",
+          "events": "53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48",
+          "CellFrame": "0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2",
+          "TerminalTransaction": "ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae",
+          "accessibility": "5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca",
+          "scenarios": "70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f",
+          "traces": "b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a"
+        },
+        "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276",
+        "requiredFeatures": [
+          {
+            "featureId": "complete-scene-replacement",
+            "revision": "0.1"
+          },
+          {
+            "featureId": "future-critical",
+            "revision": "0.1"
+          }
+        ],
+        "optionalFeatures": [
+          {
+            "featureId": "accessibility-bridge",
+            "revision": "0.1"
+          }
+        ],
+        "revisions": [
+          {
+            "contractId": "sytui.core",
+            "revision": "0.2",
+            "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
+            "schemaHash": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+          },
+          {
+            "contractId": "events",
+            "revision": "0.2",
+            "semanticHash": "5845a59f79fde2cb4f5eedc89d91461d93ae47b07c330eed8d36cd012dd517eb",
+            "schemaHash": "53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+          },
+          {
+            "contractId": "CellFrame",
+            "revision": "0.2",
+            "semanticHash": "5521f70614c0d4da6eef2b01abcca03c32a4090adbeefa6726b106c9615755e0",
+            "schemaHash": "0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+          },
+          {
+            "contractId": "TerminalTransaction",
+            "revision": "0.2",
+            "semanticHash": "cb3dd8ac28ceed09af2335db3aaf829b674b0e82d62e17554c5d3bcb41d0a2d3",
+            "schemaHash": "ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+          },
+          {
+            "contractId": "accessibility",
+            "revision": "0.2",
+            "semanticHash": "085073e068113acf65ca7167404c3cd18c4c1c1e0e182a81fcf17c43fc7f9695",
+            "schemaHash": "5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+          },
+          {
+            "contractId": "scenarios",
+            "revision": "0.2",
+            "semanticHash": "b718ca0cbb5278a92242918ab56e6870ebced64184760a6be317bce11a69f876",
+            "schemaHash": "70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+          },
+          {
+            "contractId": "traces",
+            "revision": "0.2",
+            "semanticHash": "7f756393c3997294db9eec5e63392bf29ed89306e84bc529fbe2c93c144f5226",
+            "schemaHash": "b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a",
+            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+          }
+        ],
+        "compatibilityAxes": {
+          "package": "exact-semver-independent",
+          "spec": "exact-v0",
+          "adapter": "exact-v0",
+          "feature": "required-refuses-optional-degrades",
+          "profile": "exact-profile-id",
+          "capability": "observed-route-evidence"
+        },
+        "manifestDigest": "b7e572a8b9dd346bffaaeb916015abfda0b09ee918fe58aabf0d5fafb9a0d4fe"
+      },
+      "expectedCode": "SYTUI_HASH_MISMATCH"
+    },
+    {
+      "id": "terminal-control-in-unknown-field",
+      "schemaId": "SceneSnapshot",
+      "kind": "value",
+      "value": {
+        "spec": {
+          "contractId": "sytui.core",
+          "revision": "0.2"
+        },
+        "sessionGeneration": "1",
+        "baseRevision": null,
+        "revision": "1",
+        "surfaces": [
+          {
+            "id": "1",
+            "kind": "fullscreen",
+            "columns": 80,
+            "rows": 24,
+            "ownership": "entire-viewport"
+          },
+          {
+            "id": "2",
+            "kind": "virtual",
+            "columns": 40,
+            "rows": 10,
+            "ownership": "owned-region"
+          }
+        ],
+        "roots": [
+          {
+            "surfaceId": "1",
+            "nodeId": "1"
+          },
+          {
+            "surfaceId": "2",
+            "nodeId": "5"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "1",
+            "kind": "View",
+            "children": ["2", "3"],
+            "props": {
+              "kind": "view",
+              "label": "main"
+            },
+            "style": {
+              "layout": {
+                "direction": "column",
+                "width": {
+                  "kind": "auto"
+                },
+                "height": {
+                  "kind": "auto"
+                },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "visible"
+              },
+              "paint": {
+                "foreground": "text",
+                "background": "canvas",
+                "emphasis": []
+              },
+              "interaction": {
+                "disabled": false,
+                "focusable": false,
+                "pointerEvents": "auto"
+              }
+            },
+            "semantics": {
+              "role": "application",
+              "name": "example application",
+              "description": null,
+              "value": null,
+              "state": {
+                "checked": null,
+                "disabled": false,
+                "expanded": null,
+                "selected": false
+              },
+              "relationships": [],
+              "live": "off",
+              "sensitive": false
+            },
+            "bindings": [],
+            "portalTarget": null
+          },
+          {
+            "id": "2",
+            "kind": "Text",
+            "children": [],
+            "props": {
+              "kind": "text",
+              "text": "Open",
+              "selectable": false
+            },
+            "style": {
+              "layout": {
+                "direction": "column",
+                "width": {
+                  "kind": "auto"
+                },
+                "height": {
+                  "kind": "auto"
+                },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "visible"
+              },
+              "paint": {
+                "foreground": "text",
+                "background": "canvas",
+                "emphasis": []
+              },
+              "interaction": {
+                "disabled": false,
+                "focusable": false,
+                "pointerEvents": "auto"
+              }
+            },
+            "semantics": {
+              "role": "button",
+              "name": "Open",
+              "description": null,
+              "value": null,
+              "state": {
+                "checked": null,
+                "disabled": false,
+                "expanded": null,
+                "selected": false
+              },
+              "relationships": ["4"],
+              "live": "off",
+              "sensitive": false
+            },
+            "bindings": [
+              {
+                "actionId": "10",
+                "commandId": "dialog.open",
+                "title": "Open dialog",
+                "disabled": false,
+                "keyboardRoutes": [
+                  {
+                    "keys": ["Enter"]
+                  }
+                ],
+                "pointerRoutes": [
+                  {
+                    "gesture": "activate",
+                    "button": "primary"
+                  }
+                ]
+              }
+            ],
+            "portalTarget": null
+          },
+          {
+            "id": "3",
+            "kind": "Portal",
+            "children": ["4"],
+            "props": {
+              "kind": "portal"
+            },
+            "style": {
+              "layout": {
+                "direction": "column",
+                "width": {
+                  "kind": "auto"
+                },
+                "height": {
+                  "kind": "auto"
+                },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "visible"
+              },
+              "paint": {
+                "foreground": "text",
+                "background": "canvas",
+                "emphasis": []
+              },
+              "interaction": {
+                "disabled": false,
+                "focusable": false,
+                "pointerEvents": "auto"
+              }
+            },
+            "semantics": null,
+            "bindings": [],
+            "portalTarget": "2"
+          },
+          {
+            "id": "4",
+            "kind": "Overlay",
+            "children": [],
+            "props": {
+              "kind": "overlay",
+              "layer": "modal"
+            },
+            "style": {
+              "layout": {
+                "direction": "column",
+                "width": {
+                  "kind": "auto"
+                },
+                "height": {
+                  "kind": "auto"
+                },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "visible"
+              },
+              "paint": {
+                "foreground": "text",
+                "background": "canvas",
+                "emphasis": []
+              },
+              "interaction": {
+                "disabled": false,
+                "focusable": false,
+                "pointerEvents": "auto"
+              }
+            },
+            "semantics": {
+              "role": "dialog",
+              "name": "Example dialog",
+              "description": null,
+              "value": null,
+              "state": {
+                "checked": null,
+                "disabled": false,
+                "expanded": null,
+                "selected": false
+              },
+              "relationships": [],
+              "live": "off",
+              "sensitive": false
+            },
+            "bindings": [],
+            "portalTarget": null
+          },
+          {
+            "id": "5",
+            "kind": "View",
+            "children": [],
+            "props": {
+              "kind": "view",
+              "label": "overlay surface"
+            },
+            "style": {
+              "layout": {
+                "direction": "column",
+                "width": {
+                  "kind": "auto"
+                },
+                "height": {
+                  "kind": "auto"
+                },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "visible"
+              },
+              "paint": {
+                "foreground": "text",
+                "background": "canvas",
+                "emphasis": []
+              },
+              "interaction": {
+                "disabled": false,
+                "focusable": false,
+                "pointerEvents": "auto"
+              }
+            },
+            "semantics": {
+              "role": "region",
+              "name": "Overlay surface",
+              "description": null,
+              "value": null,
+              "state": {
+                "checked": null,
+                "disabled": false,
+                "expanded": null,
+                "selected": false
+              },
+              "relationships": [],
+              "live": "off",
+              "sensitive": false
+            },
+            "bindings": [],
+            "portalTarget": null
+          }
+        ],
+        "future\u001b[31m": true
+      },
+      "expectedCode": "SYTUI_SCHEMA_VALIDATION_FAILED"
     },
     {
       "id": "direct-object-cycle",

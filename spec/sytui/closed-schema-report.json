@@ -1,49 +1,64 @@
 {
-  "reportRevision": "0.1",
+  "reportRevision": "0.2",
+  "contractRevision": "sytui.core:0.2",
   "schemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "canonicalization": "RFC8785",
   "closure": "additionalProperties-false-on-every-object-schema",
-  "acceptedIdentityManifestDigest": "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
-  "acceptedIdentityMutated": false,
+  "manifestDigest": "b7e572a8b9dd346bffaaeb916015abfda0b09ee918fe58aabf0d5fafb9a0d4fe",
+  "identityDecision": {
+    "kind": "new-minor-revision",
+    "from": "sytui.core:0.1",
+    "to": "sytui.core:0.2",
+    "previousManifestDigest": "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
+    "reason": "the first concrete closed schemas replace provisional identity records"
+  },
   "documents": [
     {
-      "contractId": "accessibility",
-      "revision": "0.1",
-      "path": "schemas/accessibility.schema.json",
-      "canonicalSha256": "51a3cd974a52fbdf7b9717b382c6c58a3673955ca509d494632e3bb681f40722",
-      "closedObjectSchemas": 11,
-      "entrypoints": ["AccessibilitySnapshot", "BridgeAction"]
-    },
-    {
       "contractId": "CellFrame",
-      "revision": "0.1",
+      "revision": "0.2",
       "path": "schemas/cell-frame.schema.json",
-      "canonicalSha256": "1ac9ba2f22bc8e1aac45c740e4fcbf6b7506c72701219f1228bda0c25ea7c768",
+      "canonicalSha256": "0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2",
       "closedObjectSchemas": 11,
       "entrypoints": ["CellFrame"]
     },
     {
+      "contractId": "TerminalTransaction",
+      "revision": "0.2",
+      "path": "schemas/terminal-transaction.schema.json",
+      "canonicalSha256": "ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae",
+      "closedObjectSchemas": 16,
+      "entrypoints": ["CapabilitySnapshot", "ModeLease", "RouteEvidence", "TerminalTransaction"]
+    },
+    {
+      "contractId": "accessibility",
+      "revision": "0.2",
+      "path": "schemas/accessibility.schema.json",
+      "canonicalSha256": "5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca",
+      "closedObjectSchemas": 11,
+      "entrypoints": ["AccessibilitySnapshot", "BridgeAction"]
+    },
+    {
       "contractId": "events",
-      "revision": "0.1",
+      "revision": "0.2",
       "path": "schemas/events.schema.json",
-      "canonicalSha256": "71a4b137e9d55042a4ad560f70f0262664aae30463e5d694a74049052a7634ee",
+      "canonicalSha256": "53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48",
       "closedObjectSchemas": 12,
       "entrypoints": ["SemanticSnapshot"]
     },
     {
       "contractId": "scenarios",
-      "revision": "0.1",
+      "revision": "0.2",
       "path": "schemas/scenarios.schema.json",
-      "canonicalSha256": "eaf5f1d515eef8bf6f4f0d597a8a434e9513d5446e2100c3a08fdb0411381833",
+      "canonicalSha256": "70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f",
       "closedObjectSchemas": 14,
       "entrypoints": ["Scenario"]
     },
     {
       "contractId": "sytui.core",
-      "revision": "0.1",
+      "revision": "0.2",
       "path": "schemas/sytui.core.schema.json",
-      "canonicalSha256": "1cfe43991466f3226a2ebdc50767f41ce6ed3132068c3e6747df5d0894c32c1e",
-      "closedObjectSchemas": 40,
+      "canonicalSha256": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e",
+      "closedObjectSchemas": 41,
       "entrypoints": [
         "CapabilityRequest",
         "CompatibilityAxes",
@@ -58,21 +73,13 @@
       ]
     },
     {
-      "contractId": "TerminalTransaction",
-      "revision": "0.1",
-      "path": "schemas/terminal-transaction.schema.json",
-      "canonicalSha256": "6fe5d794792b1fcb05e6feae69c2c993c146894f7dcf1d5f5dfee60b58ca7011",
-      "closedObjectSchemas": 16,
-      "entrypoints": ["CapabilitySnapshot", "ModeLease", "RouteEvidence", "TerminalTransaction"]
-    },
-    {
       "contractId": "traces",
-      "revision": "0.1",
+      "revision": "0.2",
       "path": "schemas/traces.schema.json",
-      "canonicalSha256": "dbc4af937163aa6bd1b79d728ff8ac5d5faeb4b0aaed2f5eeb617c16ec83a694",
+      "canonicalSha256": "b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a",
       "closedObjectSchemas": 7,
       "entrypoints": ["BenchmarkEnvironment", "BenchmarkResult", "TraceGap", "TraceRecord"]
     }
   ],
-  "catalogDigest": "06b4c32344bc3084c2c24ba4582d129dfa2d3f808332471f717eca807c534d9e"
+  "catalogDigest": "6a768fda2ee6366d407a6c8469cf013a73a3a663f8e9d2f8e7fc7f9e8e040175"
 }

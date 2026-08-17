@@ -13,7 +13,11 @@ export {
   type PackageAxis,
 } from "./compatibility.ts";
 export {
+  contractErrorContext,
+  redactedCauseMetadata,
   type ContractError,
+  type ContractCauseMetadata,
+  type ContractErrorContext,
   type ContractErrorClass,
   type ContractErrorCode,
   type ContractOperation,
@@ -33,6 +37,7 @@ export {
   sha256Text,
   SYTUI_CORE_CONTRACT_ID,
   SYTUI_CORE_REVISION,
+  SUPPORTED_SYTUI_CORE_REVISIONS,
   verifyManifest,
   type CompatibilityAxisPolicy,
   type CanonicalJsonValue,
@@ -42,6 +47,7 @@ export {
   type FeatureRevision,
   type RevisionIdentityRecord,
   type SchemaHashes,
+  type SytuiCoreRevision,
 } from "./manifest.ts";
 export {
   isContractIdentifier,

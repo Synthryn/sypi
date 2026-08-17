@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 
-import { contractFailure, contractSuccess, type ContractResult } from "./errors.ts";
+import {
+  contractErrorContext,
+  contractFailure,
+  contractSuccess,
+  redactedCauseMetadata,
+  type ContractResult,
+} from "./errors.ts";
 import { parseJsonStrict, serializeCanonicalJson, type JsonValue } from "./json.ts";
 import type { ContractSchemaId } from "./schema-documents.ts";
 import { validateContractValue } from "./validation.ts";
@@ -51,6 +57,11 @@ function canonicalizeValidated(
       expected: ["a validated RFC 8785 JSON value"],
       received: [cause instanceof Error ? `<${cause.name}>` : "<unknown>"],
       remedy: "validate the complete closed-schema value before canonicalization",
+      context: contractErrorContext({
+        contractId: schemaId,
+        contractRevision: "0.2",
+        cause: redactedCauseMetadata(cause),
+      }),
     });
   }
 }

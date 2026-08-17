@@ -21,6 +21,7 @@ const COMMON_ARTIFACTS = ["entry.json", RECEIPT_ARTIFACT, "commands.txt", "hando
 const FOCUSED_COMMANDS = new Map([
   ["P0-01", [process.execPath, "--test", "scripts/sytui/ticket-runner.test.mjs"]],
   ["P0-02", ["npm", "--prefix", "packages/sytui-spec", "run", "test"]],
+  ["P0-03", ["npm", "--prefix", "packages/sytui-spec", "run", "ticket:p0-03"]],
 ]);
 
 export class TicketRunnerError extends Error {

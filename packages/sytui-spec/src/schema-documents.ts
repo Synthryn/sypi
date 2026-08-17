@@ -38,6 +38,7 @@ const MAX_SAFE_CONTRACT_INTEGER = Number.MAX_SAFE_INTEGER;
 const UINT64_PATTERN = "^(0|[1-9][0-9]{0,19})$";
 const SHA256_PATTERN = "^[0-9a-f]{64}$";
 const IDENTIFIER_PATTERN = "^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$";
+const REVISION_PATTERN = "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$";
 const BASE64_PATTERN = "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$";
 
 function object(
@@ -107,11 +108,22 @@ function document(
 ): JsonSchemaDocument {
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: `https://sytui.dev/spec/0.1/${id}.schema.json`,
+    $id: `https://sytui.dev/spec/0.2/${id}.schema.json`,
     title,
     $ref: `#/$defs/${root}`,
     $defs: definitions,
   };
+}
+
+function deepFreeze<Value extends object>(value: Value): Value {
+  if (Object.isFrozen(value)) return value;
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor === undefined || !("value" in descriptor)) continue;
+    const child = descriptor.value;
+    if (typeof child === "object" && child !== null) deepFreeze(child);
+  }
+  return Object.freeze(value);
 }
 
 const COMMON_DEFINITIONS: JsonSchemaMap = {
@@ -120,7 +132,7 @@ const COMMON_DEFINITIONS: JsonSchemaMap = {
   Identifier: string({ minLength: 1, maxLength: 128, pattern: IDENTIFIER_PATTERN }),
   ContractIdentity: object({
     contractId: literal("sytui.core"),
-    revision: literal("0.1"),
+    revision: literal("0.2"),
   }),
   Viewport: object({ columns: integer(0, MAX_DIMENSION), rows: integer(0, MAX_DIMENSION) }),
 };
@@ -181,6 +193,8 @@ const RESOURCE_PROFILE = object({
   pendingTasks: integer(0, MAX_LIST),
   eventsPerSecond: integer(1, MAX_LIST),
   outputBytes: integer(1),
+  terminalOperations: integer(0, MAX_LIST),
+  writeBoundaries: integer(0, MAX_LIST),
   persistentStateBytes: integer(0),
   restartsPerMinute: integer(0, MAX_LIST),
 });
@@ -217,10 +231,21 @@ const FAILURE_RECORD = object({
     "rejected",
     "unavailable",
   ),
-  correlationId: reference("Uint64"),
-  generation: reference("Uint64"),
-  revision: reference("Uint64"),
-  causeClass: reference("Identifier"),
+  contractId: nullable(reference("Identifier")),
+  contractRevision: nullable(string({ minLength: 3, maxLength: 64, pattern: REVISION_PATTERN })),
+  instanceId: nullable(reference("Uint64")),
+  generation: nullable(reference("Uint64")),
+  correlationId: nullable(reference("Uint64")),
+  traceId: nullable(reference("Uint64")),
+  committedRevision: nullable(reference("Uint64")),
+  cause: nullable(
+    object({
+      kind: enumeration("error", "unknown"),
+      name: enumeration("Error", "unknown"),
+      messageLength: nullable(integer(0, MAX_TEXT)),
+      redacted: literal(true),
+    }),
+  ),
   redacted: literal(true),
 });
 
@@ -239,7 +264,7 @@ const CONTRACT_REVISION_RECORD = object({
     "scenarios",
     "traces",
   ),
-  revision: literal("0.1"),
+  revision: literal("0.2"),
   semanticHash: reference("Sha256"),
   schemaHash: reference("Sha256"),
   vectorSetDigest: reference("Sha256"),
@@ -256,7 +281,7 @@ const COMPATIBILITY_AXES = object({
 
 const CONTRACT_MANIFEST = object({
   contractId: literal("sytui.core"),
-  revision: literal("0.1"),
+  revision: literal("0.2"),
   hashAlgorithm: literal("sha256"),
   semanticHash: reference("Sha256"),
   schemaHashes: object({
@@ -400,7 +425,7 @@ const EXTENSION_MANIFEST = object({
   artifactVersion: string({ minLength: 1, maxLength: 128 }),
   artifactDigest: reference("Sha256"),
   contractId: literal("sytui.core"),
-  contractRevision: literal("0.1"),
+  contractRevision: literal("0.2"),
   semanticHash: reference("Sha256"),
   contributionId: reference("Identifier"),
   displayName: string({ minLength: 1, maxLength: 256 }),
@@ -537,7 +562,7 @@ export const EVENTS_SCHEMA: JsonSchemaDocument = document(
     ...COMMON_DEFINITIONS,
     SemanticState: SEMANTIC_STATE,
     SemanticInput: SEMANTIC_INPUT,
-    EventsIdentity: object({ contractId: literal("events"), revision: literal("0.1") }),
+    EventsIdentity: object({ contractId: literal("events"), revision: literal("0.2") }),
     SemanticNodeProjection: object({
       id: reference("Uint64"),
       parentId: nullable(reference("Uint64")),
@@ -579,7 +604,7 @@ export const CELL_FRAME_SCHEMA: JsonSchemaDocument = document(
   "CellFrame",
   {
     ...COMMON_DEFINITIONS,
-    CellFrameIdentity: object({ contractId: literal("CellFrame"), revision: literal("0.1") }),
+    CellFrameIdentity: object({ contractId: literal("CellFrame"), revision: literal("0.2") }),
     CellStyle: object({
       id: reference("Uint64"),
       foreground: reference("Identifier"),
@@ -663,7 +688,7 @@ export const TERMINAL_TRANSACTION_SCHEMA: JsonSchemaDocument = document(
     ...COMMON_DEFINITIONS,
     TerminalIdentity: object({
       contractId: literal("TerminalTransaction"),
-      revision: literal("0.1"),
+      revision: literal("0.2"),
     }),
     RouteHop: ROUTE_HOP,
     RouteEvidence: ROUTE_EVIDENCE,
@@ -735,7 +760,7 @@ export const ACCESSIBILITY_SCHEMA: JsonSchemaDocument = document(
     SemanticState: SEMANTIC_STATE,
     AccessibilityIdentity: object({
       contractId: literal("accessibility"),
-      revision: literal("0.1"),
+      revision: literal("0.2"),
     }),
     AccessibilityNode: ACCESSIBILITY_NODE,
     AccessibilitySnapshot: object({
@@ -821,7 +846,7 @@ export const SCENARIOS_SCHEMA: JsonSchemaDocument = document(
   "Scenario",
   {
     ...COMMON_DEFINITIONS,
-    ScenarioIdentity: object({ contractId: literal("scenarios"), revision: literal("0.1") }),
+    ScenarioIdentity: object({ contractId: literal("scenarios"), revision: literal("0.2") }),
     RouteHop: ROUTE_HOP,
     RouteEvidence: ROUTE_EVIDENCE,
     CapabilityEvidence: CAPABILITY_EVIDENCE,
@@ -903,7 +928,7 @@ export const TRACES_SCHEMA: JsonSchemaDocument = document(
   "TraceRecord",
   {
     ...COMMON_DEFINITIONS,
-    TracesIdentity: object({ contractId: literal("traces"), revision: literal("0.1") }),
+    TracesIdentity: object({ contractId: literal("traces"), revision: literal("0.2") }),
     TraceRecord: object({
       spec: reference("TracesIdentity"),
       traceSchema: literal("0.1"),
@@ -983,7 +1008,7 @@ export interface SchemaEntrypoint {
   readonly definition: string;
 }
 
-export const SCHEMA_DOCUMENTS = Object.freeze({
+export const SCHEMA_DOCUMENTS = deepFreeze({
   "sytui.core": CORE_SCHEMA,
   events: EVENTS_SCHEMA,
   CellFrame: CELL_FRAME_SCHEMA,
@@ -995,7 +1020,7 @@ export const SCHEMA_DOCUMENTS = Object.freeze({
 
 export const SCHEMA_ENTRYPOINTS: Readonly<{
   readonly [key in ContractSchemaId]: SchemaEntrypoint;
-}> = Object.freeze({
+}> = deepFreeze({
   AccessibilitySnapshot: { document: "accessibility", definition: "AccessibilitySnapshot" },
   BenchmarkEnvironment: { document: "traces", definition: "BenchmarkEnvironment" },
   BenchmarkResult: { document: "traces", definition: "BenchmarkResult" },

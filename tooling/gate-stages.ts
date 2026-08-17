@@ -18,7 +18,9 @@ export const GATE_STAGES = [
   "profile:readers",
   "package-gate-policy",
   "color-literals",
+  "artifacts:sytui:check",
   "test",
+  "test:sytui",
   "test:optional-packages",
   "test:packages",
 ] as const;

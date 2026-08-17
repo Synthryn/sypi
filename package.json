@@ -22,6 +22,7 @@
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/root.tsbuildinfo",
     "typecheck:packages": "tsc -p tsconfig.packages.json --incremental --tsBuildInfoFile .cache/tsbuildinfo/packages.tsbuildinfo",
     "typecheck:sytui": "tsc -p tsconfig.sytui.json --noEmit",
+    "artifacts:sytui:check": "npm --prefix packages/sytui-spec run artifacts:check",
     "build:binaries": "tsx scripts/build-binaries.ts",
     "vendor:binaries": "tsx scripts/fetch-vendor-binaries.ts",
     "vendor:libraries": "tsx scripts/vendor-sqlite-library.ts",
@@ -40,6 +41,7 @@
     "format:check": "oxfmt --check .",
     "format:sytui:check": "oxfmt --config .oxfmtrc.json --check packages/sytui-* scripts/sytui tsconfig.sytui.json",
     "test": "vitest run",
+    "test:sytui": "npm --prefix packages/sytui-spec run test",
     "bench": "vitest run --config vitest.bench.config.ts",
     "bench:edit": "vitest run --config vitest.benchmark.config.ts",
     "bench:edit:live": "vitest run --config vitest.bench.config.ts test/bench/edit/edit.bench.ts",
@@ -73,8 +75,8 @@
     "check": "npm run build:packages && npm run check:extensions && npm run check:static && npm run check:tests",
     "ci:local": "docker build -q -t sypi-local-ci - < scripts/local-ci-runner.Dockerfile && act push -W .github/workflows/ci.yml -j check",
     "check:extensions": "node scripts/check-extensions-fresh.mjs",
-    "check:static": "node scripts/run-parallel.mjs typecheck typecheck:packages lint format:check boundaries commands spec:check profile:readers package-gate-policy color-literals",
-    "check:tests": "node scripts/run-parallel.mjs --limit 2 test:packages test test:optional-packages"
+    "check:static": "node scripts/run-parallel.mjs typecheck typecheck:packages lint format:check boundaries commands spec:check profile:readers package-gate-policy color-literals artifacts:sytui:check",
+    "check:tests": "node scripts/run-parallel.mjs --limit 2 test:packages test test:optional-packages test:sytui"
   },
   "dependencies": {},
   "devDependencies": {

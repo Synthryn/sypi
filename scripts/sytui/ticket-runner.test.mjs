@@ -25,6 +25,7 @@ function fixture({
   worktree,
   branch = "agent/test",
   includeP002 = false,
+  includeP003 = false,
   p002Artifact = "spec/sytui/manifest.json",
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "sytui-ticket-runner-"));
@@ -37,7 +38,7 @@ function fixture({
   mkdirSync(docs, { recursive: true });
   const tech = "tech\n";
   const agents = "agents\n";
-  const plan = `#### P0-00 - Bootstrap\n\n- \`source\`: \`scripts/sytui/**\`\n- \`artifacts\`: \`bootstrap.json\`\n\n#### P0-01 - Runner\n\n- \`source\`: root workspace manifests/scripts; \`scripts/sytui/**\`\n- \`artifacts\`: \`runner-contract.json\`\n\n#### P0-02 - Spec\n\n- \`source\`: \`spec/sytui/**\`; \`packages/sytui-spec/**\`\n- \`artifacts\`: \`${p002Artifact}\`\n`;
+  const plan = `#### P0-00 - Bootstrap\n\n- \`source\`: \`scripts/sytui/**\`\n- \`artifacts\`: \`bootstrap.json\`\n\n#### P0-01 - Runner\n\n- \`source\`: root workspace manifests/scripts; \`scripts/sytui/**\`\n- \`artifacts\`: \`runner-contract.json\`\n\n#### P0-02 - Spec\n\n- \`source\`: \`spec/sytui/**\`; \`packages/sytui-spec/**\`\n- \`artifacts\`: \`${p002Artifact}\`\n\n#### P0-03 - Schemas\n\n- \`source\`: \`packages/sytui-spec/**\`; schema and vector fixtures\n- \`artifacts\`: \`closed-schema-report.json\`\n`;
   writeFileSync(join(docs, "TECH.md"), tech);
   writeFileSync(join(docs, "AGENTS.md"), agents);
   writeFileSync(join(docs, "PLAN.md"), plan);
@@ -77,32 +78,46 @@ function fixture({
     worktree: repository,
   };
   const p000 = { ...common, ticket: "P0-00" };
+  const hasP002 = includeP002 || includeP003;
   const p001 = {
     ...common,
     authority: { ...common.authority, branch },
-    gate: includeP002 ? "accepted" : "in_progress",
+    gate: hasP002 ? "accepted" : "in_progress",
     handoff: "P0-02",
     prerequisiteArtifacts: ["P0-00"],
-    state: includeP002 ? "accepted" : "in_progress",
+    state: hasP002 ? "accepted" : "in_progress",
     ticket: "P0-01",
     title: "Runner",
   };
   const p002 = {
     ...common,
     authority: { ...common.authority, branch },
-    gate: "in_progress",
+    gate: includeP003 ? "accepted" : "in_progress",
     handoff: "P0-03",
     prerequisiteArtifacts: ["P0-01"],
-    state: "in_progress",
+    state: includeP003 ? "accepted" : "in_progress",
     ticket: "P0-02",
     title: "Spec",
+  };
+  const p003 = {
+    ...common,
+    allowedScopes: ["C", "K"],
+    authority: { ...common.authority, branch },
+    gate: "in_progress",
+    handoff: "P0-04",
+    prerequisiteArtifacts: ["P0-02"],
+    state: "in_progress",
+    ticket: "P0-03",
+    title: "Schemas",
   };
   const register = {
     authority: "authority.json",
     baseline: "baseline.json",
     registerSchema: "register-schema.json",
     schemaVersion: 1,
-    tickets: malformed ? {} : [p000, p001, ...(includeP002 ? [p002] : [])],
+    tickets: malformed
+      ? {}
+      : [p000, p001, ...(hasP002 ? [p002] : []), ...(includeP003 ? [p003] : [])],
   };
   writeJson(join(controlRoot, "tickets.json"), register);
   return { branch, controlRoot, root, worktree: repository };
@@ -247,6 +262,39 @@ void test("hashes repository artifacts and registers the P0-02 package test", ()
     readFileSync(join(value.controlRoot, "artifacts", "P0-02", "result.json"), "utf8"),
   );
   assert.equal(result.artifactDigests[artifact], hash("manifest\n"));
+});
+
+void test("registers the P0-03 package and artifact verification command", () => {
+  const value = fixture({ includeP003: true });
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  const manifest = "spec/sytui/manifest.json";
+  const manifestText = "manifest\n";
+  const manifestPath = join(value.worktree, manifest);
+  mkdirSync(dirname(manifestPath), { recursive: true });
+  writeFileSync(manifestPath, manifestText);
+  const resultPath = join(value.controlRoot, "artifacts", "P0-02", "result.json");
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  result.artifactDigests[manifest] = hash(manifestText);
+  writeJson(resultPath, result);
+
+  const calls = [];
+  assert.match(
+    runAction("test", ["--ticket", "P0-03"], {
+      ...options(value),
+      spawn: (executable, args, spawnOptions) => {
+        calls.push({ args, executable, spawnOptions });
+        return { status: 0, stderr: "", stdout: "schema artifacts passed\n" };
+      },
+    }),
+    /focused checks passed/,
+  );
+  assert.deepEqual(calls, [
+    {
+      args: ["--prefix", "packages/sytui-spec", "run", "ticket:p0-03"],
+      executable: "npm",
+      spawnOptions: { cwd: value.worktree, encoding: "utf8" },
+    },
+  ]);
 });
 
 void test("excludes the receipt from artifact digests after recording", () => {

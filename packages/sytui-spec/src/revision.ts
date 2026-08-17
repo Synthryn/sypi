@@ -1,4 +1,5 @@
 import {
+  contractErrorContext,
   contractFailure,
   contractSuccess,
   safeContractValue,
@@ -56,5 +57,6 @@ function malformedRevision(value: unknown): ContractResult<never> {
     expected: ["immutable major.minor revision"],
     received: [safeContractValue(value)],
     remedy: "provide an exact revision such as 0.1 without latest, patch, or range syntax",
+    context: contractErrorContext(),
   });
 }

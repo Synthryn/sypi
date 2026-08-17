@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sytui.dev/spec/0.1/accessibility.schema.json",
+  "$id": "https://sytui.dev/spec/0.2/accessibility.schema.json",
   "title": "SyTUI accessibility projection contract",
   "$ref": "#/$defs/AccessibilitySnapshot",
   "$defs": {
@@ -29,7 +29,7 @@
           "const": "sytui.core"
         },
         "revision": {
-          "const": "0.1"
+          "const": "0.2"
         }
       },
       "required": ["contractId", "revision"],
@@ -92,7 +92,7 @@
           "const": "accessibility"
         },
         "revision": {
-          "const": "0.1"
+          "const": "0.2"
         }
       },
       "required": ["contractId", "revision"],

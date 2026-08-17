@@ -20,8 +20,10 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "artifacts:update": "npm run build && node scripts/generate-contract-artifacts.mjs",
+    "artifacts:check": "tsx scripts/generate-contract-artifacts.mjs --check",
+    "artifacts:update": "tsx scripts/generate-contract-artifacts.mjs --write",
     "build": "tsc -p tsconfig.build.json",
-    "test": "vitest run --config vitest.config.ts"
+    "test": "vitest run --config vitest.config.ts",
+    "ticket:p0-03": "npm run test && npm run artifacts:check"
   }
 }

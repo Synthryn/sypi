@@ -5,18 +5,25 @@ import { describe, expect, it } from "vitest";
 import {
   canonicalizeContractJson,
   canonicalizeContractValue,
+  computeManifestDigest,
+  contractErrorContext,
+  redactedCauseMetadata,
   SCHEMA_DOCUMENTS,
   SCHEMA_ENTRYPOINTS,
   sha256Text,
+  verifyManifest,
+  type ContractManifest,
   type ContractResult,
   type ContractSchemaId,
 } from "../src/index.ts";
-import { parseJsonStrict, serializeCanonicalJson } from "../src/json.ts";
+import { contractFailure } from "../src/errors.ts";
+import { normalizeJsonValue, parseJsonStrict, serializeCanonicalJson } from "../src/json.ts";
 import { validateContractValue } from "../src/validation.ts";
 
 const artifactRoot = new URL("../../../spec/sytui/", import.meta.url);
 const vectorsUrl = new URL("canonical-values.json", artifactRoot);
 const reportUrl = new URL("closed-schema-report.json", artifactRoot);
+const manifestUrl = new URL("manifest.json", artifactRoot);
 
 interface UnknownObject {
   readonly [key: string]: unknown;
@@ -68,13 +75,22 @@ interface SchemaReportRecord {
 
 interface SchemaReport {
   readonly catalogDigest: string;
-  readonly acceptedIdentityManifestDigest: string;
-  readonly acceptedIdentityMutated: boolean;
+  readonly contractRevision: string;
+  readonly manifestDigest: string;
+  readonly identityDecision: Readonly<{
+    readonly kind: string;
+    readonly from: string;
+    readonly to: string;
+    readonly previousManifestDigest: string;
+    readonly reason: string;
+  }>;
   readonly documents: readonly SchemaReportRecord[];
 }
 
 function readJson(url: URL): unknown {
-  return JSON.parse(readFileSync(url, "utf8"));
+  const parsed = parseJsonStrict(readFileSync(url, "utf8"));
+  if (!parsed.ok) throw new Error(`strict fixture parse failed: ${parsed.error.code}`);
+  return parsed.value;
 }
 
 function isUnknownObject(value: unknown): value is UnknownObject {
@@ -89,8 +105,8 @@ function loadVectors(): ContractVectors {
   const artifact = readJson(vectorsUrl);
   if (
     !isUnknownObject(artifact) ||
-    artifact.fixtureRevision !== "0.1" ||
-    artifact.contractRevision !== "sytui.core:0.1" ||
+    artifact.fixtureRevision !== "0.2" ||
+    artifact.contractRevision !== "sytui.core:0.2" ||
     artifact.canonicalization !== "RFC8785-after-closed-schema-validation" ||
     typeof artifact.schemaCatalogDigest !== "string" ||
     !Array.isArray(artifact.cases) ||
@@ -171,12 +187,18 @@ function loadSchemaReport(): SchemaReport {
   const report = readJson(reportUrl);
   if (
     !isUnknownObject(report) ||
-    report.reportRevision !== "0.1" ||
+    report.reportRevision !== "0.2" ||
+    report.contractRevision !== "sytui.core:0.2" ||
     report.schemaDialect !== "https://json-schema.org/draft/2020-12/schema" ||
     report.closure !== "additionalProperties-false-on-every-object-schema" ||
     typeof report.catalogDigest !== "string" ||
-    typeof report.acceptedIdentityManifestDigest !== "string" ||
-    typeof report.acceptedIdentityMutated !== "boolean" ||
+    typeof report.manifestDigest !== "string" ||
+    !isUnknownObject(report.identityDecision) ||
+    typeof report.identityDecision.kind !== "string" ||
+    typeof report.identityDecision.from !== "string" ||
+    typeof report.identityDecision.to !== "string" ||
+    typeof report.identityDecision.previousManifestDigest !== "string" ||
+    typeof report.identityDecision.reason !== "string" ||
     !Array.isArray(report.documents)
   ) {
     throw new Error("closed schema report is malformed");
@@ -204,8 +226,15 @@ function loadSchemaReport(): SchemaReport {
   }
   return {
     catalogDigest: report.catalogDigest,
-    acceptedIdentityManifestDigest: report.acceptedIdentityManifestDigest,
-    acceptedIdentityMutated: report.acceptedIdentityMutated,
+    contractRevision: report.contractRevision,
+    manifestDigest: report.manifestDigest,
+    identityDecision: {
+      kind: report.identityDecision.kind,
+      from: report.identityDecision.from,
+      to: report.identityDecision.to,
+      previousManifestDigest: report.identityDecision.previousManifestDigest,
+      reason: report.identityDecision.reason,
+    },
     documents: Object.freeze(documents),
   };
 }
@@ -217,10 +246,25 @@ function requireSuccess<Value>(result: ContractResult<Value>): Value {
 
 function requireFailure<Value>(result: ContractResult<Value>): string {
   if (result.ok) throw new Error("expected a typed contract failure");
-  expect(result.error.operation).toMatch(/^(boundary\.parse|schema\.validate)$/);
+  expect(result.error.operation).toMatch(/^(boundary\.parse|manifest\.verify|schema\.validate)$/u);
   expect(result.error.expected.length).toBeGreaterThan(0);
   expect(result.error.received.length).toBeGreaterThan(0);
   expect(result.error.remedy.length).toBeGreaterThan(0);
+  for (const diagnostic of [
+    ...result.error.expected,
+    ...result.error.received,
+    result.error.remedy,
+    result.error.contractId ?? "",
+    result.error.contractRevision ?? "",
+    result.error.instanceId ?? "",
+    result.error.generation ?? "",
+    result.error.correlationId ?? "",
+    result.error.traceId ?? "",
+  ]) {
+    expect(hasTerminalControl(diagnostic)).toBe(false);
+    expect(diagnostic.length).toBeLessThanOrEqual(512);
+  }
+  expect(Object.isFrozen(result.error)).toBe(true);
   expect(JSON.stringify(result.error)).not.toContain("sk-secret-value");
   return result.error.code;
 }
@@ -247,6 +291,24 @@ function countClosedObjectSchemas(value: unknown): number {
   return count;
 }
 
+function expectDeepFrozen(value: unknown, seen = new WeakSet()): void {
+  if (typeof value !== "object" || value === null || seen.has(value)) return;
+  seen.add(value);
+  expect(Object.isFrozen(value)).toBe(true);
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor !== undefined && "value" in descriptor) expectDeepFrozen(descriptor.value, seen);
+  }
+}
+
+function hasTerminalControl(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const codeUnit = value.charCodeAt(index);
+    if (codeUnit <= 0x1f || (codeUnit >= 0x7f && codeUnit <= 0x9f)) return true;
+  }
+  return false;
+}
+
 function runInvalidVector(vector: InvalidVector): ContractResult<unknown> {
   switch (vector.kind) {
     case "json-text":
@@ -263,6 +325,26 @@ function runInvalidVector(vector: InvalidVector): ContractResult<unknown> {
 
 const vectors = loadVectors();
 const schemaReport = loadSchemaReport();
+const expectedEntrypoints = {
+  CellFrame: ["CellFrame"],
+  TerminalTransaction: ["CapabilitySnapshot", "ModeLease", "RouteEvidence", "TerminalTransaction"],
+  accessibility: ["AccessibilitySnapshot", "BridgeAction"],
+  events: ["SemanticSnapshot"],
+  scenarios: ["Scenario"],
+  "sytui.core": [
+    "CapabilityRequest",
+    "CompatibilityAxes",
+    "ContractManifest",
+    "ContractRevisionRecord",
+    "ExtensionManifest",
+    "FailureRecord",
+    "FeatureRevision",
+    "ResourceProfile",
+    "SceneSnapshot",
+    "TaskOutcome",
+  ],
+  traces: ["BenchmarkEnvironment", "BenchmarkResult", "TraceGap", "TraceRecord"],
+} as const;
 
 describe("SyTUI closed JSON Schema contract", () => {
   it("keeps every schema object closed and every projected entrypoint covered", () => {
@@ -274,6 +356,8 @@ describe("SyTUI closed JSON Schema contract", () => {
       expect(parsed).toEqual(SCHEMA_DOCUMENTS[record.contractId]);
       expect(sha256Text(serializeCanonicalJson(parsed))).toBe(record.canonicalSha256);
       expect(countClosedObjectSchemas(parsed)).toBe(record.closedObjectSchemas);
+      expect(record.entrypoints).toEqual(expectedEntrypoints[record.contractId]);
+      expect(new Set(record.entrypoints).size).toBe(record.entrypoints.length);
       for (const entrypoint of record.entrypoints) coveredEntrypoints.add(entrypoint);
     }
     expect([...coveredEntrypoints].toSorted()).toEqual(Object.keys(SCHEMA_ENTRYPOINTS).toSorted());
@@ -282,12 +366,42 @@ describe("SyTUI closed JSON Schema contract", () => {
     );
   });
 
-  it("preserves the accepted P0-02 manifest and trusted ledger identity", () => {
-    expect(schemaReport.acceptedIdentityManifestDigest).toBe(
-      "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
-    );
-    expect(schemaReport.acceptedIdentityMutated).toBe(false);
+  it("records the immutable 0.1 to concrete 0.2 identity transition", () => {
+    expect(schemaReport.contractRevision).toBe("sytui.core:0.2");
+    expect(schemaReport.identityDecision).toEqual({
+      kind: "new-minor-revision",
+      from: "sytui.core:0.1",
+      to: "sytui.core:0.2",
+      previousManifestDigest: "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
+      reason: "the first concrete closed schemas replace provisional identity records",
+    });
     expect(vectors.schemaCatalogDigest).toBe(schemaReport.catalogDigest);
+  });
+
+  it("matches every concrete schema hash to the current trusted manifest", () => {
+    const manifest = readJson(manifestUrl);
+    if (!isUnknownObject(manifest) || !isUnknownObject(manifest.schemaHashes)) {
+      throw new Error("current manifest is malformed");
+    }
+    expect(manifest.manifestDigest).toBe(schemaReport.manifestDigest);
+    for (const record of schemaReport.documents) {
+      expect(manifest.schemaHashes[record.contractId]).toBe(record.canonicalSha256);
+    }
+  });
+
+  it("deeply freezes documents, definitions, arrays, and entrypoint records", () => {
+    expectDeepFrozen(SCHEMA_DOCUMENTS);
+    expectDeepFrozen(SCHEMA_ENTRYPOINTS);
+    expect(() => {
+      Object.defineProperty(SCHEMA_DOCUMENTS["sytui.core"].$defs, "Injected", {
+        value: { type: "null" },
+      });
+    }).toThrow(/object is not extensible|Cannot define property/u);
+    expect(() => {
+      Object.defineProperty(SCHEMA_ENTRYPOINTS.SceneSnapshot, "definition", {
+        value: "Injected",
+      });
+    }).toThrow(/Cannot redefine property|object is not extensible/u);
   });
 });
 
@@ -364,6 +478,138 @@ describe("SyTUI malformed boundary rejection", () => {
       "sk-secret-value": true,
     });
     expect(requireFailure(result)).toBe("SYTUI_SCHEMA_VALIDATION_FAILED");
+  });
+
+  it("summarizes terminal-control and oversized field names in diagnostics", () => {
+    const scene = vectors.cases.find((fixture) => fixture.schemaId === "SceneSnapshot");
+    if (scene === undefined || !isUnknownObject(scene.value)) {
+      throw new Error("scene fixture is missing");
+    }
+    const hostileKey = `future\u001b[31m\u009b${"x".repeat(1024)}`;
+    const result = canonicalizeContractValue("SceneSnapshot", {
+      ...scene.value,
+      [hostileKey]: true,
+    });
+    expect(requireFailure(result)).toBe("SYTUI_SCHEMA_VALIDATION_FAILED");
+    if (result.ok) throw new Error("hostile field unexpectedly passed");
+    const diagnostic = [
+      ...result.error.expected,
+      ...result.error.received,
+      result.error.remedy,
+    ].join(" ");
+    expect(diagnostic).not.toContain("[31m");
+    expect(diagnostic).not.toContain("x".repeat(128));
+  });
+
+  it("rejects hostile arrays without invoking dynamic methods or accessors", () => {
+    let methodInvoked = false;
+    const customMethod = [1, 2];
+    Object.defineProperty(customMethod, "map", {
+      enumerable: false,
+      value: () => {
+        methodInvoked = true;
+        throw new Error("must not run");
+      },
+    });
+    expect(requireFailure(normalizeJsonValue(customMethod))).toBe("SYTUI_BOUNDARY_MALFORMED_VALUE");
+    expect(methodInvoked).toBe(false);
+
+    let accessorInvoked = false;
+    const accessor: unknown[] = [];
+    Object.defineProperty(accessor, "0", {
+      enumerable: true,
+      get: () => {
+        accessorInvoked = true;
+        return 1;
+      },
+    });
+    expect(requireFailure(normalizeJsonValue(accessor))).toBe("SYTUI_BOUNDARY_MALFORMED_VALUE");
+    expect(accessorInvoked).toBe(false);
+
+    const withSymbol = [1];
+    Object.defineProperty(withSymbol, Symbol("field"), { value: 2 });
+    const withCustomKey = [1];
+    Object.defineProperty(withCustomKey, "field", { value: 2 });
+    const sparse: unknown[] = [];
+    sparse.length = 1;
+    for (const candidate of [withSymbol, withCustomKey, sparse, [undefined]]) {
+      expect(requireFailure(normalizeJsonValue(candidate))).toBe("SYTUI_BOUNDARY_MALFORMED_VALUE");
+    }
+    const overBudget: unknown[] = [];
+    overBudget.length = 1_048_577;
+    expect(requireFailure(normalizeJsonValue(overBudget))).toBe("SYTUI_BOUNDARY_LIMIT_EXCEEDED");
+
+    const shared = Array.from({ length: 1024 }, () => null);
+    const traversalOverBudget = Array.from({ length: 1024 }, () => shared);
+    expect(requireFailure(normalizeJsonValue(traversalOverBudget))).toBe(
+      "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+    );
+  });
+
+  it("enforces trusted manifest invariants after closed structural validation", () => {
+    const verified = requireSuccess(verifyManifest(readJson(manifestUrl)));
+    expect(requireSuccess(validateContractValue("ContractManifest", verified))).toEqual(verified);
+
+    const cases: readonly ContractManifest[] = [
+      { ...verified, revisions: verified.revisions.toReversed() },
+      { ...verified, semanticHash: "f".repeat(64) },
+      { ...verified, vectorSetDigest: "e".repeat(64) },
+      { ...verified, manifestDigest: "d".repeat(64) },
+    ];
+    for (const candidate of cases) {
+      expect(requireFailure(validateContractValue("ContractManifest", candidate))).toMatch(
+        /^SYTUI_(?:HASH_MISMATCH|MANIFEST_MALFORMED)$/u,
+      );
+    }
+
+    const changed: ContractManifest = {
+      ...verified,
+      optionalFeatures: [
+        ...verified.optionalFeatures,
+        { featureId: "future-critical", revision: "0.1" },
+      ],
+    };
+    const selfConsistent: ContractManifest = {
+      ...changed,
+      manifestDigest: computeManifestDigest(changed),
+    };
+    const before = serializeCanonicalJson(requireSuccess(normalizeJsonValue(selfConsistent)));
+    expect(requireFailure(validateContractValue("ContractManifest", selfConsistent))).toBe(
+      "SYTUI_HASH_MISMATCH",
+    );
+    expect(serializeCanonicalJson(requireSuccess(normalizeJsonValue(selfConsistent)))).toBe(before);
+  });
+
+  it("freezes complete redacted public error context without retaining cause text", () => {
+    const result = contractFailure({
+      code: "SYTUI_SCHEMA_VALIDATION_FAILED",
+      class: "invalid-input",
+      operation: "schema.validate",
+      expected: ["safe input"],
+      received: ["rejected input"],
+      remedy: "correct the input",
+      context: contractErrorContext({
+        contractId: "sytui.core",
+        contractRevision: "0.2",
+        instanceId: "7",
+        generation: "8",
+        correlationId: "9",
+        traceId: "10",
+        cause: redactedCauseMetadata(new Error("sk-secret-value\u001b")),
+      }),
+    });
+    if (result.ok) throw new Error("failure helper returned success");
+    expect(result.error).toMatchObject({
+      contractId: "sytui.core",
+      contractRevision: "0.2",
+      instanceId: "7",
+      generation: "8",
+      correlationId: "9",
+      traceId: "10",
+      cause: { kind: "error", name: "Error", redacted: true },
+    });
+    expect(JSON.stringify(result.error)).not.toContain("sk-secret-value");
+    expect(Object.isFrozen(result.error.cause)).toBe(true);
   });
 
   it("rejects excessive direct-value depth before schema traversal", () => {

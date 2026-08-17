@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sytui.dev/spec/0.1/sytui.core.schema.json",
+  "$id": "https://sytui.dev/spec/0.2/sytui.core.schema.json",
   "title": "SyTUI scene contract",
   "$ref": "#/$defs/SceneSnapshot",
   "$defs": {
@@ -29,7 +29,7 @@
           "const": "sytui.core"
         },
         "revision": {
-          "const": "0.1"
+          "const": "0.2"
         }
       },
       "required": ["contractId", "revision"],
@@ -736,6 +736,16 @@
           "minimum": 1,
           "maximum": 9007199254740991
         },
+        "terminalOperations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
+        "writeBoundaries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
         "persistentStateBytes": {
           "type": "integer",
           "minimum": 0,
@@ -760,6 +770,8 @@
         "pendingTasks",
         "eventsPerSecond",
         "outputBytes",
+        "terminalOperations",
+        "writeBoundaries",
         "persistentStateBytes",
         "restartsPerMinute"
       ],
@@ -810,7 +822,7 @@
           ]
         },
         "revision": {
-          "const": "0.1"
+          "const": "0.2"
         },
         "semanticHash": {
           "$ref": "#/$defs/Sha256"
@@ -857,7 +869,7 @@
           "const": "sytui.core"
         },
         "revision": {
-          "const": "0.1"
+          "const": "0.2"
         },
         "hashAlgorithm": {
           "const": "sha256"
@@ -971,7 +983,7 @@
           "const": "sytui.core"
         },
         "contractRevision": {
-          "const": "0.1"
+          "const": "0.2"
         },
         "semanticHash": {
           "$ref": "#/$defs/Sha256"
@@ -1106,17 +1118,115 @@
           "type": "string",
           "enum": ["cancelled", "completed", "desynchronized", "failed", "rejected", "unavailable"]
         },
-        "correlationId": {
-          "$ref": "#/$defs/Uint64"
+        "contractId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contractRevision": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 64,
+              "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "instanceId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "generation": {
-          "$ref": "#/$defs/Uint64"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
-        "revision": {
-          "$ref": "#/$defs/Uint64"
+        "correlationId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
-        "causeClass": {
-          "$ref": "#/$defs/Identifier"
+        "traceId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "committedRevision": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Uint64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cause": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["error", "unknown"]
+                },
+                "name": {
+                  "type": "string",
+                  "enum": ["Error", "unknown"]
+                },
+                "messageLength": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1048576
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "redacted": {
+                  "const": true
+                }
+              },
+              "required": ["kind", "name", "messageLength", "redacted"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "redacted": {
           "const": true
@@ -1130,10 +1240,14 @@
         "retryability",
         "remedy",
         "terminalOutcome",
-        "correlationId",
+        "contractId",
+        "contractRevision",
+        "instanceId",
         "generation",
-        "revision",
-        "causeClass",
+        "correlationId",
+        "traceId",
+        "committedRevision",
+        "cause",
         "redacted"
       ],
       "additionalProperties": false

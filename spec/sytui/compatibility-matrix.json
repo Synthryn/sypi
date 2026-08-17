@@ -1,6 +1,6 @@
 {
-  "matrixRevision": "0.1",
-  "contract": "sytui.core:0.1",
+  "matrixRevision": "0.2",
+  "contract": "sytui.core:0.2",
   "matching": "exact-v0",
   "axes": [
     {
@@ -10,7 +10,7 @@
     },
     {
       "axis": "spec",
-      "identity": "sytui.core:0.1",
+      "identity": "sytui.core:0.2",
       "authority": "semantic-contract"
     },
     {
@@ -37,17 +37,17 @@
   "cases": [
     {
       "id": "current-exact",
-      "mutation": { "kind": "none", "value": "0.1" },
+      "mutation": { "kind": "none", "value": "0.2" },
       "outcome": "accepted"
     },
     {
       "id": "previous-revision",
-      "mutation": { "kind": "spec-revision", "value": "0.0" },
+      "mutation": { "kind": "spec-revision", "value": "0.1" },
       "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
     {
       "id": "next-revision",
-      "mutation": { "kind": "spec-revision", "value": "0.2" },
+      "mutation": { "kind": "spec-revision", "value": "0.3" },
       "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
     {
@@ -90,7 +90,7 @@
     },
     {
       "id": "package-cannot-substitute",
-      "mutation": { "kind": "package-and-spec-revision", "value": "0.1.0/0.2" },
+      "mutation": { "kind": "package-and-spec-revision", "value": "0.1.0/0.3" },
       "outcome": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
     {

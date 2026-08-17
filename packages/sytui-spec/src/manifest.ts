@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  contractErrorContext,
   contractFailure,
   contractSuccess,
   safeContractValue,
@@ -10,7 +11,8 @@ import { TRUSTED_REVISION_LEDGER } from "./ledger.ts";
 import { isContractIdentifier, isExactV0Revision } from "./revision.ts";
 
 export const SYTUI_CORE_CONTRACT_ID = "sytui.core";
-export const SYTUI_CORE_REVISION = "0.1";
+export const SYTUI_CORE_REVISION = "0.2";
+export const SUPPORTED_SYTUI_CORE_REVISIONS = Object.freeze(["0.1", "0.2"] as const);
 export const CONTRACT_IDS = Object.freeze([
   "sytui.core",
   "events",
@@ -22,6 +24,7 @@ export const CONTRACT_IDS = Object.freeze([
 ] as const);
 
 export type ContractId = (typeof CONTRACT_IDS)[number];
+export type SytuiCoreRevision = (typeof SUPPORTED_SYTUI_CORE_REVISIONS)[number];
 
 export interface FeatureRevision {
   readonly featureId: string;
@@ -71,7 +74,7 @@ export interface CompatibilityAxisPolicy {
 
 export interface ContractManifest {
   readonly contractId: typeof SYTUI_CORE_CONTRACT_ID;
-  readonly revision: typeof SYTUI_CORE_REVISION;
+  readonly revision: SytuiCoreRevision;
   readonly hashAlgorithm: "sha256";
   readonly semanticHash: string;
   readonly schemaHashes: SchemaHashes;
@@ -134,45 +137,63 @@ export function computeManifestDigest(manifest: ContractManifest): string {
 }
 
 export function verifyManifest(value: unknown): ContractResult<ContractManifest> {
+  const context = manifestErrorContext(value);
   if (!isUnknownObject(value) || !hasExactKeys(value, MANIFEST_KEYS)) {
-    return malformedManifest("contract manifest fields", safeContractValue(value));
+    return malformedManifest("contract manifest fields", safeContractValue(value), context);
   }
   if (
     value.contractId !== SYTUI_CORE_CONTRACT_ID ||
-    value.revision !== SYTUI_CORE_REVISION ||
+    !isSupportedSytuiCoreRevision(value.revision) ||
     value.hashAlgorithm !== "sha256" ||
     !isSha256Digest(value.semanticHash) ||
     !isSha256Digest(value.vectorSetDigest) ||
     !isSha256Digest(value.manifestDigest)
   ) {
     return malformedManifest(
-      `${SYTUI_CORE_CONTRACT_ID}:${SYTUI_CORE_REVISION} with sha256 digests`,
+      `${SYTUI_CORE_CONTRACT_ID} at a trusted exact revision with sha256 digests`,
       `${safeContractValue(value.contractId)}:${safeContractValue(value.revision)}`,
+      context,
     );
   }
 
   const schemaHashes = parseSchemaHashes(value.schemaHashes);
   if (schemaHashes === null) {
-    return malformedManifest("one sha256 schema hash per contract", "invalid schemaHashes");
+    return malformedManifest(
+      "one sha256 schema hash per contract",
+      "invalid schemaHashes",
+      context,
+    );
   }
   const requiredFeatures = parseFeatures(value.requiredFeatures);
   const optionalFeatures = parseFeatures(value.optionalFeatures);
   if (requiredFeatures === null || optionalFeatures === null) {
-    return malformedManifest("bounded exact feature revisions", "invalid feature list");
+    return malformedManifest("bounded exact feature revisions", "invalid feature list", context);
   }
   if (hasFeatureOverlap(requiredFeatures, optionalFeatures)) {
-    return malformedManifest("disjoint required and optional features", "duplicate feature");
+    return malformedManifest(
+      "disjoint required and optional features",
+      "duplicate feature",
+      context,
+    );
   }
   const revisions = parseRevisionRecords(value.revisions, value.revision, value.vectorSetDigest);
   if (revisions === null) {
-    return malformedManifest("ordered revision records for all contracts", "invalid revisions");
+    return malformedManifest(
+      "ordered exact revision records for all contracts",
+      "invalid revisions",
+      context,
+    );
   }
   const compatibilityAxes = parseCompatibilityAxes(value.compatibilityAxes);
   if (compatibilityAxes === null) {
-    return malformedManifest("six independent compatibility axes", "invalid axes");
+    return malformedManifest("six independent compatibility axes", "invalid axes", context);
   }
   if (!revisionHashesAgree(revisions, schemaHashes, value.semanticHash)) {
-    return malformedManifest("top-level hashes matching revision records", "inconsistent hashes");
+    return malformedManifest(
+      "top-level hashes matching revision records",
+      "inconsistent hashes",
+      context,
+    );
   }
 
   const manifest = freezeManifest({
@@ -197,6 +218,7 @@ export function verifyManifest(value: unknown): ContractResult<ContractManifest>
       expected: [manifest.manifestDigest],
       received: [digest],
       remedy: "restore the immutable manifest bytes or publish a new major.minor revision",
+      context,
     });
   }
   const baseline = TRUSTED_REVISION_LEDGER.entries.find(
@@ -212,6 +234,7 @@ export function verifyManifest(value: unknown): ContractResult<ContractManifest>
       remedy:
         "restore the accepted revision content or publish and trust a new major.minor ledger entry",
       retryability: "never",
+      context,
     });
   }
   return contractSuccess(manifest);
@@ -285,7 +308,7 @@ function parseRevisionRecords(
       !hasExactKeys(candidate, REVISION_KEYS) ||
       candidate.contractId !== expectedId ||
       !isExactV0Revision(candidate.revision) ||
-      (expectedId === SYTUI_CORE_CONTRACT_ID && candidate.revision !== coreRevision) ||
+      candidate.revision !== coreRevision ||
       !isSha256Digest(candidate.semanticHash) ||
       !isSha256Digest(candidate.schemaHash) ||
       candidate.vectorSetDigest !== vectorSetDigest
@@ -402,7 +425,11 @@ function hasExactKeys(value: UnknownObject, expected: readonly string[]): boolea
   );
 }
 
-function malformedManifest(expected: string, received: string): ContractResult<never> {
+function malformedManifest(
+  expected: string,
+  received: string,
+  context: ReturnType<typeof contractErrorContext>,
+): ContractResult<never> {
   return contractFailure({
     code: "SYTUI_MANIFEST_MALFORMED",
     class: "invalid-input",
@@ -410,5 +437,18 @@ function malformedManifest(expected: string, received: string): ContractResult<n
     expected: [expected],
     received: [received],
     remedy: "replace the manifest with a validated immutable contract artifact",
+    context,
+  });
+}
+
+function isSupportedSytuiCoreRevision(value: unknown): value is SytuiCoreRevision {
+  return SUPPORTED_SYTUI_CORE_REVISIONS.some((revision) => revision === value);
+}
+
+function manifestErrorContext(value: unknown) {
+  if (!isUnknownObject(value)) return contractErrorContext();
+  return contractErrorContext({
+    contractId: SYTUI_CORE_CONTRACT_ID,
+    contractRevision: isSupportedSytuiCoreRevision(value.revision) ? value.revision : null,
   });
 }

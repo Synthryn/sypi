@@ -1,8 +1,10 @@
 import {
+  contractErrorContext,
   contractFailure,
   contractSuccess,
   safeContractValue,
   type ContractResult,
+  type ContractErrorContext,
 } from "./errors.ts";
 import {
   SYTUI_CORE_CONTRACT_ID,
@@ -115,12 +117,21 @@ export function negotiateCompatibility(
   supportValue: unknown,
   requestValue: unknown,
 ): ContractResult<NegotiatedCompatibility> {
-  const parsedSupport = parseSupport(supportValue);
+  const manifestContext = contractErrorContext({
+    contractId: manifest.contractId,
+    contractRevision: manifest.revision,
+  });
+  const parsedSupport = parseSupport(supportValue, manifestContext);
   if (!parsedSupport.ok) return parsedSupport;
-  const parsedRequest = parseRequest(requestValue);
+  const parsedRequest = parseRequest(requestValue, manifestContext);
   if (!parsedRequest.ok) return parsedRequest;
   const support = parsedSupport.value;
   const request = parsedRequest.value;
+  const context = contractErrorContext({
+    contractId: manifest.contractId,
+    contractRevision: manifest.revision,
+    generation: request.generation,
+  });
 
   const expectedSpec = {
     contractId: manifest.contractId,
@@ -136,6 +147,7 @@ export function negotiateCompatibility(
         `${safeContractValue(request.spec.contractId)}:${safeContractValue(request.spec.revision)}`,
       ],
       remedy: "select an explicitly supported exact v0.x contract revision",
+      context,
     });
   }
   if (request.spec.semanticHash !== manifest.semanticHash) {
@@ -146,6 +158,7 @@ export function negotiateCompatibility(
       expected: [manifest.semanticHash],
       received: [safeContractValue(request.spec.semanticHash)],
       remedy: "load the manifest and corpus published for the requested contract revision",
+      context,
     });
   }
   if (support.generation !== request.generation) {
@@ -157,6 +170,7 @@ export function negotiateCompatibility(
       received: [request.generation],
       remedy: "discard stale work and negotiate again with the current generation",
       retryability: "after-correction",
+      context,
     });
   }
   if (!packagesMatch(support.package, request.package)) {
@@ -168,6 +182,7 @@ export function negotiateCompatibility(
       received: [`${request.package.packageId}:${request.package.version}`],
       remedy:
         "use the exact supported package build and negotiate its contract revision separately",
+      context,
     });
   }
 
@@ -180,6 +195,7 @@ export function negotiateCompatibility(
         expected: support.adapters.map(formatRevision),
         received: [formatRevision(adapter)],
         remedy: "select an exact supported adapter revision or remove the adapter request",
+        context,
       });
     }
   }
@@ -193,6 +209,7 @@ export function negotiateCompatibility(
         received: [profile],
         remedy: "select a profile with published vectors for this host",
         terminalOutcome: "unavailable",
+        context,
       });
     }
   }
@@ -249,9 +266,12 @@ export function negotiateCompatibility(
   );
 }
 
-function parseSupport(value: unknown): ContractResult<CompatibilitySupport> {
+function parseSupport(
+  value: unknown,
+  context: ContractErrorContext,
+): ContractResult<CompatibilitySupport> {
   if (!isUnknownObject(value) || !hasExactKeys(value, SUPPORT_KEYS)) {
-    return malformedNegotiation("closed compatibility support envelope", value);
+    return malformedNegotiation("closed compatibility support envelope", value, context);
   }
   const adaptersValue = value.adapters;
   const featuresValue = value.features;
@@ -263,14 +283,12 @@ function parseSupport(value: unknown): ContractResult<CompatibilitySupport> {
     !Array.isArray(profilesValue) ||
     !Array.isArray(capabilitiesValue)
   ) {
-    return malformedNegotiation("array-valued support axes", value);
+    return malformedNegotiation("array-valued support axes", value, context);
   }
-  const limitFailure = checkAxisLimits([
-    adaptersValue,
-    featuresValue,
-    profilesValue,
-    capabilitiesValue,
-  ]);
+  const limitFailure = checkAxisLimits(
+    [adaptersValue, featuresValue, profilesValue, capabilitiesValue],
+    context,
+  );
   if (limitFailure !== null) return limitFailure;
 
   const packageAxis = parsePackage(value.package);
@@ -286,7 +304,7 @@ function parseSupport(value: unknown): ContractResult<CompatibilitySupport> {
     profiles === null ||
     capabilities === null
   ) {
-    return malformedNegotiation("bounded valid support identities and records", value);
+    return malformedNegotiation("bounded valid support identities and records", value, context);
   }
   return contractSuccess(
     Object.freeze({
@@ -300,9 +318,12 @@ function parseSupport(value: unknown): ContractResult<CompatibilitySupport> {
   );
 }
 
-function parseRequest(value: unknown): ContractResult<CompatibilityRequest> {
+function parseRequest(
+  value: unknown,
+  context: ContractErrorContext,
+): ContractResult<CompatibilityRequest> {
   if (!isUnknownObject(value) || !hasExactKeys(value, REQUEST_KEYS)) {
-    return malformedNegotiation("closed compatibility request envelope", value);
+    return malformedNegotiation("closed compatibility request envelope", value, context);
   }
   const adaptersValue = value.adapters;
   const requiredFeaturesValue = value.requiredFeatures;
@@ -316,15 +337,12 @@ function parseRequest(value: unknown): ContractResult<CompatibilityRequest> {
     !Array.isArray(profilesValue) ||
     !Array.isArray(capabilitiesValue)
   ) {
-    return malformedNegotiation("array-valued request axes", value);
+    return malformedNegotiation("array-valued request axes", value, context);
   }
-  const limitFailure = checkAxisLimits([
-    adaptersValue,
-    requiredFeaturesValue,
-    optionalFeaturesValue,
-    profilesValue,
-    capabilitiesValue,
-  ]);
+  const limitFailure = checkAxisLimits(
+    [adaptersValue, requiredFeaturesValue, optionalFeaturesValue, profilesValue, capabilitiesValue],
+    context,
+  );
   if (limitFailure !== null) return limitFailure;
 
   const packageAxis = parsePackage(value.package);
@@ -345,7 +363,7 @@ function parseRequest(value: unknown): ContractResult<CompatibilityRequest> {
     capabilities === null ||
     featuresOverlap(requiredFeatures, optionalFeatures)
   ) {
-    return malformedNegotiation("bounded valid request identities and records", value);
+    return malformedNegotiation("bounded valid request identities and records", value, context);
   }
   return contractSuccess(
     Object.freeze({
@@ -483,7 +501,10 @@ function parseCapabilities(value: readonly unknown[]): readonly CapabilityEviden
   return Object.freeze(capabilities);
 }
 
-function checkAxisLimits(values: readonly (readonly unknown[])[]): ContractResult<never> | null {
+function checkAxisLimits(
+  values: readonly (readonly unknown[])[],
+  context: ContractErrorContext,
+): ContractResult<never> | null {
   const received = values.find((value) => value.length > MAX_AXIS_ITEMS);
   if (received === undefined) return null;
   return contractFailure({
@@ -494,6 +515,7 @@ function checkAxisLimits(values: readonly (readonly unknown[])[]): ContractResul
     received: [`${received.length} values`],
     remedy: "reduce the negotiation offer to the bounded supported axis set",
     retryability: "after-correction",
+    context,
   });
 }
 
@@ -528,6 +550,11 @@ function requireFeature(
   support: CompatibilitySupport,
   feature: FeatureRevision,
 ): ContractResult<never> | null {
+  const context = contractErrorContext({
+    contractId: manifest.contractId,
+    contractRevision: manifest.revision,
+    generation: support.generation,
+  });
   const known = findKnownFeature(manifest, feature.featureId);
   if (known === undefined) {
     return contractFailure({
@@ -537,6 +564,7 @@ function requireFeature(
       expected: allKnownFeatures(manifest).map(formatFeature),
       received: [formatFeature(feature)],
       remedy: "remove the unknown critical feature or use a manifest that defines it",
+      context,
     });
   }
   if (known.revision !== feature.revision) {
@@ -547,6 +575,7 @@ function requireFeature(
       expected: [formatFeature(known)],
       received: [formatFeature(feature)],
       remedy: "request the exact supported feature revision",
+      context,
     });
   }
   if (!hasFeature(support.features, feature)) {
@@ -558,6 +587,7 @@ function requireFeature(
       received: support.features.map(formatFeature),
       remedy: "enable the required feature or select a host that supports it",
       terminalOutcome: "unavailable",
+      context,
     });
   }
   return null;
@@ -621,7 +651,11 @@ function formatFeature(feature: FeatureRevision): string {
   return `${safeContractValue(feature.featureId)}:${safeContractValue(feature.revision)}`;
 }
 
-function malformedNegotiation(expected: string, received: unknown): ContractResult<never> {
+function malformedNegotiation(
+  expected: string,
+  received: unknown,
+  context: ContractErrorContext,
+): ContractResult<never> {
   return contractFailure({
     code: "SYTUI_NEGOTIATION_MALFORMED",
     class: "invalid-input",
@@ -629,6 +663,7 @@ function malformedNegotiation(expected: string, received: unknown): ContractResu
     expected: [expected],
     received: [safeContractValue(received)],
     remedy: "provide a closed bounded compatibility support and request envelope",
+    context,
   });
 }
 

@@ -20,8 +20,10 @@ import {
   type FeatureRevision,
   type RevisionIdentityRecord,
 } from "../src/index.ts";
+import { parseJsonStrict, serializeCanonicalJson, type JsonValue } from "../src/json.ts";
 
 const manifestUrl = new URL("../../../spec/sytui/manifest.json", import.meta.url);
+const legacyManifestUrl = new URL("../../../spec/sytui/manifest-0.1.json", import.meta.url);
 const vectorsUrl = new URL("../../../spec/sytui/revision-vectors.json", import.meta.url);
 const matrixUrl = new URL("../../../spec/sytui/compatibility-matrix.json", import.meta.url);
 const ledgerUrl = new URL("../../../spec/sytui/revision-ledger.json", import.meta.url);
@@ -50,13 +52,16 @@ interface IdentityDigestInput {
 
 interface RevisionVectors {
   readonly cases: readonly FixtureCase[];
+  readonly historicalSchemaArtifactUrl: URL;
   readonly identityDigests: readonly IdentityDigestInput[];
-  readonly schemaArtifactUrl: URL;
+  readonly schemaDocumentUrls: ReadonlyMap<ContractId, URL>;
   readonly semanticArtifactUrl: URL;
 }
 
-function readJson(url: URL): unknown {
-  return JSON.parse(readFileSync(url, "utf8"));
+function readJson(url: URL): JsonValue {
+  const parsed = parseJsonStrict(readFileSync(url, "utf8"));
+  if (!parsed.ok) throw new Error(`strict fixture parse failed: ${parsed.error.code}`);
+  return parsed.value;
 }
 
 function requireSuccess<Value>(result: ContractResult<Value>): Value {
@@ -69,6 +74,8 @@ function requireFailureCode<Value>(result: ContractResult<Value>): string {
   expect(result.error.expected.length).toBeGreaterThan(0);
   expect(result.error.received.length).toBeGreaterThan(0);
   expect(result.error.remedy.length).toBeGreaterThan(0);
+  expect(result.error.contractId === null || result.error.contractId.length > 0).toBe(true);
+  expect(Object.isFrozen(result.error)).toBe(true);
   return result.error.code;
 }
 
@@ -187,14 +194,23 @@ function loadRevisionVectors(): RevisionVectors {
     !isUnknownObject(vectors) ||
     !Array.isArray(vectors.identityDigests) ||
     !isUnknownObject(vectors.identityArtifacts) ||
-    typeof vectors.identityArtifacts.schema !== "string" ||
+    !isUnknownObject(vectors.schemaDocuments) ||
     typeof vectors.identityArtifacts.semantic !== "string" ||
-    !/^[a-z-]+\.json$/.test(vectors.identityArtifacts.schema) ||
-    !/^[a-z-]+\.json$/.test(vectors.identityArtifacts.semantic)
+    typeof vectors.historicalSchemaIdentityArtifact !== "string" ||
+    !/^[a-z-]+\.json$/u.test(vectors.historicalSchemaIdentityArtifact) ||
+    !/^[a-z-]+\.json$/u.test(vectors.identityArtifacts.semantic)
   ) {
     throw new Error("revision vectors are malformed");
   }
   const identityDigests: IdentityDigestInput[] = [];
+  const schemaDocumentUrls = new Map<ContractId, URL>();
+  for (const contractId of CONTRACT_IDS) {
+    const path = vectors.schemaDocuments[contractId];
+    if (typeof path !== "string" || !/^schemas\/[a-z.-]+\.json$/u.test(path)) {
+      throw new Error(`revision vector schema path is malformed for ${contractId}`);
+    }
+    schemaDocumentUrls.set(contractId, new URL(path, vectorsUrl));
+  }
   for (const value of vectors.identityDigests) {
     if (
       !isUnknownObject(value) ||
@@ -214,8 +230,9 @@ function loadRevisionVectors(): RevisionVectors {
   }
   return {
     cases: loadFixtureCases(vectors, "expected"),
+    historicalSchemaArtifactUrl: new URL(vectors.historicalSchemaIdentityArtifact, vectorsUrl),
     identityDigests: Object.freeze(identityDigests),
-    schemaArtifactUrl: new URL(vectors.identityArtifacts.schema, vectorsUrl),
+    schemaDocumentUrls,
     semanticArtifactUrl: new URL(vectors.identityArtifacts.semantic, vectorsUrl),
   };
 }
@@ -273,7 +290,7 @@ function runFixtureCase(manifest: ContractManifest, fixture: FixtureCase): strin
     case "remove-manifest-field": {
       if (value !== "revision") throw new Error(`unsupported manifest field fixture ${value}`);
       const { revision: omittedRevision, ...malformed } = manifest;
-      if (omittedRevision !== "0.1") throw new Error("fixture removed an unexpected revision");
+      if (omittedRevision !== "0.2") throw new Error("fixture removed an unexpected revision");
       return resultOutcome(verifyManifest(malformed));
     }
     case "semantic-hash":
@@ -437,36 +454,30 @@ const matrixCases = loadFixtureCases(readJson(matrixUrl), "outcome");
 describe("SyTUI contract manifest", () => {
   it("reproduces canonical identity, manifest, vector, and ledger digests", () => {
     const manifest = loadManifest();
-    const schemaRecords = loadIdentityRecords(revisionVectors.schemaArtifactUrl, "schema");
     const semanticRecords = loadIdentityRecords(revisionVectors.semanticArtifactUrl, "semantic");
 
     expect(computeManifestDigest(manifest)).toBe(manifest.manifestDigest);
     expect(sha256Text(readFileSync(vectorsUrl, "utf8"))).toBe(manifest.vectorSetDigest);
     expect(readJson(ledgerUrl)).toEqual(TRUSTED_REVISION_LEDGER);
     expect(Object.isFrozen(TRUSTED_REVISION_LEDGER.entries)).toBe(true);
+    expect(TRUSTED_REVISION_LEDGER.entries.every(Object.isFrozen)).toBe(true);
     expect(revisionVectors.identityDigests).toHaveLength(CONTRACT_IDS.length);
 
     for (const input of revisionVectors.identityDigests) {
-      const schemaRecord = schemaRecords.find(
-        (record) => record.contractId === input.contractId && record.revision === input.revision,
-      );
       const semanticRecord = semanticRecords.find(
-        (record) => record.contractId === input.contractId && record.revision === input.revision,
+        (record) => record.contractId === input.contractId,
       );
       const manifestRecord = manifest.revisions.find(
         (record) => record.contractId === input.contractId && record.revision === input.revision,
       );
-      expect(schemaRecord, `${input.contractId} schema identity`).toBeDefined();
       expect(semanticRecord, `${input.contractId} semantic identity`).toBeDefined();
       expect(manifestRecord, `${input.contractId} manifest revision`).toBeDefined();
-      if (
-        schemaRecord === undefined ||
-        semanticRecord === undefined ||
-        manifestRecord === undefined
-      ) {
+      if (semanticRecord === undefined || manifestRecord === undefined) {
         throw new Error(`missing ${input.contractId} identity record`);
       }
-      expect(computeRevisionDigest(schemaRecord)).toBe(input.schemaHash);
+      const schemaUrl = revisionVectors.schemaDocumentUrls.get(input.contractId);
+      if (schemaUrl === undefined) throw new Error(`missing ${input.contractId} schema document`);
+      expect(sha256Text(serializeCanonicalJson(readJson(schemaUrl)))).toBe(input.schemaHash);
       expect(computeRevisionDigest(semanticRecord)).toBe(input.semanticHash);
       expect(manifestRecord.schemaHash).toBe(input.schemaHash);
       expect(manifestRecord.semanticHash).toBe(input.semanticHash);
@@ -476,14 +487,31 @@ describe("SyTUI contract manifest", () => {
 
   it("keeps keyboard and pointer parity in the accepted identity records", () => {
     const semanticRecords = loadIdentityRecords(revisionVectors.semanticArtifactUrl, "semantic");
-    const schemaRecords = loadIdentityRecords(revisionVectors.schemaArtifactUrl, "schema");
     const core = semanticRecords.find((record) => record.contractId === "sytui.core");
-    const events = schemaRecords.find((record) => record.contractId === "events");
+    const events = readJson(
+      revisionVectors.schemaDocumentUrls.get("events") ?? new URL("missing:", import.meta.url),
+    );
 
     expect(JSON.stringify(core?.identity)).toContain("keyboard-pointer-command-parity");
-    expect(JSON.stringify(events?.identity)).toContain("keyboard-route");
-    expect(JSON.stringify(events?.identity)).toContain("pointer-route");
-    expect(JSON.stringify(events?.identity)).toContain("normalized-command");
+    expect(JSON.stringify(events)).toContain("keyboard");
+    expect(JSON.stringify(events)).toContain("pointer");
+    expect(JSON.stringify(events)).toContain("action");
+  });
+
+  it("preserves the exact trusted 0.1 manifest while accepting current 0.2", () => {
+    const legacy = requireSuccess(verifyManifest(readJson(legacyManifestUrl)));
+    const historicalSchemas = loadIdentityRecords(
+      revisionVectors.historicalSchemaArtifactUrl,
+      "schema",
+    );
+    expect(legacy.revision).toBe("0.1");
+    expect(legacy.manifestDigest).toBe(
+      "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
+    );
+    for (const record of historicalSchemas) {
+      expect(computeRevisionDigest(record)).toBe(legacy.schemaHashes[record.contractId]);
+    }
+    expect(loadManifest().revision).toBe("0.2");
   });
 
   it.each(revisionVectors.cases)("executes revision vector $id", (fixture) => {
@@ -517,7 +545,7 @@ describe("SyTUI compatibility negotiation", () => {
 
     expect(result.spec).toEqual({
       contractId: "sytui.core",
-      revision: "0.1",
+      revision: "0.2",
       semanticHash: manifest.semanticHash,
     });
     expect(result.package).toEqual({ packageId: "@sytui/spec", version: "0.0.0" });

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sytui.dev/spec/0.1/TerminalTransaction.schema.json",
+  "$id": "https://sytui.dev/spec/0.2/TerminalTransaction.schema.json",
   "title": "SyTUI terminal transaction contract",
   "$ref": "#/$defs/TerminalTransaction",
   "$defs": {
@@ -29,7 +29,7 @@
           "const": "sytui.core"
         },
         "revision": {
-          "const": "0.1"
+          "const": "0.2"
         }
       },
       "required": ["contractId", "revision"],
@@ -59,7 +59,7 @@
           "const": "TerminalTransaction"
         },
         "revision": {
-          "const": "0.1"
+          "const": "0.2"
         }
       },
       "required": ["contractId", "revision"],
@@ -233,6 +233,16 @@
           "minimum": 1,
           "maximum": 9007199254740991
         },
+        "terminalOperations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
+        "writeBoundaries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
         "persistentStateBytes": {
           "type": "integer",
           "minimum": 0,
@@ -257,6 +267,8 @@
         "pendingTasks",
         "eventsPerSecond",
         "outputBytes",
+        "terminalOperations",
+        "writeBoundaries",
         "persistentStateBytes",
         "restartsPerMinute"
       ],
