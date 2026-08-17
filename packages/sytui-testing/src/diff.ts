@@ -69,7 +69,7 @@ export function formatStructuralDiff(result: StructuralDiffResult): string {
   return result.differences
     .map(
       (difference) =>
-        `${difference.kind} ${difference.path}: expected ${difference.expected ?? "<missing>"}; received ${difference.received ?? "<missing>"}`,
+        `${difference.kind} ${difference.path}: expected ${formatDifferenceValue(difference.expectedPresent, difference.expected)}; received ${formatDifferenceValue(difference.receivedPresent, difference.received)}`,
     )
     .join("\n");
 }
@@ -83,9 +83,11 @@ function compareValue(
   if (expected === received) return;
   differences.push({
     path,
-    kind: expected === null ? "added" : received === null ? "removed" : "changed",
-    expected,
-    received,
+    kind: "changed",
+    expectedPresent: true,
+    receivedPresent: true,
+    expected: expected === null ? "null" : expected,
+    received: received === null ? "null" : received,
   });
 }
 
@@ -106,9 +108,9 @@ function visit(
       const expectedValue = expected[index];
       const receivedValue = received[index];
       if (expectedValue === undefined) {
-        pushDifference(`${path}[${index}]`, "added", null, receivedValue, differences);
+        pushDifference(`${path}[${index}]`, "added", undefined, receivedValue, differences);
       } else if (receivedValue === undefined) {
-        pushDifference(`${path}[${index}]`, "removed", expectedValue, null, differences);
+        pushDifference(`${path}[${index}]`, "removed", expectedValue, undefined, differences);
       } else {
         visit(expectedValue, receivedValue, `${path}[${index}]`, differences);
       }
@@ -125,9 +127,9 @@ function visit(
       const expectedValue = expected[key];
       const receivedValue = received[key];
       if (expectedValue === undefined) {
-        pushDifference(`${path}.${key}`, "added", null, receivedValue, differences);
+        pushDifference(`${path}.${key}`, "added", undefined, receivedValue, differences);
       } else if (receivedValue === undefined) {
-        pushDifference(`${path}.${key}`, "removed", expectedValue, null, differences);
+        pushDifference(`${path}.${key}`, "removed", expectedValue, undefined, differences);
       } else {
         visit(expectedValue, receivedValue, `${path}.${key}`, differences);
       }
@@ -149,17 +151,23 @@ function pushChanged(
 function pushDifference(
   path: string,
   kind: StructuralDifference["kind"],
-  expected: JsonValue | null,
-  received: JsonValue | null,
+  expected: JsonValue | undefined,
+  received: JsonValue | undefined,
   differences: StructuralDifference[],
 ): void {
   if (differences.length >= MAX_DIFFERENCES) return;
   differences.push({
     path,
     kind,
-    expected: expected === null ? null : summarize(expected),
-    received: received === null ? null : summarize(received),
+    expectedPresent: expected !== undefined,
+    receivedPresent: received !== undefined,
+    expected: expected === undefined ? null : summarize(expected),
+    received: received === undefined ? null : summarize(received),
   });
+}
+
+function formatDifferenceValue(present: boolean, value: string | null): string {
+  return present ? (value ?? "<unknown>") : "<missing>";
 }
 
 function summarize(value: JsonValue): string {

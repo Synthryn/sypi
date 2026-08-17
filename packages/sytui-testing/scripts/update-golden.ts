@@ -1,6 +1,8 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-import { createGoldenArtifact } from "../src/index.ts";
+import { parseJsonStrict, type JsonValue } from "@sytui/spec";
+
+import { createGoldenArtifact, formatStructuralDiff, structuralDiff } from "../src/index.ts";
 
 interface Arguments {
   readonly input: string;
@@ -8,6 +10,7 @@ interface Arguments {
   readonly reason: string;
   readonly contract: string;
   readonly profile: string;
+  readonly reviewedDiff: boolean;
 }
 
 function main(): void {
@@ -19,6 +22,7 @@ function main(): void {
       reason: commandArgs.reason,
       contractRevision: commandArgs.contract,
       profileVersion: commandArgs.profile,
+      reviewedDiff: commandArgs.reviewedDiff,
     }),
   );
   if (!artifact.ok) {
@@ -26,6 +30,18 @@ function main(): void {
       `golden update refused: ${artifact.error.code}; ${artifact.error.remedy}\n`,
     );
     process.exitCode = 2;
+    return;
+  }
+  const previous = readPreviousGolden(commandArgs.output);
+  const next = parseJsonStrict(artifact.value.canonicalJson);
+  if (!next.ok) throw new Error(`generated golden is not valid JSON: ${next.error.code}`);
+  const diff =
+    previous === null
+      ? "added new golden artifact"
+      : formatStructuralDiff(structuralDiff(previous, next.value));
+  process.stdout.write(`golden diff:\n${diff}\n`);
+  if (previous !== null && diff === "no differences") {
+    process.stdout.write(`golden update skipped ${commandArgs.output} (unchanged)\n`);
     return;
   }
   writeFileSync(commandArgs.output, `${artifact.value.canonicalJson}\n`, {
@@ -37,8 +53,15 @@ function main(): void {
 
 function parseArguments(commandLineArgs: readonly string[]): Arguments {
   const values = new Map<string, string>();
-  for (let index = 0; index < commandLineArgs.length; index += 2) {
+  let reviewedDiff = false;
+  let index = 0;
+  while (index < commandLineArgs.length) {
     const flag = commandLineArgs[index];
+    if (flag === "--reviewed-diff") {
+      reviewedDiff = true;
+      index += 1;
+      continue;
+    }
     const value = commandLineArgs[index + 1];
     if (
       flag === undefined ||
@@ -47,10 +70,11 @@ function parseArguments(commandLineArgs: readonly string[]): Arguments {
       value.startsWith("--")
     ) {
       throw new Error(
-        "usage: --input FILE --output FILE --reason TEXT --contract scenarios:0.2 --profile VERSION",
+        "usage: --input FILE --output FILE --reason TEXT --contract scenarios:0.2 --profile VERSION --reviewed-diff",
       );
     }
     values.set(flag, value);
+    index += 2;
   }
   return {
     input: required(values, "--input"),
@@ -58,7 +82,15 @@ function parseArguments(commandLineArgs: readonly string[]): Arguments {
     reason: required(values, "--reason"),
     contract: required(values, "--contract"),
     profile: required(values, "--profile"),
+    reviewedDiff,
   };
+}
+
+function readPreviousGolden(path: string): JsonValue | null {
+  if (!existsSync(path)) return null;
+  const parsed = parseJsonStrict(readFileSync(path, "utf8"));
+  if (!parsed.ok) throw new Error(`existing golden is not valid JSON: ${parsed.error.code}`);
+  return parsed.value;
 }
 
 function required(values: ReadonlyMap<string, string>, flag: string): string {

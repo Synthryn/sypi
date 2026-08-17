@@ -1,4 +1,5 @@
 import canonicalValues from "../../../spec/sytui/canonical-values.json" with { type: "json" };
+import type { ScenarioEvent } from "@sytui/spec";
 import { describe, expect, it } from "vitest";
 import {
   authorizeGoldenUpdate,
@@ -10,6 +11,9 @@ import {
   replayScenario,
   serializeScenario,
   structuralDiffUnknown,
+  type ReplayDispatchContext,
+  type ReplayEvidenceObservation,
+  type ReplayTarget,
   type ScenarioRunnerError,
   type ScenarioRunnerResult,
   VirtualClock,
@@ -19,6 +23,69 @@ const scenarioCase = canonicalValues.cases.find((entry) => entry.id === "scenari
 if (scenarioCase === undefined) throw new Error("canonical scenario fixture is missing");
 const loadedFixture = requireSuccess(loadScenario(scenarioCase.value));
 const scenarioFixture = loadedFixture.value;
+
+function createEvidenceTarget(seenKinds: string[] = []): ReplayTarget {
+  return Object.freeze({
+    dispatch(event: ScenarioEvent, context: ReplayDispatchContext) {
+      seenKinds.push(event.kind);
+      const observations: ReplayEvidenceObservation[] = [
+        {
+          class: "semantic",
+          payload: { class: "semantic", eventKind: event.kind, sequence: event.sequence },
+        },
+        {
+          class: "cell-frame",
+          payload: {
+            class: "cell-frame",
+            columns: context.viewport.columns,
+            rows: context.viewport.rows,
+            sequence: event.sequence,
+          },
+        },
+        {
+          class: "encoder-session",
+          payload: {
+            class: "encoder-session",
+            outputCapacityBytes: context.outputCapacityBytes,
+            sequence: event.sequence,
+          },
+        },
+        {
+          class: "input-parser-pty",
+          payload: { class: "input-parser-pty", route: event.kind, sequence: event.sequence },
+        },
+        {
+          class: "route-multiplexer",
+          payload: {
+            class: "route-multiplexer",
+            routeGeneration: context.routeGeneration,
+            sequence: event.sequence,
+          },
+        },
+        {
+          class: "pixel-physical",
+          payload: { class: "pixel-physical", profile: "virtual-test", sequence: event.sequence },
+        },
+        {
+          class: "accessibility",
+          payload: { class: "accessibility", eventKind: event.kind, sequence: event.sequence },
+        },
+        {
+          class: "security",
+          payload: { class: "security", eventKind: event.kind, sequence: event.sequence },
+        },
+        {
+          class: "adapter",
+          payload: { class: "adapter", eventKind: event.kind, sequence: event.sequence },
+        },
+      ];
+      return {
+        ok: true as const,
+        value: Object.freeze({ evidence: Object.freeze(observations) }),
+      };
+    },
+  });
+}
 
 describe("SyTUI deterministic scenario runner", () => {
   it("loads and canonicalizes the published scenario fixture", () => {
@@ -44,6 +111,15 @@ describe("SyTUI deterministic scenario runner", () => {
     expect(requireError(malformed).causeCode).toBe("SYTUI_BOUNDARY_MALFORMED_JSON");
     expect(requireError(unknown).code).toBe("SYTUI_SCENARIO_INVALID");
     expect(requireError(unknown).causeCode).toBe("SYTUI_SCHEMA_VALIDATION_FAILED");
+    expect(requireError(malformed)).toMatchObject({
+      operation: "scenario.load",
+      severity: "error",
+      retryability: "after-correction",
+      terminalOutcome: "rejected",
+      contractId: "scenarios",
+      contractRevision: "0.2",
+      redacted: true,
+    });
   });
 
   it("replays the same scenario into identical evidence and hashes", () => {
@@ -60,22 +136,149 @@ describe("SyTUI deterministic scenario runner", () => {
   });
 
   it("emits all nine evidence classes without opening a terminal", () => {
-    const result = requireSuccess(replayScenario(scenarioFixture));
+    const unavailable = requireSuccess(replayScenario(scenarioFixture));
 
-    expect(result.evidence.map((artifact) => artifact.class)).toEqual([...EVIDENCE_CLASSES]);
+    expect(unavailable.evidence.map((artifact) => artifact.class)).toEqual([...EVIDENCE_CLASSES]);
+    expect(unavailable.evidence.every((artifact) => artifact.status === "unavailable")).toBe(true);
+
+    const result = requireSuccess(
+      replayScenario(scenarioFixture, { target: createEvidenceTarget() }),
+    );
     expect(result.evidence.every((artifact) => artifact.status === "emitted")).toBe(true);
+    expect(result.evidence.every((artifact) => artifact.payload !== null)).toBe(true);
     expect(result.hashes.semanticHash).toMatch(/^[0-9a-f]{64}$/u);
     expect(result.hashes.cellFrameHash).toMatch(/^[0-9a-f]{64}$/u);
     expect(result.hashes.transactionHash).toMatch(/^[0-9a-f]{64}$/u);
     expect(result.hashes.traceHash).toMatch(/^[0-9a-f]{64}$/u);
   });
 
+  it("dispatches every event kind through the injected target", () => {
+    const seenKinds: string[] = [];
+    const allEventsScenario = {
+      ...scenarioFixture,
+      expectedOutcome: "desynchronized" as const,
+      events: [
+        scenarioFixture.events[0],
+        {
+          kind: "resize" as const,
+          sequence: "2",
+          virtualTimeMicros: "1",
+          columns: 100,
+          rows: 30,
+          routeGeneration: "1",
+        },
+        {
+          kind: "output-capacity" as const,
+          sequence: "3",
+          virtualTimeMicros: "2",
+          bytes: 4096,
+        },
+        {
+          kind: "external-result" as const,
+          sequence: "4",
+          virtualTimeMicros: "3",
+          resultId: "probe",
+          outcome: "completed" as const,
+        },
+        {
+          kind: "fault" as const,
+          sequence: "5",
+          virtualTimeMicros: "4",
+          faultId: "writer-fault",
+          boundary: "writer",
+          atOffset: 2,
+        },
+        {
+          kind: "close" as const,
+          sequence: "6",
+          virtualTimeMicros: "5",
+          reason: "failure" as const,
+        },
+      ],
+    };
+    const result = requireSuccess(
+      replayScenario(allEventsScenario, { target: createEvidenceTarget(seenKinds) }),
+    );
+
+    expect(seenKinds).toEqual([
+      "input",
+      "resize",
+      "output-capacity",
+      "external-result",
+      "fault",
+      "close",
+    ]);
+    expect(result.outcome).toBe("desynchronized");
+    expect(result.events).toHaveLength(6);
+  });
+
+  it("rejects events after close and forged loaded values", () => {
+    const afterClose = replayScenario({
+      ...scenarioFixture,
+      events: [
+        {
+          kind: "close" as const,
+          sequence: "0",
+          virtualTimeMicros: "0",
+          reason: "normal" as const,
+        },
+        scenarioFixture.events[0],
+      ],
+    });
+    const forged = replayScenario({
+      value: scenarioFixture,
+      canonicalJson: "forged",
+      scenarioHash: "0".repeat(64),
+    });
+
+    expect(requireError(afterClose).code).toBe("SYTUI_SCENARIO_ORDER_INVALID");
+    expect(requireError(forged).code).toBe("SYTUI_SCENARIO_INVALID");
+  });
+
+  it("converts replay-target throws into redacted typed failures", () => {
+    const target: ReplayTarget = {
+      dispatch: () => {
+        throw new Error("password=secret-value");
+      },
+    };
+    const result = replayScenario(scenarioFixture, { target });
+    const error = requireError(result);
+
+    expect(error).toMatchObject({
+      code: "SYTUI_SCENARIO_INVALID",
+      operation: "scenario.replay",
+      redacted: true,
+    });
+    expect(error.cause).toMatchObject({ kind: "error", redacted: true });
+    expect(error.received).toEqual(["replay target threw during dispatch"]);
+  });
+
   it("records virtual time, route generation, resize, and seeded randomness", () => {
-    const result = requireSuccess(replayScenario(scenarioFixture));
+    const resizedScenario = {
+      ...scenarioFixture,
+      events: [
+        scenarioFixture.events[0],
+        {
+          kind: "resize" as const,
+          sequence: "2",
+          virtualTimeMicros: "1",
+          columns: 100,
+          rows: 30,
+          routeGeneration: "1",
+        },
+        {
+          kind: "close" as const,
+          sequence: "3",
+          virtualTimeMicros: "2",
+          reason: "normal" as const,
+        },
+      ],
+    };
+    const result = requireSuccess(replayScenario(resizedScenario));
 
     expect(result.finalVirtualTimeMicros).toBe("2");
     expect(result.finalRouteGeneration).toBe("1");
-    expect(result.finalViewport).toEqual({ columns: 80, rows: 24 });
+    expect(result.finalViewport).toEqual({ columns: 100, rows: 30 });
     const randomSamples = result.events.map((event) => event.randomSample);
     expect(randomSamples).toHaveLength(3);
     expect(randomSamples.every((sample) => /^[0-9]+$/u.test(sample))).toBe(true);
@@ -151,6 +354,14 @@ describe("SyTUI deterministic scenario runner", () => {
     expect(comparison.differences[0]?.path).toBe(".traceHash");
     expect(formatStructuralDiff(diff)).toContain("changed $.a");
     expect(formatStructuralDiff(diff)).toContain("<string:length=3>");
+
+    const nullDiff = requireSuccess(structuralDiffUnknown({ value: null }, {}));
+    expect(nullDiff.differences[0]).toMatchObject({
+      expectedPresent: true,
+      receivedPresent: false,
+      expected: "null",
+    });
+    expect(formatStructuralDiff(nullDiff)).toContain("received <missing>");
   });
 
   it("requires reason, contract revision, and profile for golden updates", () => {
@@ -163,6 +374,7 @@ describe("SyTUI deterministic scenario runner", () => {
           reason: "refresh",
           contractRevision: "scenarios:0.1",
           profileVersion: "p1",
+          reviewedDiff: true,
         }),
       ).received,
     ).toEqual(["scenarios:0.1"]);
@@ -172,10 +384,22 @@ describe("SyTUI deterministic scenario runner", () => {
         reason: "refresh deterministic fixture",
         contractRevision: "scenarios:0.2",
         profileVersion: "unicode-17-narrow-v1",
+        reviewedDiff: true,
       }),
     );
     expect(artifact.canonicalJson).toContain("refresh deterministic fixture");
     expect(artifact.sha256).toMatch(/^[0-9a-f]{64}$/u);
+
+    const forged = createGoldenArtifact(
+      { value: scenarioFixture, canonicalJson: "forged", scenarioHash: "0".repeat(64) },
+      {
+        reason: "refresh deterministic fixture",
+        contractRevision: "scenarios:0.2",
+        profileVersion: "unicode-17-narrow-v1",
+        reviewedDiff: true,
+      },
+    );
+    expect(requireError(forged).code).toBe("SYTUI_SCENARIO_INVALID");
   });
 });
 
