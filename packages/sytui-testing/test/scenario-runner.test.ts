@@ -9,6 +9,7 @@ import {
   formatStructuralDiff,
   loadScenario,
   replayScenario,
+  SeededRandom,
   serializeScenario,
   structuralDiffUnknown,
   type ReplayDispatchContext,
@@ -24,10 +25,14 @@ if (scenarioCase === undefined) throw new Error("canonical scenario fixture is m
 const loadedFixture = requireSuccess(loadScenario(scenarioCase.value));
 const scenarioFixture = loadedFixture.value;
 
-function createEvidenceTarget(seenKinds: string[] = []): ReplayTarget {
+function createEvidenceTarget(
+  seenKinds: string[] = [],
+  seenContexts: ReplayDispatchContext[] = [],
+): ReplayTarget {
   return Object.freeze({
     dispatch(event: ScenarioEvent, context: ReplayDispatchContext) {
       seenKinds.push(event.kind);
+      seenContexts.push(context);
       const observations: ReplayEvidenceObservation[] = [
         {
           class: "semantic",
@@ -212,6 +217,38 @@ describe("SyTUI deterministic scenario runner", () => {
     expect(result.events).toHaveLength(6);
   });
 
+  it("passes immutable route, capability, and profile identity to the target", () => {
+    const contexts: ReplayDispatchContext[] = [];
+    const result = requireSuccess(
+      replayScenario(scenarioFixture, { target: createEvidenceTarget([], contexts) }),
+    );
+
+    expect(result.events).toHaveLength(3);
+    expect(contexts[0]?.scenario).toMatchObject({
+      scenarioId: "keyboard-pointer-parity",
+      contractHash: "a".repeat(64),
+      seed: "7",
+      unicodeProfileHash: "b".repeat(64),
+      themeHash: "c".repeat(64),
+      routeEvidence: {
+        routeId: "direct-test-route",
+        routeGeneration: "1",
+      },
+      capabilitySnapshot: {
+        routeGeneration: "1",
+        evidence: [
+          {
+            feature: "mouse",
+            state: "observed",
+          },
+        ],
+      },
+    });
+    expect(Object.isFrozen(contexts[0]?.scenario)).toBe(true);
+    expect(Object.isFrozen(contexts[0]?.scenario.routeEvidence)).toBe(true);
+    expect(Object.isFrozen(contexts[0]?.scenario.capabilitySnapshot)).toBe(true);
+  });
+
   it("rejects events after close and forged loaded values", () => {
     const afterClose = replayScenario({
       ...scenarioFixture,
@@ -253,6 +290,18 @@ describe("SyTUI deterministic scenario runner", () => {
     expect(error.received).toEqual(["replay target threw during dispatch"]);
   });
 
+  it("rejects malformed replay-target success and failure objects", () => {
+    const malformedSuccess = replayScenario(scenarioFixture, {
+      target: { dispatch: () => undefined },
+    });
+    const malformedFailure = replayScenario(scenarioFixture, {
+      target: { dispatch: () => ({ ok: false, value: {} }) },
+    });
+
+    expect(requireError(malformedSuccess).received).toEqual(["missing typed result discriminant"]);
+    expect(requireError(malformedFailure).received).toEqual(["malformed typed failure"]);
+  });
+
   it("records virtual time, route generation, resize, and seeded randomness", () => {
     const resizedScenario = {
       ...scenarioFixture,
@@ -286,7 +335,7 @@ describe("SyTUI deterministic scenario runner", () => {
   });
 
   it("refuses non-monotonic virtual time and event sequence", () => {
-    const clock = new VirtualClock();
+    const clock = requireSuccess(VirtualClock.create());
     clock.advanceTo("5");
     const timeError = clock.advanceTo("4");
     const sequenceError = replayScenario({
@@ -297,6 +346,17 @@ describe("SyTUI deterministic scenario runner", () => {
     expect(requireError(timeError).code).toBe("SYTUI_SCENARIO_ORDER_INVALID");
     expect(requireError(sequenceError).code).toBe("SYTUI_SCENARIO_INVALID");
     expect(requireError(sequenceError).causeCode).toBe("SYTUI_CROSS_REFERENCE_INVALID");
+  });
+
+  it("returns typed failures for malformed clock and random seeds", () => {
+    const invalidClock = VirtualClock.create("not-a-number");
+    const clock = requireSuccess(VirtualClock.create());
+    const invalidAdvance = clock.advanceTo("not-a-number");
+    const invalidRandom = SeededRandom.create("-1");
+
+    expect(requireError(invalidClock).operation).toBe("scenario.clock");
+    expect(requireError(invalidAdvance).operation).toBe("scenario.clock");
+    expect(requireError(invalidRandom).operation).toBe("scenario.replay");
   });
 
   it("records explicit unsupported and unavailable evidence outcomes", () => {

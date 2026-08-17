@@ -111,12 +111,23 @@ export interface ReplayEventRecord {
   readonly randomSample: string;
 }
 
+export interface ReplayScenarioContext {
+  readonly scenarioId: string;
+  readonly contractHash: string;
+  readonly seed: string;
+  readonly unicodeProfileHash: string;
+  readonly themeHash: string;
+  readonly routeEvidence: Scenario["routeEvidence"];
+  readonly capabilitySnapshot: Scenario["capabilitySnapshot"];
+}
+
 export interface ReplayDispatchContext {
   readonly nowMicros: string;
   readonly randomSample: string;
   readonly viewport: Readonly<{ readonly columns: number; readonly rows: number }>;
   readonly routeGeneration: string;
   readonly outputCapacityBytes: number | null;
+  readonly scenario: ReplayScenarioContext;
 }
 
 export interface ReplayEvidenceObservation {
@@ -130,10 +141,7 @@ export interface ReplayTargetResult {
 }
 
 export interface ReplayTarget {
-  readonly dispatch: (
-    event: ScenarioEvent,
-    context: ReplayDispatchContext,
-  ) => ScenarioRunnerResult<ReplayTargetResult>;
+  readonly dispatch: (event: ScenarioEvent, context: ReplayDispatchContext) => unknown;
 }
 
 export interface ReplayOptions {

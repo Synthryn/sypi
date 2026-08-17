@@ -10,6 +10,8 @@ virtual clock, consumes a seeded PRNG, records all six event kinds, and routes
 every event through an optional injected replay target without opening a
 terminal or sleeping. Evidence is emitted only when the target supplies a
 class-specific observation; otherwise the class is recorded as unavailable.
+The target receives a frozen scenario context containing contract, seed,
+Unicode/theme profile, route, and capability identities.
 
 Golden updates require a non-empty reason, the exact contract revision, a
 profile version, and an explicit reviewed diff. Use `npm run golden:update --

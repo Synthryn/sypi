@@ -31,6 +31,7 @@ export {
   type ReplayOptions,
   type ReplayOutcome,
   type ReplayResult,
+  type ReplayScenarioContext,
   type ReplayTarget,
   type ReplayTargetResult,
   type ScenarioRunnerError,

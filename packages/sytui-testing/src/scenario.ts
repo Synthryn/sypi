@@ -8,6 +8,7 @@ import {
   validateContractValue,
   type JsonObject,
   type JsonValue,
+  type Scenario,
   type ScenarioEvent,
 } from "@sytui/spec";
 
@@ -25,6 +26,8 @@ import {
   type ReplayOutcome,
   type ReplayResult,
   type ReplayTarget,
+  type ReplayTargetResult,
+  type ScenarioRunnerError,
   type ScenarioRunnerResult,
 } from "./types.ts";
 
@@ -117,12 +120,39 @@ export function serializeScenario(
   );
 }
 
+function createReplayScenarioContext(scenario: Scenario) {
+  return Object.freeze({
+    scenarioId: scenario.scenarioId,
+    contractHash: scenario.contractHash,
+    seed: scenario.seed,
+    unicodeProfileHash: scenario.unicodeProfileHash,
+    themeHash: scenario.themeHash,
+    routeEvidence: Object.freeze({
+      ...scenario.routeEvidence,
+      topology: Object.freeze(
+        scenario.routeEvidence.topology.map((hop) => Object.freeze({ ...hop })),
+      ),
+    }),
+    capabilitySnapshot: Object.freeze({
+      ...scenario.capabilitySnapshot,
+      evidence: Object.freeze(
+        scenario.capabilitySnapshot.evidence.map((entry) => Object.freeze({ ...entry })),
+      ),
+    }),
+  });
+}
+
 export class SeededRandom {
   #state: bigint;
 
-  constructor(seed: string) {
-    const parsed = BigInt(seed);
-    this.#state = parsed === 0n ? RANDOM_FALLBACK_SEED : parsed & UINT64_MASK;
+  private constructor(seed: bigint) {
+    this.#state = seed === 0n ? RANDOM_FALLBACK_SEED : seed;
+  }
+
+  static create(seed: string): ScenarioRunnerResult<SeededRandom> {
+    const parsed = parseUint64(seed, "seed", "scenario.replay");
+    if (!parsed.ok) return parsed;
+    return scenarioSuccess(new SeededRandom(parsed.value));
   }
 
   nextUint64(): bigint {
@@ -138,8 +168,14 @@ export class SeededRandom {
 export class VirtualClock {
   #micros: bigint;
 
-  constructor(initialMicros = "0") {
-    this.#micros = BigInt(initialMicros);
+  private constructor(initialMicros: bigint) {
+    this.#micros = initialMicros;
+  }
+
+  static create(initialMicros = "0"): ScenarioRunnerResult<VirtualClock> {
+    const parsed = parseUint64(initialMicros, "initial virtual time", "scenario.clock");
+    if (!parsed.ok) return parsed;
+    return scenarioSuccess(new VirtualClock(parsed.value));
   }
 
   get nowMicros(): string {
@@ -147,7 +183,9 @@ export class VirtualClock {
   }
 
   advanceTo(nextMicros: string): ScenarioRunnerResult<string> {
-    const next = BigInt(nextMicros);
+    const parsed = parseUint64(nextMicros, "virtual time", "scenario.clock");
+    if (!parsed.ok) return parsed;
+    const next = parsed.value;
     if (next < this.#micros) {
       return scenarioFailure(
         "SYTUI_SCENARIO_ORDER_INVALID",
@@ -162,6 +200,51 @@ export class VirtualClock {
   }
 }
 
+const UINT64_PATTERN = /^(0|[1-9][0-9]{0,19})$/u;
+
+function parseUint64(
+  input: string,
+  label: string,
+  operation: "scenario.clock" | "scenario.replay",
+): ScenarioRunnerResult<bigint> {
+  if (typeof input !== "string" || !UINT64_PATTERN.test(input)) {
+    return scenarioFailure(
+      "SYTUI_SCENARIO_INVALID",
+      "invalid-input",
+      [`${label} as a non-negative uint64 string`],
+      [typeof input === "string" ? input : "non-string value"],
+      `provide ${label} as a decimal uint64 string`,
+      null,
+      { operation },
+    );
+  }
+  try {
+    const value = BigInt(input);
+    if (value > UINT64_MASK) {
+      return scenarioFailure(
+        "SYTUI_SCENARIO_INVALID",
+        "invalid-input",
+        [`${label} at most ${UINT64_MASK.toString()}`],
+        [input],
+        `provide ${label} within the uint64 range`,
+        null,
+        { operation },
+      );
+    }
+    return scenarioSuccess(value);
+  } catch (error: unknown) {
+    return scenarioFailure(
+      "SYTUI_SCENARIO_INVALID",
+      "invalid-input",
+      [`${label} as a decimal uint64 string`],
+      ["unparseable numeric value"],
+      `provide ${label} as a decimal uint64 string`,
+      null,
+      { operation, cause: redactedCauseMetadata(error) },
+    );
+  }
+}
+
 export function replayScenario(
   input: unknown,
   options: ReplayOptions = {},
@@ -172,8 +255,13 @@ export function replayScenario(
 
   const scenario = loaded.value.value;
   const target = options.target ?? DEFAULT_REPLAY_TARGET;
-  const clock = new VirtualClock();
-  const random = new SeededRandom(scenario.seed);
+  const clockResult = VirtualClock.create();
+  if (!clockResult.ok) return clockResult;
+  const randomResult = SeededRandom.create(scenario.seed);
+  if (!randomResult.ok) return randomResult;
+  const clock = clockResult.value;
+  const random = randomResult.value;
+  const scenarioContext = createReplayScenarioContext(scenario);
   let lastSequence = -1n;
   let routeGeneration = BigInt(scenario.routeEvidence.routeGeneration);
   let viewport = scenario.initialViewport;
@@ -256,6 +344,7 @@ export function replayScenario(
       viewport: Object.freeze({ ...viewport }),
       routeGeneration: routeGeneration.toString(),
       outputCapacityBytes,
+      scenario: scenarioContext,
     });
     let dispatched: ReturnType<ReplayTarget["dispatch"]>;
     try {
@@ -271,11 +360,12 @@ export function replayScenario(
         { operation: "scenario.replay", cause: redactedCauseMetadata(error) },
       );
     }
-    if (!dispatched.ok) return dispatched;
-    status = mergeEventStatus(status, dispatched.value.status);
+    const validatedDispatch = validateReplayTargetResult(dispatched);
+    if (!validatedDispatch.ok) return validatedDispatch;
+    status = mergeEventStatus(status, validatedDispatch.value.status);
     const appendedEvidence = appendEvidenceObservations(
       evidenceObservations,
-      dispatched.value.evidence,
+      validatedDispatch.value.evidence,
     );
     if (!appendedEvidence.ok) return appendedEvidence;
     if (status === "failed") sawFailure = true;
@@ -410,6 +500,160 @@ function appendEvidenceObservations(
     target.push({ class: candidate.class, payload: normalized.value });
   }
   return scenarioSuccess(null);
+}
+
+function validateReplayTargetResult(value: unknown): ScenarioRunnerResult<ReplayTargetResult> {
+  if (!isRecord(value) || typeof value.ok !== "boolean") {
+    return malformedReplayTargetResult("missing typed result discriminant");
+  }
+  if (!value.ok) {
+    if (!isScenarioRunnerError(value.error)) {
+      return malformedReplayTargetResult("malformed typed failure");
+    }
+    return Object.freeze({ ok: false, error: value.error });
+  }
+  if (!isRecord(value.value)) return malformedReplayTargetResult("missing typed result value");
+
+  const status = value.value.status;
+  if (status !== undefined && !isReplayEventStatus(status)) {
+    return malformedReplayTargetResult("unknown replay event status");
+  }
+  const evidence = value.value.evidence;
+  if (evidence !== undefined && !Array.isArray(evidence)) {
+    return malformedReplayTargetResult("evidence is not an array");
+  }
+  const normalizedEvidence = normalizeReplayEvidence(evidence);
+  if (!normalizedEvidence.ok) return normalizedEvidence;
+  const normalized: {
+    status?: ReplayEventStatus;
+    evidence?: readonly ReplayEvidenceObservation[];
+  } = {};
+  if (status !== undefined) normalized.status = status;
+  if (normalizedEvidence.value !== undefined) normalized.evidence = normalizedEvidence.value;
+  return scenarioSuccess(Object.freeze(normalized));
+}
+
+function normalizeReplayEvidence(
+  value: unknown,
+): ScenarioRunnerResult<readonly ReplayEvidenceObservation[] | undefined> {
+  if (value === undefined) return scenarioSuccess(undefined);
+  if (!Array.isArray(value)) return malformedReplayTargetResult("evidence is not an array");
+  const normalized: ReplayEvidenceObservation[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || !isEvidenceClass(item.class) || !("payload" in item)) {
+      return malformedReplayTargetResult("malformed evidence observation");
+    }
+    const payload = normalizeJsonValue(item.payload);
+    if (!payload.ok) {
+      return scenarioFailure(
+        "SYTUI_SCENARIO_INVALID",
+        "invalid-input",
+        ["JSON-compatible evidence payload"],
+        ["non-JSON evidence payload"],
+        "return a bounded JSON evidence payload from the replay target",
+        payload.error.code,
+        { operation: "scenario.replay" },
+      );
+    }
+    normalized.push({ class: item.class, payload: payload.value });
+  }
+  return scenarioSuccess(Object.freeze(normalized));
+}
+
+function malformedReplayTargetResult(received: string): ScenarioRunnerResult<never> {
+  return scenarioFailure(
+    "SYTUI_SCENARIO_INVALID",
+    "invalid-input",
+    ["a complete typed replay target result"],
+    [received],
+    "return { ok: true, value } or { ok: false, error } with the published fields",
+    null,
+    { operation: "scenario.replay" },
+  );
+}
+
+function isReplayEventStatus(value: unknown): value is ReplayEventStatus {
+  return (
+    value === "accepted" || value === "cancelled" || value === "failed" || value === "unavailable"
+  );
+}
+
+function isScenarioRunnerError(value: unknown): value is ScenarioRunnerError {
+  if (!isRecord(value)) return false;
+  return (
+    isScenarioRunnerErrorCode(value.code) &&
+    isScenarioRunnerErrorClass(value.class) &&
+    isScenarioRunnerOperation(value.operation) &&
+    value.severity === "error" &&
+    isRetryability(value.retryability) &&
+    isTerminalOutcome(value.terminalOutcome) &&
+    (value.contractId === null || typeof value.contractId === "string") &&
+    (value.contractRevision === null || typeof value.contractRevision === "string") &&
+    (value.instanceId === null || typeof value.instanceId === "string") &&
+    (value.generation === null || typeof value.generation === "string") &&
+    (value.correlationId === null || typeof value.correlationId === "string") &&
+    (value.traceId === null || typeof value.traceId === "string") &&
+    (value.cause === null || isScenarioRunnerCause(value.cause)) &&
+    value.redacted === true &&
+    Array.isArray(value.expected) &&
+    value.expected.every((entry) => typeof entry === "string") &&
+    Array.isArray(value.received) &&
+    value.received.every((entry) => typeof entry === "string") &&
+    typeof value.remedy === "string" &&
+    (value.causeCode === null || typeof value.causeCode === "string")
+  );
+}
+
+function isScenarioRunnerErrorCode(value: unknown): value is ScenarioRunnerError["code"] {
+  return (
+    value === "SYTUI_SCENARIO_INVALID" ||
+    value === "SYTUI_SCENARIO_ORDER_INVALID" ||
+    value === "SYTUI_SCENARIO_UNAVAILABLE" ||
+    value === "SYTUI_SCENARIO_UNSUPPORTED" ||
+    value === "SYTUI_GOLDEN_AUTHORIZATION_REQUIRED"
+  );
+}
+
+function isScenarioRunnerErrorClass(value: unknown): value is ScenarioRunnerError["class"] {
+  return value === "invalid-input" || value === "unavailable" || value === "unsupported";
+}
+
+function isScenarioRunnerOperation(value: unknown): value is ScenarioRunnerError["operation"] {
+  return (
+    value === "scenario.load" ||
+    value === "scenario.clock" ||
+    value === "scenario.replay" ||
+    value === "scenario.diff" ||
+    value === "golden.update"
+  );
+}
+
+function isRetryability(value: unknown): value is ScenarioRunnerError["retryability"] {
+  return value === "after-correction" || value === "bounded" || value === "never";
+}
+
+function isTerminalOutcome(value: unknown): value is ScenarioRunnerError["terminalOutcome"] {
+  return (
+    value === "cancelled" ||
+    value === "completed" ||
+    value === "desynchronized" ||
+    value === "failed" ||
+    value === "rejected" ||
+    value === "unavailable"
+  );
+}
+
+function isScenarioRunnerCause(value: unknown): value is ScenarioRunnerError["cause"] {
+  return (
+    isRecord(value) &&
+    (value.kind === "error" || value.kind === "unknown") &&
+    (value.name === "Error" || value.name === "unknown") &&
+    (value.messageLength === null ||
+      (typeof value.messageLength === "number" &&
+        Number.isSafeInteger(value.messageLength) &&
+        value.messageLength >= 0)) &&
+    value.redacted === true
+  );
 }
 
 function isEvidenceClass(value: unknown): value is EvidenceClass {
