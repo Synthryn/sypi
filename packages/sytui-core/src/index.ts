@@ -410,6 +410,22 @@ export class MemoryTerminal {
     return memorySuccess(null);
   }
 
+  replace(bytes: Uint8Array): MemoryHostResult<null> {
+    if (bytes.byteLength > this.#maxBytes) {
+      return memoryFailure(
+        "SYTUI_MEMORY_LIMIT_EXCEEDED",
+        "host-failure",
+        "writer.write",
+        "a replacement frame within maxBytes",
+        `frame length ${bytes.byteLength}`,
+        "reduce the transaction or increase the explicit memory terminal limit",
+        "failed",
+      );
+    }
+    this.clear();
+    return this.append(bytes);
+  }
+
   clear(): void {
     this.#bytes.length = 0;
   }
@@ -442,6 +458,7 @@ export class FaultingWriter {
   #acceptedByteOffset = 0;
   #state: MemoryWriterState = "idle";
   #waitingForDrain = false;
+  #surfaceReplaced = false;
 
   constructor(terminal: MemoryTerminal, faults: readonly WriterFault[] = []) {
     this.#terminal = terminal;
@@ -452,7 +469,11 @@ export class FaultingWriter {
     return this.#terminal;
   }
 
-  write(bytes: Uint8Array, offset: number): MemoryHostResult<WriterWriteReceipt> {
+  write(
+    bytes: Uint8Array,
+    offset: number,
+    replaceSurface = false,
+  ): MemoryHostResult<WriterWriteReceipt> {
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > bytes.byteLength) {
       return memoryFailure(
         "SYTUI_WRITER_OFFSET_INVALID",
@@ -515,11 +536,16 @@ export class FaultingWriter {
     const remaining = bytes.byteLength - offset;
     const accepted =
       fault?.kind === "short-write" ? Math.min(fault.acceptedBytes, remaining) : remaining;
-    const appended = this.#terminal.append(bytes.slice(offset, offset + accepted));
+    const chunk = bytes.slice(offset, offset + accepted);
+    const shouldReplaceSurface = replaceSurface && !this.#surfaceReplaced;
+    const appended = shouldReplaceSurface
+      ? this.#terminal.replace(chunk)
+      : this.#terminal.append(chunk);
     if (!appended.ok) {
       this.#state = "failed";
       return appended;
     }
+    if (shouldReplaceSurface) this.#surfaceReplaced = true;
     this.#acceptedByteOffset += accepted;
     const status: WriterWriteStatus =
       this.#acceptedByteOffset === bytes.byteLength ? "completed" : "progress";
@@ -543,6 +569,7 @@ export class FaultingWriter {
     this.#acceptedByteOffset = 0;
     this.#state = "idle";
     this.#waitingForDrain = false;
+    this.#surfaceReplaced = false;
   }
 
   snapshot(): FaultingWriterSnapshot {
@@ -558,12 +585,14 @@ export class FaultingWriter {
   #ensureTransaction(bytes: Uint8Array, offset: number): MemoryHostResult<null> {
     if (this.#transaction === null) {
       this.#transaction = Uint8Array.from(bytes);
+      this.#surfaceReplaced = false;
       return memorySuccess(null);
     }
     if (offset === 0 && this.#state === "writerAccepted") {
       this.#transaction = Uint8Array.from(bytes);
       this.#acceptedByteOffset = 0;
       this.#state = "writing";
+      this.#surfaceReplaced = false;
       return memorySuccess(null);
     }
     if (!sameBytes(this.#transaction, bytes)) {
@@ -612,6 +641,7 @@ interface PendingMemoryTransaction {
   readonly targetRevision: bigint;
   readonly bytes: Uint8Array;
   readonly recovery: boolean;
+  readonly replaceSurface: boolean;
   acceptedByteOffset: number;
 }
 
@@ -695,6 +725,7 @@ export class MemoryHost {
       targetRevision: admitted.value.revision,
       bytes: new TextEncoder().encode(admitted.value.canonicalJson),
       recovery: false,
+      replaceSurface: this.#baselineRevision !== null,
       acceptedByteOffset: 0,
     };
     this.#nextTransactionId += 1n;
@@ -718,7 +749,12 @@ export class MemoryHost {
       if (this.#baselineRevision === committed.revision) {
         return memorySuccess({ status: "idle", transaction: null, state: this.#snapshot() });
       }
-      this.#pending = this.#makePending(committed.revision, committed.canonicalJson, false);
+      this.#pending = this.#makePending(
+        committed.revision,
+        committed.canonicalJson,
+        false,
+        this.#baselineRevision !== null,
+      );
     }
     return this.#drivePending();
   }
@@ -795,7 +831,7 @@ export class MemoryHost {
     this.#baselineRevision = null;
     this.#terminal.clear();
     this.#writer.reset();
-    this.#pending = this.#makePending(committed.revision, committed.canonicalJson, true);
+    this.#pending = this.#makePending(committed.revision, committed.canonicalJson, true, false);
     const rendered = this.#drivePending();
     if (!rendered.ok) return rendered;
     return memorySuccess({
@@ -827,12 +863,14 @@ export class MemoryHost {
     revision: bigint,
     canonicalJson: string,
     recovery: boolean,
+    replaceSurface: boolean,
   ): PendingMemoryTransaction {
     const pending: PendingMemoryTransaction = {
       id: this.#nextTransactionId.toString(),
       targetRevision: revision,
       bytes: new TextEncoder().encode(canonicalJson),
       recovery,
+      replaceSurface,
       acceptedByteOffset: 0,
     };
     this.#nextTransactionId += 1n;
@@ -846,7 +884,11 @@ export class MemoryHost {
     }
     while (this.#pending !== null) {
       const current = this.#pending;
-      const written = this.#writer.write(current.bytes, current.acceptedByteOffset);
+      const written = this.#writer.write(
+        current.bytes,
+        current.acceptedByteOffset,
+        current.replaceSurface,
+      );
       if (!written.ok) {
         this.#phase = "desynchronized";
         this.#recoveryState = "full-frame-required";
@@ -873,8 +915,14 @@ export class MemoryHost {
         return memoryFailure(
           written.value.status === "cancelled"
             ? "SYTUI_WRITER_CANCELLED"
-            : "SYTUI_WRITER_DESYNCHRONIZED",
-          written.value.status === "cancelled" ? "cancelled" : "terminal-desynchronized",
+            : hadProgress
+              ? "SYTUI_WRITER_DESYNCHRONIZED"
+              : "SYTUI_WRITER_FAILED",
+          written.value.status === "cancelled"
+            ? "cancelled"
+            : hadProgress
+              ? "terminal-desynchronized"
+              : "host-failure",
           "host.render",
           hadProgress ? "a complete transaction or an explicit recovery" : "a writable transaction",
           `${written.value.status} at offset ${written.value.offset}`,
@@ -888,13 +936,14 @@ export class MemoryHost {
               : "failed",
         );
       }
+      const completedTransaction = this.#transactionTrace("completed");
       this.#pending = null;
       this.#baselineRevision = current.targetRevision;
       this.#recoveryState = current.recovery ? "restored" : "none";
       this.#phase = "active";
       return memorySuccess({
         status: "completed",
-        transaction: this.#transactionTrace("completed"),
+        transaction: completedTransaction,
         state: this.#snapshot(),
       });
     }

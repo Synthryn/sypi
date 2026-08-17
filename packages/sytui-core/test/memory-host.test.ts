@@ -46,9 +46,23 @@ describe("SyTUI memory host", () => {
 
     expect(commit.committed.revision).toBe(1n);
     expect(rendered.status).toBe("completed");
+    expect(rendered.transaction).toMatchObject({
+      transactionId: "1",
+      targetRevision: "1",
+      outcome: "completed",
+    });
+    expect(rendered.transaction?.totalBytes).toBeGreaterThan(0);
+    expect(rendered.transaction?.acceptedByteOffset).toBe(rendered.transaction?.totalBytes);
     expect(host.state.baselineRevision).toBe("1");
     expect(host.state.terminal.text).toBe(canonicalSceneJson);
     expect(host.state.phase).toBe("active");
+
+    const nextCommit = requireSuccess(
+      host.replaceScene({ ...baseScene, baseRevision: "1", revision: "2" }),
+    );
+    expect(requireSuccess(host.render()).status).toBe("completed");
+    expect(host.state.terminal.text).toBe(nextCommit.committed.canonicalJson);
+    expect(host.state.terminal.text).not.toContain(canonicalSceneJson);
 
     const closed = requireSuccess(host.close());
     const repeated = requireSuccess(host.close());
@@ -132,6 +146,19 @@ describe("SyTUI memory host", () => {
     requireSuccess(host.replaceScene(nextScene));
     expect(requireSuccess(host.render()).status).toBe("completed");
     expect(host.state.baselineRevision).toBe("2");
+  });
+
+  it("keeps a writer failure before output distinct from desynchronization", () => {
+    const host = createMemoryHost(1n, {
+      faults: [Object.freeze({ kind: "failure", offset: 0 })],
+    });
+    requireSuccess(host.open());
+    requireSuccess(host.replaceScene(baseScene));
+
+    const failure = requireError(host.render());
+    expect(failure.code).toBe("SYTUI_WRITER_FAILED");
+    expect(host.state.phase).toBe("active");
+    expect(host.state.recoveryState).toBe("none");
   });
 
   it("invalidates the baseline on resize and clears old surface bytes", () => {
