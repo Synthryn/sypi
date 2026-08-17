@@ -23,6 +23,7 @@
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run --config vitest.config.ts",
     "ticket:p0-05": "npm run build && npm run test",
+    "ticket:p3-08": "npm run build && npm run test",
     "golden:update": "tsx scripts/update-golden.ts",
     "benchmark": "tsx ../../benchmarks/sytui/run.ts"
   },

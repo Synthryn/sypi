@@ -225,6 +225,7 @@ const FOCUSED_COMMANDS = new Map([
     ],
   ],
   ["P2-06", ["npm", "--prefix", "packages/tui", "run", "test"]],
+  ["P3-08", ["npm", "--prefix", "packages/sytui-testing", "run", "ticket:p3-08"]],
 ]);
 
 export class TicketRunnerError extends Error {
