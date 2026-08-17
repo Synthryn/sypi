@@ -334,7 +334,7 @@ function parsePhaseArguments(args) {
   return args[1];
 }
 
-function defaultCommand(command, args, cwd) {
+export function defaultCommand(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, encoding: "utf8" });
   if (result.error !== undefined) {
     fail(
@@ -350,7 +350,7 @@ function defaultCommand(command, args, cwd) {
       "repair the registered repository state and rerun",
     );
   }
-  return result.stdout.trim();
+  return result.stdout;
 }
 
 function git(command, args, context) {
@@ -562,7 +562,7 @@ function validateRepository(ticket, context) {
     ticket.authority?.branch,
     `ticket ${ticket.ticket} authority branch`,
   );
-  const branch = git("branch", ["--show-current"], context);
+  const branch = git("branch", ["--show-current"], context).trim();
   if (branch !== expectedBranch) {
     fail(
       "AUTH",
@@ -578,7 +578,7 @@ function validateRepository(ticket, context) {
       "record the full base commit hash",
     );
   }
-  const mergeBase = git("merge-base", ["HEAD", baseCommit], context);
+  const mergeBase = git("merge-base", ["HEAD", baseCommit], context).trim();
   if (mergeBase !== baseCommit) {
     fail(
       "AUTH",

@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { TicketRunnerError, runAction } from "./ticket-runner.mjs";
+import { defaultCommand, TicketRunnerError, runAction } from "./ticket-runner.mjs";
 
 const roots = [];
 const hash = (text) => createHash("sha256").update(text).digest("hex");
@@ -387,6 +387,19 @@ void test("writes a newline-terminated binary patch artifact", () => {
   assert.equal(
     readFileSync(join(value.controlRoot, "artifacts", "P0-01", "diff.patch"), "utf8"),
     `${diff}\n`,
+  );
+});
+
+void test("preserves Git stdout bytes before normalizing a patch terminator", () => {
+  const value = fixture();
+  const patch = "diff --git a/example b/example\n+x  \n";
+  assert.equal(
+    defaultCommand(
+      process.execPath,
+      ["-e", `process.stdout.write(${JSON.stringify(patch)})`],
+      value.worktree,
+    ),
+    patch,
   );
 });
 
