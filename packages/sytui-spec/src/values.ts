@@ -1,6 +1,12 @@
 export type Uint64String = string;
 export type Sha256Digest = string;
 
+export type ActionId = bigint;
+export type Generation = bigint;
+export type NodeId = bigint;
+export type Revision = bigint;
+export type SurfaceId = bigint;
+
 export interface ContractIdentity {
   readonly contractId: "sytui.core";
   readonly revision: "0.2";
@@ -161,6 +167,22 @@ export interface SceneSnapshot {
   readonly surfaces: readonly SceneSurface[];
   readonly roots: readonly SurfaceRoot[];
   readonly nodes: readonly SceneNode[];
+}
+
+export interface SceneSnapshotValue {
+  readonly spec: ContractIdentity;
+  readonly sessionGeneration: Generation;
+  readonly baseRevision: Revision | null;
+  readonly revision: Revision;
+  readonly surfaces: readonly Readonly<Omit<SceneSurface, "id"> & { readonly id: SurfaceId }>[];
+  readonly roots: readonly Readonly<{ readonly surfaceId: SurfaceId; readonly nodeId: NodeId }>[];
+  readonly nodes: readonly Readonly<
+    Omit<SceneNode, "children" | "id" | "portalTarget"> & {
+      readonly children: readonly NodeId[];
+      readonly id: NodeId;
+      readonly portalTarget: SurfaceId | null;
+    }
+  >[];
 }
 
 export interface SemanticNodeProjection {

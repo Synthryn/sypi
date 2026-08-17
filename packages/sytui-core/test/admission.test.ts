@@ -6,6 +6,51 @@ import { createSemanticHost } from "../src/index.ts";
 
 const sceneCase = canonicalValues.cases.find((entry) => entry.schemaId === "SceneSnapshot");
 if (sceneCase === undefined) throw new Error("canonical SceneSnapshot fixture is missing");
+
+interface FixtureRecord {
+  readonly [key: string]: unknown;
+}
+
+interface FixtureBinding extends FixtureRecord {
+  readonly actionId: string;
+}
+
+interface FixtureNode extends FixtureRecord {
+  readonly id: string;
+  readonly children: readonly string[];
+  readonly bindings: readonly FixtureBinding[];
+  readonly portalTarget: string | null;
+}
+
+interface SceneFixture extends FixtureRecord {
+  readonly nodes: readonly FixtureNode[];
+}
+
+function isRecord(value: unknown): value is FixtureRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFixtureBinding(value: unknown): value is FixtureBinding {
+  return isRecord(value) && typeof value.actionId === "string";
+}
+
+function isFixtureNode(value: unknown): value is FixtureNode {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    Array.isArray(value.children) &&
+    value.children.every((child) => typeof child === "string") &&
+    Array.isArray(value.bindings) &&
+    value.bindings.every(isFixtureBinding) &&
+    (value.portalTarget === null || typeof value.portalTarget === "string")
+  );
+}
+
+function isSceneFixture(value: unknown): value is SceneFixture {
+  return isRecord(value) && Array.isArray(value.nodes) && value.nodes.every(isFixtureNode);
+}
+
+if (!isSceneFixture(sceneCase.value)) throw new Error("SceneSnapshot fixture is malformed");
 const baseScene = sceneCase.value;
 
 function sceneWith(
@@ -16,6 +61,52 @@ function sceneWith(
   }> = {},
 ) {
   return { ...baseScene, ...changes };
+}
+
+function sceneVariant(
+  changes: Readonly<{
+    readonly baseRevision?: string | null;
+    readonly nodes?: readonly FixtureNode[];
+    readonly revision?: string;
+    readonly sessionGeneration?: string;
+    readonly surfaces?: typeof baseScene.surfaces;
+  }>,
+) {
+  return { ...baseScene, ...changes };
+}
+
+function reorderedNodes(): readonly FixtureNode[] {
+  return baseScene.nodes.map((node) =>
+    node.id === "1" ? { ...node, children: ["3", "2"] } : node,
+  );
+}
+
+function removedNodes(): readonly FixtureNode[] {
+  return baseScene.nodes
+    .filter((node) => node.id !== "2")
+    .map((node) => (node.id === "1" ? { ...node, children: ["3"] } : node));
+}
+
+function invalidPortalNodes(): readonly FixtureNode[] {
+  return baseScene.nodes.map((node) => (node.id === "3" ? { ...node, portalTarget: "99" } : node));
+}
+
+function cycleNodes(): readonly FixtureNode[] {
+  return baseScene.nodes.map((node) =>
+    node.id === "1" ? { ...node, children: ["1", "3"] } : node,
+  );
+}
+
+function danglingNodes(): readonly FixtureNode[] {
+  return baseScene.nodes
+    .filter((node) => node.id !== "4")
+    .map((node) => (node.id === "1" ? { ...node, children: ["2", "3"] } : node));
+}
+
+function duplicateActionNodes(): readonly FixtureNode[] {
+  const action = baseScene.nodes.find((node) => node.id === "2")?.bindings[0];
+  if (action === undefined) throw new Error("action fixture is missing");
+  return baseScene.nodes.map((node) => (node.id === "5" ? { ...node, bindings: [action] } : node));
 }
 
 function requireError(result: ContractResult<unknown>): ContractError {
@@ -107,6 +198,80 @@ describe("SyTUI semantic admission", () => {
 
     expect(error.code).toBe("SYTUI_BASE_REVISION_MISMATCH");
     expect(host.state).toBe(before);
+  });
+
+  it("preserves keyed identity while allowing an ordered child reorder", () => {
+    const host = createSemanticHost(1n);
+    requireSuccess(host.replaceScene(baseScene));
+
+    const committed = requireSuccess(
+      host.replaceScene(
+        sceneVariant({ baseRevision: "1", nodes: reorderedNodes(), revision: "2" }),
+      ),
+    );
+
+    expect(committed.revision).toBe(2n);
+    expect(committed.ids.nodeIds).toEqual(["1", "2", "3", "4", "5"]);
+    expect(committed.semanticHash).not.toBe(
+      requireSuccess(createSemanticHost(1n).replaceScene(baseScene)).semanticHash,
+    );
+  });
+
+  it("rejects reuse of a removed node ID without mutating the committed scene", () => {
+    const host = createSemanticHost(1n);
+    requireSuccess(host.replaceScene(baseScene));
+    requireSuccess(
+      host.replaceScene(sceneVariant({ baseRevision: "1", nodes: removedNodes(), revision: "2" })),
+    );
+    const before = host.state;
+
+    const error = requireError(
+      host.replaceScene(
+        sceneVariant({
+          baseRevision: "2",
+          nodes: baseScene.nodes,
+          revision: "3",
+        }),
+      ),
+    );
+
+    expect(error.code).toBe("SYTUI_CROSS_REFERENCE_INVALID");
+    expect(error.operation).toBe("scene.admit");
+    expect(error.received).toContain("reused nodeIds ID 2");
+    expect(host.state).toBe(before);
+  });
+
+  it("rejects a portal target outside the declared surface scope", () => {
+    const host = createSemanticHost(1n);
+
+    const error = requireError(host.replaceScene(sceneVariant({ nodes: invalidPortalNodes() })));
+
+    expect(error.code).toBe("SYTUI_CROSS_REFERENCE_INVALID");
+    expect(host.state.committed).toBeNull();
+  });
+
+  it("rejects cycles and dangling graph references before state mutation", () => {
+    const cycleHost = createSemanticHost(1n);
+    const cycleError = requireError(cycleHost.replaceScene(sceneVariant({ nodes: cycleNodes() })));
+
+    const danglingHost = createSemanticHost(1n);
+    const danglingError = requireError(
+      danglingHost.replaceScene(sceneVariant({ nodes: danglingNodes() })),
+    );
+
+    expect(cycleError.code).toBe("SYTUI_GRAPH_CYCLE");
+    expect(danglingError.code).toBe("SYTUI_CROSS_REFERENCE_INVALID");
+    expect(cycleHost.state.committed).toBeNull();
+    expect(danglingHost.state.committed).toBeNull();
+  });
+
+  it("rejects duplicate action IDs across semantic nodes", () => {
+    const host = createSemanticHost(1n);
+
+    const error = requireError(host.replaceScene(sceneVariant({ nodes: duplicateActionNodes() })));
+
+    expect(error.code).toBe("SYTUI_CROSS_REFERENCE_INVALID");
+    expect(host.state.committed).toBeNull();
   });
 
   it("redacts secret-like unknown input from the returned failure", () => {

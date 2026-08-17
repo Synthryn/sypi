@@ -1,17 +1,27 @@
 import {
-  canonicalizeContractValue,
   contractErrorContext,
   contractFailure,
   type redactedCauseMetadata,
-  validateContractValue,
   type ContractError,
   type ContractResult,
   type JsonObject,
   type JsonValue,
 } from "@sytui/spec";
 
+import {
+  emptySceneIdScopes,
+  findReusedSceneId,
+  mergeSceneIdScopes,
+  normalizeSceneCandidate,
+  type SceneIdScopes,
+} from "./scene-admission.ts";
+
+export type { SceneCommand, SemanticActionMessage } from "./commands.ts";
+export type { NormalizedScene, SceneIdScopes } from "./scene-admission.ts";
+
 export interface CommittedScene {
   readonly canonicalJson: string;
+  readonly ids: SceneIdScopes;
   readonly invalidationEpoch: bigint;
   readonly revision: bigint;
   readonly semanticHash: string;
@@ -28,6 +38,7 @@ export interface SemanticHostState {
 
 export class SemanticHost {
   #state: SemanticHostState;
+  #historicalIds: SceneIdScopes;
 
   constructor(sessionGeneration: bigint) {
     if (sessionGeneration < 0n) {
@@ -39,6 +50,7 @@ export class SemanticHost {
       invalidationEpoch: 0n,
       sessionGeneration,
     });
+    this.#historicalIds = emptySceneIdScopes();
   }
 
   get state(): SemanticHostState {
@@ -46,12 +58,10 @@ export class SemanticHost {
   }
 
   replaceScene(candidate: unknown): ContractResult<CommittedScene> {
-    const normalized = validateContractValue("SceneSnapshot", candidate);
+    const normalized = normalizeSceneCandidate(candidate);
     if (!normalized.ok) return failure(normalized.error);
-    const canonical = canonicalizeContractValue("SceneSnapshot", normalized.value);
-    if (!canonical.ok) return failure(canonical.error);
 
-    const scene = asObject(normalized.value);
+    const scene = asObject(normalized.value.value);
     if (scene === null) {
       return admissionFailure(
         "SYTUI_SCHEMA_VALIDATION_FAILED",
@@ -98,15 +108,29 @@ export class SemanticHost {
       );
     }
 
+    const activeIds = this.#state.committed?.ids ?? emptySceneIdScopes();
+    const reused = findReusedSceneId(this.#historicalIds, activeIds, normalized.value.ids);
+    if (reused !== null) {
+      return admissionFailure(
+        "SYTUI_CROSS_REFERENCE_INVALID",
+        "invalid-input",
+        [`an unused ${reused.scope} ID in session generation ${this.#state.sessionGeneration}`],
+        [`reused ${reused.scope} ID ${reused.id}`],
+        "allocate a new ID for removed scene content and retry the replacement",
+      );
+    }
+
     const nextEpoch = this.#state.invalidationEpoch + 1n;
     const committed = Object.freeze({
-      canonicalJson: canonical.value.canonicalJson,
+      canonicalJson: normalized.value.canonicalJson,
+      ids: normalized.value.ids,
       invalidationEpoch: nextEpoch,
       revision: candidateRevision,
-      semanticHash: canonical.value.sha256,
+      semanticHash: normalized.value.semanticHash,
       sessionGeneration: candidateGeneration,
-      value: normalized.value,
+      value: normalized.value.value,
     });
+    this.#historicalIds = mergeSceneIdScopes(this.#historicalIds, normalized.value.ids);
     this.#state = freezeState({
       committed,
       committedRevision: candidateRevision,
@@ -161,6 +185,7 @@ function failure(error: ContractError): ContractResult<never> {
 function admissionFailure(
   code:
     | "SYTUI_BASE_REVISION_MISMATCH"
+    | "SYTUI_CROSS_REFERENCE_INVALID"
     | "SYTUI_SCHEMA_VALIDATION_FAILED"
     | "SYTUI_STALE_GENERATION",
   errorClass: "invalid-input" | "stale-generation",
