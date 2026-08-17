@@ -94,6 +94,23 @@ export type {
   UnicodeSpan,
   UnicodeTextInput,
 } from "./unicode.ts";
+export {
+  composeCellFrame,
+  frameFromUnicode,
+  resolveContinuationHead,
+  resolveFrameCell,
+} from "./frame.ts";
+export type {
+  CellFrameCursorInput,
+  CellFrameInput,
+  CellFrameLinkInput,
+  CellFrameSpanInput,
+  CellFrameStyleInput,
+  FrameAttribute,
+  FrameCellLocation,
+  FrameCellResolution,
+  FrameContinuationResolution,
+} from "./frame.ts";
 
 export interface CommittedScene {
   readonly canonicalJson: string;

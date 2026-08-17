@@ -1,0 +1,538 @@
+import {
+  contractErrorContext,
+  contractFailure,
+  type ContractResult,
+  sha256Text,
+  validateContractValue,
+  type CellFrame,
+  type CellLinkRecord,
+  type CellStyleRecord,
+  type FrameCell,
+  type OwnerSpan,
+} from "@sytui/spec";
+
+import type { UnicodeSpan } from "./unicode.ts";
+
+const MAX_DIMENSION = 32_768;
+const MAX_FRAME_CELLS = 1_000_000;
+const MAX_TEXT = 1_000_000;
+const MAX_TABLE_ENTRIES = 65_536;
+const MAX_ID_LENGTH = 128;
+const UINT64_MAX = 18_446_744_073_709_551_615n;
+const HASH_PATTERN = /^[a-f0-9]{64}$/u;
+const IDENTIFIER_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
+const STYLE_ATTRIBUTES = ["bold", "dim", "inverse", "italic", "underline"] as const;
+
+export type FrameAttribute = (typeof STYLE_ATTRIBUTES)[number];
+
+export interface CellFrameStyleInput {
+  readonly id?: string;
+  readonly foreground: string;
+  readonly background: string;
+  readonly attributes: readonly FrameAttribute[];
+}
+
+export interface CellFrameLinkInput {
+  readonly id?: string;
+  readonly uri: string;
+}
+
+export interface CellFrameSpanInput {
+  readonly id: string;
+  readonly row: number;
+  readonly startColumn: number;
+  readonly width: number;
+  readonly text: string;
+  readonly styleId?: string;
+  readonly linkId?: string | null;
+  readonly semanticOwner: string;
+  readonly hitOwner: string | null;
+  readonly sourceStart?: number | null;
+  readonly sourceEnd?: number | null;
+}
+
+export interface CellFrameCursorInput {
+  readonly column: number;
+  readonly row: number;
+  readonly visible: boolean;
+  readonly shape: "bar" | "block" | "underline";
+}
+
+export interface CellFrameInput {
+  readonly frameId: string | bigint;
+  readonly sceneRevision: string | bigint;
+  readonly columns: number;
+  readonly rows: number;
+  readonly unicodeProfileHash: string;
+  readonly themeProfileHash: string;
+  readonly cursor?: CellFrameCursorInput | null;
+  readonly styles?: readonly CellFrameStyleInput[];
+  readonly links?: readonly CellFrameLinkInput[];
+  readonly spans: readonly CellFrameSpanInput[];
+}
+
+export interface FrameCellLocation {
+  readonly row: number;
+  readonly column: number;
+}
+
+export interface FrameCellResolution {
+  readonly location: FrameCellLocation;
+  readonly cell: FrameCell;
+}
+
+export interface FrameContinuationResolution extends FrameCellResolution {
+  readonly head: FrameCellResolution;
+}
+
+type FrameFailureCode =
+  | "SYTUI_BOUNDARY_INVALID_UNICODE"
+  | "SYTUI_BOUNDARY_LIMIT_EXCEEDED"
+  | "SYTUI_BOUNDARY_UNSAFE_NUMBER";
+
+class FrameInputError extends Error {
+  readonly code: FrameFailureCode;
+  readonly expected: string;
+  readonly received: string;
+  readonly remedy: string;
+
+  constructor(code: FrameFailureCode, expected: string, received: string, remedy: string) {
+    super(`${code}: ${received}`);
+    this.name = "FrameInputError";
+    this.code = code;
+    this.expected = expected;
+    this.received = received;
+    this.remedy = remedy;
+  }
+}
+
+const DEFAULT_STYLE: Readonly<CellStyleRecord> = Object.freeze({
+  id: "0",
+  foreground: "default",
+  background: "default",
+  attributes: Object.freeze([]),
+});
+
+export function composeCellFrame(input: CellFrameInput): ContractResult<CellFrame> {
+  try {
+    const normalized = normalizeInput(input);
+    const payload = composePayload(normalized);
+    const frameHash = sha256Text(JSON.stringify(payload));
+    const frame = Object.freeze({ ...payload, frameHash });
+    const validated = validateContractValue("CellFrame", frame);
+    if (!validated.ok) return validated;
+    return Object.freeze({ ok: true, value: frame });
+  } catch (cause: unknown) {
+    return frameFailure(cause);
+  }
+}
+
+export function frameFromUnicode(
+  input: Omit<CellFrameInput, "spans"> & Readonly<{ spans: readonly UnicodeSpan[] }>,
+): ContractResult<CellFrame> {
+  return composeCellFrame(input);
+}
+
+export function resolveFrameCell(
+  frame: CellFrame,
+  row: number,
+  column: number,
+): FrameCellResolution | null {
+  if (!isCellCoordinate(frame, row, column)) return null;
+  const cell = frame.cells[row * frame.columns + column];
+  if (cell === undefined) return null;
+  return Object.freeze({ location: Object.freeze({ row, column }), cell });
+}
+
+export function resolveContinuationHead(
+  frame: CellFrame,
+  row: number,
+  column: number,
+): FrameContinuationResolution | null {
+  const resolved = resolveFrameCell(frame, row, column);
+  if (resolved === null || resolved.cell.kind !== "continuation") return null;
+  const headColumn = column - resolved.cell.headOffset;
+  const head = resolveFrameCell(frame, row, headColumn);
+  if (head === null || head.cell.kind !== "head" || head.cell.spanId !== resolved.cell.spanId) {
+    return null;
+  }
+  return Object.freeze({ ...resolved, head });
+}
+
+function normalizeInput(input: CellFrameInput): NormalizedFrameInput {
+  validateDimension(input.columns, "columns");
+  validateDimension(input.rows, "rows");
+  const cellCount = input.columns * input.rows;
+  if (cellCount > MAX_FRAME_CELLS) {
+    limit("frame cells", cellCount);
+  }
+  const frameId = normalizeUint64(input.frameId, "frame ID");
+  const sceneRevision = normalizeUint64(input.sceneRevision, "scene revision");
+  validateHash(input.unicodeProfileHash, "Unicode profile hash");
+  validateHash(input.themeProfileHash, "theme profile hash");
+  const styles = normalizeStyles(input.styles ?? []);
+  const links = normalizeLinks(input.links ?? []);
+  const spans = normalizeSpans(input.spans, input.columns, input.rows, styles, links);
+  const cursor = normalizeCursor(input.cursor ?? null, input.columns, input.rows);
+  return Object.freeze({
+    frameId,
+    sceneRevision,
+    columns: input.columns,
+    rows: input.rows,
+    unicodeProfileHash: input.unicodeProfileHash,
+    themeProfileHash: input.themeProfileHash,
+    cursor,
+    styles,
+    links,
+    spans,
+  });
+}
+
+interface NormalizedFrameInput {
+  readonly frameId: string;
+  readonly sceneRevision: string;
+  readonly columns: number;
+  readonly rows: number;
+  readonly unicodeProfileHash: string;
+  readonly themeProfileHash: string;
+  readonly cursor: CellFrameCursorInput | null;
+  readonly styles: NormalizedStyleTable;
+  readonly links: NormalizedLinkTable;
+  readonly spans: readonly NormalizedSpan[];
+}
+
+interface NormalizedStyleTable {
+  readonly records: readonly CellStyleRecord[];
+  readonly ids: ReadonlyMap<string, string>;
+}
+
+interface NormalizedLinkTable {
+  readonly records: readonly CellLinkRecord[];
+  readonly ids: ReadonlyMap<string, string>;
+}
+
+interface NormalizedSpan {
+  readonly inputId: string;
+  readonly id: string;
+  readonly row: number;
+  readonly startColumn: number;
+  readonly width: number;
+  readonly text: string;
+  readonly styleId: string;
+  readonly linkId: string | null;
+  readonly semanticOwner: string;
+  readonly hitOwner: string | null;
+  readonly sourceStart: number | null;
+  readonly sourceEnd: number | null;
+}
+
+function composePayload(input: NormalizedFrameInput): Omit<CellFrame, "frameHash"> {
+  const cells: FrameCell[] = Array.from({ length: input.columns * input.rows }, () =>
+    Object.freeze({ kind: "empty" as const, styleId: "0", linkId: null }),
+  );
+  const spans: OwnerSpan[] = [];
+  const spanIds = new Map<string, string>();
+  const ownerIds = new Map<string, string>([["0", "0"]]);
+  let nextOwnerId = 1;
+
+  for (const span of input.spans) {
+    const spanId = String(spans.length);
+    spanIds.set(span.inputId, spanId);
+    const semanticOwner = internOwner(span.semanticOwner, ownerIds, () => {
+      const value = String(nextOwnerId);
+      nextOwnerId += 1;
+      return value;
+    });
+    const hitOwner =
+      span.hitOwner === null
+        ? null
+        : internOwner(span.hitOwner, ownerIds, () => {
+            const value = String(nextOwnerId);
+            nextOwnerId += 1;
+            return value;
+          });
+    spans.push(
+      Object.freeze({
+        id: spanId,
+        row: span.row,
+        startColumn: span.startColumn,
+        width: span.width,
+        text: span.text,
+        styleId: span.styleId,
+        linkId: span.linkId,
+        semanticOwner,
+        hitOwner,
+        sourceStart: span.sourceStart,
+        sourceEnd: span.sourceEnd,
+      }),
+    );
+  }
+
+  for (const [index, span] of input.spans.entries()) {
+    const spanId = spanIds.get(span.inputId);
+    if (spanId === undefined) throw new Error("normalized span ID is missing");
+    for (let offset = 0; offset < span.width; offset += 1) {
+      const cellIndex = span.row * input.columns + span.startColumn + offset;
+      if (cells[cellIndex]?.kind !== "empty") {
+        invalid("non-overlapping spans", `span ${index} overlaps an occupied cell`);
+      }
+      cells[cellIndex] =
+        offset === 0
+          ? Object.freeze({ kind: "head" as const, spanId })
+          : Object.freeze({ kind: "continuation" as const, spanId, headOffset: offset });
+    }
+  }
+
+  return Object.freeze({
+    spec: Object.freeze({ contractId: "CellFrame" as const, revision: "0.2" as const }),
+    frameId: input.frameId,
+    sceneRevision: input.sceneRevision,
+    columns: input.columns,
+    rows: input.rows,
+    unicodeProfileHash: input.unicodeProfileHash,
+    themeProfileHash: input.themeProfileHash,
+    cursor: input.cursor === null ? null : Object.freeze({ ...input.cursor }),
+    styles: input.styles.records,
+    links: input.links.records,
+    spans: Object.freeze(spans),
+    cells: Object.freeze(cells),
+  });
+}
+
+function normalizeStyles(styles: readonly CellFrameStyleInput[]): NormalizedStyleTable {
+  if (styles.length > MAX_TABLE_ENTRIES) limit("style records", styles.length);
+  const records: CellStyleRecord[] = [DEFAULT_STYLE];
+  const ids = new Map<string, string>([
+    ["0", "0"],
+    ["default", "0"],
+  ]);
+  for (const [index, style] of styles.entries()) {
+    const sourceId = style.id ?? `style-${index}`;
+    if (ids.has(sourceId)) invalid("unique style IDs", sourceId);
+    validateIdentifier(style.foreground, "style foreground");
+    validateIdentifier(style.background, "style background");
+    const attributes = normalizeAttributes(style.attributes);
+    const id = String(records.length);
+    ids.set(sourceId, id);
+    records.push(
+      Object.freeze({
+        id,
+        foreground: style.foreground,
+        background: style.background,
+        attributes,
+      }),
+    );
+  }
+  return Object.freeze({ records: Object.freeze(records), ids });
+}
+
+function normalizeLinks(links: readonly CellFrameLinkInput[]): NormalizedLinkTable {
+  if (links.length > MAX_TABLE_ENTRIES) limit("link records", links.length);
+  const records: CellLinkRecord[] = [];
+  const ids = new Map<string, string>();
+  for (const [index, link] of links.entries()) {
+    const sourceId = link.id ?? `link-${index}`;
+    if (ids.has(sourceId)) invalid("unique link IDs", sourceId);
+    if (link.uri.length < 1 || link.uri.length > MAX_TEXT) {
+      invalid("a non-empty link URI within the text limit", link.uri);
+    }
+    const id = String(records.length);
+    ids.set(sourceId, id);
+    records.push(Object.freeze({ id, uri: link.uri }));
+  }
+  return Object.freeze({ records: Object.freeze(records), ids });
+}
+
+function normalizeSpans(
+  spans: readonly CellFrameSpanInput[],
+  columns: number,
+  rows: number,
+  styles: NormalizedStyleTable,
+  links: NormalizedLinkTable,
+): readonly NormalizedSpan[] {
+  if (spans.length > MAX_FRAME_CELLS) limit("frame spans", spans.length);
+  const ids = new Set<string>();
+  const normalized: NormalizedSpan[] = [];
+  for (const [index, span] of spans.entries()) {
+    if (ids.has(span.id)) invalid("unique span IDs", span.id);
+    ids.add(span.id);
+    if (span.text.length < 1 || span.text.length > MAX_TEXT) {
+      invalid("non-empty span text within the text limit", span.text);
+    }
+    validateDimension(span.row, `span ${index} row`);
+    validateDimension(span.startColumn, `span ${index} start column`);
+    validateDimension(span.width, `span ${index} width`);
+    if (span.width < 1) invalid("a positive span width", String(span.width));
+    if (
+      span.row >= rows ||
+      span.startColumn >= columns ||
+      span.width > columns - span.startColumn
+    ) {
+      invalid("a span fully contained by the frame viewport", span.id);
+    }
+    const styleId = resolveTableId(styles.ids, span.styleId ?? "0", "style ID");
+    const linkId =
+      span.linkId === undefined || span.linkId === null
+        ? null
+        : resolveTableId(links.ids, span.linkId, "link ID");
+    validateIdentifier(span.semanticOwner, "semantic owner");
+    if (span.hitOwner !== null) {
+      validateIdentifier(span.hitOwner, "hit owner");
+    }
+    const sourceStart = normalizeOffset(span.sourceStart, `span ${index} source start`);
+    const sourceEnd = normalizeOffset(span.sourceEnd, `span ${index} source end`);
+    if (sourceStart !== null && sourceEnd !== null && sourceEnd < sourceStart) {
+      invalid("source end not before source start", span.id);
+    }
+    normalized.push(
+      Object.freeze({
+        inputId: span.id,
+        id: String(index),
+        row: span.row,
+        startColumn: span.startColumn,
+        width: span.width,
+        text: span.text,
+        styleId,
+        linkId,
+        semanticOwner: span.semanticOwner,
+        hitOwner: span.hitOwner,
+        sourceStart,
+        sourceEnd,
+      }),
+    );
+  }
+  return Object.freeze(normalized);
+}
+
+function normalizeCursor(
+  cursor: CellFrameCursorInput | null,
+  columns: number,
+  rows: number,
+): CellFrameCursorInput | null {
+  if (cursor === null) return null;
+  validateDimension(cursor.column, "cursor column");
+  validateDimension(cursor.row, "cursor row");
+  if (cursor.column >= columns || cursor.row >= rows) {
+    invalid("a cursor inside the frame viewport", `${cursor.column},${cursor.row}`);
+  }
+  return Object.freeze({ ...cursor });
+}
+
+function normalizeAttributes(attributes: readonly FrameAttribute[]): readonly FrameAttribute[] {
+  const unique = new Set<FrameAttribute>();
+  for (const attribute of attributes) {
+    if (!STYLE_ATTRIBUTES.includes(attribute)) invalid("known style attributes", attribute);
+    if (unique.has(attribute)) invalid("unique style attributes", attribute);
+    unique.add(attribute);
+  }
+  return Object.freeze([...unique]);
+}
+
+function internOwner(owner: string, ids: Map<string, string>, allocate: () => string): string {
+  const existing = ids.get(owner);
+  if (existing !== undefined) return existing;
+  const id = allocate();
+  ids.set(owner, id);
+  return id;
+}
+
+function resolveTableId(ids: ReadonlyMap<string, string>, id: string, label: string): string {
+  const resolved = ids.get(id);
+  if (resolved === undefined) invalid(`a declared ${label}`, id);
+  return resolved;
+}
+
+function normalizeUint64(value: string | bigint, label: string): string {
+  let numeric: bigint;
+  try {
+    numeric = typeof value === "bigint" ? value : BigInt(value);
+  } catch {
+    invalid("a canonical unsigned 64-bit decimal ID", `${label}=${String(value)}`);
+  }
+  if (numeric < 0n || numeric > UINT64_MAX) {
+    invalid("a canonical unsigned 64-bit decimal ID", `${label}=${String(value)}`);
+  }
+  return numeric.toString(10);
+}
+
+function normalizeOffset(value: number | null | undefined, label: string): number | null {
+  if (value === undefined || value === null) return null;
+  validateDimension(value, label);
+  return value;
+}
+
+function validateHash(value: string, label: string): void {
+  if (!HASH_PATTERN.test(value)) invalid("a lowercase SHA-256 digest", `${label}=${value}`);
+}
+
+function validateIdentifier(value: string, label: string): void {
+  if (value.length > MAX_ID_LENGTH || !IDENTIFIER_PATTERN.test(value)) {
+    invalid(`a safe ${label} between 1 and ${MAX_ID_LENGTH} characters`, value);
+  }
+}
+
+function validateDimension(value: number, label: string): void {
+  if (!Number.isSafeInteger(value) || value < 0) unsafe(label, value);
+  if (value > MAX_DIMENSION) limit(label, value);
+}
+
+function invalid(expected: string, received: string): never {
+  throw new FrameInputError(
+    "SYTUI_BOUNDARY_INVALID_UNICODE",
+    expected,
+    received,
+    "repair the frame value and retry",
+  );
+}
+
+function limit(label: string, received: number): never {
+  throw new FrameInputError(
+    "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+    `${label} within the frame resource limit`,
+    `${label}=${String(received)}`,
+    "reduce the frame dimensions or table size and retry",
+  );
+}
+
+function unsafe(label: string, received: number): never {
+  throw new FrameInputError(
+    "SYTUI_BOUNDARY_UNSAFE_NUMBER",
+    `${label} as a non-negative safe integer`,
+    `${label}=${String(received)}`,
+    "replace the value with a bounded frame measurement",
+  );
+}
+
+function frameFailure(cause: unknown): ContractResult<never> {
+  if (cause instanceof FrameInputError) {
+    return contractFailure({
+      code: cause.code,
+      class: cause.code === "SYTUI_BOUNDARY_LIMIT_EXCEEDED" ? "resource-limit" : "invalid-input",
+      operation: "schema.validate",
+      expected: [cause.expected],
+      received: [cause.received],
+      remedy: cause.remedy,
+      context: contractErrorContext({ contractId: "CellFrame", contractRevision: "0.2" }),
+    });
+  }
+  return contractFailure({
+    code: "SYTUI_SCHEMA_VALIDATION_FAILED",
+    class: "invalid-input",
+    operation: "schema.validate",
+    expected: ["a valid immutable CellFrame"],
+    received: [cause instanceof Error ? `<${cause.name}>` : "<unknown>"],
+    remedy: "repair the complete frame and retry",
+    context: contractErrorContext({ contractId: "CellFrame", contractRevision: "0.2" }),
+  });
+}
+
+function isCellCoordinate(frame: CellFrame, row: number, column: number): boolean {
+  return (
+    Number.isSafeInteger(row) &&
+    Number.isSafeInteger(column) &&
+    row >= 0 &&
+    column >= 0 &&
+    row < frame.rows &&
+    column < frame.columns
+  );
+}
