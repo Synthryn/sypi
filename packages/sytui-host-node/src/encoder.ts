@@ -270,8 +270,15 @@ function encodeAnsi(
       }
       appendOperation(operations, { kind: "style", styleId: style.id }, writer);
       appendBytes(writer, styleBytes(style));
-      if (osc8 && span.linkId !== null && activeLink !== span.linkId) {
-        if (activeLink !== null) appendBytes(writer, linkBytes(null, frame.links));
+      if (osc8 && span.linkId === null && activeLink !== null) {
+        appendOperation(operations, { kind: "link", linkId: null }, writer);
+        appendBytes(writer, linkBytes(null, frame.links));
+        activeLink = null;
+      } else if (osc8 && span.linkId !== null && activeLink !== span.linkId) {
+        if (activeLink !== null) {
+          appendOperation(operations, { kind: "link", linkId: null }, writer);
+          appendBytes(writer, linkBytes(null, frame.links));
+        }
         appendOperation(operations, { kind: "link", linkId: span.linkId }, writer);
         appendBytes(writer, linkBytes(span.linkId, frame.links));
         activeLink = span.linkId;
@@ -537,7 +544,7 @@ function hasUnpairedSurrogate(value: string): boolean {
 function hasTerminalControl(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
-    if ((code < 0x20 && code !== 0x09) || (code >= 0x7f && code <= 0x9f)) return true;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
   }
   return false;
 }

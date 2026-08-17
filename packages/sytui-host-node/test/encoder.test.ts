@@ -132,6 +132,11 @@ function requireTransaction(
   return result.value;
 }
 
+function requireFrame(result: ReturnType<typeof composeCellFrame>): CellFrame {
+  if (!result.ok) throw new Error(`unexpected frame failure: ${result.error.code}`);
+  return result.value;
+}
+
 function bytes(transaction: TerminalTransaction): number[] {
   return [...Buffer.from(transaction.encodedBase64, "base64")];
 }
@@ -210,6 +215,58 @@ describe("SyTUI terminal encoder", () => {
     expect(bytes(transaction)).toContain(0x5d);
     expect(transaction.operations).toContainEqual({ kind: "link", linkId: "0" });
     expect(transaction.operations).toContainEqual({ kind: "link", linkId: null });
+  });
+
+  it("closes an OSC 8 link before an unlinked span", () => {
+    const linkedFrame = requireFrame(
+      composeCellFrame({
+        frameId: "1",
+        sceneRevision: "1",
+        columns: 2,
+        rows: 1,
+        unicodeProfileHash: HASH_A,
+        themeProfileHash: HASH_A,
+        cursor: null,
+        links: [{ id: "docs", uri: "https://example.test/docs" }],
+        spans: [
+          {
+            id: "linked",
+            row: 0,
+            startColumn: 0,
+            width: 1,
+            text: "a",
+            linkId: "docs",
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+          {
+            id: "plain",
+            row: 0,
+            startColumn: 1,
+            width: 1,
+            text: "b",
+            linkId: null,
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+        ],
+      }),
+    );
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(
+        input(
+          linkedFrame,
+          { kind: "ansi", osc8: true },
+          { capabilitySnapshot: capabilities(true) },
+        ),
+      ),
+    );
+    const linkOperations = transaction.operations.filter((operation) => operation.kind === "link");
+
+    expect(linkOperations).toEqual([
+      { kind: "link", linkId: "0" },
+      { kind: "link", linkId: null },
+    ]);
   });
 
   it("rejects output that exceeds the declared resource profile", () => {
