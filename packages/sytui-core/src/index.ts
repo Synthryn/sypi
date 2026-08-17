@@ -890,9 +890,14 @@ export class MemoryHost {
         current.replaceSurface,
       );
       if (!written.ok) {
-        this.#phase = "desynchronized";
-        this.#recoveryState = "full-frame-required";
+        const hadProgress = current.acceptedByteOffset > 0;
+        this.#phase = hadProgress || current.recovery ? "desynchronized" : "active";
+        if (hadProgress || current.recovery) {
+          this.#baselineRevision = null;
+          this.#recoveryState = "full-frame-required";
+        }
         this.#pending = null;
+        this.#writer.reset();
         return written;
       }
       current.acceptedByteOffset = written.value.nextOffset;
@@ -909,7 +914,7 @@ export class MemoryHost {
         const hadProgress = current.acceptedByteOffset > 0;
         this.#pending = null;
         this.#writer.reset();
-        this.#baselineRevision = null;
+        if (hadProgress || current.recovery) this.#baselineRevision = null;
         this.#recoveryState = hadProgress ? "full-frame-required" : "none";
         this.#phase = hadProgress || current.recovery ? "desynchronized" : "active";
         return memoryFailure(
