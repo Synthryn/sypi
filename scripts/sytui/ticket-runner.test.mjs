@@ -294,14 +294,14 @@ function fixture({
   return { branch, controlRoot, root, worktree: repository };
 }
 
-function command({ branch, changed = [], worktree }) {
+function command({ binaryDiff = "", branch, changed = [], worktree }) {
   return (executable, args, cwd) => {
     assert.equal(executable, "git");
     assert.equal(cwd, worktree);
     if (args.join(" ") === "branch --show-current") return branch;
     if (args.join(" ") === `merge-base HEAD ${baseCommit}`) return baseCommit;
     if (args.join(" ") === `diff --name-only ${baseCommit}`) return changed.join("\n");
-    if (args.join(" ") === `diff --binary ${baseCommit}`) return "";
+    if (args.join(" ") === `diff --binary ${baseCommit}`) return binaryDiff;
     throw new Error(`unexpected git command: ${args.join(" ")}`);
   };
 }
@@ -365,6 +365,46 @@ void test("accepts a valid entry with accepted prerequisite evidence", () => {
   writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
   assert.match(
     runAction("entry", ["--ticket", "P0-01"], options(value, ["scripts/sytui/ticket-runner.mjs"])),
+    /accepted/,
+  );
+});
+
+void test("writes a newline-terminated binary patch artifact", () => {
+  const value = fixture();
+  const diff =
+    "diff --git a/example b/example\nindex 0000000..1111111 100644\n--- a/example\n+++ b/example";
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+
+  runAction("entry", ["--ticket", "P0-01"], {
+    ...options(value, ["scripts/sytui/ticket-runner.mjs"]),
+    command: command({
+      ...value,
+      binaryDiff: diff,
+      changed: ["scripts/sytui/ticket-runner.mjs"],
+    }),
+  });
+
+  assert.equal(
+    readFileSync(join(value.controlRoot, "artifacts", "P0-01", "diff.patch"), "utf8"),
+    `${diff}\n`,
+  );
+});
+
+void test("accepts an explicitly registered runner repair outside a package packet", () => {
+  const value = fixture({ includeP002: true });
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
+  const ticketsPath = join(value.controlRoot, "tickets.json");
+  const tickets = JSON.parse(readFileSync(ticketsPath, "utf8"));
+  const ticket = tickets.tickets.find((candidate) => candidate.ticket === "P0-02");
+  ticket.runnerRepairPaths = ["scripts/sytui/ticket-runner.mjs"];
+  writeJson(ticketsPath, tickets);
+
+  assert.match(
+    runAction("entry", ["--ticket", "P0-02"], {
+      ...options(value, ["scripts/sytui/ticket-runner.mjs"]),
+      command: command({ ...value, changed: ["scripts/sytui/ticket-runner.mjs"] }),
+    }),
     /accepted/,
   );
 });

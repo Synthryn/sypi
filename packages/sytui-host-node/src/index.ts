@@ -1520,6 +1520,8 @@ export type {
   ProbeBrokerErrorCode,
   ProbeBrokerOptions,
   ProbeBrokerSnapshot,
+  ProbeLifecycleScheduler,
+  ProbeLifecycleTimer,
   ProbeLeaseContext,
   ProbeParserLeaseController,
   ProbeParserLeaseToken,

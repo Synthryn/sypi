@@ -2,6 +2,7 @@ import {
   isContractIdentifier,
   type CapabilityEvidenceRecord,
   type CapabilitySnapshot,
+  type ContractCauseMetadata,
 } from "@sytui/spec";
 
 const UINT64_MAX = 18_446_744_073_709_551_615n;
@@ -9,6 +10,8 @@ const DEFAULT_MAX_FEATURES = 256;
 const MAX_FEATURES = 256;
 const DEFAULT_MAX_EVIDENCE_PER_FEATURE = 16;
 const MAX_EVIDENCE_PER_FEATURE = 64;
+const SENSITIVE_DIAGNOSTIC_PATTERN =
+  /\b(?:gh[oprsu]|github_pat|glpat|npm|pk|rk|sk|xox[baprs])[-_][A-Za-z0-9_-]{4,}\b|\bAKIA[0-9A-Z]{16}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{4,}|\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|passwd|password|secret)\b\s*[:=]\s*[^\s,;]+|-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/iu;
 
 export type CapabilityState = CapabilityEvidenceRecord["state"];
 export type CapabilityRecognition = CapabilityEvidenceRecord["recognition"];
@@ -102,14 +105,23 @@ export class CapabilityLedgerError extends Error {
   readonly expected: string;
   readonly received: string;
   readonly remedy: string;
+  readonly causeMetadata: ContractCauseMetadata | null;
 
-  constructor(code: CapabilityLedgerErrorCode, expected: string, received: string, remedy: string) {
-    super(`${code}: ${received}`);
+  constructor(
+    code: CapabilityLedgerErrorCode,
+    expected: string,
+    received: string,
+    remedy: string,
+    causeMetadata: ContractCauseMetadata | null = null,
+  ) {
+    const safe = safeReceived(received);
+    super(`${code}: ${safe}`);
     this.name = "CapabilityLedgerError";
     this.code = code;
     this.expected = expected;
-    this.received = received;
+    this.received = safe;
     this.remedy = remedy;
+    this.causeMetadata = causeMetadata;
   }
 }
 
@@ -551,17 +563,13 @@ function invalidEvidence(
   received: string,
   remedy: string,
 ): CapabilityLedgerError {
-  return new CapabilityLedgerError(
-    "SYTUI_CAPABILITY_INVALID_EVIDENCE",
-    expected,
-    safeReceived(received),
-    remedy,
-  );
+  return new CapabilityLedgerError("SYTUI_CAPABILITY_INVALID_EVIDENCE", expected, received, remedy);
 }
 
 function safeReceived(value: string): string {
   if (containsControl(value)) return "control-containing value";
-  return value;
+  if (SENSITIVE_DIAGNOSTIC_PATTERN.test(value)) return "<redacted>";
+  return /^[A-Za-z0-9@._:+/-]{1,128}$/u.test(value) ? value : `<string:${value.length}>`;
 }
 
 function containsControl(value: string): boolean {

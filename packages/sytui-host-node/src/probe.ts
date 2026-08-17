@@ -1,4 +1,8 @@
-import { isContractIdentifier } from "@sytui/spec";
+import {
+  isContractIdentifier,
+  redactedCauseMetadata,
+  type ContractCauseMetadata,
+} from "@sytui/spec";
 
 import {
   CapabilityLedgerError,
@@ -12,10 +16,14 @@ import type { InputReplyEvent } from "./index.ts";
 const DEFAULT_TIMEOUT_MS = 250;
 const DEFAULT_MAX_REPLIES = 8;
 const MAX_TIMEOUT_MS = 5_000;
+const DEFAULT_LIFECYCLE_TIMEOUT_MS = 250;
+const MAX_LIFECYCLE_TIMEOUT_MS = 5_000;
 const MAX_REPLIES = 64;
 const MAX_QUERY_PARAMETERS = 32;
 const MAX_QUERY_PARAMETER_LENGTH = 128;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
+const SENSITIVE_DIAGNOSTIC_PATTERN =
+  /\b(?:gh[oprsu]|github_pat|glpat|npm|pk|rk|sk|xox[baprs])[-_][A-Za-z0-9_-]{4,}\b|\bAKIA[0-9A-Z]{16}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{4,}|\b(?:access[_-]?token|api[_-]?key|auth[_-]?token|credential|passwd|password|secret)\b\s*[:=]\s*[^\s,;]+|-----BEGIN\s+(?:EC\s+|OPENSSH\s+|RSA\s+)?PRIVATE\s+KEY-----/iu;
 
 export interface TerminalProbeQuery {
   readonly family: string;
@@ -61,10 +69,21 @@ export interface ProbeQuerySink {
   send(query: TerminalProbeQuery, context: ProbeLeaseContext): void | Promise<void>;
 }
 
+export interface ProbeLifecycleTimer {
+  readonly expired: Promise<void>;
+  cancel(): void;
+}
+
+export interface ProbeLifecycleScheduler {
+  schedule(timeoutMs: number): ProbeLifecycleTimer;
+}
+
 export interface ProbeBrokerOptions {
   readonly ledger: CapabilityLedger;
   readonly parserLeases: ProbeParserLeaseController;
   readonly querySink: ProbeQuerySink;
+  readonly lifecycleTimeoutMs?: number;
+  readonly lifecycleScheduler?: ProbeLifecycleScheduler;
 }
 
 export interface ProbeReplyEnvelope {
@@ -126,6 +145,8 @@ export interface ProbeBrokerSnapshot {
   readonly firstUsableFrame: boolean;
   readonly active: ActiveProbeSnapshot | null;
   readonly quarantinedReplies: number;
+  readonly cleanupPending: boolean;
+  readonly cleanupState: "clean" | "failed" | "uncertain";
   readonly closed: boolean;
 }
 
@@ -134,6 +155,7 @@ export type ProbeBrokerErrorCode =
   | "SYTUI_PROBE_INVALID_DEFINITION"
   | "SYTUI_PROBE_INVALID_TIMESTAMP"
   | "SYTUI_PROBE_LEASE_FAILURE"
+  | "SYTUI_PROBE_LIFECYCLE_TIMEOUT"
   | "SYTUI_PROBE_QUERY_FAILURE"
   | "SYTUI_PROBE_RESOLVER_FAILURE";
 
@@ -142,14 +164,23 @@ export class ProbeBrokerError extends Error {
   readonly expected: string;
   readonly received: string;
   readonly remedy: string;
+  readonly causeMetadata: ContractCauseMetadata | null;
 
-  constructor(code: ProbeBrokerErrorCode, expected: string, received: string, remedy: string) {
-    super(`${code}: ${received}`);
+  constructor(
+    code: ProbeBrokerErrorCode,
+    expected: string,
+    received: string,
+    remedy: string,
+    causeMetadata: ContractCauseMetadata | null = null,
+  ) {
+    const safe = safeReceived(received);
+    super(`${code}: ${safe}`);
     this.name = "ProbeBrokerError";
     this.code = code;
     this.expected = expected;
-    this.received = received;
+    this.received = safe;
     this.remedy = remedy;
+    this.causeMetadata = causeMetadata;
   }
 }
 
@@ -179,13 +210,27 @@ interface ActiveProbe {
   readonly deadlineMs: number;
   replyCount: number;
   phase: "sending" | "waiting";
-  released: boolean;
+  retiring: boolean;
+  lateCleanupTracked: boolean;
+  releaseStarted: boolean;
+  releaseTimedOut: boolean;
+  releaseOperation: Promise<ObservedResult<void>> | null;
+  cleanupOperation: Promise<void> | null;
+  readonly sendOperation: Promise<ObservedResult<void>>;
 }
+
+type ObservedResult<Value> =
+  | Readonly<{ readonly kind: "fulfilled"; readonly value: Value }>
+  | Readonly<{ readonly kind: "rejected"; readonly cause: unknown }>;
+
+type LifecycleResult<Value> = ObservedResult<Value> | Readonly<{ readonly kind: "timed-out" }>;
 
 export class ProbeBroker {
   readonly #ledger: CapabilityLedger;
   readonly #parserLeases: ProbeParserLeaseController;
   readonly #querySink: ProbeQuerySink;
+  readonly #lifecycleTimeoutMs: number;
+  readonly #lifecycleScheduler: ProbeLifecycleScheduler;
   #active: ActiveProbe | null = null;
   #firstUsableFrame = false;
   #quarantinedReplies = 0;
@@ -197,14 +242,24 @@ export class ProbeBroker {
   #transitioning = 0;
   #pendingStart: Promise<unknown> | null = null;
   #pendingSettlement: Promise<unknown> | null = null;
-  #transitionTail: Promise<void> = Promise.resolve();
+  #transitionTail: Promise<unknown> = Promise.resolve();
   #closeOperation: Promise<ProbeBrokerSnapshot> | null = null;
+  #lateCleanup: Promise<void> | null = null;
+  #cleanupState: "clean" | "failed" | "uncertain" = "clean";
+  #terminalError: ProbeBrokerError | null = null;
   #closed = false;
 
   constructor(options: ProbeBrokerOptions) {
     this.#ledger = options.ledger;
     this.#parserLeases = options.parserLeases;
     this.#querySink = options.querySink;
+    this.#lifecycleTimeoutMs = validateBoundedLimit(
+      options.lifecycleTimeoutMs ?? DEFAULT_LIFECYCLE_TIMEOUT_MS,
+      1,
+      MAX_LIFECYCLE_TIMEOUT_MS,
+      "lifecycle timeout",
+    );
+    this.#lifecycleScheduler = options.lifecycleScheduler ?? defaultLifecycleScheduler;
   }
 
   get snapshot(): ProbeBrokerSnapshot {
@@ -216,6 +271,8 @@ export class ProbeBroker {
       firstUsableFrame: this.#firstUsableFrame,
       active: this.#active === null ? null : activeSnapshot(this.#active),
       quarantinedReplies: this.#quarantinedReplies,
+      cleanupPending: this.#lateCleanup !== null,
+      cleanupState: this.#cleanupState,
       closed: this.#closed,
     });
   }
@@ -273,10 +330,15 @@ export class ProbeBroker {
     lifecycleGeneration: number,
   ): Promise<ProbeStartReceipt> {
     const context = this.nextContext(definition, ledger);
-    let lease: ProbeParserLeaseToken;
-    try {
-      lease = await this.#parserLeases.acquire(context);
-    } catch (cause: unknown) {
+    const acquireOperation = observeOperation(() => this.#parserLeases.acquire(context));
+    const acquired = await this.awaitLifecycle(acquireOperation);
+    if (acquired.kind === "timed-out") {
+      const error = lifecycleTimeoutFailure("parser lease acquisition", this.#lifecycleTimeoutMs);
+      this.failClosed(error);
+      this.trackLateAcquire(acquireOperation);
+      throw error;
+    }
+    if (acquired.kind === "rejected") {
       if (!this.isCurrentContext(context, lifecycleGeneration)) {
         return this.deferredReceipt(definition);
       }
@@ -285,18 +347,14 @@ export class ProbeBroker {
         "an exclusive parser lease",
         "parser lease acquisition failed",
         "restore the parser lease boundary before starting another probe",
-        cause,
+        acquired.cause,
       );
     }
+    const lease = acquired.value;
     try {
       validateLease(lease, context);
     } catch (cause: unknown) {
-      try {
-        await releaseLeaseAfterFailure(lease);
-      } catch (releaseCause: unknown) {
-        this.failClosed();
-        throw releaseCause;
-      }
+      await this.releaseUnstartedLease(lease);
       if (!this.isCurrentContext(context, lifecycleGeneration)) {
         return this.deferredReceipt(definition);
       }
@@ -306,6 +364,7 @@ export class ProbeBroker {
       await this.releaseUnstartedLease(lease);
       return this.deferredReceipt(definition);
     }
+    const sendOperation = observeOperation(() => this.#querySink.send(definition.query, context));
     const active: ActiveProbe = {
       definition,
       context,
@@ -315,25 +374,38 @@ export class ProbeBroker {
       deadlineMs: timestamp + definition.timeoutMs,
       replyCount: 0,
       phase: "sending",
-      released: false,
+      retiring: false,
+      lateCleanupTracked: false,
+      releaseStarted: false,
+      releaseTimedOut: false,
+      releaseOperation: null,
+      cleanupOperation: null,
+      sendOperation,
     };
     this.#active = active;
-    try {
-      await this.#querySink.send(definition.query, context);
-    } catch (cause: unknown) {
+    const sent = await this.awaitLifecycle(sendOperation);
+    if (sent.kind === "timed-out") {
+      const error = lifecycleTimeoutFailure("probe query submission", this.#lifecycleTimeoutMs);
+      this.failClosed(error);
+      this.abandonActive(active);
+      throw error;
+    }
+    if (sent.kind === "rejected") {
       const current = this.isCurrent(active);
-      if (this.#active === active) this.#active = null;
-      await this.release(active);
+      await this.retire(active);
       if (!current) return this.deferredReceipt(definition);
       throw brokerFailure(
         "SYTUI_PROBE_QUERY_FAILURE",
         "a successful typed probe query submission",
         "probe query submission failed",
         "keep controls inside the encoder and restore the typed query sink",
-        cause,
+        sent.cause,
       );
     }
-    if (this.#active !== active || !this.isCurrent(active)) return this.deferredReceipt(definition);
+    if (this.#active !== active || !this.isCurrent(active)) {
+      await this.retire(active);
+      return this.deferredReceipt(definition);
+    }
     active.phase = "waiting";
     return Object.freeze({
       outcome: "started",
@@ -362,6 +434,9 @@ export class ProbeBroker {
     if (active === null) return this.quarantine("no-active-probe", null);
     if (!this.isCurrent(active)) {
       return this.quarantine(this.staleReason(active), active.definition.feature);
+    }
+    if (active.phase === "sending") {
+      return this.quarantine("no-active-probe", active.definition.feature);
     }
     if (leaseId !== active.context.leaseId) {
       return this.quarantine("stale-lease", active.definition.feature);
@@ -430,6 +505,9 @@ export class ProbeBroker {
     if (active === null) {
       return Object.freeze({ outcome: "idle", feature: null, state: null });
     }
+    if (active.phase === "sending") {
+      return Object.freeze({ outcome: "pending", feature: active.definition.feature, state: null });
+    }
     if (timestamp <= active.deadlineMs) {
       return Object.freeze({
         outcome: "pending",
@@ -461,10 +539,7 @@ export class ProbeBroker {
       this.#ledger.beginRoute(nextRoute, nextRouteGeneration, nextEpoch);
       this.#firstUsableFrame = false;
     });
-    this.#transitionTail = transition.then(
-      () => undefined,
-      () => undefined,
-    );
+    this.#transitionTail = transition;
     await transition;
     return this.snapshot;
   }
@@ -477,21 +552,20 @@ export class ProbeBroker {
     const transition = this.finishTransition(lifecycleGeneration, () => {
       this.#ledger.beginEpoch(nextEpoch);
     });
-    this.#transitionTail = transition.then(
-      () => undefined,
-      () => undefined,
-    );
+    this.#transitionTail = transition;
     await transition;
     return this.snapshot;
   }
 
   close(): Promise<ProbeBrokerSnapshot> {
     if (this.#closeOperation !== null) return this.#closeOperation;
+    if (this.#terminalError !== null) return Promise.reject(this.#terminalError);
     if (this.#closed) return Promise.resolve(this.snapshot);
     this.#closed = true;
     this.invalidateLifecycle();
     const operation = this.finishClose();
     this.#closeOperation = operation;
+    this.#transitionTail = operation;
     return operation;
   }
 
@@ -578,8 +652,7 @@ export class ProbeBroker {
 
   private async discard(active: ActiveProbe): Promise<boolean> {
     if (this.#active !== active) return false;
-    this.#active = null;
-    const operation = this.release(active);
+    const operation = this.retire(active);
     this.#pendingSettlement = operation;
     this.#settling = true;
     try {
@@ -589,6 +662,159 @@ export class ProbeBroker {
       if (this.#pendingSettlement === operation) this.#pendingSettlement = null;
       this.#settling = false;
     }
+  }
+
+  private retire(active: ActiveProbe): Promise<void> {
+    if (active.cleanupOperation !== null) return active.cleanupOperation;
+    active.retiring = true;
+    if (this.#active === active) this.#active = null;
+    const operation = this.finishRetire(active);
+    active.cleanupOperation = operation;
+    return operation;
+  }
+
+  private async finishRetire(active: ActiveProbe): Promise<void> {
+    const sent = await this.awaitLifecycle(active.sendOperation);
+    if (sent.kind === "timed-out") {
+      const error = lifecycleTimeoutFailure("probe query submission", this.#lifecycleTimeoutMs);
+      this.failClosed(error);
+      this.trackActiveLateCleanup(active);
+      throw error;
+    }
+    await this.release(active);
+  }
+
+  private abandonActive(active: ActiveProbe): void {
+    active.retiring = true;
+    if (this.#active === active) this.#active = null;
+    this.trackActiveLateCleanup(active);
+  }
+
+  private trackActiveLateCleanup(active: ActiveProbe): void {
+    if (active.lateCleanupTracked) return;
+    active.lateCleanupTracked = true;
+    this.trackLateCleanup(this.finishLateRetire(active));
+  }
+
+  private async finishLateRetire(active: ActiveProbe): Promise<void> {
+    await active.sendOperation;
+    await this.finishLateRelease(this.beginRelease(active), active.releaseTimedOut);
+  }
+
+  private trackLateAcquire(acquireOperation: Promise<ObservedResult<ProbeParserLeaseToken>>): void {
+    const cleanup = acquireOperation.then(async (acquired): Promise<void> => {
+      if (acquired.kind === "rejected") return undefined;
+      await this.releaseLateLease(acquired.value);
+      return undefined;
+    });
+    this.trackLateCleanup(cleanup);
+  }
+
+  private async releaseLateLease(lease: ProbeParserLeaseToken): Promise<void> {
+    if (typeof lease.release !== "function") {
+      throw new ProbeBrokerError(
+        "SYTUI_PROBE_LEASE_FAILURE",
+        "a releasable exclusive parser lease",
+        "parser lease has no release operation",
+        "restore parser ownership before accepting more terminal input",
+      );
+    }
+    const releaseOperation = observeOperation(() => lease.release());
+    await this.finishLateRelease(releaseOperation, false);
+  }
+
+  private async finishLateRelease(
+    releaseOperation: Promise<ObservedResult<void>>,
+    releaseTimedOut: boolean,
+  ): Promise<void> {
+    if (releaseTimedOut) {
+      await this.observeLateRelease(releaseOperation);
+      return;
+    }
+    const released = await this.awaitLifecycle(releaseOperation);
+    if (released.kind === "timed-out") {
+      this.failClosed(lifecycleTimeoutFailure("parser lease release", this.#lifecycleTimeoutMs));
+      await this.observeLateRelease(releaseOperation);
+      return;
+    }
+    if (released.kind === "fulfilled") return;
+    throw brokerFailure(
+      "SYTUI_PROBE_LEASE_FAILURE",
+      "a released exclusive parser lease",
+      "parser lease release failed",
+      "restore parser ownership before accepting more terminal input",
+      released.cause,
+    );
+  }
+
+  private async observeLateRelease(releaseOperation: Promise<ObservedResult<void>>): Promise<void> {
+    const released = await releaseOperation;
+    if (released.kind === "fulfilled") return;
+    throw brokerFailure(
+      "SYTUI_PROBE_LEASE_FAILURE",
+      "a released exclusive parser lease",
+      "parser lease release failed",
+      "restore parser ownership before accepting more terminal input",
+      released.cause,
+    );
+  }
+
+  private trackLateCleanup(operation: Promise<void>): void {
+    this.#lateCleanup = operation.then(
+      () => {
+        this.#lateCleanup = null;
+        return undefined;
+      },
+      (cause: unknown) => {
+        const error = this.normalizeLifecycleFailure(cause);
+        this.#terminalError ??= error;
+        this.#cleanupState = "failed";
+        this.#lateCleanup = null;
+        return undefined;
+      },
+    );
+  }
+
+  private beginRelease(active: ActiveProbe): Promise<ObservedResult<void>> {
+    if (active.releaseOperation !== null) return active.releaseOperation;
+    active.releaseStarted = true;
+    const operation = observeOperation(() => active.lease.release());
+    active.releaseOperation = operation;
+    return operation;
+  }
+
+  private async awaitLifecycle<Value>(
+    operation: Promise<ObservedResult<Value>>,
+  ): Promise<LifecycleResult<Value>> {
+    let timer: ProbeLifecycleTimer;
+    try {
+      timer = this.#lifecycleScheduler.schedule(this.#lifecycleTimeoutMs);
+    } catch (cause: unknown) {
+      return Object.freeze({ kind: "rejected", cause });
+    }
+    const deadline = observeOperation(() => timer.expired).then((result) =>
+      result.kind === "fulfilled"
+        ? (Object.freeze({ kind: "timed-out" }) as LifecycleResult<Value>)
+        : result,
+    );
+    const result = await Promise.race([operation, deadline]);
+    try {
+      timer.cancel();
+    } catch (cause: unknown) {
+      return Object.freeze({ kind: "rejected", cause });
+    }
+    return result;
+  }
+
+  private normalizeLifecycleFailure(cause: unknown): ProbeBrokerError {
+    if (cause instanceof ProbeBrokerError) return cause;
+    return brokerFailure(
+      "SYTUI_PROBE_LEASE_FAILURE",
+      "a completed bounded probe lifecycle",
+      "probe lifecycle cleanup failed",
+      "restore parser ownership before accepting more terminal input",
+      cause,
+    );
   }
 
   private deferredReceipt(definition: NormalizedProbe): ProbeStartReceipt {
@@ -613,6 +839,7 @@ export class ProbeBroker {
     try {
       await previous;
       await this.drainLifecycle();
+      if (this.#terminalError !== null) throw this.#terminalError;
       if (this.#closed || lifecycleGeneration !== this.#lifecycleGeneration) return;
       apply();
     } finally {
@@ -625,6 +852,7 @@ export class ProbeBroker {
     try {
       await previous;
       await this.drainLifecycle();
+      if (this.#terminalError !== null) throw this.#terminalError;
       return this.snapshot;
     } finally {
       this.#transitioning -= 1;
@@ -644,7 +872,15 @@ export class ProbeBroker {
       const pending: Promise<unknown>[] = [];
       if (pendingStart !== null) pending.push(pendingStart);
       if (pendingSettlement !== null) pending.push(pendingSettlement);
-      await Promise.all(pending);
+      const drained = await this.awaitLifecycle(
+        observeOperation(() => Promise.all(pending).then(() => undefined)),
+      );
+      if (drained.kind === "timed-out") {
+        const error = lifecycleTimeoutFailure("probe lifecycle cleanup", this.#lifecycleTimeoutMs);
+        this.failClosed(error);
+        throw error;
+      }
+      if (drained.kind === "rejected") throw this.normalizeLifecycleFailure(drained.cause);
     }
   }
 
@@ -664,18 +900,37 @@ export class ProbeBroker {
   }
 
   private async releaseUnstartedLease(lease: ProbeParserLeaseToken): Promise<void> {
-    try {
-      await releaseLeaseAfterFailure(lease);
-    } catch (cause: unknown) {
-      this.failClosed();
-      throw cause;
+    const releaseOperation = observeOperation(() => lease.release());
+    const released = await this.awaitLifecycle(releaseOperation);
+    if (released.kind === "timed-out") {
+      const error = lifecycleTimeoutFailure("parser lease release", this.#lifecycleTimeoutMs);
+      this.failClosed(error);
+      this.trackLateCleanup(this.observeLateRelease(releaseOperation));
+      throw error;
+    }
+    if (released.kind === "rejected") {
+      const error = brokerFailure(
+        "SYTUI_PROBE_LEASE_FAILURE",
+        "a released exclusive parser lease",
+        "parser lease release failed",
+        "restore parser ownership before accepting more terminal input",
+        released.cause,
+      );
+      this.failClosed(error, "failed");
+      throw error;
     }
   }
 
-  private failClosed(): void {
-    if (this.#closed) return;
-    this.#closed = true;
-    this.#lifecycleGeneration += 1;
+  private failClosed(
+    error: ProbeBrokerError,
+    cleanupState: "failed" | "uncertain" = "uncertain",
+  ): void {
+    this.#terminalError ??= error;
+    this.#cleanupState = cleanupState;
+    if (!this.#closed) {
+      this.#closed = true;
+      this.#lifecycleGeneration += 1;
+    }
   }
 
   private staleReason(active: ActiveProbe): "stale-epoch" | "stale-route" {
@@ -690,19 +945,25 @@ export class ProbeBroker {
   }
 
   private async release(active: ActiveProbe): Promise<void> {
-    if (active.released) return;
-    active.released = true;
-    try {
-      await active.lease.release();
-    } catch (cause: unknown) {
-      this.failClosed();
-      throw brokerFailure(
+    const releaseOperation = this.beginRelease(active);
+    const released = await this.awaitLifecycle(releaseOperation);
+    if (released.kind === "timed-out") {
+      const error = lifecycleTimeoutFailure("parser lease release", this.#lifecycleTimeoutMs);
+      active.releaseTimedOut = true;
+      this.failClosed(error);
+      this.trackActiveLateCleanup(active);
+      throw error;
+    }
+    if (released.kind === "rejected") {
+      const error = brokerFailure(
         "SYTUI_PROBE_LEASE_FAILURE",
         "a released exclusive parser lease",
         "parser lease release failed",
         "restore parser ownership before accepting more terminal input",
-        cause,
+        released.cause,
       );
+      this.failClosed(error, "failed");
+      throw error;
     }
   }
 
@@ -729,6 +990,7 @@ export class ProbeBroker {
 
   private assertOpen(): void {
     if (!this.#closed) return;
+    if (this.#terminalError !== null) throw this.#terminalError;
     throw new ProbeBrokerError(
       "SYTUI_PROBE_CLOSED",
       "an open probe broker",
@@ -751,6 +1013,44 @@ function activeSnapshot(active: ActiveProbe): ActiveProbeSnapshot {
     maxReplies: active.definition.maxReplies,
     phase: active.phase,
   });
+}
+
+function observeOperation<Value>(
+  operation: () => Value | Promise<Value>,
+): Promise<ObservedResult<Value>> {
+  try {
+    return Promise.resolve(operation()).then(
+      (value) => Object.freeze({ kind: "fulfilled" as const, value }),
+      (cause: unknown) => Object.freeze({ kind: "rejected" as const, cause }),
+    );
+  } catch (cause: unknown) {
+    return Promise.resolve(Object.freeze({ kind: "rejected" as const, cause }));
+  }
+}
+
+const defaultLifecycleScheduler: ProbeLifecycleScheduler = Object.freeze({
+  schedule(timeoutMs: number): ProbeLifecycleTimer {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const expired = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    });
+    return Object.freeze({
+      expired,
+      cancel() {
+        if (timer !== null) clearTimeout(timer);
+        timer = null;
+      },
+    });
+  },
+});
+
+function lifecycleTimeoutFailure(operation: string, timeoutMs: number): ProbeBrokerError {
+  return new ProbeBrokerError(
+    "SYTUI_PROBE_LIFECYCLE_TIMEOUT",
+    `${operation} within ${timeoutMs}ms`,
+    `${operation} exceeded its lifecycle deadline`,
+    "restore the terminal boundary before starting another probe",
+  );
 }
 
 function normalizeProbe(probe: CapabilityProbe): NormalizedProbe {
@@ -831,20 +1131,6 @@ function validateLease(lease: ProbeParserLeaseToken, context: ProbeLeaseContext)
   );
 }
 
-async function releaseLeaseAfterFailure(lease: ProbeParserLeaseToken): Promise<void> {
-  try {
-    await lease.release();
-  } catch (cause: unknown) {
-    throw brokerFailure(
-      "SYTUI_PROBE_LEASE_FAILURE",
-      "release after invalid lease acquisition",
-      "invalid parser lease could not be released",
-      "restore parser ownership before accepting terminal input",
-      cause,
-    );
-  }
-}
-
 function validateIdentifier(value: string, label: string): string {
   if (isContractIdentifier(value)) return value;
   throw invalidDefinition(
@@ -902,17 +1188,13 @@ function containsControl(value: string): boolean {
 }
 
 function invalidDefinition(expected: string, received: string, remedy: string): ProbeBrokerError {
-  return new ProbeBrokerError(
-    "SYTUI_PROBE_INVALID_DEFINITION",
-    expected,
-    safeReceived(received),
-    remedy,
-  );
+  return new ProbeBrokerError("SYTUI_PROBE_INVALID_DEFINITION", expected, received, remedy);
 }
 
 function safeReceived(value: string): string {
   if (containsControl(value)) return "control-containing value";
-  return value;
+  if (SENSITIVE_DIAGNOSTIC_PATTERN.test(value)) return "<redacted>";
+  return /^[A-Za-z0-9@._:+/-]{1,128}$/u.test(value) ? value : `<string:${value.length}>`;
 }
 
 function brokerFailure(
@@ -922,7 +1204,5 @@ function brokerFailure(
   remedy: string,
   cause: unknown,
 ): ProbeBrokerError {
-  const error = new ProbeBrokerError(code, expected, received, remedy);
-  if (cause instanceof Error) error.cause = cause;
-  return error;
+  return new ProbeBrokerError(code, expected, received, remedy, redactedCauseMetadata(cause));
 }

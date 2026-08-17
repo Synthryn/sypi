@@ -325,5 +325,21 @@ describe("SyTUI capability ledger", () => {
     expect(error.message).not.toContain(control);
     expect(error.received).not.toContain(control);
     expect(error.received).toBe("control-containing value");
+    expect(error.cause).toBeUndefined();
+    expect(error.causeMetadata).toBeNull();
+  });
+
+  it("bounds private oversized capability diagnostics", () => {
+    const capabilities = ledger();
+    const privateValue = `ghp_${"x".repeat(10_000)}`;
+    const error = captureLedgerError(() => {
+      capabilities.observe(observation(privateValue, "environment", "observed"));
+    });
+
+    expect(error.message).not.toContain(privateValue);
+    expect(error.received).not.toContain(privateValue);
+    expect(error.received).toBe("<redacted>");
+    expect(error.cause).toBeUndefined();
+    expect(error.causeMetadata).toBeNull();
   });
 });

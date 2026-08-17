@@ -8,6 +8,7 @@ import {
   type CapabilityProbe,
   type InputReplyEvent,
   type ProbeLeaseContext,
+  type ProbeLifecycleScheduler,
   type ProbeParserLeaseController,
   type ProbeParserLeaseToken,
   type ProbeQuerySink,
@@ -25,21 +26,84 @@ interface ProbeHarness {
 
 interface Deferred<Value> {
   readonly promise: Promise<Value>;
+  reject(reason: unknown): void;
   resolve(value: Value): void;
 }
 
 function deferred<Value>(): Deferred<Value> {
+  let rejectPromise: ((reason: unknown) => void) | undefined;
   let resolvePromise: ((value: Value) => void) | undefined;
-  const promise = new Promise<Value>((resolve) => {
+  const promise = new Promise<Value>((resolve, reject) => {
     resolvePromise = resolve;
+    rejectPromise = reject;
   });
   return {
     promise,
+    reject(reason) {
+      if (rejectPromise === undefined) throw new Error("missing deferred rejecter");
+      rejectPromise(reason);
+    },
     resolve(value) {
       if (resolvePromise === undefined) throw new Error("missing deferred resolver");
       resolvePromise(value);
     },
   };
+}
+
+interface LifecycleSchedulerHarness {
+  readonly scheduler: ProbeLifecycleScheduler;
+  readonly timeouts: readonly ScheduledLifecycleTimeout[];
+}
+
+interface ScheduledLifecycleTimeout {
+  readonly timeout: Deferred<void>;
+  cancelled: boolean;
+}
+
+function lifecycleScheduler(): LifecycleSchedulerHarness {
+  const timeouts: ScheduledLifecycleTimeout[] = [];
+  return {
+    scheduler: {
+      schedule() {
+        const timeout = deferred<void>();
+        const scheduled = { cancelled: false, timeout };
+        timeouts.push(scheduled);
+        return {
+          cancel() {
+            scheduled.cancelled = true;
+          },
+          expired: timeout.promise,
+        };
+      },
+    },
+    timeouts,
+  };
+}
+
+function lifecycleTimeout(harness: LifecycleSchedulerHarness, index: number): Deferred<void> {
+  const timeout = harness.timeouts.filter((scheduled) => !scheduled.cancelled)[index]?.timeout;
+  if (timeout === undefined) throw new Error("missing lifecycle timeout");
+  return timeout;
+}
+
+async function settleMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+function oversizedPrivateCause(): string {
+  return `ghp_${"x".repeat(10_000)}`;
+}
+
+function assertRedactedError(error: ProbeBrokerError, privateValue: string): void {
+  expect(error.message).not.toContain(privateValue);
+  expect(error.received).not.toContain(privateValue);
+  expect(error.message.length).toBeLessThan(256);
+  expect(error.received.length).toBeLessThan(256);
+  expect(error.cause).toBeUndefined();
+  expect(error.causeMetadata).toMatchObject({ name: "Error", redacted: true });
 }
 
 async function captureProbeError(action: () => Promise<unknown>): Promise<ProbeBrokerError> {
@@ -365,7 +429,7 @@ describe("SyTUI capability probe broker", () => {
     });
     broker.markFirstUsableFrame("1");
     const first = broker.start(capabilityProbe(), 1);
-    await Promise.resolve();
+    await settleMicrotasks();
     expect(broker.snapshot.active).not.toBeNull();
 
     let changedCompleted = false;
@@ -375,13 +439,336 @@ describe("SyTUI capability probe broker", () => {
     });
     await Promise.resolve();
     expect(changedCompleted).toBe(false);
-    expect(releaseCount).toBe(1);
+    expect(releaseCount).toBe(0);
 
     pendingSend.resolve();
 
     await expect(changed).resolves.toMatchObject({ routeGeneration: "2", active: null });
     await expect(first).resolves.toMatchObject({ outcome: "deferred", leaseId: null });
     expect(releaseCount).toBe(1);
+  });
+
+  it("fails closed on a bounded stalled acquire and releases a late lease exactly once", async () => {
+    const pendingLease = deferred<ProbeParserLeaseToken>();
+    const lifecycle = lifecycleScheduler();
+    const contexts: ProbeLeaseContext[] = [];
+    let releases = 0;
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      lifecycleScheduler: lifecycle.scheduler,
+      lifecycleTimeoutMs: 9,
+      parserLeases: {
+        acquire(context) {
+          contexts.push(context);
+          return pendingLease.promise;
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+
+    const starting = broker.start(capabilityProbe(), 1);
+    await settleMicrotasks();
+    lifecycleTimeout(lifecycle, 0).resolve();
+
+    await expect(starting).rejects.toMatchObject({ code: "SYTUI_PROBE_LIFECYCLE_TIMEOUT" });
+    expect(broker.snapshot).toMatchObject({ cleanupState: "uncertain", closed: true });
+    await expect(broker.close()).rejects.toMatchObject({ code: "SYTUI_PROBE_LIFECYCLE_TIMEOUT" });
+
+    const context = currentContext({ ledger, broker, contexts, queries: [], calls: [] });
+    pendingLease.resolve({
+      ...context,
+      release() {
+        releases += 1;
+      },
+    });
+    await settleMicrotasks();
+    await settleMicrotasks();
+    expect(releases).toBe(1);
+    expect(ledger.get("osc-8").state).toBe("unknown");
+  });
+
+  it("bounds a late release after a stalled acquire without releasing twice", async () => {
+    const pendingLease = deferred<ProbeParserLeaseToken>();
+    const pendingRelease = deferred<void>();
+    const lifecycle = lifecycleScheduler();
+    const contexts: ProbeLeaseContext[] = [];
+    let releases = 0;
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      lifecycleScheduler: lifecycle.scheduler,
+      lifecycleTimeoutMs: 9,
+      parserLeases: {
+        acquire(context) {
+          contexts.push(context);
+          return pendingLease.promise;
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+
+    const starting = broker.start(capabilityProbe(), 1);
+    await settleMicrotasks();
+    lifecycleTimeout(lifecycle, 0).resolve();
+    await expect(starting).rejects.toMatchObject({ code: "SYTUI_PROBE_LIFECYCLE_TIMEOUT" });
+
+    const context = currentContext({ ledger, broker, contexts, queries: [], calls: [] });
+    pendingLease.resolve({
+      ...context,
+      release() {
+        releases += 1;
+        return pendingRelease.promise;
+      },
+    });
+    await settleMicrotasks();
+    await settleMicrotasks();
+    expect(releases).toBe(1);
+    expect(broker.snapshot).toMatchObject({ cleanupPending: true, cleanupState: "uncertain" });
+
+    lifecycleTimeout(lifecycle, 0).resolve();
+    await settleMicrotasks();
+    await expect(broker.close()).rejects.toMatchObject({ code: "SYTUI_PROBE_LIFECYCLE_TIMEOUT" });
+    expect(releases).toBe(1);
+
+    pendingRelease.resolve();
+    await settleMicrotasks();
+    await settleMicrotasks();
+    expect(broker.snapshot).toMatchObject({ cleanupPending: false, cleanupState: "uncertain" });
+    expect(ledger.get("osc-8").state).toBe("unknown");
+  });
+
+  it("bounds a route transition during a stalled send without releasing the lease early", async () => {
+    const lifecycle = lifecycleScheduler();
+    const pendingSend = deferred<void>();
+    let releases = 0;
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      lifecycleScheduler: lifecycle.scheduler,
+      lifecycleTimeoutMs: 9,
+      parserLeases: {
+        acquire(context) {
+          return {
+            ...context,
+            release() {
+              releases += 1;
+            },
+          };
+        },
+      },
+      querySink: { send: () => pendingSend.promise },
+    });
+    broker.markFirstUsableFrame("1");
+    const starting = broker.start(capabilityProbe(), 1);
+    await settleMicrotasks();
+    const changing = broker.beginRoute("next-route", "2", "0", 2);
+    await settleMicrotasks();
+    lifecycleTimeout(lifecycle, 1).resolve();
+
+    await expect(changing).rejects.toMatchObject({ code: "SYTUI_PROBE_LIFECYCLE_TIMEOUT" });
+    expect(releases).toBe(0);
+    expect(broker.snapshot).toMatchObject({ cleanupState: "uncertain", closed: true });
+
+    pendingSend.resolve();
+    await expect(starting).rejects.toMatchObject({ code: "SYTUI_PROBE_LIFECYCLE_TIMEOUT" });
+    await settleMicrotasks();
+    await settleMicrotasks();
+    expect(releases).toBe(1);
+    expect(ledger.get("osc-8").state).toBe("unknown");
+  });
+
+  it("bounds late release after a transition times out a pending send", async () => {
+    const lifecycle = lifecycleScheduler();
+    const pendingSend = deferred<void>();
+    const pendingRelease = deferred<void>();
+    let releases = 0;
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      lifecycleScheduler: lifecycle.scheduler,
+      lifecycleTimeoutMs: 9,
+      parserLeases: {
+        acquire(context) {
+          return {
+            ...context,
+            release() {
+              releases += 1;
+              return pendingRelease.promise;
+            },
+          };
+        },
+      },
+      querySink: { send: () => pendingSend.promise },
+    });
+    broker.markFirstUsableFrame("1");
+
+    const starting = broker.start(capabilityProbe(), 1);
+    await settleMicrotasks();
+    const changing = broker.beginEpoch("5", 2);
+    await settleMicrotasks();
+    lifecycleTimeout(lifecycle, 1).resolve();
+
+    await expect(changing).rejects.toMatchObject({ code: "SYTUI_PROBE_LIFECYCLE_TIMEOUT" });
+    expect(releases).toBe(0);
+
+    pendingSend.resolve();
+    await expect(starting).rejects.toMatchObject({ code: "SYTUI_PROBE_LIFECYCLE_TIMEOUT" });
+    await settleMicrotasks();
+    await settleMicrotasks();
+    expect(releases).toBe(1);
+
+    lifecycleTimeout(lifecycle, 0).resolve();
+    await settleMicrotasks();
+    await expect(broker.close()).rejects.toMatchObject({ code: "SYTUI_PROBE_LIFECYCLE_TIMEOUT" });
+    expect(releases).toBe(1);
+
+    pendingRelease.resolve();
+    await settleMicrotasks();
+    expect(broker.snapshot).toMatchObject({ cleanupPending: false, cleanupState: "uncertain" });
+    expect(ledger.get("osc-8").state).toBe("unknown");
+  });
+
+  it("bounds a stalled lease release and keeps the uncertain cleanup visible", async () => {
+    const lifecycle = lifecycleScheduler();
+    const pendingRelease = deferred<void>();
+    let releases = 0;
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      lifecycleScheduler: lifecycle.scheduler,
+      lifecycleTimeoutMs: 9,
+      parserLeases: {
+        acquire(context) {
+          return {
+            ...context,
+            release() {
+              releases += 1;
+              return pendingRelease.promise;
+            },
+          };
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+    await broker.start(capabilityProbe(), 1);
+    const context = activeProbe(broker);
+    const resolving = broker.handleReply(
+      reply({
+        leaseId: context.leaseId,
+        probeId: context.probeId,
+        feature: context.feature,
+        route: "terminal-route",
+        routeGeneration: context.routeGeneration,
+        epoch: context.epoch,
+      }),
+    );
+    const closing = broker.close();
+    await settleMicrotasks();
+    lifecycleTimeout(lifecycle, 0).resolve();
+
+    await expect(resolving).rejects.toMatchObject({ code: "SYTUI_PROBE_LIFECYCLE_TIMEOUT" });
+    await expect(closing).rejects.toMatchObject({ code: "SYTUI_PROBE_LIFECYCLE_TIMEOUT" });
+    expect(releases).toBe(1);
+    expect(broker.snapshot.cleanupState).toBe("uncertain");
+
+    pendingRelease.resolve();
+    await settleMicrotasks();
+    expect(releases).toBe(1);
+    expect(ledger.get("osc-8").state).toBe("unknown");
+  });
+
+  it("propagates a fatal lease restoration error through the transition tail", async () => {
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire(context) {
+          return {
+            ...context,
+            release() {
+              throw new Error("lease restore failed");
+            },
+          };
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+    await broker.start(capabilityProbe(), 1);
+
+    await expect(broker.beginRoute("next-route", "2", "0", 2)).rejects.toMatchObject({
+      code: "SYTUI_PROBE_LEASE_FAILURE",
+    });
+    await expect(broker.close()).rejects.toMatchObject({ code: "SYTUI_PROBE_LEASE_FAILURE" });
+    expect(broker.snapshot.cleanupState).toBe("failed");
+  });
+
+  it("propagates one redacted cleanup failure to overlapping transition and close callers", async () => {
+    const pendingRelease = deferred<void>();
+    const privateValue = oversizedPrivateCause();
+    let releases = 0;
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire(context) {
+          return {
+            ...context,
+            release() {
+              releases += 1;
+              return pendingRelease.promise;
+            },
+          };
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+    await broker.start(capabilityProbe(), 1);
+
+    const changing = captureProbeError(() => broker.beginRoute("next-route", "2", "0", 2));
+    const closing = captureProbeError(() => broker.close());
+    await settleMicrotasks();
+    expect(releases).toBe(1);
+
+    pendingRelease.reject(new Error(privateValue));
+    const [transitionError, closeError] = await Promise.all([changing, closing]);
+    expect(closeError).toBe(transitionError);
+    expect(transitionError.code).toBe("SYTUI_PROBE_LEASE_FAILURE");
+    assertRedactedError(transitionError, privateValue);
+    expect(broker.snapshot).toMatchObject({ cleanupPending: false, cleanupState: "failed" });
   });
 
   it("does not commit a reply when close joins an in-flight settlement", async () => {
@@ -665,6 +1052,125 @@ describe("SyTUI capability probe broker", () => {
     expect(harness.contexts).toEqual([]);
   });
 
+  it("redacts token-shaped probe identifiers from typed errors", async () => {
+    const harness = createHarness();
+    harness.broker.markFirstUsableFrame("1");
+    const privateValue = oversizedPrivateCause();
+    const error = await captureProbeError(() =>
+      harness.broker.start(capabilityProbe("osc-8", { probeId: privateValue }), 1),
+    );
+
+    expect(error.message).not.toContain(privateValue);
+    expect(error.received).toBe("<redacted>");
+    expect(harness.contexts).toEqual([]);
+  });
+
+  it("redacts oversized private causes from parser lease acquisition failures", async () => {
+    const privateValue = oversizedPrivateCause();
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire() {
+          throw new Error(privateValue);
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+
+    const error = await captureProbeError(() => broker.start(capabilityProbe(), 1));
+    expect(error.code).toBe("SYTUI_PROBE_LEASE_FAILURE");
+    assertRedactedError(error, privateValue);
+    expect(error.causeMetadata).toMatchObject({ messageLength: privateValue.length });
+  });
+
+  it("redacts oversized private causes from query submission failures", async () => {
+    const privateValue = oversizedPrivateCause();
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire(context) {
+          return { ...context, release: () => undefined };
+        },
+      },
+      querySink: {
+        send() {
+          throw new Error(privateValue);
+        },
+      },
+    });
+    broker.markFirstUsableFrame("1");
+
+    const error = await captureProbeError(() => broker.start(capabilityProbe(), 1));
+    expect(error.code).toBe("SYTUI_PROBE_QUERY_FAILURE");
+    assertRedactedError(error, privateValue);
+    expect(error.causeMetadata).toMatchObject({ messageLength: privateValue.length });
+  });
+
+  it("redacts oversized private causes from lease release failures", async () => {
+    const privateValue = oversizedPrivateCause();
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const contexts: ProbeLeaseContext[] = [];
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire(context) {
+          contexts.push(context);
+          return {
+            ...context,
+            release() {
+              throw new Error(privateValue);
+            },
+          };
+        },
+      },
+      querySink: { send: () => undefined },
+    });
+    broker.markFirstUsableFrame("1");
+    await broker.start(capabilityProbe(), 1);
+    const context = currentContext({ ledger, broker, contexts, queries: [], calls: [] });
+
+    const error = await captureProbeError(() => broker.handleReply(reply(context)));
+    expect(error.code).toBe("SYTUI_PROBE_LEASE_FAILURE");
+    assertRedactedError(error, privateValue);
+    expect(error.causeMetadata).toMatchObject({ messageLength: privateValue.length });
+  });
+
+  it("redacts oversized private causes from probe resolver failures", async () => {
+    const privateValue = oversizedPrivateCause();
+    const harness = createHarness();
+    harness.broker.markFirstUsableFrame("1");
+    await harness.broker.start(
+      capabilityProbe("osc-8", {
+        resolve() {
+          throw new Error(privateValue);
+        },
+      }),
+      1,
+    );
+
+    const error = await captureProbeError(() =>
+      harness.broker.handleReply(reply(currentContext(harness))),
+    );
+    expect(error.code).toBe("SYTUI_PROBE_RESOLVER_FAILURE");
+    assertRedactedError(error, privateValue);
+    expect(error.causeMetadata).toMatchObject({ messageLength: privateValue.length });
+  });
+
   it("releases an active parser lease when the broker closes", async () => {
     const harness = createHarness();
     harness.broker.markFirstUsableFrame("1");
@@ -716,7 +1222,7 @@ describe("SyTUI capability probe broker", () => {
     expect(ledger.get("osc-8")).toMatchObject({ state: "unknown", source: "fallback" });
     expect(ledger.snapshot.capabilities.evidence).toHaveLength(0);
     await expect(broker.start(capabilityProbe(), 3)).rejects.toMatchObject({
-      code: "SYTUI_PROBE_CLOSED",
+      code: "SYTUI_PROBE_LEASE_FAILURE",
     });
   });
 });

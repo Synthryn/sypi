@@ -652,6 +652,31 @@ function allowedSourcePath(path, source) {
   return matchesDeclaredSourcePath(path, source);
 }
 
+function runnerRepairPaths(ticket) {
+  if (ticket.runnerRepairPaths === undefined) return [];
+  if (!Array.isArray(ticket.runnerRepairPaths)) {
+    fail(
+      "SCOPE",
+      `ticket ${ticket.ticket} runnerRepairPaths must be an array`,
+      "record only the exact runner repair paths authorized for this ticket",
+    );
+  }
+  const permitted = new Set([
+    "scripts/sytui/ticket-runner.mjs",
+    "scripts/sytui/ticket-runner.test.mjs",
+  ]);
+  for (const path of ticket.runnerRepairPaths) {
+    if (typeof path !== "string" || !permitted.has(path)) {
+      fail(
+        "SCOPE",
+        `ticket ${ticket.ticket} has an unauthorized runner repair path`,
+        "record only the exact runner repair paths authorized for this ticket",
+      );
+    }
+  }
+  return ticket.runnerRepairPaths;
+}
+
 function validateScope(ticket, packet, context) {
   if (
     !Array.isArray(ticket.allowedScopes) ||
@@ -667,7 +692,10 @@ function validateScope(ticket, packet, context) {
   const changed = git("diff", ["--name-only", ticket.baseCommit], context)
     .split("\n")
     .filter((path) => path.length > 0);
-  const forbidden = changed.filter((path) => !allowedSourcePath(path, packet.source));
+  const repairs = runnerRepairPaths(ticket);
+  const forbidden = changed.filter(
+    (path) => !allowedSourcePath(path, packet.source) && !repairs.includes(path),
+  );
   if (forbidden.length > 0) {
     fail(
       "SCOPE",
@@ -712,7 +740,8 @@ function writeArtifact(file, value) {
 }
 
 function gitDiff(ticket, context) {
-  return git("diff", ["--binary", ticket.baseCommit], context);
+  const diff = git("diff", ["--binary", ticket.baseCommit], context);
+  return diff.length === 0 || diff.endsWith("\n") ? diff : `${diff}\n`;
 }
 
 function writeCommonArtifacts(ticket, packet, context, commandName, result) {
