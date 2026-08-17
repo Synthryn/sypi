@@ -3,6 +3,15 @@ import { visibleWidth } from "./utils.ts";
 
 export type SettingsListHintAction = "activate" | "cancel";
 
+/** Routes currently admitted by a settings surface and safe to advertise. */
+export interface SettingsListHintRoutes {
+  readonly move: boolean;
+  readonly page: boolean;
+  readonly activate: boolean;
+  readonly cancel: boolean;
+  readonly pointerCancel?: boolean;
+}
+
 interface HintAction {
   readonly bindings: readonly Keybinding[];
   readonly extras: readonly string[];
@@ -10,22 +19,38 @@ interface HintAction {
 }
 
 /** Resolve active selection bindings into compact, width-safe footer lines. */
-export function settingsListHintLines(width: number, includeSearch: boolean): readonly string[] {
-  const actions: HintAction[] = [
-    {
+export function settingsListHintLines(
+  width: number,
+  includeSearch: boolean,
+  routes: SettingsListHintRoutes = {
+    move: true,
+    page: true,
+    activate: true,
+    cancel: true,
+    pointerCancel: true,
+  },
+): readonly string[] {
+  const actions: HintAction[] = [];
+  if (routes.move) {
+    actions.push({
       bindings: ["tui.select.up", "tui.select.down"],
       extras: ["wheel"],
       label: "move",
-    },
-    {
+    });
+  }
+  if (routes.page) {
+    actions.push({
       bindings: ["tui.select.pageUp", "tui.select.pageDown"],
       extras: [],
       label: "page",
-    },
-    ...(includeSearch ? [{ bindings: [], extras: [], label: "type search" }] : []),
-    selectionActionHint("activate", "change", true),
-    selectionActionHint("cancel", "cancel", false),
-  ];
+    });
+  }
+  if (includeSearch && routes.move) {
+    actions.push({ bindings: [], extras: [], label: "type search" });
+  }
+  if (routes.activate) actions.push(selectionActionHint("activate", "change", true));
+  if (routes.cancel)
+    actions.push(selectionActionHint("cancel", "cancel", routes.pointerCancel ?? false));
   return hintLines(width, actions);
 }
 
@@ -35,7 +60,7 @@ export function settingsRetryHintLines(
   action: SettingsListHintAction,
 ): readonly string[] {
   const label = action === "activate" ? "retry change" : "retry cancel";
-  return hintLines(width, [selectionActionHint(action, label, false)]);
+  return hintLines(width, [selectionActionHint(action, label, true)]);
 }
 
 function selectionActionHint(
@@ -49,7 +74,7 @@ function selectionActionHint(
         extras: includePointer ? ["space", "click"] : ["space"],
         label,
       }
-    : { bindings: ["tui.select.cancel"], extras: [], label };
+    : { bindings: ["tui.select.cancel"], extras: includePointer ? ["right-click"] : [], label };
 }
 
 function hintLines(width: number, actions: readonly HintAction[]): readonly string[] {

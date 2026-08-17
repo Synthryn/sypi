@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { AppSource, MountedSnapshot, MountError, MountResult } from "@sytui/jsx";
+import {
+  mount,
+  type AppSource,
+  type MountedSnapshot,
+  type MountError,
+  type MountResult,
+} from "@sytui/jsx";
 import { SettingsList, type SettingItem } from "../src/components/settings-list.ts";
 import {
   createSyPiSettingsSurface,
@@ -37,6 +43,7 @@ function options(
     theme,
     onChange: () => undefined,
     onCancel: () => undefined,
+    reload: () => ({ items }),
     ...overrides,
   };
 }
@@ -79,6 +86,47 @@ function throwMount<State>(_source: AppSource<State>): SyTuiSettingsSurfaceMount
   throw new Error("injected mount failure");
 }
 
+function throwingRefreshMount<State>(
+  source: AppSource<State>,
+): SyTuiSettingsSurfaceMountedApp<State> {
+  const state = source.getSnapshot();
+  return {
+    snapshot: {
+      sessionGeneration: 1n,
+      revision: 1n,
+      state,
+      element: source.render(state),
+      status: "active",
+      error: null,
+    },
+    refresh(): MountResult<MountedSnapshot<State>> {
+      throw new Error("refresh api_key=do-not-leak");
+    },
+    dispose(): void {
+      throw new Error("dispose api_key=do-not-leak");
+    },
+  };
+}
+
+class ManualDeadline {
+  #callback: (() => void) | undefined;
+  cancelled = 0;
+
+  arm(callback: () => void): () => void {
+    this.#callback = callback;
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      this.cancelled += 1;
+    };
+  }
+
+  expire(): void {
+    this.#callback?.();
+  }
+}
+
 function assertNoTerminalControls(lines: readonly string[]): void {
   for (const line of lines) {
     for (const character of line) {
@@ -88,6 +136,7 @@ function assertNoTerminalControls(lines: readonly string[]): void {
         !(
           codePoint < 0x20 ||
           (codePoint >= 0x7f && codePoint <= 0x9f) ||
+          (codePoint >= 0xd800 && codePoint <= 0xdfff) ||
           codePoint === 0x61c ||
           codePoint === 0x200e ||
           codePoint === 0x200f ||
@@ -171,7 +220,7 @@ void describe("SyTUI SyPi settings adapter", () => {
     }
   });
 
-  void it("pre-admits state, rolls back command failures, and redacts error causes", () => {
+  void it("pre-admits state, reloads uncertain command failures, and redacts error causes", () => {
     const calls: string[] = [];
     const surface = new SyTuiSettingsSurface(
       options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
@@ -190,7 +239,7 @@ void describe("SyTUI SyPi settings adapter", () => {
     assert.ok(!lines.join("\n").includes("super-secret"));
     assertNoTerminalControls(lines);
     assert.equal(surface.lastError?.code, "command-failed");
-    assert.equal(surface.lastError?.recovery, "preserved");
+    assert.equal(surface.lastError?.recovery, "reloaded");
   });
 
   void it("serializes async activation and restores state after promise rejection", async () => {
@@ -211,7 +260,6 @@ void describe("SyTUI SyPi settings adapter", () => {
 
     surface.handleInput("\r");
     surface.handleInput("\r");
-    surface.handleInput("\u001b");
     assert.deepEqual(calls, ["theme:light"]);
     assert.equal(cancels, 0);
     assert.ok(surface.render(60).some((line) => line.includes("light")));
@@ -251,6 +299,210 @@ void describe("SyTUI SyPi settings adapter", () => {
     assert.ok(surface.render(60).some((line) => line.includes("light")));
   });
 
+  void it("leases reentrant theme, render, and mount callbacks to one command and one snapshot", () => {
+    let sourceState: unknown;
+    let snapshotState: unknown;
+    const reentrantMount = <State>(
+      source: AppSource<State>,
+    ): SyTuiSettingsSurfaceMountedApp<State> => {
+      const mounted = mount(source);
+      sourceState = source.getSnapshot();
+      snapshotState = mounted.snapshot.state;
+      return {
+        get snapshot(): MountedSnapshot<State> {
+          return mounted.snapshot;
+        },
+        refresh(): MountResult<MountedSnapshot<State>> {
+          const refreshed = mounted.refresh();
+          sourceState = source.getSnapshot();
+          snapshotState = mounted.snapshot.state;
+          return refreshed;
+        },
+        dispose(): MountResult<null> {
+          return mounted.dispose();
+        },
+      };
+    };
+    let commands = 0;
+    let surface: SyTuiSettingsSurface | undefined;
+    const reentrantTheme: SettingsListTheme = {
+      ...theme,
+      label: (text) => {
+        surface?.render(60);
+        surface?.handleInput("\r");
+        return text;
+      },
+    };
+    surface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        theme: reentrantTheme,
+        onChange: () => {
+          commands += 1;
+          surface?.render(60);
+          surface?.handleInput("\r");
+        },
+      }),
+      { mount: reentrantMount },
+    );
+
+    surface.handleInput("\r");
+
+    assert.equal(commands, 1);
+    assert.equal(sourceState, snapshotState);
+    assert.equal(surface.lastError, null);
+    assert.ok(surface.render(60).some((line) => line.includes("light")));
+  });
+
+  void it("reloads an authoritative state after mutation-before-throw without claiming preservation", () => {
+    let reloads = 0;
+    let applicationItems: SettingItem[] = [
+      { id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light", "system"] },
+    ];
+    const surface = new SyTuiSettingsSurface(
+      options(applicationItems, {
+        onChange: () => {
+          applicationItems = [
+            {
+              id: "theme",
+              label: "Theme",
+              currentValue: "system",
+              values: ["dark", "light", "system"],
+            },
+          ];
+          throw new Error("api_key=do-not-leak");
+        },
+        reload: () => {
+          reloads += 1;
+          return { items: applicationItems };
+        },
+      }),
+    );
+
+    surface.handleInput("\r");
+    const lines = surface.render(60);
+
+    assert.equal(reloads, 1);
+    assert.equal(surface.lastError?.code, "command-failed");
+    assert.equal(surface.lastError?.recovery, "reloaded");
+    assert.ok(lines.some((line) => line.includes("system")));
+    assert.ok(!lines.join("\n").includes("do-not-leak"));
+  });
+
+  void it("expires never-settling actions, aborts them, and quarantines late completion", async () => {
+    const deadline = new ManualDeadline();
+    const pending = Promise.withResolvers<void>();
+    let aborted = false;
+    let reloads = 0;
+    const authoritative: SettingItem[] = [
+      { id: "theme", label: "Theme", currentValue: "system", values: ["dark", "light", "system"] },
+    ];
+    const surface = new SyTuiSettingsSurface(
+      options(
+        [
+          {
+            id: "theme",
+            label: "Theme",
+            currentValue: "dark",
+            values: ["dark", "light", "system"],
+          },
+        ],
+        {
+          onChange: (_id, _value, signal) => {
+            signal.addEventListener("abort", () => {
+              aborted = true;
+            });
+            return pending.promise;
+          },
+          reload: () => {
+            reloads += 1;
+            return { items: authoritative };
+          },
+        },
+      ),
+      { deadline },
+    );
+
+    surface.handleInput("\r");
+    deadline.expire();
+    const settled = surface.render(60);
+    assert.equal(reloads, 1);
+    assert.equal(aborted, true);
+    assert.equal(surface.lastError?.code, "command-failed");
+    assert.equal(surface.lastError?.recovery, "reloaded");
+    assert.ok(settled.some((line) => line.includes("system")));
+
+    pending.resolve();
+    await pending.promise;
+    await Promise.resolve();
+
+    assert.equal(surface.lastError?.code, "command-failed");
+    assert.equal(reloads, 1);
+    assert.ok(surface.render(60).some((line) => line.includes("system")));
+  });
+
+  void it("settles an injected deadline that fires during action admission", () => {
+    const pending = Promise.withResolvers<void>();
+    const items = [
+      { id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] },
+    ];
+    let reloads = 0;
+    const surface = new SyTuiSettingsSurface(
+      options(items, {
+        onChange: () => pending.promise,
+        reload: () => {
+          reloads += 1;
+          return { items };
+        },
+      }),
+      {
+        deadline: {
+          arm(onDeadline): () => void {
+            onDeadline();
+            return () => undefined;
+          },
+        },
+      },
+    );
+
+    surface.handleInput("\r");
+
+    assert.equal(reloads, 1);
+    assert.equal(surface.lastError?.recovery, "reloaded");
+  });
+
+  void it("allows resolved cancel to abort a pending action and reload safely", () => {
+    const deadline = new ManualDeadline();
+    const pending = Promise.withResolvers<void>();
+    let aborted = false;
+    let reloads = 0;
+    const items = [
+      { id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] },
+    ];
+    const surface = new SyTuiSettingsSurface(
+      options(items, {
+        onChange: (_id, _value, signal) => {
+          signal.addEventListener("abort", () => {
+            aborted = true;
+          });
+          return pending.promise;
+        },
+        reload: () => {
+          reloads += 1;
+          return { items };
+        },
+      }),
+      { deadline },
+    );
+
+    surface.handleInput("\r");
+    surface.handleInput("\u001b");
+
+    assert.equal(aborted, true);
+    assert.equal(reloads, 1);
+    assert.equal(surface.lastError?.recovery, "reloaded");
+    assert.equal(deadline.cancelled, 1);
+  });
+
   void it("strips legacy theme controls before they can enter the JSX text tree", () => {
     const styledTheme: SettingsListTheme = {
       label: (text) => `\u001b[31m${text}\u001b[0m`,
@@ -281,6 +533,38 @@ void describe("SyTUI SyPi settings adapter", () => {
     assert.ok(lines.some((line) => line.includes("Theme")));
     assert.ok(lines.some((line) => line.includes("appearance")));
     assertNoTerminalControls(lines);
+    assert.equal(surface.lastError?.code, "render-failed");
+  });
+
+  void it("uses a non-color focus marker and strips unpaired surrogates at text and theme boundaries", () => {
+    const surface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        theme: {
+          ...theme,
+          cursor: "\u001b[7m\u001b[0m",
+          label: (text) => `\ud800${text}\udfff`,
+          value: (text) => `\ud800${text}`,
+        },
+      }),
+    );
+
+    const lines = surface.render(60);
+    assert.ok(lines.some((line) => line.startsWith("> Theme")));
+    assertNoTerminalControls(lines);
+
+    for (const malformed of [
+      { id: "bad\ud800", label: "Theme", currentValue: "dark" },
+      { id: "theme", label: "Bad\udfff", currentValue: "dark" },
+      { id: "theme", label: "Theme", currentValue: "bad\ud800" },
+      { id: "theme", label: "Theme", currentValue: "dark", description: "bad\udfff" },
+      { id: "theme", label: "Theme", currentValue: "dark", group: "bad\ud800" },
+    ]) {
+      assert.throws(
+        () => new SyTuiSettingsSurface(options([malformed])),
+        (error: unknown) =>
+          error instanceof SyTuiSettingsSurfaceError && error.code === "invalid-options",
+      );
+    }
   });
 
   void it("bounds hostile theme output before it reaches semantic text", () => {
@@ -328,6 +612,7 @@ void describe("SyTUI SyPi settings adapter", () => {
           values: Array.from({ length: 33 }, (_, index) => String(index)),
         },
       ]),
+      options([{ id: "bad-surrogate", label: "Bad\ud800", currentValue: "on" }]),
     ];
 
     for (const value of invalid) {
@@ -358,7 +643,9 @@ void describe("SyTUI SyPi settings adapter", () => {
         options(
           [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }],
           {
-            onChange: (id, value) => changes.push(`${id}:${value}`),
+            onChange: (id, value) => {
+              changes.push(`${id}:${value}`);
+            },
             onCancel: () => {
               cancellations += 1;
               if (cancellations === 1) throw new Error("\u001b]2;secret title\u0007");
@@ -369,12 +656,14 @@ void describe("SyTUI SyPi settings adapter", () => {
 
       const initial = surface.render(20);
       assert.ok(initial.some((line) => line.includes("k/j/wheel move")));
-      assert.ok(initial.some((line) => line.includes("q cancel")));
+      assert.ok(initial.some((line) => line.includes("q/right-click")));
+      assert.ok(initial.some((line) => line.includes("cancel")));
 
       surface.handleInput("q");
       const failed = surface.render(20);
       assert.equal(surface.lastError?.code, "cancel-failed");
-      assert.ok(failed.some((line) => line.includes("q retry cancel")));
+      assert.ok(failed.some((line) => line.includes("q/right-click")));
+      assert.ok(failed.some((line) => line.includes("retry cancel")));
       assert.ok(!failed.join("\n").includes("enter to retry"));
       assertNoTerminalControls(failed);
 
@@ -386,6 +675,45 @@ void describe("SyTUI SyPi settings adapter", () => {
       surface.handleInput("q");
       assert.equal(cancellations, 2);
       assert.equal(surface.lastError, null);
+    } finally {
+      setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS));
+    }
+  });
+
+  void it("derives empty and retry legends from the same remapped keyboard and pointer routes", () => {
+    setKeybindings(
+      new KeybindingsManager(TUI_KEYBINDINGS, {
+        "tui.select.confirm": "x",
+        "tui.select.cancel": "q",
+      }),
+    );
+    try {
+      const empty = new SyTuiSettingsSurface(options([]));
+      const emptyLegend = empty.render(80).join("\n");
+      assert.match(emptyLegend, /q\/right-click cancel/);
+      assert.doesNotMatch(emptyLegend, /change|move|page/);
+
+      let attempts = 0;
+      const surface = new SyTuiSettingsSurface(
+        options(
+          [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }],
+          {
+            onChange: () => {
+              attempts += 1;
+              throw new Error("reject");
+            },
+          },
+        ),
+      );
+      surface.handleInput("x");
+      const retryLegend = surface.render(80).join("\n");
+      assert.match(retryLegend, /x\/space\/click retry change/);
+      assert.doesNotMatch(retryLegend, /q\/right-click cancel|move|page/);
+
+      surface.handleInput("q");
+      assert.equal(attempts, 1);
+      surface.handleInput("x");
+      assert.equal(attempts, 2);
     } finally {
       setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS));
     }
@@ -415,7 +743,34 @@ void describe("SyTUI SyPi settings adapter", () => {
     assert.equal(commands, 0);
     assert.equal(surface.lastError?.code, "restore-failed");
     assert.equal(surface.lastError?.recovery, "disabled");
-    assert.deepEqual(surface.render(60), []);
+    assert.deepEqual(surface.render(60), [
+      "  settings restore failed",
+      "  restore-failed",
+      "  create a new settings surface",
+    ]);
+    surface.handleInput("\r");
+    surface.handleInput("\u001b");
+    assert.equal(commands, 0);
+  });
+
+  void it("redacts thrown refresh and dispose faults through canonical outcomes", () => {
+    const items = [
+      { id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] },
+    ];
+    const refreshSurface = new SyTuiSettingsSurface(options(items), {
+      mount: throwingRefreshMount,
+    });
+
+    assert.doesNotThrow(() => refreshSurface.handleInput("\r"));
+    assert.equal(refreshSurface.lastError?.code, "restore-failed");
+    assert.ok(!refreshSurface.render(60).join("\n").includes("do-not-leak"));
+
+    const disposeSurface = new SyTuiSettingsSurface(options(items), {
+      mount: throwingRefreshMount,
+    });
+    assert.doesNotThrow(() => disposeSurface.dispose());
+    assert.equal(disposeSurface.lastError?.code, "dispose-failed");
+    assert.ok(!String(disposeSurface.lastError).includes("do-not-leak"));
   });
 
   void it("routes remapped keys and encoded press/release/wheel input through TUI regions with offsets", async () => {
@@ -434,7 +789,9 @@ void describe("SyTUI SyPi settings adapter", () => {
           { id: "second", label: "Second", currentValue: "left", values: ["left", "right"] },
         ],
         {
-          onChange: (id, value) => changes.push(`${id}:${value}`),
+          onChange: (id, value) => {
+            changes.push(`${id}:${value}`);
+          },
           onCancel: () => {
             cancels += 1;
           },

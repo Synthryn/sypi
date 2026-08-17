@@ -47,24 +47,19 @@ void describe("SettingsList", () => {
       [{ id: "a", label: "Alpha", currentValue: "on", values: ["on", "off"] }],
       { enableSearch: true },
     );
-    assert.ok(
-      searchable
-        .render(100)
-        .includes(
-          "  up/down/wheel move  pgup/pgdn page  type search  enter/space/click change  esc/ctrl+c cancel",
-        ),
-    );
+    const searchableLegend = searchable.render(100).join("\n");
+    assert.match(searchableLegend, /up\/down\/wheel move/);
+    assert.match(searchableLegend, /type search/);
+    assert.match(searchableLegend, /enter\/space\/click change/);
+    assert.match(searchableLegend, /right-click cancel/);
 
     const plain = makeList([
       { id: "a", label: "Alpha", currentValue: "on", values: ["on", "off"] },
     ]);
-    assert.ok(
-      plain
-        .render(100)
-        .includes(
-          "  up/down/wheel move  pgup/pgdn page  enter/space/click change  esc/ctrl+c cancel",
-        ),
-    );
+    const plainLegend = plain.render(100).join("\n");
+    assert.match(plainLegend, /pgup\/pgdn page/);
+    assert.match(plainLegend, /enter\/space\/click change/);
+    assert.match(plainLegend, /right-click cancel/);
 
     const empty = makeList([], { enableSearch: true });
     const narrow = empty.render(20);

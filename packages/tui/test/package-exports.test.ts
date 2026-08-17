@@ -1,14 +1,6 @@
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-} from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -64,19 +56,36 @@ function copyPackageMetadata(stage: string): void {
   }
 }
 
-function linkRuntimeDependencies(nodeModules: string): void {
+function buildRuntimeDependencies(nodeModules: string): void {
   mkdirSync(join(nodeModules, "@sytui"), { recursive: true });
-  symlinkSync(
-    join(REPOSITORY_ROOT, "node_modules", "@sytui", "jsx"),
-    join(nodeModules, "@sytui", "jsx"),
-    process.platform === "win32" ? "junction" : "dir",
+  const jsxSource = join(REPOSITORY_ROOT, "packages", "sytui-jsx");
+  const jsxTarget = join(nodeModules, "@sytui", "jsx");
+  mkdirSync(jsxTarget, { recursive: true });
+  cpSync(join(jsxSource, "package.json"), join(jsxTarget, "package.json"));
+  const jsxBuild = spawnSync(
+    TSGO,
+    [
+      "-p",
+      join(jsxSource, "tsconfig.build.json"),
+      "--outDir",
+      join(jsxTarget, "dist"),
+      "--declarationMap",
+      "false",
+      "--sourceMap",
+      "false",
+      "--pretty",
+      "false",
+    ],
+    { encoding: "utf8" },
   );
+  if (jsxBuild.status !== 0) {
+    throw commandError("hermetic SyTUI JSX build", jsxBuild.stderr, jsxBuild.stdout);
+  }
   for (const name of ["get-east-asian-width", "marked"]) {
-    symlinkSync(
-      join(REPOSITORY_ROOT, "node_modules", name),
-      join(nodeModules, name),
-      process.platform === "win32" ? "junction" : "dir",
-    );
+    cpSync(join(REPOSITORY_ROOT, "node_modules", name), join(nodeModules, name), {
+      recursive: true,
+      dereference: true,
+    });
   }
 }
 
@@ -141,7 +150,7 @@ void describe("published package exports", () => {
         if (unpacked.status !== 0) throw commandError("tar", unpacked.stderr, unpacked.stdout);
 
         renameSync(join(extracted, "package"), join(packageParent, "sypi-tui"));
-        linkRuntimeDependencies(join(installRoot, "node_modules"));
+        buildRuntimeDependencies(join(installRoot, "node_modules"));
         const packedMetadata: unknown = JSON.parse(
           readFileSync(join(packageParent, "sypi-tui", "package.json"), "utf8"),
         );
@@ -155,13 +164,16 @@ void describe("published package exports", () => {
             [
               'const root = await import("@synthryn/sypi-tui");',
               'const component = await import("@synthryn/sypi-tui/components/text");',
+              'const jsxUrl = import.meta.resolve("@sytui/jsx");',
+              'if (!jsxUrl.startsWith(new URL("./node_modules/", import.meta.url).href)) throw new Error("ambient SyTUI dependency");',
               'if (typeof root.TUI !== "function") throw new Error("missing TUI export");',
               'if (typeof component.Text !== "function") throw new Error("missing Text export");',
               'if (typeof root.SyTuiSettingsSurface !== "function") throw new Error("missing SyTUI surface export");',
               'if (typeof root.createSyPiSettingsSurface !== "function") throw new Error("missing SyTUI factory export");',
               'if (typeof root.SyTuiSettingsSurfaceError !== "function") throw new Error("missing SyTUI error export");',
               'const theme = { label: (text) => text, value: (text) => text, description: (text) => text, cursor: "> ", hint: (text) => text };',
-              'const settings = { items: [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], maxVisible: 1, theme, onChange: () => {}, onCancel: () => {} };',
+              'const items = [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }];',
+              "const settings = { items, maxVisible: 1, theme, onChange: () => {}, onCancel: () => {}, reload: () => ({ items }) };",
               "const surface = root.createSyPiSettingsSurface({ useSyTui: true, legacy: { render: () => [], invalidate: () => {} }, settings });",
               'if (!(surface instanceof root.SyTuiSettingsSurface)) throw new Error("SyTUI factory did not create public surface");',
               'if (!surface.render(20).some((line) => line.includes("Theme"))) throw new Error("SyTUI public surface did not render");',
