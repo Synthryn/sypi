@@ -111,6 +111,44 @@ export type {
   FrameCellResolution,
   FrameContinuationResolution,
 } from "./frame.ts";
+export {
+  compileStyle,
+  createStyleCompiler,
+  DARK_THEME,
+  DEFAULT_THEME,
+  LIGHT_THEME,
+  resolveGlyph,
+  resolveTheme,
+  StyleCompiler,
+} from "./style.ts";
+export type {
+  AuthorStyle,
+  ColorDepth,
+  DeclaredStyleIR,
+  ResolvedTheme,
+  StyleAttribute,
+  StyleCapabilities,
+  StyleCompilation,
+  StyleCompileInput,
+  StyleCompilerOptions,
+  StyleEnvironment,
+  StyleGlyphProfile,
+  StyleIR,
+  StyleLayoutIR,
+  StyleLayoutPatch,
+  StylePaintIR,
+  StylePaintPatch,
+  StyleInteractionPatch,
+  StylePredicate,
+  StyleRecipe,
+  StyleState,
+  StyleTheme,
+  StyleVariant,
+  StyleCompoundVariant,
+  ThemeBranch,
+  ThemeGlyph,
+  ThemeMode,
+} from "./style.ts";
 
 export interface CommittedScene {
   readonly canonicalJson: string;

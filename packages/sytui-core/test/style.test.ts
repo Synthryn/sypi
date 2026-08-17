@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  compileStyle,
+  DARK_THEME,
+  DEFAULT_THEME,
+  LIGHT_THEME,
+  resolveTheme,
+  StyleCompiler,
+  type AuthorStyle,
+  type StyleCompilation,
+  type StyleTheme,
+} from "../src/index.ts";
+
+function requireCompilation(result: ReturnType<typeof compileStyle>): StyleCompilation {
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
+
+function requireTheme(result: ReturnType<typeof resolveTheme>) {
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
+
+describe("SyTUI StyleIR and utility compiler", () => {
+  it("lowers typed styles and utilities to identical IR", () => {
+    const typed: AuthorStyle = {
+      layout: {
+        direction: "row",
+        width: { kind: "cells", value: 20 },
+        gap: 2,
+        padding: 1,
+      },
+      paint: { foreground: "text", background: "surface", emphasis: ["bold"] },
+    };
+    const typedCompilation = requireCompilation(compileStyle({ style: typed }));
+    const utilityCompilation = requireCompilation(
+      compileStyle({ utilities: "row w-20 gap-2 p-1 fg-text bg-surface bold" }),
+    );
+
+    expect(utilityCompilation.ir).toEqual(typedCompilation.ir);
+    expect(utilityCompilation.style).toEqual(typedCompilation.style);
+  });
+
+  it("applies the documented precedence order", () => {
+    const themeRecipe = {
+      base: { paint: { background: "surface" } },
+    };
+    const componentVariant: AuthorStyle = { paint: { background: "raised" } };
+    const compilation = requireCompilation(
+      compileStyle({
+        themeRecipe,
+        componentVariant,
+        utilities: "bg-accent",
+        style: { paint: { background: "danger" } },
+      }),
+    );
+
+    expect(compilation.style.paint.background).toBe("danger");
+  });
+
+  it("handles state, capability, and named condition variants", () => {
+    const compilation = requireCompilation(
+      compileStyle({
+        utilities: "focus:bg-focus @compact:p-2 ansi256:bg-accent",
+        state: { focus: true },
+        capabilities: { colorDepth: "ansi256" },
+        conditions: ["compact"],
+      }),
+    );
+
+    expect(compilation.style.paint.background).toBe("dark-accent");
+    expect(compilation.style.layout.padding).toBe(2);
+  });
+
+  it("expands utility aliases and resolves token aliases", () => {
+    const theme: StyleTheme = {
+      ...DARK_THEME,
+      tokens: { ...DARK_THEME.tokens, aliasColor: "accent" },
+      tokenAliases: { aliasColor: "accent" },
+      utilityAliases: { card: "p-2 bg-aliasColor border-border" },
+    };
+    const compilation = requireCompilation(compileStyle({ theme, utilities: "card" }));
+
+    expect(compilation.utilities).toEqual(["p-2", "bg-aliasColor", "border-border"]);
+    expect(compilation.ir.layout.padding).toBe(2);
+    expect(compilation.ir.paint.background).toBe("dark-accent");
+    expect(compilation.ir.paint.border).toBe("border");
+  });
+
+  it("rejects unknown utilities, cycles, limits, and unsupported capabilities", () => {
+    const unknown = compileStyle({ utilities: "not-a-utility" });
+    const cycle = compileStyle({
+      theme: { ...DEFAULT_THEME, utilityAliases: { first: "second", second: "first" } },
+      utilities: "first",
+    });
+    const tooLarge = compileStyle({ utilities: "gap-999999" });
+    const unavailable = compileStyle({
+      utilities: "truecolor:bg-surface",
+      capabilities: { colorDepth: "ansi16" },
+    });
+
+    expect(unknown).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" } });
+    expect(cycle).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_CYCLE" } });
+    expect(tooLarge).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" } });
+    expect(unavailable).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
+    });
+  });
+
+  it("keeps the compiler cache bounded and reusable", () => {
+    const compiler = new StyleCompiler({ maxCacheEntries: 2 });
+    const first = compiler.compile({ utilities: "p-1" });
+    const firstAgain = compiler.compile({ utilities: "p-1" });
+    compiler.compile({ utilities: "p-2" });
+    compiler.compile({ utilities: "p-3" });
+
+    expect(requireCompilation(first)).toBe(requireCompilation(firstAgain));
+    expect(compiler.cacheSize).toBe(2);
+  });
+
+  it("selects adaptive theme branches and preserves dark/light identities", () => {
+    const dark = requireTheme(resolveTheme(DEFAULT_THEME, { colorScheme: "dark" }));
+    const light = requireTheme(resolveTheme(DEFAULT_THEME, { colorScheme: "light" }));
+    const fixedDark = requireTheme(resolveTheme(DARK_THEME));
+    const fixedLight = requireTheme(resolveTheme(LIGHT_THEME));
+
+    expect(dark.tokens.text).toBe("dark-text");
+    expect(light.tokens.text).toBe("light-text");
+    expect(fixedDark.mode).toBe("dark");
+    expect(fixedLight.mode).toBe("light");
+  });
+
+  it("enforces NO_COLOR, ASCII glyphs, and disabled interaction safety", () => {
+    const compilation = requireCompilation(
+      compileStyle({
+        utilities: "fg-text bg-surface",
+        style: { interaction: { disabled: true, pointerEvents: "auto" } },
+        environment: { noColor: true, ascii: true },
+      }),
+    );
+
+    expect(compilation.style.paint.foreground).toBe("default");
+    expect(compilation.style.paint.background).toBe("default");
+    expect(compilation.style.interaction.pointerEvents).toBe("none");
+    expect(compilation.ir.glyphProfile).toBe("ascii");
+    expect(compilation.glyphs.horizontal).toBe("-");
+  });
+
+  it("returns deeply immutable style results", () => {
+    const compilation = requireCompilation(
+      compileStyle({ utilities: "row grow bold", state: { focus: true } }),
+    );
+
+    expect(Object.isFrozen(compilation)).toBe(true);
+    expect(Object.isFrozen(compilation.ir)).toBe(true);
+    expect(Object.isFrozen(compilation.ir.layout)).toBe(true);
+    expect(Object.isFrozen(compilation.ir.paint)).toBe(true);
+    expect(Object.isFrozen(compilation.style)).toBe(true);
+    expect(Object.isFrozen(compilation.style.layout)).toBe(true);
+    expect(Object.isFrozen(compilation.style.paint)).toBe(true);
+  });
+});
