@@ -59,6 +59,7 @@ const FOCUSED_COMMANDS = new Map([
       "vitest.config.ts",
     ],
   ],
+  ["P0-07", [process.execPath, "--test", "scripts/sytui/localization.test.mjs"]],
 ]);
 
 export class TicketRunnerError extends Error {
