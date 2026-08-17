@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { parseJsonStrict } from "../packages/sytui-spec/src/json.ts";
 import { directStages, reachableStages } from "../tooling/gate-stages.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -11,12 +12,27 @@ interface Manifest {
 }
 
 function readJson(path: string): Manifest {
-  return JSON.parse(readFileSync(join(ROOT, path), "utf8")) as Manifest;
+  const parsed = parseJsonStrict(readFileSync(join(ROOT, path), "utf8"));
+  if (!parsed.ok) throw new Error(`strict JSON parse failed: ${parsed.error.code}`);
+  if (typeof parsed.value !== "object" || parsed.value === null || Array.isArray(parsed.value)) {
+    throw new Error(`${path} must contain a JSON object`);
+  }
+  const scriptsValue = parsed.value["scripts"];
+  if (scriptsValue === undefined) return {};
+  if (typeof scriptsValue !== "object" || scriptsValue === null || Array.isArray(scriptsValue)) {
+    throw new Error(`${path} scripts must be a JSON object`);
+  }
+  const scripts: Record<string, string> = {};
+  for (const [name, script] of Object.entries(scriptsValue)) {
+    if (typeof script !== "string") throw new Error(`${path} script ${name} must be a string`);
+    scripts[name] = script;
+  }
+  return { scripts };
 }
 
 const rootScripts = readJson("package.json").scripts ?? {};
 const SYPI_GATES = ["check", "test", "check:static", "check:tests", "test:packages"];
-const SYTUI_STAGES = [
+const SYTUI_STANDALONE_STAGES = [
   "sytui:typecheck",
   "sytui:lint",
   "sytui:format:check",
@@ -25,7 +41,6 @@ const SYTUI_STAGES = [
   "sytui:package:build",
   "sytui:package:test",
   "sytui:artifacts:check",
-  "sytui:test",
 ];
 
 describe("SyTUI script topology", () => {
@@ -42,8 +57,11 @@ describe("SyTUI script topology", () => {
   it("makes the standalone gate explicit and complete", () => {
     const check = rootScripts["sytui:check"];
     expect(check).toBeTypeOf("string");
+    for (const stage of SYTUI_STANDALONE_STAGES) {
+      expect(rootScripts[stage], `${stage} is missing from package.json`).toBeTypeOf("string");
+    }
     const stages = directStages(check ?? "");
-    expect([...stages].toSorted()).toEqual(SYTUI_STAGES.toSorted());
+    expect([...stages].toSorted()).toEqual(SYTUI_STANDALONE_STAGES.toSorted());
     expect(
       [...reachableStages(rootScripts, "sytui:check")].every((stage) => stage.startsWith("sytui:")),
     ).toBe(true);

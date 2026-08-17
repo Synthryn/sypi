@@ -297,6 +297,29 @@ void test("registers the P0-03 package and artifact verification command", () =>
   ]);
 });
 
+void test("rejects P0-03 when an accepted P0-02 receipt is stale", () => {
+  const value = fixture({ includeP003: true });
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  const manifest = "spec/sytui/manifest.json";
+  const manifestPath = join(value.worktree, manifest);
+  mkdirSync(dirname(manifestPath), { recursive: true });
+  const previousManifest = "manifest-v0.1\n";
+  writeFileSync(manifestPath, previousManifest);
+  const resultPath = join(value.controlRoot, "artifacts", "P0-02", "result.json");
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  result.artifactDigests[manifest] = hash(previousManifest);
+  writeJson(resultPath, result);
+  writeFileSync(manifestPath, "manifest-v0.2\n");
+
+  assert.throws(
+    () => runAction("test", ["--ticket", "P0-03"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "DEP" &&
+      error.message.includes(`stale for ${manifest}`),
+  );
+});
+
 void test("excludes the receipt from artifact digests after recording", () => {
   const value = fixture();
   writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });

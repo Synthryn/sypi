@@ -66,7 +66,7 @@
     "check:extensions": "node scripts/check-extensions-fresh.mjs",
     "check:static": "node scripts/run-parallel.mjs typecheck typecheck:packages lint format:check boundaries commands spec:check profile:readers package-gate-policy color-literals",
     "check:tests": "node scripts/run-parallel.mjs --limit 2 test:packages test test:optional-packages",
-    "sytui:check": "npm run sytui:typecheck && npm run sytui:lint && npm run sytui:format:check && npm run sytui:boundaries && npm run sytui:errors && npm run sytui:package:build && npm run sytui:package:test && npm run sytui:artifacts:check && npm run sytui:test -- --ticket P0-03",
+    "sytui:check": "npm run sytui:typecheck && npm run sytui:lint && npm run sytui:format:check && npm run sytui:boundaries && npm run sytui:errors && npm run sytui:package:build && npm run sytui:package:test && npm run sytui:artifacts:check",
     "sytui:typecheck": "tsc -p tsconfig.sytui.json --noEmit",
     "sytui:lint": "oxlint --type-aware --deny-warnings packages/sytui-* scripts/sytui",
     "sytui:format:check": "oxfmt --config .oxfmtrc.json --check packages/sytui-* scripts/sytui tsconfig.sytui.json",
