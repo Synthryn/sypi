@@ -60,6 +60,24 @@ export type {
   RetainedViewport,
 } from "./lifecycle.ts";
 export type { NormalizedScene, SceneIdScopes } from "./scene-admission.ts";
+export { auto, fixed, flex, percent, solveLayout } from "./layout.ts";
+export type {
+  LayoutAlignment,
+  LayoutAxis,
+  LayoutCondition,
+  LayoutDiagnostic,
+  LayoutInsets,
+  LayoutIntrinsicSize,
+  LayoutLength,
+  LayoutNode,
+  LayoutOverlay,
+  LayoutOverflow,
+  LayoutPlacement,
+  LayoutRect,
+  LayoutRequest,
+  LayoutResult,
+  LayoutViewport,
+} from "./layout.ts";
 
 export interface CommittedScene {
   readonly canonicalJson: string;
