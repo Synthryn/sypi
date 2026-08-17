@@ -162,6 +162,8 @@ const FOCUSED_COMMANDS = new Map([
       "run",
       "--root",
       "packages/sytui-host-node",
+      "--config",
+      "vitest.config.ts",
       "test/parser.test.ts",
     ],
   ],
