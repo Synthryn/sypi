@@ -56,6 +56,7 @@ export class TerminalSessionError extends Error {
 
 export interface SessionParser {
   feed(input: Uint8Array | string, options?: InputParserFeedOptions): readonly InputParserEvent[];
+  eof(atMs?: number): readonly InputParserEvent[];
   resize(columns: number, rows: number, atMs?: number): readonly InputParserEvent[];
   signal(signal: InputParserSignal, atMs?: number): readonly InputParserEvent[];
   beginRoute(
@@ -181,6 +182,11 @@ export class TerminalSession {
     this.assertInteractive();
     if (options.routeGeneration !== undefined) this.assertRoute(options.routeGeneration);
     return this.#parser.feed(input, { ...options, routeGeneration: this.#routeGeneration.value });
+  }
+
+  eof(atMs?: number): readonly InputParserEvent[] {
+    this.assertInteractive();
+    return this.#parser.eof(atMs);
   }
 
   resize(columns: number, rows: number, atMs?: number): readonly InputParserEvent[] {

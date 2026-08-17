@@ -1,0 +1,509 @@
+import { validateContractValue, type RouteEvidence, type RouteHop } from "@sytui/spec";
+
+const ADAPTER_VERSION = "0.1";
+const CONFIGURATION_REVISION = "0.1";
+const MINIMUM_CONPTY_BUILD = 17_763;
+const MAX_TEXT_LENGTH = 128;
+const UINT64_MAX = 18_446_744_073_709_551_615n;
+
+export type PlatformAdapterKind = "conpty" | "posix-tty";
+export type PlatformAdapterVersion = typeof ADAPTER_VERSION;
+export type PlatformConfigurationRevision = typeof CONFIGURATION_REVISION;
+
+export interface PosixTtyProfile {
+  readonly kind: "posix-tty";
+  readonly revision: PlatformConfigurationRevision;
+  readonly terminfoProfile: string;
+}
+
+export interface ConptyAnsiVtProfile {
+  readonly kind: "conpty-ansi-vt";
+  readonly revision: PlatformConfigurationRevision;
+}
+
+export type PlatformTerminalProfile = PosixTtyProfile | ConptyAnsiVtProfile;
+
+export interface PosixTtyRouteConfiguration {
+  readonly kind: "posix-tty";
+  readonly adapterVersion: PlatformAdapterVersion;
+  readonly configurationRevision: PlatformConfigurationRevision;
+  readonly route: RouteEvidence;
+  readonly profile: PosixTtyProfile;
+}
+
+export interface ConptyBuildConfiguration {
+  readonly major: number;
+  readonly minor: number;
+  readonly build: number;
+}
+
+export interface ConptyTeardownConfiguration {
+  readonly kind: "close-pseudoconsole-handle";
+  readonly revision: PlatformConfigurationRevision;
+}
+
+export interface ConptyRouteConfiguration {
+  readonly kind: "conpty";
+  readonly adapterVersion: PlatformAdapterVersion;
+  readonly configurationRevision: PlatformConfigurationRevision;
+  readonly route: RouteEvidence;
+  readonly profile: ConptyAnsiVtProfile;
+  readonly build: ConptyBuildConfiguration;
+  readonly teardown: ConptyTeardownConfiguration;
+}
+
+export type PlatformRouteConfiguration = PosixTtyRouteConfiguration | ConptyRouteConfiguration;
+
+interface ParsedCommonConfiguration {
+  readonly adapterVersion: string;
+  readonly configurationRevision: string;
+  readonly route: RouteEvidence;
+}
+
+interface ParsedPosixTtyRoute extends ParsedCommonConfiguration {
+  readonly kind: "posix-tty";
+  readonly profile: PosixTtyProfile;
+}
+
+interface ParsedConptyRoute extends ParsedCommonConfiguration {
+  readonly kind: "conpty";
+  readonly profile: ConptyAnsiVtProfile;
+  readonly build: ConptyBuildConfiguration;
+  readonly teardown: ConptyTeardownConfiguration;
+}
+
+export interface PosixTtyOpenPlan {
+  readonly kind: "open-posix-tty";
+  readonly revision: PlatformConfigurationRevision;
+  readonly routeId: string;
+  readonly routeGeneration: string;
+  readonly profile: PosixTtyProfile;
+}
+
+export interface ConptyOpenPlan {
+  readonly kind: "open-conpty";
+  readonly revision: PlatformConfigurationRevision;
+  readonly routeId: string;
+  readonly routeGeneration: string;
+  readonly profile: ConptyAnsiVtProfile;
+  readonly build: ConptyBuildConfiguration;
+}
+
+export type PlatformOpenPlan = PosixTtyOpenPlan | ConptyOpenPlan;
+
+export interface PosixTtyTeardownPlan {
+  readonly kind: "close-posix-tty-handle";
+  readonly revision: PlatformConfigurationRevision;
+  readonly routeId: string;
+  readonly routeGeneration: string;
+}
+
+export interface ConptyTeardownPlan {
+  readonly kind: "close-pseudoconsole-handle";
+  readonly revision: PlatformConfigurationRevision;
+  readonly routeId: string;
+  readonly routeGeneration: string;
+  readonly build: ConptyBuildConfiguration;
+}
+
+export type PlatformTeardownPlan = PosixTtyTeardownPlan | ConptyTeardownPlan;
+
+export interface PlatformAdapterAccepted {
+  readonly kind: PlatformAdapterKind;
+  readonly route: RouteEvidence;
+  readonly profile: PlatformTerminalProfile;
+  readonly open: PlatformOpenPlan;
+  readonly teardown: PlatformTeardownPlan;
+}
+
+export type PlatformAdapterErrorCode =
+  | "SYTUI_PLATFORM_BUILD_UNSUPPORTED"
+  | "SYTUI_PLATFORM_CONFIGURATION_INVALID"
+  | "SYTUI_PLATFORM_ROUTE_MISMATCH"
+  | "SYTUI_PLATFORM_VERSION_UNSUPPORTED";
+
+export class PlatformAdapterError extends Error {
+  readonly code: PlatformAdapterErrorCode;
+  readonly expected: string;
+  readonly received: string;
+  readonly remedy: string;
+
+  constructor(code: PlatformAdapterErrorCode, expected: string, received: string, remedy: string) {
+    super(`${code}: ${received}`);
+    this.name = "PlatformAdapterError";
+    this.code = code;
+    this.expected = expected;
+    this.received = received;
+    this.remedy = remedy;
+  }
+}
+
+export type PlatformAdapterValidation =
+  | Readonly<{ readonly outcome: "accepted"; readonly value: PlatformAdapterAccepted }>
+  | Readonly<{ readonly outcome: "refused"; readonly error: PlatformAdapterError }>;
+
+export interface PlatformAdapter {
+  readonly kind: PlatformAdapterKind;
+  readonly version: PlatformAdapterVersion;
+  validate(configuration: unknown): PlatformAdapterValidation;
+}
+
+export const POSIX_TTY_ADAPTER: PlatformAdapter = Object.freeze({
+  kind: "posix-tty",
+  version: ADAPTER_VERSION,
+  validate: validatePosixTtyRoute,
+});
+
+export const CONPTY_ADAPTER: PlatformAdapter = Object.freeze({
+  kind: "conpty",
+  version: ADAPTER_VERSION,
+  validate: validateConptyRoute,
+});
+
+function validatePosixTtyRoute(configuration: unknown): PlatformAdapterValidation {
+  const parsed = parsePosixTtyRoute(configuration);
+  if (parsed instanceof PlatformAdapterError) return refusal(parsed);
+  if (parsed.adapterVersion !== ADAPTER_VERSION) {
+    return refusal(
+      new PlatformAdapterError(
+        "SYTUI_PLATFORM_VERSION_UNSUPPORTED",
+        `POSIX TTY adapter version ${ADAPTER_VERSION}`,
+        `POSIX TTY adapter version ${parsed.adapterVersion}`,
+        "select a supported POSIX TTY adapter version",
+      ),
+    );
+  }
+  return acceptance({
+    kind: "posix-tty",
+    route: parsed.route,
+    profile: parsed.profile,
+    open: Object.freeze({
+      kind: "open-posix-tty",
+      revision: CONFIGURATION_REVISION,
+      routeId: parsed.route.routeId,
+      routeGeneration: parsed.route.routeGeneration,
+      profile: parsed.profile,
+    }),
+    teardown: Object.freeze({
+      kind: "close-posix-tty-handle",
+      revision: CONFIGURATION_REVISION,
+      routeId: parsed.route.routeId,
+      routeGeneration: parsed.route.routeGeneration,
+    }),
+  });
+}
+
+function validateConptyRoute(configuration: unknown): PlatformAdapterValidation {
+  const parsed = parseConptyRoute(configuration);
+  if (parsed instanceof PlatformAdapterError) return refusal(parsed);
+  if (parsed.adapterVersion !== ADAPTER_VERSION) {
+    return refusal(
+      new PlatformAdapterError(
+        "SYTUI_PLATFORM_VERSION_UNSUPPORTED",
+        `ConPTY adapter version ${ADAPTER_VERSION}`,
+        `ConPTY adapter version ${parsed.adapterVersion}`,
+        "select a supported ConPTY adapter version",
+      ),
+    );
+  }
+  if (!isSupportedConptyBuild(parsed.build)) {
+    return refusal(
+      new PlatformAdapterError(
+        "SYTUI_PLATFORM_BUILD_UNSUPPORTED",
+        `a declared Windows build at least 10.0.${MINIMUM_CONPTY_BUILD}`,
+        formatBuild(parsed.build),
+        "supply a tested ConPTY build configuration or select another route",
+      ),
+    );
+  }
+  return acceptance({
+    kind: "conpty",
+    route: parsed.route,
+    profile: parsed.profile,
+    open: Object.freeze({
+      kind: "open-conpty",
+      revision: CONFIGURATION_REVISION,
+      routeId: parsed.route.routeId,
+      routeGeneration: parsed.route.routeGeneration,
+      profile: parsed.profile,
+      build: parsed.build,
+    }),
+    teardown: Object.freeze({
+      kind: "close-pseudoconsole-handle",
+      revision: parsed.teardown.revision,
+      routeId: parsed.route.routeId,
+      routeGeneration: parsed.route.routeGeneration,
+      build: parsed.build,
+    }),
+  });
+}
+
+function parsePosixTtyRoute(configuration: unknown): ParsedPosixTtyRoute | PlatformAdapterError {
+  if (
+    !isRecord(configuration) ||
+    configuration.kind !== "posix-tty" ||
+    !hasOnlyKeys(configuration, [
+      "adapterVersion",
+      "configurationRevision",
+      "kind",
+      "profile",
+      "route",
+    ])
+  ) {
+    return configurationFailure("a POSIX TTY route configuration", "a different route kind");
+  }
+  const common = parseCommonConfiguration(configuration);
+  if (common instanceof PlatformAdapterError) return common;
+  const profile = parsePosixProfile(configuration.profile);
+  if (profile instanceof PlatformAdapterError) return profile;
+  return Object.freeze({ kind: "posix-tty", ...common, profile });
+}
+
+function parseConptyRoute(configuration: unknown): ParsedConptyRoute | PlatformAdapterError {
+  if (
+    !isRecord(configuration) ||
+    configuration.kind !== "conpty" ||
+    !hasOnlyKeys(configuration, [
+      "adapterVersion",
+      "build",
+      "configurationRevision",
+      "kind",
+      "profile",
+      "route",
+      "teardown",
+    ])
+  ) {
+    return configurationFailure("a ConPTY route configuration", "a different route kind");
+  }
+  const common = parseCommonConfiguration(configuration);
+  if (common instanceof PlatformAdapterError) return common;
+  const profile = parseConptyProfile(configuration.profile);
+  if (profile instanceof PlatformAdapterError) return profile;
+  const build = parseBuild(configuration.build);
+  if (build instanceof PlatformAdapterError) return build;
+  const teardown = parseConptyTeardown(configuration.teardown);
+  if (teardown instanceof PlatformAdapterError) return teardown;
+  if (!common.route.topology.some((hop) => hop.kind === "conpty")) {
+    return configurationFailure(
+      "ConPTY route evidence containing a ConPTY hop",
+      "route evidence without a ConPTY hop",
+    );
+  }
+  return Object.freeze({ kind: "conpty", ...common, profile, build, teardown });
+}
+
+function parseCommonConfiguration(
+  value: Readonly<Record<string, unknown>>,
+): ParsedCommonConfiguration | PlatformAdapterError {
+  if (typeof value.adapterVersion !== "string") {
+    return configurationFailure("a string adapter version", "a missing or invalid adapter version");
+  }
+  if (typeof value.configurationRevision !== "string") {
+    return configurationFailure(
+      "a string configuration revision",
+      "a missing configuration revision",
+    );
+  }
+  if (value.configurationRevision !== CONFIGURATION_REVISION) {
+    return configurationFailure(
+      `configuration revision ${CONFIGURATION_REVISION}`,
+      "an unsupported configuration revision",
+    );
+  }
+  const route = parseRouteEvidence(value.route);
+  if (route instanceof PlatformAdapterError) return route;
+  return Object.freeze({
+    adapterVersion: value.adapterVersion,
+    configurationRevision: value.configurationRevision,
+    route,
+  });
+}
+
+function parsePosixProfile(value: unknown): PosixTtyProfile | PlatformAdapterError {
+  if (
+    !isRecord(value) ||
+    !hasOnlyKeys(value, ["kind", "revision", "terminfoProfile"]) ||
+    value.kind !== "posix-tty" ||
+    value.revision !== CONFIGURATION_REVISION ||
+    !isBoundedText(value.terminfoProfile)
+  ) {
+    return configurationFailure(
+      "a versioned POSIX TTY profile with a bounded terminfo profile",
+      "an invalid POSIX TTY profile",
+    );
+  }
+  return Object.freeze({
+    kind: "posix-tty",
+    revision: CONFIGURATION_REVISION,
+    terminfoProfile: value.terminfoProfile,
+  });
+}
+
+function parseConptyProfile(value: unknown): ConptyAnsiVtProfile | PlatformAdapterError {
+  if (
+    !isRecord(value) ||
+    !hasOnlyKeys(value, ["kind", "revision"]) ||
+    value.kind !== "conpty-ansi-vt" ||
+    value.revision !== CONFIGURATION_REVISION
+  ) {
+    return configurationFailure(
+      "a versioned ConPTY ANSI/VT profile",
+      "an invalid ConPTY terminal profile",
+    );
+  }
+  return Object.freeze({ kind: "conpty-ansi-vt", revision: CONFIGURATION_REVISION });
+}
+
+function parseBuild(value: unknown): ConptyBuildConfiguration | PlatformAdapterError {
+  if (
+    !isRecord(value) ||
+    !hasOnlyKeys(value, ["build", "major", "minor"]) ||
+    !isBuildPart(value.major) ||
+    !isBuildPart(value.minor) ||
+    !isBuildPart(value.build)
+  ) {
+    return configurationFailure("a non-negative Windows build tuple", "an invalid Windows build");
+  }
+  return Object.freeze({ major: value.major, minor: value.minor, build: value.build });
+}
+
+function parseConptyTeardown(value: unknown): ConptyTeardownConfiguration | PlatformAdapterError {
+  if (
+    !isRecord(value) ||
+    !hasOnlyKeys(value, ["kind", "revision"]) ||
+    value.kind !== "close-pseudoconsole-handle" ||
+    value.revision !== CONFIGURATION_REVISION
+  ) {
+    return configurationFailure(
+      "the versioned ConPTY pseudoconsole handle teardown policy",
+      "an invalid ConPTY teardown policy",
+    );
+  }
+  return Object.freeze({ kind: "close-pseudoconsole-handle", revision: CONFIGURATION_REVISION });
+}
+
+function parseRouteEvidence(value: unknown): RouteEvidence | PlatformAdapterError {
+  const validation = validateContractValue("RouteEvidence", value);
+  if (!validation.ok) {
+    return configurationFailure("valid closed route evidence", validation.error.code);
+  }
+  if (!isRecord(value) || !isBoundedText(value.routeId) || !isUint64String(value.routeGeneration)) {
+    return configurationFailure(
+      "a bounded route ID and uint64 route generation",
+      "an invalid route",
+    );
+  }
+  if (!isUint64String(value.observedAt) || !Array.isArray(value.topology)) {
+    return configurationFailure(
+      "a versioned route evidence record",
+      "an invalid route evidence record",
+    );
+  }
+  const topology: RouteHop[] = [];
+  for (const hop of value.topology) {
+    const parsed = parseRouteHop(hop);
+    if (parsed instanceof PlatformAdapterError) return parsed;
+    topology.push(parsed);
+  }
+  return Object.freeze({
+    routeId: value.routeId,
+    routeGeneration: value.routeGeneration,
+    observedAt: value.observedAt,
+    topology: Object.freeze(topology),
+  });
+}
+
+function parseRouteHop(value: unknown): RouteHop | PlatformAdapterError {
+  if (!isRecord(value) || !isBoundedText(value.name)) {
+    return configurationFailure("a bounded route hop", "an invalid route hop");
+  }
+  if (
+    value.kind !== "conpty" &&
+    value.kind !== "screen" &&
+    value.kind !== "ssh" &&
+    value.kind !== "terminal" &&
+    value.kind !== "tmux" &&
+    value.kind !== "zellij"
+  ) {
+    return configurationFailure("a known route hop kind", "an unknown route hop kind");
+  }
+  if (value.version !== null && !isBoundedText(value.version)) {
+    return configurationFailure(
+      "a bounded route hop version or null",
+      "an invalid route hop version",
+    );
+  }
+  if (value.configurationHash !== null && !isSha256(value.configurationHash)) {
+    return configurationFailure(
+      "a SHA-256 configuration hash or null",
+      "an invalid route configuration hash",
+    );
+  }
+  return Object.freeze({
+    kind: value.kind,
+    name: value.name,
+    version: value.version,
+    configurationHash: value.configurationHash,
+  });
+}
+
+function acceptance(value: PlatformAdapterAccepted): PlatformAdapterValidation {
+  return Object.freeze({ outcome: "accepted", value: Object.freeze(value) });
+}
+
+function refusal(error: PlatformAdapterError): PlatformAdapterValidation {
+  return Object.freeze({ outcome: "refused", error });
+}
+
+function configurationFailure(expected: string, received: string): PlatformAdapterError {
+  return new PlatformAdapterError(
+    "SYTUI_PLATFORM_CONFIGURATION_INVALID",
+    expected,
+    received,
+    "supply a complete versioned platform route configuration",
+  );
+}
+
+function isSupportedConptyBuild(build: ConptyBuildConfiguration): boolean {
+  return (
+    build.major > 10 ||
+    (build.major === 10 &&
+      (build.minor > 0 || (build.minor === 0 && build.build >= MINIMUM_CONPTY_BUILD)))
+  );
+}
+
+function formatBuild(build: ConptyBuildConfiguration): string {
+  return `${build.major}.${build.minor}.${build.build}`;
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasOnlyKeys(
+  value: Readonly<Record<string, unknown>>,
+  allowed: readonly string[],
+): boolean {
+  return Object.keys(value).every((key) => allowed.includes(key));
+}
+
+function isBoundedText(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_TEXT_LENGTH;
+}
+
+function isBuildPart(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isUint64String(value: unknown): value is string {
+  if (typeof value !== "string" || !/^(?:0|[1-9][0-9]*)$/u.test(value)) return false;
+  try {
+    return BigInt(value) <= UINT64_MAX;
+  } catch {
+    return false;
+  }
+}
+
+function isSha256(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{64}$/u.test(value);
+}
