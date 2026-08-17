@@ -36,6 +36,7 @@ function fixture({
   includeP103 = false,
   includeP104 = false,
   includeP105 = false,
+  includeP106 = false,
   p002Artifact = "spec/sytui/manifest.json",
   p003ArtifactRoot,
 } = {}) {
@@ -54,16 +55,17 @@ function fixture({
   const planWithP103 = `${planWithP102}\n\n#### P1-03 - Layout\n\n- \`source\`: \`packages/sytui-core/**\`; layout vectors and solver tests\n- \`artifacts\`: \`layout-vectors.json\`; \`quantization-proof.md\`; \`narrow-width-report.md\`\n`;
   const planWithP104 = `${planWithP103}\n\n#### P1-04 - Unicode\n\n- \`source\`: \`packages/sytui-core/**\`; pinned Unicode data and Unicode fixtures\n- \`artifacts\`: \`unicode-profile.json\`; \`width-vectors.json\`; \`span-ownership-report.md\`\n`;
   const planWithP105 = `${planWithP104}\n\n#### P1-05 - CellFrame\n\n- \`source\`: \`packages/sytui-core/**\`; frame and composition tests\n- \`artifacts\`: \`cellframe-schema.json\`; \`composition-vectors.json\`; \`frame-hash-report.md\`\n`;
+  const planWithP106 = `${planWithP105}\n\n#### P1-06 - StyleIR\n\n- \`source\`: \`packages/sytui-core/**\`; \`packages/sytui-jsx/**\`; style and theme tests\n- \`artifacts\`: \`style-ir-schema.json\`; \`utility-grammar.md\`; \`theme-vectors.json\`\n`;
   writeFileSync(join(docs, "TECH.md"), tech);
   writeFileSync(join(docs, "AGENTS.md"), agents);
-  writeFileSync(join(docs, "PLAN.md"), planWithP105);
+  writeFileSync(join(docs, "PLAN.md"), planWithP106);
   const document = (file, content, changed = false) => ({
     path: join(docs, file),
     sha256: changed ? hash(`${content}stale`) : hash(content),
   });
   const authority = {
     documents: {
-      plan: document("PLAN.md", planWithP105),
+      plan: document("PLAN.md", planWithP106),
       sytuiAgents: document("AGENTS.md", agents),
       tech: document("TECH.md", tech, stale),
     },
@@ -93,8 +95,10 @@ function fixture({
     worktree: repository,
   };
   const p000 = { ...common, ticket: "P0-00" };
-  const hasP103 = includeP103 || includeP104 || includeP105;
-  const hasP104 = includeP104 || includeP105;
+  const hasP103 = includeP103 || includeP104 || includeP105 || includeP106;
+  const hasP104 = includeP104 || includeP105 || includeP106;
+  const hasP106 = includeP106;
+  const hasP105 = includeP105 || includeP106;
   const hasP102 = includeP102 || hasP103;
   const hasP101 = includeP101 || hasP102;
   const hasP004 = includeP004 || includeP005 || hasP101;
@@ -217,7 +221,7 @@ function fixture({
     ...common,
     allowedScopes: ["D", "G"],
     authority: { ...common.authority, branch },
-    gate: includeP104 ? "accepted" : "in_progress",
+    gate: hasP104 ? "accepted" : "in_progress",
     handoff: "P1-04",
     phase: "P1",
     prerequisiteArtifacts: ["P1-01", "P1-02"],
@@ -229,11 +233,11 @@ function fixture({
     ...common,
     allowedScopes: ["D", "G"],
     authority: { ...common.authority, branch },
-    gate: includeP105 ? "accepted" : "in_progress",
+    gate: hasP105 ? "accepted" : "in_progress",
     handoff: "P1-05",
     phase: "P1",
     prerequisiteArtifacts: ["P1-03"],
-    state: includeP105 ? "accepted" : "in_progress",
+    state: hasP105 ? "accepted" : "in_progress",
     ticket: "P1-04",
     title: "Unicode",
   };
@@ -241,13 +245,25 @@ function fixture({
     ...common,
     allowedScopes: ["D", "G"],
     authority: { ...common.authority, branch },
-    gate: "in_progress",
+    gate: hasP106 ? "accepted" : "in_progress",
     handoff: "P1-06",
     phase: "P1",
     prerequisiteArtifacts: ["P1-02", "P1-03", "P1-04"],
-    state: "in_progress",
+    state: hasP106 ? "accepted" : "in_progress",
     ticket: "P1-05",
     title: "CellFrame",
+  };
+  const p106 = {
+    ...common,
+    allowedScopes: ["D", "E"],
+    authority: { ...common.authority, branch },
+    gate: "in_progress",
+    handoff: "P1-07",
+    phase: "P1",
+    prerequisiteArtifacts: ["P1-01", "P1-03", "P1-05"],
+    state: "in_progress",
+    ticket: "P1-06",
+    title: "StyleIR",
   };
   const register = {
     authority: "authority.json",
@@ -269,8 +285,9 @@ function fixture({
           ...(hasP101 ? [p101] : []),
           ...(hasP102 ? [p102] : []),
           ...(hasP103 ? [p103] : []),
-          ...(includeP104 || includeP105 ? [p104] : []),
-          ...(includeP105 ? [p105] : []),
+          ...(includeP104 || includeP105 || includeP106 ? [p104] : []),
+          ...(includeP105 || includeP106 ? [p105] : []),
+          ...(includeP106 ? [p106] : []),
         ],
   };
   writeJson(join(controlRoot, "tickets.json"), register);
@@ -924,6 +941,62 @@ void test("registers the P1-05 CellFrame focused test", () => {
         "--config",
         "vitest.config.ts",
         "test/frame.test.ts",
+      ],
+      executable: process.execPath,
+      spawnOptions: { cwd: value.worktree, encoding: "utf8" },
+    },
+  ]);
+});
+
+void test("registers the P1-06 StyleIR focused test", () => {
+  const value = fixture({ includeP106: true });
+  writePassedArtifacts(value.controlRoot, "P1-01", {
+    "admission-vectors.json": "vectors\n",
+    "generation-rejection-report.md": "generation\n",
+    "value-boundary-report.md": "values\n",
+  });
+  writePassedArtifacts(value.controlRoot, "P1-02", {
+    "lifecycle-traces.json": "traces\n",
+    "queue-policy-report.md": "queue\n",
+    "cancellation-vectors.json": "cancellation\n",
+  });
+  writePassedArtifacts(value.controlRoot, "P1-03", {
+    "layout-vectors.json": "vectors\n",
+    "quantization-proof.md": "proof\n",
+    "narrow-width-report.md": "narrow\n",
+  });
+  writePassedArtifacts(value.controlRoot, "P1-04", {
+    "unicode-profile.json": "profile\n",
+    "width-vectors.json": "vectors\n",
+    "span-ownership-report.md": "ownership\n",
+  });
+  writePassedArtifacts(value.controlRoot, "P1-05", {
+    "cellframe-schema.json": "schema\n",
+    "composition-vectors.json": "vectors\n",
+    "frame-hash-report.md": "hash\n",
+  });
+
+  const calls = [];
+  assert.match(
+    runAction("test", ["--ticket", "P1-06"], {
+      ...options(value),
+      spawn: (executable, args, spawnOptions) => {
+        calls.push({ args, executable, spawnOptions });
+        return { status: 0, stderr: "", stdout: "style passed\n" };
+      },
+    }),
+    /focused checks passed/,
+  );
+  assert.deepEqual(calls, [
+    {
+      args: [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--root",
+        "packages/sytui-core",
+        "--config",
+        "vitest.config.ts",
+        "test/style.test.ts",
       ],
       executable: process.execPath,
       spawnOptions: { cwd: value.worktree, encoding: "utf8" },
