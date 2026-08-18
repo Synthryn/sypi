@@ -95,6 +95,14 @@ function actionMessage(value: BridgeAction): Readonly<Record<string, unknown>> {
   };
 }
 
+function renamedProjection(revision: bigint): AccessibilityProjectionInput {
+  const current = projection(revision);
+  return projection(revision, {
+    fullResync: true,
+    nodes: current.nodes.map((node) => (node.id === 3n ? { ...node, name: "new save" } : node)),
+  });
+}
+
 describe("AccessibilityBridge", () => {
   it("projects semantic siblings with focus, names, values, actions, ranges, and live updates", () => {
     const bridge = createAccessibilityBridge(7n);
@@ -173,16 +181,7 @@ describe("AccessibilityBridge", () => {
   it("rejects an action from a superseded equal-revision resync identity", () => {
     const bridge = new AccessibilityBridge(7n);
     const initial = requireValue(bridge.publish(projection(4n, { fullResync: false })));
-    const superseding = requireValue(
-      bridge.publish(
-        projection(4n, {
-          fullResync: true,
-          nodes: projection(4n).nodes.map((node) =>
-            node.id === 3n ? { ...node, name: "new save" } : node,
-          ),
-        }),
-      ),
-    );
+    const superseding = requireValue(bridge.publish(renamedProjection(4n)));
 
     const oldAction = bridge.acceptAction({
       action: action({ revision: "4" }),
@@ -194,16 +193,7 @@ describe("AccessibilityBridge", () => {
       projectionEpoch: superseding.projectionEpoch,
       projectionIdentity: superseding.projectionIdentity,
     });
-    const idempotent = requireValue(
-      bridge.publish(
-        projection(4n, {
-          fullResync: true,
-          nodes: projection(4n).nodes.map((node) =>
-            node.id === 3n ? { ...node, name: "new save" } : node,
-          ),
-        }),
-      ),
-    );
+    const idempotent = requireValue(bridge.publish(renamedProjection(4n)));
     const afterIdempotent = bridge.acceptAction({
       action: action({ revision: "4" }),
       projectionEpoch: idempotent.projectionEpoch,

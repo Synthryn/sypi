@@ -188,7 +188,7 @@ describe("optional native accessibility host seam", () => {
     });
     await host.close();
     const settled = await Promise.all(pending);
-    expect(settled.every((result) => result.ok === false)).toBe(true);
+    expect(settled.every((result) => !result.ok)).toBe(true);
   });
 
   it("returns typed unavailability without invoking hostile transport getters", () => {

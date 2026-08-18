@@ -592,7 +592,8 @@ function readDataProperty(value: object, key: string): DataPropertyResult {
         cause: new Error(`optional accessibility property ${key} must be a data property`),
       });
     }
-    return Object.freeze({ kind: "value" as const, value: descriptor.value });
+    const propertyValue: unknown = descriptor.value;
+    return Object.freeze({ kind: "value" as const, value: propertyValue });
   } catch (cause: unknown) {
     return Object.freeze({ kind: "invalid" as const, cause });
   }
