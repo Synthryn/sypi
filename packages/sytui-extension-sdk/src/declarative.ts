@@ -19,6 +19,7 @@ import {
 const MANIFEST_REVISION = "0.1";
 const CONTRACT_ID = "sytui.core";
 const CONTRACT_REVISION = "0.2";
+const CONTRACT_SEMANTIC_HASH = "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26";
 const MAX_STRING_LENGTH = 4_096;
 const MAX_PACKAGE_BYTES = 1_048_576;
 const MAX_THEMES = 32;
@@ -37,7 +38,8 @@ const MAX_SCENE_DEPTH = 64;
 const MAX_CAPABILITIES = 256;
 const MAX_PLATFORMS = 64;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
-const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/u;
+const VERSION_PATTERN =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
 const LICENSE_TOKEN_PATTERN = /^(?:[A-Z][A-Za-z0-9.+-]*|LicenseRef-[A-Za-z0-9.-]+)$/u;
 const RESOURCE_FIELDS = [
   "memoryBytes",
@@ -68,6 +70,16 @@ const PACKAGE_LIMIT_FIELDS = [
   "icons",
   "sceneTemplates",
   "sceneNodes",
+] as const;
+const LOADER_OPTION_KEYS = [
+  "capabilities",
+  "contractRange",
+  "devMode",
+  "expectedSemanticHash",
+  "platform",
+  "profile",
+  "resourceLimits",
+  "supportedContractRange",
 ] as const;
 
 export type DeclarativeManifest = Omit<ExtensionManifest, "extensionClass"> &
@@ -249,6 +261,8 @@ export function loadDeclarativePackage(
 ): ContractResult<LoadedDeclarativePackage> {
   const normalized = normalizeJsonValue(value);
   if (!normalized.ok) return normalized;
+  const optionsResult = parseLoaderOptions(options);
+  if (!optionsResult.ok) return optionsResult;
   const packageObject = asObject(normalized.value);
   if (packageObject === null || !hasExactKeys(packageObject, ["manifest", "resources", "source"])) {
     return malformed("a closed declarative package", safeValue(normalized.value));
@@ -281,7 +295,7 @@ export function loadDeclarativePackage(
     sourceResult.value,
     resourcesResult.value,
     packageBytes,
-    options,
+    optionsResult.value,
   );
   if (!policy.ok) return policy;
 
@@ -296,9 +310,10 @@ export function loadDeclarativePackage(
 }
 
 export function parseDeclarativePackage(
-  text: string,
+  text: unknown,
   options: DeclarativeLoaderOptions,
 ): ContractResult<LoadedDeclarativePackage> {
+  if (typeof text !== "string") return malformed("bounded JSON text", safeValue(text));
   const parsed = parseJsonStrict(text);
   if (!parsed.ok) return parsed;
   return loadDeclarativePackage(parsed.value, options);
@@ -453,7 +468,7 @@ function parseSource(value: JsonValue): ContractResult<DeclarativePackageSource>
   }
   if (kind === "local" && hasExactKeys(object, ["kind", "path"])) {
     const path = readString(object, "path");
-    if (path !== null && path.length > 0 && path.length <= MAX_STRING_LENGTH) {
+    if (path !== null && path.length > 0 && isText(path)) {
       return contractSuccess(Object.freeze({ kind, path }));
     }
   }
@@ -499,14 +514,15 @@ function validateHostPolicy(
     );
   }
   if (
-    options.expectedSemanticHash !== undefined &&
-    options.expectedSemanticHash !== manifest.semanticHash
+    manifest.semanticHash !== CONTRACT_SEMANTIC_HASH ||
+    (options.expectedSemanticHash !== undefined &&
+      options.expectedSemanticHash !== CONTRACT_SEMANTIC_HASH)
   ) {
     return failure(
       "SYTUI_HASH_MISMATCH",
       "contract-mismatch",
-      "the trusted semantic contract hash",
-      manifest.semanticHash,
+      CONTRACT_SEMANTIC_HASH,
+      options.expectedSemanticHash ?? manifest.semanticHash,
       "publish against the trusted SyTUI semantic contract",
       "never",
     );
@@ -542,7 +558,7 @@ function validateHostPolicy(
         "enable the required capability or select a package with optional capability use",
       );
     }
-    if (available) granted.push(request.capability);
+    if (available && !granted.includes(request.capability)) granted.push(request.capability);
   }
   return contractSuccess(Object.freeze(granted));
 }
@@ -558,7 +574,8 @@ function validateLimits(
     themes: resources.themes.length,
     tokenSets: resources.tokenSets.length,
     tokenValues: resources.tokenSets.reduce(
-      (count, tokenSet) => count + Object.keys(tokenSet.values).length,
+      (count, tokenSet) =>
+        count + Object.keys(tokenSet.values).length + Object.keys(tokenSet.aliases).length,
       0,
     ),
     keymaps: resources.keymaps.length,
@@ -595,6 +612,23 @@ function validateLimits(
         "publish a package with a resource profile within the host limit",
       );
     }
+  }
+  const maximumTemplateNodes = resources.sceneTemplates.reduce(
+    (maximum, template) => Math.max(maximum, countSceneNodes(template.root)),
+    0,
+  );
+  const maximumTemplateDepth = resources.sceneTemplates.reduce(
+    (maximum, template) => Math.max(maximum, countSceneDepth(template.root)),
+    0,
+  );
+  if (maximumTemplateNodes > profile.sceneNodes || maximumTemplateDepth > profile.sceneDepth) {
+    return failure(
+      "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
+      "resource-limit",
+      `scene templates within declared profile ${profile.sceneNodes}:${profile.sceneDepth}`,
+      `${maximumTemplateNodes}:${maximumTemplateDepth}`,
+      "publish a resource profile that bounds every declarative scene template",
+    );
   }
   return contractSuccess(null);
 }
@@ -844,7 +878,7 @@ function parseCapabilities(value: JsonValue): DeclarativeManifest["capabilityReq
       capability === null ||
       typeof required !== "boolean" ||
       scope === null ||
-      output.some((item) => item.capability === capability)
+      output.some((item) => item.capability === capability && item.scope === scope)
     )
       return null;
     output.push(Object.freeze({ capability, required, scope }));
@@ -1010,6 +1044,10 @@ function hasExactKeys(object: JsonObject, keys: readonly string[]): boolean {
   return actual.length === keys.length && keys.every((key) => Object.hasOwn(object, key));
 }
 
+function hasOnlyKeys(object: JsonObject, keys: readonly string[]): boolean {
+  return Object.keys(object).every((key) => keys.some((expected) => expected === key));
+}
+
 function uniqueById<T extends Readonly<{ readonly id: string }>>(
   values: readonly T[],
 ): readonly T[] | null {
@@ -1027,6 +1065,97 @@ function hasId(values: readonly Readonly<{ readonly id: string }>[], id: string)
 
 function countSceneNodes(node: DeclarativeSceneNode): number {
   return 1 + node.children.reduce((count, child) => count + countSceneNodes(child), 0);
+}
+
+function countSceneDepth(node: DeclarativeSceneNode): number {
+  return 1 + node.children.reduce((maximum, child) => Math.max(maximum, countSceneDepth(child)), 0);
+}
+
+function parseLoaderOptions(value: unknown): ContractResult<DeclarativeLoaderOptions> {
+  const normalized = normalizeJsonValue(value);
+  if (!normalized.ok) return normalized;
+  const object = asObject(normalized.value);
+  if (object === null || !hasOnlyKeys(object, LOADER_OPTION_KEYS)) {
+    return malformed("closed declarative loader options", safeValue(normalized.value));
+  }
+  const platform = readString(object, "platform");
+  const profile = readString(object, "profile");
+  const contractRange = optionalText(object.contractRange);
+  const supportedContractRange = optionalText(object.supportedContractRange);
+  const expectedSemanticHash = optionalDigest(object.expectedSemanticHash);
+  const capabilities = optionalIdentifierArray(object.capabilities, MAX_CAPABILITIES);
+  const resourceLimits = parseResourceLimitOverrides(object.resourceLimits);
+  const devMode = object.devMode;
+  if (
+    platform === null ||
+    profile === null ||
+    !isContractIdentifier(platform) ||
+    !isContractIdentifier(profile) ||
+    contractRange === null ||
+    supportedContractRange === null ||
+    (contractRange !== undefined &&
+      supportedContractRange !== undefined &&
+      contractRange !== supportedContractRange) ||
+    expectedSemanticHash === null ||
+    capabilities === null ||
+    resourceLimits === null ||
+    (devMode !== undefined && typeof devMode !== "boolean")
+  ) {
+    return malformed("bounded declarative loader options", "invalid host policy");
+  }
+  return contractSuccess(
+    Object.freeze({
+      platform,
+      profile,
+      contractRange,
+      supportedContractRange,
+      expectedSemanticHash,
+      capabilities,
+      resourceLimits,
+      devMode,
+    }),
+  );
+}
+
+function optionalText(value: JsonValue | undefined): string | undefined | null {
+  if (value === undefined) return undefined;
+  return typeof value === "string" && isText(value) ? value : null;
+}
+
+function optionalDigest(value: JsonValue | undefined): string | undefined | null {
+  if (value === undefined) return undefined;
+  return isSha256Digest(value) ? value : null;
+}
+
+function optionalIdentifierArray(
+  value: JsonValue | undefined,
+  maximum: number,
+): readonly string[] | undefined | null {
+  if (value === undefined) return undefined;
+  return parseIdentifierArray(value, maximum);
+}
+
+function parseResourceLimitOverrides(
+  value: JsonValue | undefined,
+): Readonly<Partial<Record<keyof DeclarativePackageLimits, number>>> | undefined | null {
+  if (value === undefined) return undefined;
+  const object = asObject(value);
+  if (object === null) return null;
+  const output: Partial<Record<keyof DeclarativePackageLimits, number>> = {};
+  for (const key of Object.keys(object)) {
+    if (!isLimitField(key)) return null;
+    const limit = object[key];
+    if (typeof limit !== "number" || !isLimitValue(limit)) return null;
+    output[key] = limit;
+  }
+  return Object.freeze(output);
+}
+
+function isLimitField(value: string): value is keyof DeclarativePackageLimits {
+  return (
+    PACKAGE_LIMIT_FIELDS.some((field) => field === value) ||
+    RESOURCE_FIELDS.some((field) => field === value)
+  );
 }
 
 function mergeLimits(
@@ -1069,7 +1198,8 @@ function isUint64(value: string): boolean {
 function isLicenseExpression(value: string): boolean {
   if (!isText(value)) return false;
   const tokens = value.match(/\(|\)|[A-Za-z0-9.+-]+/gu);
-  if (tokens === null || tokens.length === 0) return false;
+  if (tokens === null || tokens.length === 0 || tokens.join("") !== value.replaceAll(" ", ""))
+    return false;
   let expectLicense = true;
   let depth = 0;
   for (const token of tokens) {
@@ -1078,7 +1208,13 @@ function isLicenseExpression(value: string): boolean {
         depth += 1;
         continue;
       }
-      if (!LICENSE_TOKEN_PATTERN.test(token)) return false;
+      if (
+        token === "AND" ||
+        token === "OR" ||
+        token === "WITH" ||
+        !LICENSE_TOKEN_PATTERN.test(token)
+      )
+        return false;
       expectLicense = false;
     } else if (token === ")") {
       if (depth === 0) return false;

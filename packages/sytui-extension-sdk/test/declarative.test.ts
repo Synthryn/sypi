@@ -12,7 +12,7 @@ import {
   type LoadedDeclarativePackage,
 } from "../src/index.ts";
 
-const SEMANTIC_HASH = "a".repeat(64);
+const SEMANTIC_HASH = "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26";
 const RESOURCE_PROFILE = {
   profileId: "default:0.1",
   revision: "0.1" as const,
@@ -21,8 +21,8 @@ const RESOURCE_PROFILE = {
   executionMicros: 1,
   hostCallMicros: 1,
   messageBytes: 1,
-  sceneNodes: 1,
-  sceneDepth: 1,
+  sceneNodes: 2,
+  sceneDepth: 2,
   pendingTasks: 0,
   eventsPerSecond: 1,
   outputBytes: 1,
@@ -166,6 +166,37 @@ describe("SyTUI declarative package boundary", () => {
       ok: false,
       error: { code: "SYTUI_MANIFEST_MALFORMED" },
     });
+
+    let accessorInvoked = false;
+    const hostileOptions = options();
+    Object.defineProperty(hostileOptions, "platform", {
+      enumerable: true,
+      get: () => {
+        accessorInvoked = true;
+        throw new Error("must not run");
+      },
+    });
+    expect(loadDeclarativePackage(makePackage(), hostileOptions)).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+    expect(accessorInvoked).toBe(false);
+
+    let textProxyRead = false;
+    const textProxy = new Proxy(
+      {},
+      {
+        get: () => {
+          textProxyRead = true;
+          throw new Error("must not run");
+        },
+      },
+    );
+    expect(parseDeclarativePackage(textProxy, options())).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_MANIFEST_MALFORMED" },
+    });
+    expect(textProxyRead).toBe(false);
   });
 
   it("rejects a changed resource digest and accepts canonical JSON text", () => {
@@ -199,6 +230,21 @@ describe("SyTUI declarative package boundary", () => {
         options(),
       ),
     ).toMatchObject({ ok: false, error: { code: "SYTUI_MANIFEST_MALFORMED" } });
+    expect(
+      loadDeclarativePackage(
+        {
+          ...packageValue,
+          manifest: { ...packageValue.manifest, licenseExpression: "MIT $$$" },
+        },
+        options(),
+      ),
+    ).toMatchObject({ ok: false, error: { code: "SYTUI_MANIFEST_MALFORMED" } });
+    expect(
+      loadDeclarativePackage(
+        makePackage(RESOURCES, { kind: "bundled" }, { semanticHash: "b".repeat(64) }),
+        options({ expectedSemanticHash: "b".repeat(64) }),
+      ),
+    ).toMatchObject({ ok: false, error: { code: "SYTUI_HASH_MISMATCH" } });
   });
 
   it("enforces package and manifest resource limits", () => {
@@ -229,6 +275,45 @@ describe("SyTUI declarative package boundary", () => {
       ok: false,
       error: { code: "SYTUI_MANIFEST_MALFORMED" },
     });
+    expect(
+      loadDeclarativePackage(
+        makePackage(
+          RESOURCES,
+          { kind: "bundled" },
+          {
+            resourceProfile: { ...RESOURCE_PROFILE, sceneNodes: 1 },
+          },
+        ),
+        options(),
+      ),
+    ).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" } });
+    const aliasResources: DeclarativePackageResources = {
+      ...RESOURCES,
+      tokenSets: [{ id: "base", values: {}, aliases: { text: "surface" } }],
+    };
+    expect(
+      loadDeclarativePackage(
+        makePackage(aliasResources),
+        options({ resourceLimits: { tokenValues: 0 } }),
+      ),
+    ).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" } });
+  });
+
+  it("preserves distinct capability scopes from the extension contract", () => {
+    const packageValue = makePackage(
+      RESOURCES,
+      { kind: "bundled" },
+      {
+        capabilityRequests: [
+          { capability: "mouse", required: true, scope: "input" },
+          { capability: "mouse", required: false, scope: "hover" },
+        ],
+      },
+    );
+    expect(loadDeclarativePackage(packageValue, options())).toMatchObject({
+      ok: true,
+      value: { grantedCapabilities: ["mouse"] },
+    });
   });
 
   it("refuses unsupported contract ranges, platforms, profiles, and required capabilities", () => {
@@ -238,6 +323,12 @@ describe("SyTUI declarative package boundary", () => {
       ok: false,
       error: { code: "SYTUI_CONTRACT_REVISION_UNSUPPORTED" },
     });
+    expect(
+      loadDeclarativePackage(
+        makePackage(),
+        options({ contractRange: "0.2", supportedContractRange: "0.1" }),
+      ),
+    ).toMatchObject({ ok: false, error: { code: "SYTUI_MANIFEST_MALFORMED" } });
     expect(
       loadDeclarativePackage(
         makePackage(RESOURCES, { kind: "bundled" }, { platforms: ["darwin"] }),
@@ -264,5 +355,11 @@ describe("SyTUI declarative package boundary", () => {
       error: { code: "SYTUI_MANIFEST_MALFORMED" },
     });
     expect(loadDeclarativePackage(local, options({ devMode: true }))).toMatchObject({ ok: true });
+    expect(
+      loadDeclarativePackage(
+        makePackage(RESOURCES, { kind: "local", path: "theme\u0000.json" }),
+        options({ devMode: true }),
+      ),
+    ).toMatchObject({ ok: false, error: { code: "SYTUI_MANIFEST_MALFORMED" } });
   });
 });
