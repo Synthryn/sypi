@@ -1,7 +1,15 @@
 # @sytui/extension-host
 
-Reserved for the supervised extension runner and host boundary. It is a
-placeholder only; implementation is deferred to P3-06.
+Private supervised Component test host for SyTUI incubation. It admits a closed
+value-only Component manifest, computes the effective capability intersection,
+and drives an injected isolated runner through an injected deadline gate.
 
-No extension runtime or sandbox is implied by this package existing. The package
-currently exports only an uninhabited compile-time boundary marker.
+The first world denies imports by default and has no filesystem, network,
+process, environment, clock, randomness, clipboard, terminal, raw-control, or
+broad WASI authority. It enforces immutable numeric resource limits, current
+instance/generation/revision identity, terminal task outcomes, host-owned
+failure placeholders, and a finite restart breaker.
+
+This package is a deterministic test host, not a production Wasm sandbox or a
+terminal backend. A future process runner must implement the same injected
+runner and deadline boundaries without broadening this private contract.

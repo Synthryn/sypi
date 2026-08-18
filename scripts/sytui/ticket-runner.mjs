@@ -238,6 +238,18 @@ const FOCUSED_COMMANDS = new Map([
       "vitest.config.ts",
     ],
   ],
+  [
+    "P3-06",
+    [
+      process.execPath,
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "--root",
+      "packages/sytui-extension-host",
+      "--config",
+      "vitest.config.ts",
+    ],
+  ],
   ["P3-07", [process.execPath, "scripts/sytui/p3-07-focused.mjs"]],
   ["P3-08", ["npm", "--prefix", "packages/sytui-testing", "run", "ticket:p3-08"]],
 ]);
