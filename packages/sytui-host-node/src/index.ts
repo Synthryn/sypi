@@ -1578,3 +1578,19 @@ export type {
   PosixTtyRouteConfiguration,
   PosixTtyTeardownPlan,
 } from "./platform-adapter.ts";
+export {
+  AccessibilityNativeHost,
+  AccessibilityNativeHostError,
+  createAccessibilityNativeHost,
+  createOptionalAccessibilityHost,
+} from "./accessibility-host.ts";
+export type {
+  AccessibilityHostAvailable,
+  AccessibilityHostUnavailable,
+  AccessibilityHostUnavailableReason,
+  AccessibilityNativeHostErrorCode,
+  AccessibilityNativeHostOptions,
+  AccessibilityNativeHostResult,
+  AccessibilityNativeHostTransport,
+  OptionalAccessibilityHostResult,
+} from "./accessibility-host.ts";

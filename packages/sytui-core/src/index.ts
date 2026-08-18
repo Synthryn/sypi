@@ -28,10 +28,36 @@ export type {
   AccessibilityProjectionInput,
   AccessibilityRole,
   AccessibilitySourceBounds,
+  AccessibilitySourceTextRange,
   AccessibilitySourceNode,
   AccessibilityTextLine,
   AccessibilityView,
 } from "./accessibility.ts";
+export {
+  ACCESSIBILITY_BRIDGE_FEATURE,
+  ACCESSIBILITY_BRIDGE_REVISION,
+  AccessibilityBridge,
+  AccessibilityBridgeConfigurationError,
+  AccessibilityBridgeError,
+  createAccessibilityBridge,
+  decodeAccessibilityBridgeMessage,
+  encodeAccessibilityBridgeMessage,
+  parseAccessibilityBridgeAction,
+} from "./accessibility-bridge.ts";
+export type {
+  AccessibilityBridgeActionMessage,
+  AccessibilityBridgeActionReceipt,
+  AccessibilityBridgeErrorCode,
+  AccessibilityBridgeMessage,
+  AccessibilityBridgeOptions,
+  AccessibilityBridgeProjection,
+  AccessibilityBridgeReceiveResult,
+  AccessibilityBridgeResyncMessage,
+  AccessibilityBridgeRevision,
+  AccessibilityBridgeSnapshot,
+  AccessibilityBridgeSnapshotMessage,
+  AccessibilityBridgeState,
+} from "./accessibility-bridge.ts";
 export {
   CommandRegistry,
   CompositeKeyRouter,
