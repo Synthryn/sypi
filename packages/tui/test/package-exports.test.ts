@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -62,13 +63,6 @@ function packedDependencies(value: unknown): Record<string, unknown> {
 function copyTuiPackageMetadata(stage: string): void {
   for (const name of ["package.json", "README.md", "LICENSE", "THIRD-PARTY-NOTICES"]) {
     cpSync(join(PACKAGE_ROOT, name), join(stage, name));
-  }
-}
-
-function copyJsxPackageMetadata(stage: string): void {
-  const jsxSource = join(REPOSITORY_ROOT, "packages", "sytui-jsx");
-  for (const name of ["package.json", "README.md"]) {
-    cpSync(join(jsxSource, name), join(stage, name));
   }
 }
 
@@ -142,18 +136,14 @@ function assertIsolatedPackage(root: string): void {
       !source.includes(REPOSITORY_ROOT),
       `package exports: packed file leaks a workspace path: ${path}`,
     );
+    assert.ok(
+      !source.includes("@sytui/jsx"),
+      `package exports: packed file retains a private package reference: ${path}`,
+    );
   }
 }
 
-function installRuntimeDependencies(
-  nodeModules: string,
-  jsxTarball: string,
-  workspace: string,
-): void {
-  const jsxTarget = join(nodeModules, "@sytui", "jsx");
-  mkdirSync(join(nodeModules, "@sytui"), { recursive: true });
-  installPackedTarball(jsxTarball, jsxTarget, join(workspace, "jsx-extracted"));
-  assertIsolatedPackage(jsxTarget);
+function installRuntimeDependencies(nodeModules: string): void {
   for (const name of ["get-east-asian-width", "marked"]) {
     cpSync(join(REPOSITORY_ROOT, "node_modules", name), join(nodeModules, name), {
       recursive: true,
@@ -170,34 +160,36 @@ void describe("published package exports", () => {
       const workspace = mkdtempSync(join(tmpdir(), "sypi-tui-exports-"));
       try {
         const tuiStage = join(workspace, "tui-stage");
-        const jsxStage = join(workspace, "jsx-stage");
         const artifacts = join(workspace, "artifacts");
         const installRoot = join(workspace, "install");
         const packageParent = join(installRoot, "node_modules", "@synthryn");
         mkdirSync(tuiStage, { recursive: true });
-        mkdirSync(jsxStage, { recursive: true });
         mkdirSync(artifacts, { recursive: true });
         mkdirSync(packageParent, { recursive: true });
 
         buildPackage(PACKAGE_ROOT, tuiStage);
         copyTuiPackageMetadata(tuiStage);
-        buildPackage(join(REPOSITORY_ROOT, "packages", "sytui-jsx"), jsxStage);
-        copyJsxPackageMetadata(jsxStage);
 
         const npmEnv = { ...process.env, NO_COLOR: "1" };
         Reflect.deleteProperty(npmEnv, "FORCE_COLOR");
         const cache = join(workspace, "npm-cache");
         const tuiTarball = packPackage(tuiStage, artifacts, cache, npmEnv);
-        const jsxTarball = packPackage(jsxStage, artifacts, cache, npmEnv);
 
         const tuiTarget = join(packageParent, "sypi-tui");
         installPackedTarball(tuiTarball, tuiTarget, join(workspace, "tui-extracted"));
         assertIsolatedPackage(tuiTarget);
-        installRuntimeDependencies(join(installRoot, "node_modules"), jsxTarball, workspace);
+        installRuntimeDependencies(join(installRoot, "node_modules"));
+        assert.ok(
+          !existsSync(join(installRoot, "node_modules", "@sytui")),
+          "package exports: packed consumer unexpectedly has a private SyTUI package",
+        );
         const packedMetadata: unknown = JSON.parse(
           readFileSync(join(tuiTarget, "package.json"), "utf8"),
         );
-        assert.strictEqual(packedDependencies(packedMetadata)["@sytui/jsx"], "0.0.0");
+        assert.ok(
+          !Object.hasOwn(packedDependencies(packedMetadata), "@sytui/jsx"),
+          "package exports: packed metadata retains a private package dependency",
+        );
 
         const imported = spawnSync(
           process.execPath,
@@ -207,8 +199,6 @@ void describe("published package exports", () => {
             [
               'const root = await import("@synthryn/sypi-tui");',
               'const component = await import("@synthryn/sypi-tui/components/text");',
-              'const jsxUrl = import.meta.resolve("@sytui/jsx");',
-              'if (!jsxUrl.startsWith(new URL("./node_modules/", import.meta.url).href)) throw new Error("ambient SyTUI dependency");',
               'if (typeof root.TUI !== "function") throw new Error("missing TUI export");',
               'if (typeof component.Text !== "function") throw new Error("missing Text export");',
               'if (typeof root.SyTuiSettingsSurface !== "function") throw new Error("missing SyTUI surface export");',

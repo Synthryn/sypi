@@ -1,11 +1,3 @@
-import {
-  createElement,
-  mount,
-  type AppSource,
-  type MountedSnapshot,
-  type MountResult,
-  type UIElement,
-} from "@sytui/jsx";
 import { getKeybindings } from "./keybindings.ts";
 import type { TuiInputEvent, TuiInputLayer } from "./input-authority.ts";
 import type { PointerIntent, RenderContext } from "./pointer-regions.ts";
@@ -14,6 +6,14 @@ import {
   type SettingsListOptions,
   type SettingsListTheme,
 } from "./components/settings-list.ts";
+import {
+  mountSettingsSurface,
+  type SettingsSurfaceMountedApp,
+  type SettingsSurfaceMountedSnapshot,
+  type SettingsSurfaceMount,
+  type SettingsSurfaceMountResult,
+  type SettingsSurfaceMountSource,
+} from "./settings-surface-mount.ts";
 import type { Component } from "./tui.ts";
 import {
   settingsListHintLines,
@@ -116,16 +116,10 @@ export interface SyTuiSettingsSurfaceActionOutcome {
 }
 
 /** Public mount contract for deterministic adapter fault tests and host integration. */
-export interface SyTuiSettingsSurfaceMountedApp<State> {
-  readonly snapshot: MountedSnapshot<State>;
-  refresh(): MountResult<MountedSnapshot<State>>;
-  dispose(): MountResult<null>;
-}
+export type SyTuiSettingsSurfaceMountedApp<State> = SettingsSurfaceMountedApp<State>;
 
-/** Public mount seam; applications may supply a deterministic public JSX mount. */
-export interface SyTuiSettingsSurfaceMount {
-  <State>(source: AppSource<State>): SyTuiSettingsSurfaceMountedApp<State>;
-}
+/** Public mount seam for deterministic settings-surface hosts. */
+export type SyTuiSettingsSurfaceMount = SettingsSurfaceMount;
 
 export interface SyTuiSettingsSurfaceDependencies {
   readonly mount?: SyTuiSettingsSurfaceMount;
@@ -171,7 +165,7 @@ export function createSyPiSettingsSurface(options: SyPiSurfaceSwitchOptions): Co
 }
 
 /**
- * Public-package adapter for scalar settings. It renders a value-only JSX tree;
+ * Public-package adapter for scalar settings. It renders a bounded row snapshot;
  * the surrounding SyPi TUI still owns terminal input, bytes, and restoration.
  */
 export class SyTuiSettingsSurface implements Component {
@@ -210,7 +204,7 @@ export class SyTuiSettingsSurface implements Component {
         : () => undefined;
     try {
       this.#transitionActive = true;
-      const mountSurface = dependencies.mount ?? mount;
+      const mountSurface = dependencies.mount ?? mountSettingsSurface;
       this.#mount = mountSurface(source);
       this.#source = source;
       source.setThemeFaultReporter(() => this.recordFault("render-failed", true, "preserved"));
@@ -860,7 +854,9 @@ export class SyTuiSettingsSurface implements Component {
 
   private snapshotRows(width: number): string[] {
     try {
-      return flattenText(this.#mount.snapshot.element).map((line) => truncateToWidth(line, width));
+      return this.#mount.snapshot.rows.map((line) =>
+        truncateToWidth(sanitizeDisplayText(line), width),
+      );
     } catch {
       this.recordFault("render-failed", true, "preserved");
       return [];
@@ -956,7 +952,7 @@ interface SurfaceRow {
   readonly itemIndex?: number;
 }
 
-class SettingsSurfaceSource implements AppSource<SettingsSurfaceState> {
+class SettingsSurfaceSource implements SettingsSurfaceMountSource<SettingsSurfaceState> {
   readonly onChange: SyTuiSettingsSurfaceOptions["onChange"];
   readonly onCancel: SyTuiSettingsSurfaceOptions["onCancel"];
   readonly reload: SyTuiSettingsSurfaceOptions["reload"];
@@ -1004,12 +1000,11 @@ class SettingsSurfaceSource implements AppSource<SettingsSurfaceState> {
     }
   }
 
-  render(state: SettingsSurfaceState): UIElement {
-    if (this.#disposed) return createElement("view", { label: "settings" });
-    const children = buildRows(state, () => this.reportThemeFault()).map((row) =>
-      createElement("text", { selectable: true, text: row.text }),
+  render(state: SettingsSurfaceState): readonly string[] {
+    if (this.#disposed) return [];
+    return buildRows(state, () => this.reportThemeFault()).map((row) =>
+      sanitizeDisplayText(row.text),
     );
-    return createElement("view", { label: "settings" }, children);
   }
 
   setState(state: SettingsSurfaceState): void {
@@ -1184,13 +1179,17 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-function isMountNullSuccess(value: unknown): value is MountResult<null> & { readonly ok: true } {
+function isMountNullSuccess(
+  value: unknown,
+): value is SettingsSurfaceMountResult<null> & { readonly ok: true } {
   return isRecord(value) && value.ok === true && value.value === null;
 }
 
-function isMountSnapshotSuccess(
-  value: unknown,
-): value is MountResult<MountedSnapshot<SettingsSurfaceState>> & { readonly ok: true } {
+function isMountSnapshotSuccess(value: unknown): value is SettingsSurfaceMountResult<
+  SettingsSurfaceMountedSnapshot<SettingsSurfaceState>
+> & {
+  readonly ok: true;
+} {
   return isRecord(value) && value.ok === true && isRecord(value.value) && "state" in value.value;
 }
 
@@ -1517,14 +1516,6 @@ function safeCursor(cursor: string): string {
 
 function hasVisibleFocusMarker(value: string): boolean {
   return visibleWidth(value.trim()) > 0;
-}
-
-function flattenText(element: UIElement): string[] {
-  if (element.kind === "text") {
-    const text = element.props.text;
-    return typeof text === "string" ? [sanitizeDisplayText(text)] : [];
-  }
-  return element.children.flatMap(flattenText);
 }
 
 function sanitizeDisplayText(value: string): string {

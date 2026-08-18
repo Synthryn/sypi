@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  mount,
-  type AppSource,
-  type MountedSnapshot,
-  type MountError,
-  type MountResult,
-} from "@sytui/jsx";
+  mountSettingsSurface as mount,
+  type SettingsSurfaceMountedSnapshot as MountedSnapshot,
+  type SettingsSurfaceMountError as MountError,
+  type SettingsSurfaceMountResult as MountResult,
+  type SettingsSurfaceMountSource as AppSource,
+} from "../src/settings-surface-mount.ts";
 import { SettingsList, type SettingItem } from "../src/components/settings-list.ts";
 import type { RenderContext } from "../src/pointer-regions.ts";
 import {
@@ -70,7 +70,7 @@ function failRefreshMount<State>(source: AppSource<State>): SyTuiSettingsSurface
     sessionGeneration: 1n,
     revision: 1n,
     state,
-    element: source.render(state),
+    rows: source.render(state),
     status: "active",
     error: null,
   };
@@ -99,7 +99,7 @@ function throwingRefreshMount<State>(
       sessionGeneration: 1n,
       revision: 1n,
       state,
-      element: source.render(state),
+      rows: source.render(state),
       status: "active",
       error: null,
     },
@@ -108,6 +108,28 @@ function throwingRefreshMount<State>(
     },
     dispose(): MountResult<null> {
       throw new Error("dispose api_key=do-not-leak");
+    },
+  };
+}
+
+function controlCodeMount<State>(source: AppSource<State>): SyTuiSettingsSurfaceMountedApp<State> {
+  const state = source.getSnapshot();
+  const snapshot: MountedSnapshot<State> = {
+    sessionGeneration: 1n,
+    revision: 1n,
+    state,
+    rows: ["\u001b[2Jsettings"],
+    status: "active",
+    error: null,
+  };
+  return {
+    snapshot,
+    refresh(): MountResult<MountedSnapshot<State>> {
+      return { ok: true, value: snapshot };
+    },
+    dispose(): MountResult<null> {
+      source.dispose();
+      return { ok: true, value: null };
     },
   };
 }
@@ -871,6 +893,15 @@ void describe("SyTUI SyPi settings adapter", () => {
     surface.handleInput("\r");
     surface.handleInput("\u001b");
     assert.equal(commands, 0);
+  });
+
+  void it("sanitizes injected mount rows before they reach the terminal", () => {
+    const surface = new SyTuiSettingsSurface(options([]), { mount: controlCodeMount });
+
+    const rows = surface.render(80);
+
+    assert.deepEqual(rows, ["settings"]);
+    assertNoTerminalControls(rows);
   });
 
   void it("redacts thrown refresh and dispose faults through canonical outcomes", () => {
