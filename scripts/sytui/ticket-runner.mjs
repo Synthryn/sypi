@@ -227,6 +227,18 @@ const FOCUSED_COMMANDS = new Map([
   ["P2-06", ["npm", "--prefix", "packages/tui", "run", "test"]],
   ["P3-01", ["npm", "--prefix", "packages/sytui-vue", "run", "test"]],
   [
+    "P3-03",
+    [
+      process.execPath,
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "--root",
+      "packages/sytui-react",
+      "--config",
+      "vitest.config.ts",
+    ],
+  ],
+  [
     "P3-05",
     [
       process.execPath,

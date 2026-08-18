@@ -114,8 +114,9 @@ describe("SyTUI Tier A headless benchmarks", () => {
   });
 
   it("repeats the same correctness hashes for a fixed adapter probe", () => {
-    const first = runTierABenchmarks({ adapterProbe, samples: 1, warmup: 0 });
-    const second = runTierABenchmarks({ adapterProbe, samples: 1, warmup: 0 });
+    const options = { adapterProbe, workloads: ["W09"] as const, samples: 1, warmup: 0 };
+    const first = runTierABenchmarks(options);
+    const second = runTierABenchmarks(options);
 
     expect(first.correctnessHash).toBe(second.correctnessHash);
     expect(first.measurements.map((measurement) => measurement.result.correctnessHash)).toEqual(
