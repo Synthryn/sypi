@@ -1,3 +1,4 @@
+import { catchError, createRoot, createSignal } from "solid-js";
 import { type Renderer } from "solid-js/universal";
 import {
   type AccessibilitySnapshot,
@@ -230,17 +231,36 @@ class SolidMount implements SolidMountedApp {
     this.#host = createSolidHostRenderer(() => this.markDirty());
     this.#root = this.#host.createRoot();
     this.#renderer = this.#host.renderer;
+    validateReactiveRuntime(this.#renderer);
     this.#context = createRenderContext(this.#renderer);
     const renderComponent = (props: SolidProps): SolidHostNode =>
       this.#component(props, this.#context);
-    this.#disposeSolid = this.#renderer.render(
-      () => this.#renderer.createComponent(renderComponent, cloneRootProps(options.rootProps)),
-      this.#root,
-    );
+    this.#disposeSolid = createRoot((dispose) => {
+      catchError(
+        () => {
+          const rendered = this.#renderer.createComponent(
+            renderComponent,
+            cloneRootProps(options.rootProps),
+          );
+          this.#renderer.insertNode(this.#root, rendered);
+        },
+        (cause) => this.captureError("solid.render", cause),
+      );
+      return dispose;
+    });
+    const renderError = this.#error;
+    if (renderError !== null) {
+      const cleanupError = this.cleanup("solid.mount.cleanup");
+      this.record("mount", 0n, "failed", (cleanupError ?? renderError).code);
+      throw new SolidAdapterException(cleanupError ?? renderError);
+    }
     this.#phase = "active";
     this.record("mount", 0n, "completed", null);
     const committed = this.commit();
-    if (!committed.ok) throw new SolidAdapterException(committed.error);
+    if (!committed.ok) {
+      const cleanupError = this.cleanup("solid.mount.cleanup");
+      throw new SolidAdapterException(cleanupError ?? committed.error);
+    }
   }
 
   get snapshot(): SolidMountSnapshot {
@@ -293,33 +313,17 @@ class SolidMount implements SolidMountedApp {
     if (this.#phase === "disposed") return success(null);
     this.#phase = "disposed";
     this.#scheduled = false;
-    try {
-      this.#disposeSolid();
-      this.#host.clear(this.#root);
-      this.#listeners.length = 0;
-      const error = this.#error;
-      this.#snapshot = this.makeSnapshot(this.#snapshot.revision, null, error);
-      this.record(
-        "dispose",
-        this.#snapshot.revision,
-        error === null ? "completed" : "failed",
-        error?.code ?? null,
-      );
-      return error === null ? success(null) : failure(error);
-    } catch (cause: unknown) {
-      const error = adapterError(
-        "solid-adapter-render-failed",
-        "solid.dispose",
-        ["a Solid root that disposes with bounded cleanup"],
-        [describeCause(cause)],
-        "repair the component cleanup before mounting it again",
-        cause,
-      );
-      this.#error = error;
-      this.#snapshot = this.makeSnapshot(this.#snapshot.revision, null, error);
-      this.record("dispose", this.#snapshot.revision, "failed", error.code);
-      return failure(error);
-    }
+    const cleanupError = this.cleanup("solid.dispose");
+    const error = cleanupError ?? this.#error;
+    this.#error = error;
+    this.#snapshot = this.makeSnapshot(this.#snapshot.revision, null, error);
+    this.record(
+      "dispose",
+      this.#snapshot.revision,
+      error === null ? "completed" : "failed",
+      error?.code ?? null,
+    );
+    return error === null ? success(null) : failure(error);
   }
 
   drainLifecycleTrace(): readonly SolidLifecycleTrace[] {
@@ -419,6 +423,50 @@ class SolidMount implements SolidMountedApp {
     this.record("commit", revision, "failed", adapter.code);
     this.notify();
     return failure(adapter);
+  }
+
+  private captureError(operation: string, cause: unknown): void {
+    const error = adapterError(
+      "solid-adapter-render-failed",
+      operation,
+      ["a Solid component without an uncaught render, effect, or lifecycle error"],
+      [describeCause(cause)],
+      "repair the component error and mount a fresh adapter instance",
+      cause,
+    );
+    this.#error = error;
+    if (this.#phase === "active" || this.#phase === "mounting") {
+      this.#phase = "failed";
+      this.#snapshot = this.makeSnapshot(
+        this.#snapshot.revision,
+        this.#snapshot.transaction,
+        error,
+      );
+      this.record("error", this.#snapshot.revision, "failed", error.code);
+      this.notify();
+      return;
+    }
+    this.record("error", this.#snapshot.revision, "failed", error.code);
+  }
+
+  private cleanup(operation: string): SolidAdapterError | null {
+    let cleanupError: SolidAdapterError | null = null;
+    try {
+      this.#disposeSolid();
+    } catch (cause: unknown) {
+      cleanupError = adapterError(
+        "solid-adapter-render-failed",
+        operation,
+        ["a Solid root that disposes with bounded cleanup"],
+        [describeCause(cause)],
+        "repair the component cleanup before mounting it again",
+        cause,
+      );
+    } finally {
+      this.#host.clear(this.#root);
+      this.#listeners.length = 0;
+    }
+    return cleanupError;
   }
 
   private notify(): void {
@@ -529,6 +577,34 @@ function createRenderContext(renderer: Renderer<SolidHostNode>): SolidRenderCont
       renderer.effect(fn, initial);
     },
   });
+}
+
+function validateReactiveRuntime(renderer: Renderer<SolidHostNode>): void {
+  const [value, setValue] = createSignal(0);
+  let observed = -1;
+  const dispose = createRoot((disposeRoot) => {
+    renderer.effect(() => {
+      observed = value();
+      return observed;
+    });
+    return disposeRoot;
+  });
+  try {
+    setValue(1);
+  } finally {
+    dispose();
+  }
+  if (observed === 1) return;
+  throw new SolidAdapterException(
+    adapterError(
+      "solid-adapter-invalid-input",
+      "solid.mount.runtime",
+      ["a reactive Solid client condition for the Universal renderer"],
+      ["non-reactive Solid server condition"],
+      "run Node with --conditions=browser or configure an equivalent Solid client condition",
+      null,
+    ),
+  );
 }
 
 function validateMountOptions(options: SolidMountOptions): void {

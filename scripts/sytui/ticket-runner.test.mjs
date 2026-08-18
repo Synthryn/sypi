@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { defaultCommand, TicketRunnerError, runAction } from "./ticket-runner.mjs";
+import { defaultCommand, focusedCommand, TicketRunnerError, runAction } from "./ticket-runner.mjs";
 
 const roots = [];
 const hash = (text) => createHash("sha256").update(text).digest("hex");
@@ -13,6 +13,13 @@ const baseCommit = "a".repeat(40);
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { force: true, recursive: true });
+});
+
+void test("registers the P3-02 Solid focused gate", () => {
+  assert.deepEqual(focusedCommand("P3-02"), [
+    process.execPath,
+    "packages/sytui-solid/test/focused.mjs",
+  ]);
 });
 
 function writeJson(file, value) {

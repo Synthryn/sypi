@@ -34,7 +34,7 @@ export interface SolidHostRenderer {
 export function createSolidHostRenderer(onMutation: () => void): SolidHostRenderer {
   const options: RendererOptions<SolidHostNode> = {
     createElement(type) {
-      if (type.length === 0 || type.length > 256) {
+      if (typeof type !== "string" || type.length === 0 || type.length > 256) {
         throw new SolidHostError("element type is outside the supported length");
       }
       return {
@@ -48,11 +48,13 @@ export function createSolidHostRenderer(onMutation: () => void): SolidHostRender
       };
     },
     createTextNode(value) {
+      if (typeof value !== "string") throw new SolidHostError("text must be a string");
       if (value.length > MAX_TEXT) throw new SolidHostError("text exceeds the adapter limit");
       return { kind: "text", text: value, parent: null };
     },
     replaceText(textNode, value) {
       if (textNode.kind !== "text") throw new SolidHostError("text update targeted an element");
+      if (typeof value !== "string") throw new SolidHostError("text must be a string");
       if (value.length > MAX_TEXT) throw new SolidHostError("text exceeds the adapter limit");
       textNode.text = value;
       onMutation();
@@ -66,6 +68,8 @@ export function createSolidHostRenderer(onMutation: () => void): SolidHostRender
     },
     insertNode(parent, node, anchor: SolidHostNode | null | undefined) {
       if (parent.kind !== "element") throw new SolidHostError("insert parent is not an element");
+      assertAcyclicInsertion(parent, node);
+      if (anchor === node) throw new SolidHostError("insert anchor cannot be the inserted node");
       if (anchor !== undefined && anchor !== null && anchor.parent !== parent) {
         throw new SolidHostError("insert anchor is not owned by its parent");
       }
@@ -118,12 +122,18 @@ function setProperty(
   value: unknown,
   onMutation: () => void,
 ): void {
+  if (typeof name !== "string" || name.length === 0 || name.length > 256) {
+    throw new SolidHostError("property name is outside the supported length");
+  }
   if (name === "children") return;
   if (name === "key") {
     node.key = keyValue(value);
     return;
   }
   if (name.startsWith("on")) {
+    if (node.callbacks.size >= MAX_PROPS && !node.callbacks.has(name)) {
+      throw new SolidHostError("callback count exceeds the adapter limit");
+    }
     if (value === null || value === undefined) node.callbacks.delete(name);
     else if (typeof value === "function") node.callbacks.set(name, value);
     else throw new SolidHostError(`callback property ${name} is not callable`);
@@ -157,8 +167,58 @@ function createRoot(): SolidHostElement {
 }
 
 function clearRoot(root: SolidHostElement): void {
-  for (const child of root.children) child.parent = null;
+  for (const child of root.children) clearNode(child);
   root.children.length = 0;
+}
+
+function clearNode(node: SolidHostNode): void {
+  node.parent = null;
+  if (node.kind === "text") return;
+  for (const child of node.children) clearNode(child);
+  node.children.length = 0;
+  node.props.clear();
+  node.callbacks.clear();
+}
+
+function assertAcyclicInsertion(parent: SolidHostElement, node: SolidHostNode): void {
+  let ancestor: SolidHostElement | null = parent;
+  let parentDepth = 0;
+  const ancestors = new Set<SolidHostElement>();
+  while (ancestor !== null) {
+    if (ancestor === node) throw new SolidHostError("insert would create a host tree cycle");
+    if (ancestors.has(ancestor)) throw new SolidHostError("host parent chain contains a cycle");
+    ancestors.add(ancestor);
+    parentDepth += 1;
+    if (parentDepth > MAX_DEPTH + 1) {
+      throw new SolidHostError("host tree depth exceeds the adapter limit");
+    }
+    ancestor = ancestor.parent;
+  }
+  assertBoundedSubtree(node, MAX_DEPTH + 1 - parentDepth);
+}
+
+function assertBoundedSubtree(node: SolidHostNode, maxElementDepth: number): void {
+  const pending: Array<Readonly<{ node: SolidHostNode; elementDepth: number }>> = [
+    { node, elementDepth: 0 },
+  ];
+  const visited = new Set<SolidHostNode>();
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current === undefined) break;
+    if (visited.has(current.node)) {
+      throw new SolidHostError("host subtree contains a duplicate or cyclic node");
+    }
+    visited.add(current.node);
+    if (current.node.kind === "text") continue;
+    const elementDepth = current.elementDepth + 1;
+    if (elementDepth > maxElementDepth) {
+      throw new SolidHostError("host tree depth exceeds the adapter limit");
+    }
+    if (current.node.children.length > MAX_CHILDREN) {
+      throw new SolidHostError("child count exceeds the adapter limit");
+    }
+    for (const child of current.node.children) pending.push({ node: child, elementDepth });
+  }
 }
 
 function detach(node: SolidHostNode): void {

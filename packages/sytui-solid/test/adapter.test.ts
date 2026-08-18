@@ -1,7 +1,9 @@
 import { createSignal, onCleanup } from "solid-js";
 import { describe, expect, it } from "vitest";
+import { defineComponent, h, ref, type Component } from "vue";
 import { CommandRegistry, FocusManager, type CommandContext } from "@sytui/core";
 import { Input, Overlay, Portal, Text, View, jsx, jsxs, type UIElement } from "@sytui/jsx";
+import { tryMountVue } from "../../sytui-vue/src/index.ts";
 import {
   deriveSceneArtifacts,
   normalizeProjectedScene,
@@ -61,6 +63,53 @@ function nativeShell(text: string, responsiveLabel: string): UIElement {
     },
     "shell",
   );
+}
+
+function vueShell(text: { readonly value: string }, responsiveLabel: string): Component {
+  return defineComponent({
+    name: "SolidConformanceVueShell",
+    setup() {
+      return () =>
+        h(
+          "view",
+          {
+            id: 1n,
+            label: "shell",
+            responsive: { wideLabel: responsiveLabel, narrowLabel: "drawer" },
+            style: { interaction: { focusable: true } },
+            semantics: {
+              role: "application",
+              name: "shell",
+              state: { disabled: false, selected: false },
+            },
+          },
+          [
+            h("text", {
+              id: 2n,
+              key: "content",
+              text: text.value,
+              semantics: {
+                role: "status",
+                name: "content",
+                value: text.value,
+                state: { disabled: false, selected: false },
+              },
+              bindings: [{ commandId: "content.activate", title: "activate content" }],
+            }),
+            h("input", {
+              id: 3n,
+              key: "input",
+              value: text.value,
+              placeholder: "write",
+              multiline: true,
+            }),
+            h("portal", { id: 4n, key: "modal", target: "modal-layer" }, [
+              h("overlay", { id: 5n, key: "overlay", layer: "modal" }),
+            ]),
+          ],
+        );
+    },
+  });
 }
 
 function solidShell(
@@ -153,9 +202,17 @@ function commandContext(
 }
 
 describe("SyTUI Solid adapter", () => {
-  it("emits native-parity scenes, commands, focus, portals, accessibility, and CellFrames", () => {
+  it("emits native, Vue, and Solid parity across scenes and reactive updates", async () => {
     const nativeScene = requireProjected(nativeShell("wide", "sidebar"), sceneOptions);
-    const [text] = createSignal("wide");
+    const [text, setText] = createSignal("wide");
+    const vueText = ref("wide");
+    const vueMounted = requireResult(
+      tryMountVue(vueShell(vueText, "sidebar"), {
+        sessionGeneration: 7n,
+        viewport: { columns: 80, rows: 24 },
+        focusedNodeId: 2n,
+      }),
+    );
     const mounted = requireResult(
       tryMountSolid((_, context) => solidShell(text, context), {
         sessionGeneration: 7n,
@@ -164,6 +221,7 @@ describe("SyTUI Solid adapter", () => {
       }),
     );
     const transaction = requireValue(mounted.transaction, "Solid transaction missing");
+    const vueTransaction = requireValue(vueMounted.transaction, "Vue transaction missing");
     const nativeArtifacts = requireResult(
       deriveSceneArtifacts(nativeScene, {
         focusedNodeId: 2n,
@@ -174,9 +232,13 @@ describe("SyTUI Solid adapter", () => {
 
     expect(transaction.normalized.canonicalJson).toBe(nativeNormalized.canonicalJson);
     expect(transaction.scene).toEqual(nativeScene);
+    expect(vueTransaction.normalized.canonicalJson).toBe(nativeNormalized.canonicalJson);
+    expect(vueTransaction.scene).toEqual(nativeScene);
     expect(transaction.element.children.map((child) => child.key)).toEqual([null, null, null]);
     expect(transaction.accessibility).toEqual(nativeArtifacts.accessibility);
     expect(transaction.cellFrame).toEqual(nativeArtifacts.cellFrame);
+    expect(vueTransaction.accessibility).toEqual(nativeArtifacts.accessibility);
+    expect(vueTransaction.cellFrame).toEqual(nativeArtifacts.cellFrame);
 
     const commandNode = requireValue(
       transaction.scene.nodes.find((node) => node.id === "2"),
@@ -216,7 +278,19 @@ describe("SyTUI Solid adapter", () => {
     ).not.toBeNull();
     expect(transaction.cellFrame.cells).toHaveLength(80 * 24);
 
+    setText("updated");
+    vueText.value = "updated";
+    const [solidUpdate, vueUpdate] = await Promise.all([mounted.flush(), vueMounted.flush()]);
+    const updatedNative = requireProjected(nativeShell("updated", "sidebar"), {
+      ...sceneOptions,
+      revision: 2n,
+      baseRevision: 1n,
+    });
+    expect(requireResult(solidUpdate).scene).toEqual(updatedNative);
+    expect(requireResult(vueUpdate).scene).toEqual(updatedNative);
+
     mounted.dispose();
+    vueMounted.dispose();
   });
 
   it("keeps Solid signals, effects, cleanup, and disposal inside the adapter", async () => {

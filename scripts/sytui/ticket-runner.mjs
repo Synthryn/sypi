@@ -226,7 +226,7 @@ const FOCUSED_COMMANDS = new Map([
   ],
   ["P2-06", ["npm", "--prefix", "packages/tui", "run", "test"]],
   ["P3-01", ["npm", "--prefix", "packages/sytui-vue", "run", "test"]],
-  ["P3-02", ["npm", "--prefix", "packages/sytui-solid", "run", "test"]],
+  ["P3-02", [process.execPath, "packages/sytui-solid/test/focused.mjs"]],
   [
     "P3-05",
     [
@@ -249,6 +249,11 @@ export class TicketRunnerError extends Error {
     this.code = code;
     this.remedy = remedy;
   }
+}
+
+export function focusedCommand(ticketId) {
+  const command = FOCUSED_COMMANDS.get(ticketId);
+  return command === undefined ? null : [...command];
 }
 
 function fail(code, message, remedy) {
@@ -1066,8 +1071,8 @@ function recordArtifactDigests(ticketId, context) {
 }
 
 function runFocusedTest(ticket, context) {
-  const command = FOCUSED_COMMANDS.get(ticket.ticket);
-  if (command === undefined) {
+  const command = focusedCommand(ticket.ticket);
+  if (command === null) {
     fail(
       "GATE",
       `ticket ${ticket.ticket} has no registered focused test command`,
