@@ -319,6 +319,28 @@ describe("presentation profile input parity", () => {
     expect(rendered).toContain("font");
     expect(rendered).not.toMatch(/color depth/iu);
   });
+
+  it("keeps every profile row visible in the narrow CLI viewport", () => {
+    const selector = new PresentationProfileSelectorComponent({
+      controller: new PresentationProfileController(store(), {
+        colorDepth: "16color",
+        unicode: false,
+        enhancedGlyphs: false,
+        reducedMotion: true,
+      }),
+      palette: accessiblePalette,
+      onDone: () => {},
+      onError: (error) => {
+        throw error;
+      },
+    });
+    const lines = selector.renderViewport(20, 8);
+    const rendered = lines.join("\n");
+    expect(rendered).toContain("font");
+    expect(rendered).toContain("color vision");
+    expect(lines).toHaveLength(8);
+    expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+  });
 });
 
 describe("presentation summary", () => {

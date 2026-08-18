@@ -1,6 +1,7 @@
 import {
   Container,
   SettingsList,
+  type RenderContext,
   type TuiInputEvent,
   type TuiInputLayer,
 } from "@synthryn/sypi-tui";
@@ -81,6 +82,16 @@ export class PresentationProfileSelectorComponent extends Container {
 
   getSettingsList(): SettingsList {
     return this.#list;
+  }
+
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    const viewportRows = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : 1;
+    this.#list.setMaxVisible(Math.max(1, viewportRows - 2));
+    const lines = super.render(width, context);
+    if (lines.length <= viewportRows) return lines;
+    const bottomBorder = lines.at(-1);
+    if (bottomBorder === undefined) return lines.slice(0, viewportRows);
+    return [...lines.slice(0, viewportRows - 1), bottomBorder];
   }
 
   handleInput(data: string): void {
