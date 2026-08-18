@@ -51,17 +51,20 @@ function deriveAccessibility(
   for (const node of scene.nodes) {
     for (const child of node.children) parents.set(child, node.id);
   }
+  const semanticIds = new Set(
+    scene.nodes.filter((node) => node.semantics !== null).map((node) => node.id),
+  );
   const nodes: AccessibilitySourceNode[] = [];
   for (const node of scene.nodes) {
     if (node.semantics === null) continue;
     nodes.push({
       id: BigInt(node.id),
-      parentId: parents.get(node.id) === undefined ? null : BigInt(parents.get(node.id) ?? "0"),
+      parentId: semanticParentId(node.id, parents, semanticIds),
       role: node.semantics.role,
       name: node.semantics.name,
       description: node.semantics.description,
       value: node.semantics.value,
-      text: textForNode(node),
+      text: node.semantics.sensitive ? "" : textForNode(node),
       state: node.semantics.state,
       relationships: node.semantics.relationships.map((id) => BigInt(id)),
       actions: node.bindings.length === 0 ? [] : ["activate"],
@@ -69,7 +72,6 @@ function deriveAccessibility(
       live: node.semantics.live,
     });
   }
-  const semanticIds = new Set(nodes.map((node) => String(node.id)));
   const focused =
     focusedNodeId !== null && semanticIds.has(String(focusedNodeId)) ? focusedNodeId : null;
   return createAccessibilitySnapshot({
@@ -79,6 +81,19 @@ function deriveAccessibility(
     nodes,
     fullResync: true,
   });
+}
+
+function semanticParentId(
+  nodeId: string,
+  parents: ReadonlyMap<string, string | null>,
+  semanticIds: ReadonlySet<string>,
+): bigint | null {
+  let parentId = parents.get(nodeId) ?? null;
+  for (let depth = 0; parentId !== null && depth <= parents.size; depth += 1) {
+    if (semanticIds.has(parentId)) return BigInt(parentId);
+    parentId = parents.get(parentId) ?? null;
+  }
+  return null;
 }
 
 function deriveCellFrame(

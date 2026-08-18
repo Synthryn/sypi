@@ -7,6 +7,7 @@ import {
   onUnmounted,
   provide,
   ref,
+  watchEffect,
   type Component,
 } from "vue";
 import { CommandRegistry, FocusManager, type CommandContext } from "@sytui/core";
@@ -223,6 +224,11 @@ describe("SyTUI Vue adapter", () => {
       setup() {
         const title = inject("title", "missing");
         const hostRef = ref<unknown>(null);
+        watchEffect((onCleanup) => {
+          const observed = value.value;
+          lifecycle.push(`effect:${observed}`);
+          onCleanup(() => lifecycle.push(`effect-cleanup:${observed}`));
+        });
         onMounted(() => lifecycle.push(`${title}:${refState(hostRef.value)}`));
         onUnmounted(() => lifecycle.push("unmounted"));
         return () => h("text", { id: 20n, ref: hostRef, text: `${title}:${value.value}` });
@@ -250,10 +256,22 @@ describe("SyTUI Vue adapter", () => {
     expect(mounted.transaction?.scene.nodes.find((node) => node.id === "20")?.props).toMatchObject({
       text: "provided:second",
     });
-    expect(lifecycle).toEqual(["provided:ref"]);
+    expect(lifecycle).toEqual([
+      "effect:first",
+      "provided:ref",
+      "effect-cleanup:first",
+      "effect:second",
+    ]);
 
     expect(mounted.dispose()).toEqual({ ok: true, value: null });
-    expect(lifecycle).toEqual(["provided:ref", "unmounted"]);
+    expect(lifecycle).toEqual([
+      "effect:first",
+      "provided:ref",
+      "effect-cleanup:first",
+      "effect:second",
+      "effect-cleanup:second",
+      "unmounted",
+    ]);
     expect(mounted.drainLifecycleTrace().map((entry) => entry.phase)).toEqual([
       "mount",
       "commit",

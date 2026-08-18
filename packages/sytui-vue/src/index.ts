@@ -293,6 +293,7 @@ class VueMount implements VueMountedApp {
   private commit(): VueAdapterResult<VueSceneTransaction> {
     if (this.#phase !== "active") return failure(this.disposedError("vue.commit"));
     this.#dirty = false;
+    const previousSnapshot = this.#snapshot;
     const revision = this.#nextRevision;
     const baseRevision =
       this.#snapshot?.transaction?.scene.revision === undefined
@@ -306,14 +307,14 @@ class VueMount implements VueMountedApp {
         baseRevision,
         viewport: this.#options.viewport,
       });
-      if (!projection.ok) return this.projectFailure(projection.error);
+      if (!projection.ok) return this.projectFailure(projection.error, revision);
       const normalized = normalizeProjectedScene(projection.value);
-      if (!normalized.ok) return this.projectFailure(normalized.error);
+      if (!normalized.ok) return this.projectFailure(normalized.error, revision);
       const artifacts = deriveSceneArtifacts(projection.value, {
         focusedNodeId: this.#options.focusedNodeId,
         viewport: this.#options.viewport,
       });
-      if (!artifacts.ok) return this.projectFailure(artifacts.error);
+      if (!artifacts.ok) return this.projectFailure(artifacts.error, revision);
       const transaction = Object.freeze({
         element,
         normalized: normalized.value,
@@ -337,14 +338,18 @@ class VueMount implements VueMountedApp {
       );
       this.#error = error;
       this.#phase = "failed";
-      this.#snapshot = this.makeSnapshot(revision, null, error);
+      this.#snapshot = this.makeSnapshot(
+        previousSnapshot.revision,
+        previousSnapshot.transaction,
+        error,
+      );
       this.record("commit", revision, "failed", error.code);
       this.notify();
       return failure(error);
     }
   }
 
-  private projectFailure(error: ContractError): VueAdapterResult<never> {
+  private projectFailure(error: ContractError, revision: bigint): VueAdapterResult<never> {
     const adapter = adapterError(
       "vue-adapter-project-failed",
       "vue.commit",
@@ -355,8 +360,12 @@ class VueMount implements VueMountedApp {
     );
     this.#error = adapter;
     this.#phase = "failed";
-    this.#snapshot = this.makeSnapshot(this.#snapshot?.revision ?? 0n, null, adapter);
-    this.record("commit", this.#snapshot.revision, "failed", adapter.code);
+    this.#snapshot = this.makeSnapshot(
+      this.#snapshot.revision,
+      this.#snapshot.transaction,
+      adapter,
+    );
+    this.record("commit", revision, "failed", adapter.code);
     this.notify();
     return failure(adapter);
   }
@@ -371,8 +380,18 @@ class VueMount implements VueMountedApp {
       cause,
     );
     this.#error = error;
-    if (this.#phase === "active" || this.#phase === "mounting") this.#phase = "failed";
-    this.record("error", this.#snapshot?.revision ?? null, "failed", error.code);
+    if (this.#phase === "active" || this.#phase === "mounting") {
+      this.#phase = "failed";
+      this.#snapshot = this.makeSnapshot(
+        this.#snapshot.revision,
+        this.#snapshot.transaction,
+        error,
+      );
+      this.record("error", this.#snapshot.revision, "failed", error.code);
+      this.notify();
+      return;
+    }
+    this.record("error", this.#snapshot.revision, "failed", error.code);
   }
 
   private notify(): void {
