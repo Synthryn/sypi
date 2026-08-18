@@ -38,3 +38,7 @@ The package remains framework-neutral and terminal-free. Its retained host
 keeps focus, hit-map, lifecycle, and bounded scheduling state separate from
 framework callbacks, terminal sessions, and renderer behavior, which arrive in
 later PLAN phases behind this admission boundary.
+
+`AccessibilityBridge` is an optional, versioned semantic projection. It validates
+fresh actions and resync messages without owning input, rendering, scheduling,
+PTY, SSH, or a native accessibility API.

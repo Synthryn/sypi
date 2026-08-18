@@ -26,6 +26,11 @@ export interface AccessibilitySourceBounds {
   readonly height: number;
 }
 
+export interface AccessibilitySourceTextRange {
+  readonly start: number;
+  readonly end: number;
+}
+
 /** Framework-neutral semantic input for the sibling accessibility projection. */
 export interface AccessibilitySourceNode {
   readonly id: bigint;
@@ -38,6 +43,7 @@ export interface AccessibilitySourceNode {
   readonly state: SemanticState;
   readonly relationships?: readonly bigint[];
   readonly actions?: readonly AccessibilityAction[];
+  readonly textRange?: AccessibilitySourceTextRange | null;
   readonly bounds?: AccessibilitySourceBounds | null;
   readonly sensitive?: boolean;
   readonly live?: "assertive" | "off" | "polite";
@@ -111,7 +117,10 @@ export function createAccessibilitySnapshot(
           (source.relationships ?? []).map((entry) => uint64(entry, "relationship ID")),
         ),
         actions: Object.freeze(actions),
-        textRange: null,
+        textRange:
+          source.textRange === undefined || source.textRange === null
+            ? null
+            : normalizeTextRange(source.textRange),
         bounds:
           source.bounds === undefined || source.bounds === null
             ? null
@@ -208,6 +217,19 @@ function normalizeBounds(bounds: AccessibilitySourceBounds): AccessibilityNode["
   return Object.freeze({ ...bounds, coordinateSpace: "surface-cells" as const });
 }
 
+function normalizeTextRange(range: AccessibilitySourceTextRange): AccessibilityNode["textRange"] {
+  if (
+    !Number.isSafeInteger(range.start) ||
+    !Number.isSafeInteger(range.end) ||
+    range.start < 0 ||
+    range.end < range.start ||
+    range.end > MAX_TEXT
+  ) {
+    invalid("an ordered text range within the accessibility text limit", "invalid range");
+  }
+  return Object.freeze({ start: range.start, end: range.end });
+}
+
 function uniqueActions(actions: readonly AccessibilityAction[]): readonly AccessibilityAction[] {
   const unique: AccessibilityAction[] = [];
   for (const action of actions) {
@@ -223,7 +245,7 @@ function accessibilityText(
   text: string | undefined,
   sensitive: boolean,
 ): string {
-  const supplied = text === undefined ? "" : boundedText(text, "accessibility text");
+  const supplied = sensitive || text === undefined ? "" : boundedText(text, "accessibility text");
   if (supplied !== "") return supplied;
   const parts = [boundedText(name, "accessibility name")];
   if (!sensitive && value !== null && value !== "")

@@ -31,3 +31,8 @@ frame, holds one exclusive parser lease, bounds replies and time, and
 quarantines stale route, epoch, and lease tails. Probe queries contain no
 terminal bytes. Native POSIX handles and ConPTY adapters remain separate host
 responsibilities.
+
+`AccessibilityNativeHost` is an optional injected transport seam for a
+cooperating native host. It carries versioned SyTUI snapshots and validated
+actions only; it does not include AccessKit, claim physical OS accessibility
+support, or become a requirement for PTY, SSH, rendering, input, or scheduling.
