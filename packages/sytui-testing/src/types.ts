@@ -5,6 +5,12 @@ export type ScenarioRunnerErrorCode =
   | "SYTUI_SCENARIO_ORDER_INVALID"
   | "SYTUI_SCENARIO_UNAVAILABLE"
   | "SYTUI_SCENARIO_UNSUPPORTED"
+  | "SYTUI_SCENARIO_MINIMIZATION_BUDGET"
+  | "SYTUI_DIAGNOSTIC_INVALID"
+  | "SYTUI_INSPECTOR_MALFORMED"
+  | "SYTUI_INSPECTOR_BACKPRESSURE"
+  | "SYTUI_INSPECTOR_DISCONNECTED"
+  | "SYTUI_INSPECTOR_FAILURE"
   | "SYTUI_GOLDEN_AUTHORIZATION_REQUIRED";
 
 export type ScenarioRunnerOperation =
@@ -12,6 +18,10 @@ export type ScenarioRunnerOperation =
   | "scenario.clock"
   | "scenario.replay"
   | "scenario.diff"
+  | "scenario.minimize"
+  | "diagnostics.doctor"
+  | "diagnostics.trace"
+  | "diagnostics.inspect"
   | "golden.update";
 
 export type ScenarioRunnerErrorClass = "invalid-input" | "unavailable" | "unsupported";
@@ -29,7 +39,7 @@ export interface ScenarioRunnerError {
     | "failed"
     | "rejected"
     | "unavailable";
-  readonly contractId: "scenarios" | null;
+  readonly contractId: "scenarios" | "traces" | null;
   readonly contractRevision: "0.2" | null;
   readonly instanceId: string | null;
   readonly generation: string | null;
@@ -149,6 +159,7 @@ export interface ReplayOptions {
   readonly unavailableClasses?: readonly EvidenceClass[];
   readonly unsupportedClasses?: readonly EvidenceClass[];
   readonly unavailableResultIds?: readonly string[];
+  readonly privacyMode?: "redacted" | "full";
 }
 
 export interface ReplayResult {

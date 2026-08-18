@@ -15,6 +15,17 @@ export {
 } from "./diff.ts";
 export { authorizeGoldenUpdate, createGoldenArtifact } from "./golden.ts";
 export {
+  createPhaseProfiler,
+  createTraceInspector,
+  createTraceViewer,
+  DIAGNOSTIC_PHASES,
+  formatReplayDiff,
+  runDoctor,
+  serializeReplayArtifact,
+} from "./diagnostics.ts";
+export { minimizeScenario } from "./minimizer.ts";
+export { PRIVACY_LIMITS, redactJsonValue, redactText } from "./privacy.ts";
+export {
   LOCALIZATION_LAYERS,
   createLocalizationBaseline,
   runLocalizationSuite,
@@ -73,3 +84,30 @@ export {
   type StructuralDifference,
   type StructuralDiffResult,
 } from "./types.ts";
+export type {
+  DoctorArea,
+  DiagnosticPhase,
+  DoctorFinding,
+  DoctorReport,
+  DoctorSeverity,
+  InspectorOperation,
+  PhaseMeasurement,
+  PhaseProfiler,
+  PhaseProfilerOptions,
+  PhaseProfile,
+  ProfilerSpan,
+  ReadOnlyTraceInspector,
+  ReadOnlyTraceViewer,
+  TraceInspectorOptions,
+  TraceInspectorRequest,
+  TraceInspectorResponse,
+  TraceInspectorState,
+  TraceViewerRow,
+  TraceViewerSnapshot,
+} from "./diagnostics.ts";
+export type {
+  ScenarioFailurePredicate,
+  ScenarioMinimizationResult,
+  ScenarioMinimizerOptions,
+} from "./minimizer.ts";
+export type { PrivacyMode } from "./privacy.ts";

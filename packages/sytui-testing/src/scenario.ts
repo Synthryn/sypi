@@ -14,6 +14,7 @@ import {
 
 import { scenarioFailure, scenarioSuccess } from "./errors.ts";
 import { isScenario } from "./guards.ts";
+import { isPrivacyMode, redactJsonValue, type PrivacyMode } from "./privacy.ts";
 import {
   EVIDENCE_CLASSES,
   type EvidenceArtifact,
@@ -27,7 +28,6 @@ import {
   type ReplayResult,
   type ReplayTarget,
   type ReplayTargetResult,
-  type ScenarioRunnerError,
   type ScenarioRunnerResult,
 } from "./types.ts";
 
@@ -252,9 +252,11 @@ export function replayScenario(
   const source = isLoadedScenario(input) ? input.value : input;
   const loaded = loadScenario(source);
   if (!loaded.ok) return loaded;
+  const normalizedOptions = normalizeReplayOptions(options);
+  if (!normalizedOptions.ok) return normalizedOptions;
 
   const scenario = loaded.value.value;
-  const target = options.target ?? DEFAULT_REPLAY_TARGET;
+  const target = normalizedOptions.value.target;
   const clockResult = VirtualClock.create();
   if (!clockResult.ok) return clockResult;
   const randomResult = SeededRandom.create(scenario.seed);
@@ -312,7 +314,7 @@ export function replayScenario(
       case "external-result":
         if (
           event.outcome === "unavailable" ||
-          (options.unavailableResultIds?.includes(event.resultId) ?? false)
+          normalizedOptions.value.unavailableResultIds.includes(event.resultId)
         ) {
           status = "unavailable";
           sawUnavailable = true;
@@ -360,12 +362,26 @@ export function replayScenario(
         { operation: "scenario.replay", cause: redactedCauseMetadata(error) },
       );
     }
-    const validatedDispatch = validateReplayTargetResult(dispatched);
+    let validatedDispatch: ScenarioRunnerResult<ReplayTargetResult>;
+    try {
+      validatedDispatch = validateReplayTargetResult(dispatched);
+    } catch (cause: unknown) {
+      return scenarioFailure(
+        "SYTUI_SCENARIO_INVALID",
+        "invalid-input",
+        ["a complete typed replay target result"],
+        ["replay target result could not be read safely"],
+        "return a plain published replay result without accessors or proxy traps",
+        null,
+        { operation: "scenario.replay", cause: redactedCauseMetadata(cause) },
+      );
+    }
     if (!validatedDispatch.ok) return validatedDispatch;
     status = mergeEventStatus(status, validatedDispatch.value.status);
     const appendedEvidence = appendEvidenceObservations(
       evidenceObservations,
       validatedDispatch.value.evidence,
+      normalizedOptions.value.privacyMode,
     );
     if (!appendedEvidence.ok) return appendedEvidence;
     if (status === "failed") sawFailure = true;
@@ -383,9 +399,16 @@ export function replayScenario(
   }
 
   const outcome = resolveOutcome(sawFailure, sawDesynchronization, sawUnavailable, closeReason);
-  const evidence = EVIDENCE_CLASSES.map((evidenceClass) =>
-    createEvidenceArtifact(evidenceClass, evidenceObservations, options),
-  );
+  const evidence: EvidenceArtifact[] = [];
+  for (const evidenceClass of EVIDENCE_CLASSES) {
+    const artifact = createEvidenceArtifact(
+      evidenceClass,
+      evidenceObservations,
+      normalizedOptions.value,
+    );
+    if (!artifact.ok) return artifact;
+    evidence.push(artifact.value);
+  }
   const hashes = Object.freeze({
     semanticHash: findHash(evidence, "semantic"),
     cellFrameHash: findHash(evidence, "cell-frame"),
@@ -420,8 +443,8 @@ export function replayScenario(
 function createEvidenceArtifact(
   evidenceClass: EvidenceClass,
   observations: readonly ReplayEvidenceObservation[],
-  options: ReplayOptions,
-): EvidenceArtifact {
+  options: NormalizedReplayOptions,
+): ScenarioRunnerResult<EvidenceArtifact> {
   const unavailable = options.unavailableClasses?.includes(evidenceClass) ?? false;
   const unsupported = options.unsupportedClasses?.includes(evidenceClass) ?? false;
   const requestedStatus = unavailable ? "unavailable" : unsupported ? "unsupported" : "emitted";
@@ -430,19 +453,35 @@ function createEvidenceArtifact(
   );
   if (requestedStatus !== "emitted" || classObservations.length === 0) {
     const status = requestedStatus === "emitted" ? "unavailable" : requestedStatus;
-    return Object.freeze({ class: evidenceClass, status, hash: null, payload: null });
+    return scenarioSuccess(
+      Object.freeze({ class: evidenceClass, status, hash: null, payload: null }),
+    );
   }
   const payload: JsonObject = {
     authority: EVIDENCE_AUTHORITIES[evidenceClass],
     class: evidenceClass,
     observations: classObservations.map((observation) => observation.payload),
   };
-  return Object.freeze({
-    class: evidenceClass,
-    status: "emitted",
-    hash: hashJson(payload),
-    payload: Object.freeze(payload),
-  });
+  const canonicalPayload = normalizeJsonValue(payload);
+  if (!canonicalPayload.ok || !isJsonObject(canonicalPayload.value)) {
+    return scenarioFailure(
+      "SYTUI_SCENARIO_INVALID",
+      "invalid-input",
+      ["a canonical replay evidence payload"],
+      ["replay evidence could not be canonicalized"],
+      "return bounded JSON evidence values from the replay target",
+      canonicalPayload.ok ? null : canonicalPayload.error.code,
+      { operation: "scenario.replay" },
+    );
+  }
+  return scenarioSuccess(
+    Object.freeze({
+      class: evidenceClass,
+      status: "emitted",
+      hash: hashJson(canonicalPayload.value),
+      payload: canonicalPayload.value,
+    }),
+  );
 }
 
 function mergeEventStatus(
@@ -459,6 +498,7 @@ function mergeEventStatus(
 function appendEvidenceObservations(
   target: ReplayEvidenceObservation[],
   observations: readonly ReplayEvidenceObservation[] | undefined,
+  privacyMode: PrivacyMode,
 ): ScenarioRunnerResult<null> {
   if (observations === undefined) return scenarioSuccess(null);
   for (const observation of observations) {
@@ -497,7 +537,10 @@ function appendEvidenceObservations(
         { operation: "scenario.replay" },
       );
     }
-    target.push({ class: candidate.class, payload: normalized.value });
+    target.push({
+      class: candidate.class,
+      payload: redactJsonValue(normalized.value, privacyMode),
+    });
   }
   return scenarioSuccess(null);
 }
@@ -507,10 +550,15 @@ function validateReplayTargetResult(value: unknown): ScenarioRunnerResult<Replay
     return malformedReplayTargetResult("missing typed result discriminant");
   }
   if (!value.ok) {
-    if (!isScenarioRunnerError(value.error)) {
-      return malformedReplayTargetResult("malformed typed failure");
-    }
-    return Object.freeze({ ok: false, error: value.error });
+    return scenarioFailure(
+      "SYTUI_SCENARIO_UNAVAILABLE",
+      "unavailable",
+      ["a replay target success result"],
+      ["replay target reported a failure"],
+      "repair the replay target and rerun the deterministic scenario",
+      null,
+      { operation: "scenario.replay" },
+    );
   }
   if (!isRecord(value.value)) return malformedReplayTargetResult("missing typed result value");
 
@@ -538,6 +586,9 @@ function normalizeReplayEvidence(
 ): ScenarioRunnerResult<readonly ReplayEvidenceObservation[] | undefined> {
   if (value === undefined) return scenarioSuccess(undefined);
   if (!Array.isArray(value)) return malformedReplayTargetResult("evidence is not an array");
+  if (value.length > MAX_EVIDENCE_OBSERVATIONS) {
+    return malformedReplayTargetResult("evidence exceeds the bounded observation count");
+  }
   const normalized: ReplayEvidenceObservation[] = [];
   for (const item of value) {
     if (!isRecord(item) || !isEvidenceClass(item.class) || !("payload" in item)) {
@@ -578,90 +629,104 @@ function isReplayEventStatus(value: unknown): value is ReplayEventStatus {
   );
 }
 
-function isScenarioRunnerError(value: unknown): value is ScenarioRunnerError {
-  if (!isRecord(value)) return false;
-  return (
-    isScenarioRunnerErrorCode(value.code) &&
-    isScenarioRunnerErrorClass(value.class) &&
-    isScenarioRunnerOperation(value.operation) &&
-    value.severity === "error" &&
-    isRetryability(value.retryability) &&
-    isTerminalOutcome(value.terminalOutcome) &&
-    (value.contractId === null || typeof value.contractId === "string") &&
-    (value.contractRevision === null || typeof value.contractRevision === "string") &&
-    (value.instanceId === null || typeof value.instanceId === "string") &&
-    (value.generation === null || typeof value.generation === "string") &&
-    (value.correlationId === null || typeof value.correlationId === "string") &&
-    (value.traceId === null || typeof value.traceId === "string") &&
-    (value.cause === null || isScenarioRunnerCause(value.cause)) &&
-    value.redacted === true &&
-    Array.isArray(value.expected) &&
-    value.expected.every((entry) => typeof entry === "string") &&
-    Array.isArray(value.received) &&
-    value.received.every((entry) => typeof entry === "string") &&
-    typeof value.remedy === "string" &&
-    (value.causeCode === null || typeof value.causeCode === "string")
-  );
-}
-
-function isScenarioRunnerErrorCode(value: unknown): value is ScenarioRunnerError["code"] {
-  return (
-    value === "SYTUI_SCENARIO_INVALID" ||
-    value === "SYTUI_SCENARIO_ORDER_INVALID" ||
-    value === "SYTUI_SCENARIO_UNAVAILABLE" ||
-    value === "SYTUI_SCENARIO_UNSUPPORTED" ||
-    value === "SYTUI_GOLDEN_AUTHORIZATION_REQUIRED"
-  );
-}
-
-function isScenarioRunnerErrorClass(value: unknown): value is ScenarioRunnerError["class"] {
-  return value === "invalid-input" || value === "unavailable" || value === "unsupported";
-}
-
-function isScenarioRunnerOperation(value: unknown): value is ScenarioRunnerError["operation"] {
-  return (
-    value === "scenario.load" ||
-    value === "scenario.clock" ||
-    value === "scenario.replay" ||
-    value === "scenario.diff" ||
-    value === "golden.update"
-  );
-}
-
-function isRetryability(value: unknown): value is ScenarioRunnerError["retryability"] {
-  return value === "after-correction" || value === "bounded" || value === "never";
-}
-
-function isTerminalOutcome(value: unknown): value is ScenarioRunnerError["terminalOutcome"] {
-  return (
-    value === "cancelled" ||
-    value === "completed" ||
-    value === "desynchronized" ||
-    value === "failed" ||
-    value === "rejected" ||
-    value === "unavailable"
-  );
-}
-
-function isScenarioRunnerCause(value: unknown): value is ScenarioRunnerError["cause"] {
-  return (
-    isRecord(value) &&
-    (value.kind === "error" || value.kind === "unknown") &&
-    (value.name === "Error" || value.name === "unknown") &&
-    (value.messageLength === null ||
-      (typeof value.messageLength === "number" &&
-        Number.isSafeInteger(value.messageLength) &&
-        value.messageLength >= 0)) &&
-    value.redacted === true
-  );
-}
-
 function isEvidenceClass(value: unknown): value is EvidenceClass {
   return typeof value === "string" && EVIDENCE_CLASSES.some((candidate) => candidate === value);
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isJsonObject(value: JsonValue): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+interface NormalizedReplayOptions {
+  readonly target: ReplayTarget;
+  readonly unavailableClasses: readonly EvidenceClass[];
+  readonly unsupportedClasses: readonly EvidenceClass[];
+  readonly unavailableResultIds: readonly string[];
+  readonly privacyMode: PrivacyMode;
+}
+
+function normalizeReplayOptions(
+  options: ReplayOptions,
+): ScenarioRunnerResult<NormalizedReplayOptions> {
+  try {
+    const requestedPrivacyMode = options.privacyMode;
+    if (requestedPrivacyMode !== undefined && !isPrivacyMode(requestedPrivacyMode)) {
+      return scenarioFailure(
+        "SYTUI_SCENARIO_INVALID",
+        "invalid-input",
+        ["privacyMode redacted or full"],
+        ["unknown privacy mode"],
+        "choose redacted by default or explicitly request full for a local controlled diagnostic",
+        null,
+        { operation: "scenario.replay" },
+      );
+    }
+    const unavailableClasses = normalizeEvidenceClassList(options.unavailableClasses);
+    const unsupportedClasses = normalizeEvidenceClassList(options.unsupportedClasses);
+    const unavailableResultIds = normalizeIdentifierList(options.unavailableResultIds);
+    if (
+      unavailableClasses === null ||
+      unsupportedClasses === null ||
+      unavailableResultIds === null
+    ) {
+      return scenarioFailure(
+        "SYTUI_SCENARIO_INVALID",
+        "invalid-input",
+        ["bounded replay option lists with published values"],
+        ["malformed replay options"],
+        "provide only bounded published replay option values",
+        null,
+        { operation: "scenario.replay" },
+      );
+    }
+    return scenarioSuccess(
+      Object.freeze({
+        target: options.target ?? DEFAULT_REPLAY_TARGET,
+        unavailableClasses,
+        unsupportedClasses,
+        unavailableResultIds,
+        privacyMode: requestedPrivacyMode ?? "redacted",
+      }),
+    );
+  } catch (cause: unknown) {
+    return scenarioFailure(
+      "SYTUI_SCENARIO_INVALID",
+      "invalid-input",
+      ["plain bounded replay options"],
+      ["replay options could not be read safely"],
+      "provide a plain replay options object without accessors or proxy traps",
+      null,
+      { operation: "scenario.replay", cause: redactedCauseMetadata(cause) },
+    );
+  }
+}
+
+function normalizeEvidenceClassList(value: unknown): readonly EvidenceClass[] | null {
+  if (value === undefined) return Object.freeze([]);
+  if (!Array.isArray(value) || value.length > EVIDENCE_CLASSES.length) return null;
+  const normalized: EvidenceClass[] = [];
+  for (const entry of value) {
+    if (!isEvidenceClass(entry) || normalized.includes(entry)) return null;
+    normalized.push(entry);
+  }
+  return Object.freeze(normalized);
+}
+
+function normalizeIdentifierList(value: unknown): readonly string[] | null {
+  if (value === undefined) return Object.freeze([]);
+  if (!Array.isArray(value) || value.length > MAX_EVIDENCE_OBSERVATIONS) return null;
+  const normalized: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string" || !/^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u.test(entry)) {
+      return null;
+    }
+    if (!normalized.includes(entry)) normalized.push(entry);
+  }
+  return Object.freeze(normalized);
 }
 
 function findHash(
