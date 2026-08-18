@@ -1,0 +1,249 @@
+import {
+  createElement,
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import { describe, expect, it } from "vitest";
+import { CommandRegistry, FocusManager, type CommandContext } from "@sytui/core";
+import { tryMountVue } from "@sytui/vue";
+import {
+  reactPrimitive,
+  tryMountReact,
+  type ReactAdapterResult,
+  type ReactPrimitiveHandle,
+} from "../src/index.ts";
+import {
+  equalityProjector,
+  nativeShell,
+  projectNative,
+  reactShell,
+  type EqualityProjection,
+  vueShell,
+} from "./fixtures/equality-corpus.ts";
+
+const wideContext = {
+  sessionGeneration: 7n,
+  revision: 1n,
+  baseRevision: null,
+  viewport: { columns: 80, rows: 24 },
+  focusedNodeId: 2n,
+} as const;
+
+function requireResult<Value>(result: ReactAdapterResult<Value>): Value {
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
+
+function requireValue<Value>(value: Value | null | undefined, label: string): Value {
+  if (value === null || value === undefined) throw new Error(label);
+  return value;
+}
+
+function requireStructuralResult<Value>(
+  result: Readonly<{ readonly ok: boolean; readonly value?: Value }>,
+): Value {
+  if (!result.ok || result.value === undefined) throw new Error("expected a successful result");
+  return result.value;
+}
+
+function commandContext(
+  focusedNodeId: bigint | null,
+  inputRoute: CommandContext["inputRoute"],
+): CommandContext {
+  return { focusedNodeId, modalScopeId: null, selectedNodeIds: [], inputRoute };
+}
+
+describe("SyTUI React experiment", () => {
+  it("matches native scenes, commands, focus, portals, accessibility, and CellFrames", () => {
+    const native = projectNative(nativeShell("wide", "sidebar"), wideContext);
+    const mounted = requireResult(
+      tryMountReact(reactShell("wide", "sidebar"), {
+        project: equalityProjector,
+        sessionGeneration: 7n,
+        viewport: wideContext.viewport,
+        focusedNodeId: 2n,
+      }),
+    );
+    const transaction = requireValue(mounted.transaction, "React transaction missing");
+    const vue = requireStructuralResult(
+      tryMountVue(vueShell("wide", "sidebar"), {
+        sessionGeneration: 7n,
+        viewport: wideContext.viewport,
+        focusedNodeId: 2n,
+      }),
+    );
+    const vueTransaction = requireValue(vue.transaction, "Vue transaction missing");
+
+    expect(transaction.projected.normalized.canonicalJson).toBe(native.normalized.canonicalJson);
+    expect(transaction.projected.scene).toEqual(native.scene);
+    expect(transaction.projected.accessibility).toEqual(native.accessibility);
+    expect(transaction.projected.cellFrame).toEqual(native.cellFrame);
+    expect(transaction.projected.scene).toEqual(vueTransaction.scene);
+    expect(transaction.projected.accessibility).toEqual(vueTransaction.accessibility);
+    expect(transaction.projected.cellFrame).toEqual(vueTransaction.cellFrame);
+
+    const commandNode = requireValue(
+      transaction.projected.scene.nodes.find((node) => node.id === "2"),
+      "command node missing",
+    );
+    const binding = requireValue(commandNode.bindings[0], "command binding missing");
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: binding.commandId,
+        title: binding.title,
+        source: "focused-component",
+        targetId: 2n,
+        keyboardRoutes: [{ keys: [{ key: "Enter" }] }],
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.dispatch(
+        { kind: "keyboard", sequence: [{ key: "Enter" }], targetId: 2n },
+        commandContext(2n, "keyboard"),
+      ),
+    ).toMatchObject({ ok: true, value: { commandId: binding.commandId } });
+    expect(
+      registry.dispatch(
+        { kind: "pointer", gesture: "activate", button: "primary", targetId: 2n },
+        commandContext(2n, "pointer"),
+      ),
+    ).toMatchObject({ ok: true, value: { commandId: binding.commandId } });
+
+    const focus = new FocusManager();
+    expect(focus.registerScope({ id: "main", nodeIds: [2n, 3n] }).ok).toBe(true);
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    expect(transaction.projected.accessibility.focusedNodeId).toBe("2");
+    expect(
+      transaction.projected.scene.nodes.find((node) => node.kind === "Portal")?.portalTarget,
+    ).not.toBeNull();
+    expect(transaction.projected.cellFrame.cells).toHaveLength(80 * 24);
+
+    expect(mounted.dispose()).toEqual({ ok: true, value: null });
+    vue.dispose();
+  });
+
+  it("keeps hooks, context, refs, updates, and cleanup inside the adapter", () => {
+    const lifecycle: string[] = [];
+    const LabelContext = createContext("missing");
+    let updateValue: Dispatch<SetStateAction<string>> | null = null;
+    let publicHandle: ReactPrimitiveHandle | null = null;
+
+    function Child() {
+      const label = useContext(LabelContext);
+      const [value, setValue] = useState("first");
+      updateValue = setValue;
+      useLayoutEffect(() => {
+        lifecycle.push(`layout:${value}`);
+        return () => {
+          lifecycle.push(`layout-cleanup:${value}`);
+        };
+      }, [value]);
+      useEffect(() => {
+        lifecycle.push(`effect:${value}`);
+        return () => {
+          lifecycle.push(`effect-cleanup:${value}`);
+        };
+      }, [value]);
+      return reactPrimitive("text", {
+        id: 20n,
+        text: `${label}:${value}`,
+        ref: (handle: ReactPrimitiveHandle | null) => {
+          publicHandle = handle;
+        },
+      });
+    }
+
+    function Root() {
+      return reactPrimitive(
+        "view",
+        { id: 19n },
+        createElement(LabelContext.Provider, { value: "provided" }, createElement(Child)),
+      );
+    }
+
+    const mounted = requireResult(
+      tryMountReact<EqualityProjection>(createElement(Root), {
+        project: equalityProjector,
+        sessionGeneration: 2n,
+        viewport: { columns: 80, rows: 24 },
+      }),
+    );
+    expect(
+      mounted.transaction?.projected.scene.nodes.find((node) => node.id === "20")?.props,
+    ).toMatchObject({
+      kind: "text",
+      text: "provided:first",
+    });
+    expect(publicHandle).toEqual({ kind: "text", id: "20" });
+
+    const update = requireValue<Dispatch<SetStateAction<string>>>(
+      updateValue,
+      "React state setter missing",
+    );
+    const flushed = mounted.flushSync(() => update("second"));
+    expect(flushed).toMatchObject({ ok: true, value: { revision: 2n } });
+    expect(
+      mounted.transaction?.projected.scene.nodes.find((node) => node.id === "20")?.props,
+    ).toMatchObject({
+      text: "provided:second",
+    });
+    expect(lifecycle).toEqual([
+      "layout:first",
+      "effect:first",
+      "layout-cleanup:first",
+      "layout:second",
+      "effect-cleanup:first",
+      "effect:second",
+    ]);
+
+    expect(mounted.dispose()).toEqual({ ok: true, value: null });
+    expect(lifecycle).toEqual([
+      "layout:first",
+      "effect:first",
+      "layout-cleanup:first",
+      "layout:second",
+      "effect-cleanup:first",
+      "effect:second",
+      "layout-cleanup:second",
+      "effect-cleanup:second",
+    ]);
+    expect(mounted.drainLifecycleTrace().map((entry) => entry.phase)).toEqual([
+      "commit",
+      "mount",
+      "commit",
+      "dispose",
+    ]);
+  });
+
+  it("matches native responsive alternatives at narrow and wide viewports", () => {
+    const wide = projectNative(nativeShell("wide", "sidebar"), wideContext);
+    const narrowContext = {
+      ...wideContext,
+      viewport: { columns: 20, rows: 10 },
+    };
+    const narrow = projectNative(nativeShell("narrow", "sidebar"), narrowContext);
+    const mounted = requireResult(
+      tryMountReact(reactShell("narrow", "sidebar"), {
+        project: equalityProjector,
+        sessionGeneration: 7n,
+        viewport: narrowContext.viewport,
+      }),
+    );
+
+    expect(wide.scene.nodes.find((node) => node.id === "1")?.props).toMatchObject({
+      label: "sidebar",
+    });
+    expect(narrow.scene.nodes.find((node) => node.id === "1")?.props).toMatchObject({
+      label: "drawer",
+    });
+    expect(mounted.transaction?.projected.scene).toEqual(narrow.scene);
+    mounted.dispose();
+  });
+});
