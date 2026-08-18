@@ -7,6 +7,7 @@ import {
 } from "../src/components/settings-list.ts";
 import type { Component } from "../src/tui.ts";
 import type { RenderContext, RenderedRegion } from "../src/pointer-regions.ts";
+import { visibleWidth } from "../src/utils.ts";
 
 const testTheme = {
   label: (text: string) => text,
@@ -41,27 +42,29 @@ void describe("SettingsList", () => {
     assert.ok(after.some((line) => line.startsWith("> al")));
   });
 
-  void it("renders the lowercase two-space legend", () => {
+  void it("renders resolved responsive legends, including cancel for empty lists", () => {
     const searchable = makeList(
       [{ id: "a", label: "Alpha", currentValue: "on", values: ["on", "off"] }],
       { enableSearch: true },
     );
-    assert.ok(
-      searchable
-        .render(100)
-        .includes(
-          "  ↑↓/wheel move  pgup/pgdn page  type to search  enter/space/click change  esc cancel",
-        ),
-    );
+    const searchableLegend = searchable.render(100).join("\n");
+    assert.match(searchableLegend, /up\/down\/wheel move/);
+    assert.match(searchableLegend, /type search/);
+    assert.match(searchableLegend, /enter\/space\/click change/);
+    assert.match(searchableLegend, /right-click cancel/);
 
     const plain = makeList([
       { id: "a", label: "Alpha", currentValue: "on", values: ["on", "off"] },
     ]);
-    assert.ok(
-      plain
-        .render(100)
-        .includes("  ↑↓/wheel move  pgup/pgdn page  enter/space/click change  esc cancel"),
-    );
+    const plainLegend = plain.render(100).join("\n");
+    assert.match(plainLegend, /pgup\/pgdn page/);
+    assert.match(plainLegend, /enter\/space\/click change/);
+    assert.match(plainLegend, /right-click cancel/);
+
+    const empty = makeList([], { enableSearch: true });
+    const narrow = empty.render(20);
+    assert.ok(narrow.some((line) => line.includes("cancel")));
+    assert.ok(narrow.every((line) => visibleWidth(line) <= 20));
   });
 
   void it("marks a clipped value with an ellipsis", () => {

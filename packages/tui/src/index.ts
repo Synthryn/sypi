@@ -84,6 +84,22 @@ export {
   SettingsList,
   type SettingsListTheme,
 } from "./components/settings-list.ts";
+export {
+  createSyPiSettingsSurface,
+  SyTuiSettingsSurface,
+  SyTuiSettingsSurfaceError,
+  type SyTuiSettingsSurfaceDependencies,
+  type SyTuiSettingsSurfaceDeadline,
+  type SyPiSurfaceSwitchOptions,
+  type SyTuiSettingsSurfaceActionOutcome,
+  type SyTuiSettingsSurfaceAuthoritativeState,
+  type SyTuiSettingsSurfaceErrorCode,
+  type SyTuiSettingsSurfaceItem,
+  type SyTuiSettingsSurfaceMount,
+  type SyTuiSettingsSurfaceMountedApp,
+  type SyTuiSettingsSurfaceRecovery,
+  type SyTuiSettingsSurfaceOptions,
+} from "./sytui-settings-surface.ts";
 export { Spacer } from "./components/spacer.ts";
 export { Text } from "./components/text.ts";
 export { TruncatedText } from "./components/truncated-text.ts";

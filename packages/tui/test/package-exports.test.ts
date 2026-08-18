@@ -1,6 +1,16 @@
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -39,19 +49,106 @@ function packFilename(output: string): string {
   return entry.filename;
 }
 
-function copyPackageMetadata(stage: string): void {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function packedDependencies(value: unknown): Record<string, unknown> {
+  if (!isRecord(value) || !isRecord(value.dependencies)) {
+    throw new Error("package exports: packed metadata has invalid dependencies");
+  }
+  return value.dependencies;
+}
+
+function copyTuiPackageMetadata(stage: string): void {
   for (const name of ["package.json", "README.md", "LICENSE", "THIRD-PARTY-NOTICES"]) {
     cpSync(join(PACKAGE_ROOT, name), join(stage, name));
   }
 }
 
-function linkRuntimeDependencies(nodeModules: string): void {
-  for (const name of ["get-east-asian-width", "marked"]) {
-    symlinkSync(
-      join(REPOSITORY_ROOT, "node_modules", name),
-      join(nodeModules, name),
-      process.platform === "win32" ? "junction" : "dir",
+function buildPackage(source: string, stage: string): void {
+  const build = spawnSync(
+    TSGO,
+    [
+      "-p",
+      join(source, "tsconfig.build.json"),
+      "--outDir",
+      join(stage, "dist"),
+      "--declarationMap",
+      "false",
+      "--sourceMap",
+      "false",
+      "--pretty",
+      "false",
+    ],
+    { encoding: "utf8" },
+  );
+  if (build.status !== 0) {
+    throw commandError("package build", build.stderr, build.stdout);
+  }
+}
+
+function packPackage(
+  stage: string,
+  artifacts: string,
+  cache: string,
+  env: NodeJS.ProcessEnv,
+): string {
+  const packed = spawnSync(
+    NPM,
+    [
+      "pack",
+      "--json",
+      "--ignore-scripts",
+      "--offline",
+      "--cache",
+      cache,
+      "--pack-destination",
+      artifacts,
+    ],
+    { cwd: stage, encoding: "utf8", env },
+  );
+  if (packed.status !== 0) throw commandError("npm pack", packed.stderr, packed.stdout);
+  return join(artifacts, packFilename(packed.stdout));
+}
+
+function installPackedTarball(tarball: string, destination: string, extraction: string): void {
+  mkdirSync(extraction, { recursive: true });
+  const unpacked = spawnSync(TAR, ["-xzf", tarball, "-C", extraction], {
+    encoding: "utf8",
+  });
+  if (unpacked.status !== 0) throw commandError("tar", unpacked.stderr, unpacked.stdout);
+  renameSync(join(extraction, "package"), destination);
+}
+
+function assertIsolatedPackage(root: string): void {
+  for (const entry of readdirSync(root)) {
+    const path = join(root, entry);
+    const stat = lstatSync(path);
+    assert.ok(!stat.isSymbolicLink(), `package exports: packed path is a symlink: ${path}`);
+    if (stat.isDirectory()) {
+      assertIsolatedPackage(path);
+      continue;
+    }
+    if (!stat.isFile()) continue;
+    const source = readFileSync(path, "utf8");
+    assert.ok(
+      !source.includes(REPOSITORY_ROOT),
+      `package exports: packed file leaks a workspace path: ${path}`,
     );
+    assert.ok(
+      !source.includes("@sytui/jsx"),
+      `package exports: packed file retains a private package reference: ${path}`,
+    );
+  }
+}
+
+function installRuntimeDependencies(nodeModules: string): void {
+  for (const name of ["get-east-asian-width", "marked"]) {
+    cpSync(join(REPOSITORY_ROOT, "node_modules", name), join(nodeModules, name), {
+      recursive: true,
+      dereference: true,
+    });
   }
 }
 
@@ -62,61 +159,37 @@ void describe("published package exports", () => {
     () => {
       const workspace = mkdtempSync(join(tmpdir(), "sypi-tui-exports-"));
       try {
-        const stage = join(workspace, "stage");
+        const tuiStage = join(workspace, "tui-stage");
         const artifacts = join(workspace, "artifacts");
         const installRoot = join(workspace, "install");
         const packageParent = join(installRoot, "node_modules", "@synthryn");
-        mkdirSync(stage, { recursive: true });
+        mkdirSync(tuiStage, { recursive: true });
         mkdirSync(artifacts, { recursive: true });
         mkdirSync(packageParent, { recursive: true });
 
-        const build = spawnSync(
-          TSGO,
-          [
-            "-p",
-            join(PACKAGE_ROOT, "tsconfig.build.json"),
-            "--outDir",
-            join(stage, "dist"),
-            "--declarationMap",
-            "false",
-            "--sourceMap",
-            "false",
-            "--pretty",
-            "false",
-          ],
-          { encoding: "utf8" },
-        );
-        if (build.status !== 0) throw commandError("build", build.stderr, build.stdout);
-        copyPackageMetadata(stage);
+        buildPackage(PACKAGE_ROOT, tuiStage);
+        copyTuiPackageMetadata(tuiStage);
 
         const npmEnv = { ...process.env, NO_COLOR: "1" };
         Reflect.deleteProperty(npmEnv, "FORCE_COLOR");
-        const packed = spawnSync(
-          NPM,
-          [
-            "pack",
-            "--json",
-            "--ignore-scripts",
-            "--offline",
-            "--cache",
-            join(workspace, "npm-cache"),
-            "--pack-destination",
-            artifacts,
-          ],
-          { cwd: stage, encoding: "utf8", env: npmEnv },
+        const cache = join(workspace, "npm-cache");
+        const tuiTarball = packPackage(tuiStage, artifacts, cache, npmEnv);
+
+        const tuiTarget = join(packageParent, "sypi-tui");
+        installPackedTarball(tuiTarball, tuiTarget, join(workspace, "tui-extracted"));
+        assertIsolatedPackage(tuiTarget);
+        installRuntimeDependencies(join(installRoot, "node_modules"));
+        assert.ok(
+          !existsSync(join(installRoot, "node_modules", "@sytui")),
+          "package exports: packed consumer unexpectedly has a private SyTUI package",
         );
-        if (packed.status !== 0) throw commandError("npm pack", packed.stderr, packed.stdout);
-        const tarball = join(artifacts, packFilename(packed.stdout));
-
-        const extracted = join(workspace, "extracted");
-        mkdirSync(extracted, { recursive: true });
-        const unpacked = spawnSync(TAR, ["-xzf", tarball, "-C", extracted], {
-          encoding: "utf8",
-        });
-        if (unpacked.status !== 0) throw commandError("tar", unpacked.stderr, unpacked.stdout);
-
-        renameSync(join(extracted, "package"), join(packageParent, "sypi-tui"));
-        linkRuntimeDependencies(join(installRoot, "node_modules"));
+        const packedMetadata: unknown = JSON.parse(
+          readFileSync(join(tuiTarget, "package.json"), "utf8"),
+        );
+        assert.ok(
+          !Object.hasOwn(packedDependencies(packedMetadata), "@sytui/jsx"),
+          "package exports: packed metadata retains a private package dependency",
+        );
 
         const imported = spawnSync(
           process.execPath,
@@ -128,6 +201,15 @@ void describe("published package exports", () => {
               'const component = await import("@synthryn/sypi-tui/components/text");',
               'if (typeof root.TUI !== "function") throw new Error("missing TUI export");',
               'if (typeof component.Text !== "function") throw new Error("missing Text export");',
+              'if (typeof root.SyTuiSettingsSurface !== "function") throw new Error("missing SyTUI surface export");',
+              'if (typeof root.createSyPiSettingsSurface !== "function") throw new Error("missing SyTUI factory export");',
+              'if (typeof root.SyTuiSettingsSurfaceError !== "function") throw new Error("missing SyTUI error export");',
+              'const theme = { label: (text) => text, value: (text) => text, description: (text) => text, cursor: "> ", hint: (text) => text };',
+              'const items = [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }];',
+              "const settings = { items, maxVisible: 1, theme, onChange: () => {}, onCancel: () => {}, reload: () => ({ items }) };",
+              "const surface = root.createSyPiSettingsSurface({ useSyTui: true, legacy: { render: () => [], invalidate: () => {} }, settings });",
+              'if (!(surface instanceof root.SyTuiSettingsSurface)) throw new Error("SyTUI factory did not create public surface");',
+              'if (!surface.render(20).some((line) => line.includes("Theme"))) throw new Error("SyTUI public surface did not render");',
               'process.stdout.write("exports-ok\\n");',
             ].join("\n"),
           ],
