@@ -1,0 +1,37 @@
+{
+  "name": "@sytui/solid",
+  "version": "0.0.0",
+  "private": true,
+  "description": "SyTUI Solid Universal adapter",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run --config vitest.config.ts"
+  },
+  "dependencies": {
+    "@sytui/core": "0.0.0",
+    "@sytui/jsx": "0.0.0",
+    "@sytui/spec": "0.0.0"
+  },
+  "devDependencies": {
+    "solid-js": "1.9.14"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.14"
+  }
+}
