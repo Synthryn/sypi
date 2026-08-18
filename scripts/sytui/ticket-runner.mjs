@@ -226,6 +226,7 @@ const FOCUSED_COMMANDS = new Map([
   ],
   ["P2-06", ["npm", "--prefix", "packages/tui", "run", "test"]],
   ["P3-01", ["npm", "--prefix", "packages/sytui-vue", "run", "test"]],
+  ["P3-02", ["npm", "--prefix", "packages/sytui-solid", "run", "test"]],
   [
     "P3-05",
     [
