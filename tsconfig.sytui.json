@@ -13,6 +13,7 @@
       "@sytui/jsx": ["./packages/sytui-jsx/src/index.ts"],
       "@sytui/primitives": ["./packages/sytui-primitives/src/index.ts"],
       "@sytui/ui": ["./packages/sytui-ui/src/index.ts"],
+      "@sytui/vue": ["./packages/sytui-vue/src/index.ts"],
       "@sytui/host-node": ["./packages/sytui-host-node/src/index.ts"],
       "@sytui/testing": ["./packages/sytui-testing/src/index.ts"],
       "@sytui/extension-sdk": ["./packages/sytui-extension-sdk/src/index.ts"],
