@@ -58,9 +58,14 @@ export function settingsListHintLines(
 export function settingsRetryHintLines(
   width: number,
   action: SettingsListHintAction,
+  includeCancel = false,
 ): readonly string[] {
   const label = action === "activate" ? "retry change" : "retry cancel";
-  return hintLines(width, [selectionActionHint(action, label, true)]);
+  const actions = [selectionActionHint(action, label, true)];
+  if (includeCancel && action !== "cancel") {
+    actions.push(selectionActionHint("cancel", "cancel", true));
+  }
+  return hintLines(width, actions);
 }
 
 function selectionActionHint(
@@ -79,35 +84,30 @@ function selectionActionHint(
 
 function hintLines(width: number, actions: readonly HintAction[]): readonly string[] {
   const columns = Math.max(1, Math.floor(width));
-  const texts = actions.map((action) => actionText(action, columns));
+  const texts = actions.map(actionText);
   const joined = `  ${texts.join("  ")}`;
   if (visibleWidth(joined) <= columns) return [joined];
   return actions.flatMap((action) => actionLines(action, columns));
 }
 
 function actionLines(action: HintAction, width: number): readonly string[] {
-  const text = actionText(action, width);
-  const inline = `  ${text}`;
+  const text = actionText(action);
+  const inline = prefixed(text, width);
   if (visibleWidth(inline) <= width) return [inline];
 
-  const keys = actionKeys(action, width);
-  const keyLine = `  ${keys}`;
-  if (visibleWidth(keyLine) <= width) return [keyLine, `  ${action.label}`];
-
-  return [`  ${compactKey(keys)}`, `  ${action.label}`];
+  const keys = actionKeys(action);
+  if (keys.length === 0) return wrapHintText(action.label, width);
+  return [...wrapKeyAlternates(keys, width), ...wrapHintText(action.label, width)];
 }
 
-function actionText(action: HintAction, width: number): string {
-  const keys = actionKeys(action, width);
-  return keys.length === 0 ? action.label : `${keys} ${action.label}`;
+function actionText(action: HintAction): string {
+  const keys = actionKeys(action);
+  return keys.length === 0 ? action.label : `${keys.join("/")} ${action.label}`;
 }
 
-function actionKeys(action: HintAction, width: number): string {
+function actionKeys(action: HintAction): readonly string[] {
   const bindings = action.bindings.flatMap((binding) => getKeybindings().getKeys(binding));
-  const keys = unique([...bindings.map(compactKey), ...action.extras]);
-  const full = keys.join("/");
-  if (visibleWidth(`  ${full}`) <= width) return full;
-  return compressedKey(keys[0] ?? "key");
+  return unique([...bindings.map(compactKey), ...action.extras]);
 }
 
 function unique(values: readonly string[]): readonly string[] {
@@ -124,10 +124,43 @@ function compactKey(key: string): string {
     .replaceAll("insert", "ins");
 }
 
-function compressedKey(key: string): string {
-  return compactKey(key)
-    .replaceAll("ctrl", "c")
-    .replaceAll("shift", "s")
-    .replaceAll("alt", "a")
-    .replaceAll("super", "m");
+function wrapKeyAlternates(keys: readonly string[], width: number): readonly string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const key of keys) {
+    const candidate = line.length === 0 ? key : `${line}/${key}`;
+    if (visibleWidth(prefixed(candidate, width)) <= width) {
+      line = candidate;
+      continue;
+    }
+    if (line.length > 0) lines.push(prefixed(line, width));
+    if (visibleWidth(prefixed(key, width)) <= width) {
+      line = key;
+      continue;
+    }
+    lines.push(...wrapHintText(key, width));
+    line = "";
+  }
+  if (line.length > 0) lines.push(prefixed(line, width));
+  return lines;
+}
+
+function wrapHintText(text: string, width: number): readonly string[] {
+  const prefix = hintPrefix(width);
+  const contentWidth = Math.max(1, width - visibleWidth(prefix));
+  const lines: string[] = [];
+  let rest = text;
+  while (rest.length > 0) {
+    lines.push(`${prefix}${rest.slice(0, contentWidth)}`);
+    rest = rest.slice(contentWidth);
+  }
+  return lines.length === 0 ? [prefix] : lines;
+}
+
+function prefixed(text: string, width: number): string {
+  return `${hintPrefix(width)}${text}`;
+}
+
+function hintPrefix(width: number): string {
+  return width >= 3 ? "  " : "";
 }

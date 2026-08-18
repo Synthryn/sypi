@@ -94,6 +94,7 @@ export {
   type SyTuiSettingsSurfaceActionOutcome,
   type SyTuiSettingsSurfaceAuthoritativeState,
   type SyTuiSettingsSurfaceErrorCode,
+  type SyTuiSettingsSurfaceItem,
   type SyTuiSettingsSurfaceMount,
   type SyTuiSettingsSurfaceMountedApp,
   type SyTuiSettingsSurfaceRecovery,

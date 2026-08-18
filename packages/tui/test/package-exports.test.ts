@@ -1,6 +1,15 @@
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -50,25 +59,27 @@ function packedDependencies(value: unknown): Record<string, unknown> {
   return value.dependencies;
 }
 
-function copyPackageMetadata(stage: string): void {
+function copyTuiPackageMetadata(stage: string): void {
   for (const name of ["package.json", "README.md", "LICENSE", "THIRD-PARTY-NOTICES"]) {
     cpSync(join(PACKAGE_ROOT, name), join(stage, name));
   }
 }
 
-function buildRuntimeDependencies(nodeModules: string): void {
-  mkdirSync(join(nodeModules, "@sytui"), { recursive: true });
+function copyJsxPackageMetadata(stage: string): void {
   const jsxSource = join(REPOSITORY_ROOT, "packages", "sytui-jsx");
-  const jsxTarget = join(nodeModules, "@sytui", "jsx");
-  mkdirSync(jsxTarget, { recursive: true });
-  cpSync(join(jsxSource, "package.json"), join(jsxTarget, "package.json"));
-  const jsxBuild = spawnSync(
+  for (const name of ["package.json", "README.md"]) {
+    cpSync(join(jsxSource, name), join(stage, name));
+  }
+}
+
+function buildPackage(source: string, stage: string): void {
+  const build = spawnSync(
     TSGO,
     [
       "-p",
-      join(jsxSource, "tsconfig.build.json"),
+      join(source, "tsconfig.build.json"),
       "--outDir",
-      join(jsxTarget, "dist"),
+      join(stage, "dist"),
       "--declarationMap",
       "false",
       "--sourceMap",
@@ -78,9 +89,71 @@ function buildRuntimeDependencies(nodeModules: string): void {
     ],
     { encoding: "utf8" },
   );
-  if (jsxBuild.status !== 0) {
-    throw commandError("hermetic SyTUI JSX build", jsxBuild.stderr, jsxBuild.stdout);
+  if (build.status !== 0) {
+    throw commandError("package build", build.stderr, build.stdout);
   }
+}
+
+function packPackage(
+  stage: string,
+  artifacts: string,
+  cache: string,
+  env: NodeJS.ProcessEnv,
+): string {
+  const packed = spawnSync(
+    NPM,
+    [
+      "pack",
+      "--json",
+      "--ignore-scripts",
+      "--offline",
+      "--cache",
+      cache,
+      "--pack-destination",
+      artifacts,
+    ],
+    { cwd: stage, encoding: "utf8", env },
+  );
+  if (packed.status !== 0) throw commandError("npm pack", packed.stderr, packed.stdout);
+  return join(artifacts, packFilename(packed.stdout));
+}
+
+function installPackedTarball(tarball: string, destination: string, extraction: string): void {
+  mkdirSync(extraction, { recursive: true });
+  const unpacked = spawnSync(TAR, ["-xzf", tarball, "-C", extraction], {
+    encoding: "utf8",
+  });
+  if (unpacked.status !== 0) throw commandError("tar", unpacked.stderr, unpacked.stdout);
+  renameSync(join(extraction, "package"), destination);
+}
+
+function assertIsolatedPackage(root: string): void {
+  for (const entry of readdirSync(root)) {
+    const path = join(root, entry);
+    const stat = lstatSync(path);
+    assert.ok(!stat.isSymbolicLink(), `package exports: packed path is a symlink: ${path}`);
+    if (stat.isDirectory()) {
+      assertIsolatedPackage(path);
+      continue;
+    }
+    if (!stat.isFile()) continue;
+    const source = readFileSync(path, "utf8");
+    assert.ok(
+      !source.includes(REPOSITORY_ROOT),
+      `package exports: packed file leaks a workspace path: ${path}`,
+    );
+  }
+}
+
+function installRuntimeDependencies(
+  nodeModules: string,
+  jsxTarball: string,
+  workspace: string,
+): void {
+  const jsxTarget = join(nodeModules, "@sytui", "jsx");
+  mkdirSync(join(nodeModules, "@sytui"), { recursive: true });
+  installPackedTarball(jsxTarball, jsxTarget, join(workspace, "jsx-extracted"));
+  assertIsolatedPackage(jsxTarget);
   for (const name of ["get-east-asian-width", "marked"]) {
     cpSync(join(REPOSITORY_ROOT, "node_modules", name), join(nodeModules, name), {
       recursive: true,
@@ -96,63 +169,33 @@ void describe("published package exports", () => {
     () => {
       const workspace = mkdtempSync(join(tmpdir(), "sypi-tui-exports-"));
       try {
-        const stage = join(workspace, "stage");
+        const tuiStage = join(workspace, "tui-stage");
+        const jsxStage = join(workspace, "jsx-stage");
         const artifacts = join(workspace, "artifacts");
         const installRoot = join(workspace, "install");
         const packageParent = join(installRoot, "node_modules", "@synthryn");
-        mkdirSync(stage, { recursive: true });
+        mkdirSync(tuiStage, { recursive: true });
+        mkdirSync(jsxStage, { recursive: true });
         mkdirSync(artifacts, { recursive: true });
         mkdirSync(packageParent, { recursive: true });
 
-        const build = spawnSync(
-          TSGO,
-          [
-            "-p",
-            join(PACKAGE_ROOT, "tsconfig.build.json"),
-            "--outDir",
-            join(stage, "dist"),
-            "--declarationMap",
-            "false",
-            "--sourceMap",
-            "false",
-            "--pretty",
-            "false",
-          ],
-          { encoding: "utf8" },
-        );
-        if (build.status !== 0) throw commandError("build", build.stderr, build.stdout);
-        copyPackageMetadata(stage);
+        buildPackage(PACKAGE_ROOT, tuiStage);
+        copyTuiPackageMetadata(tuiStage);
+        buildPackage(join(REPOSITORY_ROOT, "packages", "sytui-jsx"), jsxStage);
+        copyJsxPackageMetadata(jsxStage);
 
         const npmEnv = { ...process.env, NO_COLOR: "1" };
         Reflect.deleteProperty(npmEnv, "FORCE_COLOR");
-        const packed = spawnSync(
-          NPM,
-          [
-            "pack",
-            "--json",
-            "--ignore-scripts",
-            "--offline",
-            "--cache",
-            join(workspace, "npm-cache"),
-            "--pack-destination",
-            artifacts,
-          ],
-          { cwd: stage, encoding: "utf8", env: npmEnv },
-        );
-        if (packed.status !== 0) throw commandError("npm pack", packed.stderr, packed.stdout);
-        const tarball = join(artifacts, packFilename(packed.stdout));
+        const cache = join(workspace, "npm-cache");
+        const tuiTarball = packPackage(tuiStage, artifacts, cache, npmEnv);
+        const jsxTarball = packPackage(jsxStage, artifacts, cache, npmEnv);
 
-        const extracted = join(workspace, "extracted");
-        mkdirSync(extracted, { recursive: true });
-        const unpacked = spawnSync(TAR, ["-xzf", tarball, "-C", extracted], {
-          encoding: "utf8",
-        });
-        if (unpacked.status !== 0) throw commandError("tar", unpacked.stderr, unpacked.stdout);
-
-        renameSync(join(extracted, "package"), join(packageParent, "sypi-tui"));
-        buildRuntimeDependencies(join(installRoot, "node_modules"));
+        const tuiTarget = join(packageParent, "sypi-tui");
+        installPackedTarball(tuiTarball, tuiTarget, join(workspace, "tui-extracted"));
+        assertIsolatedPackage(tuiTarget);
+        installRuntimeDependencies(join(installRoot, "node_modules"), jsxTarball, workspace);
         const packedMetadata: unknown = JSON.parse(
-          readFileSync(join(packageParent, "sypi-tui", "package.json"), "utf8"),
+          readFileSync(join(tuiTarget, "package.json"), "utf8"),
         );
         assert.strictEqual(packedDependencies(packedMetadata)["@sytui/jsx"], "0.0.0");
 

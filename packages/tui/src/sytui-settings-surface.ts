@@ -18,7 +18,6 @@ import type { Component } from "./tui.ts";
 import {
   settingsListHintLines,
   settingsRetryHintLines,
-  type SettingsListHintAction,
   type SettingsListHintRoutes,
 } from "./settings-list-hints.ts";
 import { extractAnsiCode, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "./utils.ts";
@@ -80,7 +79,7 @@ export interface SyPiSurfaceSwitchOptions {
 
 /** The bounded scalar-settings surface adopted for the first SyTUI integration. */
 export interface SyTuiSettingsSurfaceOptions {
-  readonly items: readonly SettingItem[];
+  readonly items: readonly SyTuiSettingsSurfaceItem[];
   readonly maxVisible: number;
   readonly theme: SettingsListTheme;
   readonly onChange: (
@@ -99,9 +98,14 @@ export interface SyTuiSettingsSurfaceOptions {
   readonly display?: Pick<SettingsListOptions, "groupSpacing" | "showDescription" | "showHint">;
 }
 
+/** A SyTUI row receives the owned cancellation signal for an asynchronous change. */
+export interface SyTuiSettingsSurfaceItem extends Omit<SettingItem, "onChange"> {
+  readonly onChange?: (newValue: string, signal: AbortSignal) => void | Promise<void>;
+}
+
 /** Bounded application state returned after an action whose prior mutation may be unknown. */
 export interface SyTuiSettingsSurfaceAuthoritativeState {
-  readonly items: readonly SettingItem[];
+  readonly items: readonly SyTuiSettingsSurfaceItem[];
   readonly initialItemId?: string;
 }
 
@@ -115,7 +119,7 @@ export interface SyTuiSettingsSurfaceActionOutcome {
 export interface SyTuiSettingsSurfaceMountedApp<State> {
   readonly snapshot: MountedSnapshot<State>;
   refresh(): MountResult<MountedSnapshot<State>>;
-  dispose(): unknown;
+  dispose(): MountResult<null>;
 }
 
 /** Public mount seam; applications may supply a deterministic public JSX mount. */
@@ -127,6 +131,8 @@ export interface SyTuiSettingsSurfaceDependencies {
   readonly mount?: SyTuiSettingsSurfaceMount;
   /** Injectable action deadline for deterministic hosts and tests. */
   readonly deadline?: SyTuiSettingsSurfaceDeadline;
+  /** Ask the owning TUI to paint an asynchronous state transition. */
+  readonly requestRender?: () => void;
 }
 
 /** Arms one bounded action deadline and returns its idempotent cancellation function. */
@@ -177,14 +183,18 @@ export class SyTuiSettingsSurface implements Component {
   readonly #source: SettingsSurfaceSource;
   readonly #mount: SyTuiSettingsSurfaceMountedApp<SettingsSurfaceState>;
   readonly #deadline: SyTuiSettingsSurfaceDeadline;
+  readonly #requestRender: () => void;
   #disposed = false;
+  #disposeRequested = false;
+  #mountDisposed = false;
   #lastError: SyTuiSettingsSurfaceError | null = null;
   #pendingAction: PendingAction | null = null;
+  #pendingReload: PendingReload | null = null;
   #transitionActive = false;
-  #reloading = false;
   #actionGeneration = 0;
   #reloadGeneration = 0;
   #expiredPendingAction: PendingAction | null = null;
+  #expiredPendingReload: PendingReload | null = null;
   #emergencyError: SyTuiSettingsSurfaceError | null = null;
 
   constructor(
@@ -194,6 +204,10 @@ export class SyTuiSettingsSurface implements Component {
     const prepared = prepareOptions(options);
     const source = new SettingsSurfaceSource(prepared);
     this.#deadline = dependencies.deadline ?? defaultDeadline;
+    this.#requestRender =
+      typeof dependencies.requestRender === "function"
+        ? dependencies.requestRender
+        : () => undefined;
     try {
       this.#transitionActive = true;
       const mountSurface = dependencies.mount ?? mount;
@@ -216,7 +230,7 @@ export class SyTuiSettingsSurface implements Component {
     const viewportWidth = normalizeWidth(width);
     if (this.#emergencyError !== null) return emergencyRows(this.#emergencyError, viewportWidth);
     if (this.#disposed) return [];
-    if (this.#transitionActive) return this.snapshotRows();
+    if (this.#transitionActive) return this.snapshotRows(viewportWidth);
 
     this.#transitionActive = true;
     try {
@@ -228,6 +242,7 @@ export class SyTuiSettingsSurface implements Component {
       const current = this.#source.state;
       const routes = surfaceRoutes(current);
       const rows = buildRows(current, () => this.recordFault("render-failed", true, "preserved"));
+      this.publishSurfaceCancel(context, routes, rows.length, viewportWidth);
       for (const [row, entry] of rows.entries()) {
         if (entry.itemIndex === undefined || !canPublishPointer(routes, current, entry.itemIndex))
           continue;
@@ -244,12 +259,13 @@ export class SyTuiSettingsSurface implements Component {
         });
       }
 
-      return flattenText(this.#mount.snapshot.element);
+      return this.snapshotRows(viewportWidth);
     } catch {
       this.recordFault("render-failed", true, "preserved");
-      return this.snapshotRows();
+      return this.snapshotRows(viewportWidth);
     } finally {
       this.#transitionActive = false;
+      this.finishTransition(false);
     }
   }
 
@@ -262,10 +278,7 @@ export class SyTuiSettingsSurface implements Component {
   }
 
   dispose(): void {
-    if (this.#disposed && this.#emergencyError === null) return;
-    this.#disposed = true;
-    this.cancelPendingAction(false);
-    if (!this.disposeMount()) this.#lastError = surfaceError("dispose-failed", false, "disabled");
+    this.requestDispose();
   }
 
   private handleTuiInput(event: TuiInputEvent): void {
@@ -279,11 +292,11 @@ export class SyTuiSettingsSurface implements Component {
     const keybindings = getKeybindings();
     if (this.#pendingAction !== null) {
       if (keybindings.matches(data, "tui.select.cancel")) {
-        this.runTransition(() => this.cancelPendingAction(true));
+        this.runTransition(() => this.cancelPendingAction(true, "cancel"));
       }
       return;
     }
-    if (this.#reloading) return;
+    if (this.#pendingReload !== null) return;
 
     this.runTransition(() => {
       const state = this.#source.state;
@@ -316,19 +329,21 @@ export class SyTuiSettingsSurface implements Component {
       return;
     }
     if (this.#pendingAction !== null) {
-      if (intent.kind === "dismiss") this.runTransition(() => this.cancelPendingAction(true));
+      if (intent.kind === "dismiss") {
+        this.runTransition(() => this.cancelPendingAction(true, "cancel"));
+      }
       return;
     }
-    if (this.#reloading) return;
+    if (this.#pendingReload !== null) return;
 
     this.runTransition(() => {
       const state = this.#source.state;
       const routes = surfaceRoutes(state);
       if (state.error !== null) {
         if (routes.activate && intent.kind === "activate" && index === state.selectedIndex) {
-          this.activateSelection();
+          this.retryActivation(state.retry);
         } else if (routes.cancel && intent.kind === "dismiss") {
-          this.cancel();
+          this.retryCancellation(state.retry);
         }
         return;
       }
@@ -353,6 +368,45 @@ export class SyTuiSettingsSurface implements Component {
     });
   }
 
+  private handleSurfacePointerIntent(intent: PointerIntent): void {
+    if (
+      intent.copyMode ||
+      intent.kind !== "dismiss" ||
+      this.#disposed ||
+      this.#emergencyError !== null ||
+      this.#transitionActive
+    ) {
+      return;
+    }
+    if (this.#pendingAction !== null) {
+      this.runTransition(() => this.cancelPendingAction(true, "cancel"));
+      return;
+    }
+    if (this.#pendingReload !== null) return;
+
+    this.runTransition(() => {
+      const state = this.#source.state;
+      if (surfaceRoutes(state).cancel) this.retryCancellation(state.retry);
+    });
+  }
+
+  private publishSurfaceCancel(
+    context: RenderContext | undefined,
+    routes: SettingsListHintRoutes,
+    rowCount: number,
+    width: number,
+  ): void {
+    if (!routes.pointerCancel) return;
+    context?.publish({
+      id: "sytui-settings-cancel",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: Math.max(1, rowCount),
+      handlePointer: (intent) => this.handleSurfacePointerIntent(intent),
+    });
+  }
+
   private moveSelection(delta: number, wrap = true): void {
     const itemCount = this.#source.state.items.length;
     if (itemCount === 0) return;
@@ -374,8 +428,7 @@ export class SyTuiSettingsSurface implements Component {
     if (selectedIndex === this.#source.state.selectedIndex && this.#source.state.error === null)
       return;
     if (
-      this.admit({ ...this.#source.state, selectedIndex, error: null, retryAction: null }) ===
-      "admitted"
+      this.admit({ ...this.#source.state, selectedIndex, error: null, retry: null }) === "admitted"
     ) {
       this.#lastError = null;
     }
@@ -384,35 +437,80 @@ export class SyTuiSettingsSurface implements Component {
   private activateSelection(): void {
     const state = this.#source.state;
     const item = state.items[state.selectedIndex];
-    if (item === undefined || item.values.length === 0) return;
+    const targetValue = item === undefined ? undefined : nextValueForItem(item);
+    if (item === undefined || targetValue === undefined) return;
+    this.startActivation({
+      action: "activate",
+      itemId: item.id,
+      sourceValue: item.currentValue,
+      targetValue,
+    });
+  }
 
-    const currentIndex = item.values.indexOf(item.currentValue);
-    const nextValue = item.values[(currentIndex + 1) % item.values.length];
-    if (nextValue === undefined) return;
+  private retryActivation(retry: RetryIntent | null): void {
+    if (retry?.action !== "activate" || !isReplaySafe(retry, this.#source.state)) return;
+    this.startActivation(retry);
+  }
+
+  private startActivation(retry: ActivateRetryIntent): void {
+    const state = this.#source.state;
+    const itemIndex = state.items.findIndex((item) => item.id === retry.itemId);
+    const item = state.items[itemIndex];
+    if (item === undefined || !isReplaySafe(retry, state)) return;
 
     const items = state.items.map((candidate, index) =>
-      index === state.selectedIndex ? { ...candidate, currentValue: nextValue } : candidate,
+      index === itemIndex ? { ...candidate, currentValue: retry.targetValue } : candidate,
     );
-    const candidate = { ...state, items, error: null, retryAction: null };
-    const pending = this.createPendingAction("activate");
+    const candidate = {
+      ...state,
+      items,
+      selectedIndex: itemIndex,
+      phase: "pending" as const,
+      error: null,
+      retry: null,
+    };
+    const pending = this.createPendingAction(retry);
     this.#pendingAction = pending;
-    // Admit before application code. The transition lease is already active,
-    // so a mount/theme callback cannot re-enter between admission and command.
     if (this.admit(candidate) !== "admitted") {
+      this.releasePendingAction(pending);
+      return;
+    }
+    if (this.#disposeRequested || this.#disposed || this.#emergencyError !== null) {
       this.releasePendingAction(pending);
       return;
     }
 
     this.invokeAction(pending, () =>
       item.onChange === undefined
-        ? this.#source.onChange(item.id, nextValue, pending.controller.signal)
-        : item.onChange(nextValue),
+        ? this.#source.onChange(item.id, retry.targetValue, pending.controller.signal)
+        : item.onChange(retry.targetValue, pending.controller.signal),
     );
   }
 
   private cancel(): void {
-    const pending = this.createPendingAction("cancel");
+    this.startCancel({ action: "cancel" });
+  }
+
+  private retryCancellation(retry: RetryIntent | null): void {
+    if (retry?.action === "cancel") {
+      this.startCancel(retry);
+      return;
+    }
+    this.cancel();
+  }
+
+  private startCancel(retry: CancelRetryIntent): void {
+    const pending = this.createPendingAction(retry);
     this.#pendingAction = pending;
+    const state = this.#source.state;
+    if (this.admit({ ...state, phase: "pending", error: null, retry: null }) !== "admitted") {
+      this.releasePendingAction(pending);
+      return;
+    }
+    if (this.#disposeRequested || this.#disposed || this.#emergencyError !== null) {
+      this.releasePendingAction(pending);
+      return;
+    }
     this.invokeAction(pending, () => this.#source.onCancel(pending.controller.signal));
   }
 
@@ -423,9 +521,9 @@ export class SyTuiSettingsSurface implements Component {
     routes: SettingsListHintRoutes,
   ): void {
     if (routes.activate && this.isActivationKey(data, keybindings)) {
-      this.activateSelection();
+      this.retryActivation(state.retry);
     } else if (routes.cancel && keybindings.matches(data, "tui.select.cancel")) {
-      this.cancel();
+      this.retryCancellation(state.retry);
     }
   }
 
@@ -433,21 +531,18 @@ export class SyTuiSettingsSurface implements Component {
     return keybindings.matches(data, "tui.select.confirm") || data === " ";
   }
 
-  private invokeAction(
-    pending: PendingAction,
-    invoke: () => SyTuiSettingsSurfaceActionResult,
-  ): void {
+  private invokeAction(pending: PendingAction, invoke: () => unknown): void {
     try {
       const outcome = invoke();
       if (!isPromiseLike(outcome)) {
         this.completeAction(pending, outcome);
         return;
       }
-      this.armDeadline(pending);
+      this.armActionDeadline(pending);
       void Promise.resolve(outcome).then(
         (value) =>
           this.runTransition(() => {
-            this.completeAction(pending, isActionOutcome(value) ? value : undefined);
+            this.completeAction(pending, value);
           }),
         () => this.runTransition(() => this.reloadAfterUncertainAction(pending)),
       );
@@ -456,13 +551,10 @@ export class SyTuiSettingsSurface implements Component {
     }
   }
 
-  private completeAction(
-    pending: PendingAction,
-    outcome: void | SyTuiSettingsSurfaceActionOutcome,
-  ): void {
+  private completeAction(pending: PendingAction, outcome: unknown): void {
     if (!this.isCurrentPendingAction(pending)) return;
     let authoritative: SettingsSurfaceState | undefined;
-    if (isActionOutcome(outcome)) {
+    if (outcome !== undefined) {
       try {
         authoritative = stateFromAuthoritativeOutcome(outcome, this.#source.state);
       } catch {
@@ -473,12 +565,12 @@ export class SyTuiSettingsSurface implements Component {
     this.releasePendingAction(pending);
     if (this.#disposed || this.#emergencyError !== null) return;
     const state = authoritative ?? this.#source.state;
-    if (this.admit({ ...state, error: null, retryAction: null }) === "admitted") {
+    if (this.admit({ ...state, phase: "ready", error: null, retry: null }) === "admitted") {
       this.#lastError = null;
     }
   }
 
-  private armDeadline(pending: PendingAction): void {
+  private armActionDeadline(pending: PendingAction): void {
     if (!this.isCurrentPendingAction(pending)) return;
     try {
       const cancel = this.#deadline.arm(() => this.expirePendingAction(pending));
@@ -486,15 +578,16 @@ export class SyTuiSettingsSurface implements Component {
       if (this.isCurrentPendingAction(pending)) pending.cancelDeadline = cancel;
       else cancel();
     } catch {
-      this.reloadAfterUncertainAction(pending);
+      this.releasePendingAction(pending, "dispose");
+      this.enterEmergency(surfaceError("restore-failed", false, "disabled"));
     }
   }
 
-  private cancelPendingAction(reload: boolean): void {
+  private cancelPendingAction(reload: boolean, reason: AbortReason): void {
     const pending = this.#pendingAction;
     if (pending === null) return;
-    if (reload) this.reloadAfterUncertainAction(pending);
-    else this.releasePendingAction(pending);
+    if (reload) this.reloadAfterUncertainAction(pending, reason);
+    else this.releasePendingAction(pending, reason);
   }
 
   private expirePendingAction(pending: PendingAction): void {
@@ -503,61 +596,92 @@ export class SyTuiSettingsSurface implements Component {
       this.#expiredPendingAction = pending;
       return;
     }
-    this.runTransition(() => this.reloadAfterUncertainAction(pending));
+    this.runTransition(() => this.reloadAfterUncertainAction(pending, "deadline"));
   }
 
-  private reloadAfterUncertainAction(pending: PendingAction): void {
+  private reloadAfterUncertainAction(pending: PendingAction, reason?: AbortReason): void {
     if (!this.isCurrentPendingAction(pending)) return;
-    const action = pending.action;
-    this.releasePendingAction(pending);
-    if (this.#disposed || this.#emergencyError !== null) return;
+    const retry = pending.retry;
+    this.releasePendingAction(pending, reason);
+    if (this.#disposed || this.#emergencyError !== null || this.#disposeRequested) return;
 
-    this.#reloading = true;
-    const generation = this.#reloadGeneration + 1;
-    this.#reloadGeneration = generation;
-    const controller = new AbortController();
+    this.startReload(retry);
+  }
+
+  private startReload(retry: RetryIntent): void {
+    if (this.#pendingReload !== null || this.#disposed || this.#emergencyError !== null) return;
+    const pending = this.createPendingReload(retry);
+    this.#pendingReload = pending;
+    const state = this.#source.state;
+    if (this.admit({ ...state, phase: "reloading", error: null, retry: null }) !== "admitted") {
+      this.releasePendingReload(pending);
+      return;
+    }
+    if (this.#disposeRequested || this.#disposed || this.#emergencyError !== null) {
+      this.releasePendingReload(pending);
+      return;
+    }
     try {
-      const outcome = this.#source.reload(controller.signal);
+      const outcome = this.#source.reload(pending.controller.signal);
       if (!isPromiseLike(outcome)) {
-        this.completeReload(generation, action, outcome);
+        this.completeReload(pending, outcome);
         return;
       }
+      this.armReloadDeadline(pending);
       void Promise.resolve(outcome).then(
-        (value) =>
-          this.runTransition(() => {
-            if (isAuthoritativeState(value)) this.completeReload(generation, action, value);
-            else this.failReload(generation);
-          }),
-        () => this.runTransition(() => this.failReload(generation)),
+        (value) => this.runTransition(() => this.completeReload(pending, value)),
+        () => this.runTransition(() => this.failReload(pending)),
       );
     } catch {
-      this.failReload(generation);
+      this.failReload(pending);
     }
   }
 
-  private completeReload(
-    generation: number,
-    action: SettingsListHintAction,
-    outcome: SyTuiSettingsSurfaceAuthoritativeState,
-  ): void {
-    if (generation !== this.#reloadGeneration || !this.#reloading) return;
+  private completeReload(pending: PendingReload, outcome: unknown): void {
+    if (!this.isCurrentPendingReload(pending)) return;
     try {
       const state = stateFromAuthoritativeState(outcome, this.#source.state);
-      this.#reloading = false;
-      if (this.admit(state) !== "admitted") return;
+      this.releasePendingReload(pending);
+      if (this.#disposed || this.#emergencyError !== null) return;
+      if (this.admit({ ...state, phase: "ready", error: null, retry: null }) !== "admitted") return;
       this.presentFailure(
-        surfaceError(action === "activate" ? "command-failed" : "cancel-failed", true, "reloaded"),
-        action,
+        surfaceError(
+          pending.retry.action === "activate" ? "command-failed" : "cancel-failed",
+          true,
+          "reloaded",
+        ),
+        pending.retry,
       );
     } catch {
-      this.#reloading = false;
-      this.enterEmergency(surfaceError("restore-failed", false, "disabled"));
+      this.failReload(pending);
     }
   }
 
-  private failReload(generation: number): void {
-    if (generation !== this.#reloadGeneration || !this.#reloading) return;
-    this.#reloading = false;
+  private armReloadDeadline(pending: PendingReload): void {
+    if (!this.isCurrentPendingReload(pending)) return;
+    try {
+      const cancel = this.#deadline.arm(() => this.expirePendingReload(pending));
+      if (typeof cancel !== "function") throw new TypeError("invalid deadline cancel");
+      if (this.isCurrentPendingReload(pending)) pending.cancelDeadline = cancel;
+      else cancel();
+    } catch {
+      this.failReload(pending, "dispose");
+    }
+  }
+
+  private expirePendingReload(pending: PendingReload): void {
+    if (!this.isCurrentPendingReload(pending)) return;
+    if (this.#transitionActive) {
+      this.#expiredPendingReload = pending;
+      return;
+    }
+    this.runTransition(() => this.failReload(pending, "deadline"));
+  }
+
+  private failReload(pending: PendingReload, reason?: AbortReason): void {
+    if (!this.isCurrentPendingReload(pending)) return;
+    this.releasePendingReload(pending, reason);
+    if (this.#disposed || this.#emergencyError !== null) return;
     this.enterEmergency(surfaceError("restore-failed", false, "disabled"));
   }
 
@@ -568,10 +692,11 @@ export class SyTuiSettingsSurface implements Component {
 
   /** Admit a complete state while holding the transition lease. */
   private admit(candidate: SettingsSurfaceState): AdmissionResult {
-    if (this.#disposed || this.#emergencyError !== null) return "disabled";
+    if (this.#disposed || this.#disposeRequested || this.#emergencyError !== null)
+      return "disabled";
     const previous = this.#source.state;
     this.#source.setState(candidate);
-    if (this.refreshMatchesSource()) return "admitted";
+    if (this.refreshMatchesSource()) return this.#disposeRequested ? "disabled" : "admitted";
     this.#source.setState(previous);
     if (this.refreshMatchesSource()) {
       this.#lastError = surfaceError("render-failed", true, "preserved");
@@ -584,8 +709,12 @@ export class SyTuiSettingsSurface implements Component {
   private refreshMatchesSource(): boolean {
     try {
       const refreshed = this.#mount.refresh();
+      if (isPromiseLike(refreshed)) {
+        observeUnexpectedPromise(refreshed);
+        return false;
+      }
       return (
-        refreshed.ok &&
+        isMountSnapshotSuccess(refreshed) &&
         refreshed.value.state === this.#source.state &&
         this.#mount.snapshot.state === this.#source.state
       );
@@ -594,32 +723,54 @@ export class SyTuiSettingsSurface implements Component {
     }
   }
 
-  private presentFailure(
-    error: SyTuiSettingsSurfaceError,
-    retryAction: SettingsListHintAction,
-  ): void {
+  private presentFailure(error: SyTuiSettingsSurfaceError, retry: RetryIntent): void {
     if (this.#disposed || this.#emergencyError !== null) return;
     const state = this.#source.state;
-    if (this.admit({ ...state, error: error.code, retryAction }) === "admitted") {
+    const safeRetry = retry.action === "activate" && !isReplaySafe(retry, state) ? null : retry;
+    if (
+      this.admit({ ...state, phase: "ready", error: error.code, retry: safeRetry }) === "admitted"
+    ) {
       this.#lastError = error;
     }
   }
 
-  private createPendingAction(action: SettingsListHintAction): PendingAction {
+  private createPendingAction(retry: RetryIntent): PendingAction {
     const generation = this.#actionGeneration + 1;
     this.#actionGeneration = generation;
-    return { action, generation, controller: new AbortController(), cancelDeadline: null };
+    return { retry, generation, controller: new AbortController(), cancelDeadline: null };
   }
 
   private isCurrentPendingAction(pending: PendingAction): boolean {
     return this.#pendingAction === pending && pending.generation === this.#actionGeneration;
   }
 
-  private releasePendingAction(pending: PendingAction): void {
+  private releasePendingAction(pending: PendingAction, reason?: AbortReason): void {
     if (!this.isCurrentPendingAction(pending)) return;
     this.#pendingAction = null;
     this.#actionGeneration += 1;
-    pending.controller.abort();
+    this.releaseDeadline(pending);
+    if (reason !== undefined) abortController(pending.controller, reason);
+  }
+
+  private createPendingReload(retry: RetryIntent): PendingReload {
+    const generation = this.#reloadGeneration + 1;
+    this.#reloadGeneration = generation;
+    return { retry, generation, controller: new AbortController(), cancelDeadline: null };
+  }
+
+  private isCurrentPendingReload(pending: PendingReload): boolean {
+    return this.#pendingReload === pending && pending.generation === this.#reloadGeneration;
+  }
+
+  private releasePendingReload(pending: PendingReload, reason?: AbortReason): void {
+    if (!this.isCurrentPendingReload(pending)) return;
+    this.#pendingReload = null;
+    this.#reloadGeneration += 1;
+    this.releaseDeadline(pending);
+    if (reason !== undefined) abortController(pending.controller, reason);
+  }
+
+  private releaseDeadline(pending: DeadlineBound): void {
     const cancel = pending.cancelDeadline;
     pending.cancelDeadline = null;
     if (cancel !== null) {
@@ -640,9 +791,60 @@ export class SyTuiSettingsSurface implements Component {
       this.recordFault("render-failed", true, "preserved");
     } finally {
       this.#transitionActive = false;
-      const expired = this.#expiredPendingAction;
-      this.#expiredPendingAction = null;
-      if (expired !== null) this.runTransition(() => this.reloadAfterUncertainAction(expired));
+      this.finishTransition(true);
+    }
+  }
+
+  private finishTransition(requestRender: boolean): void {
+    if (this.#disposeRequested) {
+      this.drainDispose();
+      return;
+    }
+    const expiredAction = this.#expiredPendingAction;
+    this.#expiredPendingAction = null;
+    if (expiredAction !== null) {
+      this.runTransition(() => this.reloadAfterUncertainAction(expiredAction, "deadline"));
+      return;
+    }
+    const expiredReload = this.#expiredPendingReload;
+    this.#expiredPendingReload = null;
+    if (expiredReload !== null) {
+      this.runTransition(() => this.failReload(expiredReload, "deadline"));
+      return;
+    }
+    if (requestRender) this.requestHostRender();
+  }
+
+  private requestDispose(): void {
+    if (this.#disposed || this.#disposeRequested) return;
+    this.#disposeRequested = true;
+    if (!this.#transitionActive) this.drainDispose();
+  }
+
+  private drainDispose(): void {
+    if (!this.#disposeRequested || this.#transitionActive || this.#disposed) return;
+    this.#transitionActive = true;
+    try {
+      this.#disposed = true;
+      this.#disposeRequested = false;
+      const pendingAction = this.#pendingAction;
+      if (pendingAction !== null) this.releasePendingAction(pendingAction, "dispose");
+      const pendingReload = this.#pendingReload;
+      if (pendingReload !== null) this.releasePendingReload(pendingReload, "dispose");
+      if (!this.disposeMountOnce() && this.#emergencyError === null) {
+        this.#lastError = surfaceError("dispose-failed", false, "disabled");
+      }
+    } finally {
+      this.#transitionActive = false;
+      this.requestHostRender();
+    }
+  }
+
+  private requestHostRender(): void {
+    try {
+      this.#requestRender();
+    } catch {
+      this.recordFault("render-failed", true, "preserved");
     }
   }
 
@@ -656,19 +858,25 @@ export class SyTuiSettingsSurface implements Component {
     }
   }
 
-  private snapshotRows(): string[] {
+  private snapshotRows(width: number): string[] {
     try {
-      return flattenText(this.#mount.snapshot.element);
+      return flattenText(this.#mount.snapshot.element).map((line) => truncateToWidth(line, width));
     } catch {
       this.recordFault("render-failed", true, "preserved");
       return [];
     }
   }
 
-  private disposeMount(): boolean {
+  private disposeMountOnce(): boolean {
+    if (this.#mountDisposed) return true;
+    this.#mountDisposed = true;
     try {
       const result = this.#mount.dispose();
-      return !isMountFailure(result);
+      if (isPromiseLike(result)) {
+        observeUnexpectedPromise(result);
+        return false;
+      }
+      return isMountNullSuccess(result);
     } catch {
       return false;
     }
@@ -678,22 +886,41 @@ export class SyTuiSettingsSurface implements Component {
     if (this.#emergencyError !== null) return;
     this.#emergencyError = error;
     this.#lastError = error;
-    this.#disposed = true;
-    this.cancelPendingAction(false);
-    this.disposeMount();
+    this.requestDispose();
   }
 }
 
-type SyTuiSettingsSurfaceActionResult =
-  | void
-  | SyTuiSettingsSurfaceActionOutcome
-  | Promise<void | SyTuiSettingsSurfaceActionOutcome>;
-
 interface PendingAction {
-  readonly action: SettingsListHintAction;
+  readonly retry: RetryIntent;
   readonly generation: number;
   readonly controller: AbortController;
   cancelDeadline: (() => void) | null;
+}
+
+interface PendingReload {
+  readonly retry: RetryIntent;
+  readonly generation: number;
+  readonly controller: AbortController;
+  cancelDeadline: (() => void) | null;
+}
+
+interface DeadlineBound {
+  cancelDeadline: (() => void) | null;
+}
+
+type AbortReason = "cancel" | "deadline" | "dispose";
+
+type RetryIntent = ActivateRetryIntent | CancelRetryIntent;
+
+interface ActivateRetryIntent {
+  readonly action: "activate";
+  readonly itemId: string;
+  readonly sourceValue: string;
+  readonly targetValue: string;
+}
+
+interface CancelRetryIntent {
+  readonly action: "cancel";
 }
 
 type AdmissionResult = "admitted" | "restored" | "disabled";
@@ -705,15 +932,18 @@ interface SurfaceItem {
   readonly currentValue: string;
   readonly values: readonly string[];
   readonly group?: string;
-  readonly onChange?: (newValue: string) => void | Promise<void>;
+  readonly onChange?: (newValue: string, signal: AbortSignal) => void | Promise<void>;
 }
+
+type SurfacePhase = "ready" | "pending" | "reloading";
 
 interface SettingsSurfaceState {
   readonly items: readonly SurfaceItem[];
   readonly selectedIndex: number;
   readonly width: number;
+  readonly phase: SurfacePhase;
   readonly error: SyTuiSettingsSurfaceErrorCode | null;
-  readonly retryAction: SettingsListHintAction | null;
+  readonly retry: RetryIntent | null;
   readonly theme: PreparedTheme;
   readonly maxVisible: number;
   readonly groupSpacing: number;
@@ -743,8 +973,9 @@ class SettingsSurfaceSource implements AppSource<SettingsSurfaceState> {
       items: options.items,
       selectedIndex: options.selectedIndex,
       width: DEFAULT_VIEWPORT_WIDTH,
+      phase: "ready",
       error: null,
-      retryAction: null,
+      retry: null,
       theme: options.theme,
       maxVisible: options.maxVisible,
       groupSpacing: options.groupSpacing,
@@ -882,7 +1113,7 @@ function prepareDisplay(
   return { groupSpacing, showDescription, showHint };
 }
 
-function prepareItem(item: SettingItem): SurfaceItem {
+function prepareItem(item: SyTuiSettingsSurfaceItem): SurfaceItem {
   if (!isRecord(item)) throw surfaceError("invalid-options", false, "preserved");
   if (item.submenu !== undefined) throw surfaceError("invalid-options", false, "preserved");
   if (item.onChange !== undefined && typeof item.onChange !== "function") {
@@ -910,7 +1141,7 @@ function prepareItem(item: SettingItem): SurfaceItem {
   });
 }
 
-function prepareItems(items: readonly SettingItem[]): readonly SurfaceItem[] {
+function prepareItems(items: readonly SyTuiSettingsSurfaceItem[]): readonly SurfaceItem[] {
   const prepared: SurfaceItem[] = [];
   const ids = new Set<string>();
   for (let index = 0; index < items.length; index += 1) {
@@ -953,12 +1184,33 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-function isMountFailure(value: unknown): boolean {
-  return isRecord(value) && value.ok === false;
+function isMountNullSuccess(value: unknown): value is MountResult<null> & { readonly ok: true } {
+  return isRecord(value) && value.ok === true && value.value === null;
+}
+
+function isMountSnapshotSuccess(
+  value: unknown,
+): value is MountResult<MountedSnapshot<SettingsSurfaceState>> & { readonly ok: true } {
+  return isRecord(value) && value.ok === true && isRecord(value.value) && "state" in value.value;
+}
+
+function observeUnexpectedPromise(value: PromiseLike<unknown>): void {
+  try {
+    void Promise.resolve(value).then(
+      () => undefined,
+      () => undefined,
+    );
+  } catch {
+    // A malformed thenable has no externally observable result to preserve.
+  }
+}
+
+function abortController(controller: AbortController, reason: AbortReason): void {
+  if (!controller.signal.aborted) controller.abort(reason);
 }
 
 function stateFromAuthoritativeOutcome(
-  outcome: SyTuiSettingsSurfaceActionOutcome,
+  outcome: unknown,
   current: SettingsSurfaceState,
 ): SettingsSurfaceState {
   if (!isRecord(outcome) || outcome.kind !== "authoritative") {
@@ -968,7 +1220,7 @@ function stateFromAuthoritativeOutcome(
 }
 
 function stateFromAuthoritativeState(
-  outcome: SyTuiSettingsSurfaceAuthoritativeState,
+  outcome: unknown,
   current: SettingsSurfaceState,
 ): SettingsSurfaceState {
   if (!isRecord(outcome) || !Array.isArray(outcome.items)) {
@@ -984,16 +1236,8 @@ function stateFromAuthoritativeState(
     items,
     selectedIndex: selectedIndexFor(items, initialItemId),
     error: null,
-    retryAction: null,
+    retry: null,
   };
-}
-
-function isAuthoritativeState(value: unknown): value is SyTuiSettingsSurfaceAuthoritativeState {
-  return isRecord(value) && Array.isArray(value.items);
-}
-
-function isActionOutcome(value: unknown): value is SyTuiSettingsSurfaceActionOutcome {
-  return isRecord(value) && value.kind === "authoritative" && isAuthoritativeState(value.state);
 }
 
 const defaultDeadline: SyTuiSettingsSurfaceDeadline = {
@@ -1007,6 +1251,23 @@ function selectedIndexFor(items: readonly SurfaceItem[], itemId: string | undefi
   if (itemId === undefined) return 0;
   const index = items.findIndex((item) => item.id === itemId);
   return index >= 0 ? index : 0;
+}
+
+function nextValueForItem(item: SurfaceItem): string | undefined {
+  if (item.values.length === 0) return undefined;
+  const currentIndex = item.values.indexOf(item.currentValue);
+  const target = item.values[(currentIndex + 1) % item.values.length];
+  return target === item.currentValue ? undefined : target;
+}
+
+function isReplaySafe(retry: ActivateRetryIntent, state: SettingsSurfaceState): boolean {
+  const item = state.items.find((candidate) => candidate.id === retry.itemId);
+  return (
+    item !== undefined &&
+    item.currentValue === retry.sourceValue &&
+    item.values.includes(retry.targetValue) &&
+    retry.targetValue !== retry.sourceValue
+  );
 }
 
 function normalizeWidth(width: number): number {
@@ -1052,6 +1313,11 @@ function buildRows(state: SettingsSurfaceState, onThemeFault?: () => void): read
   const rows: SurfaceRow[] = [];
   const width = state.width;
   const routes = surfaceRoutes(state);
+  if (state.phase === "pending") {
+    rows.push({ text: themed(state.theme.hint, "  updating settings", false, onThemeFault) });
+  } else if (state.phase === "reloading") {
+    rows.push({ text: themed(state.theme.hint, "  reloading settings", false, onThemeFault) });
+  }
   if (state.error !== null) {
     for (const line of failureRows(state)) {
       rows.push({ text: themed(state.theme.hint, line, false, onThemeFault) });
@@ -1060,9 +1326,10 @@ function buildRows(state: SettingsSurfaceState, onThemeFault?: () => void): read
 
   if (state.items.length === 0) {
     rows.push({ text: themed(state.theme.hint, "  no settings available", false, onThemeFault) });
-    if (state.showHint) {
+    const hints = hintLinesForState(state, routes);
+    if (state.showHint && hints.length > 0) {
       rows.push({ text: "" });
-      for (const hint of hintLinesForState(state, routes)) {
+      for (const hint of hints) {
         rows.push({ text: themed(state.theme.hint, hint, false, onThemeFault) });
       }
     }
@@ -1134,8 +1401,9 @@ function buildRows(state: SettingsSurfaceState, onThemeFault?: () => void): read
     }
   }
   if (state.showHint) {
-    rows.push({ text: "" });
-    for (const hint of hintLinesForState(state, routes)) {
+    const hints = hintLinesForState(state, routes);
+    if (hints.length > 0) rows.push({ text: "" });
+    for (const hint of hints) {
       rows.push({ text: themed(state.theme.hint, hint, false, onThemeFault) });
     }
   }
@@ -1151,19 +1419,35 @@ function failureRows(state: SettingsSurfaceState): readonly string[] {
 }
 
 function surfaceRoutes(state: SettingsSurfaceState): SettingsListHintRoutes {
+  if (state.phase === "pending") {
+    return { move: false, page: false, activate: false, cancel: true, pointerCancel: true };
+  }
+  if (state.phase === "reloading") {
+    return { move: false, page: false, activate: false, cancel: false, pointerCancel: false };
+  }
   if (state.error !== null) {
     return {
       move: false,
       page: false,
-      activate: state.retryAction === "activate",
-      cancel: state.retryAction === "cancel",
-      pointerCancel: state.retryAction === "cancel",
+      activate: state.retry?.action === "activate" && isReplaySafe(state.retry, state),
+      cancel: true,
+      pointerCancel: true,
     };
   }
   if (state.items.length === 0) {
     return { move: false, page: false, activate: false, cancel: true, pointerCancel: true };
   }
-  return { move: true, page: true, activate: true, cancel: true, pointerCancel: true };
+  const move = state.items.length > 1;
+  const range = visibleRange(state);
+  const page = move && (range.startIndex > 0 || range.endIndex < state.items.length);
+  const selected = state.items[state.selectedIndex];
+  return {
+    move,
+    page,
+    activate: selected !== undefined && nextValueForItem(selected) !== undefined,
+    cancel: true,
+    pointerCancel: true,
+  };
 }
 
 function hintLinesForState(
@@ -1171,13 +1455,12 @@ function hintLinesForState(
   routes: SettingsListHintRoutes,
 ): readonly string[] {
   if (state.error !== null) {
-    if (state.retryAction === "activate" && routes.activate) {
-      return settingsRetryHintLines(state.width, "activate");
+    if (state.retry?.action === "activate" && routes.activate) {
+      return settingsRetryHintLines(state.width, "activate", routes.cancel);
     }
-    if (state.retryAction === "cancel" && routes.cancel) {
+    if (state.retry?.action === "cancel" && routes.cancel) {
       return settingsRetryHintLines(state.width, "cancel");
     }
-    return [];
   }
   return settingsListHintLines(state.width, false, routes);
 }
@@ -1187,9 +1470,9 @@ function canPublishPointer(
   state: SettingsSurfaceState,
   index: number,
 ): boolean {
-  if (state.error === null) return routes.move || routes.activate || routes.cancel;
-  if (routes.activate) return index === state.selectedIndex;
-  return routes.cancel;
+  if (state.phase !== "ready") return false;
+  if (state.error === null) return routes.move || routes.activate;
+  return routes.activate && index === state.selectedIndex;
 }
 
 function emergencyRows(error: SyTuiSettingsSurfaceError, width: number): string[] {

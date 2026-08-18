@@ -8,6 +8,7 @@ import {
   type MountResult,
 } from "@sytui/jsx";
 import { SettingsList, type SettingItem } from "../src/components/settings-list.ts";
+import type { RenderContext } from "../src/pointer-regions.ts";
 import {
   createSyPiSettingsSurface,
   KeybindingsManager,
@@ -18,6 +19,8 @@ import {
   TUI_KEYBINDINGS,
   type Component,
   type SettingsListTheme,
+  type SyTuiSettingsSurfaceActionOutcome,
+  type SyTuiSettingsSurfaceItem,
   type SyTuiSettingsSurfaceMountedApp,
   type SyTuiSettingsSurfaceOptions,
 } from "../src/index.ts";
@@ -34,7 +37,7 @@ const theme: SettingsListTheme = {
 };
 
 function options(
-  items: readonly SettingItem[],
+  items: readonly SyTuiSettingsSurfaceItem[],
   overrides: Partial<SyTuiSettingsSurfaceOptions> = {},
 ): SyTuiSettingsSurfaceOptions {
   return {
@@ -76,8 +79,9 @@ function failRefreshMount<State>(source: AppSource<State>): SyTuiSettingsSurface
     refresh(): MountResult<MountedSnapshot<State>> {
       return { ok: false, error: mountFailure };
     },
-    dispose(): void {
+    dispose(): MountResult<null> {
       source.dispose();
+      return { ok: true, value: null };
     },
   };
 }
@@ -102,28 +106,28 @@ function throwingRefreshMount<State>(
     refresh(): MountResult<MountedSnapshot<State>> {
       throw new Error("refresh api_key=do-not-leak");
     },
-    dispose(): void {
+    dispose(): MountResult<null> {
       throw new Error("dispose api_key=do-not-leak");
     },
   };
 }
 
 class ManualDeadline {
-  #callback: (() => void) | undefined;
+  #entries: { callback: () => void; active: boolean }[] = [];
   cancelled = 0;
 
   arm(callback: () => void): () => void {
-    this.#callback = callback;
-    let active = true;
+    const entry = { callback, active: true };
+    this.#entries.push(entry);
     return () => {
-      if (!active) return;
-      active = false;
+      if (!entry.active) return;
+      entry.active = false;
       this.cancelled += 1;
     };
   }
 
   expire(): void {
-    this.#callback?.();
+    this.#entries.find((entry) => entry.active)?.callback();
   }
 }
 
@@ -273,6 +277,117 @@ void describe("SyTUI SyPi settings adapter", () => {
     assert.ok(lines.some((line) => line.includes("dark")));
     assert.ok(lines.some((line) => line.includes("command-failed")));
     assert.deepEqual(calls, ["theme:light"]);
+  });
+
+  void it("requests VirtualTerminal repaints for async rejection, deadline, and authoritative completion", async () => {
+    const rejected = Promise.withResolvers<void>();
+    const rejectionTerminal = new VirtualTerminal(80, 12);
+    const rejectionTui = new TUI(rejectionTerminal);
+    const rejectionSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: () => rejected.promise,
+        reload: () => ({
+          items: [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }],
+        }),
+      }),
+      { requestRender: () => rejectionTui.requestRender() },
+    );
+    try {
+      rejectionTui.addChild(rejectionSurface);
+      rejectionTui.setFocus(rejectionSurface);
+      rejectionTui.start();
+      await rejectionTerminal.waitForRender();
+      rejectionTerminal.sendInput("\r");
+      await rejectionTerminal.waitForRender();
+
+      rejected.reject(new Error("rejected"));
+      await rejected.promise.catch(() => undefined);
+      await rejectionTerminal.waitForRender();
+
+      const viewport = rejectionTerminal.getViewport().join("\n");
+      assert.match(viewport, /command-failed/);
+      assert.match(viewport, /dark/);
+    } finally {
+      rejectionTui.stop();
+    }
+
+    const deadline = new ManualDeadline();
+    const deadlinePending = Promise.withResolvers<void>();
+    const deadlineTerminal = new VirtualTerminal(80, 12);
+    const deadlineTui = new TUI(deadlineTerminal);
+    const deadlineSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: () => deadlinePending.promise,
+        reload: () => ({
+          items: [
+            {
+              id: "theme",
+              label: "Theme",
+              currentValue: "system",
+              values: ["dark", "light", "system"],
+            },
+          ],
+        }),
+      }),
+      { deadline, requestRender: () => deadlineTui.requestRender() },
+    );
+    try {
+      deadlineTui.addChild(deadlineSurface);
+      deadlineTui.setFocus(deadlineSurface);
+      deadlineTui.start();
+      await deadlineTerminal.waitForRender();
+      deadlineTerminal.sendInput("\r");
+      await deadlineTerminal.waitForRender();
+
+      deadline.expire();
+      await deadlineTerminal.waitForRender();
+
+      const viewport = deadlineTerminal.getViewport().join("\n");
+      assert.match(viewport, /command-failed/);
+      assert.match(viewport, /system/);
+    } finally {
+      deadlineTui.stop();
+    }
+
+    const completed = Promise.withResolvers<SyTuiSettingsSurfaceActionOutcome>();
+    const completionTerminal = new VirtualTerminal(80, 12);
+    const completionTui = new TUI(completionTerminal);
+    const completionSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: () => completed.promise,
+      }),
+      { requestRender: () => completionTui.requestRender() },
+    );
+    try {
+      completionTui.addChild(completionSurface);
+      completionTui.setFocus(completionSurface);
+      completionTui.start();
+      await completionTerminal.waitForRender();
+      completionTerminal.sendInput("\r");
+      await completionTerminal.waitForRender();
+
+      completed.resolve({
+        kind: "authoritative",
+        state: {
+          items: [
+            {
+              id: "theme",
+              label: "Theme",
+              currentValue: "system",
+              values: ["dark", "light", "system"],
+            },
+          ],
+        },
+      });
+      await completed.promise;
+      await completionTerminal.waitForRender();
+
+      const viewport = completionTerminal.getViewport().join("\n");
+      assert.match(viewport, /system/);
+      assert.doesNotMatch(viewport, /command-failed/);
+    } finally {
+      completionTui.stop();
+    }
   });
 
   void it("bounds nested activation and cancellation while a callback is running", () => {
@@ -655,7 +770,11 @@ void describe("SyTUI SyPi settings adapter", () => {
       );
 
       const initial = surface.render(20);
-      assert.ok(initial.some((line) => line.includes("k/j/wheel move")));
+      const initialLegend = initial.join("\n");
+      assert.doesNotMatch(initialLegend, /move|page/);
+      assert.match(initialLegend, /x/);
+      assert.match(initialLegend, /space/);
+      assert.match(initialLegend, /click/);
       assert.ok(initial.some((line) => line.includes("q/right-click")));
       assert.ok(initial.some((line) => line.includes("cancel")));
 
@@ -708,7 +827,8 @@ void describe("SyTUI SyPi settings adapter", () => {
       surface.handleInput("x");
       const retryLegend = surface.render(80).join("\n");
       assert.match(retryLegend, /x\/space\/click retry change/);
-      assert.doesNotMatch(retryLegend, /q\/right-click cancel|move|page/);
+      assert.match(retryLegend, /q\/right-click cancel/);
+      assert.doesNotMatch(retryLegend, /move|page/);
 
       surface.handleInput("q");
       assert.equal(attempts, 1);
@@ -771,6 +891,640 @@ void describe("SyTUI SyPi settings adapter", () => {
     assert.doesNotThrow(() => disposeSurface.dispose());
     assert.equal(disposeSurface.lastError?.code, "dispose-failed");
     assert.ok(!String(disposeSurface.lastError).includes("do-not-leak"));
+  });
+
+  void it("bounds reloads, aborts them during disposal, and quarantines late settlement", async () => {
+    const reloadDeadline = new ManualDeadline();
+    const timedOutReload = Promise.withResolvers<{ items: readonly SettingItem[] }>();
+    const deadlineReasons: unknown[] = [];
+    const timeoutSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: () => {
+          throw new Error("uncertain");
+        },
+        reload: (signal) => {
+          signal.addEventListener("abort", () => deadlineReasons.push(signal.reason));
+          return timedOutReload.promise;
+        },
+      }),
+      { deadline: reloadDeadline },
+    );
+
+    timeoutSurface.handleInput("\r");
+    assert.ok(timeoutSurface.render(60).some((line) => line.includes("reloading settings")));
+    reloadDeadline.expire();
+
+    assert.deepEqual(deadlineReasons, ["deadline"]);
+    assert.equal(timeoutSurface.lastError?.code, "restore-failed");
+    assert.ok(timeoutSurface.render(60).some((line) => line.includes("settings restore failed")));
+
+    timedOutReload.resolve({
+      items: [
+        {
+          id: "theme",
+          label: "Theme",
+          currentValue: "system",
+          values: ["dark", "light", "system"],
+        },
+      ],
+    });
+    await timedOutReload.promise;
+    await Promise.resolve();
+    assert.equal(timeoutSurface.lastError?.code, "restore-failed");
+    assert.ok(!timeoutSurface.render(60).some((line) => line.includes("system")));
+
+    const disposedReload = Promise.withResolvers<{ items: readonly SettingItem[] }>();
+    const disposalReasons: unknown[] = [];
+    const disposalSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: () => {
+          throw new Error("uncertain");
+        },
+        reload: (signal) => {
+          signal.addEventListener("abort", () => disposalReasons.push(signal.reason));
+          return disposedReload.promise;
+        },
+      }),
+    );
+
+    disposalSurface.handleInput("\r");
+    disposalSurface.dispose();
+    assert.deepEqual(disposalReasons, ["dispose"]);
+    disposedReload.resolve({
+      items: [
+        {
+          id: "theme",
+          label: "Theme",
+          currentValue: "system",
+          values: ["dark", "light", "system"],
+        },
+      ],
+    });
+    await disposedReload.promise;
+    await Promise.resolve();
+    assert.deepEqual(disposalSurface.render(60), []);
+
+    const synchronousReload = Promise.withResolvers<{ items: readonly SettingItem[] }>();
+    const synchronousReasons: unknown[] = [];
+    const synchronousDeadlineSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: () => {
+          throw new Error("uncertain");
+        },
+        reload: (signal) => {
+          signal.addEventListener("abort", () => synchronousReasons.push(signal.reason));
+          return synchronousReload.promise;
+        },
+      }),
+      {
+        deadline: {
+          arm(onDeadline): () => void {
+            onDeadline();
+            return () => undefined;
+          },
+        },
+      },
+    );
+
+    synchronousDeadlineSurface.handleInput("\r");
+    assert.deepEqual(synchronousReasons, ["deadline"]);
+    assert.equal(synchronousDeadlineSurface.lastError?.code, "restore-failed");
+    synchronousReload.resolve({
+      items: [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }],
+    });
+    await synchronousReload.promise;
+  });
+
+  void it("keeps successful signals live and aborts action and row callbacks once per cancellation reason", () => {
+    let successfulSignal: AbortSignal | undefined;
+    const successSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: (_id, _value, signal) => {
+          successfulSignal = signal;
+        },
+      }),
+    );
+    successSurface.handleInput("\r");
+    assert.equal(successfulSignal?.aborted, false);
+
+    const cancelled = Promise.withResolvers<void>();
+    const cancelReasons: unknown[] = [];
+    const cancelSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: (_id, _value, signal) => {
+          signal.addEventListener("abort", () => cancelReasons.push(signal.reason));
+          return cancelled.promise;
+        },
+        reload: () => ({
+          items: [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }],
+        }),
+      }),
+    );
+    cancelSurface.handleInput("\r");
+    cancelSurface.handleInput("\u001b");
+    cancelSurface.dispose();
+    assert.deepEqual(cancelReasons, ["cancel"]);
+
+    const deadline = new ManualDeadline();
+    const deadlinePending = Promise.withResolvers<void>();
+    const deadlineReasons: unknown[] = [];
+    const deadlineSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: (_id, _value, signal) => {
+          signal.addEventListener("abort", () => deadlineReasons.push(signal.reason));
+          return deadlinePending.promise;
+        },
+        reload: () => ({
+          items: [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }],
+        }),
+      }),
+      { deadline },
+    );
+    deadlineSurface.handleInput("\r");
+    deadline.expire();
+    assert.deepEqual(deadlineReasons, ["deadline"]);
+
+    const rowPending = Promise.withResolvers<void>();
+    const rowReasons: unknown[] = [];
+    const rowSurface = new SyTuiSettingsSurface(
+      options([
+        {
+          id: "theme",
+          label: "Theme",
+          currentValue: "dark",
+          values: ["dark", "light"],
+          onChange: (_value, signal) => {
+            signal?.addEventListener("abort", () => rowReasons.push(signal.reason));
+            return rowPending.promise;
+          },
+        },
+      ]),
+    );
+    rowSurface.handleInput("\r");
+    rowSurface.dispose();
+    assert.deepEqual(rowReasons, ["dispose"]);
+  });
+
+  void it("queues reentrant disposal behind the transition lease and disposes each mount once", () => {
+    for (const trigger of ["theme", "refresh", "publish", "action"] as const) {
+      let disposeCalls = 0;
+      let surface: SyTuiSettingsSurface | undefined;
+      const countingMount = <State>(
+        source: AppSource<State>,
+      ): SyTuiSettingsSurfaceMountedApp<State> => {
+        const mounted = mount(source);
+        return {
+          get snapshot(): MountedSnapshot<State> {
+            return mounted.snapshot;
+          },
+          refresh(): MountResult<MountedSnapshot<State>> {
+            const refreshed = mounted.refresh();
+            if (trigger === "refresh") surface?.dispose();
+            return refreshed;
+          },
+          dispose(): MountResult<null> {
+            disposeCalls += 1;
+            return mounted.dispose();
+          },
+        };
+      };
+      const triggerTheme: SettingsListTheme =
+        trigger === "theme"
+          ? {
+              ...theme,
+              label: (text) => {
+                surface?.dispose();
+                return text;
+              },
+            }
+          : theme;
+      surface = new SyTuiSettingsSurface(
+        options(
+          [{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }],
+          {
+            theme: triggerTheme,
+            onChange: () => {
+              if (trigger === "action") surface?.dispose();
+            },
+          },
+        ),
+        { mount: countingMount },
+      );
+
+      if (trigger === "publish") {
+        const context: RenderContext = {
+          publish: () => surface?.dispose(),
+          offset: () => context,
+        };
+        surface.render(80, context);
+      } else if (trigger === "action") {
+        surface.handleInput("\r");
+      } else {
+        surface.render(20);
+      }
+      surface.dispose();
+      surface.dispose();
+      assert.equal(disposeCalls, 1, trigger);
+    }
+
+    let emergencyDisposeCalls = 0;
+    const emergencyMount = <State>(
+      source: AppSource<State>,
+    ): SyTuiSettingsSurfaceMountedApp<State> => {
+      const mounted = mount(source);
+      return {
+        get snapshot(): MountedSnapshot<State> {
+          return mounted.snapshot;
+        },
+        refresh(): MountResult<MountedSnapshot<State>> {
+          return { ok: false, error: mountFailure };
+        },
+        dispose(): MountResult<null> {
+          emergencyDisposeCalls += 1;
+          return mounted.dispose();
+        },
+      };
+    };
+    const emergencySurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }]),
+      { mount: emergencyMount },
+    );
+    emergencySurface.handleInput("\r");
+    emergencySurface.dispose();
+    emergencySurface.dispose();
+    assert.equal(emergencySurface.lastError?.code, "restore-failed");
+    assert.equal(emergencyDisposeCalls, 1);
+  });
+
+  void it("derives narrow and wide legends from live routes and publishes non-item cancel regions", async () => {
+    const readOnly = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: [] }]),
+    );
+    for (const width of [20, 80]) {
+      const legend = readOnly.render(width).join("\n");
+      assert.match(legend, /cancel/);
+      assert.doesNotMatch(legend, /move|page|change/);
+      assert.ok(readOnly.render(width).every((line) => visibleWidth(line) <= width));
+    }
+
+    const pending = Promise.withResolvers<void>();
+    const pendingSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: () => pending.promise,
+      }),
+    );
+    pendingSurface.handleInput("\r");
+    for (const width of [20, 80]) {
+      const legend = pendingSurface.render(width).join("\n");
+      assert.match(legend, /cancel/);
+      assert.doesNotMatch(legend, /move|page|change/);
+    }
+    pendingSurface.dispose();
+
+    const reloading = Promise.withResolvers<{ items: readonly SettingItem[] }>();
+    const reloadingSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: () => {
+          throw new Error("uncertain");
+        },
+        reload: () => reloading.promise,
+      }),
+    );
+    reloadingSurface.handleInput("\r");
+    for (const width of [20, 80]) {
+      const legend = reloadingSurface.render(width).join("\n");
+      assert.match(legend, /reloading settings/);
+      assert.doesNotMatch(legend, /move|page|change|cancel/);
+    }
+    reloadingSurface.dispose();
+
+    const allBindings = new SyTuiSettingsSurface(
+      options(
+        [
+          { id: "first", label: "First", currentValue: "off", values: ["off", "on"] },
+          { id: "second", label: "Second", currentValue: "left", values: ["left", "right"] },
+        ],
+        { maxVisible: 1 },
+      ),
+    );
+    const narrowLegend = allBindings.render(20).join("\n");
+    for (const binding of [
+      "up",
+      "down",
+      "wheel",
+      "pgup",
+      "pgdn",
+      "enter",
+      "space",
+      "click",
+      "esc",
+      "right-click",
+    ]) {
+      assert.match(narrowLegend, new RegExp(binding));
+    }
+
+    let emptyCancels = 0;
+    const emptyTerminal = new VirtualTerminal(20, 12);
+    const emptyTui = new TUI(emptyTerminal);
+    const emptySurface = new SyTuiSettingsSurface(
+      options([], {
+        onCancel: () => {
+          emptyCancels += 1;
+        },
+      }),
+      { requestRender: () => emptyTui.requestRender() },
+    );
+    try {
+      emptyTui.addChild(emptySurface);
+      emptyTui.setFocus(emptySurface);
+      emptyTui.start();
+      await emptyTerminal.waitForRender();
+      emptyTerminal.sendInput("\u001b[<2;1;2M");
+      await emptyTerminal.waitForRender();
+      assert.equal(emptyCancels, 1);
+    } finally {
+      emptyTui.stop();
+    }
+
+    let errorCancels = 0;
+    const errorTerminal = new VirtualTerminal(20, 12);
+    const errorTui = new TUI(errorTerminal);
+    const errorItems = [
+      { id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] },
+    ];
+    const errorSurface = new SyTuiSettingsSurface(
+      options(errorItems, {
+        onChange: () => {
+          throw new Error("uncertain");
+        },
+        onCancel: () => {
+          errorCancels += 1;
+        },
+        reload: () => ({ items: errorItems }),
+      }),
+      { requestRender: () => errorTui.requestRender() },
+    );
+    try {
+      errorTui.addChild(errorSurface);
+      errorTui.setFocus(errorSurface);
+      errorTui.start();
+      await errorTerminal.waitForRender();
+      errorTerminal.sendInput("\r");
+      await errorTerminal.waitForRender();
+      assert.match(errorTerminal.getViewport().join("\n"), /command-failed/);
+      errorTerminal.sendInput("\u001b[<2;1;1M");
+      await errorTerminal.waitForRender();
+      assert.equal(errorCancels, 1);
+    } finally {
+      errorTui.stop();
+    }
+  });
+
+  void it("retries only the exact authoritative activation target", () => {
+    const removedCalls: string[] = [];
+    const removedSurface = new SyTuiSettingsSurface(
+      options([{ id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] }], {
+        onChange: (id, value) => {
+          removedCalls.push(`${id}:${value}`);
+          throw new Error("uncertain");
+        },
+        reload: () => ({
+          items: [{ id: "other", label: "Other", currentValue: "on", values: ["on", "off"] }],
+        }),
+      }),
+    );
+    removedSurface.handleInput("\r");
+    assert.doesNotMatch(removedSurface.render(80).join("\n"), /retry change/);
+    removedSurface.handleInput("\r");
+    assert.deepEqual(removedCalls, ["theme:light"]);
+
+    const changedCalls: string[] = [];
+    const changedSurface = new SyTuiSettingsSurface(
+      options(
+        [
+          {
+            id: "theme",
+            label: "Theme",
+            currentValue: "dark",
+            values: ["dark", "light", "system"],
+          },
+        ],
+        {
+          onChange: (id, value) => {
+            changedCalls.push(`${id}:${value}`);
+            throw new Error("uncertain");
+          },
+          reload: () => ({
+            items: [
+              {
+                id: "theme",
+                label: "Theme",
+                currentValue: "system",
+                values: ["dark", "light", "system"],
+              },
+            ],
+          }),
+        },
+      ),
+    );
+    changedSurface.handleInput("\r");
+    assert.doesNotMatch(changedSurface.render(80).join("\n"), /retry change/);
+    changedSurface.handleInput("\r");
+    assert.deepEqual(changedCalls, ["theme:light"]);
+
+    const reorderedCalls: string[] = [];
+    const reorderedSurface = new SyTuiSettingsSurface(
+      options(
+        [
+          {
+            id: "theme",
+            label: "Theme",
+            currentValue: "dark",
+            values: ["dark", "light", "system"],
+          },
+          { id: "other", label: "Other", currentValue: "on", values: ["on", "off"] },
+        ],
+        {
+          onChange: (id, value) => {
+            reorderedCalls.push(`${id}:${value}`);
+            throw new Error("uncertain");
+          },
+          reload: () => ({
+            items: [
+              { id: "other", label: "Other", currentValue: "on", values: ["on", "off"] },
+              {
+                id: "theme",
+                label: "Theme",
+                currentValue: "dark",
+                values: ["dark", "system", "light"],
+              },
+            ],
+          }),
+        },
+      ),
+    );
+    reorderedSurface.handleInput("\r");
+    assert.match(reorderedSurface.render(80).join("\n"), /retry change/);
+    reorderedSurface.handleInput("\r");
+    assert.deepEqual(reorderedCalls, ["theme:light", "theme:light"]);
+  });
+
+  void it("reloads malformed claimed authoritative outcomes instead of treating them as void success", async () => {
+    let synchronousReloads = 0;
+    const initialItems = [
+      { id: "theme", label: "Theme", currentValue: "dark", values: ["dark", "light"] },
+    ];
+    const synchronousSurface = new SyTuiSettingsSurface(
+      options(initialItems, {
+        onChange: () =>
+          ({
+            kind: "authoritative",
+            state: { items: "malformed" },
+          }) as unknown as SyTuiSettingsSurfaceActionOutcome,
+        reload: () => {
+          synchronousReloads += 1;
+          return { items: initialItems };
+        },
+      }),
+    );
+    synchronousSurface.handleInput("\r");
+    assert.equal(synchronousReloads, 1);
+    assert.equal(synchronousSurface.lastError?.code, "command-failed");
+    assert.ok(synchronousSurface.render(60).some((line) => line.includes("dark")));
+
+    const malformedAsync = Promise.withResolvers<unknown>();
+    let asynchronousReloads = 0;
+    const asynchronousSurface = new SyTuiSettingsSurface(
+      options(initialItems, {
+        onChange: () => malformedAsync.promise as Promise<SyTuiSettingsSurfaceActionOutcome>,
+        reload: () => {
+          asynchronousReloads += 1;
+          return { items: initialItems };
+        },
+      }),
+    );
+    asynchronousSurface.handleInput("\r");
+    malformedAsync.resolve({
+      kind: "authoritative",
+      state: { initialItemId: "theme", items: null },
+    });
+    await malformedAsync.promise;
+    await Promise.resolve();
+    assert.equal(asynchronousReloads, 1);
+    assert.equal(asynchronousSurface.lastError?.code, "command-failed");
+  });
+
+  void it("truncates a restored snapshot to the active viewport width", () => {
+    const rollbackMount = <State>(
+      source: AppSource<State>,
+    ): SyTuiSettingsSurfaceMountedApp<State> => {
+      const mounted = mount(source);
+      return {
+        get snapshot(): MountedSnapshot<State> {
+          return mounted.snapshot;
+        },
+        refresh(): MountResult<MountedSnapshot<State>> {
+          const state = source.getSnapshot();
+          if (
+            state !== null &&
+            typeof state === "object" &&
+            "width" in state &&
+            state.width === 20
+          ) {
+            return { ok: false, error: mountFailure };
+          }
+          return mounted.refresh();
+        },
+        dispose(): MountResult<null> {
+          return mounted.dispose();
+        },
+      };
+    };
+    const surface = new SyTuiSettingsSurface(
+      options(
+        [
+          {
+            id: "theme",
+            label: "Theme",
+            currentValue: "dark",
+            values: ["dark", "light"],
+            group: "appearance",
+            description: "description remains bounded after a failed narrow refresh",
+          },
+        ],
+        { display: { showDescription: true, showHint: true } },
+      ),
+      { mount: rollbackMount },
+    );
+
+    const wide = surface.render(80);
+    const rollback = surface.render(20);
+    assert.ok(wide.some((line) => line.includes("appearance")));
+    assert.ok(wide.some((line) => line.includes("description")));
+    assert.ok(rollback.some((line) => line.includes("appearance")));
+    assert.ok(rollback.some((line) => line.includes("description")));
+    assert.ok(rollback.every((line) => visibleWidth(line) <= 20));
+  });
+
+  void it("observes malformed and asynchronous mount disposal outcomes without unhandled rejections", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const cases: Array<() => unknown> = [
+        () => {
+          throw new Error("dispose failure");
+        },
+        () => ({ ok: false, error: mountFailure }),
+        () => ({ ok: true, value: "malformed" }),
+      ];
+      for (const disposeResult of cases) {
+        const injectedMount = <State>(
+          source: AppSource<State>,
+        ): SyTuiSettingsSurfaceMountedApp<State> => {
+          const mounted = mount(source);
+          return {
+            get snapshot(): MountedSnapshot<State> {
+              return mounted.snapshot;
+            },
+            refresh(): MountResult<MountedSnapshot<State>> {
+              return mounted.refresh();
+            },
+            dispose: () => disposeResult() as MountResult<null>,
+          };
+        };
+        const surface = new SyTuiSettingsSurface(options([]), { mount: injectedMount });
+        surface.dispose();
+        assert.equal(surface.lastError?.code, "dispose-failed");
+      }
+
+      const asyncDispose = Promise.withResolvers<null>();
+      const asyncMount = <State>(
+        source: AppSource<State>,
+      ): SyTuiSettingsSurfaceMountedApp<State> => {
+        const mounted = mount(source);
+        return {
+          get snapshot(): MountedSnapshot<State> {
+            return mounted.snapshot;
+          },
+          refresh(): MountResult<MountedSnapshot<State>> {
+            return mounted.refresh();
+          },
+          dispose: () => asyncDispose.promise as unknown as MountResult<null>,
+        };
+      };
+      const asyncSurface = new SyTuiSettingsSurface(options([]), { mount: asyncMount });
+      asyncSurface.dispose();
+      asyncDispose.reject(new Error("late dispose rejection"));
+      await asyncDispose.promise.catch(() => undefined);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(asyncSurface.lastError?.code, "dispose-failed");
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+    }
+    assert.deepEqual(unhandled, []);
   });
 
   void it("routes remapped keys and encoded press/release/wheel input through TUI regions with offsets", async () => {
