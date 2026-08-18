@@ -5,6 +5,7 @@ import {
   normalizeJsonValue,
   parseJsonStrict,
   serializeCanonicalJson,
+  sha256Text,
   validateContractValue,
   type AccessibilitySnapshot,
   type BridgeAction,
@@ -32,6 +33,8 @@ export interface AccessibilityBridgeOptions {
 export interface AccessibilityBridgeProjection {
   readonly kind: "accessibility-bridge";
   readonly bridgeRevision: AccessibilityBridgeRevision;
+  readonly projectionEpoch: string;
+  readonly projectionIdentity: string;
   readonly snapshot: AccessibilitySnapshot;
 }
 
@@ -39,6 +42,8 @@ export interface AccessibilityBridgeSnapshot {
   readonly bridgeRevision: AccessibilityBridgeRevision;
   readonly state: AccessibilityBridgeState;
   readonly sessionGeneration: string;
+  readonly projectionEpoch: string | null;
+  readonly projectionIdentity: string | null;
   readonly projectionRevision: string | null;
   readonly focusedNodeId: string | null;
 }
@@ -46,6 +51,8 @@ export interface AccessibilityBridgeSnapshot {
 export interface AccessibilityBridgeSnapshotMessage {
   readonly bridgeRevision: AccessibilityBridgeRevision;
   readonly kind: "snapshot";
+  readonly projectionEpoch: string;
+  readonly projectionIdentity: string;
   readonly snapshot: AccessibilitySnapshot;
 }
 
@@ -53,6 +60,8 @@ export interface AccessibilityBridgeActionMessage {
   readonly bridgeRevision: AccessibilityBridgeRevision;
   readonly kind: "action";
   readonly action: BridgeAction;
+  readonly projectionEpoch: string;
+  readonly projectionIdentity: string;
 }
 
 export interface AccessibilityBridgeResyncMessage {
@@ -70,6 +79,8 @@ export interface AccessibilityBridgeActionReceipt {
   readonly kind: "action-accepted";
   readonly bridgeRevision: AccessibilityBridgeRevision;
   readonly action: BridgeAction;
+  readonly projectionEpoch: string;
+  readonly projectionIdentity: string;
   readonly sessionGeneration: string;
   readonly revision: string;
   readonly focusedNodeId: string | null;
@@ -110,6 +121,8 @@ export class AccessibilityBridgeConfigurationError extends AccessibilityBridgeEr
 export class AccessibilityBridge {
   readonly #sessionGeneration: string;
   #projection: AccessibilitySnapshot | null = null;
+  #projectionEpoch = 0n;
+  #projectionIdentity: string | null = null;
   #cancelled = false;
 
   constructor(options: AccessibilityBridgeOptions | bigint) {
@@ -126,6 +139,8 @@ export class AccessibilityBridge {
       bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
       state: this.#cancelled ? "cancelled" : this.#projection === null ? "empty" : "ready",
       sessionGeneration: this.#sessionGeneration,
+      projectionEpoch: this.#projection === null ? null : this.#projectionEpoch.toString(),
+      projectionIdentity: this.#projectionIdentity,
       projectionRevision: this.#projection?.revision ?? null,
       focusedNodeId: this.#projection?.focusedNodeId ?? null,
     });
@@ -138,6 +153,7 @@ export class AccessibilityBridge {
     }
     const result = createAccessibilitySnapshot(input);
     if (!result.ok) return result;
+    const identity = projectionIdentity(result.value);
     if (this.#projection !== null) {
       const candidateRevision = BigInt(result.value.revision);
       const currentRevision = BigInt(this.#projection.revision);
@@ -147,17 +163,27 @@ export class AccessibilityBridge {
       ) {
         return staleRevision(result.value.revision, this.#projection.revision);
       }
+      if (candidateRevision === currentRevision && identity !== this.#projectionIdentity) {
+        this.#projectionEpoch += 1n;
+      }
+    } else {
+      this.#projectionEpoch = 1n;
     }
+    this.#projectionIdentity = identity;
     this.#projection = result.value;
-    return contractSuccess(makeProjection(result.value));
+    return contractSuccess(makeProjection(result.value, identity, this.#projectionEpoch));
   }
 
   requestResync(): ContractResult<AccessibilityBridgeProjection> {
     if (this.#cancelled) return unavailable("request resync after bridge cancellation");
     if (this.#projection === null) return unavailable("request resync before a projection");
+    const identity = this.#projectionIdentity;
+    if (identity === null || this.#projectionEpoch === 0n) {
+      return unavailable("request resync without a projection identity");
+    }
     const snapshot = Object.freeze({ ...this.#projection, fullResync: true });
     this.#projection = snapshot;
-    return contractSuccess(makeProjection(snapshot));
+    return contractSuccess(makeProjection(snapshot, identity, this.#projectionEpoch));
   }
 
   receive(message: AccessibilityBridgeMessage): ContractResult<AccessibilityBridgeReceiveResult> {
@@ -165,8 +191,20 @@ export class AccessibilityBridge {
     if (message.bridgeRevision !== ACCESSIBILITY_BRIDGE_REVISION) {
       return malformedMessage();
     }
-    if (message.kind === "action") return this.acceptAction(message.action);
+    if (message.kind === "action") {
+      return this.acceptAction({
+        action: message.action,
+        projectionEpoch: message.projectionEpoch,
+        projectionIdentity: message.projectionIdentity,
+      });
+    }
     if (message.kind === "resync") {
+      if (
+        message.sessionGeneration !== undefined &&
+        !isCanonicalUint64(message.sessionGeneration)
+      ) {
+        return malformedResyncGeneration();
+      }
       if (
         message.sessionGeneration !== undefined &&
         message.sessionGeneration !== this.#sessionGeneration
@@ -180,16 +218,22 @@ export class AccessibilityBridge {
 
   acceptAction(message: unknown): ContractResult<AccessibilityBridgeActionReceipt> {
     if (this.#cancelled) return unavailable("accept action after bridge cancellation");
-    const parsed = parseAccessibilityBridgeAction(message);
+    const parsed = parseAccessibilityBridgeActionEnvelope(message);
     if (!parsed.ok) return parsed;
     const projection = this.#projection;
     if (projection === null) return unavailable("accept action before a projection");
-    const action = parsed.value;
+    const action = parsed.value.action;
     if (action.sessionGeneration !== this.#sessionGeneration) {
       return staleGeneration(action.sessionGeneration, this.#sessionGeneration);
     }
     if (action.revision !== projection.revision) {
       return staleRevision(action.revision, projection.revision);
+    }
+    if (
+      parsed.value.projectionEpoch !== this.#projectionEpoch.toString() ||
+      parsed.value.projectionIdentity !== this.#projectionIdentity
+    ) {
+      return staleProjection();
     }
     const node = projection.nodes.find((candidate) => candidate.id === action.nodeId);
     if (node === undefined) return crossReference("a projected accessibility node", action.nodeId);
@@ -203,6 +247,8 @@ export class AccessibilityBridge {
         kind: "action-accepted" as const,
         bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
         action,
+        projectionEpoch: parsed.value.projectionEpoch,
+        projectionIdentity: parsed.value.projectionIdentity,
         sessionGeneration: action.sessionGeneration,
         revision: action.revision,
         focusedNodeId: projection.focusedNodeId,
@@ -248,7 +294,22 @@ export function decodeAccessibilityBridgeMessage(
   const value = parsed.value;
   if (value.bridgeRevision !== ACCESSIBILITY_BRIDGE_REVISION) return malformedMessage();
   if (value.kind === "action") {
-    if (!hasOnlyKeys(value, ["action", "bridgeRevision", "kind"])) return malformedMessage();
+    if (
+      !hasOnlyKeys(value, [
+        "action",
+        "bridgeRevision",
+        "kind",
+        "projectionEpoch",
+        "projectionIdentity",
+      ])
+    )
+      return malformedMessage();
+    if (
+      !isCanonicalUint64(value.projectionEpoch) ||
+      !isProjectionIdentity(value.projectionIdentity)
+    ) {
+      return malformedMessage();
+    }
     const action = parseAccessibilityBridgeAction(value.action);
     if (!action.ok) return failureFromError(action.error);
     return contractSuccess(
@@ -256,6 +317,8 @@ export function decodeAccessibilityBridgeMessage(
         bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
         kind: "action",
         action: action.value,
+        projectionEpoch: value.projectionEpoch,
+        projectionIdentity: value.projectionIdentity,
       }),
     );
   }
@@ -264,6 +327,9 @@ export function decodeAccessibilityBridgeMessage(
       return malformedMessage();
     if (value.sessionGeneration !== undefined && typeof value.sessionGeneration !== "string") {
       return malformedMessage();
+    }
+    if (value.sessionGeneration !== undefined && !isCanonicalUint64(value.sessionGeneration)) {
+      return malformedResyncGeneration();
     }
     return contractSuccess(
       Object.freeze({
@@ -276,7 +342,22 @@ export function decodeAccessibilityBridgeMessage(
     );
   }
   if (value.kind === "snapshot") {
-    if (!hasOnlyKeys(value, ["bridgeRevision", "kind", "snapshot"])) return malformedMessage();
+    if (
+      !hasOnlyKeys(value, [
+        "bridgeRevision",
+        "kind",
+        "projectionEpoch",
+        "projectionIdentity",
+        "snapshot",
+      ])
+    )
+      return malformedMessage();
+    if (
+      !isCanonicalUint64(value.projectionEpoch) ||
+      !isProjectionIdentity(value.projectionIdentity)
+    ) {
+      return malformedMessage();
+    }
     const snapshot = validateContractValue("AccessibilitySnapshot", value.snapshot);
     if (!snapshot.ok) return failureFromError(snapshot.error);
     if (!isAccessibilitySnapshot(snapshot.value)) return malformedMessage();
@@ -284,6 +365,8 @@ export function decodeAccessibilityBridgeMessage(
       Object.freeze({
         bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
         kind: "snapshot",
+        projectionEpoch: value.projectionEpoch,
+        projectionIdentity: value.projectionIdentity,
         snapshot: snapshot.value,
       }),
     );
@@ -313,12 +396,61 @@ export function encodeAccessibilityBridgeMessage(
   }
 }
 
-function makeProjection(snapshot: AccessibilitySnapshot): AccessibilityBridgeProjection {
+function makeProjection(
+  snapshot: AccessibilitySnapshot,
+  identity: string,
+  epoch: bigint,
+): AccessibilityBridgeProjection {
   return Object.freeze({
     kind: "accessibility-bridge" as const,
     bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+    projectionEpoch: epoch.toString(),
+    projectionIdentity: identity,
     snapshot,
   });
+}
+
+function projectionIdentity(snapshot: AccessibilitySnapshot): string {
+  const identitySnapshot = Object.freeze({
+    spec: snapshot.spec,
+    sessionGeneration: snapshot.sessionGeneration,
+    revision: snapshot.revision,
+    focusedNodeId: snapshot.focusedNodeId,
+    nodes: snapshot.nodes,
+    textualProjection: snapshot.textualProjection,
+    liveUpdates: snapshot.liveUpdates,
+    fullResync: false,
+  });
+  const normalized = normalizeJsonValue(identitySnapshot);
+  if (!normalized.ok) throw new Error("validated accessibility projection failed normalization");
+  return sha256Text(serializeCanonicalJson(normalized.value));
+}
+
+function parseAccessibilityBridgeActionEnvelope(message: unknown): ContractResult<
+  Readonly<{
+    readonly action: BridgeAction;
+    readonly projectionEpoch: string;
+    readonly projectionIdentity: string;
+  }>
+> {
+  const normalized = normalizeJsonValue(message);
+  if (!normalized.ok || !isJsonObject(normalized.value)) return malformedAction();
+  if (
+    !hasOnlyKeys(normalized.value, ["action", "projectionEpoch", "projectionIdentity"]) ||
+    !isCanonicalUint64(normalized.value.projectionEpoch) ||
+    !isProjectionIdentity(normalized.value.projectionIdentity)
+  ) {
+    return malformedAction();
+  }
+  const action = parseAccessibilityBridgeAction(normalized.value.action);
+  if (!action.ok) return failureFromError(action.error);
+  return contractSuccess(
+    Object.freeze({
+      action: action.value,
+      projectionEpoch: normalized.value.projectionEpoch,
+      projectionIdentity: normalized.value.projectionIdentity,
+    }),
+  );
 }
 
 function bridgeActionValue(value: JsonValue): BridgeAction | null {
@@ -380,6 +512,15 @@ function isBridgeAction(value: string): value is BridgeAction["action"] {
   );
 }
 
+function isCanonicalUint64(value: unknown): value is string {
+  if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,19})$/u.test(value)) return false;
+  return BigInt(value) <= UINT64_MAX;
+}
+
+function isProjectionIdentity(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
+}
+
 function validateGeneration(value: bigint): string {
   if (typeof value !== "bigint" || value < 0n || value > UINT64_MAX) {
     throw new AccessibilityBridgeConfigurationError(
@@ -410,6 +551,19 @@ function staleRevision<Value>(received: string, expected: string): ContractResul
     expected: [`current accessibility revision ${expected}`],
     received: [received],
     remedy: "discard the stale action and request a full accessibility resync",
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+  });
+}
+
+function staleProjection<Value>(): ContractResult<Value> {
+  return contractFailure({
+    code: "SYTUI_BASE_REVISION_MISMATCH",
+    class: "contract-mismatch",
+    operation: "schema.validate",
+    expected: ["the current accessibility projection identity and epoch"],
+    received: ["<superseded accessibility projection>"],
+    remedy: "discard the superseded action and request a full accessibility resync",
+    retryability: "never",
     context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
   });
 }
@@ -471,6 +625,18 @@ function malformedMessage(): ContractResult<never> {
     expected: ["a closed versioned accessibility bridge message"],
     received: ["<malformed bridge message>"],
     remedy: "send one action, snapshot, or resync message for bridge revision 0.1",
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+  });
+}
+
+function malformedResyncGeneration(): ContractResult<never> {
+  return contractFailure({
+    code: "SYTUI_BOUNDARY_MALFORMED_VALUE",
+    class: "invalid-input",
+    operation: "boundary.parse",
+    expected: ["a canonical unsigned 64-bit resync session generation"],
+    received: ["<malformed resync session generation>"],
+    remedy: "send a decimal session generation from 0 through 18446744073709551615",
     context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
   });
 }

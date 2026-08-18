@@ -37,8 +37,21 @@ function action(overrides: Readonly<Partial<BridgeAction>> = {}): BridgeAction {
   };
 }
 
-function message(value: BridgeAction): Readonly<Record<string, unknown>> {
-  return { bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION, kind: "action", action: value };
+function message(
+  host: ReturnType<typeof requireAvailable>,
+  value: BridgeAction,
+): Readonly<Record<string, unknown>> {
+  const snapshot = host.bridge.snapshot;
+  if (snapshot.projectionEpoch === null || snapshot.projectionIdentity === null) {
+    throw new Error("projection identity is missing");
+  }
+  return {
+    bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+    kind: "action",
+    action: value,
+    projectionEpoch: snapshot.projectionEpoch,
+    projectionIdentity: snapshot.projectionIdentity,
+  };
 }
 
 function requireAvailable(result: OptionalAccessibilityHostResult) {
@@ -92,8 +105,8 @@ describe("optional native accessibility host seam", () => {
 
     const host = requireAvailable(available);
     const published = await host.publish(input);
-    const accepted = await host.receive(message(action()));
-    const stale = await host.receive(message(action({ sessionGeneration: "6" })));
+    const accepted = await host.receive(message(host, action()));
+    const stale = await host.receive(message(host, action({ sessionGeneration: "6" })));
     await host.close();
 
     expect(published).toMatchObject({ ok: true, value: { snapshot: { revision: "1" } } });
@@ -102,5 +115,104 @@ describe("optional native accessibility host seam", () => {
     expect(sent).toHaveLength(1);
     expect(actions).toHaveLength(1);
     expect(closed).toBe(true);
+  });
+
+  it("terminalizes blocked sends and actions when the host closes", async () => {
+    let resolveSend: (() => void) | undefined;
+    const sendPromise = new Promise<void>((resolve) => {
+      resolveSend = resolve;
+    });
+    const sendHost = requireAvailable(
+      createOptionalAccessibilityHost({
+        sessionGeneration: 7n,
+        transport: {
+          bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+          send: () => sendPromise,
+        },
+      }),
+    );
+    const pendingSend = sendHost.publish(input);
+    await Promise.resolve();
+    await sendHost.close();
+    expect(await pendingSend).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_ACCESSIBILITY_HOST_CLOSED" },
+    });
+    resolveSend?.();
+
+    let resolveAction: (() => void) | undefined;
+    const actionPromise = new Promise<void>((resolve) => {
+      resolveAction = resolve;
+    });
+    const actionHost = requireAvailable(
+      createOptionalAccessibilityHost({
+        sessionGeneration: 7n,
+        transport: {
+          bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+          send: () => undefined,
+        },
+        actionSink: () => actionPromise,
+      }),
+    );
+    await actionHost.publish(input);
+    const pendingAction = actionHost.receive(message(actionHost, action()));
+    await Promise.resolve();
+    await actionHost.close();
+    expect(await pendingAction).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_ACCESSIBILITY_HOST_CLOSED" },
+    });
+    resolveAction?.();
+    expect(await pendingAction).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_ACCESSIBILITY_HOST_CLOSED" },
+    });
+  });
+
+  it("bounds and quarantines a blocked send queue", async () => {
+    const blocked = new Promise<void>(() => undefined);
+    const host = requireAvailable(
+      createOptionalAccessibilityHost({
+        sessionGeneration: 7n,
+        transport: {
+          bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+          send: () => blocked,
+        },
+      }),
+    );
+    const pending = Array.from({ length: 80 }, () => host.publish(input));
+
+    expect(await pending[64]).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_ACCESSIBILITY_HOST_TRANSPORT_FAILURE" },
+    });
+    await host.close();
+    const settled = await Promise.all(pending);
+    expect(settled.every((result) => result.ok === false)).toBe(true);
+  });
+
+  it("returns typed unavailability without invoking hostile transport getters", () => {
+    const transport: AccessibilityNativeHostTransport = {
+      bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+      send: () => undefined,
+    };
+    Object.defineProperty(transport, "bridgeRevision", {
+      configurable: true,
+      enumerable: true,
+      get: () => {
+        throw new Error("transport revision getter should not run");
+      },
+    });
+
+    const result = createOptionalAccessibilityHost({ sessionGeneration: 7n, transport });
+
+    expect(result).toMatchObject({
+      outcome: "unavailable",
+      reason: "transport-invalid",
+      error: {
+        code: "SYTUI_ACCESSIBILITY_HOST_UNAVAILABLE",
+        cause: { redacted: true },
+      },
+    });
   });
 });

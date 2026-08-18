@@ -1,3 +1,5 @@
+import { types as nodeTypes } from "node:util";
+
 import {
   ACCESSIBILITY_BRIDGE_REVISION,
   AccessibilityBridge,
@@ -81,7 +83,10 @@ export type AccessibilityNativeHostResult<Value> =
   | ContractResult<Value>
   | Readonly<{ readonly ok: false; readonly error: AccessibilityNativeHostError }>;
 
-export type AccessibilityHostUnavailableReason = "bridge-revision-unsupported" | "not-configured";
+export type AccessibilityHostUnavailableReason =
+  | "bridge-revision-unsupported"
+  | "not-configured"
+  | "transport-invalid";
 
 export interface AccessibilityHostUnavailable {
   readonly outcome: "unavailable";
@@ -102,17 +107,31 @@ export class AccessibilityNativeHost {
   readonly #actionSink: ((action: BridgeAction) => void | Promise<void>) | undefined;
   readonly #bridge: AccessibilityBridge;
   readonly #transport: AccessibilityNativeHostTransport;
+  readonly #closedSignal: Promise<void>;
   #closed = false;
+  #resolveClosed: (() => void) | undefined;
   #operationEpoch = 0;
-  #sendTail: Promise<boolean> = Promise.resolve(true);
+  #pendingActions = 0;
+  #sendInFlight: PendingAccessibilitySend | null = null;
+  readonly #sendQueue: PendingAccessibilitySend[] = [];
 
   constructor(options: AccessibilityNativeHostOptions) {
-    if (options.transport.bridgeRevision !== ACCESSIBILITY_BRIDGE_REVISION) {
+    const normalized = normalizeAccessibilityNativeHostOptions(options);
+    if (!normalized.ok) {
+      throw new AccessibilityNativeHostError(
+        "SYTUI_ACCESSIBILITY_HOST_UNAVAILABLE",
+        normalized.cause,
+      );
+    }
+    if (normalized.value.transport.bridgeRevision !== ACCESSIBILITY_BRIDGE_REVISION) {
       throw new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_UNAVAILABLE");
     }
-    this.#bridge = new AccessibilityBridge(options.sessionGeneration);
-    this.#transport = options.transport;
-    this.#actionSink = options.actionSink;
+    this.#closedSignal = new Promise<void>((resolve) => {
+      this.#resolveClosed = resolve;
+    });
+    this.#bridge = new AccessibilityBridge(normalized.value.sessionGeneration);
+    this.#transport = normalized.value.transport;
+    this.#actionSink = normalized.value.actionSink;
   }
 
   get bridge(): AccessibilityBridge {
@@ -161,13 +180,43 @@ export class AccessibilityNativeHost {
     const result = this.#bridge.receive(decoded.value);
     if (!result.ok) return result;
     if (result.value.kind === "action-accepted") {
-      if (this.#actionSink !== undefined) {
-        try {
-          await this.#actionSink(result.value.action);
-        } catch (cause: unknown) {
+      const acceptedAction = result.value;
+      const actionSink = this.#actionSink;
+      if (actionSink !== undefined) {
+        if (this.#pendingActions >= MAX_PENDING_ACTIONS) {
           return hostFailure(
-            new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_TRANSPORT_FAILURE", cause),
+            new AccessibilityNativeHostError(
+              "SYTUI_ACCESSIBILITY_HOST_TRANSPORT_FAILURE",
+              new Error("optional accessibility host action queue is full"),
+            ),
           );
+        }
+        this.#pendingActions += 1;
+        try {
+          const epoch = this.#operationEpoch;
+          const actionOutcome = await this.awaitOrClosed(
+            Promise.resolve().then(() => {
+              if (this.#closed || epoch !== this.#operationEpoch) {
+                throw new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_CLOSED");
+              }
+              return actionSink(acceptedAction.action);
+            }),
+          );
+          if (actionOutcome.kind === "closed" || this.#closed || epoch !== this.#operationEpoch) {
+            return hostFailure(new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_CLOSED"));
+          }
+          if (actionOutcome.kind === "failed") {
+            return hostFailure(
+              actionOutcome.cause instanceof AccessibilityNativeHostError
+                ? actionOutcome.cause
+                : new AccessibilityNativeHostError(
+                    "SYTUI_ACCESSIBILITY_HOST_TRANSPORT_FAILURE",
+                    actionOutcome.cause,
+                  ),
+            );
+          }
+        } finally {
+          this.#pendingActions -= 1;
         }
       }
       return result;
@@ -179,7 +228,22 @@ export class AccessibilityNativeHost {
     if (this.#closed) return;
     this.#closed = true;
     this.#operationEpoch += 1;
+    this.#resolveClosed?.();
+    this.#resolveClosed = undefined;
     this.#bridge.close();
+    for (const pending of this.#sendQueue) {
+      this.settleSend(
+        pending,
+        hostFailure(new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_CLOSED")),
+      );
+    }
+    this.#sendQueue.length = 0;
+    if (this.#sendInFlight !== null) {
+      this.settleSend(
+        this.#sendInFlight,
+        hostFailure(new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_CLOSED")),
+      );
+    }
     if (this.#transport.close === undefined) return;
     try {
       await this.#transport.close();
@@ -196,35 +260,92 @@ export class AccessibilityNativeHost {
         hostFailure(new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_CLOSED")),
       );
     }
-    const epoch = this.#operationEpoch;
     const message: AccessibilityBridgeSnapshotMessage = Object.freeze({
       bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
       kind: "snapshot",
+      projectionEpoch: projection.projectionEpoch,
+      projectionIdentity: projection.projectionIdentity,
       snapshot: projection.snapshot,
     });
-    const operation = this.#sendTail
-      .then(() => {
-        if (epoch !== this.#operationEpoch || this.#closed) {
-          throw new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_CLOSED");
-        }
-        return this.#transport.send(message);
-      })
-      .then(() => {
-        if (epoch !== this.#operationEpoch || this.#closed) {
-          throw new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_CLOSED");
-        }
-        return true;
-      });
-    this.#sendTail = operation.catch(() => false);
-    return operation.then(
-      () => contractSuccess(projection),
-      (cause: unknown) =>
+    if (this.#sendQueue.length + (this.#sendInFlight === null ? 0 : 1) >= MAX_PENDING_SENDS) {
+      return Promise.resolve(
+        hostFailure(
+          new AccessibilityNativeHostError(
+            "SYTUI_ACCESSIBILITY_HOST_TRANSPORT_FAILURE",
+            new Error("optional accessibility host send queue is full"),
+          ),
+        ),
+      );
+    }
+    return new Promise((resolve) => {
+      const pending: PendingAccessibilitySend = {
+        epoch: this.#operationEpoch,
+        message,
+        projection,
+        resolve,
+        settled: false,
+      };
+      this.#sendQueue.push(pending);
+      this.pumpSends();
+    });
+  }
+
+  private pumpSends(): void {
+    if (this.#closed || this.#sendInFlight !== null) return;
+    const pending = this.#sendQueue.shift();
+    if (pending === undefined) return;
+    this.#sendInFlight = pending;
+    void this.dispatchSend(pending);
+  }
+
+  private async dispatchSend(pending: PendingAccessibilitySend): Promise<void> {
+    try {
+      await this.#transport.send(pending.message);
+      if (this.#closed || pending.epoch !== this.#operationEpoch) {
+        this.settleSend(
+          pending,
+          hostFailure(new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_CLOSED")),
+        );
+      } else {
+        this.settleSend(pending, contractSuccess(pending.projection));
+      }
+    } catch (cause: unknown) {
+      this.settleSend(
+        pending,
         hostFailure(
           cause instanceof AccessibilityNativeHostError
             ? cause
             : new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_TRANSPORT_FAILURE", cause),
         ),
+      );
+    } finally {
+      if (this.#sendInFlight === pending) this.#sendInFlight = null;
+      this.pumpSends();
+    }
+  }
+
+  private settleSend(
+    pending: PendingAccessibilitySend,
+    result: AccessibilityNativeHostResult<AccessibilityBridgeProjection>,
+  ): void {
+    if (pending.settled) return;
+    pending.settled = true;
+    pending.resolve(result);
+  }
+
+  private async awaitOrClosed<Value>(
+    operation: Promise<Value>,
+  ): Promise<
+    | Readonly<{ readonly kind: "completed"; readonly value: Value }>
+    | Readonly<{ readonly kind: "failed"; readonly cause: unknown }>
+    | Readonly<{ readonly kind: "closed" }>
+  > {
+    const completed = operation.then(
+      (value) => Object.freeze({ kind: "completed" as const, value }),
+      (cause: unknown) => Object.freeze({ kind: "failed" as const, cause }),
     );
+    const closed = this.#closedSignal.then(() => Object.freeze({ kind: "closed" as const }));
+    return Promise.race([completed, closed]);
   }
 }
 
@@ -232,14 +353,25 @@ export function createOptionalAccessibilityHost(
   options: Omit<AccessibilityNativeHostOptions, "transport"> &
     Readonly<{ readonly transport?: AccessibilityNativeHostTransport }>,
 ): OptionalAccessibilityHostResult {
-  if (options.transport === undefined) {
+  const normalized = normalizeAccessibilityNativeHostOptions(options);
+  if (!normalized.ok && normalized.reason === "not-configured") {
     return Object.freeze({
       outcome: "unavailable" as const,
       reason: "not-configured" as const,
       error: new AccessibilityNativeHostError("SYTUI_ACCESSIBILITY_HOST_UNAVAILABLE"),
     });
   }
-  if (options.transport.bridgeRevision !== ACCESSIBILITY_BRIDGE_REVISION) {
+  if (!normalized.ok) {
+    return Object.freeze({
+      outcome: "unavailable" as const,
+      reason: "transport-invalid" as const,
+      error: new AccessibilityNativeHostError(
+        "SYTUI_ACCESSIBILITY_HOST_UNAVAILABLE",
+        normalized.cause,
+      ),
+    });
+  }
+  if (normalized.value.transport.bridgeRevision !== ACCESSIBILITY_BRIDGE_REVISION) {
     return Object.freeze({
       outcome: "unavailable" as const,
       reason: "bridge-revision-unsupported" as const,
@@ -249,11 +381,7 @@ export function createOptionalAccessibilityHost(
   try {
     return Object.freeze({
       outcome: "available" as const,
-      host: new AccessibilityNativeHost({
-        sessionGeneration: options.sessionGeneration,
-        transport: options.transport,
-        actionSink: options.actionSink,
-      }),
+      host: new AccessibilityNativeHost(normalized.value),
     });
   } catch (cause: unknown) {
     return Object.freeze({
@@ -265,6 +393,214 @@ export function createOptionalAccessibilityHost(
 }
 
 export const createAccessibilityNativeHost = createOptionalAccessibilityHost;
+
+const MAX_PENDING_SENDS = 64;
+const MAX_PENDING_ACTIONS = 64;
+
+interface PendingAccessibilitySend {
+  readonly epoch: number;
+  readonly message: AccessibilityBridgeSnapshotMessage;
+  readonly projection: AccessibilityBridgeProjection;
+  readonly resolve: (result: AccessibilityNativeHostResult<AccessibilityBridgeProjection>) => void;
+  settled: boolean;
+}
+
+interface NormalizedAccessibilityNativeHostOptions {
+  readonly sessionGeneration: bigint;
+  readonly transport: AccessibilityNativeHostTransport;
+  readonly actionSink?: (action: BridgeAction) => void | Promise<void>;
+}
+
+type NormalizedOptionsResult =
+  | Readonly<{ readonly ok: true; readonly value: NormalizedAccessibilityNativeHostOptions }>
+  | Readonly<{
+      readonly ok: false;
+      readonly reason: "not-configured" | "invalid";
+      readonly cause: unknown;
+    }>;
+
+type TransportCallable = (...arguments_: readonly unknown[]) => unknown;
+
+type DataPropertyResult =
+  | Readonly<{ readonly kind: "missing" }>
+  | Readonly<{ readonly kind: "value"; readonly value: unknown }>
+  | Readonly<{ readonly kind: "invalid"; readonly cause: unknown }>;
+
+function normalizeAccessibilityNativeHostOptions(value: unknown): NormalizedOptionsResult {
+  const options = safeObject(value);
+  if (options === null) {
+    return Object.freeze({
+      ok: false as const,
+      reason: "invalid" as const,
+      cause: new Error("optional accessibility host options must be a data object"),
+    });
+  }
+  const sessionGeneration = readDataProperty(options, "sessionGeneration");
+  if (sessionGeneration.kind !== "value" || typeof sessionGeneration.value !== "bigint") {
+    return Object.freeze({
+      ok: false as const,
+      reason: "invalid" as const,
+      cause:
+        sessionGeneration.kind === "invalid"
+          ? sessionGeneration.cause
+          : new Error("optional accessibility host session generation is invalid"),
+    });
+  }
+  const transport = readDataProperty(options, "transport");
+  if (
+    transport.kind === "missing" ||
+    (transport.kind === "value" && transport.value === undefined)
+  ) {
+    return Object.freeze({
+      ok: false as const,
+      reason: "not-configured" as const,
+      cause: undefined,
+    });
+  }
+  if (transport.kind === "invalid") {
+    return Object.freeze({
+      ok: false as const,
+      reason: "invalid" as const,
+      cause: transport.cause,
+    });
+  }
+  const normalizedTransport = normalizeTransport(transport.value);
+  if (!normalizedTransport.ok) {
+    return Object.freeze({
+      ok: false as const,
+      reason: "invalid" as const,
+      cause: normalizedTransport.cause,
+    });
+  }
+  const actionSink = readDataProperty(options, "actionSink");
+  if (
+    actionSink.kind === "invalid" ||
+    (actionSink.kind === "value" &&
+      actionSink.value !== undefined &&
+      !isTransportCallable(actionSink.value))
+  ) {
+    return Object.freeze({
+      ok: false as const,
+      reason: "invalid" as const,
+      cause:
+        actionSink.kind === "invalid"
+          ? actionSink.cause
+          : new Error("optional accessibility host action sink is invalid"),
+    });
+  }
+  const actionSinkMethod: TransportCallable | undefined =
+    actionSink.kind === "value" && isTransportCallable(actionSink.value)
+      ? actionSink.value
+      : undefined;
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      sessionGeneration: sessionGeneration.value,
+      transport: normalizedTransport.value,
+      ...(actionSinkMethod === undefined
+        ? {}
+        : {
+            actionSink: (action: BridgeAction) =>
+              invokeTransportMethod(actionSinkMethod, options, [action]),
+          }),
+    }),
+  });
+}
+
+function normalizeTransport(
+  value: unknown,
+):
+  | Readonly<{ readonly ok: true; readonly value: AccessibilityNativeHostTransport }>
+  | Readonly<{ readonly ok: false; readonly cause: unknown }> {
+  const transport = safeObject(value);
+  if (transport === null) {
+    return Object.freeze({
+      ok: false as const,
+      cause: new Error("optional accessibility transport is invalid"),
+    });
+  }
+  const bridgeRevision = readDataProperty(transport, "bridgeRevision");
+  const send = readDataProperty(transport, "send");
+  const close = readDataProperty(transport, "close");
+  if (bridgeRevision.kind !== "value" || typeof bridgeRevision.value !== "string") {
+    return Object.freeze({
+      ok: false as const,
+      cause: new Error("optional accessibility transport revision is invalid"),
+    });
+  }
+  if (send.kind !== "value" || !isTransportCallable(send.value)) {
+    return Object.freeze({
+      ok: false as const,
+      cause: new Error("optional accessibility transport send method is invalid"),
+    });
+  }
+  if (
+    close.kind === "invalid" ||
+    (close.kind === "value" && close.value !== undefined && !isTransportCallable(close.value))
+  ) {
+    const cause = [bridgeRevision, send, close].find(
+      (entry): entry is Readonly<{ readonly kind: "invalid"; readonly cause: unknown }> =>
+        entry.kind === "invalid",
+    );
+    return Object.freeze({
+      ok: false as const,
+      cause: cause?.cause ?? new Error("optional accessibility transport requires data methods"),
+    });
+  }
+  const sendMethod = send.value;
+  const closeMethod: TransportCallable | undefined =
+    close.kind === "value" && isTransportCallable(close.value) ? close.value : undefined;
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      bridgeRevision: bridgeRevision.value,
+      send: (message: AccessibilityBridgeSnapshotMessage) =>
+        invokeTransportMethod(sendMethod, transport, [message]),
+      ...(closeMethod === undefined
+        ? {}
+        : { close: () => invokeTransportMethod(closeMethod, transport, []) }),
+    }),
+  });
+}
+
+function invokeTransportMethod(
+  method: TransportCallable,
+  receiver: object,
+  arguments_: readonly unknown[],
+): void | Promise<void> {
+  const result = Reflect.apply(method, receiver, [...arguments_]);
+  if (result === undefined) return;
+  return Promise.resolve(result).then(() => undefined);
+}
+
+function safeObject(value: unknown): object | null {
+  return value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    !nodeTypes.isProxy(value)
+    ? value
+    : null;
+}
+
+function readDataProperty(value: object, key: string): DataPropertyResult {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor === undefined) return Object.freeze({ kind: "missing" as const });
+    if (!("value" in descriptor)) {
+      return Object.freeze({
+        kind: "invalid" as const,
+        cause: new Error(`optional accessibility property ${key} must be a data property`),
+      });
+    }
+    return Object.freeze({ kind: "value" as const, value: descriptor.value });
+  } catch (cause: unknown) {
+    return Object.freeze({ kind: "invalid" as const, cause });
+  }
+}
+
+function isTransportCallable(value: unknown): value is TransportCallable {
+  return typeof value === "function";
+}
 
 function hostFailure<Value>(
   error: AccessibilityNativeHostError,

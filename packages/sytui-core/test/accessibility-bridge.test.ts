@@ -70,8 +70,29 @@ function action(overrides: Readonly<Partial<BridgeAction>> = {}): BridgeAction {
   };
 }
 
+function actionEnvelope(
+  bridge: AccessibilityBridge,
+  value: BridgeAction,
+): Readonly<Record<string, unknown>> {
+  const snapshot = bridge.snapshot;
+  if (snapshot.projectionEpoch === null || snapshot.projectionIdentity === null) {
+    throw new Error("projection identity is missing");
+  }
+  return {
+    action: value,
+    projectionEpoch: snapshot.projectionEpoch,
+    projectionIdentity: snapshot.projectionIdentity,
+  };
+}
+
 function actionMessage(value: BridgeAction): Readonly<Record<string, unknown>> {
-  return { bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION, kind: "action", action: value };
+  return {
+    bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+    kind: "action",
+    action: value,
+    projectionEpoch: "1",
+    projectionIdentity: "0".repeat(64),
+  };
 }
 
 describe("AccessibilityBridge", () => {
@@ -127,10 +148,12 @@ describe("AccessibilityBridge", () => {
     const bridge = new AccessibilityBridge(7n);
     requireValue(bridge.publish(projection()));
 
-    const staleGeneration = bridge.acceptAction(action({ sessionGeneration: "6" }));
-    const staleRevision = bridge.acceptAction(action({ revision: "0" }));
-    const undeclared = bridge.acceptAction(action({ action: "increment" }));
-    const accepted = bridge.acceptAction(action());
+    const staleGeneration = bridge.acceptAction(
+      actionEnvelope(bridge, action({ sessionGeneration: "6" })),
+    );
+    const staleRevision = bridge.acceptAction(actionEnvelope(bridge, action({ revision: "0" })));
+    const undeclared = bridge.acceptAction(actionEnvelope(bridge, action({ action: "increment" })));
+    const accepted = bridge.acceptAction(actionEnvelope(bridge, action()));
 
     expect(staleGeneration).toMatchObject({
       ok: false,
@@ -145,6 +168,56 @@ describe("AccessibilityBridge", () => {
       error: { code: "SYTUI_SCHEMA_VALIDATION_FAILED" },
     });
     expect(accepted).toMatchObject({ ok: true, value: { kind: "action-accepted" } });
+  });
+
+  it("rejects an action from a superseded equal-revision resync identity", () => {
+    const bridge = new AccessibilityBridge(7n);
+    const initial = requireValue(bridge.publish(projection(4n, { fullResync: false })));
+    const superseding = requireValue(
+      bridge.publish(
+        projection(4n, {
+          fullResync: true,
+          nodes: projection(4n).nodes.map((node) =>
+            node.id === 3n ? { ...node, name: "new save" } : node,
+          ),
+        }),
+      ),
+    );
+
+    const oldAction = bridge.acceptAction({
+      action: action({ revision: "4" }),
+      projectionEpoch: initial.projectionEpoch,
+      projectionIdentity: initial.projectionIdentity,
+    });
+    const currentAction = bridge.acceptAction({
+      action: action({ revision: "4" }),
+      projectionEpoch: superseding.projectionEpoch,
+      projectionIdentity: superseding.projectionIdentity,
+    });
+    const idempotent = requireValue(
+      bridge.publish(
+        projection(4n, {
+          fullResync: true,
+          nodes: projection(4n).nodes.map((node) =>
+            node.id === 3n ? { ...node, name: "new save" } : node,
+          ),
+        }),
+      ),
+    );
+    const afterIdempotent = bridge.acceptAction({
+      action: action({ revision: "4" }),
+      projectionEpoch: idempotent.projectionEpoch,
+      projectionIdentity: idempotent.projectionIdentity,
+    });
+
+    expect(oldAction).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BASE_REVISION_MISMATCH" },
+    });
+    expect(currentAction).toMatchObject({ ok: true, value: { kind: "action-accepted" } });
+    expect(idempotent.projectionEpoch).toBe(superseding.projectionEpoch);
+    expect(idempotent.projectionIdentity).toBe(superseding.projectionIdentity);
+    expect(afterIdempotent).toMatchObject({ ok: true, value: { kind: "action-accepted" } });
   });
 
   it("resynchronizes the current revision and cancels safely", () => {
@@ -183,6 +256,11 @@ describe("AccessibilityBridge", () => {
       }),
     );
     const unknown = decodeAccessibilityBridgeMessage({ bridgeRevision: "0.1", kind: "unknown" });
+    const malformedResyncGeneration = decodeAccessibilityBridgeMessage({
+      bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+      kind: "resync",
+      sessionGeneration: "garbage",
+    });
 
     expect(duplicate).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_DUPLICATE_KEY" } });
     expect(wrongRevision).toMatchObject({
@@ -194,6 +272,10 @@ describe("AccessibilityBridge", () => {
       error: { code: "SYTUI_SCHEMA_VALIDATION_FAILED" },
     });
     expect(unknown).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
+    });
+    expect(malformedResyncGeneration).toMatchObject({
       ok: false,
       error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" },
     });
