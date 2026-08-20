@@ -36,6 +36,19 @@ void test("registers the P3-09 author and adapter kit focused gate", () => {
   ]);
 });
 
+void test("registers the P4-04 dedicated benchmark focused gate", () => {
+  assert.deepEqual(focusedCommand("P4-04"), [
+    process.execPath,
+    "node_modules/vitest/vitest.mjs",
+    "run",
+    "--root",
+    "packages/sytui-testing",
+    "--config",
+    "vitest.config.ts",
+    "test/dedicated-benchmark.test.ts",
+  ]);
+});
+
 function writeJson(file, value) {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }

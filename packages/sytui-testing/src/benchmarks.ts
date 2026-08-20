@@ -101,6 +101,16 @@ export interface BenchmarkRunOptions {
   readonly warmup?: number;
   readonly environment?: BenchmarkEnvironmentOptions;
   readonly adapterProbe?: BenchmarkAdapterProbe;
+  /**
+   * Supplies monotonic microseconds for hermetic benchmark evidence. The
+   * default is the process monotonic clock and is intended for diagnostics.
+   */
+  readonly nowMicros?: () => number;
+  /**
+   * Resource sampling is opt-in for deterministic runs. The default preserves
+   * the diagnostic RSS and CPU counters used by the original Tier A harness.
+   */
+  readonly sampleResources?: boolean;
 }
 
 export interface BenchmarkAdapterResult {
@@ -157,6 +167,10 @@ const PHASES: readonly BenchmarkPhase[] = Object.freeze([
 const MIXED_TEXT = "ASCII cafe\u0301 界🙂 family: 👨‍👩‍👧‍👦 नमस्ते\tend\nnext";
 const ZERO_HASH = "0".repeat(64);
 
+function wallClockMicros(): number {
+  return Math.max(0, Math.round(performance.now() * 1000));
+}
+
 export function createBenchmarkEnvironment(
   options: BenchmarkEnvironmentOptions = {},
 ): BenchmarkEnvironment {
@@ -202,6 +216,8 @@ export function runTierABenchmarks(options: BenchmarkRunOptions = {}): TierABenc
   }
   const samples = boundedCount(options.samples ?? 3, "samples", 1, 100);
   const warmup = boundedCount(options.warmup ?? 1, "warmup", 0, 10);
+  const nowMicros = options.nowMicros ?? wallClockMicros;
+  const sampleResources = options.sampleResources ?? true;
   const environment = createBenchmarkEnvironment(options.environment);
   const validEnvironment = validateContractValue("BenchmarkEnvironment", environment);
   if (!validEnvironment.ok) {
@@ -226,7 +242,15 @@ export function runTierABenchmarks(options: BenchmarkRunOptions = {}): TierABenc
       );
     }
     measurements.push(
-      measureWorkload(workloadId, samples, warmup, options.adapterProbe, environment.environmentId),
+      measureWorkload(
+        workloadId,
+        samples,
+        warmup,
+        options.adapterProbe,
+        environment.environmentId,
+        nowMicros,
+        sampleResources,
+      ),
     );
   }
 
@@ -261,9 +285,11 @@ function measureWorkload(
   warmup: number,
   adapterProbe: BenchmarkAdapterProbe | undefined,
   environmentId: string,
+  nowMicros: () => number,
+  sampleResources: boolean,
 ): BenchmarkMeasurement {
   for (let index = 0; index < warmup; index += 1) {
-    executeWorkload(workloadId, adapterProbe);
+    executeWorkload(workloadId, adapterProbe, nowMicros);
   }
 
   const timings: number[] = [];
@@ -275,12 +301,12 @@ function measureWorkload(
   let cpuMicros = 0;
 
   for (let index = 0; index < samples; index += 1) {
-    const beforeCpu = process.cpuUsage();
-    const beforeRss = process.memoryUsage().rss;
-    const started = performance.now();
+    const beforeCpu = sampleResources ? process.cpuUsage() : undefined;
+    const beforeRss = sampleResources ? process.memoryUsage().rss : 0;
+    const started = nowMicros();
     let execution: WorkloadExecution;
     try {
-      execution = executeWorkload(workloadId, adapterProbe);
+      execution = executeWorkload(workloadId, adapterProbe, nowMicros);
     } catch (cause: unknown) {
       if (cause instanceof BenchmarkFailure) throw cause;
       const detail = cause instanceof Error ? cause.message : "unknown failure";
@@ -289,12 +315,13 @@ function measureWorkload(
         `${workloadId} failed: ${detail}`,
       );
     }
-    const elapsed = Math.max(0, Math.round((performance.now() - started) * 1000));
-    const afterCpu = process.cpuUsage(beforeCpu);
-    const afterRss = process.memoryUsage().rss;
+    const elapsed = Math.max(0, Math.round(nowMicros() - started));
+    const afterCpu =
+      sampleResources && beforeCpu !== undefined ? process.cpuUsage(beforeCpu) : null;
+    const afterRss = sampleResources ? process.memoryUsage().rss : 0;
     timings.push(elapsed);
     peakRss = Math.max(peakRss, beforeRss, afterRss);
-    cpuMicros += afterCpu.user + afterCpu.system;
+    if (afterCpu !== null) cpuMicros += afterCpu.user + afterCpu.system;
     variant = execution.variant;
     for (const phaseName of PHASES) phaseTotals[phaseName] += execution.phases[phaseName];
     addCounters(counterTotals, execution.counters);
@@ -349,24 +376,25 @@ function measureWorkload(
 function executeWorkload(
   workloadId: TierAWorkload,
   adapterProbe: BenchmarkAdapterProbe | undefined,
+  nowMicros: () => number,
 ): WorkloadExecution {
   switch (workloadId) {
     case "W00":
-      return runW00();
+      return runW00(nowMicros);
     case "W01":
-      return runW01();
+      return runW01(nowMicros);
     case "W02":
-      return runW02();
+      return runW02(nowMicros);
     case "W03":
-      return runW03();
+      return runW03(nowMicros);
     case "W04":
-      return runW04();
+      return runW04(nowMicros);
     case "W07":
-      return runW07();
+      return runW07(nowMicros);
     case "W08":
-      return runW08();
+      return runW08(nowMicros);
     case "W09":
-      return runW09(adapterProbe);
+      return runW09(adapterProbe, nowMicros);
   }
 }
 
@@ -458,13 +486,14 @@ function hashJson(value: JsonValue): string {
 function phase<Value>(
   phases: Record<BenchmarkPhase, number>,
   name: BenchmarkPhase,
+  nowMicros: () => number,
   work: () => Value,
 ): Value {
-  const started = performance.now();
+  const started = nowMicros();
   try {
     return work();
   } finally {
-    phases[name] += Math.max(0, Math.round((performance.now() - started) * 1000));
+    phases[name] += Math.max(0, Math.round(nowMicros() - started));
   }
 }
 
@@ -652,17 +681,17 @@ function finish(
   });
 }
 
-function runW00(): WorkloadExecution {
+function runW00(nowMicros: () => number): WorkloadExecution {
   const phases = emptyPhases();
   const counters = baseCounters();
   const host = createRetainedHost(1n, { viewport: { columns: 80, rows: 24 } });
   const scene = sceneFor(1, "1", null, 0);
-  phase(phases, "admission", () => {
+  phase(phases, "admission", nowMicros, () => {
     requireValue(host.open(), "host.open");
     requireValue(host.admitScene(scene), "host.admit");
     drainHost(host, counters);
   });
-  const frame = phase(phases, "composition", () => {
+  const frame = phase(phases, "composition", nowMicros, () => {
     const build = requireValue(host.beginFrameBuild(), "host.frame-build");
     requireValue(host.completeFrameBuild(build.build.buildId), "host.frame-complete");
     return requireValue(composeCellFrame(frameInput(80, 24, 1)), "frame.compose");
@@ -681,17 +710,17 @@ function runW00(): WorkloadExecution {
   );
 }
 
-function runW01(): WorkloadExecution {
+function runW01(nowMicros: () => number): WorkloadExecution {
   const phases = emptyPhases();
   const counters = baseCounters();
   const host = createRetainedHost(1n, { viewport: { columns: 120, rows: 40 } });
   const scene = sceneFor(32, "1", null, 0);
-  phase(phases, "admission", () => {
+  phase(phases, "admission", nowMicros, () => {
     requireValue(host.open(), "host.open");
     requireValue(host.admitScene(scene), "host.admit");
     drainHost(host, counters);
   });
-  phase(phases, "interaction", () => {
+  phase(phases, "interaction", nowMicros, () => {
     requireValue(host.setFocus(2n), "host.focus");
     requireValue(
       host.replaceHitMap(1n, [
@@ -710,7 +739,7 @@ function runW01(): WorkloadExecution {
     );
     drainHost(host, counters);
   });
-  const layout = phase(phases, "layout", () => {
+  const layout = phase(phases, "layout", nowMicros, () => {
     const children: LayoutNode[] = [];
     for (let index = 0; index < 6; index += 1) {
       children.push({
@@ -747,7 +776,7 @@ function runW01(): WorkloadExecution {
       "layout.shell",
     );
   });
-  const frame = phase(phases, "composition", () =>
+  const frame = phase(phases, "composition", nowMicros, () =>
     requireValue(composeCellFrame(frameInput(120, 40, 18)), "frame.compose"),
   );
   counters.allocations += scene.nodes.length + layout.placements.length + frame.spans.length;
@@ -764,7 +793,7 @@ function runW01(): WorkloadExecution {
   );
 }
 
-function runW02(): WorkloadExecution {
+function runW02(nowMicros: () => number): WorkloadExecution {
   const phases = emptyPhases();
   const counters = baseCounters();
   const outcomes: JsonValue[] = [];
@@ -776,7 +805,7 @@ function runW02(): WorkloadExecution {
       viewport: { columns: 120, rows: 40 },
     });
     const base = sceneFor(5_000, "1", null, 0);
-    phase(phases, "admission", () => {
+    phase(phases, "admission", nowMicros, () => {
       requireValue(host.open(), "host.open");
       requireValue(host.admitScene(base), "host.admit.base");
       drainHost(host, counters);
@@ -797,12 +826,12 @@ function runW02(): WorkloadExecution {
   return finish("5k-retained-tree-mutation-sweep", outcomes, phases, counters);
 }
 
-function runW03(): WorkloadExecution {
+function runW03(nowMicros: () => number): WorkloadExecution {
   const phases = emptyPhases();
   const counters = baseCounters();
   const outcomes: JsonValue[] = [];
   const offsets = [0, 25_000, 50_000, 75_000, 99_960];
-  phase(phases, "interaction", () => {
+  phase(phases, "interaction", nowMicros, () => {
     for (const variableHeight of [false, true]) {
       for (const offset of offsets) {
         const start = Math.max(0, offset - 4);
@@ -824,12 +853,12 @@ function runW03(): WorkloadExecution {
   return finish("100k-fixed-and-variable-virtualized-rows", outcomes, phases, counters);
 }
 
-function runW04(): WorkloadExecution {
+function runW04(nowMicros: () => number): WorkloadExecution {
   const phases = emptyPhases();
   const counters = baseCounters();
   const outputs: JsonValue[] = [];
   for (const profile of ["sytui-unicode-17-narrow-v1", "sytui-unicode-17-cjk-wide-v1"] as const) {
-    const rendered: UnicodeRenderResult = phase(phases, "unicode", () =>
+    const rendered: UnicodeRenderResult = phase(phases, "unicode", nowMicros, () =>
       requireValue(
         renderUnicode({
           columns: 80,
@@ -843,7 +872,7 @@ function runW04(): WorkloadExecution {
         "unicode.render",
       ),
     );
-    const frame = phase(phases, "composition", () =>
+    const frame = phase(phases, "composition", nowMicros, () =>
       requireValue(
         frameFromUnicode({
           columns: rendered.columns,
@@ -874,12 +903,12 @@ function runW04(): WorkloadExecution {
   return finish("ascii-cjk-combining-emoji-zwj-indic-controls", outputs, phases, counters);
 }
 
-function runW07(): WorkloadExecution {
+function runW07(nowMicros: () => number): WorkloadExecution {
   const phases = emptyPhases();
   const counters = baseCounters();
   const host = createRetainedHost(1n, { viewport: { columns: 80, rows: 24 } });
   const scene = sceneFor(4, "1", null, 0);
-  phase(phases, "interaction", () => {
+  phase(phases, "interaction", nowMicros, () => {
     requireValue(host.open(), "focus.open");
     requireValue(host.admitScene(scene), "focus.admit");
     drainHost(host, counters);
@@ -890,7 +919,7 @@ function runW07(): WorkloadExecution {
     );
     drainHost(host, counters);
   });
-  const layout = phase(phases, "layout", () =>
+  const layout = phase(phases, "layout", nowMicros, () =>
     requireValue(
       solveLayout({
         overlays: [
@@ -935,7 +964,7 @@ function runW07(): WorkloadExecution {
       "layout.overlay",
     ),
   );
-  const frame = phase(phases, "composition", () =>
+  const frame = phase(phases, "composition", nowMicros, () =>
     requireValue(composeCellFrame(frameInput(80, 24, 160)), "frame.overlay"),
   );
   counters.allocations = layout.placements.length + frame.spans.length;
@@ -952,7 +981,7 @@ function runW07(): WorkloadExecution {
   );
 }
 
-function runW08(): WorkloadExecution {
+function runW08(nowMicros: () => number): WorkloadExecution {
   const phases = emptyPhases();
   const counters = baseCounters();
   const routes: JsonValue[] = [];
@@ -963,7 +992,7 @@ function runW08(): WorkloadExecution {
       { columns: 80, rows: 24, spans: 6 },
       { columns: 120, rows: 40, spans: 80 },
     ]) {
-      const frame = phase(phases, "composition", () =>
+      const frame = phase(phases, "composition", nowMicros, () =>
         requireValue(
           composeCellFrame(frameInput(dimensions.columns, dimensions.rows, dimensions.spans)),
           "frame.route",
@@ -981,7 +1010,10 @@ function runW08(): WorkloadExecution {
   return finish("no-op-one-cell-one-row-sparse-full-across-routes", routes, phases, counters);
 }
 
-function runW09(adapterProbe: BenchmarkAdapterProbe | undefined): WorkloadExecution {
+function runW09(
+  adapterProbe: BenchmarkAdapterProbe | undefined,
+  nowMicros: () => number,
+): WorkloadExecution {
   if (adapterProbe === undefined) {
     throw new BenchmarkFailure(
       "SYTUI_BENCHMARK_ADAPTER_UNAVAILABLE",
@@ -992,7 +1024,7 @@ function runW09(adapterProbe: BenchmarkAdapterProbe | undefined): WorkloadExecut
   const counters = baseCounters();
   const outputs: JsonValue[] = [];
   for (const nodeCount of [100, 1_000, 10_000]) {
-    const result = phase(phases, "adapter", () => adapterProbe(nodeCount));
+    const result = phase(phases, "adapter", nowMicros, () => adapterProbe(nodeCount));
     addCounters(counters, result.counters);
     outputs.push({ nodeCount, result: result.correctness });
   }
