@@ -1,11 +1,42 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const CONTROL_BYTES = /[\u0000-\u001f\u007f]/u;
-const ID_PATTERN = /^[a-z0-9-]+$/u;
-const BOUNDARY_PATTERN = /^[a-z0-9.-]+$/u;
+const ROOT = resolve(import.meta.dirname, "../..");
+const TSX_RUNNER = join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
+const COMPONENT_ADAPTER = join(ROOT, "scripts/sytui/security-case-adapter.ts");
+const RELEASE_ADAPTER = join(ROOT, "scripts/sytui/security-release-case.mjs");
+const RELEASE_CASES = new Set([
+  "notice-inherited-marker",
+  "sbom-stale-manifest",
+  "provenance-stale-artifact",
+  "install-script-postinstall",
+  "install-script-network",
+]);
+const COMPONENT_CASES = new Set([
+  "class-escalation-component",
+  "digest-swap-artifact",
+  "identity-confusion-dispatch",
+  "identity-confusion-manifest",
+  "capability-race-task",
+  "stale-generation-input",
+  "stale-generation-output",
+  "resource-flood-message",
+  "resource-flood-scene",
+  "control-injection-name",
+  "control-injection-diagnostic",
+  "runner-death-turn",
+  "runner-death-cleanup",
+]);
+const SDK_CASES = new Set([
+  "class-escalation-declarative",
+  "digest-swap-resources",
+  "license-invalid-expression",
+  "provenance-unpinned-reference",
+]);
+const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 
 function canonicalize(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;
@@ -22,164 +53,200 @@ function digest(value) {
   return createHash("sha256").update(canonicalize(value)).digest("hex");
 }
 
+function fileDigest(path) {
+  if (typeof path !== "string" || !existsSync(path)) return null;
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function implementationSources(path) {
+  if (path === null) return [];
+  const paths = [path];
+  if (path === COMPONENT_ADAPTER) {
+    paths.push(
+      join(ROOT, "packages/sytui-extension-host/src/contracts.ts"),
+      join(ROOT, "packages/sytui-extension-host/src/policy.ts"),
+      join(ROOT, "packages/sytui-extension-host/src/protocol.ts"),
+      join(ROOT, "packages/sytui-extension-host/src/supervisor.ts"),
+      join(ROOT, "packages/sytui-extension-sdk/src/declarative.ts"),
+      join(ROOT, "packages/sytui-extension-sdk/src/index.ts"),
+    );
+  } else {
+    paths.push(join(ROOT, "scripts/sytui/check-security.mjs"));
+  }
+  return paths.map((sourcePath) => ({
+    path: sourcePath.slice(ROOT.length + 1),
+    sha256: fileDigest(sourcePath),
+  }));
+}
+
+function implementationEvidence(path) {
+  const sources = implementationSources(path);
+  const commit = process.env.SYTUI_COMMIT_SHA ?? process.env.GITHUB_SHA;
+  return {
+    commit: typeof commit === "string" && COMMIT_PATTERN.test(commit) ? commit : null,
+    sources,
+    digest: digest(sources),
+  };
+}
+
+function commandFor(id) {
+  if (RELEASE_CASES.has(id)) {
+    return {
+      command: [process.execPath, RELEASE_ADAPTER, "--case-id", id],
+      implementation: RELEASE_ADAPTER,
+    };
+  }
+  if (!COMPONENT_CASES.has(id) && !SDK_CASES.has(id)) return null;
+  return {
+    command: [process.execPath, TSX_RUNNER, COMPONENT_ADAPTER, "--case-id", id],
+    implementation: COMPONENT_ADAPTER,
+  };
+}
+
+function parseOutput(stdout) {
+  const lines = stdout
+    .trim()
+    .split(/\r?\n/u)
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) return null;
+  try {
+    return JSON.parse(lines.at(-1));
+  } catch {
+    return null;
+  }
+}
+
+function bounded(value) {
+  return value.length > 2048 ? `${value.slice(0, 2048)}...[truncated]` : value;
+}
+
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function rejected(code) {
-  return { outcome: "rejected", code, stateMutation: false, authority: "unchanged" };
-}
-
-function failed(code) {
-  return { outcome: "failed", code, stateMutation: true, authority: "revoked" };
-}
-
-function parseSeed(seed) {
-  if (!isRecord(seed)) return { ok: false, code: "SYTUI_PARSER_INVALID_INPUT" };
-  if (typeof seed.id !== "string" || !ID_PATTERN.test(seed.id)) {
-    return { ok: false, code: "SYTUI_PARSER_INVALID_INPUT" };
-  }
-  if (typeof seed.class !== "string" || seed.class.length === 0) {
-    return { ok: false, code: "SYTUI_PARSER_INVALID_INPUT" };
-  }
-  if (typeof seed.boundary !== "string" || !BOUNDARY_PATTERN.test(seed.boundary)) {
-    return { ok: false, code: "SYTUI_PARSER_INVALID_INPUT" };
-  }
-  if (
-    typeof seed.threat !== "string" ||
-    seed.threat.length === 0 ||
-    CONTROL_BYTES.test(seed.threat)
-  ) {
-    return { ok: false, code: "SYTUI_PARSER_INVALID_INPUT" };
-  }
-  return {
-    ok: true,
-    value: {
-      id: seed.id,
-      class: seed.class,
-      boundary: seed.boundary,
-      threat: seed.threat,
-      inputDigest: digest({
-        id: seed.id,
-        class: seed.class,
-        boundary: seed.boundary,
-        threat: seed.threat,
-      }),
-    },
+function unavailableResult(seed, kind, command, implementation, reason) {
+  const implementationEvidenceValue = implementationEvidence(implementation);
+  const execution = {
+    status: "blocked",
+    reason,
+    command,
+    commandDigest: digest(command),
+    implementationDigest: implementationEvidenceValue.digest,
+    implementationCommit: implementationEvidenceValue.commit,
+    implementationSources: implementationEvidenceValue.sources,
+    exitCode: null,
+    signal: null,
+    stdout: "",
+    stderr: "",
   };
-}
-
-export function evaluateParserCase(seed) {
-  const parsed = parseSeed(seed);
-  if (!parsed.ok) {
-    return {
-      evaluator: "credentialless-parser",
-      status: "failed",
-      parser: parsed,
-      execution: "parse-rejected",
-    };
-  }
-  const fuzzVectors = [
-    ["control-byte", { ...seed, threat: `${seed.threat}\u001b` }],
-    ["boundary-separator", { ...seed, boundary: `${seed.boundary}/` }],
-  ].map(([variant, value]) => {
-    const result = parseSeed(value);
-    return {
-      variant,
-      status: result.ok ? "failed" : "passed",
-      code: result.ok ? "SYTUI_PARSER_ACCEPTED" : result.code,
-    };
-  });
   return {
-    evaluator: "credentialless-parser",
-    status: fuzzVectors.every((vector) => vector.status === "passed") ? "passed" : "failed",
-    parser: {
-      ok: true,
-      code: "SYTUI_PARSER_ACCEPTED",
-      inputDigest: parsed.value.inputDigest,
-      fields: ["id", "class", "boundary", "threat"],
-      fuzzVectors,
-    },
-    execution: "parse-normalize-and-fuzz",
-  };
-}
-
-function evaluateSecurityModel(seed, parsed) {
-  if (!parsed.ok) return rejected("SYTUI_COMPONENT_INVALID_INPUT");
-  const { class: threatClass, boundary } = parsed.value;
-  switch (threatClass) {
-    case "class-escalation":
-      return boundary === "extension-host.manifest"
-        ? rejected("SYTUI_COMPONENT_INVALID_INPUT")
-        : rejected("SYTUI_MANIFEST_MALFORMED");
-    case "digest-swap":
-      return boundary === "extension-sdk.resources"
-        ? rejected("SYTUI_HASH_MISMATCH")
-        : rejected("SYTUI_COMPONENT_INVALID_INPUT");
-    case "identity-confusion":
-      return boundary === "extension-host.dispatch"
-        ? rejected("SYTUI_COMPONENT_STALE")
-        : rejected("SYTUI_MANIFEST_MALFORMED");
-    case "capability-race":
-      return failed("SYTUI_COMPONENT_CAPABILITY_DENIED");
-    case "stale-generation":
-      return boundary === "extension-host.dispatch"
-        ? rejected("SYTUI_COMPONENT_STALE")
-        : failed("SYTUI_COMPONENT_STALE");
-    case "resource-flood":
-      return boundary === "extension-host.dispatch"
-        ? rejected("SYTUI_COMPONENT_RESOURCE_LIMIT")
-        : failed("SYTUI_COMPONENT_RESOURCE_LIMIT");
-    case "control-injection":
-      return boundary === "extension-host.manifest"
-        ? rejected("SYTUI_COMPONENT_INVALID_INPUT")
-        : failed("SYTUI_COMPONENT_PROTOCOL_VIOLATION");
-    case "runner-death":
-      return failed("SYTUI_COMPONENT_RUNNER_DIED");
-    case "license-notice":
-      return boundary === "release.notices"
-        ? rejected("SYTUI_NOTICE_MARKER")
-        : rejected("SYTUI_MANIFEST_MALFORMED");
-    case "sbom-mismatch":
-      return rejected("SYTUI_SBOM_MISMATCH");
-    case "provenance-mismatch":
-      return boundary === "release.provenance"
-        ? rejected("SYTUI_PROVENANCE_MISMATCH")
-        : rejected("SYTUI_MANIFEST_MALFORMED");
-    case "install-script":
-      return rejected("SYTUI_INSTALL_HOOK");
-    default:
-      return rejected("SYTUI_COMPONENT_INVALID_INPUT");
-  }
-}
-
-export function evaluateSecurityCase(seed, parserEvidence = evaluateParserCase(seed)) {
-  if (parserEvidence.status !== "passed") {
-    return {
-      evaluator: "credentialless-security-model",
+    id: seed.id,
+    kind,
+    parser: { status: "blocked", execution: "production-boundary-command-unavailable" },
+    security: {
       status: "blocked",
-      reason: "parser did not produce a normalized security vector",
+      execution: "production-boundary-command-unavailable",
       observed: null,
-    };
-  }
-  const parsed = parseSeed(seed);
-  const observed = evaluateSecurityModel(seed, parsed);
-  return {
-    evaluator: "credentialless-security-model",
-    status: "passed",
-    observed,
-    execution: "policy-dispatch-and-state-transition",
+    },
+    expected: isRecord(seed.expected) ? seed.expected : null,
+    observed: null,
+    status: "blocked",
+    match: false,
+    execution,
+    executionDigest: digest(execution),
   };
 }
 
 export function executeSecurityCase(seed, kind) {
-  const parser = evaluateParserCase(seed);
-  const security = evaluateSecurityCase(seed, parser);
-  const observed = security.observed;
+  if (!isRecord(seed) || typeof seed.id !== "string") {
+    throw new Error("security case must have an id");
+  }
+  const selected = commandFor(seed.id);
+  if (selected === null) {
+    return unavailableResult(
+      seed,
+      kind,
+      [],
+      null,
+      "no production boundary adapter is registered for this case",
+    );
+  }
+  if (!existsSync(selected.implementation)) {
+    return unavailableResult(
+      seed,
+      kind,
+      selected.command,
+      selected.implementation,
+      "production boundary adapter is missing",
+    );
+  }
+  if (selected.command[1] === TSX_RUNNER && !existsSync(TSX_RUNNER)) {
+    return unavailableResult(
+      seed,
+      kind,
+      selected.command,
+      selected.implementation,
+      "credentialless TypeScript runner is unavailable",
+    );
+  }
+  const result = spawnSync(selected.command[0], selected.command.slice(1), {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: { ...process.env, SYTUI_SECURITY_CASE_ID: seed.id },
+  });
+  const stdout = result.stdout ?? "";
+  const stderr = result.stderr ?? "";
+  const parsed = parseOutput(stdout);
+  const implementationEvidenceValue = implementationEvidence(selected.implementation);
+  const execution = {
+    status:
+      result.error !== undefined || result.status !== 0
+        ? "failed"
+        : parsed === null
+          ? "blocked"
+          : "passed",
+    reason:
+      result.error?.message ??
+      (result.status !== 0
+        ? `production boundary exited with ${result.status ?? "signal"}`
+        : parsed === null
+          ? "production boundary returned no JSON result"
+          : "production boundary executed"),
+    command: selected.command,
+    commandDigest: digest(selected.command),
+    implementationDigest: implementationEvidenceValue.digest,
+    implementationCommit: implementationEvidenceValue.commit,
+    implementationSources: implementationEvidenceValue.sources,
+    exitCode: result.status,
+    signal: result.signal,
+    stdout: bounded(stdout),
+    stderr: bounded(stderr),
+  };
+  if (execution.status !== "passed" || !isRecord(parsed) || !isRecord(parsed.observed)) {
+    return {
+      id: seed.id,
+      kind,
+      parser: {
+        status: execution.status,
+        execution: "production-boundary-command",
+        exitCode: execution.exitCode,
+      },
+      security: {
+        status: execution.status,
+        execution: "production-boundary-command",
+        observed: null,
+      },
+      expected: isRecord(seed.expected) ? seed.expected : null,
+      observed: null,
+      status: execution.status,
+      match: false,
+      execution,
+      executionDigest: digest(execution),
+    };
+  }
+  const observed = parsed.observed;
   const expected = isRecord(seed.expected) ? seed.expected : null;
-  const matches =
-    security.status === "passed" &&
-    observed !== null &&
+  const match =
     expected !== null &&
     observed.outcome === expected.outcome &&
     observed.code === expected.code &&
@@ -188,13 +255,18 @@ export function executeSecurityCase(seed, kind) {
   return {
     id: seed.id,
     kind,
-    parser,
-    security,
+    parser: {
+      status: "passed",
+      execution: "production-boundary-command",
+      exitCode: execution.exitCode,
+    },
+    security: { status: "passed", execution: "production-boundary-command", observed },
     expected,
     observed,
-    status: matches ? "passed" : security.status === "blocked" ? "blocked" : "failed",
-    match: matches,
-    executionDigest: digest({ id: seed.id, kind, parser, security }),
+    status: match ? "passed" : "failed",
+    match,
+    execution,
+    executionDigest: digest(execution),
   };
 }
 
@@ -205,10 +277,7 @@ if (
   try {
     const fixture = JSON.parse(
       readFileSync(
-        resolve(
-          import.meta.dirname,
-          "../../packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
-        ),
+        join(ROOT, "packages/sytui-testing/test/fixtures/adversarial-security-cases.json"),
         "utf8",
       ),
     );

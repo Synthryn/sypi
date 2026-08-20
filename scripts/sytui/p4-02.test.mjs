@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { test } from "node:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
 import {
@@ -39,8 +40,8 @@ void test("builds deterministic conditional evidence and executable schedule rec
   assert.equal(failureLog.failClosed, true);
   assert.equal(failureLog.runs.length, 5);
   assert.equal(failureLog.failures.length, 0);
-  assert.equal(failureLog.blockers.length, 6);
-  assert.equal(failureLog.capabilityDisables.length, 6);
+  assert.ok(failureLog.blockers.length >= 11);
+  assert.equal(failureLog.capabilityDisables.length, failureLog.blockers.length);
 });
 
 void test("locks parser witnesses as test-only and fails closed for uninstalled parsers", async () => {
@@ -125,6 +126,7 @@ function trustedEvidenceFor(target, job, overrides = {}) {
     privateKey,
     options: {
       expectedCommit,
+      testOnly: true,
       attestationTrust: new Map([
         [
           keyId,
@@ -256,8 +258,9 @@ void test("rejects job-level evidence and records a deterministic schedule resul
   assert.ok(schedule);
   const run = runScheduledJob(schedule, validated, rows);
   assert.equal(run.status, "blocked");
-  assert.equal(run.blockers.length, validated.targets.length);
-  assert.equal(run.capabilityDisables.length, validated.targets.length);
+  assert.equal(run.blockers.length, validated.targets.length + 1);
+  assert.equal(run.capabilityDisables.length, validated.targets.length + 1);
+  assert.equal(run.scheduler.status, "unavailable");
 });
 
 void test("executes every scheduled corpus case and records oracle-bound evidence", async () => {
@@ -267,10 +270,82 @@ void test("executes every scheduled corpus case and records oracle-bound evidenc
     assert.equal(run.executions.length, 22);
     assert.ok(run.executions.every((execution) => execution.parser.execution.length > 0));
     assert.ok(run.executions.every((execution) => execution.security.execution.length > 0));
-    assert.ok(run.executions.every((execution) => execution.match === true));
+    assert.ok(
+      run.executions.every(
+        (execution) =>
+          /^[a-f0-9]{64}$/u.test(execution.execution.commandDigest) &&
+          /^[a-f0-9]{64}$/u.test(execution.execution.implementationDigest) &&
+          execution.execution.implementationSources.length > 0,
+      ),
+    );
+    assert.ok(
+      run.executions.every((execution) =>
+        execution.status === "passed" ? execution.match === true : execution.match === false,
+      ),
+    );
     assert.ok(
       run.executions.every((execution) => /^[a-f0-9]{64}$/u.test(execution.executionDigest)),
     );
+  }
+});
+
+void test("persists only the selected schedule run and never admits a local pass", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-p4-02-schedule-"));
+  try {
+    const output = join(root, "nightly-adversarial");
+    const result = spawnSync(
+      process.execPath,
+      [
+        "benchmarks/sytui/tier-bcd-lab.mjs",
+        "--schedule",
+        "nightly-adversarial",
+        "--output",
+        output,
+      ],
+      { cwd: resolve(import.meta.dirname, "../.."), encoding: "utf8" },
+    );
+    assert.equal(result.status, 2);
+    const receipt = JSON.parse(readFileSync(join(output, "scheduled-failure-log.json"), "utf8"));
+    assert.equal(receipt.runs.length, 1);
+    assert.equal(receipt.runs[0].id, "nightly-adversarial");
+    assert.equal(receipt.status, receipt.runs[0].status);
+    assert.equal(receipt.status, "blocked");
+    assert.equal(receipt.scheduler.status, "unavailable");
+    assert.ok(receipt.blockers.every((blocker) => blocker.scheduleId === "nightly-adversarial"));
+    assert.ok(
+      receipt.capabilityDisables.every((disable) => disable.scheduleId === "nightly-adversarial"),
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("ignores caller-selected route trust outside the test-only harness", async () => {
+  const lab = loadTierBcdLab();
+  const target = lab.cases.releaseTargets[0];
+  const job = lab.cases.jobs.find((candidate) => candidate.id === target.job);
+  assert.ok(job);
+  const root = mkdtempSync(join(tmpdir(), "sytui-p4-02-self-trust-"));
+  try {
+    const trusted = trustedEvidenceFor(target, job);
+    trusted.evidence.attestation.fixtureDigest = lab.fixtureDigest;
+    trusted.evidence.attestation.signature = sign(
+      null,
+      Buffer.from(routeAttestationPayload(trusted.evidence.attestation)),
+      trusted.privateKey,
+    ).toString("base64url");
+    const path = join(root, "self-trust.json");
+    writeFileSync(path, `${JSON.stringify(trusted.evidence)}\n`);
+    const artifacts = await buildTierBcdArtifacts(lab, {
+      evidencePathByTarget: new Map([[target.id, path]]),
+      expectedCommit: trusted.options.expectedCommit,
+      attestationTrust: trusted.options.attestationTrust,
+    });
+    const report = JSON.parse(artifacts["tier-bcd-report.json"]);
+    assert.equal(report.claims.physicalRouteClaims, 0);
+    assert.equal(report.attestationPolicy.trustedKeyCount, 0);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
   }
 });
 
@@ -281,8 +356,12 @@ void test("fails closed when the fixture oracle changes or a legacy receipt self
   const report = JSON.parse((await buildTierBcdArtifacts(mutated))["scheduled-failure-log.json"]);
   const adversarial = report.runs.find((candidate) => candidate.id === "nightly-adversarial");
   assert.ok(adversarial);
-  assert.equal(adversarial.status, "failed");
-  assert.equal(adversarial.failures[0].id, mutated.adversarial.corpus[0].id);
+  assert.ok(["failed", "blocked"].includes(adversarial.status));
+  if (adversarial.underlyingStatus === "failed") {
+    assert.equal(adversarial.failures[0].id, mutated.adversarial.corpus[0].id);
+  } else {
+    assert.equal(adversarial.underlyingStatus, "blocked");
+  }
   assert.ok(adversarial.capabilityDisables.length > 0);
 
   const target = lab.cases.releaseTargets[0];
