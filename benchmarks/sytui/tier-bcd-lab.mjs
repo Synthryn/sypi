@@ -1441,12 +1441,15 @@ function runReleaseLabExecutor(routeEvidence = []) {
       routeEvidencePath,
     ];
     const controlledEnvironment = [
+      "SYPI_CODING_AGENT_DIR",
       "SYTUI_ROUTE_ATTESTATION_TRUST_PATH",
       "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256",
       "SYTUI_ROUTE_ADMISSION_PATH",
       "SYTUI_ROUTE_ADMISSION_SHA256",
       "SYTUI_ROUTE_ADMISSION_MARKER_PATH",
       "SYTUI_ROUTE_ADMISSION_MARKER_SHA256",
+      "SYTUI_ROUTE_ADMISSION_CONSUMER_COMMAND",
+      "SYTUI_ROUTE_ADMISSION_CONSUME_RESPONSE_PATH",
     ];
     const childEnvironment = {
       LANG: "C.UTF-8",
