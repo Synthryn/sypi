@@ -20,7 +20,7 @@ function parseArguments(argv) {
     }
     if (argument === "--output") {
       const value = argv[index + 1];
-      if (value === undefined || value.startsWith("--")) {
+      if (value === undefined || value.length === 0 || value.startsWith("--")) {
         throw new Error("--output requires a directory");
       }
       outputDirectory = resolve(value);

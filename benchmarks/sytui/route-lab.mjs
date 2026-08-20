@@ -106,6 +106,12 @@ function validateInventory(inventory) {
   if (host.availability !== "installed" && host.availability !== "unavailable") {
     throw new Error("terminal inventory host availability is invalid");
   }
+  if (host.routeObserved && host.availability !== "installed") {
+    throw new Error("unavailable terminal inventory host cannot have route evidence");
+  }
+  if (host.ptyObserved && !host.routeObserved) {
+    throw new Error("terminal inventory host PTY evidence requires route evidence");
+  }
   requireString(host.nextCommand, "terminal inventory host nextCommand");
 
   const runtime = requireRecord(inventory.runtime, "terminal inventory runtime");
@@ -177,7 +183,10 @@ function validateCell(cell, index, profiles, inventoryIds, testDate) {
     requireString(value.reason, `route cell ${id} reason`);
     if (value.evidence !== undefined) {
       const evidence = requireRecord(value.evidence, `route cell ${id} evidence`);
+      requireString(evidence.kind, `route cell ${id} evidence kind`);
+      requireString(evidence.source, `route cell ${id} evidence source`);
       requireBoolean(evidence.routeObserved, `route cell ${id} evidence routeObserved`);
+      validateDate(evidence.observedAt ?? testDate, `route cell ${id} evidence observedAt`);
       if (evidence.routeObserved)
         throw new Error(`unsupported route cell ${id} has route evidence`);
     }
@@ -335,7 +344,7 @@ function cellMarkdownRow(cell, inventory, testDate) {
 
 function unsupportedMarkdownRow(cell, inventory, testDate) {
   const evidence = evidenceForCell(cell, inventory, testDate);
-  return `| ${cell.id} | ${cell.label} | ${evidence.kind} | ${cell.reason} | ${cell.nextCommand} |`;
+  return `| ${cell.id} | ${cell.label} | ${evidence.kind} | ${evidence.source} | ${evidence.routeObserved ? "yes" : "no"} | ${cell.reason} | ${cell.nextCommand} |`;
 }
 
 export function buildArtifacts(lab) {
@@ -396,6 +405,21 @@ export function buildArtifacts(lab) {
     `- source: ${inventory.host.source}`,
     `- next command: ${inventory.host.nextCommand}`,
     "",
+    "## Other hosts",
+    "",
+    "| inventory id | platform | architecture | OS version | availability | route observed | source | next command |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...inventory.hosts.map(
+      (host) =>
+        `| ${host.id} | ${host.platform} | ${host.architecture} | ${host.osVersion} | ${host.availability} | ${host.routeObserved ? "yes" : "no"} | ${host.source} | ${host.nextCommand} |`,
+    ),
+    "",
+    "## Runtime",
+    "",
+    `- Node: ${inventory.runtime.node}`,
+    `- source: ${inventory.runtime.source}`,
+    `- route observed: ${inventory.runtime.routeObserved ? "yes" : "no"}`,
+    "",
     "## Programs",
     "",
     "| route peer | inventory id | version | availability | route observed | evidence kind |",
@@ -421,8 +445,8 @@ export function buildArtifacts(lab) {
     "",
     "No physical terminal route was opened by this deterministic gate. Unsupported cells are intentionally retained so later route workers can replace them with evidence without turning inventory into a capability claim.",
     "",
-    "| cell | label | evidence kind | reason | next command |",
-    "| --- | --- | --- | --- | --- |",
+    "| cell | label | evidence kind | evidence source | route observed | reason | next command |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
     ...cells
       .filter((cell) => cell.status === "unsupported")
       .map((cell) => unsupportedMarkdownRow(cell, inventory, testDate)),
