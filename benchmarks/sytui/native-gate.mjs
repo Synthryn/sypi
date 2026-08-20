@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -20,6 +21,8 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const COMMIT_PATTERN = /^[a-f0-9]{40}$/u;
 const SPEC_REVISION = "0.2";
 const P4_BENCHMARK_REVISION = "0.1";
+const REQUIRED_TRANSITIONS = 1_000_000;
+const SPEC_ARTIFACT = "spec/sytui/manifest.json";
 const P404_ARTIFACTS = [
   "environment-manifest.json",
   "W00-W11-results.json",
@@ -114,6 +117,28 @@ function commitString(value) {
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function immutableBytes(source, options) {
+  if (!isRecord(source) || !commitString(source.commit) || typeof source.path !== "string") {
+    return null;
+  }
+  try {
+    if (typeof options?.readImmutableArtifact === "function") {
+      const value = options.readImmutableArtifact(source.commit, source.path);
+      return Buffer.isBuffer(value) ? value : Buffer.from(value);
+    }
+    const result = spawnSync("git", ["show", `${source.commit}:${source.path}`], {
+      cwd: resolve(options?.repoRoot ?? dirname(import.meta.filename)),
+      encoding: null,
+    });
+    if (result.error !== undefined || result.status !== 0 || !Buffer.isBuffer(result.stdout)) {
+      return null;
+    }
+    return result.stdout;
+  } catch {
+    return null;
+  }
 }
 
 function canonicalJson(value) {
@@ -211,6 +236,11 @@ function readPrerequisites(controlRoot) {
       "P4-04 entry receipt",
       controlRoot,
     ),
+    immutableSources: readEvidence(
+      join(controlRoot, "artifacts", "P4-04", "immutable-sources.json"),
+      "P4-04 immutable artifact sources",
+      controlRoot,
+    ),
   };
   const p405 = {
     equivalence: readEvidence(
@@ -238,10 +268,30 @@ function readPrerequisites(controlRoot) {
       "P4-05 entry receipt",
       controlRoot,
     ),
+    immutableSources: readEvidence(
+      join(controlRoot, "artifacts", "P4-05", "immutable-sources.json"),
+      "P4-05 immutable artifact sources",
+      controlRoot,
+    ),
   };
   const spec = readEvidence(
     resolve(dirname(import.meta.filename), "../../spec/sytui/manifest.json"),
     "SyTUI spec manifest",
+    controlRoot,
+  );
+  const specReceipt = readEvidence(
+    join(controlRoot, "artifacts", "P0-02", "result.json"),
+    "P0-02 spec receipt",
+    controlRoot,
+  );
+  const specImmutableSources = readEvidence(
+    join(controlRoot, "artifacts", "P0-02", "immutable-sources.json"),
+    "P0-02 immutable artifact sources",
+    controlRoot,
+  );
+  const authority = readEvidence(
+    join(controlRoot, "authority.json"),
+    "SyTUI authority",
     controlRoot,
   );
   let tickets = null;
@@ -257,22 +307,33 @@ function readPrerequisites(controlRoot) {
     const ticket = tickets?.find((candidate) => candidate?.ticket === ticketId);
     return commitString(ticket?.implementationCommit);
   };
+  const ticketValue = (ticketId) => tickets?.find((candidate) => candidate?.ticket === ticketId);
   const accepted = (ticketId) => {
     const ticket = tickets?.find((candidate) => candidate?.ticket === ticketId);
     return ticket?.state === "accepted" && ticket?.gate === "passed";
+  };
+  const specificationCommit = () => {
+    const ticket = tickets?.find((candidate) => candidate?.ticket === "P0-02");
+    return commitString(ticket?.implementationCommit ?? ticket?.authority?.repairCommit);
   };
   return {
     p404: {
       ...p404,
       accepted: accepted("P4-04"),
       implementationCommit: implementationCommit("P4-04"),
+      ticket: ticketValue("P4-04"),
     },
     p405: {
       ...p405,
       accepted: accepted("P4-05"),
       implementationCommit: implementationCommit("P4-05"),
+      ticket: ticketValue("P4-05"),
     },
     spec,
+    specReceipt,
+    specImmutableSources,
+    specImplementationCommit: specificationCommit(),
+    authority,
     tickets: ticketsEvidence,
   };
 }
@@ -450,7 +511,7 @@ function validateReceipt(value, ticket, artifactDigests, expectedArtifacts) {
   );
 }
 
-function validateEntry(value, ticket, expectedArtifacts) {
+function validateEntry(value, ticket, expectedArtifacts, expectedTicket, authority) {
   return (
     hasOnlyKeys(
       value,
@@ -458,9 +519,149 @@ function validateEntry(value, ticket, expectedArtifacts) {
     ) &&
     value.ticket === ticket &&
     commitString(value.baseCommit) !== null &&
+    (expectedTicket === undefined || value.baseCommit === expectedTicket.baseCommit) &&
+    isRecord(value.authority) &&
+    (authority === undefined || canonicalJson(value.authority) === canonicalJson(authority)) &&
     Array.isArray(value.packetArtifacts) &&
-    expectedArtifacts.every((name) => value.packetArtifacts.includes(name))
+    expectedArtifacts.every((name) => value.packetArtifacts.includes(name)) &&
+    new Set(value.packetArtifacts).size === value.packetArtifacts.length
   );
+}
+
+function sourceReference(value) {
+  if (
+    !isRecord(value) ||
+    commitString(value.commit) === null ||
+    typeof value.path !== "string" ||
+    value.path.length === 0 ||
+    value.path.startsWith("/") ||
+    value.path.split(/[\\/]/u).includes("..") ||
+    (value.sha256 !== undefined && !sha256String(value.sha256))
+  )
+    return null;
+  return { commit: value.commit, path: value.path, sha256: value.sha256 ?? null };
+}
+
+function immutableSourceSet(value, ticket, expectedArtifacts, options) {
+  if (
+    !isRecord(value) ||
+    value.ticket !== ticket ||
+    !sha256String(value.receiptSha256) ||
+    !isRecord(value.artifacts) ||
+    !isRecord(value.acceptance) ||
+    !isRecord(value.authority)
+  )
+    return null;
+  const sourceNames = new Set([
+    ...expectedArtifacts,
+    "entry.json",
+    "result.json",
+    "commands.txt",
+    "handoff.md",
+  ]);
+  if (value.artifacts["diff.patch"] !== undefined) sourceNames.add("diff.patch");
+  else if (value.artifacts["diff.txt"] !== undefined) sourceNames.add("diff.txt");
+  else return null;
+  const artifacts = {};
+  for (const name of sourceNames) {
+    const source = sourceReference(value.artifacts[name]);
+    if (source === null) return null;
+    const bytes = immutableBytes(source, options);
+    if (bytes === null) return null;
+    source.sha256 = sha256(bytes);
+    artifacts[name] = source;
+  }
+  const acceptance = sourceReference(value.acceptance);
+  const authority = sourceReference(value.authority);
+  if (acceptance === null || authority === null) return null;
+  const acceptanceBytes = immutableBytes(acceptance, options);
+  const authorityBytes = immutableBytes(authority, options);
+  if (acceptanceBytes === null || authorityBytes === null) return null;
+  acceptance.sha256 = sha256(acceptanceBytes);
+  authority.sha256 = sha256(authorityBytes);
+  return { acceptance, artifacts, authority };
+}
+
+function immutablePrerequisite(
+  evidence,
+  ticket,
+  expectedArtifacts,
+  expectedTicket,
+  authority,
+  options,
+) {
+  const sources = evidence?.immutableSources?.value;
+  const immutable = immutableSourceSet(sources, ticket, expectedArtifacts, options);
+  if (immutable === null) return null;
+  const resultSource = immutable.artifacts["result.json"];
+  const entrySource = immutable.artifacts["entry.json"];
+  const resultBytes = immutableBytes(resultSource, options);
+  const entryBytes = immutableBytes(entrySource, options);
+  let immutableResult = null;
+  let immutableEntry = null;
+  let immutableAcceptance = null;
+  let immutableAuthority = null;
+  try {
+    immutableResult = JSON.parse(resultBytes?.toString("utf8") ?? "");
+    immutableEntry = JSON.parse(entryBytes?.toString("utf8") ?? "");
+    immutableAcceptance = JSON.parse(
+      immutableBytes(immutable.acceptance, options)?.toString("utf8") ?? "",
+    );
+    immutableAuthority = JSON.parse(
+      immutableBytes(immutable.authority, options)?.toString("utf8") ?? "",
+    );
+  } catch {
+    return null;
+  }
+  if (
+    resultBytes === null ||
+    entryBytes === null ||
+    evidence.receipt?.sha256 !== sha256(resultBytes) ||
+    evidence.entry?.sha256 !== sha256(entryBytes) ||
+    sources.receiptSha256 !== evidence.receipt.sha256 ||
+    expectedTicket === undefined ||
+    commitString(expectedTicket.baseCommit) === null ||
+    commitString(expectedTicket.implementationCommit) === null ||
+    expectedTicket.state !== "accepted" ||
+    expectedTicket.gate !== "passed" ||
+    canonicalJson(immutableResult) !== canonicalJson(evidenceValue(evidence.receipt)) ||
+    canonicalJson(immutableEntry) !== canonicalJson(evidenceValue(evidence.entry)) ||
+    canonicalJson(immutableAuthority) !== canonicalJson(authority) ||
+    !isRecord(immutableAcceptance) ||
+    !Array.isArray(immutableAcceptance.tickets)
+  )
+    return null;
+  const acceptedTicket = immutableAcceptance.tickets.find(
+    (candidate) => isRecord(candidate) && candidate.ticket === ticket,
+  );
+  if (canonicalJson(acceptedTicket) !== canonicalJson(expectedTicket)) return null;
+  for (const name of expectedArtifacts) {
+    if (immutableResult.artifactDigests?.[name] !== immutable.artifacts[name]?.sha256) return null;
+    const current = Object.values(evidence).find(
+      (candidate) => isRecord(candidate) && candidate.path?.endsWith(`/${name}`),
+    );
+    if (current === undefined || current.sha256 !== immutable.artifacts[name]?.sha256) return null;
+    if (current.value !== null && current.value !== undefined) {
+      let immutableValue = null;
+      try {
+        immutableValue = JSON.parse(
+          immutableBytes(immutable.artifacts[name], options)?.toString("utf8") ?? "",
+        );
+      } catch {
+        return null;
+      }
+      if (canonicalJson(current.value) !== canonicalJson(immutableValue)) return null;
+    }
+  }
+  const entry = evidenceValue(evidence.entry);
+  if (!validateEntry(entry, ticket, expectedArtifacts, expectedTicket, authority)) return null;
+  if (
+    immutable.artifacts["result.json"].commit !== expectedTicket.implementationCommit ||
+    immutable.artifacts["entry.json"].commit !== expectedTicket.implementationCommit ||
+    immutable.artifacts[expectedArtifacts[0]].commit !== expectedTicket.implementationCommit
+  )
+    return null;
+  return immutable;
 }
 
 function validateP404Results(value, manifest) {
@@ -625,9 +826,38 @@ function validateP405Equivalence(value) {
     isRecord(value.generated) &&
     value.corpus.mismatches === 0 &&
     value.generated.mismatches === 0 &&
+    Number.isSafeInteger(value.generated.transitions) &&
+    value.generated.transitions === REQUIRED_TRANSITIONS &&
     Number.isSafeInteger(value.transitionCount) &&
-    value.transitionCount > 0
+    value.transitionCount === REQUIRED_TRANSITIONS
   );
+}
+
+function validWorkloadEvidence(value) {
+  return (
+    isRecord(value) &&
+    hasOnlyKeys(
+      value,
+      new Set([
+        "workloadId",
+        "p95WinPercent",
+        "cpuWinPercent",
+        "memoryRegressionPercent",
+        "p95RegressionPercent",
+        "admitted",
+      ]),
+    ) &&
+    validIdentifier(value.workloadId) &&
+    finiteNumber(value.p95WinPercent) !== null &&
+    finiteNumber(value.cpuWinPercent) !== null &&
+    finiteNumber(value.memoryRegressionPercent) !== null &&
+    finiteNumber(value.p95RegressionPercent) !== null &&
+    typeof value.admitted === "boolean"
+  );
+}
+
+function sameNumber(left, right) {
+  return finiteNumber(left) !== null && finiteNumber(right) !== null && left === right;
 }
 
 function validateP405Value(value, equivalence, context) {
@@ -667,9 +897,13 @@ function validateP405Value(value, equivalence, context) {
     value.implementationCommit !== equivalence.implementationCommit ||
     !Array.isArray(value.common) ||
     !Array.isArray(value.sparse) ||
+    value.common.length < 1 ||
+    value.sparse.length < 2 ||
     !Array.isArray(value.diagnostics) ||
     !isRecord(value.thresholds) ||
     !hasOnlyKeys(value.thresholds, new Set(["maxRegressionPercent", "sparseWinPercent"])) ||
+    value.thresholds.maxRegressionPercent !== 10 ||
+    value.thresholds.sparseWinPercent !== 25 ||
     !sha256String(value.equivalenceHash) ||
     !sha256String(value.artifactHash) ||
     value.artifactHash !== equivalence.implementation.artifactHash ||
@@ -690,6 +924,32 @@ function validateP405Value(value, equivalence, context) {
     value.runtime.dedicatedHost !== true ||
     value.runtime.timingGate !== true ||
     value.runtime.enabled !== true
+  )
+    return false;
+  if (
+    !value.common.every(validWorkloadEvidence) ||
+    !value.sparse.every(validWorkloadEvidence) ||
+    new Set([...value.common, ...value.sparse].map((entry) => entry.workloadId)).size !==
+      value.common.length + value.sparse.length
+  )
+    return false;
+  const minimumSparseP95 = Math.min(...value.sparse.map((entry) => entry.p95WinPercent));
+  const minimumSparseCpu = Math.min(...value.sparse.map((entry) => entry.cpuWinPercent));
+  const maximumCommonP95 = Math.max(...value.common.map((entry) => entry.p95RegressionPercent));
+  const maximumCommonMemory = Math.max(
+    ...value.common.map((entry) => entry.memoryRegressionPercent),
+  );
+  if (
+    !sameNumber(value.sparseWinPercent, minimumSparseP95) ||
+    !sameNumber(value.cpuWinPercent, minimumSparseCpu) ||
+    !sameNumber(value.maxP95RegressionPercent, maximumCommonP95) ||
+    !sameNumber(value.maxMemoryRegressionPercent, maximumCommonMemory) ||
+    value.sparse.some(
+      (entry) =>
+        entry.admitted !==
+        (entry.p95WinPercent >= value.thresholds.sparseWinPercent ||
+          entry.cpuWinPercent >= value.thresholds.sparseWinPercent),
+    )
   )
     return false;
   if (
@@ -720,6 +980,73 @@ function receiptArtifacts(evidence, names) {
   );
 }
 
+function validateSpecManifest(value) {
+  const allowed = new Set([
+    "compatibilityAxes",
+    "contractId",
+    "hashAlgorithm",
+    "manifestDigest",
+    "optionalFeatures",
+    "requiredFeatures",
+    "revision",
+    "revisions",
+    "schemaHashes",
+    "semanticHash",
+    "vectorSetDigest",
+  ]);
+  if (
+    !hasOnlyKeys(value, allowed) ||
+    value.contractId !== "sytui.core" ||
+    value.revision !== SPEC_REVISION ||
+    value.hashAlgorithm !== "sha256" ||
+    !sha256String(value.manifestDigest) ||
+    !sha256String(value.semanticHash) ||
+    !sha256String(value.vectorSetDigest) ||
+    !isRecord(value.schemaHashes) ||
+    !Array.isArray(value.requiredFeatures) ||
+    !Array.isArray(value.optionalFeatures) ||
+    !Array.isArray(value.revisions) ||
+    !isRecord(value.compatibilityAxes)
+  )
+    return false;
+  const unsigned = { ...value };
+  delete unsigned.manifestDigest;
+  return sha256(canonicalJson(unsigned)) === value.manifestDigest;
+}
+
+function validateSpecSource(options, spec, specEvidence, specReceipt, specSources, expectedCommit) {
+  const sourceValue = evidenceValue(specSources);
+  const source = sourceReference(sourceValue?.artifacts?.[SPEC_ARTIFACT]);
+  if (
+    source === null ||
+    !validateSpecManifest(spec) ||
+    (expectedCommit !== undefined && source.commit !== expectedCommit)
+  )
+    return false;
+  const bytes = immutableBytes(source, options);
+  if (bytes === null) return false;
+  source.sha256 = sha256(bytes);
+  const parsed = (() => {
+    try {
+      return JSON.parse(bytes.toString("utf8"));
+    } catch {
+      return null;
+    }
+  })();
+  if (
+    !isRecord(parsed) ||
+    canonicalJson(parsed) !== canonicalJson(spec) ||
+    specEvidence?.sha256 !== source.sha256 ||
+    !isRecord(evidenceValue(specReceipt)) ||
+    evidenceValue(specReceipt).status !== "passed" ||
+    evidenceValue(specReceipt).artifactDigests?.[SPEC_ARTIFACT] !== source.sha256 ||
+    !sha256String(specSources?.value?.receiptSha256) ||
+    specSources.value.receiptSha256 !== specReceipt?.sha256
+  )
+    return false;
+  return true;
+}
+
 function validateLoadedPrerequisites(options) {
   const p404Evidence = options.p404Evidence;
   const p405Evidence = options.p405Evidence;
@@ -727,6 +1054,9 @@ function validateLoadedPrerequisites(options) {
   const p404Results = evidenceValue(options.p404 ?? p404Evidence?.results);
   const p405Equivalence = evidenceValue(options.p405Equivalence ?? p405Evidence?.equivalence);
   const p405Value = evidenceValue(options.p405 ?? p405Evidence?.value);
+  const p404Ticket = options.p404Ticket ?? p404Evidence?.ticket;
+  const p405Ticket = options.p405Ticket ?? p405Evidence?.ticket;
+  const authority = evidenceValue(options.authority ?? options.authorityEvidence);
   const manifest = validateManifest(p404Manifest);
   const p404ResultsValid = manifest !== null && validateP404Results(p404Results, manifest);
   const p405EquivalenceValid = validateP405Equivalence(p405Equivalence);
@@ -760,28 +1090,58 @@ function validateLoadedPrerequisites(options) {
   const p404EntryValid =
     p404Entry === null || p404Entry === undefined
       ? false
-      : validateEntry(p404Entry, "P4-04", P404_ARTIFACTS);
+      : validateEntry(p404Entry, "P4-04", P404_ARTIFACTS, p404Ticket, authority);
   const p405EntryValid =
     p405Entry === null || p405Entry === undefined
       ? false
-      : validateEntry(p405Entry, "P4-05", P405_ARTIFACTS);
+      : validateEntry(p405Entry, "P4-05", P405_ARTIFACTS, p405Ticket, authority);
   const spec = evidenceValue(options.spec ?? options.specEvidence);
   const specRevision = nonEmptyString(spec?.revision);
-  const specDigest = sha256String(spec?.manifestDigest);
+  const specDigest = validateSpecManifest(spec) ? sha256String(spec.manifestDigest) : null;
   const p404Commit = commitString(options.p404ImplementationCommit);
   const p405Commit = commitString(options.p405ImplementationCommit);
   const ticketAcceptance = options.ticketAcceptance ?? { p404: false, p405: false };
+  const p404Immutable = immutablePrerequisite(
+    p404Evidence,
+    "P4-04",
+    P404_ARTIFACTS,
+    p404Ticket,
+    authority,
+    options,
+  );
+  const p405Immutable = immutablePrerequisite(
+    p405Evidence,
+    "P4-05",
+    P405_ARTIFACTS,
+    p405Ticket,
+    authority,
+    options,
+  );
   const receiptAndSourceValid =
     p404ReceiptValid &&
     p405ReceiptValid &&
     p404EntryValid &&
     p405EntryValid &&
+    p404Immutable !== null &&
+    p405Immutable !== null &&
     ticketAcceptance.p404 === true &&
     ticketAcceptance.p405 === true;
   const p405ImplementationValid =
     p405EquivalenceValid &&
     p405Commit !== null &&
+    p405Immutable !== null &&
     p405Equivalence.implementationCommit === p405Commit;
+  const specValid =
+    specRevision === SPEC_REVISION &&
+    specDigest !== null &&
+    validateSpecSource(
+      options,
+      spec,
+      options.specEvidence ?? options.spec,
+      options.specReceipt,
+      options.specImmutableSources,
+      options.specImplementationCommit,
+    );
   return {
     p404: p404Results,
     p404Commit,
@@ -789,6 +1149,7 @@ function validateLoadedPrerequisites(options) {
     p404ResultsValid,
     p404ReceiptValid,
     p404EntryValid,
+    p404ImmutableValid: p404Immutable !== null,
     p404Accepted: ticketAcceptance.p404 === true,
     p404ArtifactDigests: receiptArtifacts(p404Evidence, P404_ARTIFACTS),
     p405: p405Value,
@@ -799,12 +1160,13 @@ function validateLoadedPrerequisites(options) {
     p405ValueValid,
     p405ReceiptValid,
     p405EntryValid,
+    p405ImmutableValid: p405Immutable !== null,
     p405Accepted: ticketAcceptance.p405 === true,
     p405ArtifactDigests: receiptArtifacts(p405Evidence, P405_ARTIFACTS),
     receiptAndSourceValid,
     specRevision,
     specDigest,
-    specValid: specRevision === SPEC_REVISION && specDigest !== null,
+    specValid,
     manifest,
   };
 }
@@ -828,7 +1190,8 @@ function runProvenance(run, violatingMeasurement, environment, context) {
   const valid =
     provenance.commit !== null &&
     provenance.specRevision === expectedSpecRevision &&
-    (expectedSpecHash === null || provenance.specHash === expectedSpecHash) &&
+    expectedSpecHash !== null &&
+    provenance.specHash === expectedSpecHash &&
     provenance.benchmarkRevision === P4_BENCHMARK_REVISION &&
     provenance.workloadId === violatingMeasurement?.workloadId &&
     provenance.artifactHash === environment.artifactHash &&
@@ -847,10 +1210,99 @@ function candidateRuns(value) {
 
 function candidateMeasurements(run) {
   if (!isRecord(run)) return [];
-  for (const key of ["workloads", "records", "measurements"]) {
-    if (Array.isArray(run[key])) return run[key];
-  }
-  return [];
+  return Array.isArray(run.records) ? run.records : [];
+}
+
+function validMeasurement(value) {
+  return (
+    isRecord(value) &&
+    hasOnlyKeys(
+      value,
+      new Set([
+        "budgetMicros",
+        "hardBudgetMicros",
+        "metric",
+        "observedP95Micros",
+        "p95Micros",
+        "stableBulkCpu",
+        "stableBulkCpuPercent",
+        "workloadId",
+      ]),
+    ) &&
+    validIdentifier(value.workloadId) &&
+    (value.metric === undefined || value.metric === "p95") &&
+    (value.p95Micros === undefined || finiteNumber(value.p95Micros) !== null) &&
+    (value.observedP95Micros === undefined || finiteNumber(value.observedP95Micros) !== null) &&
+    (value.hardBudgetMicros === undefined || finiteNumber(value.hardBudgetMicros) !== null) &&
+    (value.budgetMicros === undefined || finiteNumber(value.budgetMicros) !== null) &&
+    (value.stableBulkCpu === undefined || typeof value.stableBulkCpu === "boolean") &&
+    (value.stableBulkCpuPercent === undefined || finiteNumber(value.stableBulkCpuPercent) !== null)
+  );
+}
+
+function executionPayload(run) {
+  const payload = { ...run };
+  delete payload.executionDigest;
+  delete payload.contentDigest;
+  delete payload.runId;
+  return payload;
+}
+
+function validRunSchema(run) {
+  if (
+    !isRecord(run) ||
+    !hasOnlyKeys(
+      run,
+      new Set([
+        "availability",
+        "contentDigest",
+        "dedicatedHost",
+        "environmentId",
+        "executionDigest",
+        "manifestHash",
+        "provenance",
+        "records",
+        "runId",
+        "status",
+        "timingGate",
+      ]),
+    ) ||
+    !validIdentifier(run.runId) ||
+    !sha256String(run.executionDigest) ||
+    !sha256String(run.contentDigest) ||
+    !sha256String(run.manifestHash) ||
+    !validIdentifier(run.environmentId) ||
+    !isRecord(run.provenance) ||
+    !hasOnlyKeys(
+      run.provenance,
+      new Set([
+        "artifactHash",
+        "benchmarkRevision",
+        "commit",
+        "routeHash",
+        "specHash",
+        "specRevision",
+        "workloadId",
+      ]),
+    ) ||
+    run.availability !== "available" ||
+    run.status !== "available" ||
+    run.dedicatedHost !== true ||
+    run.timingGate !== true ||
+    !Array.isArray(run.records) ||
+    run.records.length === 0 ||
+    !run.records.every(validMeasurement) ||
+    run.executionDigest !== sha256(canonicalJson(executionPayload(run))) ||
+    run.contentDigest !==
+      sha256(
+        canonicalJson({
+          ...executionPayload(run),
+          provenance: isRecord(run.provenance) ? { ...run.provenance } : run.provenance,
+        }),
+      )
+  )
+    return false;
+  return true;
 }
 
 function numberField(value, keys) {
@@ -891,21 +1343,17 @@ function violationMeasurement(measurement, result) {
   const budget =
     numberField(measurement, ["hardBudgetMicros", "budgetMicros"]) ??
     numberField(result, ["hardBudgetMicros", "budgetMicros"]);
-  const explicitMiss =
-    numberField(measurement, ["hardBudgetMissPercent", "missPercent"]) ??
-    numberField(result, ["hardBudgetMissPercent", "missPercent"]);
-  const metric = nonEmptyString(measurement.metric) ?? nonEmptyString(result.metric);
-  const isP95 = metric === null || metric === "p95";
+  const metric = nonEmptyString(measurement.metric) ?? nonEmptyString(result.metric) ?? "p95";
+  const isP95 = metric === "p95";
   const missPercent =
-    explicitMiss !== null
-      ? explicitMiss
-      : observed !== null && budget !== null && budget > 0
-        ? ((observed - budget) / budget) * 100
-        : null;
+    observed !== null && budget !== null && budget > 0
+      ? ((observed - budget) / budget) * 100
+      : null;
   if (!isP95 || missPercent === null) return null;
   const workload = workloadMeasurement(measurement, result);
   return {
     budgetMicros: budget,
+    metric,
     missPercent,
     observedP95Micros: observed,
     stableBulkCpu: workload.stableBulkCpu,
@@ -961,21 +1409,23 @@ function measurementEvidence(run) {
 
 function summarizeRun(run, index, context) {
   const value = isRecord(run) ? run : {};
+  const schemaValid = validRunSchema(value);
   const evidence = measurementEvidence(value);
-  const availability = nonEmptyString(value.availability) ?? "unavailable";
-  const status = nonEmptyString(value.status) ?? "unavailable";
-  const dedicatedHost = value.dedicatedHost === true;
-  const timingGate = value.timingGate === true;
+  const availability = schemaValid ? value.availability : "unavailable";
+  const status = schemaValid ? value.status : "unavailable";
+  const dedicatedHost = schemaValid && value.dedicatedHost === true;
+  const timingGate = schemaValid && value.timingGate === true;
   const environmentId =
     nonEmptyString(value.environmentId) ??
     (isRecord(value.environment) ? nonEmptyString(value.environment.environmentId) : null);
-  const manifestHash =
-    nonEmptyString(value.manifestHash) ??
-    nonEmptyString(value.environmentManifestHash) ??
-    (isRecord(value.environment) ? nonEmptyString(value.environment.manifestHash) : null);
+  const manifestHash = sha256String(value.manifestHash);
   const suppliedRunId = nonEmptyString(value.runId);
-  const runId = suppliedRunId ?? `rerun-${index + 1}`;
-  const pinnedEnvironment = environmentId !== null && manifestHash !== null;
+  const runId = suppliedRunId ?? `invalid-rerun-${index + 1}`;
+  const pinnedEnvironment =
+    schemaValid &&
+    environmentId !== null &&
+    manifestHash !== null &&
+    context.manifest?.manifestHash === manifestHash;
   const violatingMeasurement = evidence.violatingMeasurement;
   const environment = context.manifest?.environments.find(
     (candidate) => candidate.environmentId === environmentId,
@@ -1011,13 +1461,26 @@ function summarizeRun(run, index, context) {
     manifestHash,
     provenance,
     pinnedEnvironment,
+    schemaValid,
+    contentDigest: sha256String(value.contentDigest),
+    executionDigest: sha256String(value.executionDigest),
     runId,
-    runIdentityPresent: suppliedRunId !== null,
+    runIdentityPresent: schemaValid && suppliedRunId !== null,
     stableBulkCpu: violatingMeasurement?.stableBulkCpu ?? null,
     stableBulkCpuPercent: violatingMeasurement?.stableBulkCpuPercent ?? null,
     stableBulkCpuQualified: qualifyingBulkCpu,
     status,
     timingGate,
+    violationIdentity:
+      violatingMeasurement === null
+        ? null
+        : JSON.stringify([
+            environmentId,
+            manifestHash,
+            violatingMeasurement.workloadId,
+            violatingMeasurement.metric,
+            violatingMeasurement.budgetMicros,
+          ]),
     violatingWorkloadId: violatingMeasurement?.workloadId ?? null,
     violations: evidence.misses,
   };
@@ -1053,19 +1516,27 @@ export function evaluateNativeTrigger(options) {
   const runs = rawRuns.map((run, index) => summarizeRun(run, index, context));
   const runIds = runs.map((run) => run.runId);
   const uniqueRunIds = new Set(runIds);
+  const executionDigests = runs.map((run) => run.executionDigest).filter((value) => value !== null);
+  const uniqueExecutionDigests = new Set(executionDigests);
+  const contentDigests = runs.map((run) => run.contentDigest).filter((value) => value !== null);
+  const uniqueContentDigests = new Set(contentDigests);
   const dedicatedRuns = runs.filter(
     (run) =>
+      run.schemaValid &&
       run.dedicatedHost &&
       run.timingGate &&
       run.availability === "available" &&
       run.status === "available" &&
       run.runIdentityPresent &&
       run.pinnedEnvironment &&
-      run.provenance.valid,
+      run.provenance.valid &&
+      run.executionDigest !== null &&
+      run.contentDigest !== null,
   );
   const environmentGroups = new Map();
   for (const run of dedicatedRuns) {
-    const key = JSON.stringify([run.environmentId, run.manifestHash]);
+    const key = run.violationIdentity;
+    if (key === null) continue;
     const group = environmentGroups.get(key) ?? [];
     group.push(run);
     environmentGroups.set(key, group);
@@ -1087,16 +1558,34 @@ export function evaluateNativeTrigger(options) {
   const qualifyingMisses = sameEnvironmentRuns.filter((run) => run.hardBudgetMissQualified);
   const qualifyingBulkCpu = sameEnvironmentRuns.filter((run) => run.stableBulkCpuQualified);
   const prerequisites = {
-    p404Manifest: context.manifest !== null && context.p404ResultsValid,
-    p404Receipt: context.p404ReceiptValid && context.p404EntryValid && context.p404Accepted,
+    p404Manifest:
+      context.manifest !== null && context.p404ResultsValid && context.p404ImmutableValid,
+    p404Receipt:
+      context.p404ReceiptValid &&
+      context.p404EntryValid &&
+      context.p404ImmutableValid &&
+      context.p404Accepted,
     p404Reruns: dedicatedRuns.length > 0 && uniqueRunIds.size === runIds.length,
+    immutableExecutions:
+      dedicatedRuns.length === rawRuns.length &&
+      uniqueExecutionDigests.size === executionDigests.length &&
+      uniqueContentDigests.size === contentDigests.length,
     p405Optimization: p405Ready(p405, context),
-    p405Receipt: context.p405ReceiptValid && context.p405EntryValid && context.p405Accepted,
+    p405Receipt:
+      context.p405ReceiptValid &&
+      context.p405EntryValid &&
+      context.p405ImmutableValid &&
+      context.p405Accepted,
     spec: context.specValid,
     receiptChecks: {
       p404Entry: context.p404EntryValid,
+      p404Immutable: context.p404ImmutableValid,
+      p404Results: context.p404ResultsValid,
       p404Receipt: context.p404ReceiptValid,
       p405Entry: context.p405EntryValid,
+      p405Immutable: context.p405ImmutableValid,
+      p405Equivalence: context.p405EquivalenceValid,
+      p405Value: context.p405ValueValid,
       p405Receipt: context.p405ReceiptValid,
     },
     receiptDigests: {
@@ -1115,6 +1604,12 @@ export function evaluateNativeTrigger(options) {
   }
   if (uniqueRunIds.size !== runIds.length) {
     reasons.push("P4-04 reruns must have unique immutable run IDs");
+  }
+  if (uniqueExecutionDigests.size !== executionDigests.length) {
+    reasons.push("P4-04 reruns reuse an execution identity");
+  }
+  if (uniqueContentDigests.size !== contentDigests.length) {
+    reasons.push("P4-04 reruns clone an execution content identity");
   }
   if (!prerequisites.p404Manifest) {
     reasons.push("P4-04 manifest/results fail the closed schema or manifest hash check");
@@ -1161,6 +1656,7 @@ export function evaluateNativeTrigger(options) {
     prerequisites.p404Manifest &&
     prerequisites.p404Receipt &&
     prerequisites.p404Reruns &&
+    prerequisites.immutableExecutions &&
     prerequisites.p405Receipt &&
     prerequisites.spec &&
     prerequisites.p405Optimization &&
@@ -1393,13 +1889,20 @@ export function buildNativeArtifacts({ controlRoot = CONTROL_ROOT, output = DEFA
   const decision = evaluateNativeTrigger({
     p404Evidence: prerequisites.p404,
     p405Evidence: prerequisites.p405,
+    p404Ticket: prerequisites.p404.ticket,
+    p405Ticket: prerequisites.p405.ticket,
     p404ImplementationCommit: prerequisites.p404.implementationCommit,
     p405ImplementationCommit: prerequisites.p405.implementationCommit,
     ticketAcceptance: {
       p404: prerequisites.p404.accepted,
       p405: prerequisites.p405.accepted,
     },
+    authority: prerequisites.authority.value,
     specEvidence: prerequisites.spec,
+    specReceipt: prerequisites.specReceipt,
+    specImmutableSources: prerequisites.specImmutableSources,
+    specImplementationCommit: prerequisites.specImplementationCommit,
+    repoRoot: resolve(dirname(import.meta.filename), "../.."),
   });
   const sources = prerequisites;
   const files = {
