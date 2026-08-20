@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 
 import { createHash, createPublicKey, verify } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdtempSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -10,14 +12,20 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { loadReleaseLabCases } from "../../scripts/sytui/release-lab-executor.mjs";
 import { executeSecurityCase } from "./tier-c-evaluator.mjs";
 import { runFuzzCorpus } from "../../scripts/sytui/security-fuzz-case.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const SCHEDULE_EVALUATOR_SOURCE = join(ROOT, "benchmarks/sytui/tier-bcd-lab.mjs");
+const RELEASE_LAB_EXECUTOR_SOURCE = join(ROOT, "scripts/sytui/release-lab-executor.mjs");
+const RELEASE_LAB_EXECUTOR_FIXTURE = "packages/sytui-testing/test/fixtures/release-lab-cases.json";
+const RELEASE_LAB_EXECUTOR_COMMAND =
+  "node scripts/sytui/release-lab-executor.mjs --output $SYTUI_RELEASE_LAB_OUTPUT";
 const FUZZ_EVALUATOR_SOURCE = join(ROOT, "packages/sytui-host-node/src/index.ts");
 export const TIER_BCD_CASES_PATH = join(
   ROOT,
@@ -1146,6 +1154,58 @@ function scheduleEvaluatorImplementationDigest() {
   }
 }
 
+function releaseLabExecutorImplementationDigest() {
+  try {
+    return sha256Text(readFileSync(RELEASE_LAB_EXECUTOR_SOURCE));
+  } catch {
+    return null;
+  }
+}
+
+function runReleaseLabExecutor() {
+  const outputDirectory = mkdtempSync(join(tmpdir(), "sytui-release-lab-schedule-"));
+  try {
+    const result = spawnSync(
+      process.execPath,
+      [RELEASE_LAB_EXECUTOR_SOURCE, "--output", outputDirectory],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: {
+          LANG: "C.UTF-8",
+          LC_ALL: "C.UTF-8",
+          HOME: process.env.HOME ?? "/tmp",
+          PATH: process.env.PATH ?? "",
+          SYPI_OFFLINE: "1",
+          TERM: "xterm-256color",
+        },
+        timeout: 120_000,
+      },
+    );
+    const report = readJson(join(outputDirectory, "release-lab-report.json"), "release lab report");
+    const evidence = readJson(
+      join(outputDirectory, "release-lab-evidence.json"),
+      "release lab evidence",
+    );
+    const failureLog = readJson(
+      join(outputDirectory, "release-lab-failure-log.json"),
+      "release lab failure log",
+    );
+    if (result.error !== undefined || result.status === null) {
+      const detail =
+        result.error?.message ??
+        (result.signal === null ? "unknown child-process failure" : `signal ${result.signal}`);
+      throw new Error(`release lab executor failed: ${detail}`);
+    }
+    if (result.status !== 0 && (!isRecord(report) || report.status !== "failed")) {
+      throw new Error(`release lab executor exited with status ${result.status}`);
+    }
+    return { report, evidence, failureLog };
+  } finally {
+    rmSync(outputDirectory, { force: true, recursive: true });
+  }
+}
+
 function fuzzEvaluatorImplementationDigest() {
   try {
     return sha256Text(readFileSync(FUZZ_EVALUATOR_SOURCE));
@@ -1385,35 +1445,195 @@ function runReleaseSchedule(schedule, validated, rows) {
     status: "disabled",
     reason: blocker.reason,
   }));
-  return {
-    id: schedule.id,
-    tier: schedule.tier,
-    kind: schedule.kind,
-    cron: schedule.cron,
-    timezone: schedule.timezone,
-    fixture: schedule.fixture,
-    fixtureKind: fixture.fixtureKind,
-    fixtureDigest: fixture.digest,
-    corpusSize: fixture.entries.length,
-    entryDigests: fixture.entries.map((entry) => ({ id: entry.id, digest: digestJson(entry) })),
-    checks: ["fixture-schema", "target-job-route-bindings", "target-specific-route-receipts"],
-    runner: {
-      command: schedule.command,
-      mode: "credentialless-production-boundary",
-      network: false,
-      credentials: false,
-      installHooks: false,
-      status: blockers.length === 0 ? "available" : "blocked",
-      implementationDigests: [scheduleEvaluatorImplementationDigest()].filter(
-        (digest) => digest !== null,
-      ),
-    },
-    status: blockers.length === 0 ? "passed" : "blocked",
-    failures: [],
-    blockers,
-    capabilityDisables,
-    nextCommand: blockers.length === 0 ? "none" : schedule.nextCommand,
-  };
+  const implementationDigests = [
+    scheduleEvaluatorImplementationDigest(),
+    releaseLabExecutorImplementationDigest(),
+  ].filter((digest) => digest !== null);
+  let releaseLab;
+  try {
+    const loaded = loadReleaseLabCases();
+    const execution = runReleaseLabExecutor();
+    const report = requireRecord(execution.report, "release lab report");
+    const evidence = requireRecord(execution.evidence, "release lab evidence");
+    const failureLog = requireRecord(execution.failureLog, "release lab failure log");
+    if (report.fixtureDigest !== loaded.fixtureDigest) {
+      throw new Error("release lab report fixture digest is stale");
+    }
+    if (evidence.fixtureDigest !== loaded.fixtureDigest) {
+      throw new Error("release lab evidence fixture digest is stale");
+    }
+    if (report.failClosed !== true || failureLog.failClosed !== true) {
+      throw new Error("release lab executor did not produce a fail-closed receipt");
+    }
+    if (failureLog.status !== report.status) {
+      throw new Error("release lab failure log status is stale");
+    }
+    const cases = requireArray(report.cases, "release lab report cases");
+    const evidenceCases = requireArray(evidence.cases, "release lab evidence cases");
+    if (cases.length !== evidenceCases.length) {
+      throw new Error("release lab evidence case count is stale");
+    }
+    const caseEvidenceDigests = cases
+      .map((item) => {
+        const value = requireRecord(item, "release lab report case");
+        const caseEvidence = requireRecord(value.evidence, "release lab report case evidence");
+        return caseEvidence.implementationDigest;
+      })
+      .filter((digest) => typeof digest === "string");
+    implementationDigests.push(...caseEvidenceDigests);
+    releaseLab = {
+      command: RELEASE_LAB_EXECUTOR_COMMAND,
+      fixture: RELEASE_LAB_EXECUTOR_FIXTURE,
+      fixtureDigest: loaded.fixtureDigest,
+      report,
+      evidence,
+      failureLog,
+      cases,
+      evidenceCases,
+    };
+    const caseFailures = cases
+      .filter((item) => item.matrix === "install" && item.match !== true)
+      .map((item) => ({
+        id: item.id,
+        caseId: item.id,
+        matrix: item.matrix,
+        reason: item.reason,
+        expected: item.oracle,
+        observed: item.observed,
+        evidenceDigest: item.evidenceDigest,
+        nextCommand: item.nextCommand,
+      }));
+    const caseBlockers = cases
+      .filter(
+        (item) => item.matrix !== "install" && (item.match !== true || item.status !== "passed"),
+      )
+      .concat(
+        cases.filter(
+          (item) => item.matrix === "install" && item.match === true && item.status !== "passed",
+        ),
+      )
+      .map((item) => ({
+        id: `release-case:${item.id}`,
+        caseId: item.id,
+        matrix: item.matrix,
+        reason: item.reason,
+        evidenceDigest: item.evidenceDigest,
+        nextCommand: item.nextCommand,
+      }));
+    const caseDisables = [
+      ...caseFailures.map((issue) => ({
+        capability: `schedule:${schedule.id}:${issue.id}`,
+        caseId: issue.caseId,
+        status: "disabled",
+        reason: issue.reason,
+      })),
+      ...caseBlockers.map((issue) => ({
+        capability: `schedule:${schedule.id}:${issue.caseId}`,
+        caseId: issue.caseId,
+        status: "disabled",
+        reason: issue.reason,
+      })),
+    ];
+    const failures = caseFailures;
+    const allBlockers = [...blockers, ...caseBlockers];
+    return {
+      id: schedule.id,
+      tier: schedule.tier,
+      kind: schedule.kind,
+      cron: schedule.cron,
+      timezone: schedule.timezone,
+      fixture: schedule.fixture,
+      fixtureKind: fixture.fixtureKind,
+      fixtureDigest: fixture.digest,
+      corpusSize: fixture.entries.length,
+      entryDigests: fixture.entries.map((entry) => ({ id: entry.id, digest: digestJson(entry) })),
+      checks: [
+        "fixture-schema",
+        "target-job-route-bindings",
+        "target-specific-route-receipts",
+        "release-lab-executor-invocation",
+        "release-lab-command-evidence",
+        "release-lab-implementation-evidence",
+        "release-lab-case-oracle-comparison",
+      ],
+      runner: {
+        command: schedule.command,
+        executorCommand: RELEASE_LAB_EXECUTOR_COMMAND,
+        mode: "credentialless-production-boundary",
+        network: false,
+        credentials: false,
+        installHooks: false,
+        status: failures.length > 0 ? "failed" : allBlockers.length > 0 ? "blocked" : "available",
+        implementationDigests: [...new Set(implementationDigests)].toSorted((left, right) =>
+          left.localeCompare(right),
+        ),
+      },
+      releaseLab,
+      status: failures.length > 0 ? "failed" : allBlockers.length > 0 ? "blocked" : "passed",
+      failures,
+      blockers: allBlockers,
+      capabilityDisables: [...capabilityDisables, ...caseDisables],
+      nextCommand:
+        failures.length === 0 && allBlockers.length === 0 ? "none" : schedule.nextCommand,
+    };
+  } catch (error) {
+    const reason = `release lab executor was unavailable: ${
+      error instanceof Error ? error.message : String(error)
+    }`;
+    const executorBlocker = {
+      id: `release-executor:${schedule.id}`,
+      reason,
+      nextCommand: schedule.nextCommand,
+    };
+    const allBlockers = [...blockers, executorBlocker];
+    return {
+      id: schedule.id,
+      tier: schedule.tier,
+      kind: schedule.kind,
+      cron: schedule.cron,
+      timezone: schedule.timezone,
+      fixture: schedule.fixture,
+      fixtureKind: fixture.fixtureKind,
+      fixtureDigest: fixture.digest,
+      corpusSize: fixture.entries.length,
+      entryDigests: fixture.entries.map((entry) => ({ id: entry.id, digest: digestJson(entry) })),
+      checks: [
+        "fixture-schema",
+        "target-job-route-bindings",
+        "target-specific-route-receipts",
+        "release-lab-executor-invocation",
+      ],
+      runner: {
+        command: schedule.command,
+        executorCommand: RELEASE_LAB_EXECUTOR_COMMAND,
+        mode: "credentialless-production-boundary",
+        network: false,
+        credentials: false,
+        installHooks: false,
+        status: "blocked",
+        implementationDigests,
+      },
+      releaseLab: {
+        command: RELEASE_LAB_EXECUTOR_COMMAND,
+        fixture: RELEASE_LAB_EXECUTOR_FIXTURE,
+        fixtureDigest: null,
+        status: "unavailable",
+        cases: [],
+      },
+      status: "blocked",
+      failures: [],
+      blockers: allBlockers,
+      capabilityDisables: [
+        ...capabilityDisables,
+        {
+          capability: `schedule:${schedule.id}:executor`,
+          status: "disabled",
+          reason,
+        },
+      ],
+      nextCommand: schedule.nextCommand,
+    };
+  }
 }
 
 export function evaluateScheduledJob(schedule, validated, rows) {

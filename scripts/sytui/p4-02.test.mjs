@@ -379,8 +379,14 @@ void test("rejects job-level evidence and records a deterministic schedule resul
   assert.ok(schedule);
   const run = runScheduledJob(schedule, validated, rows);
   assert.equal(run.status, "blocked");
-  assert.equal(run.blockers.length, validated.targets.length + 1);
-  assert.equal(run.capabilityDisables.length, validated.targets.length + 1);
+  const releaseCaseBlockers = run.releaseLab.cases.filter(
+    (execution) => execution.status !== "passed",
+  );
+  assert.equal(run.blockers.length, validated.targets.length + releaseCaseBlockers.length + 1);
+  assert.equal(
+    run.capabilityDisables.length,
+    validated.targets.length + releaseCaseBlockers.length + 1,
+  );
   assert.equal(run.scheduler.status, "unavailable");
 });
 
@@ -427,6 +433,48 @@ void test("executes every scheduled corpus case and records oracle-bound evidenc
       );
     }
   }
+});
+
+void test("invokes the release executor and binds its case evidence to the schedule receipt", async () => {
+  const lab = loadTierBcdLab();
+  const validated = validateTierBcdLab(lab);
+  const artifacts = await buildTierBcdArtifacts(lab);
+  const failureLog = JSON.parse(artifacts["scheduled-failure-log.json"]);
+  const run = failureLog.runs.find((candidate) => candidate.kind === "release-lab");
+  assert.ok(run);
+  assert.match(run.runner.executorCommand, /release-lab-executor\.mjs/u);
+  assert.equal(run.releaseLab.command, run.runner.executorCommand);
+  assert.equal(run.releaseLab.fixtureDigest, run.releaseLab.report.fixtureDigest);
+  assert.equal(run.releaseLab.cases.length, 10);
+  assert.equal(run.releaseLab.evidenceCases.length, 10);
+  assert.ok(
+    run.releaseLab.cases.every(
+      (execution) =>
+        typeof execution.oracle === "object" &&
+        typeof execution.observed === "object" &&
+        execution.evidence.fixtureDigest === run.releaseLab.fixtureDigest &&
+        /^[a-f0-9]{64}$/u.test(execution.evidence.caseDigest) &&
+        /^[a-f0-9]{64}$/u.test(execution.evidence.oracleDigest) &&
+        /^[a-f0-9]{64}$/u.test(execution.evidence.implementationDigest) &&
+        /^[a-f0-9]{64}$/u.test(execution.evidence.commandDigest) &&
+        /^[a-f0-9]{64}$/u.test(execution.evidence.executionDigest),
+    ),
+  );
+  const physical = run.releaseLab.cases.filter((execution) => execution.matrix === "terminal");
+  assert.ok(physical.every((execution) => execution.status === "conditional"));
+  assert.ok(physical.every((execution) => execution.observed.physicalClaim === false));
+  const install = run.releaseLab.cases.filter((execution) => execution.matrix === "install");
+  assert.ok(install.every((execution) => execution.status === "passed"));
+
+  const schedule = validated.schedules.find((candidate) => candidate.kind === "release-lab");
+  assert.ok(schedule);
+  const selected = selectedScheduleReceipt(run, validated);
+  verifySelectedScheduleReceipt(selected, schedule, validated);
+  selected.runs[0].releaseLab.cases[0].observed.physicalClaim = true;
+  assert.throws(
+    () => verifySelectedScheduleReceipt(selected, schedule, validated),
+    /selected schedule receipt run digest is stale/u,
+  );
 });
 
 void test("persists only the selected schedule run and never admits a local pass", () => {
