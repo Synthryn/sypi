@@ -115,8 +115,14 @@ if (passed.passed) {
           report.release.targets.every((target) => target.status === "conditional") &&
           witnessLock.witnesses.length > 0 &&
           witnessLock.witnesses.every((witness) => witness.testOnly === true) &&
-          sameJson(reportIds.toSorted(), scheduleIds.toSorted()) &&
-          sameJson(failureLogIds.toSorted(), scheduleIds.toSorted()) &&
+          sameJson(
+            reportIds.toSorted((left, right) => left.localeCompare(right)),
+            scheduleIds.toSorted((left, right) => left.localeCompare(right)),
+          ) &&
+          sameJson(
+            failureLogIds.toSorted((left, right) => left.localeCompare(right)),
+            scheduleIds.toSorted((left, right) => left.localeCompare(right)),
+          ) &&
           failureLog.failClosed === true &&
           ["failed", "blocked"].includes(failureLog.status),
         status: 1,

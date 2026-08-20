@@ -264,7 +264,7 @@ function trustedEvidenceFor(target, job, overrides = {}) {
   };
 }
 
-void test("admits a controlled worker receipt only through a pinned trust file", async () => {
+void test("rejects a self-rooted route registry even with a caller-controlled digest", async () => {
   const lab = loadTierBcdLab();
   const target = lab.cases.releaseTargets.find((candidate) => candidate.id === "darwin-arm64-pty");
   const job = lab.cases.jobs.find((candidate) => candidate.id === "pty-posix");
@@ -293,9 +293,8 @@ void test("admits a controlled worker receipt only through a pinned trust file",
     Reflect.deleteProperty(process.env, "SYTUI_ROUTE_ATTESTATION_TRUST_PATH");
     Reflect.deleteProperty(process.env, "SYTUI_ROUTE_ATTESTATION_TRUST");
     const controlled = loadControlledRouteAttestationInput({ trustPath });
-    assert.equal(controlled.attestationTrustMode, "controlled");
-    assert.equal(controlled.attestationTrustDigest, sha256Text(trustBytes));
-    assert.equal(controlled.attestationTrustPath, resolve(trustPath));
+    assert.equal(controlled.attestationTrustMode, undefined);
+    assert.match(controlled.routeAttestationInputError, /keyId|root signature/u);
 
     const evidencePath = join(root, "receipt.json");
     writeFileSync(evidencePath, `${JSON.stringify(trusted.evidence)}\n`);
@@ -303,15 +302,13 @@ void test("admits a controlled worker receipt only through a pinned trust file",
       evidencePathByTarget: new Map([[target.id, evidencePath]]),
       expectedCommit: trusted.options.expectedCommit,
       ...controlled,
-      testOnly: true,
-      attestationTrust: new Map(),
     });
     const report = JSON.parse(artifacts["tier-bcd-report.json"]);
     const row = report.release.targets.find((candidate) => candidate.id === target.id);
     assert.ok(row);
-    assert.equal(row.routeEvidence, "available");
-    assert.equal(row.attestationStatus, "verified");
-    assert.equal(report.attestationPolicy.trustedKeyCount, 1);
+    assert.equal(row.routeEvidence, "conditional");
+    assert.equal(row.attestationStatus, "unavailable");
+    assert.equal(report.attestationPolicy.trustedKeyCount, 0);
 
     process.env.SYTUI_ROUTE_ATTESTATION_TRUST_SHA256 = "0".repeat(64);
     const rejected = loadControlledRouteAttestationInput({ trustPath });
@@ -332,6 +329,83 @@ void test("admits a controlled worker receipt only through a pinned trust file",
       Reflect.deleteProperty(process.env, "SYTUI_ROUTE_ATTESTATION_TRUST");
     } else {
       process.env.SYTUI_ROUTE_ATTESTATION_TRUST = previousAlias;
+    }
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("admits a fixed root-signed route registry and records its anchor", async () => {
+  const lab = loadTierBcdLab();
+  const root = mkdtempSync(join(tmpdir(), "sytui-p4-02-root-signed-trust-"));
+  const previousDigest = process.env.SYTUI_ROUTE_ATTESTATION_TRUST_SHA256;
+  try {
+    const trustPath = join(root, "route-trust.json");
+    const receiptPath = join(root, "route-receipt.json");
+    const trustBytes = readFileSync(
+      resolve(
+        import.meta.dirname,
+        "../../packages/sytui-testing/test/fixtures/p4-02/control-plane-route-registry.json",
+      ),
+    );
+    const receiptBytes = readFileSync(
+      resolve(
+        import.meta.dirname,
+        "../../packages/sytui-testing/test/fixtures/p4-02/control-plane-route-receipt.json",
+      ),
+    );
+    writeFileSync(trustPath, trustBytes, { mode: 0o600 });
+    writeFileSync(receiptPath, receiptBytes, { mode: 0o600 });
+    process.env.SYTUI_ROUTE_ATTESTATION_TRUST_SHA256 = sha256Text(trustBytes);
+    const controlled = loadControlledRouteAttestationInput({ trustPath });
+    assert.equal(controlled.attestationTrustMode, "controlled");
+    assert.equal(controlled.attestationTrustDigest, sha256Text(trustBytes));
+    assert.match(controlled.attestationTrustAnchorDigest, /^[a-f0-9]{64}$/u);
+    assert.equal(controlled.attestationTrustRootKeyId, "sytui-control-plane-root-01");
+    assert.match(controlled.attestationTrustRootDigest, /^[a-f0-9]{64}$/u);
+
+    const artifacts = await buildTierBcdArtifacts(lab, {
+      evidencePathByTarget: new Map([["darwin-arm64-pty", receiptPath]]),
+      expectedCommit: "c".repeat(64),
+      ...controlled,
+    });
+    const report = JSON.parse(artifacts["tier-bcd-report.json"]);
+    const row = report.release.targets.find((candidate) => candidate.id === "darwin-arm64-pty");
+    assert.ok(row);
+    assert.equal(row.routeEvidence, "available");
+    assert.equal(row.attestationStatus, "verified");
+    assert.equal(row.evidence.attestationTrustDigest, controlled.attestationTrustDigest);
+    assert.equal(
+      row.evidence.attestationTrustAnchorDigest,
+      controlled.attestationTrustAnchorDigest,
+    );
+    assert.equal(
+      report.attestationPolicy.trustAnchorDigest,
+      controlled.attestationTrustAnchorDigest,
+    );
+    const releaseRun = report.schedules.find((candidate) => candidate.kind === "release-lab");
+    assert.ok(releaseRun);
+    const boundCase = releaseRun.releaseLab.cases.find(
+      (candidate) => candidate.id === "terminal-darwin-arm64-pty",
+    );
+    assert.ok(boundCase);
+    assert.equal(boundCase.status, "passed");
+    assert.equal(boundCase.observed.physicalClaim, true);
+    assert.equal(boundCase.match, true);
+
+    const replayPath = join(root, "replayed-trust.json");
+    const replayBytes = Buffer.from(
+      trustBytes.toString("utf8").replace("hermetic-route-worker-01", "forged-route-worker-01"),
+    );
+    writeFileSync(replayPath, replayBytes, { mode: 0o600 });
+    process.env.SYTUI_ROUTE_ATTESTATION_TRUST_SHA256 = sha256Text(readFileSync(replayPath));
+    const replay = loadControlledRouteAttestationInput({ trustPath: replayPath });
+    assert.equal(replay.attestationTrustMode, undefined);
+    assert.match(replay.routeAttestationInputError, /root signature/u);
+  } finally {
+    if (previousDigest === undefined) {
+      Reflect.deleteProperty(process.env, "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256");
+    } else {
+      process.env.SYTUI_ROUTE_ATTESTATION_TRUST_SHA256 = previousDigest;
     }
     rmSync(root, { force: true, recursive: true });
   }
@@ -520,8 +594,8 @@ void test("invokes the release executor and binds its case evidence to the sched
   assert.match(run.runner.executorCommand, /release-lab-executor\.mjs/u);
   assert.equal(run.releaseLab.command, run.runner.executorCommand);
   assert.equal(run.releaseLab.fixtureDigest, run.releaseLab.report.fixtureDigest);
-  assert.equal(run.releaseLab.cases.length, 10);
-  assert.equal(run.releaseLab.evidenceCases.length, 10);
+  assert.equal(run.releaseLab.cases.length, 13);
+  assert.equal(run.releaseLab.evidenceCases.length, 13);
   assert.ok(
     run.releaseLab.cases.every(
       (execution) =>
@@ -539,7 +613,20 @@ void test("invokes the release executor and binds its case evidence to the sched
   assert.ok(physical.every((execution) => execution.status === "conditional"));
   assert.ok(physical.every((execution) => execution.observed.physicalClaim === false));
   const install = run.releaseLab.cases.filter((execution) => execution.matrix === "install");
-  assert.ok(install.every((execution) => execution.status === "passed"));
+  assert.ok(
+    install
+      .filter((execution) => ["install-no-hooks", "install-hook-rejection"].includes(execution.id))
+      .every((execution) => execution.status === "passed"),
+  );
+  assert.ok(
+    install
+      .filter((execution) =>
+        ["install-upgrade-recovery", "install-packed-install"].includes(execution.id),
+      )
+      .every(
+        (execution) => execution.status === "unavailable" && execution.observed.capabilityDisabled,
+      ),
+  );
 
   const schedule = validated.schedules.find((candidate) => candidate.kind === "release-lab");
   assert.ok(schedule);

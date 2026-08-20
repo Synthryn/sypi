@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
+import { runBoundedProcess } from "../../scripts/sytui/security-fuzz-case.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const TSX_RUNNER = join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
@@ -37,6 +38,8 @@ const SDK_CASES = new Set([
   "provenance-unpinned-reference",
 ]);
 const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+const SECURITY_CASE_TIMEOUT_MS = 2_000;
+const SECURITY_CASE_MAX_OUTPUT_BYTES = 65_536;
 
 function canonicalize(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;
@@ -277,29 +280,35 @@ export function executeSecurityCase(seed, kind) {
       environmentEvidenceValue,
     );
   }
-  const result = spawnSync(selected.command[0], selected.command.slice(1), {
+  const result = runBoundedProcess(selected.command, {
     cwd: ROOT,
-    encoding: "utf8",
     env: executionEnvironment,
+    timeoutMs: SECURITY_CASE_TIMEOUT_MS,
+    maxOutputBytes: SECURITY_CASE_MAX_OUTPUT_BYTES,
   });
-  const stdout = result.stdout ?? "";
-  const stderr = result.stderr ?? "";
+  const stdout = result.stdout;
+  const stderr = result.stderr;
   const parsed = parseOutput(stdout);
   const implementationEvidenceValue = implementationEvidence(selected.implementation);
+  const boundedFailure = result.timedOut || result.outputLimitExceeded;
   const execution = {
-    status:
-      result.error !== undefined || result.status !== 0
+    status: boundedFailure
+      ? "blocked"
+      : result.error !== null || result.status !== 0
         ? "failed"
         : parsed === null
           ? "blocked"
           : "passed",
-    reason:
-      result.error?.message ??
-      (result.status !== 0
-        ? `production boundary exited with ${result.status ?? "signal"}`
-        : parsed === null
-          ? "production boundary returned no JSON result"
-          : "production boundary executed"),
+    reason: result.timedOut
+      ? "production boundary exceeded its hard timeout"
+      : result.outputLimitExceeded
+        ? "production boundary exceeded its hard output limit"
+        : (result.error?.message ??
+          (result.status !== 0
+            ? `production boundary exited with ${result.status ?? "signal"}`
+            : parsed === null
+              ? "production boundary returned no JSON result"
+              : "production boundary executed")),
     ...environmentEvidenceValue,
     command: selected.command,
     commandDigest: digest(selected.command),
@@ -308,6 +317,13 @@ export function executeSecurityCase(seed, kind) {
     implementationSources: implementationEvidenceValue.sources,
     exitCode: result.status,
     signal: result.signal,
+    timeoutMs: SECURITY_CASE_TIMEOUT_MS,
+    outputByteLimit: SECURITY_CASE_MAX_OUTPUT_BYTES,
+    outputBytes: result.outputBytes,
+    timedOut: result.timedOut,
+    outputLimitExceeded: result.outputLimitExceeded,
+    treeKilled: result.treeKilled,
+    error: result.error,
     stdout: bounded(stdout),
     stderr: bounded(stderr),
   };

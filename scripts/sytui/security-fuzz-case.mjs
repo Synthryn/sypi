@@ -27,6 +27,73 @@ const EXECUTION_ENVIRONMENT_POLICY = Object.freeze({
 });
 const EXECUTION_ENVIRONMENT_POLICY_DIGEST = digestJson(EXECUTION_ENVIRONMENT_POLICY);
 const CHILD_ENV_DIGEST = digestJson(CHILD_ENV);
+const GENERATOR_ALGORITHM = "sytui.seeded-xorshift32.v1";
+const MAX_SPLIT_VARIANTS = 4096;
+const SUPERVISOR_SOURCE = `
+import { spawn } from "node:child_process";
+
+const input = JSON.parse(await new Promise((resolve, reject) => {
+  let value = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => { value += chunk; });
+  process.stdin.on("end", () => resolve(value));
+  process.stdin.on("error", reject);
+}));
+const maxOutputBytes = input.maxOutputBytes;
+const output = { stdout: "", stderr: "", outputBytes: 0, outputLimitExceeded: false, timedOut: false, treeKilled: false };
+let child;
+let finished = false;
+let timer;
+
+function killTree() {
+  if (child?.pid === undefined) return;
+  output.treeKilled = true;
+  try { process.kill(-child.pid, "SIGKILL"); } catch (error) { output.treeKilled = error !== undefined; }
+  try { process.kill(child.pid, "SIGKILL"); } catch (error) { output.treeKilled = error !== undefined; }
+}
+
+function finish(result) {
+  if (finished) return;
+  finished = true;
+  if (timer !== undefined) clearTimeout(timer);
+  process.stdout.write(JSON.stringify({ ...output, ...result }));
+}
+
+function collect(name, chunk) {
+  const text = Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
+  output.outputBytes += Buffer.byteLength(text);
+  if (output.outputBytes > maxOutputBytes) {
+    output.outputLimitExceeded = true;
+    killTree();
+    return;
+  }
+  output[name] += text;
+}
+
+try {
+  child = spawn(input.command[0], input.command.slice(1), {
+    cwd: input.cwd,
+    env: input.env,
+    detached: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  child.stdout.on("data", (chunk) => collect("stdout", chunk));
+  child.stderr.on("data", (chunk) => collect("stderr", chunk));
+  child.on("error", (error) => finish({ status: null, signal: null, error: { code: error.code, message: error.message } }));
+  child.on("close", (status, signal) => finish({ status, signal, error: null }));
+  if (input.input !== undefined) child.stdin.end(input.input);
+  else child.stdin.end();
+  timer = setTimeout(() => {
+    output.timedOut = true;
+    killTree();
+  }, input.timeoutMs);
+  const stop = () => { killTree(); finish({ status: null, signal: "SIGTERM", error: { message: "supervisor terminated" } }); };
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
+} catch (error) {
+  finish({ status: null, signal: null, error: { message: error instanceof Error ? error.message : String(error) } });
+}
+`;
 const CHILD_SOURCE = `
 import { readFileSync } from "node:fs";
 import { InputParser } from ${JSON.stringify(`${PARSER_SOURCE.replaceAll("\\", "/")}`)};
@@ -63,6 +130,118 @@ function canonicalize(value) {
 
 function digestJson(value) {
   return sha256(canonicalize(value));
+}
+
+function seedState(seed) {
+  const bytes = createHash("sha256").update(seed).digest();
+  let state = bytes.readUInt32LE(0);
+  if (state === 0) state = 0x9e3779b9;
+  return state >>> 0;
+}
+
+function nextSeedByte(state) {
+  let value = state >>> 0;
+  value ^= value << 13;
+  value ^= value >>> 17;
+  value ^= value << 5;
+  return { state: value >>> 0, byte: value & 0xff };
+}
+
+function seededCaseIdentity(seed, value) {
+  let state = seedState(`${seed}\u0000${value.id}`);
+  const random = [];
+  for (let index = 0; index < 8; index += 1) {
+    const next = nextSeedByte(state);
+    state = next.state;
+    random.push(next.byte);
+  }
+  return {
+    algorithm: GENERATOR_ALGORITHM,
+    seedDigest: sha256(seed),
+    nonce: Buffer.from(random).toString("hex"),
+    identity: digestJson({ algorithm: GENERATOR_ALGORITHM, seed, id: value.id, nonce: random }),
+  };
+}
+
+export function enumerateByteSplits(bytes, limit = MAX_SPLIT_VARIANTS) {
+  if (!Array.isArray(bytes) || bytes.some((byte) => !Number.isSafeInteger(byte))) {
+    throw new Error("byte split input must be an array of integers");
+  }
+  if (!Number.isSafeInteger(limit) || limit <= 0)
+    throw new Error("byte split limit must be positive");
+  if (bytes.length === 0) return [[]];
+  const boundaryCount = bytes.length - 1;
+  const total = boundaryCount >= 31 ? Number.POSITIVE_INFINITY : 2 ** boundaryCount;
+  const variants = Math.min(total, limit);
+  const splits = [];
+  for (let mask = 0; mask < variants; mask += 1) {
+    const chunks = [[]];
+    for (let index = 0; index < bytes.length; index += 1) {
+      chunks.at(-1).push(bytes[index]);
+      if (index < boundaryCount && (mask & (2 ** index)) !== 0) chunks.push([]);
+    }
+    splits.push(chunks);
+  }
+  return splits;
+}
+
+export function runBoundedProcess(
+  command,
+  { cwd = ROOT, env = {}, input, timeoutMs, maxOutputBytes } = {},
+) {
+  if (!Array.isArray(command) || command.length === 0) throw new Error("bounded command is empty");
+  requirePositiveInteger(timeoutMs, "bounded process timeoutMs");
+  requirePositiveInteger(maxOutputBytes, "bounded process maxOutputBytes");
+  const supervisor = spawnSync(
+    process.execPath,
+    ["--input-type=module", "--eval", SUPERVISOR_SOURCE],
+    {
+      cwd,
+      encoding: "utf8",
+      input: JSON.stringify({ command, cwd, env, input, timeoutMs, maxOutputBytes }),
+      timeout: timeoutMs + 2_000,
+      maxBuffer: Math.max(65_536, maxOutputBytes * 2),
+      windowsHide: true,
+    },
+  );
+  const parsed = (() => {
+    try {
+      const value = JSON.parse(supervisor.stdout ?? "");
+      return isRecord(value) ? value : null;
+    } catch {
+      return null;
+    }
+  })();
+  if (parsed === null) {
+    return {
+      status: null,
+      signal: supervisor.signal,
+      stdout: "",
+      stderr: bounded(supervisor.stderr ?? "", 4096),
+      outputBytes: 0,
+      outputLimitExceeded: false,
+      timedOut: supervisor.error?.code === "ETIMEDOUT",
+      treeKilled: false,
+      error:
+        supervisor.error === undefined
+          ? { message: "bounded supervisor returned no result" }
+          : {
+              code: supervisor.error.code,
+              message: supervisor.error.message,
+            },
+    };
+  }
+  return {
+    status: Number.isSafeInteger(parsed.status) ? parsed.status : null,
+    signal: typeof parsed.signal === "string" ? parsed.signal : null,
+    stdout: typeof parsed.stdout === "string" ? parsed.stdout : "",
+    stderr: typeof parsed.stderr === "string" ? parsed.stderr : "",
+    outputBytes: Number.isSafeInteger(parsed.outputBytes) ? parsed.outputBytes : 0,
+    outputLimitExceeded: parsed.outputLimitExceeded === true,
+    timedOut: parsed.timedOut === true || supervisor.error?.code === "ETIMEDOUT",
+    treeKilled: parsed.treeKilled === true,
+    error: isRecord(parsed.error) ? parsed.error : null,
+  };
 }
 
 function bounded(value, limit) {
@@ -170,7 +349,19 @@ function validateFixture(value) {
     if (!seedIds.has(seedId))
       throw new Error(`fuzz mutation ${id} references unknown seed ${seedId}`);
     const kind = requireString(valueMutation.kind, `fuzz mutation ${id}.kind`);
-    if (!["byte-split", "invalid-escape", "append-bytes", "truncate"].includes(kind)) {
+    if (
+      ![
+        "byte-split",
+        "invalid-escape",
+        "append-bytes",
+        "truncate",
+        "malformed-combination",
+        "state-combination",
+        "limit-combination",
+        "timeout-combination",
+        "route-tail-combination",
+      ].includes(kind)
+    ) {
       throw new Error(`fuzz mutation ${id} has unsupported kind ${kind}`);
     }
     if (kind === "byte-split") {
@@ -181,7 +372,7 @@ function validateFixture(value) {
         requirePositiveInteger(length, `fuzz mutation ${id}.chunkLengths[${lengthIndex}]`),
       );
     }
-    if (kind === "invalid-escape") {
+    if (kind === "invalid-escape" || kind === "malformed-combination") {
       if (!Number.isSafeInteger(valueMutation.index) || valueMutation.index < 0) {
         throw new Error(`fuzz mutation ${id}.index must be a non-negative integer`);
       }
@@ -201,6 +392,21 @@ function validateFixture(value) {
     }
     if (kind === "truncate")
       requirePositiveInteger(valueMutation.length, `fuzz mutation ${id}.length`);
+    if (kind.endsWith("-combination")) {
+      if (valueMutation.options !== undefined)
+        requireRecord(valueMutation.options, `fuzz mutation ${id}.options`);
+      if (valueMutation.feed !== undefined)
+        requireRecord(valueMutation.feed, `fuzz mutation ${id}.feed`);
+      if (valueMutation.secondFeed !== undefined)
+        requireRecord(valueMutation.secondFeed, `fuzz mutation ${id}.secondFeed`);
+      if (valueMutation.bytes !== undefined) {
+        if (!Array.isArray(valueMutation.bytes))
+          throw new Error(`fuzz mutation ${id}.bytes must be an array`);
+        valueMutation.bytes.forEach((byte, byteIndex) =>
+          requireByte(byte, `fuzz mutation ${id}.bytes[${byteIndex}]`),
+        );
+      }
+    }
     if (valueMutation.finish !== undefined)
       requireRecord(valueMutation.finish, `fuzz mutation ${id}.finish`);
     if (valueMutation.expected !== undefined)
@@ -228,6 +434,7 @@ function chunksFor(bytes, lengths) {
 
 function generatedCases(fixture) {
   const seeds = new Map(fixture.seeds.map((seed) => [seed.id, seed]));
+  const generationSeedDigest = sha256(fixture.seed);
   const cases = fixture.seeds.map((seed) => ({
     id: seed.id,
     seedId: seed.id,
@@ -242,14 +449,15 @@ function generatedCases(fixture) {
         : [{ bytes: seed.secondFeed.bytes, options: { atMs: seed.secondFeed.atMs } }]),
     ],
     finish: seed.finish,
+    generation: seededCaseIdentity(fixture.seed, seed),
   }));
   for (const mutation of fixture.mutations) {
     const seed = seeds.get(mutation.seedId);
     if (seed === undefined) throw new Error(`fuzz mutation ${mutation.id} references unknown seed`);
     let bytes = seed.bytes;
-    if (mutation.kind === "invalid-escape") {
+    if (mutation.kind === "invalid-escape" || mutation.kind === "malformed-combination") {
       bytes = [...bytes];
-      bytes[mutation.index] = mutation.byte;
+      if (mutation.index !== undefined) bytes[mutation.index] = mutation.byte;
     } else if (mutation.kind === "append-bytes") {
       bytes = [...bytes, ...mutation.bytes];
     } else if (mutation.kind === "truncate") {
@@ -257,18 +465,41 @@ function generatedCases(fixture) {
     }
     const chunks =
       mutation.kind === "byte-split" ? chunksFor(bytes, mutation.chunkLengths) : [bytes];
+    const options = {
+      ...seed.options,
+      ...mutation.options,
+      limits: {
+        ...(isRecord(seed.options?.limits) ? seed.options.limits : {}),
+        ...(isRecord(mutation.options?.limits) ? mutation.options.limits : {}),
+      },
+    };
+    const secondFeed = mutation.secondFeed ?? seed.secondFeed;
+    const feeds = chunks.map((chunk, index) => ({
+      bytes: chunk,
+      options: {
+        atMs: index + 1,
+        ...(index === 0 ? (seed.feed ?? {}) : {}),
+        ...(index === 0 ? (mutation.feed ?? {}) : {}),
+      },
+    }));
+    if (secondFeed !== undefined && mutation.kind !== "byte-split") {
+      feeds.push({ bytes: secondFeed.bytes, options: { atMs: secondFeed.atMs } });
+    }
     cases.push({
       id: mutation.id,
       seedId: seed.id,
       mutation: mutation.kind,
       bytes,
       expected: mutation.expected ?? seed.expected,
-      options: seed.options ?? {},
-      feeds: chunks.map((chunk, index) => ({
-        bytes: chunk,
-        options: { atMs: index + 1, ...(index === 0 ? (seed.feed ?? {}) : {}) },
-      })),
+      options,
+      feeds,
       finish: mutation.finish ?? seed.finish,
+      generation: {
+        ...seededCaseIdentity(fixture.seed, mutation),
+        seedDigest: generationSeedDigest,
+        splitVariants:
+          mutation.kind === "byte-split" ? enumerateByteSplits(bytes).length : undefined,
+      },
     });
   }
   if (cases.length > fixture.limits.maxCases) {
@@ -291,6 +522,50 @@ function summarize(events, snapshot) {
     eventTypes,
     errorCodes,
     finalState: snapshot.state,
+  };
+}
+
+function minimizedFailure(value, fixture, expected, sourceDigest) {
+  let bytes = value.feeds.flatMap((feed) => feed.bytes);
+  let attempts = 0;
+  while (bytes.length > 1 && attempts < 8) {
+    const candidate = bytes.slice(0, Math.ceil(bytes.length / 2));
+    const candidateValue = {
+      ...value,
+      feeds: [{ bytes: candidate, options: value.feeds[0]?.options ?? {} }],
+    };
+    const { request } = inputRequest(candidateValue, fixture.limits);
+    const child = runBoundedProcess(
+      [process.execPath, "--import", TSX_IMPORT, "--input-type=module", "--eval", CHILD_SOURCE],
+      {
+        cwd: ROOT,
+        input: JSON.stringify(request),
+        timeoutMs: fixture.limits.caseTimeoutMs,
+        maxOutputBytes: fixture.limits.maxOutputBytes,
+        env: CHILD_ENV,
+      },
+    );
+    let observed = null;
+    if (child.status === 0 && child.error === null) {
+      try {
+        const parsed = JSON.parse(child.stdout);
+        if (isRecord(parsed) && Array.isArray(parsed.events) && isRecord(parsed.snapshot)) {
+          observed = summarize(parsed.events, parsed.snapshot);
+        }
+      } catch {
+        observed = null;
+      }
+    }
+    if (observed === null || digestJson(observed) !== digestJson(expected)) bytes = candidate;
+    else break;
+    attempts += 1;
+  }
+  return {
+    algorithm: "sytui.prefix-ddmin.v1",
+    attempts,
+    bytes,
+    inputDigest: digestJson({ request: { feeds: [{ bytes }] }, sourceDigest }),
+    byteCount: bytes.length,
   };
 }
 
@@ -326,7 +601,7 @@ function inputRequest(value, limits) {
 
 function runCase(value, fixture, sourceDigest) {
   const { request, inputBytes } = inputRequest(value, fixture.limits);
-  const inputDigest = digestJson(request);
+  const inputDigest = digestJson({ request, generation: value.generation });
   const command = [
     process.execPath,
     "--import",
@@ -336,22 +611,20 @@ function runCase(value, fixture, sourceDigest) {
     CHILD_SOURCE,
   ];
   const commandDigest = digestJson(command);
-  const child = spawnSync(
-    process.execPath,
-    ["--import", TSX_IMPORT, "--input-type=module", "--eval", CHILD_SOURCE],
+  const child = runBoundedProcess(
+    [process.execPath, "--import", TSX_IMPORT, "--input-type=module", "--eval", CHILD_SOURCE],
     {
       cwd: ROOT,
-      encoding: "utf8",
       input: JSON.stringify(request),
-      timeout: fixture.limits.caseTimeoutMs,
-      maxBuffer: fixture.limits.maxOutputBytes,
+      timeoutMs: fixture.limits.caseTimeoutMs,
+      maxOutputBytes: fixture.limits.maxOutputBytes,
       env: CHILD_ENV,
     },
   );
-  const stdout = child.stdout ?? "";
-  const stderr = child.stderr ?? "";
+  const stdout = child.stdout;
+  const stderr = child.stderr;
   const parsed = (() => {
-    if (child.error !== undefined || child.status !== 0) return null;
+    if (child.error !== null || child.status !== 0) return null;
     try {
       return JSON.parse(stdout);
     } catch {
@@ -369,23 +642,27 @@ function runCase(value, fixture, sourceDigest) {
     isRecord(parsed.snapshot)
       ? summarize(parsed.events, parsed.snapshot)
       : null;
-  const timedOut = child.error?.code === "ETIMEDOUT";
+  const timedOut = child.timedOut;
+  const outputLimitExceeded = child.outputLimitExceeded;
   const execution = {
     status:
       timedOut || !outputWithinBound
         ? "blocked"
-        : child.error !== undefined || child.status !== 0
+        : child.error !== null || child.status !== 0
           ? "failed"
           : observed === null
             ? "blocked"
             : "passed",
-    reason:
-      child.error?.message ??
-      (child.status !== 0
-        ? `parser boundary exited with ${child.status ?? "signal"}`
-        : observed === null
-          ? "parser boundary returned no JSON result"
-          : "parser boundary executed"),
+    reason: timedOut
+      ? "parser boundary exceeded its hard timeout"
+      : outputLimitExceeded
+        ? "parser boundary exceeded its hard output limit"
+        : (child.error?.message ??
+          (child.status !== 0
+            ? `parser boundary exited with ${child.status ?? "signal"}`
+            : observed === null
+              ? "parser boundary returned no JSON result"
+              : "parser boundary executed")),
     command,
     commandDigest,
     inputDigest,
@@ -396,10 +673,14 @@ function runCase(value, fixture, sourceDigest) {
     inputBytes: inputBytes.length,
     eventBound: fixture.limits.maxEventsPerFeed * Math.max(1, value.feeds.length),
     outputWithinBound,
+    outputLimitExceeded,
+    outputBytes: child.outputBytes,
     timedOut,
+    treeKilled: child.treeKilled,
     timeoutMs: fixture.limits.caseTimeoutMs,
     exitCode: child.status,
     signal: child.signal,
+    error: child.error,
     stdout: bounded(stdout, 4096),
     stderr: bounded(stderr, 4096),
     environmentPolicy: EXECUTION_ENVIRONMENT_POLICY,
@@ -414,10 +695,20 @@ function runCase(value, fixture, sourceDigest) {
       : execution.status === "passed"
         ? "failed"
         : "blocked";
+  const failure =
+    status === "failed"
+      ? {
+          caseIdentity: value.generation?.identity ?? null,
+          seedDigest: value.generation?.seedDigest ?? null,
+          minimized: minimizedFailure(value, fixture, value.expected, sourceDigest),
+        }
+      : null;
   return {
     id: value.id,
     seedId: value.seedId,
     mutation: value.mutation,
+    caseIdentity: value.generation?.identity ?? null,
+    generation: value.generation,
     expected: value.expected,
     observed,
     status,
@@ -426,6 +717,7 @@ function runCase(value, fixture, sourceDigest) {
     implementationDigest: sourceDigest,
     execution: { ...execution, status },
     executionDigest: digestJson({ ...execution, status }),
+    failure,
   };
 }
 
@@ -445,6 +737,13 @@ export function runFuzzCorpus(fixture = loadFixture(), caseId) {
   return {
     schemaVersion: 1,
     contractRevision: fixture.contractRevision,
+    generation: {
+      algorithm: GENERATOR_ALGORITHM,
+      seed: fixture.seed,
+      seedDigest: sha256(fixture.seed),
+      boundedCaseCount: fixture.limits.maxCases,
+      splitVariantLimit: MAX_SPLIT_VARIANTS,
+    },
     fixtureDigest: digestJson(fixture),
     implementationDigest: sourceDigest,
     corpusSize: executions.length,

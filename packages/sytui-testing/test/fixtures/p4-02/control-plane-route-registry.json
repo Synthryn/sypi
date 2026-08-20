@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "issuer": "sytui-controlled-ci",
+  "keyId": "sytui-control-plane-root-01",
+  "keys": {
+    "hermetic-route-worker-01": {
+      "workerId": "darwin-arm64-hermetic-worker-01",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAPl5bi5jEM6NVA6PPMyQ4tuTGu8+F72XoEYiBVvbYdSw=\n-----END PUBLIC KEY-----\n"
+    }
+  },
+  "signature": "usiRzzTfjSTVCTx9-gKTq3vd1D1bdkQddoLyoEk1E60Ao0QjxMjs8MJgggSBuegD_T98Ws4gbZWkC3RO8Wa8Dg"
+}

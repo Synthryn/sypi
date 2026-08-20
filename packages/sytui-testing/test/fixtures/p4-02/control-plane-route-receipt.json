@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "ticket": "P4-02",
+  "targetId": "darwin-arm64-pty",
+  "jobId": "pty-posix",
+  "platform": "darwin",
+  "architecture": "arm64",
+  "route": "posix-pty",
+  "workerId": "darwin-arm64-hermetic-worker-01",
+  "receiptId": "darwin-arm64-pty-hermetic-receipt-01",
+  "observedAt": "2026-08-20",
+  "source": "dedicated worker route receipt",
+  "attestation": {
+    "schemaVersion": 1,
+    "algorithm": "ed25519",
+    "issuer": "sytui-controlled-ci",
+    "keyId": "hermetic-route-worker-01",
+    "workerId": "darwin-arm64-hermetic-worker-01",
+    "targetId": "darwin-arm64-pty",
+    "jobId": "pty-posix",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "route": "posix-pty",
+    "receiptId": "darwin-arm64-pty-hermetic-receipt-01",
+    "observedAt": "2026-08-20",
+    "source": "dedicated worker route receipt",
+    "commit": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "specRevision": "sytui.core:0.2",
+    "fixtureDigest": "7d9926976f77160edf5bc3192d28a07e61d83c4aca715a9834c3a6efeeaa0b8f",
+    "probe": {
+      "routeObserved": true,
+      "ptyObserved": true,
+      "conptyObserved": false,
+      "multiplexerObserved": false
+    },
+    "signature": "Hpa-u7ADSBMkQeOReISp2n4Tk2OZ_JHONvCHVXFXfiGgNJ0AJAMkCqRQ8ff8eHYP2ruQ5TeHB1K8Nk_8YBG9Dg"
+  }
+}

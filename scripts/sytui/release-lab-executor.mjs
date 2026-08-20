@@ -33,7 +33,22 @@ const MAX_CASES = 64;
 const CASE_KINDS = new Map([
   ["terminal", new Set(["physical-route"])],
   ["accessibility", new Set(["bridge-free-pty", "native-bridge"])],
-  ["install", new Set(["manifest-audit", "manifest-negative"])],
+  [
+    "install",
+    new Set(["manifest-audit", "manifest-negative", "upgrade-recovery", "packed-install"]),
+  ],
+]);
+const REQUIRED_COVERAGE = new Set([
+  "terminal-route",
+  "terminal-color",
+  "terminal-brand",
+  "accessibility-tree",
+  "accessibility-screenshot",
+  "accessibility-profile",
+  "install-audit",
+  "install-refusal",
+  "install-upgrade-recovery",
+  "install-packed-install",
 ]);
 const SOURCE_PATHS = Object.freeze({
   terminal: Object.freeze([
@@ -179,6 +194,13 @@ function validateOracle(oracle, item, index) {
     }
     return value;
   }
+  if (item.kind === "upgrade-recovery" || item.kind === "packed-install") {
+    requireExactKeys(value, ["status", "supported"], `oracle ${item.id}`);
+    if (status !== "unavailable" || value.supported !== false) {
+      throw new Error(`release capability oracle ${item.id} must remain unavailable`);
+    }
+    return value;
+  }
   if (item.kind === "manifest-audit") {
     requireExactKeys(
       value,
@@ -222,6 +244,7 @@ function validateCase(item, index) {
     throw new Error(`release case ${id} has unsupported kind ${kind}`);
   }
   const boundary = requireString(value.boundary, `release case ${id}.boundary`);
+  const coverage = requireString(value.coverage, `release case ${id}.coverage`);
   const nextCommand = requireString(value.nextCommand, `release case ${id}.nextCommand`);
   if (matrix === "terminal") {
     requireExactKeys(
@@ -231,6 +254,7 @@ function validateCase(item, index) {
         "matrix",
         "kind",
         "boundary",
+        "coverage",
         "platform",
         "architecture",
         "route",
@@ -250,12 +274,15 @@ function validateCase(item, index) {
   } else {
     requireExactKeys(
       value,
-      ["id", "matrix", "kind", "boundary", "oracle", "nextCommand"],
+      ["id", "matrix", "kind", "boundary", "coverage", "oracle", "nextCommand"],
       `release case ${id}`,
     );
   }
+  if (!REQUIRED_COVERAGE.has(coverage)) {
+    throw new Error(`release case ${id} has unsupported coverage ${coverage}`);
+  }
   validateOracle(value.oracle, value, index);
-  return Object.freeze({ ...value, boundary, nextCommand });
+  return Object.freeze({ ...value, boundary, coverage, nextCommand });
 }
 
 export function validateReleaseLabCases(input) {
@@ -280,6 +307,12 @@ export function validateReleaseLabCases(input) {
   if (entries.length > MAX_CASES) throw new Error(`release lab cases cases exceeds ${MAX_CASES}`);
   requireUniqueIds(entries, "release lab cases cases");
   const validated = entries.map(validateCase);
+  const coverage = new Set(validated.map((item) => item.coverage));
+  for (const required of REQUIRED_COVERAGE) {
+    if (!coverage.has(required)) {
+      throw new Error(`release lab cases are missing required coverage ${required}`);
+    }
+  }
   if (!validated.some((item) => item.matrix === "terminal")) {
     throw new Error("release lab cases must include a terminal matrix");
   }
@@ -338,7 +371,7 @@ function commandEvidence(command) {
   };
 }
 
-function baseEvidence(item, fixtureDigest, policy) {
+function baseEvidence(item, fixtureDigest, policy, routeEvidence = null) {
   const implementation = implementationEvidence(item);
   return {
     fixtureDigest,
@@ -348,6 +381,7 @@ function baseEvidence(item, fixtureDigest, policy) {
     implementationSources: implementation.sources,
     missingSources: implementation.missingSources,
     policyDigest: digestJson(policy),
+    routeEvidenceDigest: routeEvidence === null ? null : digestJson(routeEvidence),
   };
 }
 
@@ -364,19 +398,20 @@ function compareOracle(oracle, observed) {
   return Object.entries(oracle).every(([key, value]) => observed[key] === value);
 }
 
-function finalizeCase(item, evidence, observed, reason, command = null) {
-  const matchesOracle = compareOracle(item.oracle, observed);
+function finalizeCase(item, evidence, observed, reason, command = null, oracle = item.oracle) {
+  const matchesOracle = compareOracle(oracle, observed);
+  const boundEvidence = { ...evidence, oracleDigest: digestJson(oracle) };
   const execution = {
     status: observed.status,
     reason,
     command: command?.command ?? null,
     commandDigest: command?.commandDigest ?? digestJson([]),
-    implementationDigest: evidence.implementationDigest,
-    implementationSources: evidence.implementationSources,
+    implementationDigest: boundEvidence.implementationDigest,
+    implementationSources: boundEvidence.implementationSources,
   };
-  const executionDigest = digestJson({ execution, observed, oracle: item.oracle });
+  const executionDigest = digestJson({ execution, observed, oracle });
   const completeEvidence = {
-    ...evidence,
+    ...boundEvidence,
     command: execution.command,
     commandDigest: execution.commandDigest,
     executionDigest,
@@ -387,11 +422,12 @@ function finalizeCase(item, evidence, observed, reason, command = null) {
     matrix: item.matrix,
     kind: item.kind,
     boundary: item.boundary,
+    coverage: item.coverage,
     platform: item.platform ?? null,
     architecture: item.architecture ?? null,
     route: item.route ?? null,
     status: observed.status,
-    oracle: item.oracle,
+    oracle,
     observed,
     match: matchesOracle,
     reason,
@@ -402,20 +438,78 @@ function finalizeCase(item, evidence, observed, reason, command = null) {
   };
 }
 
-function executePhysicalRoute(item, fixtureDigest, policy) {
-  const evidence = baseEvidence(item, fixtureDigest, policy);
+function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
+  const evidence = baseEvidence(item, fixtureDigest, policy, routeEvidence);
+  const admitted =
+    item.coverage === "terminal-route" &&
+    routeEvidence.some(
+      (candidate) =>
+        isRecord(candidate) &&
+        candidate.status === "available" &&
+        candidate.platform === item.platform &&
+        candidate.architecture === item.architecture &&
+        candidate.route === item.route,
+    );
   const observed = {
-    status: evidence.missingSources.length === 0 ? "conditional" : "unavailable",
-    routeObserved: false,
-    ptyObserved: false,
-    physicalClaim: false,
-    observation: "no physical PTY, ConPTY, or multiplexer route was opened",
+    status: admitted
+      ? "passed"
+      : evidence.missingSources.length === 0
+        ? "conditional"
+        : "unavailable",
+    routeObserved: admitted,
+    ptyObserved: admitted,
+    physicalClaim: admitted,
+    coverage: item.coverage,
+    coverageObserved: admitted,
+    capabilityDisabled: !admitted,
+    observation: admitted
+      ? "authenticated route evidence was bound to this release cell"
+      : "no physical PTY, ConPTY, or multiplexer route was opened",
   };
-  const reason =
-    evidence.missingSources.length === 0
+  const reason = admitted
+    ? "authenticated Tier B route evidence was bound to this release cell"
+    : evidence.missingSources.length === 0
       ? "physical route evidence is unavailable in a credentialless local execution"
       : `route boundary source is missing: ${evidence.missingSources.join(", ")}`;
-  return finalizeCase(item, evidence, observed, reason);
+  const oracle = admitted
+    ? { ...item.oracle, status: "passed", routeObserved: true, physicalClaim: true }
+    : item.oracle;
+  return finalizeCase(item, evidence, observed, reason, null, oracle);
+}
+
+function validateRouteEvidence(value) {
+  if (!Array.isArray(value)) throw new Error("release lab route evidence must be an array");
+  value.forEach((candidate, index) => {
+    const evidence = requireRecord(candidate, `release lab route evidence ${index}`);
+    requireExactKeys(
+      evidence,
+      ["targetId", "platform", "architecture", "route", "status", "evidence"],
+      `release lab route evidence ${index}`,
+    );
+    requireString(evidence.targetId, `release lab route evidence ${index}.targetId`);
+    requireString(evidence.platform, `release lab route evidence ${index}.platform`);
+    requireString(evidence.architecture, `release lab route evidence ${index}.architecture`);
+    requireString(evidence.route, `release lab route evidence ${index}.route`);
+    if (evidence.status !== "available") {
+      throw new Error(`release lab route evidence ${index} is not an admitted target`);
+    }
+    const attestation = requireRecord(
+      evidence.evidence,
+      `release lab route evidence ${index}.evidence`,
+    );
+    if (attestation.attestationStatus !== "verified") {
+      throw new Error(`release lab route evidence ${index} is not attested`);
+    }
+    requireString(
+      attestation.attestationTrustAnchorDigest,
+      `release lab route evidence ${index}.evidence.attestationTrustAnchorDigest`,
+    );
+    requireString(
+      attestation.attestationTrustRootDigest,
+      `release lab route evidence ${index}.evidence.attestationTrustRootDigest`,
+    );
+  });
+  return value;
 }
 
 function minimalEnvironment() {
@@ -442,7 +536,14 @@ function executeBridgeFreeAccessibility(item, fixtureDigest, policy) {
     return finalizeCase(
       item,
       evidence,
-      { status: "unavailable", bridgeUsed: false, nativeClaim: false },
+      {
+        status: "unavailable",
+        bridgeUsed: false,
+        nativeClaim: false,
+        coverage: item.coverage,
+        coverageObserved: false,
+        capabilityDisabled: true,
+      },
       `accessibility boundary source is missing: ${evidence.missingSources.join(", ")}`,
       commandInfo,
     );
@@ -451,7 +552,14 @@ function executeBridgeFreeAccessibility(item, fixtureDigest, policy) {
     return finalizeCase(
       item,
       evidence,
-      { status: "unavailable", bridgeUsed: false, nativeClaim: false },
+      {
+        status: "unavailable",
+        bridgeUsed: false,
+        nativeClaim: false,
+        coverage: item.coverage,
+        coverageObserved: false,
+        capabilityDisabled: true,
+      },
       "credentialless TypeScript runner is unavailable",
       commandInfo,
     );
@@ -493,7 +601,14 @@ function executeBridgeFreeAccessibility(item, fixtureDigest, policy) {
     return finalizeCase(
       item,
       evidence,
-      { status: "unavailable", bridgeUsed: false, nativeClaim: false },
+      {
+        status: "unavailable",
+        bridgeUsed: false,
+        nativeClaim: false,
+        coverage: item.coverage,
+        coverageObserved: false,
+        capabilityDisabled: true,
+      },
       detail,
       commandInfo,
     );
@@ -505,6 +620,9 @@ function executeBridgeFreeAccessibility(item, fixtureDigest, policy) {
       status: "passed",
       bridgeUsed: false,
       nativeClaim: false,
+      coverage: item.coverage,
+      coverageObserved: true,
+      capabilityDisabled: false,
       focusedNodeId: parsed.focusedNodeId,
       lineCount: parsed.lines.length,
       semanticHash: parsed.semanticHash,
@@ -520,12 +638,31 @@ function executeNativeAccessibility(item, fixtureDigest, policy) {
     status: "unavailable",
     bridgeUsed: false,
     nativeClaim: false,
+    coverage: item.coverage,
+    coverageObserved: false,
+    capabilityDisabled: true,
   };
   const reason =
     evidence.missingSources.length === 0
       ? "no cooperating native accessibility host is configured"
       : `native accessibility boundary source is missing: ${evidence.missingSources.join(", ")}`;
   return finalizeCase(item, evidence, observed, reason);
+}
+
+function executeUnsupportedInstall(item, fixtureDigest, policy) {
+  const evidence = baseEvidence(item, fixtureDigest, policy);
+  return finalizeCase(
+    item,
+    evidence,
+    {
+      status: "unavailable",
+      supported: false,
+      coverage: item.coverage,
+      coverageObserved: false,
+      capabilityDisabled: true,
+    },
+    `${item.coverage} verification is not implemented in the credentialless runner`,
+  );
 }
 
 function countManifestFacts(input) {
@@ -581,6 +718,9 @@ function executeInstallAudit(item, fixtureDigest, policy) {
       network: false,
       credentials: false,
       installHooks: false,
+      coverage: item.coverage,
+      coverageObserved: true,
+      capabilityDisabled: false,
       securityFindingsDigest: digestJson(security.findings),
       qualityFindingsDigest: digestJson(quality.findings),
     };
@@ -593,7 +733,14 @@ function executeInstallAudit(item, fixtureDigest, policy) {
     return finalizeCase(
       item,
       evidence,
-      { status: "unavailable", securityPass: false, qualityPass: false },
+      {
+        status: "unavailable",
+        securityPass: false,
+        qualityPass: false,
+        coverage: item.coverage,
+        coverageObserved: false,
+        capabilityDisabled: true,
+      },
       `install checker unavailable: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
@@ -613,6 +760,9 @@ function executeInstallNegative(item, fixtureDigest, policy) {
     const observed = {
       status: securityFinding !== undefined && qualityFinding !== undefined ? "passed" : "failed",
       rejected: securityFinding !== undefined && qualityFinding !== undefined,
+      coverage: item.coverage,
+      coverageObserved: securityFinding !== undefined && qualityFinding !== undefined,
+      capabilityDisabled: securityFinding === undefined || qualityFinding === undefined,
       securityRule: securityFinding?.rule ?? null,
       qualityRule: qualityFinding?.rule ?? null,
       securityFindingDigest: securityFinding === undefined ? null : digestJson(securityFinding),
@@ -627,17 +777,30 @@ function executeInstallNegative(item, fixtureDigest, policy) {
     return finalizeCase(
       item,
       evidence,
-      { status: "unavailable", rejected: false, securityRule: null, qualityRule: null },
+      {
+        status: "unavailable",
+        rejected: false,
+        securityRule: null,
+        qualityRule: null,
+        coverage: item.coverage,
+        coverageObserved: false,
+        capabilityDisabled: true,
+      },
       `install checker unavailable: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }
 
-export function executeReleaseLabCase(item, fixtureDigest, policy) {
-  if (item.matrix === "terminal") return executePhysicalRoute(item, fixtureDigest, policy);
+export function executeReleaseLabCase(item, fixtureDigest, policy, routeEvidence = []) {
+  if (item.matrix === "terminal") {
+    return executePhysicalRoute(item, fixtureDigest, policy, routeEvidence);
+  }
   if (item.kind === "bridge-free-pty")
     return executeBridgeFreeAccessibility(item, fixtureDigest, policy);
   if (item.kind === "native-bridge") return executeNativeAccessibility(item, fixtureDigest, policy);
+  if (item.kind === "upgrade-recovery" || item.kind === "packed-install") {
+    return executeUnsupportedInstall(item, fixtureDigest, policy);
+  }
   if (item.kind === "manifest-audit") return executeInstallAudit(item, fixtureDigest, policy);
   return executeInstallNegative(item, fixtureDigest, policy);
 }
@@ -653,11 +816,11 @@ function releaseMarkdown(report) {
     "",
     "## Cases",
     "",
-    "| id | matrix | boundary | route | status | oracle match | evidence |",
-    "| --- | --- | --- | --- | --- | --- | --- |",
+    "| id | matrix | coverage | boundary | route | status | oracle match | evidence |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...report.cases.map(
       (item) =>
-        `| ${item.id} | ${item.matrix} | ${item.boundary} | ${item.route ?? "none"} | ${item.status} | ${item.match ? "yes" : "no"} | ${item.evidenceDigest} |`,
+        `| ${item.id} | ${item.matrix} | ${item.coverage} | ${item.boundary} | ${item.route ?? "none"} | ${item.status} | ${item.match ? "yes" : "no"} | ${item.evidenceDigest} |`,
     ),
     "",
     "## Claims",
@@ -699,6 +862,25 @@ function buildReport(validated, fixtureDigest, executions) {
   const conditionalCases = executions.filter(
     (execution) => execution.status === "conditional" || execution.status === "unavailable",
   ).length;
+  const coverage = Object.fromEntries(
+    [...REQUIRED_COVERAGE]
+      .toSorted((left, right) => left.localeCompare(right))
+      .map((name) => {
+        const cases = executions.filter((execution) => execution.coverage === name);
+        const enabled =
+          cases.length > 0 && cases.every((execution) => execution.status === "passed");
+        return [
+          name,
+          {
+            status: enabled ? "enabled" : "disabled",
+            caseIds: cases.map((execution) => execution.id),
+            reason: enabled
+              ? "all required cases passed"
+              : "one or more required cases is conditional or unavailable",
+          },
+        ];
+      }),
+  );
   const status = failures.length > 0 ? "failed" : conditionalCases > 0 ? "conditional" : "passed";
   return {
     schemaVersion: 1,
@@ -708,6 +890,7 @@ function buildReport(validated, fixtureDigest, executions) {
     fixtureDigest,
     executionPolicy: validated.executionPolicy,
     cases: executions,
+    coverage,
     claims: {
       physicalRouteClaims,
       nativeAccessibilityClaims,
@@ -721,12 +904,13 @@ function buildReport(validated, fixtureDigest, executions) {
   };
 }
 
-export async function buildReleaseLabArtifacts(lab) {
+export async function buildReleaseLabArtifacts(lab, options = {}) {
   const validated = validateReleaseLabCases(lab.cases ?? lab);
   const fixtureDigest = lab.fixtureDigest ?? digestJson(lab.cases ?? lab);
   if (!SHA256_PATTERN.test(fixtureDigest)) throw new Error("release lab fixture digest is invalid");
+  const routeEvidence = validateRouteEvidence(options.routeEvidence ?? []);
   const executions = validated.cases.map((item) =>
-    executeReleaseLabCase(item, fixtureDigest, validated.executionPolicy),
+    executeReleaseLabCase(item, fixtureDigest, validated.executionPolicy, routeEvidence),
   );
   const report = buildReport(validated, fixtureDigest, executions);
   const evidence = {
@@ -786,25 +970,27 @@ function parseArguments(argv) {
   let output = null;
   let check = false;
   let caseId = null;
+  let routeEvidence = null;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--check") {
       check = true;
       continue;
     }
-    if (argument === "--output" || argument === "--case-id") {
+    if (argument === "--output" || argument === "--case-id" || argument === "--route-evidence") {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith("--"))
         throw new Error(`${argument} requires a value`);
       if (argument === "--output") output = resolve(value);
-      else caseId = value;
+      else if (argument === "--case-id") caseId = value;
+      else routeEvidence = resolve(value);
       index += 1;
       continue;
     }
     if (argument === "--") continue;
     throw new Error(`unknown option ${argument}`);
   }
-  return { output, check, caseId };
+  return { output, check, caseId, routeEvidence };
 }
 
 async function main() {
@@ -819,7 +1005,9 @@ async function main() {
     );
     return;
   }
-  const artifacts = await buildReleaseLabArtifacts(lab);
+  const routeEvidence =
+    options.routeEvidence === null ? [] : readJson(options.routeEvidence, "release route evidence");
+  const artifacts = await buildReleaseLabArtifacts(lab, { routeEvidence });
   if (options.output !== null && !options.check)
     writeReleaseLabArtifacts(options.output, artifacts);
   const report = JSON.parse(artifacts["release-lab-report.json"]);

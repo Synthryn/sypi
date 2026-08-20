@@ -25,7 +25,7 @@ const SCHEDULE_EVALUATOR_SOURCE = join(ROOT, "benchmarks/sytui/tier-bcd-lab.mjs"
 const RELEASE_LAB_EXECUTOR_SOURCE = join(ROOT, "scripts/sytui/release-lab-executor.mjs");
 const RELEASE_LAB_EXECUTOR_FIXTURE = "packages/sytui-testing/test/fixtures/release-lab-cases.json";
 const RELEASE_LAB_EXECUTOR_COMMAND =
-  "node scripts/sytui/release-lab-executor.mjs --output $SYTUI_RELEASE_LAB_OUTPUT";
+  "node scripts/sytui/release-lab-executor.mjs --output $SYTUI_RELEASE_LAB_OUTPUT --route-evidence $SYTUI_RELEASE_ROUTE_EVIDENCE";
 const FUZZ_EVALUATOR_SOURCE = join(ROOT, "packages/sytui-host-node/src/index.ts");
 export const TIER_BCD_CASES_PATH = join(
   ROOT,
@@ -142,6 +142,12 @@ const SCHEDULER_TRUST_ENV = "SYTUI_SCHEDULER_TRUST_PATH";
 const SCHEDULER_TRUST_DIGEST_ENV = "SYTUI_SCHEDULER_TRUST_SHA256";
 const ROUTE_ATTESTATION_TRUST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_PATH";
 const ROUTE_ATTESTATION_TRUST_DIGEST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256";
+const CONTROL_PLANE_ROOT_KEY_ID = "sytui-control-plane-root-01";
+const CONTROL_PLANE_ROOT_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEA2Vhs3a4+Ms7HupYTszIDRnqQQAl5uKj/aEUXsL1qaAo=
+-----END PUBLIC KEY-----`;
+const CONTROL_PLANE_ROOT_DIGEST =
+  "7fcf98f4610c4dac6c313b79482eb8143354517228d74150bcd1bc4a499ba961";
 const CONTROLLED_SCHEDULER_INPUT = Symbol("controlled scheduler input");
 const CONTROLLED_ROUTE_ATTESTATION = Symbol("controlled route attestation");
 
@@ -253,7 +259,7 @@ function scheduleImplementationDigests(run) {
     unique.add(digest);
   });
   if (unique.size === 0) throw new Error("scheduled run has no evaluator implementation digest");
-  return [...unique].toSorted();
+  return [...unique].toSorted((left, right) => left.localeCompare(right));
 }
 
 /** Digest all implementation identities used by a scheduled evaluator run. */
@@ -317,6 +323,48 @@ function routeAttestationTrustEntries(value) {
   return keys;
 }
 
+function controlPlaneRegistryPayload(value) {
+  return Object.fromEntries(
+    Object.keys(value)
+      .filter((field) => field !== "signature")
+      .map((field) => [field, value[field]]),
+  );
+}
+
+function verifyControlPlaneRegistry(value, issuer, label) {
+  const registry = requireRecord(value, label);
+  requireExactKeys(registry, ["schemaVersion", "issuer", "keyId", "keys", "signature"], label);
+  if (registry.schemaVersion !== 1 || registry.issuer !== issuer) {
+    throw new Error(`${label} schema or issuer is invalid`);
+  }
+  if (registry.keyId !== CONTROL_PLANE_ROOT_KEY_ID) {
+    throw new Error(`${label} root key id is not approved`);
+  }
+  const signature = requireString(registry.signature, `${label}.signature`);
+  if (!SIGNATURE_PATTERN.test(signature)) throw new Error(`${label}.signature is malformed`);
+  let verified = false;
+  try {
+    verified = verify(
+      null,
+      Buffer.from(canonicalize(controlPlaneRegistryPayload(registry))),
+      createPublicKey(CONTROL_PLANE_ROOT_PUBLIC_KEY),
+      Buffer.from(signature, "base64url"),
+    );
+  } catch (error) {
+    throw new Error(
+      `${label} root signature could not be verified: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  if (!verified) throw new Error(`${label} root signature is invalid`);
+  return {
+    keys: requireRecord(registry.keys, `${label}.keys`),
+    rootKeyId: CONTROL_PLANE_ROOT_KEY_ID,
+    rootDigest: CONTROL_PLANE_ROOT_DIGEST,
+    anchorDigest: sha256Text(canonicalize(controlPlaneRegistryPayload(registry))),
+  };
+}
+
 function controlledRouteTrust(options) {
   const marker = options[CONTROLLED_ROUTE_ATTESTATION];
   if (!isRecord(marker) || marker.validated !== true || !isRecord(marker.keys)) return null;
@@ -348,7 +396,16 @@ export function loadControlledRouteAttestationInput(paths = {}) {
     if (actualTrustDigest !== expectedTrustDigest) {
       throw new Error("controlled route attestation trust anchor digest does not match its pin");
     }
-    const entries = routeAttestationTrustEntries(trustFile.value);
+    const registry = verifyControlPlaneRegistry(
+      trustFile.value,
+      TRUSTED_ISSUER,
+      "route attestation trust registry",
+    );
+    const entries = routeAttestationTrustEntries({
+      schemaVersion: 1,
+      issuer: TRUSTED_ISSUER,
+      keys: registry.keys,
+    });
     const immutableEntries = Object.fromEntries(
       Object.entries(entries).map(([keyId, valueForKey]) => [
         keyId,
@@ -360,12 +417,18 @@ export function loadControlledRouteAttestationInput(paths = {}) {
       validated: true,
       keys: immutableEntries,
       trustDigest: actualTrustDigest,
+      anchorDigest: registry.anchorDigest,
+      rootKeyId: registry.rootKeyId,
+      rootDigest: registry.rootDigest,
       trustPath: trustFile.resolved,
     });
     return {
       attestationTrust: new Map(Object.entries(immutableEntries)),
       attestationTrustMode: "controlled",
       attestationTrustDigest: actualTrustDigest,
+      attestationTrustAnchorDigest: registry.anchorDigest,
+      attestationTrustRootKeyId: registry.rootKeyId,
+      attestationTrustRootDigest: registry.rootDigest,
       attestationTrustPath: trustFile.resolved,
       [CONTROLLED_ROUTE_ATTESTATION]: marker,
     };
@@ -413,17 +476,37 @@ export function loadControlledSchedulerInput(paths = {}) {
       throw new Error("controlled scheduler trust anchor digest does not match its pin");
     }
     const workflowId = process.env.SYTUI_SCHEDULER_WORKFLOW_ID;
+    const uniqueRunId = process.env.SYTUI_SCHEDULER_UNIQUE_RUN_ID;
+    const registry = verifyControlPlaneRegistry(
+      trustFile.value,
+      SCHEDULE_TRUSTED_ISSUER,
+      "scheduler trust registry",
+    );
     return {
       schedulerEnvelope: requireRecord(envelopeFile.value, "scheduler envelope"),
-      schedulerTrust: new Map(Object.entries(schedulerTrustEntries(trustFile.value))),
+      schedulerTrust: new Map(
+        Object.entries(
+          schedulerTrustEntries({
+            schemaVersion: 1,
+            issuer: SCHEDULE_TRUSTED_ISSUER,
+            keys: registry.keys,
+          }),
+        ),
+      ),
       schedulerTrustMode: "controlled",
       schedulerTrustDigest: actualTrustDigest,
+      schedulerTrustAnchorDigest: registry.anchorDigest,
+      schedulerTrustRootKeyId: registry.rootKeyId,
+      schedulerTrustRootDigest: registry.rootDigest,
       schedulerTrustPath: trustFile.resolved,
       schedulerEnvelopePath: envelopeFile.resolved,
       [CONTROLLED_SCHEDULER_INPUT]: true,
       ...(workflowId === undefined
         ? {}
         : { expectedWorkflowId: requireString(workflowId, "scheduler workflow id") }),
+      ...(uniqueRunId === undefined
+        ? {}
+        : { expectedUniqueRunId: requireString(uniqueRunId, "scheduler unique run id") }),
     };
   } catch (error) {
     return {
@@ -898,6 +981,10 @@ function trustedAttestation(evidence, target, job, options, fixtureDigest, testD
     attestation,
     evidenceSource: evidence.source,
     attestationStatus: "verified",
+    attestationTrustDigest: options.attestationTrustDigest ?? null,
+    attestationTrustAnchorDigest: options.attestationTrustAnchorDigest ?? null,
+    attestationTrustRootKeyId: options.attestationTrustRootKeyId ?? null,
+    attestationTrustRootDigest: options.attestationTrustRootDigest ?? null,
   };
 }
 
@@ -964,6 +1051,7 @@ function releaseRows(
   targets,
   jobs,
   witnessLock,
+  probes,
   evidencePathByTarget,
   options,
   fixtureDigest,
@@ -971,6 +1059,7 @@ function releaseRows(
 ) {
   const jobById = new Map(jobs.map((job) => [job.id, job]));
   const witnessById = new Map(witnessLock.witnesses.map((witness) => [witness.id, witness]));
+  const probeById = new Map(probes.map((probe) => [probe.id, probe]));
   return targets.map((target) => {
     const job = jobById.get(target.job);
     const witness = witnessById.get(target.witness);
@@ -986,7 +1075,11 @@ function releaseRows(
     );
     const evidence = evidenceResult.evidence;
     const routeStatus = evidence === null ? "conditional" : "available";
-    const parserStatus = witness.availability;
+    const parserProbe = probeById.get(witness.id);
+    const parserStatus =
+      witness.availability === "available" && parserProbe?.status === "passed"
+        ? "available"
+        : "conditional";
     const status =
       routeStatus === "available" && parserStatus === "available" ? "available" : "conditional";
     return {
@@ -1002,8 +1095,10 @@ function releaseRows(
           ? "exact target route and parser witness admission conditions are satisfied"
           : routeStatus !== "available"
             ? `dedicated ${target.platform} ${target.architecture} ${target.route} route evidence is not admitted: ${evidenceResult.reason}`
-            : `parser witness ${target.witness} is ${parserStatus}`,
+            : `parser witness ${target.witness} is ${parserStatus}: ${parserProbe?.reason ?? witness.reason ?? "probe did not pass"}`,
       parser: parserStatus,
+      parserProbe: parserProbe?.status ?? "unavailable",
+      parserProbeReason: parserProbe?.reason ?? null,
       routeEvidence: routeStatus,
       attestationStatus: evidence?.attestationStatus ?? "unavailable",
       testOnly: witness.testOnly,
@@ -1022,6 +1117,10 @@ function releaseRows(
               observedAt: evidence.observedAt,
               attestationStatus: evidence.attestationStatus,
               keyId: evidence.attestation.keyId,
+              attestationTrustDigest: evidence.attestationTrustDigest,
+              attestationTrustAnchorDigest: evidence.attestationTrustAnchorDigest,
+              attestationTrustRootKeyId: evidence.attestationTrustRootKeyId,
+              attestationTrustRootDigest: evidence.attestationTrustRootDigest,
             },
     };
   });
@@ -1103,6 +1202,11 @@ function verifySchedulerEnvelope(schedule, run, validated, options) {
       throw new Error("scheduler envelope schedule or run binding is invalid");
     }
     requireString(envelope.uniqueRunId, "scheduler envelope.uniqueRunId");
+    const expectedUniqueRunId =
+      options.expectedUniqueRunId ?? process.env.SYTUI_SCHEDULER_UNIQUE_RUN_ID;
+    if (expectedUniqueRunId !== undefined && envelope.uniqueRunId !== expectedUniqueRunId) {
+      throw new Error("scheduler envelope unique run identity is invalid");
+    }
     requireString(envelope.workflowId, "scheduler envelope.workflowId");
     requireString(envelope.startedAt, "scheduler envelope.startedAt");
     requireString(envelope.finishedAt, "scheduler envelope.finishedAt");
@@ -1172,6 +1276,12 @@ function verifySchedulerEnvelope(schedule, run, validated, options) {
         options[CONTROLLED_SCHEDULER_INPUT] === true
           ? "independently pinned scheduler envelope verified"
           : "test-only trusted scheduler envelope verified",
+      trustDigest: options.schedulerTrustDigest ?? null,
+      trustAnchorDigest: options.schedulerTrustAnchorDigest ?? null,
+      trustRootKeyId: options.schedulerTrustRootKeyId ?? null,
+      trustRootDigest: options.schedulerTrustRootDigest ?? null,
+      workflowId: envelope.workflowId,
+      uniqueRunId: envelope.uniqueRunId,
       envelope,
     };
   } catch (error) {
@@ -1266,12 +1376,20 @@ function releaseLabExecutorImplementationDigest() {
   }
 }
 
-function runReleaseLabExecutor() {
+function runReleaseLabExecutor(routeEvidence = []) {
   const outputDirectory = mkdtempSync(join(tmpdir(), "sytui-release-lab-schedule-"));
   try {
+    const routeEvidencePath = join(outputDirectory, "route-evidence.json");
+    writeFileSync(routeEvidencePath, `${JSON.stringify(routeEvidence)}\n`);
     const result = spawnSync(
       process.execPath,
-      [RELEASE_LAB_EXECUTOR_SOURCE, "--output", outputDirectory],
+      [
+        RELEASE_LAB_EXECUTOR_SOURCE,
+        "--output",
+        outputDirectory,
+        "--route-evidence",
+        routeEvidencePath,
+      ],
       {
         cwd: ROOT,
         encoding: "utf8",
@@ -1517,7 +1635,7 @@ function runCorpusSchedule(schedule, validated) {
             .map((execution) => execution.execution.implementationDigest)
             .filter((digest) => digest !== null),
         ),
-      ].toSorted(),
+      ].toSorted((left, right) => left.localeCompare(right)),
     },
     executions,
     status:
@@ -1556,7 +1674,17 @@ function runReleaseSchedule(schedule, validated, rows) {
   let releaseLab;
   try {
     const loaded = loadReleaseLabCases();
-    const execution = runReleaseLabExecutor();
+    const routeEvidence = rows
+      .filter((row) => row.status === "available" && row.evidence !== null)
+      .map((row) => ({
+        targetId: row.id,
+        platform: row.platform,
+        architecture: row.architecture,
+        route: row.route,
+        status: row.status,
+        evidence: row.evidence,
+      }));
+    const execution = runReleaseLabExecutor(routeEvidence);
     const report = requireRecord(execution.report, "release lab report");
     const evidence = requireRecord(execution.evidence, "release lab evidence");
     const failureLog = requireRecord(execution.failureLog, "release lab failure log");
@@ -1594,6 +1722,7 @@ function runReleaseSchedule(schedule, validated, rows) {
       failureLog,
       cases,
       evidenceCases,
+      routeEvidenceDigest: digestJson(routeEvidence),
     };
     const caseFailures = cases
       .filter((item) => item.matrix === "install" && item.match !== true)
@@ -1905,6 +2034,7 @@ export async function buildTierBcdArtifacts(lab, options = {}) {
     validated.targets,
     validated.jobs,
     witnessLock,
+    probes,
     evidencePathByTarget,
     {
       ...options,
@@ -1939,6 +2069,10 @@ export async function buildTierBcdArtifacts(lab, options = {}) {
       expectedSpecRevision: options.expectedSpecRevision ?? CORE_SPEC_REVISION,
       expectedCommit: expectedCommit(options) ?? "unavailable",
       trustedKeyCount: controlledRouteTrust(options)?.size ?? 0,
+      trustDigest: options.attestationTrustDigest ?? null,
+      trustAnchorDigest: options.attestationTrustAnchorDigest ?? null,
+      trustRootKeyId: options.attestationTrustRootKeyId ?? CONTROL_PLANE_ROOT_KEY_ID,
+      trustRootDigest: options.attestationTrustRootDigest ?? CONTROL_PLANE_ROOT_DIGEST,
       localClaimsRequireTrustedProbe: true,
     },
     changeJobs: jobs,
@@ -2057,6 +2191,7 @@ async function main() {
     const report = JSON.parse(artifacts["tier-bcd-report.json"]);
     const result = report.changeJobs.find((candidate) => candidate.id === job.id);
     process.stdout.write(`${JSON.stringify(result)}\n`);
+    if (result?.status !== "available") process.exitCode = 2;
     return;
   }
   if (options.target !== null) {
@@ -2073,6 +2208,7 @@ async function main() {
     const report = JSON.parse(artifacts["tier-bcd-report.json"]);
     const result = report.release.targets.find((candidate) => candidate.id === target.id);
     process.stdout.write(`${JSON.stringify(result)}\n`);
+    if (result?.status !== "available") process.exitCode = 2;
     return;
   }
   if (options.schedule !== null) {

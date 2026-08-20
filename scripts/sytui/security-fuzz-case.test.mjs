@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { resolve } from "node:path";
 
-import { runFuzzCorpus } from "./security-fuzz-case.mjs";
+import { enumerateByteSplits, runBoundedProcess, runFuzzCorpus } from "./security-fuzz-case.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const SCRIPT = resolve(ROOT, "scripts/sytui/security-fuzz-case.mjs");
@@ -116,4 +116,37 @@ void test("runs one split or malformed case without executing unrelated cases", 
       executionDigest: repeat.execution.executionDigest,
     },
   );
+});
+
+void test("uses the recorded seed for reproducible identities and split coverage", () => {
+  const fixture = JSON.parse(readFileSync(FIXTURE, "utf8"));
+  const first = runFuzzCorpus(fixture, "csi-byte-split");
+  const changedFixture = { ...fixture, seed: `${fixture.seed}-changed` };
+  const changed = runFuzzCorpus(changedFixture, "csi-byte-split");
+
+  assert.equal(first.generation.algorithm, "sytui.seeded-xorshift32.v1");
+  assert.equal(first.generation.seed, fixture.seed);
+  assert.equal(first.executions[0].generation.splitVariants, 32);
+  assert.equal(enumerateByteSplits([1, 2, 3, 4]).length, 8);
+  assert.notEqual(first.executions[0].caseIdentity, changed.executions[0].caseIdentity);
+  assert.notEqual(first.executions[0].inputDigest, changed.executions[0].inputDigest);
+});
+
+void test("terminates hanging and flooding child processes fail closed", () => {
+  const hanging = runBoundedProcess([process.execPath, "-e", "setInterval(() => {}, 1000)"], {
+    cwd: ROOT,
+    env: {},
+    timeoutMs: 100,
+    maxOutputBytes: 1024,
+  });
+  assert.equal(hanging.timedOut, true);
+  assert.equal(hanging.treeKilled, true);
+
+  const flooding = runBoundedProcess(
+    [process.execPath, "-e", "process.stdout.write('x'.repeat(1000000))"],
+    { cwd: ROOT, env: {}, timeoutMs: 1000, maxOutputBytes: 256 },
+  );
+  assert.equal(flooding.outputLimitExceeded, true);
+  assert.equal(flooding.treeKilled, true);
+  assert.ok(flooding.outputBytes > 256);
 });

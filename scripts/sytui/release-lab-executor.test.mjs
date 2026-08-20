@@ -15,10 +15,10 @@ void test("validates terminal, accessibility, and install release matrices", () 
   const validated = validateReleaseLabCases(lab.cases);
 
   assert.equal(validated.ticket, "P4-02");
-  assert.equal(validated.cases.length, 10);
+  assert.equal(validated.cases.length, 13);
   assert.equal(validated.cases.filter((item) => item.matrix === "terminal").length, 6);
-  assert.equal(validated.cases.filter((item) => item.matrix === "accessibility").length, 2);
-  assert.equal(validated.cases.filter((item) => item.matrix === "install").length, 2);
+  assert.equal(validated.cases.filter((item) => item.matrix === "accessibility").length, 3);
+  assert.equal(validated.cases.filter((item) => item.matrix === "install").length, 4);
   assert.deepEqual(validated.executionPolicy, {
     network: false,
     credentials: false,
@@ -74,6 +74,18 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
   assert.equal(negative.observed.rejected, true);
   assert.equal(negative.observed.securityRule, "SYTUI-INSTALL-HOOK");
   assert.equal(negative.observed.qualityRule, "SYTUI-INSTALL-HOOK");
+
+  for (const id of [
+    "accessibility-profile",
+    "install-upgrade-recovery",
+    "install-packed-install",
+  ]) {
+    const unsupported = report.cases.find((item) => item.id === id);
+    assert.ok(unsupported);
+    assert.equal(unsupported.status, "unavailable");
+    assert.equal(unsupported.match, true);
+    assert.equal(unsupported.blocker.caseId, id);
+  }
 });
 
 void test("rejects an oracle that would make a physical route claim", () => {
