@@ -163,6 +163,15 @@ function seededCaseIdentity(seed, value) {
   };
 }
 
+function seededSplit(bytes, seed, id) {
+  const variants = enumerateByteSplits(bytes);
+  if (variants.length === 0) return [bytes];
+  let state = seedState(`${seed}\u0000${id}\u0000split`);
+  const next = nextSeedByte(state);
+  state = next.state;
+  return variants[state % variants.length];
+}
+
 export function enumerateByteSplits(bytes, limit = MAX_SPLIT_VARIANTS) {
   if (!Array.isArray(bytes) || bytes.some((byte) => !Number.isSafeInteger(byte))) {
     throw new Error("byte split input must be an array of integers");
@@ -435,22 +444,37 @@ function chunksFor(bytes, lengths) {
 function generatedCases(fixture) {
   const seeds = new Map(fixture.seeds.map((seed) => [seed.id, seed]));
   const generationSeedDigest = sha256(fixture.seed);
-  const cases = fixture.seeds.map((seed) => ({
-    id: seed.id,
-    seedId: seed.id,
-    mutation: "seed",
-    bytes: seed.bytes,
-    expected: seed.expected,
-    options: seed.options ?? {},
-    feeds: [
-      { bytes: seed.bytes, options: { atMs: 1, ...seed.feed } },
-      ...(seed.secondFeed === undefined
-        ? []
-        : [{ bytes: seed.secondFeed.bytes, options: { atMs: seed.secondFeed.atMs } }]),
-    ],
-    finish: seed.finish,
-    generation: seededCaseIdentity(fixture.seed, seed),
-  }));
+  const cases = fixture.seeds.map((seed) => {
+    const splitEligible =
+      seed.secondFeed === undefined &&
+      seed.finish === undefined &&
+      seed.feed?.routeGeneration === undefined &&
+      seed.options?.routeGeneration === undefined;
+    const chunks = splitEligible ? seededSplit(seed.bytes, fixture.seed, seed.id) : [seed.bytes];
+    return {
+      id: seed.id,
+      seedId: seed.id,
+      mutation: "seed",
+      bytes: seed.bytes,
+      expected: seed.expected,
+      options: seed.options ?? {},
+      feeds: chunks
+        .map((bytes, index) => ({
+          bytes,
+          options: { atMs: index + 1, ...(index === 0 ? seed.feed : {}) },
+        }))
+        .concat(
+          seed.secondFeed === undefined
+            ? []
+            : [{ bytes: seed.secondFeed.bytes, options: { atMs: seed.secondFeed.atMs } }],
+        ),
+      finish: seed.finish,
+      generation: {
+        ...seededCaseIdentity(fixture.seed, seed),
+        splitVariants: enumerateByteSplits(seed.bytes).length,
+      },
+    };
+  });
   for (const mutation of fixture.mutations) {
     const seed = seeds.get(mutation.seedId);
     if (seed === undefined) throw new Error(`fuzz mutation ${mutation.id} references unknown seed`);
