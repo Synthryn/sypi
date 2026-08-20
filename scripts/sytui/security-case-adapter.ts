@@ -29,7 +29,7 @@ const RESOURCE_PROFILE = {
   stackBytes: 1024,
   executionMicros: 1000,
   hostCallMicros: 500,
-  messageBytes: 100_000,
+  messageBytes: 4096,
   sceneNodes: 8,
   sceneDepth: 8,
   pendingTasks: 2,
@@ -218,8 +218,6 @@ function declarativePackage(overrides: Readonly<Record<string, unknown>> = {}): 
       contractRevision: "0.2",
       semanticHash: "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
       contributionId: "security.theme",
-      installationId: "security.install",
-      instanceId: "security.instance",
       displayName: "Security theme",
       extensionClass: "declarative",
       capabilityRequests: [{ capability: "mouse", required: true, scope: "input" }],
@@ -374,14 +372,17 @@ async function componentCase(id: string): Promise<Outcome> {
 }
 
 function sdkCase(id: string): Outcome {
-  if (id === "class-escalation-declarative") {
-    const value = declarativePackage({
-      manifest: {
-        ...((declarativePackage() as Readonly<Record<string, unknown>>).manifest as object),
-        extensionClass: "component",
-      },
-    });
-    const result = loadDeclarativePackage(value, DECLARATIVE_OPTIONS);
+  if (id === "class-escalation-declarative" || id === "identity-confusion-manifest") {
+    const packageOverrides =
+      id === "identity-confusion-manifest"
+        ? { packageId: "security/component" }
+        : { extensionClass: "component" };
+    const base = declarativePackage() as Readonly<Record<string, unknown>>;
+    const manifest = base.manifest as Readonly<Record<string, unknown>>;
+    const result = loadDeclarativePackage(
+      declarativePackage({ manifest: { ...manifest, ...packageOverrides } }),
+      DECLARATIVE_OPTIONS,
+    );
     return result.ok
       ? {
           outcome: "accepted",
@@ -470,6 +471,7 @@ function sdkCase(id: string): Outcome {
 async function execute(id: string): Promise<Outcome> {
   if (
     id === "class-escalation-declarative" ||
+    id === "identity-confusion-manifest" ||
     id === "digest-swap-resources" ||
     id === "license-invalid-expression" ||
     id === "provenance-unpinned-reference"
