@@ -55,6 +55,10 @@ void test("registers the P4-01 route profile focused gate", () => {
   assert.deepEqual(focusedCommand("P4-01"), [process.execPath, "scripts/sytui/p4-01-focused.mjs"]);
 });
 
+void test("registers the P4-02 Tier B-D release lab focused gate", () => {
+  assert.deepEqual(focusedCommand("P4-02"), [process.execPath, "scripts/sytui/p4-02-focused.mjs"]);
+});
+
 void test("registers the P4-05 equivalence and value focused gate", () => {
   assert.deepEqual(focusedCommand("P4-05"), [process.execPath, "scripts/sytui/p4-05-focused.mjs"]);
 });

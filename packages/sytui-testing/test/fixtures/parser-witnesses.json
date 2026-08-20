@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "lockRevision": "sytui.parser-witness:0.1",
+  "testDate": "2026-08-20",
+  "witnesses": [
+    {
+      "id": "xterm-js-headless",
+      "family": "xterm.js headless",
+      "source": "npm-lock",
+      "package": "@xterm/headless",
+      "expectedVersion": "6.0.0",
+      "expectedLicense": "MIT",
+      "expectedIntegrity": "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==",
+      "expectedSha256": "1d8662610c5fc5fa6cb3a93ae66df76fd4588383a82c0d06ddd72367e239860d",
+      "testOnly": true,
+      "label": "test-only parser witness"
+    },
+    {
+      "id": "vt100",
+      "family": "vt100",
+      "source": "external-parser-slot",
+      "package": null,
+      "expectedVersion": null,
+      "expectedLicense": null,
+      "expectedIntegrity": null,
+      "expectedSha256": null,
+      "testOnly": true,
+      "label": "test-only parser witness",
+      "availability": "conditional",
+      "reason": "no vt100 parser package is installed in this credentialless checkout"
+    },
+    {
+      "id": "wezterm",
+      "family": "WezTerm",
+      "source": "external-parser-slot",
+      "package": null,
+      "expectedVersion": null,
+      "expectedLicense": null,
+      "expectedIntegrity": null,
+      "expectedSha256": null,
+      "testOnly": true,
+      "label": "test-only parser witness",
+      "availability": "conditional",
+      "reason": "no WezTerm parser binary is installed in this credentialless checkout"
+    }
+  ]
+}

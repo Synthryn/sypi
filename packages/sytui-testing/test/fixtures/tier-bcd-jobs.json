@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 1,
+  "contractRevision": "sytui.tier-bcd:0.1",
+  "testDate": "2026-08-20",
+  "triggerPolicy": {
+    "change": "run only when a declared source path changes",
+    "schedule": "run on the external scheduler; local runs never impersonate a scheduled job",
+    "routeEvidence": "a terminal identity or installed executable is not route evidence"
+  },
+  "jobs": [
+    {
+      "id": "pty-posix",
+      "tier": "B",
+      "kind": "pty",
+      "platforms": ["darwin", "linux"],
+      "trigger": {
+        "kind": "change",
+        "events": ["pull_request", "push"],
+        "paths": ["packages/sytui-host-node/**", "benchmarks/sytui/**", "scripts/sytui/**"]
+      },
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --job pty-posix",
+      "requiredEvidence": ["routeObserved", "ptyObserved"],
+      "nextCommand": "open a POSIX PTY route on a dedicated worker and rerun the job with its evidence file"
+    },
+    {
+      "id": "conpty-windows",
+      "tier": "B",
+      "kind": "conpty",
+      "platforms": ["win32"],
+      "trigger": {
+        "kind": "change",
+        "events": ["pull_request", "push"],
+        "paths": ["packages/sytui-host-node/**", "benchmarks/sytui/**", "scripts/sytui/**"]
+      },
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --job conpty-windows",
+      "requiredEvidence": ["routeObserved", "ptyObserved", "conptyObserved"],
+      "nextCommand": "run on a Windows worker with an opened ConPTY route and rerun the job with its evidence file"
+    },
+    {
+      "id": "multiplexer-tmux",
+      "tier": "B",
+      "kind": "multiplexer",
+      "multiplexer": "tmux",
+      "platforms": ["darwin", "linux"],
+      "trigger": {
+        "kind": "change",
+        "events": ["pull_request", "push"],
+        "paths": ["packages/sytui-host-node/**", "benchmarks/sytui/**", "scripts/sytui/**"]
+      },
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --job multiplexer-tmux",
+      "requiredEvidence": ["routeObserved", "ptyObserved", "multiplexerObserved"],
+      "nextCommand": "open a tmux PTY route on a dedicated worker and rerun the job with its evidence file"
+    },
+    {
+      "id": "multiplexer-zellij",
+      "tier": "B",
+      "kind": "multiplexer",
+      "multiplexer": "zellij",
+      "platforms": ["darwin", "linux"],
+      "trigger": {
+        "kind": "change",
+        "events": ["pull_request", "push"],
+        "paths": ["packages/sytui-host-node/**", "benchmarks/sytui/**", "scripts/sytui/**"]
+      },
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --job multiplexer-zellij",
+      "requiredEvidence": ["routeObserved", "ptyObserved", "multiplexerObserved"],
+      "nextCommand": "open a Zellij PTY route on a dedicated worker and rerun the job with its evidence file"
+    },
+    {
+      "id": "multiplexer-screen",
+      "tier": "B",
+      "kind": "multiplexer",
+      "multiplexer": "screen",
+      "platforms": ["darwin", "linux"],
+      "trigger": {
+        "kind": "change",
+        "events": ["pull_request", "push"],
+        "paths": ["packages/sytui-host-node/**", "benchmarks/sytui/**", "scripts/sytui/**"]
+      },
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --job multiplexer-screen",
+      "requiredEvidence": ["routeObserved", "ptyObserved", "multiplexerObserved"],
+      "nextCommand": "open a GNU Screen PTY route on a dedicated worker and rerun the job with its evidence file"
+    }
+  ],
+  "schedules": [
+    {
+      "id": "nightly-parser-fuzz",
+      "tier": "C",
+      "kind": "fuzz",
+      "cron": "17 2 * * *",
+      "timezone": "UTC",
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule nightly-parser-fuzz",
+      "fixture": "packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
+      "nextCommand": "run the credentialless parser fuzz corpus on the nightly worker"
+    },
+    {
+      "id": "nightly-adversarial",
+      "tier": "C",
+      "kind": "adversarial",
+      "cron": "47 2 * * *",
+      "timezone": "UTC",
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule nightly-adversarial",
+      "fixture": "packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
+      "nextCommand": "run the credentialless adversarial corpus on the nightly worker"
+    },
+    {
+      "id": "weekly-parser-fuzz",
+      "tier": "C",
+      "kind": "fuzz",
+      "cron": "11 4 * * 0",
+      "timezone": "UTC",
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule weekly-parser-fuzz",
+      "fixture": "packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
+      "nextCommand": "run the credentialless parser fuzz corpus on the weekly worker"
+    },
+    {
+      "id": "weekly-adversarial",
+      "tier": "C",
+      "kind": "adversarial",
+      "cron": "41 4 * * 0",
+      "timezone": "UTC",
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule weekly-adversarial",
+      "fixture": "packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
+      "nextCommand": "run the credentialless adversarial corpus on the weekly worker"
+    },
+    {
+      "id": "weekly-release-lab",
+      "tier": "D",
+      "kind": "release-lab",
+      "cron": "29 3 * * 0",
+      "timezone": "UTC",
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule weekly-release-lab",
+      "fixture": "packages/sytui-testing/test/fixtures/parser-witnesses.json",
+      "nextCommand": "run the release matrix on each provisioned terminal worker"
+    }
+  ],
+  "releaseTargets": [
+    {
+      "id": "darwin-arm64-pty",
+      "platform": "darwin",
+      "architecture": "arm64",
+      "route": "posix-pty",
+      "job": "pty-posix",
+      "witness": "xterm-js-headless"
+    },
+    {
+      "id": "linux-x64-pty",
+      "platform": "linux",
+      "architecture": "x64",
+      "route": "posix-pty",
+      "job": "pty-posix",
+      "witness": "xterm-js-headless"
+    },
+    {
+      "id": "windows-x64-conpty",
+      "platform": "win32",
+      "architecture": "x64",
+      "route": "conpty",
+      "job": "conpty-windows",
+      "witness": "xterm-js-headless"
+    },
+    {
+      "id": "darwin-arm64-tmux",
+      "platform": "darwin",
+      "architecture": "arm64",
+      "route": "tmux",
+      "job": "multiplexer-tmux",
+      "witness": "xterm-js-headless"
+    },
+    {
+      "id": "linux-x64-zellij",
+      "platform": "linux",
+      "architecture": "x64",
+      "route": "zellij",
+      "job": "multiplexer-zellij",
+      "witness": "xterm-js-headless"
+    },
+    {
+      "id": "linux-x64-screen",
+      "platform": "linux",
+      "architecture": "x64",
+      "route": "screen",
+      "job": "multiplexer-screen",
+      "witness": "xterm-js-headless"
+    }
+  ]
+}
