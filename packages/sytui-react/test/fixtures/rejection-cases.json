@@ -1,0 +1,18 @@
+[
+  {
+    "id": "unsupported-host-kind",
+    "expectedCode": "react-adapter-render-failed"
+  },
+  {
+    "id": "invalid-semantic-role",
+    "expectedCode": "react-adapter-project-failed"
+  },
+  {
+    "id": "non-finite-prop",
+    "expectedCode": "react-adapter-render-failed"
+  },
+  {
+    "id": "post-dispose-update",
+    "expectedCode": "react-adapter-disposed"
+  }
+]
