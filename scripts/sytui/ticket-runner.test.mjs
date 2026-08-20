@@ -12,6 +12,7 @@ import {
 } from "../../benchmarks/sytui/route-lab.mjs";
 import {
   evaluateNativeTrigger,
+  evaluateNativeTriggerForTest,
   loadControlledComparisonPacket,
   nativeGateExitCode,
 } from "../../benchmarks/sytui/native-gate.mjs";
@@ -254,7 +255,7 @@ function nativeContext() {
       benchmarkRevision: "0.1",
       bytes: 100 + index,
       changedCells: index + 2,
-      correctnessHash: hash(`correctness:${workloadId}`),
+      correctnessHash: null,
       cpuMicros: 10_000 + index,
       environmentId: environment.environmentId,
       maxMicros: Math.max(...samplesMicros),
@@ -269,6 +270,51 @@ function nativeContext() {
       workloadId,
       writeCalls: index + 4,
     };
+    const caseResults = nativeCases[workloadId].map((caseEntry) => {
+      const caseSamples = [...samplesMicros];
+      return {
+        caseId: caseEntry.caseId,
+        cardinality: caseEntry.cardinality,
+        correctnessHash: hash(`correctness:${workloadId}:${caseEntry.caseId}`),
+        samplesMicros: caseSamples,
+        p50Micros: nativePercentile(caseSamples, 0.5),
+        p95Micros: nativePercentile(caseSamples, 0.95),
+        p99Micros: nativePercentile(caseSamples, 0.99),
+        maxMicros: Math.max(...caseSamples),
+        phases: {
+          adapter: 0,
+          admission: 0,
+          composition: 0,
+          interaction: 0,
+          layout: 0,
+          unicode: 0,
+        },
+        counters: {
+          allocations: result.allocations,
+          bytes: result.bytes,
+          cellsScanned: index + 5,
+          changedCells: result.changedCells,
+          nodesVisited: index + 6,
+          queuePeak: result.queuePeak,
+          writeCalls: result.writeCalls,
+        },
+        cpuMicros: result.cpuMicros,
+        rssBytes: result.rssBytes,
+        eventLoopUtilizationMicros: 0,
+        coalescedWork: 0,
+        status: "available",
+        timing: { claimed: true, source: "dedicated-monotonic-clock", status: "enabled" },
+      };
+    });
+    result.correctnessHash = hash(
+      canonical(
+        caseResults.map((caseResult) => ({
+          caseId: caseResult.caseId,
+          cardinality: caseResult.cardinality,
+          correctnessHash: caseResult.correctnessHash,
+        })),
+      ),
+    );
     return {
       counters: {
         allocations: result.allocations,
@@ -280,6 +326,7 @@ function nativeContext() {
         writeCalls: result.writeCalls,
       },
       cases: nativeCases[workloadId],
+      caseResults,
       phases: {
         adapter: 0,
         admission: 0,
@@ -295,6 +342,14 @@ function nativeContext() {
       workloadId,
     };
   });
+  p404.correctnessHash = hash(
+    canonical(
+      p404.records.map((record) => ({
+        correctnessHash: record.result.correctnessHash,
+        workloadId: record.workloadId,
+      })),
+    ),
+  );
   const p404Resources = {
     benchmarkRevision: "0.1",
     environmentId: environment.environmentId,
@@ -302,11 +357,29 @@ function nativeContext() {
     records: p404.records.map((record) => ({
       allocations: record.result.allocations,
       bytes: record.result.bytes,
+      cellsScanned: record.counters.cellsScanned,
       changedCells: record.result.changedCells,
       coalescedWork: 0,
       cpuMicros: record.result.cpuMicros,
       cases: record.cases,
+      caseResources: record.caseResults.map((caseResult) => ({
+        allocations: caseResult.counters.allocations,
+        bytes: caseResult.counters.bytes,
+        cellsScanned: caseResult.counters.cellsScanned,
+        caseId: caseResult.caseId,
+        cardinality: caseResult.cardinality,
+        changedCells: caseResult.counters.changedCells,
+        nodesVisited: caseResult.counters.nodesVisited,
+        coalescedWork: caseResult.coalescedWork,
+        cpuMicros: caseResult.cpuMicros,
+        eventLoopUtilizationMicros: caseResult.eventLoopUtilizationMicros,
+        phaseMicros: caseResult.phases,
+        queuePeak: caseResult.counters.queuePeak,
+        rssBytes: caseResult.rssBytes,
+        writeCalls: caseResult.counters.writeCalls,
+      })),
       eventLoopUtilizationMicros: 0,
+      nodesVisited: record.counters.nodesVisited,
       phaseMicros: record.phases,
       queuePeak: record.result.queuePeak,
       rssBytes: record.result.rssBytes,
@@ -637,6 +710,7 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nati
   const observedP95Micros = p95Micros * 160;
   const totalCpuMicros = 10_000;
   const eligibleCpuMicros = (totalCpuMicros * stableBulkCpuPercent) / 100;
+  const eligibleElapsedMicros = (observedP95Micros * stableBulkCpuPercent) / 100;
   const run = {
     availability: "available",
     dedicatedHost: true,
@@ -669,7 +743,7 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nati
         phaseSamples: Array.from({ length: 30 }, () => ({
           cpuMicros: totalCpuMicros,
           elapsedMicros: observedP95Micros,
-          phases: { interaction: eligibleCpuMicros },
+          phases: { interaction: eligibleElapsedMicros },
           source: "frame-kernel",
         })),
         samplesMicros: Array.from({ length: 30 }, () => observedP95Micros),
@@ -703,50 +777,100 @@ function nativeSamples(value) {
   return Array.from({ length: 30 }, () => value);
 }
 
+function nativeFlatten(entries, key) {
+  return entries.flatMap((entry) => entry[key]);
+}
+
 function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
-  const metricsFor = (raw) => ({
-    artifactMatrixPercent: 100,
-    bridgeMicros: nativePercentile(raw.bridgeMicros, 0.95),
-    coldStartP95Micros: nativePercentile(raw.coldStartMicros, 0.95),
-    commonP95Micros: nativePercentile(raw.commonMicros, 0.95),
-    eligibleGeometricMeanMicros: Math.exp(
-      raw.eligibleGeometricMeanMicros.reduce((total, value) => total + Math.log(value), 0) /
-        raw.eligibleGeometricMeanMicros.length,
-    ),
-    rssBytes: nativePercentile(raw.rssBytes, 0.95),
-    sampleCount: raw.violatingMicros.length,
-    violatingP95Micros: nativePercentile(raw.violatingMicros, 0.95),
-    violatingP99Micros: nativePercentile(raw.violatingMicros, 0.99),
-  });
-  const engine = (id, role, violatingMicros) => {
-    const rawSamples = {
-      artifactMatrixPercent: nativeSamples(100),
-      bridgeMicros: nativeSamples(id === "typescript-reference" ? 10 : 5),
-      coldStartMicros: nativeSamples(1_000),
-      commonMicros: nativeSamples(1_000),
-      eligibleGeometricMeanMicros: nativeSamples(role === "candidate" ? violatingMicros : 1_000),
-      rssBytes: nativeSamples(100_000),
-      violatingMicros: nativeSamples(violatingMicros),
+  const comparisonCases = nativeVariants.flatMap(([workloadId]) =>
+    nativeCases[workloadId].map((entry) => ({ workloadId, ...entry })),
+  );
+  const conformanceVectorSets = {
+    semantic: ["semantic-keyed-reorder", "semantic-invalid-input"],
+    cellFrame: ["cell-frame-diff", "cell-frame-wide-glyph"],
+    transaction: ["transaction-atomic", "transaction-short-write"],
+    parser: ["parser-split-sequence", "parser-malformed-sequence"],
+    unicode: ["unicode-grapheme", "unicode-width"],
+    accessibility: ["accessibility-focus", "accessibility-pointer"],
+    adapter: ["adapter-mount", "adapter-keyed-update"],
+    recovery: ["recovery-reconnect", "recovery-stale-route"],
+    failure: ["failure-revision", "failure-backpressure"],
+  };
+  const metricsFor = (records) => {
+    const byWorkload = new Map();
+    for (const record of records) {
+      const entries = byWorkload.get(record.workloadId) ?? [];
+      entries.push(record);
+      byWorkload.set(record.workloadId, entries);
+    }
+    const workloadMeans = nativeVariants.map(([workloadId]) => {
+      const values = byWorkload
+        .get(workloadId)
+        .map((record) => nativePercentile(record.bridgeInclusiveMicros, 0.95));
+      return Math.exp(values.reduce((total, value) => total + Math.log(value), 0) / values.length);
+    });
+    const violating = records.filter((record) => record.workloadId === "W03");
+    const common = records.filter((record) => record.workloadId !== "W03");
+    return {
+      artifactMatrixPercent: 100,
+      bridgeMicros: nativePercentile(nativeFlatten(records, "bridgeMicros"), 0.95),
+      coldStartP95Micros: nativePercentile(
+        nativeFlatten(byWorkload.get("W00"), "coldStartMicros"),
+        0.95,
+      ),
+      commonP95Micros: nativePercentile(nativeFlatten(common, "bridgeInclusiveMicros"), 0.95),
+      eligibleGeometricMeanMicros: Math.exp(
+        workloadMeans.reduce((total, value) => total + Math.log(value), 0) / workloadMeans.length,
+      ),
+      rssBytes: nativePercentile(nativeFlatten(records, "rssBytes"), 0.95),
+      sampleCount: nativeFlatten(violating, "bridgeInclusiveMicros").length,
+      violatingP95Micros: nativePercentile(nativeFlatten(violating, "bridgeInclusiveMicros"), 0.95),
+      violatingP99Micros: nativePercentile(nativeFlatten(violating, "bridgeInclusiveMicros"), 0.99),
     };
+  };
+  const engine = (id, role, violatingMicros) => {
+    const records = comparisonCases.map((entry) => {
+      const elapsed = role === "candidate" ? violatingMicros : 1_000;
+      return {
+        artifactHash: hash(`artifact:${id}:${entry.workloadId}:${entry.caseId}`),
+        artifactLoaded: true,
+        bridgeMicros: nativeSamples(id === "typescript-reference" ? 10 : 5),
+        bridgeInclusiveMicros: nativeSamples(elapsed + (id === "typescript-reference" ? 10 : 5)),
+        cardinality: entry.cardinality,
+        caseId: entry.caseId,
+        coldStartMicros: nativeSamples(1_000),
+        correctnessHash: hash("same-output"),
+        matrixId: "p4-06-canonical-w00-w11",
+        profileId: context.p405Equivalence.profileId,
+        capabilityDigest: null,
+        routeHash: context.p405Equivalence.routeHash,
+        rssBytes: nativeSamples(100_000),
+        samplesMicros: nativeSamples(elapsed),
+        workloadId: entry.workloadId,
+      };
+    });
     const output = {
-      vectorCount: 1,
-      vectors: [{ outputHash: hash("same-output"), vectorId: "vector-1" }],
+      vectorCount: Object.values(conformanceVectorSets).flat().length,
+      vectors: Object.values(conformanceVectorSets)
+        .flat()
+        .map((vectorId) => ({ outputHash: hash("same-output"), vectorId })),
     };
     const artifactDigests = { binary: hash(`binary:${id}`) };
     return {
       artifactDigests,
       id,
       inputDigest: null,
-      metrics: metricsFor(rawSamples),
+      metrics: null,
       output,
       platformBurden: { material: id === "rust-node-api", reason: "fixture" },
-      rawSamples,
+      records,
       receipt: {
         artifactHash: hash(canonical(artifactDigests)),
+        correctnessHash: null,
         engineId: id,
         inputDigest: null,
         outputHash: hash(canonical(output.vectors)),
-        rawSamplesDigest: hash(canonical(rawSamples)),
+        recordsDigest: null,
         runnerId: "sytui-p4-06-native-gate",
         status: "passed",
         ticket: "P4-06",
@@ -765,21 +889,47 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     artifactDigests: { fixture: hash("fixture-artifact") },
     capabilities,
     capabilityDigest: hash(canonical(capabilities)),
+    eligibleWorkloads: nativeVariants.map(([workloadId]) => workloadId),
     manifestHash: context.p404.manifestHash,
+    matrixId: "p4-06-canonical-w00-w11",
     profileId: context.p405Equivalence.profileId,
     routeHash: context.p405Equivalence.routeHash,
     semanticHash: context.p405Equivalence.semanticHash,
     semanticInputsHash: context.p405Equivalence.semanticInputsHash,
   };
   const inputDigest = hash(canonical(identicalInputs));
-  for (const candidate of engines) {
-    candidate.inputDigest = inputDigest;
-    candidate.receipt.inputDigest = inputDigest;
+  for (const engineValue of engines) {
+    for (const record of engineValue.records)
+      record.capabilityDigest = identicalInputs.capabilityDigest;
+    engineValue.metrics = metricsFor(engineValue.records);
+    engineValue.inputDigest = inputDigest;
+    engineValue.receipt.inputDigest = inputDigest;
+    engineValue.receipt.recordsDigest = hash(canonical(engineValue.records));
+    engineValue.receipt.correctnessHash = hash(
+      canonical(
+        engineValue.records.map((record) => ({
+          caseId: record.caseId,
+          correctnessHash: record.correctnessHash,
+          workloadId: record.workloadId,
+        })),
+      ),
+    );
   }
+  const vectorResults = Object.entries(conformanceVectorSets).flatMap(([category, vectorIds]) =>
+    vectorIds.map((vectorId) => ({
+      category,
+      engineHashes: {
+        "rust-node-api": hash("same-output"),
+        "rust-wasm": hash("same-output"),
+      },
+      referenceHash: hash("same-output"),
+      vectorId,
+    })),
+  );
   const conformance = {
     accessibilityMismatches: 0,
     adapterMismatches: 0,
-    artifactHash: hash("conformance"),
+    artifactHash: hash(canonical(vectorResults)),
     cellFrameMismatches: 0,
     failureMismatches: 0,
     inputDigest,
@@ -790,17 +940,7 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     status: "passed",
     transactionMismatches: 0,
     unicodeMismatches: 0,
-    vectorResults: [
-      {
-        category: "semantic",
-        engineHashes: {
-          "rust-node-api": hash("same-output"),
-          "rust-wasm": hash("same-output"),
-        },
-        referenceHash: hash("same-output"),
-        vectorId: "vector-1",
-      },
-    ],
+    vectorResults,
   };
   const sourceReceipts = {
     p404: {
@@ -850,10 +990,26 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     conformance,
     engines,
     fallback: {
-      artifactHash: hash("fallback"),
+      artifactHash: hash(
+        canonical({
+          inputDigest,
+          retainedPath: "packages/sytui-core/src/frame.ts",
+          status: "passed",
+        }),
+      ),
       inputDigest,
+      panicEvidence: {
+        artifactHash: hash(canonical({ inputDigest, kind: "panic-safe", status: "passed" })),
+        inputDigest,
+        status: "passed",
+      },
       panicSafe: true,
-      retainedPath: "typescript",
+      retainedPath: "packages/sytui-core/src/frame.ts",
+      revisionEvidence: {
+        artifactHash: hash(canonical({ inputDigest, kind: "revision-refused", status: "passed" })),
+        inputDigest,
+        status: "passed",
+      },
       revisionRefused: true,
       runnerId: "sytui-p4-06-native-gate",
       status: "passed",
@@ -926,7 +1082,7 @@ function nativeDecision(reruns, mutate = () => {}, extraOptions = {}) {
     typeof comparisonPacketFactory === "function" ? comparisonPacketFactory(context) : undefined;
   const evaluateOptions = { ...extraOptions };
   delete evaluateOptions.comparisonPacketFactory;
-  return evaluateNativeTrigger({
+  return evaluateNativeTriggerForTest({
     ...context,
     ...evaluateOptions,
     ...(packet === undefined ? {} : { engineComparison: packet.packet }),
@@ -1052,7 +1208,7 @@ void test("rejects aggregate-only engine metrics even when gate booleans look go
     {
       comparisonPacketFactory: (context) => {
         const packet = nativeComparisonPacketFor(context, 500);
-        delete packet.packet.engines[1].rawSamples;
+        delete packet.packet.engines[1].records;
         const reader = context.readImmutableArtifact;
         context.readImmutableArtifact = (commit, path) =>
           commit === nativeCommit && path === packet.sourcePath
@@ -1092,6 +1248,21 @@ void test("does not let packet callers inject production trust or artifact reade
     }),
     null,
   );
+});
+
+void test("authoritative native evaluation rejects caller-shaped trust inputs", () => {
+  const context = nativeContext();
+  const decision = evaluateNativeTrigger({
+    ...context,
+    trustedSourceCommit,
+    isCommitReachable: context.isCommitReachable,
+    readImmutableArtifact: context.readImmutableArtifact,
+    engineComparison: { status: "passed", comparisonPerformed: true },
+  });
+  assert.equal(decision.status, "blocked");
+  assert.equal(decision.triggered, false);
+  assert.match(decision.reasons[0], /production prerequisite loader/u);
+  assert.equal(nativeGateExitCode(decision), 1);
 });
 
 void test("rejects a shape-only engine packet with caller-supplied hashes", () => {
@@ -1244,7 +1415,7 @@ void test("rejects symbolic trust refs without a 40-hex source anchor", () => {
     nativeTriggerRun("first", 121, 50, context),
     nativeTriggerRun("second", 122, 50, context),
   ];
-  const decision = evaluateNativeTrigger(context);
+  const decision = evaluateNativeTriggerForTest(context);
   assert.equal(decision.prerequisites.immutableAuthorization.verified, false);
   assert.equal(decision.triggered, false);
 });
@@ -1305,7 +1476,7 @@ void test("rejects forged reruns with a non-digest manifest hash", () => {
   const context = nativeContext();
   context.p404.manifestHash = "invented";
   context.p404Evidence.results.value = context.p404;
-  const decision = evaluateNativeTrigger({ ...context, p404: context.p404 });
+  const decision = evaluateNativeTriggerForTest({ ...context, p404: context.p404 });
   assert.equal(decision.triggered, false);
   assert.equal(decision.prerequisites.p404Manifest, false);
 });
@@ -1325,7 +1496,7 @@ void test("rejects a forged artifact and replacement receipt over immutable sour
   };
   context.p404Evidence.receipt.value = replacement;
   context.p404Evidence.receipt.sha256 = hash(nativeJson(replacement));
-  const decision = evaluateNativeTrigger(context);
+  const decision = evaluateNativeTriggerForTest(context);
   assert.equal(decision.triggered, false);
   assert.equal(decision.prerequisites.receiptChecks.p404Immutable, false);
 });
@@ -1386,7 +1557,7 @@ void test("rejects direct stable-CPU assertions without raw eligible phase evide
   assert.equal(decision.runs[0].stableBulkCpuPercent, null);
 });
 
-void test("uses eligible CPU over total CPU, not elapsed-time share", () => {
+void test("uses eligible elapsed bulk time over the violating p95", () => {
   const first = nativeTriggerRun("first", 121, 50);
   const second = nativeTriggerRun("second", 122, 50);
   for (const run of [first, second]) {
@@ -1398,7 +1569,7 @@ void test("uses eligible CPU over total CPU, not elapsed-time share", () => {
     refreshNativeRunDigests(run);
   }
   const decision = nativeDecision([first, second]);
-  assert.equal(decision.runs[0].stableBulkCpuPercent, 10);
+  assert.equal(decision.runs[0].stableBulkCpuPercent, (1_000 / 19_360) * 100);
   assert.equal(decision.runs[0].stableBulkCpuQualified, false);
   assert.equal(decision.triggered, false);
 });
@@ -1510,7 +1681,7 @@ void test("requires the fixed corpus identity and clean-versus-dirty hashes", ()
 void test("rejects a self-declared corrupted spec manifest digest", () => {
   const context = nativeContext();
   context.specEvidence.value.manifestDigest = "f".repeat(64);
-  const decision = evaluateNativeTrigger(context);
+  const decision = evaluateNativeTriggerForTest(context);
   assert.equal(decision.triggered, false);
   assert.equal(decision.prerequisites.spec, false);
 });
@@ -1522,7 +1693,7 @@ void test("rejects a self-consistent but untrusted closed spec revision", () => 
   delete unsigned.manifestDigest;
   forged.manifestDigest = hash(canonical(unsigned));
   context.specEvidence.value = forged;
-  const decision = evaluateNativeTrigger(context);
+  const decision = evaluateNativeTriggerForTest(context);
   assert.equal(decision.triggered, false);
   assert.equal(decision.prerequisites.spec, false);
 });
@@ -1588,7 +1759,7 @@ void test("requires explicit accepted receipt authorization", () => {
   ];
   context.p404Evidence.results.value = context.p404;
   delete context.ticketAcceptance;
-  const decision = evaluateNativeTrigger(context);
+  const decision = evaluateNativeTriggerForTest(context);
   assert.equal(decision.triggered, false);
   assert.equal(decision.prerequisites.p404Receipt, false);
 });

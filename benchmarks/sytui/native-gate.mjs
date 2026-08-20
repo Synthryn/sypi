@@ -99,6 +99,14 @@ const P405_ARTIFACTS = [
 const COMPARISON_PACKET_MAX_BYTES = 16 * 1024 * 1024;
 const COMPARISON_PACKET_PATH_ENV = "SYTUI_P4_06_COMPARISON_PACKET";
 const COMPARISON_PACKET_RUNNER_ID = "sytui-p4-06-native-gate";
+const TYPESCRIPT_RETAINED_PATH = "packages/sytui-core/src/frame.ts";
+
+// These registries are intentionally module-private.  A JSON object containing
+// the same fields is not an authorization object; only the production loaders
+// below can place an object in the corresponding registry.
+const CONTROLLED_PREREQUISITES = new WeakSet();
+const CONTROLLED_COMPARISON_PACKETS = new WeakSet();
+const CONTROLLED_EVALUATION_INPUTS = new WeakSet();
 const CANONICAL_BENCHMARK_CASES = Object.freeze({
   W00: Object.freeze([Object.freeze({ caseId: "cold-empty-shell", cardinality: 1 })]),
   W01: Object.freeze([
@@ -167,6 +175,11 @@ const CANONICAL_BENCHMARK_CASES = Object.freeze({
     Object.freeze({ caseId: "endurance", cardinality: 1 }),
   ]),
 });
+const CANONICAL_COMPARISON_CASES = Object.freeze(
+  Object.entries(CANONICAL_BENCHMARK_CASES).flatMap(([workloadId, cases]) =>
+    cases.map(({ caseId, cardinality }) => Object.freeze({ workloadId, caseId, cardinality })),
+  ),
+);
 
 export const NATIVE_GATE_SCHEMA_VERSION = 1;
 export const NATIVE_TRIGGER_THRESHOLDS = Object.freeze({
@@ -506,7 +519,7 @@ function readPrerequisites(controlRoot) {
     const ticket = tickets?.find((candidate) => candidate?.ticket === "P0-02");
     return commitString(ticket?.implementationCommit ?? ticket?.authority?.repairCommit);
   };
-  return {
+  const prerequisites = {
     p404: {
       ...p404,
       accepted: accepted("P4-04"),
@@ -528,6 +541,8 @@ function readPrerequisites(controlRoot) {
     authority,
     tickets: ticketsEvidence,
   };
+  CONTROLLED_PREREQUISITES.add(prerequisites);
+  return prerequisites;
 }
 
 function hasOnlyKeys(value, allowed) {
@@ -898,6 +913,127 @@ function validateCanonicalCases(value, workloadId) {
   );
 }
 
+const P404_CASE_COUNTERS = Object.freeze([
+  "allocations",
+  "bytes",
+  "cellsScanned",
+  "changedCells",
+  "nodesVisited",
+  "queuePeak",
+  "writeCalls",
+]);
+const P404_CASE_RESOURCES = Object.freeze([
+  "cpuMicros",
+  "rssBytes",
+  "eventLoopUtilizationMicros",
+  "coalescedWork",
+]);
+
+function validateP404CaseResult(caseResult, expected, value) {
+  if (
+    !isRecord(caseResult) ||
+    !hasOnlyKeys(
+      caseResult,
+      new Set([
+        "caseId",
+        "cardinality",
+        "status",
+        "correctnessHash",
+        "samplesMicros",
+        "p50Micros",
+        "p95Micros",
+        "p99Micros",
+        "maxMicros",
+        "phases",
+        "counters",
+        ...P404_CASE_RESOURCES,
+        "timing",
+      ]),
+    ) ||
+    caseResult.caseId !== expected.caseId ||
+    caseResult.cardinality !== expected.cardinality ||
+    caseResult.status !== "available" ||
+    !sha256String(caseResult.correctnessHash) ||
+    !Array.isArray(caseResult.samplesMicros) ||
+    !caseResult.samplesMicros.every((sample) => nonNegativeNumber(sample)) ||
+    !isRecord(caseResult.phases) ||
+    !hasOnlyKeys(caseResult.phases, new Set(CANONICAL_PHASES)) ||
+    !CANONICAL_PHASES.every((phase) => nonNegativeNumber(caseResult.phases[phase])) ||
+    !isRecord(caseResult.counters) ||
+    !hasOnlyKeys(caseResult.counters, new Set(P404_CASE_COUNTERS)) ||
+    !P404_CASE_COUNTERS.every((key) => nonNegativeCounter(caseResult.counters[key])) ||
+    !P404_CASE_RESOURCES.every((key) => nonNegativeNumber(caseResult[key])) ||
+    !isRecord(caseResult.timing) ||
+    !hasOnlyKeys(caseResult.timing, new Set(["status", "claimed", "source"])) ||
+    caseResult.timing.status !== "enabled" ||
+    caseResult.timing.claimed !== true ||
+    !["dedicated-monotonic-clock", "monotonic"].includes(caseResult.timing.source) ||
+    caseResult.samplesMicros.length < MIN_TIMING_SAMPLES ||
+    caseResult.p50Micros !== percentileMicros(caseResult.samplesMicros, 0.5) ||
+    caseResult.p95Micros !== percentileMicros(caseResult.samplesMicros, 0.95) ||
+    caseResult.p99Micros !== percentileMicros(caseResult.samplesMicros, 0.99) ||
+    caseResult.maxMicros !== Math.max(...caseResult.samplesMicros)
+  )
+    return false;
+  if (value.timingGate !== true) return false;
+  return true;
+}
+
+function p404CorrectnessHash(caseResults) {
+  return sha256(
+    canonicalJson(
+      caseResults.map((caseResult) => ({
+        caseId: caseResult.caseId,
+        cardinality: caseResult.cardinality,
+        correctnessHash: caseResult.correctnessHash,
+      })),
+    ),
+  );
+}
+
+function p404AggregateCorrectnessHash(records) {
+  return sha256(
+    canonicalJson(
+      records.map((record) => ({
+        correctnessHash: record.result.correctnessHash,
+        workloadId: record.workloadId,
+      })),
+    ),
+  );
+}
+
+function validateP404CaseResources(resources, caseResults) {
+  if (
+    !Array.isArray(resources) ||
+    resources.length !== caseResults.length ||
+    !resources.every((resource, index) => {
+      const expected = caseResults[index];
+      return (
+        isRecord(resource) &&
+        hasOnlyKeys(
+          resource,
+          new Set([
+            "caseId",
+            "cardinality",
+            ...P404_CASE_COUNTERS,
+            ...P404_CASE_RESOURCES,
+            "phaseMicros",
+          ]),
+        ) &&
+        resource.caseId === expected.caseId &&
+        resource.cardinality === expected.cardinality &&
+        P404_CASE_COUNTERS.every((key) => resource[key] === expected.counters[key]) &&
+        P404_CASE_RESOURCES.every((key) => resource[key] === expected[key]) &&
+        isRecord(resource.phaseMicros) &&
+        hasOnlyKeys(resource.phaseMicros, new Set(CANONICAL_PHASES)) &&
+        CANONICAL_PHASES.every((phase) => resource.phaseMicros[phase] === expected.phases[phase])
+      );
+    })
+  )
+    return false;
+  return true;
+}
+
 function validateP404Record(record, value, manifest, index) {
   const workloadId = [...CANONICAL_BENCHMARK_WORKLOADS][index];
   if (
@@ -915,6 +1051,7 @@ function validateP404Record(record, value, manifest, index) {
         "samplesMicros",
         "timing",
         "cases",
+        "caseResults",
         "limitation",
       ]),
     ) ||
@@ -974,7 +1111,13 @@ function validateP404Record(record, value, manifest, index) {
     typeof record.timing.claimed !== "boolean" ||
     !nonEmptyString(record.timing.status) ||
     !nonEmptyString(record.timing.source) ||
-    !validateCanonicalCases(record.cases, workloadId)
+    !validateCanonicalCases(record.cases, workloadId) ||
+    !Array.isArray(record.caseResults) ||
+    record.caseResults.length !== record.cases.length ||
+    !record.caseResults.every((caseResult, caseIndex) =>
+      validateP404CaseResult(caseResult, record.cases[caseIndex], value),
+    ) ||
+    record.result.correctnessHash !== p404CorrectnessHash(record.caseResults)
   )
     return false;
 
@@ -1073,10 +1216,13 @@ function validateP404Resources(value, results, manifest) {
     "rssBytes",
     "allocations",
     "bytes",
+    "cellsScanned",
     "queuePeak",
     "writeCalls",
     "changedCells",
+    "nodesVisited",
     "cases",
+    "caseResources",
     "phaseMicros",
     "eventLoopUtilizationMicros",
     "coalescedWork",
@@ -1089,8 +1235,15 @@ function validateP404Resources(value, results, manifest) {
       Object.keys(resource).length !== resourceKeys.size ||
       resource.workloadId !== resultRecord.workloadId ||
       !validateCanonicalCases(resource.cases, resultRecord.workloadId) ||
+      !validateP404CaseResources(resource.caseResources, resultRecord.caseResults) ||
       !Object.entries(resource)
-        .filter(([key]) => key !== "workloadId" && key !== "phaseMicros" && key !== "cases")
+        .filter(
+          ([key]) =>
+            key !== "workloadId" &&
+            key !== "phaseMicros" &&
+            key !== "cases" &&
+            key !== "caseResources",
+        )
         .every(([, counter]) => nonNegativeCounter(counter)) ||
       !isRecord(resource.phaseMicros) ||
       !hasOnlyKeys(resource.phaseMicros, new Set(CANONICAL_PHASES)) ||
@@ -1103,10 +1256,31 @@ function validateP404Resources(value, results, manifest) {
       resource.rssBytes !== result.rssBytes ||
       resource.allocations !== result.allocations ||
       resource.bytes !== result.bytes ||
+      resource.cellsScanned !== resultRecord.counters.cellsScanned ||
       resource.queuePeak !== result.queuePeak ||
       resource.writeCalls !== result.writeCalls ||
       resource.changedCells !== result.changedCells ||
+      resource.nodesVisited !== resultRecord.counters.nodesVisited ||
       canonicalJson(resource.cases) !== canonicalJson(resultRecord.cases) ||
+      canonicalJson(resource.caseResources) !==
+        canonicalJson(
+          resultRecord.caseResults.map((caseResult) => ({
+            allocations: caseResult.counters.allocations,
+            bytes: caseResult.counters.bytes,
+            cellsScanned: caseResult.counters.cellsScanned,
+            caseId: caseResult.caseId,
+            cardinality: caseResult.cardinality,
+            changedCells: caseResult.counters.changedCells,
+            coalescedWork: caseResult.coalescedWork,
+            cpuMicros: caseResult.cpuMicros,
+            eventLoopUtilizationMicros: caseResult.eventLoopUtilizationMicros,
+            nodesVisited: caseResult.counters.nodesVisited,
+            phaseMicros: caseResult.phases,
+            queuePeak: caseResult.counters.queuePeak,
+            rssBytes: caseResult.rssBytes,
+            writeCalls: caseResult.counters.writeCalls,
+          })),
+        ) ||
       CANONICAL_PHASES.some((phase) => resource.phaseMicros[phase] !== resultRecord.phases[phase])
     )
       return false;
@@ -1142,6 +1316,7 @@ function validateP404Results(value, manifest, resources = null) {
     !validIdentifier(value.environmentId) ||
     !Array.isArray(value.records) ||
     value.records.length !== CANONICAL_BENCHMARK_WORKLOADS.size ||
+    !sha256String(value.correctnessHash) ||
     (value.reruns !== undefined && !Array.isArray(value.reruns)) ||
     !["available", "conditional", "blocked"].includes(value.status) ||
     typeof value.dedicatedHost !== "boolean" ||
@@ -1157,7 +1332,8 @@ function validateP404Results(value, manifest, resources = null) {
   if (
     value.dedicatedHost !== environment.dedicatedHost ||
     value.timingGate !== environment.timingGate ||
-    !value.records.every((record, index) => validateP404Record(record, value, manifest, index))
+    !value.records.every((record, index) => validateP404Record(record, value, manifest, index)) ||
+    value.correctnessHash !== p404AggregateCorrectnessHash(value.records)
   )
     return false;
   return resources !== null && validateP404Resources(resources, value, manifest);
@@ -2021,8 +2197,8 @@ function rawTimingEvidence(measurement, result, observed) {
   )
     return null;
   const ratios = [];
-  const eligibleCpuValues = [];
-  const totalCpuValues = [];
+  const eligibleElapsedValues = [];
+  const totalElapsedValues = [];
   for (const [index, sample] of phaseSamples.entries()) {
     if (
       !isRecord(sample) ||
@@ -2039,24 +2215,18 @@ function rawTimingEvidence(measurement, result, observed) {
       !CANONICAL_TRIGGER_BULK_PHASES.every((phase) => nonNegativeNumber(sample.phases[phase]))
     )
       return null;
-    const eligibleCpu = phaseTotal(sample.phases, CANONICAL_TRIGGER_BULK_PHASES);
-    if (
-      eligibleCpu === null ||
-      eligibleCpu > sample.cpuMicros ||
-      eligibleCpu > sample.elapsedMicros
-    )
-      return null;
-    eligibleCpuValues.push(eligibleCpu);
-    totalCpuValues.push(sample.cpuMicros);
-    ratios.push((eligibleCpu / sample.cpuMicros) * 100);
+    const eligibleElapsed = phaseTotal(sample.phases, CANONICAL_TRIGGER_BULK_PHASES);
+    if (eligibleElapsed === null || eligibleElapsed > sample.elapsedMicros) return null;
+    eligibleElapsedValues.push(eligibleElapsed);
+    totalElapsedValues.push(sample.elapsedMicros);
+    ratios.push((eligibleElapsed / sample.elapsedMicros) * 100);
   }
   if (ratios.length === 0) return null;
   const stableBulkCpuPercent = Math.min(...ratios);
   const maximumBulkCpuPercent = Math.max(...ratios);
   return {
-    eligibleCpu: Math.min(...eligibleCpuValues),
-    eligibleTiming: null,
-    totalCpu: Math.min(...totalCpuValues),
+    eligibleElapsed: Math.min(...eligibleElapsedValues),
+    totalElapsed: Math.min(...totalElapsedValues),
     sampledP95,
     stableAcrossSamples: maximumBulkCpuPercent - stableBulkCpuPercent <= 5,
     stableBulkCpuPercent,
@@ -2112,8 +2282,8 @@ function violationMeasurement(measurement, result) {
     metric,
     missPercent,
     observedP95Micros: observed,
-    rawEligiblePhaseCpuMicros: workload.rawStable?.eligibleCpu ?? null,
-    rawEligiblePhaseTimingMicros: workload.rawStable?.eligibleTiming ?? null,
+    rawEligiblePhaseElapsedMicros: workload.rawStable?.eligibleElapsed ?? null,
+    rawViolatingP95ElapsedMicros: workload.rawStable?.totalElapsed ?? null,
     stableBulkCpu: workload.stableBulkCpu,
     stableBulkCpuPercent: workload.stableBulkCpuPercent,
     stableAcrossSamples: workload.stableAcrossSamples,
@@ -2308,6 +2478,7 @@ function validateComparisonPacketSource(value, options) {
     source.path.startsWith("/") ||
     source.path.split("/").includes("..") ||
     !source.path.endsWith(".json") ||
+    source.path !== "orchestration/P4-06/engine-comparison-payload.json" ||
     !sha256String(source.sha256) ||
     !sha256String(source.payloadHash) ||
     !commitReachable(source.commit, options)
@@ -2327,6 +2498,10 @@ function validateComparisonPacketSource(value, options) {
 
 function comparisonPacketFailure(reason) {
   return { reason, valid: false, complete: false };
+}
+
+function fallbackEvidenceDigest(kind, inputDigest) {
+  return sha256(canonicalJson({ kind, inputDigest, status: "passed" }));
 }
 
 export function loadControlledComparisonPacket(
@@ -2354,6 +2529,7 @@ export function loadControlledComparisonPacket(
     if (source.sha256 !== sha256(immutable)) return null;
     if (canonicalJson(JSON.parse(immutable.toString("utf8"))) !== canonicalJson(payload))
       return null;
+    CONTROLLED_COMPARISON_PACKETS.add(value);
     return value;
   } catch {
     return null;
@@ -2377,9 +2553,18 @@ function positiveDigestMap(value) {
   );
 }
 
-function geometricMean(values) {
-  if (!positiveSamples(values)) return null;
+function geometricMeanValues(values) {
+  if (
+    !Array.isArray(values) ||
+    values.length === 0 ||
+    values.some((value) => finiteNumber(value) === null || value <= 0)
+  )
+    return null;
   return Math.exp(values.reduce((total, value) => total + Math.log(value), 0) / values.length);
+}
+
+function flattenRecords(entries, key) {
+  return entries.flatMap((entry) => entry[key]);
 }
 
 function validateEngineOutput(value) {
@@ -2407,41 +2592,147 @@ function validateEngineOutput(value) {
   return sha256(canonicalJson(value.vectors));
 }
 
-function validateEngineSamples(value) {
-  const keys = [
-    "violatingMicros",
-    "eligibleGeometricMeanMicros",
-    "commonMicros",
-    "bridgeMicros",
-    "coldStartMicros",
-    "rssBytes",
-    "artifactMatrixPercent",
-  ];
-  if (!isRecord(value) || !hasOnlyKeys(value, new Set(keys))) return null;
+function nonNegativeSamples(value, minimum = MIN_TIMING_SAMPLES) {
+  return (
+    Array.isArray(value) &&
+    value.length >= minimum &&
+    value.every((sample) => finiteNumber(sample) !== null && sample >= 0)
+  );
+}
+
+function validateComparisonRecord(value, expected, identicalInputs) {
   if (
-    !keys.every((key) =>
-      key === "artifactMatrixPercent"
-        ? positiveSamples(value[key]) && value[key].every((sample) => sample <= 100)
-        : positiveSamples(value[key]),
-    )
+    !isRecord(value) ||
+    !hasOnlyKeys(
+      value,
+      new Set([
+        "workloadId",
+        "caseId",
+        "cardinality",
+        "routeHash",
+        "profileId",
+        "capabilityDigest",
+        "matrixId",
+        "samplesMicros",
+        "bridgeMicros",
+        "bridgeInclusiveMicros",
+        "coldStartMicros",
+        "rssBytes",
+        "artifactHash",
+        "correctnessHash",
+        "artifactLoaded",
+      ]),
+    ) ||
+    value.workloadId !== expected.workloadId ||
+    value.caseId !== expected.caseId ||
+    value.cardinality !== expected.cardinality ||
+    value.routeHash !== identicalInputs.routeHash ||
+    value.profileId !== identicalInputs.profileId ||
+    value.capabilityDigest !== identicalInputs.capabilityDigest ||
+    value.matrixId !== identicalInputs.matrixId ||
+    !positiveSamples(value.samplesMicros) ||
+    !nonNegativeSamples(value.bridgeMicros) ||
+    !positiveSamples(value.bridgeInclusiveMicros) ||
+    !positiveSamples(value.coldStartMicros) ||
+    !positiveSamples(value.rssBytes) ||
+    value.samplesMicros.length !== value.bridgeMicros.length ||
+    value.samplesMicros.length !== value.bridgeInclusiveMicros.length ||
+    value.samplesMicros.length !== value.coldStartMicros.length ||
+    value.samplesMicros.length !== value.rssBytes.length ||
+    value.bridgeInclusiveMicros.some(
+      (total, index) => total !== value.samplesMicros[index] + value.bridgeMicros[index],
+    ) ||
+    !sha256String(value.artifactHash) ||
+    !sha256String(value.correctnessHash) ||
+    typeof value.artifactLoaded !== "boolean"
   )
     return null;
-  const sampleCount = value.violatingMicros.length;
-  if (!keys.every((key) => value[key].length === sampleCount)) return null;
   return {
-    sampleCount,
-    violatingP95Micros: percentileMicros(value.violatingMicros, 0.95),
-    violatingP99Micros: percentileMicros(value.violatingMicros, 0.99),
-    eligibleGeometricMeanMicros: geometricMean(value.eligibleGeometricMeanMicros),
-    commonP95Micros: percentileMicros(value.commonMicros, 0.95),
-    bridgeMicros: percentileMicros(value.bridgeMicros, 0.95),
-    coldStartP95Micros: percentileMicros(value.coldStartMicros, 0.95),
-    rssBytes: percentileMicros(value.rssBytes, 0.95),
-    artifactMatrixPercent: Math.min(...value.artifactMatrixPercent),
+    ...value,
+    p95Micros: percentileMicros(value.bridgeInclusiveMicros, 0.95),
+    p99Micros: percentileMicros(value.bridgeInclusiveMicros, 0.99),
   };
 }
 
-function validateComparisonEngine(value, inputDigest, runner) {
+function validateEngineRecords(value, identicalInputs) {
+  if (
+    !Array.isArray(value) ||
+    value.length !== CANONICAL_COMPARISON_CASES.length ||
+    !Array.isArray(identicalInputs.eligibleWorkloads) ||
+    identicalInputs.eligibleWorkloads.length !== CANONICAL_BENCHMARK_WORKLOADS.size ||
+    [...CANONICAL_BENCHMARK_WORKLOADS].some(
+      (workloadId, index) => identicalInputs.eligibleWorkloads[index] !== workloadId,
+    )
+  )
+    return null;
+  const records = [];
+  for (const [index, expected] of CANONICAL_COMPARISON_CASES.entries()) {
+    const record = validateComparisonRecord(value[index], expected, identicalInputs);
+    if (record === null) return null;
+    records.push(record);
+  }
+  const recordIds = records.map((record) => `${record.workloadId}:${record.caseId}`);
+  if (new Set(recordIds).size !== recordIds.length) return null;
+  const byWorkload = new Map();
+  for (const record of records) {
+    const entries = byWorkload.get(record.workloadId) ?? [];
+    entries.push(record);
+    byWorkload.set(record.workloadId, entries);
+  }
+  const workloadMeans = [];
+  for (const workloadId of identicalInputs.eligibleWorkloads) {
+    const workloadRecords = byWorkload.get(workloadId);
+    if (workloadRecords === undefined) return null;
+    const mean = geometricMeanValues(
+      workloadRecords.map((record) => percentileMicros(record.bridgeInclusiveMicros, 0.95)),
+    );
+    if (mean === null) return null;
+    workloadMeans.push(mean);
+  }
+  const violating = records.filter((record) => record.workloadId === "W03");
+  const common = records.filter((record) => record.workloadId !== "W03");
+  const violatingSamples = flattenRecords(violating, "bridgeInclusiveMicros");
+  const commonSamples = flattenRecords(common, "bridgeInclusiveMicros");
+  const bridgeSamples = flattenRecords(records, "bridgeMicros");
+  const coldSamples = flattenRecords(byWorkload.get("W00") ?? [], "coldStartMicros");
+  const rssSamples = flattenRecords(records, "rssBytes");
+  const eligibleGeometricMeanMicros = geometricMeanValues(workloadMeans);
+  if (
+    !positiveSamples(violatingSamples) ||
+    !positiveSamples(commonSamples) ||
+    !nonNegativeSamples(bridgeSamples) ||
+    !positiveSamples(coldSamples) ||
+    !positiveSamples(rssSamples) ||
+    eligibleGeometricMeanMicros === null
+  )
+    return null;
+  const loaded = records.filter((record) => record.artifactLoaded).length;
+  return {
+    records,
+    correctnessHash: sha256(
+      canonicalJson(
+        records.map((record) => ({
+          caseId: record.caseId,
+          correctnessHash: record.correctnessHash,
+          workloadId: record.workloadId,
+        })),
+      ),
+    ),
+    metrics: {
+      sampleCount: violatingSamples.length,
+      violatingP95Micros: percentileMicros(violatingSamples, 0.95),
+      violatingP99Micros: percentileMicros(violatingSamples, 0.99),
+      eligibleGeometricMeanMicros,
+      commonP95Micros: percentileMicros(commonSamples, 0.95),
+      bridgeMicros: percentileMicros(bridgeSamples, 0.95),
+      coldStartP95Micros: percentileMicros(coldSamples, 0.95),
+      rssBytes: percentileMicros(rssSamples, 0.95),
+      artifactMatrixPercent: (loaded / records.length) * 100,
+    },
+  };
+}
+
+function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
   const metricKeys = new Set([
     "sampleCount",
     "violatingP95Micros",
@@ -2462,7 +2753,7 @@ function validateComparisonEngine(value, inputDigest, runner) {
         "role",
         "status",
         "inputDigest",
-        "rawSamples",
+        "records",
         "metrics",
         "output",
         "artifactDigests",
@@ -2489,7 +2780,8 @@ function validateComparisonEngine(value, inputDigest, runner) {
         "runnerId",
         "engineId",
         "inputDigest",
-        "rawSamplesDigest",
+        "recordsDigest",
+        "correctnessHash",
         "outputHash",
         "artifactHash",
         "status",
@@ -2500,25 +2792,28 @@ function validateComparisonEngine(value, inputDigest, runner) {
     value.receipt.engineId !== value.id ||
     value.receipt.inputDigest !== inputDigest ||
     value.receipt.status !== "passed" ||
-    !sha256String(value.receipt.rawSamplesDigest) ||
+    !sha256String(value.receipt.recordsDigest) ||
+    !sha256String(value.receipt.correctnessHash) ||
     !sha256String(value.receipt.outputHash) ||
     !sha256String(value.receipt.artifactHash) ||
     value.receipt.artifactHash !== sha256(canonicalJson(value.artifactDigests))
   )
     return null;
-  const rawMetrics = validateEngineSamples(value.rawSamples);
+  const recordEvidence = validateEngineRecords(value.records, identicalInputs);
   const outputHash = validateEngineOutput(value.output);
   if (
-    rawMetrics === null ||
+    recordEvidence === null ||
     outputHash === null ||
-    value.receipt.rawSamplesDigest !== sha256(canonicalJson(value.rawSamples)) ||
+    value.receipt.recordsDigest !== sha256(canonicalJson(value.records)) ||
+    value.receipt.correctnessHash !== recordEvidence.correctnessHash ||
     value.receipt.outputHash !== outputHash ||
     value.receipt.outputHash !== sha256(canonicalJson(value.output.vectors)) ||
-    canonicalJson(value.metrics) !== canonicalJson(rawMetrics) ||
+    canonicalJson(value.metrics) !== canonicalJson(recordEvidence.metrics) ||
     value.receipt.artifactHash !== sha256(canonicalJson(value.artifactDigests))
-  )
+  ) {
     return null;
-  return { ...value, computedMetrics: rawMetrics, outputHash };
+  }
+  return { ...value, computedMetrics: recordEvidence.metrics, outputHash };
 }
 
 const CONFORMANCE_CATEGORIES = Object.freeze([
@@ -2532,6 +2827,18 @@ const CONFORMANCE_CATEGORIES = Object.freeze([
   "recovery",
   "failure",
 ]);
+const CONFORMANCE_VECTOR_SETS = Object.freeze({
+  semantic: Object.freeze(["semantic-keyed-reorder", "semantic-invalid-input"]),
+  cellFrame: Object.freeze(["cell-frame-diff", "cell-frame-wide-glyph"]),
+  transaction: Object.freeze(["transaction-atomic", "transaction-short-write"]),
+  parser: Object.freeze(["parser-split-sequence", "parser-malformed-sequence"]),
+  unicode: Object.freeze(["unicode-grapheme", "unicode-width"]),
+  accessibility: Object.freeze(["accessibility-focus", "accessibility-pointer"]),
+  adapter: Object.freeze(["adapter-mount", "adapter-keyed-update"]),
+  recovery: Object.freeze(["recovery-reconnect", "recovery-stale-route"]),
+  failure: Object.freeze(["failure-revision", "failure-backpressure"]),
+});
+const REQUIRED_CONFORMANCE_VECTOR_IDS = new Set(Object.values(CONFORMANCE_VECTOR_SETS).flat());
 
 function validateConformance(value, inputDigest) {
   const mismatchKeys = CONFORMANCE_CATEGORIES.map((category) => `${category}Mismatches`);
@@ -2552,7 +2859,7 @@ function validateConformance(value, inputDigest) {
     !sha256String(value.artifactHash) ||
     value.inputDigest !== inputDigest ||
     !Array.isArray(value.vectorResults) ||
-    value.vectorResults.length < 1
+    value.vectorResults.length !== REQUIRED_CONFORMANCE_VECTOR_IDS.size
   )
     return null;
   const ids = new Set();
@@ -2564,6 +2871,7 @@ function validateConformance(value, inputDigest) {
       !validIdentifier(vector.vectorId) ||
       ids.has(vector.vectorId) ||
       !CONFORMANCE_CATEGORIES.includes(vector.category) ||
+      !CONFORMANCE_VECTOR_SETS[vector.category].includes(vector.vectorId) ||
       !sha256String(vector.referenceHash) ||
       !isRecord(vector.engineHashes) ||
       !hasOnlyKeys(vector.engineHashes, new Set(["rust-node-api", "rust-wasm"])) ||
@@ -2578,6 +2886,9 @@ function validateConformance(value, inputDigest) {
   }
   const mismatches = Object.values(counts).reduce((total, count) => total + count, 0);
   if (
+    ids.size !== REQUIRED_CONFORMANCE_VECTOR_IDS.size ||
+    [...REQUIRED_CONFORMANCE_VECTOR_IDS].some((vectorId) => !ids.has(vectorId)) ||
+    value.artifactHash !== sha256(canonicalJson(value.vectorResults)) ||
     value.mismatches !== mismatches ||
     mismatchKeys.some((key) => value[key] !== counts[key]) ||
     value.status !== (mismatches === 0 ? "passed" : "failed")
@@ -2734,6 +3045,8 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
         "capabilities",
         "capabilityDigest",
         "artifactDigests",
+        "eligibleWorkloads",
+        "matrixId",
       ]),
     ) ||
     identicalInputs.manifestHash !== context.p404Manifest?.manifestHash ||
@@ -2746,6 +3059,7 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
     !sha256String(identicalInputs.capabilityDigest) ||
     identicalInputs.capabilityDigest !== sha256(canonicalJson(identicalInputs.capabilities)) ||
     !positiveDigestMap(identicalInputs.artifactDigests) ||
+    identicalInputs.matrixId !== "p4-06-canonical-w00-w11" ||
     !isRecord(value.thresholds) ||
     canonicalJson(value.thresholds) !== canonicalJson(ENGINE_COMPARISON_THRESHOLDS) ||
     !Array.isArray(value.engines) ||
@@ -2756,10 +3070,10 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
   const engineIds = new Set();
   const engines = [];
   for (const engine of value.engines) {
-    const validated = validateComparisonEngine(engine, inputDigest, runner);
+    const validated = validateComparisonEngine(engine, inputDigest, runner, identicalInputs);
     if (validated === null || engineIds.has(engine.id))
       return comparisonPacketFailure(
-        "comparison engines lack immutable raw samples, receipts, or outputs",
+        `comparison engine ${engine.id ?? "unknown"} lacks immutable records, receipts, or outputs`,
       );
     engineIds.add(engine.id);
     engines.push(validated);
@@ -2806,17 +3120,41 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
         "retainedPath",
         "panicSafe",
         "revisionRefused",
+        "panicEvidence",
+        "revisionEvidence",
         "inputDigest",
       ]),
     ) ||
     fallback.ticket !== "P4-06" ||
     fallback.runnerId !== runner.runnerId ||
-    !["passed", "failed"].includes(fallback.status) ||
+    fallback.status !== "passed" ||
     !sha256String(fallback.artifactHash) ||
-    !nonEmptyString(fallback.retainedPath) ||
-    typeof fallback.panicSafe !== "boolean" ||
-    typeof fallback.revisionRefused !== "boolean" ||
-    fallback.inputDigest !== inputDigest
+    fallback.artifactHash !==
+      sha256(
+        canonicalJson({
+          inputDigest,
+          retainedPath: TYPESCRIPT_RETAINED_PATH,
+          status: fallback.status,
+        }),
+      ) ||
+    fallback.retainedPath !== TYPESCRIPT_RETAINED_PATH ||
+    fallback.panicSafe !== true ||
+    fallback.revisionRefused !== true ||
+    fallback.inputDigest !== inputDigest ||
+    fallback.panicEvidence === fallback.revisionEvidence ||
+    ![fallback.panicEvidence, fallback.revisionEvidence].every(
+      (evidence) =>
+        isRecord(evidence) &&
+        hasOnlyKeys(evidence, new Set(["status", "artifactHash", "inputDigest"])) &&
+        evidence.status === "passed" &&
+        sha256String(evidence.artifactHash) &&
+        evidence.inputDigest === inputDigest &&
+        evidence.artifactHash ===
+          fallbackEvidenceDigest(
+            evidence === fallback.panicEvidence ? "panic-safe" : "revision-refused",
+            inputDigest,
+          ),
+    )
   )
     return comparisonPacketFailure("fallback evidence is incomplete");
   const conformance = validateConformance(value.conformance, inputDigest);
@@ -2901,7 +3239,7 @@ export function nativeGateExitCode(decision) {
     : 0;
 }
 
-export function evaluateNativeTrigger(options) {
+function evaluateNativeTriggerInternal(options) {
   const context = validateLoadedPrerequisites(options);
   const p404 = context.p404;
   const p405 = context.p405;
@@ -3121,6 +3459,81 @@ export function evaluateNativeTrigger(options) {
   };
 }
 
+function blockedNativeDecision(reason) {
+  return {
+    evidenceStatus: "unavailable",
+    evidenceTriggered: false,
+    prerequisites: {
+      immutableAuthorization: { anchor: null, commits: [], method: "unavailable", verified: false },
+    },
+    reasons: [reason],
+    required: {
+      dedicatedHostReruns: NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns,
+      hardBudgetMissPercent: NATIVE_TRIGGER_THRESHOLDS.hardBudgetMissPercent,
+      stableBulkCpuPercent: NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuPercent,
+      stableBulkCpuCrossRerunPercent: NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuCrossRerunPercent,
+    },
+    runs: [],
+    engineComparison: { reason, valid: false, complete: false },
+    status: "blocked",
+    triggered: false,
+  };
+}
+
+function controlledEvaluationInput(prerequisites, comparisonPacket) {
+  if (
+    !CONTROLLED_PREREQUISITES.has(prerequisites) ||
+    (comparisonPacket !== null && !CONTROLLED_COMPARISON_PACKETS.has(comparisonPacket))
+  )
+    return null;
+  const input = { prerequisites, comparisonPacket };
+  CONTROLLED_EVALUATION_INPUTS.add(input);
+  return input;
+}
+
+/**
+ * Authoritative entry point.  The production loader creates the opaque input;
+ * callers cannot substitute trust roots, readers, reachability hooks, or an
+ * unverified comparison object through this API.
+ */
+export function evaluateNativeTrigger(input) {
+  if (!CONTROLLED_EVALUATION_INPUTS.has(input)) {
+    return blockedNativeDecision(
+      "P4-06 authoritative evaluation requires the production prerequisite loader",
+    );
+  }
+  const prerequisites = input.prerequisites;
+  return evaluateNativeTriggerInternal({
+    p404Evidence: prerequisites.p404,
+    p405Evidence: prerequisites.p405,
+    p404Ticket: prerequisites.p404.ticket,
+    p405Ticket: prerequisites.p405.ticket,
+    p404ImplementationCommit: prerequisites.p404.implementationCommit,
+    p405ImplementationCommit: prerequisites.p405.implementationCommit,
+    specTicket: prerequisites.specTicket,
+    ticketAcceptance: {
+      p404: prerequisites.p404.accepted,
+      p405: prerequisites.p405.accepted,
+      p002:
+        prerequisites.specTicket?.state === "accepted" &&
+        prerequisites.specTicket?.gate === "passed",
+    },
+    authority: prerequisites.authority.value,
+    specEvidence: prerequisites.spec,
+    specReceipt: prerequisites.specReceipt,
+    specEntry: prerequisites.specEntry,
+    specImmutableSources: prerequisites.specImmutableSources,
+    specImplementationCommit: prerequisites.specImplementationCommit,
+    engineComparison: input.comparisonPacket,
+    repoRoot: resolve(dirname(import.meta.filename), "../.."),
+  });
+}
+
+/** Test-only evaluator for fixture evidence; never used by buildNativeArtifacts. */
+export function evaluateNativeTriggerForTest(options) {
+  return evaluateNativeTriggerInternal(options);
+}
+
 function sourceStatus(evidence) {
   return evidence.status === "available" ? "available" : "unavailable";
 }
@@ -3155,8 +3568,8 @@ The TECH trigger is conjunctive. It requires a hard-budget miss of **more than
 20%** on **two dedicated-host reruns** after ordinary optimization, and
 **at least 50%** stable bulk CPU in the violating p95. No native spike is
 permitted while either prerequisite is conditional or unavailable.
-Stable bulk CPU is eligible frame-kernel CPU divided by total frame-kernel CPU
-from the same elapsed samples; the two reruns must stay within **5 percentage
+Stable bulk CPU is eligible frame-kernel elapsed bulk time divided by the
+violating p95 elapsed samples; the two reruns must stay within **5 percentage
 points**.
 
 ## Recorded reruns
@@ -3279,7 +3692,7 @@ function engineComparisonArtifact(decision, sources) {
     schemaVersion: NATIVE_GATE_SCHEMA_VERSION,
     ticket: "P4-06",
     status: decision.status,
-    comparisonPerformed: comparison?.complete === true,
+    comparisonPerformed: decision.evidenceTriggered === true && comparison?.complete === true,
     trigger: decision,
     decision:
       decision.status === "candidate-accepted"
@@ -3364,30 +3777,13 @@ export function buildNativeArtifacts({
   const comparisonPacket = loadControlledComparisonPacket(comparisonPacketPath, {
     repoRoot: resolve(dirname(import.meta.filename), "../.."),
   });
-  const decision = evaluateNativeTrigger({
-    p404Evidence: prerequisites.p404,
-    p405Evidence: prerequisites.p405,
-    p404Ticket: prerequisites.p404.ticket,
-    p405Ticket: prerequisites.p405.ticket,
-    p404ImplementationCommit: prerequisites.p404.implementationCommit,
-    p405ImplementationCommit: prerequisites.p405.implementationCommit,
-    specTicket: prerequisites.specTicket,
-    ticketAcceptance: {
-      p404: prerequisites.p404.accepted,
-      p405: prerequisites.p405.accepted,
-      p002:
-        prerequisites.specTicket?.state === "accepted" &&
-        prerequisites.specTicket?.gate === "passed",
-    },
-    authority: prerequisites.authority.value,
-    specEvidence: prerequisites.spec,
-    specReceipt: prerequisites.specReceipt,
-    specEntry: prerequisites.specEntry,
-    specImmutableSources: prerequisites.specImmutableSources,
-    specImplementationCommit: prerequisites.specImplementationCommit,
-    engineComparison: comparisonPacket,
-    repoRoot: resolve(dirname(import.meta.filename), "../.."),
-  });
+  const input = controlledEvaluationInput(prerequisites, comparisonPacket);
+  const decision =
+    input === null
+      ? blockedNativeDecision(
+          "P4-06 production prerequisite loader did not produce a controlled input",
+        )
+      : evaluateNativeTrigger(input);
   const sources = prerequisites;
   const files = {
     "native-trigger-decision.md": markdownDecision(decision, sources),
