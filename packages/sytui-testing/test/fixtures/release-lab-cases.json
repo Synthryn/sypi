@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "ticket": "P4-02",
+  "contractRevision": "sytui.release-lab:0.1",
+  "testDate": "2026-08-20",
+  "executionPolicy": {
+    "network": false,
+    "credentials": false,
+    "installHooks": false
+  },
+  "cases": [
+    {
+      "id": "terminal-darwin-arm64-pty",
+      "matrix": "terminal",
+      "kind": "physical-route",
+      "boundary": "host-node.route",
+      "platform": "darwin",
+      "architecture": "arm64",
+      "route": "posix-pty",
+      "oracle": {
+        "status": "conditional",
+        "routeObserved": false,
+        "physicalClaim": false
+      },
+      "nextCommand": "open a POSIX PTY route on a darwin arm64 worker and attach a trusted receipt"
+    },
+    {
+      "id": "terminal-linux-x64-pty",
+      "matrix": "terminal",
+      "kind": "physical-route",
+      "boundary": "host-node.route",
+      "platform": "linux",
+      "architecture": "x64",
+      "route": "posix-pty",
+      "oracle": {
+        "status": "conditional",
+        "routeObserved": false,
+        "physicalClaim": false
+      },
+      "nextCommand": "open a POSIX PTY route on a linux x64 worker and attach a trusted receipt"
+    },
+    {
+      "id": "terminal-windows-x64-conpty",
+      "matrix": "terminal",
+      "kind": "physical-route",
+      "boundary": "host-node.route",
+      "platform": "win32",
+      "architecture": "x64",
+      "route": "conpty",
+      "oracle": {
+        "status": "conditional",
+        "routeObserved": false,
+        "physicalClaim": false
+      },
+      "nextCommand": "run the ConPTY route on a Windows x64 worker and attach a trusted receipt"
+    },
+    {
+      "id": "terminal-darwin-arm64-tmux",
+      "matrix": "terminal",
+      "kind": "physical-route",
+      "boundary": "host-node.route",
+      "platform": "darwin",
+      "architecture": "arm64",
+      "route": "tmux",
+      "oracle": {
+        "status": "conditional",
+        "routeObserved": false,
+        "physicalClaim": false
+      },
+      "nextCommand": "open a tmux PTY route on a darwin arm64 worker and attach a trusted receipt"
+    },
+    {
+      "id": "terminal-linux-x64-zellij",
+      "matrix": "terminal",
+      "kind": "physical-route",
+      "boundary": "host-node.route",
+      "platform": "linux",
+      "architecture": "x64",
+      "route": "zellij",
+      "oracle": {
+        "status": "conditional",
+        "routeObserved": false,
+        "physicalClaim": false
+      },
+      "nextCommand": "open a Zellij PTY route on a linux x64 worker and attach a trusted receipt"
+    },
+    {
+      "id": "terminal-linux-x64-screen",
+      "matrix": "terminal",
+      "kind": "physical-route",
+      "boundary": "host-node.route",
+      "platform": "linux",
+      "architecture": "x64",
+      "route": "screen",
+      "oracle": {
+        "status": "conditional",
+        "routeObserved": false,
+        "physicalClaim": false
+      },
+      "nextCommand": "open a GNU Screen PTY route on a linux x64 worker and attach a trusted receipt"
+    },
+    {
+      "id": "accessibility-pty-bridge-free",
+      "matrix": "accessibility",
+      "kind": "bridge-free-pty",
+      "boundary": "core.accessibility",
+      "oracle": {
+        "status": "passed",
+        "bridgeUsed": false,
+        "nativeClaim": false,
+        "focusedNodeId": "2"
+      },
+      "nextCommand": "restore the credentialless TypeScript runner and rerun the bridge-free accessibility case"
+    },
+    {
+      "id": "accessibility-native-bridge",
+      "matrix": "accessibility",
+      "kind": "native-bridge",
+      "boundary": "host-node.accessibility",
+      "oracle": {
+        "status": "unavailable",
+        "bridgeUsed": false,
+        "nativeClaim": false
+      },
+      "nextCommand": "configure a cooperating native accessibility host and rerun the release lab"
+    },
+    {
+      "id": "install-no-hooks",
+      "matrix": "install",
+      "kind": "manifest-audit",
+      "boundary": "security.install-hooks",
+      "oracle": {
+        "status": "passed",
+        "securityPass": true,
+        "qualityPass": true,
+        "lifecycleHooks": 0,
+        "externalDependencies": 0
+      },
+      "nextCommand": "run the install security and quality checkers and rerun the release lab"
+    },
+    {
+      "id": "install-hook-rejection",
+      "matrix": "install",
+      "kind": "manifest-negative",
+      "boundary": "security.install-hooks",
+      "oracle": {
+        "status": "passed",
+        "rejected": true,
+        "securityRule": "SYTUI-INSTALL-HOOK",
+        "qualityRule": "SYTUI-INSTALL-HOOK"
+      },
+      "nextCommand": "restore the install checker boundary and rerun the release lab"
+    }
+  ]
+}
