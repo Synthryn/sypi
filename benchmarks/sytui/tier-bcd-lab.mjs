@@ -1,13 +1,24 @@
 #!/usr/bin/env node
 
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { executeSecurityCase } from "./tier-c-evaluator.mjs";
+import { runFuzzCorpus } from "../../scripts/sytui/security-fuzz-case.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
+const SCHEDULE_EVALUATOR_SOURCE = join(ROOT, "benchmarks/sytui/tier-bcd-lab.mjs");
+const FUZZ_EVALUATOR_SOURCE = join(ROOT, "packages/sytui-host-node/src/index.ts");
 export const TIER_BCD_CASES_PATH = join(
   ROOT,
   "packages/sytui-testing/test/fixtures/tier-bcd-jobs.json",
@@ -19,6 +30,10 @@ export const PARSER_WITNESSES_PATH = join(
 export const ADVERSARIAL_CASES_PATH = join(
   ROOT,
   "packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
+);
+export const FUZZ_CASES_PATH = join(
+  ROOT,
+  "packages/sytui-testing/test/fixtures/tier-c-fuzz-cases.json",
 );
 const PACKAGE_LOCK_PATH = join(ROOT, "package-lock.json");
 const PACKAGE_PATH = join(ROOT, "node_modules/@xterm/headless/package.json");
@@ -94,10 +109,31 @@ const SCHEDULE_ENVELOPE_FIELDS = [
   "specRevision",
   "fixtureDigest",
   "evaluatorDigest",
+  "runDigest",
   "status",
   "exitCode",
   "signature",
 ];
+const SCHEDULE_RUN_DIGEST_EXCLUDED_FIELDS = new Set(["scheduler", "signature"]);
+const SCHEDULE_RECEIPT_FIELDS = [
+  "schemaVersion",
+  "ticket",
+  "testDate",
+  "status",
+  "failClosed",
+  "runDigest",
+  "failures",
+  "blockers",
+  "capabilityDisables",
+  "scheduler",
+  "runs",
+  "nextCommand",
+];
+const SCHEDULER_ENVELOPE_ENV = "SYTUI_SCHEDULER_ENVELOPE_PATH";
+const SCHEDULER_TRUST_ENV = "SYTUI_SCHEDULER_TRUST_PATH";
+const SCHEDULER_TRUST_DIGEST_ENV = "SYTUI_SCHEDULER_TRUST_SHA256";
+const CONTROLLED_SCHEDULER_INPUT = Symbol("controlled scheduler input");
+const CONTROLLED_ROUTE_ATTESTATION = Symbol("controlled route attestation");
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -184,6 +220,111 @@ function digestJson(value) {
   return sha256Text(canonicalize(value));
 }
 
+function scheduleRunPayload(run) {
+  const value = requireRecord(run, "scheduled run");
+  return Object.fromEntries(
+    Object.keys(value)
+      .filter((field) => !SCHEDULE_RUN_DIGEST_EXCLUDED_FIELDS.has(field))
+      .map((field) => [field, value[field]]),
+  );
+}
+
+/** Digest the exact evaluator result that a scheduler envelope admits. */
+export function scheduleRunDigest(run) {
+  return digestJson(scheduleRunPayload(run));
+}
+
+function scheduleImplementationDigests(run) {
+  const runner = requireRecord(run.runner, "scheduled run.runner");
+  const values = requireArray(runner.implementationDigests, "scheduled run evaluator digests");
+  const unique = new Set();
+  values.forEach((value, index) => {
+    const digest = requireSha256(value, `scheduled run evaluator digest ${index}`);
+    unique.add(digest);
+  });
+  if (unique.size === 0) throw new Error("scheduled run has no evaluator implementation digest");
+  return [...unique].toSorted();
+}
+
+/** Digest all implementation identities used by a scheduled evaluator run. */
+export function scheduleEvaluatorDigest(run) {
+  return digestJson(scheduleImplementationDigests(run));
+}
+
+function immutableSchedulerFile(path, label) {
+  const resolved = resolve(path);
+  const stat = statSync(resolved);
+  if (!stat.isFile()) throw new Error(`${label} is not a regular file`);
+  if (process.platform !== "win32" && (stat.mode & 0o022) !== 0) {
+    throw new Error(`${label} is writable by another account`);
+  }
+  const bytes = readFileSync(resolved);
+  return { resolved, bytes, value: JSON.parse(bytes.toString("utf8")) };
+}
+
+function schedulerTrustEntries(value) {
+  const record = requireRecord(value, "scheduler trust anchor");
+  if (Object.hasOwn(record, "keys")) {
+    if (record.schemaVersion !== 1 || record.issuer !== SCHEDULE_TRUSTED_ISSUER) {
+      throw new Error("scheduler trust anchor schema or issuer is invalid");
+    }
+    return requireRecord(record.keys, "scheduler trust anchor.keys");
+  }
+  return record;
+}
+
+/**
+ * Load a scheduler envelope and a separately pinned trust anchor for a
+ * credentialless controlled run. The trust file's exact bytes are pinned by
+ * an independently provisioned digest; caller options alone are never enough.
+ */
+export function loadControlledSchedulerInput(paths = {}) {
+  const envelopePath =
+    paths.envelopePath ??
+    process.env[SCHEDULER_ENVELOPE_ENV] ??
+    process.env.SYTUI_SCHEDULER_ENVELOPE;
+  const trustPath =
+    paths.trustPath ?? process.env[SCHEDULER_TRUST_ENV] ?? process.env.SYTUI_SCHEDULER_TRUST;
+  if (envelopePath === undefined && trustPath === undefined) return {};
+  if (typeof envelopePath !== "string" || envelopePath.length === 0) {
+    return { schedulerInputError: "controlled scheduler envelope path is missing" };
+  }
+  if (typeof trustPath !== "string" || trustPath.length === 0) {
+    return { schedulerInputError: "controlled scheduler trust anchor path is missing" };
+  }
+  try {
+    const expectedTrustDigest = process.env[SCHEDULER_TRUST_DIGEST_ENV];
+    if (typeof expectedTrustDigest !== "string" || !SHA256_PATTERN.test(expectedTrustDigest)) {
+      throw new Error("controlled scheduler trust anchor digest is not provisioned");
+    }
+    const envelopeFile = immutableSchedulerFile(envelopePath, "scheduler envelope");
+    const trustFile = immutableSchedulerFile(trustPath, "scheduler trust anchor");
+    const actualTrustDigest = sha256Text(trustFile.bytes);
+    if (actualTrustDigest !== expectedTrustDigest) {
+      throw new Error("controlled scheduler trust anchor digest does not match its pin");
+    }
+    const workflowId = process.env.SYTUI_SCHEDULER_WORKFLOW_ID;
+    return {
+      schedulerEnvelope: requireRecord(envelopeFile.value, "scheduler envelope"),
+      schedulerTrust: new Map(Object.entries(schedulerTrustEntries(trustFile.value))),
+      schedulerTrustMode: "controlled",
+      schedulerTrustDigest: actualTrustDigest,
+      schedulerTrustPath: trustFile.resolved,
+      schedulerEnvelopePath: envelopeFile.resolved,
+      [CONTROLLED_SCHEDULER_INPUT]: true,
+      ...(workflowId === undefined
+        ? {}
+        : { expectedWorkflowId: requireString(workflowId, "scheduler workflow id") }),
+    };
+  } catch (error) {
+    return {
+      schedulerInputError: `controlled scheduler input is unavailable: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    };
+  }
+}
+
 function requireUniqueIds(values, label) {
   const ids = new Set();
   values.forEach((value, index) => {
@@ -247,7 +388,9 @@ function validateSchedule(schedule, index, cases) {
   const expectedFixture =
     kind === "release-lab"
       ? "packages/sytui-testing/test/fixtures/parser-witnesses.json"
-      : "packages/sytui-testing/test/fixtures/adversarial-security-cases.json";
+      : kind === "fuzz"
+        ? "packages/sytui-testing/test/fixtures/tier-c-fuzz-cases.json"
+        : "packages/sytui-testing/test/fixtures/adversarial-security-cases.json";
   if (value.fixture !== expectedFixture) {
     throw new Error(`schedule ${id} references the wrong fixture for ${kind}`);
   }
@@ -348,16 +491,20 @@ export function loadTierBcdLab(options = {}) {
   const casesPath = options.casesPath ?? TIER_BCD_CASES_PATH;
   const witnessesPath = options.witnessesPath ?? PARSER_WITNESSES_PATH;
   const adversarialPath = options.adversarialPath ?? ADVERSARIAL_CASES_PATH;
+  const fuzzPath = options.fuzzPath ?? FUZZ_CASES_PATH;
   const cases = readJson(casesPath, "Tier B-D cases");
   const witnesses = readJson(witnessesPath, "parser witnesses");
   const adversarial = readJson(adversarialPath, "adversarial corpus");
+  const fuzz = readJson(fuzzPath, "parser fuzz corpus");
   return {
     cases,
     witnesses,
     adversarial,
+    fuzz,
     casesPath,
     witnessesPath,
     adversarialPath,
+    fuzzPath,
     fixtureDigest: digestJson({ cases, witnesses, adversarial }),
   };
 }
@@ -392,6 +539,9 @@ export function validateTierBcdLab(lab) {
     throw new Error("parser witnesses must include xterm.js headless, vt100, and WezTerm");
   }
   const adversarial = validateAdversarialCorpus(lab.adversarial);
+  const fuzz = requireRecord(lab.fuzz, "parser fuzz corpus");
+  if (fuzz.schemaVersion !== 1) throw new Error("parser fuzz corpus schemaVersion must be 1");
+  requireString(fuzz.contractRevision, "parser fuzz corpus contractRevision");
   const targets = requireArray(cases.releaseTargets, "Tier B-D cases releaseTargets");
   requireUniqueIds(targets, "Tier B-D cases releaseTargets");
   const jobsById = new Map(jobs.map((job) => [job.id, job]));
@@ -403,6 +553,7 @@ export function validateTierBcdLab(lab) {
     cases,
     witnesses,
     adversarial,
+    fuzz,
     fixtureDigest: lab.fixtureDigest ?? null,
     testDate,
     jobs,
@@ -579,7 +730,7 @@ function trustedAttestation(evidence, target, job, options, fixtureDigest, testD
   if (commit === null || attestation.commit !== commit) {
     throw new Error(`route evidence ${target.id} attestation commit is stale or unverifiable`);
   }
-  if (options.testOnly !== true) {
+  if (options[CONTROLLED_ROUTE_ATTESTATION] !== true) {
     throw new Error(`route evidence ${target.id} caller-provided trust is test-only`);
   }
   if (attestation.specRevision !== options.expectedSpecRevision) {
@@ -815,10 +966,19 @@ function scheduleTrustMap(value) {
   return new Map(Object.entries(value));
 }
 
+function scheduleWorkflowId(options, trust) {
+  if (typeof options.expectedWorkflowId === "string") return options.expectedWorkflowId;
+  return typeof trust.workflowId === "string" ? trust.workflowId : undefined;
+}
+
 function verifySchedulerEnvelope(schedule, run, validated, options) {
   const envelope = options.schedulerEnvelope;
-  if (!isRecord(envelope))
-    return { status: "unavailable", reason: "no scheduler envelope was supplied" };
+  if (!isRecord(envelope)) {
+    return {
+      status: "unavailable",
+      reason: options.schedulerInputError ?? "no scheduler envelope was supplied",
+    };
+  }
   try {
     requireExactKeys(envelope, SCHEDULE_ENVELOPE_FIELDS, "scheduler envelope");
     if (envelope.schemaVersion !== 1 || envelope.algorithm !== "ed25519") {
@@ -834,24 +994,41 @@ function verifySchedulerEnvelope(schedule, run, validated, options) {
     requireString(envelope.workflowId, "scheduler envelope.workflowId");
     requireString(envelope.startedAt, "scheduler envelope.startedAt");
     requireString(envelope.finishedAt, "scheduler envelope.finishedAt");
-    if (!COMMIT_PATTERN.test(requireString(envelope.commit, "scheduler envelope.commit"))) {
+    const envelopeCommit = requireString(envelope.commit, "scheduler envelope.commit");
+    if (!COMMIT_PATTERN.test(envelopeCommit)) {
       throw new Error("scheduler envelope commit is not a full Git commit");
     }
-    if (envelope.specRevision !== CORE_SPEC_REVISION) {
+    const commit = expectedCommit(options);
+    if (commit === null || envelopeCommit !== commit) {
+      throw new Error("scheduler envelope commit is stale or unverifiable");
+    }
+    const expectedSpecRevision = options.expectedSpecRevision ?? CORE_SPEC_REVISION;
+    if (envelope.specRevision !== expectedSpecRevision) {
       throw new Error("scheduler envelope spec revision is stale");
     }
+    const expectedFixtureDigest = scheduleFixture(schedule, validated).digest;
     if (
       envelope.fixtureDigest !== run.fixtureDigest ||
-      envelope.fixtureDigest !== validated.fixtureDigest
+      envelope.fixtureDigest !== expectedFixtureDigest ||
+      run.fixtureDigest !== expectedFixtureDigest
     ) {
       throw new Error("scheduler envelope fixture digest is stale");
     }
-    if (
-      !SHA256_PATTERN.test(
-        requireString(envelope.evaluatorDigest, "scheduler envelope.evaluatorDigest"),
-      )
-    ) {
-      throw new Error("scheduler envelope evaluator digest is invalid");
+    requireSha256(envelope.evaluatorDigest, "scheduler envelope.evaluatorDigest");
+    if (envelope.evaluatorDigest !== scheduleEvaluatorDigest(run)) {
+      throw new Error("scheduler envelope evaluator digest is stale");
+    }
+    requireSha256(envelope.runDigest, "scheduler envelope.runDigest");
+    if (envelope.runDigest !== scheduleRunDigest(run)) {
+      throw new Error("scheduler envelope run digest is stale");
+    }
+    const trust = scheduleTrustMap(options.schedulerTrust).get(envelope.keyId);
+    if (!isRecord(trust) || typeof trust.publicKey !== "string") {
+      throw new Error("scheduler envelope key is not in the trusted registry");
+    }
+    const workflowId = scheduleWorkflowId(options, trust);
+    if (workflowId !== undefined && envelope.workflowId !== workflowId) {
+      throw new Error("scheduler envelope workflow binding is invalid");
     }
     if (envelope.status !== run.status)
       throw new Error("scheduler envelope status does not match selected run");
@@ -863,12 +1040,8 @@ function verifySchedulerEnvelope(schedule, run, validated, options) {
     ) {
       throw new Error("scheduler envelope signature is invalid");
     }
-    if (options.testOnly !== true) {
+    if (options.testOnly !== true && options[CONTROLLED_SCHEDULER_INPUT] !== true) {
       throw new Error("caller-provided scheduler trust is test-only");
-    }
-    const trust = scheduleTrustMap(options.schedulerTrust).get(envelope.keyId);
-    if (!isRecord(trust) || typeof trust.publicKey !== "string") {
-      throw new Error("scheduler envelope key is not in the trusted registry");
     }
     const publicKey = createPublicKey(trust.publicKey);
     if (
@@ -881,7 +1054,14 @@ function verifySchedulerEnvelope(schedule, run, validated, options) {
     ) {
       throw new Error("scheduler envelope signature verification failed");
     }
-    return { status: "verified", reason: "trusted scheduler envelope verified" };
+    return {
+      status: "verified",
+      reason:
+        options[CONTROLLED_SCHEDULER_INPUT] === true
+          ? "independently pinned scheduler envelope verified"
+          : "test-only trusted scheduler envelope verified",
+      envelope,
+    };
   } catch (error) {
     return {
       status: "unavailable",
@@ -944,6 +1124,13 @@ function scheduleFixture(schedule, validated) {
       fixtureKind: "release-matrix",
     };
   }
+  if (schedule.kind === "fuzz") {
+    return {
+      digest: digestJson(validated.fuzz),
+      entries: [],
+      fixtureKind: "parser-fuzz-corpus",
+    };
+  }
   return {
     digest: digestJson(validated.adversarial.corpus),
     entries: validated.adversarial.corpus,
@@ -951,7 +1138,147 @@ function scheduleFixture(schedule, validated) {
   };
 }
 
+function scheduleEvaluatorImplementationDigest() {
+  try {
+    return sha256Text(readFileSync(SCHEDULE_EVALUATOR_SOURCE));
+  } catch {
+    return null;
+  }
+}
+
+function fuzzEvaluatorImplementationDigest() {
+  try {
+    return sha256Text(readFileSync(FUZZ_EVALUATOR_SOURCE));
+  } catch {
+    return null;
+  }
+}
+
+function runFuzzSchedule(schedule, validated) {
+  const fixture = scheduleFixture(schedule, validated);
+  let report;
+  try {
+    report = runFuzzCorpus(validated.fuzz);
+  } catch (error) {
+    const implementationDigest = fuzzEvaluatorImplementationDigest();
+    const reason = `credentialless parser fuzz evaluator was unavailable: ${
+      error instanceof Error ? error.message : String(error)
+    }`;
+    const blocker = {
+      id: `schedule-fuzz:${schedule.id}`,
+      reason,
+      nextCommand: schedule.nextCommand,
+    };
+    return {
+      id: schedule.id,
+      tier: schedule.tier,
+      kind: schedule.kind,
+      cron: schedule.cron,
+      timezone: schedule.timezone,
+      fixture: schedule.fixture,
+      fixtureKind: fixture.fixtureKind,
+      fixtureDigest: fixture.digest,
+      corpusSize: 0,
+      entryDigests: [],
+      checks: [
+        "fixture-schema",
+        "deterministic-seed-generation",
+        "credentialless-parser-execution",
+        "per-case-input-and-execution-evidence",
+      ],
+      runner: {
+        command: "node scripts/sytui/security-fuzz-case.mjs",
+        mode: "credentialless-production-boundary",
+        network: false,
+        credentials: false,
+        installHooks: false,
+        status: "blocked",
+        implementationDigests: implementationDigest === null ? [] : [implementationDigest],
+      },
+      executions: [],
+      status: "blocked",
+      failures: [],
+      blockers: [blocker],
+      capabilityDisables: [
+        {
+          capability: `schedule:${schedule.id}:parser-fuzz`,
+          status: "disabled",
+          reason,
+        },
+      ],
+      nextCommand: schedule.nextCommand,
+    };
+  }
+  const failures = report.executions
+    .filter((execution) => execution.status === "failed")
+    .map((execution) => ({
+      id: execution.id,
+      status: execution.status,
+      reason: "parser fuzz outcome did not match its fixture oracle",
+      expected: execution.expected,
+      observed: execution.observed,
+      executionDigest: execution.executionDigest,
+    }));
+  const blockers = report.executions
+    .filter((execution) => execution.status === "blocked")
+    .map((execution) => ({
+      id: `schedule-fuzz-case:${execution.id}`,
+      caseId: execution.id,
+      reason: execution.execution.reason,
+      nextCommand: schedule.nextCommand,
+    }));
+  const capabilityDisables = report.executions
+    .filter((execution) => execution.status !== "passed")
+    .map((execution) => ({
+      capability: `schedule:${schedule.id}:${execution.id}`,
+      caseId: execution.id,
+      status: "disabled",
+      reason:
+        execution.status === "blocked"
+          ? "parser fuzz evaluator unavailable; capability remains disabled"
+          : "parser fuzz oracle mismatch; capability remains disabled",
+    }));
+  return {
+    id: schedule.id,
+    tier: schedule.tier,
+    kind: schedule.kind,
+    cron: schedule.cron,
+    timezone: schedule.timezone,
+    fixture: schedule.fixture,
+    fixtureKind: fixture.fixtureKind,
+    fixtureDigest: report.fixtureDigest,
+    corpusSize: report.corpusSize,
+    entryDigests: report.executions.map((execution) => ({
+      id: execution.id,
+      digest: execution.inputDigest,
+    })),
+    checks: [
+      "fixture-schema",
+      "deterministic-seed-generation",
+      "credentialless-parser-execution",
+      "per-case-input-and-execution-evidence",
+      "fixture-oracle-comparison",
+    ],
+    runner: {
+      command: "node scripts/sytui/security-fuzz-case.mjs",
+      mode: "credentialless-production-boundary",
+      network: false,
+      credentials: false,
+      installHooks: false,
+      status: report.status === "blocked" ? "blocked" : "available",
+      implementationDigests: [report.implementationDigest],
+    },
+    executions: report.executions,
+    status: report.status,
+    failures,
+    blockers,
+    capabilityDisables,
+    nextCommand: failures.length === 0 && blockers.length === 0 ? "none" : schedule.nextCommand,
+  };
+}
+
 function runCorpusSchedule(schedule, validated) {
+  if (schedule.kind === "fuzz") return runFuzzSchedule(schedule, validated);
   const fixture = scheduleFixture(schedule, validated);
   const executions = fixture.entries.map((entry) =>
     executeSecurityCase(entry, schedule.kind === "fuzz" ? "parser-fuzz" : "adversarial-security"),
@@ -1026,7 +1353,7 @@ function runCorpusSchedule(schedule, validated) {
             .map((execution) => execution.execution.implementationDigest)
             .filter((digest) => digest !== null),
         ),
-      ],
+      ].toSorted(),
     },
     executions,
     status:
@@ -1070,6 +1397,17 @@ function runReleaseSchedule(schedule, validated, rows) {
     corpusSize: fixture.entries.length,
     entryDigests: fixture.entries.map((entry) => ({ id: entry.id, digest: digestJson(entry) })),
     checks: ["fixture-schema", "target-job-route-bindings", "target-specific-route-receipts"],
+    runner: {
+      command: schedule.command,
+      mode: "credentialless-production-boundary",
+      network: false,
+      credentials: false,
+      installHooks: false,
+      status: blockers.length === 0 ? "available" : "blocked",
+      implementationDigests: [scheduleEvaluatorImplementationDigest()].filter(
+        (digest) => digest !== null,
+      ),
+    },
     status: blockers.length === 0 ? "passed" : "blocked",
     failures: [],
     blockers,
@@ -1078,12 +1416,100 @@ function runReleaseSchedule(schedule, validated, rows) {
   };
 }
 
-export function runScheduledJob(schedule, validated, rows, options = {}) {
+export function evaluateScheduledJob(schedule, validated, rows) {
   const run =
     schedule.kind === "release-lab"
       ? runReleaseSchedule(schedule, validated, rows)
       : runCorpusSchedule(schedule, validated);
-  return admitScheduledRun(schedule, validated, run, options);
+  return { ...run, exitCode: scheduleExitCode(run.status) };
+}
+
+export function runScheduledJob(schedule, validated, rows, options = {}) {
+  return admitScheduledRun(
+    schedule,
+    validated,
+    evaluateScheduledJob(schedule, validated, rows),
+    options,
+  );
+}
+
+function selectedRunReceiptFields(run) {
+  return {
+    failures: run.failures.map((failure) => ({ scheduleId: run.id, ...failure })),
+    blockers: run.blockers.map((blocker) => ({ scheduleId: run.id, ...blocker })),
+    capabilityDisables: run.capabilityDisables.map((disable) => ({
+      scheduleId: run.id,
+      ...disable,
+    })),
+  };
+}
+
+export function selectedScheduleReceipt(run, validated) {
+  const selected = selectedRunReceiptFields(run);
+  return {
+    schemaVersion: 2,
+    ticket: "P4-02",
+    testDate: validated.testDate,
+    status: run.status,
+    failClosed: true,
+    runDigest: scheduleRunDigest(run),
+    ...selected,
+    scheduler: run.scheduler,
+    runs: [run],
+    nextCommand: run.nextCommand,
+  };
+}
+
+export function verifySelectedScheduleReceipt(receipt, schedule, validated, options = {}) {
+  const value = requireRecord(receipt, "selected schedule receipt");
+  requireExactKeys(value, SCHEDULE_RECEIPT_FIELDS, "selected schedule receipt");
+  if (value.schemaVersion !== 2 || value.ticket !== "P4-02") {
+    throw new Error("selected schedule receipt schema or ticket is invalid");
+  }
+  if (value.testDate !== validated.testDate) {
+    throw new Error("selected schedule receipt test date is stale");
+  }
+  if (value.failClosed !== true) throw new Error("selected schedule receipt is not fail-closed");
+  requireSha256(value.runDigest, "selected schedule receipt.runDigest");
+  const runs = requireArray(value.runs, "selected schedule receipt.runs");
+  if (runs.length !== 1) throw new Error("selected schedule receipt must contain one run");
+  const run = requireRecord(runs[0], "selected schedule receipt.run");
+  if (run.id !== schedule.id)
+    throw new Error("selected schedule receipt schedule binding is invalid");
+  if (value.status !== run.status) throw new Error("selected schedule receipt status is invalid");
+  if (run.exitCode !== scheduleExitCode(run.status)) {
+    throw new Error("selected schedule receipt exit code is invalid");
+  }
+  if (value.runDigest !== scheduleRunDigest(run)) {
+    throw new Error("selected schedule receipt run digest is stale");
+  }
+  const expected = selectedRunReceiptFields(run);
+  for (const field of ["failures", "blockers", "capabilityDisables"]) {
+    if (canonicalize(value[field]) !== canonicalize(expected[field])) {
+      throw new Error(`selected schedule receipt ${field} does not match its run`);
+    }
+  }
+  if (value.nextCommand !== run.nextCommand) {
+    throw new Error("selected schedule receipt next command is invalid");
+  }
+  const runScheduler = requireRecord(run.scheduler, "selected schedule receipt.run.scheduler");
+  if (!isRecord(value.scheduler) || value.scheduler.status !== runScheduler.status) {
+    throw new Error("selected schedule receipt scheduler result is invalid");
+  }
+  if (runScheduler.status === "verified") {
+    const schedulerEnvelope = runScheduler.envelope;
+    if (!isRecord(schedulerEnvelope)) {
+      throw new Error("selected schedule receipt is missing its scheduler envelope");
+    }
+    const scheduler = verifySchedulerEnvelope(schedule, run, validated, {
+      ...options,
+      schedulerEnvelope,
+    });
+    if (scheduler.status !== "verified") {
+      throw new Error(`selected schedule receipt scheduler is not admitted: ${scheduler.reason}`);
+    }
+  }
+  return { status: "verified", runDigest: value.runDigest };
 }
 
 function buildScheduledFailureLog(runs, validated) {
@@ -1118,25 +1544,6 @@ function buildScheduledFailureLog(runs, validated) {
       status === "passed"
         ? "none"
         : "resolve each recorded blocker or failure before enabling the affected capability",
-  };
-}
-
-function selectedScheduleReceipt(run, validated) {
-  return {
-    schemaVersion: 2,
-    ticket: "P4-02",
-    testDate: validated.testDate,
-    status: run.status,
-    failClosed: true,
-    failures: run.failures.map((failure) => ({ scheduleId: run.id, ...failure })),
-    blockers: run.blockers.map((blocker) => ({ scheduleId: run.id, ...blocker })),
-    capabilityDisables: run.capabilityDisables.map((disable) => ({
-      scheduleId: run.id,
-      ...disable,
-    })),
-    scheduler: run.scheduler,
-    runs: [run],
-    nextCommand: run.nextCommand,
   };
 }
 
@@ -1207,7 +1614,10 @@ export async function buildTierBcdArtifacts(lab, options = {}) {
       issuer: TRUSTED_ISSUER,
       expectedSpecRevision: options.expectedSpecRevision ?? CORE_SPEC_REVISION,
       expectedCommit: expectedCommit(options) ?? "unavailable",
-      trustedKeyCount: options.testOnly === true ? trustedKeyMap(options.attestationTrust).size : 0,
+      trustedKeyCount:
+        options[CONTROLLED_ROUTE_ATTESTATION] === true
+          ? trustedKeyMap(options.attestationTrust).size
+          : 0,
       localClaimsRequireTrustedProbe: true,
     },
     changeJobs: jobs,
@@ -1249,6 +1659,8 @@ function parseArguments(argv) {
   let target = null;
   let schedule = null;
   let evidence = null;
+  let schedulerEnvelope = null;
+  let schedulerTrust = null;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--check") {
@@ -1260,7 +1672,9 @@ function parseArguments(argv) {
       argument === "--job" ||
       argument === "--target" ||
       argument === "--schedule" ||
-      argument === "--evidence"
+      argument === "--evidence" ||
+      argument === "--scheduler-envelope" ||
+      argument === "--scheduler-trust"
     ) {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith("--"))
@@ -1270,12 +1684,14 @@ function parseArguments(argv) {
       if (argument === "--target") target = value;
       if (argument === "--schedule") schedule = value;
       if (argument === "--evidence") evidence = resolve(value);
+      if (argument === "--scheduler-envelope") schedulerEnvelope = resolve(value);
+      if (argument === "--scheduler-trust") schedulerTrust = resolve(value);
       index += 1;
       continue;
     }
     throw new Error(`unknown option ${argument}`);
   }
-  return { output, check, job, target, schedule, evidence };
+  return { output, check, job, target, schedule, evidence, schedulerEnvelope, schedulerTrust };
 }
 
 async function main() {
@@ -1287,6 +1703,12 @@ async function main() {
   }
   if (options.evidence !== null && options.target === null) {
     throw new Error("--evidence requires --target; job-level receipts are not accepted");
+  }
+  if (
+    (options.schedulerEnvelope !== null || options.schedulerTrust !== null) &&
+    options.schedule === null
+  ) {
+    throw new Error("--scheduler-envelope and --scheduler-trust require --schedule");
   }
   if (options.job !== null) {
     const job = validated.jobs.find((candidate) => candidate.id === options.job);
@@ -1312,7 +1734,11 @@ async function main() {
   if (options.schedule !== null) {
     const schedule = validated.schedules.find((candidate) => candidate.id === options.schedule);
     if (schedule === undefined) throw new Error(`unknown scheduled job ${options.schedule}`);
-    const artifacts = await buildTierBcdArtifacts(lab);
+    const schedulerOptions = loadControlledSchedulerInput({
+      envelopePath: options.schedulerEnvelope ?? undefined,
+      trustPath: options.schedulerTrust ?? undefined,
+    });
+    const artifacts = await buildTierBcdArtifacts(lab, schedulerOptions);
     const failureLog = JSON.parse(artifacts["scheduled-failure-log.json"]);
     const run = failureLog.runs.find((candidate) => candidate.id === schedule.id);
     if (run === undefined) throw new Error(`schedule ${schedule.id} did not produce a run receipt`);

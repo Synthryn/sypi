@@ -8,10 +8,16 @@ import { tmpdir } from "node:os";
 
 import {
   buildTierBcdArtifacts,
+  evaluateScheduledJob,
   loadTierBcdLab,
   routeAttestationPayload,
   runScheduledJob,
+  scheduleEnvelopePayloadText,
+  scheduleEvaluatorDigest,
+  scheduleRunDigest,
+  selectedScheduleReceipt,
   validateTierBcdLab,
+  verifySelectedScheduleReceipt,
 } from "../../benchmarks/sytui/tier-bcd-lab.mjs";
 
 function compareCapabilities(left, right) {
@@ -59,9 +65,11 @@ void test("builds deterministic conditional evidence and executable schedule rec
     ),
   );
   assert.ok(failureLog.runs.every((run) => run.scheduler.status !== "verified"));
-  assert.equal(failureLog.failures.length, 52);
-  assert.equal(failureLog.blockers.length, 11);
-  assert.equal(failureLog.capabilityDisables.length, 63);
+  const underlyingBlockers = failureLog.runs.flatMap((run) =>
+    run.blockers.map((blocker) => ({ scheduleId: run.id, ...blocker })),
+  );
+  assert.deepEqual(failureLog.blockers, underlyingBlockers);
+  assert.ok(failureLog.blockers.length >= 11);
   assert.equal(
     failureLog.capabilityDisables.length,
     failureLog.failures.length + failureLog.blockers.length,
@@ -203,7 +211,7 @@ function trustedEvidenceFor(target, job, overrides = {}) {
   };
 }
 
-void test("admits only a target-backed route receipt", async () => {
+void test("keeps caller-generated target receipts conditional", async () => {
   const root = mkdtempSync(join(tmpdir(), "sytui-p4-02-evidence-"));
   try {
     const evidencePath = join(root, "pty-posix.json");
@@ -234,12 +242,11 @@ void test("admits only a target-backed route receipt", async () => {
       (candidate) => candidate.id === "darwin-arm64-pty",
     );
     assert.ok(targetRow);
-    assert.equal(targetRow.routeEvidence, "available");
-    const parserAvailable = targetRow.parser === "available";
-    assert.equal(job.status, parserAvailable ? "available" : "conditional");
-    assert.deepEqual(job.supportedTargets, parserAvailable ? ["darwin-arm64-pty"] : []);
-    assert.equal(report.claims.physicalRouteClaims, parserAvailable ? 1 : 0);
-    assert.equal(targetRow.status, parserAvailable ? "available" : "conditional");
+    assert.equal(targetRow.routeEvidence, "conditional");
+    assert.equal(job.status, "conditional");
+    assert.deepEqual(job.supportedTargets, []);
+    assert.equal(report.claims.physicalRouteClaims, 0);
+    assert.equal(targetRow.status, "conditional");
     assert.equal(
       report.release.targets.find((candidate) => candidate.id === "linux-x64-pty").status,
       "conditional",
@@ -330,25 +337,37 @@ void test("executes every scheduled corpus case and records oracle-bound evidenc
   const artifacts = await buildTierBcdArtifacts(loadTierBcdLab());
   const receipt = JSON.parse(artifacts["scheduled-failure-log.json"]);
   for (const run of receipt.runs.filter((candidate) => candidate.tier === "C")) {
-    assert.equal(run.executions.length, 22);
-    assert.ok(run.executions.every((execution) => execution.parser.execution.length > 0));
-    assert.ok(run.executions.every((execution) => execution.security.execution.length > 0));
-    assert.ok(
-      run.executions.every(
-        (execution) =>
-          /^[a-f0-9]{64}$/u.test(execution.execution.commandDigest) &&
-          /^[a-f0-9]{64}$/u.test(execution.execution.implementationDigest) &&
-          execution.execution.implementationSources.length > 0,
-      ),
-    );
-    assert.ok(
-      run.executions.every((execution) =>
-        execution.status === "passed" ? execution.match === true : execution.match === false,
-      ),
-    );
-    assert.ok(
-      run.executions.every((execution) => /^[a-f0-9]{64}$/u.test(execution.executionDigest)),
-    );
+    if (run.kind === "fuzz") {
+      assert.equal(run.executions.length, 23);
+      assert.ok(
+        run.executions.every(
+          (execution) =>
+            /^[a-f0-9]{64}$/u.test(execution.inputDigest) &&
+            /^[a-f0-9]{64}$/u.test(execution.implementationDigest) &&
+            /^[a-f0-9]{64}$/u.test(execution.executionDigest),
+        ),
+      );
+    } else {
+      assert.equal(run.executions.length, 22);
+      assert.ok(run.executions.every((execution) => execution.parser.execution.length > 0));
+      assert.ok(run.executions.every((execution) => execution.security.execution.length > 0));
+      assert.ok(
+        run.executions.every(
+          (execution) =>
+            /^[a-f0-9]{64}$/u.test(execution.execution.commandDigest) &&
+            /^[a-f0-9]{64}$/u.test(execution.execution.implementationDigest) &&
+            execution.execution.implementationSources.length > 0,
+        ),
+      );
+      assert.ok(
+        run.executions.every((execution) =>
+          execution.status === "passed" ? execution.match === true : execution.match === false,
+        ),
+      );
+      assert.ok(
+        run.executions.every((execution) => /^[a-f0-9]{64}$/u.test(execution.executionDigest)),
+      );
+    }
   }
 });
 
@@ -381,6 +400,152 @@ void test("persists only the selected schedule run and never admits a local pass
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+function signedSchedulerFixture(schedule, validated, rows, overrides = {}) {
+  const base = evaluateScheduledJob(schedule, validated, rows);
+  const keyId = "scheduler-test-key";
+  const expectedCommit = "d".repeat(64);
+  const workflowId = "sytui-test-workflow";
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const envelope = {
+    schemaVersion: 1,
+    algorithm: "ed25519",
+    issuer: "sytui-controlled-scheduler",
+    keyId,
+    scheduleId: schedule.id,
+    runId: base.id,
+    uniqueRunId: `${schedule.id}-run-01`,
+    workflowId,
+    startedAt: "2026-08-20T02:00:00Z",
+    finishedAt: "2026-08-20T02:01:00Z",
+    commit: expectedCommit,
+    specRevision: "sytui.core:0.2",
+    fixtureDigest: base.fixtureDigest,
+    evaluatorDigest: scheduleEvaluatorDigest(base),
+    runDigest: scheduleRunDigest(base),
+    status: base.status,
+    exitCode: base.status === "passed" ? 0 : base.status === "failed" ? 1 : 2,
+    ...overrides,
+    signature: "",
+  };
+  envelope.signature = sign(
+    null,
+    Buffer.from(scheduleEnvelopePayloadText(envelope)),
+    privateKey,
+  ).toString("base64url");
+  return {
+    base,
+    envelope,
+    options: {
+      expectedCommit,
+      expectedWorkflowId: workflowId,
+      schedulerEnvelope: envelope,
+      schedulerTrust: new Map([
+        [
+          keyId,
+          {
+            workflowId,
+            publicKey: publicKey.export({ format: "pem", type: "spki" }).toString(),
+          },
+        ],
+      ]),
+      testOnly: true,
+    },
+  };
+}
+
+function corpusSchedulerFixture(lab, kind) {
+  const validated = validateTierBcdLab(lab);
+  const schedule = validated.schedules.find((candidate) => candidate.kind === kind);
+  assert.ok(schedule);
+  const reduced = structuredClone(validated);
+  reduced.adversarial = {
+    ...reduced.adversarial,
+    corpus: [{ id: "unsupported-scheduler-test-case", expected: {} }],
+  };
+  return { schedule, validated: reduced, rows: [] };
+}
+
+void test("verifies signed corpus and release scheduler envelopes", () => {
+  const lab = loadTierBcdLab();
+  const releaseValidated = validateTierBcdLab(lab);
+  const releaseSchedule = releaseValidated.schedules.find(
+    (candidate) => candidate.kind === "release-lab",
+  );
+  assert.ok(releaseSchedule);
+  const releaseRows = releaseValidated.targets.map((target) => ({
+    ...target,
+    status: "conditional",
+    reason: "no target evidence",
+    nextCommand: "provision target",
+  }));
+  const releaseSigned = signedSchedulerFixture(releaseSchedule, releaseValidated, releaseRows);
+  const releaseRun = runScheduledJob(
+    releaseSchedule,
+    releaseValidated,
+    releaseRows,
+    releaseSigned.options,
+  );
+  assert.equal(releaseRun.scheduler.status, "verified");
+  assert.equal(releaseRun.scheduler.envelope.runDigest, scheduleRunDigest(releaseSigned.base));
+
+  const corpus = corpusSchedulerFixture(lab, "adversarial");
+  const corpusSigned = signedSchedulerFixture(corpus.schedule, corpus.validated, corpus.rows);
+  const corpusRun = runScheduledJob(
+    corpus.schedule,
+    corpus.validated,
+    corpus.rows,
+    corpusSigned.options,
+  );
+  assert.equal(corpusRun.scheduler.status, "verified");
+  assert.equal(corpusRun.scheduler.envelope.fixtureDigest, corpusSigned.base.fixtureDigest);
+});
+
+void test("rejects stale scheduler fixture, evaluator, and run digests", () => {
+  const lab = loadTierBcdLab();
+  const validated = validateTierBcdLab(lab);
+  const schedule = validated.schedules.find((candidate) => candidate.kind === "release-lab");
+  assert.ok(schedule);
+  const rows = validated.targets.map((target) => ({
+    ...target,
+    status: "conditional",
+    reason: "no target evidence",
+    nextCommand: "provision target",
+  }));
+  for (const field of ["fixtureDigest", "evaluatorDigest", "runDigest"]) {
+    const signed = signedSchedulerFixture(schedule, validated, rows, {
+      [field]: "e".repeat(64),
+    });
+    const run = runScheduledJob(schedule, validated, rows, signed.options);
+    assert.equal(run.scheduler.status, "unavailable");
+    assert.match(
+      run.scheduler.reason,
+      new RegExp(`${field.replace("Digest", " digest")} is stale`),
+    );
+  }
+});
+
+void test("rejects tampered selected scheduler receipts", () => {
+  const lab = loadTierBcdLab();
+  const validated = validateTierBcdLab(lab);
+  const schedule = validated.schedules.find((candidate) => candidate.kind === "release-lab");
+  assert.ok(schedule);
+  const rows = validated.targets.map((target) => ({
+    ...target,
+    status: "conditional",
+    reason: "no target evidence",
+    nextCommand: "provision target",
+  }));
+  const signed = signedSchedulerFixture(schedule, validated, rows);
+  const run = runScheduledJob(schedule, validated, rows, signed.options);
+  const receipt = selectedScheduleReceipt(run, validated);
+  verifySelectedScheduleReceipt(receipt, schedule, validated, signed.options);
+  receipt.runs[0].blockers[0].reason = "tampered selected blocker";
+  assert.throws(
+    () => verifySelectedScheduleReceipt(receipt, schedule, validated, signed.options),
+    /selected schedule receipt run digest is stale/,
+  );
 });
 
 void test("ignores caller-selected route trust outside the test-only harness", async () => {

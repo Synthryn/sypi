@@ -91,7 +91,7 @@
       "cron": "17 2 * * *",
       "timezone": "UTC",
       "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule nightly-parser-fuzz --output $SYTUI_SCHEDULE_OUTPUT",
-      "fixture": "packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
+      "fixture": "packages/sytui-testing/test/fixtures/tier-c-fuzz-cases.json",
       "nextCommand": "run the credentialless parser fuzz corpus on the nightly worker"
     },
     {
@@ -111,7 +111,7 @@
       "cron": "11 4 * * 0",
       "timezone": "UTC",
       "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule weekly-parser-fuzz --output $SYTUI_SCHEDULE_OUTPUT",
-      "fixture": "packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
+      "fixture": "packages/sytui-testing/test/fixtures/tier-c-fuzz-cases.json",
       "nextCommand": "run the credentialless parser fuzz corpus on the weekly worker"
     },
     {
