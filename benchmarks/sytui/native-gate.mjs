@@ -309,7 +309,8 @@ function summarizeRun(run, index) {
     nonEmptyString(value.manifestHash) ??
     nonEmptyString(value.environmentManifestHash) ??
     (isRecord(value.environment) ? nonEmptyString(value.environment.manifestHash) : null);
-  const runId = nonEmptyString(value.runId) ?? `rerun-${index + 1}`;
+  const suppliedRunId = nonEmptyString(value.runId);
+  const runId = suppliedRunId ?? `rerun-${index + 1}`;
   const pinnedEnvironment = environmentId !== null && manifestHash !== null;
   const violatingMeasurement = evidence.violatingMeasurement;
   const qualifyingMiss =
@@ -330,6 +331,7 @@ function summarizeRun(run, index) {
     manifestHash,
     pinnedEnvironment,
     runId,
+    runIdentityPresent: suppliedRunId !== null,
     stableBulkCpu: violatingMeasurement?.stableBulkCpu ?? null,
     stableBulkCpuPercent: violatingMeasurement?.stableBulkCpuPercent ?? null,
     stableBulkCpuQualified: qualifyingBulkCpu,
@@ -354,11 +356,12 @@ export function evaluateNativeTrigger({ p404, p405 }) {
       run.timingGate &&
       run.availability === "available" &&
       run.status === "available" &&
+      run.runIdentityPresent &&
       run.pinnedEnvironment,
   );
   const environmentGroups = new Map();
   for (const run of dedicatedRuns) {
-    const key = `${run.environmentId}:${run.manifestHash}`;
+    const key = JSON.stringify([run.environmentId, run.manifestHash]);
     const group = environmentGroups.get(key) ?? [];
     group.push(run);
     environmentGroups.set(key, group);
@@ -380,12 +383,17 @@ export function evaluateNativeTrigger({ p404, p405 }) {
   const qualifyingMisses = sameEnvironmentRuns.filter((run) => run.hardBudgetMissQualified);
   const qualifyingBulkCpu = sameEnvironmentRuns.filter((run) => run.stableBulkCpuQualified);
   const prerequisites = {
-    p404Reruns: rawRuns.length > 0,
+    p404Reruns: dedicatedRuns.length > 0,
     p405Optimization: p405Ready(p405),
   };
   const reasons = [];
   if (rawRuns.length === 0) {
     reasons.push("P4-04 does not record dedicated-host reruns with timing-gated evidence");
+  }
+  if (rawRuns.length > 0 && dedicatedRuns.length === 0) {
+    reasons.push(
+      "P4-04 reruns lack explicit run identity, a pinned manifest, or a dedicated timing gate",
+    );
   }
   if (dedicatedRuns.length < NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns) {
     reasons.push(
@@ -422,7 +430,7 @@ export function evaluateNativeTrigger({ p404, p405 }) {
     qualifyingEnvironmentGroups.length > 0;
   return {
     evidenceStatus:
-      triggered || (rawRuns.length > 0 && p405Ready(p405)) ? "available" : "unavailable",
+      triggered || (dedicatedRuns.length > 0 && p405Ready(p405)) ? "available" : "unavailable",
     prerequisites,
     reasons: [...new Set(reasons)],
     required: {
