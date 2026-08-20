@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 1,
+  "contractRevision": "sytui.parser-fuzz:0.1",
+  "seed": "sytui-input-parser-fuzz-v1",
+  "limits": {
+    "maxCases": 64,
+    "maxInputBytes": 4096,
+    "maxEventsPerFeed": 64,
+    "maxOutputBytes": 65536,
+    "caseTimeoutMs": 2000
+  },
+  "seeds": [
+    {
+      "id": "text",
+      "bytes": [104, 101, 108, 108, 111],
+      "expected": {
+        "outcome": "accepted",
+        "eventTypes": ["text"],
+        "errorCodes": [],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "utf8",
+      "bytes": [231, 149, 140],
+      "expected": {
+        "outcome": "accepted",
+        "eventTypes": ["text"],
+        "errorCodes": [],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "csi-key",
+      "bytes": [27, 91, 49, 59, 53, 65],
+      "expected": {
+        "outcome": "accepted",
+        "eventTypes": ["key"],
+        "errorCodes": [],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "ss3-key",
+      "bytes": [27, 79, 80],
+      "expected": {
+        "outcome": "accepted",
+        "eventTypes": ["key"],
+        "errorCodes": [],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "osc-reply",
+      "bytes": [27, 93, 50, 59, 116, 105, 116, 108, 101, 7],
+      "expected": {
+        "outcome": "accepted",
+        "eventTypes": ["reply"],
+        "errorCodes": [],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "paste",
+      "bytes": [27, 91, 50, 48, 48, 126, 104, 101, 108, 108, 111, 27, 91, 50, 48, 49, 126],
+      "expected": {
+        "outcome": "accepted",
+        "eventTypes": ["paste"],
+        "errorCodes": [],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "mouse",
+      "bytes": [27, 91, 60, 48, 59, 49, 48, 59, 52, 77],
+      "expected": {
+        "outcome": "accepted",
+        "eventTypes": ["mouse"],
+        "errorCodes": [],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "malformed-utf8",
+      "bytes": [255],
+      "expected": {
+        "outcome": "rejected",
+        "eventTypes": ["error"],
+        "errorCodes": ["SYTUI_INPUT_MALFORMED_UTF8"],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "invalid-csi",
+      "bytes": [27, 91, 1],
+      "expected": {
+        "outcome": "rejected",
+        "eventTypes": ["error"],
+        "errorCodes": ["SYTUI_INPUT_MALFORMED_CONTROL"],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "oversized-csi",
+      "bytes": [27, 91, 49, 50, 51, 52, 53],
+      "options": { "limits": { "maxCsiBytes": 4, "maxSequenceBytes": 16 } },
+      "expected": {
+        "outcome": "rejected",
+        "eventTypes": ["error"],
+        "errorCodes": ["SYTUI_INPUT_LIMIT_EXCEEDED"],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "truncated-escape",
+      "bytes": [27, 91],
+      "finish": { "operation": "eof", "atMs": 2 },
+      "expected": {
+        "outcome": "rejected",
+        "eventTypes": ["error", "eof"],
+        "errorCodes": ["SYTUI_INPUT_TRUNCATED"],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "timeout-escape",
+      "bytes": [27, 91],
+      "options": { "limits": { "sequenceTimeoutMs": 10 } },
+      "finish": { "operation": "advance", "atMs": 12 },
+      "expected": {
+        "outcome": "rejected",
+        "eventTypes": ["error"],
+        "errorCodes": ["SYTUI_INPUT_SEQUENCE_TIMEOUT"],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "route-tail",
+      "bytes": [27, 91, 65],
+      "options": { "routeGeneration": "new" },
+      "feed": { "routeGeneration": "old" },
+      "expected": {
+        "outcome": "rejected",
+        "eventTypes": ["error"],
+        "errorCodes": ["SYTUI_INPUT_ROUTE_TAIL_QUARANTINED"],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "timestamp-backwards",
+      "bytes": [97],
+      "feed": { "atMs": 2 },
+      "secondFeed": { "bytes": [98], "atMs": 1 },
+      "expected": {
+        "outcome": "rejected",
+        "eventTypes": ["text", "error"],
+        "errorCodes": ["SYTUI_INPUT_INVALID_TIMESTAMP"],
+        "finalState": "ground"
+      }
+    }
+  ],
+  "mutations": [
+    {
+      "id": "text-byte-split",
+      "seedId": "text",
+      "kind": "byte-split",
+      "chunkLengths": [1, 1, 1, 1, 1]
+    },
+    {
+      "id": "utf8-byte-split",
+      "seedId": "utf8",
+      "kind": "byte-split",
+      "chunkLengths": [1, 1, 1]
+    },
+    {
+      "id": "csi-byte-split",
+      "seedId": "csi-key",
+      "kind": "byte-split",
+      "chunkLengths": [1, 2, 1, 2]
+    },
+    {
+      "id": "osc-byte-split",
+      "seedId": "osc-reply",
+      "kind": "byte-split",
+      "chunkLengths": [1, 1, 3, 2, 2, 1]
+    },
+    {
+      "id": "paste-byte-split",
+      "seedId": "paste",
+      "kind": "byte-split",
+      "chunkLengths": [1, 2, 3, 2, 4, 1, 2, 2]
+    },
+    {
+      "id": "invalid-escape-final",
+      "seedId": "csi-key",
+      "kind": "invalid-escape",
+      "index": 5,
+      "byte": 1,
+      "expected": {
+        "outcome": "rejected",
+        "eventTypes": ["error"],
+        "errorCodes": ["SYTUI_INPUT_MALFORMED_CONTROL"],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "invalid-escape-parameter",
+      "seedId": "csi-key",
+      "kind": "invalid-escape",
+      "index": 3,
+      "byte": 16,
+      "expected": {
+        "outcome": "rejected",
+        "eventTypes": ["error", "text"],
+        "errorCodes": ["SYTUI_INPUT_MALFORMED_CONTROL"],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "invalid-utf8-injection",
+      "seedId": "text",
+      "kind": "append-bytes",
+      "bytes": [255],
+      "expected": {
+        "outcome": "rejected",
+        "eventTypes": ["text", "error"],
+        "errorCodes": ["SYTUI_INPUT_MALFORMED_UTF8"],
+        "finalState": "ground"
+      }
+    },
+    {
+      "id": "truncated-csi-mutation",
+      "seedId": "csi-key",
+      "kind": "truncate",
+      "length": 2,
+      "finish": { "operation": "eof", "atMs": 2 },
+      "expected": {
+        "outcome": "rejected",
+        "eventTypes": ["error", "eof"],
+        "errorCodes": ["SYTUI_INPUT_TRUNCATED"],
+        "finalState": "ground"
+      }
+    }
+  ]
+}
