@@ -2865,6 +2865,7 @@ function fixture({
   includeP104 = false,
   includeP105 = false,
   includeP106 = false,
+  includeP402 = false,
   p002Artifact = "spec/sytui/manifest.json",
   p003ArtifactRoot,
 } = {}) {
@@ -2884,16 +2885,18 @@ function fixture({
   const planWithP104 = `${planWithP103}\n\n#### P1-04 - Unicode\n\n- \`source\`: \`packages/sytui-core/**\`; pinned Unicode data and Unicode fixtures\n- \`artifacts\`: \`unicode-profile.json\`; \`width-vectors.json\`; \`span-ownership-report.md\`\n`;
   const planWithP105 = `${planWithP104}\n\n#### P1-05 - CellFrame\n\n- \`source\`: \`packages/sytui-core/**\`; frame and composition tests\n- \`artifacts\`: \`cellframe-schema.json\`; \`composition-vectors.json\`; \`frame-hash-report.md\`\n`;
   const planWithP106 = `${planWithP105}\n\n#### P1-06 - StyleIR\n\n- \`source\`: \`packages/sytui-core/**\`; \`packages/sytui-jsx/**\`; style and theme tests\n- \`artifacts\`: \`style-ir-schema.json\`; \`utility-grammar.md\`; \`theme-vectors.json\`\n`;
+  const planWithP402 = `${planWithP106}\n\n#### P4-02 - Tier B-D release lab\n\n- \`source\`: \`scripts/sytui/**\`; \`benchmarks/sytui/**\`\n- \`artifacts\`: \`tier-bcd-report.json\`; \`witness-lock.json\`; \`release-lab-matrix.md\`; \`scheduled-failure-log.json\`\n`;
   writeFileSync(join(docs, "TECH.md"), tech);
   writeFileSync(join(docs, "AGENTS.md"), agents);
-  writeFileSync(join(docs, "PLAN.md"), planWithP106);
+  const planDocument = includeP402 ? planWithP402 : planWithP106;
+  writeFileSync(join(docs, "PLAN.md"), planDocument);
   const document = (file, content, changed = false) => ({
     path: join(docs, file),
     sha256: changed ? hash(`${content}stale`) : hash(content),
   });
   const authority = {
     documents: {
-      plan: document("PLAN.md", planWithP106),
+      plan: document("PLAN.md", planDocument),
       sytuiAgents: document("AGENTS.md", agents),
       tech: document("TECH.md", tech, stale),
     },
@@ -2905,6 +2908,7 @@ function fixture({
     allowedScopes: ["B"],
     authority: {
       agentsSha256: authority.documents.sytuiAgents.sha256,
+      branch,
       planSha256: authority.documents.plan.sha256,
       techSha256: authority.documents.tech.sha256,
     },
@@ -2912,6 +2916,7 @@ function fixture({
     baseCommit,
     gate: "accepted",
     handoff: null,
+    implementationCommit: baseCommit,
     leaseUntil: "2030-01-01T00:00:00Z",
     owner: "worker",
     phase: "P0",
@@ -3093,6 +3098,17 @@ function fixture({
     ticket: "P1-06",
     title: "StyleIR",
   };
+  const p402 = {
+    ...common,
+    allowedScopes: ["F", "G", "K", "L"],
+    authority: { ...common.authority, branch },
+    gate: "passed",
+    handoff: null,
+    phase: "P4",
+    state: "accepted",
+    ticket: "P4-02",
+    title: "Tier B-D release lab",
+  };
   const register = {
     authority: "authority.json",
     baseline: "baseline.json",
@@ -3116,6 +3132,7 @@ function fixture({
           ...(includeP104 || includeP105 || includeP106 ? [p104] : []),
           ...(includeP105 || includeP106 ? [p105] : []),
           ...(includeP106 ? [p106] : []),
+          ...(includeP402 ? [p402] : []),
         ],
   };
   writeJson(join(controlRoot, "tickets.json"), register);
@@ -3140,13 +3157,42 @@ function writePassedArtifacts(controlRoot, ticket, artifacts, artifactSources = 
   const files = {
     "commands.txt": "command\n",
     "diff.txt": "no diff\n",
-    "entry.json": "{}\n",
     "handoff.md": "handoff\n",
     ...artifacts,
   };
   for (const [name, value] of Object.entries(files)) writeFileSync(join(directory, name), value);
+  const register = JSON.parse(readFileSync(join(controlRoot, "tickets.json"), "utf8"));
+  const registeredTicket = register.tickets.find((candidate) => candidate.ticket === ticket);
+  assert.ok(registeredTicket);
+  const authority = JSON.parse(readFileSync(join(controlRoot, "authority.json"), "utf8"));
+  const plan = readFileSync(authority.documents.plan.path, "utf8");
+  const heading = new RegExp(`^#### ${ticket.replace("-", "\\-")} - .+$`, "m").exec(plan);
+  assert.ok(heading);
+  const packet = plan.slice(heading.index + heading[0].length);
+  const artifactLine = /^- `artifacts`: (.+)$/m.exec(packet);
+  assert.ok(artifactLine);
+  const packetArtifacts = [...artifactLine[1].matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+  const entry = {
+    authority: Object.fromEntries(
+      Object.entries(authority.documents).map(([name, document]) => [
+        name === "sytuiAgents" ? "agentsSha256" : `${name}Sha256`,
+        document.sha256,
+      ]),
+    ),
+    baseCommit: registeredTicket.baseCommit,
+    branch: registeredTicket.authority.branch,
+    implementationCommit: registeredTicket.implementationCommit,
+    packetArtifacts,
+    ticket,
+    worktree: registeredTicket.worktree,
+  };
+  const entryBytes = `${JSON.stringify(entry, null, 2)}\n`;
+  writeFileSync(join(directory, "entry.json"), entryBytes);
   const artifactDigests = Object.fromEntries(
-    Object.entries(files).map(([name, value]) => [name, hash(value)]),
+    Object.entries({ ...files, "entry.json": entryBytes }).map(([name, value]) => [
+      name,
+      hash(value),
+    ]),
   );
   writeJson(join(directory, "result.json"), {
     artifactDigests,
@@ -3273,6 +3319,67 @@ void test("rejects a wrong branch or worktree", () => {
         command: command({ ...value, branch: "wrong" }),
       }),
     (error) => error instanceof TicketRunnerError && error.code === "AUTH",
+  );
+});
+
+void test("rejects an artifact entry with stale authority metadata", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
+  const entryPath = join(value.controlRoot, "artifacts", "P0-01", "entry.json");
+  const entry = JSON.parse(readFileSync(entryPath, "utf8"));
+  entry.authority.planSha256 = "f".repeat(64);
+  writeJson(entryPath, entry);
+
+  assert.throws(
+    () => runAction("artifacts", ["--ticket", "P0-01"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "GATE" &&
+      error.message.includes("stale plan authority hash"),
+  );
+});
+
+void test("rejects an artifact entry with stale base, branch, or implementation", () => {
+  for (const [field, valueForField, expectedMessage] of [
+    ["baseCommit", "b".repeat(40), "stale base commit"],
+    ["branch", "wrong", "bound to branch"],
+    ["implementationCommit", "c".repeat(40), "stale implementation commit"],
+  ]) {
+    const value = fixture();
+    writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+    writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
+    const entryPath = join(value.controlRoot, "artifacts", "P0-01", "entry.json");
+    const entry = JSON.parse(readFileSync(entryPath, "utf8"));
+    entry[field] = valueForField;
+    writeJson(entryPath, entry);
+
+    assert.throws(
+      () => runAction("artifacts", ["--ticket", "P0-01"], options(value)),
+      (error) =>
+        error instanceof TicketRunnerError &&
+        error.code === "GATE" &&
+        error.message.includes(expectedMessage),
+      field,
+    );
+  }
+});
+
+void test("rejects a conditional P4-02 report and blocked schedule receipt", () => {
+  const value = fixture({ includeP402: true });
+  writePassedArtifacts(value.controlRoot, "P4-02", {
+    "tier-bcd-report.json": '{"status":"conditional"}\n',
+    "witness-lock.json": "witness\n",
+    "release-lab-matrix.md": "matrix\n",
+    "scheduled-failure-log.json": '{"status":"blocked"}\n',
+  });
+
+  assert.throws(
+    () => runAction("phase", ["--phase", "P4"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "GATE" &&
+      error.message.includes("conditional/blocked"),
   );
 });
 

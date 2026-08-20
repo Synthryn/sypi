@@ -829,12 +829,13 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
   const entry = {
     authority: Object.fromEntries(
       Object.entries(context.authority.documents).map(([name, document]) => [
-        name,
+        documentKey(name),
         document.sha256,
       ]),
     ),
     baseCommit: ticket.baseCommit,
     branch: ticket.authority.branch,
+    implementationCommit: ticket.implementationCommit ?? null,
     packetArtifacts: packet.artifacts,
     ticket: ticket.ticket,
     worktree: ticket.worktree,
@@ -1040,10 +1041,154 @@ function artifactPath(ticket, packet, name, context) {
   return file;
 }
 
+function validateArtifactEntry(ticket, packet, entry, context) {
+  if (!isRecord(entry) || entry.ticket !== ticket.ticket) {
+    fail(
+      "GATE",
+      `${ticket.ticket} entry.json is not bound to its ticket`,
+      "regenerate the artifact entry from the current ticket reservation",
+    );
+  }
+  if (!isRecord(entry.authority)) {
+    fail(
+      "GATE",
+      `${ticket.ticket} entry.json has no authority binding`,
+      "regenerate the artifact entry with the current authority hashes",
+    );
+  }
+  for (const [name, document] of Object.entries(context.authority.documents)) {
+    if (!isRecord(document)) {
+      fail("AUTH", `authority document ${name} must be an object`, "repair authority.json");
+    }
+    const authorityHash = requireSha256(document.sha256, `authority document ${name} sha256`);
+    const entryHash = entry.authority[documentKey(name)];
+    if (entryHash !== authorityHash) {
+      fail(
+        "GATE",
+        `${ticket.ticket} entry.json has a stale ${name} authority hash`,
+        "regenerate the artifact entry from the current authority documents",
+      );
+    }
+  }
+
+  const baseCommit = requireString(ticket.baseCommit, `ticket ${ticket.ticket} baseCommit`, "GATE");
+  if (!COMMIT_PATTERN.test(baseCommit) || entry.baseCommit !== baseCommit) {
+    fail(
+      "GATE",
+      `${ticket.ticket} entry.json is bound to a stale base commit`,
+      "regenerate the artifact entry from the current ticket base commit",
+    );
+  }
+  const branch = requireString(
+    ticket.authority?.branch,
+    `ticket ${ticket.ticket} authority branch`,
+    "GATE",
+  );
+  if (entry.branch !== branch) {
+    fail(
+      "GATE",
+      `${ticket.ticket} entry.json is bound to branch ${String(entry.branch)}, not ${branch}`,
+      "regenerate the artifact entry on the registered branch",
+    );
+  }
+  const worktree = requireString(ticket.worktree, `ticket ${ticket.ticket} worktree`, "GATE");
+  if (entry.worktree !== worktree) {
+    fail(
+      "GATE",
+      `${ticket.ticket} entry.json is bound to worktree ${String(entry.worktree)}, not ${worktree}`,
+      "regenerate the artifact entry in the registered worktree",
+    );
+  }
+  if (ticket.state === "accepted" && !Object.hasOwn(ticket, "implementationCommit")) {
+    fail(
+      "GATE",
+      `${ticket.ticket} accepted ticket has no implementation commit`,
+      "record the full accepted implementation commit before consuming its artifacts",
+    );
+  }
+  if (Object.hasOwn(ticket, "implementationCommit")) {
+    const implementationCommit = requireString(
+      ticket.implementationCommit,
+      `ticket ${ticket.ticket} implementationCommit`,
+      "GATE",
+    );
+    if (
+      !COMMIT_PATTERN.test(implementationCommit) ||
+      entry.implementationCommit !== implementationCommit
+    ) {
+      fail(
+        "GATE",
+        `${ticket.ticket} entry.json is bound to a stale implementation commit`,
+        "regenerate the artifact entry from the accepted implementation commit",
+      );
+    }
+  } else if (entry.implementationCommit !== null && entry.implementationCommit !== undefined) {
+    if (
+      typeof entry.implementationCommit !== "string" ||
+      !COMMIT_PATTERN.test(entry.implementationCommit)
+    ) {
+      fail(
+        "GATE",
+        `${ticket.ticket} entry.json has an invalid implementation commit`,
+        "record a full implementation commit in the artifact entry",
+      );
+    }
+  }
+  if (!Array.isArray(entry.packetArtifacts)) {
+    fail(
+      "GATE",
+      `${ticket.ticket} entry.json has no packet artifact binding`,
+      "regenerate the artifact entry from the current PLAN packet",
+    );
+  }
+  const expectedArtifacts = packet.artifacts.toSorted();
+  const actualArtifacts = entry.packetArtifacts
+    .filter((name) => typeof name === "string")
+    .toSorted();
+  if (
+    actualArtifacts.length !== entry.packetArtifacts.length ||
+    JSON.stringify(actualArtifacts) !== JSON.stringify(expectedArtifacts)
+  ) {
+    fail(
+      "GATE",
+      `${ticket.ticket} entry.json has a stale packet artifact list`,
+      "regenerate the artifact entry from the current PLAN packet",
+    );
+  }
+}
+
+function validateP402AcceptanceEvidence(ticket, packet, context) {
+  if (ticket.ticket !== "P4-02") return;
+  const reportName = "tier-bcd-report.json";
+  const scheduleName = "scheduled-failure-log.json";
+  if (!packet.artifacts.includes(reportName) || !packet.artifacts.includes(scheduleName)) return;
+  const report = readJson(
+    artifactPath(ticket, packet, reportName, context),
+    `${ticket.ticket} ${reportName}`,
+  );
+  const schedule = readJson(
+    artifactPath(ticket, packet, scheduleName, context),
+    `${ticket.ticket} ${scheduleName}`,
+  );
+  const reportStatus = isRecord(report) && typeof report.status === "string" ? report.status : null;
+  const scheduleStatus =
+    isRecord(schedule) && typeof schedule.status === "string" ? schedule.status : null;
+  if (reportStatus !== "passed" || scheduleStatus !== "passed") {
+    fail(
+      "GATE",
+      `${ticket.ticket} evidence is ${reportStatus ?? "invalid"}/${scheduleStatus ?? "invalid"}, not accepted evidence`,
+      "rerun the focused P4-02 lab with an externally provisioned scheduler and route evidence",
+    );
+  }
+}
+
 function validateArtifactDirectory(ticketId, context, requiredDigestNames, options = {}) {
   const ticket = getTicket(context.control, ticketId);
   const packet = loadPacket(context.authority.documents.plan.path, ticketId);
   const directory = artifactDirectory(ticketId, context);
+  const entryPath = join(directory, "entry.json");
+  const entry = readJson(entryPath, `${ticketId} entry`);
+  validateArtifactEntry(ticket, packet, entry, context);
   const resultPath = join(directory, "result.json");
   const result = readJson(resultPath, `${ticketId} result`);
   if (
@@ -1090,6 +1235,7 @@ function validateArtifactDirectory(ticketId, context, requiredDigestNames, optio
       );
     }
   }
+  validateP402AcceptanceEvidence(ticket, packet, context);
   if (ticket.state === "planned") {
     fail(
       "GATE",
