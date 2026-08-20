@@ -22,6 +22,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "lint": "oxlint --type-aware --deny-warnings src test",
+    "format": "oxfmt --config ../../.oxfmtrc.json --write src test",
+    "format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
     "test": "vitest run --config vitest.config.ts && node --test test/lint-topology.test.mjs",
     "ticket:p0-05": "npm run build && npm run test",
     "ticket:p3-08": "npm run build && npm run test",

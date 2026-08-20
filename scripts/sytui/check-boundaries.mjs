@@ -1,43 +1,38 @@
 #!/usr/bin/env node
 
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
 const packageRoot = join(root, "packages");
-const allowedPackages = new Set([
-  "sytui-spec",
-  "sytui-core",
-  "sytui-controllers",
-  "sytui-jsx",
-  "sytui-primitives",
-  "sytui-ui",
-  "sytui-host-node",
-  "sytui-testing",
-  "sytui-extension-sdk",
-  "sytui-extension-host",
-]);
-const allowedDependencies = new Map([
-  ["sytui-spec", new Set()],
-  ["sytui-core", new Set(["@sytui/spec"])],
-  ["sytui-controllers", new Set(["@sytui/spec", "@sytui/core"])],
-  ["sytui-jsx", new Set(["@sytui/spec", "@sytui/core", "@sytui/controllers"])],
-  ["sytui-primitives", new Set(["@sytui/spec", "@sytui/core", "@sytui/controllers", "@sytui/jsx"])],
-  [
-    "sytui-ui",
-    new Set([
-      "@sytui/spec",
-      "@sytui/core",
-      "@sytui/controllers",
-      "@sytui/jsx",
-      "@sytui/primitives",
-    ]),
+const PACKAGE_GRAPH = Object.freeze({
+  "sytui-controllers": ["@sytui/core", "@sytui/spec"],
+  "sytui-core": ["@sytui/spec"],
+  "sytui-extension-host": ["@sytui/core", "@sytui/extension-sdk", "@sytui/spec"],
+  "sytui-extension-sdk": ["@sytui/core", "@sytui/spec"],
+  "sytui-host-node": ["@sytui/core", "@sytui/spec"],
+  "sytui-jsx": ["@sytui/controllers", "@sytui/core", "@sytui/spec"],
+  "sytui-primitives": ["@sytui/controllers", "@sytui/core", "@sytui/jsx", "@sytui/spec"],
+  "sytui-react": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
+  "sytui-solid": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
+  "sytui-spec": [],
+  "sytui-testing": ["@sytui/core", "@sytui/spec"],
+  "sytui-ui": [
+    "@sytui/controllers",
+    "@sytui/core",
+    "@sytui/jsx",
+    "@sytui/primitives",
+    "@sytui/spec",
   ],
-  ["sytui-host-node", new Set(["@sytui/spec", "@sytui/core"])],
-  ["sytui-testing", new Set(["@sytui/spec", "@sytui/core"])],
-  ["sytui-extension-sdk", new Set(["@sytui/spec", "@sytui/core"])],
-  ["sytui-extension-host", new Set(["@sytui/spec", "@sytui/core", "@sytui/extension-sdk"])],
-]);
+  "sytui-vue": ["@sytui/core", "@sytui/jsx", "@sytui/spec"],
+});
+const allowedPackages = new Set(Object.keys(PACKAGE_GRAPH));
+const allowedDependencies = new Map(
+  Object.entries(PACKAGE_GRAPH).map(([packageName, dependencies]) => [
+    packageName,
+    new Set(dependencies),
+  ]),
+);
 const findings = [];
 
 function add(file, line, rule, message, remedy) {
@@ -60,6 +55,7 @@ function readJson(file) {
 }
 
 function walk(directory) {
+  if (!existsSync(directory)) return [];
   const entries = readdirSync(directory, { withFileTypes: true });
   const files = [];
   for (const entry of entries) {
@@ -71,7 +67,32 @@ function walk(directory) {
   return files;
 }
 
-for (const packageName of allowedPackages) {
+const discoveredPackages = readdirSync(packageRoot, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && entry.name.startsWith("sytui-"))
+  .map((entry) => entry.name)
+  .toSorted();
+const expectedPackages = [...allowedPackages].toSorted();
+for (const packageName of discoveredPackages) {
+  if (!allowedPackages.has(packageName)) {
+    add(
+      join(packageRoot, packageName),
+      1,
+      "SYTUI-DISCOVERY",
+      "SyTUI package is not present in the closed package graph",
+      "add the package and its dependency edges to every SyTUI inventory",
+    );
+  }
+}
+for (const packageName of expectedPackages) {
+  if (!discoveredPackages.includes(packageName)) {
+    add(
+      packageRoot,
+      1,
+      "SYTUI-DISCOVERY",
+      `${packageName} is missing from the workspace package directories`,
+      "restore the package directory before running the standalone gate",
+    );
+  }
   const directory = join(packageRoot, packageName);
   const manifestPath = join(directory, "package.json");
   const manifest = readJson(manifestPath);
@@ -100,7 +121,7 @@ for (const packageName of allowedPackages) {
     ...manifest.peerDependencies,
   };
   const allowed = allowedDependencies.get(packageName) ?? new Set();
-  for (const dependency of Object.keys(dependencies)) {
+  for (const [dependency, version] of Object.entries(dependencies)) {
     if (dependency.startsWith("@sytui/") && !allowed.has(dependency)) {
       add(
         manifestPath,
@@ -108,6 +129,15 @@ for (const packageName of allowedPackages) {
         "SYTUI-EDGE",
         `${packageName} imports forbidden sibling ${dependency}`,
         "point dependencies inward through the declared package graph",
+      );
+    }
+    if (dependency.startsWith("@sytui/") && version !== "0.0.0") {
+      add(
+        manifestPath,
+        1,
+        "SYTUI-EDGE-VERSION",
+        `${packageName} pins ${dependency} to ${String(version)} instead of 0.0.0`,
+        "keep every internal package edge lockstep-pinned until extraction",
       );
     }
   }

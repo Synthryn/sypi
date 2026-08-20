@@ -47,19 +47,19 @@ function deriveAccessibility(
   scene: SceneSnapshot,
   focusedNodeId: bigint | null,
 ): ContractResult<AccessibilitySnapshot> {
-  const parents = new Map<string, string | null>();
-  for (const node of scene.nodes) {
-    for (const child of node.children) parents.set(child, node.id);
-  }
-  const semanticIds = new Set(
-    scene.nodes.filter((node) => node.semantics !== null).map((node) => node.id),
+  const parents = Object.fromEntries(
+    scene.nodes.flatMap((node) => node.children.map((child) => [child, node.id] as const)),
   );
+  const semanticIds = Object.fromEntries(
+    scene.nodes.filter((node) => node.semantics !== null).map((node) => [node.id, true] as const),
+  );
+  const parentCount = Object.keys(parents).length;
   const nodes: AccessibilitySourceNode[] = [];
   for (const node of scene.nodes) {
     if (node.semantics === null) continue;
     nodes.push({
       id: BigInt(node.id),
-      parentId: semanticParentId(node.id, parents, semanticIds),
+      parentId: semanticParentId(node.id, parents, semanticIds, parentCount),
       role: node.semantics.role,
       name: node.semantics.name,
       description: node.semantics.description,
@@ -73,7 +73,7 @@ function deriveAccessibility(
     });
   }
   const focused =
-    focusedNodeId !== null && semanticIds.has(String(focusedNodeId)) ? focusedNodeId : null;
+    focusedNodeId !== null && semanticIds[String(focusedNodeId)] ? focusedNodeId : null;
   return createAccessibilitySnapshot({
     sessionGeneration: BigInt(scene.sessionGeneration),
     revision: BigInt(scene.revision),
@@ -85,13 +85,14 @@ function deriveAccessibility(
 
 function semanticParentId(
   nodeId: string,
-  parents: ReadonlyMap<string, string | null>,
-  semanticIds: ReadonlySet<string>,
+  parents: Readonly<Record<string, string | null>>,
+  semanticIds: Readonly<Record<string, true>>,
+  parentCount: number,
 ): bigint | null {
-  let parentId = parents.get(nodeId) ?? null;
-  for (let depth = 0; parentId !== null && depth <= parents.size; depth += 1) {
-    if (semanticIds.has(parentId)) return BigInt(parentId);
-    parentId = parents.get(parentId) ?? null;
+  let parentId = parents[nodeId] ?? null;
+  for (let depth = 0; parentId !== null && depth <= parentCount; depth += 1) {
+    if (semanticIds[parentId]) return BigInt(parentId);
+    parentId = parents[parentId] ?? null;
   }
   return null;
 }

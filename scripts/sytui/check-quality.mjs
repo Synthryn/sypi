@@ -42,10 +42,25 @@ const POLICY_FILES = [
   "scripts/sytui/check-errors.mjs",
   "scripts/sytui/error-policy-vectors.json",
 ];
+const QUALITY_LANES = Object.freeze([
+  ["scripts", "scripts/sytui"],
+  ["benchmarks", "benchmarks/sytui"],
+  ["examples", "examples/sytui-third-party"],
+  ["spec", "spec/sytui"],
+  ["workflow", ".github/workflows"],
+]);
+const CODE_EXTENSIONS = /\.(?:js|mjs|ts|tsx)$/u;
 
 export function collectQualityInput(root = ROOT) {
   const rootPackage = readJson(join(root, "package.json"));
-  const packageFiles = Object.keys(PACKAGE_GRAPH).map((directory) => {
+  const packagesRoot = join(root, "packages");
+  const packageDirectories = existsSync(packagesRoot)
+    ? readdirSync(packagesRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && entry.name.startsWith("sytui-"))
+        .map((entry) => entry.name)
+        .toSorted()
+    : [];
+  const packageFiles = packageDirectories.map((directory) => {
     const manifestPath = join(root, "packages", directory, "package.json");
     return Object.freeze({
       directory,
@@ -54,10 +69,15 @@ export function collectQualityInput(root = ROOT) {
       text: readText(manifestPath),
     });
   });
-  const sourceFiles = Object.keys(PACKAGE_GRAPH)
+  const sourceFiles = packageDirectories
     .flatMap((directory) => walk(join(root, "packages", directory)))
-    .filter((file) => /\.(?:js|mjs|ts|tsx)$/u.test(file))
+    .filter((file) => CODE_EXTENSIONS.test(file))
     .map((file) => Object.freeze({ path: relative(root, file), text: readText(file) }));
+  const laneFiles = QUALITY_LANES.flatMap(([, path]) =>
+    walk(join(root, path)).map((file) =>
+      Object.freeze({ path: relative(root, file), text: readText(file) }),
+    ),
+  );
   const lintConfigs = [
     NESTED_LINT_CONFIG,
     ...Object.keys(PACKAGE_GRAPH).map((directory) => `packages/${directory}/.oxlintrc.json`),
@@ -85,6 +105,8 @@ export function collectQualityInput(root = ROOT) {
     rootFormatterText: readText(join(root, ".oxfmtrc.json")),
     packageFiles: Object.freeze(packageFiles),
     sourceFiles: Object.freeze(sourceFiles),
+    laneFiles: Object.freeze(laneFiles),
+    packageDirectories: Object.freeze(packageDirectories),
     lintConfigs: Object.freeze(lintConfigs),
     formatterConfigs: Object.freeze(formatterConfigs),
     policyFiles: Object.freeze(policyFiles),
@@ -109,6 +131,7 @@ export function auditQuality(input) {
   }
   checkRootSeparation(rootScripts, add);
   checkAttribution(input, add);
+  checkLaneInventory(input, add);
   checkPackages(input.packageFiles, add);
   checkNestedPolicy(input, add);
   checkSourcePolicy(input.sourceFiles, add);
@@ -123,6 +146,7 @@ export function auditQuality(input) {
     findings: Object.freeze(sortedFindings),
     packageCount: input.packageFiles.length,
     sourceCount: input.sourceFiles.length,
+    laneFileCount: input.laneFiles.length,
     nestedLintCount: input.lintConfigs.length,
     nestedFormatterCount: input.formatterConfigs.length,
     policyFileCount: input.policyFiles.filter((file) => file.exists).length,
@@ -162,6 +186,7 @@ export function writeQualityReports(input, audit, reportDirectory) {
         nestedLintConfig: NESTED_LINT_CONFIG,
         nestedLintCount: audit.nestedLintCount,
         nestedFormatterCount: audit.nestedFormatterCount,
+        laneFileCount: audit.laneFileCount,
         policyFileCount: audit.policyFileCount,
         findings: audit.findings,
       },
@@ -196,13 +221,62 @@ function checkRootSeparation(scripts, add) {
       );
     }
   }
-  if (!stringField(scripts, "sytui:lint").includes("packages/sytui-* scripts/sytui")) {
-    add(
-      "SYTUI-NESTED-LINT",
-      "package.json",
-      "the SyTUI lint command is not explicit",
-      "run the nested SyTUI lint input directly",
-    );
+  const syTuiLint = stringField(scripts, "sytui:lint");
+  for (const stage of [
+    "sytui:lint:packages",
+    "sytui:lint:scripts",
+    "sytui:lint:benchmarks",
+    "sytui:lint:examples",
+    "sytui:lint:tests",
+  ]) {
+    if (!syTuiLint.includes(`npm run ${stage}`))
+      add(
+        "SYTUI-NESTED-LINT",
+        "package.json",
+        `the SyTUI lint command does not execute ${stage}`,
+        "run each package and non-package lint lane explicitly",
+      );
+  }
+  const syTuiFormat = stringField(scripts, "sytui:format");
+  const syTuiFormatCheck = stringField(scripts, "sytui:format:check");
+  for (const stage of [
+    "sytui:format:packages",
+    "sytui:format:scripts",
+    "sytui:format:benchmarks",
+    "sytui:format:examples",
+    "sytui:format:spec",
+    "sytui:format:workflow",
+    "sytui:format:config",
+    "sytui:format:tests",
+  ]) {
+    if (!syTuiFormat.includes(`npm run ${stage}`))
+      add(
+        "SYTUI-NESTED-FORMAT",
+        "package.json",
+        `the SyTUI formatter does not execute ${stage}`,
+        "run each formatter lane explicitly",
+      );
+    if (!syTuiFormatCheck.includes(`npm run ${stage}:check`))
+      add(
+        "SYTUI-NESTED-FORMAT",
+        "package.json",
+        `the SyTUI format check does not execute ${stage}:check`,
+        "run each formatter check lane explicitly",
+      );
+  }
+  for (const directory of Object.keys(PACKAGE_GRAPH)) {
+    for (const kind of ["lint", "format", "format:check"]) {
+      const scriptName = `sytui:package:${kind}:${directory.slice("sytui-".length)}`;
+      if (
+        !stringField(scripts, scriptName).includes(`npm --prefix packages/${directory} run ${kind}`)
+      )
+        add(
+          "SYTUI-PACKAGE-LANE",
+          "package.json",
+          `missing explicit ${kind} lane for ${directory}`,
+          "invoke each package-local command from the standalone gate",
+        );
+    }
   }
   for (const name of ["sytui:quality", "sytui:quality:test", "sytui:boundaries", "sytui:errors"]) {
     if (stringField(scripts, name).length === 0) {
@@ -213,6 +287,18 @@ function checkRootSeparation(scripts, add) {
         "keep the quality proof in the SyTUI namespace",
       );
     }
+  }
+}
+
+function checkLaneInventory(input, add) {
+  for (const [name, path] of QUALITY_LANES) {
+    if (!input.laneFiles.some((file) => file.path === path || file.path.startsWith(`${path}/`)))
+      add(
+        "SYTUI-LANE-INVENTORY",
+        path,
+        `required ${name} lane has no tracked files`,
+        "restore the lane before relying on its formatter or quality proof",
+      );
   }
 }
 
@@ -240,6 +326,26 @@ function checkAttribution(input, add) {
 }
 
 function checkPackages(packageFiles, add) {
+  const knownPackages = new Set(Object.keys(PACKAGE_GRAPH));
+  const discoveredPackages = new Set(packageFiles.map((file) => file.directory));
+  for (const packageFile of packageFiles) {
+    if (!knownPackages.has(packageFile.directory))
+      add(
+        "SYTUI-PACKAGE-INVENTORY",
+        packageFile.path,
+        "SyTUI package is not present in the closed package graph",
+        "add the package and its dependency edges to the quality inventory",
+      );
+  }
+  for (const directory of knownPackages) {
+    if (!discoveredPackages.has(directory))
+      add(
+        "SYTUI-PACKAGE-INVENTORY",
+        `packages/${directory}/package.json`,
+        "closed SyTUI package is missing from the workspace",
+        "restore the package before running the standalone gate",
+      );
+  }
   for (const [directory, allowedDependencies] of Object.entries(PACKAGE_GRAPH)) {
     const packageFile = packageFiles.find((candidate) => candidate.directory === directory);
     if (packageFile === undefined || !isRecord(packageFile.manifest)) {
@@ -322,6 +428,20 @@ function checkPackages(packageFiles, add) {
       }
     }
     const packageScripts = objectField(manifest, "scripts");
+    for (const [name, expected] of [
+      ["lint", "oxlint --type-aware --deny-warnings src test"],
+      ["format", "oxfmt --config ../../.oxfmtrc.json --write src test"],
+      ["format:check", "oxfmt --config ../../.oxfmtrc.json --check src test"],
+    ]) {
+      const command = stringField(packageScripts, name);
+      if (!command.includes(expected) || command.includes("packages/sytui-"))
+        add(
+          "SYTUI-PACKAGE-COMMAND",
+          packageFile.path,
+          `package ${name} command does not target its explicit src/test lanes`,
+          `use ${expected}`,
+        );
+    }
     for (const name of ["preinstall", "install", "postinstall", "prepare"]) {
       if (name in packageScripts)
         add(
@@ -537,7 +657,7 @@ function suppressionReport(input, audit) {
   return [
     "# P0-08 suppression audit",
     "",
-    `Scanned ${input.sourceFiles.length} SyTUI source/script files.`,
+    `Scanned ${input.sourceFiles.length} SyTUI package source/script files and ${input.laneFiles.length} non-package lane files.`,
     "",
     "| path | rule | finding |",
     "| --- | --- | --- |",

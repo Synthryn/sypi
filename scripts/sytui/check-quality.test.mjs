@@ -24,14 +24,15 @@ void test("accepts the current attribution, package, and strict-gate inventory",
       "sytui-jsx",
       "sytui-primitives",
       "sytui-react",
-      "sytui-spec",
       "sytui-solid",
+      "sytui-spec",
       "sytui-testing",
       "sytui-ui",
       "sytui-vue",
     ],
   );
   assert.equal(audit.nestedFormatterCount, 0);
+  assert.ok(audit.laneFileCount > 0);
 });
 
 void test("rejects a missing inherited attribution marker", () => {
@@ -58,4 +59,21 @@ void test("rejects a nested formatter and a SyPi import fixture", () => {
 
   assert.ok(audit.findings.some((finding) => finding.rule === "SYTUI-FORMATTER-SPLIT"));
   assert.ok(audit.findings.some((finding) => finding.rule === "SYTUI-SYPI-IMPORT"));
+});
+
+void test("rejects a package outside the closed inventory", () => {
+  const audit = auditQuality({
+    ...input,
+    packageFiles: [
+      ...input.packageFiles,
+      {
+        directory: "sytui-rogue",
+        path: "packages/sytui-rogue/package.json",
+        manifest: {},
+        text: "{}\n",
+      },
+    ],
+  });
+
+  assert.ok(audit.findings.some((finding) => finding.rule === "SYTUI-PACKAGE-INVENTORY"));
 });
