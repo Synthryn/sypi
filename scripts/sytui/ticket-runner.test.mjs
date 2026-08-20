@@ -57,6 +57,8 @@ const comparisonTestPublicKey = createPublicKey({
   format: "der",
   type: "spki",
 }).export({ format: "pem", type: "spki" });
+const comparisonTestKeyId = "sytui-comparison-test-01";
+const revokedComparisonKeyId = "sytui-control-plane-root-00";
 const nativeArtifactTargets = {
   "typescript-reference": ["linux-x64-node", "darwin-arm64-node", "win32-x64-node"],
   "rust-node-api": ["linux-x64-node", "darwin-arm64-node", "win32-x64-node"],
@@ -1301,7 +1303,7 @@ function nativeComparisonPacketFor(
   fallbackReceipt.receiptDigest = hash(canonical(unsignedFallbackReceipt));
   const signature = {
     algorithm: "ed25519",
-    keyId: "sytui-control-plane-root-01",
+    keyId: comparisonTestKeyId,
     payloadHash: hash(canonical(payload)),
     signature: sign(null, Buffer.from(canonical(payload)), comparisonTestPrivateKey).toString(
       "base64url",
@@ -1321,10 +1323,15 @@ function nativeComparisonPacketFor(
     sourceBytes: sourcePayloadBytes,
     sourcePath: packetSource.path,
     verificationKey: comparisonTestPublicKey,
+    verificationKeyId: comparisonTestKeyId,
   };
 }
 
 function resignComparisonPacket(packet) {
+  return resignComparisonPacketWithKey(packet, comparisonTestKeyId);
+}
+
+function resignComparisonPacketWithKey(packet, keyId) {
   const { packet: original } = packet;
   const packetSource = original.packetSource;
   const payload = { ...original };
@@ -1334,7 +1341,7 @@ function resignComparisonPacket(packet) {
     ...payload,
     signature: {
       algorithm: "ed25519",
-      keyId: "sytui-control-plane-root-01",
+      keyId,
       payloadHash: hash(canonical(payload)),
       signature: sign(null, Buffer.from(canonical(payload)), comparisonTestPrivateKey).toString(
         "base64url",
@@ -1351,6 +1358,7 @@ function resignComparisonPacket(packet) {
     },
   };
   packet.sourceBytes = sourceBytes;
+  packet.verificationKeyId = keyId;
   return packet;
 }
 
@@ -1383,6 +1391,9 @@ function nativeDecision(reruns, mutate = () => {}, extraOptions = {}) {
     typeof comparisonPacketFactory === "function" ? comparisonPacketFactory(context) : undefined;
   if (packet?.verificationKey !== undefined) {
     context.comparisonVerificationKey = packet.verificationKey;
+  }
+  if (packet?.verificationKeyId !== undefined) {
+    context.comparisonVerificationKeyId = packet.verificationKeyId;
   }
   const evaluateOptions = { ...extraOptions };
   delete evaluateOptions.comparisonPacketFactory;
@@ -1621,6 +1632,7 @@ function productionNativeFixture() {
   }
   writeJson(join(p002Directory, "immutable-sources.json"), context.specImmutableSources.value);
   const packet = nativeComparisonPacketFor(context, 500, "placeholder");
+  resignComparisonPacketWithKey(packet, "sytui-control-plane-root-01");
   writeRepo(packet.sourcePath, packet.sourceBytes);
   git("add", packet.sourcePath);
   git("commit", "--quiet", "-m", "fixture comparison payload");
@@ -1770,7 +1782,7 @@ void test("does not accept an unsigned packet with favorable candidate timings",
   assert.equal(nativeGateExitCode(decision), 1);
 });
 
-void test("accepts an isolated signed comparison packet for promotion review", () => {
+void test("parks a signed comparison packet until the domain corpus exists", () => {
   const decision = nativeDecision(
     [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
     () => {},
@@ -1787,16 +1799,44 @@ void test("accepts an isolated signed comparison packet for promotion review", (
     },
   );
   assert.equal(decision.triggerEvidence.status, "met");
-  assert.equal(decision.comparison.status, "passed");
-  assert.equal(decision.engineComparison.complete, true);
-  assert.equal(decision.engineComparison.valid, true);
-  assert.equal(decision.promotion.status, "accepted-for-disposable-follow-up");
-  assert.equal(decision.promotion.candidateAccepted, true);
+  assert.equal(decision.comparison.status, "blocked");
+  assert.equal(decision.engineComparison.complete, false);
+  assert.equal(decision.engineComparison.valid, false);
+  assert.match(
+    decision.engineComparison.reason,
+    /domain-specific conformance corpus is unavailable/u,
+  );
+  assert.equal(decision.promotion.status, "blocked");
+  assert.equal(decision.promotion.candidateAccepted, false);
   assert.equal(decision.triggered, true);
-  assert.equal(nativeGateExitCode(decision), 0);
+  assert.equal(nativeGateExitCode(decision), 1);
 });
 
-void test("retains TypeScript after a complete signed candidate failure", () => {
+void test("rejects a revoked comparison root key even in the test-only evaluator", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 500);
+        resignComparisonPacketWithKey(packet, revokedComparisonKeyId);
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.engineComparison.complete, false);
+  assert.equal(decision.engineComparison.valid, false);
+  assert.match(decision.engineComparison.reason, /comparison packet|signature|immutable/u);
+  assert.equal(decision.status, "blocked");
+  assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("retains TypeScript while the domain corpus is unavailable", () => {
   const decision = nativeDecision(
     [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
     () => {},
@@ -1813,13 +1853,44 @@ void test("retains TypeScript after a complete signed candidate failure", () => 
     },
   );
   assert.equal(decision.triggerEvidence.status, "met");
-  assert.equal(decision.comparison.status, "failed");
-  assert.equal(decision.engineComparison.complete, true);
-  assert.equal(decision.engineComparison.candidateStatus, "failed");
-  assert.equal(decision.promotion.status, "retain-typescript");
+  assert.equal(decision.comparison.status, "blocked");
+  assert.equal(decision.engineComparison.complete, false);
+  assert.equal(decision.engineComparison.valid, false);
+  assert.match(
+    decision.engineComparison.reason,
+    /domain-specific conformance corpus is unavailable/u,
+  );
+  assert.equal(decision.promotion.status, "blocked");
   assert.equal(decision.promotion.candidateAccepted, false);
   assert.equal(decision.triggered, true);
-  assert.equal(nativeGateExitCode(decision), 0);
+  assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("does not substitute revision vectors for any required domain corpus", () => {
+  const domains = {
+    semantic: ["semantic-keyed-reorder", "semantic-invalid-input"],
+    cellFrame: ["cell-frame-diff", "cell-frame-wide-glyph"],
+    transaction: ["transaction-atomic", "transaction-short-write"],
+    parser: ["parser-split-sequence", "parser-malformed-sequence"],
+    unicode: ["unicode-grapheme", "unicode-width"],
+    accessibility: ["accessibility-focus", "accessibility-pointer"],
+    adapter: ["adapter-mount", "adapter-keyed-update"],
+    recovery: ["recovery-reconnect", "recovery-stale-route"],
+    failure: ["failure-revision", "failure-backpressure"],
+  };
+  for (const [domain, vectorIds] of Object.entries(domains)) {
+    for (const vectorId of vectorIds) {
+      assert.equal(
+        conformanceVectorOutputHash(
+          canonicalSpec,
+          vectorId,
+          nativeJson({ cases: [{ expected: "accepted", id: vectorId }] }),
+        ),
+        null,
+        `${domain}/${vectorId} must remain unavailable without an immutable domain corpus`,
+      );
+    }
+  }
 });
 
 void test("parks a candidate correctness mutation before any promotion", () => {
@@ -2044,7 +2115,7 @@ void test("production loader returns an opaque decision context and rejects a ro
   }
 });
 
-void test("production loader accepts a signed packet from an immutable Git fixture", () => {
+void test("production loader rejects a test-signed packet without changing root trust", () => {
   const productionFixture = productionNativeFixture();
   const previousAnchor = process.env.SYTUI_TRUSTED_SOURCE_COMMIT;
   process.env.SYTUI_TRUSTED_SOURCE_COMMIT = productionFixture.trustedSourceCommit;
@@ -2057,9 +2128,11 @@ void test("production loader accepts a signed packet from an immutable Git fixtu
     assert.ok(input);
     const decision = evaluateNativeTrigger(input);
     assert.equal(decision.triggerEvidence.status, "met");
-    assert.equal(decision.comparison.status, "passed");
-    assert.equal(decision.promotion.candidateAccepted, true);
-    assert.equal(nativeGateExitCode(decision), 0);
+    assert.equal(decision.comparison.status, "blocked");
+    assert.equal(decision.engineComparison.complete, false);
+    assert.match(decision.engineComparison.reason, /source is unavailable|signature|immutable/u);
+    assert.equal(decision.promotion.candidateAccepted, false);
+    assert.equal(nativeGateExitCode(decision), 1);
   } finally {
     if (previousAnchor === undefined) delete process.env.SYTUI_TRUSTED_SOURCE_COMMIT;
     else process.env.SYTUI_TRUSTED_SOURCE_COMMIT = previousAnchor;

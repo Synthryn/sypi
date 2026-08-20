@@ -101,8 +101,9 @@ const COMPARISON_PACKET_MAX_BYTES = 16 * 1024 * 1024;
 const COMPARISON_PACKET_PATH_ENV = "SYTUI_P4_06_COMPARISON_PACKET";
 const COMPARISON_PACKET_RUNNER_ID = "sytui-p4-06-native-gate";
 const COMPARISON_ROOT_KEY_ID = "sytui-control-plane-root-01";
+const COMPARISON_REVOKED_KEY_IDS = new Set(["sytui-control-plane-root-00"]);
 const COMPARISON_ROOT_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=
+MCowBQYDK2VwAyEA2Vhs3a4+Ms7HupYTszIDRnqQQAl5uKj/aEUXsL1qaAo=
 -----END PUBLIC KEY-----`;
 const COMPARISON_SIGNATURE_FIELDS = Object.freeze([
   "algorithm",
@@ -1843,27 +1844,6 @@ function validateSpecSource(options, spec, specEvidence, specReceipt, specSource
   return true;
 }
 
-const CONFORMANCE_VECTOR_CASE_IDS = Object.freeze({
-  "semantic-keyed-reorder": "current-exact",
-  "semantic-invalid-input": "malformed-manifest",
-  "cell-frame-diff": "same-revision-content-mutation",
-  "cell-frame-wide-glyph": "semantic-hash-mismatch",
-  "transaction-atomic": "stale-generation",
-  "transaction-short-write": "package-version-cannot-substitute",
-  "parser-split-sequence": "required-feature-unavailable",
-  "parser-malformed-sequence": "malformed-manifest",
-  "unicode-grapheme": "unknown-optional-feature",
-  "unicode-width": "optional-feature-degrades",
-  "accessibility-focus": "required-feature-unavailable",
-  "accessibility-pointer": "optional-feature-degrades",
-  "adapter-mount": "current-exact",
-  "adapter-keyed-update": "same-revision-content-mutation",
-  "recovery-reconnect": "previous-revision",
-  "recovery-stale-route": "next-revision",
-  "failure-revision": "next-revision",
-  "failure-backpressure": "unknown-critical-feature",
-});
-
 function validateSpecVectorSet(options, spec, expectedCommit) {
   if (!validateSpecManifest(spec) || !commitString(expectedCommit)) return null;
   const source = { commit: expectedCommit, path: SPEC_VECTOR_ARTIFACT };
@@ -1893,54 +1873,23 @@ function validateSpecVectorSet(options, spec, expectedCommit) {
   )
     return null;
   const cases = new Map(value.cases.map((entry) => [entry.id, entry]));
-  if (
-    Object.values(CONFORMANCE_VECTOR_CASE_IDS).some((caseId) => !cases.has(caseId)) ||
-    new Set(value.cases.map((entry) => entry.id)).size !== value.cases.length
-  )
-    return null;
+  if (new Set(value.cases.map((entry) => entry.id)).size !== value.cases.length) return null;
   return { bytes, cases, digest: sha256(bytes), source };
 }
 
-function conformanceVectorOracleHash(spec, vectorId, vectorSet) {
-  if (
-    !isRecord(spec) ||
-    !sha256String(spec.vectorSetDigest) ||
-    !isRecord(vectorSet) ||
-    vectorSet.digest !== spec.vectorSetDigest ||
-    !(vectorSet.cases instanceof Map) ||
-    !validIdentifier(vectorId)
-  )
-    return null;
-  const caseId = CONFORMANCE_VECTOR_CASE_IDS[vectorId];
-  const vectorCase = caseId === undefined ? null : vectorSet.cases.get(caseId);
-  if (vectorCase === undefined || vectorCase === null) return null;
-  return sha256(
-    canonicalJson({
-      case: vectorCase,
-      vectorId,
-      vectorSetDigest: vectorSet.digest,
-      vectorSetBytesSha256: sha256(vectorSet.bytes),
-    }),
-  );
+// The revision-vector artifact is a contract-revision corpus, not an engine
+// conformance corpus.  Until immutable domain-specific input/expected vectors
+// and observed-output adapters are published, native comparison is unavailable.
+const CONFORMANCE_CORPUS_AVAILABLE = false;
+const CONFORMANCE_CORPUS_UNAVAILABLE_REASON =
+  "immutable domain-specific conformance corpus is unavailable";
+
+function conformanceVectorOracleHash() {
+  return null;
 }
 
-export function conformanceVectorOutputHash(spec, vectorId, bytes) {
-  if (!Buffer.isBuffer(bytes)) return null;
-  let value;
-  try {
-    value = JSON.parse(bytes.toString("utf8"));
-  } catch {
-    return null;
-  }
-  if (!isRecord(value) || !Array.isArray(value.cases)) return null;
-  const vectorSet = {
-    bytes,
-    cases: new Map(
-      value.cases.filter((entry) => isRecord(entry)).map((entry) => [entry.id, entry]),
-    ),
-    digest: sha256(bytes),
-  };
-  return conformanceVectorOracleHash(spec, vectorId, vectorSet);
+export function conformanceVectorOutputHash() {
+  return null;
 }
 
 function validateLoadedPrerequisites(options) {
@@ -2687,12 +2636,17 @@ function crossRerunBulkCpuStable(group) {
   );
 }
 
-function validateComparisonSignature(value, verificationKey = COMPARISON_ROOT_PUBLIC_KEY) {
+function validateComparisonSignature(
+  value,
+  verificationKey = COMPARISON_ROOT_PUBLIC_KEY,
+  verificationKeyId = COMPARISON_ROOT_KEY_ID,
+) {
   const signature = value?.signature;
   if (
     !hasExactKeys(signature, new Set(COMPARISON_SIGNATURE_FIELDS)) ||
     signature.algorithm !== "ed25519" ||
-    signature.keyId !== COMPARISON_ROOT_KEY_ID ||
+    signature.keyId !== verificationKeyId ||
+    COMPARISON_REVOKED_KEY_IDS.has(signature.keyId) ||
     !sha256String(signature.payloadHash) ||
     typeof signature.signature !== "string" ||
     !/^[A-Za-z0-9_-]{64,}$/u.test(signature.signature)
@@ -2721,6 +2675,7 @@ function validateComparisonPacketSource(value, options) {
   const sourceSignatureValid = validateComparisonSignature(
     value,
     options?.comparisonVerificationKey,
+    options?.comparisonVerificationKeyId,
   );
   if (
     !isRecord(source) ||
@@ -3455,6 +3410,7 @@ function p404CaseOracle(p404) {
 }
 
 function validateConformance(value, inputDigest, spec, vectorSet) {
+  if (!CONFORMANCE_CORPUS_AVAILABLE) return null;
   const mismatchKeys = CONFORMANCE_CATEGORIES.map((category) => `${category}Mismatches`);
   if (
     !isRecord(value) ||
@@ -3642,6 +3598,8 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
     return comparisonPacketFailure(
       "comparison packet is incomplete or not immutably bound: source is unavailable",
     );
+  if (!CONFORMANCE_CORPUS_AVAILABLE)
+    return comparisonPacketFailure(CONFORMANCE_CORPUS_UNAVAILABLE_REASON);
   if (binding === null)
     return comparisonPacketFailure("P4-05 implementation binding is unavailable");
   if (
