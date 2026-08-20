@@ -17,9 +17,15 @@ const roots = [];
 const hash = (text) => createHash("sha256").update(text).digest("hex");
 const baseCommit = "a".repeat(40);
 const nativeCommit = "b".repeat(40);
-const nativeSpecHash = "c".repeat(64);
 const nativeArtifactHash = "d".repeat(64);
 const nativeRouteHash = "e".repeat(64);
+const nativeAuthority = {
+  agentsSha256: "1".repeat(64),
+  planSha256: "2".repeat(64),
+  techSha256: "3".repeat(64),
+};
+const nativeSpecCommit = "a".repeat(40);
+const nativeSpecArtifact = "spec/sytui/manifest.json";
 
 function canonical(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -32,6 +38,10 @@ function canonical(value) {
 
 function nativeEvidence(path, value, digest) {
   return { label: path, path, sha256: digest, status: "available", value };
+}
+
+function nativeJson(value) {
+  return Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
 }
 
 function nativeContext() {
@@ -80,17 +90,33 @@ function nativeContext() {
     },
   };
   const manifest = { ...unsignedManifest, manifestHash: hash(canonical(unsignedManifest)) };
-  const p404ArtifactDigests = {
-    "environment-manifest.json": "1".repeat(64),
-    "W00-W11-results.json": "2".repeat(64),
-    "benchmark-repro.md": "3".repeat(64),
-    "resource-counters.json": "4".repeat(64),
+  const specUnsigned = {
+    compatibilityAxes: { adapter: "exact-v0", capability: "observed-route-evidence" },
+    contractId: "sytui.core",
+    hashAlgorithm: "sha256",
+    optionalFeatures: [],
+    requiredFeatures: [],
+    revision: "0.2",
+    revisions: [],
+    schemaHashes: { core: "1".repeat(64) },
+    semanticHash: "2".repeat(64),
+    vectorSetDigest: "3".repeat(64),
   };
-  const p405ArtifactDigests = {
-    "dirty-equivalence-report.json": "5".repeat(64),
-    "million-transition-report.md": "6".repeat(64),
-    "value-gate-results.json": "7".repeat(64),
+  const spec = { ...specUnsigned, manifestDigest: hash(canonical(specUnsigned)) };
+  const p404ArtifactBytes = {
+    "environment-manifest.json": nativeJson(manifest),
+    "benchmark-repro.md": Buffer.from("repro\n"),
+    "resource-counters.json": Buffer.from("resources\n"),
   };
+  const p405ArtifactBytes = {
+    "million-transition-report.md": Buffer.from("million transitions\n"),
+  };
+  const p404ArtifactDigests = Object.fromEntries(
+    Object.entries(p404ArtifactBytes).map(([name, bytes]) => [name, hash(bytes)]),
+  );
+  const p405ArtifactDigests = Object.fromEntries(
+    Object.entries(p405ArtifactBytes).map(([name, bytes]) => [name, hash(bytes)]),
+  );
   const p404Receipt = {
     artifactDigests: p404ArtifactDigests,
     focused: {},
@@ -104,7 +130,7 @@ function nativeContext() {
     ticket: "P4-05",
   };
   const p404Entry = {
-    authority: {},
+    authority: nativeAuthority,
     baseCommit,
     branch: "fixture",
     packetArtifacts: Object.keys(p404ArtifactDigests),
@@ -112,7 +138,7 @@ function nativeContext() {
     worktree: "fixture",
   };
   const p405Entry = {
-    authority: {},
+    authority: nativeAuthority,
     baseCommit,
     branch: "fixture",
     packetArtifacts: Object.keys(p405ArtifactDigests),
@@ -138,8 +164,8 @@ function nativeContext() {
   const p405Equivalence = {
     artifactHash: nativeArtifactHash,
     benchmarkRevision: "0.1",
-    corpus: { mismatches: 0, transitions: 10 },
-    generated: { mismatches: 0, transitions: 10 },
+    corpus: { mismatches: 0, transitions: 16 },
+    generated: { mismatches: 0, transitions: 1_000_000 },
     implementation: {
       implementationId: "fixture",
       implementationHash: "f".repeat(64),
@@ -156,14 +182,23 @@ function nativeContext() {
     seed: 1,
     status: "passed",
     ticket: "P4-05",
-    transitionCount: 10,
+    transitionCount: 1_000_000,
   };
   const p405 = {
     admitDirtyWork: true,
     artifactHash: nativeArtifactHash,
     availability: "available",
     benchmarkRevision: "0.1",
-    common: [{ workloadId: "W01" }],
+    common: [
+      {
+        admitted: true,
+        cpuWinPercent: 0,
+        memoryRegressionPercent: 0,
+        p95RegressionPercent: 0,
+        p95WinPercent: 0,
+        workloadId: "W01",
+      },
+    ],
     cpuWinPercent: 30,
     diagnostics: [],
     equivalenceHash: p405ArtifactDigests["dirty-equivalence-report.json"],
@@ -181,12 +216,112 @@ function nativeContext() {
       timingGate: true,
     },
     schemaVersion: 1,
-    sparse: [{ workloadId: "W03" }],
+    sparse: [
+      {
+        admitted: true,
+        cpuWinPercent: 30,
+        memoryRegressionPercent: 0,
+        p95RegressionPercent: -30,
+        p95WinPercent: 30,
+        workloadId: "W03",
+      },
+      {
+        admitted: true,
+        cpuWinPercent: 31,
+        memoryRegressionPercent: 0,
+        p95RegressionPercent: -31,
+        p95WinPercent: 31,
+        workloadId: "W04",
+      },
+    ],
     sparseWinPercent: 30,
     status: "passed",
     thresholds: { maxRegressionPercent: 10, sparseWinPercent: 25 },
     corpusSize: 10,
     ticket: "P4-05",
+  };
+  p404ArtifactBytes["W00-W11-results.json"] = nativeJson(p404);
+  p404ArtifactDigests["W00-W11-results.json"] = hash(p404ArtifactBytes["W00-W11-results.json"]);
+  p405ArtifactBytes["dirty-equivalence-report.json"] = nativeJson(p405Equivalence);
+  p405ArtifactDigests["dirty-equivalence-report.json"] = hash(
+    p405ArtifactBytes["dirty-equivalence-report.json"],
+  );
+  p405.equivalenceHash = p405ArtifactDigests["dirty-equivalence-report.json"];
+  p405ArtifactBytes["value-gate-results.json"] = nativeJson(p405);
+  p405ArtifactDigests["value-gate-results.json"] = hash(
+    p405ArtifactBytes["value-gate-results.json"],
+  );
+  p404Entry.packetArtifacts = Object.keys(p404ArtifactDigests);
+  p405Entry.packetArtifacts = Object.keys(p405ArtifactDigests);
+  const p404Ticket = {
+    baseCommit,
+    gate: "passed",
+    implementationCommit: nativeCommit,
+    state: "accepted",
+    ticket: "P4-04",
+  };
+  const p405Ticket = {
+    baseCommit,
+    gate: "passed",
+    implementationCommit: nativeCommit,
+    state: "accepted",
+    ticket: "P4-05",
+  };
+  const sourceBytes = new Map();
+  const addSource = (commit, ticket, name, bytes) => {
+    const path = `orchestration/${ticket}/${name}`;
+    sourceBytes.set(`${commit}:${path}`, bytes);
+    return { commit, path };
+  };
+  const p404SourceArtifacts = Object.fromEntries(
+    Object.entries({
+      ...p404ArtifactBytes,
+      "entry.json": nativeJson(p404Entry),
+      "result.json": nativeJson(p404Receipt),
+      "commands.txt": Buffer.from("p4-04 command\n"),
+      "handoff.md": Buffer.from("handoff\n"),
+      "diff.txt": Buffer.from("diff\n"),
+    }).map(([name, bytes]) => [name, addSource(nativeCommit, "P4-04", name, bytes)]),
+  );
+  const p405SourceArtifacts = Object.fromEntries(
+    Object.entries({
+      ...p405ArtifactBytes,
+      "entry.json": nativeJson(p405Entry),
+      "result.json": nativeJson(p405Receipt),
+      "commands.txt": Buffer.from("p4-05 command\n"),
+      "handoff.md": Buffer.from("handoff\n"),
+      "diff.txt": Buffer.from("diff\n"),
+    }).map(([name, bytes]) => [name, addSource(nativeCommit, "P4-05", name, bytes)]),
+  );
+  const acceptanceBytes = nativeJson({ tickets: [p404Ticket, p405Ticket] });
+  const authorityBytes = nativeJson(nativeAuthority);
+  const acceptanceSource = addSource(nativeCommit, "acceptance", "tickets.json", acceptanceBytes);
+  const authoritySource = addSource(nativeCommit, "acceptance", "authority.json", authorityBytes);
+  const p404ImmutableSources = {
+    artifacts: p404SourceArtifacts,
+    acceptance: acceptanceSource,
+    authority: authoritySource,
+    receiptSha256: hash(nativeJson(p404Receipt)),
+    ticket: "P4-04",
+  };
+  const p405ImmutableSources = {
+    artifacts: p405SourceArtifacts,
+    acceptance: acceptanceSource,
+    authority: authoritySource,
+    receiptSha256: hash(nativeJson(p405Receipt)),
+    ticket: "P4-05",
+  };
+  const specBytes = nativeJson(spec);
+  const specSource = addSource(nativeSpecCommit, "spec", nativeSpecArtifact, specBytes);
+  const specReceipt = {
+    artifactDigests: { [nativeSpecArtifact]: hash(specBytes) },
+    status: "passed",
+    ticket: "P0-02",
+  };
+  const specImmutableSources = {
+    artifacts: { [nativeSpecArtifact]: specSource },
+    receiptSha256: hash(nativeJson(specReceipt)),
+    ticket: "P0-02",
   };
   const p404Evidence = {
     manifest: nativeEvidence(
@@ -209,8 +344,17 @@ function nativeContext() {
       null,
       p404ArtifactDigests["resource-counters.json"],
     ),
-    receipt: nativeEvidence("artifacts/P4-04/result.json", p404Receipt, "b".repeat(64)),
-    entry: nativeEvidence("artifacts/P4-04/entry.json", p404Entry, "c".repeat(64)),
+    receipt: nativeEvidence(
+      "artifacts/P4-04/result.json",
+      p404Receipt,
+      hash(nativeJson(p404Receipt)),
+    ),
+    entry: nativeEvidence("artifacts/P4-04/entry.json", p404Entry, hash(nativeJson(p404Entry))),
+    immutableSources: nativeEvidence(
+      "artifacts/P4-04/immutable-sources.json",
+      p404ImmutableSources,
+      hash(nativeJson(p404ImmutableSources)),
+    ),
   };
   const p405Evidence = {
     equivalence: nativeEvidence(
@@ -228,31 +372,49 @@ function nativeContext() {
       p405,
       p405ArtifactDigests["value-gate-results.json"],
     ),
-    receipt: nativeEvidence("artifacts/P4-05/result.json", p405Receipt, "d".repeat(64)),
-    entry: nativeEvidence("artifacts/P4-05/entry.json", p405Entry, "e".repeat(64)),
+    receipt: nativeEvidence(
+      "artifacts/P4-05/result.json",
+      p405Receipt,
+      hash(nativeJson(p405Receipt)),
+    ),
+    entry: nativeEvidence("artifacts/P4-05/entry.json", p405Entry, hash(nativeJson(p405Entry))),
+    immutableSources: nativeEvidence(
+      "artifacts/P4-05/immutable-sources.json",
+      p405ImmutableSources,
+      hash(nativeJson(p405ImmutableSources)),
+    ),
   };
   return {
     p404,
     p405,
     p404Evidence,
     p405Evidence,
-    p404ImplementationCommit: baseCommit,
+    p404ImplementationCommit: nativeCommit,
     p405ImplementationCommit: nativeCommit,
+    p404Ticket,
+    p405Ticket,
     ticketAcceptance: { p404: true, p405: true },
-    specEvidence: nativeEvidence(
-      "spec/sytui/manifest.json",
-      {
-        revision: "0.2",
-        manifestDigest: nativeSpecHash,
-      },
-      "f".repeat(64),
+    authority: nativeAuthority,
+    specEvidence: nativeEvidence("spec/sytui/manifest.json", spec, hash(specBytes)),
+    specReceipt: nativeEvidence(
+      "artifacts/P0-02/result.json",
+      specReceipt,
+      hash(nativeJson(specReceipt)),
     ),
+    specImmutableSources: nativeEvidence(
+      "artifacts/P0-02/immutable-sources.json",
+      specImmutableSources,
+      hash(nativeJson(specImmutableSources)),
+    ),
+    specImplementationCommit: nativeSpecCommit,
+    readImmutableArtifact: (commit, path) => sourceBytes.get(`${commit}:${path}`) ?? null,
     environment,
+    spec,
   };
 }
 
 function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nativeContext()) {
-  return {
+  const run = {
     availability: "available",
     dedicatedHost: true,
     environmentId: context.environment.environmentId,
@@ -262,7 +424,7 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nati
       benchmarkRevision: "0.1",
       commit: context.p404ImplementationCommit,
       routeHash: context.environment.routeHash,
-      specHash: nativeSpecHash,
+      specHash: context.spec.manifestDigest,
       specRevision: "0.2",
       workloadId: "W03",
     },
@@ -279,13 +441,43 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nati
     status: "available",
     timingGate: true,
   };
+  const contentPayload = { ...run };
+  delete contentPayload.contentDigest;
+  delete contentPayload.executionDigest;
+  delete contentPayload.runId;
+  run.contentDigest = hash(canonical(contentPayload));
+  const executionPayload = { ...run };
+  delete executionPayload.contentDigest;
+  delete executionPayload.executionDigest;
+  delete executionPayload.runId;
+  run.executionDigest = hash(canonical(executionPayload));
+  return run;
 }
 
 function nativeDecision(reruns, mutate = () => {}) {
   const context = nativeContext();
   context.p404.reruns = reruns;
   mutate(context);
+  const resultsBytes = nativeJson(context.p404);
   context.p404Evidence.results.value = context.p404;
+  context.p404Evidence.results.sha256 = hash(resultsBytes);
+  const initialReader = context.readImmutableArtifact;
+  context.readImmutableArtifact = (commit, path) => {
+    if (commit === nativeCommit && path === "orchestration/P4-04/W00-W11-results.json") {
+      return resultsBytes;
+    }
+    return initialReader(commit, path);
+  };
+  const receipt = context.p404Evidence.receipt.value;
+  receipt.artifactDigests["W00-W11-results.json"] = hash(resultsBytes);
+  const receiptBytes = nativeJson(receipt);
+  context.p404Evidence.receipt.sha256 = hash(receiptBytes);
+  context.p404Evidence.immutableSources.value.receiptSha256 = hash(receiptBytes);
+  const sourceReader = context.readImmutableArtifact;
+  context.readImmutableArtifact = (commit, path) => {
+    if (commit === nativeCommit && path === "orchestration/P4-04/result.json") return receiptBytes;
+    return sourceReader(commit, path);
+  };
   return evaluateNativeTrigger(context);
 }
 
@@ -331,11 +523,11 @@ void test("applies the P4-06 native trigger boundaries exactly", () => {
       .triggered,
     false,
   );
-  assert.equal(
-    nativeDecision([nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 121, 50)])
-      .triggered,
-    true,
-  );
+  const qualifying = nativeDecision([
+    nativeTriggerRun("first", 121, 50),
+    nativeTriggerRun("second", 122, 50),
+  ]);
+  assert.equal(qualifying.triggered, true);
 });
 
 void test("rejects bulk CPU from a non-violating mixed workload", () => {
@@ -404,6 +596,50 @@ void test("rejects forged reruns with a non-digest manifest hash", () => {
   assert.equal(decision.prerequisites.p404Manifest, false);
 });
 
+void test("rejects a forged artifact and replacement receipt over immutable sources", () => {
+  const context = nativeContext();
+  context.p404.reruns = [
+    nativeTriggerRun("first", 121, 50, context),
+    nativeTriggerRun("second", 122, 50, context),
+  ];
+  context.p404Evidence.results.value = context.p404;
+  context.p404Evidence.results.sha256 = hash(nativeJson(context.p404));
+  const replacement = { ...context.p404Evidence.receipt.value };
+  replacement.artifactDigests = {
+    ...replacement.artifactDigests,
+    "W00-W11-results.json": "f".repeat(64),
+  };
+  context.p404Evidence.receipt.value = replacement;
+  context.p404Evidence.receipt.sha256 = hash(nativeJson(replacement));
+  const decision = evaluateNativeTrigger(context);
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.receiptChecks.p404Immutable, false);
+});
+
+void test("rejects cloned measurements with a new run ID", () => {
+  const first = nativeTriggerRun("first", 121, 50);
+  const clone = { ...first, runId: "second" };
+  const decision = nativeDecision([first, clone]);
+  assert.equal(decision.triggered, false);
+  assert.match(decision.reasons.join("\n"), /execution identity|content identity/u);
+});
+
+void test("requires the exact pinned manifest hash on every rerun", () => {
+  const first = nativeTriggerRun("first", 121, 50);
+  const second = { ...nativeTriggerRun("second", 122, 50), manifestHash: "f".repeat(64) };
+  const decision = nativeDecision([first, second]);
+  assert.equal(decision.triggered, false);
+  assert.match(decision.reasons.join("\n"), /immutable provenance|pinned environment/u);
+});
+
+void test("recomputes budget misses instead of accepting an explicit override", () => {
+  const run = nativeTriggerRun("first", 121, 50);
+  run.records[0].hardBudgetMissPercent = 90;
+  const decision = nativeDecision([run, nativeTriggerRun("second", 122, 50)]);
+  assert.equal(decision.triggered, false);
+  assert.match(decision.reasons.join("\n"), /immutable provenance|pinned environment/u);
+});
+
 void test("rejects stale P4-05 value evidence even when reruns qualify", () => {
   const decision = nativeDecision(
     [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 121, 50)],
@@ -413,6 +649,48 @@ void test("rejects stale P4-05 value evidence even when reruns qualify", () => {
   );
   assert.equal(decision.triggered, false);
   assert.match(decision.reasons.join("\n"), /ordinary-optimization evidence/u);
+});
+
+void test("requires exactly one million generated equivalence transitions", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.p405Evidence.equivalence.value.generated.transitions = 999_999;
+    },
+  );
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.receiptChecks.p405Equivalence, false);
+});
+
+void test("requires typed common and sparse workload evidence", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.p405.common = [];
+      context.p405.sparse = [{ workloadId: "W03" }];
+    },
+  );
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.receiptChecks.p405Value, false);
+});
+
+void test("recomputes P4-05 aggregate wins and regressions", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.p405.sparseWinPercent = 99;
+    },
+  );
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.receiptChecks.p405Value, false);
+});
+
+void test("rejects a self-declared corrupted spec manifest digest", () => {
+  const context = nativeContext();
+  context.specEvidence.value.manifestDigest = "f".repeat(64);
+  const decision = evaluateNativeTrigger(context);
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.spec, false);
 });
 
 void test("rejects duplicate rerun IDs and provenance mismatches", () => {
