@@ -74,9 +74,10 @@ interface ReactHostContext {
 
 const HOST_CONTEXT: ReactHostContext = Object.freeze({ renderer: "sytui" });
 let currentUpdatePriority = DefaultEventPriority;
-const hostTransitionContext = createContext<null>(
-  null,
-) as unknown as ReactReconciler.ReactContext<null>;
+const hostTransitionContextCandidate: unknown = createContext<null>(null);
+if (!isReactContext<null>(hostTransitionContextCandidate))
+  throw new Error("react host transition context is unavailable");
+const hostTransitionContext = hostTransitionContextCandidate;
 
 const hostConfig: HostConfig = {
   supportsMutation: true,
@@ -248,7 +249,7 @@ export function createReactHostRoot(
   onError: (error: Error) => void,
 ): ReactHostRootController {
   const container: ReactHostRoot = { kind: "root", children: [], onCommit };
-  const root = reconciler.createContainer(
+  const rootCandidate: unknown = reconciler.createContainer(
     container,
     ConcurrentRoot,
     null,
@@ -260,6 +261,8 @@ export function createReactHostRoot(
     onError,
     () => undefined,
   );
+  if (!isOpaqueRoot(rootCandidate)) throw new Error("react host root is unavailable");
+  const root = rootCandidate;
 
   return Object.freeze({
     render(element: ReactNode): void {
@@ -317,10 +320,10 @@ function replaceProps(element: ReactHostElement, props: ReactHostProps): void {
   for (const [key, value] of entries) {
     if (key === "children" || key === "key" || key === "ref") continue;
     if (key.startsWith("on")) {
-      if (typeof value !== "function") {
+      if (!isCallback(value)) {
         throw new ReactHostError(`callback property ${key} is not callable`);
       }
-      nextCallbacks.set(key, value as (...args: readonly unknown[]) => unknown);
+      nextCallbacks.set(key, value);
       continue;
     }
     if (key.length > 256) throw new ReactHostError("property name exceeds the adapter limit");
@@ -364,6 +367,27 @@ function clonePropValue(value: unknown, depth: number): UIPropValue {
     result[key] = clonePropValue(item, depth + 1);
   }
   return Object.freeze(result);
+}
+
+function isCallback(value: unknown): value is (...args: readonly unknown[]) => unknown {
+  return typeof value === "function";
+}
+
+function isOpaqueRoot(value: unknown): value is object {
+  return value !== null && typeof value === "object";
+}
+
+function isReactContext<T>(value: unknown): value is ReactReconciler.ReactContext<T> {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    "$$typeof" in value &&
+    "Consumer" in value &&
+    "Provider" in value &&
+    "_currentValue" in value &&
+    "_currentValue2" in value &&
+    "_threadCount" in value
+  );
 }
 
 function appendNode(parent: ReactHostParent, child: ReactHostNode): void {

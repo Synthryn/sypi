@@ -9,6 +9,20 @@ import {
   type SolidHostElement,
 } from "../src/index.ts";
 
+function requireProjectedValue(result: ReturnType<typeof projectElement>) {
+  if (!result.ok) throw new Error(JSON.stringify(result.error));
+  return result.value;
+}
+
+function requireMountedValue(result: ReturnType<typeof tryMountSolid>) {
+  if (!result.ok) throw new Error(JSON.stringify(result.error));
+  return result.value;
+}
+
+function throwIfInvalid(invalid: () => boolean): void {
+  if (invalid()) throw new Error("sensitive-render-detail");
+}
+
 describe("SyTUI Solid adapter boundaries", () => {
   it("rejects host tree cycles without detaching the existing tree", () => {
     const host = createSolidHostRenderer(() => undefined);
@@ -88,14 +102,14 @@ describe("SyTUI Solid adapter boundaries", () => {
       },
     );
     expect(projected.ok).toBe(true);
-    if (!projected.ok) return;
-    expect(projected.value.nodes[0]?.bindings[0]).toMatchObject({
+    const projectedValue = requireProjectedValue(projected);
+    expect(projectedValue.nodes[0]?.bindings[0]).toMatchObject({
       commandId: "input.submit",
       disabled: false,
       keyboardRoutes: [{ keys: ["Enter"] }],
       pointerRoutes: [{ gesture: "activate", button: "primary" }],
     });
-    const artifacts = deriveSceneArtifacts(projected.value, {
+    const artifacts = deriveSceneArtifacts(projectedValue, {
       focusedNodeId: 1n,
       viewport: { columns: 80, rows: 24 },
     });
@@ -113,16 +127,14 @@ describe("SyTUI Solid adapter boundaries", () => {
       });
       return node;
     });
-    if (!mountedResult.ok) throw new Error("mount failed");
+    const mounted = requireMountedValue(mountedResult);
     for (const next of ["two", "three", "four", "five"]) setValue(next);
-    const flushed = await mountedResult.value.flush();
+    const flushed = await mounted.flush();
     expect(flushed).toMatchObject({ ok: true, value: { scene: { revision: "2" } } });
-    expect(
-      mountedResult.value.transaction?.scene.nodes.find((node) => node.id === "1")?.props,
-    ).toMatchObject({
+    expect(mounted.transaction?.scene.nodes.find((node) => node.id === "1")?.props).toMatchObject({
       text: "five",
     });
-    mountedResult.value.dispose();
+    mounted.dispose();
   });
 
   it("runs cleanup and clears retained host state when the initial projection fails", () => {
@@ -152,7 +164,7 @@ describe("SyTUI Solid adapter boundaries", () => {
       const node = context.createElement("text");
       context.setProp(node, "id", 1n);
       context.effect(() => {
-        if (invalid()) throw new Error("sensitive-render-detail");
+        throwIfInvalid(invalid);
         context.setProp(node, "text", "stable");
       });
       onCleanup(() => {
@@ -160,10 +172,10 @@ describe("SyTUI Solid adapter boundaries", () => {
       });
       return node;
     });
-    if (!mountedResult.ok) throw new Error("mount failed");
-    const committed = mountedResult.value.transaction;
+    const mounted = requireMountedValue(mountedResult);
+    const committed = mounted.transaction;
     expect(() => setInvalid(true)).not.toThrow();
-    const flushed = await mountedResult.value.flush();
+    const flushed = await mounted.flush();
     expect(flushed).toMatchObject({
       ok: false,
       error: {
@@ -172,13 +184,13 @@ describe("SyTUI Solid adapter boundaries", () => {
         redacted: true,
       },
     });
-    expect(mountedResult.value.snapshot).toMatchObject({
+    expect(mounted.snapshot).toMatchObject({
       status: "failed",
       revision: 1n,
       transaction: committed,
     });
     expect(JSON.stringify(flushed)).not.toContain("sensitive-render-detail");
-    mountedResult.value.dispose();
+    mounted.dispose();
     expect(cleanupCount).toBe(1);
   });
 });

@@ -21,7 +21,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "test": "vitest run --config vitest.config.ts",
+    "lint": "oxlint --type-aware --deny-warnings src test",
+    "test": "vitest run --config vitest.config.ts && node --test test/lint-topology.test.mjs",
     "ticket:p0-05": "npm run build && npm run test",
     "ticket:p3-08": "npm run build && npm run test",
     "ticket:p3-09": "npm run build && npm run test && npm --prefix ../../examples/sytui-third-party run sytui:build && npm --prefix ../../examples/sytui-third-party run sytui:test",

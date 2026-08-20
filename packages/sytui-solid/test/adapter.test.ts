@@ -194,6 +194,10 @@ function requireValue<Value>(value: Value | null | undefined, label: string): Va
   return value;
 }
 
+function accessibilityRole(invalid: boolean): "unsupported" | "status" {
+  return invalid ? "unsupported" : "status";
+}
+
 function commandContext(
   focusedNodeId: bigint | null,
   inputRoute: CommandContext["inputRoute"],
@@ -359,7 +363,7 @@ describe("SyTUI Solid adapter", () => {
         context.effect(() => {
           context.setProp(root, "text", "stable");
           context.setProp(root, "semantics", {
-            role: invalid() ? "unsupported" : "status",
+            role: accessibilityRole(invalid()),
             name: "status",
             state: { disabled: false, selected: false },
           });
