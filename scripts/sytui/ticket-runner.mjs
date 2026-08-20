@@ -266,6 +266,7 @@ const FOCUSED_COMMANDS = new Map([
   ["P3-07", [process.execPath, "scripts/sytui/p3-07-focused.mjs"]],
   ["P3-08", ["npm", "--prefix", "packages/sytui-testing", "run", "ticket:p3-08"]],
   ["P4-01", [process.execPath, "scripts/sytui/p4-01-focused.mjs"]],
+  ["P4-02", [process.execPath, "scripts/sytui/p4-02-focused.mjs"]],
   ["P4-03", [process.execPath, "scripts/sytui/p4-03-focused.mjs"]],
   ["P4-05", [process.execPath, "scripts/sytui/p4-05-focused.mjs"]],
   ["P3-09", ["npm", "--prefix", "packages/sytui-testing", "run", "ticket:p3-09"]],
