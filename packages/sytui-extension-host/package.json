@@ -2,7 +2,7 @@
   "name": "@sytui/extension-host",
   "version": "0.0.0",
   "private": true,
-  "description": "SyTUI supervised extension host placeholder",
+  "description": "SyTUI supervised Component test host",
   "license": "MIT",
   "files": [
     "dist",
@@ -20,7 +20,8 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
     "@sytui/core": "0.0.0",
