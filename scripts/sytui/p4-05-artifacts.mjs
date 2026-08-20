@@ -59,26 +59,42 @@ function readP4Environment() {
   if (!existsSync(path)) {
     return {
       availability: "unavailable",
+      dedicatedHost: false,
       reason:
         "P4-04 environment manifest is unavailable; dedicated runtime evidence cannot be claimed",
+      timingGate: false,
     };
   }
   try {
     const value = JSON.parse(readFileSync(path, "utf8"));
     const selected = Array.isArray(value?.environments)
-      ? value.environments.find((candidate) => candidate?.timingGate === true)
+      ? value.environments.find(
+          (candidate) =>
+            candidate?.availability === "available" &&
+            candidate?.dedicatedHost === true &&
+            candidate?.timingGate === true,
+        )
       : undefined;
     if (selected === undefined) {
       return {
         availability: "unavailable",
+        dedicatedHost: false,
         reason: "P4-04 has no timing-gated dedicated environment; dirty work remains disabled",
+        timingGate: false,
       };
     }
-    return { availability: "available", reason: `using ${selected.environmentId}` };
+    return {
+      availability: "available",
+      dedicatedHost: selected.dedicatedHost,
+      reason: `using ${selected.environmentId}`,
+      timingGate: selected.timingGate,
+    };
   } catch (error) {
     return {
       availability: "unavailable",
+      dedicatedHost: false,
       reason: `P4-04 environment manifest is malformed: ${error instanceof Error ? error.message : "unknown error"}`,
+      timingGate: false,
     };
   }
 }
@@ -89,12 +105,14 @@ function runtimeDiagnostics() {
     process.env.SYTUI_DIRTY_RUNTIME === "1" && p4Environment.availability === "available";
   return dirtyRuntimeDiagnostics({
     availability: enabled ? "available" : "unavailable",
+    dedicatedHost: enabled && p4Environment.dedicatedHost,
     disableCommand: DISABLE_COMMAND,
     enabled,
     reason: enabled
       ? p4Environment.reason
       : `${p4Environment.reason}; full rebuild diagnostics are required before admission`,
     rebuildCommand: REBUILD_COMMAND,
+    timingGate: enabled && p4Environment.timingGate,
   });
 }
 
@@ -111,6 +129,9 @@ function markdownReport(equivalence, value, output) {
 - generated mismatches: ${generated.mismatches}
 - clean hash: \`${generated.cleanHash}\`
 - dirty hash: \`${generated.dirtyHash}\`
+- implementation evidence: ${equivalence.implementationStatus}
+- implementation bound: ${equivalence.implementationBound ? "yes" : "no"}
+- unavailable candidate paths: ${equivalence.unavailablePaths.join(", ")}
 - value status: ${value.status}
 - dirty admission: ${value.admitDirtyWork ? "enabled" : "disabled"}
 
@@ -122,6 +143,8 @@ ${value.thresholds.maxRegressionPercent}%.
 ## Runtime and recovery
 
 - availability: ${value.availability}
+- dedicated host: ${value.runtime.dedicatedHost ? "yes" : "no"}
+- timing gate: ${value.runtime.timingGate ? "yes" : "no"}
 - reason: ${value.runtime.reason}
 - disable: \`${value.runtime.disableCommand}\`
 - rebuild: \`${value.runtime.rebuildCommand}\`
@@ -164,6 +187,11 @@ async function main() {
     benchmarkRevision: DIRTY_EQUIVALENCE_REVISION,
     corpus: equivalence.corpus,
     generated: equivalence.generated,
+    implementation: equivalence.implementation,
+    implementationBound: equivalence.implementationBound,
+    implementationStatus: equivalence.implementationStatus,
+    candidatePaths: equivalence.candidatePaths,
+    unavailablePaths: equivalence.unavailablePaths,
     schemaVersion: equivalence.schemaVersion,
     seed: equivalence.seed,
     status: equivalence.status,

@@ -125,6 +125,7 @@ export {
   type DirtyEquivalenceOptions,
   type DirtyEquivalenceReport,
   type DirtyFrame,
+  type DirtyImplementationBinding,
   type DirtyMismatch,
   type DirtyPath,
   type DirtyPerformanceEvidence,

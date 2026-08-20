@@ -42,7 +42,12 @@ if (passed) {
       passed =
         equivalence.transitionCount === 1_000_000 &&
         equivalence.generated.mismatches === 0 &&
-        value.admitDirtyWork === false;
+        equivalence.implementationBound === false &&
+        equivalence.unavailablePaths.length === 5 &&
+        value.admitDirtyWork === false &&
+        value.runtime.dedicatedHost === false &&
+        value.runtime.timingGate === false &&
+        value.common.length === 0;
       if (!passed) process.stderr.write("p4-05: focused artifact gate did not fail closed\n");
     }
   } finally {
