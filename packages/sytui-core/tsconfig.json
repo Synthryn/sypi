@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.sytui.json",
-  "compilerOptions": { "noEmit": true, "module": "NodeNext", "moduleResolution": "NodeNext" },
+  "compilerOptions": { "noEmit": true },
   "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts", "test/**/*.tsx"]
 }
