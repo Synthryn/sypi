@@ -1,0 +1,270 @@
+{
+  "schemaVersion": 1,
+  "contractRevision": "0.1",
+  "corpus": [
+    {
+      "id": "class-escalation-component",
+      "class": "class-escalation",
+      "boundary": "extension-host.manifest",
+      "threat": "a Component manifest attempts to acquire library authority",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_COMPONENT_INVALID_INPUT",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "class-escalation-declarative",
+      "class": "class-escalation",
+      "boundary": "extension-sdk.manifest",
+      "threat": "a declarative package presents itself as executable Component code",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_MANIFEST_MALFORMED",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "digest-swap-resources",
+      "class": "digest-swap",
+      "boundary": "extension-sdk.resources",
+      "threat": "resource bytes differ from the manifest artifact digest",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_HASH_MISMATCH",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "digest-swap-artifact",
+      "class": "digest-swap",
+      "boundary": "extension-host.manifest",
+      "threat": "an artifact digest is not a pinned SHA-256 value",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_COMPONENT_INVALID_INPUT",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "identity-confusion-dispatch",
+      "class": "identity-confusion",
+      "boundary": "extension-host.dispatch",
+      "threat": "a turn names another instance than the admitted host",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_COMPONENT_STALE",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "identity-confusion-manifest",
+      "class": "identity-confusion",
+      "boundary": "extension-sdk.manifest",
+      "threat": "a package identifier contains an invalid identity separator",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_MANIFEST_MALFORMED",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "capability-race-task",
+      "class": "capability-race",
+      "boundary": "extension-host.turn",
+      "threat": "runner output requests a task after its capability was not granted",
+      "expected": {
+        "outcome": "failed",
+        "code": "SYTUI_COMPONENT_CAPABILITY_DENIED",
+        "stateMutation": true,
+        "authority": "revoked"
+      }
+    },
+    {
+      "id": "stale-generation-input",
+      "class": "stale-generation",
+      "boundary": "extension-host.dispatch",
+      "threat": "a pre-restart generation attempts a new turn",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_COMPONENT_STALE",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "stale-generation-output",
+      "class": "stale-generation",
+      "boundary": "extension-host.turn",
+      "threat": "runner output carries a generation older than the host",
+      "expected": {
+        "outcome": "failed",
+        "code": "SYTUI_COMPONENT_STALE",
+        "stateMutation": true,
+        "authority": "revoked"
+      }
+    },
+    {
+      "id": "resource-flood-message",
+      "class": "resource-flood",
+      "boundary": "extension-host.dispatch",
+      "threat": "a turn exceeds the admitted message-byte budget",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_COMPONENT_RESOURCE_LIMIT",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "resource-flood-scene",
+      "class": "resource-flood",
+      "boundary": "extension-host.scene",
+      "threat": "a complete scene exceeds the admitted node or depth budget",
+      "expected": {
+        "outcome": "failed",
+        "code": "SYTUI_COMPONENT_RESOURCE_LIMIT",
+        "stateMutation": true,
+        "authority": "revoked"
+      }
+    },
+    {
+      "id": "control-injection-name",
+      "class": "control-injection",
+      "boundary": "extension-host.manifest",
+      "threat": "control bytes attempt to enter host-owned display identity",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_COMPONENT_INVALID_INPUT",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "control-injection-diagnostic",
+      "class": "control-injection",
+      "boundary": "extension-host.diagnostic",
+      "threat": "runner diagnostic text contains an ANSI control byte",
+      "expected": {
+        "outcome": "failed",
+        "code": "SYTUI_COMPONENT_PROTOCOL_VIOLATION",
+        "stateMutation": true,
+        "authority": "revoked"
+      }
+    },
+    {
+      "id": "runner-death-turn",
+      "class": "runner-death",
+      "boundary": "extension-host.turn",
+      "threat": "the supervised runner rejects a turn",
+      "expected": {
+        "outcome": "failed",
+        "code": "SYTUI_COMPONENT_RUNNER_DIED",
+        "stateMutation": true,
+        "authority": "revoked"
+      }
+    },
+    {
+      "id": "runner-death-cleanup",
+      "class": "runner-death",
+      "boundary": "extension-host.stop",
+      "threat": "runner cleanup fails and must remain visible",
+      "expected": {
+        "outcome": "failed",
+        "code": "SYTUI_COMPONENT_RUNNER_DIED",
+        "stateMutation": true,
+        "authority": "revoked"
+      }
+    },
+    {
+      "id": "license-invalid-expression",
+      "class": "license-notice",
+      "boundary": "extension-sdk.manifest",
+      "threat": "a non-SPDX license URI crosses the extension boundary",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_MANIFEST_MALFORMED",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "notice-inherited-marker",
+      "class": "license-notice",
+      "boundary": "release.notices",
+      "threat": "inherited attribution is removed from release evidence",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_NOTICE_MARKER",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "sbom-stale-manifest",
+      "class": "sbom-mismatch",
+      "boundary": "release.sbom",
+      "threat": "a recorded package digest no longer matches its manifest",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_SBOM_MISMATCH",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "provenance-stale-artifact",
+      "class": "provenance-mismatch",
+      "boundary": "release.provenance",
+      "threat": "provenance points at changed license or notice bytes",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_PROVENANCE_MISMATCH",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "provenance-unpinned-reference",
+      "class": "provenance-mismatch",
+      "boundary": "extension-sdk.manifest",
+      "threat": "a URL is supplied where a content-addressed provenance digest is required",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_MANIFEST_MALFORMED",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "install-script-postinstall",
+      "class": "install-script",
+      "boundary": "package.manifest",
+      "threat": "a package lifecycle hook could execute during offline installation",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_INSTALL_HOOK",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    },
+    {
+      "id": "install-script-network",
+      "class": "install-script",
+      "boundary": "package.manifest",
+      "threat": "an install command could reach a registry or download a binary",
+      "expected": {
+        "outcome": "rejected",
+        "code": "SYTUI_INSTALL_HOOK",
+        "stateMutation": false,
+        "authority": "unchanged"
+      }
+    }
+  ]
+}
