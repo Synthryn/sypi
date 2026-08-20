@@ -1096,7 +1096,14 @@ function buildScheduledFailureLog(runs, validated) {
   const capabilityDisables = runs.flatMap((run) =>
     run.capabilityDisables.map((disable) => ({ scheduleId: run.id, ...disable })),
   );
-  const status = failures.length > 0 ? "failed" : blockers.length > 0 ? "blocked" : "passed";
+  const schedulerUnavailable = runs.some((run) => run.scheduler.status !== "verified");
+  const status = schedulerUnavailable
+    ? "blocked"
+    : failures.length > 0
+      ? "failed"
+      : blockers.length > 0
+        ? "blocked"
+        : "passed";
   return {
     schemaVersion: 2,
     ticket: "P4-02",
