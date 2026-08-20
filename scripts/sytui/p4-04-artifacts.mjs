@@ -1,0 +1,439 @@
+#!/usr/bin/env node
+
+import { createHash } from "node:crypto";
+import { cpus, platform as osPlatform, release, totalmem } from "node:os";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const CONTROL_ROOT = "/Users/dev/Projects/SyTUI/orchestration";
+const ARTIFACT_ROOT = join(CONTROL_ROOT, "artifacts", "P4-04");
+const NEXT_DEDICATED_COMMAND = `npm run sytui:build && node scripts/sytui/p4-04-artifacts.mjs -- --manifest ${join(ARTIFACT_ROOT, "environment-manifest.json")}`;
+const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
+
+const { createDedicatedEnvironmentManifest, runDedicatedBenchmarks } = await import(
+  pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js"))
+);
+const { serializeCanonicalJson, sha256Text } = await import(
+  pathToFileURL(join(ROOT, "packages/sytui-spec/dist/index.js"))
+);
+const { SelectionController, VirtualizationController } = await import(
+  pathToFileURL(join(ROOT, "packages/sytui-controllers/dist/index.js"))
+);
+const { Text, jsx, mount } = await import(
+  pathToFileURL(join(ROOT, "packages/sytui-jsx/dist/index.js"))
+);
+
+function fail(message) {
+  process.stderr.write(`p4-04: ${message}\n`);
+  process.exitCode = 1;
+}
+
+function parseArguments(argv) {
+  let output = ARTIFACT_ROOT;
+  let manifest = null;
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === "--") continue;
+    if (argument === "--output") {
+      output = resolve(argv[index + 1] ?? "");
+      index += 1;
+      continue;
+    }
+    if (argument === "--manifest") {
+      manifest = resolve(argv[index + 1] ?? "");
+      index += 1;
+      continue;
+    }
+    if (argument?.startsWith("--") === true) throw new Error(`unknown option ${argument}`);
+    if (output === ARTIFACT_ROOT) output = resolve(argument ?? "");
+    else throw new Error("only one output directory may be supplied");
+  }
+  return { manifest, output };
+}
+
+function hashFile(path) {
+  if (!existsSync(path)) return sha256Text(`missing:${path}`);
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function routeHash() {
+  return sha256Text(
+    serializeCanonicalJson({
+      routeId: "headless-memory",
+      topology: "scene-admission -> retained-host -> CellFrame",
+      terminal: false,
+      network: false,
+    }),
+  );
+}
+
+function artifactHash() {
+  return sha256Text(
+    serializeCanonicalJson({
+      packageLock: hashFile(join(ROOT, "package-lock.json")),
+      benchmark: hashFile(join(ROOT, "packages/sytui-testing/src/benchmarks.ts")),
+      dedicated: hashFile(join(ROOT, "packages/sytui-testing/src/dedicated-benchmarks.ts")),
+    }),
+  );
+}
+
+function currentHost() {
+  const architecture = process.arch;
+  const platform = process.platform;
+  return {
+    architecture,
+    cpu: cpus()[0]?.model ?? "unknown cpu",
+    memoryBytes: totalmem(),
+    os: `${platform} ${osPlatform()} ${release()}`,
+    platform,
+  };
+}
+
+function unavailableEnvironment(environmentId, platform, architecture, nextCommand) {
+  const unavailableHash = sha256Text(`unavailable:${environmentId}`);
+  return {
+    availability: "unavailable",
+    allocator: "unavailable; host not present",
+    clockMetadata: {
+      resolutionMicros: null,
+    },
+    dedicatedHost: false,
+    environment: {
+      architecture,
+      artifactHash: unavailableHash,
+      clock: "monotonic clock not observed; timing gate disabled",
+      compiler: "unavailable; host not present",
+      cpu: "unavailable; host not present",
+      environmentId,
+      memoryBytes: 1,
+      os: `${platform} unavailable; host not present`,
+      powerPolicy: "unavailable; host not present",
+      routeHash: unavailableHash,
+      runtime: "unavailable; host not present",
+    },
+    limitations: [
+      `no ${platform} ${architecture} host is available on this machine`,
+      "correctness and performance evidence are blocked until the host is provisioned",
+    ],
+    nextCommand,
+    route: {
+      routeHash: unavailableHash,
+      routeId: "unavailable",
+      topology: "unavailable",
+    },
+    thermalPolicy: "unavailable; host not present",
+    timingGate: false,
+  };
+}
+
+function localEnvironment(host) {
+  const id = `${host.platform}-${host.architecture}-local-diagnostic`;
+  const route = routeHash();
+  const artifact = artifactHash();
+  return {
+    availability: "conditional",
+    allocator: "V8/Node default allocator; diagnostic only",
+    dedicatedHost: false,
+    environment: {
+      architecture: host.architecture,
+      artifactHash: artifact,
+      clock: "performance.now monotonic; wall clock excluded; traces disabled",
+      compiler: "TypeScript native-free reference",
+      cpu: host.cpu,
+      environmentId: id,
+      memoryBytes: host.memoryBytes,
+      os: host.os,
+      powerPolicy: "not pinned; diagnostic only",
+      routeHash: route,
+      runtime: `Node ${process.versions.node}`,
+    },
+    limitations: [
+      "local host is not dedicated; timing gate is disabled",
+      "power and thermal policy are not pinned; measurements are diagnostic only",
+      "shared CI and wall-clock timing cannot decide language or architecture",
+    ],
+    nextCommand: NEXT_DEDICATED_COMMAND,
+    route: {
+      routeHash: route,
+      routeId: "headless-memory",
+      topology: "scene-admission -> retained-host -> CellFrame",
+    },
+    thermalPolicy: "not exposed; diagnostic only",
+    timingGate: false,
+  };
+}
+
+function makeWindowsDiagnostic(host) {
+  const isWindows = host.platform === "win32" && host.architecture === "x64";
+  return {
+    availability: isWindows ? "conditional" : "unavailable",
+    correctness: isWindows ? "available" : "unavailable",
+    limitations: isWindows
+      ? ["Windows correctness diagnostics are local and are not a dedicated performance claim"]
+      : ["no Windows x64 host is available; correctness/diagnostic measurement is blocked"],
+    nextCommand: "pwsh -NoProfile -File scripts/sytui/p4-04-windows-diagnostics.ps1",
+    performance: "unavailable",
+    platform: "windows-x64",
+    source: isWindows ? "local process/platform diagnostics" : "capability probe",
+  };
+}
+
+function localManifest() {
+  const host = currentHost();
+  const local = localEnvironment(host);
+  const linux =
+    host.platform === "linux" && host.architecture === "x64"
+      ? local
+      : unavailableEnvironment("linux-x64-dedicated", "linux", "x64", NEXT_DEDICATED_COMMAND);
+  const darwin =
+    host.platform === "darwin" && host.architecture === "arm64"
+      ? local
+      : unavailableEnvironment("darwin-arm64-dedicated", "darwin", "arm64", NEXT_DEDICATED_COMMAND);
+  return createDedicatedEnvironmentManifest([linux, darwin], makeWindowsDiagnostic(host));
+}
+
+function readManifest(path) {
+  const value = JSON.parse(readFileSync(path, "utf8"));
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("manifest must be a JSON object");
+  }
+  return value;
+}
+
+function baselineCorrectness() {
+  const path = join(CONTROL_ROOT, "artifacts", "P1-10", "W00-W04-W07-W09.json");
+  if (!existsSync(path)) return undefined;
+  const value = JSON.parse(readFileSync(path, "utf8"));
+  if (!Array.isArray(value.records)) return undefined;
+  const expected = {};
+  for (const record of value.records) {
+    const workload = record?.workloadId;
+    const hash = record?.result?.correctnessHash;
+    if (typeof workload === "string" && typeof hash === "string" && SHA256_PATTERN.test(hash)) {
+      expected[workload] = hash;
+    }
+  }
+  return expected;
+}
+
+function adapterProbe() {
+  return (nodeCount) => {
+    let state = { nodeCount };
+    const listeners = [];
+    const source = {
+      dispose: () => {
+        listeners.length = 0;
+      },
+      getSnapshot: () => state,
+      render: (current) =>
+        jsx("view", {
+          children: Array.from({ length: current.nodeCount }, (_, index) =>
+            Text({ text: `item-${index}`, selectable: index === 0 }),
+          ),
+          label: "benchmark adapter",
+        }),
+      subscribe: (listener) => {
+        listeners.push(listener);
+        return () => {
+          const index = listeners.indexOf(listener);
+          if (index >= 0) listeners.splice(index, 1);
+        };
+      },
+    };
+    const app = mount(source, { maxRequests: 32 });
+    const handle = app.handle("item-0");
+    handle.focus();
+    handle.measure();
+    handle.command("item.activate");
+    state = { nodeCount: nodeCount + 1 };
+    for (const listener of listeners) listener();
+    const selection = new SelectionController({
+      items: Array.from({ length: Math.min(32, nodeCount) }, (_, index) => ({
+        id: `item-${index}`,
+        label: `item ${index}`,
+      })),
+    });
+    selection.dispatch({ kind: "keyboard", key: "ArrowDown" });
+    const virtualization = new VirtualizationController({
+      itemCount: nodeCount,
+      overscan: 4,
+      viewportSize: 40,
+    });
+    virtualization.scrollTo(Math.floor(nodeCount / 2));
+    const requests = app.drainRequests();
+    const result = {
+      correctness: {
+        activeIndex: selection.snapshot.activeIndex,
+        childCount: app.element.children.length,
+        requests: requests.map((request) => request.kind),
+        virtualRange: [virtualization.snapshot.start, virtualization.snapshot.end],
+      },
+      counters: {
+        allocations: nodeCount + selection.snapshot.items.length,
+        bytes: JSON.stringify(app.element).length,
+        cellsScanned: app.element.children.length * 4,
+        changedCells: app.element.children.length,
+        nodesVisited: nodeCount,
+        queuePeak: 0,
+        writeCalls: 1,
+      },
+    };
+    app.dispose();
+    selection.dispose();
+    virtualization.dispose();
+    return result;
+  };
+}
+
+function resultArtifact(report) {
+  return {
+    benchmarkRevision: report.benchmarkRevision,
+    correctnessHash: report.correctnessHash,
+    dedicatedHost: report.dedicatedHost,
+    environmentId: report.environmentId,
+    limitations: report.limitations,
+    manifestHash: report.manifestHash,
+    records: report.records,
+    rollback: report.rollback,
+    schemaVersion: report.schemaVersion,
+    status: report.status,
+    ticket: report.ticket,
+    timingGate: report.timingGate,
+    tracesEnabled: report.tracesEnabled,
+  };
+}
+
+function resourceArtifact(report) {
+  return {
+    benchmarkRevision: report.benchmarkRevision,
+    environmentId: report.environmentId,
+    manifestHash: report.manifestHash,
+    records: report.resourceCounters,
+    schemaVersion: 1,
+    timingGate: report.timingGate,
+    tracesEnabled: report.tracesEnabled,
+    ticket: report.ticket,
+  };
+}
+
+function reproduction(environment, output) {
+  const command = `npm run sytui:build && node scripts/sytui/p4-04-artifacts.mjs -- --output ${output}`;
+  const names = environment.environments
+    .map((candidate) => `${candidate.environmentId}: ${candidate.availability}`)
+    .join(", ");
+  return `# P4-04 benchmark reproduction
+
+## Contract
+
+- revision: ${environment.benchmarkRevision}
+- manifest hash: ${environment.manifestHash}
+- environments: ${names}
+- traces: disabled for timing gates
+- wall-clock timing: excluded unless a pinned manifest explicitly enables a dedicated host
+
+## Reproduce
+
+\`\`\`sh
+${command}
+\`\`\`
+
+The runner writes \`environment-manifest.json\`, \`W00-W11-results.json\`,
+\`benchmark-repro.md\`, and \`resource-counters.json\` transactionally. Invalid
+manifests, duplicate workloads, missing adapter proof, correctness mismatches,
+and unpinned timing inputs stop before the existing output is replaced.
+
+## Workloads
+
+W00-W04 and W07-W09 reuse the bounded native-free @sytui/testing Tier A
+workloads. W05, W06, W10, and W11 use bounded deterministic scenario fixtures
+until their host-owned routes are available. Correctness hashes remain useful
+when timing is conditional; no conditional result is a performance claim.
+
+## Capability limitations
+
+${environment.environments
+  .flatMap((candidate) =>
+    candidate.limitations.map((limitation) => `- ${candidate.environmentId}: ${limitation}`),
+  )
+  .join("\n")}
+
+Windows diagnostics: ${environment.windowsDiagnostics.nextCommand}
+`;
+}
+
+function writeBundle(output, files) {
+  const parent = dirname(output);
+  mkdirSync(parent, { recursive: true });
+  const temporary = mkdtempSync(join(parent, `${basename(output)}.tmp-`));
+  const backup = mkdtempSync(join(parent, `${basename(output)}.baseline-`));
+  const replaced = [];
+  try {
+    for (const [name, content] of Object.entries(files)) {
+      writeFileSync(join(temporary, name), content);
+    }
+    mkdirSync(output, { recursive: true });
+    for (const name of Object.keys(files)) {
+      const target = join(output, name);
+      if (existsSync(target)) writeFileSync(join(backup, name), readFileSync(target));
+      renameSync(join(temporary, name), target);
+      replaced.push(name);
+    }
+    rmSync(backup, { recursive: true, force: true });
+  } catch (cause) {
+    for (const name of replaced) {
+      rmSync(join(output, name), { force: true });
+      const saved = join(backup, name);
+      if (existsSync(saved)) renameSync(saved, join(output, name));
+    }
+    throw cause;
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+    rmSync(backup, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  const parsed = parseArguments(process.argv.slice(2));
+  const manifest = parsed.manifest === null ? localManifest() : readManifest(parsed.manifest);
+  const selected =
+    manifest.environments.find((candidate) => candidate.availability !== "unavailable") ??
+    manifest.environments[0];
+  if (selected === undefined) throw new Error("manifest has no environments");
+  const report = runDedicatedBenchmarks({
+    adapterProbe: adapterProbe(),
+    environmentId: selected.environmentId,
+    expectedCorrectness: baselineCorrectness(),
+    manifest,
+    samples: 1,
+    warmup: 0,
+  });
+  const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+  const resultsText = `${JSON.stringify(resultArtifact(report), null, 2)}\n`;
+  const resourcesText = `${JSON.stringify(resourceArtifact(report), null, 2)}\n`;
+  const reproText = reproduction(manifest, parsed.output);
+  writeBundle(parsed.output, {
+    "W00-W11-results.json": resultsText,
+    "benchmark-repro.md": reproText,
+    "environment-manifest.json": manifestText,
+    "resource-counters.json": resourcesText,
+  });
+  process.stdout.write(
+    `${JSON.stringify({ output: parsed.output, status: report.status, correctnessHash: report.correctnessHash })}\n`,
+  );
+}
+
+try {
+  await main();
+} catch (error) {
+  fail(error instanceof Error ? error.message : "unknown P4-04 failure");
+}

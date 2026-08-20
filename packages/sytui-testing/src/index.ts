@@ -56,6 +56,28 @@ export {
   type TierAWorkload,
 } from "./benchmarks.ts";
 export {
+  createDedicatedEnvironment,
+  createDedicatedEnvironmentManifest,
+  createDeterministicClock,
+  DEDICATED_BENCHMARK_REVISION,
+  DEDICATED_PHASES,
+  DedicatedBenchmarkFailure,
+  P4_WORKLOADS,
+  runDedicatedBenchmarks,
+  validateDedicatedEnvironmentManifest,
+  type DedicatedBenchmarkMeasurement,
+  type DedicatedBenchmarkOptions,
+  type DedicatedBenchmarkReport,
+  type DedicatedClock,
+  type DedicatedEnvironment,
+  type DedicatedEnvironmentInput,
+  type DedicatedEnvironmentManifest,
+  type DedicatedResourceCounters,
+  type DedicatedRoute,
+  type P4Workload,
+  type WindowsDiagnostic,
+} from "./dedicated-benchmarks.ts";
+export {
   EVIDENCE_CLASSES,
   type EvidenceArtifact,
   type EvidenceClass,
