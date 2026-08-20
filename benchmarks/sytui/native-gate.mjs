@@ -23,6 +23,45 @@ const SPEC_REVISION = "0.2";
 const P4_BENCHMARK_REVISION = "0.1";
 const REQUIRED_TRANSITIONS = 1_000_000;
 const SPEC_ARTIFACT = "spec/sytui/manifest.json";
+const TRUSTED_SOURCE_REF = process.env.SYTUI_TRUSTED_SOURCE_REF ?? null;
+const TRUSTED_SOURCE_COMMIT = process.env.SYTUI_TRUSTED_SOURCE_COMMIT ?? null;
+const TRUSTED_SPEC_MANIFEST_DIGEST =
+  "b7e572a8b9dd346bffaaeb916015abfda0b09ee918fe58aabf0d5fafb9a0d4fe";
+const CANONICAL_TRIGGER = Object.freeze({
+  workloadId: "W03",
+  variant: "100k-fixed-and-variable-virtualized-rows",
+  metric: "p95",
+  hardBudgetMicros: 16_000,
+});
+const CANONICAL_TRIGGER_BULK_PHASES = Object.freeze(["interaction"]);
+const CANONICAL_CORPUS_TRANSITIONS = 16;
+const CANONICAL_CORPUS_HASH = "a118a1f605d00d6f85136290c3ea7445b61378c5594abb450be4943895b4a155";
+const CANONICAL_GENERATED_HASH = "83de47fb901a6aae39e6154c278f076d969b61224bad7f2ec99f1de3dac27f1d";
+const SPEC_CONTRACT_IDS = Object.freeze([
+  "sytui.core",
+  "events",
+  "CellFrame",
+  "TerminalTransaction",
+  "accessibility",
+  "scenarios",
+  "traces",
+]);
+const CANONICAL_BENCHMARK_WORKLOADS = new Set([
+  "W00",
+  "W01",
+  "W02",
+  "W03",
+  "W04",
+  "W05",
+  "W06",
+  "W07",
+  "W08",
+  "W09",
+  "W10",
+  "W11",
+]);
+const CONTRACT_IDENTIFIER_PATTERN =
+  /^(?:@[A-Za-z0-9][A-Za-z0-9._-]{0,62}\/)?[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 const P404_ARTIFACTS = [
   "environment-manifest.json",
   "W00-W11-results.json",
@@ -131,6 +170,7 @@ function immutableBytes(source, options) {
     const result = spawnSync("git", ["show", `${source.commit}:${source.path}`], {
       cwd: resolve(options?.repoRoot ?? dirname(import.meta.filename)),
       encoding: null,
+      env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
     });
     if (result.error !== undefined || result.status !== 0 || !Buffer.isBuffer(result.stdout)) {
       return null;
@@ -139,6 +179,33 @@ function immutableBytes(source, options) {
   } catch {
     return null;
   }
+}
+
+function commitReachable(commit, options) {
+  if (!commitString(commit)) return false;
+  const trustedCommit = options?.trustedSourceCommit ?? TRUSTED_SOURCE_COMMIT;
+  const trustedRef = options?.trustedSourceRef ?? TRUSTED_SOURCE_REF;
+  if (trustedCommit !== null && trustedCommit !== undefined) {
+    return commit === trustedCommit;
+  }
+  if (typeof options?.isCommitReachable === "function") {
+    try {
+      return (
+        trustedRef !== null &&
+        trustedRef !== undefined &&
+        options.isCommitReachable(commit, trustedRef)
+      );
+    } catch {
+      return false;
+    }
+  }
+  if (nonEmptyString(trustedRef) === null) return false;
+  const result = spawnSync("git", ["merge-base", "--is-ancestor", commit, trustedRef], {
+    cwd: resolve(options?.repoRoot ?? dirname(import.meta.filename)),
+    encoding: "utf8",
+    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
+  });
+  return result.error === undefined && result.status === 0;
 }
 
 function canonicalJson(value) {
@@ -284,6 +351,11 @@ function readPrerequisites(controlRoot) {
     "P0-02 spec receipt",
     controlRoot,
   );
+  const specEntry = readEvidence(
+    join(controlRoot, "artifacts", "P0-02", "entry.json"),
+    "P0-02 spec entry receipt",
+    controlRoot,
+  );
   const specImmutableSources = readEvidence(
     join(controlRoot, "artifacts", "P0-02", "immutable-sources.json"),
     "P0-02 immutable artifact sources",
@@ -331,8 +403,10 @@ function readPrerequisites(controlRoot) {
     },
     spec,
     specReceipt,
+    specEntry,
     specImmutableSources,
     specImplementationCommit: specificationCommit(),
+    specTicket: ticketValue("P0-02"),
     authority,
     tickets: ticketsEvidence,
   };
@@ -344,6 +418,12 @@ function hasOnlyKeys(value, allowed) {
 
 function validIdentifier(value) {
   return typeof value === "string" && /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u.test(value);
+}
+
+function validContractIdentifier(value) {
+  return (
+    typeof value === "string" && value.length <= 128 && CONTRACT_IDENTIFIER_PATTERN.test(value)
+  );
 }
 
 function validateManifest(value) {
@@ -566,6 +646,7 @@ function immutableSourceSet(value, ticket, expectedArtifacts, options) {
   for (const name of sourceNames) {
     const source = sourceReference(value.artifacts[name]);
     if (source === null) return null;
+    if (!commitReachable(source.commit, options)) return null;
     const bytes = immutableBytes(source, options);
     if (bytes === null) return null;
     source.sha256 = sha256(bytes);
@@ -574,6 +655,9 @@ function immutableSourceSet(value, ticket, expectedArtifacts, options) {
   const acceptance = sourceReference(value.acceptance);
   const authority = sourceReference(value.authority);
   if (acceptance === null || authority === null) return null;
+  if (!commitReachable(acceptance.commit, options) || !commitReachable(authority.commit, options)) {
+    return null;
+  }
   const acceptanceBytes = immutableBytes(acceptance, options);
   const authorityBytes = immutableBytes(authority, options);
   if (acceptanceBytes === null || authorityBytes === null) return null;
@@ -635,10 +719,18 @@ function immutablePrerequisite(
     (candidate) => isRecord(candidate) && candidate.ticket === ticket,
   );
   if (canonicalJson(acceptedTicket) !== canonicalJson(expectedTicket)) return null;
+  if (
+    !commitString(expectedTicket.implementationCommit) ||
+    Object.values(immutable.artifacts).some(
+      (source) => source.commit !== expectedTicket.implementationCommit,
+    )
+  )
+    return null;
   for (const name of expectedArtifacts) {
     if (immutableResult.artifactDigests?.[name] !== immutable.artifacts[name]?.sha256) return null;
     const current = Object.values(evidence).find(
-      (candidate) => isRecord(candidate) && candidate.path?.endsWith(`/${name}`),
+      (candidate) =>
+        isRecord(candidate) && (candidate.path === name || candidate.path?.endsWith(`/${name}`)),
     );
     if (current === undefined || current.sha256 !== immutable.artifacts[name]?.sha256) return null;
     if (current.value !== null && current.value !== undefined) {
@@ -826,8 +918,18 @@ function validateP405Equivalence(value) {
     isRecord(value.generated) &&
     value.corpus.mismatches === 0 &&
     value.generated.mismatches === 0 &&
+    Number.isSafeInteger(value.corpus.transitions) &&
+    value.corpus.transitions === CANONICAL_CORPUS_TRANSITIONS &&
+    sha256String(value.corpus.cleanHash) &&
+    sha256String(value.corpus.dirtyHash) &&
+    value.corpus.cleanHash === value.corpus.dirtyHash &&
+    value.corpus.cleanHash === CANONICAL_CORPUS_HASH &&
     Number.isSafeInteger(value.generated.transitions) &&
     value.generated.transitions === REQUIRED_TRANSITIONS &&
+    sha256String(value.generated.cleanHash) &&
+    sha256String(value.generated.dirtyHash) &&
+    value.generated.cleanHash === value.generated.dirtyHash &&
+    value.generated.cleanHash === CANONICAL_GENERATED_HASH &&
     Number.isSafeInteger(value.transitionCount) &&
     value.transitionCount === REQUIRED_TRANSITIONS
   );
@@ -923,7 +1025,9 @@ function validateP405Value(value, equivalence, context) {
     value.runtime.availability !== "available" ||
     value.runtime.dedicatedHost !== true ||
     value.runtime.timingGate !== true ||
-    value.runtime.enabled !== true
+    value.runtime.enabled !== true ||
+    !Number.isSafeInteger(value.corpusSize) ||
+    value.corpusSize !== equivalence.corpus.transitions
   )
     return false;
   if (
@@ -939,6 +1043,20 @@ function validateP405Value(value, equivalence, context) {
   const maximumCommonMemory = Math.max(
     ...value.common.map((entry) => entry.memoryRegressionPercent),
   );
+  const sparseGatePasses = value.sparse.filter(
+    (entry) =>
+      entry.admitted === true &&
+      (entry.p95WinPercent >= value.thresholds.sparseWinPercent ||
+        entry.cpuWinPercent >= value.thresholds.sparseWinPercent),
+  );
+  const commonGatePasses = value.common.every(
+    (entry) =>
+      entry.p95RegressionPercent <= value.thresholds.maxRegressionPercent &&
+      entry.memoryRegressionPercent <= value.thresholds.maxRegressionPercent,
+  );
+  const commonWorkloadSetValid =
+    value.common.length > 0 &&
+    value.common.every((entry) => CANONICAL_BENCHMARK_WORKLOADS.has(entry.workloadId));
   if (
     !sameNumber(value.sparseWinPercent, minimumSparseP95) ||
     !sameNumber(value.cpuWinPercent, minimumSparseCpu) ||
@@ -949,7 +1067,11 @@ function validateP405Value(value, equivalence, context) {
         entry.admitted !==
         (entry.p95WinPercent >= value.thresholds.sparseWinPercent ||
           entry.cpuWinPercent >= value.thresholds.sparseWinPercent),
-    )
+    ) ||
+    sparseGatePasses.length < 2 ||
+    !commonGatePasses ||
+    !commonWorkloadSetValid ||
+    value.admitDirtyWork !== true
   )
     return false;
   if (
@@ -1003,15 +1125,66 @@ function validateSpecManifest(value) {
     !sha256String(value.semanticHash) ||
     !sha256String(value.vectorSetDigest) ||
     !isRecord(value.schemaHashes) ||
+    Object.keys(value.schemaHashes).length !== SPEC_CONTRACT_IDS.length ||
+    SPEC_CONTRACT_IDS.some((id) => !sha256String(value.schemaHashes[id])) ||
     !Array.isArray(value.requiredFeatures) ||
     !Array.isArray(value.optionalFeatures) ||
     !Array.isArray(value.revisions) ||
-    !isRecord(value.compatibilityAxes)
+    value.revisions.length !== SPEC_CONTRACT_IDS.length ||
+    !isRecord(value.compatibilityAxes) ||
+    !hasOnlyKeys(
+      value.compatibilityAxes,
+      new Set(["adapter", "capability", "feature", "package", "profile", "spec"]),
+    ) ||
+    value.compatibilityAxes.adapter !== "exact-v0" ||
+    value.compatibilityAxes.capability !== "observed-route-evidence" ||
+    value.compatibilityAxes.feature !== "required-refuses-optional-degrades" ||
+    value.compatibilityAxes.package !== "exact-semver-independent" ||
+    value.compatibilityAxes.profile !== "exact-profile-id" ||
+    value.compatibilityAxes.spec !== "exact-v0"
   )
     return false;
+  const parseFeatures = (features) => {
+    if (features.length > 64) return false;
+    const ids = new Set();
+    return features.every(
+      (feature) =>
+        hasOnlyKeys(feature, new Set(["featureId", "revision"])) &&
+        validContractIdentifier(feature.featureId) &&
+        typeof feature.revision === "string" &&
+        /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(feature.revision) &&
+        !ids.has(feature.featureId) &&
+        ids.add(feature.featureId),
+    );
+  };
+  if (!parseFeatures(value.requiredFeatures) || !parseFeatures(value.optionalFeatures))
+    return false;
+  const requiredIds = new Set(value.requiredFeatures.map((feature) => feature.featureId));
+  if (value.optionalFeatures.some((feature) => requiredIds.has(feature.featureId))) return false;
+  for (let index = 0; index < SPEC_CONTRACT_IDS.length; index += 1) {
+    const revision = value.revisions[index];
+    const contractId = SPEC_CONTRACT_IDS[index];
+    if (
+      !hasOnlyKeys(
+        revision,
+        new Set(["contractId", "revision", "schemaHash", "semanticHash", "vectorSetDigest"]),
+      ) ||
+      revision.contractId !== contractId ||
+      revision.revision !== SPEC_REVISION ||
+      !sha256String(revision.semanticHash) ||
+      !sha256String(revision.schemaHash) ||
+      revision.schemaHash !== value.schemaHashes[contractId] ||
+      revision.vectorSetDigest !== value.vectorSetDigest
+    )
+      return false;
+    if (contractId === "sytui.core" && revision.semanticHash !== value.semanticHash) return false;
+  }
   const unsigned = { ...value };
   delete unsigned.manifestDigest;
-  return sha256(canonicalJson(unsigned)) === value.manifestDigest;
+  return (
+    sha256(canonicalJson(unsigned)) === value.manifestDigest &&
+    value.manifestDigest === TRUSTED_SPEC_MANIFEST_DIGEST
+  );
 }
 
 function validateSpecSource(options, spec, specEvidence, specReceipt, specSources, expectedCommit) {
@@ -1059,7 +1232,7 @@ function validateLoadedPrerequisites(options) {
   const authority = evidenceValue(options.authority ?? options.authorityEvidence);
   const manifest = validateManifest(p404Manifest);
   const p404ResultsValid = manifest !== null && validateP404Results(p404Results, manifest);
-  const p405EquivalenceValid = validateP405Equivalence(p405Equivalence);
+  const p405EquivalenceValid = validateP405Equivalence(p405Equivalence) === true;
   const p405ValueValid =
     p405EquivalenceValid &&
     validateP405Value(p405Value, p405Equivalence, {
@@ -1096,6 +1269,20 @@ function validateLoadedPrerequisites(options) {
       ? false
       : validateEntry(p405Entry, "P4-05", P405_ARTIFACTS, p405Ticket, authority);
   const spec = evidenceValue(options.spec ?? options.specEvidence);
+  const specEvidence = options.specEvidence ?? options.spec;
+  const specArtifactDigest = evidenceDigest(specEvidence);
+  const specReceiptValue = evidenceValue(options.specReceipt);
+  const specReceiptValid =
+    specReceiptValue === null || specReceiptValue === undefined
+      ? false
+      : validateReceipt(specReceiptValue, "P0-02", { [SPEC_ARTIFACT]: specArtifactDigest }, [
+          SPEC_ARTIFACT,
+        ]);
+  const specEntry = evidenceValue(options.specEntry);
+  const specEntryValid =
+    specEntry === null || specEntry === undefined
+      ? false
+      : validateEntry(specEntry, "P0-02", [SPEC_ARTIFACT], options.specTicket, authority);
   const specRevision = nonEmptyString(spec?.revision);
   const specDigest = validateSpecManifest(spec) ? sha256String(spec.manifestDigest) : null;
   const p404Commit = commitString(options.p404ImplementationCommit);
@@ -1117,6 +1304,19 @@ function validateLoadedPrerequisites(options) {
     authority,
     options,
   );
+  const specImmutable = immutablePrerequisite(
+    {
+      immutableSources: options.specImmutableSources,
+      receipt: options.specReceipt,
+      entry: options.specEntry,
+      spec: options.specEvidence,
+    },
+    "P0-02",
+    [SPEC_ARTIFACT],
+    options.specTicket,
+    authority,
+    options,
+  );
   const receiptAndSourceValid =
     p404ReceiptValid &&
     p405ReceiptValid &&
@@ -1134,6 +1334,10 @@ function validateLoadedPrerequisites(options) {
   const specValid =
     specRevision === SPEC_REVISION &&
     specDigest !== null &&
+    specImmutable !== null &&
+    ticketAcceptance.p002 === true &&
+    specReceiptValid &&
+    specEntryValid &&
     validateSpecSource(
       options,
       spec,
@@ -1162,6 +1366,10 @@ function validateLoadedPrerequisites(options) {
     p405EntryValid,
     p405ImmutableValid: p405Immutable !== null,
     p405Accepted: ticketAcceptance.p405 === true,
+    specImmutableValid: specImmutable !== null,
+    specAccepted: ticketAcceptance.p002 === true,
+    specReceiptValid,
+    specEntryValid,
     p405ArtifactDigests: receiptArtifacts(p405Evidence, P405_ARTIFACTS),
     receiptAndSourceValid,
     specRevision,
@@ -1224,6 +1432,16 @@ function validMeasurement(value) {
         "metric",
         "observedP95Micros",
         "p95Micros",
+        "variant",
+        "result",
+        "phases",
+        "samplesMicros",
+        "timing",
+        "cpuMicros",
+        "eligiblePhaseCpuMicros",
+        "bulkCpuMicros",
+        "eligiblePhaseTimingMicros",
+        "bulkPhaseMicros",
         "stableBulkCpu",
         "stableBulkCpuPercent",
         "workloadId",
@@ -1231,10 +1449,25 @@ function validMeasurement(value) {
     ) &&
     validIdentifier(value.workloadId) &&
     (value.metric === undefined || value.metric === "p95") &&
+    (value.variant === undefined || validIdentifier(value.variant)) &&
     (value.p95Micros === undefined || finiteNumber(value.p95Micros) !== null) &&
     (value.observedP95Micros === undefined || finiteNumber(value.observedP95Micros) !== null) &&
     (value.hardBudgetMicros === undefined || finiteNumber(value.hardBudgetMicros) !== null) &&
     (value.budgetMicros === undefined || finiteNumber(value.budgetMicros) !== null) &&
+    (value.cpuMicros === undefined || finiteNumber(value.cpuMicros) !== null) &&
+    (value.eligiblePhaseCpuMicros === undefined ||
+      finiteNumber(value.eligiblePhaseCpuMicros) !== null) &&
+    (value.bulkCpuMicros === undefined || finiteNumber(value.bulkCpuMicros) !== null) &&
+    (value.eligiblePhaseTimingMicros === undefined ||
+      finiteNumber(value.eligiblePhaseTimingMicros) !== null) &&
+    (value.bulkPhaseMicros === undefined || finiteNumber(value.bulkPhaseMicros) !== null) &&
+    (value.result === undefined || isRecord(value.result)) &&
+    (value.phases === undefined || isRecord(value.phases)) &&
+    (value.samplesMicros === undefined ||
+      (Array.isArray(value.samplesMicros) &&
+        value.samplesMicros.length > 0 &&
+        value.samplesMicros.every((sample) => finiteNumber(sample) !== null && sample >= 0))) &&
+    (value.timing === undefined || isRecord(value.timing)) &&
     (value.stableBulkCpu === undefined || typeof value.stableBulkCpu === "boolean") &&
     (value.stableBulkCpuPercent === undefined || finiteNumber(value.stableBulkCpuPercent) !== null)
   );
@@ -1313,25 +1546,97 @@ function numberField(value, keys) {
   return null;
 }
 
-function booleanField(value, keys) {
-  for (const key of keys) {
-    if (typeof value?.[key] === "boolean") return value[key];
-  }
-  return null;
+function percentileMicros(values, ratio) {
+  if (!Array.isArray(values) || values.length === 0) return null;
+  const ordered = values.filter((value) => finiteNumber(value) !== null).toSorted((a, b) => a - b);
+  if (ordered.length !== values.length) return null;
+  const index = Math.min(ordered.length - 1, Math.max(0, Math.ceil(ordered.length * ratio) - 1));
+  return ordered[index] ?? null;
+}
+
+function phaseTotal(value, phases) {
+  if (!isRecord(value)) return null;
+  const numbers = phases.map((phase) => finiteNumber(value[phase]));
+  if (numbers.some((number) => number === null || number < 0)) return null;
+  return numbers.reduce((total, number) => total + number, 0);
+}
+
+function rawTimingEvidence(measurement, result, observed) {
+  const timing = isRecord(measurement.timing)
+    ? measurement.timing
+    : isRecord(result.timing)
+      ? result.timing
+      : null;
+  const phases = isRecord(measurement.phases)
+    ? measurement.phases
+    : isRecord(result.phases)
+      ? result.phases
+      : null;
+  if (
+    timing === null ||
+    timing.status !== "enabled" ||
+    timing.claimed !== true ||
+    !["dedicated-monotonic-clock", "monotonic"].includes(timing.source) ||
+    phases === null
+  )
+    return null;
+  const samples = Array.isArray(measurement.samplesMicros)
+    ? measurement.samplesMicros
+    : Array.isArray(result.samplesMicros)
+      ? result.samplesMicros
+      : null;
+  const sampledP95 = percentileMicros(samples, 0.95);
+  if (sampledP95 === null || sampledP95 <= 0 || observed !== sampledP95) return null;
+  const phaseEligibleTiming = phaseTotal(phases, CANONICAL_TRIGGER_BULK_PHASES);
+  const declaredEligibleTiming =
+    numberField(measurement, ["eligiblePhaseTimingMicros", "bulkPhaseMicros"]) ??
+    numberField(result, ["eligiblePhaseTimingMicros", "bulkPhaseMicros"]);
+  const eligibleTiming = phaseEligibleTiming;
+  const totalCpu = numberField(measurement, ["cpuMicros"]) ?? numberField(result, ["cpuMicros"]);
+  const eligibleCpu =
+    numberField(measurement, ["eligiblePhaseCpuMicros", "bulkCpuMicros"]) ??
+    numberField(result, ["eligiblePhaseCpuMicros", "bulkCpuMicros"]);
+  if (
+    eligibleTiming === null ||
+    eligibleTiming <= 0 ||
+    (declaredEligibleTiming !== null && declaredEligibleTiming !== eligibleTiming) ||
+    eligibleTiming > observed ||
+    totalCpu === null ||
+    totalCpu <= 0 ||
+    eligibleCpu === null ||
+    eligibleCpu < 0 ||
+    eligibleCpu > totalCpu
+  )
+    return null;
+  const stableBulkCpuPercent = Math.min(
+    (eligibleCpu / totalCpu) * 100,
+    (eligibleTiming / observed) * 100,
+  );
+  return {
+    eligibleCpu,
+    eligibleTiming,
+    sampledP95,
+    stableBulkTimingPercent: (eligibleTiming / observed) * 100,
+    stableBulkCpuPercent,
+    totalCpu,
+  };
 }
 
 function workloadMeasurement(measurement, result) {
   const workloadId =
     nonEmptyString(measurement.workloadId) ?? nonEmptyString(result.workloadId) ?? null;
-  const stableBulkCpuPercent =
-    numberField(measurement, ["stableBulkCpuPercent", "bulkCpuPercent"]) ??
-    numberField(result, ["stableBulkCpuPercent", "bulkCpuPercent"]);
-  const stableBulkCpu =
-    booleanField(measurement, ["stableBulkCpu", "bulkCpuStable"]) ??
-    booleanField(result, ["stableBulkCpu", "bulkCpuStable"]);
+  const variant = nonEmptyString(measurement.variant) ?? nonEmptyString(result.variant) ?? null;
+  const rawStable = rawTimingEvidence(
+    measurement,
+    result,
+    numberField(measurement, ["p95Micros", "observedP95Micros"]) ??
+      numberField(result, ["p95Micros", "observedP95Micros"]),
+  );
   return {
-    stableBulkCpu,
-    stableBulkCpuPercent,
+    rawStable,
+    stableBulkCpu: rawStable === null ? null : rawStable.stableBulkCpuPercent >= 50,
+    stableBulkCpuPercent: rawStable?.stableBulkCpuPercent ?? null,
+    variant,
     workloadId,
   };
 }
@@ -1340,30 +1645,39 @@ function violationMeasurement(measurement, result) {
   const observed =
     numberField(measurement, ["p95Micros", "observedP95Micros"]) ??
     numberField(result, ["p95Micros", "observedP95Micros"]);
-  const budget =
+  const suppliedBudget =
     numberField(measurement, ["hardBudgetMicros", "budgetMicros"]) ??
     numberField(result, ["hardBudgetMicros", "budgetMicros"]);
-  const metric = nonEmptyString(measurement.metric) ?? nonEmptyString(result.metric) ?? "p95";
-  const isP95 = metric === "p95";
+  const budget = CANONICAL_TRIGGER.hardBudgetMicros;
+  const metric = nonEmptyString(measurement.metric) ?? nonEmptyString(result.metric) ?? null;
+  const variant = nonEmptyString(measurement.variant) ?? nonEmptyString(result.variant) ?? null;
+  const workloadId = nonEmptyString(measurement.workloadId) ?? nonEmptyString(result.workloadId);
+  const isCanonical =
+    workloadId === CANONICAL_TRIGGER.workloadId &&
+    variant === CANONICAL_TRIGGER.variant &&
+    metric === CANONICAL_TRIGGER.metric &&
+    suppliedBudget === CANONICAL_TRIGGER.hardBudgetMicros;
   const missPercent =
-    observed !== null && budget !== null && budget > 0
-      ? ((observed - budget) / budget) * 100
-      : null;
-  if (!isP95 || missPercent === null) return null;
+    isCanonical && observed !== null && budget > 0 ? ((observed - budget) / budget) * 100 : null;
+  if (!isCanonical || missPercent === null) return null;
   const workload = workloadMeasurement(measurement, result);
   return {
     budgetMicros: budget,
     metric,
     missPercent,
     observedP95Micros: observed,
+    rawEligiblePhaseCpuMicros: workload.rawStable?.eligibleCpu ?? null,
+    rawEligiblePhaseTimingMicros: workload.rawStable?.eligibleTiming ?? null,
     stableBulkCpu: workload.stableBulkCpu,
     stableBulkCpuPercent: workload.stableBulkCpuPercent,
     stableBulkCpuQualified:
       workload.workloadId !== null &&
-      workload.stableBulkCpu === true &&
+      workload.variant === CANONICAL_TRIGGER.variant &&
+      workload.rawStable !== null &&
       workload.stableBulkCpuPercent !== null &&
       workload.stableBulkCpuPercent >= NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuPercent,
     workloadId: workload.workloadId ?? "unidentified workload",
+    variant: workload.variant,
     workloadIdentified: workload.workloadId !== null,
   };
 }
@@ -1587,6 +1901,9 @@ export function evaluateNativeTrigger(options) {
       p405Equivalence: context.p405EquivalenceValid,
       p405Value: context.p405ValueValid,
       p405Receipt: context.p405ReceiptValid,
+      p002Entry: context.specEntryValid,
+      p002Immutable: context.specImmutableValid,
+      p002Receipt: context.specReceiptValid,
     },
     receiptDigests: {
       p404: context.p404ArtifactDigests,
@@ -1893,13 +2210,18 @@ export function buildNativeArtifacts({ controlRoot = CONTROL_ROOT, output = DEFA
     p405Ticket: prerequisites.p405.ticket,
     p404ImplementationCommit: prerequisites.p404.implementationCommit,
     p405ImplementationCommit: prerequisites.p405.implementationCommit,
+    specTicket: prerequisites.specTicket,
     ticketAcceptance: {
       p404: prerequisites.p404.accepted,
       p405: prerequisites.p405.accepted,
+      p002:
+        prerequisites.specTicket?.state === "accepted" &&
+        prerequisites.specTicket?.gate === "passed",
     },
     authority: prerequisites.authority.value,
     specEvidence: prerequisites.spec,
     specReceipt: prerequisites.specReceipt,
+    specEntry: prerequisites.specEntry,
     specImmutableSources: prerequisites.specImmutableSources,
     specImplementationCommit: prerequisites.specImplementationCommit,
     repoRoot: resolve(dirname(import.meta.filename), "../.."),

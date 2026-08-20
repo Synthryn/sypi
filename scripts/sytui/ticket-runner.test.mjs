@@ -26,6 +26,10 @@ const nativeAuthority = {
 };
 const nativeSpecCommit = "a".repeat(40);
 const nativeSpecArtifact = "spec/sytui/manifest.json";
+const canonicalSpec = JSON.parse(
+  readFileSync(new URL("../../spec/sytui/manifest.json", import.meta.url), "utf8"),
+);
+const trustedSourceRef = "fixture-trusted-source";
 
 function canonical(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -90,19 +94,7 @@ function nativeContext() {
     },
   };
   const manifest = { ...unsignedManifest, manifestHash: hash(canonical(unsignedManifest)) };
-  const specUnsigned = {
-    compatibilityAxes: { adapter: "exact-v0", capability: "observed-route-evidence" },
-    contractId: "sytui.core",
-    hashAlgorithm: "sha256",
-    optionalFeatures: [],
-    requiredFeatures: [],
-    revision: "0.2",
-    revisions: [],
-    schemaHashes: { core: "1".repeat(64) },
-    semanticHash: "2".repeat(64),
-    vectorSetDigest: "3".repeat(64),
-  };
-  const spec = { ...specUnsigned, manifestDigest: hash(canonical(specUnsigned)) };
+  const spec = structuredClone(canonicalSpec);
   const p404ArtifactBytes = {
     "environment-manifest.json": nativeJson(manifest),
     "benchmark-repro.md": Buffer.from("repro\n"),
@@ -164,8 +156,18 @@ function nativeContext() {
   const p405Equivalence = {
     artifactHash: nativeArtifactHash,
     benchmarkRevision: "0.1",
-    corpus: { mismatches: 0, transitions: 16 },
-    generated: { mismatches: 0, transitions: 1_000_000 },
+    corpus: {
+      cleanHash: "a118a1f605d00d6f85136290c3ea7445b61378c5594abb450be4943895b4a155",
+      dirtyHash: "a118a1f605d00d6f85136290c3ea7445b61378c5594abb450be4943895b4a155",
+      mismatches: 0,
+      transitions: 16,
+    },
+    generated: {
+      cleanHash: "83de47fb901a6aae39e6154c278f076d969b61224bad7f2ec99f1de3dac27f1d",
+      dirtyHash: "83de47fb901a6aae39e6154c278f076d969b61224bad7f2ec99f1de3dac27f1d",
+      mismatches: 0,
+      transitions: 1_000_000,
+    },
     implementation: {
       implementationId: "fixture",
       implementationHash: "f".repeat(64),
@@ -237,7 +239,7 @@ function nativeContext() {
     sparseWinPercent: 30,
     status: "passed",
     thresholds: { maxRegressionPercent: 10, sparseWinPercent: 25 },
-    corpusSize: 10,
+    corpusSize: 16,
     ticket: "P4-05",
   };
   p404ArtifactBytes["W00-W11-results.json"] = nativeJson(p404);
@@ -267,6 +269,21 @@ function nativeContext() {
     state: "accepted",
     ticket: "P4-05",
   };
+  const specTicket = {
+    baseCommit,
+    gate: "passed",
+    implementationCommit: nativeSpecCommit,
+    state: "accepted",
+    ticket: "P0-02",
+  };
+  const specEntry = {
+    authority: nativeAuthority,
+    baseCommit,
+    branch: "fixture",
+    packetArtifacts: [nativeSpecArtifact],
+    ticket: "P0-02",
+    worktree: "fixture",
+  };
   const sourceBytes = new Map();
   const addSource = (commit, ticket, name, bytes) => {
     const path = `orchestration/${ticket}/${name}`;
@@ -293,7 +310,7 @@ function nativeContext() {
       "diff.txt": Buffer.from("diff\n"),
     }).map(([name, bytes]) => [name, addSource(nativeCommit, "P4-05", name, bytes)]),
   );
-  const acceptanceBytes = nativeJson({ tickets: [p404Ticket, p405Ticket] });
+  const acceptanceBytes = nativeJson({ tickets: [specTicket, p404Ticket, p405Ticket] });
   const authorityBytes = nativeJson(nativeAuthority);
   const acceptanceSource = addSource(nativeCommit, "acceptance", "tickets.json", acceptanceBytes);
   const authoritySource = addSource(nativeCommit, "acceptance", "authority.json", authorityBytes);
@@ -312,14 +329,26 @@ function nativeContext() {
     ticket: "P4-05",
   };
   const specBytes = nativeJson(spec);
-  const specSource = addSource(nativeSpecCommit, "spec", nativeSpecArtifact, specBytes);
   const specReceipt = {
     artifactDigests: { [nativeSpecArtifact]: hash(specBytes) },
+    focused: {},
     status: "passed",
     ticket: "P0-02",
   };
+  const specSourceArtifacts = Object.fromEntries(
+    Object.entries({
+      [nativeSpecArtifact]: specBytes,
+      "entry.json": nativeJson(specEntry),
+      "result.json": nativeJson(specReceipt),
+      "commands.txt": Buffer.from("p0-02 command\n"),
+      "handoff.md": Buffer.from("handoff\n"),
+      "diff.txt": Buffer.from("diff\n"),
+    }).map(([name, bytes]) => [name, addSource(nativeSpecCommit, "P0-02", name, bytes)]),
+  );
   const specImmutableSources = {
-    artifacts: { [nativeSpecArtifact]: specSource },
+    artifacts: specSourceArtifacts,
+    acceptance: acceptanceSource,
+    authority: authoritySource,
     receiptSha256: hash(nativeJson(specReceipt)),
     ticket: "P0-02",
   };
@@ -393,7 +422,9 @@ function nativeContext() {
     p405ImplementationCommit: nativeCommit,
     p404Ticket,
     p405Ticket,
-    ticketAcceptance: { p404: true, p405: true },
+    specEntry: nativeEvidence("artifacts/P0-02/entry.json", specEntry, hash(nativeJson(specEntry))),
+    specTicket,
+    ticketAcceptance: { p002: true, p404: true, p405: true },
     authority: nativeAuthority,
     specEvidence: nativeEvidence("spec/sytui/manifest.json", spec, hash(specBytes)),
     specReceipt: nativeEvidence(
@@ -407,6 +438,9 @@ function nativeContext() {
       hash(nativeJson(specImmutableSources)),
     ),
     specImplementationCommit: nativeSpecCommit,
+    trustedSourceRef,
+    isCommitReachable: (commit, ref) =>
+      ref === trustedSourceRef && [nativeCommit, nativeSpecCommit].includes(commit),
     readImmutableArtifact: (commit, path) => sourceBytes.get(`${commit}:${path}`) ?? null,
     environment,
     spec,
@@ -414,6 +448,9 @@ function nativeContext() {
 }
 
 function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nativeContext()) {
+  const observedP95Micros = p95Micros * 160;
+  const totalCpuMicros = 100_000;
+  const eligibleCpuMicros = (totalCpuMicros * stableBulkCpuPercent) / 100;
   const run = {
     availability: "available",
     dedicatedHost: true,
@@ -430,10 +467,16 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nati
     },
     records: [
       {
-        hardBudgetMicros: 100,
-        p95Micros,
-        stableBulkCpu: true,
-        stableBulkCpuPercent,
+        cpuMicros: totalCpuMicros,
+        eligiblePhaseCpuMicros: eligibleCpuMicros,
+        eligiblePhaseTimingMicros: observedP95Micros,
+        hardBudgetMicros: 16_000,
+        metric: "p95",
+        p95Micros: observedP95Micros,
+        phases: { interaction: observedP95Micros },
+        samplesMicros: [observedP95Micros],
+        timing: { claimed: true, source: "dedicated-monotonic-clock", status: "enabled" },
+        variant: "100k-fixed-and-variable-virtualized-rows",
         workloadId: "W03",
       },
     ],
@@ -536,22 +579,17 @@ void test("rejects bulk CPU from a non-violating mixed workload", () => {
     ...nativeTriggerRun(runId, 121, 90, context),
     records: [
       {
-        hardBudgetMicros: 100,
-        p95Micros: 100,
-        stableBulkCpu: true,
-        stableBulkCpuPercent: 90,
-        workloadId: "W03",
+        ...nativeTriggerRun(`${runId}-non-violating`, 120, 90, context).records[0],
       },
       {
-        hardBudgetMicros: 100,
-        p95Micros: 121,
-        workloadId: "W01",
+        ...nativeTriggerRun(`${runId}-violating`, 121, 90, context).records[0],
+        eligiblePhaseCpuMicros: undefined,
       },
     ],
   });
   const decision = nativeDecision([mixedRun("first"), mixedRun("second")]);
   assert.equal(decision.triggered, false);
-  assert.equal(decision.runs[0].violatingWorkloadId, "W01");
+  assert.equal(decision.runs[0].violatingWorkloadId, "W03");
   assert.equal(decision.runs[0].stableBulkCpuQualified, false);
 });
 
@@ -640,6 +678,38 @@ void test("recomputes budget misses instead of accepting an explicit override", 
   assert.match(decision.reasons.join("\n"), /immutable provenance|pinned environment/u);
 });
 
+void test("rejects a rerun that forges the canonical hard budget", () => {
+  const first = nativeTriggerRun("first", 121, 50);
+  first.records[0].hardBudgetMicros = 1;
+  const decision = nativeDecision([first, nativeTriggerRun("second", 121, 50)]);
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.runs[0].hardBudgetMissPercent, null);
+});
+
+void test("rejects mixed-budget reruns instead of selecting a caller budget", () => {
+  const second = nativeTriggerRun("second", 121, 50);
+  second.records[0].hardBudgetMicros = 17_000;
+  const decision = nativeDecision([nativeTriggerRun("first", 121, 50), second]);
+  assert.equal(decision.triggered, false);
+  assert.match(decision.reasons.join("\n"), /same pinned environment identity|hard-budget/u);
+});
+
+void test("rejects direct stable-CPU assertions without raw eligible phase evidence", () => {
+  const run = nativeTriggerRun("first", 121, 50);
+  run.records[0] = {
+    hardBudgetMicros: 16_000,
+    metric: "p95",
+    p95Micros: 19_360,
+    stableBulkCpu: true,
+    stableBulkCpuPercent: 99,
+    variant: "100k-fixed-and-variable-virtualized-rows",
+    workloadId: "W03",
+  };
+  const decision = nativeDecision([run, nativeTriggerRun("second", 121, 50)]);
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.runs[0].stableBulkCpuPercent, null);
+});
+
 void test("rejects stale P4-05 value evidence even when reruns qualify", () => {
   const decision = nativeDecision(
     [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 121, 50)],
@@ -685,12 +755,96 @@ void test("recomputes P4-05 aggregate wins and regressions", () => {
   assert.equal(decision.prerequisites.receiptChecks.p405Value, false);
 });
 
+void test("requires admitted sparse workloads, not merely threshold-shaped values", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.p405.sparse[0].admitted = false;
+    },
+  );
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.receiptChecks.p405Value, false);
+});
+
+void test("rejects common p95 or memory regressions above ten percent", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.p405.common[0].p95RegressionPercent = 11;
+      context.p405.common[0].memoryRegressionPercent = 11;
+      context.p405.maxP95RegressionPercent = 11;
+      context.p405.maxMemoryRegressionPercent = 11;
+    },
+  );
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.receiptChecks.p405Value, false);
+});
+
+void test("rejects common evidence outside the declared benchmark workload set", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.p405.common[0].workloadId = "common-forged";
+    },
+  );
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.receiptChecks.p405Value, false);
+});
+
+void test("requires the fixed corpus identity and clean-versus-dirty hashes", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.p405Evidence.equivalence.value.corpus.transitions = 15;
+      context.p405Evidence.equivalence.value.corpus.cleanHash = "f".repeat(64);
+      context.p405Evidence.equivalence.value.corpus.dirtyHash = "f".repeat(64);
+    },
+  );
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.receiptChecks.p405Equivalence, false);
+});
+
 void test("rejects a self-declared corrupted spec manifest digest", () => {
   const context = nativeContext();
   context.specEvidence.value.manifestDigest = "f".repeat(64);
   const decision = evaluateNativeTrigger(context);
   assert.equal(decision.triggered, false);
   assert.equal(decision.prerequisites.spec, false);
+});
+
+void test("rejects a self-consistent but untrusted closed spec revision", () => {
+  const context = nativeContext();
+  const forged = { ...context.specEvidence.value, semanticHash: "f".repeat(64) };
+  const unsigned = { ...forged };
+  delete unsigned.manifestDigest;
+  forged.manifestDigest = hash(canonical(unsigned));
+  context.specEvidence.value = forged;
+  const decision = evaluateNativeTrigger(context);
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.spec, false);
+});
+
+void test("rejects P0-02 when its accepted ticket is not on the immutable chain", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.specTicket.implementationCommit = "f".repeat(40);
+    },
+  );
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.receiptChecks.p002Immutable, false);
+});
+
+void test("rejects source commits that are unreachable from the pinned trust anchor", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.isCommitReachable = () => false;
+    },
+  );
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.prerequisites.receiptChecks.p404Immutable, false);
+  assert.equal(decision.prerequisites.receiptChecks.p002Immutable, false);
 });
 
 void test("rejects duplicate rerun IDs and provenance mismatches", () => {
