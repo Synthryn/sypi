@@ -258,7 +258,7 @@ function trustedEvidenceFor(target, job, overrides = {}) {
           keyId,
           {
             workerId: evidence.workerId,
-            publicKey: publicKey.export({ format: "pem", type: "spki" }).toString(),
+            publicKey: publicKey.export({ format: "pem", type: "spki" }),
           },
         ],
       ]),
@@ -764,7 +764,7 @@ function signedSchedulerFixture(schedule, validated, rows, overrides = {}) {
           keyId,
           {
             workflowId,
-            publicKey: publicKey.export({ format: "pem", type: "spki" }).toString(),
+            publicKey: publicKey.export({ format: "pem", type: "spki" }),
           },
         ],
       ]),

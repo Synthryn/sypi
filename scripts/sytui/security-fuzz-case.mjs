@@ -104,7 +104,7 @@ try {
 `;
 const CHILD_SOURCE = `
 import { readFileSync } from "node:fs";
-import { InputParser } from ${JSON.stringify(`${PARSER_SOURCE.replaceAll("\\", "/")}`)};
+import { InputParser } from ${JSON.stringify(PARSER_SOURCE.replaceAll("\\", "/"))};
 
 const request = JSON.parse(readFileSync(0, "utf8"));
 const parser = new InputParser(request.options ?? {});
