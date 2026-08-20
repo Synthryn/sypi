@@ -158,6 +158,30 @@ void test("rejects unsafe fixture ceilings before generating split inputs", () =
     () => runFuzzCorpus({ ...fixture, limits: { ...fixture.limits, maxOutputBytes: 4_194_304 } }),
     /maxOutputBytes exceeds/u,
   );
+  assert.throws(
+    () => runFuzzCorpus({ ...fixture, limits: { ...fixture.limits, caseTimeoutMs: 10_001 } }),
+    /caseTimeoutMs exceeds/u,
+  );
+  assert.throws(
+    () => runFuzzCorpus({ ...fixture, limits: { ...fixture.limits, maxEventsPerFeed: 4_097 } }),
+    /maxEventsPerFeed exceeds/u,
+  );
+  assert.throws(
+    () =>
+      runFuzzCorpus({
+        ...fixture,
+        mutations: [
+          ...fixture.mutations,
+          {
+            id: "too-many-split-feeds",
+            seedId: "text",
+            kind: "byte-split",
+            chunkLengths: Array.from({ length: 1_025 }, () => 1),
+          },
+        ],
+      }),
+    /chunkLengths exceeds/u,
+  );
 });
 
 void test("terminates hanging and flooding child processes fail closed", () => {
@@ -177,4 +201,15 @@ void test("terminates hanging and flooding child processes fail closed", () => {
   assert.equal(flooding.outputLimitExceeded, true);
   assert.equal(flooding.treeKilled, true);
   assert.ok(flooding.outputBytes > 256);
+
+  assert.throws(
+    () =>
+      runBoundedProcess([process.execPath, "-e", ""], {
+        cwd: ROOT,
+        env: {},
+        timeoutMs: Number.MAX_SAFE_INTEGER,
+        maxOutputBytes: 1024,
+      }),
+    /timeoutMs exceeds/u,
+  );
 });

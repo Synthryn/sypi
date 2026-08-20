@@ -16,6 +16,10 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const MAX_GENERATED_CASES = 256;
 const MAX_FUZZ_INPUT_BYTES = 1_048_576;
 const MAX_FUZZ_OUTPUT_BYTES = 1_048_576;
+const MAX_CASE_TIMEOUT_MS = 10_000;
+const MAX_FUZZ_EVENTS_PER_FEED = 4_096;
+const MAX_FUZZ_FEEDS_PER_CASE = 1_024;
+const SUPERVISOR_GRACE_MS = 2_000;
 const CHILD_ENV = Object.freeze({
   TZ: "UTC",
   SYPI_NETWORK_DISABLED: "1",
@@ -292,17 +296,37 @@ export function runBoundedProcess(
   { cwd = ROOT, env = {}, input, timeoutMs, maxOutputBytes } = {},
 ) {
   if (!Array.isArray(command) || command.length === 0) throw new Error("bounded command is empty");
-  requirePositiveInteger(timeoutMs, "bounded process timeoutMs");
-  requirePositiveInteger(maxOutputBytes, "bounded process maxOutputBytes");
+  const boundedTimeoutMs = requireBoundedPositiveInteger(
+    timeoutMs,
+    "bounded process timeoutMs",
+    MAX_CASE_TIMEOUT_MS,
+  );
+  const boundedOutputBytes = requireBoundedPositiveInteger(
+    maxOutputBytes,
+    "bounded process maxOutputBytes",
+    MAX_FUZZ_OUTPUT_BYTES,
+  );
+  const supervisorTimeoutMs = checkedAdd(
+    boundedTimeoutMs,
+    SUPERVISOR_GRACE_MS,
+    "bounded supervisor timeout",
+  );
   const supervisor = spawnSync(
     process.execPath,
     ["--input-type=module", "--eval", SUPERVISOR_SOURCE],
     {
       cwd,
       encoding: "utf8",
-      input: JSON.stringify({ command, cwd, env, input, timeoutMs, maxOutputBytes }),
-      timeout: timeoutMs + 2_000,
-      maxBuffer: Math.max(65_536, maxOutputBytes * 2),
+      input: JSON.stringify({
+        command,
+        cwd,
+        env,
+        input,
+        timeoutMs: boundedTimeoutMs,
+        maxOutputBytes: boundedOutputBytes,
+      }),
+      timeout: supervisorTimeoutMs,
+      maxBuffer: Math.max(65_536, checkedMultiply(boundedOutputBytes, 2, "bounded output buffer")),
       windowsHide: true,
     },
   );
@@ -367,6 +391,30 @@ function requirePositiveInteger(value, label) {
   return value;
 }
 
+function requireBoundedPositiveInteger(value, label, maximum) {
+  const integer = requirePositiveInteger(value, label);
+  if (integer > maximum) throw new Error(`${label} exceeds ${maximum} hard ceiling`);
+  return integer;
+}
+
+function checkedAdd(left, right, label) {
+  if (!Number.isSafeInteger(left) || !Number.isSafeInteger(right)) {
+    throw new Error(`${label} operands must be safe integers`);
+  }
+  const result = left + right;
+  if (!Number.isSafeInteger(result)) throw new Error(`${label} exceeds safe integer range`);
+  return result;
+}
+
+function checkedMultiply(left, right, label) {
+  if (!Number.isSafeInteger(left) || !Number.isSafeInteger(right)) {
+    throw new Error(`${label} operands must be safe integers`);
+  }
+  const result = left * right;
+  if (!Number.isSafeInteger(result)) throw new Error(`${label} exceeds safe integer range`);
+  return result;
+}
+
 function requireByte(value, label) {
   if (!Number.isSafeInteger(value) || value < 0 || value > 255) {
     throw new Error(`${label} must be a byte`);
@@ -417,6 +465,12 @@ function validateFixture(value) {
   if (limits.maxOutputBytes > MAX_FUZZ_OUTPUT_BYTES)
     throw new Error(
       `fuzz fixture maxOutputBytes exceeds ${MAX_FUZZ_OUTPUT_BYTES} byte hard ceiling`,
+    );
+  if (limits.caseTimeoutMs > MAX_CASE_TIMEOUT_MS)
+    throw new Error(`fuzz fixture caseTimeoutMs exceeds ${MAX_CASE_TIMEOUT_MS} ms hard ceiling`);
+  if (limits.maxEventsPerFeed > MAX_FUZZ_EVENTS_PER_FEED)
+    throw new Error(
+      `fuzz fixture maxEventsPerFeed exceeds ${MAX_FUZZ_EVENTS_PER_FEED} event hard ceiling`,
     );
   const seeds = fixture.seeds;
   if (!Array.isArray(seeds) || seeds.length === 0)
@@ -471,6 +525,11 @@ function validateFixture(value) {
     if (kind === "byte-split") {
       if (!Array.isArray(valueMutation.chunkLengths) || valueMutation.chunkLengths.length === 0) {
         throw new Error(`fuzz mutation ${id}.chunkLengths must be non-empty`);
+      }
+      if (valueMutation.chunkLengths.length > MAX_FUZZ_FEEDS_PER_CASE) {
+        throw new Error(
+          `fuzz mutation ${id}.chunkLengths exceeds ${MAX_FUZZ_FEEDS_PER_CASE} feed hard ceiling`,
+        );
       }
       valueMutation.chunkLengths.forEach((length, lengthIndex) =>
         requirePositiveInteger(length, `fuzz mutation ${id}.chunkLengths[${lengthIndex}]`),
@@ -529,10 +588,18 @@ function chunksFor(bytes, lengths) {
   let offset = 0;
   for (const length of lengths) {
     if (offset >= bytes.length) break;
+    if (chunks.length >= MAX_FUZZ_FEEDS_PER_CASE) {
+      throw new Error(`fuzz case exceeds ${MAX_FUZZ_FEEDS_PER_CASE} feed hard ceiling`);
+    }
     chunks.push(bytes.slice(offset, offset + length));
     offset += length;
   }
-  if (offset < bytes.length) chunks.push(bytes.slice(offset));
+  if (offset < bytes.length) {
+    if (chunks.length >= MAX_FUZZ_FEEDS_PER_CASE) {
+      throw new Error(`fuzz case exceeds ${MAX_FUZZ_FEEDS_PER_CASE} feed hard ceiling`);
+    }
+    chunks.push(bytes.slice(offset));
+  }
   return chunks;
 }
 
@@ -700,6 +767,12 @@ function minimizedFailure(value, fixture, expected, sourceDigest) {
 }
 
 function inputRequest(value, limits) {
+  if (!Array.isArray(value.feeds) || value.feeds.length === 0) {
+    throw new Error(`fuzz case ${value.id} must contain feeds`);
+  }
+  if (value.feeds.length > MAX_FUZZ_FEEDS_PER_CASE) {
+    throw new Error(`fuzz case ${value.id} exceeds ${MAX_FUZZ_FEEDS_PER_CASE} feed hard ceiling`);
+  }
   const options = isRecord(value.options) ? value.options : {};
   const optionLimits = isRecord(options.limits) ? options.limits : {};
   const request = {
@@ -731,6 +804,11 @@ function inputRequest(value, limits) {
 
 function runCase(value, fixture, sourceDigest) {
   const { request, inputBytes } = inputRequest(value, fixture.limits);
+  const eventBound = checkedMultiply(
+    fixture.limits.maxEventsPerFeed,
+    Math.max(1, value.feeds.length),
+    `fuzz case ${value.id} event bound`,
+  );
   const inputDigest = digestJson({ request, generation: value.generation });
   const command = [
     process.execPath,
@@ -762,9 +840,7 @@ function runCase(value, fixture, sourceDigest) {
     }
   })();
   const outputWithinBound =
-    isRecord(parsed) && Array.isArray(parsed.events)
-      ? parsed.events.length <= fixture.limits.maxEventsPerFeed * Math.max(1, value.feeds.length)
-      : false;
+    isRecord(parsed) && Array.isArray(parsed.events) ? parsed.events.length <= eventBound : false;
   const observed =
     outputWithinBound &&
     isRecord(parsed) &&
@@ -801,7 +877,7 @@ function runCase(value, fixture, sourceDigest) {
       { path: "packages/sytui-host-node/src/index.ts", sha256: sourceDigest },
     ],
     inputBytes: inputBytes.length,
-    eventBound: fixture.limits.maxEventsPerFeed * Math.max(1, value.feeds.length),
+    eventBound,
     outputWithinBound,
     outputLimitExceeded,
     outputBytes: child.outputBytes,
