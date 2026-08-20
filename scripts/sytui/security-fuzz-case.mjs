@@ -14,6 +14,8 @@ const PARSER_SOURCE = resolve(ROOT, "packages/sytui-host-node/src/index.ts");
 const TSX_IMPORT = "tsx";
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const MAX_GENERATED_CASES = 256;
+const MAX_FUZZ_INPUT_BYTES = 1_048_576;
+const MAX_FUZZ_OUTPUT_BYTES = 1_048_576;
 const CHILD_ENV = Object.freeze({
   TZ: "UTC",
   SYPI_NETWORK_DISABLED: "1",
@@ -28,7 +30,9 @@ const EXECUTION_ENVIRONMENT_POLICY = Object.freeze({
 const EXECUTION_ENVIRONMENT_POLICY_DIGEST = digestJson(EXECUTION_ENVIRONMENT_POLICY);
 const CHILD_ENV_DIGEST = digestJson(CHILD_ENV);
 const GENERATOR_ALGORITHM = "sytui.seeded-xorshift32.v1";
-const MAX_SPLIT_VARIANTS = 4096;
+const MAX_SPLIT_CHUNKS = 1_024;
+const MAX_ENUMERATED_SPLITS = 256;
+const MAX_ENUMERATED_INPUT_BYTES = 16;
 const SUPERVISOR_SOURCE = `
 import { spawn } from "node:child_process";
 
@@ -163,32 +167,121 @@ function seededCaseIdentity(seed, value) {
   };
 }
 
-function seededSplit(bytes, seed, id) {
-  const variants = enumerateByteSplits(bytes);
-  if (variants.length === 0) return [bytes];
-  let state = seedState(`${seed}\u0000${id}\u0000split`);
-  const next = nextSeedByte(state);
-  state = next.state;
-  return variants[state % variants.length];
+function splitVariantCount(byteLength) {
+  if (!Number.isSafeInteger(byteLength) || byteLength < 0) {
+    throw new Error("byte split length must be a non-negative safe integer");
+  }
+  const exponent = Math.max(0, byteLength - 1);
+  return exponent < 53
+    ? 2 ** exponent
+    : Object.freeze({ representation: "power-of-two", exponent });
 }
 
-export function enumerateByteSplits(bytes, limit = MAX_SPLIT_VARIANTS) {
-  if (!Array.isArray(bytes) || bytes.some((byte) => !Number.isSafeInteger(byte))) {
-    throw new Error("byte split input must be an array of integers");
+function splitCoverage(bytes, boundaries, mode) {
+  const totalVariants = splitVariantCount(bytes.length);
+  const selectedBoundaries = boundaries.toSorted((left, right) => left - right);
+  return {
+    mode,
+    exhaustive:
+      mode === "not-applicable" || (typeof totalVariants === "number" && totalVariants === 1),
+    totalVariants,
+    executedVariants: 1,
+    selected: {
+      boundaryIndices: selectedBoundaries,
+      boundaryDigest: digestJson(selectedBoundaries),
+      chunkCount: selectedBoundaries.length + 1,
+    },
+  };
+}
+
+function splitBoundariesForChunks(chunks) {
+  const boundaries = [];
+  let offset = 0;
+  for (let index = 0; index < chunks.length - 1; index += 1) {
+    offset += chunks[index].length;
+    boundaries.push(offset - 1);
   }
+  return boundaries;
+}
+
+function seededSplit(bytes, seed, id) {
+  if (bytes.length === 0) {
+    return {
+      chunks: [[]],
+      coverage: splitCoverage(bytes, [], "sampled"),
+    };
+  }
+  const boundaryCount = bytes.length - 1;
+  const maxCuts = Math.min(boundaryCount, MAX_SPLIT_CHUNKS - 1);
+  let state = seedState(`${seed}\u0000${id}\u0000split`);
+  const first = nextSeedByte(state);
+  state = first.state;
+  if (boundaryCount <= 32) {
+    const mask = state % 2 ** boundaryCount;
+    const selectedBoundaries = [];
+    for (let index = 0; index < boundaryCount; index += 1) {
+      if (Math.floor(mask / 2 ** index) % 2 === 1) selectedBoundaries.push(index);
+    }
+    const chunks = [];
+    let start = 0;
+    for (const boundary of selectedBoundaries) {
+      chunks.push(bytes.slice(start, boundary + 1));
+      start = boundary + 1;
+    }
+    chunks.push(bytes.slice(start));
+    return {
+      chunks,
+      coverage: splitCoverage(bytes, selectedBoundaries, "sampled"),
+    };
+  }
+  const cutCount = first.byte % (maxCuts + 1);
+  const boundaries = new Set();
+  while (boundaries.size < cutCount) {
+    const next = nextSeedByte(state);
+    state = next.state;
+    boundaries.add(next.state % boundaryCount);
+  }
+  const selectedBoundaries = [...boundaries].toSorted((left, right) => left - right);
+  const chunks = [];
+  let start = 0;
+  for (const boundary of selectedBoundaries) {
+    chunks.push(bytes.slice(start, boundary + 1));
+    start = boundary + 1;
+  }
+  chunks.push(bytes.slice(start));
+  return {
+    chunks,
+    coverage: splitCoverage(bytes, selectedBoundaries, "sampled"),
+  };
+}
+
+export function enumerateByteSplits(bytes, limit = MAX_ENUMERATED_SPLITS) {
+  if (!Array.isArray(bytes)) throw new Error("byte split input must be an array");
+  bytes.forEach((byte, index) => requireByte(byte, `byte split input[${index}]`));
   if (!Number.isSafeInteger(limit) || limit <= 0)
     throw new Error("byte split limit must be positive");
-  if (bytes.length === 0) return [[]];
-  const boundaryCount = bytes.length - 1;
-  const total = boundaryCount >= 31 ? Number.POSITIVE_INFINITY : 2 ** boundaryCount;
+  if (limit > MAX_ENUMERATED_SPLITS)
+    throw new Error(`byte split limit exceeds ${MAX_ENUMERATED_SPLITS}`);
+  if (bytes.length > MAX_ENUMERATED_INPUT_BYTES) {
+    throw new Error(
+      `byte split enumeration input exceeds ${MAX_ENUMERATED_INPUT_BYTES} bytes; use seeded sampling`,
+    );
+  }
+  const total = splitVariantCount(bytes.length);
   const variants = Math.min(total, limit);
   const splits = [];
   for (let mask = 0; mask < variants; mask += 1) {
-    const chunks = [[]];
-    for (let index = 0; index < bytes.length; index += 1) {
-      chunks.at(-1).push(bytes[index]);
-      if (index < boundaryCount && (mask & (2 ** index)) !== 0) chunks.push([]);
+    const boundaries = [];
+    for (let index = 0; index < bytes.length - 1; index += 1) {
+      if ((mask & (2 ** index)) !== 0) boundaries.push(index);
     }
+    const chunks = [];
+    let start = 0;
+    for (const boundary of boundaries) {
+      chunks.push(bytes.slice(start, boundary + 1));
+      start = boundary + 1;
+    }
+    chunks.push(bytes.slice(start));
     splits.push(chunks);
   }
   return splits;
@@ -319,10 +412,12 @@ function validateFixture(value) {
   }
   if (limits.maxCases > MAX_GENERATED_CASES)
     throw new Error("fuzz fixture maxCases exceeds hard ceiling");
-  if (limits.maxInputBytes > 4_194_304)
-    throw new Error("fuzz fixture maxInputBytes exceeds hard ceiling");
-  if (limits.maxOutputBytes > 4_194_304)
-    throw new Error("fuzz fixture maxOutputBytes exceeds hard ceiling");
+  if (limits.maxInputBytes > MAX_FUZZ_INPUT_BYTES)
+    throw new Error(`fuzz fixture maxInputBytes exceeds ${MAX_FUZZ_INPUT_BYTES} byte hard ceiling`);
+  if (limits.maxOutputBytes > MAX_FUZZ_OUTPUT_BYTES)
+    throw new Error(
+      `fuzz fixture maxOutputBytes exceeds ${MAX_FUZZ_OUTPUT_BYTES} byte hard ceiling`,
+    );
   const seeds = fixture.seeds;
   if (!Array.isArray(seeds) || seeds.length === 0)
     throw new Error("fuzz fixture seeds must be non-empty");
@@ -450,7 +545,12 @@ function generatedCases(fixture) {
       seed.finish === undefined &&
       seed.feed?.routeGeneration === undefined &&
       seed.options?.routeGeneration === undefined;
-    const chunks = splitEligible ? seededSplit(seed.bytes, fixture.seed, seed.id) : [seed.bytes];
+    const split = splitEligible
+      ? seededSplit(seed.bytes, fixture.seed, seed.id)
+      : {
+          chunks: [seed.bytes],
+          coverage: splitCoverage(seed.bytes, [], "not-applicable"),
+        };
     return {
       id: seed.id,
       seedId: seed.id,
@@ -458,7 +558,7 @@ function generatedCases(fixture) {
       bytes: seed.bytes,
       expected: seed.expected,
       options: seed.options ?? {},
-      feeds: chunks
+      feeds: split.chunks
         .map((bytes, index) => ({
           bytes,
           options: { atMs: index + 1, ...(index === 0 ? seed.feed : {}) },
@@ -471,7 +571,8 @@ function generatedCases(fixture) {
       finish: seed.finish,
       generation: {
         ...seededCaseIdentity(fixture.seed, seed),
-        splitVariants: enumerateByteSplits(seed.bytes).length,
+        splitVariants: split.coverage.totalVariants,
+        splitCoverage: split.coverage,
       },
     };
   });
@@ -489,6 +590,10 @@ function generatedCases(fixture) {
     }
     const chunks =
       mutation.kind === "byte-split" ? chunksFor(bytes, mutation.chunkLengths) : [bytes];
+    const splitCoverageValue =
+      mutation.kind === "byte-split"
+        ? splitCoverage(bytes, splitBoundariesForChunks(chunks), "explicit")
+        : splitCoverage(bytes, [], "not-applicable");
     const options = {
       ...seed.options,
       ...mutation.options,
@@ -522,7 +627,8 @@ function generatedCases(fixture) {
         ...seededCaseIdentity(fixture.seed, mutation),
         seedDigest: generationSeedDigest,
         splitVariants:
-          mutation.kind === "byte-split" ? enumerateByteSplits(bytes).length : undefined,
+          mutation.kind === "byte-split" ? splitCoverageValue.totalVariants : undefined,
+        splitCoverage: mutation.kind === "byte-split" ? splitCoverageValue : undefined,
       },
     });
   }
@@ -746,6 +852,7 @@ function runCase(value, fixture, sourceDigest) {
 }
 
 export function runFuzzCorpus(fixture = loadFixture(), caseId) {
+  validateFixture(fixture);
   const sourceDigest = sha256(readFileSync(PARSER_SOURCE));
   if (!SHA256_PATTERN.test(sourceDigest))
     throw new Error("parser implementation digest is malformed");
@@ -766,7 +873,8 @@ export function runFuzzCorpus(fixture = loadFixture(), caseId) {
       seed: fixture.seed,
       seedDigest: sha256(fixture.seed),
       boundedCaseCount: fixture.limits.maxCases,
-      splitVariantLimit: MAX_SPLIT_VARIANTS,
+      splitChunkLimit: MAX_SPLIT_CHUNKS,
+      splitEnumerationLimit: MAX_ENUMERATED_SPLITS,
     },
     fixtureDigest: digestJson(fixture),
     implementationDigest: sourceDigest,

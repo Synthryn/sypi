@@ -127,9 +127,37 @@ void test("uses the recorded seed for reproducible identities and split coverage
   assert.equal(first.generation.algorithm, "sytui.seeded-xorshift32.v1");
   assert.equal(first.generation.seed, fixture.seed);
   assert.equal(first.executions[0].generation.splitVariants, 32);
+  assert.equal(first.executions[0].generation.splitCoverage.mode, "explicit");
+  assert.equal(first.executions[0].generation.splitCoverage.executedVariants, 1);
+  assert.equal(first.executions[0].generation.splitCoverage.exhaustive, false);
+  assert.equal(first.executions[0].generation.splitCoverage.totalVariants, 32);
+  assert.equal(
+    first.executions[0].generation.splitCoverage.selected.boundaryIndices.length + 1,
+    first.executions[0].generation.splitCoverage.selected.chunkCount,
+  );
   assert.equal(enumerateByteSplits([1, 2, 3, 4]).length, 8);
+  assert.throws(
+    () =>
+      enumerateByteSplits(
+        Array.from({ length: 17 }, () => 1),
+        1,
+      ),
+    /exceeds 16 bytes/u,
+  );
   assert.notEqual(first.executions[0].caseIdentity, changed.executions[0].caseIdentity);
   assert.notEqual(first.executions[0].inputDigest, changed.executions[0].inputDigest);
+});
+
+void test("rejects unsafe fixture ceilings before generating split inputs", () => {
+  const fixture = JSON.parse(readFileSync(FIXTURE, "utf8"));
+  assert.throws(
+    () => runFuzzCorpus({ ...fixture, limits: { ...fixture.limits, maxInputBytes: 4_194_304 } }),
+    /maxInputBytes exceeds/u,
+  );
+  assert.throws(
+    () => runFuzzCorpus({ ...fixture, limits: { ...fixture.limits, maxOutputBytes: 4_194_304 } }),
+    /maxOutputBytes exceeds/u,
+  );
 });
 
 void test("terminates hanging and flooding child processes fail closed", () => {
