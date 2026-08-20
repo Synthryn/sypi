@@ -117,6 +117,7 @@ const TYPESCRIPT_RETAINED_PATH = "packages/sytui-core/src/frame.ts";
 const CONTROLLED_PREREQUISITES = new WeakSet();
 const CONTROLLED_COMPARISON_PACKETS = new WeakSet();
 const CONTROLLED_EVALUATION_INPUTS = new WeakSet();
+const PRODUCTION_CONTEXT = new WeakMap();
 const CANONICAL_BENCHMARK_CASES = Object.freeze({
   W00: Object.freeze([Object.freeze({ caseId: "cold-empty-shell", cardinality: 1 })]),
   W01: Object.freeze([
@@ -431,7 +432,10 @@ function sourceEvidence(evidence) {
   };
 }
 
-function readPrerequisites(controlRoot) {
+function readPrerequisites(
+  controlRoot,
+  { repoRoot = resolve(dirname(import.meta.filename), "../.."), trustedSourceCommit } = {},
+) {
   const p404 = {
     manifest: readEvidence(
       join(controlRoot, "artifacts", "P4-04", "environment-manifest.json"),
@@ -571,6 +575,13 @@ function readPrerequisites(controlRoot) {
     tickets: ticketsEvidence,
   };
   CONTROLLED_PREREQUISITES.add(prerequisites);
+  PRODUCTION_CONTEXT.set(prerequisites, {
+    repoRoot: resolve(repoRoot),
+    trustedSourceCommit:
+      commitString(trustedSourceCommit) ??
+      commitString(process.env.SYTUI_TRUSTED_SOURCE_COMMIT) ??
+      TRUSTED_SOURCE_COMMIT,
+  });
   return prerequisites;
 }
 
@@ -1974,6 +1985,7 @@ function validateLoadedPrerequisites(options) {
     receiptAndSourceValid,
     specRevision,
     specDigest,
+    spec,
     specValid,
     manifest,
     immutableAuthorization,
@@ -2273,7 +2285,10 @@ function rawTimingEvidence(measurement, result, observed) {
     totalCpuValues.push(sample.cpuMicros);
     eligibleElapsedValues.push(eligibleElapsed);
     totalElapsedValues.push(sample.elapsedMicros);
-    ratios.push((eligibleCpu / sample.cpuMicros) * 100);
+    // The gate asks whether the CPU attributed to the eligible phase can
+    // explain the violating end-to-end p95.  Dividing by total CPU would let
+    // a workload with mostly idle/waiting time claim the trigger.
+    ratios.push((eligibleCpu / sample.elapsedMicros) * 100);
   }
   if (ratios.length === 0) return null;
   const stableBulkCpuPercent = Math.min(...ratios);
@@ -2355,6 +2370,7 @@ function violationMeasurement(measurement, result) {
     workloadId: workload.workloadId ?? "unidentified workload",
     variant: workload.variant,
     workloadIdentified: workload.workloadId !== null,
+    timingEvidenceValid: workload.rawStable !== null,
   };
 }
 
@@ -2473,6 +2489,11 @@ function summarizeRun(run, index, context) {
     stableBulkCpuQualified: qualifyingBulkCpu,
     status,
     timingGate,
+    triggerEvidenceValid:
+      schemaValid &&
+      violatingMeasurement !== null &&
+      violatingMeasurement.workloadIdentified &&
+      violatingMeasurement.timingEvidenceValid,
     violationIdentity:
       violatingMeasurement === null
         ? null
@@ -2593,7 +2614,7 @@ function comparisonPacketFailure(reason) {
 
 export function loadControlledComparisonPacket(
   packetPath = process.env[COMPARISON_PACKET_PATH_ENV],
-  { repoRoot = resolve(dirname(import.meta.filename), "../..") } = {},
+  { repoRoot = resolve(dirname(import.meta.filename), "../.."), trustedSourceCommit } = {},
 ) {
   if (typeof packetPath !== "string" || packetPath.length === 0) return null;
   try {
@@ -2607,7 +2628,11 @@ export function loadControlledComparisonPacket(
       return null;
     const bytes = readFileSync(packetPath);
     const value = JSON.parse(bytes.toString("utf8"));
-    if (!isRecord(value) || !validateComparisonPacketSource(value, { repoRoot })) return null;
+    if (
+      !isRecord(value) ||
+      !validateComparisonPacketSource(value, { repoRoot, trustedSourceCommit })
+    )
+      return null;
     const source = value.packetSource;
     const immutable = immutableBytes(source, { repoRoot });
     if (immutable === null) return null;
@@ -2799,11 +2824,12 @@ function safetyReceiptDigest(receipt) {
   return sha256(canonicalJson(payload));
 }
 
-function validateSafetyReceipts(value, engine, inputDigest) {
+function validateSafetyReceipts(value, engine, inputDigest, referenceReceipt) {
   if (
     !isRecord(value) ||
     !hasExactKeys(value, new Set(["panic", "revision"])) ||
-    !isRecord(engine.receipt)
+    !isRecord(engine.receipt) ||
+    !isRecord(referenceReceipt)
   )
     return null;
   const expected = new Set(["panic-safe", "revision-refused"]);
@@ -2821,6 +2847,15 @@ function validateSafetyReceipts(value, engine, inputDigest) {
           "artifactHash",
           "outputHash",
           "executionDigest",
+          "fault",
+          "faultId",
+          "bindingFailure",
+          "fallbackSelected",
+          "fallbackEngineId",
+          "fallbackOutputHash",
+          "fallbackExecutionDigest",
+          "typescriptOutputHash",
+          "typescriptExecutionDigest",
           "status",
           "receiptDigest",
         ]),
@@ -2832,6 +2867,15 @@ function validateSafetyReceipts(value, engine, inputDigest) {
       receipt.artifactHash === engine.receipt.artifactHash &&
       receipt.outputHash === engine.receipt.outputHash &&
       receipt.executionDigest === engine.receipt.executionDigest &&
+      receipt.fault === "candidate-binding-failure" &&
+      receipt.faultId === `${engine.id}:${receipt.kind}` &&
+      receipt.bindingFailure === true &&
+      receipt.fallbackSelected === true &&
+      receipt.fallbackEngineId === "typescript-reference" &&
+      receipt.fallbackOutputHash === referenceReceipt.outputHash &&
+      receipt.fallbackExecutionDigest === referenceReceipt.executionDigest &&
+      receipt.typescriptOutputHash === referenceReceipt.outputHash &&
+      receipt.typescriptExecutionDigest === referenceReceipt.executionDigest &&
       receipt.status === "passed" &&
       sha256String(receipt.receiptDigest) &&
       receipt.receiptDigest === safetyReceiptDigest(receipt),
@@ -3034,9 +3078,7 @@ function validateEngineRecords(value, identicalInputs, inputDigest, engineId, ar
 function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
   const artifactTargets = CANONICAL_PLATFORM_ARTIFACT_TARGETS[value?.id] ?? [];
   const safetyEvidence =
-    value?.role === "candidate"
-      ? validateSafetyReceipts(value.safetyReceipts, value, inputDigest)
-      : { panicSafe: true, receipts: [], revisionRefused: true };
+    value?.role === "candidate" ? null : { panicSafe: true, receipts: [], revisionRefused: true };
   const metricKeys = new Set([
     "sampleCount",
     "violatingP95Micros",
@@ -3062,6 +3104,7 @@ function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
         "metrics",
         "output",
         "artifactDigests",
+        "implementationArtifactHash",
         "receipt",
         "safetyReceipts",
         "platformBurden",
@@ -3071,6 +3114,7 @@ function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
     !["reference", "candidate"].includes(value.role) ||
     value.status !== "passed" ||
     value.inputDigest !== inputDigest ||
+    !sha256String(value.implementationArtifactHash) ||
     !isRecord(value.metrics) ||
     !hasOnlyKeys(value.metrics, metricKeys) ||
     !hasExactKeys(value.artifactDigests, new Set(artifactTargets)) ||
@@ -3106,8 +3150,7 @@ function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
     !sha256String(value.receipt.artifactHash) ||
     !sha256String(value.receipt.executionDigest) ||
     value.receipt.executionDigest !== executionReceiptDigest(value.receipt) ||
-    value.receipt.artifactHash !== sha256(canonicalJson(value.artifactDigests)) ||
-    safetyEvidence === null
+    value.receipt.artifactHash !== sha256(canonicalJson(value.artifactDigests))
   )
     return null;
   const recordEvidence = validateEngineRecords(
@@ -3163,7 +3206,35 @@ const CONFORMANCE_VECTOR_SETS = Object.freeze({
 });
 const REQUIRED_CONFORMANCE_VECTOR_IDS = new Set(Object.values(CONFORMANCE_VECTOR_SETS).flat());
 
-function validateConformance(value, inputDigest) {
+function specVectorOracleHash(spec, vectorId) {
+  if (!isRecord(spec) || !sha256String(spec.vectorSetDigest) || !nonEmptyString(spec.revision)) {
+    return null;
+  }
+  return sha256(
+    canonicalJson({
+      revision: spec.revision,
+      vectorId,
+      vectorSetDigest: spec.vectorSetDigest,
+    }),
+  );
+}
+
+function p404CaseOracle(p404) {
+  if (!isRecord(p404) || !Array.isArray(p404.records)) return null;
+  const oracle = new Map();
+  for (const record of p404.records) {
+    if (!isRecord(record) || !Array.isArray(record.caseResults)) return null;
+    for (const caseResult of record.caseResults) {
+      if (!isRecord(caseResult) || !sha256String(caseResult.correctnessHash)) return null;
+      const key = `${record.workloadId}:${caseResult.caseId}`;
+      if (oracle.has(key)) return null;
+      oracle.set(key, caseResult.correctnessHash);
+    }
+  }
+  return oracle;
+}
+
+function validateConformance(value, inputDigest, spec) {
   const mismatchKeys = CONFORMANCE_CATEGORIES.map((category) => `${category}Mismatches`);
   if (
     !isRecord(value) ||
@@ -3173,6 +3244,7 @@ function validateConformance(value, inputDigest) {
         "status",
         "artifactHash",
         "inputDigest",
+        "vectorSetDigest",
         "vectorResults",
         "mismatches",
         ...mismatchKeys,
@@ -3181,6 +3253,8 @@ function validateConformance(value, inputDigest) {
     !["passed", "failed"].includes(value.status) ||
     !sha256String(value.artifactHash) ||
     value.inputDigest !== inputDigest ||
+    !isRecord(spec) ||
+    value.vectorSetDigest !== spec.vectorSetDigest ||
     !Array.isArray(value.vectorResults) ||
     value.vectorResults.length !== REQUIRED_CONFORMANCE_VECTOR_IDS.size
   )
@@ -3196,6 +3270,7 @@ function validateConformance(value, inputDigest) {
       !CONFORMANCE_CATEGORIES.includes(vector.category) ||
       !CONFORMANCE_VECTOR_SETS[vector.category].includes(vector.vectorId) ||
       !sha256String(vector.referenceHash) ||
+      vector.referenceHash !== specVectorOracleHash(spec, vector.vectorId) ||
       !isRecord(vector.engineHashes) ||
       !hasOnlyKeys(vector.engineHashes, new Set(["rust-node-api", "rust-wasm"])) ||
       !sha256String(vector.engineHashes["rust-node-api"]) ||
@@ -3418,6 +3493,9 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
         "artifactDigests",
         "eligibleWorkloads",
         "matrixId",
+        "p404CorrectnessHash",
+        "referenceArtifactHash",
+        "specVectorSetDigest",
       ]),
     ) ||
     identicalInputs.manifestHash !== context.p404Manifest?.manifestHash ||
@@ -3425,6 +3503,9 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
     identicalInputs.semanticInputsHash !== binding.semanticInputsHash ||
     identicalInputs.profileId !== binding.profileId ||
     identicalInputs.routeHash !== binding.routeHash ||
+    identicalInputs.p404CorrectnessHash !== context.p404?.correctnessHash ||
+    identicalInputs.referenceArtifactHash !== binding.artifactHash ||
+    identicalInputs.specVectorSetDigest !== context.spec?.vectorSetDigest ||
     !isRecord(identicalInputs.capabilities) ||
     Object.keys(identicalInputs.capabilities).length === 0 ||
     !sha256String(identicalInputs.capabilityDigest) ||
@@ -3466,6 +3547,21 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
   const reference = engines.find((engine) => engine.id === "typescript-reference");
   if (reference?.role !== "reference")
     return comparisonPacketFailure("TypeScript reference engine is missing");
+  if (reference.implementationArtifactHash !== binding.artifactHash)
+    return comparisonPacketFailure(
+      "TypeScript reference artifact is not the accepted P4-05 implementation artifact",
+    );
+  const p404Oracle = p404CaseOracle(context.p404);
+  if (p404Oracle === null)
+    return comparisonPacketFailure("P4-04 correctness oracle is unavailable");
+  if (
+    reference.records.some(
+      (record) => p404Oracle.get(comparisonCaseKey(record)) !== record.correctnessHash,
+    )
+  )
+    return comparisonPacketFailure(
+      "TypeScript reference per-case correctness does not match the immutable P4-04 oracle",
+    );
   const candidates = engines.filter((engine) => engine.role === "candidate");
   const correctnessTuple = (record) =>
     canonicalJson({
@@ -3580,8 +3676,29 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
   )
     return comparisonPacketFailure("fallback evidence is incomplete");
   const fallbackEvidence = { ...fallback, valid: true };
-  const conformance = validateConformance(value.conformance, inputDigest);
+  for (const candidate of candidates) {
+    const safetyEvidence = validateSafetyReceipts(
+      candidate.safetyReceipts,
+      candidate,
+      inputDigest,
+      reference.receipt,
+    );
+    if (safetyEvidence === null)
+      return comparisonPacketFailure(
+        `candidate ${candidate.id} lacks a causal fault, fallback, and TypeScript output receipt`,
+      );
+    candidate.safetyEvidence = safetyEvidence;
+  }
+  const conformance = validateConformance(value.conformance, inputDigest, context.spec);
   if (conformance === null) return comparisonPacketFailure("conformance evidence is incomplete");
+  if (
+    reference.output.vectors.some(
+      (vector) => specVectorOracleHash(context.spec, vector.vectorId) !== vector.outputHash,
+    )
+  )
+    return comparisonPacketFailure(
+      "TypeScript reference conformance output does not match the immutable spec vector oracle",
+    );
   const conformanceReferenceVectors = new Map(
     reference.output.vectors.map((vector) => [vector.vectorId, vector.outputHash]),
   );
@@ -3656,7 +3773,7 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
 
 export function nativeGateExitCode(decision) {
   if (!isRecord(decision)) return 1;
-  if (decision.status === "blocked") return 1;
+  if (decision.status === "blocked" || decision.triggerEvidence?.status === "blocked") return 1;
   if (decision.triggerEvidence?.status === "met") {
     return decision.comparison?.status === "blocked" ? 1 : 0;
   }
@@ -3685,6 +3802,7 @@ function evaluateNativeTriggerInternal(options) {
       run.runIdentityPresent &&
       run.pinnedEnvironment &&
       run.provenance.valid &&
+      run.triggerEvidenceValid &&
       run.executionDigest !== null &&
       run.contentDigest !== null,
   );
@@ -3722,8 +3840,12 @@ function evaluateNativeTriggerInternal(options) {
       context.p404EntryValid &&
       context.p404ImmutableValid &&
       context.p404Accepted,
-    p404Reruns: dedicatedRuns.length > 0 && uniqueRunIds.size === runIds.length,
+    p404Reruns:
+      rawRuns.length > 0 &&
+      dedicatedRuns.length === rawRuns.length &&
+      uniqueRunIds.size === runIds.length,
     immutableExecutions:
+      rawRuns.length > 0 &&
       dedicatedRuns.length === rawRuns.length &&
       uniqueExecutionDigests.size === executionDigests.length &&
       uniqueContentDigests.size === contentDigests.length,
@@ -3765,6 +3887,9 @@ function evaluateNativeTriggerInternal(options) {
     reasons.push(
       "P4-04 reruns lack explicit identity, immutable provenance, a valid manifest binding, or a dedicated timing gate",
     );
+  }
+  if (rawRuns.length > 0 && dedicatedRuns.length < rawRuns.length) {
+    reasons.push("P4-04 reruns contain missing or invalid canonical p95 timing evidence");
   }
   if (uniqueRunIds.size !== runIds.length) {
     reasons.push("P4-04 reruns must have unique immutable run IDs");
@@ -3835,7 +3960,7 @@ function evaluateNativeTriggerInternal(options) {
   if (!prerequisites.immutableAuthorization?.verified) {
     reasons.push("immutable authorization requires a verified 40-hex trusted source anchor commit");
   }
-  const evidenceTriggered =
+  const prerequisiteEvidenceAvailable =
     prerequisites.p404Manifest &&
     prerequisites.p404Resources &&
     prerequisites.p404Receipt &&
@@ -3844,7 +3969,9 @@ function evaluateNativeTriggerInternal(options) {
     prerequisites.p405Receipt &&
     prerequisites.spec &&
     prerequisites.p405Optimization &&
-    qualifyingEnvironmentGroups.length > 0;
+    prerequisites.p405Binding &&
+    sameEnvironmentReruns.length > 0;
+  const evidenceTriggered = prerequisiteEvidenceAvailable && qualifyingEnvironmentGroups.length > 0;
   const comparison = validateEngineComparison(
     options.engineComparison,
     context,
@@ -3852,32 +3979,37 @@ function evaluateNativeTriggerInternal(options) {
     options,
   );
   const triggerEvidence = {
-    status: evidenceTriggered ? "met" : "not-met",
+    status: evidenceTriggered ? "met" : prerequisiteEvidenceAvailable ? "not-met" : "blocked",
     qualifyingEnvironmentGroups: qualifyingEnvironmentGroups.length,
     qualifyingRuns: qualifyingMisses.length,
     stableBulkCpuRuns: qualifyingBulkCpu.length,
   };
   const comparisonState = {
-    status: !evidenceTriggered
-      ? "not-required"
-      : !comparison.complete
-        ? "blocked"
-        : comparison.valid
-          ? comparison.candidateStatus === "accepted"
-            ? "passed"
-            : "failed"
-          : "failed",
-    complete: comparison.complete === true,
+    candidateResults: comparison.candidateResults ?? [],
+    status: !prerequisiteEvidenceAvailable
+      ? "blocked"
+      : !evidenceTriggered
+        ? "not-required"
+        : !comparison.complete
+          ? "blocked"
+          : comparison.valid
+            ? comparison.candidateStatus === "accepted"
+              ? "passed"
+              : "failed"
+            : "failed",
+    complete: comparison.complete,
     candidateStatus: comparison.candidateStatus ?? "unavailable",
   };
   const promotion = {
-    status: !evidenceTriggered
-      ? "not-eligible"
-      : !comparison.complete
-        ? "blocked"
-        : comparison.candidateStatus === "accepted"
-          ? "accepted-for-disposable-follow-up"
-          : "retain-typescript",
+    status: !prerequisiteEvidenceAvailable
+      ? "blocked"
+      : !evidenceTriggered
+        ? "not-eligible"
+        : !comparison.complete
+          ? "blocked"
+          : comparison.candidateStatus === "accepted"
+            ? "accepted-for-disposable-follow-up"
+            : "retain-typescript",
     candidateAccepted: evidenceTriggered && comparison.candidateStatus === "accepted",
   };
   // `triggered` is intentionally the TypeScript evidence trigger only.  It is
@@ -3888,16 +4020,18 @@ function evaluateNativeTriggerInternal(options) {
       "P4-06 trigger evidence is present; focus is parked until an identical-input TypeScript-vs-candidate comparison, fallback, and conformance packet is complete",
     );
   }
-  const status = !evidenceTriggered
-    ? "not-triggered"
-    : !comparison.complete
-      ? "blocked"
-      : comparison.candidateStatus === "accepted"
-        ? "candidate-accepted"
-        : "candidate-failed";
+  const status = !prerequisiteEvidenceAvailable
+    ? "blocked"
+    : !evidenceTriggered
+      ? "not-triggered"
+      : !comparison.complete
+        ? "blocked"
+        : comparison.candidateStatus === "accepted"
+          ? "candidate-accepted"
+          : "candidate-failed";
   return {
     comparison: comparisonState,
-    evidenceStatus: evidenceTriggered ? "available" : "unavailable",
+    evidenceStatus: prerequisiteEvidenceAvailable ? "available" : "unavailable",
     evidenceTriggered,
     promotion,
     prerequisites,
@@ -3939,7 +4073,7 @@ function blockedNativeDecision(reason) {
       qualifyingEnvironmentGroups: 0,
       qualifyingRuns: 0,
       stableBulkCpuRuns: 0,
-      status: "not-met",
+      status: "blocked",
     },
     triggered: false,
   };
@@ -3957,6 +4091,27 @@ function controlledEvaluationInput(prerequisites, comparisonPacket) {
 }
 
 /**
+ * Load an opaque evaluation input from the production control plane.  The
+ * loader owns the repository reader, ancestry check, and comparison signature
+ * key; callers can select a control-root fixture for hermetic integration
+ * tests, but cannot provide any of those authorities to evaluateNativeTrigger.
+ */
+export function loadProductionEvaluationInput({
+  comparisonPacketPath = process.env[COMPARISON_PACKET_PATH_ENV],
+  controlRoot = CONTROL_ROOT,
+  repoRoot = resolve(dirname(import.meta.filename), "../.."),
+} = {}) {
+  const trustedSourceCommit =
+    commitString(process.env.SYTUI_TRUSTED_SOURCE_COMMIT) ?? TRUSTED_SOURCE_COMMIT;
+  const prerequisites = readPrerequisites(controlRoot, { repoRoot, trustedSourceCommit });
+  const comparisonPacket = loadControlledComparisonPacket(comparisonPacketPath, {
+    repoRoot,
+    trustedSourceCommit,
+  });
+  return controlledEvaluationInput(prerequisites, comparisonPacket);
+}
+
+/**
  * Authoritative entry point.  The production loader creates the opaque input;
  * callers cannot substitute trust roots, readers, reachability hooks, or an
  * unverified comparison object through this API.
@@ -3968,6 +4123,12 @@ export function evaluateNativeTrigger(input) {
     );
   }
   const prerequisites = input.prerequisites;
+  const production = PRODUCTION_CONTEXT.get(prerequisites);
+  if (production === undefined) {
+    return blockedNativeDecision(
+      "P4-06 authoritative evaluation lost its production loader context",
+    );
+  }
   return evaluateNativeTriggerInternal({
     p404Evidence: prerequisites.p404,
     p405Evidence: prerequisites.p405,
@@ -3990,7 +4151,8 @@ export function evaluateNativeTrigger(input) {
     specImmutableSources: prerequisites.specImmutableSources,
     specImplementationCommit: prerequisites.specImplementationCommit,
     engineComparison: input.comparisonPacket,
-    repoRoot: resolve(dirname(import.meta.filename), "../.."),
+    repoRoot: production.repoRoot,
+    trustedSourceCommit: production.trustedSourceCommit,
   });
 }
 
@@ -4034,10 +4196,10 @@ function markdownDecision(decision, sources) {
 
 The TECH trigger is conjunctive. It requires a hard-budget miss of **more than
 20%** on **two dedicated-host reruns** after ordinary optimization, and
-**at least 50%** stable bulk CPU attribution in the violating p95. No native spike is
+**at least 50%** eligible CPU attribution against the violating end-to-end p95. No native spike is
 permitted while either prerequisite is conditional or unavailable.
-Stable bulk CPU is eligible frame-kernel CPU attribution divided by total
-frame-kernel CPU attribution for each violating p95 sample; the two reruns
+Stable bulk CPU is eligible frame-kernel CPU attribution divided by the
+end-to-end elapsed p95 for each violating p95 sample; the two reruns
 must stay within **5 percentage points**. Wall-clock waiting is not CPU
 evidence.
 
@@ -4075,10 +4237,30 @@ package or retain a native spike before those receipts exist.
 }
 
 function markdownNativeGates(decision) {
-  const rows = NATIVE_GATES.map(
-    (gate) =>
-      `| ${gate.id} | ${gate.threshold} | ${decision.comparison?.status === "passed" ? "passed" : decision.comparison?.status === "failed" ? "failed" : decision.triggerEvidence?.status === "met" ? "blocked" : "not run"} | ${gate.requirement} |`,
-  ).join("\n");
+  const candidateResults = Array.isArray(decision.comparison?.candidateResults)
+    ? decision.comparison.candidateResults
+    : [];
+  const candidateResultById = new Map(candidateResults.map((result) => [result.engineId, result]));
+  const candidateIds = [...candidateResultById.keys()];
+  const rows =
+    candidateIds.length === 0
+      ? "| none recorded | unavailable | unavailable | unavailable | unavailable |"
+      : candidateIds
+          .flatMap((engineId) => {
+            const result = candidateResultById.get(engineId);
+            return NATIVE_GATES.map((gate) => {
+              const status =
+                decision.comparison?.complete !== true
+                  ? "blocked"
+                  : result?.failedGates?.includes(gate.id)
+                    ? "failed"
+                    : result?.passed === true
+                      ? "passed"
+                      : "not run";
+              return `| ${engineId} | ${gate.id} | ${gate.threshold} | ${status} | ${gate.requirement} |`;
+            });
+          })
+          .join("\n");
   const comparisonStatus =
     decision.comparison?.status === "passed"
       ? "complete and accepted"
@@ -4104,8 +4286,8 @@ incomplete comparison remains blocked and cannot promote a native experiment.
 
 ## Native promotion gates
 
-| gate | threshold | status | evidence |
-| --- | --- | --- | --- |
+| engine | gate | threshold | status | evidence |
+| --- | --- | --- | --- | --- |
 ${rows}
 
 Every candidate must use identical semantic inputs, capabilities, profiles, and
@@ -4248,11 +4430,12 @@ export function buildNativeArtifacts({
   controlRoot = CONTROL_ROOT,
   output = DEFAULT_OUTPUT,
 } = {}) {
-  const prerequisites = readPrerequisites(controlRoot);
-  const comparisonPacket = loadControlledComparisonPacket(comparisonPacketPath, {
+  const input = loadProductionEvaluationInput({
+    comparisonPacketPath,
+    controlRoot,
     repoRoot: resolve(dirname(import.meta.filename), "../.."),
   });
-  const input = controlledEvaluationInput(prerequisites, comparisonPacket);
+  const prerequisites = input?.prerequisites ?? readPrerequisites(controlRoot);
   const decision =
     input === null
       ? blockedNativeDecision(

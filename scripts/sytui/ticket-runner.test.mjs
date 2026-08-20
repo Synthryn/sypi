@@ -13,6 +13,7 @@ import {
 import {
   evaluateNativeTrigger,
   evaluateNativeTriggerForTest,
+  loadProductionEvaluationInput,
   loadControlledComparisonPacket,
   nativeGateExitCode,
 } from "../../benchmarks/sytui/native-gate.mjs";
@@ -730,8 +731,8 @@ function nativeContext() {
 
 function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nativeContext()) {
   const observedP95Micros = p95Micros * 160;
-  const totalCpuMicros = 10_000;
-  const eligibleCpuMicros = (totalCpuMicros * stableBulkCpuPercent) / 100;
+  const totalCpuMicros = observedP95Micros;
+  const eligibleCpuMicros = (observedP95Micros * stableBulkCpuPercent) / 100;
   const eligibleElapsedMicros = (observedP95Micros * stableBulkCpuPercent) / 100;
   const run = {
     availability: "available",
@@ -814,6 +815,14 @@ function nativeFlatten(entries, key) {
 function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
   const comparisonCases = nativeVariants.flatMap(([workloadId]) =>
     nativeCases[workloadId].map((entry) => ({ workloadId, ...entry })),
+  );
+  const p404CaseOracle = new Map(
+    context.p404.records.flatMap((record) =>
+      record.caseResults.map((caseResult) => [
+        `${record.workloadId}:${caseResult.caseId}`,
+        caseResult.correctnessHash,
+      ]),
+    ),
   );
   const conformanceVectorSets = {
     semantic: ["semantic-keyed-reorder", "semantic-invalid-input"],
@@ -913,7 +922,7 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
         cardinality: entry.cardinality,
         caseId: entry.caseId,
         coldStartMicros: nativeSamples(1_000),
-        correctnessHash: hash("same-output"),
+        correctnessHash: p404CaseOracle.get(`${entry.workloadId}:${entry.caseId}`),
         matrixId: "p4-06-canonical-w00-w11",
         profileId: context.p405Equivalence.profileId,
         capabilityDigest: null,
@@ -982,7 +991,16 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
       vectorCount: Object.values(conformanceVectorSets).flat().length,
       vectors: Object.values(conformanceVectorSets)
         .flat()
-        .map((vectorId) => ({ outputHash: hash("same-output"), vectorId })),
+        .map((vectorId) => ({
+          outputHash: hash(
+            canonical({
+              revision: context.spec.revision,
+              vectorId,
+              vectorSetDigest: context.spec.vectorSetDigest,
+            }),
+          ),
+          vectorId,
+        })),
     };
     const receipt = {
       artifactHash,
@@ -997,6 +1015,10 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     };
     return {
       artifactDigests,
+      implementationArtifactHash:
+        id === "typescript-reference"
+          ? context.p405Equivalence.artifactHash
+          : hash(canonical(artifactDigests)),
       id,
       inputDigest: null,
       metrics: null,
@@ -1026,10 +1048,13 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     eligibleWorkloads: nativeVariants.map(([workloadId]) => workloadId),
     manifestHash: context.p404.manifestHash,
     matrixId: "p4-06-canonical-w00-w11",
+    p404CorrectnessHash: context.p404.correctnessHash,
     profileId: context.p405Equivalence.profileId,
+    referenceArtifactHash: context.p405Equivalence.artifactHash,
     routeHash: context.p405Equivalence.routeHash,
     semanticHash: context.p405Equivalence.semanticHash,
     semanticInputsHash: context.p405Equivalence.semanticInputsHash,
+    specVectorSetDigest: context.spec.vectorSetDigest,
   };
   const inputDigest = hash(canonical(identicalInputs));
   for (const engineValue of engines) {
@@ -1062,25 +1087,43 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
       engineValue.safetyReceipts = {
         panic: {
           artifactHash: engineValue.receipt.artifactHash,
+          bindingFailure: true,
           engineId: engineValue.id,
           executionDigest: engineValue.receipt.executionDigest,
+          fault: "candidate-binding-failure",
+          faultId: `${engineValue.id}:panic-safe`,
+          fallbackEngineId: "typescript-reference",
+          fallbackExecutionDigest: engines[0].receipt.executionDigest,
+          fallbackOutputHash: engines[0].receipt.outputHash,
+          fallbackSelected: true,
           inputDigest,
           kind: "panic-safe",
           outputHash: engineValue.receipt.outputHash,
           receiptDigest: null,
           runnerId: engineValue.receipt.runnerId,
           status: "passed",
+          typescriptExecutionDigest: engines[0].receipt.executionDigest,
+          typescriptOutputHash: engines[0].receipt.outputHash,
         },
         revision: {
           artifactHash: engineValue.receipt.artifactHash,
+          bindingFailure: true,
           engineId: engineValue.id,
           executionDigest: engineValue.receipt.executionDigest,
+          fault: "candidate-binding-failure",
+          faultId: `${engineValue.id}:revision-refused`,
+          fallbackEngineId: "typescript-reference",
+          fallbackExecutionDigest: engines[0].receipt.executionDigest,
+          fallbackOutputHash: engines[0].receipt.outputHash,
+          fallbackSelected: true,
           inputDigest,
           kind: "revision-refused",
           outputHash: engineValue.receipt.outputHash,
           receiptDigest: null,
           runnerId: engineValue.receipt.runnerId,
           status: "passed",
+          typescriptExecutionDigest: engines[0].receipt.executionDigest,
+          typescriptOutputHash: engines[0].receipt.outputHash,
         },
       };
       for (const receipt of Object.values(engineValue.safetyReceipts)) {
@@ -1094,10 +1137,28 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     vectorIds.map((vectorId) => ({
       category,
       engineHashes: {
-        "rust-node-api": hash("same-output"),
-        "rust-wasm": hash("same-output"),
+        "rust-node-api": hash(
+          canonical({
+            revision: context.spec.revision,
+            vectorId,
+            vectorSetDigest: context.spec.vectorSetDigest,
+          }),
+        ),
+        "rust-wasm": hash(
+          canonical({
+            revision: context.spec.revision,
+            vectorId,
+            vectorSetDigest: context.spec.vectorSetDigest,
+          }),
+        ),
       },
-      referenceHash: hash("same-output"),
+      referenceHash: hash(
+        canonical({
+          revision: context.spec.revision,
+          vectorId,
+          vectorSetDigest: context.spec.vectorSetDigest,
+        }),
+      ),
       vectorId,
     })),
   );
@@ -1108,6 +1169,7 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     cellFrameMismatches: 0,
     failureMismatches: 0,
     inputDigest,
+    vectorSetDigest: context.spec.vectorSetDigest,
     mismatches: 0,
     parserMismatches: 0,
     recoveryMismatches: 0,
@@ -1333,6 +1395,31 @@ void test("applies the P4-06 native trigger boundaries exactly", () => {
   assert.equal(nativeGateExitCode(qualifying), 1);
 });
 
+void test("blocks missing or invalid trigger evidence instead of treating it as not-met", () => {
+  const absent = nativeDecision([]);
+  assert.equal(absent.triggerEvidence.status, "blocked");
+  assert.equal(absent.status, "blocked");
+  assert.equal(nativeGateExitCode(absent), 1);
+
+  const malformed = nativeTriggerRun("malformed", 100, 50);
+  delete malformed.records[0].samplesMicros;
+  refreshNativeRunDigests(malformed);
+  const invalid = nativeDecision([malformed, nativeTriggerRun("second", 100, 50)]);
+  assert.equal(invalid.triggerEvidence.status, "blocked");
+  assert.equal(invalid.status, "blocked");
+  assert.equal(nativeGateExitCode(invalid), 1);
+});
+
+void test("returns zero for valid numeric evidence that does not miss the budget", () => {
+  const decision = nativeDecision([
+    nativeTriggerRun("first", 100, 50),
+    nativeTriggerRun("second", 101, 50),
+  ]);
+  assert.equal(decision.triggerEvidence.status, "not-met");
+  assert.equal(decision.status, "not-triggered");
+  assert.equal(nativeGateExitCode(decision), 0);
+});
+
 void test("parks a qualifying trigger when P4-06 comparison evidence is absent", () => {
   const decision = nativeDecision([
     nativeTriggerRun("first", 121, 50),
@@ -1555,6 +1642,25 @@ void test("authoritative native evaluation rejects caller-shaped trust inputs", 
   assert.equal(decision.triggered, false);
   assert.match(decision.reasons[0], /production prerequisite loader/u);
   assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("production loader returns an opaque decision context and rejects a rotated anchor", () => {
+  const controlRoot = mkdtempSync(join(tmpdir(), "sytui-p4-06-production-"));
+  const repoRoot = mkdtempSync(join(tmpdir(), "sytui-p4-06-repo-"));
+  roots.push(controlRoot, repoRoot);
+  const previousAnchor = process.env.SYTUI_TRUSTED_SOURCE_COMMIT;
+  process.env.SYTUI_TRUSTED_SOURCE_COMMIT = "0".repeat(40);
+  try {
+    const input = loadProductionEvaluationInput({ controlRoot, repoRoot });
+    assert.ok(input);
+    const decision = evaluateNativeTrigger(input);
+    assert.equal(decision.status, "blocked");
+    assert.equal(nativeGateExitCode(decision), 1);
+    assert.equal(decision.prerequisites.immutableAuthorization.verified, false);
+  } finally {
+    if (previousAnchor === undefined) delete process.env.SYTUI_TRUSTED_SOURCE_COMMIT;
+    else process.env.SYTUI_TRUSTED_SOURCE_COMMIT = previousAnchor;
+  }
 });
 
 void test("rejects a shape-only engine packet with caller-supplied hashes", () => {
@@ -1870,7 +1976,31 @@ void test("rejects waiting-heavy violating p95 despite high eligible elapsed tim
   }
   const decision = nativeDecision([first, second]);
   assert.equal(decision.runs[0].stableBulkCpuPercent, 10);
-  assert.equal(decision.runs[0].violations[0].rawEligiblePhaseCpuMicros, 1_000);
+  assert.equal(decision.runs[0].violations[0].rawEligiblePhaseCpuMicros, 1_936);
+  assert.equal(decision.runs[0].stableBulkCpuQualified, false);
+  assert.equal(decision.triggered, false);
+});
+
+void test("uses end-to-end p95 as the stable CPU denominator", () => {
+  const reruns = [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)];
+  for (const run of reruns) {
+    run.records[0].phaseSamples = run.records[0].phaseSamples.map((sample) => ({
+      ...sample,
+      cpuMicros: 1_000,
+      phases: { interaction: sample.elapsedMicros * 0.9 },
+      phaseCpuMicros: {
+        adapter: 0,
+        admission: 0,
+        composition: 0,
+        interaction: 1_000,
+        layout: 0,
+        unicode: 0,
+      },
+    }));
+    refreshNativeRunDigests(run);
+  }
+  const decision = nativeDecision(reruns);
+  assert.ok(decision.runs[0].stableBulkCpuPercent < 10);
   assert.equal(decision.runs[0].stableBulkCpuQualified, false);
   assert.equal(decision.triggered, false);
 });
