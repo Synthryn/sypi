@@ -237,7 +237,7 @@
       "threat": "a URL is supplied where a content-addressed provenance digest is required",
       "expected": {
         "outcome": "rejected",
-        "code": "SYTUI_MANIFEST_MALFORMED",
+        "code": "SYTUI_SCHEMA_VALIDATION_FAILED",
         "stateMutation": false,
         "authority": "unchanged"
       }
