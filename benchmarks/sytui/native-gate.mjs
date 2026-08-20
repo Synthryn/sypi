@@ -190,10 +190,13 @@ const CANONICAL_COMPARISON_CASES = Object.freeze(
     cases.map(({ caseId, cardinality }) => Object.freeze({ workloadId, caseId, cardinality })),
   ),
 );
+// Every engine is checked against the same declared host matrix.  A single
+// logical receipt is not evidence that a packed artifact loads on the hosts
+// where it will be shipped.
 const CANONICAL_PLATFORM_ARTIFACT_TARGETS = Object.freeze({
-  "typescript-reference": Object.freeze(["typescript-source"]),
-  "rust-node-api": Object.freeze(["rust-node-api"]),
-  "rust-wasm": Object.freeze(["rust-wasm"]),
+  "typescript-reference": Object.freeze(["linux-x64-node", "darwin-arm64-node", "win32-x64-node"]),
+  "rust-node-api": Object.freeze(["linux-x64-node", "darwin-arm64-node", "win32-x64-node"]),
+  "rust-wasm": Object.freeze(["linux-x64-wasm", "darwin-arm64-wasm", "win32-x64-wasm"]),
 });
 const COMPARISON_COUNTER_FIELDS = Object.freeze([
   "allocations",
@@ -2227,12 +2230,17 @@ function rawTimingEvidence(measurement, result, observed) {
   )
     return null;
   const ratios = [];
+  const eligibleCpuValues = [];
+  const totalCpuValues = [];
   const eligibleElapsedValues = [];
   const totalElapsedValues = [];
   for (const [index, sample] of phaseSamples.entries()) {
     if (
       !isRecord(sample) ||
-      !hasOnlyKeys(sample, new Set(["source", "elapsedMicros", "cpuMicros", "phases"])) ||
+      !hasOnlyKeys(
+        sample,
+        new Set(["source", "elapsedMicros", "cpuMicros", "phases", "phaseCpuMicros"]),
+      ) ||
       sample.source !== "frame-kernel" ||
       sample.elapsedMicros !== samples[index] ||
       !nonNegativeNumber(sample.elapsedMicros) ||
@@ -2242,19 +2250,37 @@ function rawTimingEvidence(measurement, result, observed) {
       sample.cpuMicros > sample.elapsedMicros ||
       !isRecord(sample.phases) ||
       !hasOnlyKeys(sample.phases, new Set(CANONICAL_TRIGGER_BULK_PHASES)) ||
-      !CANONICAL_TRIGGER_BULK_PHASES.every((phase) => nonNegativeNumber(sample.phases[phase]))
+      !CANONICAL_TRIGGER_BULK_PHASES.every((phase) => nonNegativeNumber(sample.phases[phase])) ||
+      !isRecord(sample.phaseCpuMicros) ||
+      !hasOnlyKeys(sample.phaseCpuMicros, new Set(CANONICAL_PHASES)) ||
+      !CANONICAL_PHASES.every((phase) => nonNegativeNumber(sample.phaseCpuMicros[phase]))
     )
       return null;
     const eligibleElapsed = phaseTotal(sample.phases, CANONICAL_TRIGGER_BULK_PHASES);
     if (eligibleElapsed === null || eligibleElapsed > sample.elapsedMicros) return null;
+    const attributedCpu = phaseTotal(sample.phaseCpuMicros, CANONICAL_PHASES);
+    const eligibleCpu = phaseTotal(sample.phaseCpuMicros, CANONICAL_TRIGGER_BULK_PHASES);
+    // Per-phase CPU is allowed to omit scheduler/host time, but it may never
+    // invent more CPU than the frame-kernel's total attribution.
+    if (
+      attributedCpu === null ||
+      eligibleCpu === null ||
+      attributedCpu > sample.cpuMicros ||
+      eligibleCpu > attributedCpu
+    )
+      return null;
+    eligibleCpuValues.push(eligibleCpu);
+    totalCpuValues.push(sample.cpuMicros);
     eligibleElapsedValues.push(eligibleElapsed);
     totalElapsedValues.push(sample.elapsedMicros);
-    ratios.push((eligibleElapsed / sample.elapsedMicros) * 100);
+    ratios.push((eligibleCpu / sample.cpuMicros) * 100);
   }
   if (ratios.length === 0) return null;
   const stableBulkCpuPercent = Math.min(...ratios);
   const maximumBulkCpuPercent = Math.max(...ratios);
   return {
+    eligibleCpu: Math.min(...eligibleCpuValues),
+    totalCpu: Math.min(...totalCpuValues),
     eligibleElapsed: Math.min(...eligibleElapsedValues),
     totalElapsed: Math.min(...totalElapsedValues),
     sampledP95,
@@ -2311,6 +2337,8 @@ function violationMeasurement(measurement, result) {
     budgetMicros: budget,
     metric,
     missPercent,
+    rawEligiblePhaseCpuMicros: workload.rawStable?.eligibleCpu ?? null,
+    rawViolatingP95CpuMicros: workload.rawStable?.totalCpu ?? null,
     observedP95Micros: observed,
     rawEligiblePhaseElapsedMicros: workload.rawStable?.eligibleElapsed ?? null,
     rawViolatingP95ElapsedMicros: workload.rawStable?.totalElapsed ?? null,
@@ -2496,7 +2524,7 @@ function crossRerunBulkCpuStable(group) {
   );
 }
 
-function validateComparisonSignature(value) {
+function validateComparisonSignature(value, verificationKey = COMPARISON_ROOT_PUBLIC_KEY) {
   const signature = value?.signature;
   if (
     !hasExactKeys(signature, new Set(COMPARISON_SIGNATURE_FIELDS)) ||
@@ -2515,7 +2543,7 @@ function validateComparisonSignature(value) {
     return verify(
       null,
       Buffer.from(canonicalJson(payload)),
-      createPublicKey(COMPARISON_ROOT_PUBLIC_KEY),
+      createPublicKey(verificationKey),
       Buffer.from(signature.signature, "base64url"),
     );
   } catch {
@@ -2526,6 +2554,11 @@ function validateComparisonSignature(value) {
 function validateComparisonPacketSource(value, options) {
   if (!isRecord(value)) return false;
   const source = value.packetSource;
+  const sourceReachable = commitReachable(source?.commit, options);
+  const sourceSignatureValid = validateComparisonSignature(
+    value,
+    options?.comparisonVerificationKey,
+  );
   if (
     !isRecord(source) ||
     !hasOnlyKeys(source, new Set(["commit", "path", "sha256", "payloadHash"])) ||
@@ -2538,10 +2571,10 @@ function validateComparisonPacketSource(value, options) {
     source.path !== "orchestration/P4-06/engine-comparison-payload.json" ||
     !sha256String(source.sha256) ||
     !sha256String(source.payloadHash) ||
-    !commitReachable(source.commit, options)
+    !sourceReachable
   )
     return false;
-  if (!validateComparisonSignature(value)) return false;
+  if (!sourceSignatureValid) return false;
   const bytes = immutableBytes(source, options);
   if (bytes === null || source.sha256 !== sha256(bytes)) return false;
   const payload = { ...value };
@@ -2653,7 +2686,7 @@ function validatePhaseSamples(value, samplesMicros) {
     value.every(
       (sample, index) =>
         isRecord(sample) &&
-        hasExactKeys(sample, new Set(["elapsedMicros", "cpuMicros", "phases"])) &&
+        hasExactKeys(sample, new Set(["elapsedMicros", "cpuMicros", "phases", "phaseCpuMicros"])) &&
         sample.elapsedMicros === samplesMicros[index] &&
         finiteNumber(sample.elapsedMicros) !== null &&
         sample.elapsedMicros > 0 &&
@@ -2665,7 +2698,15 @@ function validatePhaseSamples(value, samplesMicros) {
         CANONICAL_PHASES.every(
           (phase) => finiteNumber(sample.phases[phase]) !== null && sample.phases[phase] >= 0,
         ) &&
-        phaseTotal(sample.phases, CANONICAL_PHASES) <= sample.elapsedMicros,
+        phaseTotal(sample.phases, CANONICAL_PHASES) <= sample.elapsedMicros &&
+        isRecord(sample.phaseCpuMicros) &&
+        hasExactKeys(sample.phaseCpuMicros, new Set(CANONICAL_PHASES)) &&
+        CANONICAL_PHASES.every(
+          (phase) =>
+            finiteNumber(sample.phaseCpuMicros[phase]) !== null &&
+            sample.phaseCpuMicros[phase] >= 0,
+        ) &&
+        phaseTotal(sample.phaseCpuMicros, CANONICAL_PHASES) <= sample.cpuMicros,
     )
   );
 }
@@ -2688,14 +2729,12 @@ function validateResourceSamples(value, expectedLength) {
   );
 }
 
-function comparisonArtifactTarget(engineId) {
-  return CANONICAL_PLATFORM_ARTIFACT_TARGETS[engineId]?.[0] ?? null;
+function comparisonArtifactTargets(engineId) {
+  return CANONICAL_PLATFORM_ARTIFACT_TARGETS[engineId] ?? [];
 }
 
-function validateArtifactReceipt(value, engineId, inputDigest, artifactHash) {
-  const target = comparisonArtifactTarget(engineId);
+function validateArtifactReceipt(value, target, inputDigest, artifactHash) {
   if (
-    target === null ||
     !isRecord(value) ||
     !hasExactKeys(
       value,
@@ -2721,6 +2760,33 @@ function validateArtifactReceipt(value, engineId, inputDigest, artifactHash) {
   return true;
 }
 
+function validateArtifactCoverage(value, engineId, inputDigest, artifactDigests) {
+  const targets = comparisonArtifactTargets(engineId);
+  const artifactHash = sha256(canonicalJson(artifactDigests));
+  if (
+    !Array.isArray(value) ||
+    value.length !== targets.length ||
+    new Set(value.map((receipt) => receipt?.target)).size !== targets.length
+  )
+    return null;
+  const receipts = [];
+  for (const target of targets) {
+    const receipt = value.find((candidate) => candidate?.target === target);
+    if (
+      receipt === undefined ||
+      !validateArtifactReceipt(receipt, target, inputDigest, artifactDigests[target])
+    )
+      return null;
+    receipts.push(receipt);
+  }
+  return {
+    artifactHash,
+    loaded: receipts.filter((receipt) => receipt.status === "loaded").length,
+    receipts,
+    total: receipts.length,
+  };
+}
+
 function executionReceiptDigest(receipt) {
   const payload = { ...receipt };
   delete payload.executionDigest;
@@ -2739,10 +2805,10 @@ function validateSafetyReceipts(value, engine, inputDigest) {
     !hasExactKeys(value, new Set(["panic", "revision"])) ||
     !isRecord(engine.receipt)
   )
-    return false;
+    return null;
   const expected = new Set(["panic-safe", "revision-refused"]);
   const receipts = [value.panic, value.revision];
-  return receipts.every(
+  const valid = receipts.every(
     (receipt) =>
       isRecord(receipt) &&
       hasExactKeys(
@@ -2770,6 +2836,12 @@ function validateSafetyReceipts(value, engine, inputDigest) {
       sha256String(receipt.receiptDigest) &&
       receipt.receiptDigest === safetyReceiptDigest(receipt),
   );
+  if (!valid || expected.size !== 0) return null;
+  return {
+    panicSafe: true,
+    receipts,
+    revisionRefused: true,
+  };
 }
 
 function aggregateResourceCounters(resourceSamples) {
@@ -2789,8 +2861,8 @@ function validateComparisonRecord(
   engineId,
   artifactDigests,
 ) {
-  const artifactTarget = comparisonArtifactTarget(engineId);
-  const artifactHash = artifactTarget === null ? null : artifactDigests[artifactTarget];
+  const artifactTargets = comparisonArtifactTargets(engineId);
+  const artifactHash = sha256(canonicalJson(artifactDigests));
   if (
     !isRecord(value) ||
     !hasOnlyKeys(
@@ -2810,8 +2882,7 @@ function validateComparisonRecord(
         "phaseSamples",
         "resourceSamples",
         "counters",
-        "artifactTarget",
-        "artifactReceipt",
+        "artifactCoverage",
         "artifactHash",
         "correctnessHash",
       ]),
@@ -2839,15 +2910,21 @@ function validateComparisonRecord(
     value.bridgeInclusiveMicros.some(
       (total, index) => total !== value.samplesMicros[index] + value.bridgeMicros[index],
     ) ||
-    value.artifactTarget !== artifactTarget ||
-    artifactHash === null ||
     value.artifactHash !== artifactHash ||
-    !validateArtifactReceipt(value.artifactReceipt, engineId, inputDigest, artifactHash) ||
+    artifactTargets.length === 0 ||
+    validateArtifactCoverage(value.artifactCoverage, engineId, inputDigest, artifactDigests) ===
+      null ||
     !sha256String(value.correctnessHash)
   )
     return null;
   return {
     ...value,
+    artifactCoverage: validateArtifactCoverage(
+      value.artifactCoverage,
+      engineId,
+      inputDigest,
+      artifactDigests,
+    ),
     rssSamples: value.resourceSamples.map((sample) => sample.rssBytes),
     p95Micros: percentileMicros(value.bridgeInclusiveMicros, 0.95),
     p99Micros: percentileMicros(value.bridgeInclusiveMicros, 0.99),
@@ -2921,7 +2998,11 @@ function validateEngineRecords(value, identicalInputs, inputDigest, engineId, ar
     p95Micros: percentileMicros(record.bridgeInclusiveMicros, 0.95),
     workloadId: record.workloadId,
   }));
-  const loaded = records.filter((record) => record.artifactReceipt.status === "loaded").length;
+  const loaded = records.reduce((total, record) => total + record.artifactCoverage.loaded, 0);
+  const totalArtifactReceipts = records.reduce(
+    (total, record) => total + record.artifactCoverage.total,
+    0,
+  );
   return {
     records,
     correctnessHash: sha256(
@@ -2944,13 +3025,18 @@ function validateEngineRecords(value, identicalInputs, inputDigest, engineId, ar
       bridgeMicros: percentileMicros(bridgeSamples, 0.95),
       coldStartP95Micros: percentileMicros(coldSamples, 0.95),
       rssBytes: percentileMicros(rssSamples, 0.95),
-      artifactMatrixPercent: (loaded / records.length) * 100,
+      artifactMatrixPercent:
+        totalArtifactReceipts === 0 ? 0 : (loaded / totalArtifactReceipts) * 100,
     },
   };
 }
 
 function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
   const artifactTargets = CANONICAL_PLATFORM_ARTIFACT_TARGETS[value?.id] ?? [];
+  const safetyEvidence =
+    value?.role === "candidate"
+      ? validateSafetyReceipts(value.safetyReceipts, value, inputDigest)
+      : { panicSafe: true, receipts: [], revisionRefused: true };
   const metricKeys = new Set([
     "sampleCount",
     "violatingP95Micros",
@@ -3021,8 +3107,7 @@ function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
     !sha256String(value.receipt.executionDigest) ||
     value.receipt.executionDigest !== executionReceiptDigest(value.receipt) ||
     value.receipt.artifactHash !== sha256(canonicalJson(value.artifactDigests)) ||
-    (value.role === "candidate" &&
-      !validateSafetyReceipts(value.safetyReceipts, value, inputDigest))
+    safetyEvidence === null
   )
     return null;
   const recordEvidence = validateEngineRecords(
@@ -3045,7 +3130,13 @@ function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
   ) {
     return null;
   }
-  return { ...value, computedMetrics: recordEvidence.metrics, outputHash };
+  return {
+    ...value,
+    computedMetrics: recordEvidence.metrics,
+    outputHash,
+    records: recordEvidence.records,
+    safetyEvidence,
+  };
 }
 
 const CONFORMANCE_CATEGORIES = Object.freeze([
@@ -3223,7 +3314,11 @@ function candidateGateFailures(reference, candidate, fallback, conformance, conf
     failures.push("artifact-matrix");
   const candidateVectorFailures = conformanceVectors[candidate.id] ?? 0;
   if (candidateVectorFailures > 0 || conformance.mismatches > 0) failures.push("conformance");
-  if (fallback.panicSafe !== true || fallback.revisionRefused !== true)
+  if (
+    candidate.safetyEvidence?.panicSafe !== true ||
+    candidate.safetyEvidence?.revisionRefused !== true ||
+    fallback.valid !== true
+  )
     failures.push("safety-fallback");
   return failures;
 }
@@ -3484,6 +3579,7 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
     fallback.executionReceipt.receiptDigest !== safetyReceiptDigest(fallback.executionReceipt)
   )
     return comparisonPacketFailure("fallback evidence is incomplete");
+  const fallbackEvidence = { ...fallback, valid: true };
   const conformance = validateConformance(value.conformance, inputDigest);
   if (conformance === null) return comparisonPacketFailure("conformance evidence is incomplete");
   const conformanceReferenceVectors = new Map(
@@ -3519,7 +3615,7 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
     const failedGates = candidateGateFailures(
       reference,
       candidate,
-      fallback,
+      fallbackEvidence,
       conformance,
       conformanceVectors,
     );
@@ -3559,11 +3655,12 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
 }
 
 export function nativeGateExitCode(decision) {
-  return isRecord(decision) &&
-    (decision.status === "blocked" ||
-      (decision.evidenceTriggered === true && decision.engineComparison?.complete !== true))
-    ? 1
-    : 0;
+  if (!isRecord(decision)) return 1;
+  if (decision.status === "blocked") return 1;
+  if (decision.triggerEvidence?.status === "met") {
+    return decision.comparison?.status === "blocked" ? 1 : 0;
+  }
+  return 0;
 }
 
 function evaluateNativeTriggerInternal(options) {
@@ -3754,8 +3851,38 @@ function evaluateNativeTriggerInternal(options) {
     evidenceTriggered,
     options,
   );
-  const triggered =
-    evidenceTriggered && comparison.complete && comparison.candidateStatus === "accepted";
+  const triggerEvidence = {
+    status: evidenceTriggered ? "met" : "not-met",
+    qualifyingEnvironmentGroups: qualifyingEnvironmentGroups.length,
+    qualifyingRuns: qualifyingMisses.length,
+    stableBulkCpuRuns: qualifyingBulkCpu.length,
+  };
+  const comparisonState = {
+    status: !evidenceTriggered
+      ? "not-required"
+      : !comparison.complete
+        ? "blocked"
+        : comparison.valid
+          ? comparison.candidateStatus === "accepted"
+            ? "passed"
+            : "failed"
+          : "failed",
+    complete: comparison.complete === true,
+    candidateStatus: comparison.candidateStatus ?? "unavailable",
+  };
+  const promotion = {
+    status: !evidenceTriggered
+      ? "not-eligible"
+      : !comparison.complete
+        ? "blocked"
+        : comparison.candidateStatus === "accepted"
+          ? "accepted-for-disposable-follow-up"
+          : "retain-typescript",
+    candidateAccepted: evidenceTriggered && comparison.candidateStatus === "accepted",
+  };
+  // `triggered` is intentionally the TypeScript evidence trigger only.  It is
+  // not a claim that a native candidate passed its independent promotion gate.
+  const triggered = evidenceTriggered;
   if (evidenceTriggered && !comparison.complete) {
     reasons.push(
       "P4-06 trigger evidence is present; focus is parked until an identical-input TypeScript-vs-candidate comparison, fallback, and conformance packet is complete",
@@ -3769,8 +3896,10 @@ function evaluateNativeTriggerInternal(options) {
         ? "candidate-accepted"
         : "candidate-failed";
   return {
-    evidenceStatus: evidenceTriggered ? (triggered ? "available" : "blocked") : "unavailable",
+    comparison: comparisonState,
+    evidenceStatus: evidenceTriggered ? "available" : "unavailable",
     evidenceTriggered,
+    promotion,
     prerequisites,
     reasons: [...new Set(reasons)],
     required: {
@@ -3782,12 +3911,14 @@ function evaluateNativeTriggerInternal(options) {
     runs,
     engineComparison: comparison,
     status,
+    triggerEvidence,
     triggered,
   };
 }
 
 function blockedNativeDecision(reason) {
   return {
+    comparison: { candidateStatus: "unavailable", complete: false, status: "blocked" },
     evidenceStatus: "unavailable",
     evidenceTriggered: false,
     prerequisites: {
@@ -3802,7 +3933,14 @@ function blockedNativeDecision(reason) {
     },
     runs: [],
     engineComparison: { reason, valid: false, complete: false },
+    promotion: { candidateAccepted: false, status: "blocked" },
     status: "blocked",
+    triggerEvidence: {
+      qualifyingEnvironmentGroups: 0,
+      qualifyingRuns: 0,
+      stableBulkCpuRuns: 0,
+      status: "not-met",
+    },
     triggered: false,
   };
 }
@@ -3875,11 +4013,11 @@ function markdownDecision(decision, sources) {
         .join("\n")
     : "| none recorded | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | does not qualify |";
   const comparisonLine =
-    decision.status === "candidate-accepted"
+    decision.comparison?.status === "passed"
       ? "complete candidate accepted for disposable follow-up"
-      : decision.status === "candidate-failed"
+      : decision.comparison?.status === "failed"
         ? "complete candidate failed; TypeScript retained"
-        : decision.evidenceTriggered
+        : decision.triggerEvidence?.status === "met"
           ? "comparison packet incomplete; promotion blocked"
           : "not applicable before trigger evidence";
   return `# P4-06 native trigger decision
@@ -3887,17 +4025,21 @@ function markdownDecision(decision, sources) {
 ## Decision
 
 - status: **${decision.status}**
+- TypeScript trigger evidence: **${decision.triggerEvidence?.status ?? "unavailable"}**
+- candidate comparison: **${decision.comparison?.status ?? "unavailable"}**
+- promotion: **${decision.promotion?.status ?? "unavailable"}**
 - native production package: **not started**
 - TypeScript reference path: **retained**
 - Rust/Wasm comparison: **${comparisonLine}**
 
 The TECH trigger is conjunctive. It requires a hard-budget miss of **more than
 20%** on **two dedicated-host reruns** after ordinary optimization, and
-**at least 50%** stable bulk CPU in the violating p95. No native spike is
+**at least 50%** stable bulk CPU attribution in the violating p95. No native spike is
 permitted while either prerequisite is conditional or unavailable.
-Stable bulk CPU is eligible frame-kernel elapsed bulk time divided by the
-violating p95 elapsed samples; the two reruns must stay within **5 percentage
-points**.
+Stable bulk CPU is eligible frame-kernel CPU attribution divided by total
+frame-kernel CPU attribution for each violating p95 sample; the two reruns
+must stay within **5 percentage points**. Wall-clock waiting is not CPU
+evidence.
 
 ## Recorded reruns
 
@@ -3917,7 +4059,7 @@ ${rerunRows}
 - P4-05 accepted receipt: ${sourceStatus(sources.p405.receipt)} (\`${sources.p405.receipt.path}\`)
 - trusted source anchor: ${decision.prerequisites.immutableAuthorization?.anchor ?? "unavailable"}
 - immutable authorization: ${decision.prerequisites.immutableAuthorization?.verified ? "verified" : "unavailable"}
-- engine comparison packet: ${decision.engineComparison?.valid ? "complete" : "required before promotion"}
+- engine comparison packet: ${decision.comparison?.status === "passed" || decision.comparison?.status === "failed" ? "complete" : "required before promotion"}
 
 ## Reasons
 
@@ -3935,28 +4077,30 @@ package or retain a native spike before those receipts exist.
 function markdownNativeGates(decision) {
   const rows = NATIVE_GATES.map(
     (gate) =>
-      `| ${gate.id} | ${gate.threshold} | ${decision.status === "candidate-accepted" ? "passed" : decision.status === "candidate-failed" ? "failed" : "not run"} | ${gate.requirement} |`,
+      `| ${gate.id} | ${gate.threshold} | ${decision.comparison?.status === "passed" ? "passed" : decision.comparison?.status === "failed" ? "failed" : decision.triggerEvidence?.status === "met" ? "blocked" : "not run"} | ${gate.requirement} |`,
   ).join("\n");
   const comparisonStatus =
-    decision.status === "candidate-accepted"
+    decision.comparison?.status === "passed"
       ? "complete and accepted"
-      : decision.status === "candidate-failed"
+      : decision.comparison?.status === "failed"
         ? "complete; TypeScript retained"
-        : decision.evidenceTriggered
+        : decision.triggerEvidence?.status === "met"
           ? "blocked until complete"
           : "not applicable";
   return `# P4-06 native gate report
 
 ## Result
 
-- trigger: **${decision.triggered ? "met" : "not met"}**
+- TypeScript trigger evidence: **${decision.triggerEvidence?.status ?? "unavailable"}**
+- comparison: **${comparisonStatus}**
+- promotion: **${decision.promotion?.status ?? "unavailable"}**
 - native candidate comparison: **${comparisonStatus}**
-- production native package: **${decision.status === "candidate-accepted" ? "not started; candidate remains disposable" : "not started"}**
-- measurements: **${decision.status === "candidate-accepted" || decision.status === "candidate-failed" ? "recorded in the immutable comparison packet" : "none claimed"}**
+- production native package: **${decision.comparison?.status === "passed" ? "not started; candidate remains disposable" : "not started"}**
+- measurements: **${decision.comparison?.status === "passed" || decision.comparison?.status === "failed" ? "recorded in the immutable comparison packet" : "none claimed"}**
 
-The trigger must pass before a disposable FrameKernel experiment is allowed.
-Because the trigger is not met, Rust Node-API and Rust-Wasm are both recorded
-as not run; this report does not substitute local or conditional timings.
+The TypeScript trigger evidence is independent from candidate promotion. A
+complete comparison may retain TypeScript after candidate gate failures; an
+incomplete comparison remains blocked and cannot promote a native experiment.
 
 ## Native promotion gates
 
@@ -3965,9 +4109,10 @@ as not run; this report does not substitute local or conditional timings.
 ${rows}
 
 Every candidate must use identical semantic inputs, capabilities, profiles, and
-route evidence, include bridge cost, and retain the TypeScript fallback. A
-complete failed candidate is terminal evidence for retaining TypeScript; an
-incomplete packet remains blocked and exits nonzero.
+route evidence, include bridge cost, cover every declared OS/architecture/
+runtime target, and retain the TypeScript fallback. A complete failed candidate
+is terminal evidence for retaining TypeScript; an incomplete packet remains
+blocked and exits nonzero.
 `;
 }
 
@@ -3987,7 +4132,8 @@ function markdownFallback(decision, prerequisites) {
 ## Retained path
 
 - status: **retained**
-- native trigger: **${decision.triggered ? "met" : "not met"}**
+- TypeScript trigger evidence: **${decision.triggerEvidence?.status ?? "unavailable"}**
+- candidate promotion: **${decision.promotion?.status ?? "unavailable"}**
 - native package: **absent**
 - native spike: **removed/not started**
 - fallback: complete TypeScript reference construction and cell diff path
@@ -4019,8 +4165,10 @@ function engineComparisonArtifact(decision, sources) {
     schemaVersion: NATIVE_GATE_SCHEMA_VERSION,
     ticket: "P4-06",
     status: decision.status,
-    comparisonPerformed: decision.evidenceTriggered === true && comparison?.complete === true,
-    trigger: decision,
+    comparisonPerformed: decision.comparison?.complete === true,
+    triggerEvidence: decision.triggerEvidence ?? null,
+    comparison: decision.comparison ?? null,
+    promotion: decision.promotion ?? null,
     decision:
       decision.status === "candidate-accepted"
         ? "accept-candidate"

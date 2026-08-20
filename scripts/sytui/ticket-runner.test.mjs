@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { afterEach, test } from "node:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -36,6 +36,28 @@ const canonicalSpec = JSON.parse(
   readFileSync(new URL("../../spec/sytui/manifest.json", import.meta.url), "utf8"),
 );
 const trustedSourceCommit = "c".repeat(40);
+const comparisonTestPrivateKey = createPrivateKey({
+  key: Buffer.from(
+    "302e020100300506032b6570042204209d61b19deffd5a60ba844af492ec2cc4" +
+      "4449c5697b326919703bac031cae7f60",
+    "hex",
+  ),
+  format: "der",
+  type: "pkcs8",
+});
+const comparisonTestPublicKey = createPublicKey({
+  key: Buffer.from(
+    "302a300506032b6570032100d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+    "hex",
+  ),
+  format: "der",
+  type: "spki",
+}).export({ format: "pem", type: "spki" });
+const nativeArtifactTargets = {
+  "typescript-reference": ["linux-x64-node", "darwin-arm64-node", "win32-x64-node"],
+  "rust-node-api": ["linux-x64-node", "darwin-arm64-node", "win32-x64-node"],
+  "rust-wasm": ["linux-x64-wasm", "darwin-arm64-wasm", "win32-x64-wasm"],
+};
 
 function canonical(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -744,6 +766,14 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nati
           cpuMicros: totalCpuMicros,
           elapsedMicros: observedP95Micros,
           phases: { interaction: eligibleElapsedMicros },
+          phaseCpuMicros: {
+            adapter: 0,
+            admission: 0,
+            composition: 0,
+            interaction: eligibleCpuMicros,
+            layout: 0,
+            unicode: 0,
+          },
           source: "frame-kernel",
         })),
         samplesMicros: Array.from({ length: 30 }, () => observedP95Micros),
@@ -819,21 +849,65 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
         0.95,
       ),
       commonP95Micros: nativePercentile(nativeFlatten(common, "bridgeInclusiveMicros"), 0.95),
+      commonCaseP95Micros: common.map((record) => ({
+        caseId: record.caseId,
+        p95Micros: nativePercentile(record.bridgeInclusiveMicros, 0.95),
+        workloadId: record.workloadId,
+      })),
       eligibleGeometricMeanMicros: Math.exp(
         workloadMeans.reduce((total, value) => total + Math.log(value), 0) / workloadMeans.length,
       ),
-      rssBytes: nativePercentile(nativeFlatten(records, "rssBytes"), 0.95),
+      rssBytes: nativePercentile(
+        nativeFlatten(records, "resourceSamples").map((sample) => sample.rssBytes),
+        0.95,
+      ),
       sampleCount: nativeFlatten(violating, "bridgeInclusiveMicros").length,
       violatingP95Micros: nativePercentile(nativeFlatten(violating, "bridgeInclusiveMicros"), 0.95),
       violatingP99Micros: nativePercentile(nativeFlatten(violating, "bridgeInclusiveMicros"), 0.99),
     };
   };
   const engine = (id, role, violatingMicros) => {
+    const artifactDigests = Object.fromEntries(
+      nativeArtifactTargets[id].map((target) => [target, hash(`binary:${id}:${target}`)]),
+    );
+    const artifactHash = hash(canonical(artifactDigests));
     const records = comparisonCases.map((entry) => {
       const elapsed = role === "candidate" ? violatingMicros : 1_000;
+      const phaseSamples = nativeSamples(elapsed).map((sample) => ({
+        cpuMicros: 100,
+        elapsedMicros: sample,
+        phaseCpuMicros: {
+          adapter: 0,
+          admission: 0,
+          composition: 0,
+          interaction: 50,
+          layout: 0,
+          unicode: 0,
+        },
+        phases: {
+          adapter: 0,
+          admission: 0,
+          composition: 0,
+          interaction: sample,
+          layout: 0,
+          unicode: 0,
+        },
+      }));
+      const artifactCoverage = nativeArtifactTargets[id].map((target) => {
+        const receipt = {
+          artifactHash: artifactDigests[target],
+          inputDigest: null,
+          status: "loaded",
+          target,
+        };
+        return {
+          ...receipt,
+          receiptDigest: hash(canonical(receipt)),
+        };
+      });
       return {
-        artifactHash: hash(`artifact:${id}:${entry.workloadId}:${entry.caseId}`),
-        artifactLoaded: true,
+        artifactCoverage,
+        artifactHash,
         bridgeMicros: nativeSamples(id === "typescript-reference" ? 10 : 5),
         bridgeInclusiveMicros: nativeSamples(elapsed + (id === "typescript-reference" ? 10 : 5)),
         cardinality: entry.cardinality,
@@ -843,19 +917,84 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
         matrixId: "p4-06-canonical-w00-w11",
         profileId: context.p405Equivalence.profileId,
         capabilityDigest: null,
+        phaseSamples,
         routeHash: context.p405Equivalence.routeHash,
-        rssBytes: nativeSamples(100_000),
+        resourceSamples: nativeSamples(1).map(() => ({
+          allocations: 1,
+          bytes: 1,
+          cellsScanned: 1,
+          changedCells: 1,
+          coalescedWork: 1,
+          eventLoopUtilizationMicros: 1,
+          nodesVisited: 1,
+          queuePeak: 1,
+          rssBytes: 100_000,
+          writeCalls: 1,
+        })),
         samplesMicros: nativeSamples(elapsed),
         workloadId: entry.workloadId,
       };
     });
+    for (const record of records) {
+      record.resourceSamples = nativeSamples(record.samplesMicros.length).map(() => ({
+        allocations: 1,
+        bytes: 1,
+        cellsScanned: 1,
+        changedCells: 1,
+        coalescedWork: 1,
+        eventLoopUtilizationMicros: 1,
+        nodesVisited: 1,
+        queuePeak: 1,
+        rssBytes: 100_000,
+        writeCalls: 1,
+      }));
+      record.counters = {
+        allocations: record.resourceSamples.reduce(
+          (total, sample) => total + sample.allocations,
+          0,
+        ),
+        bytes: record.resourceSamples.reduce((total, sample) => total + sample.bytes, 0),
+        cellsScanned: record.resourceSamples.reduce(
+          (total, sample) => total + sample.cellsScanned,
+          0,
+        ),
+        changedCells: record.resourceSamples.reduce(
+          (total, sample) => total + sample.changedCells,
+          0,
+        ),
+        coalescedWork: record.resourceSamples.reduce(
+          (total, sample) => total + sample.coalescedWork,
+          0,
+        ),
+        eventLoopUtilizationMicros: record.resourceSamples.reduce(
+          (total, sample) => total + sample.eventLoopUtilizationMicros,
+          0,
+        ),
+        nodesVisited: record.resourceSamples.reduce(
+          (total, sample) => total + sample.nodesVisited,
+          0,
+        ),
+        queuePeak: record.resourceSamples.reduce((total, sample) => total + sample.queuePeak, 0),
+        writeCalls: record.resourceSamples.reduce((total, sample) => total + sample.writeCalls, 0),
+      };
+    }
     const output = {
       vectorCount: Object.values(conformanceVectorSets).flat().length,
       vectors: Object.values(conformanceVectorSets)
         .flat()
         .map((vectorId) => ({ outputHash: hash("same-output"), vectorId })),
     };
-    const artifactDigests = { binary: hash(`binary:${id}`) };
+    const receipt = {
+      artifactHash,
+      correctnessHash: null,
+      engineId: id,
+      inputDigest: null,
+      outputHash: hash(canonical(output.vectors)),
+      recordsDigest: null,
+      runnerId: "sytui-p4-06-native-gate",
+      status: "passed",
+      ticket: "P4-06",
+    };
     return {
       artifactDigests,
       id,
@@ -864,17 +1003,7 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
       output,
       platformBurden: { material: id === "rust-node-api", reason: "fixture" },
       records,
-      receipt: {
-        artifactHash: hash(canonical(artifactDigests)),
-        correctnessHash: null,
-        engineId: id,
-        inputDigest: null,
-        outputHash: hash(canonical(output.vectors)),
-        recordsDigest: null,
-        runnerId: "sytui-p4-06-native-gate",
-        status: "passed",
-        ticket: "P4-06",
-      },
+      receipt,
       role,
       status: "passed",
     };
@@ -885,8 +1014,13 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     engine("rust-wasm", "candidate", candidateViolatingMicros),
   ];
   const capabilities = { input: "fixture", terminal: "memory", unicode: "fixture" };
+  const identicalArtifactDigests = Object.fromEntries(
+    Object.values(nativeArtifactTargets)
+      .flat()
+      .map((target) => [target, hash(`fixture-artifact:${target}`)]),
+  );
   const identicalInputs = {
-    artifactDigests: { fixture: hash("fixture-artifact") },
+    artifactDigests: identicalArtifactDigests,
     capabilities,
     capabilityDigest: hash(canonical(capabilities)),
     eligibleWorkloads: nativeVariants.map(([workloadId]) => workloadId),
@@ -899,8 +1033,14 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
   };
   const inputDigest = hash(canonical(identicalInputs));
   for (const engineValue of engines) {
-    for (const record of engineValue.records)
+    for (const record of engineValue.records) {
       record.capabilityDigest = identicalInputs.capabilityDigest;
+      record.artifactCoverage = record.artifactCoverage.map((receipt) => {
+        const unsigned = { ...receipt, inputDigest };
+        delete unsigned.receiptDigest;
+        return { ...unsigned, receiptDigest: hash(canonical(unsigned)) };
+      });
+    }
     engineValue.metrics = metricsFor(engineValue.records);
     engineValue.inputDigest = inputDigest;
     engineValue.receipt.inputDigest = inputDigest;
@@ -908,12 +1048,47 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     engineValue.receipt.correctnessHash = hash(
       canonical(
         engineValue.records.map((record) => ({
+          cardinality: record.cardinality,
           caseId: record.caseId,
           correctnessHash: record.correctnessHash,
           workloadId: record.workloadId,
         })),
       ),
     );
+    const unsignedReceipt = { ...engineValue.receipt };
+    delete unsignedReceipt.executionDigest;
+    engineValue.receipt.executionDigest = hash(canonical(unsignedReceipt));
+    if (engineValue.role === "candidate") {
+      engineValue.safetyReceipts = {
+        panic: {
+          artifactHash: engineValue.receipt.artifactHash,
+          engineId: engineValue.id,
+          executionDigest: engineValue.receipt.executionDigest,
+          inputDigest,
+          kind: "panic-safe",
+          outputHash: engineValue.receipt.outputHash,
+          receiptDigest: null,
+          runnerId: engineValue.receipt.runnerId,
+          status: "passed",
+        },
+        revision: {
+          artifactHash: engineValue.receipt.artifactHash,
+          engineId: engineValue.id,
+          executionDigest: engineValue.receipt.executionDigest,
+          inputDigest,
+          kind: "revision-refused",
+          outputHash: engineValue.receipt.outputHash,
+          receiptDigest: null,
+          runnerId: engineValue.receipt.runnerId,
+          status: "passed",
+        },
+      };
+      for (const receipt of Object.values(engineValue.safetyReceipts)) {
+        const unsignedSafetyReceipt = { ...receipt };
+        delete unsignedSafetyReceipt.receiptDigest;
+        receipt.receiptDigest = hash(canonical(unsignedSafetyReceipt));
+      }
+    }
   }
   const vectorResults = Object.entries(conformanceVectorSets).flatMap(([category, vectorIds]) =>
     vectorIds.map((vectorId) => ({
@@ -990,27 +1165,21 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     conformance,
     engines,
     fallback: {
-      artifactHash: hash(
-        canonical({
-          inputDigest,
-          retainedPath: "packages/sytui-core/src/frame.ts",
-          status: "passed",
-        }),
-      ),
       inputDigest,
-      panicEvidence: {
-        artifactHash: hash(canonical({ inputDigest, kind: "panic-safe", status: "passed" })),
-        inputDigest,
-        status: "passed",
-      },
-      panicSafe: true,
       retainedPath: "packages/sytui-core/src/frame.ts",
-      revisionEvidence: {
-        artifactHash: hash(canonical({ inputDigest, kind: "revision-refused", status: "passed" })),
+      referenceEngineId: "typescript-reference",
+      referenceExecutionDigest: engines[0].receipt.executionDigest,
+      referenceOutputHash: engines[0].receipt.outputHash,
+      executionReceipt: {
+        engineId: "typescript-reference",
         inputDigest,
+        outputHash: engines[0].receipt.outputHash,
+        executionDigest: engines[0].receipt.executionDigest,
+        retainedPath: "packages/sytui-core/src/frame.ts",
+        receiptDigest: null,
+        runnerId: "sytui-p4-06-native-gate",
         status: "passed",
       },
-      revisionRefused: true,
       runnerId: "sytui-p4-06-native-gate",
       status: "passed",
       ticket: "P4-06",
@@ -1042,15 +1211,33 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
       commonRegressionPercent: 10,
     },
   };
-  const sourcePayloadBytes = Buffer.from(`${JSON.stringify(payload)}\n`);
+  const fallbackReceipt = payload.fallback.executionReceipt;
+  const unsignedFallbackReceipt = { ...fallbackReceipt };
+  delete unsignedFallbackReceipt.receiptDigest;
+  fallbackReceipt.receiptDigest = hash(canonical(unsignedFallbackReceipt));
+  const signature = {
+    algorithm: "ed25519",
+    keyId: "sytui-control-plane-root-01",
+    payloadHash: hash(canonical(payload)),
+    signature: sign(null, Buffer.from(canonical(payload)), comparisonTestPrivateKey).toString(
+      "base64url",
+    ),
+  };
+  const signedPayload = { ...payload, signature };
+  const sourcePayloadBytes = Buffer.from(`${JSON.stringify(signedPayload)}\n`);
   const packetSource = {
     commit: nativeCommit,
     path: "orchestration/P4-06/engine-comparison-payload.json",
-    payloadHash: hash(canonical(payload)),
+    payloadHash: hash(canonical(signedPayload)),
     sha256: hash(sourcePayloadBytes),
   };
-  const packet = { ...payload, packetSource };
-  return { packet, sourceBytes: sourcePayloadBytes, sourcePath: packetSource.path };
+  const packet = { ...signedPayload, packetSource };
+  return {
+    packet,
+    sourceBytes: sourcePayloadBytes,
+    sourcePath: packetSource.path,
+    verificationKey: comparisonTestPublicKey,
+  };
 }
 
 function nativeDecision(reruns, mutate = () => {}, extraOptions = {}) {
@@ -1080,6 +1267,9 @@ function nativeDecision(reruns, mutate = () => {}, extraOptions = {}) {
   const comparisonPacketFactory = extraOptions.comparisonPacketFactory;
   const packet =
     typeof comparisonPacketFactory === "function" ? comparisonPacketFactory(context) : undefined;
+  if (packet?.verificationKey !== undefined) {
+    context.comparisonVerificationKey = packet.verificationKey;
+  }
   const evaluateOptions = { ...extraOptions };
   delete evaluateOptions.comparisonPacketFactory;
   return evaluateNativeTriggerForTest({
@@ -1136,7 +1326,9 @@ void test("applies the P4-06 native trigger boundaries exactly", () => {
     nativeTriggerRun("second", 122, 50),
   ]);
   assert.equal(qualifying.evidenceTriggered, true);
-  assert.equal(qualifying.triggered, false);
+  assert.equal(qualifying.triggered, true);
+  assert.equal(qualifying.triggerEvidence.status, "met");
+  assert.equal(qualifying.promotion.status, "blocked");
   assert.equal(qualifying.status, "blocked");
   assert.equal(nativeGateExitCode(qualifying), 1);
 });
@@ -1159,6 +1351,7 @@ void test("parks an unsigned native comparison before candidate decisions", () =
     {
       comparisonPacketFactory: (context) => {
         const packet = nativeComparisonPacketFor(context, 900);
+        delete packet.packet.signature;
         const reader = context.readImmutableArtifact;
         context.readImmutableArtifact = (commit, path) =>
           commit === nativeCommit && path === packet.sourcePath
@@ -1170,13 +1363,38 @@ void test("parks an unsigned native comparison before candidate decisions", () =
   );
   assert.equal(decision.evidenceTriggered, true);
   assert.equal(decision.engineComparison.complete, false);
-  assert.match(decision.engineComparison.reason, /immutably bound/u);
+  assert.match(decision.engineComparison.reason, /comparison packet|signature|immutable/u);
   assert.equal(decision.status, "blocked");
-  assert.equal(decision.triggered, false);
+  assert.equal(decision.triggered, true);
   assert.equal(nativeGateExitCode(decision), 1);
 });
 
 void test("does not accept an unsigned packet with favorable candidate timings", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 500);
+        delete packet.packet.signature;
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.evidenceTriggered, true);
+  assert.equal(decision.engineComparison.complete, false);
+  assert.match(decision.engineComparison.reason, /comparison packet|signature|immutable/u);
+  assert.equal(decision.status, "blocked");
+  assert.equal(decision.triggered, true);
+  assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("accepts an isolated signed comparison packet for promotion review", () => {
   const decision = nativeDecision(
     [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
     () => {},
@@ -1192,12 +1410,40 @@ void test("does not accept an unsigned packet with favorable candidate timings",
       },
     },
   );
-  assert.equal(decision.evidenceTriggered, true);
-  assert.equal(decision.engineComparison.complete, false);
-  assert.match(decision.engineComparison.reason, /immutably bound/u);
-  assert.equal(decision.status, "blocked");
-  assert.equal(decision.triggered, false);
-  assert.equal(nativeGateExitCode(decision), 1);
+  assert.equal(decision.triggerEvidence.status, "met");
+  assert.equal(decision.comparison.status, "passed");
+  assert.equal(decision.engineComparison.complete, true);
+  assert.equal(decision.engineComparison.valid, true);
+  assert.equal(decision.promotion.status, "accepted-for-disposable-follow-up");
+  assert.equal(decision.promotion.candidateAccepted, true);
+  assert.equal(decision.triggered, true);
+  assert.equal(nativeGateExitCode(decision), 0);
+});
+
+void test("retains TypeScript after a complete signed candidate failure", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 900);
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.triggerEvidence.status, "met");
+  assert.equal(decision.comparison.status, "failed");
+  assert.equal(decision.engineComparison.complete, true);
+  assert.equal(decision.engineComparison.candidateStatus, "failed");
+  assert.equal(decision.promotion.status, "retain-typescript");
+  assert.equal(decision.promotion.candidateAccepted, false);
+  assert.equal(decision.triggered, true);
+  assert.equal(nativeGateExitCode(decision), 0);
 });
 
 void test("parks a candidate correctness mutation before any promotion", () => {
@@ -1219,7 +1465,7 @@ void test("parks a candidate correctness mutation before any promotion", () => {
   );
   assert.equal(decision.evidenceTriggered, true);
   assert.equal(decision.engineComparison.complete, false);
-  assert.equal(decision.triggered, false);
+  assert.equal(decision.triggered, true);
   assert.equal(nativeGateExitCode(decision), 1);
 });
 
@@ -1230,6 +1476,7 @@ void test("acceptance remains unavailable without the external comparison signat
     {
       comparisonPacketFactory: (context) => {
         const packet = nativeComparisonPacketFor(context, 500);
+        delete packet.packet.signature;
         const reader = context.readImmutableArtifact;
         context.readImmutableArtifact = (commit, path) =>
           commit === nativeCommit && path === packet.sourcePath
@@ -1242,7 +1489,7 @@ void test("acceptance remains unavailable without the external comparison signat
   assert.equal(decision.engineComparison.complete, false);
   assert.equal(decision.engineComparison.valid, false);
   assert.equal(decision.status, "blocked");
-  assert.equal(decision.triggered, false);
+  assert.equal(decision.triggered, true);
   assert.equal(nativeGateExitCode(decision), 1);
 });
 
@@ -1265,7 +1512,7 @@ void test("rejects aggregate-only engine metrics even when gate booleans look go
   );
   assert.equal(decision.evidenceTriggered, true);
   assert.equal(decision.engineComparison.complete, false);
-  assert.equal(decision.triggered, false);
+  assert.equal(decision.triggered, true);
   assert.equal(nativeGateExitCode(decision), 1);
 });
 
@@ -1365,7 +1612,7 @@ void test("rejects a shape-only engine packet with caller-supplied hashes", () =
   );
   assert.equal(decision.evidenceTriggered, true);
   assert.equal(decision.engineComparison.valid, false);
-  assert.equal(decision.triggered, false);
+  assert.equal(decision.triggered, true);
   assert.match(decision.engineComparison.reason, /immutably bound/u);
 });
 
@@ -1602,20 +1849,48 @@ void test("rejects direct stable-CPU assertions without raw eligible phase evide
   assert.equal(decision.runs[0].stableBulkCpuPercent, null);
 });
 
-void test("uses eligible elapsed bulk time over the violating p95", () => {
+void test("rejects waiting-heavy violating p95 despite high eligible elapsed time", () => {
   const first = nativeTriggerRun("first", 121, 50);
   const second = nativeTriggerRun("second", 122, 50);
   for (const run of [first, second]) {
     run.records[0].eligiblePhaseTimingMicros = run.records[0].p95Micros;
     run.records[0].phaseSamples = run.records[0].phaseSamples.map((sample) => ({
       ...sample,
-      phases: { interaction: sample.cpuMicros * 0.1 },
+      phases: { interaction: sample.elapsedMicros * 0.9 },
+      phaseCpuMicros: {
+        adapter: 0,
+        admission: 0,
+        composition: 0,
+        interaction: sample.cpuMicros * 0.1,
+        layout: 0,
+        unicode: 0,
+      },
     }));
     refreshNativeRunDigests(run);
   }
   const decision = nativeDecision([first, second]);
-  assert.equal(decision.runs[0].stableBulkCpuPercent, (1_000 / 19_360) * 100);
+  assert.equal(decision.runs[0].stableBulkCpuPercent, 10);
+  assert.equal(decision.runs[0].violations[0].rawEligiblePhaseCpuMicros, 1_000);
   assert.equal(decision.runs[0].stableBulkCpuQualified, false);
+  assert.equal(decision.triggered, false);
+});
+
+void test("rejects per-phase CPU attribution above frame-kernel CPU", () => {
+  const context = nativeContext();
+  const reruns = [
+    nativeTriggerRun("first", 121, 50, context),
+    nativeTriggerRun("second", 122, 50, context),
+  ];
+  for (const run of reruns) {
+    run.records[0].phaseSamples = run.records[0].phaseSamples.map((sample) => ({
+      ...sample,
+      phaseCpuMicros: { ...sample.phaseCpuMicros, interaction: sample.cpuMicros + 1 },
+    }));
+    refreshNativeRunDigests(run);
+  }
+  const decision = nativeDecision(reruns);
+  assert.equal(decision.runs[0].schemaValid, true);
+  assert.equal(decision.runs[0].stableBulkCpuPercent, null);
   assert.equal(decision.triggered, false);
 });
 
