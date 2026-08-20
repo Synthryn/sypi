@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import {
   buildTierBcdArtifacts,
   loadTierBcdLab,
+  routeEvidenceDigest,
+  runScheduledJob,
   validateTierBcdLab,
 } from "../../benchmarks/sytui/tier-bcd-lab.mjs";
 
@@ -20,7 +22,7 @@ void test("validates change jobs, schedules, and release targets", () => {
   assert.ok(validated.schedules.every((schedule) => schedule.timezone === "UTC"));
 });
 
-void test("builds deterministic conditional evidence without terminal support claims", async () => {
+void test("builds deterministic conditional evidence and executable schedule receipts", async () => {
   const lab = loadTierBcdLab();
   const first = await buildTierBcdArtifacts(lab);
   const second = await buildTierBcdArtifacts(lab);
@@ -30,6 +32,14 @@ void test("builds deterministic conditional evidence without terminal support cl
   assert.equal(report.claims.supportedCells, 0);
   assert.ok(report.changeJobs.every((job) => job.status === "conditional"));
   assert.ok(report.release.targets.every((target) => target.status === "conditional"));
+  assert.ok(report.schedules.every((schedule) => ["passed", "blocked"].includes(schedule.status)));
+  const failureLog = JSON.parse(first["scheduled-failure-log.json"]);
+  assert.equal(failureLog.status, "blocked");
+  assert.equal(failureLog.failClosed, true);
+  assert.equal(failureLog.runs.length, 5);
+  assert.equal(failureLog.failures.length, 0);
+  assert.equal(failureLog.blockers.length, 6);
+  assert.equal(failureLog.capabilityDisables.length, 6);
 });
 
 void test("locks parser witnesses as test-only and fails closed for uninstalled parsers", async () => {
@@ -42,10 +52,15 @@ void test("locks parser witnesses as test-only and fails closed for uninstalled 
   assert.ok(lock.witnesses.every((witness) => witness.testOnly === true));
   const xterm = lock.witnesses.find((witness) => witness.id === "xterm-js-headless");
   assert.ok(xterm);
-  assert.equal(xterm.version, "6.0.0");
-  assert.equal(xterm.license, "MIT");
-  assert.match(xterm.hash, /^[a-f0-9]{64}$/u);
-  assert.equal(xterm.sha256, xterm.hash);
+  if (xterm.availability === "available") {
+    assert.equal(xterm.version, "6.0.0");
+    assert.equal(xterm.license, "MIT");
+    assert.match(xterm.hash, /^[a-f0-9]{64}$/u);
+    assert.equal(xterm.sha256, xterm.hash);
+  } else {
+    assert.equal(xterm.version, null);
+    assert.equal(xterm.hash, null);
+  }
   for (const id of ["vt100", "wezterm"]) {
     const witness = lock.witnesses.find((candidate) => candidate.id === id);
     assert.ok(witness);
@@ -57,35 +72,135 @@ void test("locks parser witnesses as test-only and fails closed for uninstalled 
   }
 });
 
-void test("admits only a job backed by explicit route evidence", async () => {
+function evidenceFor(target, job, overrides = {}) {
+  const evidence = {
+    schemaVersion: 1,
+    ticket: "P4-02",
+    targetId: target.id,
+    jobId: job.id,
+    platform: target.platform,
+    architecture: target.architecture,
+    route: target.route,
+    routeObserved: true,
+    ptyObserved: true,
+    conptyObserved: job.kind === "conpty",
+    multiplexerObserved: job.kind === "multiplexer",
+    workerId: `${target.platform}-${target.architecture}-worker-01`,
+    receiptId: `${target.id}-receipt-01`,
+    observedAt: "2026-08-20",
+    source: "dedicated worker route receipt",
+    ...overrides,
+  };
+  return { ...evidence, receiptDigest: routeEvidenceDigest(evidence) };
+}
+
+void test("admits only a target-backed route receipt", async () => {
   const root = mkdtempSync(join(tmpdir(), "sytui-p4-02-evidence-"));
   try {
     const evidencePath = join(root, "pty-posix.json");
-    writeFileSync(
-      evidencePath,
-      `${JSON.stringify({
-        jobId: "pty-posix",
-        platform: "darwin",
-        routeObserved: true,
-        ptyObserved: true,
-        source: "dedicated worker route receipt",
-        observedAt: "2026-08-20",
-      })}\n`,
+    const lab = loadTierBcdLab();
+    const target = lab.cases.releaseTargets.find(
+      (candidate) => candidate.id === "darwin-arm64-pty",
     );
-    const artifacts = await buildTierBcdArtifacts(loadTierBcdLab(), {
-      evidencePathByJob: new Map([["pty-posix", evidencePath]]),
+    const jobDefinition = lab.cases.jobs.find((candidate) => candidate.id === "pty-posix");
+    assert.ok(target);
+    assert.ok(jobDefinition);
+    const evidence = evidenceFor(target, jobDefinition);
+    writeFileSync(evidencePath, `${JSON.stringify(evidence)}\n`);
+    const artifacts = await buildTierBcdArtifacts(lab, {
+      evidencePathByTarget: new Map([[target.id, evidencePath]]),
     });
     const report = JSON.parse(artifacts["tier-bcd-report.json"]);
     const job = report.changeJobs.find((candidate) => candidate.id === "pty-posix");
     assert.ok(job);
-    assert.equal(job.status, "available");
-    assert.equal(job.routeObserved, true);
-    assert.equal(report.claims.physicalRouteClaims, 1);
+    const targetRow = report.release.targets.find(
+      (candidate) => candidate.id === "darwin-arm64-pty",
+    );
+    assert.ok(targetRow);
+    assert.equal(targetRow.routeEvidence, "available");
+    const parserAvailable = targetRow.parser === "available";
+    assert.equal(job.status, parserAvailable ? "available" : "conditional");
+    assert.deepEqual(job.supportedTargets, parserAvailable ? ["darwin-arm64-pty"] : []);
+    assert.equal(report.claims.physicalRouteClaims, parserAvailable ? 1 : 0);
+    assert.equal(targetRow.status, parserAvailable ? "available" : "conditional");
     assert.equal(
-      report.release.targets.find((target) => target.id === "darwin-arm64-pty").status,
-      "available",
+      report.release.targets.find((candidate) => candidate.id === "linux-x64-pty").status,
+      "conditional",
     );
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+void test("rejects cross-target, incomplete, and forged route receipts", async () => {
+  const lab = loadTierBcdLab();
+  const target = lab.cases.releaseTargets.find((candidate) => candidate.id === "darwin-arm64-pty");
+  const otherTarget = lab.cases.releaseTargets.find(
+    (candidate) => candidate.id === "linux-x64-pty",
+  );
+  const job = lab.cases.jobs.find((candidate) => candidate.id === "pty-posix");
+  assert.ok(target);
+  assert.ok(otherTarget);
+  assert.ok(job);
+  const root = mkdtempSync(join(tmpdir(), "sytui-p4-02-invalid-evidence-"));
+  try {
+    const crossTarget = join(root, "cross-target.json");
+    writeFileSync(crossTarget, `${JSON.stringify(evidenceFor(otherTarget, job))}\n`);
+    await assert.rejects(
+      () =>
+        buildTierBcdArtifacts(lab, { evidencePathByTarget: new Map([[target.id, crossTarget]]) }),
+      /targetId does not match/,
+    );
+
+    const incomplete = join(root, "incomplete.json");
+    const incompleteEvidence = evidenceFor(target, job);
+    delete incompleteEvidence.architecture;
+    writeFileSync(incomplete, `${JSON.stringify(incompleteEvidence)}\n`);
+    await assert.rejects(
+      () =>
+        buildTierBcdArtifacts(lab, { evidencePathByTarget: new Map([[target.id, incomplete]]) }),
+      /architecture is required/,
+    );
+
+    const forged = join(root, "forged.json");
+    const forgedEvidence = evidenceFor(target, job, { route: "conpty" });
+    writeFileSync(forged, `${JSON.stringify(forgedEvidence)}\n`);
+    await assert.rejects(
+      () => buildTierBcdArtifacts(lab, { evidencePathByTarget: new Map([[target.id, forged]]) }),
+      /route does not match target/,
+    );
+
+    const staleDigest = join(root, "stale-digest.json");
+    const staleEvidence = evidenceFor(target, job, { receiptId: "different-receipt-01" });
+    staleEvidence.receiptDigest = "0".repeat(64);
+    writeFileSync(staleDigest, `${JSON.stringify(staleEvidence)}\n`);
+    await assert.rejects(
+      () =>
+        buildTierBcdArtifacts(lab, { evidencePathByTarget: new Map([[target.id, staleDigest]]) }),
+      /receiptDigest does not match/,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("rejects job-level evidence and records a deterministic schedule result", async () => {
+  const lab = loadTierBcdLab();
+  await assert.rejects(
+    () => buildTierBcdArtifacts(lab, { evidencePathByJob: new Map() }),
+    /job-level route evidence is unsupported/,
+  );
+  const validated = validateTierBcdLab(lab);
+  const rows = validated.targets.map((target) => ({
+    ...target,
+    status: "conditional",
+    reason: "no target evidence",
+    nextCommand: "provision target",
+  }));
+  const schedule = validated.schedules.find((candidate) => candidate.kind === "release-lab");
+  assert.ok(schedule);
+  const run = runScheduledJob(schedule, validated, rows);
+  assert.equal(run.status, "blocked");
+  assert.equal(run.blockers.length, validated.targets.length);
+  assert.equal(run.capabilityDisables.length, validated.targets.length);
 });

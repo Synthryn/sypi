@@ -34,8 +34,38 @@ if (passed) {
         report.claims.physicalRouteClaims === 0 &&
         report.claims.supportedCells === 0 &&
         witnessLock.witnesses.every((witness) => witness.testOnly === true) &&
-        failureLog.failures.length === 0;
+        failureLog.failures.length === 0 &&
+        failureLog.status === "blocked" &&
+        failureLog.blockers.length === report.release.totalTargets &&
+        failureLog.capabilityDisables.length === report.release.totalTargets;
       if (!passed) process.stderr.write("p4-02: focused artifact gate made an unsupported claim\n");
+      if (passed) {
+        for (const schedule of [
+          "nightly-parser-fuzz",
+          "nightly-adversarial",
+          "weekly-parser-fuzz",
+          "weekly-adversarial",
+          "weekly-release-lab",
+        ]) {
+          const scheduleOutput = join(output, schedule);
+          passed = run([
+            "benchmarks/sytui/tier-bcd-lab.mjs",
+            "--schedule",
+            schedule,
+            "--output",
+            scheduleOutput,
+          ]);
+          if (!passed) break;
+          const receipt = JSON.parse(
+            readFileSync(join(scheduleOutput, "scheduled-failure-log.json"), "utf8"),
+          );
+          const runReceipt = receipt.runs.find((candidate) => candidate.id === schedule);
+          if (runReceipt === undefined || !["passed", "blocked"].includes(runReceipt.status)) {
+            passed = false;
+            break;
+          }
+        }
+      }
     }
   } finally {
     rmSync(output, { force: true, recursive: true });
