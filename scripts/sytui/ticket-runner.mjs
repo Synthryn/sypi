@@ -265,6 +265,7 @@ const FOCUSED_COMMANDS = new Map([
   ],
   ["P3-07", [process.execPath, "scripts/sytui/p3-07-focused.mjs"]],
   ["P3-08", ["npm", "--prefix", "packages/sytui-testing", "run", "ticket:p3-08"]],
+  ["P3-09", ["npm", "--prefix", "packages/sytui-testing", "run", "ticket:p3-09"]],
 ]);
 
 export class TicketRunnerError extends Error {
