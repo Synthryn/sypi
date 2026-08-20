@@ -26,6 +26,34 @@ export {
 export { minimizeScenario } from "./minimizer.ts";
 export { PRIVACY_LIMITS, redactJsonValue, redactText } from "./privacy.ts";
 export {
+  ADAPTER_CONFORMANCE_SCHEMA_REVISION,
+  ADAPTER_FIXTURE_CORPUS,
+  ADAPTER_TEST_KIT_REVISION,
+  createAdapterManifest,
+  decideAdapterSupportLabel,
+  runAdapterConformance,
+  runConformanceReport,
+  supportLabel,
+  validateAdapterManifest,
+  verifyAdapterManifest,
+} from "./authoring.ts";
+export type {
+  AdapterActionResult,
+  AdapterConformanceAdapter,
+  AdapterConformanceOutput,
+  AdapterConformanceReport,
+  AdapterFixture,
+  AdapterFixtureAction,
+  AdapterFixtureAdapterResult,
+  AdapterFixtureDifference,
+  AdapterManifestInput,
+  AdapterManifestValidationOptions,
+  AdapterSupportLabel,
+  AdapterTestManifest,
+  SupportLabelDecision,
+  SupportLabelEvidence,
+} from "./authoring.ts";
+export {
   LOCALIZATION_LAYERS,
   createLocalizationBaseline,
   runLocalizationSuite,

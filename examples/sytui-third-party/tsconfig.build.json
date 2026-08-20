@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "paths": {
+      "@sytui/testing": ["../../packages/sytui-testing/dist/index.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}
