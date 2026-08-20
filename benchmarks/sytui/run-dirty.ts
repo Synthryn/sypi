@@ -12,13 +12,15 @@ const evidence = runtimeEnabled ? benchmarkDirtyPaths(focused ? 2_000 : undefine
 const value = runDirtyValueGate({
   equivalence,
   evidence,
-  runtime: runtimeEnabled
-    ? dirtyRuntimeDiagnostics({
-        availability: "conditional",
-        enabled: true,
-        reason: "runtime explicitly enabled; dedicated-host status still required",
-      })
-    : undefined,
+  runtime: dirtyRuntimeDiagnostics({
+    availability: runtimeEnabled ? "conditional" : "unavailable",
+    dedicatedHost: false,
+    enabled: false,
+    reason: runtimeEnabled
+      ? "runtime opt-in lacks a verified dedicated, timing-gated host; dirty work remains disabled"
+      : "dirty runtime opt-in is disabled; dirty work remains disabled",
+    timingGate: false,
+  }),
 });
 
 process.stdout.write(`${JSON.stringify({ equivalence, value })}\n`);
