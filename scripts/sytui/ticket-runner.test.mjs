@@ -10,7 +10,7 @@ import {
   loadRouteLab,
   validateRouteLab,
 } from "../../benchmarks/sytui/route-lab.mjs";
-import { evaluateNativeTrigger } from "../../benchmarks/sytui/native-gate.mjs";
+import { evaluateNativeTrigger, nativeGateExitCode } from "../../benchmarks/sytui/native-gate.mjs";
 import { defaultCommand, focusedCommand, TicketRunnerError, runAction } from "./ticket-runner.mjs";
 
 const roots = [];
@@ -29,7 +29,7 @@ const nativeSpecArtifact = "spec/sytui/manifest.json";
 const canonicalSpec = JSON.parse(
   readFileSync(new URL("../../spec/sytui/manifest.json", import.meta.url), "utf8"),
 );
-const trustedSourceRef = "fixture-trusted-source";
+const trustedSourceCommit = "c".repeat(40);
 
 function canonical(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -47,6 +47,26 @@ function nativeEvidence(path, value, digest) {
 function nativeJson(value) {
   return Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
 }
+
+function nativePercentile(samples, ratio) {
+  const ordered = samples.toSorted((left, right) => left - right);
+  return ordered[Math.min(ordered.length - 1, Math.ceil(ordered.length * ratio) - 1)];
+}
+
+const nativeVariants = [
+  ["W00", "empty-shell"],
+  ["W01", "navbar-sidebar-panel-modal-focus-pointer"],
+  ["W02", "5k-retained-tree-mutation-sweep"],
+  ["W03", "100k-fixed-and-variable-virtualized-rows"],
+  ["W04", "ascii-cjk-combining-emoji-zwj-indic-controls"],
+  ["W05", "resize-storm-20-to-240-columns-200-events-per-second"],
+  ["W06", "one-byte-and-high-rate-streaming-markdown"],
+  ["W07", "overlays-transparency-clipping-scrolling-wide-spans-focus-trap"],
+  ["W08", "no-op-one-cell-one-row-sparse-full-across-routes"],
+  ["W09", "native-tsx-and-adapter-node-sizes"],
+  ["W10", "short-write-failure-offsets-resize-reconnect"],
+  ["W11", "idle-and-endurance-no-animation-bounded-logs"],
+];
 
 function nativeContext() {
   const environment = {
@@ -153,6 +173,81 @@ function nativeContext() {
     timingGate: true,
     tracesEnabled: false,
   };
+  p404.records = nativeVariants.map(([workloadId, variant], index) => {
+    const samplesMicros = Array.from({ length: 30 }, (_, sample) => 1_000 + index + sample);
+    const result = {
+      allocations: index + 1,
+      artifactHash: hash(`artifact:${workloadId}`),
+      benchmarkRevision: "0.1",
+      bytes: 100 + index,
+      changedCells: index + 2,
+      correctnessHash: hash(`correctness:${workloadId}`),
+      cpuMicros: 10_000 + index,
+      environmentId: environment.environmentId,
+      maxMicros: Math.max(...samplesMicros),
+      p50Micros: nativePercentile(samplesMicros, 0.5),
+      p95Micros: nativePercentile(samplesMicros, 0.95),
+      p99Micros: nativePercentile(samplesMicros, 0.99),
+      queuePeak: index + 3,
+      rssBytes: 20_000 + index,
+      samples: samplesMicros.length,
+      status: "available",
+      variant,
+      workloadId,
+      writeCalls: index + 4,
+    };
+    return {
+      counters: {
+        allocations: result.allocations,
+        bytes: result.bytes,
+        cellsScanned: index + 5,
+        changedCells: result.changedCells,
+        nodesVisited: index + 6,
+        queuePeak: result.queuePeak,
+        writeCalls: result.writeCalls,
+      },
+      phases: {
+        adapter: 0,
+        admission: 0,
+        composition: 0,
+        interaction: 0,
+        layout: 0,
+        unicode: 0,
+      },
+      result,
+      samplesMicros,
+      timing: { claimed: true, source: "dedicated-monotonic-clock", status: "enabled" },
+      variant,
+      workloadId,
+    };
+  });
+  const p404Resources = {
+    benchmarkRevision: "0.1",
+    environmentId: environment.environmentId,
+    manifestHash: manifest.manifestHash,
+    records: p404.records.map((record) => ({
+      allocations: record.result.allocations,
+      bytes: record.result.bytes,
+      changedCells: record.result.changedCells,
+      coalescedWork: 0,
+      cpuMicros: record.result.cpuMicros,
+      eventLoopUtilizationMicros: 0,
+      phaseMicros: record.phases,
+      queuePeak: record.result.queuePeak,
+      rssBytes: record.result.rssBytes,
+      workloadId: record.workloadId,
+      writeCalls: record.result.writeCalls,
+    })),
+    schemaVersion: 1,
+    ticket: "P4-04",
+    timingGate: true,
+    tracesEnabled: false,
+  };
+  p404ArtifactBytes["resource-counters.json"] = nativeJson(p404Resources);
+  p404ArtifactDigests["resource-counters.json"] = hash(p404ArtifactBytes["resource-counters.json"]);
+  p404ArtifactBytes["W00-W11-results.json"] = nativeJson(p404);
+  p404ArtifactDigests["W00-W11-results.json"] = hash(p404ArtifactBytes["W00-W11-results.json"]);
+  p404Receipt.artifactDigests = { ...p404ArtifactDigests };
   const p405Equivalence = {
     artifactHash: nativeArtifactHash,
     benchmarkRevision: "0.1",
@@ -172,12 +267,20 @@ function nativeContext() {
       implementationId: "fixture",
       implementationHash: "f".repeat(64),
       artifactHash: nativeArtifactHash,
+      semanticHash: canonicalSpec.semanticHash,
+      semanticInputsHash: hash("fixture-semantic-inputs"),
+      profileId: "p4-05-fixture-profile",
+      routeHash: nativeRouteHash,
       sourcePaths: ["packages/sytui-testing/src/dirty-equivalence.ts"],
       candidatePaths: ["layout"],
     },
     implementationCommit: nativeCommit,
     implementationBound: true,
     implementationStatus: "bound",
+    semanticHash: canonicalSpec.semanticHash,
+    semanticInputsHash: hash("fixture-semantic-inputs"),
+    profileId: "p4-05-fixture-profile",
+    routeHash: nativeRouteHash,
     candidatePaths: ["fixture"],
     unavailablePaths: [],
     schemaVersion: 1,
@@ -206,6 +309,7 @@ function nativeContext() {
     equivalenceHash: p405ArtifactDigests["dirty-equivalence-report.json"],
     implementationBound: true,
     implementationCommit: nativeCommit,
+    implementationHash: "f".repeat(64),
     maxMemoryRegressionPercent: 0,
     maxP95RegressionPercent: 0,
     runtime: {
@@ -217,6 +321,10 @@ function nativeContext() {
       rebuildCommand: "rebuild",
       timingGate: true,
     },
+    semanticHash: canonicalSpec.semanticHash,
+    semanticInputsHash: hash("fixture-semantic-inputs"),
+    profileId: "p4-05-fixture-profile",
+    routeHash: nativeRouteHash,
     schemaVersion: 1,
     sparse: [
       {
@@ -253,6 +361,7 @@ function nativeContext() {
   p405ArtifactDigests["value-gate-results.json"] = hash(
     p405ArtifactBytes["value-gate-results.json"],
   );
+  p405Receipt.artifactDigests = { ...p405ArtifactDigests };
   p404Entry.packetArtifacts = Object.keys(p404ArtifactDigests);
   p405Entry.packetArtifacts = Object.keys(p405ArtifactDigests);
   const p404Ticket = {
@@ -370,7 +479,7 @@ function nativeContext() {
     ),
     resources: nativeEvidence(
       "artifacts/P4-04/resource-counters.json",
-      null,
+      p404Resources,
       p404ArtifactDigests["resource-counters.json"],
     ),
     receipt: nativeEvidence(
@@ -416,6 +525,7 @@ function nativeContext() {
   return {
     p404,
     p405,
+    p405Equivalence,
     p404Evidence,
     p405Evidence,
     p404ImplementationCommit: nativeCommit,
@@ -438,9 +548,9 @@ function nativeContext() {
       hash(nativeJson(specImmutableSources)),
     ),
     specImplementationCommit: nativeSpecCommit,
-    trustedSourceRef,
+    trustedSourceCommit,
     isCommitReachable: (commit, ref) =>
-      ref === trustedSourceRef && [nativeCommit, nativeSpecCommit].includes(commit),
+      ref === trustedSourceCommit && [nativeCommit, nativeSpecCommit].includes(commit),
     readImmutableArtifact: (commit, path) => sourceBytes.get(`${commit}:${path}`) ?? null,
     environment,
     spec,
@@ -460,7 +570,12 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nati
       artifactHash: context.environment.artifactHash,
       benchmarkRevision: "0.1",
       commit: context.p404ImplementationCommit,
+      implementationHash: context.p405Equivalence.implementation.implementationHash,
+      p405ArtifactHash: context.p405Equivalence.artifactHash,
+      profileId: context.p405Equivalence.profileId,
       routeHash: context.environment.routeHash,
+      semanticHash: context.p405Equivalence.semanticHash,
+      semanticInputsHash: context.p405Equivalence.semanticInputsHash,
       specHash: context.spec.manifestDigest,
       specRevision: "0.2",
       workloadId: "W03",
@@ -474,7 +589,13 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nati
         metric: "p95",
         p95Micros: observedP95Micros,
         phases: { interaction: observedP95Micros },
-        samplesMicros: [observedP95Micros],
+        phaseSamples: Array.from({ length: 30 }, () => ({
+          cpuMicros: totalCpuMicros,
+          elapsedMicros: observedP95Micros,
+          phases: { interaction: eligibleCpuMicros },
+          source: "frame-kernel",
+        })),
+        samplesMicros: Array.from({ length: 30 }, () => observedP95Micros),
         timing: { claimed: true, source: "dedicated-monotonic-clock", status: "enabled" },
         variant: "100k-fixed-and-variable-virtualized-rows",
         workloadId: "W03",
@@ -570,7 +691,72 @@ void test("applies the P4-06 native trigger boundaries exactly", () => {
     nativeTriggerRun("first", 121, 50),
     nativeTriggerRun("second", 122, 50),
   ]);
-  assert.equal(qualifying.triggered, true);
+  assert.equal(qualifying.evidenceTriggered, true);
+  assert.equal(qualifying.triggered, false);
+  assert.equal(qualifying.status, "blocked");
+  assert.equal(nativeGateExitCode(qualifying), 1);
+});
+
+void test("parks a qualifying trigger when P4-06 comparison evidence is absent", () => {
+  const decision = nativeDecision([
+    nativeTriggerRun("first", 121, 50),
+    nativeTriggerRun("second", 122, 50),
+  ]);
+  assert.equal(decision.evidenceTriggered, true);
+  assert.equal(decision.engineComparison.valid, false);
+  assert.equal(decision.status, "blocked");
+  assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("requires closed P4-04 resource counters", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.p404Evidence.resources.value = null;
+    },
+  );
+  assert.equal(decision.prerequisites.p404Resources, false);
+  assert.equal(decision.triggered, false);
+});
+
+void test("rejects a one-sample P4-04 trigger record", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.p404.records[3].samplesMicros = [1_000];
+      context.p404.records[3].result.samples = 1;
+      context.p404.records[3].result.p50Micros = 1_000;
+      context.p404.records[3].result.p95Micros = 1_000;
+      context.p404.records[3].result.p99Micros = 1_000;
+      context.p404.records[3].result.maxMicros = 1_000;
+    },
+  );
+  assert.equal(decision.prerequisites.p404Manifest, false);
+  assert.equal(decision.triggered, false);
+});
+
+void test("rejects P4-04 reruns whose P4-05 identity changed", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.p404.reruns[0].provenance.semanticInputsHash = "f".repeat(64);
+    },
+  );
+  assert.equal(decision.runs[0].provenance.valid, false);
+  assert.equal(decision.triggered, false);
+});
+
+void test("rejects symbolic trust refs without a 40-hex source anchor", () => {
+  const context = nativeContext();
+  context.trustedSourceCommit = null;
+  context.trustedSourceRef = "symbolic-ref-must-not-authorize";
+  context.p404.reruns = [
+    nativeTriggerRun("first", 121, 50, context),
+    nativeTriggerRun("second", 122, 50, context),
+  ];
+  const decision = evaluateNativeTrigger(context);
+  assert.equal(decision.prerequisites.immutableAuthorization.verified, false);
+  assert.equal(decision.triggered, false);
 });
 
 void test("rejects bulk CPU from a non-violating mixed workload", () => {
