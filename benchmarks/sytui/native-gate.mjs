@@ -119,6 +119,11 @@ const TYPESCRIPT_RETAINED_PATH = "packages/sytui-core/src/frame.ts";
 const CONTROLLED_PREREQUISITES = new WeakSet();
 const CONTROLLED_COMPARISON_PACKETS = new WeakSet();
 const CONTROLLED_EVALUATION_INPUTS = new WeakSet();
+// This registry is deliberately separate from production control-plane
+// registries.  It can only be populated by the explicit test-only corpus
+// factory below, so production evaluation remains unavailable until the real
+// domain corpus is published by the control plane.
+const TEST_CONFORMANCE_CORPORA = new WeakSet();
 const PRODUCTION_CONTEXT = new WeakMap();
 const CANONICAL_BENCHMARK_CASES = Object.freeze({
   W00: Object.freeze([Object.freeze({ caseId: "cold-empty-shell", cardinality: 1 })]),
@@ -1884,10 +1889,84 @@ const CONFORMANCE_CORPUS_AVAILABLE = false;
 const CONFORMANCE_CORPUS_UNAVAILABLE_REASON =
   "immutable domain-specific conformance corpus is unavailable";
 
-function conformanceVectorOracleHash() {
-  return null;
+/**
+ * Build an immutable corpus for validator tests without making it a
+ * production source of truth.  The fixture bytes must be the same bytes that
+ * were loaded through the immutable spec source path; production callers do
+ * not receive this registry token.
+ */
+export function createNativeGateTestConformanceCorpus(spec, vectorSetBytes) {
+  if (
+    !isRecord(spec) ||
+    !Buffer.isBuffer(vectorSetBytes) ||
+    !sha256String(spec.vectorSetDigest) ||
+    sha256(vectorSetBytes) !== spec.vectorSetDigest
+  )
+    throw new TypeError("test conformance corpus must bind to the immutable spec vector bytes");
+  let vectorSet;
+  try {
+    vectorSet = JSON.parse(vectorSetBytes.toString("utf8"));
+  } catch {
+    throw new TypeError("test conformance corpus vector bytes are not valid JSON");
+  }
+  if (
+    !isRecord(vectorSet) ||
+    !Array.isArray(vectorSet.cases) ||
+    vectorSet.cases.length === 0 ||
+    vectorSet.cases.some(
+      (entry) =>
+        !isRecord(entry) ||
+        !validIdentifier(entry.id) ||
+        !isRecord(entry.mutation) ||
+        !nonEmptyString(entry.expected),
+    )
+  )
+    throw new TypeError("test conformance corpus has no immutable expected vectors");
+  const vectorSetDigest = sha256(vectorSetBytes);
+  const vectorIds = [...REQUIRED_CONFORMANCE_VECTOR_IDS].toSorted();
+  const outputHashes = Object.fromEntries(
+    vectorIds.map((vectorId) => [
+      vectorId,
+      sha256(
+        canonicalJson({
+          expected: vectorSet.cases.find((entry) => entry.id === vectorId)?.expected ?? null,
+          vectorId,
+          vectorSetDigest,
+          vectorSetBytesSha256: vectorSetDigest,
+        }),
+      ),
+    ]),
+  );
+  const corpus = Object.freeze({
+    outputHashes: Object.freeze(outputHashes),
+    specVectorSetDigest: spec.vectorSetDigest,
+    vectorIds: Object.freeze(vectorIds),
+    vectorSetDigest,
+  });
+  TEST_CONFORMANCE_CORPORA.add(corpus);
+  return corpus;
 }
 
+function conformanceVectorOracleHash(spec, vectorId, vectorSet, corpus = null) {
+  if (
+    corpus === null ||
+    !TEST_CONFORMANCE_CORPORA.has(corpus) ||
+    !isRecord(spec) ||
+    !sha256String(spec.vectorSetDigest) ||
+    !isRecord(vectorSet) ||
+    vectorSet.digest !== spec.vectorSetDigest ||
+    corpus.specVectorSetDigest !== spec.vectorSetDigest ||
+    corpus.vectorSetDigest !== vectorSet.digest ||
+    !validIdentifier(vectorId) ||
+    corpus.vectorIds.includes(vectorId) === false
+  )
+    return null;
+  return corpus.outputHashes[vectorId] ?? null;
+}
+
+// Revision vectors are intentionally not accepted as a native conformance
+// oracle.  Keep this public helper returning null until the real domain corpus
+// and observed-output adapters are accepted by the control plane.
 export function conformanceVectorOutputHash() {
   return null;
 }
@@ -3409,8 +3488,8 @@ function p404CaseOracle(p404) {
   return oracle;
 }
 
-function validateConformance(value, inputDigest, spec, vectorSet) {
-  if (!CONFORMANCE_CORPUS_AVAILABLE) return null;
+function validateConformance(value, inputDigest, spec, vectorSet, corpus = null) {
+  if (!CONFORMANCE_CORPUS_AVAILABLE && !TEST_CONFORMANCE_CORPORA.has(corpus)) return null;
   const mismatchKeys = CONFORMANCE_CATEGORIES.map((category) => `${category}Mismatches`);
   if (
     !isRecord(value) ||
@@ -3447,7 +3526,8 @@ function validateConformance(value, inputDigest, spec, vectorSet) {
       !CONFORMANCE_CATEGORIES.includes(vector.category) ||
       !CONFORMANCE_VECTOR_SETS[vector.category].includes(vector.vectorId) ||
       !sha256String(vector.referenceHash) ||
-      vector.referenceHash !== conformanceVectorOracleHash(spec, vector.vectorId, vectorSet) ||
+      vector.referenceHash !==
+        conformanceVectorOracleHash(spec, vector.vectorId, vectorSet, corpus) ||
       !isRecord(vector.engineHashes) ||
       !hasOnlyKeys(vector.engineHashes, new Set(["rust-node-api", "rust-wasm"])) ||
       !sha256String(vector.engineHashes["rust-node-api"]) ||
@@ -3594,11 +3674,14 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
   const inputDigest = identicalInputs === null ? null : sha256(canonicalJson(identicalInputs));
   const source = isRecord(value?.packetSource) ? value.packetSource : null;
   const runner = isRecord(value?.authorizedRunner) ? value.authorizedRunner : null;
+  const testCorpus = TEST_CONFORMANCE_CORPORA.has(options?.conformanceCorpus)
+    ? options.conformanceCorpus
+    : null;
   if (!validateComparisonPacketSource(value, options))
     return comparisonPacketFailure(
       "comparison packet is incomplete or not immutably bound: source is unavailable",
     );
-  if (!CONFORMANCE_CORPUS_AVAILABLE)
+  if (!CONFORMANCE_CORPUS_AVAILABLE && testCorpus === null)
     return comparisonPacketFailure(CONFORMANCE_CORPUS_UNAVAILABLE_REASON);
   if (binding === null)
     return comparisonPacketFailure("P4-05 implementation binding is unavailable");
@@ -3881,13 +3964,18 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
     inputDigest,
     context.spec,
     context.specVectorSet,
+    testCorpus,
   );
   if (conformance === null) return comparisonPacketFailure("conformance evidence is incomplete");
   if (
     reference.output.vectors.some(
       (vector) =>
-        conformanceVectorOracleHash(context.spec, vector.vectorId, context.specVectorSet) !==
-        vector.outputHash,
+        conformanceVectorOracleHash(
+          context.spec,
+          vector.vectorId,
+          context.specVectorSet,
+          testCorpus,
+        ) !== vector.outputHash,
     )
   )
     return comparisonPacketFailure(

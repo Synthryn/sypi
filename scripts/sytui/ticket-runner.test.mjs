@@ -13,6 +13,7 @@ import {
 } from "../../benchmarks/sytui/route-lab.mjs";
 import {
   conformanceVectorOutputHash,
+  createNativeGateTestConformanceCorpus,
   evaluateNativeTrigger,
   evaluateNativeTriggerForTest,
   loadProductionEvaluationInput,
@@ -827,6 +828,10 @@ function nativeComparisonPacketFor(
   candidateViolatingMicros = 500,
   packetSourceCommit = nativeCommit,
 ) {
+  const conformanceCorpus = createNativeGateTestConformanceCorpus(
+    context.spec,
+    context.specVectorBytes,
+  );
   const comparisonCases = nativeVariants.flatMap(([workloadId]) =>
     nativeCases[workloadId].map((entry) => ({ workloadId, ...entry })),
   );
@@ -1017,7 +1022,7 @@ function nativeComparisonPacketFor(
       vectors: Object.values(conformanceVectorSets)
         .flat()
         .map((vectorId) => ({
-          outputHash: conformanceVectorOutputHash(context.spec, vectorId, context.specVectorBytes),
+          outputHash: conformanceCorpus.outputHashes[vectorId],
           vectorId,
         })),
     };
@@ -1175,14 +1180,10 @@ function nativeComparisonPacketFor(
     vectorIds.map((vectorId) => ({
       category,
       engineHashes: {
-        "rust-node-api": conformanceVectorOutputHash(
-          context.spec,
-          vectorId,
-          context.specVectorBytes,
-        ),
-        "rust-wasm": conformanceVectorOutputHash(context.spec, vectorId, context.specVectorBytes),
+        "rust-node-api": conformanceCorpus.outputHashes[vectorId],
+        "rust-wasm": conformanceCorpus.outputHashes[vectorId],
       },
-      referenceHash: conformanceVectorOutputHash(context.spec, vectorId, context.specVectorBytes),
+      referenceHash: conformanceCorpus.outputHashes[vectorId],
       vectorId,
     })),
   );
@@ -1362,8 +1363,30 @@ function resignComparisonPacketWithKey(packet, keyId) {
   return packet;
 }
 
+function refreshComparisonEngineReceipt(engine) {
+  engine.receipt.recordsDigest = hash(canonical(engine.records));
+  engine.receipt.correctnessHash = hash(
+    canonical(
+      engine.records.map((record) => ({
+        cardinality: record.cardinality,
+        caseId: record.caseId,
+        correctnessHash: record.correctnessHash,
+        workloadId: record.workloadId,
+      })),
+    ),
+  );
+  engine.receipt.outputHash = hash(canonical(engine.output.vectors));
+  const unsignedReceipt = { ...engine.receipt };
+  delete unsignedReceipt.executionDigest;
+  engine.receipt.executionDigest = hash(canonical(unsignedReceipt));
+}
+
 function nativeDecision(reruns, mutate = () => {}, extraOptions = {}) {
   const context = nativeContext();
+  const testCorpus =
+    extraOptions.conformanceCorpus === undefined
+      ? createNativeGateTestConformanceCorpus(context.spec, context.specVectorBytes)
+      : extraOptions.conformanceCorpus;
   context.p404.reruns = reruns;
   mutate(context);
   const resultsBytes = nativeJson(context.p404);
@@ -1397,6 +1420,7 @@ function nativeDecision(reruns, mutate = () => {}, extraOptions = {}) {
   }
   const evaluateOptions = { ...extraOptions };
   delete evaluateOptions.comparisonPacketFactory;
+  evaluateOptions.conformanceCorpus = testCorpus;
   return evaluateNativeTriggerForTest({
     ...context,
     ...evaluateOptions,
@@ -1787,6 +1811,7 @@ void test("parks a signed comparison packet until the domain corpus exists", () 
     [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
     () => {},
     {
+      conformanceCorpus: null,
       comparisonPacketFactory: (context) => {
         const packet = nativeComparisonPacketFor(context, 500);
         const reader = context.readImmutableArtifact;
@@ -1841,6 +1866,7 @@ void test("retains TypeScript while the domain corpus is unavailable", () => {
     [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
     () => {},
     {
+      conformanceCorpus: null,
       comparisonPacketFactory: (context) => {
         const packet = nativeComparisonPacketFor(context, 900);
         const reader = context.readImmutableArtifact;
@@ -1864,6 +1890,51 @@ void test("retains TypeScript while the domain corpus is unavailable", () => {
   assert.equal(decision.promotion.candidateAccepted, false);
   assert.equal(decision.triggered, true);
   assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("evaluates a complete comparison through the immutable oracle and safety fallback", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 500);
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.engineComparison.complete, true);
+  assert.equal(decision.engineComparison.valid, true);
+  assert.equal(decision.comparison.status, "passed");
+  assert.equal(decision.promotion.status, "accepted-for-disposable-follow-up");
+});
+
+void test("rejects conformance output that is not equal to the immutable oracle", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 500);
+        packet.packet.conformance.vectorResults[0].referenceHash = hash("wrong-oracle-output");
+        resignComparisonPacket(packet);
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.engineComparison.complete, false);
+  assert.equal(decision.engineComparison.valid, false);
+  assert.match(decision.engineComparison.reason, /conformance evidence is incomplete/u);
 });
 
 void test("does not substitute revision vectors for any required domain corpus", () => {
@@ -1901,6 +1972,8 @@ void test("parks a candidate correctness mutation before any promotion", () => {
       comparisonPacketFactory: (context) => {
         const packet = nativeComparisonPacketFor(context, 500);
         packet.packet.engines[1].records[0].correctnessHash = hash("mutated-output");
+        refreshComparisonEngineReceipt(packet.packet.engines[1]);
+        resignComparisonPacket(packet);
         const reader = context.readImmutableArtifact;
         context.readImmutableArtifact = (commit, path) =>
           commit === nativeCommit && path === packet.sourcePath
@@ -1912,6 +1985,7 @@ void test("parks a candidate correctness mutation before any promotion", () => {
   );
   assert.equal(decision.evidenceTriggered, true);
   assert.equal(decision.engineComparison.complete, false);
+  assert.match(decision.engineComparison.reason, /candidate per-case correctness tuples/u);
   assert.equal(decision.triggered, true);
   assert.equal(nativeGateExitCode(decision), 1);
 });
@@ -1940,6 +2014,10 @@ void test("rejects a recomputed P4-05 artifact alias", () => {
   );
   assert.equal(decision.engineComparison.complete, false);
   assert.equal(decision.engineComparison.valid, false);
+  assert.match(
+    decision.engineComparison.reason,
+    /comparison packet is incomplete or not immutably bound/u,
+  );
   assert.equal(nativeGateExitCode(decision), 1);
 });
 
@@ -1950,7 +2028,8 @@ void test("rejects a semantically wrong output against immutable conformance vec
     {
       comparisonPacketFactory: (context) => {
         const packet = nativeComparisonPacketFor(context, 500);
-        packet.packet.engines[0].output.vectors[0].outputHash = hash("wrong-vector-output");
+        packet.packet.engines[1].output.vectors[0].outputHash = hash("wrong-vector-output");
+        refreshComparisonEngineReceipt(packet.packet.engines[1]);
         resignComparisonPacket(packet);
         const reader = context.readImmutableArtifact;
         context.readImmutableArtifact = (commit, path) =>
@@ -1963,6 +2042,10 @@ void test("rejects a semantically wrong output against immutable conformance vec
   );
   assert.equal(decision.engineComparison.complete, false);
   assert.equal(decision.engineComparison.valid, false);
+  assert.match(
+    decision.engineComparison.reason,
+    /candidate output vectors do not equal the TypeScript reference/u,
+  );
   assert.equal(nativeGateExitCode(decision), 1);
 });
 
@@ -1987,6 +2070,10 @@ void test("rejects a safety receipt that reuses normal candidate execution", () 
   );
   assert.equal(decision.engineComparison.complete, false);
   assert.equal(decision.engineComparison.valid, false);
+  assert.match(
+    decision.engineComparison.reason,
+    /causal fault, fallback, and TypeScript output receipt/u,
+  );
   assert.equal(nativeGateExitCode(decision), 1);
 });
 
@@ -2040,6 +2127,7 @@ void test("rejects aggregate-only engine metrics even when gate booleans look go
       comparisonPacketFactory: (context) => {
         const packet = nativeComparisonPacketFor(context, 500);
         delete packet.packet.engines[1].records;
+        resignComparisonPacket(packet);
         const reader = context.readImmutableArtifact;
         context.readImmutableArtifact = (commit, path) =>
           commit === nativeCommit && path === packet.sourcePath
@@ -2051,6 +2139,7 @@ void test("rejects aggregate-only engine metrics even when gate booleans look go
   );
   assert.equal(decision.evidenceTriggered, true);
   assert.equal(decision.engineComparison.complete, false);
+  assert.match(decision.engineComparison.reason, /lacks immutable records/u);
   assert.equal(decision.triggered, true);
   assert.equal(nativeGateExitCode(decision), 1);
 });
