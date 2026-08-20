@@ -53,6 +53,68 @@ function digest(value) {
   return createHash("sha256").update(canonicalize(value)).digest("hex");
 }
 
+export const EXECUTION_ENVIRONMENT_POLICY = Object.freeze({
+  schemaVersion: 1,
+  policyId: "sytui.security.evaluator-environment",
+  revision: "0.1",
+  runtimeVariables: Object.freeze(process.platform === "win32" ? ["SystemRoot"] : []),
+  caseVariable: "SYTUI_SECURITY_CASE_ID",
+});
+export const EXECUTION_ENVIRONMENT_POLICY_DIGEST = digest(EXECUTION_ENVIRONMENT_POLICY);
+
+function environmentEvidence(environment) {
+  return {
+    environmentPolicy: EXECUTION_ENVIRONMENT_POLICY,
+    environmentPolicyDigest: EXECUTION_ENVIRONMENT_POLICY_DIGEST,
+    environmentKeys: Object.keys(environment).toSorted(),
+    environmentDigest: digest(environment),
+  };
+}
+
+function unavailableEnvironmentEvidence() {
+  return {
+    environmentPolicy: EXECUTION_ENVIRONMENT_POLICY,
+    environmentPolicyDigest: EXECUTION_ENVIRONMENT_POLICY_DIGEST,
+    environmentKeys: [],
+    environmentDigest: null,
+  };
+}
+
+function assertEnvironmentPolicy(environment, caseId) {
+  const expectedKeys = [
+    EXECUTION_ENVIRONMENT_POLICY.caseVariable,
+    ...EXECUTION_ENVIRONMENT_POLICY.runtimeVariables,
+  ].toSorted();
+  const actualKeys = Object.keys(environment).toSorted();
+  if (canonicalize(actualKeys) !== canonicalize(expectedKeys)) {
+    throw new Error("security evaluator environment policy produced unexpected variables");
+  }
+  if (environment[EXECUTION_ENVIRONMENT_POLICY.caseVariable] !== caseId) {
+    throw new Error("security evaluator environment policy did not bind the case id");
+  }
+  for (const name of EXECUTION_ENVIRONMENT_POLICY.runtimeVariables) {
+    if (typeof environment[name] !== "string" || environment[name].length === 0) {
+      throw new Error(`security evaluator environment requires ${name}`);
+    }
+  }
+}
+
+export function buildExecutionEnvironment(caseId) {
+  if (typeof caseId !== "string" || caseId.length === 0 || caseId.includes("\u0000")) {
+    throw new Error("security evaluator environment requires a valid case id");
+  }
+  const environment = { [EXECUTION_ENVIRONMENT_POLICY.caseVariable]: caseId };
+  for (const name of EXECUTION_ENVIRONMENT_POLICY.runtimeVariables) {
+    const value = process.env[name];
+    if (typeof value !== "string" || value.length === 0) {
+      throw new Error(`security evaluator environment requires ${name}`);
+    }
+    environment[name] = value;
+  }
+  assertEnvironmentPolicy(environment, caseId);
+  return Object.freeze(environment);
+}
+
 function fileDigest(path) {
   if (typeof path !== "string" || !existsSync(path)) return null;
   return createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -124,11 +186,19 @@ function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function unavailableResult(seed, kind, command, implementation, reason) {
+function unavailableResult(
+  seed,
+  kind,
+  command,
+  implementation,
+  reason,
+  environmentEvidenceValue = unavailableEnvironmentEvidence(),
+) {
   const implementationEvidenceValue = implementationEvidence(implementation);
   const execution = {
     status: "blocked",
     reason,
+    ...environmentEvidenceValue,
     command,
     commandDigest: digest(command),
     implementationDigest: implementationEvidenceValue.digest,
@@ -162,6 +232,21 @@ export function executeSecurityCase(seed, kind) {
     throw new Error("security case must have an id");
   }
   const selected = commandFor(seed.id);
+  let executionEnvironment;
+  try {
+    executionEnvironment = buildExecutionEnvironment(seed.id);
+  } catch (error) {
+    return unavailableResult(
+      seed,
+      kind,
+      selected?.command ?? [],
+      selected?.implementation ?? null,
+      `credentialless environment policy unavailable: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+  const environmentEvidenceValue = environmentEvidence(executionEnvironment);
   if (selected === null) {
     return unavailableResult(
       seed,
@@ -169,6 +254,7 @@ export function executeSecurityCase(seed, kind) {
       [],
       null,
       "no production boundary adapter is registered for this case",
+      environmentEvidenceValue,
     );
   }
   if (!existsSync(selected.implementation)) {
@@ -178,6 +264,7 @@ export function executeSecurityCase(seed, kind) {
       selected.command,
       selected.implementation,
       "production boundary adapter is missing",
+      environmentEvidenceValue,
     );
   }
   if (selected.command[1] === TSX_RUNNER && !existsSync(TSX_RUNNER)) {
@@ -187,12 +274,13 @@ export function executeSecurityCase(seed, kind) {
       selected.command,
       selected.implementation,
       "credentialless TypeScript runner is unavailable",
+      environmentEvidenceValue,
     );
   }
   const result = spawnSync(selected.command[0], selected.command.slice(1), {
     cwd: ROOT,
     encoding: "utf8",
-    env: { ...process.env, SYTUI_SECURITY_CASE_ID: seed.id },
+    env: executionEnvironment,
   });
   const stdout = result.stdout ?? "";
   const stderr = result.stderr ?? "";
@@ -212,6 +300,7 @@ export function executeSecurityCase(seed, kind) {
         : parsed === null
           ? "production boundary returned no JSON result"
           : "production boundary executed"),
+    ...environmentEvidenceValue,
     command: selected.command,
     commandDigest: digest(selected.command),
     implementationDigest: implementationEvidenceValue.digest,

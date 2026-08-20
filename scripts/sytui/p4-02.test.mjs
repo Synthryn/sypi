@@ -19,6 +19,12 @@ import {
   validateTierBcdLab,
   verifySelectedScheduleReceipt,
 } from "../../benchmarks/sytui/tier-bcd-lab.mjs";
+import {
+  buildExecutionEnvironment,
+  executeSecurityCase,
+  EXECUTION_ENVIRONMENT_POLICY,
+  EXECUTION_ENVIRONMENT_POLICY_DIGEST,
+} from "../../benchmarks/sytui/tier-c-evaluator.mjs";
 
 function compareCapabilities(left, right) {
   return (
@@ -35,6 +41,51 @@ void test("validates change jobs, schedules, and release targets", () => {
   assert.equal(validated.targets.length, 6);
   assert.ok(validated.jobs.every((job) => job.trigger.kind === "change"));
   assert.ok(validated.schedules.every((schedule) => schedule.timezone === "UTC"));
+});
+
+void test("isolates production boundary environment and binds its policy evidence", () => {
+  const secretName = "SYTUI_P4_02_SECRET";
+  const previousSecret = process.env[secretName];
+  process.env[secretName] = "must-not-cross-boundary";
+  try {
+    const environment = buildExecutionEnvironment("class-escalation-component");
+    assert.deepEqual(
+      Object.keys(environment).toSorted(),
+      [
+        EXECUTION_ENVIRONMENT_POLICY.caseVariable,
+        ...EXECUTION_ENVIRONMENT_POLICY.runtimeVariables,
+      ].toSorted(),
+    );
+    assert.equal(environment[secretName], undefined);
+
+    const probe = spawnSync(
+      process.execPath,
+      ["-e", `process.stdout.write(process.env.${secretName} ?? "")`],
+      { cwd: resolve(import.meta.dirname, "../.."), encoding: "utf8", env: environment },
+    );
+    assert.equal(probe.status, 0);
+    assert.equal(probe.stdout, "");
+
+    const execution = executeSecurityCase(
+      {
+        id: "class-escalation-component",
+        expected: {
+          outcome: "rejected",
+          code: "SYTUI_COMPONENT_INVALID_INPUT",
+          stateMutation: false,
+          authority: "unchanged",
+        },
+      },
+      "adversarial-security",
+    );
+    assert.equal(execution.status, "passed");
+    assert.equal(execution.execution.environmentPolicyDigest, EXECUTION_ENVIRONMENT_POLICY_DIGEST);
+    assert.deepEqual(execution.execution.environmentKeys, Object.keys(environment).toSorted());
+    assert.doesNotMatch(JSON.stringify(execution), /must-not-cross-boundary/u);
+  } finally {
+    if (previousSecret === undefined) Reflect.deleteProperty(process.env, secretName);
+    else process.env[secretName] = previousSecret;
+  }
 });
 
 void test("builds deterministic conditional evidence and executable schedule receipts", async () => {
@@ -344,7 +395,9 @@ void test("executes every scheduled corpus case and records oracle-bound evidenc
           (execution) =>
             /^[a-f0-9]{64}$/u.test(execution.inputDigest) &&
             /^[a-f0-9]{64}$/u.test(execution.implementationDigest) &&
-            /^[a-f0-9]{64}$/u.test(execution.executionDigest),
+            /^[a-f0-9]{64}$/u.test(execution.executionDigest) &&
+            /^[a-f0-9]{64}$/u.test(execution.execution.environmentPolicyDigest) &&
+            /^[a-f0-9]{64}$/u.test(execution.execution.environmentDigest),
         ),
       );
     } else {
@@ -356,6 +409,11 @@ void test("executes every scheduled corpus case and records oracle-bound evidenc
           (execution) =>
             /^[a-f0-9]{64}$/u.test(execution.execution.commandDigest) &&
             /^[a-f0-9]{64}$/u.test(execution.execution.implementationDigest) &&
+            execution.execution.environmentPolicyDigest === EXECUTION_ENVIRONMENT_POLICY_DIGEST &&
+            /^[a-f0-9]{64}$/u.test(execution.execution.environmentDigest) &&
+            execution.execution.environmentKeys.includes(
+              EXECUTION_ENVIRONMENT_POLICY.caseVariable,
+            ) &&
             execution.execution.implementationSources.length > 0,
         ),
       );
