@@ -14,6 +14,13 @@ import {
   validateTierBcdLab,
 } from "../../benchmarks/sytui/tier-bcd-lab.mjs";
 
+function compareCapabilities(left, right) {
+  return (
+    left.scheduleId.localeCompare(right.scheduleId) ||
+    left.capability.localeCompare(right.capability)
+  );
+}
+
 void test("validates change jobs, schedules, and release targets", () => {
   const lab = loadTierBcdLab();
   const validated = validateTierBcdLab(lab);
@@ -52,8 +59,52 @@ void test("builds deterministic conditional evidence and executable schedule rec
     ),
   );
   assert.ok(failureLog.runs.every((run) => run.scheduler.status !== "verified"));
-  assert.ok(failureLog.blockers.length >= 11);
-  assert.equal(failureLog.capabilityDisables.length, failureLog.blockers.length);
+  assert.equal(failureLog.failures.length, 52);
+  assert.equal(failureLog.blockers.length, 11);
+  assert.equal(failureLog.capabilityDisables.length, 63);
+  assert.equal(
+    failureLog.capabilityDisables.length,
+    failureLog.failures.length + failureLog.blockers.length,
+  );
+  const expectedCapabilityDisables = [
+    ...failureLog.failures.map((failure) => ({
+      scheduleId: failure.scheduleId,
+      capability: `schedule:${failure.scheduleId}:${failure.id}`,
+    })),
+    ...failureLog.blockers.map((blocker) => {
+      if (typeof blocker.caseId === "string") {
+        return {
+          scheduleId: blocker.scheduleId,
+          capability: `schedule:${blocker.scheduleId}:${blocker.caseId}`,
+        };
+      }
+      if (typeof blocker.targetId === "string") {
+        return {
+          scheduleId: blocker.scheduleId,
+          capability: `route:${blocker.targetId}`,
+        };
+      }
+      assert.equal(blocker.id, `schedule-provenance:${blocker.scheduleId}`);
+      return {
+        scheduleId: blocker.scheduleId,
+        capability: `schedule:${blocker.scheduleId}:provenance`,
+      };
+    }),
+  ];
+  assert.deepEqual(
+    failureLog.capabilityDisables
+      .map((disable) => ({ scheduleId: disable.scheduleId, capability: disable.capability }))
+      .toSorted(compareCapabilities),
+    expectedCapabilityDisables.toSorted(compareCapabilities),
+  );
+  assert.ok(
+    failureLog.capabilityDisables.every(
+      (disable) =>
+        disable.status === "disabled" &&
+        typeof disable.scheduleId === "string" &&
+        typeof disable.capability === "string",
+    ),
+  );
 });
 
 void test("locks parser witnesses as test-only and fails closed for uninstalled parsers", async () => {
