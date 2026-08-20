@@ -5,6 +5,11 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
+import {
+  buildArtifacts,
+  loadRouteLab,
+  validateRouteLab,
+} from "../../benchmarks/sytui/route-lab.mjs";
 import { defaultCommand, focusedCommand, TicketRunnerError, runAction } from "./ticket-runner.mjs";
 
 const roots = [];
@@ -24,6 +29,10 @@ void test("registers the P3-02 Solid focused gate", () => {
 
 void test("registers the P4-03 security and provenance focused gate", () => {
   assert.deepEqual(focusedCommand("P4-03"), [process.execPath, "scripts/sytui/p4-03-focused.mjs"]);
+});
+
+void test("registers the P4-01 route profile focused gate", () => {
+  assert.deepEqual(focusedCommand("P4-01"), [process.execPath, "scripts/sytui/p4-01-focused.mjs"]);
 });
 
 void test("registers the P3-09 author and adapter kit focused gate", () => {
@@ -47,6 +56,47 @@ void test("registers the P4-04 dedicated benchmark focused gate", () => {
     "vitest.config.ts",
     "test/dedicated-benchmark.test.ts",
   ]);
+});
+
+void test("builds a complete deterministic P4-01 route artifact set", () => {
+  const lab = loadRouteLab();
+  const validated = validateRouteLab(lab);
+  const first = buildArtifacts(lab);
+  const second = buildArtifacts(lab);
+  assert.deepEqual(second, first);
+
+  const matrix = JSON.parse(first["route-profile-matrix.json"]);
+  assert.equal(matrix.summary.totalCells, 24);
+  assert.equal(matrix.summary.unsupportedCells, 23);
+  assert.equal(matrix.summary.supportedCells, 1);
+  assert.equal(matrix.summary.physicalRouteClaims, 0);
+  assert.equal(matrix.cells.length, validated.cells.length);
+  for (const cell of matrix.cells) {
+    assert.equal(typeof cell.evidence.source, "string");
+    assert.equal(typeof cell.nextCommand, "string");
+    if (cell.status === "unsupported") {
+      assert.equal(cell.evidence.routeObserved, false);
+      assert.equal(typeof cell.reason, "string");
+    }
+  }
+
+  assert.match(first["terminal-version-inventory.md"], /## Other hosts/);
+  assert.match(first["terminal-version-inventory.md"], /## Runtime/);
+  assert.match(first["unsupported-cells.md"], /evidence source/);
+});
+
+void test("rejects inventory PTY claims without route evidence", () => {
+  const lab = loadRouteLab();
+  lab.inventory.host.ptyObserved = true;
+  assert.throws(() => validateRouteLab(lab), /PTY evidence requires route evidence/);
+});
+
+void test("requires provenance when an unsupported cell supplies evidence", () => {
+  const lab = loadRouteLab();
+  const cell = lab.cases.cells.find((candidate) => candidate.id === "direct-kitty");
+  assert.ok(cell);
+  cell.evidence = { routeObserved: false };
+  assert.throws(() => validateRouteLab(lab), /evidence kind/);
 });
 
 function writeJson(file, value) {
