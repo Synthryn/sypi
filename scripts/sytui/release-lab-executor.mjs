@@ -105,6 +105,7 @@ const ROUTE_TRUST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_PATH";
 const ROUTE_TRUST_DIGEST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256";
 const ROUTE_ADMISSION_ENV = "SYTUI_ROUTE_ADMISSION_PATH";
 const ROUTE_ADMISSION_DIGEST_ENV = "SYTUI_ROUTE_ADMISSION_SHA256";
+const ROUTE_ADMISSION_RUN_ENV = "SYTUI_ROUTE_ADMISSION_RUN_ID";
 const ROUTE_ADMISSION_ISSUER = "sytui-controlled-release-admission";
 const ROUTE_ADMISSION_TARGET_FIELDS = [
   "targetId",
@@ -371,7 +372,14 @@ function verifyRouteTrustRegistry(path, expectedDigest) {
   };
 }
 
-function verifyRouteAdmission(path, expectedDigest, expectedCommit, fixtureDigest, trustDigest) {
+function verifyRouteAdmission(
+  path,
+  expectedDigest,
+  expectedRunId,
+  expectedCommit,
+  fixtureDigest,
+  trustDigest,
+) {
   if (typeof path !== "string" || path.length === 0) return null;
   if (typeof expectedDigest !== "string" || !SHA256_PATTERN.test(expectedDigest)) {
     throw new Error("route evidence requires a pinned control-plane admission digest");
@@ -395,6 +403,9 @@ function verifyRouteAdmission(path, expectedDigest, expectedCommit, fixtureDiges
     throw new Error("route control-plane admission root key id is not approved");
   }
   requireString(admission.runId, "route control-plane admission.runId");
+  if (admission.runId !== expectedRunId) {
+    throw new Error("route control-plane admission run identity is stale");
+  }
   if (admission.commit !== expectedCommit) {
     throw new Error("route control-plane admission commit is stale");
   }
@@ -446,6 +457,8 @@ function loadControlledRouteInput(expectedCommit, fixtureDigest) {
   const admissionPath = process.env[ROUTE_ADMISSION_ENV];
   const admissionDigest = process.env[ROUTE_ADMISSION_DIGEST_ENV];
   if (typeof admissionPath !== "string" || typeof admissionDigest !== "string") return null;
+  const expectedRunId = process.env[ROUTE_ADMISSION_RUN_ENV] ?? process.env.GITHUB_RUN_ID;
+  if (typeof expectedRunId !== "string" || expectedRunId.length === 0) return null;
   const trustPath = process.env[ROUTE_TRUST_ENV];
   const trustDigest = process.env[ROUTE_TRUST_DIGEST_ENV];
   if (typeof trustPath !== "string" || typeof trustDigest !== "string") return null;
@@ -453,6 +466,7 @@ function loadControlledRouteInput(expectedCommit, fixtureDigest) {
   const admission = verifyRouteAdmission(
     admissionPath,
     admissionDigest,
+    expectedRunId,
     expectedCommit,
     fixtureDigest,
     trust.digest,

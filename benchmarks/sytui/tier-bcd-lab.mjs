@@ -1418,6 +1418,8 @@ function runReleaseLabExecutor(routeEvidence = []) {
       "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256",
       "SYTUI_ROUTE_ADMISSION_PATH",
       "SYTUI_ROUTE_ADMISSION_SHA256",
+      "SYTUI_ROUTE_ADMISSION_RUN_ID",
+      "GITHUB_RUN_ID",
     ];
     const childEnvironment = {
       LANG: "C.UTF-8",
