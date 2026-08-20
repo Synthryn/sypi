@@ -9,8 +9,10 @@ import { tmpdir } from "node:os";
 import {
   buildTierBcdArtifacts,
   evaluateScheduledJob,
+  loadControlledRouteAttestationInput,
   loadTierBcdLab,
   routeAttestationPayload,
+  sha256Text,
   runScheduledJob,
   scheduleEnvelopePayloadText,
   scheduleEvaluatorDigest,
@@ -261,6 +263,79 @@ function trustedEvidenceFor(target, job, overrides = {}) {
     },
   };
 }
+
+void test("admits a controlled worker receipt only through a pinned trust file", async () => {
+  const lab = loadTierBcdLab();
+  const target = lab.cases.releaseTargets.find((candidate) => candidate.id === "darwin-arm64-pty");
+  const job = lab.cases.jobs.find((candidate) => candidate.id === "pty-posix");
+  assert.ok(target);
+  assert.ok(job);
+  const trusted = trustedEvidenceFor(target, job);
+  trusted.evidence.attestation.fixtureDigest = lab.fixtureDigest;
+  trusted.evidence.attestation.signature = sign(
+    null,
+    Buffer.from(routeAttestationPayload(trusted.evidence.attestation)),
+    trusted.privateKey,
+  ).toString("base64url");
+  const root = mkdtempSync(join(tmpdir(), "sytui-p4-02-controlled-trust-"));
+  const previousDigest = process.env.SYTUI_ROUTE_ATTESTATION_TRUST_SHA256;
+  const previousPath = process.env.SYTUI_ROUTE_ATTESTATION_TRUST_PATH;
+  const previousAlias = process.env.SYTUI_ROUTE_ATTESTATION_TRUST;
+  try {
+    const trustPath = join(root, "route-trust.json");
+    const trustBytes = `${JSON.stringify({
+      schemaVersion: 1,
+      issuer: "sytui-controlled-ci",
+      keys: Object.fromEntries(trusted.options.attestationTrust),
+    })}\n`;
+    writeFileSync(trustPath, trustBytes, { mode: 0o600 });
+    process.env.SYTUI_ROUTE_ATTESTATION_TRUST_SHA256 = sha256Text(trustBytes);
+    Reflect.deleteProperty(process.env, "SYTUI_ROUTE_ATTESTATION_TRUST_PATH");
+    Reflect.deleteProperty(process.env, "SYTUI_ROUTE_ATTESTATION_TRUST");
+    const controlled = loadControlledRouteAttestationInput({ trustPath });
+    assert.equal(controlled.attestationTrustMode, "controlled");
+    assert.equal(controlled.attestationTrustDigest, sha256Text(trustBytes));
+    assert.equal(controlled.attestationTrustPath, resolve(trustPath));
+
+    const evidencePath = join(root, "receipt.json");
+    writeFileSync(evidencePath, `${JSON.stringify(trusted.evidence)}\n`);
+    const artifacts = await buildTierBcdArtifacts(lab, {
+      evidencePathByTarget: new Map([[target.id, evidencePath]]),
+      expectedCommit: trusted.options.expectedCommit,
+      ...controlled,
+      testOnly: true,
+      attestationTrust: new Map(),
+    });
+    const report = JSON.parse(artifacts["tier-bcd-report.json"]);
+    const row = report.release.targets.find((candidate) => candidate.id === target.id);
+    assert.ok(row);
+    assert.equal(row.routeEvidence, "available");
+    assert.equal(row.attestationStatus, "verified");
+    assert.equal(report.attestationPolicy.trustedKeyCount, 1);
+
+    process.env.SYTUI_ROUTE_ATTESTATION_TRUST_SHA256 = "0".repeat(64);
+    const rejected = loadControlledRouteAttestationInput({ trustPath });
+    assert.equal(rejected.attestationTrustMode, undefined);
+    assert.match(rejected.routeAttestationInputError, /does not match its pin/u);
+  } finally {
+    if (previousDigest === undefined) {
+      Reflect.deleteProperty(process.env, "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256");
+    } else {
+      process.env.SYTUI_ROUTE_ATTESTATION_TRUST_SHA256 = previousDigest;
+    }
+    if (previousPath === undefined) {
+      Reflect.deleteProperty(process.env, "SYTUI_ROUTE_ATTESTATION_TRUST_PATH");
+    } else {
+      process.env.SYTUI_ROUTE_ATTESTATION_TRUST_PATH = previousPath;
+    }
+    if (previousAlias === undefined) {
+      Reflect.deleteProperty(process.env, "SYTUI_ROUTE_ATTESTATION_TRUST");
+    } else {
+      process.env.SYTUI_ROUTE_ATTESTATION_TRUST = previousAlias;
+    }
+    rmSync(root, { force: true, recursive: true });
+  }
+});
 
 void test("keeps caller-generated target receipts conditional", async () => {
   const root = mkdtempSync(join(tmpdir(), "sytui-p4-02-evidence-"));

@@ -140,6 +140,8 @@ const SCHEDULE_RECEIPT_FIELDS = [
 const SCHEDULER_ENVELOPE_ENV = "SYTUI_SCHEDULER_ENVELOPE_PATH";
 const SCHEDULER_TRUST_ENV = "SYTUI_SCHEDULER_TRUST_PATH";
 const SCHEDULER_TRUST_DIGEST_ENV = "SYTUI_SCHEDULER_TRUST_SHA256";
+const ROUTE_ATTESTATION_TRUST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_PATH";
+const ROUTE_ATTESTATION_TRUST_DIGEST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256";
 const CONTROLLED_SCHEDULER_INPUT = Symbol("controlled scheduler input");
 const CONTROLLED_ROUTE_ATTESTATION = Symbol("controlled route attestation");
 
@@ -279,6 +281,105 @@ function schedulerTrustEntries(value) {
     return requireRecord(record.keys, "scheduler trust anchor.keys");
   }
   return record;
+}
+
+function routeAttestationTrustEntries(value) {
+  const record = requireRecord(value, "route attestation trust anchor");
+  requireExactKeys(record, ["schemaVersion", "issuer", "keys"], "route attestation trust anchor");
+  if (record.schemaVersion !== 1 || record.issuer !== TRUSTED_ISSUER) {
+    throw new Error("route attestation trust anchor schema or issuer is invalid");
+  }
+  const keys = requireRecord(record.keys, "route attestation trust anchor.keys");
+  if (Object.keys(keys).length === 0) {
+    throw new Error("route attestation trust anchor has no keys");
+  }
+  for (const [keyId, valueForKey] of Object.entries(keys)) {
+    requireString(keyId, "route attestation trust key id");
+    const key = requireRecord(valueForKey, `route attestation trust key ${keyId}`);
+    requireExactKeys(key, ["workerId", "publicKey"], `route attestation trust key ${keyId}`);
+    requireString(key.workerId, `route attestation trust key ${keyId}.workerId`);
+    const publicKey = requireString(
+      key.publicKey,
+      `route attestation trust key ${keyId}.publicKey`,
+    );
+    try {
+      const keyObject = createPublicKey(publicKey);
+      if (keyObject.asymmetricKeyType !== "ed25519") {
+        throw new Error("public key is not Ed25519");
+      }
+    } catch (error) {
+      throw new Error(
+        `route attestation trust key ${keyId}.publicKey is invalid: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+  }
+  return keys;
+}
+
+function controlledRouteTrust(options) {
+  const marker = options[CONTROLLED_ROUTE_ATTESTATION];
+  if (!isRecord(marker) || marker.validated !== true || !isRecord(marker.keys)) return null;
+  return trustedKeyMap(marker.keys);
+}
+
+/**
+ * Load the pinned route-attestation trust registry used by a controlled worker.
+ * A caller-provided path is only a lookup hint; the independently provisioned
+ * SHA-256 environment pin and the private marker are required before any key
+ * can admit a physical route claim.
+ */
+export function loadControlledRouteAttestationInput(paths = {}) {
+  const trustPath =
+    paths.trustPath ??
+    process.env[ROUTE_ATTESTATION_TRUST_ENV] ??
+    process.env.SYTUI_ROUTE_ATTESTATION_TRUST;
+  if (trustPath === undefined) return {};
+  if (typeof trustPath !== "string" || trustPath.length === 0) {
+    return { routeAttestationInputError: "controlled route attestation trust path is missing" };
+  }
+  try {
+    const expectedTrustDigest = process.env[ROUTE_ATTESTATION_TRUST_DIGEST_ENV];
+    if (typeof expectedTrustDigest !== "string" || !SHA256_PATTERN.test(expectedTrustDigest)) {
+      throw new Error("controlled route attestation trust anchor digest is not provisioned");
+    }
+    const trustFile = immutableSchedulerFile(trustPath, "route attestation trust anchor");
+    const actualTrustDigest = sha256Text(trustFile.bytes);
+    if (actualTrustDigest !== expectedTrustDigest) {
+      throw new Error("controlled route attestation trust anchor digest does not match its pin");
+    }
+    const entries = routeAttestationTrustEntries(trustFile.value);
+    const immutableEntries = Object.fromEntries(
+      Object.entries(entries).map(([keyId, valueForKey]) => [
+        keyId,
+        Object.freeze({ ...valueForKey }),
+      ]),
+    );
+    Object.freeze(immutableEntries);
+    const marker = Object.freeze({
+      validated: true,
+      keys: immutableEntries,
+      trustDigest: actualTrustDigest,
+      trustPath: trustFile.resolved,
+    });
+    return {
+      attestationTrust: new Map(Object.entries(immutableEntries)),
+      attestationTrustMode: "controlled",
+      attestationTrustDigest: actualTrustDigest,
+      attestationTrustPath: trustFile.resolved,
+      [CONTROLLED_ROUTE_ATTESTATION]: marker,
+    };
+  } catch (error) {
+    return {
+      routeAttestationInputError: `controlled route attestation trust is unavailable: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    };
+  }
+}
+
+export function loadControlledRouteAttestationTrust(paths = {}) {
+  return loadControlledRouteAttestationInput(paths);
 }
 
 /**
@@ -738,8 +839,11 @@ function trustedAttestation(evidence, target, job, options, fixtureDigest, testD
   if (commit === null || attestation.commit !== commit) {
     throw new Error(`route evidence ${target.id} attestation commit is stale or unverifiable`);
   }
-  if (options[CONTROLLED_ROUTE_ATTESTATION] !== true) {
-    throw new Error(`route evidence ${target.id} caller-provided trust is test-only`);
+  const controlledTrust = controlledRouteTrust(options);
+  if (controlledTrust === null) {
+    throw new Error(
+      `route evidence ${target.id} ${options.routeAttestationInputError ?? "caller-provided trust is test-only"}`,
+    );
   }
   if (attestation.specRevision !== options.expectedSpecRevision) {
     throw new Error(`route evidence ${target.id} attestation spec revision is stale`);
@@ -769,7 +873,7 @@ function trustedAttestation(evidence, target, job, options, fixtureDigest, testD
   if (typeof attestation.signature !== "string" || !SIGNATURE_PATTERN.test(attestation.signature)) {
     throw new Error(`route evidence ${target.id} attestation signature is malformed`);
   }
-  const trusted = trustedKeyMap(options.attestationTrust).get(attestation.keyId);
+  const trusted = controlledTrust.get(attestation.keyId);
   if (!isRecord(trusted) || trusted.workerId !== evidence.workerId) {
     throw new Error(`route evidence ${target.id} attestation key is not trusted for this worker`);
   }
@@ -1834,10 +1938,7 @@ export async function buildTierBcdArtifacts(lab, options = {}) {
       issuer: TRUSTED_ISSUER,
       expectedSpecRevision: options.expectedSpecRevision ?? CORE_SPEC_REVISION,
       expectedCommit: expectedCommit(options) ?? "unavailable",
-      trustedKeyCount:
-        options[CONTROLLED_ROUTE_ATTESTATION] === true
-          ? trustedKeyMap(options.attestationTrust).size
-          : 0,
+      trustedKeyCount: controlledRouteTrust(options)?.size ?? 0,
       localClaimsRequireTrustedProbe: true,
     },
     changeJobs: jobs,
@@ -1879,6 +1980,7 @@ function parseArguments(argv) {
   let target = null;
   let schedule = null;
   let evidence = null;
+  let routeAttestationTrust = null;
   let schedulerEnvelope = null;
   let schedulerTrust = null;
   for (let index = 0; index < argv.length; index += 1) {
@@ -1893,6 +1995,8 @@ function parseArguments(argv) {
       argument === "--target" ||
       argument === "--schedule" ||
       argument === "--evidence" ||
+      argument === "--route-trust" ||
+      argument === "--route-attestation-trust" ||
       argument === "--scheduler-envelope" ||
       argument === "--scheduler-trust"
     ) {
@@ -1904,6 +2008,9 @@ function parseArguments(argv) {
       if (argument === "--target") target = value;
       if (argument === "--schedule") schedule = value;
       if (argument === "--evidence") evidence = resolve(value);
+      if (argument === "--route-trust" || argument === "--route-attestation-trust") {
+        routeAttestationTrust = resolve(value);
+      }
       if (argument === "--scheduler-envelope") schedulerEnvelope = resolve(value);
       if (argument === "--scheduler-trust") schedulerTrust = resolve(value);
       index += 1;
@@ -1911,7 +2018,17 @@ function parseArguments(argv) {
     }
     throw new Error(`unknown option ${argument}`);
   }
-  return { output, check, job, target, schedule, evidence, schedulerEnvelope, schedulerTrust };
+  return {
+    output,
+    check,
+    job,
+    target,
+    schedule,
+    evidence,
+    routeAttestationTrust,
+    schedulerEnvelope,
+    schedulerTrust,
+  };
 }
 
 async function main() {
@@ -1923,6 +2040,9 @@ async function main() {
   }
   if (options.evidence !== null && options.target === null) {
     throw new Error("--evidence requires --target; job-level receipts are not accepted");
+  }
+  if (options.routeAttestationTrust !== null && options.target === null) {
+    throw new Error("--route-trust requires --target");
   }
   if (
     (options.schedulerEnvelope !== null || options.schedulerTrust !== null) &&
@@ -1943,8 +2063,12 @@ async function main() {
     const target = validated.targets.find((candidate) => candidate.id === options.target);
     if (target === undefined) throw new Error(`unknown release target ${options.target}`);
     if (options.evidence === null) throw new Error("--target requires --evidence");
+    const routeAttestationOptions = loadControlledRouteAttestationInput({
+      trustPath: options.routeAttestationTrust ?? undefined,
+    });
     const artifacts = await buildTierBcdArtifacts(lab, {
       evidencePathByTarget: new Map([[target.id, options.evidence]]),
+      ...routeAttestationOptions,
     });
     const report = JSON.parse(artifacts["tier-bcd-report.json"]);
     const result = report.release.targets.find((candidate) => candidate.id === target.id);
