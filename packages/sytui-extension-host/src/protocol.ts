@@ -56,7 +56,7 @@ export function parseDispatchInput(value: unknown): ComponentHostResult<Componen
   const instanceId = readIdentifier(object, "instanceId");
   const generation = readUint64String(object, "generation");
   const expectedRevision = readNullableUint64String(object, "expectedRevision");
-  const payload = object.payload;
+  const payload = object["payload"];
   if (
     instanceId === null ||
     generation === null ||
@@ -99,13 +99,13 @@ export function parseStartResult(value: unknown): ComponentHostResult<ParsedStar
   if (!normalized.ok) return normalized;
   const object = asObject(normalized.value);
   if (object === null) return invalidProtocol("component.start", "a runner result", "non-object");
-  if (object.kind === "ready" && hasExactKeys(object, ["imports", "kind", "memoryBytes"])) {
+  if (object["kind"] === "ready" && hasExactKeys(object, ["imports", "kind", "memoryBytes"])) {
     const memoryBytes = readSafeInteger(object, "memoryBytes");
     const imports = parseRunnerImports(object["imports"]);
     if (memoryBytes !== null && imports !== null)
       return componentSuccess(Object.freeze({ kind: "ready", memoryBytes, imports }));
   }
-  if (object.kind === "trap" && hasExactKeys(object, ["kind", "trapCode"])) {
+  if (object["kind"] === "trap" && hasExactKeys(object, ["kind", "trapCode"])) {
     const trapCode = readIdentifier(object, "trapCode");
     if (trapCode !== null) return componentSuccess(Object.freeze({ kind: "trap", trapCode }));
   }
@@ -135,12 +135,12 @@ export function parseTurnResult(
   const object = asObject(normalized.value);
   if (object === null)
     return invalidProtocol("component.turn.output", "a runner result", "non-object");
-  if (object.kind === "trap" && hasExactKeys(object, ["kind", "trapCode"])) {
+  if (object["kind"] === "trap" && hasExactKeys(object, ["kind", "trapCode"])) {
     const trapCode = readIdentifier(object, "trapCode");
     if (trapCode !== null) return componentSuccess(Object.freeze({ kind: "trap", trapCode }));
   }
   if (
-    object.kind !== "completed" ||
+    object["kind"] !== "completed" ||
     !hasExactKeys(object, [
       "diagnostics",
       "generation",
@@ -159,10 +159,10 @@ export function parseTurnResult(
   }
   const instanceId = readIdentifier(object, "instanceId");
   const generation = readUint64String(object, "generation");
-  const tasks = parseTasks(object.tasks);
-  const diagnostics = parseDiagnostics(object.diagnostics);
-  const usage = parseUsage(object.usage);
-  const scene = object.scene;
+  const tasks = parseTasks(object["tasks"]);
+  const diagnostics = parseDiagnostics(object["diagnostics"]);
+  const usage = parseUsage(object["usage"]);
+  const scene = object["scene"];
   if (
     instanceId === null ||
     generation === null ||
@@ -216,7 +216,7 @@ function parseTasks(value: JsonValue | undefined): readonly ComponentTaskRequest
     const delayMicros = readSafeInteger(object, "delayMicros");
     if (
       taskId === null ||
-      object.kind !== "timer" ||
+      object["kind"] !== "timer" ||
       instanceId === null ||
       generation === null ||
       expectedRevision === null ||
@@ -265,14 +265,16 @@ function parseDiagnostics(value: JsonValue | undefined): readonly ComponentDiagn
     const message = readString(object, "message");
     if (
       code === null ||
-      (object.level !== "error" && object.level !== "info" && object.level !== "warning") ||
+      (object["level"] !== "error" &&
+        object["level"] !== "info" &&
+        object["level"] !== "warning") ||
       message === null ||
       message.length > MAX_DIAGNOSTIC_MESSAGE ||
       !isSafeText(message)
     ) {
       return null;
     }
-    diagnostics.push(Object.freeze({ level: object.level, code, message }));
+    diagnostics.push(Object.freeze({ level: object["level"], code, message }));
   }
   return Object.freeze(diagnostics);
 }

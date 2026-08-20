@@ -176,16 +176,16 @@ function parseManifest(value: unknown): ComponentHostResult<ComponentManifest> {
   const extensionClass = readString(object, "extensionClass");
   const stateSchemaRevision = readString(object, "stateSchemaRevision");
   const licenseExpression = readString(object, "licenseExpression");
-  const imports = parseStringList(object.imports, MAX_IMPORTS, isImportIdentifier);
-  const capabilityRequests = parseCapabilityRequests(object.capabilityRequests);
-  const resourceProfile = parseResourceProfile(object.resourceProfile);
-  const platforms = parseStringList(object.platforms, 16, isContractIdentifier);
-  const publisher = parsePublisher(object.publisher);
+  const imports = parseStringList(object["imports"], MAX_IMPORTS, isImportIdentifier);
+  const capabilityRequests = parseCapabilityRequests(object["capabilityRequests"]);
+  const resourceProfile = parseResourceProfile(object["resourceProfile"]);
+  const platforms = parseStringList(object["platforms"], 16, isContractIdentifier);
+  const publisher = parsePublisher(object["publisher"]);
   const provenanceDigest =
-    object.provenanceDigest === null
+    object["provenanceDigest"] === null
       ? null
-      : typeof object.provenanceDigest === "string" && isSha256Digest(object.provenanceDigest)
-        ? object.provenanceDigest
+      : typeof object["provenanceDigest"] === "string" && isSha256Digest(object["provenanceDigest"])
+        ? object["provenanceDigest"]
         : undefined;
   if (
     manifestRevision !== "0.1" ||
@@ -255,23 +255,23 @@ function parsePolicy(value: unknown): ComponentHostResult<ComponentHostPolicy> {
   if (object === null || !hasExactKeys(object, POLICY_KEYS)) {
     return invalidPolicy("a closed host policy", "malformed policy fields");
   }
-  const importAllowlist = parseImportRules(object.importAllowlist);
+  const importAllowlist = parseImportRules(object["importAllowlist"]);
   const supportedCapabilities = parseStringList(
-    object.supportedCapabilities,
+    object["supportedCapabilities"],
     MAX_CAPABILITIES,
     isComponentCapability,
   );
   const applicationCapabilities = parseStringList(
-    object.applicationCapabilities,
+    object["applicationCapabilities"],
     MAX_CAPABILITIES,
     isComponentCapability,
   );
   const userCapabilities = parseStringList(
-    object.userCapabilities,
+    object["userCapabilities"],
     MAX_CAPABILITIES,
     isComponentCapability,
   );
-  const resourceLimits = parseResourceProfile(object.resourceLimits);
+  const resourceLimits = parseResourceProfile(object["resourceLimits"]);
   if (
     importAllowlist === null ||
     supportedCapabilities === null ||
@@ -296,7 +296,7 @@ function parseResourceProfile(value: JsonValue | undefined): ResourceProfile | n
   const object = asObject(value);
   if (object === null || !hasExactKeys(object, RESOURCE_KEYS)) return null;
   const profileId = readString(object, "profileId");
-  if (profileId === null || !isContractIdentifier(profileId) || object.revision !== "0.1") {
+  if (profileId === null || !isContractIdentifier(profileId) || object["revision"] !== "0.1") {
     return null;
   }
   const values: Partial<Record<(typeof NUMERIC_RESOURCE_KEYS)[number], number>> = {};
