@@ -19,6 +19,23 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const COMMIT_PATTERN = /^[a-f0-9]{40}$/;
 const RECEIPT_ARTIFACT = "result.json";
 const COMMON_ARTIFACTS = ["entry.json", RECEIPT_ARTIFACT, "commands.txt", "handoff.md"];
+const CURRENT_RECEIPT_SCHEMA_VERSION = 2;
+const LEGACY_RECEIPT_SCHEMA_VERSION = 1;
+const P402_RELEASE_TARGET_IDS = Object.freeze([
+  "darwin-arm64-pty",
+  "linux-x64-pty",
+  "windows-x64-conpty",
+  "darwin-arm64-tmux",
+  "linux-x64-zellij",
+  "linux-x64-screen",
+]);
+const P402_SCHEDULE_IDS = Object.freeze([
+  "nightly-parser-fuzz",
+  "nightly-adversarial",
+  "weekly-parser-fuzz",
+  "weekly-adversarial",
+  "weekly-release-lab",
+]);
 const FOCUSED_COMMANDS = new Map([
   ["P0-01", [process.execPath, "--test", "scripts/sytui/ticket-runner.test.mjs"]],
   ["P0-02", ["npm", "--prefix", "packages/sytui-spec", "run", "test"]],
@@ -554,6 +571,47 @@ function documentKey(name) {
   return name === "sytuiAgents" ? "agentsSha256" : `${name}Sha256`;
 }
 
+function receiptSchemaVersion(entry, ticketId) {
+  if (!Object.hasOwn(entry, "schemaVersion")) return LEGACY_RECEIPT_SCHEMA_VERSION;
+  if (
+    entry.schemaVersion !== LEGACY_RECEIPT_SCHEMA_VERSION &&
+    entry.schemaVersion !== CURRENT_RECEIPT_SCHEMA_VERSION
+  ) {
+    fail(
+      "GATE",
+      `${ticketId} entry.json has unsupported receipt schema version ${String(entry.schemaVersion)}`,
+      "migrate the receipt to schema version 2 before consuming its artifacts",
+    );
+  }
+  return entry.schemaVersion;
+}
+
+function entryAuthorityHash(authority, name, ticketId) {
+  const canonicalKey = documentKey(name);
+  const legacyKey = name;
+  const canonical = Object.hasOwn(authority, canonicalKey)
+    ? requireSha256(authority[canonicalKey], `${ticketId} entry authority ${canonicalKey}`)
+    : null;
+  const legacy = Object.hasOwn(authority, legacyKey)
+    ? requireSha256(authority[legacyKey], `${ticketId} entry authority ${legacyKey}`)
+    : null;
+  if (canonical === null && legacy === null) {
+    fail(
+      "GATE",
+      `${ticketId} entry.json has no ${canonicalKey} authority hash`,
+      "regenerate the receipt with the current authority document hashes",
+    );
+  }
+  if (canonical !== null && legacy !== null && canonical !== legacy) {
+    fail(
+      "GATE",
+      `${ticketId} entry.json has conflicting ${canonicalKey} and ${legacyKey} authority hashes`,
+      "remove the stale authority alias and regenerate the receipt",
+    );
+  }
+  return canonical ?? legacy;
+}
+
 function validateCurrentAuthority(context) {
   const documents = context.authority.documents;
   for (const [name, document] of Object.entries(documents)) {
@@ -837,6 +895,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     branch: ticket.authority.branch,
     implementationCommit: ticket.implementationCommit ?? null,
     packetArtifacts: packet.artifacts,
+    schemaVersion: CURRENT_RECEIPT_SCHEMA_VERSION,
     ticket: ticket.ticket,
     worktree: ticket.worktree,
   };
@@ -1049,6 +1108,7 @@ function validateArtifactEntry(ticket, packet, entry, context) {
       "regenerate the artifact entry from the current ticket reservation",
     );
   }
+  const schemaVersion = receiptSchemaVersion(entry, ticket.ticket);
   if (!isRecord(entry.authority)) {
     fail(
       "GATE",
@@ -1060,8 +1120,9 @@ function validateArtifactEntry(ticket, packet, entry, context) {
     if (!isRecord(document)) {
       fail("AUTH", `authority document ${name} must be an object`, "repair authority.json");
     }
+    if (!Object.hasOwn(document, "sha256")) continue;
     const authorityHash = requireSha256(document.sha256, `authority document ${name} sha256`);
-    const entryHash = entry.authority[documentKey(name)];
+    const entryHash = entryAuthorityHash(entry.authority, name, ticket.ticket);
     if (entryHash !== authorityHash) {
       fail(
         "GATE",
@@ -1112,10 +1173,18 @@ function validateArtifactEntry(ticket, packet, entry, context) {
       `ticket ${ticket.ticket} implementationCommit`,
       "GATE",
     );
-    if (
-      !COMMIT_PATTERN.test(implementationCommit) ||
-      entry.implementationCommit !== implementationCommit
-    ) {
+    if (!COMMIT_PATTERN.test(implementationCommit)) {
+      fail(
+        "GATE",
+        `${ticket.ticket} ticket has an invalid implementation commit`,
+        "record a full accepted implementation commit before consuming its artifacts",
+      );
+    }
+    const legacyUnboundCommit =
+      schemaVersion === LEGACY_RECEIPT_SCHEMA_VERSION &&
+      entry.implementationCommit === undefined &&
+      ["tech", "plan", "sytuiAgents"].some((name) => Object.hasOwn(entry.authority, name));
+    if (!legacyUnboundCommit && entry.implementationCommit !== implementationCommit) {
       fail(
         "GATE",
         `${ticket.ticket} entry.json is bound to a stale implementation commit`,
@@ -1173,10 +1242,75 @@ function validateP402AcceptanceEvidence(ticket, packet, context) {
   const reportStatus = isRecord(report) && typeof report.status === "string" ? report.status : null;
   const scheduleStatus =
     isRecord(schedule) && typeof schedule.status === "string" ? schedule.status : null;
-  if (reportStatus !== "passed" || scheduleStatus !== "passed") {
+  const release = isRecord(report) && isRecord(report.release) ? report.release : null;
+  const targets = release?.targets;
+  const claims = isRecord(report) && isRecord(report.claims) ? report.claims : null;
+  const targetIds =
+    Array.isArray(targets) &&
+    targets.every((target) => isRecord(target) && typeof target.id === "string")
+      ? targets.map((target) => target.id)
+      : [];
+  const exactTargetIds =
+    targetIds.length === P402_RELEASE_TARGET_IDS.length &&
+    new Set(targetIds).size === targetIds.length &&
+    P402_RELEASE_TARGET_IDS.every((targetId) => targetIds.includes(targetId));
+  const availableTargetCount =
+    Array.isArray(targets) &&
+    targets.every(
+      (target) =>
+        isRecord(target) &&
+        target.status === "available" &&
+        target.routeEvidence === "available" &&
+        target.parser === "available" &&
+        target.attestationStatus === "verified",
+    )
+      ? targets.length
+      : -1;
+  const reportAvailable =
+    reportStatus === "available" &&
+    release !== null &&
+    Array.isArray(targets) &&
+    targets.length === P402_RELEASE_TARGET_IDS.length &&
+    exactTargetIds &&
+    release.totalTargets === targets.length &&
+    release.availableTargets === targets.length &&
+    release.conditionalTargets === 0 &&
+    availableTargetCount === targets.length &&
+    claims !== null &&
+    claims.physicalRouteClaims === targets.length &&
+    claims.supportedCells === targets.length &&
+    claims.conditionalJobs === 0;
+  const runs = isRecord(schedule) && Array.isArray(schedule.runs) ? schedule.runs : [];
+  const scheduleIds = runs.map((run) => (isRecord(run) ? run.id : null));
+  const exactScheduleIds =
+    scheduleIds.length === P402_SCHEDULE_IDS.length &&
+    scheduleIds.every((id) => typeof id === "string") &&
+    new Set(scheduleIds).size === scheduleIds.length &&
+    P402_SCHEDULE_IDS.every((scheduleId) => scheduleIds.includes(scheduleId));
+  const schedulesPassed =
+    exactScheduleIds &&
+    runs.every(
+      (run) =>
+        isRecord(run) &&
+        run.status === "passed" &&
+        Array.isArray(run.failures) &&
+        run.failures.length === 0 &&
+        Array.isArray(run.blockers) &&
+        run.blockers.length === 0 &&
+        Array.isArray(run.capabilityDisables) &&
+        run.capabilityDisables.length === 0 &&
+        run.nextCommand === "none",
+    );
+  if (
+    !reportAvailable ||
+    scheduleStatus !== "passed" ||
+    !isRecord(schedule) ||
+    schedule.failClosed !== true ||
+    !schedulesPassed
+  ) {
     fail(
       "GATE",
-      `${ticket.ticket} evidence is ${reportStatus ?? "invalid"}/${scheduleStatus ?? "invalid"}, not accepted evidence`,
+      `${ticket.ticket} evidence is ${reportStatus ?? "invalid"}/${scheduleStatus ?? "invalid"} or lacks exact available target coverage, not accepted evidence`,
       "rerun the focused P4-02 lab with an externally provisioned scheduler and route evidence",
     );
   }

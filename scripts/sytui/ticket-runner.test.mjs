@@ -3340,6 +3340,58 @@ void test("rejects an artifact entry with stale authority metadata", () => {
   );
 });
 
+void test("accepts version-one receipts while binding them to the accepted ticket commit", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
+  const directory = join(value.controlRoot, "artifacts", "P0-01");
+  const entryPath = join(directory, "entry.json");
+  const entry = JSON.parse(readFileSync(entryPath, "utf8"));
+  entry.authority = {
+    tech: entry.authority.techSha256,
+    plan: entry.authority.planSha256,
+    sytuiAgents: entry.authority.agentsSha256,
+  };
+  delete entry.implementationCommit;
+  delete entry.schemaVersion;
+  const entryBytes = `${JSON.stringify(entry, null, 2)}\n`;
+  writeFileSync(entryPath, entryBytes);
+  const resultPath = join(directory, "result.json");
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  result.artifactDigests["entry.json"] = hash(entryBytes);
+  writeJson(resultPath, result);
+
+  assert.match(
+    runAction("artifacts", ["--ticket", "P0-01"], options(value)),
+    /artifacts and digests verified/,
+  );
+});
+
+void test("requires the implementation binding on version-two receipts", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
+  const directory = join(value.controlRoot, "artifacts", "P0-01");
+  const entryPath = join(directory, "entry.json");
+  const entry = JSON.parse(readFileSync(entryPath, "utf8"));
+  entry.schemaVersion = 2;
+  delete entry.implementationCommit;
+  const entryBytes = `${JSON.stringify(entry, null, 2)}\n`;
+  writeFileSync(entryPath, entryBytes);
+  const resultPath = join(directory, "result.json");
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  result.artifactDigests["entry.json"] = hash(entryBytes);
+  writeJson(resultPath, result);
+
+  assert.throws(
+    () => runAction("artifacts", ["--ticket", "P0-01"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "GATE" &&
+      error.message.includes("stale implementation commit"),
+  );
+});
+
 void test("rejects an artifact entry with stale base, branch, or implementation", () => {
   for (const [field, valueForField, expectedMessage] of [
     ["baseCommit", "b".repeat(40), "stale base commit"],
@@ -3380,6 +3432,107 @@ void test("rejects a conditional P4-02 report and blocked schedule receipt", () 
       error instanceof TicketRunnerError &&
       error.code === "GATE" &&
       error.message.includes("conditional/blocked"),
+  );
+});
+
+void test("accepts P4-02 only when every producer target and schedule is available", () => {
+  const value = fixture({ includeP402: true });
+  const targetIds = [
+    "darwin-arm64-pty",
+    "linux-x64-pty",
+    "windows-x64-conpty",
+    "darwin-arm64-tmux",
+    "linux-x64-zellij",
+    "linux-x64-screen",
+  ];
+  const scheduleIds = [
+    "nightly-parser-fuzz",
+    "nightly-adversarial",
+    "weekly-parser-fuzz",
+    "weekly-adversarial",
+    "weekly-release-lab",
+  ];
+  const targets = targetIds.map((id) => ({
+    attestationStatus: "verified",
+    id,
+    parser: "available",
+    routeEvidence: "available",
+    status: "available",
+  }));
+  const report = {
+    claims: {
+      conditionalJobs: 0,
+      physicalRouteClaims: targets.length,
+      supportedCells: targets.length,
+    },
+    release: {
+      availableTargets: targets.length,
+      conditionalTargets: 0,
+      targets,
+      totalTargets: targets.length,
+    },
+    status: "available",
+  };
+  const schedule = {
+    failClosed: true,
+    runs: scheduleIds.map((id) => ({
+      blockers: [],
+      capabilityDisables: [],
+      failures: [],
+      id,
+      nextCommand: "none",
+      status: "passed",
+    })),
+    status: "passed",
+  };
+  writePassedArtifacts(value.controlRoot, "P4-02", {
+    "release-lab-matrix.md": "matrix\n",
+    "scheduled-failure-log.json": `${JSON.stringify(schedule)}\n`,
+    "tier-bcd-report.json": `${JSON.stringify(report)}\n`,
+    "witness-lock.json": "witness\n",
+  });
+
+  assert.match(runAction("phase", ["--phase", "P4"], options(value)), /P4 accepted/);
+});
+
+void test("rejects an available P4-02 report with incomplete target claims", () => {
+  const value = fixture({ includeP402: true });
+  const report = {
+    claims: { conditionalJobs: 0, physicalRouteClaims: 1, supportedCells: 1 },
+    release: {
+      availableTargets: 1,
+      conditionalTargets: 0,
+      targets: [
+        {
+          attestationStatus: "verified",
+          id: "darwin-arm64-pty",
+          parser: "available",
+          routeEvidence: "available",
+          status: "available",
+        },
+      ],
+      totalTargets: 1,
+    },
+    status: "available",
+  };
+  const schedule = {
+    failClosed: true,
+    runs: [],
+    status: "passed",
+  };
+  writePassedArtifacts(value.controlRoot, "P4-02", {
+    "release-lab-matrix.md": "matrix\n",
+    "scheduled-failure-log.json": `${JSON.stringify(schedule)}\n`,
+    "tier-bcd-report.json": `${JSON.stringify(report)}\n`,
+    "witness-lock.json": "witness\n",
+  });
+
+  assert.throws(
+    () => runAction("phase", ["--phase", "P4"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "GATE" &&
+      error.message.includes("exact available target coverage"),
   );
 });
 
