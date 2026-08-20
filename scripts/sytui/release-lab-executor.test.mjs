@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 import {
   buildReleaseLabArtifacts,
+  consumeRouteAdmissionMarker,
   loadReleaseLabCases,
   routeAttestationDigest,
   routeProbeDigest,
@@ -13,6 +14,7 @@ import {
   routeSourceDigest,
   sha256Text,
   validateReleaseLabCases,
+  verifyRouteAdmissionMarker,
   writeReleaseLabArtifacts,
 } from "./release-lab-executor.mjs";
 
@@ -295,6 +297,73 @@ void test("derives independent canonical digests for route admission bindings", 
     receiptDigest,
   );
   assert.notEqual(routeSourceDigest("caller-authored replacement"), sourceDigest);
+});
+
+void test("consumes a route marker once even when a valid marker is copied", () => {
+  const root = mkdtempSync(join("/private/tmp", "sytui-route-marker-ledger-"));
+  try {
+    const markerBytes = Buffer.from('{"signed":"route-marker"}\n');
+    const markerPath = join(root, "run-01.route-admission-marker.json");
+    writeFileSync(markerPath, markerBytes, { mode: 0o600 });
+    const marker = {
+      keyId: "sytui-control-plane-root-01",
+      nonce: "nonce-0123456789ab",
+      runId: "run-01",
+      digest: sha256Text(markerBytes),
+      commit: "a".repeat(64),
+      fixtureDigest: "b".repeat(64),
+      trustDigest: "c".repeat(64),
+      path: markerPath,
+    };
+    const admission = { digest: "d".repeat(64) };
+    const routeEvidence = [
+      {
+        targetId: "darwin-arm64-pty",
+        receipt: { workerId: "worker-01", receiptId: "receipt-01" },
+      },
+    ];
+
+    consumeRouteAdmissionMarker(marker, root, admission, routeEvidence);
+    assert.equal(existsSync(markerPath), false);
+
+    const replayPath = join(root, "run-01-replay.route-admission-marker.json");
+    writeFileSync(replayPath, markerBytes, { mode: 0o600 });
+    assert.throws(
+      () =>
+        consumeRouteAdmissionMarker({ ...marker, path: replayPath }, root, admission, [
+          {
+            targetId: "linux-x64-pty",
+            receipt: { workerId: "worker-02", receiptId: "receipt-02" },
+          },
+        ]),
+      /already been consumed/u,
+    );
+    assert.equal(existsSync(replayPath), true);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("keeps a malformed route marker available for a corrected admission", () => {
+  const root = mkdtempSync(join("/private/tmp", "sytui-route-marker-invalid-"));
+  try {
+    const markerPath = join(root, "run-01.route-admission-marker.json");
+    writeFileSync(markerPath, "{malformed\n", { mode: 0o600 });
+    assert.throws(
+      () =>
+        verifyRouteAdmissionMarker(
+          markerPath,
+          "a".repeat(64),
+          "b".repeat(64),
+          "c".repeat(64),
+          "d".repeat(64),
+        ),
+      /Expected property name|Unexpected token|Unexpected end/u,
+    );
+    assert.equal(existsSync(markerPath), true);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 void test("returns conditional cases with exit code 2 and never a local pass", () => {

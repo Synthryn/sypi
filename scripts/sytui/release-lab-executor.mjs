@@ -4,13 +4,14 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -25,6 +26,7 @@ export const RELEASE_LAB_CASES_PATH = join(
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
 const NONCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/u;
+const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/u;
 const PLATFORM_PATTERN = /^(?:darwin|linux|win32)$/u;
 const ARCHITECTURES = new Set([
   "arm",
@@ -105,9 +107,7 @@ const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 const ROUTE_TRUST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_PATH";
 const ROUTE_TRUST_DIGEST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256";
 const ROUTE_ADMISSION_ENV = "SYTUI_ROUTE_ADMISSION_PATH";
-const ROUTE_ADMISSION_DIGEST_ENV = "SYTUI_ROUTE_ADMISSION_SHA256";
 const ROUTE_ADMISSION_MARKER_ENV = "SYTUI_ROUTE_ADMISSION_MARKER_PATH";
-const ROUTE_ADMISSION_MARKER_DIGEST_ENV = "SYTUI_ROUTE_ADMISSION_MARKER_SHA256";
 const ROUTE_ADMISSION_ISSUER = "sytui-controlled-release-admission";
 const ROUTE_ADMISSION_MARKER_ISSUER = "sytui-controlled-release-run";
 const ROUTE_ADMISSION_TARGET_FIELDS = [
@@ -142,6 +142,12 @@ MCowBQYDK2VwAyEA2Vhs3a4+Ms7HupYTszIDRnqQQAl5uKj/aEUXsL1qaAo=
 -----END PUBLIC KEY-----`;
 const ROUTE_CONTROL_PLANE_ROOT_DIGEST =
   "7fcf98f4610c4dac6c313b79482eb8143354517228d74150bcd1bc4a499ba961";
+const ROUTE_ADMISSION_NONCE_DIRECTORY = join(
+  homedir(),
+  ".sypi",
+  "control-plane",
+  "route-admission-nonces",
+);
 const ROUTE_ADMISSION_MARKER_FIELDS = [
   "schemaVersion",
   "algorithm",
@@ -260,13 +266,35 @@ function readJson(path, label) {
 
 function immutableTrustFile(path) {
   const resolved = resolve(path);
-  const stat = statSync(resolved);
+  const stat = lstatSync(resolved);
+  if (stat.isSymbolicLink()) throw new Error("route control-plane file must not be a symlink");
   if (!stat.isFile()) throw new Error("route trust anchor is not a regular file");
   if (process.platform !== "win32" && (stat.mode & 0o022) !== 0) {
     throw new Error("route trust anchor is writable by another account");
   }
   const bytes = readFileSync(resolved);
   return { resolved, bytes, value: JSON.parse(bytes.toString("utf8")) };
+}
+
+function secureControlPlaneDirectory(path) {
+  const resolved = requireExternalControlPlanePath(path, "route admission nonce ledger");
+  const stat = lstatSync(resolved);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new Error("route admission nonce ledger must be a regular directory");
+  }
+  if (process.platform !== "win32") {
+    if ((stat.mode & 0o077) !== 0) {
+      throw new Error("route admission nonce ledger is writable or readable by another account");
+    }
+    if (typeof process.getuid === "function" && stat.uid !== process.getuid()) {
+      throw new Error("route admission nonce ledger has an unexpected owner");
+    }
+  }
+  return resolved;
+}
+
+function routeAdmissionNonceDirectory() {
+  return ROUTE_ADMISSION_NONCE_DIRECTORY;
 }
 
 function requireExternalControlPlanePath(path, label) {
@@ -419,9 +447,8 @@ function verifyRouteTrustRegistry(path, expectedDigest) {
   };
 }
 
-function verifyRouteAdmissionMarker(
+export function verifyRouteAdmissionMarker(
   path,
-  expectedDigest,
   expectedCommit,
   fixtureDigest,
   trustDigest,
@@ -430,16 +457,10 @@ function verifyRouteAdmissionMarker(
   if (typeof path !== "string" || path.length === 0) {
     throw new Error("route evidence requires a controlled run marker path");
   }
-  if (typeof expectedDigest !== "string" || !SHA256_PATTERN.test(expectedDigest)) {
-    throw new Error("route evidence requires a pinned controlled run marker digest");
-  }
   const markerFile = immutableTrustFile(
     requireExternalControlPlanePath(path, "route control-plane run marker"),
   );
   const actualDigest = sha256Text(markerFile.bytes);
-  if (actualDigest !== expectedDigest) {
-    throw new Error("route control-plane run marker digest does not match its pin");
-  }
   const marker = requireRecord(markerFile.value, "route control-plane run marker");
   requireExactKeys(marker, ROUTE_ADMISSION_MARKER_FIELDS, "route control-plane run marker");
   if (marker.schemaVersion !== 1 || marker.algorithm !== "ed25519") {
@@ -456,6 +477,9 @@ function verifyRouteAdmissionMarker(
     throw new Error("route control-plane run marker nonce is malformed");
   }
   const runId = requireString(marker.runId, "route control-plane run marker.runId");
+  if (!RUN_ID_PATTERN.test(runId)) {
+    throw new Error("route control-plane run marker run identity is malformed");
+  }
   if (marker.commit !== expectedCommit) {
     throw new Error("route control-plane run marker commit is stale");
   }
@@ -495,7 +519,55 @@ function verifyRouteAdmissionMarker(
   };
 }
 
-function consumeRouteAdmissionMarker(marker) {
+function routeAdmissionConsumptionKey(marker) {
+  return digestJson({
+    schemaVersion: 1,
+    keyId: marker.keyId,
+    nonce: marker.nonce,
+  });
+}
+
+export function consumeRouteAdmissionMarker(marker, ledgerDirectory, admission, routeEvidence) {
+  const ledger = secureControlPlaneDirectory(ledgerDirectory);
+  const currentMarker = immutableTrustFile(marker.path);
+  const currentDigest = sha256Text(currentMarker.bytes);
+  if (currentDigest !== marker.digest) {
+    throw new Error("route control-plane run marker changed before consumption");
+  }
+  const identity = routeAdmissionConsumptionKey(marker);
+  const consumedPath = join(ledger, `${identity}.consumed`);
+  const consumed = {
+    schemaVersion: 1,
+    issuer: ROUTE_ADMISSION_MARKER_ISSUER,
+    keyId: marker.keyId,
+    nonce: marker.nonce,
+    runId: marker.runId,
+    markerDigest: marker.digest,
+    admissionDigest: admission.digest,
+    identity,
+    targets: routeEvidence.map((candidate) => ({
+      targetId: candidate.targetId,
+      workerId: candidate.receipt.workerId,
+      receiptId: candidate.receipt.receiptId,
+    })),
+  };
+  try {
+    writeFileSync(consumedPath, `${JSON.stringify(consumed)}\n`, {
+      encoding: "utf8",
+      flag: "wx",
+      mode: 0o600,
+    });
+  } catch (error) {
+    if (error?.code === "EEXIST") {
+      throw new Error("route control-plane run marker nonce has already been consumed", {
+        cause: error,
+      });
+    }
+    throw new Error(
+      `route control-plane nonce ledger could not be updated: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
   try {
     rmSync(marker.path, { force: false });
   } catch (error) {
@@ -506,25 +578,12 @@ function consumeRouteAdmissionMarker(marker) {
   }
 }
 
-function verifyRouteAdmission(
-  path,
-  expectedDigest,
-  expectedRunId,
-  expectedCommit,
-  fixtureDigest,
-  trustDigest,
-) {
+function verifyRouteAdmission(path, expectedCommit, fixtureDigest, trustDigest) {
   if (typeof path !== "string" || path.length === 0) return null;
-  if (typeof expectedDigest !== "string" || !SHA256_PATTERN.test(expectedDigest)) {
-    throw new Error("route evidence requires a pinned control-plane admission digest");
-  }
   const admissionFile = immutableTrustFile(
     requireExternalControlPlanePath(path, "route control-plane admission"),
   );
   const actualDigest = sha256Text(admissionFile.bytes);
-  if (actualDigest !== expectedDigest) {
-    throw new Error("route control-plane admission digest does not match its pin");
-  }
   const admission = requireRecord(admissionFile.value, "route control-plane admission");
   requireExactKeys(admission, ROUTE_ADMISSION_FIELDS, "route control-plane admission");
   if (admission.schemaVersion !== 1 || admission.algorithm !== "ed25519") {
@@ -536,9 +595,9 @@ function verifyRouteAdmission(
   if (admission.keyId !== ROUTE_CONTROL_PLANE_ROOT_KEY_ID) {
     throw new Error("route control-plane admission root key id is not approved");
   }
-  requireString(admission.runId, "route control-plane admission.runId");
-  if (admission.runId !== expectedRunId) {
-    throw new Error("route control-plane admission run identity is stale");
+  const runId = requireString(admission.runId, "route control-plane admission.runId");
+  if (!RUN_ID_PATTERN.test(runId)) {
+    throw new Error("route control-plane admission run identity is malformed");
   }
   if (admission.commit !== expectedCommit) {
     throw new Error("route control-plane admission commit is stale");
@@ -590,40 +649,52 @@ function verifyRouteAdmission(
     ...admission,
     digest: actualDigest,
     path: admissionFile.resolved,
+    runId,
     targets: new Map(admission.targets.map((target) => [target.targetId, target])),
   };
 }
 
 function loadControlledRouteInput(expectedCommit, fixtureDigest) {
   const admissionPath = process.env[ROUTE_ADMISSION_ENV];
-  const admissionDigest = process.env[ROUTE_ADMISSION_DIGEST_ENV];
-  if (typeof admissionPath !== "string" || typeof admissionDigest !== "string") return null;
+  if (typeof admissionPath !== "string") return null;
   const markerPath = process.env[ROUTE_ADMISSION_MARKER_ENV];
-  const markerDigest = process.env[ROUTE_ADMISSION_MARKER_DIGEST_ENV];
-  if (typeof markerPath !== "string" || typeof markerDigest !== "string") return null;
+  if (typeof markerPath !== "string") return null;
   const trustPath = process.env[ROUTE_TRUST_ENV];
   const trustDigest = process.env[ROUTE_TRUST_DIGEST_ENV];
   if (typeof trustPath !== "string" || typeof trustDigest !== "string") return null;
+  const nonceDirectory = routeAdmissionNonceDirectory();
+  if (!existsSync(nonceDirectory)) return null;
+  const ledger = secureControlPlaneDirectory(nonceDirectory);
+  const markerResolved = resolve(markerPath);
+  const admissionResolved = resolve(admissionPath);
+  if (dirname(markerResolved) !== ledger || dirname(admissionResolved) !== ledger) {
+    throw new Error("route control-plane admission files must be in the nonce ledger directory");
+  }
   const trust = verifyRouteTrustRegistry(trustPath, trustDigest);
-  const marker = verifyRouteAdmissionMarker(
-    markerPath,
-    markerDigest,
-    expectedCommit,
-    fixtureDigest,
-    trust.digest,
-    admissionDigest,
-  );
   const admission = verifyRouteAdmission(
     admissionPath,
-    admissionDigest,
-    marker.runId,
     expectedCommit,
     fixtureDigest,
     trust.digest,
   );
   if (admission === null) return null;
-  consumeRouteAdmissionMarker(marker);
-  return { trust, admission };
+  const marker = verifyRouteAdmissionMarker(
+    markerPath,
+    expectedCommit,
+    fixtureDigest,
+    trust.digest,
+    admission.digest,
+  );
+  if (marker.runId !== admission.runId) {
+    throw new Error("route control-plane admission run identity is stale");
+  }
+  if (basename(marker.path) !== `${marker.runId}.route-admission-marker.json`) {
+    throw new Error("route control-plane run marker path is not the provisioned run path");
+  }
+  if (basename(admission.path) !== `${admission.runId}.route-admission.json`) {
+    throw new Error("route control-plane admission path is not the provisioned run path");
+  }
+  return { trust, admission, marker, ledger };
 }
 
 function requireUniqueIds(values, label) {
@@ -963,9 +1034,9 @@ function validateRouteEvidence(value, options, fixtureDigest, testDate) {
   }
   const controlled = loadControlledRouteInput(expectedCommit, fixtureDigest);
   if (controlled === null) return [];
-  const { admission, trust } = controlled;
+  const { admission, marker, ledger, trust } = controlled;
   const expectedSpecRevision = options.expectedSpecRevision ?? CORE_SPEC_REVISION;
-  return value.map((candidate, index) => {
+  const validated = value.map((candidate, index) => {
     const evidence = requireRecord(candidate, `release lab route evidence ${index}`);
     requireExactKeys(
       evidence,
@@ -1159,6 +1230,8 @@ function validateRouteEvidence(value, options, fixtureDigest, testDate) {
       },
     };
   });
+  consumeRouteAdmissionMarker(marker, ledger, admission, validated);
+  return validated;
 }
 
 function minimalEnvironment() {
