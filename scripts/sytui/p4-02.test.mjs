@@ -392,9 +392,11 @@ void test("admits a fixed root-signed route registry and records its anchor", as
       (candidate) => candidate.id === "terminal-darwin-arm64-pty",
     );
     assert.ok(boundCase);
-    assert.equal(boundCase.status, "passed");
-    assert.equal(boundCase.observed.physicalClaim, true);
+    assert.equal(boundCase.status, "conditional");
+    assert.equal(boundCase.observed.physicalClaim, false);
     assert.equal(boundCase.match, true);
+    assert.equal(releaseRun.status, "blocked");
+    assert.equal(releaseRun.releaseLab.report.claims.physicalRouteClaims, 0);
 
     const replayPath = join(root, "replayed-trust.json");
     const replayBytes = Buffer.from(
@@ -905,4 +907,24 @@ void test("fails closed when the fixture oracle changes or a legacy receipt self
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+void test("keeps scheduler signing post-execution and explicitly fail closed", () => {
+  const workflow = readFileSync(
+    resolve(import.meta.dirname, "../../.github/workflows/sytui-release-lab.yml"),
+    "utf8",
+  );
+  const executeIndex = workflow.indexOf("- name: execute scheduled SyTUI job");
+  const admissionIndex = workflow.indexOf(
+    "- name: post-execution scheduler signing and second admission",
+  );
+  const gateIndex = workflow.indexOf("- name: require an admitted green receipt");
+  assert.ok(executeIndex >= 0);
+  assert.ok(admissionIndex > executeIndex);
+  assert.ok(gateIndex > admissionIndex);
+  assert.match(workflow, /external scheduler signer\/admission is not provisioned/u);
+  assert.match(workflow, /SYTUI_SCHEDULER_ENVELOPE_PATH/u);
+  assert.match(workflow, /SYTUI_SCHEDULER_TRUST_PATH/u);
+  assert.match(workflow, /SYTUI_SCHEDULER_TRUST_SHA256/u);
+  assert.match(workflow, /no pre-run/u);
 });

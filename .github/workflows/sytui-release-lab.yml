@@ -91,15 +91,6 @@ jobs:
       # run with network and credential use explicitly disabled.
       - name: install SyTUI dependencies without lifecycle hooks
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: require a post-execution scheduler signer
-        if: always()
-        run: |
-          set -eu
-          mkdir -p "$SCHEDULE_OUTPUT/control-plane"
-          # The envelope signs the completed run digest. No pre-run static
-          # envelope is accepted because it cannot bind this matrix job's
-          # unique run identity or final receipt.
-          printf '%s\n' 'post-execution scheduler signer is not provisioned; the run must remain blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
       - name: execute scheduled SyTUI job
         id: execute
         if: always()
@@ -153,6 +144,32 @@ jobs:
           NODE
           fi
           exit "$status"
+      - name: post-execution scheduler signing and second admission
+        if: always()
+        continue-on-error: true
+        run: |
+          set +e
+          mkdir -p "$SCHEDULE_OUTPUT/control-plane"
+          # The first phase above produces the exact completed receipt. An
+          # external control-plane signer must inspect that receipt and
+          # provision both paths plus the pinned trust digest before this
+          # second phase can admit it. There is deliberately no pre-run
+          # fallback: a static envelope cannot bind the unique run or result.
+          if [ -z "${SYTUI_SCHEDULER_ENVELOPE_PATH:-}" ] || [ -z "${SYTUI_SCHEDULER_TRUST_PATH:-}" ] || [ -z "${SYTUI_SCHEDULER_TRUST_SHA256:-}" ]; then
+            printf '%s\n' 'external scheduler signer/admission is not provisioned; scheduled capability remains blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
+            printf '%s\n' 'required: SYTUI_SCHEDULER_ENVELOPE_PATH, SYTUI_SCHEDULER_TRUST_PATH, and SYTUI_SCHEDULER_TRUST_SHA256 after the first receipt' >"$SCHEDULE_OUTPUT/control-plane/contract"
+            exit 0
+          fi
+          node benchmarks/sytui/tier-bcd-lab.mjs \
+            --schedule "$SCHEDULE_ID" \
+            --output "$SCHEDULE_OUTPUT" \
+            --scheduler-envelope "$SYTUI_SCHEDULER_ENVELOPE_PATH" \
+            --scheduler-trust "$SYTUI_SCHEDULER_TRUST_PATH" \
+            >"$SCHEDULE_OUTPUT/post-admission-stdout.json" \
+            2>"$SCHEDULE_OUTPUT/post-admission-stderr.log"
+          status=$?
+          printf '%s\n' "$status" >"$SCHEDULE_OUTPUT/post-admission-exit-code"
+          exit 0
       - name: require an admitted green receipt
         if: always()
         run: |

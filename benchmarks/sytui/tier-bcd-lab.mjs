@@ -1401,7 +1401,7 @@ function implementationSources(paths) {
     .filter((source) => source !== null);
 }
 
-function runReleaseLabExecutor(routeEvidence = [], options = {}) {
+function runReleaseLabExecutor(routeEvidence = []) {
   const outputDirectory = mkdtempSync(join(tmpdir(), "sytui-release-lab-schedule-"));
   try {
     const routeEvidencePath = join(outputDirectory, "route-evidence.json");
@@ -1413,36 +1413,28 @@ function runReleaseLabExecutor(routeEvidence = [], options = {}) {
       "--route-evidence",
       routeEvidencePath,
     ];
-    if (routeEvidence.length > 0) {
-      if (typeof options.attestationTrustPath !== "string") {
-        throw new Error("release route evidence is missing its controlled trust registry path");
-      }
-      if (typeof options.attestationTrustDigest !== "string") {
-        throw new Error("release route evidence is missing its controlled trust registry digest");
-      }
-      command.push(
-        "--route-trust",
-        options.attestationTrustPath,
-        "--route-trust-sha256",
-        options.attestationTrustDigest,
-        "--route-fixture-digest",
-        options.routeFixtureDigest,
-      );
-      if (typeof options.expectedCommit === "string") {
-        command.push("--expected-commit", options.expectedCommit);
-      }
+    const controlledEnvironment = [
+      "SYTUI_ROUTE_ATTESTATION_TRUST_PATH",
+      "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256",
+      "SYTUI_ROUTE_ADMISSION_PATH",
+      "SYTUI_ROUTE_ADMISSION_SHA256",
+    ];
+    const childEnvironment = {
+      LANG: "C.UTF-8",
+      LC_ALL: "C.UTF-8",
+      HOME: process.env.HOME ?? "/tmp",
+      PATH: process.env.PATH ?? "",
+      SYPI_OFFLINE: "1",
+      TERM: "xterm-256color",
+    };
+    for (const name of controlledEnvironment) {
+      const value = process.env[name];
+      if (value !== undefined) childEnvironment[name] = value;
     }
     const result = spawnSync(process.execPath, command, {
       cwd: ROOT,
       encoding: "utf8",
-      env: {
-        LANG: "C.UTF-8",
-        LC_ALL: "C.UTF-8",
-        HOME: process.env.HOME ?? "/tmp",
-        PATH: process.env.PATH ?? "",
-        SYPI_OFFLINE: "1",
-        TERM: "xterm-256color",
-      },
+      env: childEnvironment,
       timeout: 120_000,
     });
     const report = readJson(join(outputDirectory, "release-lab-report.json"), "release lab report");
@@ -1734,12 +1726,7 @@ function runReleaseSchedule(schedule, validated, rows, options = {}) {
         status: row.status,
         receipt: row.receipt,
       }));
-    const execution = runReleaseLabExecutor(routeEvidence, {
-      attestationTrustPath: options.attestationTrustPath,
-      attestationTrustDigest: options.attestationTrustDigest,
-      expectedCommit: options.expectedCommit,
-      routeFixtureDigest: validated.fixtureDigest,
-    });
+    const execution = runReleaseLabExecutor(routeEvidence);
     const report = requireRecord(execution.report, "release lab report");
     const evidence = requireRecord(execution.evidence, "release lab evidence");
     const failureLog = requireRecord(execution.failureLog, "release lab failure log");

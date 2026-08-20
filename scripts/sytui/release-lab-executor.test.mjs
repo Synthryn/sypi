@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
@@ -121,7 +121,7 @@ void test("writes release artifacts without changing their digests", async () =>
   }
 });
 
-void test("rejects a forged serialized route result at the release boundary", async () => {
+void test("does not admit a forged route result without a control-plane admission", async () => {
   const lab = loadReleaseLabCases();
   const receipt = JSON.parse(
     readFileSync(
@@ -137,29 +137,32 @@ void test("rejects a forged serialized route result at the release boundary", as
   );
   const forged = structuredClone(receipt);
   forged.attestation.probe.routeObserved = false;
-  await assert.rejects(
-    () =>
-      buildReleaseLabArtifacts(lab, {
-        routeEvidence: [
-          {
-            targetId: "darwin-arm64-pty",
-            platform: "darwin",
-            architecture: "arm64",
-            route: "posix-pty",
-            status: "available",
-            receipt: forged,
-          },
-        ],
-        routeAttestationTrustPath: trustPath,
-        routeAttestationTrustDigest: sha256Text(readFileSync(trustPath)),
-        routeFixtureDigest: receipt.attestation.fixtureDigest,
-        expectedCommit: receipt.attestation.commit,
-      }),
-    /did not observe|signature is invalid/u,
+  const artifacts = await buildReleaseLabArtifacts(lab, {
+    routeEvidence: [
+      {
+        targetId: "darwin-arm64-pty",
+        platform: "darwin",
+        architecture: "arm64",
+        route: "posix-pty",
+        status: "available",
+        receipt: forged,
+      },
+    ],
+    // Legacy caller pins are intentionally ignored by the production boundary.
+    routeAttestationTrustPath: trustPath,
+    routeAttestationTrustDigest: sha256Text(readFileSync(trustPath)),
+    routeFixtureDigest: receipt.attestation.fixtureDigest,
+    expectedCommit: receipt.attestation.commit,
+  });
+  const report = JSON.parse(artifacts["release-lab-report.json"]);
+  assert.equal(report.claims.physicalRouteClaims, 0);
+  assert.equal(
+    report.cases.find((item) => item.id === "terminal-darwin-arm64-pty")?.status,
+    "conditional",
   );
 });
 
-void test("admits only a complete signed receipt from the pinned route registry", async () => {
+void test("keeps a committed hermetic receipt test-only", async () => {
   const lab = loadReleaseLabCases();
   const receipt = JSON.parse(
     readFileSync(
@@ -168,10 +171,6 @@ void test("admits only a complete signed receipt from the pinned route registry"
         "../../packages/sytui-testing/test/fixtures/p4-02/control-plane-route-receipt.json",
       ),
     ),
-  );
-  const trustPath = resolve(
-    import.meta.dirname,
-    "../../packages/sytui-testing/test/fixtures/p4-02/control-plane-route-registry.json",
   );
   const artifacts = await buildReleaseLabArtifacts(lab, {
     routeEvidence: [
@@ -184,17 +183,79 @@ void test("admits only a complete signed receipt from the pinned route registry"
         receipt,
       },
     ],
-    routeAttestationTrustPath: trustPath,
-    routeAttestationTrustDigest: sha256Text(readFileSync(trustPath)),
+    // A registry and freshness values supplied by the caller cannot authorize
+    // a committed fixture. Production requires the separately signed,
+    // post-probe control-plane admission supplied through the environment.
+    routeAttestationTrustPath: "caller-selected-trust.json",
+    routeAttestationTrustDigest: "a".repeat(64),
     routeFixtureDigest: receipt.attestation.fixtureDigest,
     expectedCommit: receipt.attestation.commit,
   });
   const report = JSON.parse(artifacts["release-lab-report.json"]);
   const routeCase = report.cases.find((item) => item.id === "terminal-darwin-arm64-pty");
   assert.ok(routeCase);
-  assert.equal(routeCase.status, "passed");
-  assert.equal(routeCase.observed.physicalClaim, true);
-  assert.equal(report.claims.physicalRouteClaims, 1);
+  assert.equal(routeCase.status, "conditional");
+  assert.equal(routeCase.observed.physicalClaim, false);
+  assert.equal(report.claims.physicalRouteClaims, 0);
+});
+
+void test("rejects a committed route receipt in production CLI mode", () => {
+  const root = mkdtempSync(join("/private/tmp", "sytui-release-lab-replay-"));
+  try {
+    const receiptPath = join(root, "route-receipt.json");
+    const output = join(root, "output");
+    const receipt = JSON.parse(
+      readFileSync(
+        resolve(
+          import.meta.dirname,
+          "../../packages/sytui-testing/test/fixtures/p4-02/control-plane-route-receipt.json",
+        ),
+      ),
+    );
+    writeFileSync(
+      receiptPath,
+      `${JSON.stringify([
+        {
+          targetId: receipt.targetId,
+          platform: receipt.platform,
+          architecture: receipt.architecture,
+          route: receipt.route,
+          status: "available",
+          receipt,
+        },
+      ])}\n`,
+    );
+    const result = spawnSync(
+      process.execPath,
+      [
+        resolve(import.meta.dirname, "release-lab-executor.mjs"),
+        "--output",
+        output,
+        "--route-evidence",
+        receiptPath,
+      ],
+      {
+        cwd: resolve(import.meta.dirname, "../.."),
+        encoding: "utf8",
+        env: {
+          LANG: "C.UTF-8",
+          LC_ALL: "C.UTF-8",
+          HOME: process.env.HOME ?? "/tmp",
+          PATH: process.env.PATH ?? "",
+          SYPI_OFFLINE: "1",
+          TERM: "xterm-256color",
+        },
+      },
+    );
+    assert.equal(result.status, 2);
+    const report = JSON.parse(readFileSync(join(output, "release-lab-report.json"), "utf8"));
+    assert.equal(report.claims.physicalRouteClaims, 0);
+    assert.ok(
+      report.cases.every((item) => item.matrix !== "terminal" || item.status === "conditional"),
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 void test("returns conditional cases with exit code 2 and never a local pass", () => {
