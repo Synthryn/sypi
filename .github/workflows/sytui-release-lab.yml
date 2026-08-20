@@ -78,7 +78,6 @@ jobs:
       SCHEDULE_OUTPUT: ${{ github.workspace }}/.sytui-release-lab/${{ matrix.id }}
       SYTUI_SCHEDULER_WORKFLOW_ID: ${{ github.workflow_ref }}
       SYTUI_SCHEDULER_UNIQUE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.id }}
-      SYTUI_SCHEDULER_TRUST_SHA256: ${{ secrets.SYTUI_SCHEDULER_TRUST_SHA256 }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -92,21 +91,15 @@ jobs:
       # run with network and credential use explicitly disabled.
       - name: install SyTUI dependencies without lifecycle hooks
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: materialize signed scheduler control-plane inputs
+      - name: require a post-execution scheduler signer
         if: always()
-        env:
-          SCHEDULER_ENVELOPE_B64: ${{ secrets.SYTUI_SCHEDULER_ENVELOPE_B64 }}
-          SCHEDULER_TRUST_B64: ${{ secrets.SYTUI_SCHEDULER_TRUST_B64 }}
         run: |
           set -eu
           mkdir -p "$SCHEDULE_OUTPUT/control-plane"
-          if [[ -n "$SCHEDULER_ENVELOPE_B64" && -n "$SCHEDULER_TRUST_B64" && -n "$SYTUI_SCHEDULER_TRUST_SHA256" ]]; then
-            printf '%s' "$SCHEDULER_ENVELOPE_B64" | base64 --decode >"$SCHEDULE_OUTPUT/control-plane/envelope.json"
-            printf '%s' "$SCHEDULER_TRUST_B64" | base64 --decode >"$SCHEDULE_OUTPUT/control-plane/trust.json"
-            chmod 600 "$SCHEDULE_OUTPUT/control-plane/envelope.json" "$SCHEDULE_OUTPUT/control-plane/trust.json"
-          else
-            printf '%s\n' 'scheduler control-plane inputs were not provisioned; the run must remain blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
-          fi
+          # The envelope signs the completed run digest. No pre-run static
+          # envelope is accepted because it cannot bind this matrix job's
+          # unique run identity or final receipt.
+          printf '%s\n' 'post-execution scheduler signer is not provisioned; the run must remain blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
       - name: execute scheduled SyTUI job
         id: execute
         if: always()
@@ -119,12 +112,6 @@ jobs:
             --schedule "$SCHEDULE_ID"
             --output "$SCHEDULE_OUTPUT"
           )
-          if [[ -f "$SCHEDULE_OUTPUT/control-plane/envelope.json" ]]; then
-            args+=(
-              --scheduler-envelope "$SCHEDULE_OUTPUT/control-plane/envelope.json"
-              --scheduler-trust "$SCHEDULE_OUTPUT/control-plane/trust.json"
-            )
-          fi
           node "${args[@]}" \
             >"$SCHEDULE_OUTPUT/stdout.json" \
             2>"$SCHEDULE_OUTPUT/stderr.log"

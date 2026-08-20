@@ -26,7 +26,17 @@ const RELEASE_LAB_EXECUTOR_SOURCE = join(ROOT, "scripts/sytui/release-lab-execut
 const RELEASE_LAB_EXECUTOR_FIXTURE = "packages/sytui-testing/test/fixtures/release-lab-cases.json";
 const RELEASE_LAB_EXECUTOR_COMMAND =
   "node scripts/sytui/release-lab-executor.mjs --output $SYTUI_RELEASE_LAB_OUTPUT --route-evidence $SYTUI_RELEASE_ROUTE_EVIDENCE";
-const FUZZ_EVALUATOR_SOURCE = join(ROOT, "packages/sytui-host-node/src/index.ts");
+const FUZZ_EVALUATOR_SOURCES = Object.freeze([
+  "scripts/sytui/security-fuzz-case.mjs",
+  "packages/sytui-host-node/src/index.ts",
+]);
+const ADVERSARIAL_EVALUATOR_SOURCES = Object.freeze([
+  "benchmarks/sytui/tier-c-evaluator.mjs",
+  "scripts/sytui/security-fuzz-case.mjs",
+  "scripts/sytui/security-case-adapter.ts",
+  "scripts/sytui/security-release-case.mjs",
+  "packages/sytui-extension-host/src/supervisor.ts",
+]);
 export const TIER_BCD_CASES_PATH = join(
   ROOT,
   "packages/sytui-testing/test/fixtures/tier-bcd-jobs.json",
@@ -989,7 +999,8 @@ function trustedAttestation(evidence, target, job, options, fixtureDigest, testD
 }
 
 function readEvidence(path, target, job, options, fixtureDigest, testDate) {
-  if (path === null) return { evidence: null, reason: "no route receipt was supplied" };
+  if (path === null)
+    return { evidence: null, receipt: null, reason: "no route receipt was supplied" };
   const evidence = requireRecord(
     readJson(path, `route evidence for ${target.id}`),
     `route evidence for ${target.id}`,
@@ -1016,11 +1027,13 @@ function readEvidence(path, target, job, options, fixtureDigest, testDate) {
     requireString(evidence.source, `route evidence ${target.id}.source`);
     return {
       evidence: trustedAttestation(evidence, target, job, options, fixtureDigest, testDate),
+      receipt: structuredClone(evidence),
       reason: "verified controlled-probe attestation",
     };
   } catch (error) {
     return {
       evidence: null,
+      receipt: null,
       reason: error instanceof Error ? error.message : String(error),
     };
   }
@@ -1074,6 +1087,7 @@ function releaseRows(
       testDate,
     );
     const evidence = evidenceResult.evidence;
+    const receipt = evidenceResult.receipt;
     const routeStatus = evidence === null ? "conditional" : "available";
     const parserProbe = probeById.get(witness.id);
     const parserStatus =
@@ -1122,6 +1136,7 @@ function releaseRows(
               attestationTrustRootKeyId: evidence.attestationTrustRootKeyId,
               attestationTrustRootDigest: evidence.attestationTrustRootDigest,
             },
+      receipt,
     };
   });
 }
@@ -1376,34 +1391,60 @@ function releaseLabExecutorImplementationDigest() {
   }
 }
 
-function runReleaseLabExecutor(routeEvidence = []) {
+function implementationSources(paths) {
+  return paths
+    .map((relativePath) => {
+      const path = join(ROOT, relativePath);
+      if (!existsSync(path)) return null;
+      return { path: relativePath, sha256: sha256Text(readFileSync(path)) };
+    })
+    .filter((source) => source !== null);
+}
+
+function runReleaseLabExecutor(routeEvidence = [], options = {}) {
   const outputDirectory = mkdtempSync(join(tmpdir(), "sytui-release-lab-schedule-"));
   try {
     const routeEvidencePath = join(outputDirectory, "route-evidence.json");
     writeFileSync(routeEvidencePath, `${JSON.stringify(routeEvidence)}\n`);
-    const result = spawnSync(
-      process.execPath,
-      [
-        RELEASE_LAB_EXECUTOR_SOURCE,
-        "--output",
-        outputDirectory,
-        "--route-evidence",
-        routeEvidencePath,
-      ],
-      {
-        cwd: ROOT,
-        encoding: "utf8",
-        env: {
-          LANG: "C.UTF-8",
-          LC_ALL: "C.UTF-8",
-          HOME: process.env.HOME ?? "/tmp",
-          PATH: process.env.PATH ?? "",
-          SYPI_OFFLINE: "1",
-          TERM: "xterm-256color",
-        },
-        timeout: 120_000,
+    const command = [
+      RELEASE_LAB_EXECUTOR_SOURCE,
+      "--output",
+      outputDirectory,
+      "--route-evidence",
+      routeEvidencePath,
+    ];
+    if (routeEvidence.length > 0) {
+      if (typeof options.attestationTrustPath !== "string") {
+        throw new Error("release route evidence is missing its controlled trust registry path");
+      }
+      if (typeof options.attestationTrustDigest !== "string") {
+        throw new Error("release route evidence is missing its controlled trust registry digest");
+      }
+      command.push(
+        "--route-trust",
+        options.attestationTrustPath,
+        "--route-trust-sha256",
+        options.attestationTrustDigest,
+        "--route-fixture-digest",
+        options.routeFixtureDigest,
+      );
+      if (typeof options.expectedCommit === "string") {
+        command.push("--expected-commit", options.expectedCommit);
+      }
+    }
+    const result = spawnSync(process.execPath, command, {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: {
+        LANG: "C.UTF-8",
+        LC_ALL: "C.UTF-8",
+        HOME: process.env.HOME ?? "/tmp",
+        PATH: process.env.PATH ?? "",
+        SYPI_OFFLINE: "1",
+        TERM: "xterm-256color",
       },
-    );
+      timeout: 120_000,
+    });
     const report = readJson(join(outputDirectory, "release-lab-report.json"), "release lab report");
     const evidence = readJson(
       join(outputDirectory, "release-lab-evidence.json"),
@@ -1419,7 +1460,10 @@ function runReleaseLabExecutor(routeEvidence = []) {
         (result.signal === null ? "unknown child-process failure" : `signal ${result.signal}`);
       throw new Error(`release lab executor failed: ${detail}`);
     }
-    if (result.status !== 0 && (!isRecord(report) || report.status !== "failed")) {
+    if (
+      result.status !== 0 &&
+      (!isRecord(report) || (report.status !== "failed" && report.status !== "conditional"))
+    ) {
       throw new Error(`release lab executor exited with status ${result.status}`);
     }
     return { report, evidence, failureLog };
@@ -1428,21 +1472,14 @@ function runReleaseLabExecutor(routeEvidence = []) {
   }
 }
 
-function fuzzEvaluatorImplementationDigest() {
-  try {
-    return sha256Text(readFileSync(FUZZ_EVALUATOR_SOURCE));
-  } catch {
-    return null;
-  }
-}
-
 function runFuzzSchedule(schedule, validated) {
   const fixture = scheduleFixture(schedule, validated);
+  const evaluatorSources = implementationSources(FUZZ_EVALUATOR_SOURCES);
+  const evaluatorDigests = evaluatorSources.map((source) => source.sha256);
   let report;
   try {
     report = runFuzzCorpus(validated.fuzz);
   } catch (error) {
-    const implementationDigest = fuzzEvaluatorImplementationDigest();
     const reason = `credentialless parser fuzz evaluator was unavailable: ${
       error instanceof Error ? error.message : String(error)
     }`;
@@ -1475,7 +1512,8 @@ function runFuzzSchedule(schedule, validated) {
         credentials: false,
         installHooks: false,
         status: "blocked",
-        implementationDigests: implementationDigest === null ? [] : [implementationDigest],
+        implementationDigests: evaluatorDigests,
+        implementationSources: evaluatorSources,
       },
       executions: [],
       status: "blocked",
@@ -1548,7 +1586,10 @@ function runFuzzSchedule(schedule, validated) {
       credentials: false,
       installHooks: false,
       status: report.status === "blocked" ? "blocked" : "available",
-      implementationDigests: [report.implementationDigest],
+      implementationDigests: [
+        ...new Set([...evaluatorDigests, report.implementationDigest]),
+      ].toSorted((left, right) => left.localeCompare(right)),
+      implementationSources: evaluatorSources,
     },
     executions: report.executions,
     status: report.status,
@@ -1562,6 +1603,8 @@ function runFuzzSchedule(schedule, validated) {
 function runCorpusSchedule(schedule, validated) {
   if (schedule.kind === "fuzz") return runFuzzSchedule(schedule, validated);
   const fixture = scheduleFixture(schedule, validated);
+  const evaluatorSources = implementationSources(ADVERSARIAL_EVALUATOR_SOURCES);
+  const evaluatorDigests = evaluatorSources.map((source) => source.sha256);
   const executions = fixture.entries.map((entry) =>
     executeSecurityCase(entry, schedule.kind === "fuzz" ? "parser-fuzz" : "adversarial-security"),
   );
@@ -1630,12 +1673,14 @@ function runCorpusSchedule(schedule, validated) {
         ? "available"
         : "blocked",
       implementationDigests: [
-        ...new Set(
-          executions
+        ...new Set([
+          ...evaluatorDigests,
+          ...executions
             .map((execution) => execution.execution.implementationDigest)
             .filter((digest) => digest !== null),
-        ),
+        ]),
       ].toSorted((left, right) => left.localeCompare(right)),
+      implementationSources: evaluatorSources,
     },
     executions,
     status:
@@ -1651,7 +1696,7 @@ function runCorpusSchedule(schedule, validated) {
   };
 }
 
-function runReleaseSchedule(schedule, validated, rows) {
+function runReleaseSchedule(schedule, validated, rows, options = {}) {
   const fixture = scheduleFixture(schedule, validated);
   const blockers = rows
     .filter((row) => row.status !== "available")
@@ -1667,24 +1712,34 @@ function runReleaseSchedule(schedule, validated, rows) {
     status: "disabled",
     reason: blocker.reason,
   }));
+  const evaluatorSources = implementationSources([
+    "benchmarks/sytui/tier-bcd-lab.mjs",
+    "scripts/sytui/release-lab-executor.mjs",
+  ]);
   const implementationDigests = [
     scheduleEvaluatorImplementationDigest(),
     releaseLabExecutorImplementationDigest(),
+    ...evaluatorSources.map((source) => source.sha256),
   ].filter((digest) => digest !== null);
   let releaseLab;
   try {
     const loaded = loadReleaseLabCases();
     const routeEvidence = rows
-      .filter((row) => row.status === "available" && row.evidence !== null)
+      .filter((row) => row.status === "available" && row.receipt !== null)
       .map((row) => ({
         targetId: row.id,
         platform: row.platform,
         architecture: row.architecture,
         route: row.route,
         status: row.status,
-        evidence: row.evidence,
+        receipt: row.receipt,
       }));
-    const execution = runReleaseLabExecutor(routeEvidence);
+    const execution = runReleaseLabExecutor(routeEvidence, {
+      attestationTrustPath: options.attestationTrustPath,
+      attestationTrustDigest: options.attestationTrustDigest,
+      expectedCommit: options.expectedCommit,
+      routeFixtureDigest: validated.fixtureDigest,
+    });
     const report = requireRecord(execution.report, "release lab report");
     const evidence = requireRecord(execution.evidence, "release lab evidence");
     const failureLog = requireRecord(execution.failureLog, "release lab failure log");
@@ -1723,6 +1778,8 @@ function runReleaseSchedule(schedule, validated, rows) {
       cases,
       evidenceCases,
       routeEvidenceDigest: digestJson(routeEvidence),
+      routeTrustDigest: options.attestationTrustDigest ?? null,
+      implementationSources: evaluatorSources,
     };
     const caseFailures = cases
       .filter((item) => item.matrix === "install" && item.match !== true)
@@ -1800,6 +1857,7 @@ function runReleaseSchedule(schedule, validated, rows) {
         implementationDigests: [...new Set(implementationDigests)].toSorted((left, right) =>
           left.localeCompare(right),
         ),
+        implementationSources: evaluatorSources,
       },
       releaseLab,
       status: failures.length > 0 ? "failed" : allBlockers.length > 0 ? "blocked" : "passed",
@@ -1845,6 +1903,7 @@ function runReleaseSchedule(schedule, validated, rows) {
         installHooks: false,
         status: "blocked",
         implementationDigests,
+        implementationSources: evaluatorSources,
       },
       releaseLab: {
         command: RELEASE_LAB_EXECUTOR_COMMAND,
@@ -1852,6 +1911,7 @@ function runReleaseSchedule(schedule, validated, rows) {
         fixtureDigest: null,
         status: "unavailable",
         cases: [],
+        implementationSources: evaluatorSources,
       },
       status: "blocked",
       failures: [],
@@ -1869,10 +1929,10 @@ function runReleaseSchedule(schedule, validated, rows) {
   }
 }
 
-export function evaluateScheduledJob(schedule, validated, rows) {
+export function evaluateScheduledJob(schedule, validated, rows, options = {}) {
   const run =
     schedule.kind === "release-lab"
-      ? runReleaseSchedule(schedule, validated, rows)
+      ? runReleaseSchedule(schedule, validated, rows, options)
       : runCorpusSchedule(schedule, validated);
   return { ...run, exitCode: scheduleExitCode(run.status) };
 }
@@ -1881,7 +1941,7 @@ export function runScheduledJob(schedule, validated, rows, options = {}) {
   return admitScheduledRun(
     schedule,
     validated,
-    evaluateScheduledJob(schedule, validated, rows),
+    evaluateScheduledJob(schedule, validated, rows, options),
     options,
   );
 }

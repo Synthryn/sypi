@@ -373,6 +373,10 @@ void test("admits a fixed root-signed route registry and records its anchor", as
     assert.ok(row);
     assert.equal(row.routeEvidence, "available");
     assert.equal(row.attestationStatus, "verified");
+    assert.equal(row.receipt.attestationStatus, undefined);
+    assert.equal(row.receipt.workerId, "darwin-arm64-hermetic-worker-01");
+    assert.match(row.receipt.attestation.signature, /^[A-Za-z0-9_-]{64,}$/u);
+    assert.equal(row.receipt.attestation.probe.routeObserved, true);
     assert.equal(row.evidence.attestationTrustDigest, controlled.attestationTrustDigest);
     assert.equal(
       row.evidence.attestationTrustAnchorDigest,

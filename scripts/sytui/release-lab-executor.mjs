@@ -1,8 +1,16 @@
 #!/usr/bin/env node
 
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -50,6 +58,58 @@ const REQUIRED_COVERAGE = new Set([
   "install-upgrade-recovery",
   "install-packed-install",
 ]);
+const ROUTE_RECEIPT_FIELDS = [
+  "schemaVersion",
+  "ticket",
+  "targetId",
+  "jobId",
+  "platform",
+  "architecture",
+  "route",
+  "workerId",
+  "receiptId",
+  "observedAt",
+  "source",
+  "attestation",
+];
+const ROUTE_ATTESTATION_FIELDS = [
+  "schemaVersion",
+  "algorithm",
+  "issuer",
+  "keyId",
+  "workerId",
+  "targetId",
+  "jobId",
+  "platform",
+  "architecture",
+  "route",
+  "receiptId",
+  "observedAt",
+  "source",
+  "commit",
+  "specRevision",
+  "fixtureDigest",
+  "probe",
+  "signature",
+];
+const ROUTE_PROBE_FIELDS = [
+  "routeObserved",
+  "ptyObserved",
+  "conptyObserved",
+  "multiplexerObserved",
+];
+const ROUTE_TRUSTED_ISSUER = "sytui-controlled-ci";
+const ROUTE_SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{64,}$/u;
+const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+const ROUTE_TRUST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_PATH";
+const ROUTE_TRUST_DIGEST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256";
+const ROUTE_CONTROL_PLANE_ROOT_KEY_ID = "sytui-control-plane-root-01";
+const ROUTE_CONTROL_PLANE_ROOT_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEA2Vhs3a4+Ms7HupYTszIDRnqQQAl5uKj/aEUXsL1qaAo=
+-----END PUBLIC KEY-----`;
+const ROUTE_CONTROL_PLANE_ROOT_DIGEST =
+  "7fcf98f4610c4dac6c313b79482eb8143354517228d74150bcd1bc4a499ba961";
+const CORE_SPEC_REVISION = "sytui.core:0.2";
 const SOURCE_PATHS = Object.freeze({
   terminal: Object.freeze([
     "packages/sytui-host-node/src/capability.ts",
@@ -150,6 +210,110 @@ function readJson(path, label) {
       },
     );
   }
+}
+
+function immutableTrustFile(path) {
+  const resolved = resolve(path);
+  const stat = statSync(resolved);
+  if (!stat.isFile()) throw new Error("route trust anchor is not a regular file");
+  if (process.platform !== "win32" && (stat.mode & 0o022) !== 0) {
+    throw new Error("route trust anchor is writable by another account");
+  }
+  const bytes = readFileSync(resolved);
+  return { resolved, bytes, value: JSON.parse(bytes.toString("utf8")) };
+}
+
+function routeAttestationPayload(attestation) {
+  return canonicalize(
+    Object.fromEntries(
+      ROUTE_ATTESTATION_FIELDS.filter((field) => field !== "signature").map((field) => [
+        field,
+        attestation[field],
+      ]),
+    ),
+  );
+}
+
+function routeRegistryPayload(registry) {
+  return Object.fromEntries(
+    Object.keys(registry)
+      .filter((field) => field !== "signature")
+      .map((field) => [field, registry[field]]),
+  );
+}
+
+function verifyRouteTrustRegistry(path, expectedDigest) {
+  if (typeof path !== "string" || path.length === 0) {
+    throw new Error("route evidence requires a controlled trust registry path");
+  }
+  if (typeof expectedDigest !== "string" || !SHA256_PATTERN.test(expectedDigest)) {
+    throw new Error("route evidence requires a pinned trust registry digest");
+  }
+  const trustFile = immutableTrustFile(path);
+  const actualDigest = sha256Text(trustFile.bytes);
+  if (actualDigest !== expectedDigest) {
+    throw new Error("route trust anchor digest does not match its pin");
+  }
+  const registry = requireRecord(trustFile.value, "route trust registry");
+  requireExactKeys(
+    registry,
+    ["schemaVersion", "issuer", "keyId", "keys", "signature"],
+    "route trust registry",
+  );
+  if (registry.schemaVersion !== 1 || registry.issuer !== ROUTE_TRUSTED_ISSUER) {
+    throw new Error("route trust registry schema or issuer is invalid");
+  }
+  if (registry.keyId !== ROUTE_CONTROL_PLANE_ROOT_KEY_ID) {
+    throw new Error("route trust registry root key id is not approved");
+  }
+  const signature = requireString(registry.signature, "route trust registry.signature");
+  if (!ROUTE_SIGNATURE_PATTERN.test(signature)) {
+    throw new Error("route trust registry signature is malformed");
+  }
+  let rootVerified = false;
+  try {
+    rootVerified = verify(
+      null,
+      Buffer.from(canonicalize(routeRegistryPayload(registry))),
+      createPublicKey(ROUTE_CONTROL_PLANE_ROOT_PUBLIC_KEY),
+      Buffer.from(signature, "base64url"),
+    );
+  } catch (error) {
+    throw new Error(
+      `route trust registry root signature could not be verified: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  if (!rootVerified) throw new Error("route trust registry root signature is invalid");
+  const keys = requireRecord(registry.keys, "route trust registry.keys");
+  const trusted = new Map();
+  for (const [keyId, value] of Object.entries(keys)) {
+    const key = requireRecord(value, `route trust registry key ${keyId}`);
+    requireExactKeys(key, ["workerId", "publicKey"], `route trust registry key ${keyId}`);
+    const workerId = requireString(key.workerId, `route trust registry key ${keyId}.workerId`);
+    const publicKey = requireString(key.publicKey, `route trust registry key ${keyId}.publicKey`);
+    try {
+      const keyObject = createPublicKey(publicKey);
+      if (keyObject.asymmetricKeyType !== "ed25519") {
+        throw new Error("public key is not Ed25519");
+      }
+    } catch (error) {
+      throw new Error(
+        `route trust registry key ${keyId}.publicKey is invalid: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+    trusted.set(keyId, { workerId, publicKey });
+  }
+  if (trusted.size === 0) throw new Error("route trust registry has no worker keys");
+  return {
+    keys: trusted,
+    digest: actualDigest,
+    anchorDigest: sha256Text(canonicalize(routeRegistryPayload(registry))),
+    rootKeyId: ROUTE_CONTROL_PLANE_ROOT_KEY_ID,
+    rootDigest: ROUTE_CONTROL_PLANE_ROOT_DIGEST,
+    path: trustFile.resolved,
+  };
 }
 
 function requireUniqueIds(values, label) {
@@ -477,39 +641,175 @@ function executePhysicalRoute(item, fixtureDigest, policy, routeEvidence = []) {
   return finalizeCase(item, evidence, observed, reason, null, oracle);
 }
 
-function validateRouteEvidence(value) {
+function validateRouteEvidence(value, options, fixtureDigest, testDate) {
   if (!Array.isArray(value)) throw new Error("release lab route evidence must be an array");
-  value.forEach((candidate, index) => {
+  if (value.length === 0) return [];
+  const trust = verifyRouteTrustRegistry(
+    options.routeAttestationTrustPath ?? process.env[ROUTE_TRUST_ENV],
+    options.routeAttestationTrustDigest ?? process.env[ROUTE_TRUST_DIGEST_ENV],
+  );
+  const expectedCommit = options.expectedCommit ?? process.env.SYTUI_COMMIT_SHA;
+  if (typeof expectedCommit !== "string" || !COMMIT_PATTERN.test(expectedCommit)) {
+    throw new Error("route evidence requires a full expected commit");
+  }
+  const expectedRouteFixtureDigest = options.routeFixtureDigest ?? fixtureDigest;
+  if (!SHA256_PATTERN.test(expectedRouteFixtureDigest)) {
+    throw new Error("route evidence requires a valid fixture digest");
+  }
+  const expectedSpecRevision = options.expectedSpecRevision ?? CORE_SPEC_REVISION;
+  return value.map((candidate, index) => {
     const evidence = requireRecord(candidate, `release lab route evidence ${index}`);
     requireExactKeys(
       evidence,
-      ["targetId", "platform", "architecture", "route", "status", "evidence"],
+      ["targetId", "platform", "architecture", "route", "status", "receipt"],
       `release lab route evidence ${index}`,
     );
-    requireString(evidence.targetId, `release lab route evidence ${index}.targetId`);
-    requireString(evidence.platform, `release lab route evidence ${index}.platform`);
-    requireString(evidence.architecture, `release lab route evidence ${index}.architecture`);
-    requireString(evidence.route, `release lab route evidence ${index}.route`);
+    const targetId = requireString(
+      evidence.targetId,
+      `release lab route evidence ${index}.targetId`,
+    );
+    const platform = requireString(
+      evidence.platform,
+      `release lab route evidence ${index}.platform`,
+    );
+    const architecture = requireString(
+      evidence.architecture,
+      `release lab route evidence ${index}.architecture`,
+    );
+    const route = requireString(evidence.route, `release lab route evidence ${index}.route`);
     if (evidence.status !== "available") {
       throw new Error(`release lab route evidence ${index} is not an admitted target`);
     }
-    const attestation = requireRecord(
-      evidence.evidence,
-      `release lab route evidence ${index}.evidence`,
-    );
-    if (attestation.attestationStatus !== "verified") {
-      throw new Error(`release lab route evidence ${index} is not attested`);
+    const receipt = requireRecord(evidence.receipt, `release lab route evidence ${index}.receipt`);
+    requireExactKeys(receipt, ROUTE_RECEIPT_FIELDS, `release lab route evidence ${index}.receipt`);
+    if (receipt.schemaVersion !== 1 || receipt.ticket !== "P4-02") {
+      throw new Error(`release lab route evidence ${index} receipt schema or ticket is invalid`);
     }
-    requireString(
-      attestation.attestationTrustAnchorDigest,
-      `release lab route evidence ${index}.evidence.attestationTrustAnchorDigest`,
+    for (const [field, expected] of [
+      ["targetId", targetId],
+      ["platform", platform],
+      ["architecture", architecture],
+      ["route", route],
+    ]) {
+      if (receipt[field] !== expected) {
+        throw new Error(`release lab route evidence ${index} receipt ${field} binding is invalid`);
+      }
+    }
+    requireString(receipt.jobId, `release lab route evidence ${index}.receipt.jobId`);
+    requireString(receipt.workerId, `release lab route evidence ${index}.receipt.workerId`);
+    requireString(receipt.receiptId, `release lab route evidence ${index}.receipt.receiptId`);
+    requireDate(receipt.observedAt, `release lab route evidence ${index}.receipt.observedAt`);
+    if (receipt.observedAt !== testDate) {
+      throw new Error(`release lab route evidence ${index} receipt observation is stale`);
+    }
+    const attestation = requireRecord(
+      receipt.attestation,
+      `release lab route evidence ${index}.receipt.attestation`,
     );
-    requireString(
-      attestation.attestationTrustRootDigest,
-      `release lab route evidence ${index}.evidence.attestationTrustRootDigest`,
+    requireExactKeys(
+      attestation,
+      ROUTE_ATTESTATION_FIELDS,
+      `release lab route evidence ${index}.receipt.attestation`,
     );
+    if (attestation.schemaVersion !== 1 || attestation.algorithm !== "ed25519") {
+      throw new Error(`release lab route evidence ${index} attestation algorithm is unsupported`);
+    }
+    if (attestation.issuer !== ROUTE_TRUSTED_ISSUER) {
+      throw new Error(`release lab route evidence ${index} attestation issuer is untrusted`);
+    }
+    for (const [field, expected] of [
+      ["workerId", receipt.workerId],
+      ["targetId", receipt.targetId],
+      ["jobId", receipt.jobId],
+      ["platform", receipt.platform],
+      ["architecture", receipt.architecture],
+      ["route", receipt.route],
+      ["receiptId", receipt.receiptId],
+      ["observedAt", receipt.observedAt],
+      ["source", receipt.source],
+    ]) {
+      if (attestation[field] !== expected) {
+        throw new Error(`release lab route evidence ${index} attestation binding is invalid`);
+      }
+    }
+    if (attestation.commit !== expectedCommit) {
+      throw new Error(`release lab route evidence ${index} attestation commit is stale`);
+    }
+    if (attestation.specRevision !== expectedSpecRevision) {
+      throw new Error(`release lab route evidence ${index} attestation spec revision is stale`);
+    }
+    if (attestation.fixtureDigest !== expectedRouteFixtureDigest) {
+      throw new Error(`release lab route evidence ${index} attestation fixture digest is stale`);
+    }
+    const probe = requireRecord(
+      attestation.probe,
+      `release lab route evidence ${index}.receipt.attestation.probe`,
+    );
+    requireExactKeys(
+      probe,
+      ROUTE_PROBE_FIELDS,
+      `release lab route evidence ${index}.receipt.attestation.probe`,
+    );
+    for (const field of ROUTE_PROBE_FIELDS) {
+      if (typeof probe[field] !== "boolean") {
+        throw new Error(`release lab route evidence ${index} probe ${field} is invalid`);
+      }
+    }
+    if (probe.routeObserved !== true || probe.ptyObserved !== true) {
+      throw new Error(`release lab route evidence ${index} did not observe a PTY route`);
+    }
+    const multiplexer = new Set(["tmux", "zellij", "screen"]).has(route);
+    if (
+      probe.conptyObserved !== (route === "conpty") ||
+      probe.multiplexerObserved !== multiplexer
+    ) {
+      throw new Error(`release lab route evidence ${index} probe route binding is invalid`);
+    }
+    const signature = requireString(
+      attestation.signature,
+      `release lab route evidence ${index}.signature`,
+    );
+    if (!ROUTE_SIGNATURE_PATTERN.test(signature)) {
+      throw new Error(`release lab route evidence ${index} attestation signature is malformed`);
+    }
+    const trusted = trust.keys.get(attestation.keyId);
+    if (trusted === undefined || trusted.workerId !== receipt.workerId) {
+      throw new Error(`release lab route evidence ${index} attestation key is not trusted`);
+    }
+    let signatureValid = false;
+    try {
+      signatureValid = verify(
+        null,
+        Buffer.from(routeAttestationPayload(attestation)),
+        createPublicKey(trusted.publicKey),
+        Buffer.from(signature, "base64url"),
+      );
+    } catch (error) {
+      throw new Error(
+        `release lab route evidence ${index} attestation could not be verified: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+    if (!signatureValid) {
+      throw new Error(`release lab route evidence ${index} attestation signature is invalid`);
+    }
+    return {
+      targetId,
+      platform,
+      architecture,
+      route,
+      status: "available",
+      receipt,
+      verification: {
+        status: "verified",
+        trustDigest: trust.digest,
+        trustAnchorDigest: trust.anchorDigest,
+        trustRootKeyId: trust.rootKeyId,
+        trustRootDigest: trust.rootDigest,
+        trustPath: trust.path,
+      },
+    };
   });
-  return value;
 }
 
 function minimalEnvironment() {
@@ -908,7 +1208,12 @@ export async function buildReleaseLabArtifacts(lab, options = {}) {
   const validated = validateReleaseLabCases(lab.cases ?? lab);
   const fixtureDigest = lab.fixtureDigest ?? digestJson(lab.cases ?? lab);
   if (!SHA256_PATTERN.test(fixtureDigest)) throw new Error("release lab fixture digest is invalid");
-  const routeEvidence = validateRouteEvidence(options.routeEvidence ?? []);
+  const routeEvidence = validateRouteEvidence(
+    options.routeEvidence ?? [],
+    options,
+    fixtureDigest,
+    validated.testDate,
+  );
   const executions = validated.cases.map((item) =>
     executeReleaseLabCase(item, fixtureDigest, validated.executionPolicy, routeEvidence),
   );
@@ -971,26 +1276,51 @@ function parseArguments(argv) {
   let check = false;
   let caseId = null;
   let routeEvidence = null;
+  let routeTrust = null;
+  let routeTrustDigest = null;
+  let routeFixtureDigest = null;
+  let expectedCommit = null;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--check") {
       check = true;
       continue;
     }
-    if (argument === "--output" || argument === "--case-id" || argument === "--route-evidence") {
+    if (
+      argument === "--output" ||
+      argument === "--case-id" ||
+      argument === "--route-evidence" ||
+      argument === "--route-trust" ||
+      argument === "--route-trust-sha256" ||
+      argument === "--route-fixture-digest" ||
+      argument === "--expected-commit"
+    ) {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith("--"))
         throw new Error(`${argument} requires a value`);
       if (argument === "--output") output = resolve(value);
       else if (argument === "--case-id") caseId = value;
-      else routeEvidence = resolve(value);
+      else if (argument === "--route-evidence") routeEvidence = resolve(value);
+      else if (argument === "--route-trust") routeTrust = resolve(value);
+      else if (argument === "--route-trust-sha256") routeTrustDigest = value;
+      else if (argument === "--route-fixture-digest") routeFixtureDigest = value;
+      else expectedCommit = value;
       index += 1;
       continue;
     }
     if (argument === "--") continue;
     throw new Error(`unknown option ${argument}`);
   }
-  return { output, check, caseId, routeEvidence };
+  return {
+    output,
+    check,
+    caseId,
+    routeEvidence,
+    routeTrust,
+    routeTrustDigest,
+    routeFixtureDigest,
+    expectedCommit,
+  };
 }
 
 async function main() {
@@ -1000,14 +1330,21 @@ async function main() {
   if (options.caseId !== null) {
     const item = validated.cases.find((candidate) => candidate.id === options.caseId);
     if (item === undefined) throw new Error(`unknown release lab case ${options.caseId}`);
-    process.stdout.write(
-      `${JSON.stringify(executeReleaseLabCase(item, lab.fixtureDigest, validated.executionPolicy))}\n`,
-    );
+    const result = executeReleaseLabCase(item, lab.fixtureDigest, validated.executionPolicy);
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    if (result.status === "failed") process.exitCode = 1;
+    else if (result.status !== "passed") process.exitCode = 2;
     return;
   }
   const routeEvidence =
     options.routeEvidence === null ? [] : readJson(options.routeEvidence, "release route evidence");
-  const artifacts = await buildReleaseLabArtifacts(lab, { routeEvidence });
+  const artifacts = await buildReleaseLabArtifacts(lab, {
+    routeEvidence,
+    routeAttestationTrustPath: options.routeTrust ?? undefined,
+    routeAttestationTrustDigest: options.routeTrustDigest ?? undefined,
+    routeFixtureDigest: options.routeFixtureDigest ?? undefined,
+    expectedCommit: options.expectedCommit ?? undefined,
+  });
   if (options.output !== null && !options.check)
     writeReleaseLabArtifacts(options.output, artifacts);
   const report = JSON.parse(artifacts["release-lab-report.json"]);
@@ -1023,6 +1360,7 @@ async function main() {
     })}\n`,
   );
   if (report.status === "failed") process.exitCode = 1;
+  else if (report.status !== "passed") process.exitCode = 2;
 }
 
 async function accessibilityProbeMain() {
