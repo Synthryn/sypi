@@ -5,7 +5,8 @@
   "triggerPolicy": {
     "change": "run only when a declared source path changes",
     "schedule": "run on the external scheduler; local runs never impersonate a scheduled job",
-    "routeEvidence": "a terminal identity or installed executable is not route evidence"
+    "routeEvidence": "a terminal identity or installed executable is not route evidence",
+    "routeAttestation": "physical route claims require a trusted Ed25519 controlled-probe attestation bound to worker, target, platform, architecture, commit, spec revision, fixture digest, and observation date"
   },
   "jobs": [
     {

@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
+import { executeSecurityCase } from "./tier-c-evaluator.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 export const TIER_BCD_CASES_PATH = join(
@@ -24,6 +26,7 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
 const CRON_PATTERN = /^\S+ \S+ \S+ \S+ \S+$/u;
 const RECEIPT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/u;
+const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 const PLATFORM_PATTERN = /^(?:darwin|linux|win32)$/u;
 const ARCHITECTURES = new Set([
   "arm",
@@ -45,16 +48,36 @@ const EVIDENCE_FIELDS = [
   "platform",
   "architecture",
   "route",
-  "routeObserved",
-  "ptyObserved",
-  "conptyObserved",
-  "multiplexerObserved",
   "workerId",
   "receiptId",
   "observedAt",
   "source",
-  "receiptDigest",
+  "attestation",
 ];
+const ATTESTATION_FIELDS = [
+  "schemaVersion",
+  "algorithm",
+  "issuer",
+  "keyId",
+  "workerId",
+  "targetId",
+  "jobId",
+  "platform",
+  "architecture",
+  "route",
+  "receiptId",
+  "observedAt",
+  "source",
+  "commit",
+  "specRevision",
+  "fixtureDigest",
+  "probe",
+  "signature",
+];
+const PROBE_FIELDS = ["routeObserved", "ptyObserved", "conptyObserved", "multiplexerObserved"];
+const SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{64,}$/u;
+const TRUSTED_ISSUER = "sytui-controlled-ci";
+const CORE_SPEC_REVISION = "sytui.core:0.2";
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -323,6 +346,9 @@ export function validateTierBcdLab(lab) {
   const cases = requireRecord(lab.cases, "Tier B-D cases");
   if (cases.schemaVersion !== 1) throw new Error("Tier B-D cases schemaVersion must be 1");
   requireString(cases.contractRevision, "Tier B-D cases contractRevision");
+  const triggerPolicy = requireRecord(cases.triggerPolicy, "Tier B-D cases triggerPolicy");
+  requireString(triggerPolicy.routeEvidence, "Tier B-D cases triggerPolicy.routeEvidence");
+  requireString(triggerPolicy.routeAttestation, "Tier B-D cases triggerPolicy.routeAttestation");
   const testDate = requireDate(cases.testDate, "Tier B-D cases testDate");
   const jobs = requireArray(cases.jobs, "Tier B-D cases jobs");
   requireUniqueIds(jobs, "Tier B-D cases jobs");
@@ -464,76 +490,167 @@ function hostObservation() {
 }
 
 function evidencePayload(evidence) {
-  return Object.fromEntries(
-    EVIDENCE_FIELDS.filter((field) => field !== "receiptDigest").map((field) => [
-      field,
-      evidence[field],
-    ]),
-  );
+  return Object.fromEntries(EVIDENCE_FIELDS.map((field) => [field, evidence[field]]));
 }
 
 export function routeEvidenceDigest(evidence) {
   return sha256Text(canonicalize(evidencePayload(evidence)));
 }
 
-function readEvidence(path, target, job) {
-  if (path === null) return null;
+function attestationPayload(attestation) {
+  return Object.fromEntries(
+    ATTESTATION_FIELDS.filter((field) => field !== "signature").map((field) => [
+      field,
+      attestation[field],
+    ]),
+  );
+}
+
+export function routeAttestationPayload(attestation) {
+  return canonicalize(attestationPayload(attestation));
+}
+
+function trustedKeyMap(value) {
+  if (value instanceof Map) return value;
+  if (!isRecord(value)) return new Map();
+  return new Map(Object.entries(value));
+}
+
+function expectedCommit(options) {
+  const commit = options.expectedCommit ?? process.env.SYTUI_COMMIT_SHA;
+  if (typeof commit === "string" && COMMIT_PATTERN.test(commit)) return commit;
+  const githubSha = process.env.GITHUB_SHA;
+  return typeof githubSha === "string" && COMMIT_PATTERN.test(githubSha) ? githubSha : null;
+}
+
+function trustedAttestation(evidence, target, job, options, fixtureDigest, testDate) {
+  const attestation = requireRecord(
+    evidence.attestation,
+    `route evidence ${target.id}.attestation`,
+  );
+  requireExactKeys(attestation, ATTESTATION_FIELDS, `route evidence ${target.id}.attestation`);
+  if (attestation.schemaVersion !== 1 || attestation.algorithm !== "ed25519") {
+    throw new Error(`route evidence ${target.id} attestation algorithm is unsupported`);
+  }
+  if (attestation.issuer !== TRUSTED_ISSUER) {
+    throw new Error(`route evidence ${target.id} attestation issuer is untrusted`);
+  }
+  for (const [field, expected] of [
+    ["workerId", evidence.workerId],
+    ["targetId", target.id],
+    ["jobId", job.id],
+    ["platform", target.platform],
+    ["architecture", target.architecture],
+    ["route", target.route],
+    ["receiptId", evidence.receiptId],
+    ["observedAt", evidence.observedAt],
+    ["source", evidence.source],
+  ]) {
+    if (attestation[field] !== expected) {
+      throw new Error(`route evidence ${target.id} attestation ${field} does not match envelope`);
+    }
+  }
+  requireString(attestation.keyId, `route evidence ${target.id} attestation.keyId`);
+  requireString(attestation.commit, `route evidence ${target.id} attestation.commit`);
+  if (!COMMIT_PATTERN.test(attestation.commit)) {
+    throw new Error(`route evidence ${target.id} attestation commit is not a full Git commit`);
+  }
+  const commit = expectedCommit(options);
+  if (commit === null || attestation.commit !== commit) {
+    throw new Error(`route evidence ${target.id} attestation commit is stale or unverifiable`);
+  }
+  if (attestation.specRevision !== options.expectedSpecRevision) {
+    throw new Error(`route evidence ${target.id} attestation spec revision is stale`);
+  }
+  if (attestation.fixtureDigest !== fixtureDigest) {
+    throw new Error(`route evidence ${target.id} attestation fixture digest is stale`);
+  }
+  requireDate(attestation.observedAt, `route evidence ${target.id} attestation observedAt`);
+  if (attestation.observedAt !== testDate) {
+    throw new Error(`route evidence ${target.id} attestation observation is stale`);
+  }
+  const probe = requireRecord(attestation.probe, `route evidence ${target.id} attestation.probe`);
+  requireExactKeys(probe, PROBE_FIELDS, `route evidence ${target.id} attestation.probe`);
+  for (const field of PROBE_FIELDS)
+    requireBoolean(probe[field], `route evidence ${target.id}.${field}`);
+  if (!probe.routeObserved || !probe.ptyObserved) {
+    throw new Error(`route evidence ${target.id} attestation did not observe a PTY route`);
+  }
+  if (probe.conptyObserved !== (job.kind === "conpty")) {
+    throw new Error(`route evidence ${target.id} attestation ConPTY observation mismatches job`);
+  }
+  if (probe.multiplexerObserved !== (job.kind === "multiplexer")) {
+    throw new Error(
+      `route evidence ${target.id} attestation multiplexer observation mismatches job`,
+    );
+  }
+  if (typeof attestation.signature !== "string" || !SIGNATURE_PATTERN.test(attestation.signature)) {
+    throw new Error(`route evidence ${target.id} attestation signature is malformed`);
+  }
+  const trusted = trustedKeyMap(options.attestationTrust).get(attestation.keyId);
+  if (!isRecord(trusted) || trusted.workerId !== evidence.workerId) {
+    throw new Error(`route evidence ${target.id} attestation key is not trusted for this worker`);
+  }
+  requireString(trusted.publicKey, `trusted attestation key ${attestation.keyId}.publicKey`);
+  let verified = false;
+  try {
+    verified = verify(
+      null,
+      Buffer.from(routeAttestationPayload(attestation)),
+      createPublicKey(trusted.publicKey),
+      Buffer.from(attestation.signature, "base64url"),
+    );
+  } catch (error) {
+    throw new Error(
+      `route evidence ${target.id} attestation signature could not be verified: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  if (!verified) throw new Error(`route evidence ${target.id} attestation signature is invalid`);
+  return {
+    ...evidence,
+    attestation,
+    evidenceSource: evidence.source,
+    attestationStatus: "verified",
+  };
+}
+
+function readEvidence(path, target, job, options, fixtureDigest, testDate) {
+  if (path === null) return { evidence: null, reason: "no route receipt was supplied" };
   const evidence = requireRecord(
     readJson(path, `route evidence for ${target.id}`),
     `route evidence for ${target.id}`,
   );
-  requireExactKeys(evidence, EVIDENCE_FIELDS, `route evidence for ${target.id}`);
-  if (evidence.schemaVersion !== 1) {
-    throw new Error(`route evidence ${target.id}.schemaVersion must be 1`);
+  try {
+    requireExactKeys(evidence, EVIDENCE_FIELDS, `route evidence for ${target.id}`);
+    if (evidence.schemaVersion !== 1 || evidence.ticket !== "P4-02") {
+      throw new Error("route receipt schema or ticket is invalid");
+    }
+    if (evidence.targetId !== target.id || evidence.jobId !== job.id) {
+      throw new Error("route receipt target/job binding is invalid");
+    }
+    if (evidence.platform !== target.platform || evidence.architecture !== target.architecture) {
+      throw new Error("route receipt platform or architecture binding is invalid");
+    }
+    if (evidence.route !== target.route) throw new Error("route receipt route binding is invalid");
+    requireString(evidence.workerId, `route evidence ${target.id}.workerId`);
+    if (!RECEIPT_ID_PATTERN.test(evidence.workerId))
+      throw new Error("route worker identity is invalid");
+    requireString(evidence.receiptId, `route evidence ${target.id}.receiptId`);
+    if (!RECEIPT_ID_PATTERN.test(evidence.receiptId))
+      throw new Error("route receipt identity is invalid");
+    requireDate(evidence.observedAt, `route evidence ${target.id}.observedAt`);
+    requireString(evidence.source, `route evidence ${target.id}.source`);
+    return {
+      evidence: trustedAttestation(evidence, target, job, options, fixtureDigest, testDate),
+      reason: "verified controlled-probe attestation",
+    };
+  } catch (error) {
+    return {
+      evidence: null,
+      reason: error instanceof Error ? error.message : String(error),
+    };
   }
-  if (evidence.ticket !== "P4-02") throw new Error(`route evidence ${target.id}.ticket is invalid`);
-  if (evidence.targetId !== target.id) {
-    throw new Error(`route evidence targetId does not match ${target.id}`);
-  }
-  if (evidence.jobId !== job.id) {
-    throw new Error(`route evidence ${target.id}.jobId does not match ${job.id}`);
-  }
-  if (evidence.platform !== target.platform) {
-    throw new Error(`route evidence ${target.id}.platform does not match target`);
-  }
-  if (evidence.architecture !== target.architecture) {
-    throw new Error(`route evidence ${target.id}.architecture does not match target`);
-  }
-  if (evidence.route !== target.route) {
-    throw new Error(`route evidence ${target.id}.route does not match target`);
-  }
-  for (const field of ["routeObserved", "ptyObserved", "conptyObserved", "multiplexerObserved"]) {
-    requireBoolean(evidence[field], `route evidence ${target.id}.${field}`);
-  }
-  if (evidence.routeObserved !== true || evidence.ptyObserved !== true) {
-    throw new Error(`route evidence ${target.id} must explicitly observe a PTY route`);
-  }
-  const expectedConpty = job.kind === "conpty";
-  const expectedMultiplexer = job.kind === "multiplexer";
-  if (evidence.conptyObserved !== expectedConpty) {
-    throw new Error(`route evidence ${target.id}.conptyObserved does not match job kind`);
-  }
-  if (evidence.multiplexerObserved !== expectedMultiplexer) {
-    throw new Error(`route evidence ${target.id}.multiplexerObserved does not match job kind`);
-  }
-  requireString(evidence.workerId, `route evidence ${target.id}.workerId`);
-  if (!RECEIPT_ID_PATTERN.test(evidence.workerId)) {
-    throw new Error(`route evidence ${target.id}.workerId has invalid format`);
-  }
-  requireString(evidence.receiptId, `route evidence ${target.id}.receiptId`);
-  if (!RECEIPT_ID_PATTERN.test(evidence.receiptId)) {
-    throw new Error(`route evidence ${target.id}.receiptId has invalid format`);
-  }
-  requireDate(evidence.observedAt, `route evidence ${target.id}.observedAt`);
-  requireString(evidence.source, `route evidence ${target.id}.source`);
-  requireSha256(evidence.receiptDigest, `route evidence ${target.id}.receiptDigest`);
-  if (evidence.receiptDigest !== routeEvidenceDigest(evidence)) {
-    throw new Error(`route evidence ${target.id}.receiptDigest does not match receipt contents`);
-  }
-  return {
-    ...evidence,
-    evidenceSource: evidence.source,
-  };
 }
 
 function jobResult(job, targetRows) {
@@ -557,7 +674,15 @@ function jobResult(job, targetRows) {
   };
 }
 
-function releaseRows(targets, jobs, witnessLock, evidencePathByTarget) {
+function releaseRows(
+  targets,
+  jobs,
+  witnessLock,
+  evidencePathByTarget,
+  options,
+  fixtureDigest,
+  testDate,
+) {
   const jobById = new Map(jobs.map((job) => [job.id, job]));
   const witnessById = new Map(witnessLock.witnesses.map((witness) => [witness.id, witness]));
   return targets.map((target) => {
@@ -565,7 +690,15 @@ function releaseRows(targets, jobs, witnessLock, evidencePathByTarget) {
     const witness = witnessById.get(target.witness);
     if (job === undefined || witness === undefined)
       throw new Error(`release target ${target.id} is not resolvable`);
-    const evidence = readEvidence(evidencePathByTarget.get(target.id) ?? null, target, job);
+    const evidenceResult = readEvidence(
+      evidencePathByTarget.get(target.id) ?? null,
+      target,
+      job,
+      options,
+      fixtureDigest,
+      testDate,
+    );
+    const evidence = evidenceResult.evidence;
     const routeStatus = evidence === null ? "conditional" : "available";
     const parserStatus = witness.availability;
     const status =
@@ -582,10 +715,11 @@ function releaseRows(targets, jobs, witnessLock, evidencePathByTarget) {
         status === "available"
           ? "exact target route and parser witness admission conditions are satisfied"
           : routeStatus !== "available"
-            ? `dedicated ${target.platform} ${target.architecture} ${target.route} route evidence is not present`
+            ? `dedicated ${target.platform} ${target.architecture} ${target.route} route evidence is not admitted: ${evidenceResult.reason}`
             : `parser witness ${target.witness} is ${parserStatus}`,
       parser: parserStatus,
       routeEvidence: routeStatus,
+      attestationStatus: evidence?.attestationStatus ?? "unavailable",
       testOnly: witness.testOnly,
       nextCommand: status === "available" ? "none" : job.nextCommand,
       evidence:
@@ -600,7 +734,8 @@ function releaseRows(targets, jobs, witnessLock, evidencePathByTarget) {
               workerId: evidence.workerId,
               receiptId: evidence.receiptId,
               observedAt: evidence.observedAt,
-              digest: evidence.receiptDigest,
+              attestationStatus: evidence.attestationStatus,
+              keyId: evidence.attestation.keyId,
             },
     };
   });
@@ -616,11 +751,11 @@ function releaseMarkdown(rows, witnessLock, testDate) {
     "",
     "## Release targets",
     "",
-    "| target | platform | architecture | route | change job | parser witness | parser status | receipt | status |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| target | platform | architecture | route | change job | parser witness | parser status | attestation | receipt | status |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows.map(
       (row) =>
-        `| ${row.id} | ${row.platform} | ${row.architecture} | ${row.route} | ${row.job} | ${row.witness} | ${row.parser} | ${row.evidence?.receiptId ?? "none"} | ${row.status} |`,
+        `| ${row.id} | ${row.platform} | ${row.architecture} | ${row.route} | ${row.job} | ${row.witness} | ${row.parser} | ${row.attestationStatus} | ${row.evidence?.receiptId ?? "none"} | ${row.status} |`,
     ),
     "",
     "## Parser witnesses",
@@ -668,27 +803,45 @@ function scheduleFixture(schedule, validated) {
 
 function runCorpusSchedule(schedule, validated) {
   const fixture = scheduleFixture(schedule, validated);
-  const failures = [];
+  const executions = fixture.entries.map((entry) =>
+    executeSecurityCase(entry, schedule.kind === "fuzz" ? "parser-fuzz" : "adversarial-security"),
+  );
+  const failures = executions
+    .filter((execution) => execution.status !== "passed")
+    .map((execution) => ({
+      id: execution.id,
+      status: execution.status,
+      reason:
+        execution.status === "blocked"
+          ? "credentialless evaluator was unavailable or could not parse the case"
+          : "executed outcome did not match the fixture oracle",
+      expected: execution.expected,
+      observed: execution.observed,
+      executionDigest: execution.executionDigest,
+    }));
+  const blockers = executions
+    .filter((execution) => execution.status === "blocked")
+    .map((execution) => ({
+      id: `schedule-case:${execution.id}`,
+      caseId: execution.id,
+      reason: "credentialless parser/security evaluator was unavailable",
+      nextCommand: schedule.nextCommand,
+    }));
+  const capabilityDisables = executions
+    .filter((execution) => execution.status !== "passed")
+    .map((execution) => ({
+      capability: `schedule:${schedule.id}:${execution.id}`,
+      caseId: execution.id,
+      status: "disabled",
+      reason:
+        execution.status === "blocked"
+          ? "evaluator unavailable; capability remains disabled"
+          : "evaluator/oracle mismatch; capability remains disabled",
+    }));
   const entryDigests = fixture.entries.map((entry) => ({
     id: entry.id,
     digest: digestJson(entry),
   }));
-  for (const entry of fixture.entries) {
-    if (fixture.fixtureKind === "adversarial-corpus") {
-      if (!isRecord(entry.expected)) {
-        failures.push({ id: entry.id, reason: "corpus entry has no expected outcome" });
-      } else {
-        for (const field of ["outcome", "code", "authority"]) {
-          if (typeof entry.expected[field] !== "string" || entry.expected[field].length === 0) {
-            failures.push({ id: entry.id, reason: `expected.${field} is missing` });
-          }
-        }
-        if (typeof entry.expected.stateMutation !== "boolean") {
-          failures.push({ id: entry.id, reason: "expected.stateMutation is missing" });
-        }
-      }
-    }
-  }
   return {
     id: schedule.id,
     tier: schedule.tier,
@@ -700,11 +853,32 @@ function runCorpusSchedule(schedule, validated) {
     fixtureDigest: fixture.digest,
     corpusSize: fixture.entries.length,
     entryDigests,
-    checks: ["fixture-schema", "unique-entry-identities", "deterministic-entry-digests"],
+    checks: [
+      "fixture-schema",
+      "unique-entry-identities",
+      "credentialless-parser-execution",
+      "credentialless-security-execution",
+      "fixture-oracle-comparison",
+      "per-case-execution-evidence",
+    ],
+    runner: {
+      command:
+        schedule.kind === "adversarial"
+          ? "node scripts/sytui/p4-03-focused.mjs"
+          : "node benchmarks/sytui/tier-c-evaluator.mjs",
+      mode: "in-process-credentialless",
+      network: false,
+      credentials: false,
+      installHooks: false,
+      status: executions.every((execution) => execution.status !== "blocked")
+        ? "available"
+        : "blocked",
+    },
+    executions,
     status: failures.length === 0 ? "passed" : "failed",
     failures,
-    blockers: [],
-    capabilityDisables: [],
+    blockers,
+    capabilityDisables,
     nextCommand: failures.length === 0 ? "none" : schedule.nextCommand,
   };
 }
@@ -808,7 +982,18 @@ export async function buildTierBcdArtifacts(lab, options = {}) {
   for (const witness of lockedWitnesses) {
     probes.push({ id: witness.id, ...(await probeXterm(witness)) });
   }
-  const rows = releaseRows(validated.targets, validated.jobs, witnessLock, evidencePathByTarget);
+  const rows = releaseRows(
+    validated.targets,
+    validated.jobs,
+    witnessLock,
+    evidencePathByTarget,
+    {
+      ...options,
+      expectedSpecRevision: options.expectedSpecRevision ?? CORE_SPEC_REVISION,
+    },
+    validated.fixtureDigest,
+    validated.testDate,
+  );
   const rowsByJob = new Map();
   for (const row of rows) {
     const current = rowsByJob.get(row.job) ?? [];
@@ -828,6 +1013,15 @@ export async function buildTierBcdArtifacts(lab, options = {}) {
     testDate: validated.testDate,
     fixtureDigest: validated.fixtureDigest,
     host: hostObservation(),
+    attestationPolicy: {
+      required: true,
+      algorithm: "ed25519",
+      issuer: TRUSTED_ISSUER,
+      expectedSpecRevision: options.expectedSpecRevision ?? CORE_SPEC_REVISION,
+      expectedCommit: expectedCommit(options) ?? "unavailable",
+      trustedKeyCount: trustedKeyMap(options.attestationTrust).size,
+      localClaimsRequireTrustedProbe: true,
+    },
     changeJobs: jobs,
     schedules: scheduleRuns,
     parserProbes: probes,
