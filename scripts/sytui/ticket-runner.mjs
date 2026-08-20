@@ -1109,6 +1109,16 @@ function validateArtifactEntry(ticket, packet, entry, context) {
     );
   }
   const schemaVersion = receiptSchemaVersion(entry, ticket.ticket);
+  if (
+    schemaVersion === LEGACY_RECEIPT_SCHEMA_VERSION &&
+    !Object.hasOwn(entry, "implementationCommit")
+  ) {
+    fail(
+      "GATE",
+      `${ticket.ticket} legacy entry.json has no implementation commit binding`,
+      "migrate the receipt to schema version 2 with the full accepted implementation commit",
+    );
+  }
   if (!isRecord(entry.authority)) {
     fail(
       "GATE",
@@ -1180,11 +1190,7 @@ function validateArtifactEntry(ticket, packet, entry, context) {
         "record a full accepted implementation commit before consuming its artifacts",
       );
     }
-    const legacyUnboundCommit =
-      schemaVersion === LEGACY_RECEIPT_SCHEMA_VERSION &&
-      entry.implementationCommit === undefined &&
-      ["tech", "plan", "sytuiAgents"].some((name) => Object.hasOwn(entry.authority, name));
-    if (!legacyUnboundCommit && entry.implementationCommit !== implementationCommit) {
+    if (entry.implementationCommit !== implementationCommit) {
       fail(
         "GATE",
         `${ticket.ticket} entry.json is bound to a stale implementation commit`,

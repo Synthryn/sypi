@@ -3340,7 +3340,33 @@ void test("rejects an artifact entry with stale authority metadata", () => {
   );
 });
 
-void test("accepts version-one receipts while binding them to the accepted ticket commit", () => {
+void test("accepts a migrated receipt with legacy authority aliases and v2 binding", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
+  const directory = join(value.controlRoot, "artifacts", "P0-01");
+  const entryPath = join(directory, "entry.json");
+  const entry = JSON.parse(readFileSync(entryPath, "utf8"));
+  entry.authority = {
+    tech: entry.authority.techSha256,
+    plan: entry.authority.planSha256,
+    sytuiAgents: entry.authority.agentsSha256,
+  };
+  entry.schemaVersion = 2;
+  const entryBytes = `${JSON.stringify(entry, null, 2)}\n`;
+  writeFileSync(entryPath, entryBytes);
+  const resultPath = join(directory, "result.json");
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  result.artifactDigests["entry.json"] = hash(entryBytes);
+  writeJson(resultPath, result);
+
+  assert.match(
+    runAction("artifacts", ["--ticket", "P0-01"], options(value)),
+    /artifacts and digests verified/,
+  );
+});
+
+void test("rejects an unbound version-one receipt before accepted evidence is consumed", () => {
   const value = fixture();
   writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
   writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
@@ -3361,9 +3387,12 @@ void test("accepts version-one receipts while binding them to the accepted ticke
   result.artifactDigests["entry.json"] = hash(entryBytes);
   writeJson(resultPath, result);
 
-  assert.match(
-    runAction("artifacts", ["--ticket", "P0-01"], options(value)),
-    /artifacts and digests verified/,
+  assert.throws(
+    () => runAction("artifacts", ["--ticket", "P0-01"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "GATE" &&
+      error.message.includes("no implementation commit binding"),
   );
 });
 
