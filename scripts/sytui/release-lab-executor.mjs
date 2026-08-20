@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { createHash, createPublicKey, verify } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -108,8 +108,11 @@ const ROUTE_TRUST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_PATH";
 const ROUTE_TRUST_DIGEST_ENV = "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256";
 const ROUTE_ADMISSION_ENV = "SYTUI_ROUTE_ADMISSION_PATH";
 const ROUTE_ADMISSION_MARKER_ENV = "SYTUI_ROUTE_ADMISSION_MARKER_PATH";
+const ROUTE_ADMISSION_CONSUMER_COMMAND_ENV = "SYTUI_ROUTE_ADMISSION_CONSUMER_COMMAND";
+const ROUTE_ADMISSION_CONSUME_RESPONSE_ENV = "SYTUI_ROUTE_ADMISSION_CONSUME_RESPONSE_PATH";
 const ROUTE_ADMISSION_ISSUER = "sytui-controlled-release-admission";
 const ROUTE_ADMISSION_MARKER_ISSUER = "sytui-controlled-release-run";
+const ROUTE_ADMISSION_CONSUMER_ISSUER = "sytui-controlled-route-consumer";
 const ROUTE_ADMISSION_TARGET_FIELDS = [
   "targetId",
   "jobId",
@@ -136,18 +139,33 @@ const ROUTE_ADMISSION_FIELDS = [
   "targets",
   "signature",
 ];
+const ROUTE_ADMISSION_CONSUME_RESPONSE_FIELDS = [
+  "schemaVersion",
+  "algorithm",
+  "issuer",
+  "keyId",
+  "challenge",
+  "nonce",
+  "runId",
+  "markerDigest",
+  "admissionDigest",
+  "evidenceDigest",
+  "status",
+  "consumedAt",
+  "signature",
+];
 const ROUTE_CONTROL_PLANE_ROOT_KEY_ID = "sytui-control-plane-root-01";
 const ROUTE_CONTROL_PLANE_ROOT_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEA2Vhs3a4+Ms7HupYTszIDRnqQQAl5uKj/aEUXsL1qaAo=
 -----END PUBLIC KEY-----`;
 const ROUTE_CONTROL_PLANE_ROOT_DIGEST =
   "7fcf98f4610c4dac6c313b79482eb8143354517228d74150bcd1bc4a499ba961";
-const ROUTE_ADMISSION_NONCE_DIRECTORY = join(
-  homedir(),
-  ".sypi",
-  "control-plane",
-  "route-admission-nonces",
-);
+const ROUTE_ADMISSION_CONSUMER_KEY_ID = "sytui-route-consumer-01";
+// The consumer key is provisioned by the control-plane service, not by this
+// repository. Its private key must never be available to the release runner.
+const ROUTE_ADMISSION_CONSUMER_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEArbXwE+gUmwd1rdRG5gieym82fmjJAuG6HAyUJvKC3/M=
+-----END PUBLIC KEY-----`;
 const ROUTE_ADMISSION_MARKER_FIELDS = [
   "schemaVersion",
   "algorithm",
@@ -276,25 +294,50 @@ function immutableTrustFile(path) {
   return { resolved, bytes, value: JSON.parse(bytes.toString("utf8")) };
 }
 
-function secureControlPlaneDirectory(path) {
-  const resolved = requireExternalControlPlanePath(path, "route admission nonce ledger");
+function secureExternalControlPlaneDirectory(path) {
+  const resolved = requireExternalControlPlanePath(path, "route admission consumer ledger");
   const stat = lstatSync(resolved);
   if (stat.isSymbolicLink() || !stat.isDirectory()) {
-    throw new Error("route admission nonce ledger must be a regular directory");
+    throw new Error("route admission consumer ledger must be a regular directory");
   }
   if (process.platform !== "win32") {
-    if ((stat.mode & 0o077) !== 0) {
-      throw new Error("route admission nonce ledger is writable or readable by another account");
+    if ((stat.mode & 0o022) !== 0) {
+      throw new Error("route admission consumer ledger is writable by another account");
     }
-    if (typeof process.getuid === "function" && stat.uid !== process.getuid()) {
-      throw new Error("route admission nonce ledger has an unexpected owner");
+    if (typeof process.getuid === "function" && stat.uid === process.getuid()) {
+      throw new Error("route admission consumer ledger must be owned by an external principal");
     }
   }
   return resolved;
 }
 
-function routeAdmissionNonceDirectory() {
-  return ROUTE_ADMISSION_NONCE_DIRECTORY;
+function secureExternalControlPlaneFile(path, label) {
+  const resolved = requireExternalControlPlanePath(path, label);
+  const stat = lstatSync(resolved);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error(`${label} must be a regular file`);
+  }
+  if (process.platform !== "win32") {
+    if ((stat.mode & 0o022) !== 0) {
+      throw new Error(`${label} is writable by another account`);
+    }
+    if (typeof process.getuid === "function" && stat.uid === process.getuid()) {
+      throw new Error(`${label} must be owned by an external principal`);
+    }
+  }
+  return resolved;
+}
+
+function trustedStateRoot() {
+  const configured = process.env.SYPI_CODING_AGENT_DIR?.trim();
+  if (configured === undefined || configured.length === 0) return join(homedir(), ".sypi");
+  if (configured === "~") return homedir();
+  if (configured.startsWith("~/")) return join(homedir(), configured.slice(2));
+  return resolve(configured);
+}
+
+export function routeAdmissionNonceDirectory() {
+  return join(trustedStateRoot(), "control-plane", "route-admission-nonces");
 }
 
 function requireExternalControlPlanePath(path, label) {
@@ -342,6 +385,16 @@ function routeAdmissionMarkerPayload(marker) {
         field,
         marker[field],
       ]),
+    ),
+  );
+}
+
+function routeAdmissionConsumeResponsePayload(response) {
+  return canonicalize(
+    Object.fromEntries(
+      ROUTE_ADMISSION_CONSUME_RESPONSE_FIELDS.filter((field) => field !== "signature").map(
+        (field) => [field, response[field]],
+      ),
     ),
   );
 }
@@ -527,58 +580,163 @@ function routeAdmissionConsumptionKey(marker) {
   });
 }
 
+function secureExternalConsumerCommand(path) {
+  const resolved = requireExternalControlPlanePath(path, "route admission consumer service");
+  const stat = lstatSync(resolved);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error("route admission consumer service must be a regular file");
+  }
+  if (process.platform !== "win32") {
+    if ((stat.mode & 0o022) !== 0) {
+      throw new Error("route admission consumer service is writable by another account");
+    }
+    if (typeof process.getuid === "function" && stat.uid === process.getuid()) {
+      throw new Error("route admission consumer service must be owned by an external principal");
+    }
+  }
+  return resolved;
+}
+
 export function consumeRouteAdmissionMarker(marker, ledgerDirectory, admission, routeEvidence) {
-  const ledger = secureControlPlaneDirectory(ledgerDirectory);
+  const ledger = secureExternalControlPlaneDirectory(ledgerDirectory);
+  const markerPath = resolve(marker.path);
+  const admissionPath = resolve(admission.path);
+  if (dirname(markerPath) !== ledger || dirname(admissionPath) !== ledger) {
+    throw new Error("route control-plane inputs must be provisioned by the external consumer");
+  }
+  if (basename(markerPath) !== `${marker.runId}.route-admission-marker.json`) {
+    throw new Error("route control-plane run marker path is not the provisioned run path");
+  }
+  if (basename(admissionPath) !== `${admission.runId}.route-admission.json`) {
+    throw new Error("route control-plane admission path is not the provisioned run path");
+  }
+  const command = process.env[ROUTE_ADMISSION_CONSUMER_COMMAND_ENV];
+  if (typeof command !== "string" || command.trim().length === 0) {
+    throw new Error("route control-plane consumer service is not provisioned");
+  }
+  const consumerCommand = secureExternalConsumerCommand(command);
   const currentMarker = immutableTrustFile(marker.path);
   const currentDigest = sha256Text(currentMarker.bytes);
   if (currentDigest !== marker.digest) {
     throw new Error("route control-plane run marker changed before consumption");
   }
   const identity = routeAdmissionConsumptionKey(marker);
-  const consumedPath = join(ledger, `${identity}.consumed`);
-  const consumed = {
+  if (!Array.isArray(routeEvidence) || routeEvidence.length === 0) {
+    throw new Error("route control-plane consumer requires validated route evidence");
+  }
+  const challenge = randomBytes(32).toString("base64url");
+  const request = {
     schemaVersion: 1,
-    issuer: ROUTE_ADMISSION_MARKER_ISSUER,
-    keyId: marker.keyId,
+    operation: "consume-route-admission",
+    challenge,
+    identity,
     nonce: marker.nonce,
     runId: marker.runId,
     markerDigest: marker.digest,
     admissionDigest: admission.digest,
-    identity,
-    targets: routeEvidence.map((candidate) => ({
-      targetId: candidate.targetId,
-      workerId: candidate.receipt.workerId,
-      receiptId: candidate.receipt.receiptId,
-    })),
+    evidenceDigest: digestJson(routeEvidence),
+    targetIds: routeEvidence.map((candidate) => candidate.targetId),
   };
+  const responsePathValue = process.env[ROUTE_ADMISSION_CONSUME_RESPONSE_ENV];
+  const responsePath =
+    responsePathValue === undefined
+      ? null
+      : requireExternalControlPlanePath(responsePathValue, "route admission consume response");
+  if (responsePath !== null && dirname(responsePath) !== ledger) {
+    throw new Error("route admission consume response must be provisioned in the consumer ledger");
+  }
+  if (
+    responsePath !== null &&
+    basename(responsePath) !== `${marker.runId}.route-admission-consume.json`
+  ) {
+    throw new Error("route admission consume response path is not the provisioned run path");
+  }
+  const result = spawnSync(consumerCommand, [], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: minimalEnvironment(),
+    input: `${JSON.stringify(request)}\n`,
+    maxBuffer: 1_048_576,
+    timeout: 30_000,
+  });
+  if (result.error !== undefined || result.status !== 0) {
+    const detail =
+      result.error?.message ??
+      (result.status === null ? `signal ${result.signal}` : `exit status ${result.status}`);
+    throw new Error(`route control-plane consumer service failed: ${detail}`);
+  }
+  if (responsePath !== null)
+    secureExternalControlPlaneFile(responsePath, "route admission consume response");
+  let responseValue;
   try {
-    writeFileSync(consumedPath, `${JSON.stringify(consumed)}\n`, {
-      encoding: "utf8",
-      flag: "wx",
-      mode: 0o600,
-    });
+    const responseText =
+      responsePath === null ? result.stdout.trim() : readFileSync(responsePath, "utf8").trim();
+    if (responseText.length === 0) throw new Error("consumer response is empty");
+    responseValue = JSON.parse(responseText);
   } catch (error) {
-    if (error?.code === "EEXIST") {
-      throw new Error("route control-plane run marker nonce has already been consumed", {
-        cause: error,
-      });
+    throw new Error(
+      `route control-plane consumer response is malformed: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  const response = requireRecord(responseValue, "route control-plane consumer response");
+  requireExactKeys(
+    response,
+    ROUTE_ADMISSION_CONSUME_RESPONSE_FIELDS,
+    "route control-plane consumer response",
+  );
+  if (response.schemaVersion !== 1 || response.algorithm !== "ed25519") {
+    throw new Error("route control-plane consumer response schema or algorithm is invalid");
+  }
+  if (response.issuer !== ROUTE_ADMISSION_CONSUMER_ISSUER) {
+    throw new Error("route control-plane consumer response issuer is untrusted");
+  }
+  if (response.keyId !== ROUTE_ADMISSION_CONSUMER_KEY_ID) {
+    throw new Error("route control-plane consumer response key id is untrusted");
+  }
+  for (const [field, expected] of [
+    ["challenge", request.challenge],
+    ["nonce", marker.nonce],
+    ["runId", marker.runId],
+    ["markerDigest", marker.digest],
+    ["admissionDigest", admission.digest],
+    ["evidenceDigest", request.evidenceDigest],
+  ]) {
+    if (response[field] !== expected) {
+      throw new Error(`route control-plane consumer response ${field} binding is invalid`);
     }
-    throw new Error(
-      `route control-plane nonce ledger could not be updated: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
   }
+  if (response.status !== "consumed") {
+    throw new Error("route control-plane consumer did not consume the admission");
+  }
+  requireString(response.consumedAt, "route control-plane consumer response.consumedAt");
+  const signature = requireString(
+    response.signature,
+    "route control-plane consumer response.signature",
+  );
+  if (!ROUTE_SIGNATURE_PATTERN.test(signature)) {
+    throw new Error("route control-plane consumer response signature is malformed");
+  }
+  let signatureValid = false;
   try {
-    rmSync(marker.path, { force: false });
+    signatureValid = verify(
+      null,
+      Buffer.from(routeAdmissionConsumeResponsePayload(response)),
+      createPublicKey(ROUTE_ADMISSION_CONSUMER_PUBLIC_KEY),
+      Buffer.from(signature, "base64url"),
+    );
   } catch (error) {
     throw new Error(
-      `route control-plane run marker could not be consumed: ${error instanceof Error ? error.message : String(error)}`,
+      `route control-plane consumer response signature could not be verified: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
+  if (!signatureValid)
+    throw new Error("route control-plane consumer response signature is invalid");
+  return response;
 }
 
-function verifyRouteAdmission(path, expectedCommit, fixtureDigest, trustDigest) {
+export function verifyRouteAdmission(path, expectedCommit, fixtureDigest, trustDigest) {
   if (typeof path !== "string" || path.length === 0) return null;
   const admissionFile = immutableTrustFile(
     requireExternalControlPlanePath(path, "route control-plane admission"),
@@ -609,6 +767,7 @@ function verifyRouteAdmission(path, expectedCommit, fixtureDigest, trustDigest) 
     throw new Error("route control-plane admission trust digest is stale");
   }
   const targets = requireArray(admission.targets, "route control-plane admission.targets");
+  const targetIds = new Set();
   targets.forEach((target, index) => {
     requireExactKeys(
       target,
@@ -618,6 +777,12 @@ function verifyRouteAdmission(path, expectedCommit, fixtureDigest, trustDigest) 
     ROUTE_ADMISSION_TARGET_FIELDS.forEach((field) =>
       requireString(target[field], `route control-plane admission.targets[${index}].${field}`),
     );
+    if (targetIds.has(target.targetId)) {
+      throw new Error(
+        `route control-plane admission.targets has duplicate targetId ${target.targetId}`,
+      );
+    }
+    targetIds.add(target.targetId);
     for (const field of ["receiptDigest", "attestationDigest", "probeDigest", "sourceDigest"]) {
       if (!SHA256_PATTERN.test(target[field])) {
         throw new Error(
@@ -659,12 +824,14 @@ function loadControlledRouteInput(expectedCommit, fixtureDigest) {
   if (typeof admissionPath !== "string") return null;
   const markerPath = process.env[ROUTE_ADMISSION_MARKER_ENV];
   if (typeof markerPath !== "string") return null;
+  const consumerCommand = process.env[ROUTE_ADMISSION_CONSUMER_COMMAND_ENV];
+  if (typeof consumerCommand !== "string" || consumerCommand.trim().length === 0) return null;
   const trustPath = process.env[ROUTE_TRUST_ENV];
   const trustDigest = process.env[ROUTE_TRUST_DIGEST_ENV];
   if (typeof trustPath !== "string" || typeof trustDigest !== "string") return null;
   const nonceDirectory = routeAdmissionNonceDirectory();
   if (!existsSync(nonceDirectory)) return null;
-  const ledger = secureControlPlaneDirectory(nonceDirectory);
+  const ledger = secureExternalControlPlaneDirectory(nonceDirectory);
   const markerResolved = resolve(markerPath);
   const admissionResolved = resolve(admissionPath);
   if (dirname(markerResolved) !== ledger || dirname(admissionResolved) !== ledger) {

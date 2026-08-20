@@ -9,11 +9,13 @@ import {
   consumeRouteAdmissionMarker,
   loadReleaseLabCases,
   routeAttestationDigest,
+  routeAdmissionNonceDirectory,
   routeProbeDigest,
   routeReceiptDigest,
   routeSourceDigest,
   sha256Text,
   validateReleaseLabCases,
+  verifyRouteAdmission,
   verifyRouteAdmissionMarker,
   writeReleaseLabArtifacts,
 } from "./release-lab-executor.mjs";
@@ -299,7 +301,7 @@ void test("derives independent canonical digests for route admission bindings", 
   assert.notEqual(routeSourceDigest("caller-authored replacement"), sourceDigest);
 });
 
-void test("consumes a route marker once even when a valid marker is copied", () => {
+void test("rejects a caller-owned ledger and preserves a marker against delete/replay", () => {
   const root = mkdtempSync(join("/private/tmp", "sytui-route-marker-ledger-"));
   try {
     const markerBytes = Buffer.from('{"signed":"route-marker"}\n');
@@ -323,8 +325,11 @@ void test("consumes a route marker once even when a valid marker is copied", () 
       },
     ];
 
-    consumeRouteAdmissionMarker(marker, root, admission, routeEvidence);
-    assert.equal(existsSync(markerPath), false);
+    assert.throws(
+      () => consumeRouteAdmissionMarker(marker, root, admission, routeEvidence),
+      /external principal/u,
+    );
+    assert.equal(existsSync(markerPath), true);
 
     const replayPath = join(root, "run-01-replay.route-admission-marker.json");
     writeFileSync(replayPath, markerBytes, { mode: 0o600 });
@@ -336,11 +341,69 @@ void test("consumes a route marker once even when a valid marker is copied", () 
             receipt: { workerId: "worker-02", receiptId: "receipt-02" },
           },
         ]),
-      /already been consumed/u,
+      /external principal/u,
     );
     assert.equal(existsSync(replayPath), true);
   } finally {
     rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("rejects duplicate admission target IDs before building its lookup map", () => {
+  const root = mkdtempSync(join("/private/tmp", "sytui-route-admission-duplicate-"));
+  try {
+    const target = {
+      targetId: "darwin-arm64-pty",
+      jobId: "pty-posix",
+      platform: "darwin",
+      architecture: "arm64",
+      route: "posix-pty",
+      workerId: "worker-01",
+      receiptId: "receipt-01",
+      observedAt: "2026-08-20",
+      receiptDigest: "a".repeat(64),
+      attestationDigest: "b".repeat(64),
+      probeDigest: "c".repeat(64),
+      sourceDigest: "d".repeat(64),
+    };
+    const admissionPath = join(root, "run-01.route-admission.json");
+    writeFileSync(
+      admissionPath,
+      `${JSON.stringify({
+        schemaVersion: 1,
+        algorithm: "ed25519",
+        issuer: "sytui-controlled-release-admission",
+        keyId: "sytui-control-plane-root-01",
+        runId: "run-01",
+        commit: "e".repeat(64),
+        fixtureDigest: "f".repeat(64),
+        trustDigest: "0".repeat(64),
+        targets: [target, target],
+        signature: "invalid",
+      })}\n`,
+      { mode: 0o600 },
+    );
+    assert.throws(
+      () => verifyRouteAdmission(admissionPath, "e".repeat(64), "f".repeat(64), "0".repeat(64)),
+      /duplicate targetId darwin-arm64-pty/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("derives the route admission state root from the core override", () => {
+  const previous = process.env.SYPI_CODING_AGENT_DIR;
+  const override = "/private/tmp/sytui-state-override";
+  process.env.SYPI_CODING_AGENT_DIR = override;
+  try {
+    assert.equal(
+      routeAdmissionNonceDirectory(),
+      join(override, "control-plane", "route-admission-nonces"),
+    );
+  } finally {
+    if (previous === undefined) Reflect.deleteProperty(process.env, "SYPI_CODING_AGENT_DIR");
+    else process.env.SYPI_CODING_AGENT_DIR = previous;
   }
 });
 
