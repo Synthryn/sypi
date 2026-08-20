@@ -12,7 +12,25 @@ void test("accepts the current attribution, package, and strict-gate inventory",
 
   assert.equal(audit.pass, true);
   assert.equal(audit.findings.length, 0);
-  assert.equal(audit.packageCount, 10);
+  assert.equal(audit.packageCount, 13);
+  assert.deepEqual(
+    input.packageFiles.map((file) => file.directory),
+    [
+      "sytui-controllers",
+      "sytui-core",
+      "sytui-extension-host",
+      "sytui-extension-sdk",
+      "sytui-host-node",
+      "sytui-jsx",
+      "sytui-primitives",
+      "sytui-react",
+      "sytui-spec",
+      "sytui-solid",
+      "sytui-testing",
+      "sytui-ui",
+      "sytui-vue",
+    ],
+  );
   assert.equal(audit.nestedFormatterCount, 0);
 });
 

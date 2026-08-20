@@ -13,7 +13,9 @@ const PACKAGE_GRAPH = Object.freeze({
   "sytui-host-node": ["@sytui/core", "@sytui/spec"],
   "sytui-jsx": ["@sytui/controllers", "@sytui/core", "@sytui/spec"],
   "sytui-primitives": ["@sytui/controllers", "@sytui/core", "@sytui/jsx", "@sytui/spec"],
+  "sytui-react": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
   "sytui-spec": [],
+  "sytui-solid": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
   "sytui-testing": ["@sytui/core", "@sytui/spec"],
   "sytui-ui": [
     "@sytui/controllers",
@@ -22,8 +24,18 @@ const PACKAGE_GRAPH = Object.freeze({
     "@sytui/primitives",
     "@sytui/spec",
   ],
+  "sytui-vue": ["@sytui/core", "@sytui/jsx", "@sytui/spec"],
 });
-const ROOT_EXCLUSIONS = ["packages/sytui-*", "scripts/sytui/**", "test/sytui-*"];
+const ROOT_EXCLUSIONS = [
+  "packages/sytui-*",
+  "scripts/sytui/**",
+  "test/sytui-*",
+  "benchmarks/sytui/**",
+  "examples/sytui-third-party/**",
+  "spec/sytui/**",
+  "tsconfig.sytui.json",
+  ".github/workflows/sytui-*.yml",
+];
 const NESTED_LINT_CONFIG = "packages/sytui-oxlint.json";
 const POLICY_FILES = [
   "scripts/sytui/check-boundaries.mjs",
@@ -281,12 +293,13 @@ function checkPackages(packageFiles, add) {
         "declare explicit package exports",
       );
     }
-    const dependencies = {
-      ...objectField(manifest, "dependencies"),
+    const runtimeDependencies = objectField(manifest, "dependencies");
+    const allDependencies = {
+      ...runtimeDependencies,
       ...objectField(manifest, "devDependencies"),
       ...objectField(manifest, "peerDependencies"),
     };
-    for (const [dependency, version] of Object.entries(dependencies)) {
+    for (const dependency of Object.keys(runtimeDependencies)) {
       if (!dependency.startsWith("@sytui/"))
         add(
           "SYTUI-OFFLINE-DEPENDENCY",
@@ -294,6 +307,8 @@ function checkPackages(packageFiles, add) {
           `external dependency ${dependency} blocks the native-free offline core`,
           "use an inward SyTUI package or defer the dependency",
         );
+    }
+    for (const [dependency, version] of Object.entries(allDependencies)) {
       if (
         dependency.startsWith("@sytui/") &&
         (!allowedDependencies.includes(dependency) || version !== "0.0.0")

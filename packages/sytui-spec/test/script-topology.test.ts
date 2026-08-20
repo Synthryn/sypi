@@ -61,6 +61,23 @@ const SYPI_GATES = [
   "format",
   "format:check",
 ];
+const SYTUI_SURFACES = [
+  "packages/sytui-*",
+  "scripts/sytui/**",
+  "test/sytui-*",
+  "benchmarks/sytui/**",
+  "examples/sytui-third-party/**",
+  "spec/sytui/**",
+  "tsconfig.sytui.json",
+  ".github/workflows/sytui-*.yml",
+] as const;
+const SYTUI_LINT_SURFACES = [
+  "packages/sytui-*",
+  "scripts/sytui",
+  "benchmarks/sytui",
+  "examples/sytui-third-party",
+  "test/sytui-*",
+] as const;
 const SYTUI_STANDALONE_STAGES = [
   "sytui:typecheck",
   "sytui:lint",
@@ -76,6 +93,24 @@ const SYTUI_STANDALONE_STAGES = [
   "sytui:artifacts:check",
   "sytui:runner:test",
 ];
+const SYTUI_PACKAGE_DIRECTORIES = [
+  "sytui-controllers",
+  "sytui-core",
+  "sytui-extension-host",
+  "sytui-extension-sdk",
+  "sytui-host-node",
+  "sytui-jsx",
+  "sytui-primitives",
+  "sytui-react",
+  "sytui-spec",
+  "sytui-solid",
+  "sytui-testing",
+  "sytui-ui",
+  "sytui-vue",
+] as const;
+const SYTUI_TEST_PACKAGE_DIRECTORIES = SYTUI_PACKAGE_DIRECTORIES.filter(
+  (directory) => directory !== "sytui-ui",
+);
 
 describe("SyTUI script topology", () => {
   it("keeps SyTUI out of every SyPi gate command graph", () => {
@@ -94,12 +129,20 @@ describe("SyTUI script topology", () => {
     expect(packageConfigText).toContain('"packages/sytui-*/**"');
 
     const lint = scriptValue("lint");
-    for (const pattern of ["packages/sytui-*", "scripts/sytui/**", "test/sytui-*"]) {
+    for (const pattern of SYTUI_SURFACES) {
       expect(lint).toContain(`--ignore-pattern '${pattern}'`);
     }
-    for (const pattern of ["!packages/sytui-*", "!scripts/sytui/**", "!test/sytui-*"]) {
+    for (const pattern of SYTUI_SURFACES.map((surfacePattern) => `!${surfacePattern}`)) {
       expect(scriptValue("format")).toContain(pattern);
       expect(scriptValue("format:check")).toContain(pattern);
+    }
+
+    const sytuiLint = scriptValue("sytui:lint");
+    for (const surface of SYTUI_LINT_SURFACES) expect(sytuiLint).toContain(surface);
+    const sytuiFormat = scriptValue("sytui:format:check");
+    for (const surface of SYTUI_SURFACES) {
+      const path = surface.replace(/^!|\/\*\*$/gu, "");
+      expect(sytuiFormat).toContain(path);
     }
 
     const vitestConfig = readFileSync(join(ROOT, "vitest.config.ts"), "utf8");
@@ -138,8 +181,20 @@ describe("SyTUI script topology", () => {
   });
 
   it("keeps package work scoped and preserves the P0-03 package runner", () => {
-    expect(rootScripts["sytui:package:build"]).toBe("npm --prefix packages/sytui-spec run build");
-    expect(rootScripts["sytui:package:test"]).toBe("npm --prefix packages/sytui-spec run test");
+    const packageBuild = rootScripts["sytui:package:build"];
+    const packageTest = rootScripts["sytui:package:test"];
+    for (const directory of SYTUI_PACKAGE_DIRECTORIES) {
+      expect(packageBuild).toContain(`npm --prefix packages/${directory} run build`);
+    }
+    for (const directory of SYTUI_TEST_PACKAGE_DIRECTORIES) {
+      const suffix = directory.slice("sytui-".length);
+      expect(packageTest).toContain(`sytui:package:test:${suffix}`);
+      expect(rootScripts[`sytui:package:test:${suffix}`]).toBe(
+        `npm --prefix packages/${directory} run test`,
+      );
+    }
+    expect(packageBuild).not.toContain("npm run build");
+    expect(packageTest).not.toContain("npm run test");
     expect(rootScripts["sytui:artifacts:check"]).toBe(
       "npm --prefix packages/sytui-spec run artifacts:check",
     );
