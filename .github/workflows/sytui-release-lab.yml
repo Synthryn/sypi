@@ -1,0 +1,198 @@
+name: SyTUI release lab
+
+# The release-lab schedules are intentionally credentialless. They execute the
+# real Tier C/D runners, persist their signed/conditional receipts, and fail
+# closed until every scheduled run is admitted and green. A blocked receipt is
+# useful evidence, not a successful compatibility claim.
+on:
+  schedule:
+    - cron: "17 2 * * *" # nightly-parser-fuzz
+    - cron: "47 2 * * *" # nightly-adversarial
+    - cron: "11 4 * * 0" # weekly-parser-fuzz
+    - cron: "41 4 * * 0" # weekly-adversarial
+    - cron: "29 3 * * 0" # weekly-release-lab
+  workflow_dispatch:
+    inputs:
+      cadence:
+        description: "scheduled corpus to run"
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - nightly
+          - weekly
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sytui-release-lab
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: "26.7.0"
+  # The runner may install repository dependencies, but the evaluated SyTUI
+  # process cannot use credentials or network access. Git prompts are also
+  # disabled so an accidental dependency fetch fails instead of hanging.
+  GIT_TERMINAL_PROMPT: "0"
+  SYPI_NETWORK_DISABLED: "1"
+  SYPI_CREDENTIALS_DISABLED: "1"
+  NPM_CONFIG_AUDIT: "false"
+  NPM_CONFIG_FUND: "false"
+
+jobs:
+  scheduled-run:
+    name: ${{ matrix.id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON(
+            github.event_name == 'workflow_dispatch' && inputs.cadence == 'nightly'
+              && '[{"id":"nightly-parser-fuzz","cadence":"nightly","cron":"17 2 * * *"},{"id":"nightly-adversarial","cadence":"nightly","cron":"47 2 * * *"}]'
+              || github.event_name == 'workflow_dispatch' && inputs.cadence == 'weekly'
+              && '[{"id":"weekly-parser-fuzz","cadence":"weekly","cron":"11 4 * * 0"},{"id":"weekly-adversarial","cadence":"weekly","cron":"41 4 * * 0"},{"id":"weekly-release-lab","cadence":"weekly","cron":"29 3 * * 0"}]'
+              || github.event_name == 'workflow_dispatch' && inputs.cadence == 'all'
+              && '[{"id":"nightly-parser-fuzz","cadence":"nightly","cron":"17 2 * * *"},{"id":"nightly-adversarial","cadence":"nightly","cron":"47 2 * * *"},{"id":"weekly-parser-fuzz","cadence":"weekly","cron":"11 4 * * 0"},{"id":"weekly-adversarial","cadence":"weekly","cron":"41 4 * * 0"},{"id":"weekly-release-lab","cadence":"weekly","cron":"29 3 * * 0"}]'
+              || github.event_name == 'schedule' && github.event.schedule == '17 2 * * *'
+              && '[{"id":"nightly-parser-fuzz","cadence":"nightly","cron":"17 2 * * *"}]'
+              || github.event_name == 'schedule' && github.event.schedule == '47 2 * * *'
+              && '[{"id":"nightly-adversarial","cadence":"nightly","cron":"47 2 * * *"}]'
+              || github.event_name == 'schedule' && github.event.schedule == '11 4 * * 0'
+              && '[{"id":"weekly-parser-fuzz","cadence":"weekly","cron":"11 4 * * 0"}]'
+              || github.event_name == 'schedule' && github.event.schedule == '41 4 * * 0'
+              && '[{"id":"weekly-adversarial","cadence":"weekly","cron":"41 4 * * 0"}]'
+              || github.event_name == 'schedule' && github.event.schedule == '29 3 * * 0'
+              && '[{"id":"weekly-release-lab","cadence":"weekly","cron":"29 3 * * 0"}]'
+              || '[]'
+          ) }}
+    env:
+      SCHEDULE_ID: ${{ matrix.id }}
+      SCHEDULE_OUTPUT: ${{ github.workspace }}/.sytui-release-lab/${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      # Dependency installation is setup only. The scheduled commands below
+      # run with network and credential use explicitly disabled.
+      - name: install SyTUI dependencies without lifecycle hooks
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: execute scheduled SyTUI job
+        id: execute
+        if: always()
+        continue-on-error: true
+        run: |
+          set +e
+          mkdir -p "$SCHEDULE_OUTPUT"
+          node benchmarks/sytui/tier-bcd-lab.mjs \
+            --schedule "$SCHEDULE_ID" \
+            --output "$SCHEDULE_OUTPUT" \
+            >"$SCHEDULE_OUTPUT/stdout.json" \
+            2>"$SCHEDULE_OUTPUT/stderr.log"
+          status=$?
+          printf '%s\n' "$status" >"$SCHEDULE_OUTPUT/exit-code"
+          # A process-level failure can happen before the lab writes its
+          # receipt. Keep an explicit fail-closed record in the artifact rather
+          # than losing the capability-disable evidence with the failed step.
+          if [ ! -f "$SCHEDULE_OUTPUT/scheduled-failure-log.json" ]; then
+            node --input-type=module - "$SCHEDULE_OUTPUT" "$SCHEDULE_ID" "$status" <<'NODE'
+          import { mkdirSync, writeFileSync } from "node:fs";
+          const [, , output, scheduleId, exitCode] = process.argv;
+          mkdirSync(output, { recursive: true });
+          writeFileSync(
+            `${output}/execution-error.json`,
+            `${JSON.stringify(
+              {
+                schemaVersion: 1,
+                ticket: "P4-02",
+                scheduleId,
+                status: "failed",
+                failClosed: true,
+                exitCode: Number(exitCode),
+                reason: "scheduled runner exited before persisting its receipt",
+                capabilityDisables: [
+                  {
+                    capability: `schedule:${scheduleId}:execution`,
+                    scheduleId,
+                    status: "disabled",
+                    reason: "scheduled runner receipt is unavailable",
+                  },
+                ],
+                nextCommand: "inspect stdout.json and stderr.log before retrying",
+              },
+              null,
+              2,
+            )}\n`,
+          );
+          NODE
+          fi
+          exit "$status"
+      - name: require an admitted green receipt
+        if: always()
+        run: |
+          node --input-type=module - "$SCHEDULE_OUTPUT/scheduled-failure-log.json" <<'NODE'
+          import { readFileSync } from "node:fs";
+          const [, , path] = process.argv;
+          let receipt;
+          try {
+            receipt = JSON.parse(readFileSync(path, "utf8"));
+          } catch (error) {
+            throw new Error(`scheduled receipt is missing or invalid: ${error instanceof Error ? error.message : String(error)}`);
+          }
+          if (receipt.failClosed !== true || receipt.status !== "passed") {
+            const failures = Array.isArray(receipt.failures) ? receipt.failures.length : "invalid";
+            const blockers = Array.isArray(receipt.blockers) ? receipt.blockers.length : "invalid";
+            const disables = Array.isArray(receipt.capabilityDisables)
+              ? receipt.capabilityDisables.length
+              : "invalid";
+            throw new Error(
+              `scheduled run is not admitted: status=${String(receipt.status)} failures=${String(failures)} blockers=${String(blockers)} capabilityDisables=${String(disables)}`,
+            );
+          }
+          if (
+            !Array.isArray(receipt.failures) ||
+            !Array.isArray(receipt.blockers) ||
+            !Array.isArray(receipt.capabilityDisables) ||
+            receipt.failures.length !== 0 ||
+            receipt.blockers.length !== 0 ||
+            receipt.capabilityDisables.length !== 0
+          ) {
+            throw new Error("scheduled receipt contains failure, blocker, or disabled-capability evidence");
+          }
+          NODE
+      - name: persist scheduled receipt and failure evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sytui-release-lab-${{ matrix.id }}
+          if-no-files-found: error
+          retention-days: 14
+          path: ${{ env.SCHEDULE_OUTPUT }}
+
+  gate:
+    name: all scheduled runs admitted
+    if: always()
+    needs: scheduled-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: fail closed on failed or blocked scheduled runs
+        env:
+          SCHEDULED_RESULT: ${{ needs.scheduled-run.result }}
+        run: |
+          test "$SCHEDULED_RESULT" = success || {
+            echo "sytui-release-lab: one or more scheduled runs failed or were blocked; inspect the uploaded receipt artifacts" >&2
+            exit 1
+          }
