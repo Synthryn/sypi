@@ -11,6 +11,7 @@ import {
 } from "../src/index.ts";
 import {
   DeterministicExecutionGate,
+  DeferredComponentRunner,
   HostileComponentRunner,
 } from "./fixtures/hostile-component.ts";
 
@@ -96,7 +97,7 @@ function policy(overrides: Readonly<Record<string, unknown>> = {}): unknown {
 }
 
 function createHost(
-  runner: HostileComponentRunner,
+  runner: HostileComponentRunner | DeferredComponentRunner,
   gate: DeterministicExecutionGate = new DeterministicExecutionGate(),
   manifestValue: unknown = manifest(),
   policyValue: unknown = policy(),
@@ -188,7 +189,159 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+async function flushLifecycle(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
 describe("SyTUI supervised Component test host", () => {
+  it("linearizes concurrent starts without duplicating runner startup", async () => {
+    const runner = new DeferredComponentRunner();
+    const host = createHost(runner);
+
+    const first = host.start();
+    const second = host.start();
+    await flushLifecycle();
+
+    expect(runner.starts).toHaveLength(1);
+    runner.resolveStart();
+
+    expect(requireSuccess(await first).generation).toBe("1");
+    expect(requireFailure(await second)).toMatchObject({
+      code: "SYTUI_COMPONENT_INVALID_STATE",
+      operation: "component.start",
+      received: ["running"],
+    });
+    expect(host.snapshot.phase).toBe("running");
+  });
+
+  it("discards a deferred start result when close supersedes it", async () => {
+    const runner = new DeferredComponentRunner();
+    const host = createHost(runner);
+
+    const starting = host.start();
+    await flushLifecycle();
+    const closing = host.close();
+    runner.resolveStart();
+
+    expect(requireFailure(await starting)).toMatchObject({
+      code: "SYTUI_COMPONENT_CANCELLED",
+      operation: "component.start",
+      terminalOutcome: "cancelled",
+    });
+    expect(requireSuccess(await closing)).toEqual({
+      alreadyClosed: false,
+      cleanupFailed: false,
+    });
+    expect(runner.stops).toHaveLength(1);
+    expect(host.snapshot.phase).toBe("closed");
+  });
+
+  it("discards a deferred turn result when close supersedes it", async () => {
+    const runner = new DeferredComponentRunner();
+    const host = createHost(runner);
+    const starting = host.start();
+    await flushLifecycle();
+    runner.resolveStart();
+    requireSuccess(await starting);
+
+    const turning = host.dispatch(dispatchInput(host));
+    await flushLifecycle();
+    expect(runner.turns).toHaveLength(1);
+    const closing = host.close();
+    runner.resolveTurn(completedTurn(scene()));
+
+    expect(requireFailure(await turning)).toMatchObject({
+      code: "SYTUI_COMPONENT_CANCELLED",
+      operation: "component.turn",
+      terminalOutcome: "cancelled",
+    });
+    expect(requireSuccess(await closing)).toEqual({
+      alreadyClosed: false,
+      cleanupFailed: false,
+    });
+    expect(host.snapshot).toMatchObject({ phase: "closed", committedRevision: null });
+  });
+
+  it("serializes dispatches and rejects the queued stale input before a second runner call", async () => {
+    const runner = new DeferredComponentRunner();
+    const host = createHost(runner);
+    const starting = host.start();
+    await flushLifecycle();
+    runner.resolveStart();
+    requireSuccess(await starting);
+
+    const input = dispatchInput(host);
+    const first = host.dispatch(input);
+    const second = host.dispatch(input);
+    await flushLifecycle();
+    expect(runner.turns).toHaveLength(1);
+    runner.resolveTurn(completedTurn(scene()));
+
+    expect(requireSuccess(await first).revision).toBe("1");
+    expect(requireFailure(await second)).toMatchObject({
+      code: "SYTUI_COMPONENT_STALE",
+      operation: "component.turn",
+    });
+    expect(runner.turns).toHaveLength(1);
+    expect(host.snapshot).toMatchObject({ phase: "running", committedRevision: "1" });
+  });
+
+  it("does not invoke queued dispatches after a close supersedes the active turn", async () => {
+    const runner = new DeferredComponentRunner();
+    const host = createHost(runner);
+    const starting = host.start();
+    await flushLifecycle();
+    runner.resolveStart();
+    requireSuccess(await starting);
+
+    const input = dispatchInput(host);
+    const first = host.dispatch(input);
+    const second = host.dispatch(input);
+    await flushLifecycle();
+    expect(runner.turns).toHaveLength(1);
+    const closing = host.close();
+    runner.resolveTurn(completedTurn(scene()));
+
+    expect(requireFailure(await first).code).toBe("SYTUI_COMPONENT_CANCELLED");
+    expect(requireFailure(await second).code).toBe("SYTUI_COMPONENT_CANCELLED");
+    expect(requireSuccess(await closing).alreadyClosed).toBe(false);
+    expect(runner.turns).toHaveLength(1);
+    expect(host.snapshot.phase).toBe("closed");
+  });
+
+  it("does not let close race a restart back into a running phase", async () => {
+    const runner = new DeferredComponentRunner();
+    const host = createHost(runner);
+    const starting = host.start();
+    await flushLifecycle();
+    runner.resolveStart();
+    requireSuccess(await starting);
+
+    const turning = host.dispatch(dispatchInput(host));
+    await flushLifecycle();
+    runner.resolveTurn({ kind: "trap", trapCode: "guest.race" });
+    expect(requireFailure(await turning).code).toBe("SYTUI_COMPONENT_TRAP");
+
+    const restarting = host.restart();
+    await flushLifecycle();
+    expect(runner.starts).toHaveLength(2);
+    const closing = host.close();
+    runner.resolveStart();
+
+    expect(requireFailure(await restarting)).toMatchObject({
+      code: "SYTUI_COMPONENT_CANCELLED",
+      operation: "component.start",
+      terminalOutcome: "cancelled",
+    });
+    expect(requireSuccess(await closing)).toEqual({
+      alreadyClosed: false,
+      cleanupFailed: false,
+    });
+    expect(host.snapshot).toMatchObject({ phase: "closed", generation: "2" });
+    expect(runner.stops).toHaveLength(2);
+  });
+
   it("returns bounded redacted typed errors", () => {
     const failure = requireFailure(
       componentFailure(

@@ -68,3 +68,91 @@ export class HostileComponentRunner implements ComponentRunner {
     return this.failStop ? Promise.reject(new Error("hostile stop failure")) : Promise.resolve();
   }
 }
+
+class Deferred<Value> {
+  readonly promise: Promise<Value>;
+  #resolve: (value: Value) => void = () => {
+    throw new Error("deferred value resolver is unavailable");
+  };
+  #reject: (reason: unknown) => void = () => {
+    throw new Error("deferred value rejecter is unavailable");
+  };
+
+  constructor() {
+    this.promise = new Promise<Value>((resolve, reject) => {
+      this.#resolve = resolve;
+      this.#reject = reject;
+    });
+  }
+
+  resolve(value: Value): void {
+    this.#resolve(value);
+  }
+
+  reject(reason: unknown): void {
+    this.#reject(reason);
+  }
+}
+
+export class DeferredComponentRunner implements ComponentRunner {
+  readonly starts: ComponentRunnerStartRequest[] = [];
+  readonly turns: ComponentRunnerTurnRequest[] = [];
+  readonly stops: ComponentRunnerStopRequest[] = [];
+  readonly #startCalls: Array<{
+    readonly request: ComponentRunnerStartRequest;
+    readonly pending: Deferred<unknown>;
+  }> = [];
+  readonly #turnCalls: Array<{
+    readonly request: ComponentRunnerTurnRequest;
+    readonly pending: Deferred<unknown>;
+  }> = [];
+
+  start(request: ComponentRunnerStartRequest): Promise<unknown> {
+    const pending = new Deferred<unknown>();
+    this.starts.push(request);
+    this.#startCalls.push({ request, pending });
+    return pending.promise;
+  }
+
+  turn(request: ComponentRunnerTurnRequest): Promise<unknown> {
+    const pending = new Deferred<unknown>();
+    this.turns.push(request);
+    this.#turnCalls.push({ request, pending });
+    return pending.promise;
+  }
+
+  stop(request: ComponentRunnerStopRequest): Promise<void> {
+    this.stops.push(request);
+    return Promise.resolve();
+  }
+
+  resolveStart(result?: unknown): void {
+    const call = this.#startCalls.shift();
+    if (call === undefined) throw new Error("no deferred start is pending");
+    call.pending.resolve(
+      result ?? {
+        kind: "ready",
+        memoryBytes: 64,
+        imports: call.request.imports,
+      },
+    );
+  }
+
+  resolveTurn(result: unknown): void {
+    const call = this.#turnCalls.shift();
+    if (call === undefined) throw new Error("no deferred turn is pending");
+    call.pending.resolve(result);
+  }
+
+  rejectStart(reason: unknown): void {
+    const call = this.#startCalls.shift();
+    if (call === undefined) throw new Error("no deferred start is pending");
+    call.pending.reject(reason);
+  }
+
+  rejectTurn(reason: unknown): void {
+    const call = this.#turnCalls.shift();
+    if (call === undefined) throw new Error("no deferred turn is pending");
+    call.pending.reject(reason);
+  }
+}

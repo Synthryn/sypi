@@ -35,6 +35,11 @@ import {
 
 const EMPTY_PRESENTATION: ComponentPresentation = Object.freeze({ kind: "empty" });
 
+interface LifecycleToken {
+  readonly id: number;
+  readonly epoch: number;
+}
+
 export interface ComponentSupervisor {
   readonly snapshot: ComponentSupervisorSnapshot;
   start(): Promise<ComponentHostResult<ComponentStartReceipt>>;
@@ -71,6 +76,11 @@ class SupervisedComponent implements ComponentSupervisor {
   #restartAttempts = 0;
   #runnerActive = false;
   #cleanupFailed = false;
+  #lifecycleTail: Promise<void> = Promise.resolve();
+  #nextLifecycleId = 0;
+  #lifecycleEpoch = 0;
+  #activeLifecycleId: number | null = null;
+  #queuedLifecycleCount = 0;
 
   constructor(
     admission: ComponentHostAdmission,
@@ -101,16 +111,29 @@ class SupervisedComponent implements ComponentSupervisor {
     });
   }
 
-  async start(): Promise<ComponentHostResult<ComponentStartReceipt>> {
+  start(): Promise<ComponentHostResult<ComponentStartReceipt>> {
+    return this.#enqueueLifecycle((token) => this.#start(token));
+  }
+
+  dispatch(value: unknown): Promise<ComponentHostResult<ComponentTurnReceipt>> {
+    return this.#enqueueLifecycle((token) => this.#dispatch(token, value));
+  }
+
+  async #start(token: LifecycleToken): Promise<ComponentHostResult<ComponentStartReceipt>> {
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.start");
     if (this.#phase === "closed") return this.#closedFailure("component.start");
     if (this.#phase === "breaker-open") return this.#breakerFailure("component.start");
     if (this.#phase !== "stopped") {
       return this.#stateFailure("component.start", "stopped");
     }
-    return await this.#startRunner();
+    return await this.#startRunner(token);
   }
 
-  async dispatch(value: unknown): Promise<ComponentHostResult<ComponentTurnReceipt>> {
+  async #dispatch(
+    token: LifecycleToken,
+    value: unknown,
+  ): Promise<ComponentHostResult<ComponentTurnReceipt>> {
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.turn");
     if (this.#phase === "closed") return this.#closedFailure("component.turn");
     if (this.#phase !== "running") return this.#stateFailure("component.turn", "running");
     const input = parseDispatchInput(value);
@@ -144,9 +167,10 @@ class SupervisedComponent implements ComponentSupervisor {
         budget: runnerBudget(profile),
       }),
     );
-    if (!gated.ok) return await this.#fail(gated.error);
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.turn");
+    if (!gated.ok) return await this.#fail(gated.error, token);
     const parsed = parseTurnResult(gated.value, profile.outputBytes);
-    if (!parsed.ok) return await this.#fail(parsed.error);
+    if (!parsed.ok) return await this.#fail(parsed.error, token);
     if (parsed.value.kind === "trap") {
       return await this.#fail(
         failureError(
@@ -162,6 +186,7 @@ class SupervisedComponent implements ComponentSupervisor {
             "failed",
           ),
         ),
+        token,
       );
     }
     if (
@@ -182,19 +207,20 @@ class SupervisedComponent implements ComponentSupervisor {
             "failed",
           ),
         ),
+        token,
       );
     }
     const outputAuthority = this.#validateOutputAuthority(
       parsed.value.tasks,
       parsed.value.diagnostics.length,
     );
-    if (!outputAuthority.ok) return await this.#fail(outputAuthority.error);
+    if (!outputAuthority.ok) return await this.#fail(outputAuthority.error, token);
     const usage = this.#validateUsage(
       parsed.value.usage,
       parsed.value.outputBytes,
       parsed.value.diagnostics.length,
     );
-    if (!usage.ok) return await this.#fail(usage.error);
+    if (!usage.ok) return await this.#fail(usage.error, token);
     const sceneMetrics = measureScene(parsed.value.scene);
     if (sceneMetrics.nodes > profile.sceneNodes || sceneMetrics.depth > profile.sceneDepth) {
       return await this.#fail(
@@ -211,6 +237,7 @@ class SupervisedComponent implements ComponentSupervisor {
             "failed",
           ),
         ),
+        token,
       );
     }
     const candidateRevision = sceneRevision(parsed.value.scene);
@@ -229,10 +256,12 @@ class SupervisedComponent implements ComponentSupervisor {
             "failed",
           ),
         ),
+        token,
       );
     }
     const tasks = this.#validateTasks(parsed.value.tasks, candidateRevision);
-    if (!tasks.ok) return await this.#fail(tasks.error);
+    if (!tasks.ok) return await this.#fail(tasks.error, token);
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.turn");
     const admitted = this.#semanticHost.replaceScene(parsed.value.scene);
     if (!admitted.ok) {
       const stale =
@@ -252,6 +281,7 @@ class SupervisedComponent implements ComponentSupervisor {
             "failed",
           ),
         ),
+        token,
       );
     }
     const revision = admitted.value.revision.toString();
@@ -282,7 +312,12 @@ class SupervisedComponent implements ComponentSupervisor {
     return this.#settleTask(value, "cancelled");
   }
 
-  async restart(): Promise<ComponentHostResult<ComponentRestartReceipt>> {
+  restart(): Promise<ComponentHostResult<ComponentRestartReceipt>> {
+    return this.#enqueueLifecycle((token) => this.#restart(token));
+  }
+
+  async #restart(token: LifecycleToken): Promise<ComponentHostResult<ComponentRestartReceipt>> {
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.restart");
     if (this.#phase === "closed") return this.#closedFailure("component.restart");
     if (this.#phase === "breaker-open") return this.#breakerFailure("component.restart");
     if (this.#phase !== "failed") return this.#stateFailure("component.restart", "failed");
@@ -293,12 +328,13 @@ class SupervisedComponent implements ComponentSupervisor {
     }
     this.#restartAttempts += 1;
     await this.#stopRunner("restart");
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.restart");
     this.#generation += 1n;
     this.#semanticHost = createSemanticHost(this.#generation);
     this.#clearTasks(false);
     this.#presentation = EMPTY_PRESENTATION;
     this.#phase = "stopped";
-    const started = await this.#startRunner();
+    const started = await this.#startRunner(token);
     if (!started.ok) return started;
     return componentSuccess(
       Object.freeze({
@@ -308,7 +344,13 @@ class SupervisedComponent implements ComponentSupervisor {
     );
   }
 
-  async close(): Promise<ComponentHostResult<ComponentCloseReceipt>> {
+  close(): Promise<ComponentHostResult<ComponentCloseReceipt>> {
+    this.#lifecycleEpoch += 1;
+    return this.#enqueueLifecycle((token) => this.#close(token));
+  }
+
+  async #close(token: LifecycleToken): Promise<ComponentHostResult<ComponentCloseReceipt>> {
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.close");
     if (this.#phase === "closed") {
       return componentSuccess(
         Object.freeze({ alreadyClosed: true, cleanupFailed: this.#cleanupFailed }),
@@ -316,6 +358,7 @@ class SupervisedComponent implements ComponentSupervisor {
     }
     this.#clearTasks(true);
     const cleanupSucceeded = await this.#stopRunner("close");
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.close");
     this.#phase = "closed";
     this.#presentation = EMPTY_PRESENTATION;
     if (!cleanupSucceeded) {
@@ -334,7 +377,7 @@ class SupervisedComponent implements ComponentSupervisor {
     return componentSuccess(Object.freeze({ alreadyClosed: false, cleanupFailed: false }));
   }
 
-  async #startRunner(): Promise<ComponentHostResult<ComponentStartReceipt>> {
+  async #startRunner(token: LifecycleToken): Promise<ComponentHostResult<ComponentStartReceipt>> {
     const profile = this.#admission.manifest.resourceProfile;
     this.#runnerActive = true;
     const gated = await this.#runGate(profile.hostCallMicros, () =>
@@ -349,9 +392,10 @@ class SupervisedComponent implements ComponentSupervisor {
         budget: runnerBudget(profile),
       }),
     );
-    if (!gated.ok) return await this.#fail(gated.error);
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.start");
+    if (!gated.ok) return await this.#fail(gated.error, token);
     const parsed = parseStartResult(gated.value);
-    if (!parsed.ok) return await this.#fail(parsed.error);
+    if (!parsed.ok) return await this.#fail(parsed.error, token);
     if (parsed.value.kind === "trap") {
       return await this.#fail(
         failureError(
@@ -367,6 +411,7 @@ class SupervisedComponent implements ComponentSupervisor {
             "failed",
           ),
         ),
+        token,
       );
     }
     if (!sameStringSet(parsed.value.imports, this.#admission.grant.imports)) {
@@ -384,6 +429,7 @@ class SupervisedComponent implements ComponentSupervisor {
             "failed",
           ),
         ),
+        token,
       );
     }
     if (parsed.value.memoryBytes > profile.memoryBytes) {
@@ -401,8 +447,10 @@ class SupervisedComponent implements ComponentSupervisor {
             "failed",
           ),
         ),
+        token,
       );
     }
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.start");
     this.#phase = "running";
     this.#presentation = EMPTY_PRESENTATION;
     return componentSuccess(
@@ -583,6 +631,9 @@ class SupervisedComponent implements ComponentSupervisor {
     value: unknown,
     outcome: ComponentTaskReceipt["outcome"],
   ): ComponentHostResult<ComponentTaskReceipt> {
+    if (this.#queuedLifecycleCount !== 0) {
+      return this.#stateFailure("component.task", "no active lifecycle transition");
+    }
     if (this.#phase === "closed") return this.#closedFailure("component.task");
     if (this.#phase !== "running") return this.#stateFailure("component.task", "running");
     const input = parseTaskSettlement(value);
@@ -622,9 +673,14 @@ class SupervisedComponent implements ComponentSupervisor {
     return componentSuccess(Object.freeze({ taskId: input.value.taskId, outcome }));
   }
 
-  async #fail<Value>(error: ComponentHostError): Promise<ComponentHostResult<Value>> {
+  async #fail<Value>(
+    error: ComponentHostError,
+    token: LifecycleToken,
+  ): Promise<ComponentHostResult<Value>> {
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.execute");
     this.#clearTasks(true);
     await this.#stopRunner("failure");
+    if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.execute");
     const restartLimit = this.#admission.manifest.resourceProfile.restartsPerMinute;
     const breakerOpen = this.#restartAttempts >= restartLimit;
     this.#phase = breakerOpen ? "breaker-open" : "failed";
@@ -699,6 +755,49 @@ class SupervisedComponent implements ComponentSupervisor {
       "complete or recover the current lifecycle transition first",
       this.#context(),
     );
+  }
+
+  #cancelled<Value>(operation: string): ComponentHostResult<Value> {
+    return componentFailure(
+      "SYTUI_COMPONENT_CANCELLED",
+      "cancelled",
+      operation,
+      ["the current lifecycle operation"],
+      ["superseded lifecycle operation"],
+      "retry after the active lifecycle transition completes",
+      this.#context(),
+      "after-correction",
+      "cancelled",
+    );
+  }
+
+  #isCurrentLifecycle(token: LifecycleToken): boolean {
+    return this.#activeLifecycleId === token.id && this.#lifecycleEpoch === token.epoch;
+  }
+
+  #enqueueLifecycle<Value>(
+    operation: (token: LifecycleToken) => Promise<ComponentHostResult<Value>>,
+  ): Promise<ComponentHostResult<Value>> {
+    this.#queuedLifecycleCount += 1;
+    const token = Object.freeze({
+      id: ++this.#nextLifecycleId,
+      epoch: this.#lifecycleEpoch,
+    });
+    const execute = async (): Promise<ComponentHostResult<Value>> => {
+      this.#activeLifecycleId = token.id;
+      try {
+        return await operation(token);
+      } finally {
+        this.#queuedLifecycleCount -= 1;
+        if (this.#activeLifecycleId === token.id) this.#activeLifecycleId = null;
+      }
+    };
+    const result = this.#lifecycleTail.then(execute, execute);
+    this.#lifecycleTail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
 
   #closedFailure<Value>(operation: string): ComponentHostResult<Value> {
