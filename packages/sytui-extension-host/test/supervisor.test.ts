@@ -780,4 +780,28 @@ describe("SyTUI supervised Component test host", () => {
     expect(repeated).toEqual({ alreadyClosed: true, cleanupFailed: true });
     expect(host.snapshot).toMatchObject({ phase: "closed", cleanupFailed: true });
   });
+
+  it("does not report clean close after failure cleanup fails", async () => {
+    const runner = new HostileComponentRunner();
+    const host = createHost(runner);
+    requireSuccess(await host.start());
+    runner.failTurn = true;
+    runner.failStop = true;
+
+    const executionFailure = requireFailure(await host.dispatch(dispatchInput(host)));
+    const closingFailure = requireFailure(await host.close());
+
+    expect(executionFailure.code).toBe("SYTUI_COMPONENT_RUNNER_DIED");
+    expect(host.snapshot).toMatchObject({ phase: "closed", cleanupFailed: true });
+    expect(closingFailure).toMatchObject({
+      code: "SYTUI_COMPONENT_RUNNER_DIED",
+      operation: "component.close",
+      terminalOutcome: "failed",
+    });
+    expect(runner.stops).toHaveLength(2);
+    expect(requireSuccess(await host.close())).toEqual({
+      alreadyClosed: true,
+      cleanupFailed: true,
+    });
+  });
 });

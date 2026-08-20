@@ -328,8 +328,21 @@ class SupervisedComponent implements ComponentSupervisor {
       return this.#breakerFailure("component.restart");
     }
     this.#restartAttempts += 1;
-    await this.#stopRunner("restart");
+    const cleanupSucceeded = await this.#stopRunner("restart");
     if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.restart");
+    if (!cleanupSucceeded) {
+      return componentFailure(
+        "SYTUI_COMPONENT_RUNNER_DIED",
+        "host-failure",
+        "component.restart",
+        ["runner cleanup acknowledgment"],
+        ["cleanup failed"],
+        "discard the isolated runner process and preserve the failed host state",
+        this.#context(),
+        "never",
+        "failed",
+      );
+    }
     this.#generation += 1n;
     this.#semanticHost = createSemanticHost(this.#generation);
     this.#clearTasks(false);
@@ -378,7 +391,9 @@ class SupervisedComponent implements ComponentSupervisor {
         "failed",
       );
     }
-    return componentSuccess(Object.freeze({ alreadyClosed: false, cleanupFailed: false }));
+    return componentSuccess(
+      Object.freeze({ alreadyClosed: false, cleanupFailed: this.#cleanupFailed }),
+    );
   }
 
   async #startRunner(token: LifecycleToken): Promise<ComponentHostResult<ComponentStartReceipt>> {
@@ -699,13 +714,13 @@ class SupervisedComponent implements ComponentSupervisor {
 
   async #stopRunner(reason: ComponentRunnerStopRequest["reason"]): Promise<boolean> {
     if (!this.#runnerActive) return true;
-    this.#runnerActive = false;
     try {
       await this.#runner.stop({
         instanceId: this.#admission.manifest.instanceId,
         generation: this.#generation.toString(),
         reason,
       });
+      this.#runnerActive = false;
       return true;
     } catch {
       this.#cleanupFailed = true;
