@@ -204,68 +204,85 @@ function booleanField(value, keys) {
   return null;
 }
 
+function workloadMeasurement(measurement, result) {
+  const workloadId =
+    nonEmptyString(measurement.workloadId) ?? nonEmptyString(result.workloadId) ?? null;
+  const stableBulkCpuPercent =
+    numberField(measurement, ["stableBulkCpuPercent", "bulkCpuPercent"]) ??
+    numberField(result, ["stableBulkCpuPercent", "bulkCpuPercent"]);
+  const stableBulkCpu =
+    booleanField(measurement, ["stableBulkCpu", "bulkCpuStable"]) ??
+    booleanField(result, ["stableBulkCpu", "bulkCpuStable"]);
+  return {
+    stableBulkCpu,
+    stableBulkCpuPercent,
+    workloadId,
+  };
+}
+
+function violationMeasurement(measurement, result) {
+  const observed =
+    numberField(measurement, ["p95Micros", "observedP95Micros"]) ??
+    numberField(result, ["p95Micros", "observedP95Micros"]);
+  const budget =
+    numberField(measurement, ["hardBudgetMicros", "budgetMicros"]) ??
+    numberField(result, ["hardBudgetMicros", "budgetMicros"]);
+  const explicitMiss =
+    numberField(measurement, ["hardBudgetMissPercent", "missPercent"]) ??
+    numberField(result, ["hardBudgetMissPercent", "missPercent"]);
+  const metric = nonEmptyString(measurement.metric) ?? nonEmptyString(result.metric);
+  const isP95 = metric === null || metric === "p95";
+  const missPercent =
+    explicitMiss !== null
+      ? explicitMiss
+      : observed !== null && budget !== null && budget > 0
+        ? ((observed - budget) / budget) * 100
+        : null;
+  if (!isP95 || missPercent === null) return null;
+  const workload = workloadMeasurement(measurement, result);
+  return {
+    budgetMicros: budget,
+    missPercent,
+    observedP95Micros: observed,
+    stableBulkCpu: workload.stableBulkCpu,
+    stableBulkCpuPercent: workload.stableBulkCpuPercent,
+    stableBulkCpuQualified:
+      workload.workloadId !== null &&
+      workload.stableBulkCpu === true &&
+      workload.stableBulkCpuPercent !== null &&
+      workload.stableBulkCpuPercent >= NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuPercent,
+    workloadId: workload.workloadId ?? "unidentified workload",
+    workloadIdentified: workload.workloadId !== null,
+  };
+}
+
+function selectViolatingMeasurement(misses) {
+  return (
+    [...misses].toSorted(
+      (left, right) =>
+        right.missPercent - left.missPercent || left.workloadId.localeCompare(right.workloadId),
+    )[0] ?? null
+  );
+}
+
 function measurementEvidence(run) {
   const measurements = candidateMeasurements(run);
   const misses = [];
-  let stableBulkCpuPercent = numberField(run, ["stableBulkCpuPercent", "bulkCpuPercent"]);
-  let stableBulkCpu = booleanField(run, ["stableBulkCpu", "bulkCpuStable"]);
 
   for (const measurement of measurements) {
     if (!isRecord(measurement)) continue;
     const result = isRecord(measurement.result) ? measurement.result : measurement;
-    const observed =
-      numberField(measurement, ["p95Micros", "observedP95Micros"]) ??
-      numberField(result, ["p95Micros", "observedP95Micros"]);
-    const budget =
-      numberField(measurement, ["hardBudgetMicros", "budgetMicros"]) ??
-      numberField(result, ["hardBudgetMicros", "budgetMicros"]);
-    const explicitMiss =
-      numberField(measurement, ["hardBudgetMissPercent", "missPercent"]) ??
-      numberField(result, ["hardBudgetMissPercent", "missPercent"]);
-    const metric = nonEmptyString(measurement.metric) ?? nonEmptyString(result.metric);
-    const isP95 = metric === null || metric === "p95";
-    const missPercent =
-      explicitMiss !== null
-        ? explicitMiss
-        : observed !== null && budget !== null && budget > 0
-          ? ((observed - budget) / budget) * 100
-          : null;
-    if (isP95 && missPercent !== null) {
-      misses.push({
-        budgetMicros: budget,
-        missPercent,
-        observedP95Micros: observed,
-        workloadId: nonEmptyString(measurement.workloadId) ?? "unidentified workload",
-      });
-    }
-
-    const recordBulkPercent =
-      numberField(measurement, ["stableBulkCpuPercent", "bulkCpuPercent"]) ??
-      numberField(result, ["stableBulkCpuPercent", "bulkCpuPercent"]);
-    if (recordBulkPercent !== null) stableBulkCpuPercent = recordBulkPercent;
-    const recordBulkStable =
-      booleanField(measurement, ["stableBulkCpu", "bulkCpuStable"]) ??
-      booleanField(result, ["stableBulkCpu", "bulkCpuStable"]);
-    if (recordBulkStable !== null) stableBulkCpu = recordBulkStable;
+    const violation = violationMeasurement(measurement, result);
+    if (violation !== null) misses.push(violation);
   }
 
   const runTrigger = isRecord(run.triggerEvidence) ? run.triggerEvidence : null;
   if (runTrigger !== null) {
-    const triggerMiss = numberField(runTrigger, ["hardBudgetMissPercent", "missPercent"]);
-    if (triggerMiss !== null && misses.length === 0) {
-      misses.push({
-        budgetMicros: numberField(runTrigger, ["hardBudgetMicros", "budgetMicros"]),
-        missPercent: triggerMiss,
-        observedP95Micros: numberField(runTrigger, ["observedP95Micros", "p95Micros"]),
-        workloadId: nonEmptyString(runTrigger.workloadId) ?? "unidentified workload",
-      });
-    }
-    const triggerBulkPercent = numberField(runTrigger, ["stableBulkCpuPercent", "bulkCpuPercent"]);
-    if (triggerBulkPercent !== null) stableBulkCpuPercent = triggerBulkPercent;
-    const triggerBulkStable = booleanField(runTrigger, ["stableBulkCpu", "bulkCpuStable"]);
-    if (triggerBulkStable !== null) stableBulkCpu = triggerBulkStable;
+    const triggerViolation = violationMeasurement(runTrigger, runTrigger);
+    if (triggerViolation !== null && misses.length === 0) misses.push(triggerViolation);
   }
 
+  const violatingMeasurement = selectViolatingMeasurement(misses);
   const hardBudgetMissPercent = misses.reduce(
     (highest, candidate) => Math.max(highest, candidate.missPercent),
     Number.NEGATIVE_INFINITY,
@@ -274,8 +291,7 @@ function measurementEvidence(run) {
     hardBudgetMissPercent:
       hardBudgetMissPercent === Number.NEGATIVE_INFINITY ? null : hardBudgetMissPercent,
     misses,
-    stableBulkCpu,
-    stableBulkCpuPercent,
+    violatingMeasurement,
   };
 }
 
@@ -286,8 +302,16 @@ function summarizeRun(run, index) {
   const status = nonEmptyString(value.status) ?? "unavailable";
   const dedicatedHost = value.dedicatedHost === true;
   const timingGate = value.timingGate === true;
-  const runId =
-    nonEmptyString(value.runId) ?? nonEmptyString(value.environmentId) ?? `rerun-${index + 1}`;
+  const environmentId =
+    nonEmptyString(value.environmentId) ??
+    (isRecord(value.environment) ? nonEmptyString(value.environment.environmentId) : null);
+  const manifestHash =
+    nonEmptyString(value.manifestHash) ??
+    nonEmptyString(value.environmentManifestHash) ??
+    (isRecord(value.environment) ? nonEmptyString(value.environment.manifestHash) : null);
+  const runId = nonEmptyString(value.runId) ?? `rerun-${index + 1}`;
+  const pinnedEnvironment = environmentId !== null && manifestHash !== null;
+  const violatingMeasurement = evidence.violatingMeasurement;
   const qualifyingMiss =
     dedicatedHost &&
     timingGate &&
@@ -296,21 +320,22 @@ function summarizeRun(run, index) {
     evidence.hardBudgetMissPercent !== null &&
     evidence.hardBudgetMissPercent > NATIVE_TRIGGER_THRESHOLDS.hardBudgetMissPercent;
   const qualifyingBulkCpu =
-    qualifyingMiss &&
-    evidence.stableBulkCpu === true &&
-    evidence.stableBulkCpuPercent !== null &&
-    evidence.stableBulkCpuPercent >= NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuPercent;
+    qualifyingMiss && violatingMeasurement !== null && violatingMeasurement.stableBulkCpuQualified;
   return {
     availability,
     dedicatedHost,
+    environmentId,
     hardBudgetMissPercent: evidence.hardBudgetMissPercent,
     hardBudgetMissQualified: qualifyingMiss,
+    manifestHash,
+    pinnedEnvironment,
     runId,
-    stableBulkCpu: evidence.stableBulkCpu,
-    stableBulkCpuPercent: evidence.stableBulkCpuPercent,
+    stableBulkCpu: violatingMeasurement?.stableBulkCpu ?? null,
+    stableBulkCpuPercent: violatingMeasurement?.stableBulkCpuPercent ?? null,
     stableBulkCpuQualified: qualifyingBulkCpu,
     status,
     timingGate,
+    violatingWorkloadId: violatingMeasurement?.workloadId ?? null,
     violations: evidence.misses,
   };
 }
@@ -328,11 +353,32 @@ export function evaluateNativeTrigger({ p404, p405 }) {
       run.dedicatedHost &&
       run.timingGate &&
       run.availability === "available" &&
-      run.status === "available",
+      run.status === "available" &&
+      run.pinnedEnvironment,
   );
-  const uniqueDedicatedRuns = [...new Map(dedicatedRuns.map((run) => [run.runId, run])).values()];
-  const qualifyingMisses = uniqueDedicatedRuns.filter((run) => run.hardBudgetMissQualified);
-  const qualifyingBulkCpu = qualifyingMisses.filter((run) => run.stableBulkCpuQualified);
+  const environmentGroups = new Map();
+  for (const run of dedicatedRuns) {
+    const key = `${run.environmentId}:${run.manifestHash}`;
+    const group = environmentGroups.get(key) ?? [];
+    group.push(run);
+    environmentGroups.set(key, group);
+  }
+  const uniqueEnvironmentGroups = [...environmentGroups.values()].map((group) => [
+    ...new Map(group.map((run) => [run.runId, run])).values(),
+  ]);
+  const sameEnvironmentReruns = uniqueEnvironmentGroups.filter(
+    (group) => group.length >= NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns,
+  );
+  const qualifyingEnvironmentGroups = sameEnvironmentReruns.filter(
+    (group) =>
+      group.filter((run) => run.hardBudgetMissQualified).length >=
+        NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns &&
+      group.filter((run) => run.stableBulkCpuQualified).length >=
+        NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns,
+  );
+  const sameEnvironmentRuns = sameEnvironmentReruns.flat();
+  const qualifyingMisses = sameEnvironmentRuns.filter((run) => run.hardBudgetMissQualified);
+  const qualifyingBulkCpu = sameEnvironmentRuns.filter((run) => run.stableBulkCpuQualified);
   const prerequisites = {
     p404Reruns: rawRuns.length > 0,
     p405Optimization: p405Ready(p405),
@@ -341,19 +387,30 @@ export function evaluateNativeTrigger({ p404, p405 }) {
   if (rawRuns.length === 0) {
     reasons.push("P4-04 does not record dedicated-host reruns with timing-gated evidence");
   }
-  if (uniqueDedicatedRuns.length < NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns) {
+  if (dedicatedRuns.length < NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns) {
     reasons.push(
-      `only ${uniqueDedicatedRuns.length} eligible dedicated-host rerun(s) are recorded; ${NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns} are required`,
+      `only ${dedicatedRuns.length} pinned eligible dedicated-host rerun(s) are recorded; ${NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns} are required`,
     );
   }
-  if (qualifyingMisses.length < NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns) {
+  if (sameEnvironmentReruns.length === 0) {
     reasons.push(
-      `fewer than ${NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns} dedicated-host reruns exceed the hard-budget threshold of >${NATIVE_TRIGGER_THRESHOLDS.hardBudgetMissPercent}%`,
+      `fewer than ${NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns} reruns share the same pinned environment identity and manifest`,
     );
   }
-  if (qualifyingBulkCpu.length < NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns) {
+  if (
+    sameEnvironmentReruns.length > 0 &&
+    qualifyingMisses.length < NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns
+  ) {
     reasons.push(
-      `fewer than ${NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns} violating reruns record stable bulk CPU of >=${NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuPercent}%`,
+      `fewer than ${NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns} same-environment reruns exceed the hard-budget threshold of >${NATIVE_TRIGGER_THRESHOLDS.hardBudgetMissPercent}%`,
+    );
+  }
+  if (
+    sameEnvironmentReruns.length > 0 &&
+    qualifyingBulkCpu.length < NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns
+  ) {
+    reasons.push(
+      `fewer than ${NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns} same-environment violating reruns record stable bulk CPU of >=${NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuPercent}% on the violating workload`,
     );
   }
   if (!prerequisites.p405Optimization) {
@@ -362,9 +419,7 @@ export function evaluateNativeTrigger({ p404, p405 }) {
   const triggered =
     prerequisites.p404Reruns &&
     prerequisites.p405Optimization &&
-    uniqueDedicatedRuns.length >= NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns &&
-    qualifyingMisses.length >= NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns &&
-    qualifyingBulkCpu.length >= NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns;
+    qualifyingEnvironmentGroups.length > 0;
   return {
     evidenceStatus:
       triggered || (rawRuns.length > 0 && p405Ready(p405)) ? "available" : "unavailable",
@@ -390,10 +445,10 @@ function markdownDecision(decision, sources) {
     ? decision.runs
         .map(
           (run) =>
-            `| ${run.runId} | ${run.dedicatedHost ? "yes" : "no"} | ${run.timingGate ? "yes" : "no"} | ${run.hardBudgetMissPercent === null ? "unavailable" : `${run.hardBudgetMissPercent.toFixed(2)}%`} | ${run.stableBulkCpuPercent === null ? "unavailable" : `${run.stableBulkCpuPercent.toFixed(2)}%`} | ${run.hardBudgetMissQualified && run.stableBulkCpuQualified ? "qualifies" : "does not qualify"} |`,
+            `| ${run.runId} | ${run.environmentId ?? "unavailable"} | ${run.manifestHash ?? "unavailable"} | ${run.dedicatedHost ? "yes" : "no"} | ${run.timingGate ? "yes" : "no"} | ${run.violatingWorkloadId ?? "unavailable"} | ${run.hardBudgetMissPercent === null ? "unavailable" : `${run.hardBudgetMissPercent.toFixed(2)}%`} | ${run.stableBulkCpuPercent === null ? "unavailable" : `${run.stableBulkCpuPercent.toFixed(2)}%`} | ${run.hardBudgetMissQualified && run.stableBulkCpuQualified ? "qualifies" : "does not qualify"} |`,
         )
         .join("\n")
-    : "| none recorded | unavailable | unavailable | unavailable | unavailable | does not qualify |";
+    : "| none recorded | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | does not qualify |";
   return `# P4-06 native trigger decision
 
 ## Decision
@@ -410,18 +465,18 @@ permitted while either prerequisite is conditional or unavailable.
 
 ## Recorded reruns
 
-| rerun | dedicated host | timing gate | hard-budget miss | stable bulk CPU | result |
-| --- | --- | --- | ---: | ---: | --- |
+| rerun | environment | manifest | dedicated host | timing gate | violating workload | hard-budget miss | stable bulk CPU | result |
+| --- | --- | --- | --- | --- | --- | ---: | ---: | --- |
 ${rerunRows}
 
 ## Prerequisites
 
 - P4-04 dedicated rerun evidence: ${decision.prerequisites.p404Reruns ? "available" : "unavailable"}
 - P4-05 ordinary-optimization evidence: ${decision.prerequisites.p405Optimization ? "available" : "unavailable"}
-- P4-04 environment manifest: ${sourceStatus(sources.p404.manifest)} (${"`"}${sources.p404.manifest.path}${"`"})
-- P4-04 W00-W11 results: ${sourceStatus(sources.p404.results)} (${"`"}${sources.p404.results.path}${"`"})
-- P4-05 value gate results: ${sourceStatus(sources.p405.value)} (${"`"}${sources.p405.value.path}${"`"})
-- P4-05 equivalence report: ${sourceStatus(sources.p405.equivalence)} (${"`"}${sources.p405.equivalence.path}${"`"})
+- P4-04 environment manifest: ${sourceStatus(sources.p404.manifest)} (\`${sources.p404.manifest.path}\`)
+- P4-04 W00-W11 results: ${sourceStatus(sources.p404.results)} (\`${sources.p404.results.path}\`)
+- P4-05 value gate results: ${sourceStatus(sources.p405.value)} (\`${sources.p405.value.path}\`)
+- P4-05 equivalence report: ${sourceStatus(sources.p405.equivalence)} (\`${sources.p405.equivalence.path}\`)
 
 ## Reasons
 

@@ -21,6 +21,8 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent) {
   return {
     availability: "available",
     dedicatedHost: true,
+    environmentId: "linux-x64-dedicated",
+    manifestHash: "b".repeat(64),
     records: [
       {
         hardBudgetMicros: 100,
@@ -96,6 +98,72 @@ void test("applies the P4-06 native trigger boundaries exactly", () => {
     }).triggered,
     true,
   );
+});
+
+void test("rejects bulk CPU from a non-violating mixed workload", () => {
+  const mixedRun = (runId) => ({
+    ...nativeTriggerRun(runId, 121, 90),
+    records: [
+      {
+        hardBudgetMicros: 100,
+        p95Micros: 100,
+        stableBulkCpu: true,
+        stableBulkCpuPercent: 90,
+        workloadId: "W03",
+      },
+      {
+        hardBudgetMicros: 100,
+        p95Micros: 121,
+        workloadId: "W01",
+      },
+    ],
+  });
+  const decision = evaluateNativeTrigger({
+    p404: { reruns: [mixedRun("first"), mixedRun("second")] },
+    p405: { status: "passed", availability: "available" },
+  });
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.runs[0].violatingWorkloadId, "W01");
+  assert.equal(decision.runs[0].stableBulkCpuQualified, false);
+});
+
+void test("rejects run-level CPU when the violating workload has no CPU evidence", () => {
+  const run = (runId) => ({
+    ...nativeTriggerRun(runId, 121, 90),
+    records: [
+      {
+        hardBudgetMicros: 100,
+        p95Micros: 121,
+        workloadId: "W01",
+      },
+    ],
+  });
+  const decision = evaluateNativeTrigger({
+    p404: {
+      reruns: [
+        { ...run("first"), stableBulkCpu: true, stableBulkCpuPercent: 90 },
+        { ...run("second"), stableBulkCpu: true, stableBulkCpuPercent: 90 },
+      ],
+    },
+    p405: { status: "passed", availability: "available" },
+  });
+  assert.equal(decision.triggered, false);
+  assert.equal(decision.runs[0].stableBulkCpuPercent, null);
+  assert.equal(decision.runs[1].stableBulkCpuQualified, false);
+});
+
+void test("requires both reruns to share the pinned environment identity", () => {
+  const first = nativeTriggerRun("first", 121, 50);
+  const second = {
+    ...nativeTriggerRun("second", 121, 50),
+    environmentId: "linux-x64-other-dedicated",
+  };
+  const decision = evaluateNativeTrigger({
+    p404: { reruns: [first, second] },
+    p405: { status: "passed", availability: "available" },
+  });
+  assert.equal(decision.triggered, false);
+  assert.match(decision.reasons.join("\n"), /same pinned environment identity/u);
 });
 
 void test("registers the P3-09 author and adapter kit focused gate", () => {
