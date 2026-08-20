@@ -215,6 +215,26 @@ describe("SyTUI supervised Component test host", () => {
     expect(host.snapshot.phase).toBe("running");
   });
 
+  it("keeps concurrent close requests idempotent while stopping once", async () => {
+    const runner = new HostileComponentRunner();
+    const host = createHost(runner);
+    requireSuccess(await host.start());
+
+    const first = host.close();
+    const second = host.close();
+
+    expect(await first).toEqual({
+      ok: true,
+      value: { alreadyClosed: false, cleanupFailed: false },
+    });
+    expect(await second).toEqual({
+      ok: true,
+      value: { alreadyClosed: true, cleanupFailed: false },
+    });
+    expect(runner.stops).toHaveLength(1);
+    expect(host.snapshot.phase).toBe("closed");
+  });
+
   it("discards a deferred start result when close supersedes it", async () => {
     const runner = new DeferredComponentRunner();
     const host = createHost(runner);

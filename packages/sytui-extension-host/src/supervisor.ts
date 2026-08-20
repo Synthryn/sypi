@@ -81,6 +81,7 @@ class SupervisedComponent implements ComponentSupervisor {
   #lifecycleEpoch = 0;
   #activeLifecycleId: number | null = null;
   #queuedLifecycleCount = 0;
+  #closeRequested = false;
 
   constructor(
     admission: ComponentHostAdmission,
@@ -345,7 +346,10 @@ class SupervisedComponent implements ComponentSupervisor {
   }
 
   close(): Promise<ComponentHostResult<ComponentCloseReceipt>> {
-    this.#lifecycleEpoch += 1;
+    if (!this.#closeRequested) {
+      this.#closeRequested = true;
+      this.#lifecycleEpoch += 1;
+    }
     return this.#enqueueLifecycle((token) => this.#close(token));
   }
 
