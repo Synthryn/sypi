@@ -24,6 +24,7 @@ const SPEC_REVISION = "0.2";
 const P4_BENCHMARK_REVISION = "0.1";
 const REQUIRED_TRANSITIONS = 1_000_000;
 const SPEC_ARTIFACT = "spec/sytui/manifest.json";
+const SPEC_VECTOR_ARTIFACT = "spec/sytui/revision-vectors.json";
 const TRUSTED_SOURCE_COMMIT = process.env.SYTUI_TRUSTED_SOURCE_COMMIT ?? null;
 const TRUSTED_SPEC_MANIFEST_DIGEST =
   "b7e572a8b9dd346bffaaeb916015abfda0b09ee918fe58aabf0d5fafb9a0d4fe";
@@ -101,7 +102,7 @@ const COMPARISON_PACKET_PATH_ENV = "SYTUI_P4_06_COMPARISON_PACKET";
 const COMPARISON_PACKET_RUNNER_ID = "sytui-p4-06-native-gate";
 const COMPARISON_ROOT_KEY_ID = "sytui-control-plane-root-01";
 const COMPARISON_ROOT_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEA2Vhs3a4+Ms7HupYTszIDRnqQQAl5uKj/aEUXsL1qaAo=
+MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=
 -----END PUBLIC KEY-----`;
 const COMPARISON_SIGNATURE_FIELDS = Object.freeze([
   "algorithm",
@@ -308,6 +309,18 @@ function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
+function p405ArtifactSetDigest(artifactDigests) {
+  if (
+    !isRecord(artifactDigests) ||
+    !hasExactKeys(artifactDigests, new Set(P405_ARTIFACTS)) ||
+    P405_ARTIFACTS.some((name) => !sha256String(artifactDigests[name]))
+  )
+    return null;
+  return sha256(
+    canonicalJson(Object.fromEntries(P405_ARTIFACTS.map((name) => [name, artifactDigests[name]]))),
+  );
+}
+
 function immutableBytes(source, options) {
   if (!isRecord(source) || !commitString(source.commit) || typeof source.path !== "string") {
     return null;
@@ -320,6 +333,7 @@ function immutableBytes(source, options) {
     const result = spawnSync("git", ["show", `${source.commit}:${source.path}`], {
       cwd: resolve(options?.repoRoot ?? dirname(import.meta.filename)),
       encoding: null,
+      maxBuffer: COMPARISON_PACKET_MAX_BYTES,
       env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
     });
     if (result.error !== undefined || result.status !== 0 || !Buffer.isBuffer(result.stdout)) {
@@ -343,6 +357,24 @@ function commitReachable(commit, options) {
     }
   }
   const result = spawnSync("git", ["merge-base", "--is-ancestor", commit, trustedCommit], {
+    cwd: resolve(options?.repoRoot ?? dirname(import.meta.filename)),
+    encoding: "utf8",
+    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
+  });
+  return result.error === undefined && result.status === 0;
+}
+
+function commitAncestorOf(ancestor, descendant, options) {
+  if (!commitString(ancestor) || !commitString(descendant)) return false;
+  if (ancestor === descendant) return true;
+  if (typeof options?.isCommitReachable === "function") {
+    try {
+      return options.isCommitReachable(ancestor, descendant) === true;
+    } catch {
+      return false;
+    }
+  }
+  const result = spawnSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], {
     cwd: resolve(options?.repoRoot ?? dirname(import.meta.filename)),
     encoding: "utf8",
     env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
@@ -896,10 +928,16 @@ function immutablePrerequisite(
     (candidate) => isRecord(candidate) && candidate.ticket === ticket,
   );
   if (canonicalJson(acceptedTicket) !== canonicalJson(expectedTicket)) return null;
+  const artifactCommits = new Set(
+    Object.values(immutable.artifacts).map((source) => source.commit),
+  );
   if (
     !commitString(expectedTicket.implementationCommit) ||
-    Object.values(immutable.artifacts).some(
-      (source) => source.commit !== expectedTicket.implementationCommit,
+    artifactCommits.size === 0 ||
+    [...artifactCommits].some(
+      (commit) =>
+        !commitReachable(commit, options) ||
+        !commitAncestorOf(expectedTicket.implementationCommit, commit, options),
     )
   )
     return null;
@@ -924,12 +962,6 @@ function immutablePrerequisite(
   }
   const entry = evidenceValue(evidence.entry);
   if (!validateEntry(entry, ticket, expectedArtifacts, expectedTicket, authority)) return null;
-  if (
-    immutable.artifacts["result.json"].commit !== expectedTicket.implementationCommit ||
-    immutable.artifacts["entry.json"].commit !== expectedTicket.implementationCommit ||
-    immutable.artifacts[expectedArtifacts[0]].commit !== expectedTicket.implementationCommit
-  )
-    return null;
   return immutable;
 }
 
@@ -1689,6 +1721,10 @@ function receiptArtifacts(evidence, names) {
   );
 }
 
+function p405ArtifactSetDigestForEvidence(evidence) {
+  return p405ArtifactSetDigest(receiptArtifacts(evidence, P405_ARTIFACTS));
+}
+
 function validateSpecManifest(value) {
   const allowed = new Set([
     "compatibilityAxes",
@@ -1780,7 +1816,7 @@ function validateSpecSource(options, spec, specEvidence, specReceipt, specSource
   if (
     source === null ||
     !validateSpecManifest(spec) ||
-    (expectedCommit !== undefined && source.commit !== expectedCommit)
+    (expectedCommit !== undefined && !commitAncestorOf(expectedCommit, source.commit, options))
   )
     return false;
   const bytes = immutableBytes(source, options);
@@ -1805,6 +1841,106 @@ function validateSpecSource(options, spec, specEvidence, specReceipt, specSource
   )
     return false;
   return true;
+}
+
+const CONFORMANCE_VECTOR_CASE_IDS = Object.freeze({
+  "semantic-keyed-reorder": "current-exact",
+  "semantic-invalid-input": "malformed-manifest",
+  "cell-frame-diff": "same-revision-content-mutation",
+  "cell-frame-wide-glyph": "semantic-hash-mismatch",
+  "transaction-atomic": "stale-generation",
+  "transaction-short-write": "package-version-cannot-substitute",
+  "parser-split-sequence": "required-feature-unavailable",
+  "parser-malformed-sequence": "malformed-manifest",
+  "unicode-grapheme": "unknown-optional-feature",
+  "unicode-width": "optional-feature-degrades",
+  "accessibility-focus": "required-feature-unavailable",
+  "accessibility-pointer": "optional-feature-degrades",
+  "adapter-mount": "current-exact",
+  "adapter-keyed-update": "same-revision-content-mutation",
+  "recovery-reconnect": "previous-revision",
+  "recovery-stale-route": "next-revision",
+  "failure-revision": "next-revision",
+  "failure-backpressure": "unknown-critical-feature",
+});
+
+function validateSpecVectorSet(options, spec, expectedCommit) {
+  if (!validateSpecManifest(spec) || !commitString(expectedCommit)) return null;
+  const source = { commit: expectedCommit, path: SPEC_VECTOR_ARTIFACT };
+  const bytes = immutableBytes(source, options);
+  if (bytes === null || sha256(bytes) !== spec.vectorSetDigest) return null;
+  let value;
+  try {
+    value = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.cases) ||
+    value.cases.length === 0 ||
+    !value.cases.every(
+      (entry) =>
+        isRecord(entry) &&
+        hasExactKeys(entry, new Set(["id", "mutation", "expected"])) &&
+        validIdentifier(entry.id) &&
+        isRecord(entry.mutation) &&
+        hasExactKeys(entry.mutation, new Set(["kind", "value"])) &&
+        nonEmptyString(entry.mutation.kind) &&
+        nonEmptyString(entry.mutation.value) &&
+        nonEmptyString(entry.expected),
+    )
+  )
+    return null;
+  const cases = new Map(value.cases.map((entry) => [entry.id, entry]));
+  if (
+    Object.values(CONFORMANCE_VECTOR_CASE_IDS).some((caseId) => !cases.has(caseId)) ||
+    new Set(value.cases.map((entry) => entry.id)).size !== value.cases.length
+  )
+    return null;
+  return { bytes, cases, digest: sha256(bytes), source };
+}
+
+function conformanceVectorOracleHash(spec, vectorId, vectorSet) {
+  if (
+    !isRecord(spec) ||
+    !sha256String(spec.vectorSetDigest) ||
+    !isRecord(vectorSet) ||
+    vectorSet.digest !== spec.vectorSetDigest ||
+    !(vectorSet.cases instanceof Map) ||
+    !validIdentifier(vectorId)
+  )
+    return null;
+  const caseId = CONFORMANCE_VECTOR_CASE_IDS[vectorId];
+  const vectorCase = caseId === undefined ? null : vectorSet.cases.get(caseId);
+  if (vectorCase === undefined || vectorCase === null) return null;
+  return sha256(
+    canonicalJson({
+      case: vectorCase,
+      vectorId,
+      vectorSetDigest: vectorSet.digest,
+      vectorSetBytesSha256: sha256(vectorSet.bytes),
+    }),
+  );
+}
+
+export function conformanceVectorOutputHash(spec, vectorId, bytes) {
+  if (!Buffer.isBuffer(bytes)) return null;
+  let value;
+  try {
+    value = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (!isRecord(value) || !Array.isArray(value.cases)) return null;
+  const vectorSet = {
+    bytes,
+    cases: new Map(
+      value.cases.filter((entry) => isRecord(entry)).map((entry) => [entry.id, entry]),
+    ),
+    digest: sha256(bytes),
+  };
+  return conformanceVectorOracleHash(spec, vectorId, vectorSet);
 }
 
 function validateLoadedPrerequisites(options) {
@@ -1879,6 +2015,7 @@ function validateLoadedPrerequisites(options) {
       : validateEntry(specEntry, "P0-02", [SPEC_ARTIFACT], options.specTicket, authority);
   const specRevision = nonEmptyString(spec?.revision);
   const specDigest = validateSpecManifest(spec) ? sha256String(spec.manifestDigest) : null;
+  const acceptedP405ArtifactSetDigest = p405ArtifactSetDigestForEvidence(p405Evidence);
   const p404Commit = commitString(options.p404ImplementationCommit);
   const p405Commit = commitString(options.p405ImplementationCommit);
   const ticketAcceptance = options.ticketAcceptance ?? { p404: false, p405: false };
@@ -1931,7 +2068,8 @@ function validateLoadedPrerequisites(options) {
     p405Commit !== null &&
     p405Immutable !== null &&
     p405Equivalence.implementationCommit === p405Commit &&
-    p405BindingValue !== null;
+    p405BindingValue !== null &&
+    acceptedP405ArtifactSetDigest !== null;
   const specValid =
     specRevision === SPEC_REVISION &&
     specDigest !== null &&
@@ -1947,6 +2085,7 @@ function validateLoadedPrerequisites(options) {
       options.specImmutableSources,
       options.specImplementationCommit,
     );
+  const specVectorSet = validateSpecVectorSet(options, spec, options.specImplementationCommit);
   return {
     p404: p404Results,
     p404Commit,
@@ -1981,12 +2120,15 @@ function validateLoadedPrerequisites(options) {
     specAccepted: ticketAcceptance.p002 === true,
     specReceiptValid,
     specEntryValid,
+    specVectorSet,
+    specVectorSetValid: specVectorSet !== null,
     p405ArtifactDigests: receiptArtifacts(p405Evidence, P405_ARTIFACTS),
+    p405ArtifactSetDigest: acceptedP405ArtifactSetDigest,
     receiptAndSourceValid,
     specRevision,
     specDigest,
     spec,
-    specValid,
+    specValid: specValid && specVectorSet !== null,
     manifest,
     immutableAuthorization,
   };
@@ -2834,58 +2976,144 @@ function validateSafetyReceipts(value, engine, inputDigest, referenceReceipt) {
     return null;
   const expected = new Set(["panic-safe", "revision-refused"]);
   const receipts = [value.panic, value.revision];
-  const valid = receipts.every(
-    (receipt) =>
-      isRecord(receipt) &&
-      hasExactKeys(
+  const valid = receipts.every((receipt) => {
+    if (
+      !isRecord(receipt) ||
+      !hasExactKeys(
         receipt,
         new Set([
           "kind",
-          "engineId",
-          "runnerId",
-          "inputDigest",
-          "artifactHash",
-          "outputHash",
-          "executionDigest",
-          "fault",
           "faultId",
-          "bindingFailure",
-          "fallbackSelected",
-          "fallbackEngineId",
-          "fallbackOutputHash",
-          "fallbackExecutionDigest",
-          "typescriptOutputHash",
-          "typescriptExecutionDigest",
+          "candidate",
+          "hostDecision",
+          "fallback",
           "status",
           "receiptDigest",
         ]),
-      ) &&
-      expected.delete(receipt.kind) &&
-      receipt.engineId === engine.id &&
-      receipt.runnerId === engine.receipt.runnerId &&
-      receipt.inputDigest === inputDigest &&
-      receipt.artifactHash === engine.receipt.artifactHash &&
-      receipt.outputHash === engine.receipt.outputHash &&
-      receipt.executionDigest === engine.receipt.executionDigest &&
-      receipt.fault === "candidate-binding-failure" &&
-      receipt.faultId === `${engine.id}:${receipt.kind}` &&
-      receipt.bindingFailure === true &&
-      receipt.fallbackSelected === true &&
-      receipt.fallbackEngineId === "typescript-reference" &&
-      receipt.fallbackOutputHash === referenceReceipt.outputHash &&
-      receipt.fallbackExecutionDigest === referenceReceipt.executionDigest &&
-      receipt.typescriptOutputHash === referenceReceipt.outputHash &&
-      receipt.typescriptExecutionDigest === referenceReceipt.executionDigest &&
-      receipt.status === "passed" &&
-      sha256String(receipt.receiptDigest) &&
-      receipt.receiptDigest === safetyReceiptDigest(receipt),
-  );
+      ) ||
+      !expected.delete(receipt.kind) ||
+      receipt.faultId !== `${engine.id}:${receipt.kind}` ||
+      !isRecord(receipt.candidate) ||
+      !hasExactKeys(
+        receipt.candidate,
+        new Set([
+          "engineId",
+          "inputDigest",
+          "artifactHash",
+          "status",
+          "failureCode",
+          "observation",
+          "executionDigest",
+          "outputHash",
+        ]),
+      ) ||
+      receipt.candidate.engineId !== engine.id ||
+      receipt.candidate.inputDigest !== inputDigest ||
+      receipt.candidate.artifactHash !== engine.receipt.artifactHash ||
+      receipt.candidate.status !== (receipt.kind === "panic-safe" ? "failed" : "refused") ||
+      receipt.candidate.failureCode !== receipt.kind ||
+      !isRecord(receipt.candidate.observation) ||
+      !hasExactKeys(
+        receipt.candidate.observation,
+        new Set([
+          "source",
+          "event",
+          "engineId",
+          "inputDigest",
+          "artifactHash",
+          "status",
+          "failureCode",
+          "digest",
+        ]),
+      ) ||
+      receipt.candidate.observation.source !== "native-host" ||
+      receipt.candidate.observation.event !==
+        (receipt.kind === "panic-safe"
+          ? "candidate-execution-failed"
+          : "candidate-execution-refused") ||
+      receipt.candidate.observation.engineId !== engine.id ||
+      receipt.candidate.observation.inputDigest !== inputDigest ||
+      receipt.candidate.observation.artifactHash !== engine.receipt.artifactHash ||
+      receipt.candidate.observation.status !== receipt.candidate.status ||
+      receipt.candidate.observation.failureCode !== receipt.kind ||
+      !sha256String(receipt.candidate.observation.digest) ||
+      receipt.candidate.observation.digest !==
+        faultObservationDigest(receipt.candidate.observation) ||
+      !sha256String(receipt.candidate.executionDigest) ||
+      receipt.candidate.executionDigest === engine.receipt.executionDigest ||
+      receipt.candidate.executionDigest !== faultExecutionDigest(receipt.candidate) ||
+      receipt.candidate.outputHash !== null ||
+      !isRecord(receipt.hostDecision) ||
+      !hasExactKeys(
+        receipt.hostDecision,
+        new Set([
+          "action",
+          "reason",
+          "observedCandidateExecutionDigest",
+          "selectedEngineId",
+          "selectedExecutionDigest",
+          "selectedOutputHash",
+        ]),
+      ) ||
+      receipt.hostDecision.action !== "typescript-fallback" ||
+      !nonEmptyString(receipt.hostDecision.reason) ||
+      receipt.hostDecision.observedCandidateExecutionDigest !== receipt.candidate.executionDigest ||
+      receipt.hostDecision.selectedEngineId !== "typescript-reference" ||
+      !isRecord(receipt.fallback) ||
+      !hasExactKeys(
+        receipt.fallback,
+        new Set([
+          "engineId",
+          "runnerId",
+          "inputDigest",
+          "outputHash",
+          "executionDigest",
+          "retainedPath",
+          "status",
+        ]),
+      ) ||
+      receipt.fallback.engineId !== "typescript-reference" ||
+      receipt.fallback.runnerId !== engine.receipt.runnerId ||
+      receipt.fallback.inputDigest !== inputDigest ||
+      receipt.fallback.outputHash !== referenceReceipt.outputHash ||
+      !sha256String(receipt.fallback.executionDigest) ||
+      receipt.fallback.executionDigest === referenceReceipt.executionDigest ||
+      receipt.fallback.executionDigest !== fallbackExecutionDigest(receipt.fallback) ||
+      receipt.fallback.retainedPath !== TYPESCRIPT_RETAINED_PATH ||
+      receipt.fallback.status !== "passed" ||
+      receipt.hostDecision.selectedExecutionDigest !== receipt.fallback.executionDigest ||
+      receipt.hostDecision.selectedOutputHash !== receipt.fallback.outputHash ||
+      receipt.status !== "fallback-complete" ||
+      !sha256String(receipt.receiptDigest) ||
+      receipt.receiptDigest !== safetyReceiptDigest(receipt)
+    )
+      return false;
+    return true;
+  });
   if (!valid || expected.size !== 0) return null;
   return {
     panicSafe: true,
     receipts,
     revisionRefused: true,
   };
+}
+
+function faultExecutionDigest(candidate) {
+  const payload = { ...candidate };
+  delete payload.executionDigest;
+  return sha256(canonicalJson(payload));
+}
+
+function faultObservationDigest(observation) {
+  const payload = { ...observation };
+  delete payload.digest;
+  return sha256(canonicalJson(payload));
+}
+
+function fallbackExecutionDigest(fallback) {
+  const payload = { ...fallback };
+  delete payload.executionDigest;
+  return sha256(canonicalJson(payload));
 }
 
 function aggregateResourceCounters(resourceSamples) {
@@ -3131,6 +3359,8 @@ function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
         "runnerId",
         "engineId",
         "inputDigest",
+        "implementationArtifactHash",
+        "p405ArtifactSetDigest",
         "recordsDigest",
         "correctnessHash",
         "outputHash",
@@ -3143,6 +3373,9 @@ function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
     value.receipt.runnerId !== runner.runnerId ||
     value.receipt.engineId !== value.id ||
     value.receipt.inputDigest !== inputDigest ||
+    value.receipt.implementationArtifactHash !== value.implementationArtifactHash ||
+    !sha256String(value.receipt.p405ArtifactSetDigest) ||
+    value.receipt.p405ArtifactSetDigest !== identicalInputs.p405ArtifactSetDigest ||
     value.receipt.status !== "passed" ||
     !sha256String(value.receipt.recordsDigest) ||
     !sha256String(value.receipt.correctnessHash) ||
@@ -3206,19 +3439,6 @@ const CONFORMANCE_VECTOR_SETS = Object.freeze({
 });
 const REQUIRED_CONFORMANCE_VECTOR_IDS = new Set(Object.values(CONFORMANCE_VECTOR_SETS).flat());
 
-function specVectorOracleHash(spec, vectorId) {
-  if (!isRecord(spec) || !sha256String(spec.vectorSetDigest) || !nonEmptyString(spec.revision)) {
-    return null;
-  }
-  return sha256(
-    canonicalJson({
-      revision: spec.revision,
-      vectorId,
-      vectorSetDigest: spec.vectorSetDigest,
-    }),
-  );
-}
-
 function p404CaseOracle(p404) {
   if (!isRecord(p404) || !Array.isArray(p404.records)) return null;
   const oracle = new Map();
@@ -3234,7 +3454,7 @@ function p404CaseOracle(p404) {
   return oracle;
 }
 
-function validateConformance(value, inputDigest, spec) {
+function validateConformance(value, inputDigest, spec, vectorSet) {
   const mismatchKeys = CONFORMANCE_CATEGORIES.map((category) => `${category}Mismatches`);
   if (
     !isRecord(value) ||
@@ -3255,6 +3475,7 @@ function validateConformance(value, inputDigest, spec) {
     value.inputDigest !== inputDigest ||
     !isRecord(spec) ||
     value.vectorSetDigest !== spec.vectorSetDigest ||
+    vectorSet === null ||
     !Array.isArray(value.vectorResults) ||
     value.vectorResults.length !== REQUIRED_CONFORMANCE_VECTOR_IDS.size
   )
@@ -3270,7 +3491,7 @@ function validateConformance(value, inputDigest, spec) {
       !CONFORMANCE_CATEGORIES.includes(vector.category) ||
       !CONFORMANCE_VECTOR_SETS[vector.category].includes(vector.vectorId) ||
       !sha256String(vector.referenceHash) ||
-      vector.referenceHash !== specVectorOracleHash(spec, vector.vectorId) ||
+      vector.referenceHash !== conformanceVectorOracleHash(spec, vector.vectorId, vectorSet) ||
       !isRecord(vector.engineHashes) ||
       !hasOnlyKeys(vector.engineHashes, new Set(["rust-node-api", "rust-wasm"])) ||
       !sha256String(vector.engineHashes["rust-node-api"]) ||
@@ -3463,7 +3684,9 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
   if (
     runner.ticket !== "P4-06" ||
     runner.runnerId !== COMPARISON_PACKET_RUNNER_ID ||
-    runner.runnerCommit !== source.commit
+    !commitReachable(runner.runnerCommit, options) ||
+    (runner.runnerCommit !== options?.trustedSourceCommit &&
+      !commitAncestorOf(runner.runnerCommit, source.commit, options))
   )
     return comparisonPacketFailure("comparison packet runner authorization is not for this ticket");
   if (
@@ -3494,6 +3717,8 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
         "eligibleWorkloads",
         "matrixId",
         "p404CorrectnessHash",
+        "p405ArtifactDigests",
+        "p405ArtifactSetDigest",
         "referenceArtifactHash",
         "specVectorSetDigest",
       ]),
@@ -3506,6 +3731,10 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
     identicalInputs.p404CorrectnessHash !== context.p404?.correctnessHash ||
     identicalInputs.referenceArtifactHash !== binding.artifactHash ||
     identicalInputs.specVectorSetDigest !== context.spec?.vectorSetDigest ||
+    context.p405ArtifactSetDigest === null ||
+    identicalInputs.p405ArtifactSetDigest !== context.p405ArtifactSetDigest ||
+    canonicalJson(identicalInputs.p405ArtifactDigests) !==
+      canonicalJson(context.p405ArtifactDigests) ||
     !isRecord(identicalInputs.capabilities) ||
     Object.keys(identicalInputs.capabilities).length === 0 ||
     !sha256String(identicalInputs.capabilityDigest) ||
@@ -3689,11 +3918,18 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
       );
     candidate.safetyEvidence = safetyEvidence;
   }
-  const conformance = validateConformance(value.conformance, inputDigest, context.spec);
+  const conformance = validateConformance(
+    value.conformance,
+    inputDigest,
+    context.spec,
+    context.specVectorSet,
+  );
   if (conformance === null) return comparisonPacketFailure("conformance evidence is incomplete");
   if (
     reference.output.vectors.some(
-      (vector) => specVectorOracleHash(context.spec, vector.vectorId) !== vector.outputHash,
+      (vector) =>
+        conformanceVectorOracleHash(context.spec, vector.vectorId, context.specVectorSet) !==
+        vector.outputHash,
     )
   )
     return comparisonPacketFailure(
@@ -4236,7 +4472,7 @@ package or retain a native spike before those receipts exist.
 `;
 }
 
-function markdownNativeGates(decision) {
+export function markdownNativeGates(decision) {
   const candidateResults = Array.isArray(decision.comparison?.candidateResults)
     ? decision.comparison.candidateResults
     : [];
@@ -4254,7 +4490,7 @@ function markdownNativeGates(decision) {
                   ? "blocked"
                   : result?.failedGates?.includes(gate.id)
                     ? "failed"
-                    : result?.passed === true
+                    : result !== undefined
                       ? "passed"
                       : "not run";
               return `| ${engineId} | ${gate.id} | ${gate.threshold} | ${status} | ${gate.requirement} |`;

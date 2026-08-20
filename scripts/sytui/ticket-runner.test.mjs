@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { afterEach, test } from "node:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -11,10 +12,12 @@ import {
   validateRouteLab,
 } from "../../benchmarks/sytui/route-lab.mjs";
 import {
+  conformanceVectorOutputHash,
   evaluateNativeTrigger,
   evaluateNativeTriggerForTest,
   loadProductionEvaluationInput,
   loadControlledComparisonPacket,
+  markdownNativeGates,
   nativeGateExitCode,
 } from "../../benchmarks/sytui/native-gate.mjs";
 import { defaultCommand, focusedCommand, TicketRunnerError, runAction } from "./ticket-runner.mjs";
@@ -565,6 +568,10 @@ function nativeContext() {
     worktree: "fixture",
   };
   const sourceBytes = new Map();
+  const specVectorBytes = readFileSync(
+    new URL("../../spec/sytui/revision-vectors.json", import.meta.url),
+  );
+  sourceBytes.set(`${nativeSpecCommit}:spec/sytui/revision-vectors.json`, specVectorBytes);
   const addSource = (commit, ticket, name, bytes) => {
     const path = `orchestration/${ticket}/${name}`;
     sourceBytes.set(`${commit}:${path}`, bytes);
@@ -722,10 +729,11 @@ function nativeContext() {
     trustedSourceCommit,
     isCommitReachable: (commit, ref) =>
       ref === trustedSourceCommit &&
-      [nativeCommit, nativeP405Commit, nativeSpecCommit].includes(commit),
+      [nativeCommit, nativeP405Commit, nativeSpecCommit, trustedSourceCommit].includes(commit),
     readImmutableArtifact: (commit, path) => sourceBytes.get(`${commit}:${path}`) ?? null,
     environment,
     spec,
+    specVectorBytes,
   };
 }
 
@@ -812,7 +820,11 @@ function nativeFlatten(entries, key) {
   return entries.flatMap((entry) => entry[key]);
 }
 
-function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
+function nativeComparisonPacketFor(
+  context,
+  candidateViolatingMicros = 500,
+  packetSourceCommit = nativeCommit,
+) {
   const comparisonCases = nativeVariants.flatMap(([workloadId]) =>
     nativeCases[workloadId].map((entry) => ({ workloadId, ...entry })),
   );
@@ -824,6 +836,17 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
       ]),
     ),
   );
+  const p405ArtifactDigests = Object.fromEntries(
+    [
+      "dirty-equivalence-report.json",
+      "million-transition-report.md",
+      "value-gate-results.json",
+    ].map((name) => [
+      name,
+      Object.values(context.p405Evidence).find((entry) => entry.path.endsWith(`/${name}`))?.sha256,
+    ]),
+  );
+  const p405ArtifactSetDigest = hash(canonical(p405ArtifactDigests));
   const conformanceVectorSets = {
     semantic: ["semantic-keyed-reorder", "semantic-invalid-input"],
     cellFrame: ["cell-frame-diff", "cell-frame-wide-glyph"],
@@ -992,13 +1015,7 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
       vectors: Object.values(conformanceVectorSets)
         .flat()
         .map((vectorId) => ({
-          outputHash: hash(
-            canonical({
-              revision: context.spec.revision,
-              vectorId,
-              vectorSetDigest: context.spec.vectorSetDigest,
-            }),
-          ),
+          outputHash: conformanceVectorOutputHash(context.spec, vectorId, context.specVectorBytes),
           vectorId,
         })),
     };
@@ -1006,7 +1023,12 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
       artifactHash,
       correctnessHash: null,
       engineId: id,
+      implementationArtifactHash:
+        id === "typescript-reference"
+          ? context.p405Equivalence.artifactHash
+          : hash(canonical(artifactDigests)),
       inputDigest: null,
+      p405ArtifactSetDigest,
       outputHash: hash(canonical(output.vectors)),
       recordsDigest: null,
       runnerId: "sytui-p4-06-native-gate",
@@ -1015,10 +1037,7 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     };
     return {
       artifactDigests,
-      implementationArtifactHash:
-        id === "typescript-reference"
-          ? context.p405Equivalence.artifactHash
-          : hash(canonical(artifactDigests)),
+      implementationArtifactHash: receipt.implementationArtifactHash,
       id,
       inputDigest: null,
       metrics: null,
@@ -1049,6 +1068,8 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     manifestHash: context.p404.manifestHash,
     matrixId: "p4-06-canonical-w00-w11",
     p404CorrectnessHash: context.p404.correctnessHash,
+    p405ArtifactDigests,
+    p405ArtifactSetDigest,
     profileId: context.p405Equivalence.profileId,
     referenceArtifactHash: context.p405Equivalence.artifactHash,
     routeHash: context.p405Equivalence.routeHash,
@@ -1084,81 +1105,82 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     delete unsignedReceipt.executionDigest;
     engineValue.receipt.executionDigest = hash(canonical(unsignedReceipt));
     if (engineValue.role === "candidate") {
-      engineValue.safetyReceipts = {
-        panic: {
+      const faultReceipt = (kind) => {
+        const candidate = {
           artifactHash: engineValue.receipt.artifactHash,
-          bindingFailure: true,
           engineId: engineValue.id,
-          executionDigest: engineValue.receipt.executionDigest,
-          fault: "candidate-binding-failure",
-          faultId: `${engineValue.id}:panic-safe`,
-          fallbackEngineId: "typescript-reference",
-          fallbackExecutionDigest: engines[0].receipt.executionDigest,
-          fallbackOutputHash: engines[0].receipt.outputHash,
-          fallbackSelected: true,
+          executionDigest: null,
+          failureCode: kind,
           inputDigest,
-          kind: "panic-safe",
-          outputHash: engineValue.receipt.outputHash,
-          receiptDigest: null,
+          observation: {
+            artifactHash: engineValue.receipt.artifactHash,
+            digest: null,
+            engineId: engineValue.id,
+            event:
+              kind === "panic-safe" ? "candidate-execution-failed" : "candidate-execution-refused",
+            failureCode: kind,
+            inputDigest,
+            source: "native-host",
+            status: kind === "panic-safe" ? "failed" : "refused",
+          },
+          outputHash: null,
+          status: kind === "panic-safe" ? "failed" : "refused",
+        };
+        const unsignedObservation = { ...candidate.observation };
+        delete unsignedObservation.digest;
+        candidate.observation.digest = hash(canonical(unsignedObservation));
+        delete candidate.executionDigest;
+        candidate.executionDigest = hash(canonical(candidate));
+        const fallback = {
+          engineId: "typescript-reference",
+          executionDigest: null,
+          inputDigest,
+          outputHash: engines[0].receipt.outputHash,
+          retainedPath: "packages/sytui-core/src/frame.ts",
           runnerId: engineValue.receipt.runnerId,
           status: "passed",
-          typescriptExecutionDigest: engines[0].receipt.executionDigest,
-          typescriptOutputHash: engines[0].receipt.outputHash,
-        },
-        revision: {
-          artifactHash: engineValue.receipt.artifactHash,
-          bindingFailure: true,
-          engineId: engineValue.id,
-          executionDigest: engineValue.receipt.executionDigest,
-          fault: "candidate-binding-failure",
-          faultId: `${engineValue.id}:revision-refused`,
-          fallbackEngineId: "typescript-reference",
-          fallbackExecutionDigest: engines[0].receipt.executionDigest,
-          fallbackOutputHash: engines[0].receipt.outputHash,
-          fallbackSelected: true,
-          inputDigest,
-          kind: "revision-refused",
-          outputHash: engineValue.receipt.outputHash,
+        };
+        delete fallback.executionDigest;
+        fallback.executionDigest = hash(canonical(fallback));
+        const receipt = {
+          candidate,
+          fallback,
+          faultId: `${engineValue.id}:${kind}`,
+          hostDecision: {
+            action: "typescript-fallback",
+            observedCandidateExecutionDigest: candidate.executionDigest,
+            reason: "candidate fault observed by host",
+            selectedEngineId: "typescript-reference",
+            selectedExecutionDigest: fallback.executionDigest,
+            selectedOutputHash: fallback.outputHash,
+          },
+          kind,
           receiptDigest: null,
-          runnerId: engineValue.receipt.runnerId,
-          status: "passed",
-          typescriptExecutionDigest: engines[0].receipt.executionDigest,
-          typescriptOutputHash: engines[0].receipt.outputHash,
-        },
+          status: "fallback-complete",
+        };
+        const safetyUnsignedReceipt = { ...receipt };
+        delete safetyUnsignedReceipt.receiptDigest;
+        receipt.receiptDigest = hash(canonical(safetyUnsignedReceipt));
+        return receipt;
       };
-      for (const receipt of Object.values(engineValue.safetyReceipts)) {
-        const unsignedSafetyReceipt = { ...receipt };
-        delete unsignedSafetyReceipt.receiptDigest;
-        receipt.receiptDigest = hash(canonical(unsignedSafetyReceipt));
-      }
+      engineValue.safetyReceipts = {
+        panic: faultReceipt("panic-safe"),
+        revision: faultReceipt("revision-refused"),
+      };
     }
   }
   const vectorResults = Object.entries(conformanceVectorSets).flatMap(([category, vectorIds]) =>
     vectorIds.map((vectorId) => ({
       category,
       engineHashes: {
-        "rust-node-api": hash(
-          canonical({
-            revision: context.spec.revision,
-            vectorId,
-            vectorSetDigest: context.spec.vectorSetDigest,
-          }),
-        ),
-        "rust-wasm": hash(
-          canonical({
-            revision: context.spec.revision,
-            vectorId,
-            vectorSetDigest: context.spec.vectorSetDigest,
-          }),
-        ),
-      },
-      referenceHash: hash(
-        canonical({
-          revision: context.spec.revision,
+        "rust-node-api": conformanceVectorOutputHash(
+          context.spec,
           vectorId,
-          vectorSetDigest: context.spec.vectorSetDigest,
-        }),
-      ),
+          context.specVectorBytes,
+        ),
+        "rust-wasm": conformanceVectorOutputHash(context.spec, vectorId, context.specVectorBytes),
+      },
+      referenceHash: conformanceVectorOutputHash(context.spec, vectorId, context.specVectorBytes),
       vectorId,
     })),
   );
@@ -1214,12 +1236,12 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     authorizedRunner: {
       authorizationDigest: hash(
         canonical({
-          runnerCommit: nativeCommit,
+          runnerCommit: context.trustedSourceCommit,
           runnerId: "sytui-p4-06-native-gate",
           ticket: "P4-06",
         }),
       ),
-      runnerCommit: nativeCommit,
+      runnerCommit: context.trustedSourceCommit,
       runnerId: "sytui-p4-06-native-gate",
       ticket: "P4-06",
     },
@@ -1288,7 +1310,7 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
   const signedPayload = { ...payload, signature };
   const sourcePayloadBytes = Buffer.from(`${JSON.stringify(signedPayload)}\n`);
   const packetSource = {
-    commit: nativeCommit,
+    commit: packetSourceCommit,
     path: "orchestration/P4-06/engine-comparison-payload.json",
     payloadHash: hash(canonical(signedPayload)),
     sha256: hash(sourcePayloadBytes),
@@ -1300,6 +1322,36 @@ function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
     sourcePath: packetSource.path,
     verificationKey: comparisonTestPublicKey,
   };
+}
+
+function resignComparisonPacket(packet) {
+  const { packet: original } = packet;
+  const packetSource = original.packetSource;
+  const payload = { ...original };
+  delete payload.packetSource;
+  delete payload.signature;
+  const signedPayload = {
+    ...payload,
+    signature: {
+      algorithm: "ed25519",
+      keyId: "sytui-control-plane-root-01",
+      payloadHash: hash(canonical(payload)),
+      signature: sign(null, Buffer.from(canonical(payload)), comparisonTestPrivateKey).toString(
+        "base64url",
+      ),
+    },
+  };
+  const sourceBytes = Buffer.from(`${JSON.stringify(signedPayload)}\n`);
+  packet.packet = {
+    ...signedPayload,
+    packetSource: {
+      ...packetSource,
+      payloadHash: hash(canonical(signedPayload)),
+      sha256: hash(sourceBytes),
+    },
+  };
+  packet.sourceBytes = sourceBytes;
+  return packet;
 }
 
 function nativeDecision(reruns, mutate = () => {}, extraOptions = {}) {
@@ -1339,6 +1391,243 @@ function nativeDecision(reruns, mutate = () => {}, extraOptions = {}) {
     ...evaluateOptions,
     ...(packet === undefined ? {} : { engineComparison: packet.packet }),
   });
+}
+
+function productionNativeFixture() {
+  const root = mkdtempSync(join(tmpdir(), "sytui-p4-06-production-positive-"));
+  roots.push(root);
+  const controlRoot = join(root, "control");
+  const repoRoot = join(root, "repo");
+  mkdirSync(controlRoot, { recursive: true });
+  mkdirSync(repoRoot, { recursive: true });
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  git("init", "--quiet");
+  git("config", "user.email", "fixture@example.invalid");
+  git("config", "user.name", "SyTUI fixture");
+  const context = nativeContext();
+  const writeRepo = (path, bytes) => {
+    const file = join(repoRoot, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, bytes);
+  };
+  writeRepo("spec/sytui/manifest.json", nativeJson(context.spec));
+  writeRepo("spec/sytui/revision-vectors.json", context.specVectorBytes);
+  git("add", "spec");
+  git("commit", "--quiet", "-m", "fixture source");
+  const sourceCommit = git("rev-parse", "HEAD");
+  const setImplementationCommit = (ticket) => {
+    ticket.baseCommit = sourceCommit;
+    ticket.implementationCommit = sourceCommit;
+  };
+  setImplementationCommit(context.p404Ticket);
+  setImplementationCommit(context.p405Ticket);
+  setImplementationCommit(context.specTicket);
+  context.p404ImplementationCommit = sourceCommit;
+  context.p405ImplementationCommit = sourceCommit;
+  context.specImplementationCommit = sourceCommit;
+  context.trustedSourceCommit = sourceCommit;
+  context.p405Equivalence.implementationCommit = sourceCommit;
+  context.p405.implementationCommit = sourceCommit;
+  context.p404.reruns = [
+    nativeTriggerRun("production-first", 121, 50, context),
+    nativeTriggerRun("production-second", 122, 50, context),
+  ];
+  const writeArtifactSet = (ticket, evidence, names) => {
+    const artifactBytes = {};
+    if (ticket === "P4-05") {
+      evidence.equivalence.sha256 = hash(nativeJson(evidence.equivalence.value));
+      evidence.value.value.equivalenceHash = evidence.equivalence.sha256;
+    }
+    for (const name of names) {
+      const candidate = Object.values(evidence).find((entry) => entry.path.endsWith(`/${name}`));
+      if (candidate === undefined)
+        throw new Error(`missing fixture evidence for ${ticket}/${name}`);
+      artifactBytes[name] =
+        name.endsWith(".json") && candidate.value !== null
+          ? nativeJson(candidate.value)
+          : name === "benchmark-repro.md" || name === "million-transition-report.md"
+            ? Buffer.from(name === "benchmark-repro.md" ? "repro\n" : "million transitions\n")
+            : Buffer.from(name === "commands.txt" ? "command\n" : "handoff\n");
+      const digest = hash(artifactBytes[name]);
+      candidate.sha256 = digest;
+      const receipt = evidence.receipt.value;
+      receipt.artifactDigests[name] = digest;
+    }
+    for (const name of ["entry.json", "result.json", "commands.txt", "handoff.md", "diff.txt"]) {
+      const value =
+        name === "entry.json"
+          ? evidence.entry.value
+          : name === "result.json"
+            ? evidence.receipt.value
+            : undefined;
+      artifactBytes[name] =
+        value === undefined
+          ? Buffer.from(
+              name === "commands.txt"
+                ? "command\n"
+                : name === "handoff.md"
+                  ? "handoff\n"
+                  : "diff\n",
+            )
+          : nativeJson(value);
+    }
+    const receiptBytes = nativeJson(evidence.receipt.value);
+    evidence.receipt.sha256 = hash(receiptBytes);
+    evidence.immutableSources.value.receiptSha256 = evidence.receipt.sha256;
+    return artifactBytes;
+  };
+  const p404Bytes = writeArtifactSet("P4-04", context.p404Evidence, [
+    "environment-manifest.json",
+    "W00-W11-results.json",
+    "benchmark-repro.md",
+    "resource-counters.json",
+  ]);
+  const p405Bytes = writeArtifactSet("P4-05", context.p405Evidence, [
+    "dirty-equivalence-report.json",
+    "million-transition-report.md",
+    "value-gate-results.json",
+  ]);
+  const specReceiptBytes = nativeJson(context.specReceipt.value);
+  context.specReceipt.sha256 = hash(specReceiptBytes);
+  context.specImmutableSources.value.receiptSha256 = context.specReceipt.sha256;
+  context.p404Evidence.entry.value.baseCommit = sourceCommit;
+  context.p405Evidence.entry.value.baseCommit = sourceCommit;
+  context.specEntry.value.baseCommit = sourceCommit;
+  const tickets = { tickets: [context.specTicket, context.p404Ticket, context.p405Ticket] };
+  const authority = context.authority;
+  const writeControl = (ticket, evidence, bytes) => {
+    const directory = join(controlRoot, "artifacts", ticket);
+    mkdirSync(directory, { recursive: true });
+    const values = {
+      ...bytes,
+      "entry.json": nativeJson(evidence.entry.value),
+      "result.json": nativeJson(evidence.receipt.value),
+      "immutable-sources.json": nativeJson(evidence.immutableSources.value),
+    };
+    for (const [name, value] of Object.entries(values)) writeFileSync(join(directory, name), value);
+  };
+  writeControl("P4-04", context.p404Evidence, p404Bytes);
+  writeControl("P4-05", context.p405Evidence, p405Bytes);
+  const p002Directory = join(controlRoot, "artifacts", "P0-02");
+  mkdirSync(p002Directory, { recursive: true });
+  writeFileSync(join(p002Directory, "entry.json"), nativeJson(context.specEntry.value));
+  writeFileSync(join(p002Directory, "result.json"), specReceiptBytes);
+  writeFileSync(
+    join(p002Directory, "immutable-sources.json"),
+    nativeJson(context.specImmutableSources.value),
+  );
+  writeJson(join(controlRoot, "authority.json"), authority);
+  writeJson(join(controlRoot, "tickets.json"), tickets);
+  const sourceFiles = {
+    ...Object.fromEntries(
+      Object.entries(p404Bytes).map(([name, bytes]) => [`orchestration/P4-04/${name}`, bytes]),
+    ),
+    ...Object.fromEntries(
+      Object.entries(p405Bytes).map(([name, bytes]) => [`orchestration/P4-05/${name}`, bytes]),
+    ),
+    "orchestration/P4-04/entry.json": nativeJson(context.p404Evidence.entry.value),
+    "orchestration/P4-04/result.json": nativeJson(context.p404Evidence.receipt.value),
+    "orchestration/P4-04/commands.txt": Buffer.from("command\n"),
+    "orchestration/P4-04/handoff.md": Buffer.from("handoff\n"),
+    "orchestration/P4-04/diff.txt": Buffer.from("diff\n"),
+    "orchestration/P4-05/entry.json": nativeJson(context.p405Evidence.entry.value),
+    "orchestration/P4-05/result.json": nativeJson(context.p405Evidence.receipt.value),
+    "orchestration/P4-05/commands.txt": Buffer.from("command\n"),
+    "orchestration/P4-05/handoff.md": Buffer.from("handoff\n"),
+    "orchestration/P4-05/diff.txt": Buffer.from("diff\n"),
+    "orchestration/P0-02/entry.json": nativeJson(context.specEntry.value),
+    "orchestration/P0-02/result.json": specReceiptBytes,
+    "spec/sytui/manifest.json": nativeJson(context.spec),
+    "orchestration/acceptance/tickets.json": nativeJson(tickets),
+    "orchestration/acceptance/authority.json": nativeJson(authority),
+  };
+  for (const [path, bytes] of Object.entries(sourceFiles)) writeRepo(path, bytes);
+  git("add", ".");
+  git("commit", "--quiet", "-m", "fixture immutable evidence");
+  const artifactCommit = git("rev-parse", "HEAD");
+  const bindSources = (evidence, ticket, names) => {
+    const artifacts = Object.fromEntries(
+      [...names, "entry.json", "result.json", "commands.txt", "handoff.md", "diff.txt"].map(
+        (name) => [name, { commit: artifactCommit, path: `orchestration/${ticket}/${name}` }],
+      ),
+    );
+    evidence.immutableSources.value.artifacts = artifacts;
+    evidence.immutableSources.value.acceptance = {
+      commit: artifactCommit,
+      path: "orchestration/acceptance/tickets.json",
+    };
+    evidence.immutableSources.value.authority = {
+      commit: artifactCommit,
+      path: "orchestration/acceptance/authority.json",
+    };
+    writeControl(ticket, evidence, ticket === "P4-04" ? p404Bytes : p405Bytes);
+  };
+  bindSources(context.p404Evidence, "P4-04", [
+    "environment-manifest.json",
+    "W00-W11-results.json",
+    "benchmark-repro.md",
+    "resource-counters.json",
+  ]);
+  bindSources(context.p405Evidence, "P4-05", [
+    "dirty-equivalence-report.json",
+    "million-transition-report.md",
+    "value-gate-results.json",
+  ]);
+  context.specImmutableSources.value.artifacts[nativeSpecArtifact] = {
+    commit: artifactCommit,
+    path: nativeSpecArtifact,
+  };
+  context.specImmutableSources.value.artifacts["entry.json"] = {
+    commit: artifactCommit,
+    path: "orchestration/P0-02/entry.json",
+  };
+  context.specImmutableSources.value.artifacts["result.json"] = {
+    commit: artifactCommit,
+    path: "orchestration/P0-02/result.json",
+  };
+  context.specImmutableSources.value.artifacts["commands.txt"] = {
+    commit: artifactCommit,
+    path: "orchestration/P0-02/commands.txt",
+  };
+  context.specImmutableSources.value.artifacts["handoff.md"] = {
+    commit: artifactCommit,
+    path: "orchestration/P0-02/handoff.md",
+  };
+  context.specImmutableSources.value.artifacts["diff.txt"] = {
+    commit: artifactCommit,
+    path: "orchestration/P0-02/diff.txt",
+  };
+  context.specImmutableSources.value.acceptance = {
+    commit: artifactCommit,
+    path: "orchestration/acceptance/tickets.json",
+  };
+  context.specImmutableSources.value.authority = {
+    commit: artifactCommit,
+    path: "orchestration/acceptance/authority.json",
+  };
+  writeRepo("orchestration/P0-02/commands.txt", Buffer.from("command\n"));
+  writeRepo("orchestration/P0-02/handoff.md", Buffer.from("handoff\n"));
+  writeRepo("orchestration/P0-02/diff.txt", Buffer.from("diff\n"));
+  git("add", ".");
+  git("commit", "--quiet", "-m", "fixture spec receipts");
+  const receiptCommit = git("rev-parse", "HEAD");
+  for (const source of Object.values(context.specImmutableSources.value.artifacts)) {
+    source.commit = receiptCommit;
+  }
+  writeJson(join(p002Directory, "immutable-sources.json"), context.specImmutableSources.value);
+  const packet = nativeComparisonPacketFor(context, 500, "placeholder");
+  writeRepo(packet.sourcePath, packet.sourceBytes);
+  git("add", packet.sourcePath);
+  git("commit", "--quiet", "-m", "fixture comparison payload");
+  packet.packet.packetSource.commit = git("rev-parse", "HEAD");
+  const packetPath = join(controlRoot, "engine-comparison-packet.json");
+  writeFileSync(packetPath, `${JSON.stringify(packet.packet)}\n`, { mode: 0o600 });
+  return { controlRoot, packetPath, repoRoot, trustedSourceCommit: git("rev-parse", "HEAD") };
 }
 
 afterEach(() => {
@@ -1556,6 +1845,98 @@ void test("parks a candidate correctness mutation before any promotion", () => {
   assert.equal(nativeGateExitCode(decision), 1);
 });
 
+void test("rejects a recomputed P4-05 artifact alias", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 500);
+        packet.packet.identicalInputs.p405ArtifactDigests["dirty-equivalence-report.json"] =
+          hash("alias-artifact");
+        packet.packet.identicalInputs.p405ArtifactSetDigest = hash(
+          canonical(packet.packet.identicalInputs.p405ArtifactDigests),
+        );
+        resignComparisonPacket(packet);
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.engineComparison.complete, false);
+  assert.equal(decision.engineComparison.valid, false);
+  assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("rejects a semantically wrong output against immutable conformance vectors", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 500);
+        packet.packet.engines[0].output.vectors[0].outputHash = hash("wrong-vector-output");
+        resignComparisonPacket(packet);
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.engineComparison.complete, false);
+  assert.equal(decision.engineComparison.valid, false);
+  assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("rejects a safety receipt that reuses normal candidate execution", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 500);
+        packet.packet.engines[1].safetyReceipts.panic.candidate.executionDigest =
+          packet.packet.engines[1].receipt.executionDigest;
+        resignComparisonPacket(packet);
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.engineComparison.complete, false);
+  assert.equal(decision.engineComparison.valid, false);
+  assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("marks evaluated gates passed after a complete candidate failure", () => {
+  const markdown = markdownNativeGates({
+    comparison: {
+      candidateResults: [
+        { engineId: "rust-node-api", failedGates: ["violating-p95"], passed: false },
+      ],
+      complete: true,
+      status: "failed",
+    },
+    promotion: { status: "retain-typescript" },
+    triggerEvidence: { status: "met" },
+  });
+  const rows = markdown.split("\n").filter((line) => line.startsWith("| rust-node-api |"));
+  assert.equal(rows.length, 10);
+  assert.equal(rows.filter((row) => row.includes("| failed |")).length, 1);
+  assert.equal(rows.filter((row) => row.includes("| passed |")).length, 9);
+});
+
 void test("acceptance remains unavailable without the external comparison signature", () => {
   const decision = nativeDecision(
     [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
@@ -1657,6 +2038,28 @@ void test("production loader returns an opaque decision context and rejects a ro
     assert.equal(decision.status, "blocked");
     assert.equal(nativeGateExitCode(decision), 1);
     assert.equal(decision.prerequisites.immutableAuthorization.verified, false);
+  } finally {
+    if (previousAnchor === undefined) delete process.env.SYTUI_TRUSTED_SOURCE_COMMIT;
+    else process.env.SYTUI_TRUSTED_SOURCE_COMMIT = previousAnchor;
+  }
+});
+
+void test("production loader accepts a signed packet from an immutable Git fixture", () => {
+  const productionFixture = productionNativeFixture();
+  const previousAnchor = process.env.SYTUI_TRUSTED_SOURCE_COMMIT;
+  process.env.SYTUI_TRUSTED_SOURCE_COMMIT = productionFixture.trustedSourceCommit;
+  try {
+    const input = loadProductionEvaluationInput({
+      comparisonPacketPath: productionFixture.packetPath,
+      controlRoot: productionFixture.controlRoot,
+      repoRoot: productionFixture.repoRoot,
+    });
+    assert.ok(input);
+    const decision = evaluateNativeTrigger(input);
+    assert.equal(decision.triggerEvidence.status, "met");
+    assert.equal(decision.comparison.status, "passed");
+    assert.equal(decision.promotion.candidateAccepted, true);
+    assert.equal(nativeGateExitCode(decision), 0);
   } finally {
     if (previousAnchor === undefined) delete process.env.SYTUI_TRUSTED_SOURCE_COMMIT;
     else process.env.SYTUI_TRUSTED_SOURCE_COMMIT = previousAnchor;
