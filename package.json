@@ -91,7 +91,7 @@
     "sytui:package:test:vue": "npm --prefix packages/sytui-vue run test",
     "sytui:testing:package:build": "npm --prefix packages/sytui-testing run build",
     "sytui:testing:package:test": "npm --prefix packages/sytui-testing run test",
-    "sytui:example:check": "npm --prefix examples/sytui-third-party run sytui:check",
+    "sytui:example:check": "npm_config_cache=\"${TMPDIR:-/tmp}/sytui-npm-cache\" npm --prefix examples/sytui-third-party run sytui:check",
     "sytui:artifacts:check": "npm --prefix packages/sytui-spec run artifacts:check",
     "sytui:runner:test": "node --test scripts/sytui/ticket-runner.test.mjs",
     "sytui:build": "node scripts/sytui/build-packages.mjs",
