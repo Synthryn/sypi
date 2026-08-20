@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { resolve } from "node:path";
 
+import { runFuzzCorpus } from "./security-fuzz-case.mjs";
+
 const ROOT = resolve(import.meta.dirname, "../..");
 const SCRIPT = resolve(ROOT, "scripts/sytui/security-fuzz-case.mjs");
+const FIXTURE = resolve(ROOT, "packages/sytui-testing/test/fixtures/tier-c-fuzz-cases.json");
 
 function run(args = []) {
   const result = spawnSync(process.execPath, [SCRIPT, ...args], {
@@ -26,7 +30,13 @@ void test("executes the deterministic parser fuzz corpus against the production 
   assert.equal(report.runner.credentials, false);
   assert.match(report.fixtureDigest, /^[a-f0-9]{64}$/u);
   assert.match(report.implementationDigest, /^[a-f0-9]{64}$/u);
+  assert.match(report.runner.environmentDigest, /^[a-f0-9]{64}$/u);
   assert.match(report.runner.environmentPolicyDigest, /^[a-f0-9]{64}$/u);
+  assert.deepEqual(report.runner.environmentKeys, [
+    "SYPI_CREDENTIALS_DISABLED",
+    "SYPI_NETWORK_DISABLED",
+    "TZ",
+  ]);
   assert.ok(report.executions.every((execution) => execution.status === "passed"));
   assert.ok(
     report.executions.every(
@@ -35,10 +45,46 @@ void test("executes the deterministic parser fuzz corpus against the production 
         /^[a-f0-9]{64}$/u.test(execution.inputDigest) &&
         /^[a-f0-9]{64}$/u.test(execution.implementationDigest) &&
         /^[a-f0-9]{64}$/u.test(execution.executionDigest) &&
+        /^[a-f0-9]{64}$/u.test(execution.execution.environmentDigest) &&
+        /^[a-f0-9]{64}$/u.test(execution.execution.environmentPolicyDigest) &&
+        execution.execution.environmentPolicy.schemaVersion === 1 &&
         execution.execution.outputWithinBound === true &&
         execution.execution.timedOut === false,
     ),
   );
+});
+
+void test("retains bounded environment and digest evidence when the parser child fails", () => {
+  const fixture = JSON.parse(readFileSync(FIXTURE, "utf8"));
+  fixture.seeds.push({
+    id: "invalid-child-configuration",
+    bytes: [97],
+    options: { limits: { maxEventsPerFeed: 1 } },
+    expected: {
+      outcome: "accepted",
+      eventTypes: ["text"],
+      errorCodes: [],
+      finalState: "ground",
+    },
+  });
+
+  const report = runFuzzCorpus(fixture, "invalid-child-configuration");
+  assert.equal(report.status, "blocked");
+  assert.equal(report.executions.length, 1);
+  const execution = report.executions[0];
+  assert.equal(execution.status, "blocked");
+  assert.equal(execution.match, false);
+  assert.equal(execution.execution.outputWithinBound, false);
+  assert.equal(execution.execution.exitCode, 1);
+  assert.match(execution.execution.stderr, /InputParserConfigurationError/u);
+  assert.deepEqual(execution.execution.environmentPolicy, report.runner.environmentPolicy);
+  assert.equal(execution.execution.environmentPolicyDigest, report.runner.environmentPolicyDigest);
+  assert.deepEqual(execution.execution.environmentKeys, report.runner.environmentKeys);
+  assert.equal(execution.execution.environmentDigest, report.runner.environmentDigest);
+  assert.match(execution.inputDigest, /^[a-f0-9]{64}$/u);
+  assert.match(execution.implementationDigest, /^[a-f0-9]{64}$/u);
+  assert.match(execution.executionDigest, /^[a-f0-9]{64}$/u);
+  assert.doesNotMatch(JSON.stringify(execution), /must-not-cross-boundary/u);
 });
 
 void test("runs one split or malformed case without executing unrelated cases", () => {

@@ -19,6 +19,13 @@ const CHILD_ENV = Object.freeze({
   SYPI_NETWORK_DISABLED: "1",
   SYPI_CREDENTIALS_DISABLED: "1",
 });
+const EXECUTION_ENVIRONMENT_POLICY = Object.freeze({
+  schemaVersion: 1,
+  policyId: "sytui.parser-fuzz.evaluator-environment",
+  revision: "0.1",
+  variables: Object.freeze(Object.keys(CHILD_ENV).toSorted()),
+});
+const EXECUTION_ENVIRONMENT_POLICY_DIGEST = digestJson(EXECUTION_ENVIRONMENT_POLICY);
 const CHILD_ENV_DIGEST = digestJson(CHILD_ENV);
 const CHILD_SOURCE = `
 import { readFileSync } from "node:fs";
@@ -386,8 +393,6 @@ function runCase(value, fixture, sourceDigest) {
     implementationSources: [
       { path: "packages/sytui-host-node/src/index.ts", sha256: sourceDigest },
     ],
-    environmentPolicyDigest: CHILD_ENV_DIGEST,
-    environmentKeys: Object.keys(CHILD_ENV),
     inputBytes: inputBytes.length,
     eventBound: fixture.limits.maxEventsPerFeed * Math.max(1, value.feeds.length),
     outputWithinBound,
@@ -397,6 +402,10 @@ function runCase(value, fixture, sourceDigest) {
     signal: child.signal,
     stdout: bounded(stdout, 4096),
     stderr: bounded(stderr, 4096),
+    environmentPolicy: EXECUTION_ENVIRONMENT_POLICY,
+    environmentPolicyDigest: EXECUTION_ENVIRONMENT_POLICY_DIGEST,
+    environmentKeys: Object.keys(CHILD_ENV).toSorted(),
+    environmentDigest: CHILD_ENV_DIGEST,
   };
   const match = observed !== null && digestJson(observed) === digestJson(value.expected);
   const status =
@@ -444,7 +453,10 @@ export function runFuzzCorpus(fixture = loadFixture(), caseId) {
       network: false,
       credentials: false,
       parser: "packages/sytui-host-node/src/index.ts",
-      environmentPolicyDigest: CHILD_ENV_DIGEST,
+      environmentPolicy: EXECUTION_ENVIRONMENT_POLICY,
+      environmentPolicyDigest: EXECUTION_ENVIRONMENT_POLICY_DIGEST,
+      environmentKeys: Object.keys(CHILD_ENV).toSorted(),
+      environmentDigest: CHILD_ENV_DIGEST,
     },
     executions,
     status,
