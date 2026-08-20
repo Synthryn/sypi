@@ -39,7 +39,19 @@ void test("builds deterministic conditional evidence and executable schedule rec
   assert.equal(failureLog.status, "blocked");
   assert.equal(failureLog.failClosed, true);
   assert.equal(failureLog.runs.length, 5);
-  assert.equal(failureLog.failures.length, 0);
+  const underlyingFailures = failureLog.runs.flatMap((run) =>
+    run.failures.map((failure) => ({ scheduleId: run.id, ...failure })),
+  );
+  assert.deepEqual(failureLog.failures, underlyingFailures);
+  assert.ok(
+    failureLog.failures.every(
+      (failure) =>
+        typeof failure.scheduleId === "string" &&
+        typeof failure.id === "string" &&
+        typeof failure.reason === "string",
+    ),
+  );
+  assert.ok(failureLog.runs.every((run) => run.scheduler.status !== "verified"));
   assert.ok(failureLog.blockers.length >= 11);
   assert.equal(failureLog.capabilityDisables.length, failureLog.blockers.length);
 });
