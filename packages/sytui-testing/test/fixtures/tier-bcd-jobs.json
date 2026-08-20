@@ -89,7 +89,7 @@
       "kind": "fuzz",
       "cron": "17 2 * * *",
       "timezone": "UTC",
-      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule nightly-parser-fuzz",
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule nightly-parser-fuzz --output $SYTUI_SCHEDULE_OUTPUT",
       "fixture": "packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
       "nextCommand": "run the credentialless parser fuzz corpus on the nightly worker"
     },
@@ -99,7 +99,7 @@
       "kind": "adversarial",
       "cron": "47 2 * * *",
       "timezone": "UTC",
-      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule nightly-adversarial",
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule nightly-adversarial --output $SYTUI_SCHEDULE_OUTPUT",
       "fixture": "packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
       "nextCommand": "run the credentialless adversarial corpus on the nightly worker"
     },
@@ -109,7 +109,7 @@
       "kind": "fuzz",
       "cron": "11 4 * * 0",
       "timezone": "UTC",
-      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule weekly-parser-fuzz",
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule weekly-parser-fuzz --output $SYTUI_SCHEDULE_OUTPUT",
       "fixture": "packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
       "nextCommand": "run the credentialless parser fuzz corpus on the weekly worker"
     },
@@ -119,7 +119,7 @@
       "kind": "adversarial",
       "cron": "41 4 * * 0",
       "timezone": "UTC",
-      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule weekly-adversarial",
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule weekly-adversarial --output $SYTUI_SCHEDULE_OUTPUT",
       "fixture": "packages/sytui-testing/test/fixtures/adversarial-security-cases.json",
       "nextCommand": "run the credentialless adversarial corpus on the weekly worker"
     },
@@ -129,7 +129,7 @@
       "kind": "release-lab",
       "cron": "29 3 * * 0",
       "timezone": "UTC",
-      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule weekly-release-lab",
+      "command": "node benchmarks/sytui/tier-bcd-lab.mjs --schedule weekly-release-lab --output $SYTUI_SCHEDULE_OUTPUT",
       "fixture": "packages/sytui-testing/test/fixtures/parser-witnesses.json",
       "nextCommand": "run the release matrix on each provisioned terminal worker"
     }

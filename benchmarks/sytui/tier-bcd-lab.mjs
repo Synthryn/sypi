@@ -23,8 +23,38 @@ const PACKAGE_PATH = join(ROOT, "node_modules/@xterm/headless/package.json");
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
 const CRON_PATTERN = /^\S+ \S+ \S+ \S+ \S+$/u;
+const RECEIPT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/u;
+const PLATFORM_PATTERN = /^(?:darwin|linux|win32)$/u;
+const ARCHITECTURES = new Set([
+  "arm",
+  "arm64",
+  "ia32",
+  "ppc64",
+  "ppc64le",
+  "riscv64",
+  "s390x",
+  "x64",
+]);
 const JOB_KINDS = new Set(["pty", "conpty", "multiplexer"]);
 const SCHEDULE_KINDS = new Set(["fuzz", "adversarial", "release-lab"]);
+const EVIDENCE_FIELDS = [
+  "schemaVersion",
+  "ticket",
+  "targetId",
+  "jobId",
+  "platform",
+  "architecture",
+  "route",
+  "routeObserved",
+  "ptyObserved",
+  "conptyObserved",
+  "multiplexerObserved",
+  "workerId",
+  "receiptId",
+  "observedAt",
+  "source",
+  "receiptDigest",
+];
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -60,6 +90,22 @@ function requireDate(value, label) {
     throw new Error(`${label} must be an ISO calendar date`);
   }
   return date;
+}
+
+function requireSha256(value, label) {
+  const digest = requireString(value, label);
+  if (!SHA256_PATTERN.test(digest)) throw new Error(`${label} must be a SHA-256 digest`);
+  return digest;
+}
+
+function requireExactKeys(value, keys, label) {
+  const expected = new Set(keys);
+  for (const key of Object.keys(value)) {
+    if (!expected.has(key)) throw new Error(`${label} has an unknown field ${key}`);
+  }
+  for (const key of keys) {
+    if (!Object.hasOwn(value, key)) throw new Error(`${label}.${key} is required`);
+  }
 }
 
 function readJson(path, label) {
@@ -155,27 +201,49 @@ function validateSchedule(schedule, index, cases) {
   if (kind !== "release-lab" && tier !== "C") {
     throw new Error(`schedule ${id} corpus job must be Tier C`);
   }
-  if (
-    value.fixture.endsWith("adversarial-security-cases.json") &&
-    !existsSync(join(ROOT, value.fixture))
-  ) {
-    throw new Error(`schedule ${id} references a missing fixture`);
+  const expectedFixture =
+    kind === "release-lab"
+      ? "packages/sytui-testing/test/fixtures/parser-witnesses.json"
+      : "packages/sytui-testing/test/fixtures/adversarial-security-cases.json";
+  if (value.fixture !== expectedFixture) {
+    throw new Error(`schedule ${id} references the wrong fixture for ${kind}`);
   }
-  if (value.fixture.endsWith("parser-witnesses.json") && !existsSync(join(ROOT, value.fixture))) {
+  if (!existsSync(join(ROOT, value.fixture))) {
     throw new Error(`schedule ${id} references a missing fixture`);
   }
   if (!isRecord(cases)) throw new Error("tier B-D cases must be an object");
   return value;
 }
 
-function validateReleaseTarget(target, index, jobIds, witnessIds) {
+function routeForJob(job) {
+  if (job.kind === "pty") return "posix-pty";
+  if (job.kind === "conpty") return "conpty";
+  if (job.kind === "multiplexer") return job.multiplexer;
+  throw new Error(`job ${job.id} has no route mapping`);
+}
+
+function validateReleaseTarget(target, index, jobsById, witnessIds) {
   const value = requireRecord(target, `release target ${index}`);
   const id = requireString(value.id, `release target ${index}.id`);
-  requireString(value.platform, `release target ${id}.platform`);
-  requireString(value.architecture, `release target ${id}.architecture`);
-  requireString(value.route, `release target ${id}.route`);
+  const platform = requireString(value.platform, `release target ${id}.platform`);
+  if (!PLATFORM_PATTERN.test(platform)) {
+    throw new Error(`release target ${id}.platform is not a supported platform`);
+  }
+  const architecture = requireString(value.architecture, `release target ${id}.architecture`);
+  if (!ARCHITECTURES.has(architecture)) {
+    throw new Error(`release target ${id}.architecture is not a supported architecture`);
+  }
+  const route = requireString(value.route, `release target ${id}.route`);
   const job = requireString(value.job, `release target ${id}.job`);
-  if (!jobIds.has(job)) throw new Error(`release target ${id} references unknown job ${job}`);
+  const jobDefinition = jobsById.get(job);
+  if (jobDefinition === undefined)
+    throw new Error(`release target ${id} references unknown job ${job}`);
+  if (!jobDefinition.platforms.includes(platform)) {
+    throw new Error(`release target ${id} platform does not belong to job ${job}`);
+  }
+  if (route !== routeForJob(jobDefinition)) {
+    throw new Error(`release target ${id} route does not match job ${job}`);
+  }
   const witness = requireString(value.witness, `release target ${id}.witness`);
   if (!witnessIds.has(witness)) {
     throw new Error(`release target ${id} references unknown witness ${witness}`);
@@ -257,7 +325,7 @@ export function validateTierBcdLab(lab) {
   requireString(cases.contractRevision, "Tier B-D cases contractRevision");
   const testDate = requireDate(cases.testDate, "Tier B-D cases testDate");
   const jobs = requireArray(cases.jobs, "Tier B-D cases jobs");
-  const jobIds = requireUniqueIds(jobs, "Tier B-D cases jobs");
+  requireUniqueIds(jobs, "Tier B-D cases jobs");
   jobs.forEach(validateJob);
   const schedules = requireArray(cases.schedules, "Tier B-D cases schedules");
   requireUniqueIds(schedules, "Tier B-D cases schedules");
@@ -280,7 +348,8 @@ export function validateTierBcdLab(lab) {
   const adversarial = validateAdversarialCorpus(lab.adversarial);
   const targets = requireArray(cases.releaseTargets, "Tier B-D cases releaseTargets");
   requireUniqueIds(targets, "Tier B-D cases releaseTargets");
-  targets.forEach((target, index) => validateReleaseTarget(target, index, jobIds, witnessIds));
+  const jobsById = new Map(jobs.map((job) => [job.id, job]));
+  targets.forEach((target, index) => validateReleaseTarget(target, index, jobsById, witnessIds));
   if (lab.fixtureDigest !== undefined && !SHA256_PATTERN.test(lab.fixtureDigest)) {
     throw new Error("Tier B-D fixtureDigest must be a SHA-256 digest");
   }
@@ -394,60 +463,101 @@ function hostObservation() {
   };
 }
 
-function readEvidence(path, jobId) {
-  if (path === null) return null;
-  const evidence = requireRecord(
-    readJson(path, `route evidence for ${jobId}`),
-    `route evidence for ${jobId}`,
+function evidencePayload(evidence) {
+  return Object.fromEntries(
+    EVIDENCE_FIELDS.filter((field) => field !== "receiptDigest").map((field) => [
+      field,
+      evidence[field],
+    ]),
   );
-  if (evidence.jobId !== jobId) throw new Error(`route evidence jobId does not match ${jobId}`);
-  requireBoolean(evidence.routeObserved, `route evidence ${jobId}.routeObserved`);
-  requireBoolean(evidence.ptyObserved, `route evidence ${jobId}.ptyObserved`);
-  requireString(evidence.platform, `route evidence ${jobId}.platform`);
-  requireString(evidence.source, `route evidence ${jobId}.source`);
-  requireDate(evidence.observedAt, `route evidence ${jobId}.observedAt`);
-  if (evidence.routeObserved !== true || evidence.ptyObserved !== true) {
-    throw new Error(`route evidence ${jobId} must explicitly observe a PTY route`);
-  }
-  return evidence;
 }
 
-function jobResult(job, evidence) {
-  if (evidence === null) {
-    return {
-      id: job.id,
-      tier: job.tier,
-      kind: job.kind,
-      status: "conditional",
-      routeObserved: false,
-      reason: "no externally supplied PTY/ConPTY/multiplexer route evidence",
-      nextCommand: job.nextCommand,
-      command: job.command,
-    };
+export function routeEvidenceDigest(evidence) {
+  return sha256Text(canonicalize(evidencePayload(evidence)));
+}
+
+function readEvidence(path, target, job) {
+  if (path === null) return null;
+  const evidence = requireRecord(
+    readJson(path, `route evidence for ${target.id}`),
+    `route evidence for ${target.id}`,
+  );
+  requireExactKeys(evidence, EVIDENCE_FIELDS, `route evidence for ${target.id}`);
+  if (evidence.schemaVersion !== 1) {
+    throw new Error(`route evidence ${target.id}.schemaVersion must be 1`);
   }
-  const platformMatches = job.platforms.includes(evidence.platform);
-  const required = new Set(job.requiredEvidence);
-  const missing = [...required].filter((field) => evidence[field] !== true);
-  const status = platformMatches && missing.length === 0 ? "available" : "conditional";
+  if (evidence.ticket !== "P4-02") throw new Error(`route evidence ${target.id}.ticket is invalid`);
+  if (evidence.targetId !== target.id) {
+    throw new Error(`route evidence targetId does not match ${target.id}`);
+  }
+  if (evidence.jobId !== job.id) {
+    throw new Error(`route evidence ${target.id}.jobId does not match ${job.id}`);
+  }
+  if (evidence.platform !== target.platform) {
+    throw new Error(`route evidence ${target.id}.platform does not match target`);
+  }
+  if (evidence.architecture !== target.architecture) {
+    throw new Error(`route evidence ${target.id}.architecture does not match target`);
+  }
+  if (evidence.route !== target.route) {
+    throw new Error(`route evidence ${target.id}.route does not match target`);
+  }
+  for (const field of ["routeObserved", "ptyObserved", "conptyObserved", "multiplexerObserved"]) {
+    requireBoolean(evidence[field], `route evidence ${target.id}.${field}`);
+  }
+  if (evidence.routeObserved !== true || evidence.ptyObserved !== true) {
+    throw new Error(`route evidence ${target.id} must explicitly observe a PTY route`);
+  }
+  const expectedConpty = job.kind === "conpty";
+  const expectedMultiplexer = job.kind === "multiplexer";
+  if (evidence.conptyObserved !== expectedConpty) {
+    throw new Error(`route evidence ${target.id}.conptyObserved does not match job kind`);
+  }
+  if (evidence.multiplexerObserved !== expectedMultiplexer) {
+    throw new Error(`route evidence ${target.id}.multiplexerObserved does not match job kind`);
+  }
+  requireString(evidence.workerId, `route evidence ${target.id}.workerId`);
+  if (!RECEIPT_ID_PATTERN.test(evidence.workerId)) {
+    throw new Error(`route evidence ${target.id}.workerId has invalid format`);
+  }
+  requireString(evidence.receiptId, `route evidence ${target.id}.receiptId`);
+  if (!RECEIPT_ID_PATTERN.test(evidence.receiptId)) {
+    throw new Error(`route evidence ${target.id}.receiptId has invalid format`);
+  }
+  requireDate(evidence.observedAt, `route evidence ${target.id}.observedAt`);
+  requireString(evidence.source, `route evidence ${target.id}.source`);
+  requireSha256(evidence.receiptDigest, `route evidence ${target.id}.receiptDigest`);
+  if (evidence.receiptDigest !== routeEvidenceDigest(evidence)) {
+    throw new Error(`route evidence ${target.id}.receiptDigest does not match receipt contents`);
+  }
+  return {
+    ...evidence,
+    evidenceSource: evidence.source,
+  };
+}
+
+function jobResult(job, targetRows) {
+  const supportedTargets = targetRows
+    .filter((target) => target.status === "available")
+    .map((target) => target.id);
+  const status = supportedTargets.length > 0 ? "available" : "conditional";
   return {
     id: job.id,
     tier: job.tier,
     kind: job.kind,
     status,
-    routeObserved: evidence.routeObserved,
-    platform: evidence.platform,
-    evidenceSource: evidence.source,
-    missingEvidence: missing,
+    routeObserved: supportedTargets.length > 0,
+    supportedTargets,
     reason:
       status === "available"
-        ? "route evidence satisfies the job admission policy"
-        : "route evidence is present but does not satisfy the job admission policy",
+        ? "at least one release target has exact route evidence"
+        : "no release target has exact PTY/ConPTY/multiplexer route evidence",
     nextCommand: status === "available" ? "none" : job.nextCommand,
     command: job.command,
   };
 }
 
-function releaseRows(targets, jobs, witnessLock) {
+function releaseRows(targets, jobs, witnessLock, evidencePathByTarget) {
   const jobById = new Map(jobs.map((job) => [job.id, job]));
   const witnessById = new Map(witnessLock.witnesses.map((witness) => [witness.id, witness]));
   return targets.map((target) => {
@@ -455,6 +565,11 @@ function releaseRows(targets, jobs, witnessLock) {
     const witness = witnessById.get(target.witness);
     if (job === undefined || witness === undefined)
       throw new Error(`release target ${target.id} is not resolvable`);
+    const evidence = readEvidence(evidencePathByTarget.get(target.id) ?? null, target, job);
+    const routeStatus = evidence === null ? "conditional" : "available";
+    const parserStatus = witness.availability;
+    const status =
+      routeStatus === "available" && parserStatus === "available" ? "available" : "conditional";
     return {
       id: target.id,
       platform: target.platform,
@@ -462,17 +577,31 @@ function releaseRows(targets, jobs, witnessLock) {
       route: target.route,
       job: target.job,
       witness: target.witness,
-      status:
-        job.status === "available" && witness.availability === "available"
-          ? "available"
-          : "conditional",
+      status,
       reason:
-        job.status === "available" && witness.availability === "available"
-          ? "route and parser witness admission conditions are satisfied"
-          : `dedicated ${target.platform} ${target.architecture} route evidence is not present`,
-      parser: witness.availability,
+        status === "available"
+          ? "exact target route and parser witness admission conditions are satisfied"
+          : routeStatus !== "available"
+            ? `dedicated ${target.platform} ${target.architecture} ${target.route} route evidence is not present`
+            : `parser witness ${target.witness} is ${parserStatus}`,
+      parser: parserStatus,
+      routeEvidence: routeStatus,
       testOnly: witness.testOnly,
-      nextCommand: job.nextCommand,
+      nextCommand: status === "available" ? "none" : job.nextCommand,
+      evidence:
+        evidence === null
+          ? null
+          : {
+              targetId: evidence.targetId,
+              jobId: evidence.jobId,
+              platform: evidence.platform,
+              architecture: evidence.architecture,
+              route: evidence.route,
+              workerId: evidence.workerId,
+              receiptId: evidence.receiptId,
+              observedAt: evidence.observedAt,
+              digest: evidence.receiptDigest,
+            },
     };
   });
 }
@@ -487,11 +616,11 @@ function releaseMarkdown(rows, witnessLock, testDate) {
     "",
     "## Release targets",
     "",
-    "| target | platform | architecture | route | change job | parser witness | parser status | status |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| target | platform | architecture | route | change job | parser witness | parser status | receipt | status |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows.map(
       (row) =>
-        `| ${row.id} | ${row.platform} | ${row.architecture} | ${row.route} | ${row.job} | ${row.witness} | ${row.parser} | ${row.status} |`,
+        `| ${row.id} | ${row.platform} | ${row.architecture} | ${row.route} | ${row.job} | ${row.witness} | ${row.parser} | ${row.evidence?.receiptId ?? "none"} | ${row.status} |`,
     ),
     "",
     "## Parser witnesses",
@@ -522,12 +651,148 @@ function atomicWrite(path, content) {
   }
 }
 
+function scheduleFixture(schedule, validated) {
+  if (schedule.kind === "release-lab") {
+    return {
+      digest: digestJson({ targets: validated.targets, witnesses: validated.witnesses }),
+      entries: validated.targets,
+      fixtureKind: "release-matrix",
+    };
+  }
+  return {
+    digest: digestJson(validated.adversarial.corpus),
+    entries: validated.adversarial.corpus,
+    fixtureKind: "adversarial-corpus",
+  };
+}
+
+function runCorpusSchedule(schedule, validated) {
+  const fixture = scheduleFixture(schedule, validated);
+  const failures = [];
+  const entryDigests = fixture.entries.map((entry) => ({
+    id: entry.id,
+    digest: digestJson(entry),
+  }));
+  for (const entry of fixture.entries) {
+    if (fixture.fixtureKind === "adversarial-corpus") {
+      if (!isRecord(entry.expected)) {
+        failures.push({ id: entry.id, reason: "corpus entry has no expected outcome" });
+      } else {
+        for (const field of ["outcome", "code", "authority"]) {
+          if (typeof entry.expected[field] !== "string" || entry.expected[field].length === 0) {
+            failures.push({ id: entry.id, reason: `expected.${field} is missing` });
+          }
+        }
+        if (typeof entry.expected.stateMutation !== "boolean") {
+          failures.push({ id: entry.id, reason: "expected.stateMutation is missing" });
+        }
+      }
+    }
+  }
+  return {
+    id: schedule.id,
+    tier: schedule.tier,
+    kind: schedule.kind,
+    cron: schedule.cron,
+    timezone: schedule.timezone,
+    fixture: schedule.fixture,
+    fixtureKind: fixture.fixtureKind,
+    fixtureDigest: fixture.digest,
+    corpusSize: fixture.entries.length,
+    entryDigests,
+    checks: ["fixture-schema", "unique-entry-identities", "deterministic-entry-digests"],
+    status: failures.length === 0 ? "passed" : "failed",
+    failures,
+    blockers: [],
+    capabilityDisables: [],
+    nextCommand: failures.length === 0 ? "none" : schedule.nextCommand,
+  };
+}
+
+function runReleaseSchedule(schedule, validated, rows) {
+  const fixture = scheduleFixture(schedule, validated);
+  const blockers = rows
+    .filter((row) => row.status !== "available")
+    .map((row) => ({
+      id: `release-target:${row.id}`,
+      targetId: row.id,
+      reason: row.reason,
+      nextCommand: row.nextCommand,
+    }));
+  const capabilityDisables = blockers.map((blocker) => ({
+    capability: `route:${blocker.targetId}`,
+    targetId: blocker.targetId,
+    status: "disabled",
+    reason: blocker.reason,
+  }));
+  return {
+    id: schedule.id,
+    tier: schedule.tier,
+    kind: schedule.kind,
+    cron: schedule.cron,
+    timezone: schedule.timezone,
+    fixture: schedule.fixture,
+    fixtureKind: fixture.fixtureKind,
+    fixtureDigest: fixture.digest,
+    corpusSize: fixture.entries.length,
+    entryDigests: fixture.entries.map((entry) => ({ id: entry.id, digest: digestJson(entry) })),
+    checks: ["fixture-schema", "target-job-route-bindings", "target-specific-route-receipts"],
+    status: blockers.length === 0 ? "passed" : "blocked",
+    failures: [],
+    blockers,
+    capabilityDisables,
+    nextCommand: blockers.length === 0 ? "none" : schedule.nextCommand,
+  };
+}
+
+export function runScheduledJob(schedule, validated, rows) {
+  if (schedule.kind === "release-lab") return runReleaseSchedule(schedule, validated, rows);
+  return runCorpusSchedule(schedule, validated);
+}
+
+function buildScheduledFailureLog(runs, validated) {
+  const failures = runs.flatMap((run) =>
+    run.failures.map((failure) => ({ scheduleId: run.id, ...failure })),
+  );
+  const blockers = runs.flatMap((run) =>
+    run.blockers.map((blocker) => ({ scheduleId: run.id, ...blocker })),
+  );
+  const capabilityDisables = runs.flatMap((run) =>
+    run.capabilityDisables.map((disable) => ({ scheduleId: run.id, ...disable })),
+  );
+  const status = failures.length > 0 ? "failed" : blockers.length > 0 ? "blocked" : "passed";
+  return {
+    schemaVersion: 2,
+    ticket: "P4-02",
+    testDate: validated.testDate,
+    status,
+    failClosed: true,
+    failures,
+    blockers,
+    capabilityDisables,
+    runs,
+    nextCommand:
+      status === "passed"
+        ? "none"
+        : "resolve each recorded blocker or failure before enabling the affected capability",
+  };
+}
+
 export async function buildTierBcdArtifacts(lab, options = {}) {
   const validated = validateTierBcdLab(lab);
-  const evidencePathByJob = options.evidencePathByJob ?? new Map();
-  const jobs = validated.jobs.map((job) =>
-    jobResult(job, readEvidence(evidencePathByJob.get(job.id) ?? null, job.id)),
-  );
+  if (options.evidencePathByJob !== undefined) {
+    throw new Error("job-level route evidence is unsupported; bind evidence to a release target");
+  }
+  const evidencePathByTarget = options.evidencePathByTarget ?? new Map();
+  if (!(evidencePathByTarget instanceof Map)) {
+    throw new Error("evidencePathByTarget must be a Map keyed by release target id");
+  }
+  const targetIds = new Set(validated.targets.map((target) => target.id));
+  for (const targetId of evidencePathByTarget.keys()) {
+    if (!targetIds.has(targetId)) {
+      throw new Error(`evidencePathByTarget references unknown release target ${targetId}`);
+    }
+  }
   const lockedWitnesses = [];
   for (const witness of validated.witnessEntries) {
     lockedWitnesses.push(lockWitness(witness));
@@ -543,21 +808,19 @@ export async function buildTierBcdArtifacts(lab, options = {}) {
   for (const witness of lockedWitnesses) {
     probes.push({ id: witness.id, ...(await probeXterm(witness)) });
   }
-  const corpus = validated.adversarial.corpus;
-  const corpusDigest = digestJson(corpus);
-  const schedules = validated.schedules.map((schedule) => ({
-    id: schedule.id,
-    tier: schedule.tier,
-    kind: schedule.kind,
-    cron: schedule.cron,
-    timezone: schedule.timezone,
-    status: "scheduled-externally",
-    corpusDigest,
-    corpusSize: corpus.length,
-    nextCommand: schedule.nextCommand,
-  }));
-  const rows = releaseRows(validated.targets, jobs, witnessLock);
-  const availableJobs = jobs.filter((job) => job.status === "available");
+  const rows = releaseRows(validated.targets, validated.jobs, witnessLock, evidencePathByTarget);
+  const rowsByJob = new Map();
+  for (const row of rows) {
+    const current = rowsByJob.get(row.job) ?? [];
+    current.push(row);
+    rowsByJob.set(row.job, current);
+  }
+  const jobs = validated.jobs.map((job) => jobResult(job, rowsByJob.get(job.id) ?? []));
+  const scheduleRuns = validated.schedules.map((schedule) =>
+    runScheduledJob(schedule, validated, rows),
+  );
+  const scheduleFailureLog = buildScheduledFailureLog(scheduleRuns, validated);
+  const availableTargets = rows.filter((row) => row.status === "available");
   const tierReport = {
     schemaVersion: 1,
     ticket: "P4-02",
@@ -566,42 +829,28 @@ export async function buildTierBcdArtifacts(lab, options = {}) {
     fixtureDigest: validated.fixtureDigest,
     host: hostObservation(),
     changeJobs: jobs,
-    schedules,
+    schedules: scheduleRuns,
     parserProbes: probes,
     release: {
       targets: rows,
       totalTargets: rows.length,
-      availableTargets: rows.filter((row) => row.status === "available").length,
+      availableTargets: availableTargets.length,
       conditionalTargets: rows.filter((row) => row.status === "conditional").length,
     },
     claims: {
-      physicalRouteClaims: availableJobs.length,
-      supportedCells: availableJobs.length,
-      conditionalJobs: jobs.length - availableJobs.length,
+      physicalRouteClaims: availableTargets.length,
+      supportedCells: availableTargets.length,
+      conditionalJobs: jobs.filter((job) => job.status === "conditional").length,
     },
-    status: availableJobs.length === jobs.length ? "available" : "conditional",
+    status: availableTargets.length === rows.length ? "available" : "conditional",
     nextCommand:
       "provision the named route workers, attach evidence, and rerun node scripts/sytui/p4-02-artifacts.mjs",
-  };
-  const failureLog = {
-    schemaVersion: 1,
-    ticket: "P4-02",
-    testDate: validated.testDate,
-    status: "not-run",
-    reason: "local focused execution does not impersonate nightly or weekly schedulers",
-    failures: [],
-    scheduled: schedules.map((schedule) => ({
-      id: schedule.id,
-      status: schedule.status,
-      cron: schedule.cron,
-      timezone: schedule.timezone,
-    })),
   };
   return {
     "tier-bcd-report.json": `${JSON.stringify(tierReport, null, 2)}\n`,
     "witness-lock.json": `${JSON.stringify(witnessLock, null, 2)}\n`,
     "release-lab-matrix.md": releaseMarkdown(rows, witnessLock, validated.testDate),
-    "scheduled-failure-log.json": `${JSON.stringify(failureLog, null, 2)}\n`,
+    "scheduled-failure-log.json": `${JSON.stringify(scheduleFailureLog, null, 2)}\n`,
   };
 }
 
@@ -615,6 +864,7 @@ function parseArguments(argv) {
   let output = null;
   let check = false;
   let job = null;
+  let target = null;
   let schedule = null;
   let evidence = null;
   for (let index = 0; index < argv.length; index += 1) {
@@ -626,6 +876,7 @@ function parseArguments(argv) {
     if (
       argument === "--output" ||
       argument === "--job" ||
+      argument === "--target" ||
       argument === "--schedule" ||
       argument === "--evidence"
     ) {
@@ -634,6 +885,7 @@ function parseArguments(argv) {
         throw new Error(`${argument} requires a value`);
       if (argument === "--output") output = resolve(value);
       if (argument === "--job") job = value;
+      if (argument === "--target") target = value;
       if (argument === "--schedule") schedule = value;
       if (argument === "--evidence") evidence = resolve(value);
       index += 1;
@@ -641,31 +893,57 @@ function parseArguments(argv) {
     }
     throw new Error(`unknown option ${argument}`);
   }
-  return { output, check, job, schedule, evidence };
+  return { output, check, job, target, schedule, evidence };
 }
 
 async function main() {
   const options = parseArguments(process.argv.slice(2));
   const lab = loadTierBcdLab();
   const validated = validateTierBcdLab(lab);
+  if (options.job !== null && options.target !== null) {
+    throw new Error("--job and --target cannot be used together");
+  }
+  if (options.evidence !== null && options.target === null) {
+    throw new Error("--evidence requires --target; job-level receipts are not accepted");
+  }
   if (options.job !== null) {
     const job = validated.jobs.find((candidate) => candidate.id === options.job);
     if (job === undefined) throw new Error(`unknown Tier B job ${options.job}`);
-    const evidencePathByJob = new Map(
-      options.evidence === null ? [] : [[job.id, options.evidence]],
-    );
-    const artifacts = await buildTierBcdArtifacts(lab, { evidencePathByJob });
+    const artifacts = await buildTierBcdArtifacts(lab);
     const report = JSON.parse(artifacts["tier-bcd-report.json"]);
     const result = report.changeJobs.find((candidate) => candidate.id === job.id);
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return;
+  }
+  if (options.target !== null) {
+    const target = validated.targets.find((candidate) => candidate.id === options.target);
+    if (target === undefined) throw new Error(`unknown release target ${options.target}`);
+    if (options.evidence === null) throw new Error("--target requires --evidence");
+    const artifacts = await buildTierBcdArtifacts(lab, {
+      evidencePathByTarget: new Map([[target.id, options.evidence]]),
+    });
+    const report = JSON.parse(artifacts["tier-bcd-report.json"]);
+    const result = report.release.targets.find((candidate) => candidate.id === target.id);
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return;
   }
   if (options.schedule !== null) {
     const schedule = validated.schedules.find((candidate) => candidate.id === options.schedule);
     if (schedule === undefined) throw new Error(`unknown scheduled job ${options.schedule}`);
+    const artifacts = await buildTierBcdArtifacts(lab);
+    const failureLog = JSON.parse(artifacts["scheduled-failure-log.json"]);
+    const run = failureLog.runs.find((candidate) => candidate.id === schedule.id);
+    if (run === undefined) throw new Error(`schedule ${schedule.id} did not produce a run receipt`);
+    if (options.output === null) {
+      throw new Error("--schedule requires --output so its pass/fail receipt is persisted");
+    }
+    writeTierBcdArtifacts(options.output, {
+      "scheduled-failure-log.json": `${JSON.stringify({ ...failureLog, runs: [run] }, null, 2)}\n`,
+    });
     process.stdout.write(
-      `${JSON.stringify({ id: schedule.id, status: "scheduled-externally", cron: schedule.cron })}\n`,
+      `${JSON.stringify({ ...run, persisted: true, output: options.output })}\n`,
     );
+    if (run.status === "failed") process.exitCode = 1;
     return;
   }
   const artifacts = await buildTierBcdArtifacts(lab);
