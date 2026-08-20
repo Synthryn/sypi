@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -99,6 +99,16 @@ const P405_ARTIFACTS = [
 const COMPARISON_PACKET_MAX_BYTES = 16 * 1024 * 1024;
 const COMPARISON_PACKET_PATH_ENV = "SYTUI_P4_06_COMPARISON_PACKET";
 const COMPARISON_PACKET_RUNNER_ID = "sytui-p4-06-native-gate";
+const COMPARISON_ROOT_KEY_ID = "sytui-control-plane-root-01";
+const COMPARISON_ROOT_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEA2Vhs3a4+Ms7HupYTszIDRnqQQAl5uKj/aEUXsL1qaAo=
+-----END PUBLIC KEY-----`;
+const COMPARISON_SIGNATURE_FIELDS = Object.freeze([
+  "algorithm",
+  "keyId",
+  "payloadHash",
+  "signature",
+]);
 const TYPESCRIPT_RETAINED_PATH = "packages/sytui-core/src/frame.ts";
 
 // These registries are intentionally module-private.  A JSON object containing
@@ -180,6 +190,22 @@ const CANONICAL_COMPARISON_CASES = Object.freeze(
     cases.map(({ caseId, cardinality }) => Object.freeze({ workloadId, caseId, cardinality })),
   ),
 );
+const CANONICAL_PLATFORM_ARTIFACT_TARGETS = Object.freeze({
+  "typescript-reference": Object.freeze(["typescript-source"]),
+  "rust-node-api": Object.freeze(["rust-node-api"]),
+  "rust-wasm": Object.freeze(["rust-wasm"]),
+});
+const COMPARISON_COUNTER_FIELDS = Object.freeze([
+  "allocations",
+  "bytes",
+  "cellsScanned",
+  "changedCells",
+  "nodesVisited",
+  "queuePeak",
+  "writeCalls",
+  "eventLoopUtilizationMicros",
+  "coalescedWork",
+]);
 
 export const NATIVE_GATE_SCHEMA_VERSION = 1;
 export const NATIVE_TRIGGER_THRESHOLDS = Object.freeze({
@@ -547,6 +573,10 @@ function readPrerequisites(controlRoot) {
 
 function hasOnlyKeys(value, allowed) {
   return isRecord(value) && Object.keys(value).every((key) => allowed.has(key));
+}
+
+function hasExactKeys(value, expected) {
+  return hasOnlyKeys(value, expected) && Object.keys(value).length === expected.size;
 }
 
 function validIdentifier(value) {
@@ -2466,6 +2496,33 @@ function crossRerunBulkCpuStable(group) {
   );
 }
 
+function validateComparisonSignature(value) {
+  const signature = value?.signature;
+  if (
+    !hasExactKeys(signature, new Set(COMPARISON_SIGNATURE_FIELDS)) ||
+    signature.algorithm !== "ed25519" ||
+    signature.keyId !== COMPARISON_ROOT_KEY_ID ||
+    !sha256String(signature.payloadHash) ||
+    typeof signature.signature !== "string" ||
+    !/^[A-Za-z0-9_-]{64,}$/u.test(signature.signature)
+  )
+    return false;
+  const payload = { ...value };
+  delete payload.packetSource;
+  delete payload.signature;
+  if (signature.payloadHash !== sha256(canonicalJson(payload))) return false;
+  try {
+    return verify(
+      null,
+      Buffer.from(canonicalJson(payload)),
+      createPublicKey(COMPARISON_ROOT_PUBLIC_KEY),
+      Buffer.from(signature.signature, "base64url"),
+    );
+  } catch {
+    return false;
+  }
+}
+
 function validateComparisonPacketSource(value, options) {
   if (!isRecord(value)) return false;
   const source = value.packetSource;
@@ -2484,6 +2541,7 @@ function validateComparisonPacketSource(value, options) {
     !commitReachable(source.commit, options)
   )
     return false;
+  if (!validateComparisonSignature(value)) return false;
   const bytes = immutableBytes(source, options);
   if (bytes === null || source.sha256 !== sha256(bytes)) return false;
   const payload = { ...value };
@@ -2498,10 +2556,6 @@ function validateComparisonPacketSource(value, options) {
 
 function comparisonPacketFailure(reason) {
   return { reason, valid: false, complete: false };
-}
-
-function fallbackEvidenceDigest(kind, inputDigest) {
-  return sha256(canonicalJson({ kind, inputDigest, status: "passed" }));
 }
 
 export function loadControlledComparisonPacket(
@@ -2542,14 +2596,6 @@ function positiveSamples(value, minimum = MIN_TIMING_SAMPLES, maximum = Number.P
     value.length >= minimum &&
     value.length <= maximum &&
     value.every((sample) => finiteNumber(sample) !== null && sample > 0)
-  );
-}
-
-function positiveDigestMap(value) {
-  return (
-    isRecord(value) &&
-    Object.keys(value).length > 0 &&
-    Object.keys(value).every((key) => validIdentifier(key) && sha256String(value[key]))
   );
 }
 
@@ -2600,7 +2646,151 @@ function nonNegativeSamples(value, minimum = MIN_TIMING_SAMPLES) {
   );
 }
 
-function validateComparisonRecord(value, expected, identicalInputs) {
+function validatePhaseSamples(value, samplesMicros) {
+  return (
+    Array.isArray(value) &&
+    value.length === samplesMicros.length &&
+    value.every(
+      (sample, index) =>
+        isRecord(sample) &&
+        hasExactKeys(sample, new Set(["elapsedMicros", "cpuMicros", "phases"])) &&
+        sample.elapsedMicros === samplesMicros[index] &&
+        finiteNumber(sample.elapsedMicros) !== null &&
+        sample.elapsedMicros > 0 &&
+        finiteNumber(sample.cpuMicros) !== null &&
+        sample.cpuMicros > 0 &&
+        sample.cpuMicros <= sample.elapsedMicros &&
+        isRecord(sample.phases) &&
+        hasExactKeys(sample.phases, new Set(CANONICAL_PHASES)) &&
+        CANONICAL_PHASES.every(
+          (phase) => finiteNumber(sample.phases[phase]) !== null && sample.phases[phase] >= 0,
+        ) &&
+        phaseTotal(sample.phases, CANONICAL_PHASES) <= sample.elapsedMicros,
+    )
+  );
+}
+
+function validateResourceSamples(value, expectedLength) {
+  const keys = new Set(["rssBytes", ...COMPARISON_COUNTER_FIELDS]);
+  return (
+    Array.isArray(value) &&
+    value.length === expectedLength &&
+    value.every(
+      (sample) =>
+        isRecord(sample) &&
+        hasExactKeys(sample, keys) &&
+        finiteNumber(sample.rssBytes) !== null &&
+        sample.rssBytes > 0 &&
+        COMPARISON_COUNTER_FIELDS.every(
+          (field) => finiteNumber(sample[field]) !== null && sample[field] >= 0,
+        ),
+    )
+  );
+}
+
+function comparisonArtifactTarget(engineId) {
+  return CANONICAL_PLATFORM_ARTIFACT_TARGETS[engineId]?.[0] ?? null;
+}
+
+function validateArtifactReceipt(value, engineId, inputDigest, artifactHash) {
+  const target = comparisonArtifactTarget(engineId);
+  if (
+    target === null ||
+    !isRecord(value) ||
+    !hasExactKeys(
+      value,
+      new Set(["target", "status", "inputDigest", "artifactHash", "receiptDigest"]),
+    ) ||
+    value.target !== target ||
+    !["loaded", "failed"].includes(value.status) ||
+    value.inputDigest !== inputDigest ||
+    value.artifactHash !== artifactHash ||
+    !sha256String(value.artifactHash) ||
+    !sha256String(value.receiptDigest) ||
+    value.receiptDigest !==
+      sha256(
+        canonicalJson({
+          artifactHash: value.artifactHash,
+          inputDigest: value.inputDigest,
+          status: value.status,
+          target: value.target,
+        }),
+      )
+  )
+    return false;
+  return true;
+}
+
+function executionReceiptDigest(receipt) {
+  const payload = { ...receipt };
+  delete payload.executionDigest;
+  return sha256(canonicalJson(payload));
+}
+
+function safetyReceiptDigest(receipt) {
+  const payload = { ...receipt };
+  delete payload.receiptDigest;
+  return sha256(canonicalJson(payload));
+}
+
+function validateSafetyReceipts(value, engine, inputDigest) {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, new Set(["panic", "revision"])) ||
+    !isRecord(engine.receipt)
+  )
+    return false;
+  const expected = new Set(["panic-safe", "revision-refused"]);
+  const receipts = [value.panic, value.revision];
+  return receipts.every(
+    (receipt) =>
+      isRecord(receipt) &&
+      hasExactKeys(
+        receipt,
+        new Set([
+          "kind",
+          "engineId",
+          "runnerId",
+          "inputDigest",
+          "artifactHash",
+          "outputHash",
+          "executionDigest",
+          "status",
+          "receiptDigest",
+        ]),
+      ) &&
+      expected.delete(receipt.kind) &&
+      receipt.engineId === engine.id &&
+      receipt.runnerId === engine.receipt.runnerId &&
+      receipt.inputDigest === inputDigest &&
+      receipt.artifactHash === engine.receipt.artifactHash &&
+      receipt.outputHash === engine.receipt.outputHash &&
+      receipt.executionDigest === engine.receipt.executionDigest &&
+      receipt.status === "passed" &&
+      sha256String(receipt.receiptDigest) &&
+      receipt.receiptDigest === safetyReceiptDigest(receipt),
+  );
+}
+
+function aggregateResourceCounters(resourceSamples) {
+  return Object.fromEntries(
+    COMPARISON_COUNTER_FIELDS.map((field) => [
+      field,
+      resourceSamples.reduce((total, sample) => total + sample[field], 0),
+    ]),
+  );
+}
+
+function validateComparisonRecord(
+  value,
+  expected,
+  identicalInputs,
+  inputDigest,
+  engineId,
+  artifactDigests,
+) {
+  const artifactTarget = comparisonArtifactTarget(engineId);
+  const artifactHash = artifactTarget === null ? null : artifactDigests[artifactTarget];
   if (
     !isRecord(value) ||
     !hasOnlyKeys(
@@ -2617,10 +2807,13 @@ function validateComparisonRecord(value, expected, identicalInputs) {
         "bridgeMicros",
         "bridgeInclusiveMicros",
         "coldStartMicros",
-        "rssBytes",
+        "phaseSamples",
+        "resourceSamples",
+        "counters",
+        "artifactTarget",
+        "artifactReceipt",
         "artifactHash",
         "correctnessHash",
-        "artifactLoaded",
       ]),
     ) ||
     value.workloadId !== expected.workloadId ||
@@ -2634,27 +2827,34 @@ function validateComparisonRecord(value, expected, identicalInputs) {
     !nonNegativeSamples(value.bridgeMicros) ||
     !positiveSamples(value.bridgeInclusiveMicros) ||
     !positiveSamples(value.coldStartMicros) ||
-    !positiveSamples(value.rssBytes) ||
     value.samplesMicros.length !== value.bridgeMicros.length ||
     value.samplesMicros.length !== value.bridgeInclusiveMicros.length ||
     value.samplesMicros.length !== value.coldStartMicros.length ||
-    value.samplesMicros.length !== value.rssBytes.length ||
+    !validatePhaseSamples(value.phaseSamples, value.samplesMicros) ||
+    !validateResourceSamples(value.resourceSamples, value.samplesMicros.length) ||
+    !isRecord(value.counters) ||
+    !hasExactKeys(value.counters, new Set(COMPARISON_COUNTER_FIELDS)) ||
+    canonicalJson(value.counters) !==
+      canonicalJson(aggregateResourceCounters(value.resourceSamples)) ||
     value.bridgeInclusiveMicros.some(
       (total, index) => total !== value.samplesMicros[index] + value.bridgeMicros[index],
     ) ||
-    !sha256String(value.artifactHash) ||
-    !sha256String(value.correctnessHash) ||
-    typeof value.artifactLoaded !== "boolean"
+    value.artifactTarget !== artifactTarget ||
+    artifactHash === null ||
+    value.artifactHash !== artifactHash ||
+    !validateArtifactReceipt(value.artifactReceipt, engineId, inputDigest, artifactHash) ||
+    !sha256String(value.correctnessHash)
   )
     return null;
   return {
     ...value,
+    rssSamples: value.resourceSamples.map((sample) => sample.rssBytes),
     p95Micros: percentileMicros(value.bridgeInclusiveMicros, 0.95),
     p99Micros: percentileMicros(value.bridgeInclusiveMicros, 0.99),
   };
 }
 
-function validateEngineRecords(value, identicalInputs) {
+function validateEngineRecords(value, identicalInputs, inputDigest, engineId, artifactDigests) {
   if (
     !Array.isArray(value) ||
     value.length !== CANONICAL_COMPARISON_CASES.length ||
@@ -2667,7 +2867,14 @@ function validateEngineRecords(value, identicalInputs) {
     return null;
   const records = [];
   for (const [index, expected] of CANONICAL_COMPARISON_CASES.entries()) {
-    const record = validateComparisonRecord(value[index], expected, identicalInputs);
+    const record = validateComparisonRecord(
+      value[index],
+      expected,
+      identicalInputs,
+      inputDigest,
+      engineId,
+      artifactDigests,
+    );
     if (record === null) return null;
     records.push(record);
   }
@@ -2693,9 +2900,12 @@ function validateEngineRecords(value, identicalInputs) {
   const common = records.filter((record) => record.workloadId !== "W03");
   const violatingSamples = flattenRecords(violating, "bridgeInclusiveMicros");
   const commonSamples = flattenRecords(common, "bridgeInclusiveMicros");
-  const bridgeSamples = flattenRecords(records, "bridgeMicros");
+  const bridgeSamples = flattenRecords(violating, "bridgeMicros");
   const coldSamples = flattenRecords(byWorkload.get("W00") ?? [], "coldStartMicros");
-  const rssSamples = flattenRecords(records, "rssBytes");
+  const rssRecord = records.find(
+    (record) => record.workloadId === "W01" && record.caseId === "warm-1000",
+  );
+  const rssSamples = rssRecord?.rssSamples ?? [];
   const eligibleGeometricMeanMicros = geometricMeanValues(workloadMeans);
   if (
     !positiveSamples(violatingSamples) ||
@@ -2706,12 +2916,18 @@ function validateEngineRecords(value, identicalInputs) {
     eligibleGeometricMeanMicros === null
   )
     return null;
-  const loaded = records.filter((record) => record.artifactLoaded).length;
+  const commonCaseP95Micros = common.map((record) => ({
+    caseId: record.caseId,
+    p95Micros: percentileMicros(record.bridgeInclusiveMicros, 0.95),
+    workloadId: record.workloadId,
+  }));
+  const loaded = records.filter((record) => record.artifactReceipt.status === "loaded").length;
   return {
     records,
     correctnessHash: sha256(
       canonicalJson(
         records.map((record) => ({
+          cardinality: record.cardinality,
           caseId: record.caseId,
           correctnessHash: record.correctnessHash,
           workloadId: record.workloadId,
@@ -2724,6 +2940,7 @@ function validateEngineRecords(value, identicalInputs) {
       violatingP99Micros: percentileMicros(violatingSamples, 0.99),
       eligibleGeometricMeanMicros,
       commonP95Micros: percentileMicros(commonSamples, 0.95),
+      commonCaseP95Micros,
       bridgeMicros: percentileMicros(bridgeSamples, 0.95),
       coldStartP95Micros: percentileMicros(coldSamples, 0.95),
       rssBytes: percentileMicros(rssSamples, 0.95),
@@ -2733,12 +2950,14 @@ function validateEngineRecords(value, identicalInputs) {
 }
 
 function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
+  const artifactTargets = CANONICAL_PLATFORM_ARTIFACT_TARGETS[value?.id] ?? [];
   const metricKeys = new Set([
     "sampleCount",
     "violatingP95Micros",
     "violatingP99Micros",
     "eligibleGeometricMeanMicros",
     "commonP95Micros",
+    "commonCaseP95Micros",
     "bridgeMicros",
     "coldStartP95Micros",
     "rssBytes",
@@ -2758,6 +2977,7 @@ function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
         "output",
         "artifactDigests",
         "receipt",
+        "safetyReceipts",
         "platformBurden",
       ]),
     ) ||
@@ -2767,7 +2987,8 @@ function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
     value.inputDigest !== inputDigest ||
     !isRecord(value.metrics) ||
     !hasOnlyKeys(value.metrics, metricKeys) ||
-    !positiveDigestMap(value.artifactDigests) ||
+    !hasExactKeys(value.artifactDigests, new Set(artifactTargets)) ||
+    artifactTargets.some((target) => !sha256String(value.artifactDigests[target])) ||
     !isRecord(value.platformBurden) ||
     !hasOnlyKeys(value.platformBurden, new Set(["material", "reason"])) ||
     typeof value.platformBurden.material !== "boolean" ||
@@ -2785,6 +3006,7 @@ function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
         "outputHash",
         "artifactHash",
         "status",
+        "executionDigest",
       ]),
     ) ||
     value.receipt.ticket !== "P4-06" ||
@@ -2796,10 +3018,20 @@ function validateComparisonEngine(value, inputDigest, runner, identicalInputs) {
     !sha256String(value.receipt.correctnessHash) ||
     !sha256String(value.receipt.outputHash) ||
     !sha256String(value.receipt.artifactHash) ||
-    value.receipt.artifactHash !== sha256(canonicalJson(value.artifactDigests))
+    !sha256String(value.receipt.executionDigest) ||
+    value.receipt.executionDigest !== executionReceiptDigest(value.receipt) ||
+    value.receipt.artifactHash !== sha256(canonicalJson(value.artifactDigests)) ||
+    (value.role === "candidate" &&
+      !validateSafetyReceipts(value.safetyReceipts, value, inputDigest))
   )
     return null;
-  const recordEvidence = validateEngineRecords(value.records, identicalInputs);
+  const recordEvidence = validateEngineRecords(
+    value.records,
+    identicalInputs,
+    inputDigest,
+    value.id,
+    value.artifactDigests,
+  );
   const outputHash = validateEngineOutput(value.output);
   if (
     recordEvidence === null ||
@@ -2897,6 +3129,14 @@ function validateConformance(value, inputDigest) {
   return { mismatches, counts };
 }
 
+function comparisonCaseKey(record) {
+  return `${record.workloadId}:${record.caseId}`;
+}
+
+function caseP95(record, field) {
+  return percentileMicros(record[field], 0.95);
+}
+
 function candidateGateFailures(reference, candidate, fallback, conformance, conformanceVectors) {
   const referenceMetrics = reference.computedMetrics;
   const candidateMetrics = candidate.computedMetrics;
@@ -2922,16 +3162,40 @@ function candidateGateFailures(reference, candidate, fallback, conformance, conf
     ) < ENGINE_COMPARISON_THRESHOLDS.eligibleGeometricMeanImprovementPercent
   )
     failures.push("eligible-geometric-mean");
+  const referenceByCase = new Map(
+    reference.records.map((record) => [comparisonCaseKey(record), record]),
+  );
+  const commonRegressions = candidate.records
+    .filter((record) => record.workloadId !== CANONICAL_TRIGGER.workloadId)
+    .map((record) => {
+      const referenceRecord = referenceByCase.get(comparisonCaseKey(record));
+      if (referenceRecord === undefined) return Number.POSITIVE_INFINITY;
+      const referenceP95 = caseP95(referenceRecord, "bridgeInclusiveMicros");
+      const candidateP95 = caseP95(record, "bridgeInclusiveMicros");
+      return referenceP95 === null || candidateP95 === null
+        ? Number.POSITIVE_INFINITY
+        : ((candidateP95 - referenceP95) / referenceP95) * 100;
+    });
   if (
-    ((candidateMetrics.commonP95Micros - referenceMetrics.commonP95Micros) /
-      referenceMetrics.commonP95Micros) *
-      100 >
-    ENGINE_COMPARISON_THRESHOLDS.commonRegressionPercent
+    commonRegressions.length === 0 ||
+    Math.max(...commonRegressions) > ENGINE_COMPARISON_THRESHOLDS.commonRegressionPercent
   )
     failures.push("common-regression");
+  const violatingCandidate = candidate.records.filter(
+    (record) => record.workloadId === CANONICAL_TRIGGER.workloadId,
+  );
+  const violatingBridgeP95 = percentileMicros(
+    flattenRecords(violatingCandidate, "bridgeMicros"),
+    0.95,
+  );
+  const violatingP95 = percentileMicros(
+    flattenRecords(violatingCandidate, "bridgeInclusiveMicros"),
+    0.95,
+  );
   if (
-    (candidateMetrics.bridgeMicros / candidateMetrics.violatingP95Micros) * 100 >
-    ENGINE_COMPARISON_THRESHOLDS.bridgeCostPercent
+    violatingBridgeP95 === null ||
+    violatingP95 === null ||
+    (violatingBridgeP95 / violatingP95) * 100 > ENGINE_COMPARISON_THRESHOLDS.bridgeCostPercent
   )
     failures.push("bridge-cost");
   if (
@@ -2939,9 +3203,20 @@ function candidateGateFailures(reference, candidate, fallback, conformance, conf
     ENGINE_COMPARISON_THRESHOLDS.coldStartIncreaseMicros
   )
     failures.push("cold-start");
+  const referenceRssRecord = reference.records.find(
+    (record) => record.workloadId === "W01" && record.caseId === "warm-1000",
+  );
+  const candidateRssRecord = candidate.records.find(
+    (record) => record.workloadId === "W01" && record.caseId === "warm-1000",
+  );
+  const referenceRssP95 =
+    referenceRssRecord === undefined ? null : caseP95(referenceRssRecord, "rssSamples");
+  const candidateRssP95 =
+    candidateRssRecord === undefined ? null : caseP95(candidateRssRecord, "rssSamples");
   if (
-    candidateMetrics.rssBytes - referenceMetrics.rssBytes >
-    ENGINE_COMPARISON_THRESHOLDS.residentMemoryIncreaseBytes
+    referenceRssP95 === null ||
+    candidateRssP95 === null ||
+    candidateRssP95 - referenceRssP95 > ENGINE_COMPARISON_THRESHOLDS.residentMemoryIncreaseBytes
   )
     failures.push("resident-memory");
   if (candidateMetrics.artifactMatrixPercent !== ENGINE_COMPARISON_THRESHOLDS.artifactMatrixPercent)
@@ -2986,6 +3261,7 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
         "ticket",
         "status",
         "comparisonPerformed",
+        "signature",
         "packetSource",
         "authorizedRunner",
         "sourceReceipts",
@@ -3058,7 +3334,11 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
     Object.keys(identicalInputs.capabilities).length === 0 ||
     !sha256String(identicalInputs.capabilityDigest) ||
     identicalInputs.capabilityDigest !== sha256(canonicalJson(identicalInputs.capabilities)) ||
-    !positiveDigestMap(identicalInputs.artifactDigests) ||
+    !hasExactKeys(
+      identicalInputs.artifactDigests,
+      new Set(Object.values(CANONICAL_PLATFORM_ARTIFACT_TARGETS).flat()),
+    ) ||
+    Object.values(identicalInputs.artifactDigests).some((digest) => !sha256String(digest)) ||
     identicalInputs.matrixId !== "p4-06-canonical-w00-w11" ||
     !isRecord(value.thresholds) ||
     canonicalJson(value.thresholds) !== canonicalJson(ENGINE_COMPARISON_THRESHOLDS) ||
@@ -3092,6 +3372,53 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
   if (reference?.role !== "reference")
     return comparisonPacketFailure("TypeScript reference engine is missing");
   const candidates = engines.filter((engine) => engine.role === "candidate");
+  const correctnessTuple = (record) =>
+    canonicalJson({
+      cardinality: record.cardinality,
+      caseId: record.caseId,
+      correctnessHash: record.correctnessHash,
+      workloadId: record.workloadId,
+    });
+  const referenceCorrectness = new Map(
+    reference.records.map((record) => [
+      `${record.workloadId}:${record.caseId}`,
+      correctnessTuple(record),
+    ]),
+  );
+  if (
+    candidates.some(
+      (candidate) =>
+        candidate.records.length !== reference.records.length ||
+        candidate.records.some(
+          (record) =>
+            referenceCorrectness.get(`${record.workloadId}:${record.caseId}`) !==
+            correctnessTuple(record),
+        ),
+    )
+  )
+    return comparisonPacketFailure(
+      "candidate per-case correctness tuples do not equal the TypeScript reference",
+    );
+  const sampleFields = Object.freeze([
+    "samplesMicros",
+    "bridgeMicros",
+    "bridgeInclusiveMicros",
+    "coldStartMicros",
+    "phaseSamples",
+    "resourceSamples",
+  ]);
+  if (
+    candidates.some((candidate) =>
+      candidate.records.some((record, index) =>
+        sampleFields.some(
+          (field) => record[field].length !== reference.records[index][field].length,
+        ),
+      ),
+    )
+  )
+    return comparisonPacketFailure(
+      "candidate per-case sample, phase, or resource populations do not match the TypeScript reference",
+    );
   const referenceVectors = new Map(
     reference.output.vectors.map((vector) => [vector.vectorId, vector.outputHash]),
   );
@@ -3116,45 +3443,45 @@ function validateEngineComparison(value, context, triggerEvidencePresent, option
         "ticket",
         "runnerId",
         "status",
-        "artifactHash",
         "retainedPath",
-        "panicSafe",
-        "revisionRefused",
-        "panicEvidence",
-        "revisionEvidence",
         "inputDigest",
+        "referenceEngineId",
+        "referenceOutputHash",
+        "referenceExecutionDigest",
+        "executionReceipt",
       ]),
     ) ||
     fallback.ticket !== "P4-06" ||
     fallback.runnerId !== runner.runnerId ||
     fallback.status !== "passed" ||
-    !sha256String(fallback.artifactHash) ||
-    fallback.artifactHash !==
-      sha256(
-        canonicalJson({
-          inputDigest,
-          retainedPath: TYPESCRIPT_RETAINED_PATH,
-          status: fallback.status,
-        }),
-      ) ||
     fallback.retainedPath !== TYPESCRIPT_RETAINED_PATH ||
-    fallback.panicSafe !== true ||
-    fallback.revisionRefused !== true ||
     fallback.inputDigest !== inputDigest ||
-    fallback.panicEvidence === fallback.revisionEvidence ||
-    ![fallback.panicEvidence, fallback.revisionEvidence].every(
-      (evidence) =>
-        isRecord(evidence) &&
-        hasOnlyKeys(evidence, new Set(["status", "artifactHash", "inputDigest"])) &&
-        evidence.status === "passed" &&
-        sha256String(evidence.artifactHash) &&
-        evidence.inputDigest === inputDigest &&
-        evidence.artifactHash ===
-          fallbackEvidenceDigest(
-            evidence === fallback.panicEvidence ? "panic-safe" : "revision-refused",
-            inputDigest,
-          ),
-    )
+    fallback.referenceEngineId !== reference.id ||
+    fallback.referenceOutputHash !== reference.receipt.outputHash ||
+    fallback.referenceExecutionDigest !== reference.receipt.executionDigest ||
+    !isRecord(fallback.executionReceipt) ||
+    !hasExactKeys(
+      fallback.executionReceipt,
+      new Set([
+        "engineId",
+        "runnerId",
+        "inputDigest",
+        "outputHash",
+        "executionDigest",
+        "retainedPath",
+        "status",
+        "receiptDigest",
+      ]),
+    ) ||
+    fallback.executionReceipt.engineId !== reference.id ||
+    fallback.executionReceipt.runnerId !== runner.runnerId ||
+    fallback.executionReceipt.inputDigest !== inputDigest ||
+    fallback.executionReceipt.outputHash !== reference.receipt.outputHash ||
+    fallback.executionReceipt.executionDigest !== reference.receipt.executionDigest ||
+    fallback.executionReceipt.retainedPath !== TYPESCRIPT_RETAINED_PATH ||
+    fallback.executionReceipt.status !== "passed" ||
+    !sha256String(fallback.executionReceipt.receiptDigest) ||
+    fallback.executionReceipt.receiptDigest !== safetyReceiptDigest(fallback.executionReceipt)
   )
     return comparisonPacketFailure("fallback evidence is incomplete");
   const conformance = validateConformance(value.conformance, inputDigest);
@@ -3428,15 +3755,15 @@ function evaluateNativeTriggerInternal(options) {
     options,
   );
   const triggered =
-    evidenceTriggered && comparison.complete === true && comparison.candidateStatus === "accepted";
-  if (evidenceTriggered && comparison.complete !== true) {
+    evidenceTriggered && comparison.complete && comparison.candidateStatus === "accepted";
+  if (evidenceTriggered && !comparison.complete) {
     reasons.push(
       "P4-06 trigger evidence is present; focus is parked until an identical-input TypeScript-vs-candidate comparison, fallback, and conformance packet is complete",
     );
   }
   const status = !evidenceTriggered
     ? "not-triggered"
-    : comparison.complete !== true
+    : !comparison.complete
       ? "blocked"
       : comparison.candidateStatus === "accepted"
         ? "candidate-accepted"

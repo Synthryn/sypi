@@ -1152,7 +1152,7 @@ void test("parks a qualifying trigger when P4-06 comparison evidence is absent",
   assert.equal(nativeGateExitCode(decision), 1);
 });
 
-void test("records a complete failed native candidate as a terminal TypeScript decision", () => {
+void test("parks an unsigned native comparison before candidate decisions", () => {
   const decision = nativeDecision(
     [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
     () => {},
@@ -1169,14 +1169,14 @@ void test("records a complete failed native candidate as a terminal TypeScript d
     },
   );
   assert.equal(decision.evidenceTriggered, true);
-  assert.equal(decision.engineComparison.complete, true);
-  assert.equal(decision.engineComparison.candidateStatus, "failed");
-  assert.equal(decision.status, "candidate-failed");
+  assert.equal(decision.engineComparison.complete, false);
+  assert.match(decision.engineComparison.reason, /immutably bound/u);
+  assert.equal(decision.status, "blocked");
   assert.equal(decision.triggered, false);
-  assert.equal(nativeGateExitCode(decision), 0);
+  assert.equal(nativeGateExitCode(decision), 1);
 });
 
-void test("accepts only a complete packet and prefers Wasm within the declared margin", () => {
+void test("does not accept an unsigned packet with favorable candidate timings", () => {
   const decision = nativeDecision(
     [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
     () => {},
@@ -1192,13 +1192,58 @@ void test("accepts only a complete packet and prefers Wasm within the declared m
       },
     },
   );
-  assert.equal(decision.engineComparison.complete, true);
-  assert.equal(decision.engineComparison.candidateStatus, "accepted");
-  assert.equal(decision.engineComparison.preferredEngine, "rust-wasm");
-  assert.equal(decision.engineComparison.wasmPreferred, true);
-  assert.equal(decision.status, "candidate-accepted");
-  assert.equal(decision.triggered, true);
-  assert.equal(nativeGateExitCode(decision), 0);
+  assert.equal(decision.evidenceTriggered, true);
+  assert.equal(decision.engineComparison.complete, false);
+  assert.match(decision.engineComparison.reason, /immutably bound/u);
+  assert.equal(decision.status, "blocked");
+  assert.equal(decision.triggered, false);
+  assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("parks a candidate correctness mutation before any promotion", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 500);
+        packet.packet.engines[1].records[0].correctnessHash = hash("mutated-output");
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.evidenceTriggered, true);
+  assert.equal(decision.engineComparison.complete, false);
+  assert.equal(decision.triggered, false);
+  assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("acceptance remains unavailable without the external comparison signature", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 500);
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.engineComparison.complete, false);
+  assert.equal(decision.engineComparison.valid, false);
+  assert.equal(decision.status, "blocked");
+  assert.equal(decision.triggered, false);
+  assert.equal(nativeGateExitCode(decision), 1);
 });
 
 void test("rejects aggregate-only engine metrics even when gate booleans look good", () => {
