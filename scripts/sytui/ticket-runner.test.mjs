@@ -10,7 +10,11 @@ import {
   loadRouteLab,
   validateRouteLab,
 } from "../../benchmarks/sytui/route-lab.mjs";
-import { evaluateNativeTrigger, nativeGateExitCode } from "../../benchmarks/sytui/native-gate.mjs";
+import {
+  evaluateNativeTrigger,
+  loadControlledComparisonPacket,
+  nativeGateExitCode,
+} from "../../benchmarks/sytui/native-gate.mjs";
 import { defaultCommand, focusedCommand, TicketRunnerError, runAction } from "./ticket-runner.mjs";
 
 const roots = [];
@@ -68,6 +72,74 @@ const nativeVariants = [
   ["W10", "short-write-failure-offsets-resize-reconnect"],
   ["W11", "idle-and-endurance-no-animation-bounded-logs"],
 ];
+const nativeCases = {
+  W00: [{ caseId: "cold-empty-shell", cardinality: 1 }],
+  W01: [
+    { caseId: "cold-100", cardinality: 100 },
+    { caseId: "warm-1000", cardinality: 1_000 },
+  ],
+  W02: [
+    { caseId: "mutation-0-percent", cardinality: 0 },
+    { caseId: "mutation-1-percent", cardinality: 1 },
+    { caseId: "mutation-10-percent", cardinality: 10 },
+    { caseId: "mutation-100-percent", cardinality: 100 },
+  ],
+  W03: [
+    { caseId: "fixed-height", cardinality: 100_000 },
+    { caseId: "variable-height", cardinality: 100_000 },
+  ],
+  W04: [
+    { caseId: "ascii", cardinality: 1 },
+    { caseId: "cjk", cardinality: 1 },
+    { caseId: "combining", cardinality: 1 },
+    { caseId: "indic", cardinality: 1 },
+    { caseId: "emoji-zwj", cardinality: 1 },
+    { caseId: "mixed-bidi", cardinality: 1 },
+    { caseId: "ambiguous-width", cardinality: 1 },
+  ],
+  W05: [
+    { caseId: "20-columns", cardinality: 20 },
+    { caseId: "240-columns", cardinality: 240 },
+    { caseId: "200-events-per-second", cardinality: 200 },
+  ],
+  W06: [
+    { caseId: "one-byte", cardinality: 1 },
+    { caseId: "high-rate-markdown", cardinality: 1_000_000 },
+  ],
+  W07: [
+    { caseId: "overlays", cardinality: 1 },
+    { caseId: "transparency", cardinality: 1 },
+    { caseId: "clipping", cardinality: 1 },
+    { caseId: "scrolling", cardinality: 1 },
+    { caseId: "wide-spans", cardinality: 1 },
+    { caseId: "focus-traps", cardinality: 1 },
+  ],
+  W08: [
+    { caseId: "no-op", cardinality: 0 },
+    { caseId: "one-cell", cardinality: 1 },
+    { caseId: "one-row", cardinality: 1 },
+    { caseId: "sparse", cardinality: 1 },
+    { caseId: "full", cardinality: 1 },
+  ],
+  W09: [
+    { caseId: "tsx-100", cardinality: 100 },
+    { caseId: "tsx-1000", cardinality: 1_000 },
+    { caseId: "tsx-10000", cardinality: 10_000 },
+    { caseId: "adapter-100", cardinality: 100 },
+    { caseId: "adapter-1000", cardinality: 1_000 },
+    { caseId: "adapter-10000", cardinality: 10_000 },
+  ],
+  W10: [
+    { caseId: "short-write", cardinality: 1 },
+    { caseId: "failure-at-every-offset", cardinality: 1 },
+    { caseId: "resize-during-write", cardinality: 1 },
+    { caseId: "reconnect", cardinality: 1 },
+  ],
+  W11: [
+    { caseId: "idle", cardinality: 1 },
+    { caseId: "endurance", cardinality: 1 },
+  ],
+};
 
 function nativeContext() {
   const environment = {
@@ -207,6 +279,7 @@ function nativeContext() {
         queuePeak: result.queuePeak,
         writeCalls: result.writeCalls,
       },
+      cases: nativeCases[workloadId],
       phases: {
         adapter: 0,
         admission: 0,
@@ -232,6 +305,7 @@ function nativeContext() {
       changedCells: record.result.changedCells,
       coalescedWork: 0,
       cpuMicros: record.result.cpuMicros,
+      cases: record.cases,
       eventLoopUtilizationMicros: 0,
       phaseMicros: record.phases,
       queuePeak: record.result.queuePeak,
@@ -573,6 +647,7 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nati
       benchmarkRevision: "0.1",
       commit: context.p404ImplementationCommit,
       implementationHash: context.p405Equivalence.implementation.implementationHash,
+      p405ImplementationCommit: context.p405ImplementationCommit,
       p405ArtifactHash: context.p405Equivalence.artifactHash,
       profileId: context.p405Equivalence.profileId,
       routeHash: context.environment.routeHash,
@@ -624,6 +699,204 @@ function refreshNativeRunDigests(run) {
   return run;
 }
 
+function nativeSamples(value) {
+  return Array.from({ length: 30 }, () => value);
+}
+
+function nativeComparisonPacketFor(context, candidateViolatingMicros = 500) {
+  const metricsFor = (raw) => ({
+    artifactMatrixPercent: 100,
+    bridgeMicros: nativePercentile(raw.bridgeMicros, 0.95),
+    coldStartP95Micros: nativePercentile(raw.coldStartMicros, 0.95),
+    commonP95Micros: nativePercentile(raw.commonMicros, 0.95),
+    eligibleGeometricMeanMicros: Math.exp(
+      raw.eligibleGeometricMeanMicros.reduce((total, value) => total + Math.log(value), 0) /
+        raw.eligibleGeometricMeanMicros.length,
+    ),
+    rssBytes: nativePercentile(raw.rssBytes, 0.95),
+    sampleCount: raw.violatingMicros.length,
+    violatingP95Micros: nativePercentile(raw.violatingMicros, 0.95),
+    violatingP99Micros: nativePercentile(raw.violatingMicros, 0.99),
+  });
+  const engine = (id, role, violatingMicros) => {
+    const rawSamples = {
+      artifactMatrixPercent: nativeSamples(100),
+      bridgeMicros: nativeSamples(id === "typescript-reference" ? 10 : 5),
+      coldStartMicros: nativeSamples(1_000),
+      commonMicros: nativeSamples(1_000),
+      eligibleGeometricMeanMicros: nativeSamples(role === "candidate" ? violatingMicros : 1_000),
+      rssBytes: nativeSamples(100_000),
+      violatingMicros: nativeSamples(violatingMicros),
+    };
+    const output = {
+      vectorCount: 1,
+      vectors: [{ outputHash: hash("same-output"), vectorId: "vector-1" }],
+    };
+    const artifactDigests = { binary: hash(`binary:${id}`) };
+    return {
+      artifactDigests,
+      id,
+      inputDigest: null,
+      metrics: metricsFor(rawSamples),
+      output,
+      platformBurden: { material: id === "rust-node-api", reason: "fixture" },
+      rawSamples,
+      receipt: {
+        artifactHash: hash(canonical(artifactDigests)),
+        engineId: id,
+        inputDigest: null,
+        outputHash: hash(canonical(output.vectors)),
+        rawSamplesDigest: hash(canonical(rawSamples)),
+        runnerId: "sytui-p4-06-native-gate",
+        status: "passed",
+        ticket: "P4-06",
+      },
+      role,
+      status: "passed",
+    };
+  };
+  const engines = [
+    engine("typescript-reference", "reference", 1_000),
+    engine("rust-node-api", "candidate", candidateViolatingMicros),
+    engine("rust-wasm", "candidate", candidateViolatingMicros),
+  ];
+  const capabilities = { input: "fixture", terminal: "memory", unicode: "fixture" };
+  const identicalInputs = {
+    artifactDigests: { fixture: hash("fixture-artifact") },
+    capabilities,
+    capabilityDigest: hash(canonical(capabilities)),
+    manifestHash: context.p404.manifestHash,
+    profileId: context.p405Equivalence.profileId,
+    routeHash: context.p405Equivalence.routeHash,
+    semanticHash: context.p405Equivalence.semanticHash,
+    semanticInputsHash: context.p405Equivalence.semanticInputsHash,
+  };
+  const inputDigest = hash(canonical(identicalInputs));
+  for (const candidate of engines) {
+    candidate.inputDigest = inputDigest;
+    candidate.receipt.inputDigest = inputDigest;
+  }
+  const conformance = {
+    accessibilityMismatches: 0,
+    adapterMismatches: 0,
+    artifactHash: hash("conformance"),
+    cellFrameMismatches: 0,
+    failureMismatches: 0,
+    inputDigest,
+    mismatches: 0,
+    parserMismatches: 0,
+    recoveryMismatches: 0,
+    semanticMismatches: 0,
+    status: "passed",
+    transactionMismatches: 0,
+    unicodeMismatches: 0,
+    vectorResults: [
+      {
+        category: "semantic",
+        engineHashes: {
+          "rust-node-api": hash("same-output"),
+          "rust-wasm": hash("same-output"),
+        },
+        referenceHash: hash("same-output"),
+        vectorId: "vector-1",
+      },
+    ],
+  };
+  const sourceReceipts = {
+    p404: {
+      artifactDigests: Object.fromEntries(
+        [
+          "environment-manifest.json",
+          "W00-W11-results.json",
+          "benchmark-repro.md",
+          "resource-counters.json",
+        ].map((name) => [
+          name,
+          Object.values(context.p404Evidence).find((entry) => entry.path.endsWith(`/${name}`))
+            ?.sha256,
+        ]),
+      ),
+      receiptSha256: context.p404Evidence.receipt.sha256,
+    },
+    p405: {
+      artifactDigests: Object.fromEntries(
+        [
+          "dirty-equivalence-report.json",
+          "million-transition-report.md",
+          "value-gate-results.json",
+        ].map((name) => [
+          name,
+          Object.values(context.p405Evidence).find((entry) => entry.path.endsWith(`/${name}`))
+            ?.sha256,
+        ]),
+      ),
+      receiptSha256: context.p405Evidence.receipt.sha256,
+    },
+  };
+  const payload = {
+    authorizedRunner: {
+      authorizationDigest: hash(
+        canonical({
+          runnerCommit: nativeCommit,
+          runnerId: "sytui-p4-06-native-gate",
+          ticket: "P4-06",
+        }),
+      ),
+      runnerCommit: nativeCommit,
+      runnerId: "sytui-p4-06-native-gate",
+      ticket: "P4-06",
+    },
+    comparisonPerformed: true,
+    conformance,
+    engines,
+    fallback: {
+      artifactHash: hash("fallback"),
+      inputDigest,
+      panicSafe: true,
+      retainedPath: "typescript",
+      revisionRefused: true,
+      runnerId: "sytui-p4-06-native-gate",
+      status: "passed",
+      ticket: "P4-06",
+    },
+    identicalInputs,
+    implementation: {
+      artifactHash: context.p405Equivalence.artifactHash,
+      implementationCommit: context.p405ImplementationCommit,
+      implementationHash: context.p405Equivalence.implementation.implementationHash,
+      profileId: context.p405Equivalence.profileId,
+      routeHash: context.p405Equivalence.routeHash,
+      semanticHash: context.p405Equivalence.semanticHash,
+      semanticInputsHash: context.p405Equivalence.semanticInputsHash,
+    },
+    sourceReceipts,
+    schemaVersion: 1,
+    status: "passed",
+    ticket: "P4-06",
+    thresholds: {
+      artifactMatrixPercent: 100,
+      bridgeCostPercent: 10,
+      coldStartIncreaseMicros: 25_000,
+      conformanceMismatches: 0,
+      eligibleGeometricMeanImprovementPercent: 20,
+      minimumSamples: 30,
+      residentMemoryIncreaseBytes: 16 * 1024 * 1024,
+      violatingP95ImprovementPercent: 40,
+      violatingP99ImprovementPercent: 30,
+      commonRegressionPercent: 10,
+    },
+  };
+  const sourcePayloadBytes = Buffer.from(`${JSON.stringify(payload)}\n`);
+  const packetSource = {
+    commit: nativeCommit,
+    path: "orchestration/P4-06/engine-comparison-payload.json",
+    payloadHash: hash(canonical(payload)),
+    sha256: hash(sourcePayloadBytes),
+  };
+  const packet = { ...payload, packetSource };
+  return { packet, sourceBytes: sourcePayloadBytes, sourcePath: packetSource.path };
+}
+
 function nativeDecision(reruns, mutate = () => {}, extraOptions = {}) {
   const context = nativeContext();
   context.p404.reruns = reruns;
@@ -648,7 +921,16 @@ function nativeDecision(reruns, mutate = () => {}, extraOptions = {}) {
     if (commit === nativeCommit && path === "orchestration/P4-04/result.json") return receiptBytes;
     return sourceReader(commit, path);
   };
-  return evaluateNativeTrigger({ ...context, ...extraOptions });
+  const comparisonPacketFactory = extraOptions.comparisonPacketFactory;
+  const packet =
+    typeof comparisonPacketFactory === "function" ? comparisonPacketFactory(context) : undefined;
+  const evaluateOptions = { ...extraOptions };
+  delete evaluateOptions.comparisonPacketFactory;
+  return evaluateNativeTrigger({
+    ...context,
+    ...evaluateOptions,
+    ...(packet === undefined ? {} : { engineComparison: packet.packet }),
+  });
 }
 
 afterEach(() => {
@@ -712,6 +994,104 @@ void test("parks a qualifying trigger when P4-06 comparison evidence is absent",
   assert.equal(decision.engineComparison.valid, false);
   assert.equal(decision.status, "blocked");
   assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("records a complete failed native candidate as a terminal TypeScript decision", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 900);
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.evidenceTriggered, true);
+  assert.equal(decision.engineComparison.complete, true);
+  assert.equal(decision.engineComparison.candidateStatus, "failed");
+  assert.equal(decision.status, "candidate-failed");
+  assert.equal(decision.triggered, false);
+  assert.equal(nativeGateExitCode(decision), 0);
+});
+
+void test("accepts only a complete packet and prefers Wasm within the declared margin", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 500);
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.engineComparison.complete, true);
+  assert.equal(decision.engineComparison.candidateStatus, "accepted");
+  assert.equal(decision.engineComparison.preferredEngine, "rust-wasm");
+  assert.equal(decision.engineComparison.wasmPreferred, true);
+  assert.equal(decision.status, "candidate-accepted");
+  assert.equal(decision.triggered, true);
+  assert.equal(nativeGateExitCode(decision), 0);
+});
+
+void test("rejects aggregate-only engine metrics even when gate booleans look good", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    () => {},
+    {
+      comparisonPacketFactory: (context) => {
+        const packet = nativeComparisonPacketFor(context, 500);
+        delete packet.packet.engines[1].rawSamples;
+        const reader = context.readImmutableArtifact;
+        context.readImmutableArtifact = (commit, path) =>
+          commit === nativeCommit && path === packet.sourcePath
+            ? packet.sourceBytes
+            : reader(commit, path);
+        return packet;
+      },
+    },
+  );
+  assert.equal(decision.evidenceTriggered, true);
+  assert.equal(decision.engineComparison.complete, false);
+  assert.equal(decision.triggered, false);
+  assert.equal(nativeGateExitCode(decision), 1);
+});
+
+void test("does not let packet callers inject production trust or artifact readers", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-p4-06-packet-"));
+  roots.push(root);
+  const packetPath = join(root, "packet.json");
+  writeFileSync(
+    packetPath,
+    `${JSON.stringify({
+      packetSource: {
+        commit: "a".repeat(40),
+        path: "orchestration/P4-06/payload.json",
+        payloadHash: hash("{}"),
+        sha256: hash("{}"),
+      },
+    })}\n`,
+    { mode: 0o600 },
+  );
+  assert.equal(
+    loadControlledComparisonPacket(packetPath, {
+      isCommitReachable: () => true,
+      readImmutableArtifact: () => Buffer.from("{}"),
+      repoRoot: root,
+    }),
+    null,
+  );
 });
 
 void test("rejects a shape-only engine packet with caller-supplied hashes", () => {
@@ -822,15 +1202,37 @@ void test("rejects P4-04 reruns whose P4-05 identity changed", () => {
   assert.equal(decision.triggered, false);
 });
 
-void test("binds rerun provenance to P4-04, not the accepted P4-05 commit", () => {
+void test("binds reruns to separate accepted P4-04 and P4-05 commits", () => {
   const context = nativeContext();
   assert.notEqual(context.p404ImplementationCommit, context.p405ImplementationCommit);
   const first = nativeTriggerRun("first", 121, 50, context);
-  first.provenance.commit = context.p405ImplementationCommit;
+  first.provenance.p405ImplementationCommit = context.p404ImplementationCommit;
   refreshNativeRunDigests(first);
   const decision = nativeDecision([first, nativeTriggerRun("second", 122, 50, context)], () => {});
   assert.equal(decision.runs[0].provenance.valid, false);
   assert.equal(decision.runs[1].provenance.valid, true);
+  assert.equal(decision.triggered, false);
+});
+
+void test("rejects reruns that omit the accepted P4-05 implementation commit", () => {
+  const context = nativeContext();
+  const first = nativeTriggerRun("first", 121, 50, context);
+  delete first.provenance.p405ImplementationCommit;
+  refreshNativeRunDigests(first);
+  const decision = nativeDecision([first, nativeTriggerRun("second", 122, 50, context)]);
+  assert.equal(decision.runs[0].schemaValid, false);
+  assert.equal(decision.triggered, false);
+});
+
+void test("rejects reruns that claim a dedicated gate absent from the manifest", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      context.p404Evidence.manifest.value.environments[0].dedicatedHost = false;
+    },
+  );
+  assert.equal(decision.runs[0].environmentFlagsMatch, false);
+  assert.equal(decision.runs[0].pinnedEnvironment, false);
   assert.equal(decision.triggered, false);
 });
 
