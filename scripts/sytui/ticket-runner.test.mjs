@@ -22,6 +22,10 @@ void test("registers the P3-02 Solid focused gate", () => {
   ]);
 });
 
+void test("registers the P4-03 security and provenance focused gate", () => {
+  assert.deepEqual(focusedCommand("P4-03"), [process.execPath, "scripts/sytui/p4-03-focused.mjs"]);
+});
+
 function writeJson(file, value) {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }
