@@ -584,7 +584,7 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
           name: "external-sdk-proof",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.js"] },
+          sypi: { extensionApi: ">=0.5 <0.6", extensions: ["index.js"] },
         })}\n`,
         "utf8",
       );
@@ -618,7 +618,7 @@ describe.skipIf(NO_BINARY_TO_SMOKE)("compiled binary", { timeout: 180_000 }, () 
       expect(probe.status).toBe(0);
       expect(probe.stderr).toBe("");
       expect(probe.stdout).toContain("--external-sdk-proof");
-      expect(probe.stdout).toContain("public-sdk-0.4");
+      expect(probe.stdout).toContain("public-sdk-0.5");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -950,7 +950,7 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
           name: "packed-sdk-optional",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.4 <0.5", extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.5 <0.6", extensions: ["index.ts"] },
         })}\n`,
         "utf8",
       );
@@ -1009,7 +1009,7 @@ describe("packed npm artifact", { timeout: 300_000 }, () => {
       );
       expect(runtime.status, runtime.stderr).toBe(0);
       expect(runtime.stdout).toContain("--packed-sdk-proof");
-      expect(runtime.stdout).toContain("packed-sdk-0.4");
+      expect(runtime.stdout).toContain("packed-sdk-0.5");
 
       for (const legacyNamespace of ["pi", "piConfig", "sypiConfig"]) {
         writeFileSync(

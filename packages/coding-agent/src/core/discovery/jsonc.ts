@@ -1,6 +1,6 @@
 /**
  * Tolerant JSON parse for opencode.json (JSONC): strips // line comments,
- * /* block comments *​/ and trailing commas while leaving string literals
+ * block-comment markers and trailing commas while leaving string literals
  * alone. opencode ships these files with comments and trailing commas, so a
  * plain JSON.parse would reject perfectly valid config.
  */

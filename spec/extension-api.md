@@ -269,6 +269,35 @@ loading, validation, and preference resolution for the roster. An optional
 subagent surface composes these host-owned operations through the extension
 API; it does not read or write roster files itself.
 
+The subagent manager exposes deeply immutable `SubagentAgentSnapshot` values
+from `spawn`, `list`, `status`, `history`, `historyEntry`, `activity`, and
+`waitFor`. Each snapshot is an isolated copy; nested arrays and handoff data
+are read-only and cannot mutate the manager's live records. The
+`SubagentStatus` union is `running`, `needs-approval`, `done`, `failed`, or
+`canceled`; cancellation is a terminal outcome distinct from failure. A
+manager's `events(id)` stream and `subscribe(id, handler, options)` view the
+same run lifecycle without exposing the manager's mutable records.
+
+`createSubagentEventBuffer` provides the sequenced lifecycle contract for a
+run. Events are `started`, `progress`, `status-changed`, `input-required`,
+`artifact`, and `finished`; each immutable envelope carries the run id and a
+monotonic cursor. The buffer retains at most 256 events by default (a caller
+may provide another non-negative safe capacity), and `replay(after)` reports
+either the retained events or `replay-unavailable` when the requested cursor
+has fallen outside the bounded history. `subscribe` replays the requested
+cursor before live events, preserves order across re-entrant publishes, and
+isolates handler failures through the optional `onDeliveryError` callback.
+Published envelopes and nested event values are cloned and deeply frozen.
+
+The parent/child channel exports `PARENT_CANCEL`, `ParentCancelMetadata`,
+`parentCancelMetadata`, and their parsers. Cancellation metadata is a typed
+correlation record written before the host signals the child; it is not a
+cooperative acknowledgement protocol. `AgentHandle.cancelWithMetadata` is the
+preferred host path, while `requestCancel` and `parentCancel` remain
+compatibility aliases. The child receives an immediate graceful stop signal,
+with the host's bounded force-stop fallback; the manager records `canceled`
+when that run settles and does not reinterpret it as `failed`.
+
 The subagent usage facade carries per-message token totals with optional model,
 provider, and USD cost fields. Its accountant emits the still-running child
 cost in usage heartbeats and the final cost in each completion entry. Hosts may
@@ -328,7 +357,7 @@ A package declares the range of extension-API versions its extensions were
 built against, in the `extensionApi` field of its `sypi` manifest:
 
 ```json
-{ "sypi": { "extensionApi": ">=0.4 <0.5", "extensions": ["index.ts"] } }
+{ "sypi": { "extensionApi": ">=0.5 <0.6", "extensions": ["index.ts"] } }
 ```
 
 The manifest may also declare `tags`, a list of author-chosen search
@@ -346,9 +375,14 @@ version, all of which must hold. The comparators are `=`, `>=`, `>`, `<=`,
 | `>=0.2`      | `0.2` or any later line         |
 | `>=0.2 <2.0` | `0.2` up to but excluding `2.0` |
 
-While the API is provisional, a package built against the `0.4` line uses a
-bounded same-family range: `>=0.4 <0.5`. The upper bound refuses the next minor
+While the API is provisional, a package built against the `0.5` line uses a
+bounded same-family range: `>=0.5 <0.6`. The upper bound refuses the next minor
 line because a `0.x` minor revision may break this contract.
+
+The `0.5` line is a breaking provisional revision: `canceled` expands the
+status union, and manager results now use deeply immutable snapshots. Packages
+that exhaustively switch on status or mutate manager results must be rebuilt
+against this line.
 
 The declaration comes from the nearest package manifest at or above the entry
 module. Lookup stops at that manifest whether the field is present or not. An

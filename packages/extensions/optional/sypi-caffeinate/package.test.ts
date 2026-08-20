@@ -106,7 +106,7 @@ describe("sypi-caffeinate package", () => {
     const record = catalog.extensions.find((entry) => entry["name"] === "caffeinate");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-caffeinate",
-      extensionApi: ">=0.4 <0.5",
+      extensionApi: ">=0.5 <0.6",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-caffeinate@0.5.0",

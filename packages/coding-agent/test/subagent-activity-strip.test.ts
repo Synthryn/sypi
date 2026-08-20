@@ -47,6 +47,7 @@ describe("subagent activity strip", () => {
         source({ id: "older", lastActivityAt: 4_000 }),
         source({ id: "approval", status: "needs-approval", lastActivityAt: 2_000 }),
         source({ id: "recent", lastActivityAt: 8_000, tool: "read", toolCalls: 3 }),
+        source({ id: "canceled", status: "canceled", finishedAt: 10_000 }),
       ],
     });
 
@@ -55,10 +56,21 @@ describe("subagent activity strip", () => {
       "approval",
       "recent",
       "older",
+      "canceled",
       "settled",
     ]);
     expect(result.active.map((item) => item.id)).toEqual(["approval", "recent", "older"]);
     expect(result.active[1]).toMatchObject({ tool: "read", toolCalls: 3 });
+  });
+
+  it("keeps canceled history distinct from failed history", () => {
+    const lines = renderSubagentActivityStrip(
+      snapshot([record({ status: "canceled", finishedAt: 5_000 })]),
+      6_000,
+      fg,
+      80,
+    );
+    expect(lines.join("\n")).toContain("canceled · review authentication boundaries");
   });
 
   it("does not fabricate persona, tool, activity, or calls", () => {

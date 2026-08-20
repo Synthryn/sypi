@@ -48,7 +48,7 @@ An npm spec is taken as written; an exact version pins the install. A git source
 
 ## Pin the versions
 
-Publish in lockstep with the peer pins you declare. The template pins `0.5.0` for the host packages and declares the API range `>=0.4 <0.5`. A package whose declared range excludes the running build is refused before it loads. Widen the range only when you have run on the newer contract. A user cannot load a package against an API it never ran on, so keep the declaration honest.
+Publish in lockstep with the peer pins you declare. The template pins `0.5.0` for the host packages and declares the API range `>=0.5 <0.6`. A package whose declared range excludes the running build is refused before it loads. Widen the range only when you have run on the newer contract. A user cannot load a package against an API it never ran on, so keep the declaration honest.
 
 ## License and attribution
 

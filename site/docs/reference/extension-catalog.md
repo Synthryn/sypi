@@ -121,7 +121,7 @@ Set `SYPI_BUNDLED_EXTENSIONS_DIR` to read the core set from somewhere else.
 
 ## Extension API version
 
-This build is extension API `0.4`. Every shipped package declares the range `>=0.4 <0.5`. A package outside the running build's range is refused before its module loads.
+This build is extension API `0.5`. Every shipped package declares the range `>=0.5 <0.6`. A package outside the running build's range is refused before its module loads.
 
 ## Next
 

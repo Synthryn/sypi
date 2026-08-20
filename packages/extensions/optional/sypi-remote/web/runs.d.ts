@@ -1,4 +1,4 @@
-export type RunStatus = "running" | "needs-approval" | "done" | "failed" | "idle";
+export type RunStatus = "running" | "needs-approval" | "done" | "failed" | "canceled" | "idle";
 
 export interface RunRecord {
   readonly id: string;

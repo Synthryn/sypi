@@ -90,6 +90,6 @@ describe("subagent settings", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(pruned).toEqual([]);
-    expect(manager.status(record.id)?.status).toBe("failed");
+    expect(manager.status(record.id)?.status).toBe("canceled");
   });
 });

@@ -26,6 +26,15 @@ const CardSchema = Type.Union([
     isolated: Type.Optional(Type.Boolean()),
   }),
   Type.Object({
+    kind: Type.Literal("canceled"),
+    id: Type.String(),
+    name: Type.String(),
+    elapsedMs: Type.Number(),
+    result: Type.Optional(Type.String()),
+    tokens: Type.Optional(Type.Number()),
+    isolated: Type.Optional(Type.Boolean()),
+  }),
+  Type.Object({
     kind: Type.Literal("blocked"),
     id: Type.String(),
     name: Type.String(),
@@ -56,12 +65,17 @@ export function formatTokens(tokens) {
 function statusOf(card) {
   if (card.kind === "blocked") return "needs-approval";
   if (card.kind === "merged") return "done";
+  if (card.kind === "canceled") return "canceled";
   return card.ok ? "done" : "failed";
 }
 /** The dim header tail after `subagent <name> (<id>) · `. */
 function metaOf(card) {
   if (card.kind === "blocked") return "needs approval";
   if (card.kind === "merged") return card.noop ? "merge no-op" : "merged";
+  if (card.kind === "canceled") {
+    const base = `canceled in ${formatElapsed(card.elapsedMs)}`;
+    return card.tokens === undefined ? base : `${base} · ${formatTokens(card.tokens)}`;
+  }
   const base = `${card.ok ? "done" : "failed"} in ${formatElapsed(card.elapsedMs)}`;
   return card.tokens === undefined ? base : `${base} · ${formatTokens(card.tokens)}`;
 }
@@ -104,7 +118,7 @@ export function wrapText(text, width) {
   return out;
 }
 /** The payload rows inside the frame. Blocked/merged cards are one-liners; a
- *  done/failed card shows its result's first line, or the whole wrapped
+ *  done/failed/canceled card shows its result's first line, or the whole wrapped
  *  answer when `expanded`. */
 function bodyLines(card, expanded, inner) {
   if (card.kind === "blocked") return firstLine(card.query) === "" ? [] : [firstLine(card.query)];
@@ -120,17 +134,18 @@ function bodyLines(card, expanded, inner) {
   if (!expanded) return firstLine(result) === "" ? [] : [firstLine(result)];
   return wrapText(result.replace(/\s+$/, ""), inner);
 }
-/** Follow-up hint woven into the bottom border, for done/failed cards only. */
+/** Follow-up hint woven into the bottom border, for settled result cards. */
 function hintOf(card, expanded) {
-  if (card.kind !== "done") return undefined;
+  if (card.kind !== "done" && card.kind !== "canceled") return undefined;
   const parts = [];
   if (card.result !== undefined && card.result.trim() !== "") {
     parts.push(expanded ? "click to collapse" : "click to expand");
   }
-  if (card.isolated === true) parts.push(`agent op:merge ${card.id} — fold in`);
+  if (card.kind === "done" && card.isolated === true)
+    parts.push(`agent op:merge ${card.id} — fold in`);
   return parts.length === 0 ? undefined : parts.join(" · ");
 }
-/** One lifecycle card as rendered lines. `expanded` unfolds a done/failed
+/** One lifecycle card as rendered lines. `expanded` unfolds a settled
  *  card's full answer; lines are built to `width` but not clamped. */
 export function renderCard(card, width, fg, expanded = false) {
   const status = statusOf(card);

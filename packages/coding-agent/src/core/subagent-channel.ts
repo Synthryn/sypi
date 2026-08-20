@@ -37,6 +37,8 @@ export const PERM_REPLY = "sypi.perm.reply";
 export const CHILD_MESSAGE = "sypi.msg";
 export const CHILD_MESSAGE_REPLY = "sypi.msg.reply";
 export const PARENT_NOTE = "sypi.note";
+/** Typed cancellation metadata discriminant; no child acknowledgement follows. */
+export const PARENT_CANCEL = "sypi.cancel";
 
 /** Filename prefix for an unsolicited parent→child note in the reply dir —
  *  namespaced apart from ask-reply files (`ask-N.json`) so the two flows share
@@ -84,6 +86,22 @@ export interface ParentNote {
   text: string;
 }
 
+/**
+ * Typed cancellation metadata written before the parent sends SIGTERM.
+ *
+ * This is not a child acknowledgement protocol: production children do not
+ * consume this file before the signal arrives. It records the cancellation
+ * correlation id for compatible children and test harnesses; the signal is
+ * what actually stops the child.
+ */
+export interface ParentCancelMetadata {
+  type: typeof PARENT_CANCEL;
+  id: string;
+}
+
+/** @deprecated Use {@link ParentCancelMetadata}; this metadata is not an ack. */
+export type ParentCancelRequest = ParentCancelMetadata;
+
 const PermQuerySchema = Type.Object({
   tool: Type.String(),
   command: Type.Optional(Type.String()),
@@ -115,6 +133,11 @@ const ParentNoteSchema = Type.Object({
   type: Type.Literal(PARENT_NOTE),
   id: Type.String(),
   text: Type.String(),
+});
+
+const ParentCancelMetadataSchema = Type.Object({
+  type: Type.Literal(PARENT_CANCEL),
+  id: Type.String(),
 });
 
 /** Parse one child stdout line into a control envelope, or `undefined` when
@@ -149,6 +172,16 @@ export function parentNote(id: string, text: string): ParentNote {
   return { type: PARENT_NOTE, id, text };
 }
 
+/** Build typed parent→child cancellation metadata; does not await an ack. */
+export function parentCancelMetadata(id: string): ParentCancelMetadata {
+  return { type: PARENT_CANCEL, id };
+}
+
+/** @deprecated Use {@link parentCancelMetadata}; the child is stopped by signal. */
+export function parentCancel(id: string): ParentCancelMetadata {
+  return parentCancelMetadata(id);
+}
+
 /** Parse a `note-*.json` file body into a `ParentNote`, or `undefined` when
  *  blank/malformed — the child's drain drops it rather than delivering garbage. */
 export function parseParentNote(contents: string): ParentNote | undefined {
@@ -161,6 +194,24 @@ export function parseParentNote(contents: string): ParentNote | undefined {
     return undefined;
   }
   return Check(ParentNoteSchema, parsed) ? parsed : undefined;
+}
+
+/** Parse parent cancellation metadata, or `undefined` when malformed. */
+export function parseParentCancelMetadata(contents: string): ParentCancelMetadata | undefined {
+  const trimmed = contents.trim();
+  if (trimmed === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+  return Check(ParentCancelMetadataSchema, parsed) ? parsed : undefined;
+}
+
+/** @deprecated Use {@link parseParentCancelMetadata}; metadata is not an ack. */
+export function parseParentCancel(contents: string): ParentCancelMetadata | undefined {
+  return parseParentCancelMetadata(contents);
 }
 
 /** Parse a `<id>.json` reply-file body into a `MessageReply`, or `undefined`

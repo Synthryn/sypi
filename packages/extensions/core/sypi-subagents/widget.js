@@ -73,6 +73,7 @@ const STATUS_GLYPH = {
   "needs-approval": "", // nf-fa-exclamation-triangle — needs you
   done: "", // nf-fa-check
   failed: "", // nf-fa-times
+  canceled: "", // nf-fa-ban
 };
 /** Status → maple theme token (peach for needs-you keeps it distinct from red failure). */
 const STATUS_COLOR = {
@@ -80,6 +81,7 @@ const STATUS_COLOR = {
   "needs-approval": "syntaxType", // maple peach
   done: "success", // maple green
   failed: "error", // maple red
+  canceled: "dim", // canceled before completion
 };
 /** Short human status label. */
 const STATUS_LABEL = {
@@ -87,6 +89,7 @@ const STATUS_LABEL = {
   "needs-approval": "needs you",
   done: "done",
   failed: "failed",
+  canceled: "canceled",
 };
 /** nf-fa wrench (U+F0AD) — the tool-call throughput glyph next to elapsed. */
 const TOOL_GLYPH = "";

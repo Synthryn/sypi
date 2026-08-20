@@ -17,6 +17,7 @@ import {
   type ChildControl,
   messageReply,
   NOTE_FILE_PREFIX,
+  parentCancelMetadata,
   parentNote,
   PERM_REQUEST,
   type PermDecision,
@@ -30,38 +31,55 @@ import {
 } from "./subagent-settings.ts";
 import {
   isActiveAgent,
-  renderPill,
   type AgentActivitySnapshot,
   type AgentHandle,
   type ManagerDeps,
 } from "./subagent-manager-types.ts";
-import { TAIL_BULLET } from "./subagent-stream.ts";
+import { SubagentManagerEvents, summaryLine } from "./subagent-manager-events.ts";
+import {
+  activitySubagentRecords,
+  historySubagentEntry,
+  historySubagentRecords,
+  listSubagentRecords,
+  pillForSubagentRecords,
+  renameSubagentRecord,
+  reorderSubagentRecord,
+  statusSubagentRecord,
+} from "./subagent-manager-views.ts";
+import {
+  snapshotSubagentRecord,
+  snapshotSubagentRecords,
+  type SubagentAgentSnapshot,
+} from "./subagent-snapshots.ts";
 
 export type { AgentActivitySnapshot, AgentHandle, ManagerDeps } from "./subagent-manager-types.ts";
+export type { SubagentAgentSnapshot } from "./subagent-snapshots.ts";
 export { isActiveAgent, renderPill } from "./subagent-manager-types.ts";
+export type {
+  SubagentEvent,
+  SubagentEventBuffer,
+  SubagentEventBufferOptions,
+  SubagentEventDeliveryError,
+  SubagentEventEnvelope,
+  SubagentEventStream,
+  SubagentEventSubscribeOptions,
+  SubagentEventSubscription,
+} from "./subagent-events.ts";
 
 /** Recent activity lines kept per agent (the drill-in's live tail). */
 const TAIL_MAX = DEFAULT_SUBAGENT_SETTINGS.activityTailLines;
-
-/** Longest rolling summary kept on a record (the list/widget one-liner). */
-const SUMMARY_MAX = 48;
 
 interface SettleWaiter {
   readonly resolve: (record: SubagentAgentRecord | undefined) => void;
   readonly cleanup: () => void;
 }
 
-/** One summary-sized line from arbitrary text: first line, flattened, capped. */
-function summaryLine(text: string): string {
-  const flat = (text.split("\n", 1)[0] ?? "").replace(/\s+/g, " ").trim();
-  return flat.length > SUMMARY_MAX ? `${flat.slice(0, SUMMARY_MAX - 1)}…` : flat;
-}
-
-export class AgentManager {
+export class AgentManager extends SubagentManagerEvents {
   private readonly deps: ManagerDeps;
   private readonly records = new Map<string, SubagentAgentRecord>();
   private readonly handles = new Map<string, AgentHandle>();
   private readonly cancelled = new Set<string>();
+  private readonly preserveCancelledWorktrees = new Set<string>();
   private readonly ticketOwners = new Map<string, string>();
   private readonly finalizing = new Set<string>();
   /** Every run that settled this session, oldest-first. Entries are the same
@@ -77,11 +95,12 @@ export class AgentManager {
   private shuttingDown = false;
 
   constructor(deps: ManagerDeps) {
+    super(deps.onDeliveryError);
     this.deps = deps;
   }
 
   private emit(): void {
-    this.deps.onChange([...this.records.values()]);
+    this.deps.onChange(snapshotSubagentRecords([...this.records.values()]));
   }
 
   /** A unique worktree-dir suffix — injected token, or a monotonic fallback. */
@@ -125,7 +144,7 @@ export class AgentManager {
     def: SubagentAgentDef,
     task: string,
     opts?: { worktree?: boolean; ticket?: string },
-  ): Promise<SubagentAgentRecord> {
+  ): Promise<SubagentAgentSnapshot> {
     if (this.shuttingDown) throw new Error("subagents: manager is shutting down");
     const maxConcurrent = resolveNumber(
       this.deps.maxConcurrent,
@@ -177,6 +196,7 @@ export class AgentManager {
       ...(ticket === undefined ? {} : { ticket }),
     };
     this.records.set(id, record);
+    this.startEvents(record);
     this.emit();
     let handle: AgentHandle;
     try {
@@ -203,19 +223,24 @@ export class AgentManager {
       .catch((error: unknown) =>
         this.finish(id, "failed", `child wait failed: ${this.errorText(error)}`),
       );
-    return record;
+    return snapshotSubagentRecord(record);
   }
 
-  private finish(id: string, status: SubagentStatus, result?: string): void {
+  private finish(id: string, status: "done" | "failed" | "canceled", result?: string): void {
     const record = this.records.get(id);
     if (record === undefined || !isActiveAgent(record)) return;
-    record.status = status;
+    const previous = record.status;
+    const cancelled = this.cancelled.delete(id);
+    const preserveCancelledWorktree = this.preserveCancelledWorktrees.delete(id);
+    const finalStatus: "done" | "failed" | "canceled" = cancelled ? "canceled" : status;
+    record.status = finalStatus;
     record.finishedAt = this.deps.now();
+    let handoff = record.handoff;
     if (result !== undefined) {
       record.result = result;
       // A valid handoff block gives a structured outcome; its summary becomes
       // the row line, else fall back to the first line of freeform text.
-      const handoff = parseHandoff(result);
+      handoff = parseHandoff(result);
       if (handoff !== undefined) record.handoff = handoff;
       const first = handoff !== undefined ? summaryLine(handoff.summary) : summaryLine(result);
       if (first !== "") record.summary = first;
@@ -223,8 +248,8 @@ export class AgentManager {
     // Guard against a double-settle logging it twice.
     if (!this.historyLog.includes(record)) this.historyLog.push(record);
     this.handles.delete(id);
-    const cancelled = this.cancelled.delete(id);
     if (record.ticket !== undefined) this.ticketOwners.delete(this.ticketKey(record.ticket));
+    this.finishEvents(id, finalStatus, previous, result, handoff);
     this.emit();
     const waiters = this.settleWaiters.get(id);
     if (waiters !== undefined) {
@@ -236,17 +261,18 @@ export class AgentManager {
     }
     // Cancellation prunes isolated edits by default; the profile can preserve
     // them for review when a run needs forensic recovery.
-    if (cancelled && !resolveSubagentSetting(this.deps.preserveCancelledWorktrees))
+    if (
+      cancelled &&
+      !preserveCancelledWorktree &&
+      !resolveSubagentSetting(this.deps.preserveCancelledWorktrees)
+    )
       this.pruneAfterCancel(record);
   }
 
   /** Flip an agent's status WITHOUT touching its handle — the child is still
    *  running (the approval round-trip needs the reply pipe alive). */
   private setStatus(id: string, status: SubagentStatus): void {
-    const record = this.records.get(id);
-    if (record === undefined) return;
-    record.status = status;
-    this.emit();
+    this.transitionStatus(this.records.get(id), status, () => this.emit());
   }
 
   private send(id: string, message: unknown): void {
@@ -269,6 +295,7 @@ export class AgentManager {
     this.beat(record);
     if (message.type === PERM_REQUEST) {
       this.markNeedsApproval(id);
+      this.inputRequired(id, { id: message.id, kind: "permission", prompt: message.query.tool });
       let decision: PermDecision = "deny";
       try {
         if (this.deps.onPermissionRequest !== undefined)
@@ -295,6 +322,7 @@ export class AgentManager {
       }
       return;
     }
+    this.inputRequired(id, { id: message.id, kind: message.kind, prompt: message.text });
     let answer: string | void = "";
     try {
       if (this.deps.onMessage !== undefined) answer = await this.deps.onMessage(record, message);
@@ -306,13 +334,37 @@ export class AgentManager {
     this.send(id, messageReply(message.id, typeof answer === "string" ? answer : ""));
   }
 
-  /** Abort an agent: kill its child (it then settles as `failed`, and a `finish`
-   *  prunes its worktree — cancel discards). */
+  /** Abort an agent; the eventual exit settles as a distinct `canceled` result. */
   cancel(id: string): void {
+    this.cancelAgent(id, false);
+  }
+
+  private cancelAgent(id: string, preserveWorktree: boolean): void {
     const record = this.records.get(id);
     if (record === undefined || !isActiveAgent(record)) return;
+    if (this.cancelled.has(id)) return;
     this.cancelled.add(id);
-    this.handles.get(id)?.cancel();
+    if (preserveWorktree) this.preserveCancelledWorktrees.add(id);
+    this.progressEvent(id, "cancellation requested");
+    try {
+      const handle = this.handles.get(id);
+      const metadata = parentCancelMetadata(`cancel-${(this.noteSeq += 1)}`);
+      if (handle?.cancelWithMetadata !== undefined) {
+        handle.cancelWithMetadata(metadata);
+      } else if (handle?.requestCancel !== undefined) {
+        // Compatibility path; metadata is written and signaling is immediate.
+        handle.requestCancel(metadata);
+      } else {
+        // Compatibility path for injected/remote handles without metadata;
+        // those handles still own their immediate cancellation.
+        handle?.cancel();
+      }
+    } catch (error: unknown) {
+      // Retry after a custom handle fails before signaling the child.
+      this.cancelled.delete(id);
+      if (preserveWorktree) this.preserveCancelledWorktrees.delete(id);
+      this.reportRecordIssue(record, "child cancel failed", error);
+    }
   }
 
   /** Post an unsolicited parent→child note (op:send) as a `note-<seq>.json`
@@ -404,14 +456,7 @@ export class AgentManager {
     if (this.shuttingDown) return;
     this.shuttingDown = true;
     const waits = [...this.handles.values()].map((handle) => handle.wait);
-    for (const [id, handle] of this.handles) {
-      try {
-        handle.cancel();
-      } catch (error: unknown) {
-        const record = this.records.get(id);
-        if (record !== undefined) this.reportRecordIssue(record, "child cancel failed", error);
-      }
-    }
+    for (const id of this.handles.keys()) this.cancelAgent(id, true);
     if (waits.length === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -436,29 +481,17 @@ export class AgentManager {
     record.lastBeatAt = this.deps.now();
   }
 
-  /** Append readable activity lines to an agent's rolling tail. Does not emit
-   *  — the drill-in overlay polls instead. */
+  /** Append readable activity lines to an agent's rolling tail and publish
+   *  progress snapshots for event subscribers. */
   appendTail(id: string, lines: readonly string[]): void {
     if (lines.length === 0) return;
-    const record = this.records.get(id);
-    if (record === undefined || !isActiveAgent(record)) return;
-    this.beat(record);
-    // A bulleted line IS one tool call (extractTailLines emits `<bullet> name …`
-    // per call). Count here, before the cap below can drop older lines, so the
-    // total survives the TAIL_MAX window.
-    const calls = lines.filter((l) => l.startsWith(TAIL_BULLET)).length;
-    if (calls > 0) record.toolCalls = (record.toolCalls ?? 0) + calls;
-    record.tail ??= [];
-    record.tail.push(...lines);
-    const tailMax = resolveNumber(this.deps.activityTailLines, TAIL_MAX);
-    if (record.tail.length > tailMax) {
-      record.tail.splice(0, record.tail.length - tailMax);
-    }
-    const latest = record.tail[record.tail.length - 1];
-    if (latest !== undefined) {
-      const next = summaryLine(latest);
-      if (next !== "") record.summary = next;
-    }
+    this.appendActivity(
+      this.records.get(id),
+      lines,
+      resolveNumber(this.deps.activityTailLines, TAIL_MAX),
+      summaryLine,
+      this.deps.now,
+    );
   }
 
   /** Mark an agent as awaiting approval. Status-only: the child keeps
@@ -475,83 +508,55 @@ export class AgentManager {
     this.emit();
   }
 
-  list(): SubagentAgentRecord[] {
-    return [...this.records.values()].toSorted(
-      (a, b) =>
-        (a.displayOrder ?? a.startedAt) - (b.displayOrder ?? b.startedAt) ||
-        a.startedAt - b.startedAt ||
-        a.id.localeCompare(b.id),
-    );
+  list(): readonly SubagentAgentSnapshot[] {
+    return listSubagentRecords(this.records);
   }
 
   /** Rename one live run for the shared workspace. The roster role and child
    *  prompt remain unchanged, so this only changes the operator-facing label. */
   rename(id: string, name: string): SubagentMergeResult {
-    const record = this.records.get(id);
-    if (record === undefined) return { ok: false, reason: "no such agent" };
-    const next = name.replace(/\s+/g, " ").trim();
-    if (next === "") return { ok: false, reason: "name is required" };
-    record.name = next.slice(0, 48);
-    this.emit();
-    return { ok: true };
+    return renameSubagentRecord(this.records, id, name, () => this.emit());
   }
 
   /** Move one live run by a single slot in the shared workspace order. */
   reorder(id: string, direction: -1 | 1): SubagentMergeResult {
-    const records = this.list();
-    const from = records.findIndex((record) => record.id === id);
-    if (from === -1) return { ok: false, reason: "no such agent" };
-    const to = from + direction;
-    if (to < 0 || to >= records.length) return { ok: false, reason: "already at edge" };
-    const source = records[from];
-    const target = records[to];
-    if (source === undefined || target === undefined) return { ok: false, reason: "no such agent" };
-    const sourceOrder = source.displayOrder ?? source.startedAt;
-    source.displayOrder = target.displayOrder ?? target.startedAt;
-    target.displayOrder = sourceOrder;
-    this.emit();
-    return { ok: true };
+    return reorderSubagentRecord(this.records, id, direction, () => this.emit());
   }
 
-  status(id: string): SubagentAgentRecord | undefined {
-    return this.records.get(id);
+  status(id: string): SubagentAgentSnapshot | undefined {
+    return statusSubagentRecord(this.records, id);
   }
 
   /** Every settled run this session (oldest-first) — the recent-history list.
    *  Survives merge/prune, which drop only the live record, so the monitor can
    *  still show what ran and reach its final result. */
-  history(): SubagentAgentRecord[] {
-    return [...this.historyLog];
+  history(): readonly SubagentAgentSnapshot[] {
+    return historySubagentRecords(this.historyLog);
   }
 
   /** A settled run by id from the history log — the fallback lookup for a record
    *  the monitor still lists after a merge/prune cleared it from `records`. */
-  historyEntry(id: string): SubagentAgentRecord | undefined {
-    return this.historyLog.find((record) => record.id === id);
+  historyEntry(id: string): SubagentAgentSnapshot | undefined {
+    return historySubagentEntry(this.historyLog, id);
   }
 
   /** Canonical activity view for every UI surface. Live records win over their
    * history snapshots, and ordering is stable by start time. */
   activity(): AgentActivitySnapshot {
-    const current = this.list();
-    const currentIds = new Set(current.map((record) => record.id));
-    return {
-      current,
-      active: current.filter(isActiveAgent),
-      timeline: [...current, ...this.historyLog.filter((record) => !currentIds.has(record.id))],
-    };
+    return activitySubagentRecords(this.records, this.historyLog);
   }
 
   /**
-   * Resolve once the agent settles (done/failed), carrying the finished record —
+   * Resolve once the agent settles (done/failed/canceled), carrying the finished record —
    * the block behind op:wait. Already-settled agents resolve immediately;
    * an unknown id resolves `undefined`. Never rejects; the tool layers a timeout
    * so a hung child can't wait forever.
    */
-  waitFor(id: string, signal?: AbortSignal): Promise<SubagentAgentRecord | undefined> {
+  waitFor(id: string, signal?: AbortSignal): Promise<SubagentAgentSnapshot | undefined> {
     const record = this.records.get(id);
     if (record === undefined) return Promise.resolve(undefined);
-    if (record.status === "done" || record.status === "failed") return Promise.resolve(record);
+    if (record.status === "done" || record.status === "failed" || record.status === "canceled")
+      return Promise.resolve(snapshotSubagentRecord(record));
     return new Promise((resolve) => {
       if (signal?.aborted === true) {
         resolve(undefined);
@@ -578,7 +583,7 @@ export class AgentManager {
           if (!pending) return;
           pending = false;
           waiter.cleanup();
-          resolve(settled);
+          resolve(settled === undefined ? undefined : snapshotSubagentRecord(settled));
         },
       };
       const waiters = this.settleWaiters.get(id) ?? [];
@@ -589,6 +594,6 @@ export class AgentManager {
   }
 
   pill(): string | undefined {
-    return renderPill([...this.records.values()]);
+    return pillForSubagentRecords(this.records);
   }
 }

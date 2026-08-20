@@ -52,7 +52,7 @@ describe("sypi-lazygit package", () => {
     ]);
     expect(record).toMatchObject({
       name: "lazygit",
-      extensionApi: ">=0.4 <0.5",
+      extensionApi: ">=0.5 <0.6",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-lazygit@0.5.0",

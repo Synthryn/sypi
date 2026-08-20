@@ -29,7 +29,11 @@ import {
   toSubagentProfile,
 } from "./subagent-facade.ts";
 import { resolveTools } from "./subagent-roster-policy.ts";
-import { type ChildControl, parseChildControl } from "./subagent-channel.ts";
+import {
+  type ChildControl,
+  type ParentCancelMetadata,
+  parseChildControl,
+} from "./subagent-channel.ts";
 import { HANDOFF_INSTRUCTION, parseHandoff } from "./subagent-handoff.ts";
 import type { AgentHandle } from "./subagent-manager.ts";
 import { extractAssistantText, extractTailLines } from "./subagent-stream.ts";
@@ -292,6 +296,9 @@ const RESULT_MAX = 8_000;
 /** Bounded tail of a child's stderr kept for the failure reason. */
 const STDERR_TAIL_MAX = 2_000;
 
+/** Grace period for a child to run its SIGTERM cleanup before SIGKILL. */
+const CANCEL_GRACE_MS = 1_000;
+
 /**
  * Split the child's JSON-mode stdout into lines and dispatch each by shape —
  * a sypi control envelope routes to `onControl`; every other line feeds
@@ -475,27 +482,79 @@ export function launchChild(
     }
   };
 
+  const writeReply = (message: unknown): void => {
+    const id = replyId(message);
+    if (id === undefined) return;
+    const file = join(replyDir, `${id}.json`);
+    const tmp = `${file}.tmp`;
+    try {
+      writeFileSync(tmp, JSON.stringify(message));
+      renameSync(tmp, file);
+    } catch {
+      // Child exited / dir removed — drop it; the child fails closed.
+    }
+  };
+
+  let settled = false;
+  let cancelTimer: ReturnType<typeof setTimeout> | undefined;
+  const forceKill = (): void => {
+    if (settled) return;
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      // The child may have exited between the state check and the signal.
+    }
+  };
+  const gracefulStop = (): void => {
+    if (settled) return;
+    let signalled = false;
+    try {
+      signalled = child.kill("SIGTERM");
+    } catch {
+      signalled = false;
+    }
+    if (!signalled) {
+      forceKill();
+      return;
+    }
+    cancelTimer = setTimeout(forceKill, CANCEL_GRACE_MS);
+    cancelTimer.unref?.();
+  };
+  const cancelWithMetadata = (metadata: ParentCancelMetadata): void => {
+    if (settled) return;
+    // Metadata is written for correlation/forward compatibility; the child
+    // does not acknowledge it before this immediate graceful signal.
+    writeReply(metadata);
+    gracefulStop();
+  };
   const wait = new Promise<ChildOutcome>((resolve) => {
-    // `close` (not `exit`) fires after stdout has fully drained.
-    child.on("close", (code, signal) => {
+    let resolveOnce: ((outcome: ChildOutcome) => void) | undefined = resolve;
+    const settle = (outcome: ChildOutcome): void => {
+      const resolveResult = resolveOnce;
+      if (resolveResult === undefined) return;
+      resolveOnce = undefined;
+      settled = true;
+      if (cancelTimer !== undefined) clearTimeout(cancelTimer);
       account?.end();
       cleanup();
+      resolveResult(outcome);
+    };
+    // `close` (not `exit`) fires after stdout has fully drained.
+    child.on("close", (code, signal) => {
       const exitedOk = code === 0;
       const result =
         finalText ?? (exitedOk ? undefined : childFailureReason(code, signal, stderrTail));
       const missingHandoff =
         exitedOk && def.handoffRequired === true && parseHandoff(finalText ?? "") === undefined;
       const finalResult = missingHandoff ? childHandoffFailureReason(def.name) : result;
-      resolve({
+      settle({
         ok: exitedOk && !missingHandoff,
         ...(finalResult === undefined ? {} : { result: finalResult }),
         ...(tokens > 0 ? { tokens } : {}),
       });
     });
     child.on("error", (err) => {
-      account?.end();
-      cleanup();
-      resolve({
+      settle({
         ok: false,
         result: `failed to launch: ${err.message}`,
         ...(tokens > 0 ? { tokens } : {}),
@@ -504,20 +563,14 @@ export function launchChild(
   });
   return {
     wait,
-    cancel: () => child.kill(),
+    // Metadata is written before SIGTERM; SIGKILL follows after the bounded
+    // grace period if the child ignores the signal. No ack is awaited.
+    cancel: gracefulStop,
+    cancelWithMetadata,
+    // Compatibility alias for handles created against the pre-metadata name.
+    requestCancel: cancelWithMetadata,
     // Drops `<replyDir>/<id>.json` for the child's gate to poll (tmp+rename
     // so it never reads a half-written file); dir gone means it fails closed.
-    reply: (message: unknown) => {
-      const id = replyId(message);
-      if (id === undefined) return;
-      const file = join(replyDir, `${id}.json`);
-      const tmp = `${file}.tmp`;
-      try {
-        writeFileSync(tmp, JSON.stringify(message));
-        renameSync(tmp, file);
-      } catch {
-        // Child exited / dir removed — drop it; the child fails closed.
-      }
-    },
+    reply: writeReply,
   };
 }

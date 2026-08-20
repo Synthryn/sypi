@@ -36,6 +36,18 @@ export type AgentCard =
       /** Ran in an isolated worktree — the card then hints op:merge too. */
       isolated?: boolean;
     }
+  | {
+      kind: "canceled";
+      id: string;
+      name: string;
+      elapsedMs: number;
+      /** The child's captured final answer, stored in full for click expansion. */
+      result?: string;
+      /** Tokens the child consumed (input + output), when its stream was observed. */
+      tokens?: number;
+      /** Ran in an isolated worktree. Canceled worktrees are discarded by default. */
+      isolated?: boolean;
+    }
   | { kind: "blocked"; id: string; name: string; query: string }
   | { kind: "merged"; id: string; name: string; noop: boolean };
 
@@ -48,6 +60,15 @@ const CardSchema = Type.Union([
     id: Type.String(),
     name: Type.String(),
     ok: Type.Boolean(),
+    elapsedMs: Type.Number(),
+    result: Type.Optional(Type.String()),
+    tokens: Type.Optional(Type.Number()),
+    isolated: Type.Optional(Type.Boolean()),
+  }),
+  Type.Object({
+    kind: Type.Literal("canceled"),
+    id: Type.String(),
+    name: Type.String(),
     elapsedMs: Type.Number(),
     result: Type.Optional(Type.String()),
     tokens: Type.Optional(Type.Number()),
@@ -88,6 +109,7 @@ export function formatTokens(tokens: number): string {
 function statusOf(card: AgentCard): AgentStatus {
   if (card.kind === "blocked") return "needs-approval";
   if (card.kind === "merged") return "done";
+  if (card.kind === "canceled") return "canceled";
   return card.ok ? "done" : "failed";
 }
 
@@ -95,6 +117,10 @@ function statusOf(card: AgentCard): AgentStatus {
 function metaOf(card: AgentCard): string {
   if (card.kind === "blocked") return "needs approval";
   if (card.kind === "merged") return card.noop ? "merge no-op" : "merged";
+  if (card.kind === "canceled") {
+    const base = `canceled in ${formatElapsed(card.elapsedMs)}`;
+    return card.tokens === undefined ? base : `${base} · ${formatTokens(card.tokens)}`;
+  }
   const base = `${card.ok ? "done" : "failed"} in ${formatElapsed(card.elapsedMs)}`;
   return card.tokens === undefined ? base : `${base} · ${formatTokens(card.tokens)}`;
 }
@@ -140,7 +166,7 @@ export function wrapText(text: string, width: number): string[] {
 }
 
 /** The payload rows inside the frame. Blocked/merged cards are one-liners; a
- *  done/failed card shows its result's first line, or the whole wrapped
+ *  done/failed/canceled card shows its result's first line, or the whole wrapped
  *  answer when `expanded`. */
 function bodyLines(card: AgentCard, expanded: boolean, inner: number): string[] {
   if (card.kind === "blocked") return firstLine(card.query) === "" ? [] : [firstLine(card.query)];
@@ -157,18 +183,19 @@ function bodyLines(card: AgentCard, expanded: boolean, inner: number): string[] 
   return wrapText(result.replace(/\s+$/, ""), inner);
 }
 
-/** Follow-up hint woven into the bottom border, for done/failed cards only. */
+/** Follow-up hint woven into the bottom border, for settled result cards. */
 function hintOf(card: AgentCard, expanded: boolean): string | undefined {
-  if (card.kind !== "done") return undefined;
+  if (card.kind !== "done" && card.kind !== "canceled") return undefined;
   const parts: string[] = [];
   if (card.result !== undefined && card.result.trim() !== "") {
     parts.push(expanded ? "click to collapse" : "click to expand");
   }
-  if (card.isolated === true) parts.push(`agent op:merge ${card.id} — fold in`);
+  if (card.kind === "done" && card.isolated === true)
+    parts.push(`agent op:merge ${card.id} — fold in`);
   return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
-/** One lifecycle card as rendered lines. `expanded` unfolds a done/failed
+/** One lifecycle card as rendered lines. `expanded` unfolds a settled
  *  card's full answer; lines are built to `width` but not clamped. */
 export function renderCard(card: AgentCard, width: number, fg: Fg, expanded = false): string[] {
   const status = statusOf(card);

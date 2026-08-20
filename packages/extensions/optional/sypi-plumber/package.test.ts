@@ -116,7 +116,7 @@ describe("sypi-plumber package", () => {
     const record = catalog.extensions.find((entry) => entry["name"] === "plumber");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-plumber",
-      extensionApi: ">=0.4 <0.5",
+      extensionApi: ">=0.5 <0.6",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-plumber@0.5.0",

@@ -44,7 +44,7 @@ describe("product extension catalog", () => {
       extension: "@synthryn/sypi-swagger",
       summary:
         "Optional extension: Load a bounded public OpenAPI document and answer compact endpoint and schema queries. Use it when the agent needs API-contract facts without sending requests to the service. Primary capability: the swagger tool; it needs no account, credential, or external binary.",
-      extensionApi: ">=0.4 <0.5",
+      extensionApi: ">=0.5 <0.6",
       official: true,
     });
     expect(swagger.source).toMatchObject({
@@ -69,7 +69,7 @@ describe("product extension catalog", () => {
       extension: "@synthryn/sypi-remote",
       summary:
         "Optional extension: Serve SyPi's private authenticated web and mobile control surface. Use it when a remote browser or phone needs to control a running session. Primary capability: authenticated PWA session control; it uses the host's configured model credentials.",
-      extensionApi: ">=0.4 <0.5",
+      extensionApi: ">=0.5 <0.6",
       official: true,
       core: false,
       source: {
@@ -200,7 +200,7 @@ describe("product extension catalog", () => {
       name: "third-party",
       extension: "sypi-third-party",
       summary: "a third-party extension contributed by pull request",
-      extensionApi: ">=0.4 <0.5",
+      extensionApi: ">=0.5 <0.6",
       source: { kind: "remote", spec: "npm:sypi-third-party@0.1.0" },
       author: "someone",
     };

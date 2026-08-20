@@ -223,6 +223,8 @@ describe("createSubagentToolDefinition", () => {
 
     expect(definition.name).toBe("agent");
     expect(definition.description).toContain("Agents: reviewer — Reviews diffs.");
+    expect(definition.description).toContain("cancel id aborts one (settles canceled");
+    expect(definition.description).not.toContain("cancel id aborts one (settles failed");
     expect(definition.parameters.properties.op.anyOf).toHaveLength(10);
     const result = await definition.execute(
       "call",

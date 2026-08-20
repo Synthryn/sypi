@@ -119,7 +119,10 @@ export const realWiring = {
         void handle.wait.then((outcome) => noteSubagentExhaustion(cooldowns, def, outcome));
         const finished = hooks?.onFinish;
         if (finished !== undefined) {
-          void handle.wait.then((outcome) => finished(record, outcome));
+          // AgentManager attaches its settlement handler after launch returns.
+          // Defer the UI hook one microtask so it observes the committed
+          // terminal record, including cancellation and parsed result data.
+          void handle.wait.then((outcome) => queueMicrotask(() => finished(record, outcome)));
         }
         return handle;
       },

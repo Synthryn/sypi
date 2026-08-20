@@ -35,6 +35,7 @@ import {
   type SubagentAgentDef,
   type SubagentAgentDefDiagnostic,
   type SubagentAgentRecord,
+  type SubagentAgentSnapshot,
   type SubagentProfile,
   type ChildMessage,
   type ChildOutcome,
@@ -128,7 +129,7 @@ export interface SubagentControlHooks {
   /** Deliver a general child→parent message; blocking kinds return the answer. */
   onMessage: (record: SubagentAgentRecord, message: ChildMessage) => Promise<string | void>;
   /** A child finished — its `wait` resolved with the captured outcome. Drives the
-   *  done/failed lifecycle card; absent in wirings without cards. */
+   *  done/failed/canceled lifecycle card; absent in wirings without cards. */
   onFinish?: (record: SubagentAgentRecord, outcome: ChildOutcome) => void;
 }
 
@@ -227,6 +228,10 @@ function toolsForAgent(
 export const ACTIVE_ENTRY = "sypi.subagents.active";
 /** Default/neutral persona: a plain main session (no prompt injection). */
 export const DEFAULT_AGENT = "generalist";
+
+function isSettledSubagentStatus(status: SubagentAgentRecord["status"]): boolean {
+  return status === "done" || status === "failed" || status === "canceled";
+}
 
 /**
  * Resolve one def's settings inputs from the live seams: effective tool
@@ -466,16 +471,16 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
     // Carries the full result so the transcript card can expand it inline;
     // collapsed cards show their first line.
     onFinish: (record, outcome): void => {
-      emitCard({
-        kind: "done",
+      const settledFields = {
         id: record.id,
         name: record.name,
-        ok: outcome.ok,
-        elapsedMs: Math.max(0, Date.now() - record.startedAt),
+        elapsedMs: Math.max(0, (record.finishedAt ?? Date.now()) - record.startedAt),
         ...(outcome.result === undefined ? {} : { result: outcome.result }),
         ...(outcome.tokens === undefined ? {} : { tokens: outcome.tokens }),
-        ...(record.isolated === true ? { isolated: true } : {}),
-      });
+        ...(record.status !== "canceled" && record.isolated === true ? { isolated: true } : {}),
+      };
+      if (record.status === "canceled") emitCard({ kind: "canceled", ...settledFields });
+      else emitCard({ kind: "done", ok: outcome.ok, ...settledFields });
       settledNotices.push({ id: record.id, text: subagentSettledNotice(record, outcome) });
     },
   };
@@ -590,7 +595,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
       readonly ticket?: string;
       readonly promptForModelSelection?: boolean;
     } = {},
-  ): Promise<SubagentAgentRecord | string> => {
+  ): Promise<SubagentAgentSnapshot | string> => {
     if (
       name === "orchestrator" &&
       options.promptForModelSelection === true &&
@@ -833,7 +838,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
         const records = manager.list();
         // A finished agent's line hints at where its answer lives.
         const lines = records.map((record) =>
-          record.result !== undefined && (record.status === "done" || record.status === "failed")
+          record.result !== undefined && isSettledSubagentStatus(record.status)
             ? `${renderSubagentRecord(record)}  (op:status ${record.id} for result)`
             : renderSubagentRecord(record),
         );
@@ -854,7 +859,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
         const record = manager.status(params.id);
         if (record === undefined) return fail(`no agent ${params.id}`);
         // A settled status just delivered the outcome — its push notice is moot.
-        if (record.status === "done" || record.status === "failed") dropSettledNotice(record.id);
+        if (isSettledSubagentStatus(record.status)) dropSettledNotice(record.id);
         return ok(subagentStatusText(record), { op: "status", id: record.id });
       }
       if (params.op === "wait") {
@@ -884,12 +889,12 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
         if (params.id === undefined || params.id === "") return fail("op:cancel requires an id");
         const record = manager.status(params.id);
         if (record === undefined) return fail(`no agent ${params.id} — nothing to cancel`);
-        if (record.status === "done" || record.status === "failed") {
+        if (isSettledSubagentStatus(record.status)) {
           return fail(`${params.id} already settled (${record.status}) — nothing to cancel`);
         }
         manager.cancel(params.id);
         const discard = record.isolated === true ? "; its worktree is discarded" : "";
-        return ok(`cancelling ${params.id} (${record.name}) — it settles as failed${discard}`, {
+        return ok(`cancelling ${params.id} (${record.name}) — it settles as canceled${discard}`, {
           op: "cancel",
           id: params.id,
         });
@@ -900,7 +905,7 @@ export function registerSubagents(api: ExtensionAPI, wiring: SubagentWiring): vo
         if (text === "") return fail("op:send requires a message");
         const record = manager.status(params.id);
         if (record === undefined) return fail(`no agent ${params.id} — nothing to send to`);
-        if (record.status === "done" || record.status === "failed") {
+        if (isSettledSubagentStatus(record.status)) {
           return fail(
             `${params.id} already settled (${record.status}) — message not delivered; ` +
               `op:status ${params.id} for its result`,

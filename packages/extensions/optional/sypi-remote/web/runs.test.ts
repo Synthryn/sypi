@@ -247,6 +247,41 @@ describe("remote runs surface", () => {
     expect(markup).not.toContain('data-run-id="two"');
   });
 
+  it("keeps canceled runs distinct, finished, and non-active", () => {
+    const model = normalizeRunsSnapshot(
+      snapshot([
+        { id: "running", name: "coder", status: "running", startedAt: 1 },
+        { id: "failed", name: "tester", status: "failed", startedAt: 1, finishedAt: 2 },
+        { id: "cancelled", name: "reviewer", status: "cancelled", startedAt: 1, finishedAt: 2 },
+        { id: "aborted", name: "auditor", status: "aborted", startedAt: 1, finishedAt: 2 },
+      ]),
+      2_000,
+    );
+
+    expect(model.records.map((run) => run.status)).toEqual([
+      "running",
+      "failed",
+      "canceled",
+      "canceled",
+    ]);
+    expect(model.active).toBe(1);
+    expect(model.records.filter((run) => run.status === "canceled")).toHaveLength(2);
+    expect(statusLabel("canceled")).toBe("Canceled");
+    expect(statusLabel("aborted")).toBe("Canceled");
+
+    const markup = renderRunsMarkup(model, { filter: "finished" });
+    expect(markup).toContain('class="runs-card status-canceled"');
+    expect(markup).toContain(">Canceled</span>");
+    expect(markup).not.toContain('data-run-id="running"');
+    expect(markup).toContain('data-run-id="cancelled"');
+    expect(markup).toContain('data-run-id="aborted"');
+
+    const activeMarkup = renderRunsMarkup(model, { filter: "active" });
+    expect(activeMarkup).toContain('data-run-id="running"');
+    expect(activeMarkup).not.toContain('data-run-id="cancelled"');
+    expect(activeMarkup).not.toContain('data-run-id="aborted"');
+  });
+
   it("formats elapsed time without a live clock dependency", () => {
     expect(formatElapsed(1_000, 2_000)).toBe("1s");
     expect(formatElapsed(1_000, 62_000)).toBe("1m 01s");

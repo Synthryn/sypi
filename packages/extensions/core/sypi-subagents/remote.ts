@@ -11,6 +11,7 @@ import {
   type PermQuery,
   type RemoteAgentCommand,
   type SubagentAgentRecord,
+  type SubagentAgentSnapshot,
   type SubagentMergeResult,
   describeQuery,
   legend,
@@ -243,7 +244,7 @@ interface RemoteProviderOptions {
     ctx: ExtensionContext,
     worktree: boolean,
     ticket?: string,
-  ) => Promise<SubagentAgentRecord | string>;
+  ) => Promise<SubagentAgentSnapshot | string>;
   readonly use: (name: string, ctx: ExtensionContext) => Promise<void>;
 }
 
