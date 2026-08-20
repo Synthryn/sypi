@@ -103,6 +103,7 @@ const SYTUI_STANDALONE_STAGES = [
   "sytui:package:test",
   "sytui:testing:package:build",
   "sytui:testing:package:test",
+  "sytui:example:check",
   "sytui:artifacts:check",
   "sytui:runner:test",
 ];
@@ -121,9 +122,7 @@ const SYTUI_PACKAGE_DIRECTORIES = [
   "sytui-ui",
   "sytui-vue",
 ] as const;
-const SYTUI_TEST_PACKAGE_DIRECTORIES = SYTUI_PACKAGE_DIRECTORIES.filter(
-  (directory) => directory !== "sytui-ui",
-);
+const SYTUI_TEST_PACKAGE_DIRECTORIES = SYTUI_PACKAGE_DIRECTORIES;
 
 type ToolResult = Readonly<{ status: number; output: string }>;
 
@@ -269,6 +268,9 @@ describe("SyTUI script topology", () => {
     expect(packageTest).not.toContain("npm run test");
     expect(rootScripts["sytui:artifacts:check"]).toBe(
       "npm --prefix packages/sytui-spec run artifacts:check",
+    );
+    expect(rootScripts["sytui:example:check"]).toBe(
+      "npm --prefix examples/sytui-third-party run sytui:check",
     );
     expect(rootScripts["sytui:test"]).toBe("node scripts/sytui/ticket-runner.mjs test");
     expect(rootScripts["typecheck:sytui"]).toBe("npm run sytui:typecheck");
