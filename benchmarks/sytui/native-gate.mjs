@@ -101,6 +101,7 @@ export const NATIVE_TRIGGER_THRESHOLDS = Object.freeze({
   hardBudgetMissPercent: 20,
   requiredDedicatedReruns: 2,
   stableBulkCpuPercent: 50,
+  stableBulkCpuCrossRerunPercent: 5,
 });
 export const NATIVE_GATES = Object.freeze([
   Object.freeze({
@@ -155,6 +156,18 @@ export const NATIVE_GATES = Object.freeze([
       "semantic, CellFrame, transaction, parser, Unicode, accessibility, adapter, recovery, and failure vectors",
   }),
 ]);
+const ENGINE_COMPARISON_THRESHOLDS = Object.freeze({
+  violatingP95ImprovementPercent: 40,
+  violatingP99ImprovementPercent: 30,
+  eligibleGeometricMeanImprovementPercent: 20,
+  commonRegressionPercent: 10,
+  bridgeCostPercent: 10,
+  coldStartIncreaseMicros: 25_000,
+  residentMemoryIncreaseBytes: 16 * 1024 * 1024,
+  artifactMatrixPercent: 100,
+  conformanceMismatches: 0,
+  minimumSamples: MIN_TIMING_SAMPLES,
+});
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -982,6 +995,7 @@ function validateP404Resources(value, results, manifest) {
     if (
       !isRecord(resource) ||
       !hasOnlyKeys(resource, resourceKeys) ||
+      Object.keys(resource).length !== resourceKeys.size ||
       resource.workloadId !== resultRecord.workloadId ||
       !Object.entries(resource)
         .filter(([key]) => key !== "workloadId" && key !== "phaseMicros")
@@ -1178,6 +1192,10 @@ function validWorkloadEvidence(value) {
 
 function sameNumber(left, right) {
   return finiteNumber(left) !== null && finiteNumber(right) !== null && left === right;
+}
+
+function percentageImprovement(referenceValue, candidateValue) {
+  return ((referenceValue - candidateValue) / referenceValue) * 100;
 }
 
 function validateP405Value(value, equivalence, context) {
@@ -1629,6 +1647,7 @@ function validateLoadedPrerequisites(options) {
         manifest,
       ),
     p404ReceiptValid,
+    p404ReceiptSha256: evidenceDigest(p404Evidence?.receipt),
     p404EntryValid,
     p404ImmutableValid: p404Immutable !== null,
     p404Accepted: ticketAcceptance.p404 === true,
@@ -1641,6 +1660,7 @@ function validateLoadedPrerequisites(options) {
     p405Binding: p405BindingValue,
     p405ValueValid,
     p405ReceiptValid,
+    p405ReceiptSha256: evidenceDigest(p405Evidence?.receipt),
     p405EntryValid,
     p405ImmutableValid: p405Immutable !== null,
     p405Accepted: ticketAcceptance.p405 === true,
@@ -1904,6 +1924,8 @@ function rawTimingEvidence(measurement, result, observed) {
   )
     return null;
   const ratios = [];
+  const eligibleCpuValues = [];
+  const totalCpuValues = [];
   for (const [index, sample] of phaseSamples.entries()) {
     if (
       !isRecord(sample) ||
@@ -1911,23 +1933,33 @@ function rawTimingEvidence(measurement, result, observed) {
       sample.source !== "frame-kernel" ||
       sample.elapsedMicros !== samples[index] ||
       !nonNegativeNumber(sample.elapsedMicros) ||
+      sample.elapsedMicros <= 0 ||
       !nonNegativeNumber(sample.cpuMicros) ||
       sample.cpuMicros <= 0 ||
+      sample.cpuMicros > sample.elapsedMicros ||
       !isRecord(sample.phases) ||
       !hasOnlyKeys(sample.phases, new Set(CANONICAL_TRIGGER_BULK_PHASES)) ||
       !CANONICAL_TRIGGER_BULK_PHASES.every((phase) => nonNegativeNumber(sample.phases[phase]))
     )
       return null;
     const eligibleCpu = phaseTotal(sample.phases, CANONICAL_TRIGGER_BULK_PHASES);
-    if (eligibleCpu === null || eligibleCpu > sample.cpuMicros) return null;
+    if (
+      eligibleCpu === null ||
+      eligibleCpu > sample.cpuMicros ||
+      eligibleCpu > sample.elapsedMicros
+    )
+      return null;
+    eligibleCpuValues.push(eligibleCpu);
+    totalCpuValues.push(sample.cpuMicros);
     ratios.push((eligibleCpu / sample.cpuMicros) * 100);
   }
   if (ratios.length === 0) return null;
   const stableBulkCpuPercent = Math.min(...ratios);
   const maximumBulkCpuPercent = Math.max(...ratios);
   return {
-    eligibleCpu: null,
+    eligibleCpu: Math.min(...eligibleCpuValues),
     eligibleTiming: null,
+    totalCpu: Math.min(...totalCpuValues),
     sampledP95,
     stableAcrossSamples: maximumBulkCpuPercent - stableBulkCpuPercent <= 5,
     stableBulkCpuPercent,
@@ -2143,11 +2175,64 @@ function p405Ready(value, context) {
   return true;
 }
 
-function validateEngineComparison(value, context, triggerEvidencePresent) {
+function crossRerunBulkCpuStable(group) {
+  const percentages = group.map((run) => run.stableBulkCpuPercent);
+  if (
+    percentages.length < NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns ||
+    percentages.some((percent) => finiteNumber(percent) === null)
+  )
+    return false;
+  return (
+    Math.max(...percentages) - Math.min(...percentages) <=
+    NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuCrossRerunPercent
+  );
+}
+
+function validateComparisonPacketSource(value, options) {
+  const source = value.packetSource;
+  if (
+    !isRecord(source) ||
+    !hasOnlyKeys(source, new Set(["commit", "path", "sha256", "payloadHash"])) ||
+    !commitString(source.commit) ||
+    typeof source.path !== "string" ||
+    source.path.length === 0 ||
+    source.path.startsWith("/") ||
+    source.path.split("/").includes("..") ||
+    !source.path.endsWith(".json") ||
+    !sha256String(source.sha256) ||
+    !sha256String(source.payloadHash) ||
+    !commitReachable(source.commit, options)
+  )
+    return false;
+  const bytes = immutableBytes(source, options);
+  if (bytes === null || source.sha256 !== sha256(bytes)) return false;
+  const payload = { ...value };
+  delete payload.packetSource;
+  if (source.payloadHash !== sha256(canonicalJson(payload))) return false;
+  try {
+    return canonicalJson(JSON.parse(bytes.toString("utf8"))) === canonicalJson(payload);
+  } catch {
+    return false;
+  }
+}
+
+function validateEngineComparison(value, context, triggerEvidencePresent, options) {
   if (!triggerEvidencePresent) {
     return { reason: "trigger evidence is not present", valid: false };
   }
   const binding = context.p405Binding;
+  const receiptDigests = {
+    p404: {
+      receiptSha256: context.p404ReceiptSha256,
+      artifactDigests: context.p404ArtifactDigests,
+    },
+    p405: {
+      receiptSha256: context.p405ReceiptSha256,
+      artifactDigests: context.p405ArtifactDigests,
+    },
+  };
+  const identicalInputs = isRecord(value?.identicalInputs) ? value.identicalInputs : null;
+  const inputDigest = identicalInputs === null ? null : sha256(canonicalJson(identicalInputs));
   if (
     !isRecord(value) ||
     binding === null ||
@@ -2158,7 +2243,11 @@ function validateEngineComparison(value, context, triggerEvidencePresent) {
         "ticket",
         "status",
         "comparisonPerformed",
+        "packetSource",
+        "sourceReceipts",
+        "implementation",
         "identicalInputs",
+        "thresholds",
         "engines",
         "fallback",
         "conformance",
@@ -2168,75 +2257,177 @@ function validateEngineComparison(value, context, triggerEvidencePresent) {
     value.ticket !== "P4-06" ||
     value.status !== "passed" ||
     value.comparisonPerformed !== true ||
-    !isRecord(value.identicalInputs) ||
+    !validateComparisonPacketSource(value, options) ||
+    canonicalJson(value.sourceReceipts) !== canonicalJson(receiptDigests) ||
+    canonicalJson(value.implementation) !== canonicalJson(binding) ||
+    identicalInputs === null ||
     !hasOnlyKeys(
-      value.identicalInputs,
-      new Set(["semanticHash", "semanticInputsHash", "profileId", "routeHash"]),
+      identicalInputs,
+      new Set(["manifestHash", "semanticHash", "semanticInputsHash", "profileId", "routeHash"]),
     ) ||
-    value.identicalInputs.semanticHash !== binding.semanticHash ||
-    value.identicalInputs.semanticInputsHash !== binding.semanticInputsHash ||
-    value.identicalInputs.profileId !== binding.profileId ||
-    value.identicalInputs.routeHash !== binding.routeHash ||
+    identicalInputs.manifestHash !== context.p404Manifest?.manifestHash ||
+    identicalInputs.semanticHash !== binding.semanticHash ||
+    identicalInputs.semanticInputsHash !== binding.semanticInputsHash ||
+    identicalInputs.profileId !== binding.profileId ||
+    identicalInputs.routeHash !== binding.routeHash ||
+    !isRecord(value.thresholds) ||
+    canonicalJson(value.thresholds) !== canonicalJson(ENGINE_COMPARISON_THRESHOLDS) ||
     !Array.isArray(value.engines) ||
-    value.engines.length < 2 ||
-    !isRecord(value.fallback) ||
-    !hasOnlyKeys(value.fallback, new Set(["status", "artifactHash", "retainedPath"])) ||
-    value.fallback.status !== "passed" ||
-    !sha256String(value.fallback.artifactHash) ||
-    !nonEmptyString(value.fallback.retainedPath) ||
-    !isRecord(value.conformance) ||
-    !hasOnlyKeys(value.conformance, new Set(["status", "artifactHash", "mismatches", "vectors"])) ||
-    value.conformance.status !== "passed" ||
-    !sha256String(value.conformance.artifactHash) ||
-    value.conformance.mismatches !== 0 ||
-    !Number.isSafeInteger(value.conformance.vectors) ||
-    value.conformance.vectors < 1
+    value.engines.length !== 3
   )
-    return { reason: "comparison packet is incomplete or not bound to P4-05", valid: false };
+    return { reason: "comparison packet is incomplete or not immutably bound", valid: false };
+
+  const metricKeys = new Set([
+    "sampleCount",
+    "violatingP95Micros",
+    "violatingP99Micros",
+    "eligibleGeometricMeanMicros",
+    "commonP95Micros",
+    "bridgeMicros",
+    "coldStartP95Micros",
+    "rssBytes",
+    "artifactMatrixPercent",
+  ]);
   const engineIds = new Set();
   for (const engine of value.engines) {
     if (
       !isRecord(engine) ||
       !hasOnlyKeys(
         engine,
-        new Set([
-          "id",
-          "role",
-          "status",
-          "semanticHash",
-          "semanticInputsHash",
-          "profileId",
-          "routeHash",
-          "outputHash",
-        ]),
+        new Set(["id", "role", "status", "inputDigest", "outputHash", "metrics"]),
       ) ||
       !nonEmptyString(engine.id) ||
       engineIds.has(engine.id) ||
       !["reference", "candidate"].includes(engine.role) ||
       engine.status !== "passed" ||
-      !sha256String(engine.semanticHash) ||
-      !sha256String(engine.semanticInputsHash) ||
-      !nonEmptyString(engine.profileId) ||
-      !sha256String(engine.routeHash) ||
+      engine.inputDigest !== inputDigest ||
       !sha256String(engine.outputHash) ||
-      engine.semanticHash !== value.identicalInputs.semanticHash ||
-      engine.semanticInputsHash !== value.identicalInputs.semanticInputsHash ||
-      engine.profileId !== value.identicalInputs.profileId ||
-      engine.routeHash !== value.identicalInputs.routeHash
+      !isRecord(engine.metrics) ||
+      !hasOnlyKeys(engine.metrics, metricKeys) ||
+      Object.keys(engine.metrics).length !== metricKeys.size ||
+      !Number.isSafeInteger(engine.metrics.sampleCount) ||
+      engine.metrics.sampleCount < ENGINE_COMPARISON_THRESHOLDS.minimumSamples ||
+      ![
+        "violatingP95Micros",
+        "violatingP99Micros",
+        "eligibleGeometricMeanMicros",
+        "commonP95Micros",
+      ].every((key) => finiteNumber(engine.metrics[key]) !== null && engine.metrics[key] > 0) ||
+      !["bridgeMicros", "coldStartP95Micros", "rssBytes"].every((key) =>
+        nonNegativeNumber(engine.metrics[key]),
+      ) ||
+      !nonNegativeNumber(engine.metrics.artifactMatrixPercent) ||
+      engine.metrics.artifactMatrixPercent > 100
     )
-      return { reason: "engine comparison inputs are not identical", valid: false };
+      return { reason: "comparison engines lack raw identical-input metrics", valid: false };
     engineIds.add(engine.id);
   }
   const requiredEngineIds = new Set(["typescript-reference", "rust-node-api", "rust-wasm"]);
   if (
     engineIds.size !== requiredEngineIds.size ||
     [...requiredEngineIds].some((id) => !engineIds.has(id)) ||
-    !value.engines.some((engine) => engine.role === "candidate")
+    value.engines.filter((engine) => engine.role === "reference").length !== 1 ||
+    value.engines.filter((engine) => engine.role === "candidate").length !== 2
   )
     return {
-      reason: "comparison must include TypeScript, Rust Node-API, and Rust Wasm engines",
+      reason: "comparison must include exactly one TypeScript reference and two candidates",
       valid: false,
     };
+  const reference = value.engines.find((engine) => engine.id === "typescript-reference");
+  if (reference?.role !== "reference") {
+    return { reason: "TypeScript reference engine is missing", valid: false };
+  }
+  const candidates = value.engines.filter((engine) => engine.role === "candidate");
+  for (const candidate of candidates) {
+    const referenceMetrics = reference.metrics;
+    const candidateMetrics = candidate.metrics;
+    if (
+      percentageImprovement(
+        referenceMetrics.violatingP95Micros,
+        candidateMetrics.violatingP95Micros,
+      ) < ENGINE_COMPARISON_THRESHOLDS.violatingP95ImprovementPercent ||
+      percentageImprovement(
+        referenceMetrics.violatingP99Micros,
+        candidateMetrics.violatingP99Micros,
+      ) < ENGINE_COMPARISON_THRESHOLDS.violatingP99ImprovementPercent ||
+      percentageImprovement(
+        referenceMetrics.eligibleGeometricMeanMicros,
+        candidateMetrics.eligibleGeometricMeanMicros,
+      ) < ENGINE_COMPARISON_THRESHOLDS.eligibleGeometricMeanImprovementPercent ||
+      ((candidateMetrics.commonP95Micros - referenceMetrics.commonP95Micros) /
+        referenceMetrics.commonP95Micros) *
+        100 >
+        ENGINE_COMPARISON_THRESHOLDS.commonRegressionPercent ||
+      (candidateMetrics.bridgeMicros / candidateMetrics.violatingP95Micros) * 100 >
+        ENGINE_COMPARISON_THRESHOLDS.bridgeCostPercent ||
+      candidateMetrics.coldStartP95Micros - referenceMetrics.coldStartP95Micros >
+        ENGINE_COMPARISON_THRESHOLDS.coldStartIncreaseMicros ||
+      candidateMetrics.rssBytes - referenceMetrics.rssBytes >
+        ENGINE_COMPARISON_THRESHOLDS.residentMemoryIncreaseBytes ||
+      candidateMetrics.artifactMatrixPercent !== ENGINE_COMPARISON_THRESHOLDS.artifactMatrixPercent
+    )
+      return { reason: "native candidate fails one or more promotion thresholds", valid: false };
+  }
+  if (
+    !isRecord(value.fallback) ||
+    !hasOnlyKeys(
+      value.fallback,
+      new Set([
+        "status",
+        "artifactHash",
+        "retainedPath",
+        "panicSafe",
+        "revisionRefused",
+        "inputDigest",
+      ]),
+    ) ||
+    value.fallback.status !== "passed" ||
+    !sha256String(value.fallback.artifactHash) ||
+    !nonEmptyString(value.fallback.retainedPath) ||
+    value.fallback.panicSafe !== true ||
+    value.fallback.revisionRefused !== true ||
+    value.fallback.inputDigest !== inputDigest ||
+    !isRecord(value.conformance) ||
+    !hasOnlyKeys(
+      value.conformance,
+      new Set([
+        "status",
+        "artifactHash",
+        "mismatches",
+        "vectors",
+        "semanticMismatches",
+        "cellFrameMismatches",
+        "transactionMismatches",
+        "parserMismatches",
+        "unicodeMismatches",
+        "accessibilityMismatches",
+        "adapterMismatches",
+        "recoveryMismatches",
+        "failureMismatches",
+      ]),
+    ) ||
+    value.conformance.status !== "passed" ||
+    !sha256String(value.conformance.artifactHash) ||
+    !Number.isSafeInteger(value.conformance.vectors) ||
+    value.conformance.vectors < 1 ||
+    value.conformance.mismatches !== ENGINE_COMPARISON_THRESHOLDS.conformanceMismatches ||
+    [
+      "semanticMismatches",
+      "cellFrameMismatches",
+      "transactionMismatches",
+      "parserMismatches",
+      "unicodeMismatches",
+      "accessibilityMismatches",
+      "adapterMismatches",
+      "recoveryMismatches",
+      "failureMismatches",
+    ].some(
+      (key) =>
+        !Number.isSafeInteger(value.conformance[key]) ||
+        value.conformance[key] !== ENGINE_COMPARISON_THRESHOLDS.conformanceMismatches,
+    )
+  )
+    return { reason: "fallback or conformance evidence is incomplete", valid: false };
   return { reason: null, valid: true };
 }
 
@@ -2290,14 +2481,15 @@ export function evaluateNativeTrigger(options) {
   );
   const qualifyingEnvironmentGroups = sameEnvironmentReruns.filter(
     (group) =>
-      group.filter((run) => run.hardBudgetMissQualified).length >=
-        NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns &&
-      group.filter((run) => run.stableBulkCpuQualified).length >=
-        NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns,
+      group.every((run) => run.hardBudgetMissQualified && run.stableBulkCpuQualified) &&
+      crossRerunBulkCpuStable(group),
   );
-  const sameEnvironmentRuns = sameEnvironmentReruns.flat();
-  const qualifyingMisses = sameEnvironmentRuns.filter((run) => run.hardBudgetMissQualified);
-  const qualifyingBulkCpu = sameEnvironmentRuns.filter((run) => run.stableBulkCpuQualified);
+  const qualifyingMisses = qualifyingEnvironmentGroups
+    .flat()
+    .filter((run) => run.hardBudgetMissQualified);
+  const qualifyingBulkCpu = qualifyingEnvironmentGroups
+    .flat()
+    .filter((run) => run.stableBulkCpuQualified);
   const prerequisites = {
     p404Manifest:
       context.manifest !== null && context.p404ResultsValid && context.p404ImmutableValid,
@@ -2401,6 +2593,16 @@ export function evaluateNativeTrigger(options) {
       `fewer than ${NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns} same-environment violating reruns record stable bulk CPU of >=${NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuPercent}% on the violating workload`,
     );
   }
+  if (
+    sameEnvironmentReruns.some((group) =>
+      group.every((run) => run.hardBudgetMissQualified && run.stableBulkCpuQualified),
+    ) &&
+    qualifyingEnvironmentGroups.length === 0
+  ) {
+    reasons.push(
+      `same-environment stable bulk CPU varies by more than ${NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuCrossRerunPercent} percentage points across reruns`,
+    );
+  }
   if (!prerequisites.p405Optimization) {
     reasons.push("P4-05 ordinary-optimization evidence is conditional or unavailable");
   }
@@ -2420,7 +2622,12 @@ export function evaluateNativeTrigger(options) {
     prerequisites.spec &&
     prerequisites.p405Optimization &&
     qualifyingEnvironmentGroups.length > 0;
-  const comparison = validateEngineComparison(options.engineComparison, context, evidenceTriggered);
+  const comparison = validateEngineComparison(
+    options.engineComparison,
+    context,
+    evidenceTriggered,
+    options,
+  );
   const triggered = evidenceTriggered && comparison.valid;
   if (evidenceTriggered && !comparison.valid) {
     reasons.push(
@@ -2437,6 +2644,7 @@ export function evaluateNativeTrigger(options) {
       dedicatedHostReruns: NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns,
       hardBudgetMissPercent: NATIVE_TRIGGER_THRESHOLDS.hardBudgetMissPercent,
       stableBulkCpuPercent: NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuPercent,
+      stableBulkCpuCrossRerunPercent: NATIVE_TRIGGER_THRESHOLDS.stableBulkCpuCrossRerunPercent,
     },
     runs,
     engineComparison: comparison,
@@ -2471,6 +2679,9 @@ The TECH trigger is conjunctive. It requires a hard-budget miss of **more than
 20%** on **two dedicated-host reruns** after ordinary optimization, and
 **at least 50%** stable bulk CPU in the violating p95. No native spike is
 permitted while either prerequisite is conditional or unavailable.
+Stable bulk CPU is eligible frame-kernel CPU divided by total frame-kernel CPU
+from the same elapsed samples; the two reruns must stay within **5 percentage
+points**.
 
 ## Recorded reruns
 

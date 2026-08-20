@@ -17,6 +17,7 @@ const roots = [];
 const hash = (text) => createHash("sha256").update(text).digest("hex");
 const baseCommit = "a".repeat(40);
 const nativeCommit = "b".repeat(40);
+const nativeP405Commit = "d".repeat(40);
 const nativeArtifactHash = "d".repeat(64);
 const nativeRouteHash = "e".repeat(64);
 const nativeAuthority = {
@@ -274,7 +275,7 @@ function nativeContext() {
       sourcePaths: ["packages/sytui-testing/src/dirty-equivalence.ts"],
       candidatePaths: ["layout"],
     },
-    implementationCommit: nativeCommit,
+    implementationCommit: nativeP405Commit,
     implementationBound: true,
     implementationStatus: "bound",
     semanticHash: canonicalSpec.semanticHash,
@@ -308,7 +309,7 @@ function nativeContext() {
     diagnostics: [],
     equivalenceHash: p405ArtifactDigests["dirty-equivalence-report.json"],
     implementationBound: true,
-    implementationCommit: nativeCommit,
+    implementationCommit: nativeP405Commit,
     implementationHash: "f".repeat(64),
     maxMemoryRegressionPercent: 0,
     maxP95RegressionPercent: 0,
@@ -374,7 +375,7 @@ function nativeContext() {
   const p405Ticket = {
     baseCommit,
     gate: "passed",
-    implementationCommit: nativeCommit,
+    implementationCommit: nativeP405Commit,
     state: "accepted",
     ticket: "P4-05",
   };
@@ -417,7 +418,7 @@ function nativeContext() {
       "commands.txt": Buffer.from("p4-05 command\n"),
       "handoff.md": Buffer.from("handoff\n"),
       "diff.txt": Buffer.from("diff\n"),
-    }).map(([name, bytes]) => [name, addSource(nativeCommit, "P4-05", name, bytes)]),
+    }).map(([name, bytes]) => [name, addSource(nativeP405Commit, "P4-05", name, bytes)]),
   );
   const acceptanceBytes = nativeJson({ tickets: [specTicket, p404Ticket, p405Ticket] });
   const authorityBytes = nativeJson(nativeAuthority);
@@ -529,7 +530,7 @@ function nativeContext() {
     p404Evidence,
     p405Evidence,
     p404ImplementationCommit: nativeCommit,
-    p405ImplementationCommit: nativeCommit,
+    p405ImplementationCommit: nativeP405Commit,
     p404Ticket,
     p405Ticket,
     specEntry: nativeEvidence("artifacts/P0-02/entry.json", specEntry, hash(nativeJson(specEntry))),
@@ -550,7 +551,8 @@ function nativeContext() {
     specImplementationCommit: nativeSpecCommit,
     trustedSourceCommit,
     isCommitReachable: (commit, ref) =>
-      ref === trustedSourceCommit && [nativeCommit, nativeSpecCommit].includes(commit),
+      ref === trustedSourceCommit &&
+      [nativeCommit, nativeP405Commit, nativeSpecCommit].includes(commit),
     readImmutableArtifact: (commit, path) => sourceBytes.get(`${commit}:${path}`) ?? null,
     environment,
     spec,
@@ -559,7 +561,7 @@ function nativeContext() {
 
 function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nativeContext()) {
   const observedP95Micros = p95Micros * 160;
-  const totalCpuMicros = 100_000;
+  const totalCpuMicros = 10_000;
   const eligibleCpuMicros = (totalCpuMicros * stableBulkCpuPercent) / 100;
   const run = {
     availability: "available",
@@ -605,6 +607,10 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nati
     status: "available",
     timingGate: true,
   };
+  return refreshNativeRunDigests(run);
+}
+
+function refreshNativeRunDigests(run) {
   const contentPayload = { ...run };
   delete contentPayload.contentDigest;
   delete contentPayload.executionDigest;
@@ -618,7 +624,7 @@ function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent, context = nati
   return run;
 }
 
-function nativeDecision(reruns, mutate = () => {}) {
+function nativeDecision(reruns, mutate = () => {}, extraOptions = {}) {
   const context = nativeContext();
   context.p404.reruns = reruns;
   mutate(context);
@@ -642,7 +648,7 @@ function nativeDecision(reruns, mutate = () => {}) {
     if (commit === nativeCommit && path === "orchestration/P4-04/result.json") return receiptBytes;
     return sourceReader(commit, path);
   };
-  return evaluateNativeTrigger(context);
+  return evaluateNativeTrigger({ ...context, ...extraOptions });
 }
 
 afterEach(() => {
@@ -708,11 +714,81 @@ void test("parks a qualifying trigger when P4-06 comparison evidence is absent",
   assert.equal(nativeGateExitCode(decision), 1);
 });
 
+void test("rejects a shape-only engine packet with caller-supplied hashes", () => {
+  const context = nativeContext();
+  const packet = {
+    schemaVersion: 1,
+    ticket: "P4-06",
+    status: "passed",
+    comparisonPerformed: true,
+    identicalInputs: {
+      semanticHash: context.p405Equivalence.semanticHash,
+      semanticInputsHash: context.p405Equivalence.semanticInputsHash,
+      profileId: context.p405Equivalence.profileId,
+      routeHash: context.p405Equivalence.routeHash,
+    },
+    engines: [
+      {
+        id: "typescript-reference",
+        role: "reference",
+        status: "passed",
+        semanticHash: context.p405Equivalence.semanticHash,
+        semanticInputsHash: context.p405Equivalence.semanticInputsHash,
+        profileId: context.p405Equivalence.profileId,
+        routeHash: context.p405Equivalence.routeHash,
+        outputHash: "1".repeat(64),
+      },
+      {
+        id: "rust-node-api",
+        role: "candidate",
+        status: "passed",
+        semanticHash: context.p405Equivalence.semanticHash,
+        semanticInputsHash: context.p405Equivalence.semanticInputsHash,
+        profileId: context.p405Equivalence.profileId,
+        routeHash: context.p405Equivalence.routeHash,
+        outputHash: "2".repeat(64),
+      },
+      {
+        id: "rust-wasm",
+        role: "candidate",
+        status: "passed",
+        semanticHash: context.p405Equivalence.semanticHash,
+        semanticInputsHash: context.p405Equivalence.semanticInputsHash,
+        profileId: context.p405Equivalence.profileId,
+        routeHash: context.p405Equivalence.routeHash,
+        outputHash: "3".repeat(64),
+      },
+    ],
+    fallback: { status: "passed", artifactHash: "4".repeat(64), retainedPath: "typescript" },
+    conformance: { status: "passed", artifactHash: "5".repeat(64), mismatches: 0, vectors: 1 },
+  };
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50, context), nativeTriggerRun("second", 122, 50, context)],
+    () => {},
+    { engineComparison: packet },
+  );
+  assert.equal(decision.evidenceTriggered, true);
+  assert.equal(decision.engineComparison.valid, false);
+  assert.equal(decision.triggered, false);
+  assert.match(decision.engineComparison.reason, /immutably bound/u);
+});
+
 void test("requires closed P4-04 resource counters", () => {
   const decision = nativeDecision(
     [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
     (context) => {
       context.p404Evidence.resources.value = null;
+    },
+  );
+  assert.equal(decision.prerequisites.p404Resources, false);
+  assert.equal(decision.triggered, false);
+});
+
+void test("requires event-loop and coalesced-work resource counters", () => {
+  const decision = nativeDecision(
+    [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 122, 50)],
+    (context) => {
+      delete context.p404Evidence.resources.value.records[0].eventLoopUtilizationMicros;
     },
   );
   assert.equal(decision.prerequisites.p404Resources, false);
@@ -743,6 +819,18 @@ void test("rejects P4-04 reruns whose P4-05 identity changed", () => {
     },
   );
   assert.equal(decision.runs[0].provenance.valid, false);
+  assert.equal(decision.triggered, false);
+});
+
+void test("binds rerun provenance to P4-04, not the accepted P4-05 commit", () => {
+  const context = nativeContext();
+  assert.notEqual(context.p404ImplementationCommit, context.p405ImplementationCommit);
+  const first = nativeTriggerRun("first", 121, 50, context);
+  first.provenance.commit = context.p405ImplementationCommit;
+  refreshNativeRunDigests(first);
+  const decision = nativeDecision([first, nativeTriggerRun("second", 122, 50, context)], () => {});
+  assert.equal(decision.runs[0].provenance.valid, false);
+  assert.equal(decision.runs[1].provenance.valid, true);
   assert.equal(decision.triggered, false);
 });
 
@@ -894,6 +982,33 @@ void test("rejects direct stable-CPU assertions without raw eligible phase evide
   const decision = nativeDecision([run, nativeTriggerRun("second", 121, 50)]);
   assert.equal(decision.triggered, false);
   assert.equal(decision.runs[0].stableBulkCpuPercent, null);
+});
+
+void test("uses eligible CPU over total CPU, not elapsed-time share", () => {
+  const first = nativeTriggerRun("first", 121, 50);
+  const second = nativeTriggerRun("second", 122, 50);
+  for (const run of [first, second]) {
+    run.records[0].eligiblePhaseTimingMicros = run.records[0].p95Micros;
+    run.records[0].phaseSamples = run.records[0].phaseSamples.map((sample) => ({
+      ...sample,
+      phases: { interaction: sample.cpuMicros * 0.1 },
+    }));
+    refreshNativeRunDigests(run);
+  }
+  const decision = nativeDecision([first, second]);
+  assert.equal(decision.runs[0].stableBulkCpuPercent, 10);
+  assert.equal(decision.runs[0].stableBulkCpuQualified, false);
+  assert.equal(decision.triggered, false);
+});
+
+void test("requires stable bulk CPU across reruns within the declared bound", () => {
+  const first = nativeTriggerRun("first", 121, 50);
+  const second = nativeTriggerRun("second", 122, 60);
+  const decision = nativeDecision([first, second]);
+  assert.equal(decision.runs[0].stableBulkCpuQualified, true);
+  assert.equal(decision.runs[1].stableBulkCpuQualified, true);
+  assert.equal(decision.triggered, false);
+  assert.match(decision.reasons.join("\n"), /varies by more than 5 percentage points/u);
 });
 
 void test("rejects stale P4-05 value evidence even when reruns qualify", () => {
