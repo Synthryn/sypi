@@ -10,11 +10,31 @@ import {
   loadRouteLab,
   validateRouteLab,
 } from "../../benchmarks/sytui/route-lab.mjs";
+import { evaluateNativeTrigger } from "../../benchmarks/sytui/native-gate.mjs";
 import { defaultCommand, focusedCommand, TicketRunnerError, runAction } from "./ticket-runner.mjs";
 
 const roots = [];
 const hash = (text) => createHash("sha256").update(text).digest("hex");
 const baseCommit = "a".repeat(40);
+
+function nativeTriggerRun(runId, p95Micros, stableBulkCpuPercent) {
+  return {
+    availability: "available",
+    dedicatedHost: true,
+    records: [
+      {
+        hardBudgetMicros: 100,
+        p95Micros,
+        stableBulkCpu: true,
+        stableBulkCpuPercent,
+        workloadId: "W03",
+      },
+    ],
+    runId,
+    status: "available",
+    timingGate: true,
+  };
+}
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { force: true, recursive: true });
@@ -37,6 +57,41 @@ void test("registers the P4-01 route profile focused gate", () => {
 
 void test("registers the P4-05 equivalence and value focused gate", () => {
   assert.deepEqual(focusedCommand("P4-05"), [process.execPath, "scripts/sytui/p4-05-focused.mjs"]);
+});
+
+void test("registers the P4-06 native trigger focused gate", () => {
+  assert.deepEqual(focusedCommand("P4-06"), [process.execPath, "benchmarks/sytui/native-gate.mjs"]);
+});
+
+void test("applies the P4-06 native trigger boundaries exactly", () => {
+  const prerequisites = { status: "passed", availability: "available" };
+  assert.equal(
+    evaluateNativeTrigger({
+      p404: {
+        reruns: [nativeTriggerRun("first", 120, 50), nativeTriggerRun("second", 120, 50)],
+      },
+      p405: prerequisites,
+    }).triggered,
+    false,
+  );
+  assert.equal(
+    evaluateNativeTrigger({
+      p404: {
+        reruns: [nativeTriggerRun("first", 121, 49.99), nativeTriggerRun("second", 121, 49.99)],
+      },
+      p405: prerequisites,
+    }).triggered,
+    false,
+  );
+  assert.equal(
+    evaluateNativeTrigger({
+      p404: {
+        reruns: [nativeTriggerRun("first", 121, 50), nativeTriggerRun("second", 121, 50)],
+      },
+      p405: prerequisites,
+    }).triggered,
+    true,
+  );
 });
 
 void test("registers the P3-09 author and adapter kit focused gate", () => {
