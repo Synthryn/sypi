@@ -18,7 +18,9 @@ import {
   scheduleEvaluatorDigest,
   scheduleRunDigest,
   selectedScheduleReceipt,
+  selectedUnsignedScheduleReceipt,
   validateTierBcdLab,
+  verifyUnsignedScheduleReceipt,
   verifySelectedScheduleReceipt,
 } from "../../benchmarks/sytui/tier-bcd-lab.mjs";
 import {
@@ -662,11 +664,19 @@ void test("persists only the selected schedule run and never admits a local pass
     );
     assert.equal(result.status, 2);
     const receipt = JSON.parse(readFileSync(join(output, "scheduled-failure-log.json"), "utf8"));
+    const unsignedReceipt = JSON.parse(
+      readFileSync(join(output, "scheduled-unsigned-receipt.json"), "utf8"),
+    );
     assert.equal(receipt.runs.length, 1);
     assert.equal(receipt.runs[0].id, "nightly-adversarial");
     assert.equal(receipt.status, receipt.runs[0].status);
     assert.equal(receipt.status, "blocked");
     assert.equal(receipt.scheduler.status, "unavailable");
+    assert.equal(unsignedReceipt.scheduleId, "nightly-adversarial");
+    assert.equal(unsignedReceipt.status, receipt.runs[0].underlyingStatus);
+    assert.equal(unsignedReceipt.run.scheduler, undefined);
+    assert.equal(unsignedReceipt.runDigest, scheduleRunDigest(unsignedReceipt.run));
+    assert.notEqual(unsignedReceipt.runDigest, scheduleRunDigest(receipt.runs[0]));
     assert.ok(receipt.blockers.every((blocker) => blocker.scheduleId === "nightly-adversarial"));
     assert.ok(
       receipt.capabilityDisables.every((disable) => disable.scheduleId === "nightly-adversarial"),
@@ -674,6 +684,40 @@ void test("persists only the selected schedule run and never admits a local pass
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+void test("admits the exact persisted evaluator run in the second scheduler phase", () => {
+  const lab = loadTierBcdLab();
+  const validated = validateTierBcdLab(lab);
+  const schedule = validated.schedules.find((candidate) => candidate.kind === "adversarial");
+  assert.ok(schedule);
+  const rows = [];
+  const unsignedRun = evaluateScheduledJob(schedule, validated, rows);
+  const unsignedReceipt = selectedUnsignedScheduleReceipt(unsignedRun, validated);
+  verifyUnsignedScheduleReceipt(unsignedReceipt, schedule, validated);
+  const signed = signedSchedulerFixture(schedule, validated, rows);
+  const admitted = runScheduledJob(schedule, validated, rows, {
+    ...signed.options,
+    unsignedRun: unsignedReceipt.run,
+  });
+  assert.equal(admitted.scheduler.status, "verified");
+  assert.equal(admitted.scheduler.envelope.runDigest, unsignedReceipt.runDigest);
+  const selected = selectedScheduleReceipt(admitted, validated);
+  assert.equal(selected.runDigest, unsignedReceipt.runDigest);
+  verifySelectedScheduleReceipt(selected, schedule, validated, signed.options);
+
+  const mutated = structuredClone(unsignedReceipt);
+  mutated.run.blockers = [...(mutated.run.blockers ?? []), { id: "tampered" }];
+  assert.throws(
+    () => verifyUnsignedScheduleReceipt(mutated, schedule, validated),
+    /unsigned schedule receipt run digest is stale/u,
+  );
+  const admittedMutation = structuredClone(unsignedReceipt);
+  admittedMutation.run.scheduler = { status: "verified" };
+  assert.throws(
+    () => verifyUnsignedScheduleReceipt(admittedMutation, schedule, validated),
+    /admission-mutated run/u,
+  );
 });
 
 function signedSchedulerFixture(schedule, validated, rows, overrides = {}) {
@@ -926,5 +970,6 @@ void test("keeps scheduler signing post-execution and explicitly fail closed", (
   assert.match(workflow, /SYTUI_SCHEDULER_ENVELOPE_PATH/u);
   assert.match(workflow, /SYTUI_SCHEDULER_TRUST_PATH/u);
   assert.match(workflow, /SYTUI_SCHEDULER_TRUST_SHA256/u);
+  assert.doesNotMatch(workflow, /SYTUI_ROUTE_ADMISSION_RUN_ID/u);
   assert.match(workflow, /no pre-run/u);
 });

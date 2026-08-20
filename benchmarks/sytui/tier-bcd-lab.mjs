@@ -147,6 +147,16 @@ const SCHEDULE_RECEIPT_FIELDS = [
   "runs",
   "nextCommand",
 ];
+const SCHEDULE_UNSIGNED_RECEIPT_FIELDS = [
+  "schemaVersion",
+  "ticket",
+  "testDate",
+  "scheduleId",
+  "status",
+  "failClosed",
+  "runDigest",
+  "run",
+];
 const SCHEDULER_ENVELOPE_ENV = "SYTUI_SCHEDULER_ENVELOPE_PATH";
 const SCHEDULER_TRUST_ENV = "SYTUI_SCHEDULER_TRUST_PATH";
 const SCHEDULER_TRUST_DIGEST_ENV = "SYTUI_SCHEDULER_TRUST_SHA256";
@@ -160,6 +170,7 @@ const CONTROL_PLANE_ROOT_DIGEST =
   "7fcf98f4610c4dac6c313b79482eb8143354517228d74150bcd1bc4a499ba961";
 const CONTROLLED_SCHEDULER_INPUT = Symbol("controlled scheduler input");
 const CONTROLLED_ROUTE_ATTESTATION = Symbol("controlled route attestation");
+const UNSIGNED_SCHEDULE_RUN = Symbol("unsigned schedule run");
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -1311,10 +1322,23 @@ function scheduleExitCode(status) {
   return status === "passed" ? 0 : status === "failed" ? 1 : 2;
 }
 
+function withUnsignedScheduleRun(run, unsignedRun) {
+  Object.defineProperty(run, UNSIGNED_SCHEDULE_RUN, {
+    configurable: false,
+    enumerable: false,
+    value: unsignedRun,
+    writable: false,
+  });
+  return run;
+}
+
 function admitScheduledRun(schedule, validated, run, options) {
   const scheduler = verifySchedulerEnvelope(schedule, run, validated, options);
   if (scheduler.status === "verified") {
-    return { ...run, scheduler, exitCode: scheduleExitCode(run.status) };
+    return withUnsignedScheduleRun(
+      { ...run, scheduler, exitCode: scheduleExitCode(run.status) },
+      run,
+    );
   }
   const provenanceBlocker = {
     id: `schedule-provenance:${schedule.id}`,
@@ -1328,16 +1352,19 @@ function admitScheduledRun(schedule, validated, run, options) {
     status: "disabled",
     reason: provenanceBlocker.reason,
   };
-  return {
-    ...run,
-    scheduler,
-    underlyingStatus: run.status,
-    status: "blocked",
-    blockers: [...run.blockers, provenanceBlocker],
-    capabilityDisables: [...run.capabilityDisables, provenanceDisable],
-    nextCommand: schedule.nextCommand,
-    exitCode: 2,
-  };
+  return withUnsignedScheduleRun(
+    {
+      ...run,
+      scheduler,
+      underlyingStatus: run.status,
+      status: "blocked",
+      blockers: [...run.blockers, provenanceBlocker],
+      capabilityDisables: [...run.capabilityDisables, provenanceDisable],
+      nextCommand: schedule.nextCommand,
+      exitCode: 2,
+    },
+    run,
+  );
 }
 
 function atomicWrite(path, content) {
@@ -1418,8 +1445,8 @@ function runReleaseLabExecutor(routeEvidence = []) {
       "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256",
       "SYTUI_ROUTE_ADMISSION_PATH",
       "SYTUI_ROUTE_ADMISSION_SHA256",
-      "SYTUI_ROUTE_ADMISSION_RUN_ID",
-      "GITHUB_RUN_ID",
+      "SYTUI_ROUTE_ADMISSION_MARKER_PATH",
+      "SYTUI_ROUTE_ADMISSION_MARKER_SHA256",
     ];
     const childEnvironment = {
       LANG: "C.UTF-8",
@@ -1927,12 +1954,11 @@ export function evaluateScheduledJob(schedule, validated, rows, options = {}) {
 }
 
 export function runScheduledJob(schedule, validated, rows, options = {}) {
-  return admitScheduledRun(
-    schedule,
-    validated,
-    evaluateScheduledJob(schedule, validated, rows, options),
-    options,
-  );
+  const evaluatedRun =
+    options.unsignedRun === undefined
+      ? evaluateScheduledJob(schedule, validated, rows, options)
+      : requireRecord(options.unsignedRun, "unsigned scheduled run");
+  return admitScheduledRun(schedule, validated, evaluatedRun, options);
 }
 
 function selectedRunReceiptFields(run) {
@@ -1960,6 +1986,50 @@ export function selectedScheduleReceipt(run, validated) {
     runs: [run],
     nextCommand: run.nextCommand,
   };
+}
+
+export function selectedUnsignedScheduleReceipt(run, validated) {
+  const unsignedRun = run[UNSIGNED_SCHEDULE_RUN] ?? run;
+  return {
+    schemaVersion: 1,
+    ticket: "P4-02",
+    testDate: validated.testDate,
+    scheduleId: unsignedRun.id,
+    status: unsignedRun.status,
+    failClosed: true,
+    runDigest: scheduleRunDigest(unsignedRun),
+    run: structuredClone(unsignedRun),
+  };
+}
+
+export function verifyUnsignedScheduleReceipt(receipt, schedule, validated) {
+  const value = requireRecord(receipt, "unsigned schedule receipt");
+  requireExactKeys(value, SCHEDULE_UNSIGNED_RECEIPT_FIELDS, "unsigned schedule receipt");
+  if (value.schemaVersion !== 1 || value.ticket !== "P4-02") {
+    throw new Error("unsigned schedule receipt schema or ticket is invalid");
+  }
+  if (value.testDate !== validated.testDate) {
+    throw new Error("unsigned schedule receipt test date is stale");
+  }
+  if (value.scheduleId !== schedule.id) {
+    throw new Error("unsigned schedule receipt schedule binding is invalid");
+  }
+  if (value.failClosed !== true) throw new Error("unsigned schedule receipt is not fail-closed");
+  requireSha256(value.runDigest, "unsigned schedule receipt.runDigest");
+  const run = requireRecord(value.run, "unsigned schedule receipt.run");
+  if (Object.hasOwn(run, "scheduler") || Object.hasOwn(run, "underlyingStatus")) {
+    throw new Error("unsigned schedule receipt contains an admission-mutated run");
+  }
+  if (run.id !== schedule.id || run.status !== value.status) {
+    throw new Error("unsigned schedule receipt run binding is invalid");
+  }
+  if (run.exitCode !== scheduleExitCode(run.status)) {
+    throw new Error("unsigned schedule receipt run exit code is invalid");
+  }
+  if (value.runDigest !== scheduleRunDigest(run)) {
+    throw new Error("unsigned schedule receipt run digest is stale");
+  }
+  return { status: "verified", runDigest: value.runDigest, run };
 }
 
 export function verifySelectedScheduleReceipt(receipt, schedule, validated, options = {}) {
@@ -2099,10 +2169,17 @@ export async function buildTierBcdArtifacts(lab, options = {}) {
     rowsByJob.set(row.job, current);
   }
   const jobs = validated.jobs.map((job) => jobResult(job, rowsByJob.get(job.id) ?? []));
-  const scheduleRuns = validated.schedules.map((schedule) =>
-    runScheduledJob(schedule, validated, rows, options),
-  );
+  const scheduleRuns = validated.schedules.map((schedule) => {
+    const scheduleOptions =
+      options.unsignedScheduleId === undefined || options.unsignedScheduleId === schedule.id
+        ? options
+        : {};
+    return runScheduledJob(schedule, validated, rows, scheduleOptions);
+  });
   const scheduleFailureLog = buildScheduledFailureLog(scheduleRuns, validated);
+  const unsignedScheduleReceipts = scheduleRuns.map((run) =>
+    selectedUnsignedScheduleReceipt(run, validated),
+  );
   const availableTargets = rows.filter((row) => row.status === "available");
   const tierReport = {
     schemaVersion: 1,
@@ -2147,6 +2224,7 @@ export async function buildTierBcdArtifacts(lab, options = {}) {
     "witness-lock.json": `${JSON.stringify(witnessLock, null, 2)}\n`,
     "release-lab-matrix.md": releaseMarkdown(rows, witnessLock, validated.testDate),
     "scheduled-failure-log.json": `${JSON.stringify(scheduleFailureLog, null, 2)}\n`,
+    "scheduled-unsigned-receipts.json": `${JSON.stringify(unsignedScheduleReceipts, null, 2)}\n`,
   };
 }
 
@@ -2166,6 +2244,7 @@ function parseArguments(argv) {
   let routeAttestationTrust = null;
   let schedulerEnvelope = null;
   let schedulerTrust = null;
+  let unsignedReceipt = null;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--check") {
@@ -2181,7 +2260,8 @@ function parseArguments(argv) {
       argument === "--route-trust" ||
       argument === "--route-attestation-trust" ||
       argument === "--scheduler-envelope" ||
-      argument === "--scheduler-trust"
+      argument === "--scheduler-trust" ||
+      argument === "--unsigned-receipt"
     ) {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith("--"))
@@ -2196,6 +2276,7 @@ function parseArguments(argv) {
       }
       if (argument === "--scheduler-envelope") schedulerEnvelope = resolve(value);
       if (argument === "--scheduler-trust") schedulerTrust = resolve(value);
+      if (argument === "--unsigned-receipt") unsignedReceipt = resolve(value);
       index += 1;
       continue;
     }
@@ -2211,6 +2292,7 @@ function parseArguments(argv) {
     routeAttestationTrust,
     schedulerEnvelope,
     schedulerTrust,
+    unsignedReceipt,
   };
 }
 
@@ -2263,19 +2345,42 @@ async function main() {
   if (options.schedule !== null) {
     const schedule = validated.schedules.find((candidate) => candidate.id === options.schedule);
     if (schedule === undefined) throw new Error(`unknown scheduled job ${options.schedule}`);
+    if (options.output === null) {
+      throw new Error("--schedule requires --output so its pass/fail receipt is persisted");
+    }
     const schedulerOptions = loadControlledSchedulerInput({
       envelopePath: options.schedulerEnvelope ?? undefined,
       trustPath: options.schedulerTrust ?? undefined,
     });
-    const artifacts = await buildTierBcdArtifacts(lab, schedulerOptions);
+    const schedulerInputRequested =
+      schedulerOptions.schedulerEnvelope !== undefined ||
+      schedulerOptions.schedulerInputError !== undefined;
+    let unsignedRun;
+    let unsignedReceiptPath;
+    if (schedulerInputRequested) {
+      unsignedReceiptPath =
+        options.unsignedReceipt ?? join(options.output, "scheduled-unsigned-receipt.json");
+      const unsignedReceipt = readJson(unsignedReceiptPath, "unsigned schedule receipt");
+      const verifiedUnsigned = verifyUnsignedScheduleReceipt(unsignedReceipt, schedule, validated);
+      unsignedRun = verifiedUnsigned.run;
+    }
+    const artifacts = await buildTierBcdArtifacts(lab, {
+      ...schedulerOptions,
+      ...(unsignedRun === undefined ? {} : { unsignedRun, unsignedScheduleId: schedule.id }),
+    });
     const failureLog = JSON.parse(artifacts["scheduled-failure-log.json"]);
     const run = failureLog.runs.find((candidate) => candidate.id === schedule.id);
     if (run === undefined) throw new Error(`schedule ${schedule.id} did not produce a run receipt`);
-    if (options.output === null) {
-      throw new Error("--schedule requires --output so its pass/fail receipt is persisted");
+    const unsignedReceipts = JSON.parse(artifacts["scheduled-unsigned-receipts.json"]);
+    const unsignedReceipt = unsignedReceipts.find(
+      (candidate) => candidate.scheduleId === schedule.id,
+    );
+    if (unsignedReceipt === undefined) {
+      throw new Error(`schedule ${schedule.id} did not produce an unsigned run receipt`);
     }
     writeTierBcdArtifacts(options.output, {
       "scheduled-failure-log.json": `${JSON.stringify(selectedScheduleReceipt(run, validated), null, 2)}\n`,
+      "scheduled-unsigned-receipt.json": `${JSON.stringify(unsignedReceipt, null, 2)}\n`,
     });
     process.stdout.write(
       `${JSON.stringify({ ...run, persisted: true, output: options.output })}\n`,

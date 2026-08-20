@@ -78,7 +78,6 @@ jobs:
       SCHEDULE_OUTPUT: ${{ github.workspace }}/.sytui-release-lab/${{ matrix.id }}
       SYTUI_SCHEDULER_WORKFLOW_ID: ${{ github.workflow_ref }}
       SYTUI_SCHEDULER_UNIQUE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.id }}
-      SYTUI_ROUTE_ADMISSION_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.id }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -164,6 +163,7 @@ jobs:
           node benchmarks/sytui/tier-bcd-lab.mjs \
             --schedule "$SCHEDULE_ID" \
             --output "$SCHEDULE_OUTPUT" \
+            --unsigned-receipt "$SCHEDULE_OUTPUT/scheduled-unsigned-receipt.json" \
             --scheduler-envelope "$SYTUI_SCHEDULER_ENVELOPE_PATH" \
             --scheduler-trust "$SYTUI_SCHEDULER_TRUST_PATH" \
             >"$SCHEDULE_OUTPUT/post-admission-stdout.json" \

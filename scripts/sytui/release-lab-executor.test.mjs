@@ -7,6 +7,10 @@ import { test } from "node:test";
 import {
   buildReleaseLabArtifacts,
   loadReleaseLabCases,
+  routeAttestationDigest,
+  routeProbeDigest,
+  routeReceiptDigest,
+  routeSourceDigest,
   sha256Text,
   validateReleaseLabCases,
   writeReleaseLabArtifacts,
@@ -256,6 +260,41 @@ void test("rejects a committed route receipt in production CLI mode", () => {
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+void test("derives independent canonical digests for route admission bindings", () => {
+  const receipt = JSON.parse(
+    readFileSync(
+      resolve(
+        import.meta.dirname,
+        "../../packages/sytui-testing/test/fixtures/p4-02/control-plane-route-receipt.json",
+      ),
+    ),
+  );
+  const receiptDigest = routeReceiptDigest(receipt);
+  const attestationDigest = routeAttestationDigest(receipt.attestation);
+  const probeDigest = routeProbeDigest(receipt.attestation.probe);
+  const sourceDigest = routeSourceDigest(receipt.source);
+  assert.match(receiptDigest, /^[a-f0-9]{64}$/u);
+  assert.match(attestationDigest, /^[a-f0-9]{64}$/u);
+  assert.match(probeDigest, /^[a-f0-9]{64}$/u);
+  assert.match(sourceDigest, /^[a-f0-9]{64}$/u);
+
+  const changedProbe = structuredClone(receipt.attestation.probe);
+  changedProbe.ptyObserved = false;
+  assert.notEqual(routeProbeDigest(changedProbe), probeDigest);
+  assert.notEqual(
+    routeAttestationDigest({ ...receipt.attestation, probe: changedProbe }),
+    attestationDigest,
+  );
+  assert.notEqual(
+    routeReceiptDigest({
+      ...receipt,
+      attestation: { ...receipt.attestation, probe: changedProbe },
+    }),
+    receiptDigest,
+  );
+  assert.notEqual(routeSourceDigest("caller-authored replacement"), sourceDigest);
 });
 
 void test("returns conditional cases with exit code 2 and never a local pass", () => {
