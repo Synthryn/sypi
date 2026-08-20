@@ -35,6 +35,10 @@ void test("registers the P4-01 route profile focused gate", () => {
   assert.deepEqual(focusedCommand("P4-01"), [process.execPath, "scripts/sytui/p4-01-focused.mjs"]);
 });
 
+void test("registers the P4-05 equivalence and value focused gate", () => {
+  assert.deepEqual(focusedCommand("P4-05"), [process.execPath, "scripts/sytui/p4-05-focused.mjs"]);
+});
+
 void test("registers the P3-09 author and adapter kit focused gate", () => {
   assert.deepEqual(focusedCommand("P3-09"), [
     "npm",
