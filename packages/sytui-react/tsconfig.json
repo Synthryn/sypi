@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.sytui.json",
+  "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts", "test/**/*.tsx"],
+  "exclude": ["dist", "node_modules"]
+}

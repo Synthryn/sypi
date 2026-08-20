@@ -4,6 +4,11 @@ import { fileURLToPath } from "node:url";
 export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
+    server: {
+      deps: {
+        inline: ["solid-js", "solid-js/universal"],
+      },
+    },
   },
   resolve: {
     conditions: ["browser"],
@@ -17,11 +22,6 @@ export default defineConfig({
       "@sytui/core": fileURLToPath(new URL("../sytui-core/src/index.ts", import.meta.url)),
       "@sytui/jsx": fileURLToPath(new URL("../sytui-jsx/src/index.ts", import.meta.url)),
       "@sytui/spec": fileURLToPath(new URL("../sytui-spec/src/index.ts", import.meta.url)),
-    },
-  },
-  server: {
-    deps: {
-      inline: ["solid-js", "solid-js/universal"],
     },
   },
   ssr: {

@@ -34,5 +34,5 @@
   "include": ["scripts", "test", "tooling"],
   // Benchmark fixtures are input data, not project source: they are the tree an
   // edit is scored against and several are deliberately incomplete or invalid.
-  "exclude": ["test/bench/edit/corpus"]
+  "exclude": ["test/bench/edit/corpus", "scripts/sytui/**"]
 }

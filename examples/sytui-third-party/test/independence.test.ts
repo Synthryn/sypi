@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import manifestFile from "../sytui.manifest.json";
-import packageFile from "../package.json";
+import manifestFile from "../sytui.manifest.json" with { type: "json" };
+import packageFile from "../package.json" with { type: "json" };
 import { validateAdapterManifest } from "@sytui/testing";
 
 import {
