@@ -845,11 +845,11 @@ async function probeXterm(witness) {
     const module = await import("@xterm/headless");
     const api = module.Terminal === undefined ? module.default : module;
     const terminal = new api.Terminal({ allowProposedApi: true, cols: 20, rows: 3 });
-    const text = await new Promise((resolveText) => {
+    const text = await new Promise((_resolve) => {
       terminal.write("\u001b[31mred\u001b[0m\r\nok", () => {
         const first = terminal.buffer.active.getLine(0)?.translateToString(true) ?? "";
         const second = terminal.buffer.active.getLine(1)?.translateToString(true) ?? "";
-        resolveText(`${first}\n${second}`);
+        _resolve(`${first}\n${second}`);
       });
     });
     terminal.dispose();

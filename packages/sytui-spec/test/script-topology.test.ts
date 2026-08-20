@@ -294,10 +294,20 @@ describe("SyTUI script topology", () => {
     try {
       const goodLint = join(directory, "good.ts");
       const badLint = join(directory, "bad.ts");
+      const badAwait = join(directory, "bad-await.ts");
+      const badSuppression = join(directory, "bad-suppression.ts");
       const goodFormat = join(directory, "good-format.ts");
       const badFormat = join(directory, "bad-format.ts");
       writeFileSync(goodLint, 'export const value: string = "ok";\n');
       writeFileSync(badLint, 'export const value: any = "bad";\n');
+      writeFileSync(
+        badAwait,
+        'export async function missingAwait(): Promise<string> { return "bad"; }\n',
+      );
+      writeFileSync(
+        badSuppression,
+        "// eslint-disable-next-line no-console\nexport const value = 1;\n",
+      );
       writeFileSync(goodFormat, "export const object = { value: 1 };\n");
       writeFileSync(badFormat, "export const object={value:1}\n");
 
@@ -307,6 +317,7 @@ describe("SyTUI script topology", () => {
           lintConfig,
           "--type-aware",
           "--deny-warnings",
+          "--report-unused-disable-directives",
           "--no-error-on-unmatched-pattern",
           goodLint,
         ]).status,
@@ -317,10 +328,44 @@ describe("SyTUI script topology", () => {
           lintConfig,
           "--type-aware",
           "--deny-warnings",
+          "--report-unused-disable-directives",
           "--no-error-on-unmatched-pattern",
           badLint,
         ]).status,
       ).not.toBe(0);
+      for (const badFile of [badAwait, badSuppression]) {
+        expect(
+          runTool(oxlint, [
+            "--config",
+            lintConfig,
+            "--type-aware",
+            "--deny-warnings",
+            "--report-unused-disable-directives",
+            "--no-error-on-unmatched-pattern",
+            badFile,
+          ]).status,
+        ).not.toBe(0);
+      }
+
+      const badUnsafe = join(ROOT, "packages/sytui-spec/test/.sytui-lint-negative.ts");
+      writeFileSync(badUnsafe, 'const value: any = "bad";\nexport const output: string = value;\n');
+      try {
+        expect(
+          runTool(oxlint, [
+            "--config",
+            lintConfig,
+            "--tsconfig",
+            join(ROOT, "packages/sytui-spec/tsconfig.json"),
+            "--type-aware",
+            "--deny-warnings",
+            "--report-unused-disable-directives",
+            "--no-error-on-unmatched-pattern",
+            badUnsafe,
+          ]).status,
+        ).not.toBe(0);
+      } finally {
+        rmSync(badUnsafe, { force: true });
+      }
       expect(runTool(oxfmt, ["--config", formatterConfig, "--check", goodFormat]).status).toBe(0);
       expect(runTool(oxfmt, ["--config", formatterConfig, "--check", badFormat]).status).not.toBe(
         0,

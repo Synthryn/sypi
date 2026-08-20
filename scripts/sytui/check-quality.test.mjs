@@ -77,3 +77,36 @@ void test("rejects a package outside the closed inventory", () => {
 
   assert.ok(audit.findings.some((finding) => finding.rule === "SYTUI-PACKAGE-INVENTORY"));
 });
+
+void test("applies source policy to non-package code lanes", () => {
+  const audit = auditQuality({
+    ...input,
+    laneFiles: [
+      ...input.laneFiles,
+      {
+        path: "scripts/sytui/forbidden-lane.mjs",
+        text: "// eslint-disable-next-line no-console\n",
+      },
+    ],
+  });
+
+  assert.ok(
+    audit.findings.some(
+      (finding) =>
+        finding.rule === "SYTUI-SUPPRESSION" &&
+        finding.path === "scripts/sytui/forbidden-lane.mjs:1",
+    ),
+  );
+});
+
+void test("requires each non-package lint lane to load the SyTUI policy", () => {
+  const scripts = input.rootPackage.scripts;
+  for (const name of [
+    "sytui:lint:scripts",
+    "sytui:lint:benchmarks",
+    "sytui:lint:examples",
+    "sytui:lint:tests",
+  ]) {
+    assert.match(scripts[name], /--config packages\/sytui-oxlint\.json/u, name);
+  }
+});

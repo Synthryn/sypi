@@ -16,7 +16,7 @@ const PACKAGE_GRAPH = Object.freeze({
   "sytui-react": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
   "sytui-spec": [],
   "sytui-solid": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
-  "sytui-testing": ["@sytui/core", "@sytui/spec"],
+  "sytui-testing": ["@sytui/controllers", "@sytui/core", "@sytui/jsx", "@sytui/spec"],
   "sytui-ui": [
     "@sytui/controllers",
     "@sytui/core",
@@ -135,6 +135,7 @@ export function auditQuality(input) {
   checkPackages(input.packageFiles, add);
   checkNestedPolicy(input, add);
   checkSourcePolicy(input.sourceFiles, add);
+  checkLaneSourcePolicy(input.laneFiles, add);
   checkPolicyFiles(input.policyFiles, add);
   checkSpecManifest(input.specManifest, add);
 
@@ -545,6 +546,43 @@ function checkSourcePolicy(sourceFiles, add) {
       "SYTUI-AMBIENT-IO",
       "deterministic SyTUI code reads ambient I/O",
       "inject the boundary or move it to a host package",
+    ],
+  ];
+  for (const file of sourceFiles) {
+    const lines = file.text.split("\n");
+    lines.forEach((line, index) => {
+      for (const [pattern, rule, message, remedy] of checks) {
+        if (pattern.test(line)) add(rule, `${file.path}:${index + 1}`, message, remedy);
+      }
+    });
+  }
+}
+
+function checkLaneSourcePolicy(laneFiles, add) {
+  const sourceFiles = laneFiles.filter(
+    (file) =>
+      CODE_EXTENSIONS.test(file.path) &&
+      file.path !== "scripts/sytui/check-quality.mjs" &&
+      file.path !== "scripts/sytui/check-quality.test.mjs",
+  );
+  const checks = [
+    [
+      /(?:^|\s|\/\/|\/\*)@ts-(?:ignore|nocheck)|(?:^|\s|\/\/|\/\*)(?:eslint-disable|oxlint-disable)(?:\b|[-:])/u,
+      "SYTUI-SUPPRESSION",
+      "inline suppression is forbidden",
+      "fix the diagnostic or record a minimal reviewed exception",
+    ],
+    [
+      /catch\s*\{\s*\}/u,
+      "SYTUI-CATCH",
+      "empty catch is forbidden",
+      "return or propagate a typed failure",
+    ],
+    [
+      /\b(?:from|import|require)\s*(?:\(\s*)?["']@synthryn\/sypi(?:["'/])/u,
+      "SYTUI-SYPI-IMPORT",
+      "SyTUI source imports SyPi implementation code",
+      "depend only on the declared SyTUI graph",
     ],
   ];
   for (const file of sourceFiles) {
