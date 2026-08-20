@@ -268,17 +268,17 @@ export function loadDeclarativePackage(
     return malformed("a closed declarative package", safeValue(normalized.value));
   }
 
-  const manifestResult = parseManifest(packageObject.manifest);
+  const manifestResult = parseManifest(packageObject["manifest"]);
   if (!manifestResult.ok) return manifestResult;
-  const resourcesResult = parseResources(packageObject.resources);
+  const resourcesResult = parseResources(packageObject["resources"]);
   if (!resourcesResult.ok) return resourcesResult;
-  const sourceResult = parseSource(packageObject.source);
+  const sourceResult = parseSource(packageObject["source"]);
   if (!sourceResult.ok) return sourceResult;
 
   const packageBytes = new TextEncoder().encode(
     serializeCanonicalJson(normalized.value),
   ).byteLength;
-  const digest = sha256Text(serializeCanonicalJson(packageObject.resources));
+  const digest = sha256Text(serializeCanonicalJson(packageObject["resources"]));
   if (digest !== manifestResult.value.artifactDigest) {
     return failure(
       "SYTUI_HASH_MISMATCH",
@@ -323,8 +323,30 @@ function parseManifest(value: JsonValue): ContractResult<DeclarativeManifest> {
   const schemaResult = validateContractValue("ExtensionManifest", value);
   if (!schemaResult.ok) return schemaResult;
   const object = asObject(value);
-  if (object === null || object.extensionClass !== "declarative") {
-    return malformed("a declarative extension manifest", safeValue(object?.extensionClass));
+  if (
+    object === null ||
+    !hasExactKeys(object, [
+      "artifactDigest",
+      "artifactVersion",
+      "capabilityRequests",
+      "contractId",
+      "contractRevision",
+      "contributionId",
+      "displayName",
+      "extensionClass",
+      "licenseExpression",
+      "manifestRevision",
+      "packageId",
+      "platforms",
+      "provenanceDigest",
+      "publisher",
+      "resourceProfile",
+      "semanticHash",
+      "stateSchemaRevision",
+    ]) ||
+    object["extensionClass"] !== "declarative"
+  ) {
+    return malformed("a declarative extension manifest", safeValue(object?.["extensionClass"]));
   }
 
   const manifestRevision = readString(object, "manifestRevision");
@@ -338,11 +360,11 @@ function parseManifest(value: JsonValue): ContractResult<DeclarativeManifest> {
   const displayName = readString(object, "displayName");
   const stateSchemaRevision = readString(object, "stateSchemaRevision");
   const licenseExpression = readString(object, "licenseExpression");
-  const capabilities = parseCapabilities(object.capabilityRequests);
-  const resourceProfile = parseResourceProfile(object.resourceProfile);
-  const platforms = parseStringArray(object.platforms, MAX_PLATFORMS, "platforms");
-  const publisher = parsePublisher(object.publisher);
-  const provenanceDigest = parseNullableDigest(object.provenanceDigest);
+  const capabilities = parseCapabilities(object["capabilityRequests"]);
+  const resourceProfile = parseResourceProfile(object["resourceProfile"]);
+  const platforms = parseStringArray(object["platforms"], MAX_PLATFORMS, "platforms");
+  const publisher = parsePublisher(object["publisher"]);
+  const provenanceDigest = parseNullableDigest(object["provenanceDigest"]);
   if (
     manifestRevision === null ||
     packageId === null ||
@@ -420,12 +442,12 @@ function parseResources(value: JsonValue): ContractResult<DeclarativePackageReso
   ) {
     return malformed("closed declarative resource collections", safeValue(value));
   }
-  const themes = parseThemes(object.themes);
-  const tokenSets = parseTokenSets(object.tokenSets);
-  const keymaps = parseKeymaps(object.keymaps);
-  const recipes = parseRecipes(object.recipes);
-  const iconSets = parseIconSets(object.iconSets);
-  const sceneTemplates = parseSceneTemplates(object.sceneTemplates);
+  const themes = parseThemes(object["themes"]);
+  const tokenSets = parseTokenSets(object["tokenSets"]);
+  const keymaps = parseKeymaps(object["keymaps"]);
+  const recipes = parseRecipes(object["recipes"]);
+  const iconSets = parseIconSets(object["iconSets"]);
+  const sceneTemplates = parseSceneTemplates(object["sceneTemplates"]);
   if (
     themes === null ||
     tokenSets === null ||
@@ -647,7 +669,7 @@ function parseThemes(value: JsonValue): readonly DeclarativeTheme[] | null {
     const id = readIdentifier(object, "id");
     const mode = readString(object, "mode");
     const tokenSetId = readIdentifier(object, "tokenSetId");
-    const recipeIds = parseIdentifierArray(object.recipeIds, MAX_RECIPES);
+    const recipeIds = parseIdentifierArray(object["recipeIds"], MAX_RECIPES);
     const iconSetId = readNullableIdentifier(object, "iconSetId");
     const keymapId = readNullableIdentifier(object, "keymapId");
     if (
@@ -672,8 +694,8 @@ function parseTokenSets(value: JsonValue): readonly DeclarativeTokenSet[] | null
     const object = asObject(entry);
     if (object === null || !hasExactKeys(object, ["aliases", "id", "values"])) return null;
     const id = readIdentifier(object, "id");
-    const values = parseStringRecord(object.values, MAX_TOKEN_VALUES);
-    const aliases = parseStringRecord(object.aliases, MAX_TOKEN_VALUES);
+    const values = parseStringRecord(object["values"], MAX_TOKEN_VALUES);
+    const aliases = parseStringRecord(object["aliases"], MAX_TOKEN_VALUES);
     if (id === null || values === null || aliases === null) return null;
     output.push(Object.freeze({ id, values, aliases }));
   }
@@ -688,14 +710,14 @@ function parseKeymaps(value: JsonValue): readonly DeclarativeKeymap[] | null {
     const object = asObject(entry);
     if (object === null || !hasExactKeys(object, ["bindings", "id"])) return null;
     const id = readIdentifier(object, "id");
-    const bindingsValue = boundedArray(object.bindings, MAX_KEY_BINDINGS);
+    const bindingsValue = boundedArray(object["bindings"], MAX_KEY_BINDINGS);
     if (id === null || bindingsValue === null) return null;
     const bindings: DeclarativeKeyBinding[] = [];
     for (const bindingValue of bindingsValue) {
       const binding = asObject(bindingValue);
       if (binding === null || !hasExactKeys(binding, ["command", "keys", "when"])) return null;
       const command = readIdentifier(binding, "command");
-      const keys = parseStringArray(binding.keys, MAX_KEY_SEQUENCE, "key sequence");
+      const keys = parseStringArray(binding["keys"], MAX_KEY_SEQUENCE, "key sequence");
       const when = parseNullableText(binding, "when");
       if (command === null || keys === null || when === undefined || keys.length === 0) return null;
       bindings.push(Object.freeze({ keys, command, when }));
@@ -713,8 +735,8 @@ function parseRecipes(value: JsonValue): readonly DeclarativeRecipe[] | null {
     const object = asObject(entry);
     if (object === null || !hasExactKeys(object, ["base", "id", "variants"])) return null;
     const id = readIdentifier(object, "id");
-    const base = parseStringRecord(object.base, MAX_TOKEN_VALUES);
-    const variantsValue = boundedArray(object.variants, MAX_RECIPE_VARIANTS);
+    const base = parseStringRecord(object["base"], MAX_TOKEN_VALUES);
+    const variantsValue = boundedArray(object["variants"], MAX_RECIPE_VARIANTS);
     if (id === null || base === null || variantsValue === null) return null;
     const variants: DeclarativeRecipeVariant[] = [];
     for (const variantValue of variantsValue) {
@@ -722,7 +744,7 @@ function parseRecipes(value: JsonValue): readonly DeclarativeRecipe[] | null {
       if (variant === null || !hasExactKeys(variant, ["name", "values", "when"])) return null;
       const name = readIdentifier(variant, "name");
       const when = readText(variant, "when");
-      const values = parseStringRecord(variant.values, MAX_TOKEN_VALUES);
+      const values = parseStringRecord(variant["values"], MAX_TOKEN_VALUES);
       if (name === null || when === null || values === null) return null;
       variants.push(Object.freeze({ name, when, values }));
     }
@@ -739,7 +761,7 @@ function parseIconSets(value: JsonValue): readonly DeclarativeIconSet[] | null {
     const object = asObject(entry);
     if (object === null || !hasExactKeys(object, ["icons", "id"])) return null;
     const id = readIdentifier(object, "id");
-    const iconsValue = boundedArray(object.icons, MAX_ICONS);
+    const iconsValue = boundedArray(object["icons"], MAX_ICONS);
     if (id === null || iconsValue === null) return null;
     const icons: DeclarativeIcon[] = [];
     for (const iconValue of iconsValue) {
@@ -766,7 +788,7 @@ function parseSceneTemplates(value: JsonValue): readonly DeclarativeSceneTemplat
     const object = asObject(entry);
     if (object === null || !hasExactKeys(object, ["id", "root"])) return null;
     const id = readIdentifier(object, "id");
-    const root = parseSceneNode(object.root, 0, { count: 0, ids: [] });
+    const root = parseSceneNode(object["root"], 0, { count: 0, ids: [] });
     if (id === null || root === null) return null;
     output.push(Object.freeze({ id, root }));
   }
@@ -791,7 +813,7 @@ function parseSceneNode(
   const label = parseNullableText(object, "label");
   const valueText = parseNullableText(object, "value");
   const recipeId = readNullableIdentifier(object, "recipeId");
-  const children = boundedArray(object.children, MAX_SCENE_NODES);
+  const children = boundedArray(object["children"], MAX_SCENE_NODES);
   if (
     id === null ||
     text === undefined ||
@@ -872,7 +894,7 @@ function parseCapabilities(value: JsonValue): DeclarativeManifest["capabilityReq
     const object = asObject(entry);
     if (object === null || !hasExactKeys(object, ["capability", "required", "scope"])) return null;
     const capability = readIdentifier(object, "capability");
-    const required = object.required;
+    const required = object["required"];
     const scope = readIdentifier(object, "scope");
     if (
       capability === null ||
@@ -1039,7 +1061,10 @@ function isJsonObject(value: JsonValue | undefined): value is JsonObject {
   );
 }
 
-function hasExactKeys(object: JsonObject, keys: readonly string[]): boolean {
+function hasExactKeys<const Keys extends readonly string[]>(
+  object: JsonObject,
+  keys: Keys,
+): object is JsonObject & Readonly<{ [Key in Keys[number]]: JsonValue }> {
   const actual = Object.keys(object);
   return actual.length === keys.length && keys.every((key) => Object.hasOwn(object, key));
 }
@@ -1080,12 +1105,12 @@ function parseLoaderOptions(value: unknown): ContractResult<DeclarativeLoaderOpt
   }
   const platform = readString(object, "platform");
   const profile = readString(object, "profile");
-  const contractRange = optionalText(object.contractRange);
-  const supportedContractRange = optionalText(object.supportedContractRange);
-  const expectedSemanticHash = optionalDigest(object.expectedSemanticHash);
-  const capabilities = optionalIdentifierArray(object.capabilities, MAX_CAPABILITIES);
-  const resourceLimits = parseResourceLimitOverrides(object.resourceLimits);
-  const devMode = object.devMode;
+  const contractRange = optionalText(object["contractRange"]);
+  const supportedContractRange = optionalText(object["supportedContractRange"]);
+  const expectedSemanticHash = optionalDigest(object["expectedSemanticHash"]);
+  const capabilities = optionalIdentifierArray(object["capabilities"], MAX_CAPABILITIES);
+  const resourceLimits = parseResourceLimitOverrides(object["resourceLimits"]);
+  const devMode = object["devMode"];
   if (
     platform === null ||
     profile === null ||
@@ -1103,18 +1128,17 @@ function parseLoaderOptions(value: unknown): ContractResult<DeclarativeLoaderOpt
   ) {
     return malformed("bounded declarative loader options", "invalid host policy");
   }
-  return contractSuccess(
-    Object.freeze({
-      platform,
-      profile,
-      contractRange,
-      supportedContractRange,
-      expectedSemanticHash,
-      capabilities,
-      resourceLimits,
-      devMode,
-    }),
-  );
+  const parsedOptions: DeclarativeLoaderOptions = {
+    platform,
+    profile,
+    ...(contractRange === undefined ? {} : { contractRange }),
+    ...(supportedContractRange === undefined ? {} : { supportedContractRange }),
+    ...(expectedSemanticHash === undefined ? {} : { expectedSemanticHash }),
+    ...(capabilities === undefined ? {} : { capabilities }),
+    ...(resourceLimits === undefined ? {} : { resourceLimits }),
+    ...(devMode === undefined ? {} : { devMode }),
+  };
+  return contractSuccess(Object.freeze(parsedOptions));
 }
 
 function optionalText(value: JsonValue | undefined): string | undefined | null {

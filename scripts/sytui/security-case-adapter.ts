@@ -378,7 +378,7 @@ function sdkCase(id: string): Outcome {
         ? { packageId: "security/component" }
         : { extensionClass: "component" };
     const base = declarativePackage() as Readonly<Record<string, unknown>>;
-    const manifest = base.manifest as Readonly<Record<string, unknown>>;
+    const manifest = base["manifest"] as Readonly<Record<string, unknown>>;
     const result = loadDeclarativePackage(
       declarativePackage({ manifest: { ...manifest, ...packageOverrides } }),
       DECLARATIVE_OPTIONS,
@@ -399,7 +399,7 @@ function sdkCase(id: string): Outcome {
   }
   if (id === "digest-swap-resources") {
     const base = declarativePackage() as Readonly<Record<string, unknown>>;
-    const resources = base.resources as Readonly<Record<string, unknown>>;
+    const resources = base["resources"] as Readonly<Record<string, unknown>>;
     const value = declarativePackage({
       resources: {
         ...resources,
@@ -423,7 +423,7 @@ function sdkCase(id: string): Outcome {
   }
   if (id === "license-invalid-expression") {
     const base = declarativePackage() as Readonly<Record<string, unknown>>;
-    const manifest = base.manifest as Readonly<Record<string, unknown>>;
+    const manifest = base["manifest"] as Readonly<Record<string, unknown>>;
     const result = loadDeclarativePackage(
       declarativePackage({ manifest: { ...manifest, licenseExpression: "file://local" } }),
       DECLARATIVE_OPTIONS,
@@ -444,7 +444,7 @@ function sdkCase(id: string): Outcome {
   }
   if (id === "provenance-unpinned-reference") {
     const base = declarativePackage() as Readonly<Record<string, unknown>>;
-    const manifest = base.manifest as Readonly<Record<string, unknown>>;
+    const manifest = base["manifest"] as Readonly<Record<string, unknown>>;
     const result = loadDeclarativePackage(
       declarativePackage({
         manifest: { ...manifest, provenanceDigest: "https://example.test/build" },
