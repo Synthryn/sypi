@@ -1,0 +1,492 @@
+{
+  "schemaVersion": 1,
+  "contractRevision": "sytui.core:0.2",
+  "matrixRevision": "sytui.route-profile:0.1",
+  "testDate": "2026-08-20",
+  "evidencePolicy": {
+    "physicalRouteRequired": true,
+    "identityIsNotCapabilityEvidence": true,
+    "unsupportedNeedsReasonAndNextCommand": true,
+    "silenceState": "unknown"
+  },
+  "profiles": [
+    {
+      "id": "ansi16",
+      "colorMode": "ansi16",
+      "theme": "adaptive-terminal-default",
+      "noColor": false
+    },
+    {
+      "id": "ansi256",
+      "colorMode": "ansi256",
+      "theme": "adaptive-terminal-default",
+      "noColor": false
+    },
+    {
+      "id": "truecolor-dark",
+      "colorMode": "truecolor",
+      "theme": "dark-truecolor",
+      "noColor": false
+    },
+    {
+      "id": "truecolor-light",
+      "colorMode": "truecolor",
+      "theme": "light-truecolor",
+      "noColor": false
+    },
+    {
+      "id": "no-color",
+      "colorMode": "none",
+      "theme": "adaptive-terminal-default",
+      "noColor": true
+    }
+  ],
+  "cells": [
+    {
+      "id": "direct-kitty",
+      "kind": "terminal",
+      "label": "Kitty direct",
+      "inventoryId": "kitty",
+      "profileId": "truecolor-dark",
+      "configuration": {
+        "terminal": "kitty",
+        "term": "xterm-kitty",
+        "pty": true,
+        "multiplexer": null,
+        "passthrough": null
+      },
+      "routeTopology": ["application", "pty", "kitty"],
+      "status": "unsupported",
+      "reason": "Kitty is present in the inventory, but no direct Kitty PTY route was opened.",
+      "nextCommand": "provision a Kitty PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "direct-iterm2",
+      "kind": "terminal",
+      "label": "iTerm2 direct",
+      "inventoryId": "iterm2",
+      "profileId": "truecolor-dark",
+      "configuration": {
+        "terminal": "iterm2",
+        "term": "xterm-256color",
+        "pty": true,
+        "multiplexer": null,
+        "passthrough": null
+      },
+      "routeTopology": ["application", "pty", "iterm2"],
+      "status": "unsupported",
+      "reason": "No iTerm2 application or direct PTY route is available in this worker.",
+      "nextCommand": "provision an iTerm2 PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "direct-xterm-vte",
+      "kind": "terminal",
+      "label": "xterm/VTE family direct",
+      "inventoryId": "xterm-vte",
+      "profileId": "ansi256",
+      "configuration": {
+        "terminal": "xterm-vte",
+        "term": "xterm-256color",
+        "pty": true,
+        "multiplexer": null,
+        "passthrough": null
+      },
+      "routeTopology": ["application", "pty", "xterm-vte"],
+      "status": "unsupported",
+      "reason": "No xterm or VTE-family terminal route is available in this worker.",
+      "nextCommand": "provision an xterm or VTE PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "windows-conpty",
+      "kind": "terminal",
+      "label": "Windows Terminal over ConPTY",
+      "inventoryId": "windows-terminal-conpty",
+      "profileId": "truecolor-dark",
+      "configuration": {
+        "terminal": "windows-terminal",
+        "term": "xterm-256color",
+        "pty": true,
+        "conpty": true,
+        "multiplexer": null,
+        "passthrough": null
+      },
+      "routeTopology": ["application", "conpty", "windows-terminal"],
+      "status": "unsupported",
+      "reason": "The observed host is macOS arm64; no Windows Terminal or ConPTY build was observed.",
+      "nextCommand": "provision a Windows ConPTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "posix-tty",
+      "kind": "terminal",
+      "label": "POSIX TTY",
+      "inventoryId": "posix-pty",
+      "profileId": "ansi256",
+      "configuration": {
+        "terminal": "posix-tty",
+        "term": "xterm-256color",
+        "pty": true,
+        "multiplexer": null,
+        "passthrough": null
+      },
+      "routeTopology": ["application", "posix-tty"],
+      "status": "unsupported",
+      "reason": "No POSIX PTY was opened by the credentialless deterministic gate.",
+      "nextCommand": "open a POSIX PTY route and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "term-dumb",
+      "kind": "fallback",
+      "label": "TERM=dumb plain floor",
+      "inventoryId": "posix-pty",
+      "profileId": "no-color",
+      "configuration": {
+        "terminal": "non-tty",
+        "term": "dumb",
+        "pty": false,
+        "multiplexer": null,
+        "passthrough": null,
+        "noColor": true
+      },
+      "routeTopology": ["application", "non-tty", "plain-utf8"],
+      "status": "supported",
+      "evidence": {
+        "kind": "encoder-session",
+        "source": "P2-03 plain-floor-report.md",
+        "routeObserved": false,
+        "summary": "The deterministic plain floor emits visible UTF-8 rows and newline separators without terminal controls."
+      },
+      "reason": null,
+      "nextCommand": "none; deterministic non-TTY floor is already covered"
+    },
+    {
+      "id": "tmux-passthrough-off",
+      "kind": "multiplexer",
+      "label": "tmux passthrough off",
+      "inventoryId": "tmux",
+      "profileId": "ansi256",
+      "configuration": {
+        "terminal": "tmux",
+        "term": "screen-256color",
+        "pty": true,
+        "multiplexer": "tmux",
+        "passthrough": false
+      },
+      "routeTopology": ["application", "pty", "tmux", "outer-terminal"],
+      "status": "unsupported",
+      "reason": "tmux 3.7b is installed, but no tmux PTY session was opened.",
+      "nextCommand": "open tmux with passthrough off on a PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "tmux-passthrough-on",
+      "kind": "multiplexer",
+      "label": "tmux passthrough on",
+      "inventoryId": "tmux",
+      "profileId": "truecolor-dark",
+      "configuration": {
+        "terminal": "tmux",
+        "term": "screen-256color",
+        "pty": true,
+        "multiplexer": "tmux",
+        "passthrough": true
+      },
+      "routeTopology": ["application", "pty", "tmux", "passthrough", "outer-terminal"],
+      "status": "unsupported",
+      "reason": "tmux 3.7b is installed, but no passthrough-enabled tmux PTY session was opened.",
+      "nextCommand": "open tmux with passthrough on on a PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "zellij",
+      "kind": "multiplexer",
+      "label": "Zellij",
+      "inventoryId": "zellij",
+      "profileId": "truecolor-dark",
+      "configuration": {
+        "terminal": "zellij",
+        "term": "xterm-256color",
+        "pty": true,
+        "multiplexer": "zellij",
+        "passthrough": null
+      },
+      "routeTopology": ["application", "pty", "zellij", "outer-terminal"],
+      "status": "unsupported",
+      "reason": "Zellij is not installed and no Zellij PTY session was opened.",
+      "nextCommand": "provision a Zellij PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "screen-4",
+      "kind": "multiplexer",
+      "label": "GNU Screen 4",
+      "inventoryId": "screen-4",
+      "profileId": "ansi256",
+      "configuration": {
+        "terminal": "screen",
+        "term": "screen-256color",
+        "pty": true,
+        "multiplexer": "screen",
+        "passthrough": null
+      },
+      "routeTopology": ["application", "pty", "screen-4", "outer-terminal"],
+      "status": "unsupported",
+      "reason": "GNU Screen 4.00.03 is installed, but no Screen PTY session was opened.",
+      "nextCommand": "open GNU Screen 4 on a PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "screen-5",
+      "kind": "multiplexer",
+      "label": "GNU Screen 5",
+      "inventoryId": "screen-5",
+      "profileId": "ansi256",
+      "configuration": {
+        "terminal": "screen",
+        "term": "screen-256color",
+        "pty": true,
+        "multiplexer": "screen",
+        "passthrough": null
+      },
+      "routeTopology": ["application", "pty", "screen-5", "outer-terminal"],
+      "status": "unsupported",
+      "reason": "GNU Screen 5 is not installed and no Screen 5 PTY session was opened.",
+      "nextCommand": "provision GNU Screen 5 on a PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "ssh-no-pty",
+      "kind": "ssh",
+      "label": "SSH without PTY",
+      "inventoryId": "openssh",
+      "profileId": "ansi256",
+      "configuration": {
+        "terminal": "ssh",
+        "term": null,
+        "pty": false,
+        "multiplexer": null,
+        "passthrough": null
+      },
+      "routeTopology": ["application", "ssh", "remote-process"],
+      "status": "unsupported",
+      "reason": "OpenSSH is installed, but no isolated SSH server or network route was used.",
+      "nextCommand": "provide an isolated SSH server without PTY and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "ssh-pty",
+      "kind": "ssh",
+      "label": "SSH with PTY",
+      "inventoryId": "openssh",
+      "profileId": "ansi256",
+      "configuration": {
+        "terminal": "ssh",
+        "term": "xterm-256color",
+        "pty": true,
+        "multiplexer": null,
+        "passthrough": null
+      },
+      "routeTopology": ["application", "ssh", "remote-pty", "remote-terminal"],
+      "status": "unsupported",
+      "reason": "OpenSSH is installed, but no isolated SSH server or PTY route was used.",
+      "nextCommand": "provide an isolated SSH server with PTY and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "ssh-shaped",
+      "kind": "ssh",
+      "label": "shaped SSH",
+      "inventoryId": "openssh",
+      "profileId": "ansi256",
+      "configuration": {
+        "terminal": "ssh",
+        "term": "xterm-256color",
+        "pty": true,
+        "multiplexer": null,
+        "passthrough": null,
+        "latencyShape": "fixed-lab-profile"
+      },
+      "routeTopology": ["application", "ssh", "shaped-link", "remote-pty", "remote-terminal"],
+      "status": "unsupported",
+      "reason": "No shaped SSH link or remote PTY was available in the deterministic gate.",
+      "nextCommand": "provide an isolated shaped SSH lab and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "nested-ssh-tmux",
+      "kind": "ssh",
+      "label": "nested SSH and tmux",
+      "inventoryId": "openssh",
+      "profileId": "truecolor-dark",
+      "configuration": {
+        "terminal": "ssh",
+        "term": "screen-256color",
+        "pty": true,
+        "multiplexer": "tmux",
+        "passthrough": false
+      },
+      "routeTopology": ["application", "ssh", "remote-pty", "tmux", "outer-terminal"],
+      "status": "unsupported",
+      "reason": "Nested SSH and tmux topology was not opened by the deterministic gate.",
+      "nextCommand": "provide an isolated nested SSH/tmux lab and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "color-ansi16",
+      "kind": "color",
+      "label": "ANSI16",
+      "inventoryId": "posix-pty",
+      "profileId": "ansi16",
+      "configuration": {
+        "terminal": "posix-tty",
+        "term": "xterm",
+        "pty": true,
+        "colorMode": "ansi16",
+        "theme": "adaptive-terminal-default",
+        "noColor": false
+      },
+      "routeTopology": ["application", "posix-tty", "ansi16"],
+      "status": "unsupported",
+      "reason": "ANSI16 behavior needs a live PTY route; no terminal route was opened.",
+      "nextCommand": "open an ANSI16 PTY route and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "color-ansi256",
+      "kind": "color",
+      "label": "ANSI256",
+      "inventoryId": "posix-pty",
+      "profileId": "ansi256",
+      "configuration": {
+        "terminal": "posix-tty",
+        "term": "xterm-256color",
+        "pty": true,
+        "colorMode": "ansi256",
+        "theme": "adaptive-terminal-default",
+        "noColor": false
+      },
+      "routeTopology": ["application", "posix-tty", "ansi256"],
+      "status": "unsupported",
+      "reason": "ANSI256 behavior needs a live PTY route; no terminal route was opened.",
+      "nextCommand": "open an ANSI256 PTY route and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "color-truecolor",
+      "kind": "color",
+      "label": "truecolor",
+      "inventoryId": "posix-pty",
+      "profileId": "truecolor-dark",
+      "configuration": {
+        "terminal": "posix-tty",
+        "term": "xterm-truecolor",
+        "pty": true,
+        "colorMode": "truecolor",
+        "theme": "dark-truecolor",
+        "noColor": false
+      },
+      "routeTopology": ["application", "posix-tty", "truecolor"],
+      "status": "unsupported",
+      "reason": "Truecolor behavior needs a live PTY route; no terminal route was opened.",
+      "nextCommand": "open a truecolor PTY route and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "theme-dark",
+      "kind": "color",
+      "label": "dark theme",
+      "inventoryId": "posix-pty",
+      "profileId": "truecolor-dark",
+      "configuration": {
+        "terminal": "posix-tty",
+        "term": "xterm-truecolor",
+        "pty": true,
+        "colorMode": "truecolor",
+        "theme": "dark-truecolor",
+        "noColor": false
+      },
+      "routeTopology": ["application", "posix-tty", "dark-theme"],
+      "status": "unsupported",
+      "reason": "Dark theme capture needs a live terminal route; no terminal route was opened.",
+      "nextCommand": "open a dark truecolor PTY route and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "theme-light",
+      "kind": "color",
+      "label": "light theme",
+      "inventoryId": "posix-pty",
+      "profileId": "truecolor-light",
+      "configuration": {
+        "terminal": "posix-tty",
+        "term": "xterm-truecolor",
+        "pty": true,
+        "colorMode": "truecolor",
+        "theme": "light-truecolor",
+        "noColor": false
+      },
+      "routeTopology": ["application", "posix-tty", "light-theme"],
+      "status": "unsupported",
+      "reason": "Light theme capture needs a live terminal route; no terminal route was opened.",
+      "nextCommand": "open a light truecolor PTY route and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "no-color",
+      "kind": "color",
+      "label": "NO_COLOR",
+      "inventoryId": "posix-pty",
+      "profileId": "no-color",
+      "configuration": {
+        "terminal": "posix-tty",
+        "term": "xterm-256color",
+        "pty": true,
+        "colorMode": "none",
+        "theme": "adaptive-terminal-default",
+        "noColor": true,
+        "environment": { "NO_COLOR": "1" }
+      },
+      "routeTopology": ["application", "posix-tty", "no-color"],
+      "status": "unsupported",
+      "reason": "NO_COLOR route behavior needs a live PTY route; the deterministic TERM=dumb floor is tracked separately.",
+      "nextCommand": "open a NO_COLOR PTY route and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "os-macos",
+      "kind": "os",
+      "label": "macOS",
+      "inventoryId": "host-macos-arm64",
+      "profileId": "ansi256",
+      "configuration": {
+        "platform": "darwin",
+        "architecture": "arm64",
+        "pty": true,
+        "term": "xterm-256color"
+      },
+      "routeTopology": ["application", "darwin", "pty", "terminal"],
+      "status": "unsupported",
+      "reason": "macOS arm64 host inventory exists, but no physical PTY route was opened.",
+      "nextCommand": "open a macOS arm64 PTY route and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "os-linux",
+      "kind": "os",
+      "label": "Linux",
+      "inventoryId": "linux-host",
+      "profileId": "ansi256",
+      "configuration": {
+        "platform": "linux",
+        "architecture": "x64",
+        "pty": true,
+        "term": "xterm-256color"
+      },
+      "routeTopology": ["application", "linux", "pty", "terminal"],
+      "status": "unsupported",
+      "reason": "No Linux host or Linux PTY route is available in this worker.",
+      "nextCommand": "provision a Linux PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "os-windows",
+      "kind": "os",
+      "label": "Windows",
+      "inventoryId": "windows-terminal-conpty",
+      "profileId": "ansi256",
+      "configuration": {
+        "platform": "win32",
+        "architecture": "x64",
+        "pty": true,
+        "conpty": true,
+        "term": "xterm-256color"
+      },
+      "routeTopology": ["application", "windows", "conpty", "terminal"],
+      "status": "unsupported",
+      "reason": "No Windows host or ConPTY route is available in this worker.",
+      "nextCommand": "provision a Windows ConPTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    }
+  ]
+}

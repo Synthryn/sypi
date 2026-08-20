@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "inventoryRevision": "sytui.route-lab:0.1",
+  "testDate": "2026-08-20",
+  "host": {
+    "id": "host-macos-arm64",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "osVersion": "Darwin 25.2.0",
+    "source": "uname -a snapshot",
+    "routeObserved": false,
+    "ptyObserved": false,
+    "notes": "The worker has no interactive terminal; host inventory is diagnostic only."
+  },
+  "hosts": [
+    {
+      "id": "linux-host",
+      "platform": "linux",
+      "architecture": "x64",
+      "osVersion": "unavailable",
+      "source": "capability inventory",
+      "routeObserved": false,
+      "ptyObserved": false,
+      "availability": "unavailable",
+      "nextCommand": "provision a Linux PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "windows-host",
+      "platform": "win32",
+      "architecture": "x64",
+      "osVersion": "unavailable",
+      "source": "capability inventory",
+      "routeObserved": false,
+      "ptyObserved": false,
+      "availability": "unavailable",
+      "nextCommand": "provision a Windows ConPTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    }
+  ],
+  "programs": [
+    {
+      "id": "kitty",
+      "family": "kitty",
+      "executable": "kitty",
+      "version": "0.48.1",
+      "versionCommand": "kitty --version",
+      "availability": "installed",
+      "source": "local command inventory snapshot",
+      "routeObserved": false,
+      "nextCommand": "provision a Kitty PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "iterm2",
+      "family": "iterm2",
+      "executable": "iTerm2",
+      "version": "unavailable",
+      "versionCommand": "iTerm2 --version",
+      "availability": "unavailable",
+      "source": "local command inventory snapshot",
+      "routeObserved": false,
+      "nextCommand": "provision an iTerm2 PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "xterm-vte",
+      "family": "xterm-vte",
+      "executable": "xterm",
+      "version": "unavailable",
+      "versionCommand": "xterm -version",
+      "availability": "unavailable",
+      "source": "local command inventory snapshot",
+      "routeObserved": false,
+      "nextCommand": "provision an xterm or VTE PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "windows-terminal-conpty",
+      "family": "windows-conpty",
+      "executable": "wt.exe",
+      "version": "unavailable",
+      "versionCommand": "wt.exe --version",
+      "availability": "unavailable",
+      "source": "local command inventory snapshot",
+      "routeObserved": false,
+      "nextCommand": "provision a Windows ConPTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "tmux",
+      "family": "tmux",
+      "executable": "tmux",
+      "version": "3.7b",
+      "versionCommand": "tmux -V",
+      "availability": "installed",
+      "source": "local command inventory snapshot",
+      "routeObserved": false,
+      "nextCommand": "open a tmux PTY session with the named passthrough setting and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "zellij",
+      "family": "zellij",
+      "executable": "zellij",
+      "version": "unavailable",
+      "versionCommand": "zellij --version",
+      "availability": "unavailable",
+      "source": "local command inventory snapshot",
+      "routeObserved": false,
+      "nextCommand": "provision a Zellij PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "screen-4",
+      "family": "gnu-screen",
+      "executable": "screen",
+      "version": "4.00.03",
+      "versionCommand": "screen -v",
+      "availability": "installed",
+      "source": "local command inventory snapshot",
+      "routeObserved": false,
+      "nextCommand": "open a GNU Screen 4 PTY session and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "screen-5",
+      "family": "gnu-screen",
+      "executable": "screen",
+      "version": "unavailable",
+      "versionCommand": "screen -v",
+      "availability": "unavailable",
+      "source": "local command inventory snapshot",
+      "routeObserved": false,
+      "nextCommand": "provision GNU Screen 5 on a PTY worker and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "openssh",
+      "family": "ssh",
+      "executable": "ssh",
+      "version": "OpenSSH_10.0p2",
+      "versionCommand": "ssh -V",
+      "availability": "installed",
+      "source": "local command inventory snapshot",
+      "routeObserved": false,
+      "nextCommand": "provide an isolated SSH server and rerun npm run sytui:test -- --ticket P4-01"
+    },
+    {
+      "id": "posix-pty",
+      "family": "posix-pty",
+      "executable": "script",
+      "version": "unavailable",
+      "versionCommand": "script --version",
+      "availability": "installed",
+      "source": "local command inventory snapshot",
+      "routeObserved": false,
+      "nextCommand": "open a POSIX PTY route and rerun npm run sytui:test -- --ticket P4-01"
+    }
+  ],
+  "runtime": {
+    "node": "26.7.0",
+    "source": "node --version snapshot",
+    "routeObserved": false
+  }
+}
