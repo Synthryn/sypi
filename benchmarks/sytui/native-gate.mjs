@@ -16,6 +16,21 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 const DEFAULT_CONTROL_ROOT = "/Users/dev/Projects/SyTUI/orchestration";
 const CONTROL_ROOT = resolve(process.env.SYTUI_CONTROL_ROOT ?? DEFAULT_CONTROL_ROOT);
 const DEFAULT_OUTPUT = join(CONTROL_ROOT, "artifacts", "P4-06");
+const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
+const COMMIT_PATTERN = /^[a-f0-9]{40}$/u;
+const SPEC_REVISION = "0.2";
+const P4_BENCHMARK_REVISION = "0.1";
+const P404_ARTIFACTS = [
+  "environment-manifest.json",
+  "W00-W11-results.json",
+  "benchmark-repro.md",
+  "resource-counters.json",
+];
+const P405_ARTIFACTS = [
+  "dirty-equivalence-report.json",
+  "million-transition-report.md",
+  "value-gate-results.json",
+];
 
 export const NATIVE_GATE_SCHEMA_VERSION = 1;
 export const NATIVE_TRIGGER_THRESHOLDS = Object.freeze({
@@ -89,12 +104,25 @@ function nonEmptyString(value) {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
+function sha256String(value) {
+  return typeof value === "string" && SHA256_PATTERN.test(value) ? value : null;
+}
+
+function commitString(value) {
+  return typeof value === "string" && COMMIT_PATTERN.test(value) ? value : null;
+}
+
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
 function canonicalJson(value) {
-  return `${JSON.stringify(value, null, 2)}\n`;
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  return `{${Object.keys(value)
+    .toSorted()
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+    .join(",")}}`;
 }
 
 function relativeControlPath(controlRoot, file) {
@@ -125,10 +153,16 @@ function readEvidence(file, label, controlRoot) {
     };
   } catch (error) {
     const detail = error instanceof Error ? error.message : "unknown read failure";
+    let digest = null;
+    try {
+      digest = sha256(readFileSync(file, "utf8"));
+    } catch {
+      digest = null;
+    }
     return {
       label,
       path,
-      sha256: null,
+      sha256: digest,
       status: "malformed",
       value: null,
       reason: `${label} cannot be used: ${detail}`,
@@ -157,6 +191,26 @@ function readPrerequisites(controlRoot) {
       "P4-04 W00-W11 results",
       controlRoot,
     ),
+    reproduction: readEvidence(
+      join(controlRoot, "artifacts", "P4-04", "benchmark-repro.md"),
+      "P4-04 benchmark reproduction",
+      controlRoot,
+    ),
+    resources: readEvidence(
+      join(controlRoot, "artifacts", "P4-04", "resource-counters.json"),
+      "P4-04 resource counters",
+      controlRoot,
+    ),
+    receipt: readEvidence(
+      join(controlRoot, "artifacts", "P4-04", "result.json"),
+      "P4-04 receipt",
+      controlRoot,
+    ),
+    entry: readEvidence(
+      join(controlRoot, "artifacts", "P4-04", "entry.json"),
+      "P4-04 entry receipt",
+      controlRoot,
+    ),
   };
   const p405 = {
     equivalence: readEvidence(
@@ -164,13 +218,623 @@ function readPrerequisites(controlRoot) {
       "P4-05 dirty equivalence report",
       controlRoot,
     ),
+    reproduction: readEvidence(
+      join(controlRoot, "artifacts", "P4-05", "million-transition-report.md"),
+      "P4-05 transition report",
+      controlRoot,
+    ),
     value: readEvidence(
       join(controlRoot, "artifacts", "P4-05", "value-gate-results.json"),
       "P4-05 value gate results",
       controlRoot,
     ),
+    receipt: readEvidence(
+      join(controlRoot, "artifacts", "P4-05", "result.json"),
+      "P4-05 receipt",
+      controlRoot,
+    ),
+    entry: readEvidence(
+      join(controlRoot, "artifacts", "P4-05", "entry.json"),
+      "P4-05 entry receipt",
+      controlRoot,
+    ),
   };
-  return { p404, p405 };
+  const spec = readEvidence(
+    resolve(dirname(import.meta.filename), "../../spec/sytui/manifest.json"),
+    "SyTUI spec manifest",
+    controlRoot,
+  );
+  let tickets = null;
+  const ticketsEvidence = readEvidence(
+    join(controlRoot, "tickets.json"),
+    "SyTUI ticket register",
+    controlRoot,
+  );
+  if (isRecord(ticketsEvidence.value) && Array.isArray(ticketsEvidence.value.tickets)) {
+    tickets = ticketsEvidence.value.tickets;
+  }
+  const implementationCommit = (ticketId) => {
+    const ticket = tickets?.find((candidate) => candidate?.ticket === ticketId);
+    return commitString(ticket?.implementationCommit);
+  };
+  const accepted = (ticketId) => {
+    const ticket = tickets?.find((candidate) => candidate?.ticket === ticketId);
+    return ticket?.state === "accepted" && ticket?.gate === "passed";
+  };
+  return {
+    p404: {
+      ...p404,
+      accepted: accepted("P4-04"),
+      implementationCommit: implementationCommit("P4-04"),
+    },
+    p405: {
+      ...p405,
+      accepted: accepted("P4-05"),
+      implementationCommit: implementationCommit("P4-05"),
+    },
+    spec,
+    tickets: ticketsEvidence,
+  };
+}
+
+function hasOnlyKeys(value, allowed) {
+  return isRecord(value) && Object.keys(value).every((key) => allowed.has(key));
+}
+
+function validIdentifier(value) {
+  return typeof value === "string" && /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u.test(value);
+}
+
+function validateManifest(value) {
+  if (
+    !hasOnlyKeys(
+      value,
+      new Set([
+        "schemaVersion",
+        "ticket",
+        "benchmarkRevision",
+        "traces",
+        "environments",
+        "windowsDiagnostics",
+        "manifestHash",
+      ]),
+    )
+  )
+    return null;
+  if (
+    value.schemaVersion !== 1 ||
+    value.ticket !== "P4-04" ||
+    value.benchmarkRevision !== P4_BENCHMARK_REVISION ||
+    !sha256String(value.manifestHash) ||
+    !Array.isArray(value.environments) ||
+    value.environments.length === 0 ||
+    !isRecord(value.traces) ||
+    !hasOnlyKeys(value.traces, new Set(["enabled", "timingGate", "reason"])) ||
+    value.traces.enabled !== false ||
+    value.traces.timingGate !== false ||
+    !nonEmptyString(value.traces.reason) ||
+    !hasOnlyKeys(
+      value.windowsDiagnostics,
+      new Set([
+        "platform",
+        "availability",
+        "correctness",
+        "limitations",
+        "nextCommand",
+        "performance",
+        "source",
+      ]),
+    ) ||
+    value.windowsDiagnostics.platform !== "windows-x64" ||
+    !["available", "conditional", "unavailable"].includes(value.windowsDiagnostics.availability) ||
+    !["available", "unavailable"].includes(value.windowsDiagnostics.correctness) ||
+    !["available", "unavailable"].includes(value.windowsDiagnostics.performance) ||
+    !nonEmptyString(value.windowsDiagnostics.source) ||
+    !Array.isArray(value.windowsDiagnostics.limitations) ||
+    !nonEmptyString(value.windowsDiagnostics.nextCommand)
+  )
+    return null;
+  const unsigned = { ...value };
+  delete unsigned.manifestHash;
+  if (sha256(canonicalJson(unsigned)) !== value.manifestHash) return null;
+  const environments = [];
+  const ids = new Set();
+  for (const environment of value.environments) {
+    if (
+      !hasOnlyKeys(
+        environment,
+        new Set([
+          "architecture",
+          "artifactHash",
+          "clock",
+          "compiler",
+          "cpu",
+          "environmentId",
+          "memoryBytes",
+          "os",
+          "powerPolicy",
+          "runtime",
+          "routeHash",
+          "availability",
+          "dedicatedHost",
+          "timingGate",
+          "allocator",
+          "thermalPolicy",
+          "route",
+          "clockMetadata",
+          "limitations",
+          "nextCommand",
+        ]),
+      ) ||
+      !validIdentifier(environment.environmentId) ||
+      ids.has(environment.environmentId) ||
+      !sha256String(environment.artifactHash) ||
+      !sha256String(environment.routeHash) ||
+      !nonEmptyString(environment.clock) ||
+      !nonEmptyString(environment.compiler) ||
+      !nonEmptyString(environment.cpu) ||
+      !nonEmptyString(environment.os) ||
+      !nonEmptyString(environment.powerPolicy) ||
+      !nonEmptyString(environment.runtime) ||
+      !nonEmptyString(environment.allocator) ||
+      !nonEmptyString(environment.thermalPolicy) ||
+      typeof environment.memoryBytes !== "number" ||
+      !Number.isSafeInteger(environment.memoryBytes) ||
+      environment.memoryBytes < 1 ||
+      !["available", "conditional", "unavailable"].includes(environment.availability) ||
+      typeof environment.dedicatedHost !== "boolean" ||
+      typeof environment.timingGate !== "boolean" ||
+      !isRecord(environment.route) ||
+      !hasOnlyKeys(environment.route, new Set(["routeHash", "routeId", "topology"])) ||
+      environment.route.routeHash !== environment.routeHash ||
+      !sha256String(environment.route.routeHash) ||
+      !validIdentifier(environment.route.routeId) ||
+      !nonEmptyString(environment.route.topology) ||
+      (environment.timingGate === true &&
+        (environment.dedicatedHost !== true || environment.availability !== "available"))
+    )
+      return null;
+    if (environment.clockMetadata !== undefined) {
+      if (
+        !isRecord(environment.clockMetadata) ||
+        !hasOnlyKeys(
+          environment.clockMetadata,
+          new Set(["source", "unit", "wallClock", "resolutionMicros", "traces"]),
+        )
+      )
+        return null;
+    }
+    if (environment.limitations !== undefined && !Array.isArray(environment.limitations)) {
+      return null;
+    }
+    if (
+      environment.nextCommand !== undefined &&
+      environment.nextCommand !== null &&
+      !nonEmptyString(environment.nextCommand)
+    )
+      return null;
+    ids.add(environment.environmentId);
+    environments.push(environment);
+  }
+  return {
+    environments,
+    manifestHash: value.manifestHash,
+    benchmarkRevision: value.benchmarkRevision,
+  };
+}
+
+function validateReceipt(value, ticket, artifactDigests, expectedArtifacts) {
+  const allowedArtifacts = new Set([
+    ...expectedArtifacts,
+    "entry.json",
+    "commands.txt",
+    "handoff.md",
+    "diff.patch",
+    "diff.txt",
+  ]);
+  if (
+    !hasOnlyKeys(value, new Set(["artifactDigests", "focused", "status", "ticket"])) ||
+    value.ticket !== ticket ||
+    value.status !== "passed" ||
+    !isRecord(value.artifactDigests) ||
+    !Object.keys(value.artifactDigests).every((name) => allowedArtifacts.has(name))
+  )
+    return false;
+  for (const digest of Object.values(value.artifactDigests)) {
+    if (!sha256String(digest)) return false;
+  }
+  return expectedArtifacts.every(
+    (name) =>
+      sha256String(value.artifactDigests[name]) &&
+      value.artifactDigests[name] === artifactDigests[name],
+  );
+}
+
+function validateEntry(value, ticket, expectedArtifacts) {
+  return (
+    hasOnlyKeys(
+      value,
+      new Set(["authority", "baseCommit", "branch", "packetArtifacts", "ticket", "worktree"]),
+    ) &&
+    value.ticket === ticket &&
+    commitString(value.baseCommit) !== null &&
+    Array.isArray(value.packetArtifacts) &&
+    expectedArtifacts.every((name) => value.packetArtifacts.includes(name))
+  );
+}
+
+function validateP404Results(value, manifest) {
+  if (
+    !hasOnlyKeys(
+      value,
+      new Set([
+        "benchmarkRevision",
+        "correctnessHash",
+        "dedicatedHost",
+        "environmentId",
+        "limitations",
+        "manifestHash",
+        "records",
+        "reruns",
+        "rollback",
+        "schemaVersion",
+        "status",
+        "ticket",
+        "timingGate",
+        "tracesEnabled",
+      ]),
+    ) ||
+    value.schemaVersion !== 1 ||
+    value.ticket !== "P4-04" ||
+    value.benchmarkRevision !== manifest.benchmarkRevision ||
+    value.manifestHash !== manifest.manifestHash ||
+    !validIdentifier(value.environmentId) ||
+    !Array.isArray(value.records) ||
+    (value.reruns !== undefined && !Array.isArray(value.reruns)) ||
+    !["available", "conditional", "blocked"].includes(value.status) ||
+    typeof value.dedicatedHost !== "boolean" ||
+    typeof value.timingGate !== "boolean" ||
+    (value.timingGate === true && value.dedicatedHost !== true) ||
+    value.tracesEnabled !== false
+  )
+    return false;
+  const environment = manifest.environments.find(
+    (candidate) => candidate.environmentId === value.environmentId,
+  );
+  if (environment === undefined) return false;
+  if (
+    value.dedicatedHost !== environment.dedicatedHost ||
+    value.timingGate !== environment.timingGate
+  )
+    return false;
+  for (const record of value.records) {
+    if (
+      !isRecord(record) ||
+      !hasOnlyKeys(
+        record,
+        new Set([
+          "workloadId",
+          "variant",
+          "result",
+          "phases",
+          "counters",
+          "samplesMicros",
+          "timing",
+          "limitation",
+        ]),
+      ) ||
+      !validIdentifier(record.workloadId) ||
+      !isRecord(record.result) ||
+      !hasOnlyKeys(
+        record.result,
+        new Set([
+          "allocations",
+          "artifactHash",
+          "benchmarkRevision",
+          "bytes",
+          "changedCells",
+          "correctnessHash",
+          "cpuMicros",
+          "environmentId",
+          "maxMicros",
+          "p50Micros",
+          "p95Micros",
+          "p99Micros",
+          "queuePeak",
+          "rssBytes",
+          "samples",
+          "status",
+          "variant",
+          "workloadId",
+          "writeCalls",
+        ]),
+      ) ||
+      record.result.workloadId !== record.workloadId ||
+      record.result.environmentId !== value.environmentId ||
+      record.result.benchmarkRevision !== manifest.benchmarkRevision ||
+      !sha256String(record.result.artifactHash) ||
+      !sha256String(record.result.correctnessHash) ||
+      !["available", "failed", "unavailable"].includes(record.result.status)
+    )
+      return false;
+  }
+  return true;
+}
+
+function validateP405Equivalence(value) {
+  return (
+    hasOnlyKeys(
+      value,
+      new Set([
+        "benchmarkRevision",
+        "corpus",
+        "generated",
+        "implementation",
+        "implementationBound",
+        "implementationCommit",
+        "implementationStatus",
+        "candidatePaths",
+        "unavailablePaths",
+        "schemaVersion",
+        "seed",
+        "status",
+        "ticket",
+        "transitionCount",
+        "artifactHash",
+      ]),
+    ) &&
+    value.schemaVersion === 1 &&
+    value.ticket === "P4-05" &&
+    value.benchmarkRevision === P4_BENCHMARK_REVISION &&
+    value.status === "passed" &&
+    value.implementationBound === true &&
+    commitString(value.implementationCommit) !== null &&
+    isRecord(value.implementation) &&
+    hasOnlyKeys(
+      value.implementation,
+      new Set([
+        "implementationId",
+        "implementationHash",
+        "artifactHash",
+        "sourcePaths",
+        "candidatePaths",
+      ]),
+    ) &&
+    nonEmptyString(value.implementation.implementationId) !== null &&
+    sha256String(value.implementation.implementationHash) &&
+    sha256String(value.implementation.artifactHash) &&
+    sha256String(value.artifactHash) &&
+    value.artifactHash === value.implementation.artifactHash &&
+    Array.isArray(value.implementation.sourcePaths) &&
+    value.implementation.sourcePaths.length > 0 &&
+    value.implementation.sourcePaths.every(
+      (path) =>
+        typeof path === "string" &&
+        path.length > 0 &&
+        !path.startsWith("/") &&
+        !path.split("/").includes(".."),
+    ) &&
+    Array.isArray(value.implementation.candidatePaths) &&
+    value.implementation.candidatePaths.length > 0 &&
+    new Set(value.implementation.candidatePaths).size ===
+      value.implementation.candidatePaths.length &&
+    value.implementation.candidatePaths.every((path) =>
+      ["layout", "cache", "composition", "scroll", "patch"].includes(path),
+    ) &&
+    isRecord(value.corpus) &&
+    isRecord(value.generated) &&
+    value.corpus.mismatches === 0 &&
+    value.generated.mismatches === 0 &&
+    Number.isSafeInteger(value.transitionCount) &&
+    value.transitionCount > 0
+  );
+}
+
+function validateP405Value(value, equivalence, context) {
+  if (
+    !hasOnlyKeys(
+      value,
+      new Set([
+        "admitDirtyWork",
+        "availability",
+        "benchmarkRevision",
+        "common",
+        "cpuWinPercent",
+        "diagnostics",
+        "equivalenceHash",
+        "artifactHash",
+        "implementationBound",
+        "implementationCommit",
+        "maxMemoryRegressionPercent",
+        "maxP95RegressionPercent",
+        "runtime",
+        "schemaVersion",
+        "sparse",
+        "sparseWinPercent",
+        "status",
+        "thresholds",
+        "corpusSize",
+        "ticket",
+      ]),
+    ) ||
+    value.schemaVersion !== 1 ||
+    value.ticket !== "P4-05" ||
+    value.benchmarkRevision !== P4_BENCHMARK_REVISION ||
+    value.status !== "passed" ||
+    value.availability !== "available" ||
+    value.admitDirtyWork !== true ||
+    value.implementationBound !== true ||
+    value.implementationCommit !== equivalence.implementationCommit ||
+    !Array.isArray(value.common) ||
+    !Array.isArray(value.sparse) ||
+    !Array.isArray(value.diagnostics) ||
+    !isRecord(value.thresholds) ||
+    !hasOnlyKeys(value.thresholds, new Set(["maxRegressionPercent", "sparseWinPercent"])) ||
+    !sha256String(value.equivalenceHash) ||
+    !sha256String(value.artifactHash) ||
+    value.artifactHash !== equivalence.implementation.artifactHash ||
+    !isRecord(value.runtime) ||
+    !hasOnlyKeys(
+      value.runtime,
+      new Set([
+        "availability",
+        "dedicatedHost",
+        "disableCommand",
+        "enabled",
+        "reason",
+        "rebuildCommand",
+        "timingGate",
+      ]),
+    ) ||
+    value.runtime.availability !== "available" ||
+    value.runtime.dedicatedHost !== true ||
+    value.runtime.timingGate !== true ||
+    value.runtime.enabled !== true
+  )
+    return false;
+  if (
+    context?.equivalenceDigest !== undefined &&
+    value.equivalenceHash !== context.equivalenceDigest
+  )
+    return false;
+  return true;
+}
+
+function evidenceValue(candidate) {
+  if (isRecord(candidate) && Object.hasOwn(candidate, "value")) return candidate.value;
+  return candidate;
+}
+
+function evidenceDigest(candidate) {
+  return isRecord(candidate) && sha256String(candidate.sha256) ? candidate.sha256 : null;
+}
+
+function receiptArtifacts(evidence, names) {
+  return Object.fromEntries(
+    names.map((name) => {
+      const source = Object.values(evidence ?? {}).find(
+        (candidate) => isRecord(candidate) && candidate.path?.endsWith(`/${name}`),
+      );
+      return [name, source?.sha256 ?? null];
+    }),
+  );
+}
+
+function validateLoadedPrerequisites(options) {
+  const p404Evidence = options.p404Evidence;
+  const p405Evidence = options.p405Evidence;
+  const p404Manifest = evidenceValue(options.p404Manifest ?? p404Evidence?.manifest);
+  const p404Results = evidenceValue(options.p404 ?? p404Evidence?.results);
+  const p405Equivalence = evidenceValue(options.p405Equivalence ?? p405Evidence?.equivalence);
+  const p405Value = evidenceValue(options.p405 ?? p405Evidence?.value);
+  const manifest = validateManifest(p404Manifest);
+  const p404ResultsValid = manifest !== null && validateP404Results(p404Results, manifest);
+  const p405EquivalenceValid = validateP405Equivalence(p405Equivalence);
+  const p405ValueValid =
+    p405EquivalenceValid &&
+    validateP405Value(p405Value, p405Equivalence, {
+      equivalenceDigest: evidenceDigest(p405Evidence?.equivalence),
+    });
+  const p404Receipt = evidenceValue(options.p404Receipt ?? p404Evidence?.receipt);
+  const p405Receipt = evidenceValue(options.p405Receipt ?? p405Evidence?.receipt);
+  const p404ReceiptValid =
+    p404Receipt === null || p404Receipt === undefined
+      ? false
+      : validateReceipt(
+          p404Receipt,
+          "P4-04",
+          receiptArtifacts(p404Evidence, P404_ARTIFACTS),
+          P404_ARTIFACTS,
+        );
+  const p405ReceiptValid =
+    p405Receipt === null || p405Receipt === undefined
+      ? false
+      : validateReceipt(
+          p405Receipt,
+          "P4-05",
+          receiptArtifacts(p405Evidence, P405_ARTIFACTS),
+          P405_ARTIFACTS,
+        );
+  const p404Entry = evidenceValue(options.p404Entry ?? p404Evidence?.entry);
+  const p405Entry = evidenceValue(options.p405Entry ?? p405Evidence?.entry);
+  const p404EntryValid =
+    p404Entry === null || p404Entry === undefined
+      ? false
+      : validateEntry(p404Entry, "P4-04", P404_ARTIFACTS);
+  const p405EntryValid =
+    p405Entry === null || p405Entry === undefined
+      ? false
+      : validateEntry(p405Entry, "P4-05", P405_ARTIFACTS);
+  const spec = evidenceValue(options.spec ?? options.specEvidence);
+  const specRevision = nonEmptyString(spec?.revision);
+  const specDigest = sha256String(spec?.manifestDigest);
+  const p404Commit = commitString(options.p404ImplementationCommit);
+  const p405Commit = commitString(options.p405ImplementationCommit);
+  const ticketAcceptance = options.ticketAcceptance ?? { p404: false, p405: false };
+  const receiptAndSourceValid =
+    p404ReceiptValid &&
+    p405ReceiptValid &&
+    p404EntryValid &&
+    p405EntryValid &&
+    ticketAcceptance.p404 === true &&
+    ticketAcceptance.p405 === true;
+  const p405ImplementationValid =
+    p405EquivalenceValid &&
+    p405Commit !== null &&
+    p405Equivalence.implementationCommit === p405Commit;
+  return {
+    p404: p404Results,
+    p404Commit,
+    p404Manifest,
+    p404ResultsValid,
+    p404ReceiptValid,
+    p404EntryValid,
+    p404Accepted: ticketAcceptance.p404 === true,
+    p404ArtifactDigests: receiptArtifacts(p404Evidence, P404_ARTIFACTS),
+    p405: p405Value,
+    p405Commit,
+    p405Equivalence,
+    p405EquivalenceValid,
+    p405ImplementationValid,
+    p405ValueValid,
+    p405ReceiptValid,
+    p405EntryValid,
+    p405Accepted: ticketAcceptance.p405 === true,
+    p405ArtifactDigests: receiptArtifacts(p405Evidence, P405_ARTIFACTS),
+    receiptAndSourceValid,
+    specRevision,
+    specDigest,
+    specValid: specRevision === SPEC_REVISION && specDigest !== null,
+    manifest,
+  };
+}
+
+function runProvenance(run, violatingMeasurement, environment, context) {
+  const supplied = isRecord(run.provenance) ? run.provenance : run;
+  const spec = isRecord(supplied.spec) ? supplied.spec : null;
+  const workloadId = nonEmptyString(supplied.workloadId);
+  const provenance = {
+    artifactHash: sha256String(supplied.artifactHash),
+    benchmarkRevision: nonEmptyString(supplied.benchmarkRevision),
+    commit: commitString(supplied.commit ?? supplied.implementationCommit ?? supplied.sourceCommit),
+    routeHash: sha256String(supplied.routeHash),
+    specHash: sha256String(supplied.specHash ?? supplied.contractHash),
+    specRevision: nonEmptyString(supplied.specRevision) ?? nonEmptyString(spec?.revision),
+    workloadId,
+  };
+  const expectedSpecRevision = context.specRevision ?? SPEC_REVISION;
+  const expectedSpecHash = context.specDigest;
+  const expectedCommit = context.p404Commit;
+  const valid =
+    provenance.commit !== null &&
+    provenance.specRevision === expectedSpecRevision &&
+    (expectedSpecHash === null || provenance.specHash === expectedSpecHash) &&
+    provenance.benchmarkRevision === P4_BENCHMARK_REVISION &&
+    provenance.workloadId === violatingMeasurement?.workloadId &&
+    provenance.artifactHash === environment.artifactHash &&
+    provenance.routeHash === environment.routeHash &&
+    (expectedCommit === null || provenance.commit === expectedCommit);
+  return { ...provenance, valid };
 }
 
 function candidateRuns(value) {
@@ -295,7 +959,7 @@ function measurementEvidence(run) {
   };
 }
 
-function summarizeRun(run, index) {
+function summarizeRun(run, index, context) {
   const value = isRecord(run) ? run : {};
   const evidence = measurementEvidence(value);
   const availability = nonEmptyString(value.availability) ?? "unavailable";
@@ -313,6 +977,22 @@ function summarizeRun(run, index) {
   const runId = suppliedRunId ?? `rerun-${index + 1}`;
   const pinnedEnvironment = environmentId !== null && manifestHash !== null;
   const violatingMeasurement = evidence.violatingMeasurement;
+  const environment = context.manifest?.environments.find(
+    (candidate) => candidate.environmentId === environmentId,
+  );
+  const provenance =
+    environment === undefined
+      ? {
+          valid: false,
+          artifactHash: null,
+          benchmarkRevision: null,
+          commit: null,
+          routeHash: null,
+          specHash: null,
+          specRevision: null,
+          workloadId: null,
+        }
+      : runProvenance(value, violatingMeasurement, environment, context);
   const qualifyingMiss =
     dedicatedHost &&
     timingGate &&
@@ -329,6 +1009,7 @@ function summarizeRun(run, index) {
     hardBudgetMissPercent: evidence.hardBudgetMissPercent,
     hardBudgetMissQualified: qualifyingMiss,
     manifestHash,
+    provenance,
     pinnedEnvironment,
     runId,
     runIdentityPresent: suppliedRunId !== null,
@@ -342,14 +1023,36 @@ function summarizeRun(run, index) {
   };
 }
 
-function p405Ready(value) {
-  if (!isRecord(value)) return false;
-  return value.status === "passed" && value.availability === "available";
+function p405Ready(value, context) {
+  if (
+    !isRecord(value) ||
+    !context.p405EquivalenceValid ||
+    !context.p405ImplementationValid ||
+    !context.p405ValueValid
+  )
+    return false;
+  if (
+    value.status !== "passed" ||
+    value.availability !== "available" ||
+    value.admitDirtyWork !== true ||
+    value.implementationBound !== true ||
+    value.runtime?.availability !== "available" ||
+    value.runtime?.dedicatedHost !== true ||
+    value.runtime?.timingGate !== true ||
+    value.runtime?.enabled !== true
+  )
+    return false;
+  return true;
 }
 
-export function evaluateNativeTrigger({ p404, p405 }) {
+export function evaluateNativeTrigger(options) {
+  const context = validateLoadedPrerequisites(options);
+  const p404 = context.p404;
+  const p405 = context.p405;
   const rawRuns = candidateRuns(p404);
-  const runs = rawRuns.map(summarizeRun);
+  const runs = rawRuns.map((run, index) => summarizeRun(run, index, context));
+  const runIds = runs.map((run) => run.runId);
+  const uniqueRunIds = new Set(runIds);
   const dedicatedRuns = runs.filter(
     (run) =>
       run.dedicatedHost &&
@@ -357,7 +1060,8 @@ export function evaluateNativeTrigger({ p404, p405 }) {
       run.availability === "available" &&
       run.status === "available" &&
       run.runIdentityPresent &&
-      run.pinnedEnvironment,
+      run.pinnedEnvironment &&
+      run.provenance.valid,
   );
   const environmentGroups = new Map();
   for (const run of dedicatedRuns) {
@@ -383,8 +1087,22 @@ export function evaluateNativeTrigger({ p404, p405 }) {
   const qualifyingMisses = sameEnvironmentRuns.filter((run) => run.hardBudgetMissQualified);
   const qualifyingBulkCpu = sameEnvironmentRuns.filter((run) => run.stableBulkCpuQualified);
   const prerequisites = {
-    p404Reruns: dedicatedRuns.length > 0,
-    p405Optimization: p405Ready(p405),
+    p404Manifest: context.manifest !== null && context.p404ResultsValid,
+    p404Receipt: context.p404ReceiptValid && context.p404EntryValid && context.p404Accepted,
+    p404Reruns: dedicatedRuns.length > 0 && uniqueRunIds.size === runIds.length,
+    p405Optimization: p405Ready(p405, context),
+    p405Receipt: context.p405ReceiptValid && context.p405EntryValid && context.p405Accepted,
+    spec: context.specValid,
+    receiptChecks: {
+      p404Entry: context.p404EntryValid,
+      p404Receipt: context.p404ReceiptValid,
+      p405Entry: context.p405EntryValid,
+      p405Receipt: context.p405ReceiptValid,
+    },
+    receiptDigests: {
+      p404: context.p404ArtifactDigests,
+      p405: context.p405ArtifactDigests,
+    },
   };
   const reasons = [];
   if (rawRuns.length === 0) {
@@ -392,8 +1110,23 @@ export function evaluateNativeTrigger({ p404, p405 }) {
   }
   if (rawRuns.length > 0 && dedicatedRuns.length === 0) {
     reasons.push(
-      "P4-04 reruns lack explicit run identity, a pinned manifest, or a dedicated timing gate",
+      "P4-04 reruns lack explicit identity, immutable provenance, a valid manifest binding, or a dedicated timing gate",
     );
+  }
+  if (uniqueRunIds.size !== runIds.length) {
+    reasons.push("P4-04 reruns must have unique immutable run IDs");
+  }
+  if (!prerequisites.p404Manifest) {
+    reasons.push("P4-04 manifest/results fail the closed schema or manifest hash check");
+  }
+  if (!prerequisites.p404Receipt) {
+    reasons.push("P4-04 accepted receipt or artifact digests are unavailable or stale");
+  }
+  if (!prerequisites.p405Receipt) {
+    reasons.push("P4-05 accepted receipt or artifact digests are unavailable or stale");
+  }
+  if (!prerequisites.spec) {
+    reasons.push("SyTUI spec provenance is unavailable or stale");
   }
   if (dedicatedRuns.length < NATIVE_TRIGGER_THRESHOLDS.requiredDedicatedReruns) {
     reasons.push(
@@ -425,12 +1158,15 @@ export function evaluateNativeTrigger({ p404, p405 }) {
     reasons.push("P4-05 ordinary-optimization evidence is conditional or unavailable");
   }
   const triggered =
+    prerequisites.p404Manifest &&
+    prerequisites.p404Receipt &&
     prerequisites.p404Reruns &&
+    prerequisites.p405Receipt &&
+    prerequisites.spec &&
     prerequisites.p405Optimization &&
     qualifyingEnvironmentGroups.length > 0;
   return {
-    evidenceStatus:
-      triggered || (dedicatedRuns.length > 0 && p405Ready(p405)) ? "available" : "unavailable",
+    evidenceStatus: triggered ? "available" : "unavailable",
     prerequisites,
     reasons: [...new Set(reasons)],
     required: {
@@ -483,8 +1219,10 @@ ${rerunRows}
 - P4-05 ordinary-optimization evidence: ${decision.prerequisites.p405Optimization ? "available" : "unavailable"}
 - P4-04 environment manifest: ${sourceStatus(sources.p404.manifest)} (\`${sources.p404.manifest.path}\`)
 - P4-04 W00-W11 results: ${sourceStatus(sources.p404.results)} (\`${sources.p404.results.path}\`)
+- P4-04 accepted receipt: ${sourceStatus(sources.p404.receipt)} (\`${sources.p404.receipt.path}\`)
 - P4-05 value gate results: ${sourceStatus(sources.p405.value)} (\`${sources.p405.value.path}\`)
 - P4-05 equivalence report: ${sourceStatus(sources.p405.equivalence)} (\`${sources.p405.equivalence.path}\`)
+- P4-05 accepted receipt: ${sourceStatus(sources.p405.receipt)} (\`${sources.p405.receipt.path}\`)
 
 ## Reasons
 
@@ -602,8 +1340,14 @@ function engineComparison(decision, sources) {
     sourceEvidence: {
       p404Manifest: sourceEvidence(sources.p404.manifest),
       p404Results: sourceEvidence(sources.p404.results),
+      p404Receipt: sourceEvidence(sources.p404.receipt),
       p405Equivalence: sourceEvidence(sources.p405.equivalence),
       p405Value: sourceEvidence(sources.p405.value),
+      p405Receipt: sourceEvidence(sources.p405.receipt),
+    },
+    acceptedReceiptDigests: {
+      p404: decision.prerequisites.receiptDigests?.p404 ?? {},
+      p405: decision.prerequisites.receiptDigests?.p405 ?? {},
     },
   };
 }
@@ -646,9 +1390,17 @@ function parseArguments(argv) {
 
 export function buildNativeArtifacts({ controlRoot = CONTROL_ROOT, output = DEFAULT_OUTPUT } = {}) {
   const prerequisites = readPrerequisites(controlRoot);
-  const p404 = prerequisites.p404.results.value;
-  const p405 = prerequisites.p405.value.value;
-  const decision = evaluateNativeTrigger({ p404, p405 });
+  const decision = evaluateNativeTrigger({
+    p404Evidence: prerequisites.p404,
+    p405Evidence: prerequisites.p405,
+    p404ImplementationCommit: prerequisites.p404.implementationCommit,
+    p405ImplementationCommit: prerequisites.p405.implementationCommit,
+    ticketAcceptance: {
+      p404: prerequisites.p404.accepted,
+      p405: prerequisites.p405.accepted,
+    },
+    specEvidence: prerequisites.spec,
+  });
   const sources = prerequisites;
   const files = {
     "native-trigger-decision.md": markdownDecision(decision, sources),
