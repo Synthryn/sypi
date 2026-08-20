@@ -41,6 +41,7 @@ const REQUIRED_CELL_IDS = [
   "os-linux",
   "os-windows",
 ];
+const REQUIRED_PROFILE_IDS = ["ansi16", "ansi256", "truecolor-dark", "truecolor-light", "no-color"];
 const ALLOWED_STATUS = new Set(["supported", "unsupported"]);
 
 function isRecord(value) {
@@ -102,6 +103,15 @@ function validateInventory(inventory) {
   requireString(host.source, "terminal inventory host source");
   requireBoolean(host.routeObserved, "terminal inventory host routeObserved");
   requireBoolean(host.ptyObserved, "terminal inventory host ptyObserved");
+  if (host.availability !== "installed" && host.availability !== "unavailable") {
+    throw new Error("terminal inventory host availability is invalid");
+  }
+  requireString(host.nextCommand, "terminal inventory host nextCommand");
+
+  const runtime = requireRecord(inventory.runtime, "terminal inventory runtime");
+  requireString(runtime.node, "terminal inventory runtime node");
+  requireString(runtime.source, "terminal inventory runtime source");
+  requireBoolean(runtime.routeObserved, "terminal inventory runtime routeObserved");
 
   const hosts =
     inventory.hosts === undefined ? [] : requireArray(inventory.hosts, "terminal inventory hosts");
@@ -143,9 +153,19 @@ function validateCell(cell, index, profiles, inventoryIds, testDate) {
   if (!inventoryIds.has(inventoryId))
     throw new Error(`route cell ${id} references unknown inventory ${inventoryId}`);
   const profileId = requireString(value.profileId, `route cell ${id} profileId`);
-  if (!profiles.has(profileId))
+  const profile = profiles.get(profileId);
+  if (profile === undefined)
     throw new Error(`route cell ${id} references unknown profile ${profileId}`);
-  requireRecord(value.configuration, `route cell ${id} configuration`);
+  const configuration = requireRecord(value.configuration, `route cell ${id} configuration`);
+  if (configuration.noColor !== undefined && configuration.noColor !== profile.noColor) {
+    throw new Error(`route cell ${id} noColor does not match profile ${profileId}`);
+  }
+  if (configuration.colorMode !== undefined && configuration.colorMode !== profile.colorMode) {
+    throw new Error(`route cell ${id} colorMode does not match profile ${profileId}`);
+  }
+  if (configuration.theme !== undefined && configuration.theme !== profile.theme) {
+    throw new Error(`route cell ${id} theme does not match profile ${profileId}`);
+  }
   const topology = requireArray(value.routeTopology, `route cell ${id} routeTopology`);
   topology.forEach((hop, hopIndex) =>
     requireString(hop, `route cell ${id} routeTopology[${hopIndex}]`),
@@ -169,6 +189,16 @@ function validateCell(cell, index, profiles, inventoryIds, testDate) {
     validateDate(evidence.observedAt ?? testDate, `route cell ${id} evidence observedAt`);
     if (evidence.kind === "inventory-only") {
       throw new Error(`supported route cell ${id} cannot use inventory-only evidence`);
+    }
+    if (!evidence.routeObserved) {
+      const isPlainFloor =
+        value.kind === "fallback" &&
+        configuration.pty === false &&
+        configuration.term === "dumb" &&
+        evidence.kind === "encoder-session";
+      if (!isPlainFloor) {
+        throw new Error(`supported route cell ${id} lacks physical route evidence`);
+      }
     }
   }
   return id;
@@ -213,12 +243,18 @@ export function validateRouteLab(lab) {
   requireString(policy.silenceState, "evidencePolicy silenceState");
 
   const profiles = requireArray(cases.profiles, "route profile cases profiles");
-  const profileIds = new Set();
+  const profileIds = new Map();
   profiles.forEach((profile, index) => {
     validateProfile(profile, index);
     if (profileIds.has(profile.id)) throw new Error(`profile id is duplicated: ${profile.id}`);
-    profileIds.add(profile.id);
+    profileIds.set(profile.id, profile);
   });
+  const missingProfiles = REQUIRED_PROFILE_IDS.filter((id) => !profileIds.has(id));
+  const extraProfiles = [...profileIds.keys()].filter((id) => !REQUIRED_PROFILE_IDS.includes(id));
+  if (missingProfiles.length > 0)
+    throw new Error(`route profile cases are missing profiles: ${missingProfiles.join(", ")}`);
+  if (extraProfiles.length > 0)
+    throw new Error(`route profile cases contain undeclared profiles: ${extraProfiles.join(", ")}`);
   const inventoryIds = new Set([
     inventoryResult.host.id,
     ...inventoryResult.hosts.map((entry) => entry.id),
@@ -284,7 +320,8 @@ function versionsForCell(cell, inventory) {
   return {
     host: `${inventory.host.platform} ${inventory.host.architecture} ${inventory.host.osVersion}`,
     routePeer: entry.version ?? entry.osVersion ?? "unavailable",
-    routePeerAvailability: entry.availability ?? "observed",
+    routePeerAvailability:
+      entry.availability ?? (entry.routeObserved ? "installed" : "unavailable"),
     routePeerSource: entry.source,
   };
 }
@@ -353,9 +390,11 @@ export function buildArtifacts(lab) {
     `- platform: ${inventory.host.platform}`,
     `- architecture: ${inventory.host.architecture}`,
     `- OS: ${inventory.host.osVersion}`,
+    `- availability: ${inventory.host.availability}`,
     `- route observed: ${inventory.host.routeObserved ? "yes" : "no"}`,
     `- PTY observed: ${inventory.host.ptyObserved ? "yes" : "no"}`,
     `- source: ${inventory.host.source}`,
+    `- next command: ${inventory.host.nextCommand}`,
     "",
     "## Programs",
     "",

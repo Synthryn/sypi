@@ -8,8 +8,10 @@
     "architecture": "arm64",
     "osVersion": "Darwin 25.2.0",
     "source": "uname -a snapshot",
+    "availability": "installed",
     "routeObserved": false,
     "ptyObserved": false,
+    "nextCommand": "open a macOS arm64 PTY route and rerun npm run sytui:test -- --ticket P4-01",
     "notes": "The worker has no interactive terminal; host inventory is diagnostic only."
   },
   "hosts": [
