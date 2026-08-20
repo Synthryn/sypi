@@ -16,7 +16,7 @@ const PACKAGE_GRAPH = Object.freeze({
   "sytui-react": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
   "sytui-solid": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
   "sytui-spec": [],
-  "sytui-testing": ["@sytui/core", "@sytui/spec"],
+  "sytui-testing": ["@sytui/controllers", "@sytui/core", "@sytui/jsx", "@sytui/spec"],
   "sytui-ui": [
     "@sytui/controllers",
     "@sytui/core",
@@ -65,6 +65,34 @@ function walk(directory) {
     else files.push(file);
   }
   return files;
+}
+
+const SIBLING_IMPORT =
+  /\b(?:export|from|import|require)\s*(?:\(\s*)?["'](@sytui\/[a-z0-9-]+)(?:\/[^"']*)?["']/gu;
+
+function checkImports(directory, manifest) {
+  const declared = new Set([
+    ...Object.keys(manifest.dependencies ?? {}),
+    ...Object.keys(manifest.devDependencies ?? {}),
+    ...Object.keys(manifest.peerDependencies ?? {}),
+  ]);
+  for (const sourceRoot of ["src", "test"]) {
+    for (const file of walk(join(directory, sourceRoot))) {
+      const source = readFileSync(file, "utf8");
+      for (const match of source.matchAll(SIBLING_IMPORT)) {
+        const dependency = match[1];
+        if (!declared.has(dependency)) {
+          add(
+            file,
+            source.slice(0, match.index).split("\n").length,
+            "SYTUI-IMPORT",
+            `imports ${dependency} without a declared package dependency`,
+            "declare the exact 0.0.0 sibling edge in dependencies, devDependencies, or peerDependencies",
+          );
+        }
+      }
+    }
+  }
 }
 
 const discoveredPackages = readdirSync(packageRoot, { withFileTypes: true })
@@ -121,6 +149,7 @@ for (const packageName of expectedPackages) {
     ...manifest.peerDependencies,
   };
   const allowed = allowedDependencies.get(packageName) ?? new Set();
+  checkImports(directory, manifest);
   for (const [dependency, version] of Object.entries(dependencies)) {
     if (dependency.startsWith("@sytui/") && !allowed.has(dependency)) {
       add(

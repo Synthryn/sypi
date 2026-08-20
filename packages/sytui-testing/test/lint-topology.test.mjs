@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const OXLINT = fileURLToPath(new URL("../../../node_modules/.bin/oxlint", import.meta.url));
 const EXPECTED_LINT = "oxlint --type-aware --deny-warnings src test";
+const TESTING_SIBLING_EDGES = ["@sytui/controllers", "@sytui/jsx"];
 const PACKAGE_DIRECTORIES = [
   "sytui-controllers",
   "sytui-core",
@@ -25,6 +26,14 @@ const PACKAGE_DIRECTORIES = [
 
 void test("all SyTUI package lint commands load their strict nested config", () => {
   assert.doesNotThrow(verifyTopology);
+});
+
+void test("testing benchmarks declare every adapter package they import", () => {
+  const manifest = readRecord(`${ROOT}packages/sytui-testing/package.json`);
+  assert.deepEqual(
+    TESTING_SIBLING_EDGES.map((dependency) => manifest.devDependencies?.[dependency]),
+    ["0.0.0", "0.0.0"],
+  );
 });
 
 function verifyTopology() {
