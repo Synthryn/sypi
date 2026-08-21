@@ -8,6 +8,8 @@ import { join } from "node:path";
 const EXAMPLE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DEMO = join(EXAMPLE_ROOT, "dist", "demo.js");
 const EXPECT = "expect";
+const RENDERED_SCREEN_MARKER = "workspace overview";
+const ANSI_CSI = new RegExp(`${String.fromCodePoint(0x1b)}\\[[0-?]*[ -/]*[@-~]`, "gu");
 const TIMEOUT_MS = 5_000;
 
 const skipReason = ptySkipReason();
@@ -30,7 +32,11 @@ test(
 
     assert.equal(result.error, undefined, ptyFailure(result));
     assert.equal(result.status, 0, resultOutput(result));
-    assert.match(result.stdout, /sytui|workspace/u);
+    assert.doesNotMatch(result.stdout, /spawn .*demo\.js/u);
+    assert.ok(
+      stripAnsi(result.stdout).includes(RENDERED_SCREEN_MARKER),
+      `missing rendered screen marker ${JSON.stringify(RENDERED_SCREEN_MARKER)}`,
+    );
     for (const sequence of ["\u001b[?25h", "\u001b[?2004l", "\u001b[?1049l"]) {
       assert.ok(
         result.stdout.includes(sequence),
@@ -63,8 +69,9 @@ function resultOutput(result) {
 function expectScript() {
   return [
     "set timeout 4",
-    "log_user 1",
+    "log_user 0",
     `spawn ${tclWord(process.execPath)} ${tclWord(DEMO)}`,
+    "log_user 1",
     "after 100 {stty rows 8 columns 40}",
     'after 250 {send -- "x"}',
     'after 500 {send -- "q"}',
@@ -72,6 +79,10 @@ function expectScript() {
     "set status [wait]",
     "exit [lindex $status 3]",
   ].join("\n");
+}
+
+function stripAnsi(value) {
+  return value.replaceAll(ANSI_CSI, "");
 }
 
 function tclWord(value) {
