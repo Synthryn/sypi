@@ -474,6 +474,59 @@ describe("SyTUI input interaction host", () => {
         invocations.push(invocation);
       },
     });
+    expect(
+      host.replaceArtifacts({
+        accessibility: accessibilityFixture(),
+        bindings: [
+          {
+            id: "button.activate",
+            pointerRoutes: [{ gesture: "activate", button: "primary" }],
+            source: "focused-component",
+            targetId: 2n,
+            title: "activate button",
+          },
+        ],
+        focusOrder: [2n],
+        focusScopes: [{ id: "main", nodeIds: [2n] }],
+        hitRegions: [
+          {
+            targetId: 3n,
+            ownerId: 2n,
+            rect: { column: 2, row: 1, width: 4, height: 2 },
+            layer: "content",
+            paintOrder: 0,
+            visible: true,
+            pointerEvents: "auto",
+          },
+        ],
+        parents: [
+          { childId: 2n, parentId: null },
+          { childId: 3n, parentId: 2n },
+        ],
+        sceneRevision: "1",
+        sessionGeneration: "1",
+        targets: [
+          {
+            nodeId: 2n,
+            parentId: null,
+            layer: "content",
+            visible: true,
+            pointerEvents: "auto",
+            focusable: true,
+            disabled: false,
+          },
+          {
+            nodeId: 3n,
+            parentId: 2n,
+            layer: "content",
+            visible: true,
+            pointerEvents: "auto",
+            focusable: false,
+            disabled: false,
+          },
+        ],
+      }),
+    ).toEqual({ ok: true, value: true });
 
     const results = host.dispatchBatch(parse(`${escape}[<0;3;2M${escape}[<0;3;2m`));
     expect(results).toHaveLength(2);
