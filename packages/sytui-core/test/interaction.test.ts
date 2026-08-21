@@ -372,6 +372,22 @@ describe("SyTUI interaction kernel", () => {
     expect(focus.handleEscape()).toEqual({ ok: true, value: { handled: false, action: null } });
   });
 
+  it("restores an explicit modal invoker after keyboard dismissal", () => {
+    const focus = new FocusManager();
+    expect(focus.registerScope({ id: "main", nodeIds: [1n, 2n] }).ok).toBe(true);
+    expect(
+      focus.registerScope({ id: "dialog", nodeIds: [10n], modal: true, parentId: "main" }).ok,
+    ).toBe(true);
+    expect(focus.focus(1n)).toEqual({ ok: true, value: 1n });
+    expect(focus.pushModal("dialog", 2n)).toEqual({ ok: true, value: 2n });
+
+    expect(focus.handleEscape()).toMatchObject({
+      ok: true,
+      value: { handled: true, action: { id: "modal:dialog" } },
+    });
+    expect(focus.state.focusedNodeId).toBe(2n);
+  });
+
   it("replaces command bindings off to the side and rolls back invalid candidates", () => {
     const registry = new CommandRegistry();
     expect(

@@ -63,6 +63,7 @@ const ESCAPE_RANK: Readonly<Record<EscapeEntryKind, number>> = Object.freeze({
 export class FocusManager {
   readonly #scopes = new Map<string, FocusScopeDefinition>();
   readonly #modalStack: string[] = [];
+  readonly #modalInvokers = new Map<string, NodeId | null>();
   readonly #escapeStack: EscapeEntry[] = [];
   readonly #selected = new Set<string>();
   readonly #maxScopes: number;
@@ -140,14 +141,28 @@ export class FocusManager {
       const scope = checked.value.get(scopeId);
       return scope !== undefined && scope.modal === true;
     });
+    const nextModalInvokers = new Map<string, NodeId | null>();
+    for (const scopeId of nextModalStack) {
+      const invoker = this.#modalInvokers.get(scopeId);
+      nextModalInvokers.set(
+        scopeId,
+        this.#modalInvokers.has(scopeId)
+          ? (invoker ?? null)
+          : (checked.value.get(scopeId)?.invokerId ?? null),
+      );
+    }
     const previousActiveScope = this.#scopes.get(this.#activeScopeId);
+    const previousModalId = this.#modalStack.at(-1);
+    const previousInvoker =
+      previousModalId !== undefined && this.#modalInvokers.has(previousModalId)
+        ? (this.#modalInvokers.get(previousModalId) ?? null)
+        : (previousActiveScope?.invokerId ?? null);
     const activeScopeId =
       nextModalStack.at(-1) ??
       (checked.value.has(this.#activeScopeId)
         ? this.#activeScopeId
         : (this.scopeForNodeIn(checked.value, this.#focusedNodeId)?.id ?? this.#rootScopeId));
     const activeScope = checked.value.get(activeScopeId) ?? checked.value.get(this.#rootScopeId);
-    const previousInvoker = previousActiveScope?.invokerId ?? null;
     const focusedNodeId =
       activeScope !== undefined &&
       this.#focusedNodeId !== null &&
@@ -172,6 +187,10 @@ export class FocusManager {
     for (const [scopeId, scope] of checked.value) this.#scopes.set(scopeId, scope);
     this.#modalStack.length = 0;
     this.#modalStack.push(...nextModalStack);
+    this.#modalInvokers.clear();
+    for (const [scopeId, invoker] of nextModalInvokers) {
+      this.#modalInvokers.set(scopeId, invoker);
+    }
     this.#escapeStack.length = 0;
     this.#escapeStack.push(...nextEscapeStack);
     this.#selected.clear();
@@ -281,6 +300,7 @@ export class FocusManager {
     this.#modalStack.push(scopeId);
     this.#activeScopeId = scopeId;
     const restore = invokerId ?? scope.invokerId ?? this.#focusedNodeId;
+    this.#modalInvokers.set(scopeId, restore);
     const first = scope.nodeIds[0] ?? null;
     this.#focusedNodeId = first;
     this.#escapeStack.push(Object.freeze({ id: `modal:${scopeId}`, kind: "modal", scopeId }));
@@ -303,9 +323,12 @@ export class FocusManager {
     const modalEntry = this.#escapeStack.findIndex((entry) => entry.id === `modal:${scopeId}`);
     if (modalEntry >= 0) this.#escapeStack.splice(modalEntry, 1);
     const scope = this.#scopes.get(scopeId);
+    const invoker = this.#modalInvokers.has(scopeId)
+      ? (this.#modalInvokers.get(scopeId) ?? null)
+      : scope?.invokerId;
+    this.#modalInvokers.delete(scopeId);
     this.#activeScopeId = this.#modalStack.at(-1) ?? scope?.parentId ?? this.#rootScopeId;
     const active = this.#scopes.get(this.#activeScopeId);
-    const invoker = scope?.invokerId;
     const restore =
       invoker !== undefined && invoker !== null && active?.nodeIds.includes(invoker) === true
         ? invoker
