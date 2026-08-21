@@ -25,6 +25,7 @@ import { renderShell, type ShellRender } from "./shell-renderer.js";
 
 export type ShellTarget = "navbar" | "sidebar" | "tabs" | "search" | "jobs" | "dialog";
 type FocusTraversalDirection = "next" | "previous";
+const MAX_SHELL_INPUT_CODE_POINTS = 256;
 const FOCUS_TRAVERSAL_COMMANDS: Readonly<Record<string, FocusTraversalDirection>> = Object.freeze({
   "shell.tabs.next": "next",
   "shell.tabs.previous": "previous",
@@ -104,6 +105,7 @@ interface MutableShellState {
   searchValue: string;
   modalValue: string;
   dialogOpen: boolean;
+  modalInvokerNodeId: string | null;
   focusedNodeId: string | null;
   revision: bigint;
 }
@@ -125,6 +127,7 @@ export function createShellDemo(): ShellDemo {
     searchValue: "",
     modalValue: "",
     dialogOpen: false,
+    modalInvokerNodeId: null,
     focusedNodeId: null,
     revision: 1n,
   };
@@ -173,6 +176,13 @@ export function createShellDemo(): ShellDemo {
     focusRequestedTarget(state, current, target);
     const normalizedInput = normalizeActionInput(input);
     const focusDirection = focusTraversalDirection(normalizedInput);
+    if (
+      !state.dialogOpen &&
+      normalizedInput.kind === "programmatic" &&
+      normalizedInput.commandId === "shell.dialog.open"
+    ) {
+      state.modalInvokerNodeId = state.focusedNodeId;
+    }
     const nodeId = current.targets[target];
     const result = await actions.dispatch(current.scene, nodeId, normalizedInput);
     if (!result.ok) {
@@ -218,10 +228,14 @@ export function createShellDemo(): ShellDemo {
     }
     state.target = target;
     if (target === "search") {
-      state.searchValue += text;
+      const next = appendInputText(state.searchValue, text);
+      if (next === null) return failure(inputLimitError());
+      state.searchValue = next;
       state.focusedNodeId = current.targets.search;
     } else if (state.dialogOpen) {
-      state.modalValue += text;
+      const next = appendInputText(state.modalValue, text);
+      if (next === null) return failure(inputLimitError());
+      state.modalValue = next;
       state.focusedNodeId = current.targets.dialog;
     } else return failure(missingModalError());
     state.revision += 1n;
@@ -282,11 +296,15 @@ function registerActions(actions: UIActionRegistry, state: MutableShellState): v
       state.navbarIndex = (state.navbarIndex + 2) % 3;
     },
     "shell.dialog.open": () => {
+      if (!state.dialogOpen && state.modalInvokerNodeId === null) {
+        state.modalInvokerNodeId = state.focusedNodeId;
+      }
       state.dialogOpen = true;
       state.modalValue = state.searchValue;
     },
     "shell.dialog.close": () => {
       state.dialogOpen = false;
+      state.modalInvokerNodeId = null;
     },
     "shell.sidebar.next": () => {
       state.sidebarIndex = Math.min(2, state.sidebarIndex + 1);
@@ -354,6 +372,9 @@ function createHost(
           if (focus.state.modalScopeIds.length > 0) return;
         }
       }
+      if (target.commandId === "shell.dialog.open" && !state.dialogOpen) {
+        state.modalInvokerNodeId = focus.state.focusedNodeId?.toString(10) ?? state.focusedNodeId;
+      }
       queue(
         actions.dispatch(current.scene, target.nodeId, {
           kind: "programmatic",
@@ -413,7 +434,7 @@ function createHost(
       if (!registered.ok) throw new Error(registered.error.code);
       rootRegistered = true;
     }
-    reconcileModalFocus(focus, next, modalRegistered, (value) => {
+    reconcileModalFocus(focus, next, state.modalInvokerNodeId, modalRegistered, (value) => {
       modalRegistered = value;
     });
     reconcileFocusedNode(focus, next, state);
@@ -511,6 +532,7 @@ function registerSceneBindings(
 function reconcileModalFocus(
   focus: FocusManager,
   rendered: ShellRender,
+  modalInvokerNodeId: string | null,
   modalRegistered: boolean,
   setModalRegistered: (value: boolean) => void,
 ): void {
@@ -525,13 +547,16 @@ function reconcileModalFocus(
     if (!modalRegistered) {
       const registered = focus.registerScope({
         ...modal,
-        invokerId: focus.state.focusedNodeId,
+        invokerId: modalInvokerNodeId === null ? null : BigInt(modalInvokerNodeId),
       });
       if (!registered.ok) throw new Error(registered.error.code);
       setModalRegistered(true);
     }
     if (activeModal === undefined) {
-      const pushed = focus.pushModal("modal", focus.state.focusedNodeId);
+      const pushed = focus.pushModal(
+        "modal",
+        modalInvokerNodeId === null ? null : BigInt(modalInvokerNodeId),
+      );
       if (!pushed.ok) throw new Error(pushed.error.code);
     }
     return;
@@ -599,9 +624,16 @@ function applyHostText(
   const searchId = BigInt(rendered.targets.search);
   const dialogId = BigInt(rendered.targets.dialog);
   const text = typeof event === "string" ? event : event.text;
-  if (focused === searchId) state.searchValue += text;
-  else if (focused === dialogId && state.dialogOpen) state.modalValue += text;
-  else return false;
+  if (text.length === 0) return false;
+  if (focused === searchId) {
+    const next = appendInputText(state.searchValue, text);
+    if (next === null) return false;
+    state.searchValue = next;
+  } else if (focused === dialogId && state.dialogOpen) {
+    const next = appendInputText(state.modalValue, text);
+    if (next === null) return false;
+    state.modalValue = next;
+  } else return false;
   state.revision += 1n;
   return true;
 }
@@ -631,6 +663,13 @@ function removeLastCodePoint(value: string): string {
   const codePoints = Array.from(value);
   codePoints.pop();
   return codePoints.join("");
+}
+
+function appendInputText(current: string, incoming: string): string | null {
+  const next = `${current}${incoming}`;
+  const codePoints = Array.from(next);
+  if (codePoints.length > MAX_SHELL_INPUT_CODE_POINTS) return null;
+  return next;
 }
 
 function focusRequestedTarget(
@@ -726,6 +765,17 @@ function missingModalError() {
     expected: ["an open dialog"],
     received: ["closed"],
     remedy: "open the dialog before entering modal text",
+    redacted: true as const,
+  };
+}
+
+function inputLimitError() {
+  return {
+    code: "action-invalid-input" as const,
+    operation: "shell.text",
+    expected: [`at most ${MAX_SHELL_INPUT_CODE_POINTS} characters`],
+    received: ["input exceeds the limit"],
+    remedy: "send a shorter text value",
     redacted: true as const,
   };
 }

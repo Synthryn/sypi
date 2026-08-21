@@ -38,6 +38,10 @@ function findExactHitRegion(rendered, targetId) {
   );
 }
 
+function findAccessibilityNode(rendered, targetId) {
+  return rendered.accessibility.nodes.find((node) => node.id.toString() === targetId.toString());
+}
+
 describe("independent SyTUI shell demo", () => {
   test("renders the canonical scene and frame at terminal widths", () => {
     const app = createShellDemo();
@@ -50,7 +54,18 @@ describe("independent SyTUI shell demo", () => {
       assert.ok(rendered.hitRegions.length > 0);
       assert.ok(rendered.accessibility.nodes.length > 0);
       assert.equal(rendered.mode, columns < 40 ? "stacked" : "split");
+      assert.ok(rendered.lines.every((line) => line.length <= columns));
+      if (columns < 40) {
+        assert.ok(rendered.lines.some((line) => line.includes("files")));
+        assert.ok(rendered.lines.some((line) => line.includes("overview")));
+      } else {
+        assert.ok(rendered.lines.some((line) => line.includes("explorer")));
+        assert.ok(rendered.lines.some((line) => line.includes("workspace overview")));
+      }
     }
+    const split = requireSuccess(createShellDemo().render({ columns: 40, rows: 24 }));
+    assert.ok(!split.lines.some((line) => line.includes("componentsfilter")));
+    assert.ok(!split.lines.some((line) => line.includes("workspacetabs")));
   });
 
   test("routes keyboard and pointer actions through the shared registry", async () => {
@@ -197,6 +212,98 @@ describe("independent SyTUI shell demo", () => {
     assert.equal(app.snapshot().searchValue, "r");
     assert.ok(rendered.scene.nodes.some((node) => node.props.value === "r"));
     assert.ok(rendered.lines.some((line) => line.includes("r")));
+  });
+
+  test("keeps accessibility values and states synchronized with rerenders", async () => {
+    const app = createShellDemo();
+    const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const search = findAccessibilityNode(initial, initial.targets.search);
+    const dialog = findAccessibilityNode(initial, initial.targets.dialog);
+    assert.ok(search);
+    assert.ok(dialog);
+    assert.equal(search.value, "");
+    assert.equal(dialog.state.disabled, true);
+    assert.equal(dialog.state.expanded, false);
+
+    requireSuccess(app.dispatchText("search", "r"));
+    const updated = requireSuccess(app.render({ columns: 20, rows: 12 }));
+    const updatedSearch = findAccessibilityNode(updated, updated.targets.search);
+    assert.ok(updatedSearch);
+    assert.equal(updatedSearch.value, "r");
+    assert.equal(app.snapshot().focusedNodeId, updated.targets.search);
+    assert.equal(updated.mode, "stacked");
+
+    requireSuccess(await app.openModal());
+    const modal = requireSuccess(app.render({ columns: 40, rows: 12 }));
+    const openDialog = findAccessibilityNode(modal, modal.targets.dialog);
+    assert.ok(openDialog);
+    assert.equal(openDialog.value, "r");
+    assert.equal(openDialog.state.disabled, false);
+    assert.equal(openDialog.state.expanded, true);
+    assert.ok(modal.accessibilityView.lines.some((line) => line.includes("run details")));
+  });
+
+  test("restores focus to the modal invoker after keyboard cancellation", async () => {
+    const app = createShellDemo();
+    const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    requireSuccess(await app.dispatch("search", { kind: "keyboard", key: "/" }));
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.search);
+
+    requireSuccess(await app.openModal());
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.dialog);
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Escape",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().dialogOpen, false);
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.search);
+  });
+
+  test("gives pointer users the same modal cancellation path", async () => {
+    const app = createShellDemo();
+    const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const openNode = initial.scene.nodes.find((node) => node.semantics?.name === "open run");
+    assert.ok(openNode);
+    const openRegion = findExactHitRegion(initial, openNode.id);
+    assert.ok(openRegion);
+    for (const action of ["press", "release"]) {
+      requireSuccess(
+        await app.dispatchTerminal({
+          type: "mouse",
+          action,
+          button: "primary",
+          column: openRegion.rect.column,
+          row: openRegion.rect.row,
+          delta: 0,
+          modifiers: [],
+          routeGeneration: "0",
+        }),
+      );
+    }
+    assert.equal(app.snapshot().dialogOpen, true);
+    const modal = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const dialogRegion = findExactHitRegion(modal, modal.targets.dialog);
+    assert.ok(dialogRegion);
+    for (const action of ["press", "release"]) {
+      requireSuccess(
+        await app.dispatchTerminal({
+          type: "mouse",
+          action,
+          button: "primary",
+          column: dialogRegion.rect.column,
+          row: dialogRegion.rect.row,
+          delta: 0,
+          modifiers: [],
+          routeGeneration: "0",
+        }),
+      );
+    }
+    assert.equal(app.snapshot().dialogOpen, false);
+    assert.equal(app.snapshot().focusedNodeId, openNode.id);
   });
 
   test("edits focused text through key and bracketed-paste routes", async () => {

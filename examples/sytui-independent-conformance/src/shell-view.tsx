@@ -27,6 +27,12 @@ export function authoredShell(
       <Navbar
         id="navigation"
         label="navigation"
+        semantics={{
+          role: "application",
+          name: "navigation",
+          description: "workspace navigation",
+          value: navigationStatus(state, narrow),
+        }}
         style={{
           layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(2) },
           paint: { background: "black" },
@@ -68,6 +74,12 @@ export function authoredShell(
           id="explorer"
           label="explorer"
           width={sidebarWidth}
+          semantics={{
+            role: "list",
+            name: "explorer",
+            description: "workspace sections",
+            value: sidebarLabel(state.sidebarIndex),
+          }}
           style={{ paint: { background: "black" } }}
           bindings={sidebarBindings()}
         >
@@ -88,8 +100,19 @@ export function authoredShell(
         <Panel
           id="workspace"
           label="workspace"
+          semantics={{
+            role: "region",
+            name: "workspace",
+            description: "active workspace content",
+            value: tabLabel(state.tabIndex),
+          }}
           style={{
-            layout: { ...DEFAULT_LAYOUT, height: fraction(1), width: fraction(1) },
+            layout: {
+              ...DEFAULT_LAYOUT,
+              height: fraction(1),
+              width: fraction(1),
+              padding: narrow ? 0 : 1,
+            },
             paint: { background: "black" },
           }}
         >
@@ -98,6 +121,13 @@ export function authoredShell(
             id="views"
             label="views"
             role="tablist"
+            semantics={{
+              role: "tablist",
+              name: "views",
+              description: "workspace views",
+              value: tabLabel(state.tabIndex),
+              state: { selected: true },
+            }}
             style={focusPaint(activeTarget === "tabs")}
             bindings={tabBindings()}
           >
@@ -111,6 +141,12 @@ export function authoredShell(
             label="filter jobs"
             value={state.searchValue}
             placeholder={narrow ? "filter" : "filter jobs"}
+            semantics={{
+              role: "textbox",
+              name: "filter jobs",
+              description: "filter the jobs list",
+              value: state.searchValue,
+            }}
             style={focusPaint(activeTarget === "search")}
             bindings={bindings("shell.search.focus", ["/"], true)}
           />
@@ -118,6 +154,12 @@ export function authoredShell(
             id="jobs"
             label="jobs"
             role="grid"
+            semantics={{
+              role: "grid",
+              name: "jobs",
+              description: "recent workspace jobs",
+              value: `offset ${state.jobOffset}`,
+            }}
             style={focusPaint(activeTarget === "jobs")}
             bindings={jobBindings()}
           >
@@ -156,7 +198,10 @@ export function authoredShell(
             semantics={{
               role: "dialog",
               name: "run details",
-              state: { disabled: !state.dialogOpen },
+              description: "enter a note for the selected run",
+              value: state.modalValue,
+              state: { disabled: !state.dialogOpen, expanded: state.dialogOpen },
+              live: "polite",
             }}
             bindings={bindings("shell.dialog.close", ["escape"], true, !state.dialogOpen)}
           >
@@ -197,6 +242,11 @@ function sidebarItem(label: string, selected: boolean): string {
   return `${selected ? ">" : " "} ${label}`;
 }
 
+function sidebarLabel(index: number): string {
+  const labels = ["workspace", "components", "docs"] as const;
+  return labels[index] ?? labels[0];
+}
+
 function tabLabel(index: number): string {
   const labels = ["summary", "activity", "output"] as const;
   return labels[index] ?? labels[0];
@@ -218,7 +268,7 @@ function focusPaint(active: boolean): Readonly<{
 }
 
 function keyLegend(state: ShellSnapshot, columns: number): string {
-  if (columns < 24) return state.dialogOpen ? "esc close type" : "tab focus enter";
+  if (columns < 24) return state.dialogOpen ? "esc close type" : "tab / filter enter";
   if (columns < 60) return state.dialogOpen ? "esc close type note" : "tab focus enter run";
   return state.dialogOpen
     ? "esc close   type note   click outside blocked"
