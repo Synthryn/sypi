@@ -6,6 +6,7 @@ import {
   closeSync,
   constants as fsConstants,
   fsyncSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -372,6 +373,128 @@ function pathWithin(root, candidate) {
   );
 }
 
+function pathAncestors(path) {
+  const absolute = resolve(path);
+  const ancestors = [];
+  let current = absolute;
+  while (true) {
+    ancestors.push(current);
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return ancestors.toReversed();
+}
+
+function statIdentity(stats) {
+  return {
+    device: stats.dev,
+    inode: stats.ino,
+    mode: stats.mode & 0o170000,
+  };
+}
+
+function sameStatIdentity(left, right) {
+  const expected = statIdentity(left);
+  const actual = statIdentity(right);
+  return (
+    expected.device === actual.device &&
+    expected.inode === actual.inode &&
+    expected.mode === actual.mode
+  );
+}
+
+function snapshotPath(path, label, code = "GATE", allowMissingFinal = false) {
+  const absolute = resolve(path);
+  const snapshot = [];
+  for (const ancestor of pathAncestors(absolute)) {
+    let stats;
+    try {
+      stats = lstatSync(ancestor);
+    } catch (error) {
+      if (
+        allowMissingFinal &&
+        ancestor === absolute &&
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ENOENT"
+      )
+        break;
+      const detail = error instanceof Error ? error.message : String(error);
+      failPath(code, label, ancestor, detail, "restore the registered control path");
+    }
+    if (stats.isSymbolicLink()) {
+      failPath(
+        code,
+        label,
+        ancestor,
+        "symbolic-link component",
+        "replace the control path with regular directories and files",
+      );
+    }
+    if (ancestor !== absolute && !stats.isDirectory()) {
+      failPath(
+        code,
+        label,
+        ancestor,
+        "non-directory path component",
+        "replace the control path with regular directories and files",
+      );
+    }
+    snapshot.push({ path: ancestor, stats });
+  }
+  return snapshot;
+}
+
+function revalidatePath(snapshot, label, code = "GATE") {
+  for (const expected of snapshot) {
+    let actual;
+    try {
+      actual = lstatSync(expected.path);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      failPath(code, label, expected.path, detail, "restore the registered control path");
+    }
+    if (!sameStatIdentity(expected.stats, actual)) {
+      failPath(
+        code,
+        label,
+        expected.path,
+        "path identity changed during the operation",
+        "restore the registered control path and rerun the ticket command",
+      );
+    }
+  }
+}
+
+function canonicalReadablePath(file, label, code) {
+  const candidate = resolve(file);
+  try {
+    const stats = lstatSync(candidate);
+    if (stats.isSymbolicLink()) {
+      failPath(
+        code,
+        label,
+        candidate,
+        "symbolic-link final",
+        "replace the control file with a regular file",
+      );
+    }
+    return join(realpathSync(dirname(candidate)), basename(candidate));
+  } catch (error) {
+    if (error instanceof TicketRunnerError) throw error;
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      try {
+        return join(realpathSync(dirname(candidate)), basename(candidate));
+      } catch {
+        return candidate;
+      }
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    failPath(code, label, candidate, detail, "restore the registered control file");
+  }
+}
+
 function rejectSymlinkComponents(path, label, code = "AUTH") {
   const absolute = resolve(path);
   const ancestors = [];
@@ -501,9 +624,13 @@ function secureControlPath(controlRoot, file, label, code = "AUTH") {
 
 function controlPathExists(controlRoot, file, label, code = "AUTH") {
   const candidate = secureControlPath(controlRoot, file, label, code);
+  const parentSnapshot = snapshotPath(dirname(candidate), `${label} directory`, code);
   try {
-    return lstatSync(candidate);
+    const stats = lstatSync(candidate);
+    revalidatePath(parentSnapshot, `${label} directory`, code);
+    return stats;
   } catch (error) {
+    if (error instanceof TicketRunnerError) throw error;
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
     const detail = error instanceof Error ? error.message : String(error);
     failPath(code, label, candidate, detail, "restore the registered control path");
@@ -519,8 +646,10 @@ function ensureControlDirectory(controlRoot, directory, label, code = "GATE") {
   let current = root;
   for (const part of parts) {
     current = join(current, part);
+    const parentSnapshot = snapshotPath(dirname(current), `${label} parent directory`, code);
     try {
       const stats = lstatSync(current);
+      revalidatePath(parentSnapshot, `${label} parent directory`, code);
       if (stats.isSymbolicLink() || !stats.isDirectory()) {
         failPath(
           code,
@@ -532,15 +661,18 @@ function ensureControlDirectory(controlRoot, directory, label, code = "GATE") {
       }
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+        if (error instanceof TicketRunnerError) throw error;
         const detail = error instanceof Error ? error.message : String(error);
         failPath(code, label, current, detail, "restore the registered control path");
       }
+      revalidatePath(parentSnapshot, `${label} parent directory`, code);
       try {
         mkdirSync(current, { mode: 0o700 });
       } catch (mkdirError) {
         const detail = mkdirError instanceof Error ? mkdirError.message : String(mkdirError);
         failPath(code, label, current, detail, "create the registered control directory");
       }
+      revalidatePath(parentSnapshot, `${label} parent directory`, code);
       const stats = lstatSync(current);
       if (stats.isSymbolicLink() || !stats.isDirectory()) {
         failPath(
@@ -558,24 +690,40 @@ function ensureControlDirectory(controlRoot, directory, label, code = "GATE") {
 
 function readText(file, label, controlRoot, code = "AUTH") {
   let descriptor;
+  let snapshot;
+  let candidate = file;
   try {
     if (controlRoot !== undefined) {
-      const candidate = secureControlPath(controlRoot, file, label, code);
-      descriptor = openSync(candidate, fsConstants.O_RDONLY | NO_FOLLOW);
-      const text = readFileSync(descriptor, "utf8");
-      closeSync(descriptor);
-      descriptor = undefined;
-      return text;
+      candidate = secureControlPath(controlRoot, file, label, code);
+    } else {
+      candidate = canonicalReadablePath(file, label, code);
     }
-    return readFileSync(file, "utf8");
+    snapshot = snapshotPath(candidate, label, code);
+    descriptor = openSync(candidate, fsConstants.O_RDONLY | NO_FOLLOW);
+    const opened = fstatSync(descriptor);
+    const expected = snapshot.at(-1)?.stats;
+    if (expected === undefined || !sameStatIdentity(expected, opened)) {
+      failPath(
+        code,
+        label,
+        candidate,
+        "file identity changed while opening",
+        "restore the registered control file and rerun the ticket command",
+      );
+    }
+    const text = readFileSync(descriptor, "utf8");
+    revalidatePath(snapshot, label, code);
+    return text;
   } catch (error) {
-    if (descriptor !== undefined) closeSync(descriptor);
+    if (error instanceof TicketRunnerError) throw error;
     const detail = error instanceof Error ? error.message : String(error);
     fail(
       code,
       `${label} is unavailable at ${file}: ${detail}`,
       "restore the registered control file",
     );
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
   }
 }
 
@@ -595,24 +743,40 @@ function readJson(file, label, controlRoot, code = "AUTH") {
 
 function readBytes(file, label, controlRoot, code = "AUTH") {
   let descriptor;
+  let snapshot;
+  let candidate = file;
   try {
     if (controlRoot !== undefined) {
-      const candidate = secureControlPath(controlRoot, file, label, code);
-      descriptor = openSync(candidate, fsConstants.O_RDONLY | NO_FOLLOW);
-      const bytes = readFileSync(descriptor);
-      closeSync(descriptor);
-      descriptor = undefined;
-      return bytes;
+      candidate = secureControlPath(controlRoot, file, label, code);
+    } else {
+      candidate = canonicalReadablePath(file, label, code);
     }
-    return readFileSync(file);
+    snapshot = snapshotPath(candidate, label, code);
+    descriptor = openSync(candidate, fsConstants.O_RDONLY | NO_FOLLOW);
+    const opened = fstatSync(descriptor);
+    const expected = snapshot.at(-1)?.stats;
+    if (expected === undefined || !sameStatIdentity(expected, opened)) {
+      failPath(
+        code,
+        label,
+        candidate,
+        "file identity changed while opening",
+        "restore the registered control file and rerun the ticket command",
+      );
+    }
+    const bytes = readFileSync(descriptor);
+    revalidatePath(snapshot, label, code);
+    return bytes;
   } catch (error) {
-    if (descriptor !== undefined) closeSync(descriptor);
+    if (error instanceof TicketRunnerError) throw error;
     const detail = error instanceof Error ? error.message : String(error);
     fail(
       code,
       `${label} is unavailable at ${file}: ${detail}`,
       "restore the registered control file",
     );
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
   }
 }
 
@@ -1480,6 +1644,7 @@ function loadContext(options = {}) {
     control,
     controlRoot,
     now: options.now ?? process.env.SYTUI_NOW ?? new Date().toISOString(),
+    pathProbe: options.pathProbe,
     repoCanonicalRoot,
     repoRoot,
     readImmutableArtifact: options.readImmutableArtifact,
@@ -1802,9 +1967,15 @@ function artifactDirectory(ticketId, context) {
   );
 }
 
-function writeArtifact(controlRoot, file, value, label = "artifact") {
+function verifyPathBeforeOperation(snapshot, label, code, pathProbe) {
+  if (typeof pathProbe === "function") pathProbe({ label, path: snapshot.at(-1)?.path });
+  revalidatePath(snapshot, label, code);
+}
+
+function writeArtifact(controlRoot, file, value, label = "artifact", pathProbe) {
   const target = secureControlPath(controlRoot, file, label, "GATE");
   ensureControlDirectory(controlRoot, dirname(target), `${label} directory`, "GATE");
+  const parentSnapshot = snapshotPath(dirname(target), `${label} directory`, "GATE");
   const existing = controlPathExists(controlRoot, target, label, "GATE");
   if (existing !== null && !existing.isFile()) {
     fail(
@@ -1820,17 +1991,20 @@ function writeArtifact(controlRoot, file, value, label = "artifact") {
   secureControlPath(controlRoot, temporary, `${label} temporary file`, "GATE");
   let descriptor;
   try {
+    verifyPathBeforeOperation(parentSnapshot, `${label} directory`, "GATE", pathProbe);
     descriptor = openSync(
       temporary,
       fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | NO_FOLLOW,
       0o600,
     );
+    verifyPathBeforeOperation(parentSnapshot, `${label} directory`, "GATE", pathProbe);
     const bytes = Buffer.isBuffer(value) ? value : Buffer.from(value);
     let offset = 0;
     while (offset < bytes.length) offset += writeSync(descriptor, bytes, offset);
     fsyncSync(descriptor);
     closeSync(descriptor);
     descriptor = undefined;
+    verifyPathBeforeOperation(parentSnapshot, `${label} directory`, "GATE", pathProbe);
     const finalEntry = controlPathExists(controlRoot, target, label, "GATE");
     if (finalEntry !== null && !finalEntry.isFile()) {
       fail(
@@ -1839,13 +2013,19 @@ function writeArtifact(controlRoot, file, value, label = "artifact") {
         "replace the artifact with a regular file",
       );
     }
+    verifyPathBeforeOperation(parentSnapshot, `${label} directory`, "GATE", pathProbe);
     renameSync(temporary, target);
+    revalidatePath(parentSnapshot, `${label} directory`, "GATE");
   } catch (error) {
     if (descriptor !== undefined) closeSync(descriptor);
     try {
+      revalidatePath(parentSnapshot, `${label} directory`, "GATE");
       unlinkSync(temporary);
     } catch (unlinkError) {
-      if (!(unlinkError instanceof Error && "code" in unlinkError && unlinkError.code === "ENOENT"))
+      if (
+        !(unlinkError instanceof TicketRunnerError) &&
+        !(unlinkError instanceof Error && "code" in unlinkError && unlinkError.code === "ENOENT")
+      )
         throw unlinkError;
     }
     if (error instanceof TicketRunnerError) throw error;
@@ -1891,18 +2071,21 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     join(directory, "entry.json"),
     `${JSON.stringify(entry, null, 2)}\n`,
     `${ticket.ticket} entry`,
+    context.pathProbe,
   );
   writeArtifact(
     context.controlRoot,
     join(directory, "commands.txt"),
     `npm run sytui:${commandName} -- --ticket ${ticket.ticket}\n`,
     `${ticket.ticket} commands`,
+    context.pathProbe,
   );
   writeArtifact(
     context.controlRoot,
     join(directory, "handoff.md"),
     `# ${ticket.ticket} runner handoff\n\nStatus: ${result.status}\nBase commit: ${ticket.baseCommit}\n`,
     `${ticket.ticket} handoff`,
+    context.pathProbe,
   );
   const diff = gitDiff(ticket, context);
   writeArtifact(
@@ -1910,6 +2093,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     join(directory, diff.length > 0 ? "diff.patch" : "diff.txt"),
     diff.length > 0 ? diff : "no diff\n",
     `${ticket.ticket} diff`,
+    context.pathProbe,
   );
   const commonDigests = Object.fromEntries(
     [
@@ -1922,6 +2106,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     join(directory, "result.json"),
     `${JSON.stringify({ ...result, artifactDigests: { ...result.artifactDigests, ...commonDigests } }, null, 2)}\n`,
     `${ticket.ticket} result`,
+    context.pathProbe,
   );
 }
 
@@ -1968,9 +2153,11 @@ function directoryDigest(directory, controlRoot) {
     if (controlRoot !== undefined) {
       secureControlPath(controlRoot, current, "directory artifact", "GATE");
     }
+    const snapshot = snapshotPath(current, "directory artifact", "GATE");
     const entries = readdirSync(current, { withFileTypes: true }).toSorted((left, right) =>
       left.name.localeCompare(right.name),
     );
+    revalidatePath(snapshot, "directory artifact", "GATE");
     for (const entry of entries) {
       const relativePath = prefix.length === 0 ? entry.name : `${prefix}/${entry.name}`;
       const entryPath = join(current, entry.name);
@@ -2555,6 +2742,7 @@ function recordArtifactDigests(ticketId, context) {
     join(artifactDirectory(ticketId, context), "result.json"),
     `${JSON.stringify({ ...result, artifactDigests: { ...result.artifactDigests, ...digests } }, null, 2)}\n`,
     `${ticketId} result`,
+    context.pathProbe,
   );
 }
 

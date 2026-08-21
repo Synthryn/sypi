@@ -2,7 +2,17 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { afterEach, test } from "node:test";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -4841,6 +4851,37 @@ void test("rejects a control artifact final symlink on writes and reads", () => 
     () => runAction("artifacts", ["--ticket", "P0-01"], options(value)),
     (error) => error instanceof TicketRunnerError && error.code === "GATE",
   );
+});
+
+void test("rejects a control artifact parent replacement after validation", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  const directory = join(value.controlRoot, "artifacts", "P0-01");
+  mkdirSync(directory, { recursive: true });
+  const canonicalDirectory = realpathSync(directory);
+  const moved = join(value.root, "moved-artifacts");
+  const outside = join(value.root, "outside-artifacts");
+  mkdirSync(outside, { recursive: true });
+  let replaced = false;
+
+  assert.throws(
+    () =>
+      runAction("entry", ["--ticket", "P0-01"], {
+        ...options(value),
+        pathProbe: ({ path }) => {
+          if (replaced || path !== canonicalDirectory) return;
+          replaced = true;
+          renameSync(directory, moved);
+          symlinkSync(outside, directory);
+        },
+      }),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "GATE" &&
+      error.message.includes("path identity changed during the operation"),
+  );
+  assert.equal(replaced, true);
+  assert.equal(existsSync(join(outside, "entry.json")), false);
 });
 
 void test("canonicalizes worktree aliases before active exclusivity", () => {
