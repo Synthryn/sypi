@@ -14,6 +14,7 @@ import {
 import type { CellFrame, ResourceProfile, RouteEvidence } from "@sytui/spec";
 import {
   CapabilityLedger,
+  createApp,
   createTerminalApp,
   InputInteractionHost,
   InputParser,
@@ -32,6 +33,7 @@ import {
   type InputInteractionArtifactSnapshot,
   type TerminalAppRenderResult,
   type TerminalAppRenderOutput,
+  type TerminalAppSource,
 } from "../src/index.ts";
 
 const HASH = "a".repeat(64);
@@ -566,6 +568,43 @@ describe("SyTUI terminal app runner", () => {
     await expect(app.requestRender()).resolves.toMatchObject({ session: { outcome: "completed" } });
     expect(reasons).toEqual(["initial", "refresh"]);
     expect(eventCounts).toEqual([0, 0]);
+    expect(app.snapshot).toMatchObject({ frameId: "2", framesWritten: 2, inputEvents: 0 });
+    await app.close();
+  });
+
+  it("mounts a source and invalidates the terminal app when state changes", async () => {
+    const fixtureState = fixture();
+    const listeners = new Set<() => void>();
+    let value = "before";
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => value,
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const reasons: string[] = [];
+    let renderCount = 0;
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: (root, context) => {
+        reasons.push(context.reason);
+        renderCount += 1;
+        return frame(String(renderCount), root.slice(0, 4).padEnd(4));
+      },
+    });
+
+    await app.start();
+    value = "after";
+    for (const listener of listeners) listener();
+    await app.whenIdle();
+
+    expect(reasons).toEqual(["initial", "refresh"]);
     expect(app.snapshot).toMatchObject({ frameId: "2", framesWritten: 2, inputEvents: 0 });
     await app.close();
   });

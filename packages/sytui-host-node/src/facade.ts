@@ -1,0 +1,168 @@
+import type { NodeHostCloseReport, NodeHostWriteReceipt } from "./host-node.ts";
+import {
+  createTerminalApp,
+  TerminalAppError,
+  type TerminalApp,
+  type TerminalAppRenderContext,
+  type TerminalAppRenderResult,
+  type TerminalAppRunReceipt,
+  type TerminalAppSnapshot,
+  type TerminalAppOptions,
+} from "./app.ts";
+
+/** The minimal source contract needed to connect a state store to a terminal app. */
+export interface TerminalAppSource<State, Root> {
+  getSnapshot(): State;
+  render(state: State): Root;
+  subscribe(listener: () => void): () => void;
+}
+
+export interface TerminalAppFacadeOptions<State, Root> extends Omit<TerminalAppOptions, "render"> {
+  readonly source: TerminalAppSource<State, Root>;
+  readonly renderRoot: (
+    root: Root,
+    context: TerminalAppRenderContext,
+  ) => TerminalAppRenderResult | Promise<TerminalAppRenderResult>;
+}
+
+/**
+ * Owns the bridge between an application source and a TerminalApp. The source
+ * remains owned by the caller; disposing the facade only removes its listener.
+ */
+export class TerminalAppFacade<State, Root> {
+  readonly #app: TerminalApp;
+  readonly #source: TerminalAppSource<State, Root>;
+  readonly #unsubscribe: () => void;
+  #disposed = false;
+  #lastError: unknown = null;
+  #pending = false;
+  #scheduled: Promise<NodeHostWriteReceipt | null> | null = null;
+
+  constructor(app: TerminalApp, source: TerminalAppSource<State, Root>) {
+    this.#app = app;
+    this.#source = source;
+    this.#unsubscribe = source.subscribe(() => this.sourceChanged());
+  }
+
+  get app(): TerminalApp {
+    return this.#app;
+  }
+
+  get source(): TerminalAppSource<State, Root> {
+    return this.#source;
+  }
+
+  get snapshot(): TerminalAppSnapshot {
+    return this.#app.snapshot;
+  }
+
+  /** An automatic source refresh failure, if one occurred without an awaiter. */
+  get lastError(): unknown {
+    return this.#lastError;
+  }
+
+  start(): Promise<TerminalAppSnapshot> {
+    this.assertOpen();
+    return this.#app.start().then(async (snapshot) => {
+      if (!this.#pending || this.#app.snapshot.state !== "active") return snapshot;
+      await this.scheduleRender();
+      return this.#app.snapshot;
+    });
+  }
+
+  run(): Promise<TerminalAppRunReceipt> {
+    this.assertOpen();
+    return this.#app.run().finally(() => this.dispose());
+  }
+
+  close(): Promise<NodeHostCloseReport> {
+    this.dispose();
+    return this.#app.close();
+  }
+
+  /** Mark source state dirty and render once the app is active. */
+  invalidate(): Promise<NodeHostWriteReceipt | null> {
+    this.assertOpen();
+    this.#pending = true;
+    const state = this.#app.snapshot.state;
+    if (state === "new" || state === "opening") {
+      return Promise.resolve(null);
+    }
+    if (state !== "active") return this.#app.requestRender();
+    return this.scheduleRender();
+  }
+
+  /** Wait for a source-triggered render already queued by the facade. */
+  async whenIdle(): Promise<void> {
+    while (this.#scheduled !== null) await this.#scheduled;
+  }
+
+  dispose(): void {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.#unsubscribe();
+  }
+
+  private sourceChanged(): void {
+    if (this.#disposed) return;
+    this.#pending = true;
+    if (this.#app.snapshot.state !== "active") return;
+    this.scheduleAutomatically();
+  }
+
+  private scheduleRender(): Promise<NodeHostWriteReceipt | null> {
+    if (this.#scheduled !== null) return this.#scheduled;
+    const operation = Promise.resolve().then(() => {
+      if (!this.#pending || this.#app.snapshot.state !== "active") return null;
+      this.#pending = false;
+      return this.#app.requestRender();
+    });
+    const tracked = operation.then(
+      (output) => {
+        this.#scheduled = null;
+        if (this.#pending && this.#app.snapshot.state === "active") this.scheduleAutomatically();
+        return output;
+      },
+      (cause: unknown) => {
+        this.#scheduled = null;
+        this.#lastError = cause;
+        throw cause;
+      },
+    );
+    this.#scheduled = tracked;
+    return tracked;
+  }
+
+  private scheduleAutomatically(): void {
+    void this.scheduleRender().catch((cause: unknown) => {
+      this.#lastError = cause;
+    });
+  }
+
+  private assertOpen(): void {
+    if (!this.#disposed) return;
+    throw new TerminalAppError(
+      "SYTUI_APP_INVALID_STATE",
+      "an active terminal app facade",
+      "disposed",
+      "create a fresh terminal app facade before mounting the source",
+    );
+  }
+}
+
+export function createApp<State, Root>(
+  options: TerminalAppFacadeOptions<State, Root>,
+): TerminalAppFacade<State, Root> {
+  const { source, renderRoot, ...appOptions } = options;
+  const app = createTerminalApp({
+    ...appOptions,
+    render: (context) => renderRoot(source.render(source.getSnapshot()), context),
+  });
+  return new TerminalAppFacade(app, source);
+}
+
+export async function runApp<State, Root>(
+  options: TerminalAppFacadeOptions<State, Root>,
+): Promise<TerminalAppRunReceipt> {
+  return createApp(options).run();
+}

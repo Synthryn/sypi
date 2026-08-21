@@ -167,6 +167,8 @@ export type {
   TerminalAppState,
   TerminalAppStepReceipt,
 } from "./app.ts";
+export { TerminalAppFacade, createApp, runApp } from "./facade.ts";
+export type { TerminalAppFacadeOptions, TerminalAppSource } from "./facade.ts";
 export { CONPTY_ADAPTER, POSIX_TTY_ADAPTER, PlatformAdapterError } from "./platform-adapter.ts";
 export type {
   ConptyAnsiVtProfile,
