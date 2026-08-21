@@ -17,7 +17,7 @@ import {
   type KeyboardOutcome,
   type PointerOutcome,
 } from "@sytui/core";
-import type { AccessibilitySnapshot } from "@sytui/spec";
+import type { AccessibilitySnapshot, Uint64String } from "@sytui/spec";
 
 import type {
   InputFocusEvent,
@@ -69,6 +69,10 @@ export interface InputInteractionArtifactSnapshot extends InputInteractionArtifa
   readonly focusOrder: readonly bigint[];
   readonly focusScopes: readonly FocusScopeDefinition[];
   readonly parents: readonly InputInteractionParent[];
+  /** The scene revision rendered by the frame published with these artifacts. */
+  readonly sceneRevision: Uint64String;
+  /** The terminal UI session generation that owns this publication. */
+  readonly sessionGeneration: Uint64String;
   readonly targets: readonly InteractionTarget[];
 }
 
@@ -879,6 +883,50 @@ function rootScopeIdFor(scopes: readonly FocusScopeDefinition[]): string {
 function validateArtifactReferences(
   artifacts: InputInteractionArtifactSnapshot,
 ): InteractionResult<boolean> {
+  if (!isCanonicalUint64(artifacts.sceneRevision)) {
+    return failure(
+      artifactError(
+        "interaction-target-invalid",
+        "interaction.artifacts.identity",
+        ["a canonical scene revision"],
+        [artifacts.sceneRevision],
+        "derive the artifact identity from the rendered CellFrame",
+      ),
+    );
+  }
+  if (!isCanonicalUint64(artifacts.sessionGeneration)) {
+    return failure(
+      artifactError(
+        "interaction-target-invalid",
+        "interaction.artifacts.identity",
+        ["a canonical session generation"],
+        [artifacts.sessionGeneration],
+        "derive the artifact identity from the rendered SceneSnapshot",
+      ),
+    );
+  }
+  if (artifacts.accessibility.revision !== artifacts.sceneRevision) {
+    return failure(
+      artifactError(
+        "interaction-target-invalid",
+        "interaction.artifacts.identity",
+        ["accessibility and artifact scene revisions to match"],
+        [artifacts.accessibility.revision, artifacts.sceneRevision],
+        "derive all complete artifacts from one rendered scene revision",
+      ),
+    );
+  }
+  if (artifacts.accessibility.sessionGeneration !== artifacts.sessionGeneration) {
+    return failure(
+      artifactError(
+        "interaction-target-invalid",
+        "interaction.artifacts.identity",
+        ["accessibility and artifact session generations to match"],
+        [artifacts.accessibility.sessionGeneration, artifacts.sessionGeneration],
+        "derive all complete artifacts from one terminal UI session",
+      ),
+    );
+  }
   const targets = new Map<string, InteractionTarget>();
   for (const target of artifacts.targets) {
     if (typeof target.nodeId !== "bigint") {
@@ -1042,6 +1090,12 @@ function freezeArtifactSnapshot(
     focusScopes: Object.freeze([...artifacts.focusScopes]),
     hitRegions: Object.freeze([...artifacts.hitRegions]),
     parents: Object.freeze([...artifacts.parents]),
+    sceneRevision: artifacts.sceneRevision,
+    sessionGeneration: artifacts.sessionGeneration,
     targets: Object.freeze([...artifacts.targets]),
   });
+}
+
+function isCanonicalUint64(value: string): boolean {
+  return /^(?:0|[1-9][0-9]*)$/u.test(value) && BigInt(value) <= 18_446_744_073_709_551_615n;
 }

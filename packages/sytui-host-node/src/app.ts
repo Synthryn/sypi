@@ -269,9 +269,18 @@ export class TerminalApp {
       );
     }
     const frame = isTerminalAppRenderOutput(rendered) ? rendered.frame : rendered;
+    const artifacts = isTerminalAppRenderOutput(rendered) ? rendered.artifacts : undefined;
+    if (artifacts !== undefined && artifacts.sceneRevision !== frame.sceneRevision) {
+      throw new TerminalAppError(
+        "SYTUI_APP_ARTIFACT_FAILURE",
+        "artifacts with the same scene revision as the rendered frame",
+        `frame ${frame.sceneRevision}; artifacts ${artifacts.sceneRevision}`,
+        "derive the frame and interaction artifacts from one scene revision",
+      );
+    }
     let preparation: InputInteractionArtifactPreparation | null = null;
-    if (isTerminalAppRenderOutput(rendered) && rendered.artifacts !== undefined) {
-      const prepared = this.#interaction.prepareArtifacts(rendered.artifacts);
+    if (artifacts !== undefined) {
+      const prepared = this.#interaction.prepareArtifacts(artifacts);
       if (!prepared.ok) {
         throw new TerminalAppError(
           "SYTUI_APP_ARTIFACT_FAILURE",

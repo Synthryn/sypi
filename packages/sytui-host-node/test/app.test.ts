@@ -151,6 +151,8 @@ function interactionArtifacts(column: number, revision: bigint): InputInteractio
       },
     ],
     parents: [{ childId: 2n, parentId: null }],
+    sceneRevision: revision.toString(10),
+    sessionGeneration: "1",
     targets: [
       {
         nodeId: 2n,
@@ -620,6 +622,51 @@ describe("SyTUI terminal app runner", () => {
       { ok: true, value: { command: { commandId: "child.activate" }, targetId: 3n } },
     ]);
     expect(invocations.map((invocation) => invocation.commandId)).toContain("child.activate");
+  });
+
+  it("pins artifact identity across a delayed write and rejects a stale revision", async () => {
+    const writeGate = Promise.withResolvers<void>();
+    const writeStarted = Promise.withResolvers<void>();
+    const fixtureState = fixture({
+      onWriteStart: (writeNumber) => {
+        if (writeNumber === 1) writeStarted.resolve();
+      },
+      writeDelay: (writeNumber) =>
+        writeNumber === 1 ? writeGate.promise : Promise.resolve(),
+    });
+    const firstArtifacts = artifactA(2, 1n);
+    let renderCount = 0;
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => {
+        renderCount += 1;
+        return renderCount === 1
+          ? { artifacts: firstArtifacts, frame: frame("1", "1   ") }
+          : { artifacts: artifactA(2, 3n), frame: frame("2", "2   ") };
+      },
+    });
+
+    const start = app.start();
+    await writeStarted.promise;
+    Object.assign(firstArtifacts, { sceneRevision: "99", sessionGeneration: "8" });
+    writeGate.resolve();
+    await start;
+
+    expect(fixtureState.interaction.artifacts).toMatchObject({
+      sceneRevision: "1",
+      sessionGeneration: "1",
+    });
+    const writesBefore = fixtureState.writes.length;
+    await expect(app.step()).rejects.toMatchObject({
+      code: "SYTUI_APP_ARTIFACT_FAILURE",
+      expected: "artifacts with the same scene revision as the rendered frame",
+    });
+    expect(fixtureState.writes.length).toBe(writesBefore);
+    expect(app.snapshot).toMatchObject({ frameId: "1", framesWritten: 1 });
+    await fixtureState.app.close();
   });
 
   it("rejects an invalid frame B before writing and keeps frame A dispatchable", async () => {

@@ -192,6 +192,8 @@ function buildInteractionPublication(
     focusScopes: Object.freeze(focusScopes),
     hitRegions: rendered.hitRegions,
     parents: Object.freeze(parentRecords),
+    sceneRevision: rendered.frame.sceneRevision,
+    sessionGeneration: scene.sessionGeneration,
     targets: Object.freeze(interactionTargets),
   });
   return Object.freeze({

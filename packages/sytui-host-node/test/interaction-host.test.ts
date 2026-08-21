@@ -459,6 +459,8 @@ describe("SyTUI input interaction host", () => {
         },
       ],
       parents: [{ childId: 1n, parentId: null }],
+      sceneRevision: "1",
+      sessionGeneration: "1",
       targets: [
         {
           disabled: false,
@@ -472,6 +474,21 @@ describe("SyTUI input interaction host", () => {
       ],
     };
     expect(host.prepareArtifacts(valid)).toMatchObject({ ok: true });
+    const first = host.prepareArtifacts(valid);
+    expect(first).toMatchObject({ ok: true });
+    if (!first.ok) return;
+    const second = host.prepareArtifacts({
+      ...valid,
+      accessibility: { ...valid.accessibility, revision: "2" },
+      sceneRevision: "2",
+    });
+    expect(second).toMatchObject({ ok: true });
+    if (!second.ok) return;
+    expect(host.commitArtifacts(second.value)).toEqual({ ok: true, value: true });
+    expect(host.commitArtifacts(first.value)).toMatchObject({
+      ok: false,
+      error: { operation: "interaction.artifacts.commit" },
+    });
     expect(
       host.prepareArtifacts({
         ...valid,
