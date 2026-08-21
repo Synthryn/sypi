@@ -1,8 +1,6 @@
 import {
-  createAccessibilitySnapshot,
   openAccessibilityView,
   renderScene as renderCoreScene,
-  type AccessibilitySourceNode,
   type AccessibilityView,
   type SceneRenderResult,
 } from "@sytui/core";
@@ -75,9 +73,7 @@ export function renderShell(
   if (!rendered.ok) return rendered;
   const targets = targetMap(projected.value);
   if (!targets.ok) return targets;
-  const accessibility = accessibilityFor(projected.value, state, targets.value);
-  if (!accessibility.ok) return accessibility;
-  const accessibilityView = openAccessibilityView(accessibility.value, {
+  const accessibilityView = openAccessibilityView(rendered.value.accessibility, {
     includeDescriptions: true,
   });
   if (!accessibilityView.ok) return accessibilityView;
@@ -99,7 +95,7 @@ export function renderShell(
           .map((node) => node.id),
       ),
       hitRegions: Object.freeze(hitRegions(projected.value, rendered.value)),
-      accessibility: accessibility.value,
+      accessibility: rendered.value.accessibility,
       accessibilityView: accessibilityView.value,
       variants: Object.freeze({
         navbar: mode === "split" ? "navbar" : "command-strip",
@@ -266,12 +262,13 @@ function bindings(
 ): readonly UIActionBinding[] {
   return [
     {
-      actionId: `${commandId}:action`,
       commandId,
       title: commandId,
       disabled,
       keyboardRoutes: [{ keys }],
-      pointerRoutes: pointer ? [{ gesture: "activate", button: "primary" as const }] : [],
+      pointerRoutes: pointer
+        ? [{ gesture: "activate", button: "primary" as const }]
+        : [{ gesture: "context" as const, button: "secondary" as const }],
     },
   ];
 }
@@ -293,41 +290,6 @@ function targetMap(scene: SceneSnapshot): ContractResult<Readonly<Record<ShellTa
     result[target] = node.id;
   }
   return { ok: true, value: Object.freeze(result) };
-}
-
-function accessibilityFor(
-  scene: SceneSnapshot,
-  state: ShellSnapshot,
-  targets: Readonly<Record<ShellTarget, string>>,
-) {
-  const parents = new Map<string, string>();
-  for (const node of scene.nodes) {
-    for (const child of node.children) parents.set(child, node.id);
-  }
-  const sources: AccessibilitySourceNode[] = [];
-  for (const node of scene.nodes) {
-    const semantics = node.semantics;
-    if (semantics === null) continue;
-    sources.push({
-      id: BigInt(node.id),
-      parentId: parents.has(node.id) ? BigInt(parents.get(node.id) ?? "0") : null,
-      role: semantics.role,
-      name: semantics.name,
-      description: semantics.description,
-      value: semantics.value,
-      text: semantics.name,
-      state: semantics.state,
-      actions: node.bindings.length > 0 ? ["focus", "activate"] : [],
-      sensitive: semantics.sensitive,
-      live: semantics.live,
-    });
-  }
-  return createAccessibilitySnapshot({
-    sessionGeneration: 1n,
-    revision: state.revision,
-    focusedNodeId: BigInt(targets[state.target]),
-    nodes: sources,
-  });
 }
 
 function hitRegions(scene: SceneSnapshot, rendered: SceneRenderResult): readonly ShellHitRegion[] {
