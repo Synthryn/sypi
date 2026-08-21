@@ -585,10 +585,7 @@ export const Popover = (props: PopoverProps): UIElement => {
       ),
       semantics: withRole(sourceSemantics, role, label),
       bindings:
-        bindings ??
-        (dismissible
-          ? actionBindings(closeCommandId, `close ${label}`, false, ["Escape"])
-          : undefined),
+        bindings ?? (dismissible ? dismissBindings(closeCommandId, `close ${label}`) : undefined),
     }),
   );
 };
@@ -788,6 +785,19 @@ function editorBindings(
     ...actionBindings("editor.focus", "focus editor", disabled, ["Enter"]),
     ...actionBindings(saveCommandId, "save editor", disabled, ["Control+S"]),
     ...actionBindings(cancelCommandId, "cancel editor", disabled, ["Escape"]),
+  ]);
+}
+
+function dismissBindings(commandId: string, title: string): readonly UIActionBinding[] {
+  return Object.freeze([
+    createActionBinding({
+      commandId,
+      title,
+      keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Escape"]) }]),
+      pointerRoutes: Object.freeze([
+        Object.freeze({ gesture: "context" as const, button: "secondary" as const }),
+      ]),
+    }),
   ]);
 }
 

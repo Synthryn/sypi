@@ -72,7 +72,13 @@ describe("@sytui/ui overlays and editing", () => {
           layout: { direction: "column", overflow: "clip" },
           interaction: { focusable: true },
         },
-        bindings: [{ commandId: "popover.close", keyboardRoutes: [{ keys: ["Escape"] }] }],
+        bindings: [
+          {
+            commandId: "popover.close",
+            keyboardRoutes: [{ keys: ["Escape"] }],
+            pointerRoutes: [{ gesture: "context", button: "secondary" }],
+          },
+        ],
       },
     });
     expect(closed).toMatchObject({ kind: "view", children: [], props: {} });

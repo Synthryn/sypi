@@ -18,6 +18,9 @@ import {
 } from "@sytui/controllers";
 import type { UIActionContext, UIKey } from "@sytui/jsx";
 
+const UINT64_MAX = 18_446_744_073_709_551_615n;
+const DECIMAL_IDENTIFIER = /^(?:0|[1-9][0-9]*)$/u;
+
 export {
   DialogController,
   ListController,
@@ -66,7 +69,10 @@ export function selectionIndexForAction(
   snapshot: SelectionSnapshot,
   actionId: UIKey,
 ): number | undefined {
-  const index = snapshot.items.findIndex((item) => item.id === String(actionId));
+  const candidate = String(actionId);
+  const index = snapshot.items.findIndex(
+    (item) => item.id === candidate || canonicalIdentifier(item.id) === candidate,
+  );
   return index < 0 ? undefined : index;
 }
 
@@ -87,7 +93,11 @@ function controllerInput(
   context: UIActionContext,
   options: ControllerActionOptions,
 ): ControllerInput {
-  const selectionIndex = options.index;
+  const selectionIndex =
+    options.index ??
+    (isSelectionSnapshot(snapshot)
+      ? selectionIndexForAction(snapshot, context.actionId)
+      : undefined);
   if (context.inputRoute === "pointer") {
     return {
       kind: "pointer",
@@ -144,4 +154,15 @@ function isSelectionSnapshot(snapshot: ControllerSnapshot): snapshot is Selectio
 
 function isActivationKey(key: string): boolean {
   return key === "Enter" || key === " ";
+}
+
+/** Match the canonical action IDs emitted by the scene projector. */
+function canonicalIdentifier(value: string): string {
+  if (DECIMAL_IDENTIFIER.test(value)) return String(BigInt(value));
+  let hash = 14_695_981_039_346_656_037n;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= BigInt(value.charCodeAt(index));
+    hash = (hash * 1_099_511_628_211n) & UINT64_MAX;
+  }
+  return String(hash === 0n || hash === 1n ? 2n : hash);
 }

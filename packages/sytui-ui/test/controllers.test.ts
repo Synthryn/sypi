@@ -162,6 +162,47 @@ describe("@sytui/ui headless controllers", () => {
     expect(controller.snapshot.activeIndex).toBe(1);
   });
 
+  it("derives a selection index from an item action ID for both input routes", async () => {
+    const controller = new ListController({
+      items: [
+        { id: "readme", label: "README" },
+        { id: "plan", label: "PLAN" },
+      ],
+    });
+    const scene = projectUi(
+      List({
+        id: "files",
+        controller,
+        items: [
+          { id: "readme", label: "README", commandId: "files.readme" },
+          { id: "plan", label: "PLAN", commandId: "files.plan" },
+        ],
+      }),
+    );
+    const registry = createActionRegistry();
+    expect(
+      registry.register("files.plan", (context) => {
+        expect(dispatchControllerAction(controller, context)).toMatchObject({
+          ok: true,
+          value: { snapshot: { activeIndex: 1 } },
+        });
+      }),
+    ).toMatchObject({ ok: true });
+
+    const node = nodeForCommand(scene, "files.plan");
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "keyboard", key: "Enter" }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(controller.snapshot.activeIndex).toBe(1);
+  });
+
   it("binds scroll area keyboard and wheel routes to virtualization state", async () => {
     const controller = new VirtualizationController({ itemCount: 100, viewportSize: 5 });
     const scroll = ScrollArea({
