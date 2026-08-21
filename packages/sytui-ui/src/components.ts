@@ -16,7 +16,15 @@ import {
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
+import type {
+  DialogController,
+  ListController,
+  TableController,
+  TabsController,
+  TextInputController,
+} from "@sytui/controllers";
 import { createActionBinding } from "./actions.ts";
+import { matchingSelectionSnapshot } from "./controllers.ts";
 
 export interface StackProps extends UICommonProps {
   readonly direction?: "column" | "row";
@@ -53,6 +61,8 @@ export interface TextProps extends NativeTextProps {
 export interface InputProps extends NativeInputProps {
   readonly label?: string;
   readonly disabled?: boolean;
+  /** Optional headless input state; the controller never enters scene props. */
+  readonly controller?: TextInputController;
 }
 
 export interface TabItem {
@@ -69,6 +79,8 @@ export interface TabsProps extends UICommonProps {
   readonly items: readonly TabItem[];
   readonly activeId?: UIKey;
   readonly emptyLabel?: string;
+  /** Optional headless selection state used when item identity matches. */
+  readonly controller?: TabsController;
 }
 
 export interface ListItem {
@@ -85,6 +97,8 @@ export interface ListProps extends UICommonProps {
   readonly items: readonly ListItem[];
   readonly selectedId?: UIKey;
   readonly emptyLabel?: string;
+  /** Optional headless selection state used when item identity matches. */
+  readonly controller?: ListController;
 }
 
 export type TableCell = string | number | bigint;
@@ -109,6 +123,8 @@ export interface TableProps extends UICommonProps {
   readonly selectedId?: UIKey;
   readonly rowCommandId?: string;
   readonly emptyLabel?: string;
+  /** Optional headless selection state used when row identity matches. */
+  readonly controller?: TableController;
 }
 
 export type PopoverRole = "dialog" | "menu" | "region";
@@ -121,6 +137,8 @@ export interface PopoverProps extends UICommonProps {
   readonly role?: PopoverRole;
   readonly anchorId?: UIKey;
   readonly closeCommandId?: string;
+  /** Optional dialog lifecycle state; closed controllers render no content. */
+  readonly controller?: DialogController;
 }
 
 export interface EditorProps extends UICommonProps {
@@ -131,6 +149,8 @@ export interface EditorProps extends UICommonProps {
   readonly height?: number;
   readonly saveCommandId?: string;
   readonly cancelCommandId?: string;
+  /** Optional headless input state; the controller never enters scene props. */
+  readonly controller?: TextInputController;
 }
 
 export const Stack = (props: StackProps): UIElement => {
@@ -250,10 +270,12 @@ export const Text = (props: TextProps): UIElement => {
 };
 
 export const Input = (props: InputProps): UIElement => {
-  const { label = "input", disabled = false, ...rest } = props;
+  const { label = "input", disabled = false, controller, ...rest } = props;
+  const value = controller?.snapshot.value ?? rest.value;
   return NativeInput(
     cleanProps({
       ...rest,
+      value,
       style: mergeInteraction(rest.style, { disabled, focusable: true }),
       semantics: withRole(withDisabled(rest.semantics, disabled), "textbox", label),
       bindings:
@@ -273,15 +295,38 @@ export const Input = (props: InputProps): UIElement => {
 
 /** A browser-style tab strip with an active, focusable panel. */
 export const Tabs = (props: TabsProps): UIElement => {
-  const { children, items, activeId, emptyLabel = "no tabs", label = "tabs", ...rest } = props;
-  const activeIndex = activeTabIndex(items, activeId);
+  const {
+    children,
+    items,
+    activeId,
+    emptyLabel = "no tabs",
+    label = "tabs",
+    controller,
+    ...rest
+  } = props;
+  const selection =
+    controller === undefined
+      ? undefined
+      : matchingSelectionSnapshot(
+          controller.snapshot,
+          items.map((item) => item.id),
+        );
+  const activeIndex = selection?.activeIndex ?? activeTabIndex(items, activeId);
   const active = activeIndex < 0 ? undefined : items[activeIndex];
   const tabChildren = items.map((item, index) => {
     const disabled = item.disabled === true;
-    const selected = activeIndex === index;
+    const selected =
+      !disabled && (selection?.selectedIndices.includes(index) ?? activeIndex === index);
     return NativeView(
       cleanProps({
         id: item.id,
+        bindings: actionBindings(
+          item.commandId ?? "tabs.select",
+          `select ${item.label}`,
+          disabled,
+          ["Enter", " "],
+          item.id,
+        ),
         label: item.label,
         children: Text({ text: item.label }),
         style: mergeInteraction(mergeLayout(undefined, { width: fraction(1), overflow: "clip" }), {
@@ -292,12 +337,6 @@ export const Tabs = (props: TabsProps): UIElement => {
           withTabState({ name: item.label }, selected, disabled),
           "tab",
           item.label,
-        ),
-        bindings: actionBindings(
-          item.commandId ?? "tabs.select",
-          `select ${item.label}`,
-          disabled,
-          ["Enter", " "],
         ),
       }),
     );
@@ -336,11 +375,28 @@ export const Tabs = (props: TabsProps): UIElement => {
 
 /** A selectable, focusable list whose items remain safe at narrow widths. */
 export const List = (props: ListProps): UIElement => {
-  const { children, items, selectedId, emptyLabel = "no items", label = "list", ...rest } = props;
-  const itemChildren = items.map((item) => {
+  const {
+    children,
+    items,
+    selectedId,
+    emptyLabel = "no items",
+    label = "list",
+    controller,
+    ...rest
+  } = props;
+  const selection =
+    controller === undefined
+      ? undefined
+      : matchingSelectionSnapshot(
+          controller.snapshot,
+          items.map((item) => item.id),
+        );
+  const itemChildren = items.map((item, index) => {
     const disabled = item.disabled === true;
     const selected =
-      selectedId === undefined ? item.selected === true : sameKey(item.id, selectedId);
+      !disabled &&
+      (selection?.selectedIndices.includes(index) ??
+        (selectedId === undefined ? item.selected === true : sameKey(item.id, selectedId)));
     return NativeView(
       cleanProps({
         id: item.id,
@@ -369,6 +425,7 @@ export const List = (props: ListProps): UIElement => {
           `select ${item.label}`,
           disabled,
           ["Enter", " "],
+          item.id,
         ),
       }),
     );
@@ -396,8 +453,16 @@ export const Table = (props: TableProps): UIElement => {
     rowCommandId = "table.select",
     emptyLabel = "no rows",
     label = "table",
+    controller,
     ...rest
   } = props;
+  const selection =
+    controller === undefined
+      ? undefined
+      : matchingSelectionSnapshot(
+          controller.snapshot,
+          rows.map((row) => row.id),
+        );
   const header = NativeView(
     cleanProps({
       label: `${label} columns`,
@@ -408,12 +473,15 @@ export const Table = (props: TableProps): UIElement => {
       semantics: withRole({}, "heading", `${label} columns`),
     }),
   );
-  const rowChildren = rows.map((row) => {
+  const rowChildren = rows.map((row, index) => {
     const disabled = row.disabled === true;
-    const selected = selectedId === undefined ? row.selected === true : sameKey(row.id, selectedId);
-    const rowCells = columns.map((column, index) =>
+    const selected =
+      !disabled &&
+      (selection?.selectedIndices.includes(index) ??
+        (selectedId === undefined ? row.selected === true : sameKey(row.id, selectedId)));
+    const rowCells = columns.map((column, columnIndex) =>
       Text({
-        text: tableCell(row.cells[index]),
+        text: tableCell(row.cells[columnIndex]),
         label: column.label,
         style: mergeLayout(undefined, cellLayout(columns.length)),
       }),
@@ -437,6 +505,7 @@ export const Table = (props: TableProps): UIElement => {
           `select row ${String(row.id)}`,
           disabled,
           ["Enter", " "],
+          row.id,
         ),
       }),
     );
@@ -467,10 +536,11 @@ export const Popover = (props: PopoverProps): UIElement => {
     role = "dialog",
     anchorId,
     closeCommandId = "popover.close",
+    controller,
     bindings,
     ...rest
   } = props;
-  if (!open) {
+  if (!(controller?.snapshot.open ?? open)) {
     return NativeView(
       cleanProps({ ...rest, children: undefined, semantics: undefined, bindings: undefined }),
     );
@@ -512,14 +582,16 @@ export const Editor = (props: EditorProps): UIElement => {
     height,
     saveCommandId = "editor.save",
     cancelCommandId = "editor.cancel",
+    controller,
     bindings,
     ...rest
   } = props;
+  const controllerValue = controller?.snapshot.value;
   return NativeInput(
     cleanProps({
       ...rest,
       children,
-      value,
+      value: controllerValue ?? value,
       placeholder,
       multiline: true,
       style: mergeInteraction(
@@ -632,7 +704,7 @@ function activeTabIndex(items: readonly TabItem[], activeId: UIKey | undefined):
   const selected = items.findIndex((item) => item.selected === true && item.disabled !== true);
   if (selected >= 0) return selected;
   const enabled = items.findIndex((item) => item.disabled !== true);
-  return enabled >= 0 ? enabled : 0;
+  return enabled;
 }
 
 function sameKey(left: UIKey, right: UIKey): boolean {
@@ -655,9 +727,11 @@ function actionBindings(
   title: string,
   disabled: boolean,
   keys: readonly string[],
+  actionId?: UIKey,
 ): readonly UIActionBinding[] {
   return Object.freeze([
     createActionBinding({
+      ...(actionId === undefined ? {} : { actionId }),
       commandId,
       title,
       disabled,

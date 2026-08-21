@@ -6,7 +6,9 @@ import {
   Column,
   createActionBinding,
   createActionRegistry,
+  dispatchControllerAction,
   Dialog,
+  DialogController,
   Editor,
   Input,
   List,
@@ -19,9 +21,12 @@ import {
   Text,
   Table,
   Tabs,
+  TabsController,
+  TextInputController,
+  selectionIndexForAction,
   type UIElement,
 } from "../src/index.ts";
-import { projectElement } from "@sytui/jsx";
+import { projectElement, renderElement, type UIActionContext } from "@sytui/jsx";
 import type { SceneSnapshot } from "@sytui/spec";
 
 function childAt(element: UIElement, index: number): UIElement {
@@ -38,6 +43,11 @@ function projectUi(element: UIElement): SceneSnapshot {
     viewport: { columns: 80, rows: 24 },
   });
   if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
+
+function requireRender<Value>(result: { readonly ok: boolean; readonly value?: Value }): Value {
+  if (!result.ok || result.value === undefined) throw new Error("render failed");
   return result.value;
 }
 
@@ -434,5 +444,131 @@ describe("@sytui/ui browser-familiar primitives", () => {
         ],
       },
     });
+  });
+
+  it("drives selection and input views from headless controller snapshots", () => {
+    const tabsController = new TabsController({
+      items: [
+        { id: "overview", label: "Overview" },
+        { id: "logs", label: "Logs" },
+      ],
+    });
+    const tabsBefore = Tabs({
+      controller: tabsController,
+      items: [
+        { id: "overview", label: "Overview" },
+        { id: "logs", label: "Logs" },
+      ],
+    });
+    expect(childAt(childAt(tabsBefore, 0), 0).props).toMatchObject({
+      semantics: { state: { selected: true } },
+    });
+
+    const actionContext: UIActionContext = {
+      nodeId: "tab-logs",
+      actionId: "logs",
+      commandId: "tabs.select",
+      inputRoute: "pointer",
+      gesture: "activate",
+      button: "primary",
+    };
+    const selectedIndex = selectionIndexForAction(tabsController.snapshot, actionContext.actionId);
+    expect(selectedIndex).toBe(1);
+    expect(
+      dispatchControllerAction(tabsController, actionContext, { index: selectedIndex }),
+    ).toMatchObject({
+      ok: true,
+      value: { commandId: "selection.select", snapshot: { activeIndex: 1 } },
+    });
+
+    const tabsAfter = Tabs({
+      controller: tabsController,
+      items: [
+        { id: "overview", label: "Overview" },
+        { id: "logs", label: "Logs" },
+      ],
+    });
+    expect(childAt(childAt(tabsAfter, 0), 1).props).toMatchObject({
+      semantics: { state: { selected: true } },
+    });
+
+    const inputController = new TextInputController({ value: "from controller" });
+    expect(Input({ controller: inputController, label: "Name" }).props).toMatchObject({
+      value: "from controller",
+      semantics: { role: "textbox", name: "Name" },
+    });
+    expect(Editor({ controller: inputController, label: "Message" }).props).toMatchObject({
+      value: "from controller",
+      multiline: true,
+    });
+  });
+
+  it("fails closed for mismatched or empty state without selecting disabled items", () => {
+    const allDisabled = Tabs({
+      items: [
+        { id: "one", label: "One", disabled: true, panel: Text({ text: "one" }) },
+        { id: "two", label: "Two", disabled: true, panel: Text({ text: "two" }) },
+      ],
+    });
+    const disabledTab = childAt(childAt(allDisabled, 0), 0);
+    expect(disabledTab.props).toMatchObject({
+      semantics: { state: { selected: false, disabled: true } },
+    });
+    expect(childAt(allDisabled, 1).props).toMatchObject({ semantics: { value: "no tabs" } });
+
+    const list = List({ items: [], emptyLabel: "nothing here" });
+    const table = Table({ columns: [], rows: [], emptyLabel: "no records" });
+    expect(list.children[0]?.props).toMatchObject({ text: "nothing here" });
+    expect(table.children[1]?.props).toMatchObject({ text: "no records" });
+    expect(Dialog({ open: false, children: Text({ text: "hidden" }) })).toMatchObject({
+      kind: "view",
+      children: [],
+    });
+    expect(Popover({ open: false, children: Text({ text: "hidden" }) })).toMatchObject({
+      kind: "view",
+      children: [],
+    });
+
+    const controller = new DialogController();
+    expect(Dialog({ controller, children: Text({ text: "closed" }) })).toMatchObject({
+      kind: "view",
+      children: [],
+    });
+    expect(Popover({ controller, children: Text({ text: "closed" }) })).toMatchObject({
+      kind: "view",
+      children: [],
+    });
+    expect(controller.open("button")).toMatchObject({ ok: true });
+    expect(Dialog({ controller, children: Text({ text: "open" }) })).toMatchObject({
+      kind: "overlay",
+      props: { layer: "modal" },
+    });
+  });
+
+  it("renders table and editor surfaces at a narrow viewport without overflow failure", () => {
+    const rendered = requireRender(
+      renderElement(
+        Stack({
+          children: [
+            Table({
+              columns: [
+                { id: "name", label: "Name" },
+                { id: "state", label: "State" },
+              ],
+              rows: [{ id: "job", cells: ["long-name", "running"] }],
+            }),
+            Editor({ value: "draft", height: 3 }),
+          ],
+        }),
+        {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns: 20, rows: 8 },
+        },
+      ),
+    );
+    expect(rendered.cellFrame).toMatchObject({ columns: 20, rows: 8 });
+    expect(rendered.cellFrame.cells).toHaveLength(160);
   });
 });

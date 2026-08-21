@@ -24,6 +24,7 @@ import {
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
+import type { DialogController } from "@sytui/controllers";
 import { createActionBinding } from "./actions.ts";
 
 export { createActionBinding, createActionRegistry, UIActionRegistry } from "./actions.ts";
@@ -38,6 +39,30 @@ export type {
   UIActionRegistryOptions,
   UIActionResult,
 } from "./actions.ts";
+export {
+  dispatchControllerAction,
+  matchingSelectionSnapshot,
+  selectionIndexForAction,
+} from "./controllers.ts";
+export type { ControllerActionOptions } from "./controllers.ts";
+export {
+  DialogController,
+  ListController,
+  SelectionController,
+  TableController,
+  TabsController,
+  TextInputController,
+} from "./controllers.ts";
+export type {
+  Controller,
+  ControllerDispatch,
+  ControllerInput,
+  ControllerResult,
+  ControllerSnapshot,
+  DialogSnapshot,
+  SelectionSnapshot,
+  TextInputSnapshot,
+} from "./controllers.ts";
 
 export {
   Button,
@@ -96,6 +121,10 @@ export interface DialogProps extends UICommonProps {
   readonly layer?: "chrome" | "popover" | "modal" | "system";
   /** Adds the standard Escape/secondary-click dismissal binding. */
   readonly dismissible?: boolean;
+  /** Whether the dialog is visible when no controller supplies lifecycle state. */
+  readonly open?: boolean;
+  /** Optional headless dialog lifecycle state. */
+  readonly controller?: DialogController;
 }
 
 /**
@@ -126,9 +155,16 @@ export const Dialog = (props: DialogProps): UIElement => {
     description,
     layer = "modal",
     dismissible = false,
+    open = true,
+    controller,
     bindings,
     ...rest
   } = props;
+  if (!(controller?.snapshot.open ?? open)) {
+    return NativeView(
+      cleanProps({ ...rest, children: undefined, semantics: undefined, bindings: undefined }),
+    );
+  }
   return NativeOverlay(
     cleanProps({
       ...rest,

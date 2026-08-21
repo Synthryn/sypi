@@ -9,3 +9,17 @@ libraries.
 bindings by default. Pass `bindings` to replace those routes with application
 commands; the public scene projector keeps the resulting IDs and semantics
 portable across terminal hosts.
+
+Selection components accept the headless `TabsController`, `ListController`,
+or `TableController` through `controller`. `Input` and `Editor` accept a
+`TextInputController`; `Dialog` and `Popover` accept a `DialogController`.
+Controllers are read only while authoring a scene and never become serialized
+props. Subscribe to a controller, render again from its immutable snapshot,
+and use `dispatchControllerAction` at the action boundary when a registry
+binding needs to drive the same controller. A controller with a mismatched
+item identity is ignored rather than applying stale selection state.
+
+Closed overlays render an empty, non-interactive view. Empty lists, tables, and
+tabs render explicit muted labels, while disabled items keep their bindings
+present but non-dispatchable. Component defaults remain terminal-safe: clipped
+content and bounded tracks let the core renderer handle narrow viewports.
