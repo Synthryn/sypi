@@ -1,16 +1,20 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -18,15 +22,11 @@ const CONTROL_ROOT = process.env.SYTUI_CONTROL_ROOT ?? "/Users/dev/Projects/SyTU
 const DEFAULT_OUTPUT = join(CONTROL_ROOT, "artifacts", "P4-05");
 const REBUILD_COMMAND = "npm run sytui:build && npm run sytui:test";
 const DISABLE_COMMAND = "SYTUI_DIRTY_RUNTIME=0";
-
-const {
-  DIRTY_EQUIVALENCE_CORPUS,
-  DIRTY_EQUIVALENCE_REVISION,
-  DIRTY_TRANSITION_COUNT,
-  dirtyRuntimeDiagnostics,
-  runDirtyEquivalence,
-  runDirtyValueGate,
-} = await import(pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js")));
+const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
+const COMMIT_PATTERN = /^[a-f0-9]{40}$/u;
+const DIRTY_PATHS = Object.freeze(["layout", "cache", "composition", "scroll", "patch"]);
+const SOURCE_BINDING_ENV = "SYTUI_P4_05_BINDING";
+const PERFORMANCE_EVIDENCE_ENV = "SYTUI_P4_05_EVIDENCE";
 
 function fail(message) {
   process.stderr.write(`p4-05: ${message}\n`);
@@ -35,6 +35,8 @@ function fail(message) {
 
 function parseArguments(argv) {
   let output = DEFAULT_OUTPUT;
+  let binding = process.env[SOURCE_BINDING_ENV] ?? null;
+  let evidence = process.env[PERFORMANCE_EVIDENCE_ENV] ?? null;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--") continue;
@@ -43,15 +45,322 @@ function parseArguments(argv) {
       index += 1;
       continue;
     }
+    if (argument === "--binding" || argument === "--implementation-binding") {
+      binding = argv[index + 1] ?? null;
+      index += 1;
+      continue;
+    }
+    if (argument === "--evidence") {
+      evidence = argv[index + 1] ?? null;
+      index += 1;
+      continue;
+    }
     if (argument?.startsWith("--") === true) throw new Error(`unknown option ${argument}`);
     if (output === DEFAULT_OUTPUT) output = resolve(argument ?? "");
     else throw new Error("only one output directory may be supplied");
   }
-  return output;
+  return { binding, evidence, output };
 }
 
 function sha256Text(value) {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readJsonFile(path, label) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "unknown read failure";
+    throw new Error(`${label} is unavailable or malformed: ${detail}`, { cause: error });
+  }
+}
+
+function safeRepositoryPath(path, label) {
+  if (
+    typeof path !== "string" ||
+    path.length === 0 ||
+    isAbsolute(path) ||
+    path.split(/[\\/]/u).includes("..")
+  ) {
+    throw new Error(`${label} must be a safe repository-relative path`);
+  }
+  return path.replaceAll("\\", "/");
+}
+
+function immutableSourceBytes(commit, path) {
+  const sourcePath = safeRepositoryPath(path, "implementation source path");
+  if (!COMMIT_PATTERN.test(commit)) {
+    throw new Error("implementationCommit must be a full lowercase commit SHA");
+  }
+  const result = spawnSync("git", ["show", `${commit}:${sourcePath}`], {
+    cwd: ROOT,
+    encoding: null,
+    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (result.error !== undefined || result.status !== 0 || !Buffer.isBuffer(result.stdout)) {
+    const detail = result.error?.message ?? result.stderr?.toString("utf8").trim();
+    throw new Error(
+      `implementation source ${sourcePath} is not available at immutable commit ${commit}${detail === undefined || detail.length === 0 ? "" : `: ${detail}`}`,
+    );
+  }
+  return result.stdout;
+}
+
+function workingSourceBytes(path) {
+  const sourcePath = safeRepositoryPath(path, "implementation source path");
+  const absolute = resolve(ROOT, sourcePath);
+  const rootRelative = relative(ROOT, absolute);
+  if (
+    rootRelative.length === 0 ||
+    rootRelative === ".." ||
+    rootRelative.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) ||
+    isAbsolute(rootRelative)
+  ) {
+    throw new Error(`implementation source ${sourcePath} escapes the repository`);
+  }
+  try {
+    if (lstatSync(absolute).isSymbolicLink()) {
+      throw new Error("symbolic-link source path");
+    }
+    return readFileSync(absolute);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "unknown read failure";
+    throw new Error(
+      `implementation source ${sourcePath} is unavailable in the worktree: ${detail}`,
+      {
+        cause: error,
+      },
+    );
+  }
+}
+
+function digestSources(paths, bytesByPath) {
+  const entries = paths
+    .map((path) => [path, bytesByPath.get(path)])
+    .toSorted(([left], [right]) => left.localeCompare(right));
+  const hash = createHash("sha256");
+  for (const [path, bytes] of entries) {
+    if (!Buffer.isBuffer(bytes)) throw new Error(`immutable bytes are missing for ${path}`);
+    hash.update(path, "utf8");
+    hash.update("\0", "utf8");
+    hash.update(bytes);
+    hash.update("\0", "utf8");
+  }
+  return hash.digest("hex");
+}
+
+function sourcePaths(value, label) {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`${label} must declare at least one source path`);
+  }
+  const paths = value.map((path) => safeRepositoryPath(path, label));
+  if (new Set(paths).size !== paths.length) throw new Error(`${label} must not contain duplicates`);
+  return paths;
+}
+
+function candidatePaths(value) {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error("implementation candidatePaths must declare at least one path");
+  }
+  const paths = [...value];
+  if (
+    new Set(paths).size !== paths.length ||
+    paths.some((path) => typeof path !== "string" || !DIRTY_PATHS.includes(path))
+  ) {
+    throw new Error("implementation candidatePaths must be unique supported paths");
+  }
+  return paths;
+}
+
+function digestValue(value, label) {
+  if (typeof value !== "string" || !SHA256_PATTERN.test(value)) {
+    throw new Error(`${label} must be a lowercase SHA-256 digest`);
+  }
+  return value;
+}
+
+function currentSemanticHash() {
+  const manifestPath = join(ROOT, "spec/sytui/manifest.json");
+  if (!existsSync(manifestPath)) return null;
+  const manifest = readJsonFile(manifestPath, "SyTUI spec manifest");
+  return isRecord(manifest) && SHA256_PATTERN.test(manifest.semanticHash)
+    ? manifest.semanticHash
+    : null;
+}
+
+function bindingObject(value) {
+  if (!isRecord(value)) throw new Error("P4-05 implementation binding must be a JSON object");
+  const implementationCommit = value.implementationCommit;
+  if (typeof implementationCommit !== "string" || !COMMIT_PATTERN.test(implementationCommit)) {
+    throw new Error("P4-05 implementation binding requires a full implementationCommit");
+  }
+  const implementationId = value.implementationId;
+  if (typeof implementationId !== "string" || implementationId.length === 0) {
+    throw new Error("P4-05 implementation binding requires implementationId");
+  }
+  const source = sourcePaths(value.sourcePaths, "implementation sourcePaths");
+  const artifacts =
+    value.artifactPaths === undefined
+      ? source
+      : sourcePaths(value.artifactPaths, "implementation artifactPaths");
+  const candidate = candidatePaths(value.candidatePaths);
+  const sourceBytes = new Map(
+    source.map((path) => [path, immutableSourceBytes(implementationCommit, path)]),
+  );
+  for (const path of source) {
+    const immutable = sourceBytes.get(path);
+    if (immutable === undefined || !immutable.equals(workingSourceBytes(path))) {
+      throw new Error(
+        `implementation source ${path} differs from immutable commit ${implementationCommit}`,
+      );
+    }
+  }
+  const sourceDigest = digestSources(source, sourceBytes);
+  const artifactBytes = new Map(
+    artifacts.map((path) => [
+      path,
+      sourceBytes.get(path) ?? immutableSourceBytes(implementationCommit, path),
+    ]),
+  );
+  const artifactDigest = digestSources(artifacts, artifactBytes);
+  if (value.implementationHash !== undefined && value.implementationHash !== sourceDigest) {
+    throw new Error("implementationHash does not match immutable implementation source bytes");
+  }
+  if (value.artifactHash !== undefined && value.artifactHash !== artifactDigest) {
+    throw new Error("artifactHash does not match immutable artifact source bytes");
+  }
+  const semanticHash = digestValue(value.semanticHash, "semanticHash");
+  const observedSemanticHash = currentSemanticHash();
+  if (observedSemanticHash !== null && semanticHash !== observedSemanticHash) {
+    throw new Error("semanticHash does not match the immutable SyTUI spec manifest");
+  }
+  const semanticInputsHash = digestValue(value.semanticInputsHash, "semanticInputsHash");
+  const routeHash = digestValue(value.routeHash, "routeHash");
+  const profileId = value.profileId;
+  if (typeof profileId !== "string" || profileId.length === 0) {
+    throw new Error("profileId must be a non-empty identifier");
+  }
+  const rendererModule =
+    value.rendererModule === undefined
+      ? null
+      : safeRepositoryPath(value.rendererModule, "rendererModule");
+  if (rendererModule !== null && !source.includes(rendererModule)) {
+    throw new Error("rendererModule must be included in immutable sourcePaths");
+  }
+  return Object.freeze({
+    artifactHash: artifactDigest,
+    artifactPaths: Object.freeze(artifacts),
+    candidatePaths: Object.freeze(candidate),
+    implementationCommit,
+    implementationHash: sourceDigest,
+    implementationId,
+    profileId,
+    rendererModule,
+    semanticHash,
+    semanticInputsHash,
+    routeHash,
+    sourceBytes,
+    sourcePaths: Object.freeze(source),
+  });
+}
+
+function loadBinding(binding) {
+  if (binding === null || binding === undefined) return null;
+  const value =
+    isRecord(binding) || typeof binding !== "string"
+      ? binding
+      : binding.trimStart().startsWith("{")
+        ? (() => {
+            try {
+              return JSON.parse(binding);
+            } catch (error) {
+              const detail = error instanceof Error ? error.message : "unknown parse failure";
+              throw new Error(`P4-05 binding is malformed: ${detail}`, { cause: error });
+            }
+          })()
+        : readJsonFile(resolve(binding), "P4-05 binding");
+  return bindingObject(value);
+}
+
+function loadPerformanceEvidence(evidence) {
+  if (evidence === null || evidence === undefined) return [];
+  const value =
+    isRecord(evidence) || Array.isArray(evidence) || typeof evidence !== "string"
+      ? evidence
+      : evidence.trimStart().startsWith("[") || evidence.trimStart().startsWith("{")
+        ? (() => {
+            try {
+              return JSON.parse(evidence);
+            } catch (error) {
+              const detail = error instanceof Error ? error.message : "unknown parse failure";
+              throw new Error(`P4-05 performance evidence is malformed: ${detail}`, {
+                cause: error,
+              });
+            }
+          })()
+        : readJsonFile(resolve(evidence), "P4-05 performance evidence");
+  const entries = Array.isArray(value) ? value : isRecord(value) ? value.evidence : undefined;
+  if (!Array.isArray(entries)) throw new Error("P4-05 performance evidence must be an array");
+  return entries;
+}
+
+async function rendererFunctions(binding) {
+  if (binding === null || binding.rendererModule === null) return null;
+  const sourceBytes = binding.sourceBytes.get(binding.rendererModule);
+  const currentBytes = workingSourceBytes(binding.rendererModule);
+  if (sourceBytes === undefined || !sourceBytes.equals(currentBytes)) {
+    throw new Error("rendererModule working-tree bytes do not match its immutable source bytes");
+  }
+  const module = await import(pathToFileURL(resolve(ROOT, binding.rendererModule)));
+  const cleanRender = module.cleanRender;
+  const dirtyRender = module.dirtyRender;
+  if (typeof cleanRender !== "function" || typeof dirtyRender !== "function") {
+    throw new Error("rendererModule must export cleanRender and dirtyRender functions");
+  }
+  return { cleanRender, dirtyRender };
+}
+
+function bindingFields(binding) {
+  return binding === null
+    ? {
+        artifactHash: null,
+        implementationCommit: null,
+        implementationHash: null,
+        profileId: null,
+        routeHash: null,
+        semanticHash: null,
+        semanticInputsHash: null,
+      }
+    : {
+        artifactHash: binding.artifactHash,
+        implementationCommit: binding.implementationCommit,
+        implementationHash: binding.implementationHash,
+        profileId: binding.profileId,
+        routeHash: binding.routeHash,
+        semanticHash: binding.semanticHash,
+        semanticInputsHash: binding.semanticInputsHash,
+      };
+}
+
+function implementationArtifact(equivalence, binding) {
+  if (binding === null || equivalence.implementation === null) return null;
+  return {
+    ...equivalence.implementation,
+    artifactHash: binding.artifactHash,
+    candidatePaths: binding.candidatePaths,
+    implementationHash: binding.implementationHash,
+    implementationId: binding.implementationId,
+    profileId: binding.profileId,
+    semanticHash: binding.semanticHash,
+    semanticInputsHash: binding.semanticInputsHash,
+    routeHash: binding.routeHash,
+    sourcePaths: binding.sourcePaths,
+  };
 }
 
 function readP4Environment() {
@@ -62,6 +371,7 @@ function readP4Environment() {
       dedicatedHost: false,
       reason:
         "P4-04 environment manifest is unavailable; dedicated runtime evidence cannot be claimed",
+      routeHash: null,
       timingGate: false,
     };
   }
@@ -80,6 +390,7 @@ function readP4Environment() {
         availability: "unavailable",
         dedicatedHost: false,
         reason: "P4-04 has no timing-gated dedicated environment; dirty work remains disabled",
+        routeHash: null,
         timingGate: false,
       };
     }
@@ -87,6 +398,7 @@ function readP4Environment() {
       availability: "available",
       dedicatedHost: selected.dedicatedHost,
       reason: `using ${selected.environmentId}`,
+      routeHash: SHA256_PATTERN.test(selected.routeHash) ? selected.routeHash : null,
       timingGate: selected.timingGate,
     };
   } catch (error) {
@@ -94,12 +406,13 @@ function readP4Environment() {
       availability: "unavailable",
       dedicatedHost: false,
       reason: `P4-04 environment manifest is malformed: ${error instanceof Error ? error.message : "unknown error"}`,
+      routeHash: null,
       timingGate: false,
     };
   }
 }
 
-function runtimeDiagnostics() {
+function runtimeDiagnostics(dirtyRuntimeDiagnostics) {
   const p4Environment = readP4Environment();
   const enabled =
     process.env.SYTUI_DIRTY_RUNTIME === "1" && p4Environment.availability === "available";
@@ -116,13 +429,21 @@ function runtimeDiagnostics() {
   });
 }
 
-function markdownReport(equivalence, value, output) {
+function validateBindingRoute(binding) {
+  if (binding === null) return;
+  const p4Environment = readP4Environment();
+  if (p4Environment.routeHash !== null && binding.routeHash !== p4Environment.routeHash) {
+    throw new Error("routeHash does not match the timing-gated P4-04 environment");
+  }
+}
+
+function markdownReport(equivalence, value, output, revision) {
   const generated = equivalence.generated;
   return `# P4-05 equivalence and value gate
 
 ## Result
 
-- revision: ${DIRTY_EQUIVALENCE_REVISION}
+- revision: ${revision}
 - corpus transitions: ${equivalence.corpus.transitions}
 - generated transitions: ${generated.transitions}
 - corpus mismatches: ${equivalence.corpus.mismatches}
@@ -159,35 +480,122 @@ npm run sytui:build && node scripts/sytui/p4-05-artifacts.mjs -- --output ${outp
 `;
 }
 
-function writeBundle(output, files) {
+function copyTree(source, target) {
+  const sourceStats = lstatSync(source);
+  if (sourceStats.isSymbolicLink())
+    throw new Error(`artifact bundle contains a symlink: ${source}`);
+  if (sourceStats.isDirectory()) {
+    mkdirSync(target, { recursive: true });
+    for (const entry of readdirSync(source)) copyTree(join(source, entry), join(target, entry));
+    return;
+  }
+  if (!sourceStats.isFile()) throw new Error(`artifact bundle contains a non-file: ${source}`);
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(source, target);
+}
+
+function bundlePath(root, name) {
+  if (typeof name !== "string" || name.length === 0 || isAbsolute(name)) {
+    throw new Error(`artifact name is not a safe relative path: ${String(name)}`);
+  }
+  const target = resolve(root, name);
+  const pathWithinRoot = relative(root, target);
+  if (
+    pathWithinRoot.length === 0 ||
+    pathWithinRoot === ".." ||
+    pathWithinRoot.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) ||
+    isAbsolute(pathWithinRoot)
+  ) {
+    throw new Error(`artifact name escapes the bundle: ${name}`);
+  }
+  return target;
+}
+
+function writeBundle(output, files, operations = {}) {
   const parent = dirname(output);
+  const write = operations.write ?? writeFileSync;
+  const rename = operations.rename ?? renameSync;
+  const remove = operations.remove ?? rmSync;
   mkdirSync(parent, { recursive: true });
   const temporary = mkdtempSync(join(parent, `${basename(output)}.tmp-`));
-  const replaced = [];
+  const existing = existsSync(output);
+  const backup = existing ? mkdtempSync(join(parent, `${basename(output)}.backup-`)) : null;
+  let movedExisting = false;
+  let installed = false;
   try {
-    mkdirSync(output, { recursive: true });
-    for (const [name, content] of Object.entries(files)) {
-      const temporaryPath = join(temporary, name);
-      const target = join(output, name);
-      writeFileSync(temporaryPath, content);
-      renameSync(temporaryPath, target);
-      replaced.push(name);
+    if (existing) {
+      const existingStats = lstatSync(output);
+      if (!existingStats.isDirectory() || existingStats.isSymbolicLink())
+        throw new Error(`artifact output is not a directory: ${output}`);
+      for (const entry of readdirSync(output))
+        copyTree(join(output, entry), join(temporary, entry));
     }
+    for (const [name, content] of Object.entries(files)) {
+      const target = bundlePath(temporary, name);
+      mkdirSync(dirname(target), { recursive: true });
+      write(target, content);
+    }
+    if (backup !== null) {
+      remove(backup, { force: true, recursive: true });
+      rename(output, backup);
+      movedExisting = true;
+    }
+    rename(temporary, output);
+    installed = true;
+    if (backup !== null) remove(backup, { force: true, recursive: true });
+  } catch (cause) {
+    if (installed) remove(output, { force: true, recursive: true });
+    if (movedExisting && backup !== null && existsSync(backup)) rename(backup, output);
+    throw cause;
   } finally {
-    rmSync(temporary, { force: true, recursive: true });
+    if (existsSync(temporary)) remove(temporary, { force: true, recursive: true });
+    if (backup !== null && existsSync(backup)) remove(backup, { force: true, recursive: true });
   }
-  return replaced;
+  return Object.keys(files);
 }
 
 async function main() {
-  const output = parseArguments(process.argv.slice(2));
-  const equivalence = runDirtyEquivalence();
-  const value = runDirtyValueGate({ equivalence, runtime: runtimeDiagnostics() });
+  const {
+    DIRTY_EQUIVALENCE_CORPUS,
+    DIRTY_EQUIVALENCE_REVISION,
+    DIRTY_TRANSITION_COUNT,
+    dirtyRuntimeDiagnostics,
+    runDirtyEquivalence,
+    runDirtyValueGate,
+  } = await import(pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js")));
+  const parsed = parseArguments(process.argv.slice(2));
+  const binding = loadBinding(parsed.binding);
+  validateBindingRoute(binding);
+  const renderers = await rendererFunctions(binding);
+  const equivalenceOptions =
+    renderers === null || binding === null
+      ? {}
+      : {
+          cleanRender: renderers.cleanRender,
+          dirtyRender: renderers.dirtyRender,
+          implementation: {
+            artifactHash: binding.artifactHash,
+            candidatePaths: binding.candidatePaths,
+            implementationHash: binding.implementationHash,
+            implementationId: binding.implementationId,
+            sourcePaths: binding.sourcePaths,
+          },
+        };
+  const equivalence = runDirtyEquivalence(equivalenceOptions);
+  const boundBinding = equivalence.implementationBound ? binding : null;
+  const evidence = loadPerformanceEvidence(parsed.evidence);
+  const value = runDirtyValueGate({
+    equivalence,
+    evidence,
+    runtime: runtimeDiagnostics(dirtyRuntimeDiagnostics),
+  });
+  const fields = bindingFields(boundBinding);
   const equivalenceArtifact = {
+    ...fields,
     benchmarkRevision: DIRTY_EQUIVALENCE_REVISION,
     corpus: equivalence.corpus,
     generated: equivalence.generated,
-    implementation: equivalence.implementation,
+    implementation: implementationArtifact(equivalence, boundBinding),
     implementationBound: equivalence.implementationBound,
     implementationStatus: equivalence.implementationStatus,
     candidatePaths: equivalence.candidatePaths,
@@ -198,29 +606,44 @@ async function main() {
     ticket: "P4-05",
     transitionCount: DIRTY_TRANSITION_COUNT,
   };
+  const equivalenceText = `${JSON.stringify(equivalenceArtifact, null, 2)}\n`;
   const valueArtifact = {
     ...value,
+    ...fields,
     corpusSize: DIRTY_EQUIVALENCE_CORPUS.length,
+    equivalenceHash: sha256Text(equivalenceText),
     ticket: "P4-05",
   };
   const files = {
-    "dirty-equivalence-report.json": `${JSON.stringify(equivalenceArtifact, null, 2)}\n`,
-    "million-transition-report.md": markdownReport(equivalence, value, output),
+    "dirty-equivalence-report.json": equivalenceText,
+    "million-transition-report.md": markdownReport(
+      equivalence,
+      value,
+      parsed.output,
+      DIRTY_EQUIVALENCE_REVISION,
+    ),
     "value-gate-results.json": `${JSON.stringify(valueArtifact, null, 2)}\n`,
   };
-  writeBundle(output, files);
+  writeBundle(parsed.output, files);
   process.stdout.write(
     `${JSON.stringify({
-      output,
+      output: parsed.output,
       status: value.status,
-      equivalenceHash: sha256Text(files["dirty-equivalence-report.json"]),
+      equivalenceHash: sha256Text(equivalenceText),
       transitionCount: DIRTY_TRANSITION_COUNT,
     })}\n`,
   );
 }
 
-try {
-  await main();
-} catch (error) {
-  fail(error instanceof Error ? error.message : "unknown P4-05 failure");
+export { bindingObject, loadBinding, loadPerformanceEvidence, parseArguments, writeBundle };
+
+if (
+  process.argv[1] !== undefined &&
+  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+) {
+  try {
+    await main();
+  } catch (error) {
+    fail(error instanceof Error ? error.message : "unknown P4-05 failure");
+  }
 }

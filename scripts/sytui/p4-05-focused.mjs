@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -39,11 +40,26 @@ if (passed) {
         readFileSync(join(output, "dirty-equivalence-report.json"), "utf8"),
       );
       const value = JSON.parse(readFileSync(join(output, "value-gate-results.json"), "utf8"));
+      const equivalenceBytes = readFileSync(join(output, "dirty-equivalence-report.json"));
+      const bindingFields = [
+        "artifactHash",
+        "implementationCommit",
+        "implementationHash",
+        "profileId",
+        "routeHash",
+        "semanticHash",
+        "semanticInputsHash",
+      ];
       passed =
         equivalence.transitionCount === 1_000_000 &&
         equivalence.generated.mismatches === 0 &&
         equivalence.implementationBound === false &&
         equivalence.unavailablePaths.length === 5 &&
+        bindingFields.every(
+          (field) => Object.hasOwn(equivalence, field) && Object.hasOwn(value, field),
+        ) &&
+        bindingFields.every((field) => equivalence[field] === null && value[field] === null) &&
+        value.equivalenceHash === createHash("sha256").update(equivalenceBytes).digest("hex") &&
         value.admitDirtyWork === false &&
         value.runtime.dedicatedHost === false &&
         value.runtime.timingGate === false &&
