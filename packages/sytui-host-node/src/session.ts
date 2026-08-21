@@ -131,6 +131,7 @@ export class TerminalSession {
   #lifecycleTail: Promise<void> = Promise.resolve();
   #closeReport: SessionCloseReport | null = null;
   #closeOperation: Promise<SessionCloseReport> | null = null;
+  #openOperation: Promise<TerminalSessionSnapshot> | null = null;
 
   constructor(options: TerminalSessionOptions) {
     this.#parser = options.parser;
@@ -169,17 +170,37 @@ export class TerminalSession {
     return this.#parser.advance?.(atMs) ?? [];
   }
 
-  async open(): Promise<TerminalSessionSnapshot> {
-    if (this.#state === "active") return this.snapshot;
+  open(): Promise<TerminalSessionSnapshot> {
+    if (this.#state === "active") return Promise.resolve(this.snapshot);
+    if (this.#state === "opening" && this.#openOperation !== null) return this.#openOperation;
     if (this.#state !== "new") {
-      throw new TerminalSessionError(
-        "SYTUI_SESSION_INVALID_STATE",
-        "a new or active session",
-        this.#state,
-        "open a session only once",
+      return Promise.reject(
+        new TerminalSessionError(
+          "SYTUI_SESSION_INVALID_STATE",
+          "a new or active session",
+          this.#state,
+          "open a session only once",
+        ),
       );
     }
     this.#state = "opening";
+    const operation = this.openExclusive();
+    let tracked: Promise<TerminalSessionSnapshot>;
+    tracked = operation.then(
+      (snapshot) => {
+        if (this.#openOperation === tracked) this.#openOperation = null;
+        return snapshot;
+      },
+      (cause: unknown) => {
+        if (this.#openOperation === tracked) this.#openOperation = null;
+        throw cause;
+      },
+    );
+    this.#openOperation = tracked;
+    return tracked;
+  }
+
+  private async openExclusive(): Promise<TerminalSessionSnapshot> {
     try {
       for (const mode of this.#initialModes) {
         await this.acquireModeInternal(mode, {});
@@ -392,6 +413,22 @@ export class TerminalSession {
   }
 
   async fail(cause: unknown): Promise<SessionCloseReport> {
+    if (this.#state === "closed") {
+      const report = this.#closeReport;
+      if (report === null) {
+        throw new TerminalSessionError(
+          "SYTUI_SESSION_CLOSED",
+          "a closed session with a close report",
+          "closed session without a close report",
+          "create a fresh terminal session",
+        );
+      }
+      const error = toSessionError(cause, "failure");
+      return Object.freeze({
+        ...report,
+        errors: Object.freeze([...report.errors, error]),
+      });
+    }
     this.#state = "failed";
     this.invalidateBaseline();
     const report = await this.close();

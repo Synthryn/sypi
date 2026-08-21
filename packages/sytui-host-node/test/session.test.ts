@@ -105,6 +105,33 @@ function output(
 }
 
 describe("SyTUI terminal session", () => {
+  it("shares concurrent open callers while mode acquisition is pending", async () => {
+    const priorState = deferred<ModePriorState>();
+    const modes = new ModeLeaseManager({
+      read: () => priorState.promise,
+      set: () => undefined,
+    });
+    const session = new TerminalSession({
+      parser: new InputParser(),
+      writer: new SerializedWriter({
+        write(bytes, offset) {
+          return { status: "accepted" as const, acceptedBytes: bytes.byteLength - offset };
+        },
+      }),
+      modes,
+      initialModes: ["raw"],
+    });
+
+    const first = session.open();
+    const second = session.open();
+    expect(second).toBe(first);
+    priorState.resolve("disabled");
+
+    await expect(Promise.all([first, second])).resolves.toHaveLength(2);
+    expect(session.snapshot.state).toBe("active");
+    await session.close();
+  });
+
   it("opens one owner and restores initial modes in reverse order", async () => {
     const harness = createSession([], ["raw", "cursor"]);
     const opened = await harness.session.open();
@@ -348,6 +375,20 @@ describe("SyTUI terminal session", () => {
     expect(report.errors).toHaveLength(1);
     expect(report.errors[0]).toMatchObject({ code: "SYTUI_SESSION_WRITE_FAILURE" });
     expect(harness.modeCalls).toEqual(["raw:enabled", "raw:disabled"]);
+  });
+
+  it("does not reopen a closed session when a late failure is reported", async () => {
+    const harness = createSession();
+    await harness.session.open();
+    const close = await harness.session.close();
+
+    const late = await harness.session.fail(new Error("late render failed"));
+
+    expect(harness.session.snapshot.state).toBe("closed");
+    expect(close.errors).toEqual([]);
+    expect(late.errors).toHaveLength(1);
+    expect(late.errors[0]).toMatchObject({ code: "SYTUI_SESSION_WRITE_FAILURE" });
+    await expect(harness.session.close()).resolves.toBe(close);
   });
 
   it("rejects stale route output before it reaches the writer", async () => {

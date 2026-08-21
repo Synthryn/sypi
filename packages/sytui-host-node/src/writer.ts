@@ -230,7 +230,7 @@ export class SerializedWriter {
     const pump = this.#pumpPromise;
     if (pump !== null) await pump;
     if (this.#active !== undefined) {
-      this.resolveActive("failed", this.#active.offset, null);
+      this.resolveActive("failed", this.#active.offset, closedWriterError());
     }
     try {
       await this.#sink.close?.();
@@ -278,7 +278,7 @@ export class SerializedWriter {
       while (job.offset < job.submission.bytes.byteLength) {
         if (this.isSuspended()) return;
         if (this.isClosed()) {
-          this.resolveActive("failed", job.offset, null);
+          this.resolveActive("failed", job.offset, closedWriterError());
           return;
         }
         let result: WriterWriteResult;
@@ -320,7 +320,7 @@ export class SerializedWriter {
         }
         job.offset += validated.acceptedBytes;
         if (this.isClosed()) {
-          this.resolveActive("failed", job.offset, null);
+          this.resolveActive("failed", job.offset, closedWriterError());
           return;
         }
         if (this.isSuspended() && validated.status === "uncertain") {
@@ -478,6 +478,15 @@ export class SerializedWriter {
   private isClosed(): boolean {
     return this.#state === "closed";
   }
+}
+
+function closedWriterError(): WriterError {
+  return new WriterError(
+    "SYTUI_WRITER_CLOSED",
+    "an open writer",
+    "writer closed before transaction completion",
+    "create a new terminal session",
+  );
 }
 
 function normalizeLimits(overrides: Readonly<Partial<WriterLimits>>): Readonly<WriterLimits> {

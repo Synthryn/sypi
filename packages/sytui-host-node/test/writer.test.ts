@@ -220,6 +220,7 @@ describe("SyTUI serialized writer", () => {
       outcome: "failed",
       acceptedByteOffset: 1,
       writerState: "closed",
+      error: { code: "SYTUI_WRITER_CLOSED" },
     });
     await expect(closing).resolves.toMatchObject({ state: "closed" });
     expect(calls).toEqual(["1:0"]);

@@ -129,6 +129,7 @@ export class TerminalApp {
   #requestRenderOperation: Promise<NodeHostWriteReceipt> | null = null;
   #renderTail: Promise<void> = Promise.resolve();
   #runOperation: Promise<TerminalAppRunReceipt> | null = null;
+  #startOperation: Promise<TerminalAppSnapshot> | null = null;
   #failure: TerminalAppError | null = null;
   #deferredInputRender: DeferredInputRender | null = null;
   #inputDispatching = false;
@@ -153,12 +154,30 @@ export class TerminalApp {
     });
   }
 
-  async start(): Promise<TerminalAppSnapshot> {
-    if (this.#state === "active") return this.snapshot;
+  start(): Promise<TerminalAppSnapshot> {
+    if (this.#state === "active") return Promise.resolve(this.snapshot);
+    if (this.#state === "opening" && this.#startOperation !== null) return this.#startOperation;
     if (this.#state !== "new") {
-      throw this.invalidState("start", this.#state);
+      return Promise.reject(this.invalidState("start", this.#state));
     }
     this.#state = "opening";
+    const operation = this.startExclusive();
+    let tracked: Promise<TerminalAppSnapshot>;
+    tracked = operation.then(
+      (snapshot) => {
+        if (this.#startOperation === tracked) this.#startOperation = null;
+        return snapshot;
+      },
+      (cause: unknown) => {
+        if (this.#startOperation === tracked) this.#startOperation = null;
+        throw cause;
+      },
+    );
+    this.#startOperation = tracked;
+    return tracked;
+  }
+
+  private async startExclusive(): Promise<TerminalAppSnapshot> {
     try {
       const host = await this.#host.open();
       if (host.acceptedRoute === null) {
