@@ -155,6 +155,7 @@ test("keeps mouse, modal focus, text cursor, resize, and EOF on one host", async
   input.emit("data", `${mouseReport(modalRegion)}${mouseReport(modalRegion, true)}`);
   await waitFor(() => terminal.app.snapshot.framesWritten === 3);
   assert.equal(terminal.shell.snapshot().dialogOpen, false);
+  assert.equal(terminal.shell.snapshot().focusedNodeId, openNode.id);
 
   const afterModal = terminal.shell.render({ columns: 80, rows: 24 });
   assert.equal(afterModal.ok, true);

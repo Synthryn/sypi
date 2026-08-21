@@ -162,6 +162,16 @@ describe("independent SyTUI shell demo", () => {
     });
     assert.equal(blocked.ok, true);
     assert.equal(app.snapshot().focusedNodeId, initial.targets.dialog);
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Escape",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().dialogOpen, false);
+    assert.equal(app.snapshot().focusedNodeId, openNode.id);
   });
 
   test("keeps input value and cursor state through the shared host", async () => {
