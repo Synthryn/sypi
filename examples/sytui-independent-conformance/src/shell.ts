@@ -546,16 +546,20 @@ function focusRequestedTarget(
 }
 
 function normalizeActionInput(input: ShellInput): ShellInput {
-  return input.kind === "keyboard" ? { ...input, key: normalizeKey(input.key) } : input;
+  if (input.kind !== "keyboard" || input.key === undefined) return input;
+  return { ...input, key: normalizeKey(input.key) };
 }
 
 function isTextInputTarget(target: ShellTarget): target is "search" | "dialog" {
   return target === "search" || target === "dialog";
 }
 
-function isTextInputKey(input: ShellInput): input is Extract<ShellInput, { kind: "keyboard" }> {
+function isTextInputKey(
+  input: ShellInput,
+): input is Extract<ShellInput, { kind: "keyboard" }> & { readonly key: string } {
   return (
     input.kind === "keyboard" &&
+    typeof input.key === "string" &&
     input.key.length === 1 &&
     (input.modifiers ?? []).every((modifier) => modifier === "shift")
   );
