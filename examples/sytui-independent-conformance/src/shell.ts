@@ -14,6 +14,7 @@ import {
 } from "@sytui/jsx";
 import {
   InputInteractionHost,
+  type InputKeyEvent,
   type InputInteractionReceipt,
   type InputParserEvent,
   type InputTextEvent,
@@ -362,6 +363,8 @@ function createHost(
       state.viewport = Object.freeze({ columns: event.columns, rows: event.rows });
       state.revision += 1n;
     },
+    onKey: (event) => applyHostKey(state, focus, current, event),
+    onPaste: (event) => applyHostText(state, focus, current, event.text),
     onText: (event) => applyHostText(state, focus, current, event),
   });
 
@@ -587,16 +590,45 @@ function applyHostText(
   state: MutableShellState,
   focus: FocusManager,
   rendered: ShellRender,
-  event: InputTextEvent,
-): void {
+  event: InputTextEvent | string,
+): boolean {
   const focused = focus.state.focusedNodeId;
-  if (focused === null) return;
+  if (focused === null) return false;
   const searchId = BigInt(rendered.targets.search);
   const dialogId = BigInt(rendered.targets.dialog);
-  if (focused === searchId) state.searchValue += event.text;
-  else if (focused === dialogId && state.dialogOpen) state.modalValue += event.text;
-  else return;
+  const text = typeof event === "string" ? event : event.text;
+  if (focused === searchId) state.searchValue += text;
+  else if (focused === dialogId && state.dialogOpen) state.modalValue += text;
+  else return false;
   state.revision += 1n;
+  return true;
+}
+
+function applyHostKey(
+  state: MutableShellState,
+  focus: FocusManager,
+  rendered: ShellRender,
+  event: InputKeyEvent,
+): boolean {
+  if (event.key !== "backspace" && event.key !== "delete") return false;
+  const focused = focus.state.focusedNodeId;
+  if (focused === null) return false;
+  const searchId = BigInt(rendered.targets.search);
+  const dialogId = BigInt(rendered.targets.dialog);
+  if (event.key === "delete")
+    return focused === searchId || (focused === dialogId && state.dialogOpen);
+  if (focused === searchId) state.searchValue = removeLastCodePoint(state.searchValue);
+  else if (focused === dialogId && state.dialogOpen)
+    state.modalValue = removeLastCodePoint(state.modalValue);
+  else return false;
+  state.revision += 1n;
+  return true;
+}
+
+function removeLastCodePoint(value: string): string {
+  const codePoints = Array.from(value);
+  codePoints.pop();
+  return codePoints.join("");
 }
 
 function focusRequestedTarget(

@@ -177,6 +177,39 @@ describe("independent SyTUI shell demo", () => {
     assert.ok(rendered.lines.some((line) => line.includes("r")));
   });
 
+  test("edits focused text through key and bracketed-paste routes", async () => {
+    const app = createShellDemo();
+    requireSuccess(app.dispatchText("search", "abc"));
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Backspace",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().searchValue, "ab");
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "paste",
+        text: "[pasted]",
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().searchValue, "ab[pasted]");
+    const receipt = requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Delete",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(receipt.event.type, "key");
+    assert.equal(receipt.event.key, "delete");
+    assert.equal(app.snapshot().searchValue, "ab[pasted]");
+  });
+
   test("routes terminal keyboard, mouse, resize, and modal input", async () => {
     const app = createShellDemo();
     const tab = requireSuccess(
