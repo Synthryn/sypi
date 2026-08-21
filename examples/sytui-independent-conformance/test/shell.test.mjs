@@ -56,7 +56,7 @@ describe("independent SyTUI shell demo", () => {
 
     const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
     const sidebar = initial.hitRegions.find(
-      (region) => region.targetId === initial.targets.sidebar,
+      (region) => region.targetId === BigInt(initial.targets.sidebar),
     );
     assert.ok(sidebar);
     const mouse = requireSuccess(
@@ -64,8 +64,8 @@ describe("independent SyTUI shell demo", () => {
         type: "mouse",
         action: "press",
         button: "primary",
-        column: sidebar.column,
-        row: sidebar.row,
+        column: sidebar.rect.column,
+        row: sidebar.rect.row,
         delta: 0,
         modifiers: [],
         routeGeneration: "0",
@@ -93,6 +93,92 @@ describe("independent SyTUI shell demo", () => {
       }),
     );
     assert.equal(app.snapshot().dialogOpen, false);
+  });
+
+  test("keeps pointer release activation and modal focus inertness canonical", async () => {
+    const app = createShellDemo();
+    const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const openNode = initial.scene.nodes.find(
+      (node) =>
+        node.bindings.some((binding) => binding.commandId === "shell.dialog.open") &&
+        node.semantics?.name === "open run",
+    );
+    assert.ok(openNode);
+    const openRegion = initial.hitRegions.find((region) => region.targetId === BigInt(openNode.id));
+    assert.ok(openRegion);
+    for (const action of ["press", "release"]) {
+      const result = requireSuccess(
+        await app.dispatchTerminal({
+          type: "mouse",
+          action,
+          button: "primary",
+          column: openRegion.rect.column,
+          row: openRegion.rect.row,
+          delta: 0,
+          modifiers: [],
+          routeGeneration: "0",
+        }),
+      );
+      if (action === "release") {
+        assert.equal(app.snapshot().dialogOpen, true);
+        assert.equal(result.render.focusScopes.at(-1)?.id, "modal");
+        assert.equal(app.snapshot().focusedNodeId, result.render.targets.dialog);
+      }
+    }
+
+    const background = requireSuccess(app.render({ columns: 80, rows: 24 })).hitRegions.find(
+      (region) => region.targetId === BigInt(initial.targets.search),
+    );
+    assert.ok(background);
+    const blocked = await app.dispatchTerminal({
+      type: "mouse",
+      action: "press",
+      button: "primary",
+      column: background.rect.column,
+      row: background.rect.row,
+      delta: 0,
+      modifiers: [],
+      routeGeneration: "0",
+    });
+    assert.equal(blocked.ok, false);
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.dialog);
+  });
+
+  test("keeps input value and cursor state through the shared host", async () => {
+    const app = createShellDemo();
+    const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const search = initial.hitRegions.find(
+      (region) => region.targetId === BigInt(initial.targets.search),
+    );
+    assert.ok(search);
+    for (const action of ["press", "release"]) {
+      requireSuccess(
+        await app.dispatchTerminal({
+          type: "mouse",
+          action,
+          button: "primary",
+          column: search.rect.column,
+          row: search.rect.row,
+          delta: 0,
+          modifiers: [],
+          routeGeneration: "0",
+        }),
+      );
+    }
+    const typed = requireSuccess(
+      await app.dispatchTerminal({ type: "text", text: "r", routeGeneration: "0" }),
+    );
+    assert.equal(app.snapshot().searchValue, "r");
+    assert.equal(
+      typed.render.scene.nodes.find((node) => node.id === typed.render.targets.search)?.props.value,
+      "r",
+    );
+    assert.deepEqual(typed.render.frame.cursor, {
+      column: search.rect.column,
+      row: search.rect.row,
+      shape: "bar",
+      visible: true,
+    });
   });
 
   test("rejects an invalid viewport instead of producing an empty frame", () => {

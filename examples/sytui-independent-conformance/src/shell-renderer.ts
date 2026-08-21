@@ -2,20 +2,14 @@ import {
   openAccessibilityView,
   renderScene as renderCoreScene,
   type AccessibilityView,
+  type CellFrameCursorInput,
   type SceneRenderResult,
 } from "@sytui/core";
-import { Overlay, projectElement, type UIActionBinding, type UIElement } from "@sytui/jsx";
-import { Button, Focusable, Input, Navbar, Panel, Sidebar, Stack, Text } from "@sytui/ui";
+import { projectElement } from "@sytui/jsx";
 import type { AccessibilitySnapshot, ContractResult, SceneSnapshot } from "@sytui/spec";
 
 import type { ShellSnapshot, ShellTarget } from "./shell.js";
-
-const DEFAULT_LAYOUT = Object.freeze({
-  direction: "column" as const,
-  width: Object.freeze({ kind: "fraction" as const, weight: 1 }),
-  height: Object.freeze({ kind: "fraction" as const, weight: 1 }),
-  overflow: "clip" as const,
-});
+import { authoredShell } from "./shell-view.js";
 
 const TARGET_NAMES: Readonly<Record<ShellTarget, string>> = Object.freeze({
   navbar: "navigation",
@@ -36,24 +30,11 @@ export interface ShellRender {
   readonly layout: SceneRenderResult["layout"];
   readonly targets: Readonly<Record<ShellTarget, string>>;
   readonly focusableNodeIds: readonly string[];
-  readonly hitRegions: readonly ShellHitRegion[];
+  readonly focusScopes: SceneRenderResult["focusScopes"];
+  readonly hitRegions: SceneRenderResult["hitRegions"];
   readonly accessibility: AccessibilitySnapshot;
   readonly accessibilityView: AccessibilityView;
   readonly variants: Readonly<Record<string, string>>;
-}
-
-export interface ShellHitRegion {
-  readonly targetId: string;
-  readonly ownerId: string;
-  readonly column: number;
-  readonly row: number;
-  readonly width: number;
-  readonly height: number;
-  readonly layer: "chrome" | "content" | "modal";
-  readonly paintOrder: number;
-  readonly visible: boolean;
-  readonly pointerEvents: "auto" | "none";
-  readonly disabled: boolean;
 }
 
 export function renderShell(
@@ -69,7 +50,20 @@ export function renderShell(
     viewport,
   });
   if (!projected.ok) return projected;
-  const rendered = renderCoreScene(projected.value, { viewport });
+  const firstRender = renderCoreScene(projected.value, {
+    focusedNodeId: state.focusedNodeId,
+    viewport,
+  });
+  if (!firstRender.ok) return firstRender;
+  const cursor = inputCursor(projected.value, firstRender.value, state.focusedNodeId);
+  const rendered =
+    cursor === null
+      ? firstRender
+      : renderCoreScene(projected.value, {
+          cursor,
+          focusedNodeId: state.focusedNodeId,
+          viewport,
+        });
   if (!rendered.ok) return rendered;
   const targets = targetMap(projected.value);
   if (!targets.ok) return targets;
@@ -90,11 +84,10 @@ export function renderShell(
       layout: rendered.value.layout,
       targets: targets.value,
       focusableNodeIds: Object.freeze(
-        projected.value.nodes
-          .filter((node) => node.style.interaction.focusable)
-          .map((node) => node.id),
+        rendered.value.focusOrder.map((nodeId) => nodeId.toString(10)),
       ),
-      hitRegions: Object.freeze(hitRegions(projected.value, rendered.value)),
+      focusScopes: rendered.value.focusScopes,
+      hitRegions: rendered.value.hitRegions,
       accessibility: rendered.value.accessibility,
       accessibilityView: accessibilityView.value,
       variants: Object.freeze({
@@ -105,180 +98,6 @@ export function renderShell(
       }),
     }),
   };
-}
-
-function authoredShell(
-  state: ShellSnapshot,
-  viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
-): UIElement {
-  const narrow = viewport.columns < 40;
-  const sidebarWidth = narrow
-    ? viewport.columns
-    : Math.max(10, Math.floor(viewport.columns * 0.24));
-  const contentDirection = narrow ? "column" : "row";
-  const rootStyle = { layout: DEFAULT_LAYOUT };
-  return Stack({
-    id: "shell-root",
-    style: rootStyle,
-    direction: "column",
-    children: [
-      Navbar({
-        id: "navigation",
-        label: "navigation",
-        style: { layout: { ...DEFAULT_LAYOUT, direction: "row", height: cells(2) } },
-        bindings: navigationBindings(),
-        children: [
-          Text({ text: narrow ? "sytui" : "sytui workspace", tone: "accent" }),
-          Button({
-            id: "open-run",
-            label: "open run",
-            commandId: "shell.dialog.open",
-            bindings: bindings("shell.dialog.open", ["Enter"], true),
-            children: Text({ text: "run" }),
-          }),
-        ],
-      }),
-      Stack({
-        id: "content",
-        direction: contentDirection,
-        style: { layout: { ...DEFAULT_LAYOUT, direction: contentDirection, height: fraction(1) } },
-        children: [
-          Sidebar({
-            id: "explorer",
-            label: "explorer",
-            width: sidebarWidth,
-            bindings: sidebarBindings(),
-            children: [
-              Text({ text: narrow ? "files" : "explorer", tone: "muted" }),
-              Text({
-                text: `> ${state.sidebarIndex === 0 ? "workspace" : state.sidebarIndex === 1 ? "components" : "docs"}`,
-              }),
-              Text({ text: "  components" }),
-              Text({ text: "  docs" }),
-            ],
-          }),
-          Panel({
-            id: "workspace",
-            label: "workspace",
-            style: { layout: { ...DEFAULT_LAYOUT, height: fraction(1), width: fraction(1) } },
-            children: [
-              Text({ text: narrow ? "overview" : "workspace overview", tone: "accent" }),
-              Focusable({
-                id: "views",
-                label: "views",
-                role: "tablist",
-                bindings: tabBindings(),
-                children: Text({
-                  text: `tabs: ${state.tabIndex === 0 ? "summary" : state.tabIndex === 1 ? "activity" : "output"}`,
-                }),
-              }),
-              Input({
-                id: "filter",
-                label: "filter jobs",
-                value: state.searchValue,
-                placeholder: narrow ? "filter" : "filter jobs",
-                bindings: bindings("shell.search.focus", ["/"], true),
-              }),
-              Focusable({
-                id: "jobs",
-                label: "jobs",
-                role: "grid",
-                bindings: jobBindings(),
-                children: Text({
-                  text: `jobs: build ready | tests running | release queued | offset ${state.jobOffset}`,
-                }),
-              }),
-              Text({
-                text: narrow ? "recent files" : "recent files: README.md PLAN.md DECISIONS.md",
-              }),
-              Text({ text: "throughput: ..-^^" }),
-              Overlay({
-                id: "run-details",
-                layer: "modal",
-                style: {
-                  layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: fraction(1) },
-                  interaction: {
-                    disabled: !state.dialogOpen,
-                    focusable: true,
-                    pointerEvents: "auto",
-                  },
-                },
-                semantics: {
-                  role: "dialog",
-                  name: "run details",
-                  state: { disabled: !state.dialogOpen },
-                },
-                bindings: bindings("shell.dialog.close", ["Escape"], true, !state.dialogOpen),
-                children: Text({
-                  text: state.dialogOpen
-                    ? `run details: ${state.modalValue || "type a note"} (confirm / escape)`
-                    : "",
-                }),
-              }),
-            ],
-          }),
-        ],
-      }),
-    ],
-  });
-}
-
-function navigationBindings() {
-  return [
-    ...bindings("shell.nav.next", ["ArrowRight"], false),
-    ...bindings("shell.nav.previous", ["ArrowLeft"], false),
-    ...bindings("shell.dialog.open", ["Enter"], true),
-  ];
-}
-
-function sidebarBindings() {
-  return [
-    ...bindings("shell.sidebar.next", ["ArrowDown"], false),
-    ...bindings("shell.sidebar.previous", ["ArrowUp"], false),
-    ...bindings("shell.sidebar.activate", ["Space"], true),
-  ];
-}
-
-function tabBindings() {
-  return [
-    ...bindings("shell.tabs.next", ["Tab"], false),
-    ...bindings("shell.tabs.previous", ["Backtab"], false),
-  ];
-}
-
-function jobBindings() {
-  return [
-    ...bindings("shell.jobs.next", ["PageDown"], false),
-    ...bindings("shell.jobs.previous", ["PageUp"], false),
-    ...bindings("shell.jobs.activate", ["."], true),
-  ];
-}
-
-function bindings(
-  commandId: string,
-  keys: readonly string[],
-  pointer: boolean,
-  disabled = false,
-): readonly UIActionBinding[] {
-  return [
-    {
-      commandId,
-      title: commandId,
-      disabled,
-      keyboardRoutes: [{ keys }],
-      pointerRoutes: pointer
-        ? [{ gesture: "activate", button: "primary" as const }]
-        : [{ gesture: "context" as const, button: "secondary" as const }],
-    },
-  ];
-}
-
-function cells(value: number) {
-  return { kind: "cells" as const, value: Math.max(0, Math.floor(value)) };
-}
-
-function fraction(weight: number) {
-  return { kind: "fraction" as const, weight };
 }
 
 function targetMap(scene: SceneSnapshot): ContractResult<Readonly<Record<ShellTarget, string>>> {
@@ -292,27 +111,24 @@ function targetMap(scene: SceneSnapshot): ContractResult<Readonly<Record<ShellTa
   return { ok: true, value: Object.freeze(result) };
 }
 
-function hitRegions(scene: SceneSnapshot, rendered: SceneRenderResult): readonly ShellHitRegion[] {
-  const regions: ShellHitRegion[] = [];
-  for (const node of scene.nodes) {
-    if (node.bindings.length === 0) continue;
-    const placement = rendered.layout.placements.find((candidate) => candidate.id === node.id);
-    if (placement === undefined || placement.rect.width < 1 || placement.rect.height < 1) continue;
-    regions.push({
-      targetId: node.id,
-      ownerId: node.id,
-      column: placement.rect.x,
-      row: placement.rect.y,
-      width: placement.rect.width,
-      height: placement.rect.height,
-      layer: node.props.kind === "overlay" ? "modal" : "content",
-      paintOrder: placement.sourceOrder,
-      visible: placement.visible,
-      pointerEvents: node.style.interaction.pointerEvents,
-      disabled: node.style.interaction.disabled,
-    });
-  }
-  return regions;
+function inputCursor(
+  scene: SceneSnapshot,
+  rendered: SceneRenderResult,
+  focusedNodeId: string | null,
+): CellFrameCursorInput | null {
+  if (focusedNodeId === null) return null;
+  const node = scene.nodes.find((candidate) => candidate.id === focusedNodeId);
+  if (node?.props.kind !== "input") return null;
+  const placement = rendered.layout.placements.find((candidate) => candidate.id === node.id);
+  if (placement === undefined || placement.rect.width < 1 || placement.rect.height < 1) return null;
+  const value = typeof node.props.value === "string" ? node.props.value : "";
+  const offset = Math.min(Array.from(value).length, placement.rect.width - 1);
+  return Object.freeze({
+    column: placement.rect.x + offset,
+    row: placement.rect.y,
+    shape: "bar",
+    visible: true,
+  });
 }
 
 function frameLines(frame: SceneRenderResult["frame"]): readonly string[] {

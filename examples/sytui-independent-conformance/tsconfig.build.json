@@ -3,14 +3,17 @@
   "compilerOptions": {
     "outDir": "./dist",
     "rootDir": "./src",
+    "jsx": "react-jsx",
+    "jsxImportSource": "@sytui/jsx",
     "noEmitOnError": true,
     "paths": {
       "@sytui/core": ["../../packages/sytui-core/dist/index.d.ts"],
       "@sytui/host-node": ["../../packages/sytui-host-node/dist/index.d.ts"],
       "@sytui/jsx": ["../../packages/sytui-jsx/dist/index.d.ts"],
+      "@sytui/jsx/*": ["../../packages/sytui-jsx/dist/*"],
       "@sytui/spec": ["../../packages/sytui-spec/dist/index.d.ts"],
       "@sytui/ui": ["../../packages/sytui-ui/dist/index.d.ts"]
     }
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
 }
