@@ -23,6 +23,7 @@ import {
   type UIActionHandler,
   type UIElement,
   type SceneRenderOptions,
+  type StyleEnvironment,
 } from "@sytui/jsx";
 
 const DEFAULT_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
@@ -32,6 +33,8 @@ export interface SytuiRenderOptions {
   readonly sessionGeneration?: bigint;
   readonly themeProfileHash?: string;
   readonly unicodeProfile?: SceneRenderOptions["unicodeProfile"];
+  /** Style capabilities and terminal preferences applied to every rendered frame. */
+  readonly styleEnvironment?: StyleEnvironment;
 }
 
 /** A command handler keyed by the semantic command ID authored in TSX. */
@@ -87,6 +90,8 @@ export interface SytuiAppOptions<State> extends Omit<
   readonly interrupts?: SytuiInterruptOptions;
   readonly resourceProfile?: SytuiResourceProfile;
   readonly render?: SytuiRenderOptions;
+  /** Style capabilities and terminal preferences applied to every rendered frame. */
+  readonly styleEnvironment?: StyleEnvironment;
 }
 
 /**
@@ -133,6 +138,7 @@ export function createSytuiRenderRoot(options: SytuiRenderOptions = {}): SytuiRe
       revision: nextRevision,
       sessionGeneration,
       themeProfileHash: options.themeProfileHash,
+      styleEnvironment: options.styleEnvironment,
       unicodeProfile: options.unicodeProfile,
       viewport,
     });
@@ -162,6 +168,7 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     render,
     resourceProfile,
     source,
+    styleEnvironment,
     ...hostOptions
   } = options;
   if (actions !== undefined && interaction !== undefined) {
@@ -173,7 +180,9 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     );
   }
   let latestArtifacts: InputInteractionArtifactSnapshot | null = null;
-  const canonicalRenderRoot = createSytuiRenderRoot(render);
+  const canonicalRenderRoot = createSytuiRenderRoot(
+    mergeRenderOptions(render, styleEnvironment, options.environment?.noColor),
+  );
   const renderRoot: SytuiRenderRoot = (root, context) => {
     const output = canonicalRenderRoot(root, context);
     latestArtifacts = output.artifacts ?? latestArtifacts;
@@ -241,7 +250,14 @@ export function runApp<State>(options: SytuiAppOptions<State>): Promise<Terminal
   return runSytuiApp(options);
 }
 
-export type { AppSource, AppRenderContext, RenderContext, UIElement, UIViewport } from "@sytui/jsx";
+export type {
+  AppSource,
+  AppRenderContext,
+  RenderContext,
+  StyleEnvironment,
+  UIElement,
+  UIViewport,
+} from "@sytui/jsx";
 export type { UIActionContext, UIActionHandler } from "@sytui/jsx";
 export type {
   NodeTerminalAppFactoryOptions,
@@ -344,6 +360,33 @@ function createActionInteractionOptions(
       const handler = actions[context.commandId] ?? actions[invocation.commandId];
       if (typeof handler === "function") await handler(context);
     },
+  };
+}
+
+function mergeRenderOptions(
+  render: SytuiRenderOptions | undefined,
+  appStyleEnvironment: StyleEnvironment | undefined,
+  nodeNoColor: boolean | undefined,
+): SytuiRenderOptions {
+  const renderStyleEnvironment = render?.styleEnvironment;
+  if (
+    appStyleEnvironment === undefined &&
+    renderStyleEnvironment === undefined &&
+    nodeNoColor === undefined
+  ) {
+    return render ?? {};
+  }
+
+  const styleEnvironment = {
+    ...appStyleEnvironment,
+    ...renderStyleEnvironment,
+  };
+  if (nodeNoColor === true || styleEnvironment.noColor !== undefined) {
+    styleEnvironment.noColor = nodeNoColor === true || styleEnvironment.noColor === true;
+  }
+  return {
+    ...render,
+    styleEnvironment: Object.freeze(styleEnvironment),
   };
 }
 

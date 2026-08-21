@@ -144,6 +144,20 @@ function createSource(): AppSource<Readonly<{ readonly label: string }>> {
   };
 }
 
+function createStyledSource(): AppSource<null> {
+  return {
+    getSnapshot: () => null,
+    render: () => (
+      <text
+        text="styled"
+        style={{ paint: { background: "black", emphasis: ["bold"], foreground: "cyan" } }}
+      />
+    ),
+    subscribe: () => () => undefined,
+    dispose: () => undefined,
+  };
+}
+
 function appOptions(
   input: TestInput,
   output: TestOutput,
@@ -197,6 +211,25 @@ describe("sytui public facade", () => {
     expect(second.frame.sceneRevision).toBe("2");
     expect(firstArtifacts.sceneRevision).toBe(first.frame.sceneRevision);
     expect(firstArtifacts.sessionGeneration).toBe("1");
+  });
+
+  it("forwards the typed style environment through the public render root", () => {
+    const renderRoot = createSytuiRenderRoot({
+      styleEnvironment: { ascii: true, noColor: true },
+    });
+    const rendered = renderRoot(
+      <text text="styled" style={{ paint: { background: "surface", foreground: "cyan" } }} />,
+      renderContext,
+    );
+    const artifacts = requireArtifacts(rendered);
+
+    expect(rendered.frame.styles).toContainEqual({
+      attributes: [],
+      background: "default",
+      foreground: "default",
+      id: "1",
+    });
+    expect(artifacts.sceneRevision).toBe(rendered.frame.sceneRevision);
   });
 
   it("uses committed focus instead of pointer targets when rendering artifacts", () => {
@@ -336,6 +369,31 @@ describe("sytui public facade", () => {
     expect(started.framesWritten).toBe(1);
     expect(closed.outcome).toBe("closed");
     expect(output.bytes.length).toBeGreaterThan(0);
+  });
+
+  it("applies app style options and preserves the host NO_COLOR constraint", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const app = createApp({
+      ...appOptions(input, output),
+      environment: {
+        inputIsTTY: true,
+        noColor: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      source: createStyledSource(),
+      styleEnvironment: { noColor: false },
+    });
+
+    await app.start();
+    const outputText = new TextDecoder().decode(Uint8Array.from(output.bytes));
+
+    expect(outputText).toContain("\u001b[0;1m");
+    expect(outputText).not.toContain("\u001b[0;1;36;40m");
+    await app.close();
   });
 
   it("repaints source updates through the canonical renderer", async () => {

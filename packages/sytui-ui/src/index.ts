@@ -32,6 +32,9 @@ import type { DialogController } from "@sytui/controllers";
 import { responsiveVariant } from "@sytui/primitives";
 import { createActionBinding } from "./actions.ts";
 
+export { UI_THEME_GLYPHS, withUIThemeGlyphs } from "./theme.ts";
+export type { UIThemeGlyphName } from "./theme.ts";
+
 export { createActionBinding, createActionRegistry, UIActionRegistry } from "./actions.ts";
 export type {
   ActionBindingOptions,
