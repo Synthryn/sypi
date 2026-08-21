@@ -30,6 +30,17 @@ const PERFORMANCE_EVIDENCE_ENV = "SYTUI_P4_05_EVIDENCE";
 const PERFORMANCE_AUTHORITY_FILE = "evidence-authority.json";
 const PERFORMANCE_RECEIPT_SCHEMA = 2;
 const PERFORMANCE_AUTHORITY_SCHEMA = 1;
+const PERFORMANCE_AUTHORITY_FIELDS = Object.freeze([
+  "accepted",
+  "artifactHash",
+  "evidenceCommit",
+  "evidenceDigest",
+  "evidencePath",
+  "implementationCommit",
+  "implementationHash",
+  "schemaVersion",
+  "ticket",
+]);
 
 function fail(message) {
   process.stderr.write(`p4-05: ${message}\n`);
@@ -126,6 +137,19 @@ function immutableCommitExists(commit) {
     env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
   });
   return result.error === undefined && result.status === 0;
+}
+
+function verifySignedCommit(commit, label) {
+  const result = spawnSync("git", ["verify-commit", "--raw", commit], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
+  });
+  if (result.error !== undefined || result.status !== 0) {
+    throw new Error(
+      `${label} is not independently trusted: its commit is unsigned or unverifiable`,
+    );
+  }
 }
 
 function workingSourceBytes(path) {
@@ -329,10 +353,42 @@ function parsePerformanceEvidenceInput(evidence) {
   return readJsonFile(resolve(evidence), "P4-05 performance evidence");
 }
 
-function performanceAuthorityPath(path) {
-  return path === undefined
-    ? join(CONTROL_ROOT, "artifacts", "P4-05", PERFORMANCE_AUTHORITY_FILE)
-    : resolve(path);
+function performanceAuthorityPath() {
+  return join(CONTROL_ROOT, "artifacts", "P4-05", PERFORMANCE_AUTHORITY_FILE);
+}
+
+function readAuthorityFile(path) {
+  let stats;
+  try {
+    stats = lstatSync(path);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "unknown read failure";
+    throw new Error(`P4-05 performance authority is unavailable: ${path}: ${detail}`, {
+      cause: error,
+    });
+  }
+  if (!stats.isFile() || stats.isSymbolicLink()) {
+    throw new Error(`P4-05 performance authority is not a regular file: ${path}`);
+  }
+  return readJsonFile(path, "P4-05 performance authority");
+}
+
+function immutableJson(bytes, label) {
+  try {
+    return JSON.parse(bytes.toString("utf8"));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "unknown parse failure";
+    throw new Error(`${label} is unavailable or malformed: ${detail}`, { cause: error });
+  }
+}
+
+function compareAuthorityFields(source, authority, label) {
+  if (!isRecord(source)) throw new Error(`${label} is not a JSON object`);
+  for (const field of PERFORMANCE_AUTHORITY_FIELDS) {
+    if (JSON.stringify(source[field]) !== JSON.stringify(authority[field])) {
+      throw new Error(`${label} does not match the pinned authority claims`);
+    }
+  }
 }
 
 function validatePerformanceAuthority(authority, receipt, binding, authorityPath) {
@@ -364,9 +420,53 @@ function validatePerformanceAuthority(authority, receipt, binding, authorityPath
   if (authority.evidenceDigest !== receipt.evidenceDigest) {
     throw new Error("P4-05 performance evidence digest is not authorized by the control plane");
   }
+  if (authority.evidencePath !== receipt.evidencePath) {
+    throw new Error("P4-05 performance evidence source is not authorized by the control plane");
+  }
+  const authoritySource = authority.authoritySource;
+  if (
+    !isRecord(authoritySource) ||
+    typeof authoritySource.commit !== "string" ||
+    !COMMIT_PATTERN.test(authoritySource.commit) ||
+    typeof authoritySource.path !== "string"
+  ) {
+    throw new Error(
+      "P4-05 performance authority must identify a signed immutable authority source",
+    );
+  }
+  if (authoritySource.commit === binding.implementationCommit) {
+    throw new Error("P4-05 performance authority source must be independent of the implementation");
+  }
+  if (!immutableCommitExists(authoritySource.commit)) {
+    throw new Error("P4-05 performance authority source commit is unavailable");
+  }
+  verifySignedCommit(authoritySource.commit, "P4-05 performance authority source");
+  const authoritySourcePath = safeRepositoryPath(authoritySource.path, "authority source path");
+  const source = immutableJson(
+    immutableSourceBytes(authoritySource.commit, authoritySourcePath),
+    "P4-05 immutable performance authority source",
+  );
+  compareAuthorityFields(source, authority, "P4-05 immutable performance authority source");
+  const evidenceSource = immutableJson(
+    immutableSourceBytes(receipt.evidenceCommit, receipt.evidencePath),
+    "P4-05 immutable performance evidence source",
+  );
+  if (
+    !isRecord(evidenceSource) ||
+    evidenceSource.evidenceDigest !== receipt.evidenceDigest ||
+    JSON.stringify(evidenceSource.evidence) !== JSON.stringify(receipt.evidence)
+  ) {
+    throw new Error("P4-05 performance evidence bytes do not match their immutable source");
+  }
+  return Object.freeze({ commit: authoritySource.commit, path: authoritySourcePath });
 }
 
 function trustedPerformanceEvidence(evidence, binding, options = {}) {
+  if (isRecord(options) && Object.hasOwn(options, "authorityPath")) {
+    throw new Error(
+      "P4-05 caller-controlled performance authority paths are refused; use the control-plane authority",
+    );
+  }
   const value = parsePerformanceEvidenceInput(evidence);
   if (value === null) {
     return Object.freeze({ authority: null, entries: Object.freeze([]) });
@@ -408,18 +508,24 @@ function trustedPerformanceEvidence(evidence, binding, options = {}) {
   if (evidenceDigest !== sha256Json(value.evidence)) {
     throw new Error("P4-05 performance evidence digest does not match its workload bytes");
   }
+  const evidencePath = safeRepositoryPath(value.evidencePath, "performance evidence source path");
   const receipt = Object.freeze({
     artifactHash,
     evidenceCommit,
     evidenceDigest,
+    evidencePath,
     implementationCommit,
     implementationHash,
   });
-  const authorityPath = performanceAuthorityPath(options.authorityPath);
-  const authority = readJsonFile(authorityPath, "P4-05 performance authority");
-  validatePerformanceAuthority(authority, receipt, binding, authorityPath);
+  const authorityPath = performanceAuthorityPath();
+  const authority = readAuthorityFile(authorityPath);
+  const authoritySource = validatePerformanceAuthority(authority, receipt, binding, authorityPath);
   return Object.freeze({
-    authority: Object.freeze({ ...receipt }),
+    authority: Object.freeze({
+      ...receipt,
+      authorityCommit: authoritySource.commit,
+      authorityPath: authoritySource.path,
+    }),
     entries: Object.freeze([...value.evidence]),
   });
 }
@@ -431,8 +537,11 @@ function loadPerformanceEvidence(evidence, binding, options = {}) {
 function performanceEvidenceFields(receipt) {
   if (receipt.authority === null || receipt.authority === undefined) return {};
   return {
+    performanceAuthorityCommit: receipt.authority.authorityCommit,
+    performanceAuthorityPath: receipt.authority.authorityPath,
     performanceEvidenceCommit: receipt.authority.evidenceCommit,
     performanceEvidenceDigest: receipt.authority.evidenceDigest,
+    performanceEvidencePath: receipt.authority.evidencePath,
   };
 }
 
@@ -586,8 +695,10 @@ function markdownReport(equivalence, value, output, revision, evidenceReceipt) {
 - implementation evidence: ${equivalence.implementationStatus}
 - implementation bound: ${equivalence.implementationBound ? "yes" : "no"}
 - unavailable candidate paths: ${equivalence.unavailablePaths.join(", ")}
+- performance authority source: ${evidenceAuthority?.authorityPath ?? "unavailable"} @ ${evidenceAuthority?.authorityCommit ?? "unavailable"}
 - performance evidence commit: ${evidenceAuthority?.evidenceCommit ?? "unavailable"}
 - performance evidence digest: ${evidenceAuthority?.evidenceDigest ?? "unavailable"}
+- performance evidence source: ${evidenceAuthority?.evidencePath ?? "unavailable"}
 - value status: ${value.status}
 - dirty admission: ${value.admitDirtyWork ? "enabled" : "disabled"}
 

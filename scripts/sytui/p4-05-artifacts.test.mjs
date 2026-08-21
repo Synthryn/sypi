@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -60,6 +68,7 @@ function evidenceReceipt(boundBinding, overrides = {}) {
     evidence: Object.freeze(evidence),
     evidenceCommit: previousCommit(),
     evidenceDigest: sha256Json(evidence),
+    evidencePath: "scripts/sytui/p4-05-artifacts.test.mjs",
     implementationCommit: boundBinding.implementationCommit,
     implementationHash: boundBinding.implementationHash,
     schemaVersion: 2,
@@ -67,25 +76,6 @@ function evidenceReceipt(boundBinding, overrides = {}) {
     ...overrides,
   };
   return receipt;
-}
-
-function writeAuthority(root, boundBinding, receipt, overrides = {}) {
-  const path = join(root, "evidence-authority.json");
-  writeFileSync(
-    path,
-    `${JSON.stringify({
-      accepted: true,
-      artifactHash: boundBinding.artifactHash,
-      evidenceCommit: receipt.evidenceCommit,
-      evidenceDigest: receipt.evidenceDigest,
-      implementationCommit: boundBinding.implementationCommit,
-      implementationHash: boundBinding.implementationHash,
-      schemaVersion: 1,
-      ticket: "P4-05",
-      ...overrides,
-    })}\n`,
-  );
-  return path;
 }
 
 test("binding hashes are derived from immutable source bytes", () => {
@@ -112,22 +102,71 @@ test("refuses raw performance measurements without an immutable receipt", () => 
   );
 });
 
-test("accepts evidence only when its independent digest and control-plane authority agree", () => {
+test("refuses caller-controlled authority paths even when their claims match", () => {
   const root = temporaryDirectory();
   try {
     const boundBinding = bindingObject(binding());
     const receipt = evidenceReceipt(boundBinding);
-    const authorityPath = writeAuthority(root, boundBinding, receipt);
-    const trusted = trustedPerformanceEvidence(receipt, boundBinding, { authorityPath });
+    const authorityPath = join(root, "evidence-authority.json");
+    writeFileSync(authorityPath, '{"accepted":true}\n');
+    assert.throws(
+      () => trustedPerformanceEvidence(receipt, boundBinding, { authorityPath }),
+      /caller-controlled performance authority paths are refused/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
 
-    assert.deepEqual(trusted.entries, receipt.evidence);
-    assert.equal(trusted.authority?.evidenceCommit, receipt.evidenceCommit);
-    assert.equal(trusted.authority?.evidenceDigest, receipt.evidenceDigest);
-    assert.deepEqual(performanceEvidenceFields(trusted), {
-      performanceEvidenceCommit: receipt.evidenceCommit,
-      performanceEvidenceDigest: receipt.evidenceDigest,
-    });
-    assert.notEqual(receipt.evidenceDigest, boundBinding.artifactHash);
+test("does not admit a caller-created control-plane sidecar", () => {
+  const root = temporaryDirectory();
+  try {
+    const boundBinding = bindingObject(binding());
+    const receipt = evidenceReceipt(boundBinding);
+    const authorityDirectory = join(root, "artifacts", "P4-05");
+    mkdirSync(authorityDirectory, { recursive: true });
+    writeFileSync(
+      join(authorityDirectory, "evidence-authority.json"),
+      `${JSON.stringify({
+        accepted: true,
+        artifactHash: boundBinding.artifactHash,
+        evidenceCommit: receipt.evidenceCommit,
+        evidenceDigest: receipt.evidenceDigest,
+        evidencePath: receipt.evidencePath,
+        implementationCommit: boundBinding.implementationCommit,
+        implementationHash: boundBinding.implementationHash,
+        schemaVersion: 1,
+        ticket: "P4-05",
+      })}\n`,
+    );
+    const moduleUrl = new URL("./p4-05-artifacts.mjs", import.meta.url).href;
+    const source = `import { trustedPerformanceEvidence } from ${JSON.stringify(moduleUrl)};
+const binding = JSON.parse(process.env.BINDING_JSON);
+const receipt = JSON.parse(process.env.RECEIPT_JSON);
+try {
+  trustedPerformanceEvidence(receipt, binding);
+  process.exitCode = 0;
+} catch (error) {
+  process.stderr.write(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+}`;
+    let failure;
+    try {
+      execFileSync(process.execPath, ["--input-type=module", "-e", source], {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          BINDING_JSON: JSON.stringify(boundBinding),
+          RECEIPT_JSON: JSON.stringify(receipt),
+          SYTUI_CONTROL_ROOT: root,
+        },
+        stdio: ["ignore", "ignore", "pipe"],
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof Error);
+    assert.match(failure.stderr?.toString("utf8") ?? "", /signed immutable authority source/u);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
@@ -137,28 +176,18 @@ test("does not add performance identity to the conditional artifact", () => {
   assert.deepEqual(performanceEvidenceFields({ authority: null, entries: [] }), {});
 });
 
-test("rejects changed evidence bytes and stale control-plane authorization", () => {
+test("rejects changed evidence bytes before authority lookup", () => {
   const root = temporaryDirectory();
   try {
     const boundBinding = bindingObject(binding());
     const receipt = evidenceReceipt(boundBinding);
-    const authorityPath = writeAuthority(root, boundBinding, receipt);
     const changed = {
       ...receipt,
       evidence: [{ ...receipt.evidence[0], dirtyP95Micros: 1 }],
     };
     assert.throws(
-      () => trustedPerformanceEvidence(changed, boundBinding, { authorityPath }),
+      () => trustedPerformanceEvidence(changed, boundBinding),
       /digest does not match its workload bytes/u,
-    );
-
-    const staleAuthority = { ...receipt, evidenceCommit: previousCommit() };
-    const stalePath = writeAuthority(root, boundBinding, receipt, {
-      evidenceCommit: `${"a".repeat(39)}b`,
-    });
-    assert.throws(
-      () => trustedPerformanceEvidence(staleAuthority, boundBinding, { authorityPath: stalePath }),
-      /not authorized by the control plane/u,
     );
   } finally {
     rmSync(root, { force: true, recursive: true });
