@@ -966,6 +966,11 @@ void test("keeps scheduler signing post-execution and explicitly fail closed", (
   assert.ok(executeIndex >= 0);
   assert.ok(admissionIndex > executeIndex);
   assert.ok(gateIndex > admissionIndex);
+  assert.match(workflow, /persist external scheduler signer handoff/u);
+  assert.match(workflow, /signer-handoff\.json/u);
+  assert.match(workflow, /sytui-scheduler-signing\/v1/u);
+  assert.match(workflow, /requiredResponseFiles/u);
+  assert.match(workflow, /bind its response to unsignedReceiptSha256/u);
   assert.match(workflow, /external scheduler signer\/admission is not provisioned/u);
   assert.match(workflow, /SYTUI_SCHEDULER_ENVELOPE_PATH/u);
   assert.match(workflow, /SYTUI_SCHEDULER_TRUST_PATH/u);

@@ -156,6 +156,63 @@ jobs:
           NODE
           fi
           exit "$status"
+      - name: persist external scheduler signer handoff
+        if: always()
+        continue-on-error: true
+        run: |
+          set +e
+          mkdir -p "$SCHEDULE_OUTPUT/control-plane"
+          node --input-type=module - "$SCHEDULE_OUTPUT" "$SCHEDULE_ID" <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { join } from "node:path";
+
+          const [, , output, scheduleId] = process.argv;
+          const unsignedPath = join(output, "scheduled-unsigned-receipt.json");
+          const digestPath = join(output, "control-plane", "unsigned-receipt.sha256");
+          const handoffPath = join(output, "control-plane", "signer-handoff.json");
+          let status = "blocked";
+          let reason = "unsigned scheduler receipt is unavailable";
+          let unsignedReceiptSha256 = null;
+          try {
+            const unsignedReceipt = JSON.parse(readFileSync(unsignedPath, "utf8"));
+            const digest = readFileSync(digestPath, "utf8").trim();
+            if (unsignedReceipt.scheduleId !== scheduleId || !/^[a-f0-9]{64}$/u.test(digest)) {
+              throw new Error("unsigned receipt or digest is not bound to this schedule");
+            }
+            status = "awaiting-external-signer";
+            reason = "external signer must retrieve this handoff and return a run-bound envelope";
+            unsignedReceiptSha256 = digest;
+          } catch (error) {
+            reason = error instanceof Error ? error.message : String(error);
+          }
+          writeFileSync(
+            handoffPath,
+            `${JSON.stringify(
+              {
+                schemaVersion: 1,
+                protocol: "sytui-scheduler-signing/v1",
+                status,
+                scheduleId,
+                workflowId: process.env.SYTUI_SCHEDULER_WORKFLOW_ID,
+                uniqueRunId: process.env.SYTUI_SCHEDULER_UNIQUE_RUN_ID,
+                commit: process.env.GITHUB_SHA,
+                unsignedReceiptPath: "../scheduled-unsigned-receipt.json",
+                unsignedReceiptSha256,
+                requiredResponseFiles: [
+                  "scheduler-envelope.json",
+                  "scheduler-trust.json",
+                  "trust-sha256",
+                ],
+                reason,
+                nextCommand:
+                  "provision an external signer, bind its response to unsignedReceiptSha256, then rerun the second-admission step",
+              },
+              null,
+              2,
+            )}\n`,
+            { mode: 0o600 },
+          );
+          NODE
       - name: post-execution scheduler signing and second admission
         if: always()
         continue-on-error: true
@@ -167,6 +224,10 @@ jobs:
           # provision both paths plus the pinned trust digest before this
           # second phase can admit it. There is deliberately no pre-run
           # fallback: a static envelope cannot bind the unique run or result.
+          if [ ! -f "$SCHEDULE_OUTPUT/control-plane/signer-handoff.json" ]; then
+            printf '%s\n' 'external scheduler signer handoff is unavailable; scheduled capability remains blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
+            exit 2
+          fi
           if [ -z "${SYTUI_SCHEDULER_ENVELOPE_PATH:-}" ] || [ -z "${SYTUI_SCHEDULER_TRUST_PATH:-}" ] || [ -z "${SYTUI_SCHEDULER_TRUST_SHA256:-}" ]; then
             printf '%s\n' 'external scheduler signer/admission is not provisioned; scheduled capability remains blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
             printf '%s\n' 'required: SYTUI_SCHEDULER_ENVELOPE_PATH, SYTUI_SCHEDULER_TRUST_PATH, and SYTUI_SCHEDULER_TRUST_SHA256 after the first receipt' >"$SCHEDULE_OUTPUT/control-plane/contract"
