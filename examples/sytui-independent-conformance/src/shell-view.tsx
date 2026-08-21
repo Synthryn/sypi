@@ -295,6 +295,7 @@ function tabBindings(): readonly UIActionBinding[] {
   return [
     ...bindings("shell.tabs.next", ["tab"], false),
     ...bindings("shell.tabs.previous", ["backtab"], false),
+    ...bindings("shell.tabs.activate", ["enter", "space"], true),
   ];
 }
 

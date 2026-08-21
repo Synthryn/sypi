@@ -1,6 +1,7 @@
 import {
   openAccessibilityView,
   renderScene as renderCoreScene,
+  segmentUnicode,
   type AccessibilityView,
   type CellFrameCursorInput,
   type CommandDefinition,
@@ -56,6 +57,7 @@ const POINTER_ACTIONS = new Set([
   "shell.dialog.open",
   "shell.dialog.close",
   "shell.sidebar.activate",
+  "shell.tabs.activate",
   "shell.search.focus",
   "shell.jobs.activate",
 ]);
@@ -112,9 +114,9 @@ export function renderShell(
       layout: rendered.value.layout,
       targets: targets.value,
       focusableNodeIds: Object.freeze(
-        rendered.value.focusOrder.map((nodeId) => nodeId.toString(10)),
+        interaction.artifacts.focusOrder.map((nodeId) => nodeId.toString(10)),
       ),
-      focusScopes: rendered.value.focusScopes,
+      focusScopes: interaction.artifacts.focusScopes,
       hitRegions: rendered.value.hitRegions,
       accessibility: rendered.value.accessibility,
       accessibilityView: accessibilityView.value,
@@ -149,15 +151,29 @@ function buildInteractionPublication(
       .find((scope) => scope.id === "modal" && scope.modal === true)
       ?.nodeIds.map((nodeId) => nodeId.toString(10)) ?? [],
   );
-  const focusOrder = scene.nodes
-    .filter((node) => isShellFocusableNode(node) && !modalNodeIds.has(node.id))
+  const visibleNodeIds = visibleInteractionNodeIds(rendered);
+  const focusOrder = rendered.layout.placements
+    .map((placement) => scene.nodes.find((node) => node.id === placement.id))
+    .filter(
+      (node): node is SceneSnapshot["nodes"][number] =>
+        node !== undefined &&
+        visibleNodeIds.has(node.id) &&
+        isShellFocusableNode(node) &&
+        !modalNodeIds.has(node.id),
+    )
     .map((node) => BigInt(node.id));
   const focusScopes = rendered.focusScopes.map((scope) => {
     if (scope.id === "root") {
       return Object.freeze({ ...scope, nodeIds: Object.freeze([...focusOrder]) });
     }
-    if (scope.id === "modal" && modalInvokerNodeId !== null) {
-      return Object.freeze({ ...scope, invokerId: BigInt(modalInvokerNodeId) });
+    if (scope.id === "modal" && scope.modal === true) {
+      return Object.freeze({
+        ...scope,
+        nodeIds: Object.freeze(
+          scope.nodeIds.filter((nodeId) => visibleNodeIds.has(nodeId.toString(10))),
+        ),
+        ...(modalInvokerNodeId === null ? {} : { invokerId: BigInt(modalInvokerNodeId) }),
+      });
     }
     return scope;
   });
@@ -171,9 +187,9 @@ function buildInteractionPublication(
         nodeId: BigInt(node.id),
         parentId: parentId === undefined ? null : BigInt(parentId),
         layer: region?.layer ?? (node.props.kind === "overlay" ? "modal" : "content"),
-        visible: region?.visible ?? true,
+        visible: isVisibleHitRegion(region),
         pointerEvents: region?.pointerEvents ?? node.style.interaction.pointerEvents,
-        focusable: isShellFocusableNode(node),
+        focusable: isVisibleHitRegion(region) && isShellFocusableNode(node),
         disabled: node.style.interaction.disabled,
       }),
     );
@@ -200,6 +216,26 @@ function buildInteractionPublication(
     artifacts,
     commandTargets: Object.freeze(bindings.commandTargets),
   });
+}
+
+function visibleInteractionNodeIds(rendered: SceneRenderResult): ReadonlySet<string> {
+  return new Set(
+    rendered.hitRegions
+      .filter((region) => isVisibleHitRegion(region))
+      .map((region) => region.targetId.toString(10)),
+  );
+}
+
+function isVisibleHitRegion(region: SceneRenderResult["hitRegions"][number] | undefined): boolean {
+  return (
+    region !== undefined &&
+    region.visible &&
+    region.rect.width > 0 &&
+    region.rect.height > 0 &&
+    (region.clipRect === null ||
+      region.clipRect === undefined ||
+      (region.clipRect.width > 0 && region.clipRect.height > 0))
+  );
 }
 
 function buildSceneBindings(scene: SceneSnapshot): {
@@ -320,13 +356,26 @@ function inputCursor(
   const placement = rendered.layout.placements.find((candidate) => candidate.id === node.id);
   if (placement === undefined || placement.rect.width < 1 || placement.rect.height < 1) return null;
   const value = typeof node.props.value === "string" ? node.props.value : "";
-  const offset = Math.min(Array.from(value).length, placement.rect.width - 1);
+  const measured = segmentUnicode({ text: value });
+  const cellWidth = measured.ok ? lastLineCellWidth(measured.value.clusters) : value.length;
+  const offset = Math.min(Math.max(0, cellWidth), placement.rect.width - 1);
   return Object.freeze({
     column: placement.rect.x + offset,
     row: placement.rect.y,
     shape: "bar",
     visible: true,
   });
+}
+
+function lastLineCellWidth(
+  clusters: readonly Readonly<{ readonly kind: string; readonly width: number }>[],
+): number {
+  let width = 0;
+  for (const cluster of clusters) {
+    if (cluster.kind === "hard-break") width = 0;
+    else width += cluster.width;
+  }
+  return width;
 }
 
 function frameLines(frame: SceneRenderResult["frame"]): readonly string[] {

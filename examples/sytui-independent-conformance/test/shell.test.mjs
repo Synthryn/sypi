@@ -82,6 +82,50 @@ describe("independent SyTUI shell demo", () => {
     assert.equal(pointer.commandId, "shell.sidebar.activate");
   });
 
+  test("keeps keyboard and mouse activation on the same stateful routes", async () => {
+    const keyboard = createShellDemo();
+    requireSuccess(await keyboard.dispatch("sidebar", { kind: "keyboard", key: "Space" }));
+    assert.equal(keyboard.snapshot().target, "sidebar");
+
+    const pointer = createShellDemo();
+    const rendered = requireSuccess(pointer.render({ columns: 80, rows: 24 }));
+    const tabs = findExactHitRegion(rendered, rendered.targets.tabs);
+    assert.ok(tabs);
+    for (const action of ["press", "release"]) {
+      requireSuccess(
+        await pointer.dispatchTerminal({
+          type: "mouse",
+          action,
+          button: "primary",
+          column: tabs.rect.column,
+          row: tabs.rect.row,
+          delta: 0,
+          modifiers: [],
+          routeGeneration: "0",
+        }),
+      );
+    }
+    assert.equal(pointer.snapshot().target, "tabs");
+    assert.equal(pointer.snapshot().focusedNodeId, rendered.targets.tabs);
+  });
+
+  test("keeps focus traversal limited to visible rendered targets", () => {
+    for (const viewport of [
+      { columns: 20, rows: 1 },
+      { columns: 20, rows: 3 },
+      { columns: 40, rows: 4 },
+    ]) {
+      const rendered = requireSuccess(createShellDemo().render(viewport));
+      const visibleIds = new Set(
+        rendered.hitRegions
+          .filter((region) => region.visible && region.rect.width > 0 && region.rect.height > 0)
+          .map((region) => region.targetId.toString()),
+      );
+      for (const nodeId of rendered.focusableNodeIds) assert.ok(visibleIds.has(nodeId));
+      assert.deepEqual(rendered.artifacts.focusOrder, rendered.focusableNodeIds.map(BigInt));
+    }
+  });
+
   test("keeps direct keyboard shortcuts distinct from text input", async () => {
     const app = createShellDemo();
     const shortcut = requireSuccess(await app.dispatch("search", { kind: "keyboard", key: "/" }));
@@ -479,6 +523,33 @@ describe("independent SyTUI shell demo", () => {
     assert.deepEqual(typed.render.frame.cursor, {
       column: search.rect.column,
       row: search.rect.row,
+      shape: "bar",
+      visible: true,
+    });
+  });
+
+  test("positions the input cursor by terminal cell width", () => {
+    const app = createShellDemo();
+    const rendered = requireSuccess(app.dispatchText("search", "界"));
+    const search = findExactHitRegion(rendered.render, rendered.render.targets.search);
+    assert.ok(search);
+    assert.deepEqual(rendered.render.frame.cursor, {
+      column: search.rect.column + 1,
+      row: search.rect.row,
+      shape: "bar",
+      visible: true,
+    });
+
+    const combining = createShellDemo();
+    const combiningRender = requireSuccess(combining.dispatchText("search", "e\u0301"));
+    const combiningSearch = findExactHitRegion(
+      combiningRender.render,
+      combiningRender.render.targets.search,
+    );
+    assert.ok(combiningSearch);
+    assert.deepEqual(combiningRender.render.frame.cursor, {
+      column: combiningSearch.rect.column,
+      row: combiningSearch.rect.row,
       shape: "bar",
       visible: true,
     });

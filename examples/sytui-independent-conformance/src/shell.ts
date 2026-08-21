@@ -323,21 +323,30 @@ function registerActions(actions: UIActionRegistry, state: MutableShellState): v
     "shell.sidebar.previous": () => {
       state.sidebarIndex = Math.max(0, state.sidebarIndex - 1);
     },
-    "shell.sidebar.activate": () => undefined,
+    "shell.sidebar.activate": () => {
+      state.target = "sidebar";
+    },
     "shell.tabs.next": () => {
       state.tabIndex = (state.tabIndex + 1) % 3;
     },
     "shell.tabs.previous": () => {
       state.tabIndex = (state.tabIndex + 2) % 3;
     },
-    "shell.search.focus": () => undefined,
+    "shell.tabs.activate": () => {
+      state.target = "tabs";
+    },
+    "shell.search.focus": () => {
+      state.target = "search";
+    },
     "shell.jobs.next": () => {
       state.jobOffset = Math.min(2, state.jobOffset + 1);
     },
     "shell.jobs.previous": () => {
       state.jobOffset = Math.max(0, state.jobOffset - 1);
     },
-    "shell.jobs.activate": () => undefined,
+    "shell.jobs.activate": () => {
+      state.target = "jobs";
+    },
   };
   for (const [commandId, handler] of Object.entries(handlers)) {
     const registered = actions.register(commandId, () => {
@@ -456,7 +465,11 @@ function reconcileFocusedNode(
   }
   const requested = state.focusedNodeId ?? rendered.targets[state.target];
   const node = rendered.scene.nodes.find((candidate) => candidate.id === requested);
-  if (node !== undefined && isShellFocusableNode(node)) {
+  if (
+    node !== undefined &&
+    isShellFocusableNode(node) &&
+    rendered.focusableNodeIds.includes(requested)
+  ) {
     const focused = focus.focus(BigInt(requested));
     if (!focused.ok) throw new Error(focused.error.code);
   } else if (focus.state.focusedNodeId === null) {
@@ -540,7 +553,12 @@ function focusRequestedTarget(
 ): void {
   const nodeId = rendered.targets[target];
   const node = rendered.scene.nodes.find((candidate) => candidate.id === nodeId);
-  if (node?.style.interaction.focusable && !node.style.interaction.disabled) {
+  if (
+    node !== undefined &&
+    node.style.interaction.focusable &&
+    !node.style.interaction.disabled &&
+    rendered.focusableNodeIds.includes(nodeId)
+  ) {
     state.focusedNodeId = nodeId;
   }
 }
