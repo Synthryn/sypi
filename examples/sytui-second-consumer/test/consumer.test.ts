@@ -1,12 +1,68 @@
+import { EventEmitter } from "node:events";
+
 import { describe, expect, it } from "vitest";
+import type { StdioInputStream, StdioOutputStream } from "@sytui/host-node";
+import type { CommandInvocation } from "@sytui/core";
 
 import {
   createDashboardApp,
+  createPublicDashboardTerminalApp,
   diagnoseFixture,
   exerciseLifecycle,
   exerciseRecovery,
   replayFixture,
 } from "../src/index.ts";
+
+class TestInput extends EventEmitter implements StdioInputStream {
+  readonly isTTY = true;
+  isRaw = false;
+  readonly rawCalls: boolean[] = [];
+
+  pause(): this {
+    return this;
+  }
+
+  resume(): this {
+    return this;
+  }
+
+  setRawMode(enabled: boolean): this {
+    this.rawCalls.push(enabled);
+    this.isRaw = enabled;
+    return this;
+  }
+}
+
+class TestOutput extends EventEmitter implements StdioOutputStream {
+  readonly isTTY = true;
+  readonly columns = 100;
+  readonly rows = 40;
+  readonly bytes: number[] = [];
+
+  write(bytes: Uint8Array): boolean {
+    this.bytes.push(...bytes);
+    return true;
+  }
+}
+
+const resourceProfile = {
+  profileId: "second-consumer-test",
+  revision: "0.1" as const,
+  memoryBytes: 1_048_576,
+  stackBytes: 65_536,
+  executionMicros: 100_000,
+  hostCallMicros: 10_000,
+  messageBytes: 1_048_576,
+  sceneNodes: 512,
+  sceneDepth: 64,
+  pendingTasks: 16,
+  eventsPerSecond: 100,
+  outputBytes: 1_048_576,
+  terminalOperations: 4_096,
+  writeBoundaries: 4_096,
+  persistentStateBytes: 0,
+  restartsPerMinute: 3,
+};
 
 function requireSuccess<Value>(result: { readonly ok: boolean; readonly value?: Value }): Value {
   if (!result.ok || result.value === undefined) throw new Error("expected a successful result");
@@ -16,6 +72,26 @@ function requireSuccess<Value>(result: { readonly ok: boolean; readonly value?: 
 function requireFailure<Error>(result: { readonly ok: boolean; readonly error?: Error }): Error {
   if (result.ok || result.error === undefined) throw new Error("expected a typed failure");
   return result.error;
+}
+
+function requireDefined<Value>(value: Value | null | undefined): Value {
+  if (value === null || value === undefined) throw new Error("expected a defined value");
+  return value;
+}
+
+function commandInvocation(
+  commandId: string,
+  targetId: bigint,
+  inputRoute: CommandInvocation["inputRoute"],
+): CommandInvocation {
+  return { commandId, actionId: null, arguments: {}, inputRoute, targetId };
+}
+
+function targetRegion<Value extends { readonly targetId: bigint; readonly ownerId: bigint }>(
+  regions: readonly Value[],
+  targetId: bigint,
+): Value | undefined {
+  return regions.find((region) => region.targetId === targetId || region.ownerId === targetId);
 }
 
 describe("independent SyTUI second consumer", () => {
@@ -110,6 +186,69 @@ describe("independent SyTUI second consumer", () => {
       queueSize: 0,
       recoveryState: "none",
     });
+  });
+
+  it("mounts the public facade with reusable widgets and tears down cleanly", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const terminal = createPublicDashboardTerminalApp({
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile,
+    });
+
+    const started = await terminal.app.app.start();
+    const artifacts = requireDefined(terminal.app.interaction.artifacts);
+    expect(started.framesWritten).toBe(1);
+    expect(artifacts.bindings.map((binding) => binding.id)).toEqual(
+      expect.arrayContaining(["dialog.open", "sidebar.select", "tabs.select", "table.select"]),
+    );
+
+    const keyboard = terminal.consumer.dispatch(commandInvocation("tabs.select", 302n, "keyboard"));
+    expect(keyboard.ok).toBe(true);
+    expect(terminal.consumer.snapshot().tabs.activeIndex).toBe(1);
+    await terminal.app.app.whenIdle();
+
+    const tabRegion = requireDefined(targetRegion(artifacts.hitRegions, 303n));
+    const pointerPress = terminal.app.interaction.dispatch({
+      type: "mouse",
+      action: "press",
+      button: "primary",
+      column: tabRegion.rect.column,
+      row: tabRegion.rect.row,
+      delta: 0,
+      modifiers: [],
+      routeGeneration: "1",
+    });
+    const pointer = terminal.app.interaction.dispatch({
+      type: "mouse",
+      action: "release",
+      button: "primary",
+      column: tabRegion.rect.column,
+      row: tabRegion.rect.row,
+      delta: 0,
+      modifiers: [],
+      routeGeneration: "1",
+    });
+    expect(pointerPress.ok).toBe(true);
+    expect(pointer.ok).toBe(true);
+    expect(terminal.consumer.snapshot().tabs.activeIndex).toBe(2);
+    await terminal.app.app.whenIdle();
+
+    const closed = await terminal.close();
+    expect(closed.outcome).toBe("closed");
+    expect(output.bytes.length).toBeGreaterThan(0);
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(
+      terminal.consumer.dispatch(commandInvocation("tabs.select", 301n, "keyboard")),
+    ).toMatchObject({ ok: false, error: { code: "controller-disposed" } });
   });
 
   it("exposes route and Unicode diagnostics through the public testing API", () => {

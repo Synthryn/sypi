@@ -1,0 +1,449 @@
+import {
+  DialogController,
+  MenuController,
+  TableController,
+  TabsController,
+  TextInputController,
+  type ControllerError,
+  type ControllerResult,
+  type DialogSnapshot,
+  type SelectionSnapshot,
+  type TextInputSnapshot,
+} from "@sytui/controllers";
+import {
+  CommandRegistry,
+  EventDispatcher,
+  FocusManager,
+  HitTester,
+  type CommandInvocation,
+} from "@sytui/core";
+import {
+  Button,
+  Editor,
+  List,
+  Navbar,
+  Panel,
+  Popover,
+  Sidebar,
+  Stack,
+  Table,
+  Tabs,
+  Text,
+  selectionIndexForAction,
+} from "@sytui/ui";
+import {
+  createApp,
+  type AppSource,
+  type SytuiApp,
+  type SytuiAppOptions,
+  type UIElement,
+} from "sytui";
+import type { DashboardTarget } from "./index.ts";
+
+const PUBLIC_DATA_ROWS = Object.freeze([
+  ["build", "ready", "12s"],
+  ["tests", "running", "8s"],
+  ["release", "queued", "--"],
+  ["docs", "ready", "3s"],
+  ["audit", "blocked", "--"],
+]);
+
+const PUBLIC_NAV_ITEMS = Object.freeze([
+  { controllerId: "101", id: 101n, label: "home" },
+  { controllerId: "102", id: 102n, label: "runs" },
+  { controllerId: "103", id: 103n, label: "settings" },
+]);
+const PUBLIC_SIDEBAR_ITEMS = Object.freeze([
+  { controllerId: "201", id: 201n, label: "sypi" },
+  { controllerId: "202", id: 202n, label: "sytui" },
+  { controllerId: "203", id: 203n, label: "docs" },
+]);
+const PUBLIC_TAB_ITEMS = Object.freeze([
+  { controllerId: "301", id: 301n, label: "overview" },
+  { controllerId: "302", id: 302n, label: "activity" },
+  { controllerId: "303", id: 303n, label: "output" },
+]);
+const PUBLIC_TABLE_ROWS = Object.freeze(
+  PUBLIC_DATA_ROWS.map((row, index) => ({
+    controllerId: String(401 + index),
+    id: BigInt(401 + index),
+    cells: row,
+  })),
+);
+
+export interface PublicDashboardSnapshot {
+  readonly target: DashboardTarget;
+  readonly nav: SelectionSnapshot;
+  readonly sidebar: SelectionSnapshot;
+  readonly tabs: SelectionSnapshot;
+  readonly table: SelectionSnapshot;
+  readonly dialog: DialogSnapshot;
+  readonly search: TextInputSnapshot;
+}
+
+export interface PublicDashboardControllers {
+  readonly nav: MenuController;
+  readonly sidebar: MenuController;
+  readonly tabs: TabsController;
+  readonly table: TableController;
+  readonly dialog: DialogController;
+  readonly search: TextInputController;
+}
+
+export interface PublicDashboardConsumer {
+  readonly controllers: PublicDashboardControllers;
+  readonly interactionOptions: NonNullable<
+    SytuiAppOptions<PublicDashboardSnapshot>["interactionOptions"]
+  >;
+  readonly snapshot: () => PublicDashboardSnapshot;
+  readonly source: AppSource<PublicDashboardSnapshot>;
+  readonly dispatch: (invocation: CommandInvocation) => ControllerResult<unknown>;
+  readonly dispose: () => void;
+}
+
+export interface PublicDashboardTerminalApp {
+  readonly app: SytuiApp<PublicDashboardSnapshot>;
+  readonly consumer: PublicDashboardConsumer;
+  readonly close: () => ReturnType<SytuiApp<PublicDashboardSnapshot>["app"]["close"]>;
+}
+
+/**
+ * Builds an application-owned source and command bridge from the public
+ * facade and UI component packages. The host still owns routing and scene
+ * publication; this consumer only maps stable public command IDs to state.
+ */
+export function createPublicDashboardConsumer(): PublicDashboardConsumer {
+  const controllers: PublicDashboardControllers = Object.freeze({
+    nav: new MenuController({ items: controllerItems(PUBLIC_NAV_ITEMS) }),
+    sidebar: new MenuController({ items: controllerItems(PUBLIC_SIDEBAR_ITEMS) }),
+    tabs: new TabsController({ items: controllerItems(PUBLIC_TAB_ITEMS) }),
+    table: new TableController({
+      items: controllerItems(
+        PUBLIC_TABLE_ROWS.map((row) => ({
+          controllerId: row.controllerId,
+          label: row.cells[0] ?? "row",
+        })),
+      ),
+    }),
+    dialog: new DialogController({ focusableIds: ["dialog.confirm", "dialog.cancel"] }),
+    search: new TextInputController({ value: "", maxLength: 80 }),
+  });
+  const listeners = new Set<() => void>();
+  const subscriptions = [
+    controllers.nav.subscribe(notify),
+    controllers.sidebar.subscribe(notify),
+    controllers.tabs.subscribe(notify),
+    controllers.table.subscribe(notify),
+    controllers.dialog.subscribe(notify),
+    controllers.search.subscribe(notify),
+  ];
+  let target: DashboardTarget = "tabs";
+  let disposed = false;
+
+  function notify(): void {
+    for (const listener of listeners) listener();
+  }
+
+  const snapshot = (): PublicDashboardSnapshot =>
+    Object.freeze({
+      target,
+      nav: controllers.nav.snapshot,
+      sidebar: controllers.sidebar.snapshot,
+      tabs: controllers.tabs.snapshot,
+      table: controllers.table.snapshot,
+      dialog: controllers.dialog.snapshot,
+      search: controllers.search.snapshot,
+    });
+
+  const source: AppSource<PublicDashboardSnapshot> = {
+    getSnapshot: snapshot,
+    subscribe(listener) {
+      if (disposed) return () => undefined;
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    render: (state) => renderPublicDashboard(state, controllers),
+    dispose: () => dispose(),
+  };
+
+  const dispatch = (invocation: CommandInvocation): ControllerResult<unknown> => {
+    if (disposed) return failure(publicConsumerDisposedError());
+    const result = dispatchPublicCommand(invocation, controllers, (nextTarget) => {
+      target = nextTarget;
+    });
+    if (!result.ok) return result;
+    notify();
+    return result;
+  };
+
+  const interactionOptions = {
+    commands: new CommandRegistry(),
+    dispatcher: new EventDispatcher(),
+    focus: new FocusManager(),
+    hitTester: new HitTester(),
+    onCommand: (invocation: CommandInvocation): undefined => {
+      dispatch(invocation);
+      return undefined;
+    },
+  };
+
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    for (const unsubscribe of subscriptions) unsubscribe();
+    listeners.clear();
+    controllers.nav.dispose();
+    controllers.sidebar.dispose();
+    controllers.tabs.dispose();
+    controllers.table.dispose();
+    controllers.dialog.dispose();
+    controllers.search.dispose();
+  }
+
+  return Object.freeze({ controllers, interactionOptions, snapshot, source, dispatch, dispose });
+}
+
+/** Create a public-facade terminal app around the independent dashboard source. */
+export function createPublicDashboardTerminalApp(
+  options: Omit<SytuiAppOptions<PublicDashboardSnapshot>, "interactionOptions" | "source">,
+): PublicDashboardTerminalApp {
+  const consumer = createPublicDashboardConsumer();
+  const app = createApp({
+    ...options,
+    interactionOptions: consumer.interactionOptions,
+    source: consumer.source,
+  });
+  return Object.freeze({
+    app,
+    consumer,
+    close: async () => {
+      try {
+        return await app.app.close();
+      } finally {
+        consumer.dispose();
+      }
+    },
+  });
+}
+
+function renderPublicDashboard(
+  state: PublicDashboardSnapshot,
+  controllers: PublicDashboardControllers,
+): UIElement {
+  return Stack({
+    id: 900n,
+    label: "sytui dashboard",
+    children: [
+      Navbar({
+        id: 901n,
+        label: "main navigation",
+        children: [
+          Text({ text: "sytui", tone: "accent" }),
+          Button({
+            id: 902n,
+            label: "open run details",
+            commandId: "dialog.open",
+            children: Text({ text: "open run" }),
+          }),
+        ],
+      }),
+      Stack({
+        direction: "row",
+        children: [
+          Sidebar({
+            id: 903n,
+            label: "projects",
+            children: List({
+              id: 904n,
+              label: "project list",
+              items: PUBLIC_SIDEBAR_ITEMS.map((item) => ({
+                id: item.id,
+                label: item.label,
+                commandId: "sidebar.select",
+              })),
+              selectedId: selectedId(state.sidebar),
+              controller: controllers.sidebar,
+            }),
+          }),
+          Panel({
+            id: 905n,
+            label: "run summary",
+            children: [
+              Tabs({
+                id: 906n,
+                label: "views",
+                items: PUBLIC_TAB_ITEMS.map((item) => ({
+                  id: item.id,
+                  label: item.label,
+                  commandId: "tabs.select",
+                  panel: Text({ text: `${item.label} view`, tone: "muted" }),
+                })),
+                activeId: selectedId(state.tabs),
+                controller: controllers.tabs,
+              }),
+              Table({
+                id: 907n,
+                label: "jobs",
+                columns: [
+                  { id: "name", label: "name" },
+                  { id: "state", label: "state" },
+                  { id: "age", label: "age" },
+                ],
+                rows: PUBLIC_TABLE_ROWS.map((row) => ({
+                  id: row.id,
+                  cells: row.cells,
+                  commandId: "table.select",
+                })),
+                selectedId: selectedId(state.table),
+                controller: controllers.table,
+              }),
+              Editor({
+                id: 908n,
+                label: "filter jobs",
+                placeholder: "type to filter jobs",
+                value: state.search.value,
+                controller: controllers.search,
+                height: 3,
+              }),
+              Popover({
+                id: 909n,
+                label: "run details",
+                description: "choose an action for the selected run",
+                controller: controllers.dialog,
+                dismissible: true,
+                children: Stack({
+                  children: [
+                    Text({ text: "run actions" }),
+                    Button({
+                      id: 910n,
+                      label: "confirm run",
+                      commandId: "dialog.confirm",
+                      children: Text({ text: "confirm" }),
+                    }),
+                    Button({
+                      id: 911n,
+                      label: "cancel run",
+                      commandId: "dialog.cancel",
+                      children: Text({ text: "cancel" }),
+                    }),
+                  ],
+                }),
+              }),
+              Text({ text: `focus: ${state.target}`, tone: "muted" }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
+function dispatchPublicCommand(
+  invocation: CommandInvocation,
+  controllers: PublicDashboardControllers,
+  setTarget: (target: DashboardTarget) => void,
+): ControllerResult<unknown> {
+  switch (publicCommandId(invocation.commandId)) {
+    case "nav.select":
+      setTarget("nav");
+      return selectByInvocation(controllers.nav, invocation);
+    case "sidebar.select":
+      setTarget("sidebar");
+      return selectByInvocation(controllers.sidebar, invocation);
+    case "tabs.select":
+      setTarget("tabs");
+      return selectByInvocation(controllers.tabs, invocation);
+    case "table.select":
+      setTarget("data");
+      return selectByInvocation(controllers.table, invocation);
+    case "dialog.open":
+      setTarget("dialog");
+      return controllers.dialog.open("open-run-details");
+    case "dialog.close":
+    case "dialog.cancel":
+      setTarget("dialog");
+      return controllers.dialog.close();
+    case "dialog.confirm":
+      setTarget("dialog");
+      return success({
+        commandId: invocation.commandId,
+        changed: false,
+        activated: true,
+        snapshot: controllers.dialog.snapshot,
+      });
+    case "input.focus":
+    case "editor.focus":
+      setTarget("search");
+      return controllers.search.dispatch({ kind: "command", commandId: "input.focus" });
+    default:
+      return failure(publicCommandError(invocation.commandId));
+  }
+}
+
+function publicCommandId(commandId: string): string {
+  return commandId.split("@", 1)[0] ?? commandId;
+}
+
+function selectByInvocation(
+  controller: MenuController | TableController | TabsController,
+  invocation: CommandInvocation,
+): ControllerResult<unknown> {
+  const index =
+    invocation.targetId === null
+      ? undefined
+      : selectionIndexForAction(controller.snapshot, invocation.targetId);
+  if (index === undefined) return failure(publicTargetError(invocation.commandId));
+  return controller.dispatch({ kind: "command", commandId: "selection.select", index });
+}
+
+function controllerItems(
+  items: readonly { readonly controllerId: string; readonly label: string }[],
+): readonly { readonly id: string; readonly label: string }[] {
+  return items.map((item) => ({ id: item.controllerId, label: item.label }));
+}
+
+function selectedId(snapshot: SelectionSnapshot): bigint | undefined {
+  const item = snapshot.items[snapshot.activeIndex];
+  return item === undefined ? undefined : BigInt(item.id);
+}
+
+function publicCommandError(commandId: string): ControllerError {
+  return {
+    code: "controller-invalid-input",
+    operation: "dashboard.command",
+    expected: ["a command emitted by a public SyTUI widget"],
+    received: [commandId],
+    remedy: "use a command binding emitted by the public widget package",
+    redacted: true,
+  };
+}
+
+function publicTargetError(commandId: string): ControllerError {
+  return {
+    code: "controller-invalid-input",
+    operation: "dashboard.command.target",
+    expected: ["a current widget target ID"],
+    received: [commandId],
+    remedy: "dispatch against the current rendered widget tree",
+    redacted: true,
+  };
+}
+
+function publicConsumerDisposedError(): ControllerError {
+  return {
+    code: "controller-disposed",
+    operation: "dashboard.command",
+    expected: ["an active dashboard consumer"],
+    received: ["disposed"],
+    remedy: "create a new public dashboard consumer before dispatching input",
+    redacted: true,
+  };
+}
+
+function success<Value>(value: Value): ControllerResult<Value> {
+  return Object.freeze({ ok: true as const, value });
+}
+
+function failure<Value>(error: ControllerError): ControllerResult<Value> {
+  return Object.freeze({ ok: false as const, error });
+}

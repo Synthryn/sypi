@@ -33,6 +33,15 @@ import {
 import sceneFixture from "./fixtures/scene.json" with { type: "json" };
 import scenarioFixture from "./fixtures/scenario.json" with { type: "json" };
 
+export {
+  createPublicDashboardConsumer,
+  createPublicDashboardTerminalApp,
+  type PublicDashboardConsumer,
+  type PublicDashboardControllers,
+  type PublicDashboardSnapshot,
+  type PublicDashboardTerminalApp,
+} from "./public-dashboard.ts";
+
 const NAV_ITEMS = Object.freeze([
   { id: "home", label: "home" },
   { id: "runs", label: "runs" },
