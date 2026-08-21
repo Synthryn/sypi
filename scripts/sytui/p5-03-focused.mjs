@@ -23,7 +23,7 @@ function isRecord(value) {
 }
 
 function stringValue(value) {
-  return typeof value === "string" && value.length > 0 ? value : null;
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 
 function severityValue(value) {
@@ -40,9 +40,9 @@ function blocker(code, detail, remedy, candidateId = null) {
 }
 
 function statusOfTier(value) {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") return stringValue(value);
   if (!isRecord(value)) return null;
-  return typeof value.status === "string" ? value.status : null;
+  return stringValue(value.status);
 }
 
 function cellsOfTier(value) {
@@ -74,6 +74,7 @@ function evaluateTier(candidate, tier, blockers) {
       ),
     );
   }
+  const cellIds = new Set();
   for (const cell of cellsOfTier(value)) {
     if (!isRecord(cell) || stringValue(cell.id) === null) {
       blockers.push(
@@ -85,6 +86,18 @@ function evaluateTier(candidate, tier, blockers) {
         ),
       );
       continue;
+    }
+    if (cellIds.has(cell.id)) {
+      blockers.push(
+        blocker(
+          "TIER_CELL_ID_DUPLICATE",
+          `candidate ${candidate.id} repeats Tier ${tier} cell ${cell.id}`,
+          `record each Tier ${tier} cell exactly once before rerunning ${TICKET}`,
+          candidate.id,
+        ),
+      );
+    } else {
+      cellIds.add(cell.id);
     }
     if (cell.status !== "passed") {
       blockers.push(
@@ -114,6 +127,7 @@ function evaluateTierD(candidate, blockers) {
     return [];
   }
   const cells = [];
+  const cellIds = new Set();
   for (const cell of value) {
     if (!isRecord(cell) || stringValue(cell.id) === null) {
       blockers.push(
@@ -125,6 +139,18 @@ function evaluateTierD(candidate, blockers) {
         ),
       );
       continue;
+    }
+    if (cellIds.has(cell.id)) {
+      blockers.push(
+        blocker(
+          "TIER_D_CELL_ID_DUPLICATE",
+          `candidate ${candidate.id} repeats Tier D support cell ${cell.id}`,
+          `record each required Tier D support cell exactly once before rerunning ${TICKET}`,
+          candidate.id,
+        ),
+      );
+    } else {
+      cellIds.add(cell.id);
     }
     cells.push({ id: cell.id, status: cell.status });
     if (cell.status !== "passed") {
@@ -271,17 +297,22 @@ function evaluatePrerequisites(prerequisites, blockers) {
   }
   const routes = prerequisites.externalRoutes;
   const routeCells = isRecord(routes) && Array.isArray(routes.cells) ? routes.cells : [];
+  const routeIds = new Set();
+  const routeCellsValid = routeCells.every((cell) => {
+    if (
+      !isRecord(cell) ||
+      stringValue(cell.id) === null ||
+      stringValue(cell.receiptId) === null ||
+      cell.status !== "passed"
+    ) {
+      return false;
+    }
+    if (routeIds.has(cell.id)) return false;
+    routeIds.add(cell.id);
+    return true;
+  });
   const routesVerified =
-    isRecord(routes) &&
-    routes.status === "verified" &&
-    routeCells.length > 0 &&
-    routeCells.every(
-      (cell) =>
-        isRecord(cell) &&
-        stringValue(cell.id) !== null &&
-        stringValue(cell.receiptId) !== null &&
-        cell.status === "passed",
-    );
+    isRecord(routes) && routes.status === "verified" && routeCells.length > 0 && routeCellsValid;
   if (!routesVerified) {
     blockers.push(
       blocker(
@@ -410,6 +441,7 @@ export function evaluateReleaseCandidates(report) {
     const consumer = report.consumer;
     if (
       !isRecord(consumer) ||
+      stringValue(consumer.id) === null ||
       consumer.independent !== true ||
       consumer.publicApisOnly !== true ||
       consumer.status !== "passed"

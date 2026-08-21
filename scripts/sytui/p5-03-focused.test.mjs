@@ -83,6 +83,58 @@ test("requires both independent conformance and external route prerequisites", (
   );
 });
 
+test("never accepts conditional or unavailable prerequisite receipts", () => {
+  for (const status of ["conditional", "unavailable"]) {
+    const conformanceReport = readyReport();
+    conformanceReport.prerequisites.independentConformance.status = status;
+    conformanceReport.releaseAccepted = true;
+
+    const conformanceReceipt = evaluateReleaseCandidates(conformanceReport);
+    assert.equal(conformanceReceipt.status, "blocked");
+    assert.equal(conformanceReceipt.releaseAccepted, false);
+    assert.ok(
+      conformanceReceipt.blockers.some(
+        (entry) => entry.code === "INDEPENDENT_CONFORMANCE_REQUIRED",
+      ),
+    );
+
+    const routeReport = readyReport();
+    routeReport.prerequisites.externalRoutes.status = status;
+    const routeReceipt = evaluateReleaseCandidates(routeReport);
+    assert.equal(routeReceipt.status, "blocked");
+    assert.equal(routeReceipt.releaseAccepted, false);
+    assert.ok(routeReceipt.blockers.some((entry) => entry.code === "EXTERNAL_ROUTES_REQUIRED"));
+  }
+});
+
+test("rejects duplicate support and route evidence ids", () => {
+  const report = readyReport();
+  report.candidates[0].tiers.D.push({ ...report.candidates[0].tiers.D[0] });
+  report.prerequisites.externalRoutes.cells.push({
+    ...report.prerequisites.externalRoutes.cells[0],
+  });
+
+  const receipt = evaluateReleaseCandidates(report);
+
+  assert.equal(receipt.status, "blocked");
+  assert.equal(receipt.releaseAccepted, false);
+  assert.ok(receipt.blockers.some((entry) => entry.code === "TIER_D_CELL_ID_DUPLICATE"));
+  assert.ok(receipt.blockers.some((entry) => entry.code === "EXTERNAL_ROUTES_REQUIRED"));
+});
+
+test("requires a valid contract age and a named consumer receipt", () => {
+  const report = readyReport();
+  report.candidates[0].contractUnchangedDays = Number.NaN;
+  delete report.consumer.id;
+
+  const receipt = evaluateReleaseCandidates(report);
+
+  assert.equal(receipt.status, "blocked");
+  assert.equal(receipt.releaseAccepted, false);
+  assert.ok(receipt.blockers.some((entry) => entry.code === "CONTRACT_WINDOW_INVALID"));
+  assert.ok(receipt.blockers.some((entry) => entry.code === "SECOND_CONSUMER_NOT_READY"));
+});
+
 test("returns a review-only result once preparation inputs are complete", () => {
   const receipt = evaluateReleaseCandidates(readyReport());
 
