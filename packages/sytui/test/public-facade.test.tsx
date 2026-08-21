@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import { createApp, createSytuiRenderRoot, type SytuiAppOptions } from "../src/index.ts";
 import type {
+  InputInteractionReceipt,
+  InputMouseEvent,
   StdioInputStream,
   StdioOutputStream,
   TerminalAppRenderContext,
@@ -34,12 +36,40 @@ const resourceProfile = {
 const renderContext: TerminalAppRenderContext = {
   events: [],
   interaction: {
+    focusedNodeId: null,
     terminalFocused: true,
     viewport: { columns: 20, rows: 4 },
   },
   previousFrame: null,
   reason: "initial",
 };
+
+function pointerReceipt(
+  action: InputMouseEvent["action"],
+  targetId: bigint,
+): InputInteractionReceipt {
+  const event: InputMouseEvent = {
+    action,
+    button: action === "wheel" || action === "move" ? "none" : "primary",
+    column: 1,
+    delta: action === "wheel" ? 1 : 0,
+    modifiers: [],
+    routeGeneration: "0",
+    row: 1,
+    type: "mouse",
+  };
+  return Object.freeze({
+    command: null,
+    event,
+    handled: false,
+    keyboard: null,
+    pointer: null,
+    route: "pointer",
+    targetId,
+    terminalFocused: true,
+    viewport: { columns: 20, rows: 4 },
+  });
+}
 
 class TestInput extends EventEmitter implements StdioInputStream {
   readonly isTTY = true;
@@ -81,6 +111,50 @@ describe("sytui public facade", () => {
     expect(second.frame.sceneRevision).toBe("2");
     expect(first.artifacts.sceneRevision).toBe(first.frame.sceneRevision);
     expect(first.artifacts.sessionGeneration).toBe("1");
+  });
+
+  it("uses committed focus instead of pointer targets when rendering artifacts", () => {
+    const renderRoot = createSytuiRenderRoot();
+    const root = (
+      <view>
+        <input
+          id={2n}
+          semantics={{ name: "First input", role: "textbox" }}
+          style={{ interaction: { focusable: true } }}
+          value="Focused"
+        />
+        <input
+          id={7n}
+          semantics={{ name: "Second input", role: "textbox" }}
+          style={{ interaction: { focusable: true } }}
+          value="Clicked"
+        />
+      </view>
+    );
+    const focusedContext: TerminalAppRenderContext = {
+      ...renderContext,
+      interaction: { ...renderContext.interaction, focusedNodeId: 2n },
+    };
+
+    const focused = renderRoot(root, focusedContext);
+    const moved = renderRoot(root, {
+      ...focusedContext,
+      events: [pointerReceipt("move", 99n)],
+    });
+    const wheeled = renderRoot(root, {
+      ...focusedContext,
+      events: [pointerReceipt("wheel", 99n)],
+    });
+    const clicked = renderRoot(root, {
+      ...focusedContext,
+      events: [pointerReceipt("press", 7n)],
+      interaction: { ...focusedContext.interaction, focusedNodeId: 7n },
+    });
+
+    expect(focused.artifacts.accessibility.focusedNodeId).toBe("2");
+    expect(moved.artifacts.accessibility.focusedNodeId).toBe("2");
+    expect(wheeled.artifacts.accessibility.focusedNodeId).toBe("2");
+    expect(clicked.artifacts.accessibility.focusedNodeId).toBe("7");
   });
 
   it("accepts the JSX AppSource shape at the public app boundary", () => {

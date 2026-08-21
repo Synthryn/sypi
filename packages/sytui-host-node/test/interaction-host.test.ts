@@ -565,6 +565,7 @@ describe("SyTUI input interaction host", () => {
       value: { route: "resize", viewport: { columns: 80, rows: 24 } },
     });
     expect(host.snapshot).toEqual({
+      focusedNodeId: null,
       terminalFocused: false,
       viewport: { columns: 80, rows: 24 },
     });

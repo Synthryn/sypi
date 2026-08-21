@@ -45,17 +45,13 @@ export type SytuiRenderRoot = (
 export function createSytuiRenderRoot(options: SytuiRenderOptions = {}): SytuiRenderRoot {
   const defaultViewport = options.defaultViewport ?? DEFAULT_VIEWPORT;
   const sessionGeneration = options.sessionGeneration ?? 1n;
-  let focusedNodeId: bigint | null = null;
   let revision = 0n;
   return (root, context) => {
-    for (const event of context.events) {
-      if (event.targetId !== null) focusedNodeId = event.targetId;
-    }
     const nextRevision = revision + 1n;
     const viewport = context.interaction.viewport ?? defaultViewport;
     const rendered = renderElement(root, {
       baseRevision: revision === 0n ? null : revision,
-      focusedNodeId,
+      focusedNodeId: context.interaction.focusedNodeId,
       revision: nextRevision,
       sessionGeneration,
       themeProfileHash: options.themeProfileHash,

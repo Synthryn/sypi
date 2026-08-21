@@ -68,6 +68,8 @@ export interface InputInteractionViewport {
   readonly rows: number;
 }
 export interface InputInteractionHostSnapshot {
+  /** The focus manager's committed target after the latest dispatched input. */
+  readonly focusedNodeId: bigint | null;
   readonly terminalFocused: boolean;
   readonly viewport: InputInteractionViewport | null;
 }
@@ -180,6 +182,7 @@ export class InputInteractionHost {
 
   get snapshot(): InputInteractionHostSnapshot {
     return Object.freeze({
+      focusedNodeId: this.#focus.state.focusedNodeId,
       terminalFocused: this.#terminalFocused,
       viewport: this.#viewport,
     });
