@@ -39,6 +39,21 @@ function previousCommit() {
   return execFileSync("git", ["rev-parse", "HEAD^"], { encoding: "utf8" }).trim();
 }
 
+function staleCommitFor(path) {
+  const currentBytes = readFileSync(new URL(`../../${path}`, import.meta.url));
+  const commits = execFileSync("git", ["log", "--format=%H", "--", path], {
+    encoding: "utf8",
+  })
+    .trim()
+    .split(/\s+/u)
+    .filter((commit) => commit.length > 0);
+  for (const commit of commits) {
+    const immutableBytes = execFileSync("git", ["show", `${commit}:${path}`]);
+    if (!immutableBytes.equals(currentBytes)) return commit;
+  }
+  throw new Error(`no stale immutable commit found for ${path}`);
+}
+
 function binding(overrides = {}) {
   const spec = JSON.parse(
     readFileSync(new URL("../../spec/sytui/manifest.json", import.meta.url), "utf8"),
@@ -118,7 +133,7 @@ test("refuses a runner copied from a stale immutable commit", () => {
     () =>
       bindingObject(
         binding({
-          implementationCommit: previousCommit(),
+          implementationCommit: staleCommitFor("scripts/sytui/p4-04-artifacts.mjs"),
           runnerPaths: ["scripts/sytui/p4-04-artifacts.mjs"],
         }),
       ),
