@@ -106,6 +106,7 @@ export class TerminalApp {
   #framesWritten = 0;
   #inputEvents = 0;
   #requestRenderOperation: Promise<NodeHostWriteReceipt> | null = null;
+  #renderTail: Promise<void> = Promise.resolve();
   #runOperation: Promise<TerminalAppRunReceipt> | null = null;
   #stepTail: Promise<void> = Promise.resolve();
   #state: TerminalAppState = "new";
@@ -144,7 +145,7 @@ export class TerminalApp {
           "open the host from one validated terminal route",
         );
       }
-      await this.renderFrame("initial", []);
+      await this.enqueueRender(() => this.renderFrame("initial", []));
       this.#state = "active";
       return this.snapshot;
     } catch (cause: unknown) {
@@ -168,14 +169,7 @@ export class TerminalApp {
       return Promise.reject(this.invalidState("requestRender", this.#state));
     }
     if (this.#requestRenderOperation !== null) return this.#requestRenderOperation;
-    const operation = this.#stepTail.then(
-      () => this.requestRenderOnce(),
-      () => this.requestRenderOnce(),
-    );
-    this.#stepTail = operation.then(
-      () => undefined,
-      () => undefined,
-    );
+    const operation = this.enqueueRender(() => this.requestRenderOnce());
     let tracked: Promise<NodeHostWriteReceipt>;
     tracked = operation.then(
       (output) => {
@@ -207,12 +201,14 @@ export class TerminalApp {
     // this join, a source-triggered repaint can outlive the terminal handle
     // and reject after callers have already observed a closed app.
     const hostClose = Promise.resolve().then(() => this.#host.close());
-    const operation = Promise.all([hostClose, this.#stepTail.catch(() => undefined)]).then(
-      ([report]) => {
-        this.#state = report.outcome === "closed" ? "closed" : "failed";
-        return report;
-      },
-    );
+    const operation = Promise.all([
+      hostClose,
+      this.#stepTail.catch(() => undefined),
+      this.#renderTail.catch(() => undefined),
+    ]).then(([report]) => {
+      this.#state = report.outcome === "closed" ? "closed" : "failed";
+      return report;
+    });
     this.#closeOperation = operation;
     return operation;
   }
@@ -269,7 +265,9 @@ export class TerminalApp {
     this.#inputEvents += routed.length;
     if (routed.some((event) => event.event.type === "resize")) this.#frame = null;
     const shouldRender = routed.some((result) => result.handled);
-    const output = shouldRender ? await this.renderFrame("input", routed) : null;
+    const output = shouldRender
+      ? await this.enqueueRender(() => this.renderFrame("input", routed))
+      : null;
     return Object.freeze({
       events: Object.freeze(routed),
       input,
@@ -281,6 +279,16 @@ export class TerminalApp {
   private async requestRenderOnce(): Promise<NodeHostWriteReceipt> {
     if (this.#state !== "active") throw this.invalidState("requestRender", this.#state);
     return this.renderFrame("refresh", []);
+  }
+
+  /** Serialize frame composition, interaction publication, and terminal writes without holding reads. */
+  private enqueueRender<T>(operation: () => Promise<T>): Promise<T> {
+    const queued = this.#renderTail.then(operation, operation);
+    this.#renderTail = queued.then(
+      () => undefined,
+      () => undefined,
+    );
+    return queued;
   }
 
   private async routeInput(

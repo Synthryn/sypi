@@ -611,6 +611,69 @@ describe("SyTUI terminal app runner", () => {
     await app.close();
   });
 
+  it("repaints a source while the next input read is pending", async () => {
+    const readStarted = Promise.withResolvers<void>();
+    const readGate = Promise.withResolvers<void>();
+    let repaintStarted = false;
+    const markRepaintStarted = (): void => {
+      repaintStarted = true;
+    };
+    const fixtureState = fixture({
+      onWriteStart: (writeNumber) => signalSecondWrite(writeNumber, markRepaintStarted),
+      readDelay: () => {
+        readStarted.resolve();
+        return readGate.promise;
+      },
+    });
+    const listeners = new Set<() => void>();
+    let value = "before";
+    let renderCount = 0;
+    const reasons: string[] = [];
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => value,
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: (root, context) => {
+        reasons.push(context.reason);
+        renderCount += 1;
+        return frame(String(renderCount), root.slice(0, 4).padEnd(4));
+      },
+    });
+
+    await app.start();
+    let stepSettled = false;
+    const step = app.app.step().finally(() => {
+      stepSettled = true;
+    });
+    await readStarted.promise;
+
+    value = "after";
+    for (const listener of listeners) listener();
+    const idle = app.whenIdle();
+    for (let index = 0; index < 32; index += 1) await Promise.resolve();
+
+    expect(stepSettled).toBe(false);
+    expect(repaintStarted).toBe(true);
+    expect(app.snapshot).toMatchObject({ framesWritten: 2, frameId: "2" });
+    expect(reasons).toEqual(["initial", "refresh"]);
+
+    readGate.resolve();
+    await expect(step).resolves.toMatchObject({ outcome: "events" });
+    await idle;
+    expect(reasons).toEqual(["initial", "refresh", "input"]);
+    await app.close();
+  });
+
   it("waits for an external repaint before tearing down the terminal", async () => {
     const renderStarted = Promise.withResolvers<void>();
     const renderGate = Promise.withResolvers<void>();
