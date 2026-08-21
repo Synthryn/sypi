@@ -1,28 +1,14 @@
 /** @jsxImportSource @sytui/jsx */
 
-import { renderElement, type UIElement } from "@sytui/jsx";
+import type { AppSource, UIElement } from "sytui";
 import { Button, createActionBinding, Stack, Text } from "@sytui/ui";
-import {
-  createInputInteractionArtifactSnapshot,
-  type TerminalAppRenderContext,
-  type TerminalAppRenderOutput,
-  type TerminalAppSource,
-} from "@sytui/host-node";
-
-const VIEWPORT = Object.freeze({ columns: 24, rows: 8 });
-const SESSION_GENERATION = 1n;
 
 export interface CounterState {
   readonly count: number;
 }
 
-export interface CounterSource extends TerminalAppSource<CounterState, UIElement> {
+export interface CounterSource extends AppSource<CounterState> {
   increment(): void;
-}
-
-export interface CounterRendererOptions {
-  readonly columns?: number;
-  readonly rows?: number;
 }
 
 /** A second-consumer component using only the public TSX and UI packages. */
@@ -75,39 +61,10 @@ export function createCounterSource(initialCount = 0): CounterSource {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    dispose: () => undefined,
     increment: () => {
       state = Object.freeze({ count: state.count + 1 });
       for (const listener of listeners) listener();
     },
-  };
-}
-
-/**
- * Adapt a projected TSX tree to the host's one-frame/one-artifact publication.
- * The helper intentionally has no terminal or SyPi dependencies.
- */
-export function createCounterRenderer(
-  options: CounterRendererOptions = {},
-): (root: UIElement, context: TerminalAppRenderContext) => TerminalAppRenderOutput {
-  const viewport = Object.freeze({
-    columns: options.columns ?? VIEWPORT.columns,
-    rows: options.rows ?? VIEWPORT.rows,
-  });
-  let revision = 0n;
-  return (root, _context) => {
-    revision += 1n;
-    const rendered = renderElement(root, {
-      baseRevision: null,
-      revision,
-      sessionGeneration: SESSION_GENERATION,
-      viewport,
-    });
-    if (!rendered.ok) {
-      throw new Error(`counter render failed: ${rendered.error.code}`);
-    }
-    return {
-      frame: rendered.value.cellFrame,
-      artifacts: createInputInteractionArtifactSnapshot(rendered.value.result),
-    };
   };
 }

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 
-import { createApp, InputInteractionHost, InputParser } from "@sytui/host-node";
-import { renderElement } from "@sytui/jsx";
+import { createApp, createSytuiRenderRoot } from "sytui";
 
-import { createCounterRenderer, createCounterSource } from "../dist/second-consumer.js";
+import { createCounterSource } from "../dist/second-consumer.js";
 
 const { CommandRegistry, EventDispatcher, FocusManager, HitTester } = await import("@sytui/core");
 const {
@@ -22,21 +22,6 @@ const {
   Text,
   TextInputController,
 } = await import("@sytui/ui");
-
-const HASH = "a".repeat(64);
-const ROUTE = {
-  routeId: "second-consumer-route",
-  routeGeneration: "1",
-  observedAt: "1",
-  topology: [
-    {
-      kind: "terminal",
-      name: "second-consumer-terminal",
-      version: "0.1",
-      configurationHash: HASH,
-    },
-  ],
-};
 
 const RESOURCE_PROFILE = {
   profileId: "second-consumer",
@@ -61,6 +46,38 @@ function incrementCounter(source, invocation) {
   if (invocation.commandId === "counter.increment") source.increment();
 }
 
+class FakeInput extends EventEmitter {
+  isTTY = true;
+  isRaw = false;
+  rawModeCalls = [];
+
+  pause() {
+    return this;
+  }
+
+  resume() {
+    return this;
+  }
+
+  setRawMode(enabled) {
+    this.isRaw = enabled;
+    this.rawModeCalls.push(enabled);
+    return this;
+  }
+}
+
+class FakeOutput extends EventEmitter {
+  isTTY = true;
+  columns = 24;
+  rows = 8;
+  writes = [];
+
+  write(bytes) {
+    this.writes.push(...bytes);
+    return true;
+  }
+}
+
 function isPointerRegion(candidate) {
   return (
     candidate.visible &&
@@ -70,104 +87,82 @@ function isPointerRegion(candidate) {
   );
 }
 
-function parsedInput(...chunks) {
-  const parser = new InputParser({ routeGeneration: ROUTE.routeGeneration });
-  return chunks.flatMap((chunk, index) => parser.feed(chunk, { atMs: index + 1 }));
-}
-
 function mouseReport(region, release = false) {
   const suffix = release ? "m" : "M";
   return `\u001b[<0;${region.rect.column + 1};${region.rect.row + 1}${suffix}`;
 }
 
-function fixture(events) {
-  const acceptedRoute = {
-    kind: "posix-tty",
-    route: ROUTE,
-    profile: { kind: "posix-tty", revision: "0.1", terminfoProfile: "xterm-256color" },
-    open: {
-      kind: "open-posix-tty",
-      revision: "0.1",
-      routeId: ROUTE.routeId,
-      routeGeneration: ROUTE.routeGeneration,
-      profile: { kind: "posix-tty", revision: "0.1", terminfoProfile: "xterm-256color" },
-    },
-    teardown: {
-      kind: "close-posix-tty-handle",
-      revision: "0.1",
-      routeId: ROUTE.routeId,
-      routeGeneration: ROUTE.routeGeneration,
-    },
-  };
-  const snapshot = {
-    acceptedRoute,
-    capabilities: { capabilities: { routeGeneration: "1", evidence: [] } },
-    session: { mode: { epoch: "1" } },
-  };
-  const reads = [...events, { outcome: "eof" }];
-  const writes = [];
-  const host = {
-    snapshot,
-    open: async () => snapshot,
-    read: async () => ({
-      outcome: "events",
-      events: reads.shift() ?? [],
-    }),
-    write: async (transaction) => {
-      writes.push(transaction);
-      return { session: { outcome: "completed" } };
-    },
-    close: async () => ({ outcome: "closed" }),
-  };
-  return { host, writes };
-}
-
 test("mounts an independent TSX consumer and keeps keyboard and mouse parity", async () => {
   const source = createCounterSource();
-  const commands = new CommandRegistry();
-  const dispatcher = new EventDispatcher();
-  const focus = new FocusManager();
-  const hitTester = new HitTester();
-  const hostEvents = parsedInput("\r");
-  const fixtureState = fixture([hostEvents]);
-  const interaction = new InputInteractionHost({
-    commands,
-    dispatcher,
-    focus,
-    hitTester,
-    onCommand: (invocation) => incrementCounter(source, invocation),
-  });
-  const app = createApp({
-    host: fixtureState.host,
-    interaction,
-    profile: { kind: "plain" },
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  const runtime = createApp({
+    environment: {
+      inputIsTTY: true,
+      outputIsTTY: true,
+      platform: "linux",
+      rawModeAvailable: true,
+      term: "xterm-256color",
+    },
+    input,
+    interactionOptions: {
+      commands: new CommandRegistry(),
+      dispatcher: new EventDispatcher(),
+      focus: new FocusManager(),
+      hitTester: new HitTester(),
+      onCommand: (invocation) => incrementCounter(source, invocation),
+    },
+    output,
     resourceProfile: RESOURCE_PROFILE,
     source,
-    renderRoot: createCounterRenderer(),
+    render: { defaultViewport: { columns: 24, rows: 8 } },
   });
 
-  await app.start();
+  await runtime.app.start();
   assert.equal(source.getSnapshot().count, 0);
-  assert.equal(app.snapshot.framesWritten, 1);
+  assert.equal(runtime.app.snapshot.framesWritten, 1);
+  assert.ok(output.writes.length > 0);
 
-  await app.app.step();
-  await app.whenIdle();
+  const keyboardStep = runtime.app.app.step();
+  input.emit("data", Uint8Array.from([0x0d]));
+  const keyboard = await keyboardStep;
+  assert.equal(keyboard.outcome, "events");
+  await runtime.app.whenIdle();
   assert.equal(source.getSnapshot().count, 1);
-  assert.ok(fixtureState.writes.some((transaction) => transaction.targetFrameId === "2"));
 
-  const region = interaction.artifacts?.hitRegions.find(isPointerRegion);
+  const region = runtime.interaction.artifacts?.hitRegions.find(isPointerRegion);
   assert.ok(region);
-  const mouseEvents = parsedInput(mouseReport(region), mouseReport(region, true));
-  fixtureState.host.read = async () => ({
-    outcome: "events",
-    events: mouseEvents,
-  });
-  await app.app.step();
-  await app.whenIdle();
+  const mouseStep = runtime.app.app.step();
+  input.emit(
+    "data",
+    new TextEncoder().encode(`${mouseReport(region)}${mouseReport(region, true)}`),
+  );
+  const mouse = await mouseStep;
+  assert.equal(mouse.outcome, "events");
+  await runtime.app.whenIdle();
   assert.equal(source.getSnapshot().count, 2);
 
-  await app.close();
-  assert.equal(app.snapshot.state, "closed");
+  output.columns = 20;
+  output.rows = 7;
+  const framesBeforeResize = runtime.app.snapshot.framesWritten;
+  const resizeStep = runtime.app.app.step();
+  output.emit("resize");
+  const resize = await resizeStep;
+  assert.equal(resize.outcome, "events");
+  await runtime.app.whenIdle();
+  assert.deepEqual(runtime.interaction.snapshot.viewport, { columns: 20, rows: 7 });
+  assert.equal(runtime.app.snapshot.framesWritten, framesBeforeResize + 1);
+
+  const framesBeforeRepaint = runtime.app.snapshot.framesWritten;
+  source.increment();
+  await runtime.app.whenIdle();
+  assert.equal(runtime.app.snapshot.framesWritten, framesBeforeRepaint + 1);
+
+  await runtime.app.close();
+  assert.equal(runtime.app.snapshot.state, "closed");
+  assert.deepEqual(input.rawModeCalls, [true, false]);
+  assert.equal(input.listenerCount("data"), 0);
+  assert.equal(output.listenerCount("resize"), 0);
 });
 
 test("renders controller-backed public widgets for a second consumer", () => {
@@ -190,7 +185,9 @@ test("renders controller-backed public widgets for a second consumer", () => {
   assert.equal(dialog.open("public-button").ok, true);
   assert.equal(popover.open("public-button").ok, true);
 
-  const rendered = renderElement(
+  const rendered = createSytuiRenderRoot({
+    defaultViewport: { columns: 48, rows: 16 },
+  })(
     Stack({
       children: [
         Tabs({
@@ -233,24 +230,27 @@ test("renders controller-backed public widgets for a second consumer", () => {
       ],
     }),
     {
-      baseRevision: null,
-      revision: 1n,
-      sessionGeneration: 1n,
-      viewport: { columns: 48, rows: 16 },
+      events: [],
+      interaction: {
+        focusedNodeId: null,
+        terminalFocused: true,
+        viewport: { columns: 48, rows: 16 },
+      },
+      previousFrame: null,
+      reason: "initial",
     },
   );
-  assert.ok(rendered.ok);
   const semanticNames = new Set(
-    rendered.value.result.accessibility.nodes.map((node) => node.name).filter(Boolean),
+    rendered.artifacts.accessibility.nodes.map((node) => node.name).filter(Boolean),
   );
   for (const name of ["tabs", "filter", "files", "jobs", "confirm", "commands"])
     assert.equal(semanticNames.has(name), true, name);
   assert.equal(
-    rendered.value.scene.nodes.some((node) => node.props.value === "filter"),
+    rendered.artifacts.accessibility.nodes.some((node) => node.value === "filter"),
     true,
   );
   assert.equal(
-    rendered.value.result.focusScopes.some((scope) => scope.modal === true),
+    rendered.artifacts.focusScopes.some((scope) => scope.modal === true),
     true,
   );
 });
