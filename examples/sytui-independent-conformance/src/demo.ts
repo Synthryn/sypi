@@ -1,7 +1,5 @@
 import {
   createNodeTerminalApp,
-  type NodeTerminalApp,
-  type NodeTerminalAppFactoryOptions,
   type ConptyBuildConfiguration,
   type TerminalAppFacade,
   type NodeHostClock,
@@ -53,12 +51,6 @@ export interface ShellTerminal {
   readonly terminal: StdioTerminal;
 }
 
-type NodeTerminalAppFactory = <State, Root>(
-  options: NodeTerminalAppFactoryOptions<State, Root>,
-) => NodeTerminalApp<State, Root>;
-
-const createNodeTerminalAppRuntime = requireNodeTerminalAppFactory(createNodeTerminalApp);
-
 export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTerminal {
   const shell = createShellDemo();
   const output = options.output ?? nodeProcess.stdout;
@@ -84,7 +76,7 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
     render: (state) => state,
     subscribe: (listener) => shell.subscribe(listener),
   };
-  const runtime = createNodeTerminalAppRuntime({
+  const runtime = createNodeTerminalApp({
     clock: options.clock,
     environment,
     input,
@@ -199,7 +191,9 @@ function shellEnvironment(
     outputIsTTY,
     platform: options.platform ?? inherited.platform ?? nodeProcess.platform,
     rawModeAvailable:
-      options.rawModeAvailable ?? inherited.rawModeAvailable ?? input.setRawMode !== undefined,
+      options.rawModeAvailable ??
+      inherited.rawModeAvailable ??
+      typeof input.setRawMode === "function",
     ...(inherited.term === undefined
       ? nodeProcess.env.TERM === undefined
         ? {}
@@ -259,17 +253,6 @@ function isQuitEvent(event: NodeHostReadReceipt["events"][number]): boolean {
     event.modifiers.length === 1 &&
     event.modifiers[0] === "ctrl"
   );
-}
-
-function requireNodeTerminalAppFactory(value: unknown): NodeTerminalAppFactory {
-  if (!isNodeTerminalAppFactory(value)) {
-    throw new Error("node terminal factory is unavailable");
-  }
-  return value;
-}
-
-function isNodeTerminalAppFactory(value: unknown): value is NodeTerminalAppFactory {
-  return typeof value === "function";
 }
 
 function writeText(stream: StdioOutputStream, value: string): void {
