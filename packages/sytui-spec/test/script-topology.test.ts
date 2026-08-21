@@ -76,7 +76,6 @@ const ACTIVE_NON_PACKAGE_LINT_LANES = [
   ],
 ] as const;
 
-const SYTUI_SCRIPT_TEST_GLOB = "scripts/sytui/*.test.mjs";
 const EXPECTED_SYTUI_SCRIPT_TEST_FILES = [
   "check-quality.test.mjs",
   "check-security.test.mjs",
@@ -89,6 +88,16 @@ const EXPECTED_SYTUI_SCRIPT_TEST_FILES = [
   "release-lab-executor.test.mjs",
   "security-fuzz-case.test.mjs",
   "ticket-runner.test.mjs",
+] as const;
+const SYTUI_SCRIPT_TEST_FAST_FILES = [
+  "check-quality.test.mjs",
+  "check-security.test.mjs",
+  "fast-gate.test.mjs",
+  "localization.test.mjs",
+  "p4-04-artifacts.test.mjs",
+  "p4-05-artifacts.test.mjs",
+  "p5-03-focused.test.mjs",
+  "security-fuzz-case.test.mjs",
 ] as const;
 // These suites spawn release-lab subprocesses or model external route and
 // install prerequisites. They remain in the exhaustive gate and are omitted
@@ -103,9 +112,14 @@ const SYTUI_FAST_CONTRACT_TEST_FILES = SYTUI_LONG_EXTERNAL_RELEASE_LAB_TEST_FILE
 const SYTUI_SCRIPT_TEST_FILES = readdirSync(join(ROOT, "scripts/sytui"))
   .filter((file) => file.endsWith(".test.mjs"))
   .toSorted();
-const SYTUI_FAST_SCRIPT_TEST_FILES = EXPECTED_SYTUI_SCRIPT_TEST_FILES.filter(
-  (file) => !SYTUI_LONG_EXTERNAL_RELEASE_LAB_TEST_FILES.some((longFile) => longFile === file),
+const SYTUI_FAST_SCRIPT_TEST_RUN_FILES = SYTUI_SCRIPT_TEST_FAST_FILES.filter(
+  (file) => file !== "check-quality.test.mjs",
 );
+const SYTUI_FAST_SCRIPT_TEST_FILES = [
+  ...SYTUI_FAST_SCRIPT_TEST_RUN_FILES,
+  "ticket-runner.test.mjs",
+];
+const SYTUI_SCRIPT_TEST_COMMAND = `node --test --test-concurrency=8 --test-timeout=120000 ${SYTUI_SCRIPT_TEST_FAST_FILES.map((file) => `scripts/sytui/${file}`).join(" ")} && node --test --test-concurrency=1 --test-timeout=120000 ${[...SYTUI_LONG_EXTERNAL_RELEASE_LAB_TEST_FILES, "ticket-runner.test.mjs"].map((file) => `scripts/sytui/${file}`).join(" ")}`;
 
 const rootScripts = readScripts("package.json");
 const SYPI_GATES = [
@@ -147,20 +161,7 @@ const SYTUI_FORMAT_LANES = [
   "sytui:format:workflow",
   "sytui:format:config",
 ] as const;
-const SYTUI_STANDALONE_STAGES = [
-  "sytui:typecheck",
-  "sytui:package:build",
-  "sytui:lint",
-  "sytui:format:check",
-  "sytui:boundaries",
-  "sytui:errors",
-  "sytui:quality",
-  "sytui:quality:test",
-  "sytui:package:test",
-  "sytui:example:check",
-  "sytui:artifacts:check",
-  "sytui:script:test",
-];
+const SYTUI_STANDALONE_STAGES = ["sytui:check:fast"];
 const SYTUI_FAST_STAGES = [
   "sytui:typecheck",
   "sytui:package:build",
@@ -171,9 +172,9 @@ const SYTUI_FAST_STAGES = [
   "sytui:quality",
   "sytui:quality:test",
   "sytui:package:test",
-  "sytui:example:check",
+  "sytui:example:runtime:check",
   "sytui:artifacts:check",
-  "sytui:script:test:fast",
+  "sytui:script:test:rest",
 ];
 const SYTUI_PACKAGE_DIRECTORIES = [
   "sytui-controllers",
@@ -342,7 +343,7 @@ describe("SyTUI script topology", () => {
     const fastCheck = scriptValue("sytui:check:fast");
     expect(fastCheck).toBeTypeOf("string");
     expect(fastCheck).toBe("node scripts/sytui/fast-gate.mjs");
-    expect(rootScripts["sytui:check"]).not.toContain("sytui:check:fast");
+    expect(rootScripts["sytui:check"]).toBe("npm run sytui:check:fast");
 
     const fastGate = readFileSync(join(ROOT, "scripts/sytui/fast-gate.mjs"), "utf8");
     expect(fastGate).toContain("FAST_GATE_STAGE_DEADLINES");
@@ -355,7 +356,7 @@ describe("SyTUI script topology", () => {
     expect(rootScripts["sytui:lint:fast"]).not.toContain("npm run sytui:build");
 
     const fastScriptTest = rootScripts["sytui:script:test:fast"];
-    const expectedFastScriptTest = `node --test ${SYTUI_FAST_SCRIPT_TEST_FILES.map((file) => `scripts/sytui/${file}`).join(" ")} && npm run sytui:script:test:fast:contracts`;
+    const expectedFastScriptTest = `node --test --test-concurrency=8 --test-timeout=120000 ${SYTUI_FAST_SCRIPT_TEST_RUN_FILES.map((file) => `scripts/sytui/${file}`).join(" ")} && node --test --test-concurrency=1 --test-timeout=120000 scripts/sytui/ticket-runner.test.mjs && npm run sytui:script:test:fast:contracts`;
     expect(fastScriptTest).toBe(expectedFastScriptTest);
     for (const file of SYTUI_FAST_SCRIPT_TEST_FILES) {
       expect(fastScriptTest).toContain(`scripts/sytui/${file}`);
@@ -365,7 +366,7 @@ describe("SyTUI script topology", () => {
     }
     const fastContractScriptTest = rootScripts["sytui:script:test:fast:contracts"];
     expect(fastContractScriptTest).toBe(
-      `node --test --test-name-pattern='${SYTUI_FAST_CONTRACT_TEST_NAME_PATTERN}' ${SYTUI_FAST_CONTRACT_TEST_FILES.map((file) => `scripts/sytui/${file}`).join(" ")}`,
+      `node --test --test-concurrency=1 --test-timeout=120000 --test-name-pattern='${SYTUI_FAST_CONTRACT_TEST_NAME_PATTERN}' ${SYTUI_FAST_CONTRACT_TEST_FILES.map((file) => `scripts/sytui/${file}`).join(" ")}`,
     );
     for (const file of SYTUI_FAST_CONTRACT_TEST_FILES) {
       expect(fastContractScriptTest).toContain(`scripts/sytui/${file}`);
@@ -373,16 +374,13 @@ describe("SyTUI script topology", () => {
     expect(fastContractScriptTest).toContain(
       `--test-name-pattern='${SYTUI_FAST_CONTRACT_TEST_NAME_PATTERN}'`,
     );
-    expect(rootScripts["sytui:script:test"]).toBe(
-      `node --test --test-concurrency=8 ${SYTUI_SCRIPT_TEST_GLOB}`,
-    );
-    expect(directStages(scriptValue("sytui:check"))).toContain("sytui:script:test");
-    expect(directStages(scriptValue("sytui:check"))).not.toContain("sytui:script:test:fast");
+    expect(rootScripts["sytui:script:test"]).toBe(SYTUI_SCRIPT_TEST_COMMAND);
+    expect(directStages(scriptValue("sytui:check"))).toEqual(new Set(["sytui:check:fast"]));
   });
 
   it("executes every standalone SyTUI script test", () => {
     const scriptTest = rootScripts["sytui:script:test"];
-    expect(scriptTest).toBe(`node --test --test-concurrency=8 ${SYTUI_SCRIPT_TEST_GLOB}`);
+    expect(scriptTest).toBe(SYTUI_SCRIPT_TEST_COMMAND);
     expect(rootScripts["sytui:lint:scripts:tests"]).not.toContain(
       "--allow vitest/no-conditional-in-test",
     );
@@ -395,7 +393,8 @@ describe("SyTUI script topology", () => {
     expect(SYTUI_SCRIPT_TEST_FILES).toEqual(EXPECTED_SYTUI_SCRIPT_TEST_FILES);
 
     const checkStages = directStages(scriptValue("sytui:check"));
-    expect(checkStages).toContain("sytui:script:test");
+    expect(checkStages).toContain("sytui:check:fast");
+    expect(scriptValue("sytui:check:fast")).toContain("scripts/sytui/fast-gate.mjs");
 
     const checkReferences = stageReferences(scriptValue("sytui:check"));
     expect(new Set(checkReferences).size).toBe(checkReferences.length);
