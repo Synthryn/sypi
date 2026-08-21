@@ -11,7 +11,7 @@ import {
 import { composeCellFrame, type CellFrameCursorInput } from "./frame.ts";
 import { type LayoutResult, type LayoutViewport } from "./layout.ts";
 import { getUnicodeProfile, type UnicodeProfileId } from "./unicode.ts";
-import { normalizeSceneCandidate } from "./scene-admission.ts";
+import { admittedSceneSnapshot, normalizeSceneCandidate } from "./scene-admission.ts";
 import { collectStyles, composeSceneSpans } from "./render-composition.ts";
 import { computeNodeLayers, solveSceneLayout } from "./render-layout.ts";
 import { buildAccessibility, buildHitOwners, mapNodeParents } from "./render-interaction.ts";
@@ -50,12 +50,18 @@ export function renderScene(
   if (!admitted.ok) return admitted;
 
   try {
+    // Admission creates a frozen JSON snapshot. Never traverse the caller's
+    // object again: proxies or concurrent mutation must not change a frame
+    // after validation has established its limits and references.
+    const admittedScene = admittedSceneSnapshot(admitted.value);
     const profile = getUnicodeProfile(options.profile);
-    const nodes = new Map<string, SceneNode>(scene.nodes.map((node) => [node.id, node] as const));
-    const parents = mapNodeParents(scene);
+    const nodes = new Map<string, SceneNode>(
+      admittedScene.nodes.map((node) => [node.id, node] as const),
+    );
+    const parents = mapNodeParents(admittedScene);
     const hitOwners = buildHitOwners(nodes, parents);
-    const layers = computeNodeLayers(scene, nodes);
-    const layout = solveSceneLayout(scene, nodes, profile.id, options.viewport, layers);
+    const layers = computeNodeLayers(admittedScene, nodes);
+    const layout = solveSceneLayout(admittedScene, nodes, profile.id, options.viewport, layers);
     if (!layout.ok) return layout;
 
     const styles = collectStyles(layout.value, nodes);
@@ -74,19 +80,25 @@ export function renderScene(
     const frame = composeCellFrame({
       columns: options.viewport.columns,
       cursor: options.cursor ?? null,
-      frameId: options.frameId ?? scene.revision,
+      frameId: options.frameId ?? admittedScene.revision,
       links: [],
       rows: options.viewport.rows,
-      sceneRevision: options.sceneRevision ?? scene.revision,
+      sceneRevision: options.sceneRevision ?? admittedScene.revision,
       spans,
       styles: styles.records,
       themeProfileHash: options.themeProfileHash ?? DEFAULT_THEME_PROFILE_HASH,
       unicodeProfileHash: profile.hash,
     });
     if (!frame.ok) return frame;
-    const interactions = buildSceneRenderInteraction(scene, layout.value, nodes, layers, hitOwners);
+    const interactions = buildSceneRenderInteraction(
+      admittedScene,
+      layout.value,
+      nodes,
+      layers,
+      hitOwners,
+    );
     const accessibility = buildAccessibility(
-      scene,
+      admittedScene,
       layout.value,
       nodes,
       options.focusedNodeId ?? null,

@@ -7,6 +7,7 @@ import {
   type ContractResult,
   type JsonObject,
   type JsonValue,
+  type SceneSnapshot,
 } from "@sytui/spec";
 
 export interface SceneIdScopes {
@@ -20,6 +21,17 @@ export interface NormalizedScene {
   readonly semanticHash: string;
   readonly value: JsonValue;
   readonly ids: SceneIdScopes;
+}
+
+/**
+ * Project a schema-admitted JSON value back to the typed scene contract.
+ * Admission owns the runtime proof; this guard keeps that proof at the type boundary.
+ */
+export function admittedSceneSnapshot(normalized: NormalizedScene): SceneSnapshot {
+  if (!isAdmittedSceneValue(normalized.value)) {
+    throw new Error("admitted scene lost its validated shape");
+  }
+  return normalized.value;
 }
 
 export function normalizeSceneCandidate(candidate: unknown): ContractResult<NormalizedScene> {
@@ -168,6 +180,21 @@ function isJsonObject(value: JsonValue | undefined): value is JsonObject {
 
 function asArray(value: JsonValue | undefined): readonly JsonValue[] | null {
   return Array.isArray(value) ? value : null;
+}
+
+function isAdmittedSceneValue(value: JsonValue): value is JsonObject & SceneSnapshot {
+  if (!isJsonObject(value)) return false;
+  const spec = asObject(value.spec);
+  return (
+    spec?.contractId === "sytui.core" &&
+    spec.revision === "0.2" &&
+    typeof value.sessionGeneration === "string" &&
+    (value.baseRevision === null || typeof value.baseRevision === "string") &&
+    typeof value.revision === "string" &&
+    asArray(value.surfaces) !== null &&
+    asArray(value.roots) !== null &&
+    asArray(value.nodes) !== null
+  );
 }
 
 function stringField(value: JsonObject | null, key: string): string | null {

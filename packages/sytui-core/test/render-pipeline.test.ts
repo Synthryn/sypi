@@ -549,6 +549,36 @@ function nestedColumnPanels(): SceneSnapshot {
   };
 }
 
+function createCallerProxyProbe(): Readonly<{
+  readonly scene: SceneSnapshot;
+  readonly nodesReads: () => number;
+}> {
+  const candidate = {
+    ...structuredClone(scene),
+    nodes: structuredClone(scene.nodes).map((node) => ({ ...node })),
+  };
+  let nodesReads = 0;
+  const proxied = new Proxy(candidate, {
+    get(target, property) {
+      if (property === "nodes") {
+        nodesReads += 1;
+        const textIndex = target.nodes.findIndex((node) => node.id === "13");
+        const textNode = target.nodes[textIndex];
+        if (textNode !== undefined) {
+          target.nodes[textIndex] = {
+            ...textNode,
+            props: { kind: "text", selectable: true, text: "caller mutation" },
+          };
+        }
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(target, property);
+      const value: unknown = descriptor?.value;
+      return value;
+    },
+  });
+  return Object.freeze({ nodesReads: () => nodesReads, scene: proxied });
+}
+
 describe("SyTUI scene render pipeline", () => {
   it.each([20, 40, 80, 120])("composes a complete frame at %d columns", (columns) => {
     const result = requireResult(renderScene(scene, { viewport: { columns, rows: 4 } }));
@@ -808,6 +838,16 @@ describe("SyTUI scene render pipeline", () => {
     );
     expect(second.frame).toEqual(first.frame);
     expect(second.layout).toEqual(first.layout);
+  });
+
+  it("renders the admitted snapshot instead of traversing a caller proxy", () => {
+    const probe = createCallerProxyProbe();
+
+    const result = requireResult(renderScene(probe.scene, { viewport: { columns: 20, rows: 4 } }));
+
+    expect(probe.nodesReads()).toBe(0);
+    expect(result.frame.spans.map((span) => span.text).join("")).toContain("content");
+    expect(result.frame.spans.some((span) => span.text === "caller mutation")).toBe(false);
   });
 
   it("paints a modal surface above content at the same legal cell coordinates", () => {
