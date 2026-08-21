@@ -42,13 +42,13 @@ describe("independent conformance preparation oracle", () => {
 
   test("keeps type-aware linting on the standalone Node configuration", async () => {
     const config = JSON.parse(await readFile(join(root, "tsconfig.oxlint.json"), "utf8"));
-    assert.equal(config.extends, "./tsconfig.build.json");
-    assert.equal(config.compilerOptions?.typeRoots, undefined);
+    assert.equal(config.extends, "../../tsconfig.sytui.json");
+    assert.deepEqual(config.compilerOptions?.typeRoots, ["../../node_modules/@types"]);
   });
 
   test("keeps the example lint lane on the strict SyTUI policy", async () => {
     const config = JSON.parse(await readFile(join(root, ".oxlintrc.json"), "utf8"));
-    assert.deepEqual(config.extends, ["../../.oxlintrc.json"]);
+    assert.deepEqual(config.extends, ["../../packages/sytui-oxlint.json"]);
     const sourceOverride = config.overrides.find((entry) => entry.files.includes("src/**/*.ts"));
     assert.equal(sourceOverride.rules["max-lines"][1].max, 800);
     const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
