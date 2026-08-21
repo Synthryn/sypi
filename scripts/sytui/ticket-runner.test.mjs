@@ -4187,7 +4187,12 @@ void test("rejects malformed ticket-like PLAN headings", () => {
 });
 
 void test("rejects ticket-like PLAN headings that omit the canonical title or ID width", () => {
-  for (const malformedHeading of ["#### P0-01\n", "#### P0-1 - Narrow ID\n", "#### P0-01 - \n"]) {
+  for (const malformedHeading of [
+    "#### P0-01\n",
+    "#### P0-1 - Narrow ID\n",
+    "#### P0-01 - \n",
+    "### P0-01 - Wrong heading level\n",
+  ]) {
     const value = fixture();
     const authorityPath = join(value.controlRoot, "authority.json");
     const authority = JSON.parse(readFileSync(authorityPath, "utf8"));
@@ -4993,6 +4998,7 @@ void test("validates accepted prerequisite artifacts from immutable Git sources"
   assert.match(
     runAction("test", ["--ticket", "P0-03"], {
       ...options(value),
+      isCommitAncestor: (ancestor, descendant) => ancestor === commit && descendant === baseCommit,
       readImmutableArtifact: (sourceCommit, sourcePath) => {
         assert.equal(sourceCommit, commit);
         assert.equal(sourcePath, manifest);
@@ -5022,6 +5028,8 @@ void test("rejects an immutable prerequisite source whose bytes changed", () => 
     () =>
       runAction("test", ["--ticket", "P0-03"], {
         ...options(value),
+        isCommitAncestor: (ancestor, descendant) =>
+          ancestor === commit && descendant === baseCommit,
         readImmutableArtifact: () => Buffer.from("tampered\n"),
         spawn: () => ({ status: 0, stderr: "", stdout: "schema artifacts passed\n" }),
       }),
@@ -5054,6 +5062,8 @@ void test("rejects an immutable source from an unrelated commit", () => {
     () =>
       runAction("test", ["--ticket", "P0-03"], {
         ...options(value),
+        isCommitAncestor: (ancestor, descendant) =>
+          ancestor === authorizedCommit && descendant === baseCommit,
         readImmutableArtifact: () => Buffer.from("manifest-v0.1\n"),
         spawn: () => ({ status: 0, stderr: "", stdout: "schema artifacts passed\n" }),
       }),
@@ -5061,6 +5071,66 @@ void test("rejects an immutable source from an unrelated commit", () => {
       error instanceof TicketRunnerError &&
       error.code === "DEP" &&
       error.message.includes("unrelated commit"),
+  );
+});
+
+void test("rejects an immutable source from an unreachable authorized ancestor", () => {
+  const value = fixture({ includeP003: true });
+  const manifest = "spec/sytui/manifest.json";
+  const commit = "b".repeat(40);
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  const resultPath = join(value.controlRoot, "artifacts", "P0-02", "result.json");
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  result.artifactDigests[manifest] = hash("manifest-v0.1\n");
+  writeJson(resultPath, result);
+  writeImmutableSources(value.controlRoot, "P0-02", { [manifest]: { commit, path: manifest } });
+
+  assert.throws(
+    () =>
+      runAction("test", ["--ticket", "P0-03"], {
+        ...options(value),
+        isCommitAncestor: () => false,
+        readImmutableArtifact: () => Buffer.from("manifest-v0.1\n"),
+        spawn: () => ({ status: 0, stderr: "", stdout: "schema artifacts passed\n" }),
+      }),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "DEP" &&
+      error.message.includes("not an ancestor of implementationCommit"),
+  );
+});
+
+void test("bounds the authorized immutable ancestry list", () => {
+  const value = fixture({ includeP003: true });
+  const manifest = "spec/sytui/manifest.json";
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  const resultPath = join(value.controlRoot, "artifacts", "P0-02", "result.json");
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  result.artifactDigests[manifest] = hash("manifest-v0.1\n");
+  writeJson(resultPath, result);
+  writeImmutableSources(value.controlRoot, "P0-02", {
+    [manifest]: { commit: baseCommit, path: manifest },
+  });
+  const ticketsPath = join(value.controlRoot, "tickets.json");
+  const register = JSON.parse(readFileSync(ticketsPath, "utf8"));
+  const ticket = register.tickets.find((candidate) => candidate.ticket === "P0-02");
+  assert.ok(ticket);
+  ticket.coordinatorPrerequisiteCommits = Array.from({ length: 17 }, (_, index) =>
+    `${index.toString(16).repeat(40)}`.slice(0, 40),
+  );
+  writeJson(ticketsPath, register);
+
+  assert.throws(
+    () =>
+      runAction("test", ["--ticket", "P0-03"], {
+        ...options(value),
+        readImmutableArtifact: () => Buffer.from("manifest-v0.1\n"),
+        spawn: () => ({ status: 0, stderr: "", stdout: "schema artifacts passed\n" }),
+      }),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "DEP" &&
+      error.message.includes("too many authorized ancestry commits"),
   );
 });
 
@@ -5130,6 +5200,61 @@ void test("rejects a control artifact final symlink on writes and reads", () => 
   );
 });
 
+void test("rejects a control artifact directory at the final write path", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  const directory = join(value.controlRoot, "artifacts", "P0-01");
+  mkdirSync(join(directory, "entry.json"), { recursive: true });
+
+  assert.throws(
+    () => runAction("entry", ["--ticket", "P0-01"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "GATE" &&
+      error.message.includes("not a regular file"),
+  );
+});
+
+void test("rejects a final symlink installed before an artifact rename", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  const directory = join(value.controlRoot, "artifacts", "P0-01");
+  const target = join(directory, "entry.json");
+  const outside = join(value.root, "outside-entry.json");
+  writeFileSync(outside, "outside\n");
+  let parentChecks = 0;
+
+  assert.throws(
+    () =>
+      runAction("entry", ["--ticket", "P0-01"], {
+        ...options(value),
+        pathProbe: () => {
+          parentChecks += 1;
+          if (parentChecks === 3) symlinkSync(outside, target);
+        },
+      }),
+    (error) => error instanceof TicketRunnerError && error.code === "GATE",
+  );
+  assert.equal(readFileSync(outside, "utf8"), "outside\n");
+});
+
+void test("writes through a canonical control-root parent alias", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  const parent = dirname(value.controlRoot);
+  const parentAlias = join(value.root, "control-parent-alias");
+  symlinkSync(parent, parentAlias);
+
+  assert.match(
+    runAction("entry", ["--ticket", "P0-01"], {
+      ...options(value),
+      controlRoot: join(parentAlias, "control"),
+    }),
+    /accepted/,
+  );
+  assert.equal(existsSync(join(value.controlRoot, "artifacts", "P0-01", "entry.json")), true);
+});
+
 void test("rejects a control artifact parent replacement after validation", () => {
   const value = fixture();
   writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
@@ -5187,6 +5312,31 @@ void test("canonicalizes worktree aliases before active exclusivity", () => {
   );
 });
 
+void test("binds receipt worktrees to the canonical directory", () => {
+  const value = fixture();
+  const alias = join(value.root, "repo-alias");
+  symlinkSync(value.worktree, alias);
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  const ticketsPath = join(value.controlRoot, "tickets.json");
+  const register = JSON.parse(readFileSync(ticketsPath, "utf8"));
+  const ticket = register.tickets.find((candidate) => candidate.ticket === "P0-01");
+  assert.ok(ticket);
+  ticket.worktree = alias;
+  writeJson(ticketsPath, register);
+
+  runAction("entry", ["--ticket", "P0-01"], {
+    ...options(value, ["scripts/sytui/ticket-runner.mjs"]),
+    command: command({
+      ...value,
+      changed: ["scripts/sytui/ticket-runner.mjs"],
+    }),
+  });
+  const entry = JSON.parse(
+    readFileSync(join(value.controlRoot, "artifacts", "P0-01", "entry.json"), "utf8"),
+  );
+  assert.equal(entry.worktree, realpathSync(value.worktree));
+});
+
 void test("rejects related active prerequisite records even with disjoint assignments", () => {
   const value = fixture({ includeP002: true });
   writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
@@ -5211,6 +5361,33 @@ void test("rejects related active prerequisite records even with disjoint assign
       error instanceof TicketRunnerError &&
       error.code === "AUTH" &&
       error.message.includes("related by prerequisite or handoff"),
+  );
+});
+
+void test("does not exempt resource collisions for related active tickets", () => {
+  const value = fixture({ includeP002: true });
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  const otherWorktree = join(value.root, "other-worktree");
+  mkdirSync(otherWorktree, { recursive: true });
+  const ticketsPath = join(value.controlRoot, "tickets.json");
+  const register = JSON.parse(readFileSync(ticketsPath, "utf8"));
+  const first = register.tickets.find((candidate) => candidate.ticket === "P0-01");
+  const second = register.tickets.find((candidate) => candidate.ticket === "P0-02");
+  assert.ok(first);
+  assert.ok(second);
+  first.state = "in_progress";
+  first.gate = "in_progress";
+  second.owner = first.owner;
+  second.worktree = otherWorktree;
+  second.allowedScopes = ["spec"];
+  writeJson(ticketsPath, register);
+
+  assert.throws(
+    () => runAction("entry", ["--ticket", "P0-01"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "AUTH" &&
+      error.message.includes("active lease owner"),
   );
 });
 

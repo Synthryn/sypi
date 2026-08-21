@@ -30,6 +30,7 @@ const COMMON_ARTIFACTS = ["entry.json", RECEIPT_ARTIFACT, "commands.txt", "hando
 const CURRENT_RECEIPT_SCHEMA_VERSION = 2;
 const LEGACY_RECEIPT_SCHEMA_VERSION = 1;
 const READ_MEMO_MAX_BYTES = 16 * 1024 * 1024;
+const MAX_AUTHORIZED_ANCESTRY_COMMITS = 16;
 const NO_FOLLOW = fsConstants.O_NOFOLLOW ?? 0;
 let artifactWriteSequence = 0;
 const P402_RELEASE_TARGET_IDS = Object.freeze([
@@ -991,10 +992,16 @@ function loadPacket(planPath, ticketId, memo) {
 
 function authoritativePlanRoster(planPath, memo) {
   const plan = readText(planPath, "PLAN.md", undefined, "AUTH", memo);
-  for (const line of plan.matchAll(/^#### ([^\n]*)$/gm)) {
-    const heading = line[0];
-    const content = line[1];
-    if (/^[Pp]\d/u.test(content) && PLAN_TICKET_HEADING_PATTERN.exec(heading) === null) {
+  for (const line of plan.split(/\r?\n/u)) {
+    const heading = /^([ \t]{0,3})(#{1,6})[ \t]+(.+)$/u.exec(line);
+    if (heading === null) continue;
+    const content = heading[3];
+    if (
+      /^[Pp]\d/u.test(content) &&
+      (heading[1] !== "" ||
+        heading[2] !== "####" ||
+        PLAN_TICKET_HEADING_PATTERN.exec(`#### ${content}`) === null)
+    ) {
       const ticketId = /^[Pp][^ ]*/u.exec(content)?.[0] ?? content;
       fail(
         "CONTRACT",
@@ -1679,12 +1686,14 @@ function loadContext(options = {}) {
     authority,
     baseline,
     command: options.command ?? defaultCommand,
+    commitAncestryMemo: new Map(),
     control,
     controlRoot,
     now: options.now ?? process.env.SYTUI_NOW ?? new Date().toISOString(),
     pathProbe: options.pathProbe,
     repoCanonicalRoot,
     repoRoot,
+    isCommitAncestor: options.isCommitAncestor,
     readImmutableArtifact: options.readImmutableArtifact,
     readMemo,
     schema,
@@ -2286,6 +2295,14 @@ function writeArtifact(controlRoot, file, value, label = "artifact", pathProbe, 
       );
     }
     verifyPathBeforeOperation(parentSnapshot, `${label} directory`, "GATE", pathProbe);
+    const finalBeforeRename = controlPathExists(controlRoot, target, label, "GATE");
+    if (finalBeforeRename !== null && !finalBeforeRename.isFile()) {
+      fail(
+        "GATE",
+        `${label} is not a regular file: ${target}`,
+        "replace the artifact with a regular file",
+      );
+    }
     renameSync(temporary, target);
     revalidatePath(parentSnapshot, `${label} directory`, "GATE");
   } catch (error) {
@@ -2336,7 +2353,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     packetArtifacts: packet.artifacts,
     schemaVersion: CURRENT_RECEIPT_SCHEMA_VERSION,
     ticket: ticket.ticket,
-    worktree: ticket.worktree,
+    worktree: context.repoCanonicalRoot,
   };
   writeArtifact(
     context.controlRoot,
@@ -2530,7 +2547,7 @@ function immutableArtifactSources(ticketId, directory, result, context, ticket) 
       );
     }
     for (const name of Object.keys(result.artifactSources)) {
-      immutableArtifactSource(result.artifactSources, name, ticket, ticketId);
+      immutableArtifactSource(result.artifactSources, name, ticket, ticketId, context);
     }
     return result.artifactSources;
   }
@@ -2562,42 +2579,67 @@ function immutableArtifactSources(ticketId, directory, result, context, ticket) 
     );
   }
   for (const name of Object.keys(value.artifacts)) {
-    immutableArtifactSource(value.artifacts, name, ticket, ticketId);
+    immutableArtifactSource(value.artifacts, name, ticket, ticketId, context);
   }
   return value.artifacts;
 }
 
-function authorizedImmutableCommits(ticket, ticketId) {
-  const allowed = new Set();
-  if (Object.hasOwn(ticket, "implementationCommit")) {
-    const implementationCommit = requireString(
-      ticket.implementationCommit,
-      `ticket ${ticketId} implementationCommit`,
-      "GATE",
-    );
-    if (!COMMIT_PATTERN.test(implementationCommit)) {
+function commitIsAncestor(ancestor, descendant, context, ticketId) {
+  if (ancestor === descendant) return true;
+  const key = `${ancestor}:${descendant}`;
+  const cached = context.commitAncestryMemo?.get(key);
+  if (cached !== undefined) return cached;
+  let result;
+  if (typeof context.isCommitAncestor === "function") {
+    result = context.isCommitAncestor(ancestor, descendant);
+  } else {
+    const command = spawnSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], {
+      cwd: context.repoRoot,
+      encoding: "utf8",
+    });
+    if (command.error !== undefined) {
       fail(
         "GATE",
-        `${ticketId} ticket has an invalid implementation commit`,
-        "record a full accepted implementation commit before consuming its artifacts",
+        `${ticketId} could not verify immutable commit ancestry: ${command.error.message}`,
+        "restore the registered Git repository before consuming immutable artifacts",
       );
     }
-    allowed.add(implementationCommit);
+    result = command.status === 0;
   }
-  if (Object.hasOwn(ticket, "priorImplementationCommit")) {
-    const prior = requireString(
-      ticket.priorImplementationCommit,
-      `ticket ${ticketId} priorImplementationCommit`,
+  if (typeof result !== "boolean") {
+    fail(
       "GATE",
+      `${ticketId} immutable commit ancestry verifier returned a non-boolean result`,
+      "provide a deterministic commit ancestry verifier",
     );
-    if (!COMMIT_PATTERN.test(prior)) {
-      fail(
+  }
+  context.commitAncestryMemo?.set(key, result);
+  return result;
+}
+
+function authorizedImmutableCommits(ticket, ticketId, context) {
+  const implementationCommit = requireString(
+    ticket.implementationCommit,
+    `ticket ${ticketId} implementationCommit`,
+    "GATE",
+  );
+  if (!COMMIT_PATTERN.test(implementationCommit)) {
+    fail(
+      "GATE",
+      `${ticketId} ticket has an invalid implementation commit`,
+      "record a full accepted implementation commit before consuming its artifacts",
+    );
+  }
+  const ancestry = [];
+  if (Object.hasOwn(ticket, "priorImplementationCommit")) {
+    ancestry.push({
+      commit: requireString(
+        ticket.priorImplementationCommit,
+        `ticket ${ticketId} priorImplementationCommit`,
         "GATE",
-        `${ticketId} prior implementation commit is invalid`,
-        "record a full authorized prior implementation commit",
-      );
-    }
-    allowed.add(prior);
+      ),
+      label: "prior implementation",
+    });
   }
   if (Object.hasOwn(ticket, "coordinatorPrerequisiteCommits")) {
     if (!Array.isArray(ticket.coordinatorPrerequisiteCommits)) {
@@ -2607,28 +2649,42 @@ function authorizedImmutableCommits(ticket, ticketId) {
         "record full authorized prerequisite commits",
       );
     }
-    for (const commit of ticket.coordinatorPrerequisiteCommits) {
-      if (typeof commit !== "string" || !COMMIT_PATTERN.test(commit)) {
-        fail(
-          "GATE",
-          `${ticketId} has an invalid coordinator prerequisite commit`,
-          "record full authorized prerequisite commits",
-        );
-      }
-      allowed.add(commit);
-    }
+    ancestry.push(
+      ...ticket.coordinatorPrerequisiteCommits.map((commit) => ({
+        commit,
+        label: "coordinator prerequisite",
+      })),
+    );
   }
-  if (allowed.size === 0) {
+  if (ancestry.length > MAX_AUTHORIZED_ANCESTRY_COMMITS) {
     fail(
       "GATE",
-      `${ticketId} accepted receipt has no implementation commit authorization`,
-      "bind immutable sources to implementationCommit or an explicit authorized commit relation",
+      `${ticketId} declares too many authorized ancestry commits`,
+      `record at most ${MAX_AUTHORIZED_ANCESTRY_COMMITS} bounded ancestors of implementationCommit`,
     );
+  }
+  const allowed = new Set([implementationCommit]);
+  for (const { commit, label } of ancestry) {
+    if (typeof commit !== "string" || !COMMIT_PATTERN.test(commit)) {
+      fail(
+        "GATE",
+        `${ticketId} has an invalid ${label} commit`,
+        "record a full authorized prerequisite commit",
+      );
+    }
+    if (!commitIsAncestor(commit, implementationCommit, context, ticketId)) {
+      fail(
+        "GATE",
+        `${ticketId} ${label} commit ${commit} is not an ancestor of implementationCommit ${implementationCommit}`,
+        "record only accepted implementationCommit or a bounded reachable ancestor",
+      );
+    }
+    allowed.add(commit);
   }
   return allowed;
 }
 
-function immutableArtifactSource(sources, name, ticket, ticketId) {
+function immutableArtifactSource(sources, name, ticket, ticketId, context) {
   if (!isRecord(sources) || !Object.hasOwn(sources, name)) {
     return null;
   }
@@ -2648,7 +2704,7 @@ function immutableArtifactSource(sources, name, ticket, ticketId) {
       "record a full commit and the exact registered repository artifact path",
     );
   }
-  if (!authorizedImmutableCommits(ticket, ticketId).has(source.commit)) {
+  if (!authorizedImmutableCommits(ticket, ticketId, context).has(source.commit)) {
     fail(
       "GATE",
       `${ticketId} immutable artifact ${name} is sourced from unrelated commit ${source.commit}`,
@@ -2879,11 +2935,20 @@ function validateArtifactEntry(ticket, packet, entry, context) {
     );
   }
   const worktree = requireString(ticket.worktree, `ticket ${ticket.ticket} worktree`, "GATE");
-  if (entry.worktree !== worktree) {
+  const canonicalWorktree = canonicalExistingDirectory(
+    worktree,
+    `ticket ${ticket.ticket} worktree`,
+    "GATE",
+  );
+  const entryWorktree = requireString(entry.worktree, `${ticket.ticket} entry worktree`, "GATE");
+  if (
+    canonicalExistingDirectory(entryWorktree, `${ticket.ticket} entry worktree`, "GATE") !==
+    canonicalWorktree
+  ) {
     fail(
       "GATE",
-      `${ticket.ticket} entry.json is bound to worktree ${String(entry.worktree)}, not ${worktree}`,
-      "regenerate the artifact entry in the registered worktree",
+      `${ticket.ticket} entry.json is bound to worktree ${entryWorktree}, not ${worktree}`,
+      "regenerate the artifact entry in the registered worktree or its canonical alias",
     );
   }
   if (ticket.state === "accepted" && !Object.hasOwn(ticket, "implementationCommit")) {
@@ -3094,7 +3159,7 @@ function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
     const source =
       immutableSources === undefined
         ? null
-        : immutableArtifactSource(immutableSources, name, ticket, ticketId);
+        : immutableArtifactSource(immutableSources, name, ticket, ticketId, context);
     const file =
       COMMON_ARTIFACTS.includes(name) || name === basename(diffPath)
         ? join(directory, name)
