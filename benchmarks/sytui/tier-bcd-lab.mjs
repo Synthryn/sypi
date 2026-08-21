@@ -37,6 +37,45 @@ const ADVERSARIAL_EVALUATOR_SOURCES = Object.freeze([
   "scripts/sytui/security-release-case.mjs",
   "packages/sytui-extension-host/src/supervisor.ts",
 ]);
+const RELEASE_EXECUTION_SOURCES = Object.freeze([
+  "scripts/sytui/release-lab-executor.mjs",
+  "scripts/sytui/check-quality.mjs",
+  "scripts/sytui/check-security.mjs",
+  "packages/sytui-host-node/src/capability.ts",
+  "packages/sytui-host-node/src/host-node.ts",
+  "packages/sytui-host-node/src/platform-adapter.ts",
+  "packages/sytui-host-node/src/session.ts",
+  "packages/sytui-core/src/accessibility.ts",
+  "packages/sytui-core/src/index.ts",
+  "packages/sytui-core/src/accessibility-bridge.ts",
+  "packages/sytui-host-node/src/accessibility-host.ts",
+  "package.json",
+  "package-lock.json",
+  "packages/sytui-controllers/package.json",
+  "packages/sytui-core/package.json",
+  "packages/sytui-extension-host/package.json",
+  "packages/sytui-extension-sdk/package.json",
+  "packages/sytui-host-node/package.json",
+  "packages/sytui-jsx/package.json",
+  "packages/sytui-primitives/package.json",
+  "packages/sytui-react/package.json",
+  "packages/sytui-solid/package.json",
+  "packages/sytui-spec/package.json",
+  "packages/sytui-testing/package.json",
+  "packages/sytui-ui/package.json",
+  "packages/sytui-vue/package.json",
+  "node_modules/tsx/package.json",
+  "node_modules/tsx/dist/cli.mjs",
+]);
+const RELEASE_EXECUTION_ENVIRONMENT_KEYS = Object.freeze([
+  "SYPI_CODING_AGENT_DIR",
+  "SYTUI_ROUTE_ATTESTATION_TRUST_PATH",
+  "SYTUI_ROUTE_ATTESTATION_TRUST_SHA256",
+  "SYTUI_ROUTE_ADMISSION_PATH",
+  "SYTUI_ROUTE_ADMISSION_MARKER_PATH",
+  "SYTUI_ROUTE_ADMISSION_CONSUMER_COMMAND",
+  "SYTUI_ROUTE_ADMISSION_CONSUME_RESPONSE_PATH",
+]);
 export const TIER_BCD_CASES_PATH = join(
   ROOT,
   "packages/sytui-testing/test/fixtures/tier-bcd-jobs.json",
@@ -291,6 +330,36 @@ function evaluatorCacheKey(paths) {
       return [relativePath, existsSync(path) ? sha256Text(readFileSync(path)) : null];
     })
     .toSorted(([left], [right]) => left.localeCompare(right));
+}
+
+function releaseExecutionCacheKey(fixtureDigest, routeEvidence) {
+  const environment = Object.fromEntries(
+    RELEASE_EXECUTION_ENVIRONMENT_KEYS.map((name) => {
+      const value = process.env[name] ?? null;
+      const fileDigest =
+        value !== null && name.endsWith("_PATH") && existsSync(value)
+          ? sha256Text(readFileSync(value))
+          : null;
+      return [name, { value, fileDigest }];
+    }),
+  );
+  if (
+    [
+      "SYTUI_ROUTE_ADMISSION_PATH",
+      "SYTUI_ROUTE_ADMISSION_MARKER_PATH",
+      "SYTUI_ROUTE_ADMISSION_CONSUMER_COMMAND",
+      "SYTUI_ROUTE_ADMISSION_CONSUME_RESPONSE_PATH",
+    ].some((name) => environment[name].value !== null)
+  ) {
+    return null;
+  }
+  return digestJson({
+    kind: "release-lab",
+    fixtureDigest,
+    routeEvidence,
+    environment,
+    evaluatorSources: evaluatorCacheKey(RELEASE_EXECUTION_SOURCES),
+  });
 }
 
 function scheduleRunPayload(run) {
@@ -1802,7 +1871,13 @@ function runReleaseSchedule(schedule, validated, rows, options = {}) {
         status: row.status,
         receipt: row.receipt,
       }));
-    const execution = runReleaseLabExecutor(routeEvidence);
+    const releaseCacheKey = releaseExecutionCacheKey(fixture.digest, routeEvidence);
+    const execution =
+      releaseCacheKey === null
+        ? runReleaseLabExecutor(routeEvidence)
+        : cachedExecution(options.executionCache, releaseCacheKey, () =>
+            runReleaseLabExecutor(routeEvidence),
+          );
     const report = requireRecord(execution.report, "release lab report");
     const evidence = requireRecord(execution.evidence, "release lab evidence");
     const failureLog = requireRecord(execution.failureLog, "release lab failure log");
