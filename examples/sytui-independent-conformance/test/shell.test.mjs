@@ -186,6 +186,18 @@ describe("independent SyTUI shell demo", () => {
     );
   });
 
+  test("keeps navbar page selection on the shared keyboard route", async () => {
+    const app = createShellDemo();
+    const selected = requireSuccess(await app.dispatch("navbar", { kind: "keyboard", key: "2" }));
+    assert.equal(selected.commandId, "shell.nav.select.1");
+    assert.equal(app.snapshot().navbarIndex, 1);
+    assert.equal(app.snapshot().target, "navbar");
+
+    requireSuccess(await app.dispatch("navbar", { kind: "keyboard", key: "ArrowRight" }));
+    assert.equal(app.snapshot().navbarIndex, 2);
+    assert.equal(app.snapshot().target, "navbar");
+  });
+
   test("keeps focus traversal limited to visible rendered targets", () => {
     for (const viewport of [
       { columns: 20, rows: 1 },

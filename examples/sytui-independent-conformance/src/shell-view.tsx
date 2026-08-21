@@ -339,7 +339,9 @@ function runDialog(state: ShellSnapshot, narrow: boolean): UIElement {
     >
       <Text
         text={
-          state.dialogOpen ? `run details\n${state.modalValue || "type a note"}\nesc close` : ""
+          state.dialogOpen
+            ? `run details\nnote: [${state.modalValue || "type a note"}]\nesc close`
+            : ""
         }
       />
       {state.dialogOpen ? (
@@ -377,15 +379,32 @@ function runDialog(state: ShellSnapshot, narrow: boolean): UIElement {
 
 function statusFooter(state: ShellSnapshot, columns: number): readonly (UIElement | null)[] {
   return [
-    columns < 24 ? null : (
-      <Text
-        id="status"
-        text={`status: ${state.statusMessage}`}
-        tone={state.dialogOpen ? "accent" : "muted"}
-        style={{ layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1) } }}
-      />
-    ),
+    <Text
+      id="status"
+      text={statusText(state, columns)}
+      tone={statusTone(state.statusMessage)}
+      style={{ layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1) } }}
+    />,
   ];
+}
+
+function statusText(state: ShellSnapshot, columns: number): string {
+  if (columns < 24) return compactStatus(state.statusMessage);
+  return `status: ${state.statusMessage}`;
+}
+
+function compactStatus(status: string): string {
+  if (status === "ready") return "ok";
+  if (status.startsWith("shell:")) return `! ${status.slice("shell:".length).trim()}`;
+  if (status.startsWith("run queued")) return "queued";
+  return status;
+}
+
+function statusTone(status: string): "default" | "muted" | "accent" | "danger" | "success" {
+  if (status.startsWith("shell:")) return "danger";
+  if (status === "ready") return "muted";
+  if (status.startsWith("run queued")) return "success";
+  return "accent";
 }
 function activeShellTarget(state: ShellSnapshot): ShellTarget {
   return state.dialogOpen ? "dialog" : state.target;
@@ -526,6 +545,7 @@ function navigationBindings(): readonly UIActionBinding[] {
     ...bindings("shell.nav.next", ["right"], false),
     ...bindings("shell.nav.previous", ["left"], false),
     ...bindings("shell.dialog.open", ["enter"], true),
+    ...[0, 1, 2].map((index) => keyboardSelectionBinding("navbar", index, String(index + 1))),
   ];
 }
 
@@ -566,20 +586,24 @@ function selectionBindings(
   target: "sidebar" | "tabs" | "jobs",
   index: number,
 ): readonly UIActionBinding[] {
-  return bindings(`shell.${target}.select.${index}`, ["enter", "space"], true);
+  return bindings(`shell.${actionTargetName(target)}.select.${index}`, ["enter", "space"], true);
 }
 
 function keyboardSelectionBinding(
-  target: "sidebar" | "tabs" | "jobs",
+  target: "navbar" | "sidebar" | "tabs" | "jobs",
   index: number,
   key: string,
 ): UIActionBinding {
   return {
-    commandId: `shell.${target}.select.${index}`,
+    commandId: `shell.${actionTargetName(target)}.select.${index}`,
     title: `select ${target} ${index + 1}`,
     keyboardRoutes: [{ keys: [key] }],
     pointerRoutes: [{ gesture: "context", button: "secondary" }],
   };
+}
+
+function actionTargetName(target: "navbar" | "sidebar" | "tabs" | "jobs"): string {
+  return target === "navbar" ? "nav" : target;
 }
 
 function bindings(

@@ -5,10 +5,10 @@ import type { MutableShellState } from "./shell-state.js";
 export function registerActions(actions: UIActionRegistry, state: MutableShellState): void {
   const handlers: Record<string, () => void> = {
     "shell.nav.next": () => {
-      state.navbarIndex = (state.navbarIndex + 1) % 3;
+      selectNavbar(state, (state.navbarIndex + 1) % 3);
     },
     "shell.nav.previous": () => {
-      state.navbarIndex = (state.navbarIndex + 2) % 3;
+      selectNavbar(state, (state.navbarIndex + 2) % 3);
     },
     "shell.dialog.open": () => {
       if (!state.dialogOpen && state.modalInvokerNodeId === null) {
@@ -84,6 +84,7 @@ export function registerActions(actions: UIActionRegistry, state: MutableShellSt
     },
   };
   for (const index of [0, 1, 2]) {
+    handlers[`shell.nav.select.${index}`] = () => selectNavbar(state, index);
     handlers[`shell.sidebar.select.${index}`] = () => selectSidebar(state, index);
     handlers[`shell.tabs.select.${index}`] = () => selectTabs(state, index);
     handlers[`shell.jobs.select.${index}`] = () => selectJob(state, index);
@@ -97,18 +98,23 @@ export function registerActions(actions: UIActionRegistry, state: MutableShellSt
   }
 }
 
+export function selectNavbar(state: MutableShellState, index: number): void {
+  state.navbarIndex = clampIndex(index);
+  state.target = "navbar";
+}
+
 export function selectSidebar(state: MutableShellState, index: number): void {
-  state.sidebarIndex = index;
+  state.sidebarIndex = clampIndex(index);
   state.target = "sidebar";
 }
 
 export function selectTabs(state: MutableShellState, index: number): void {
-  state.tabIndex = index;
+  state.tabIndex = clampIndex(index);
   state.target = "tabs";
 }
 
 export function selectJob(state: MutableShellState, index: number): void {
-  state.jobOffset = index;
+  state.jobOffset = clampIndex(index);
   state.target = "jobs";
 }
 
@@ -118,6 +124,10 @@ export function isSelectionCommand(value: unknown): value is UIActionDispatch {
     value !== null &&
     "commandId" in value &&
     typeof value.commandId === "string" &&
-    /^shell\.(sidebar|tabs|jobs)\.select\.[0-2]$/u.test(value.commandId)
+    /^shell\.(nav|sidebar|tabs|jobs)\.select\.[0-2]$/u.test(value.commandId)
   );
+}
+
+function clampIndex(index: number): number {
+  return Math.max(0, Math.min(2, Math.trunc(index)));
 }
