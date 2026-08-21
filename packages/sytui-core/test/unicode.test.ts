@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { performance } from "node:perf_hooks";
 
 import { describe, expect, it } from "vitest";
 
@@ -294,6 +295,27 @@ describe("SyTUI Unicode profiles and spans", () => {
     expect(rendered.cells.map((cell) => cell.row)).toEqual([
       0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7,
     ]);
+  });
+
+  it("keeps narrow canonical wrapping within a bounded scaling budget", () => {
+    const clusterCount = 12_000;
+    const text = "a".repeat(clusterCount);
+    const samples: number[] = [];
+
+    for (let sample = 0; sample < 3; sample += 1) {
+      const started = performance.now();
+      const rendered = requireRender(renderUnicode({ text, columns: 1, rows: clusterCount }));
+      samples.push(performance.now() - started);
+      expect(rendered.spans).toHaveLength(clusterCount);
+      expect(rendered.spans[0]).toMatchObject({ sourceStart: 0, sourceEnd: 1 });
+      expect(rendered.spans.at(-1)).toMatchObject({
+        sourceStart: clusterCount - 1,
+        sourceEnd: clusterCount,
+      });
+    }
+
+    const median = samples.toSorted((left, right) => left - right)[1];
+    expect(median).toBeLessThan(300);
   });
 
   it("keeps repeated graphemes atomic when a pane is one column wide", () => {

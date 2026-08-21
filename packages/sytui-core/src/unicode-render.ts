@@ -158,12 +158,15 @@ function buildRenderLines(
     initialColumn,
     tabSize: profile.tabSize,
   });
+  let boundaryCursor = 0;
   return Object.freeze(
     wrapped.map((line, lineIndex) => {
-      const range = clusterRange(canonicalClusters, line.sourceStart, line.sourceEnd);
+      const start = clusterBoundaryIndex(canonicalClusters, line.sourceStart, boundaryCursor);
+      const end = clusterBoundaryIndex(canonicalClusters, line.sourceEnd, start);
+      boundaryCursor = end;
       return Object.freeze({
-        start: range.start,
-        end: range.end,
+        start,
+        end,
         initialColumn: lineIndex === 0 ? initialColumn : 0,
         hardBreak: line.hardBreak,
       });
@@ -204,23 +207,18 @@ function splitHardBreaks(
   return Object.freeze(lines);
 }
 
-function clusterRange(
-  clusters: readonly { readonly sourceStart: number }[],
-  sourceStart: number,
-  sourceEnd: number,
-): Readonly<{ readonly start: number; readonly end: number }> {
-  return Object.freeze({
-    start: clusterBoundaryIndex(clusters, sourceStart),
-    end: clusterBoundaryIndex(clusters, sourceEnd),
-  });
-}
-
 function clusterBoundaryIndex(
   clusters: readonly { readonly sourceStart: number }[],
   offset: number,
+  fromIndex: number,
 ): number {
-  const index = clusters.findIndex((cluster) => cluster.sourceStart >= offset);
-  return index === -1 ? clusters.length : index;
+  let index = fromIndex;
+  while (index < clusters.length) {
+    const cluster = clusters[index];
+    if (cluster === undefined || cluster.sourceStart >= offset) break;
+    index += 1;
+  }
+  return index;
 }
 
 function replacementCluster(raw: RawCluster): UnicodeCluster {
