@@ -430,7 +430,25 @@ function rowText(frame: CellFrame, row: number): string {
 
 function rowSignature(frame: CellFrame, row: number): string {
   const spans = rowSpans(frame, row)
-    .map((span) => `${span.startColumn}:${span.width}:${span.styleId}:${span.linkId ?? ""}`)
+    .map((span) => {
+      const style = frame.styles.find((record) => record.id === span.styleId);
+      const link =
+        span.linkId === null
+          ? null
+          : (frame.links.find((record) => record.id === span.linkId)?.uri ?? null);
+      // IDs are frame-local. Include their rendered values so a reused ID with
+      // changed style/link data cannot incorrectly suppress an incremental row.
+      return JSON.stringify([
+        span.startColumn,
+        span.width,
+        span.styleId,
+        style?.foreground ?? null,
+        style?.background ?? null,
+        style?.attributes ?? null,
+        span.linkId,
+        link,
+      ]);
+    })
     .join(";");
   return `${rowText(frame, row)}|${spans}`;
 }

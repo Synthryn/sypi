@@ -236,6 +236,65 @@ describe("SyTUI terminal encoder", () => {
     expect(transaction.operations).toContainEqual({ kind: "text", text: "ho" });
   });
 
+  it("re-renders an incremental row when a reused style or link changes", () => {
+    const createStyledFrame = (frameId: string, foreground: string, uri: string): CellFrame =>
+      requireFrame(
+        composeCellFrame({
+          frameId,
+          sceneRevision: "1",
+          columns: 4,
+          rows: 1,
+          unicodeProfileHash: HASH_A,
+          themeProfileHash: HASH_A,
+          styles: [
+            {
+              id: "accent",
+              foreground,
+              background: "default",
+              attributes: [],
+            },
+          ],
+          links: [{ id: "docs", uri }],
+          spans: [
+            {
+              id: "content",
+              row: 0,
+              startColumn: 0,
+              width: 4,
+              text: "docs",
+              styleId: "accent",
+              linkId: "docs",
+              semanticOwner: "surface",
+              hitOwner: null,
+            },
+          ],
+        }),
+      );
+    const baseline = createStyledFrame("1", "red", "https://example.test/old");
+    const target = createStyledFrame("2", "green", "https://example.test/new");
+
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(
+        input(
+          target,
+          { kind: "ansi", osc8: true },
+          {
+            baselineFrame: baseline,
+            capabilitySnapshot: capabilities(true),
+            transactionId: "2",
+          },
+        ),
+      ),
+    );
+
+    expect(transaction.operations).toContainEqual({ kind: "cursor", column: 0, row: 0 });
+    expect(transaction.operations).toContainEqual({ kind: "text", text: "docs" });
+    expect(bytes(transaction)).toContain(0x32);
+    expect(new TextDecoder().decode(Uint8Array.from(bytes(transaction)))).toContain(
+      "https://example.test/new",
+    );
+  });
+
   it("applies full and incremental ANSI frames to a virtual terminal", () => {
     const baseline = frame("1", ["hello", "world"]);
     const target = frame("2", ["hi", "there"], {
