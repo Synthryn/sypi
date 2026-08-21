@@ -18,6 +18,29 @@ interface SessionHarness {
   readonly writeOffsets: number[];
 }
 
+interface Deferred<Value> {
+  readonly promise: Promise<Value>;
+  resolve(value: Value): void;
+}
+
+function deferred<Value>(): Deferred<Value> {
+  let resolvePromise: ((value: Value) => void) | undefined;
+  const promise = new Promise<Value>((resolve) => {
+    resolvePromise = resolve;
+  });
+  return {
+    promise,
+    resolve(value) {
+      if (resolvePromise === undefined) throw new Error("missing deferred resolver");
+      resolvePromise(value);
+    },
+  };
+}
+
+function modeCall(mode: TerminalMode, enabled: boolean): string {
+  return `${mode}:${enabled ? "enabled" : "disabled"}`;
+}
+
 function createSession(
   plan: readonly WriterWriteResult[] = [],
   initialModes: readonly TerminalMode[] = [],
@@ -83,6 +106,36 @@ describe("SyTUI terminal session", () => {
       "raw:disabled",
     ]);
     await expect(harness.session.close()).resolves.toBe(report);
+  });
+
+  it("fails an opening session closed while a mode acquisition is pending", async () => {
+    const read = deferred<ModePriorState>();
+    const modeCalls: string[] = [];
+    const modes = new ModeLeaseManager({
+      read: () => read.promise,
+      set(mode, enabled) {
+        modeCalls.push(modeCall(mode, enabled));
+      },
+    });
+    const session = new TerminalSession({
+      parser: new InputParser(),
+      writer: new SerializedWriter({
+        write(bytes, offset) {
+          return { status: "accepted" as const, acceptedBytes: bytes.byteLength - offset };
+        },
+      }),
+      modes,
+      initialModes: ["raw"],
+    });
+
+    const opening = session.open();
+    const closing = session.close();
+    read.resolve("disabled");
+
+    await expect(closing).resolves.toMatchObject({ state: "closed", errors: [] });
+    await expect(opening).rejects.toMatchObject({ code: "SYTUI_SESSION_CLOSED" });
+    expect(session.snapshot.state).toBe("closed");
+    expect(modeCalls).toEqual(["raw:enabled", "raw:disabled"]);
   });
 
   it("advances the baseline only after a complete accepted frame", async () => {

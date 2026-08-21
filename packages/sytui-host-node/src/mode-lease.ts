@@ -144,7 +144,7 @@ export class ModeLeaseManager {
     request: ModeLeaseRequest,
   ): Promise<ModeLeaseToken> {
     this.assertOpen();
-    let entry = this.findEntry(mode);
+    let entry = this.findEntry(mode, request.surfaceId);
     if (entry === undefined) {
       if (this.#entries.filter((candidate) => candidate.count > 0).length >= this.#maxLeases) {
         throw new ModeLeaseError(
@@ -377,8 +377,8 @@ export class ModeLeaseManager {
     }
   }
 
-  private findEntry(mode: TerminalMode): LeaseEntry | undefined {
-    return this.#entries.find((entry) => entry.mode === mode);
+  private findEntry(mode: TerminalMode, surfaceId: string): LeaseEntry | undefined {
+    return this.#entries.find((entry) => entry.mode === mode && entry.surfaceId === surfaceId);
   }
 
   private enqueue<Value>(operation: () => Value | PromiseLike<Value>): Promise<Value> {

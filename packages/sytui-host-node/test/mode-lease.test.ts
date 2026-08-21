@@ -60,7 +60,7 @@ describe("SyTUI mode leases", () => {
     expect(manager.snapshot.leases).toHaveLength(0);
   });
 
-  it("shares one TTY-global lease across surfaces", async () => {
+  it("keeps mode leases independent across surfaces", async () => {
     const state: ControllerState = { prior: {}, calls: [] };
     const manager = new ModeLeaseManager(controller(state));
     const first = await manager.acquire("raw", {
@@ -72,16 +72,33 @@ describe("SyTUI mode leases", () => {
       surfaceKind: "inline",
     });
 
-    expect(state.calls).toEqual(["raw:enabled"]);
-    expect(manager.snapshot.leases).toMatchObject([{ mode: "raw", surfaceId: "first", count: 2 }]);
+    expect(state.calls).toEqual(["raw:enabled", "raw:enabled"]);
+    expect(manager.snapshot.leases).toMatchObject([
+      { mode: "raw", surfaceId: "first", count: 1 },
+      { mode: "raw", surfaceId: "second", count: 1 },
+    ]);
 
     await first.release();
-    expect(state.calls).toEqual(["raw:enabled"]);
+    expect(state.calls).toEqual(["raw:enabled", "raw:enabled", "raw:disabled"]);
     await expect(second.release()).resolves.toMatchObject({
       surfaceId: "second",
       restored: true,
     });
-    expect(state.calls).toEqual(["raw:enabled", "raw:disabled"]);
+    expect(state.calls).toEqual(["raw:enabled", "raw:enabled", "raw:disabled", "raw:disabled"]);
+  });
+
+  it("rejects an acquire queued after close", async () => {
+    const state: ControllerState = { prior: {}, calls: [] };
+    const manager = new ModeLeaseManager(controller(state));
+    const closing = manager.close();
+    const acquire = manager.acquire("mouse", {
+      surfaceId: "late",
+      surfaceKind: "fullscreen",
+    });
+
+    await expect(closing).resolves.toMatchObject({ errors: [] });
+    await expect(acquire).rejects.toMatchObject({ code: "SYTUI_MODE_CLOSED" });
+    expect(state.calls).toEqual([]);
   });
 
   it("serializes a pending acquire before close restores and succeeds", async () => {

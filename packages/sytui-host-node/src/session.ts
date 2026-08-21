@@ -126,6 +126,7 @@ export class TerminalSession {
   #recoveryState: SessionRecoveryState = "full-frame-required";
   #baselineFrameId: string | null = null;
   #closeReport: SessionCloseReport | null = null;
+  #closeOperation: Promise<SessionCloseReport> | null = null;
 
   constructor(options: TerminalSessionOptions) {
     this.#parser = options.parser;
@@ -163,14 +164,23 @@ export class TerminalSession {
     this.#state = "opening";
     try {
       for (const mode of this.#initialModes) {
-        const token = await this.acquireModeInternal(mode, {});
-        this.#modeTokens.push(token);
+        await this.acquireModeInternal(mode, {});
+        if (this.#state !== "opening") {
+          throw new TerminalSessionError(
+            this.#state === "closing" || this.#state === "closed"
+              ? "SYTUI_SESSION_CLOSED"
+              : "SYTUI_SESSION_INVALID_STATE",
+            "an opening terminal session",
+            this.#state,
+            "finish opening before closing or changing the session state",
+          );
+        }
       }
       this.#state = "active";
       return this.snapshot;
     } catch (cause: unknown) {
-      this.#state = "failed";
-      await this.close();
+      if (this.#state === "opening") this.#state = "failed";
+      if (this.#closeOperation === null) await this.close();
       throw toSessionError(cause, "open");
     }
   }
@@ -351,9 +361,16 @@ export class TerminalSession {
     });
   }
 
-  async close(): Promise<SessionCloseReport> {
-    if (this.#closeReport !== null) return this.#closeReport;
+  close(): Promise<SessionCloseReport> {
+    if (this.#closeReport !== null) return Promise.resolve(this.#closeReport);
+    if (this.#closeOperation !== null) return this.#closeOperation;
     this.#state = "closing";
+    const operation = this.closeExclusive();
+    this.#closeOperation = operation;
+    return operation;
+  }
+
+  private async closeExclusive(): Promise<SessionCloseReport> {
     const errors: TerminalSessionError[] = [];
     for (let index = this.#modeTokens.length - 1; index >= 0; index -= 1) {
       const token = this.#modeTokens[index];
