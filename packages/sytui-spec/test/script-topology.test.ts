@@ -144,22 +144,21 @@ const SYTUI_FORMAT_LANES = [
 ] as const;
 const SYTUI_STANDALONE_STAGES = [
   "sytui:typecheck",
+  "sytui:package:build",
   "sytui:lint",
   "sytui:format:check",
   "sytui:boundaries",
   "sytui:errors",
   "sytui:quality",
   "sytui:quality:test",
-  "sytui:package:build",
   "sytui:package:test",
-  "sytui:testing:package:build",
-  "sytui:testing:package:test",
   "sytui:example:check",
   "sytui:artifacts:check",
   "sytui:script:test",
 ];
 const SYTUI_FAST_STAGES = [
   "sytui:typecheck",
+  "sytui:package:build",
   "sytui:lint:fast",
   "sytui:format:check",
   "sytui:boundaries",
@@ -211,6 +210,16 @@ function runTool(command: string, args: readonly string[]): ToolResult {
     }
     throw error;
   }
+}
+
+function stageReferences(command: string): readonly string[] {
+  return [...command.matchAll(/\bnpm run (\S+)/gu)]
+    .map((match) => match[1])
+    .filter((stage): stage is string => stage !== undefined);
+}
+
+function countOccurrences(command: string, token: string): number {
+  return command.split(token).length - 1;
 }
 
 describe("SyTUI script topology", () => {
@@ -331,10 +340,11 @@ describe("SyTUI script topology", () => {
     expect(rootScripts["sytui:check"]).not.toContain("sytui:check:fast");
 
     const fastStages = directStages(fastCheck);
-    expect(fastStages).not.toContain("sytui:package:build");
+    expect(fastStages).toContain("sytui:package:build");
     expect(fastStages).not.toContain("sytui:testing:package:build");
     expect(fastStages).not.toContain("sytui:testing:package:test");
-    expect(rootScripts["sytui:lint:fast"]).toContain("npm run sytui:build");
+    expect(rootScripts["sytui:lint"]).not.toContain("npm run sytui:build");
+    expect(rootScripts["sytui:lint:fast"]).not.toContain("npm run sytui:build");
 
     const fastScriptTest = rootScripts["sytui:script:test:fast"];
     const expectedFastScriptTest = `node --test ${SYTUI_FAST_SCRIPT_TEST_FILES.map((file) => `scripts/sytui/${file}`).join(" ")}`;
@@ -345,7 +355,9 @@ describe("SyTUI script topology", () => {
     for (const file of SYTUI_LONG_EXTERNAL_RELEASE_LAB_TEST_FILES) {
       expect(fastScriptTest).not.toContain(`scripts/sytui/${file}`);
     }
-    expect(rootScripts["sytui:script:test"]).toBe(`node --test ${SYTUI_SCRIPT_TEST_GLOB}`);
+    expect(rootScripts["sytui:script:test"]).toBe(
+      `node --test --test-concurrency=8 ${SYTUI_SCRIPT_TEST_GLOB}`,
+    );
     expect(directStages(scriptValue("sytui:check"))).toContain("sytui:script:test");
     expect(directStages(scriptValue("sytui:check"))).not.toContain("sytui:script:test:fast");
   });
@@ -366,6 +378,12 @@ describe("SyTUI script topology", () => {
 
     const checkStages = directStages(scriptValue("sytui:check"));
     expect(checkStages).toContain("sytui:script:test");
+
+    const checkReferences = stageReferences(scriptValue("sytui:check"));
+    expect(new Set(checkReferences).size).toBe(checkReferences.length);
+    expect(scriptValue("sytui:check")).not.toContain("sytui:testing:package:");
+    const fastReferences = stageReferences(scriptValue("sytui:check:fast"));
+    expect(new Set(fastReferences).size).toBe(fastReferences.length);
   });
 
   /* Oxfmt removes empty lines inside JSON objects; keep the SyTUI scripts as a
@@ -389,7 +407,8 @@ describe("SyTUI script topology", () => {
     const packageBuild = rootScripts["sytui:package:build"];
     const packageTest = rootScripts["sytui:package:test"];
     for (const directory of SYTUI_PACKAGE_DIRECTORIES) {
-      expect(packageBuild).toContain(`npm --prefix packages/${directory} run build`);
+      const buildCommand = `npm --prefix packages/${directory} run build`;
+      expect(countOccurrences(packageBuild, buildCommand)).toBe(1);
       const packageScripts = readScripts(`packages/${directory}/package.json`);
       const target = packageTarget(directory);
       expect(packageScripts.lint).toBe(`oxlint --type-aware --deny-warnings ${target}`);
@@ -411,12 +430,15 @@ describe("SyTUI script topology", () => {
     for (const directory of SYTUI_TEST_PACKAGE_DIRECTORIES) {
       const suffix = directory.slice("sytui-".length);
       expect(packageTest).toContain(`sytui:package:test:${suffix}`);
+      expect(countOccurrences(packageTest, `sytui:package:test:${suffix}`)).toBe(1);
       expect(rootScripts[`sytui:package:test:${suffix}`]).toBe(
         `npm --prefix packages/${directory} run test`,
       );
     }
     expect(packageBuild).not.toContain("npm run build");
     expect(packageTest).not.toContain("npm run test");
+    expect(rootScripts["sytui:testing:package:build"]).toBeUndefined();
+    expect(rootScripts["sytui:testing:package:test"]).toBeUndefined();
     expect(rootScripts["sytui:artifacts:check"]).toBe(
       "npm --prefix packages/sytui-spec run artifacts:check",
     );
