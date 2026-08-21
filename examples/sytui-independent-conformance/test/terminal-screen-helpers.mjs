@@ -49,6 +49,43 @@ export function waitFor(predicate) {
   });
 }
 
+export function findHitRegion(rendered, targetId) {
+  const nodes = new Map(rendered.scene.nodes.map((node) => [node.id.toString(), node]));
+  const pending = [targetId.toString()];
+  const visited = new Set();
+  while (pending.length > 0) {
+    const nodeId = pending.shift();
+    if (nodeId === undefined || visited.has(nodeId)) continue;
+    visited.add(nodeId);
+    const region = rendered.hitRegions.find(
+      (candidate) =>
+        candidate.targetId === BigInt(nodeId) &&
+        candidate.rect.width > 0 &&
+        candidate.rect.height > 0,
+    );
+    if (region !== undefined) return region;
+    const node = nodes.get(nodeId);
+    if (node !== undefined) pending.push(...node.children.map((childId) => childId.toString()));
+  }
+  return undefined;
+}
+
+export function mouseReport(region, release = false) {
+  const suffix = release ? "m" : "M";
+  return `\u001b[<0;${region.rect.column + 1};${region.rect.row + 1}${suffix}`;
+}
+
+export function countOccurrences(value, needle) {
+  let count = 0;
+  let offset = 0;
+  while (true) {
+    const found = value.indexOf(needle, offset);
+    if (found < 0) return count;
+    count += 1;
+    offset = found + needle.length;
+  }
+}
+
 export function createVirtualScreen(columns, rows) {
   if (!Number.isSafeInteger(columns) || columns <= 0) {
     throw new RangeError("columns must be positive");

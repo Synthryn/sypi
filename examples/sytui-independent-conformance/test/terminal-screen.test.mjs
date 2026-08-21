@@ -2,12 +2,21 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createShellTerminal } from "../dist/demo.js";
-import { createVirtualScreen, FakeInput, FakeOutput, waitFor } from "./terminal-screen-helpers.mjs";
+import {
+  countOccurrences,
+  createVirtualScreen,
+  FakeInput,
+  FakeOutput,
+  findHitRegion,
+  mouseReport,
+  waitFor,
+} from "./terminal-screen-helpers.mjs";
 
 const VIEWPORTS = [
   [20, 12],
   [40, 12],
   [80, 24],
+  [120, 24],
 ];
 
 test("reconstructs the public shell screen through terminal app input", async () => {
@@ -102,6 +111,91 @@ test("reconstructs redirected plain output without escape bytes", async () => {
   assert.equal(terminal.app.snapshot.state, "closed");
   assert.deepEqual(input.rawModeCalls, [true, false]);
 });
+
+test("renders mouse modal input before q teardown on a real TTY path", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  output.columns = 120;
+  output.rows = 24;
+  const screen = createVirtualScreen(output.columns, output.rows);
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    input,
+    output,
+    rawMode: true,
+  });
+  const running = terminal.app.run();
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  screen.apply(Uint8Array.from(output.writes));
+
+  const rendered = terminal.shell.render({ columns: 120, rows: 24 });
+  assert.equal(rendered.ok, true);
+  if (!rendered.ok) return;
+  const openRun = rendered.value.scene.nodes.find((node) => node.semantics?.name === "open run");
+  assert.ok(openRun);
+  if (openRun === undefined) return;
+  const openRegion = findHitRegion(rendered.value, openRun.id);
+  assert.ok(openRegion);
+  if (openRegion === undefined) return;
+
+  await send(
+    input,
+    terminal,
+    output,
+    screen,
+    `${mouseReport(openRegion)}${mouseReport(openRegion, true)}`,
+  );
+  assert.equal(terminal.shell.snapshot().dialogOpen, true);
+  assert.match(screen.snapshot().rows.join("\n"), /run details/u);
+
+  await send(input, terminal, output, screen, "\u001b[200~mouse note\u001b[201~");
+  assert.equal(terminal.shell.snapshot().modalValue, "mouse note");
+  assert.match(screen.snapshot().rows.join("\n"), /mouse note/u);
+
+  await send(input, terminal, output, screen, "\u001b\u001b");
+  assert.equal(terminal.shell.snapshot().dialogOpen, false);
+  input.emit("end");
+  const receipt = await running;
+  assert.equal(receipt.outcome, "eof");
+  assert.equal(terminal.app.snapshot.state, "closed");
+  assert.deepEqual(input.rawModeCalls, [true, false]);
+  assert.equal(input.listenerCount("data"), 0);
+  assertModeTeardown(output);
+
+  const quitInput = new FakeInput();
+  const quitOutput = new FakeOutput();
+  quitOutput.columns = 120;
+  quitOutput.rows = 24;
+  const quitTerminal = createShellTerminal({
+    clock: { now: () => 1 },
+    input: quitInput,
+    output: quitOutput,
+    rawMode: true,
+  });
+  const quitRunning = quitTerminal.app.run();
+  await waitFor(() => quitTerminal.app.snapshot.state === "active");
+  quitInput.emit("data", "q");
+  const quitReceipt = await quitRunning;
+  assert.equal(quitReceipt.outcome, "unavailable");
+  assert.equal(quitTerminal.app.snapshot.state, "closed");
+  assert.deepEqual(quitInput.rawModeCalls, [true, false]);
+  assert.equal(quitInput.listenerCount("data"), 0);
+  assertModeTeardown(quitOutput);
+});
+
+function assertModeTeardown(output) {
+  const bytes = new TextDecoder().decode(Uint8Array.from(output.writes));
+  for (const sequence of [
+    "\u001b[?1002h",
+    "\u001b[?1006h",
+    "\u001b[?2004h",
+    "\u001b[?2004l",
+    "\u001b[?1006l",
+    "\u001b[?1002l",
+  ]) {
+    assert.equal(countOccurrences(bytes, sequence), 1, sequence);
+  }
+}
 
 async function send(input, terminal, output, screen, bytes) {
   const previousFrame = terminal.app.snapshot.framesWritten;
