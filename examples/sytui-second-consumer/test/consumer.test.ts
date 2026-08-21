@@ -104,6 +104,14 @@ function visibleOutput(bytes: readonly number[]): string {
   return new TextDecoder().decode(Uint8Array.from(bytes)).replace(ansi, "");
 }
 
+function isAscii(value: string): boolean {
+  for (const character of value) {
+    const codePoint = character.codePointAt(0);
+    if (codePoint === undefined || codePoint > 0x7f) return false;
+  }
+  return true;
+}
+
 function visibleFocusableIds(
   targets: readonly {
     readonly focusable: boolean;
@@ -286,6 +294,63 @@ describe("independent SyTUI second consumer", () => {
     ).toMatchObject({ ok: false, error: { code: "controller-disposed" } });
   });
 
+  it("keeps public button activation parity and emits ASCII without color", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const terminal = createPublicDashboardTerminalApp({
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile,
+    });
+
+    await terminal.app.start();
+    let artifacts = requireDefined(terminal.app.interaction.artifacts);
+    const keyboard = terminal.consumer.dispatch(commandInvocation("dialog.open", 902n, "keyboard"));
+    expect(keyboard.ok).toBe(true);
+    expect(terminal.consumer.snapshot().dialog.open).toBe(true);
+    await terminal.app.whenIdle();
+
+    const closed = terminal.consumer.dispatch(commandInvocation("dialog.close", 909n, "keyboard"));
+    expect(closed.ok).toBe(true);
+    expect(terminal.consumer.snapshot().dialog.open).toBe(false);
+    await terminal.app.whenIdle();
+
+    artifacts = requireDefined(terminal.app.interaction.artifacts);
+    const openButton = requireDefined(targetRegion(artifacts.hitRegions, 902n));
+    for (const action of ["press", "release"] as const) {
+      const pointer = terminal.app.interaction.dispatch({
+        type: "mouse",
+        action,
+        button: "primary",
+        column: openButton.rect.column,
+        row: openButton.rect.row,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "1",
+      });
+      expect(pointer.ok).toBe(true);
+    }
+    expect(terminal.consumer.snapshot().dialog.open).toBe(true);
+
+    const rawOutput = new TextDecoder().decode(Uint8Array.from(output.bytes));
+    const colorSgr = new RegExp(
+      `${String.fromCodePoint(0x1b)}\\[[0-9;]*(?:3[0-9]|4[0-9]|9[0-7]|10[0-7])(?:;[0-9]+)*m`,
+      "u",
+    );
+    expect(rawOutput).not.toMatch(colorSgr);
+    const plainOutput = visibleOutput(output.bytes);
+    expect(isAscii(plainOutput)).toBe(true);
+
+    await terminal.close();
+  });
+
   it("keeps the public dashboard responsive across bounded live resizes", async () => {
     const input = new TestInput();
     const output = new TestOutput();
@@ -310,7 +375,8 @@ describe("independent SyTUI second consumer", () => {
     const terminalText = visibleOutput(output.bytes);
 
     expect(started.state).toBe("active");
-    expect([...visibleTargetIds]).toEqual(expect.arrayContaining([301n, 401n, 908n]));
+    expect([...visibleTargetIds]).toEqual(expect.arrayContaining([201n, 301n, 401n, 908n]));
+    expect(visibleTargetIds.has(201n)).toBe(true);
     expect(visibleTargetIds.has(301n)).toBe(true);
     expect(visibleTargetIds.has(401n)).toBe(true);
     expect(visibleTargetIds.has(908n)).toBe(true);
@@ -323,6 +389,7 @@ describe("independent SyTUI second consumer", () => {
       artifacts = requireDefined(terminal.app.interaction.artifacts);
       visibleTargetIds = visibleFocusableIds(artifacts.targets);
       visibleHitRegions = visibleRegions(artifacts.hitRegions);
+      expect(visibleTargetIds.has(201n)).toBe(true);
       expect(visibleTargetIds.has(301n)).toBe(true);
       expect(visibleTargetIds.has(401n)).toBe(true);
       expect(visibleTargetIds.has(908n)).toBe(true);
