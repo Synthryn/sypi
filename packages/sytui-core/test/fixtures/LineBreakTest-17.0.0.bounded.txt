@@ -1,0 +1,19 @@
+# Bounded selections from Unicode 17.0.0 LineBreakTest.txt.
+# Source: https://www.unicode.org/Public/17.0.0/ucd/auxiliary/LineBreakTest.txt
+# Markers are kept in the official format: the first marker precedes the
+# first code point and the final marker follows the final code point.
+
+× 0061 × 0020 ÷ 0062 ÷ # LB18 ordinary space
+× 0061 × 2060 × 0062 ÷ # LB11/LB12 word joiner
+× 0061 × 200B ÷ 0062 ÷ # LB7/LB8 zero width space
+× 0061 × 00A0 × 0062 ÷ # LB12a glue
+× 0061 × 0028 × 0062 × 0029 ÷ # LB14/LB16 paired punctuation
+× 0031 × 0032 × 002C × 0033 × 0034 ÷ # LB25 numeric expression
+× 0024 × 0031 × 0032 ÷ # LB23a prefix number
+× 0031 × 0032 × 0025 ÷ # LB23a postfix number
+÷ 754C ÷ 754C ÷ # LB30 ideographs
+÷ 1F1E6 × 1F1E7 ÷ 1F1E8 ÷ # LB30a regional indicators
+× 0061 × 000A ÷ 0062 ÷ # LB4/LB6 line feed
+× 0061 × 002D ÷ 0062 ÷ # LB21 hyphen
+× 1B05 × 102C ÷ # LB9 complex-context mark
+× 200D × 231A ÷ # LB8a zero width joiner

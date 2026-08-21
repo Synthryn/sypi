@@ -1,8 +1,21 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { analyzeLineBreaks, LINE_BREAK_PROFILE, wrapLineBreaks } from "../src/line-break.ts";
 
 const BREAK_MARKERS = Object.freeze({ prohibited: "×", allowed: "÷", mandatory: "÷" });
+type BreakMarker = "×" | "÷";
+
+interface OfficialLineBreakVector {
+  readonly name: string;
+  readonly codePoints: readonly number[];
+  readonly markers: readonly BreakMarker[];
+}
+
+const OFFICIAL_LINE_BREAK_VECTORS = parseOfficialLineBreakVectors(
+  readFileSync(new URL("./fixtures/LineBreakTest-17.0.0.bounded.txt", import.meta.url), "utf8"),
+);
 
 describe("Unicode line breaking", () => {
   it("advertises the terminal subset instead of claiming full UAX #14", () => {
@@ -18,12 +31,13 @@ describe("Unicode line breaking", () => {
     });
   });
 
-  it("passes the bounded Unicode 17 LineBreakTest-style terminal vectors", () => {
-    for (const vector of LINE_BREAK_TERMINAL_VECTORS) {
+  it("passes bounded selections from the Unicode 17 LineBreakTest corpus", () => {
+    expect(OFFICIAL_LINE_BREAK_VECTORS).toHaveLength(14);
+    for (const vector of OFFICIAL_LINE_BREAK_VECTORS) {
       const result = analyzeLineBreaks(String.fromCodePoint(...vector.codePoints));
-      const actual = result.boundaries.map(({ kind }) => BREAK_MARKERS[kind]);
-
-      expect(actual, vector.name).toEqual(vector.boundaries);
+      expect(lineBreakMarkers(result, vector.codePoints), vector.name).toEqual(
+        expectedLineBreakMarkers(result, vector),
+      );
     }
   });
 
@@ -132,6 +146,17 @@ describe("Unicode line breaking", () => {
     ]);
   });
 
+  it("keeps long narrow wrapping bounded and source-preserving", () => {
+    const text = "alpha界👩‍💻 beta ".repeat(512);
+    const lines = wrapLineBreaks({ text, columns: 7 });
+
+    expect(lines.length).toBeGreaterThan(500);
+    expect(lines.map(({ text: line }) => line).join("")).toBe(text);
+    expect(lines.every((line) => fitsViewport(line.width, line.overflow, 7))).toBe(true);
+    expect(lines[0]?.sourceStart).toBe(0);
+    expect(lines.at(-1)?.sourceEnd).toBe(text.length);
+  });
+
   it("splits long tokens only at grapheme boundaries and reports clipping risk", () => {
     expect(wrapLineBreaks({ text: "abcdef", columns: 3 }).map((line) => line.text)).toEqual([
       "abc",
@@ -172,37 +197,58 @@ describe("Unicode line breaking", () => {
   });
 });
 
-/**
- * Bounded, source-preserving vectors selected from Unicode 17
- * LineBreakTest.txt. The complete corpus stays out of the runtime package;
- * these cases cover the terminal rules implemented by this profile.
- */
-const LINE_BREAK_TERMINAL_VECTORS = [
-  { name: "space", codePoints: [0x61, 0x20, 0x62], boundaries: ["×", "÷", "÷"] },
-  { name: "crlf", codePoints: [0x61, 0x0d, 0x0a, 0x62], boundaries: ["×", "÷", "÷"] },
-  { name: "word joiner", codePoints: [0x61, 0x2060, 0x62], boundaries: ["×", "×", "÷"] },
-  { name: "zero width space", codePoints: [0x61, 0x200b, 0x62], boundaries: ["×", "÷", "÷"] },
-  { name: "glue", codePoints: [0x61, 0x00a0, 0x62], boundaries: ["×", "×", "÷"] },
-  { name: "parentheses", codePoints: [0x61, 0x28, 0x62, 0x29], boundaries: ["×", "×", "×", "÷"] },
-  {
-    name: "numeric expression",
-    codePoints: [0x31, 0x32, 0x2c, 0x33, 0x34],
-    boundaries: ["×", "×", "×", "×", "÷"],
-  },
-  { name: "prefix number", codePoints: [0x24, 0x31, 0x32], boundaries: ["×", "×", "÷"] },
-  { name: "postfix number", codePoints: [0x31, 0x32, 0x25], boundaries: ["×", "×", "÷"] },
-  { name: "ideographs", codePoints: [0x754c, 0x754c], boundaries: ["÷", "÷"] },
-  { name: "hangul syllables", codePoints: [0xac00, 0xac01], boundaries: ["÷", "÷"] },
-  { name: "regional indicators", codePoints: [0x1f1e6, 0x1f1e7, 0x1f1e8], boundaries: ["÷", "÷"] },
-  {
-    name: "opening quote",
-    codePoints: [0x61, 0x20, 0x00ab, 0x62],
-    boundaries: ["×", "÷", "×", "÷"],
-  },
-  {
-    name: "closing quote",
-    codePoints: [0x61, 0x20, 0x00bb, 0x62],
-    boundaries: ["×", "×", "×", "÷"],
-  },
-  { name: "double hyphen", codePoints: [0x2014, 0x20, 0x2014], boundaries: ["×", "×", "÷"] },
-] as const;
+function parseOfficialLineBreakVectors(input: string): readonly OfficialLineBreakVector[] {
+  const vectors: OfficialLineBreakVector[] = [];
+  for (const line of input.split("\n")) {
+    const [body, comment] = line.split("#", 2);
+    const tokens = (body ?? "").trim().split(/\s+/u).filter(Boolean);
+    if (tokens.length === 0) continue;
+    const markers = tokens.filter(isBreakMarker);
+    const codePoints = tokens
+      .filter((token) => !isBreakMarker(token))
+      .map((token) => Number.parseInt(token, 16));
+    if (markers.length !== codePoints.length + 1 || (markers[0] !== "×" && markers[0] !== "÷")) {
+      throw new Error(`invalid bounded LineBreakTest vector: ${line}`);
+    }
+    vectors.push({
+      name: comment?.trim() || `vector ${vectors.length}`,
+      codePoints: Object.freeze(codePoints),
+      markers: Object.freeze(markers.slice(1)),
+    });
+  }
+  return Object.freeze(vectors);
+}
+
+function lineBreakMarkers(
+  result: ReturnType<typeof analyzeLineBreaks>,
+  codePoints: readonly number[],
+): readonly BreakMarker[] {
+  const boundaries = new Map(
+    result.boundaries.map(({ offset, kind }) => [offset, BREAK_MARKERS[kind]]),
+  );
+  let offset = 0;
+  return codePoints.map((codePoint) => {
+    offset += String.fromCodePoint(codePoint).length;
+    return boundaries.get(offset) ?? "×";
+  });
+}
+
+function expectedLineBreakMarkers(
+  result: ReturnType<typeof analyzeLineBreaks>,
+  vector: OfficialLineBreakVector,
+): readonly BreakMarker[] {
+  const clusterEnds = new Set(result.clusters.map(({ sourceEnd }) => sourceEnd));
+  let offset = 0;
+  return vector.codePoints.map((codePoint, index) => {
+    offset += String.fromCodePoint(codePoint).length;
+    return clusterEnds.has(offset) ? (vector.markers[index] ?? "×") : "×";
+  });
+}
+
+function fitsViewport(width: number, overflow: boolean, columns: number): boolean {
+  return overflow || width <= columns;
+}
+
+function isBreakMarker(value: string): value is BreakMarker {
+  return value === "×" || value === "÷";
+}

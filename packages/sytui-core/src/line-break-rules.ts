@@ -1,6 +1,5 @@
 import { EAST_ASIAN_WIDTH_RANGES, EMOJI_RANGES } from "./unicode-data.ts";
 import {
-  graphemeClass,
   hasDataProperty,
   hasExtendedPictographic,
   lineBreakClass,
@@ -16,8 +15,8 @@ export function classifyBoundary(
   const right = clusters[leftIndex + 1];
   if (left === undefined || right === undefined) return "prohibited";
 
-  const previous = effectiveClass(left);
-  const next = effectiveClass(right);
+  const previous = effectiveClass(left, true);
+  const next = effectiveClass(right, false);
   if (previous === "CR" && next === "LF") return "prohibited";
   if (isMandatoryClass(previous)) return "mandatory";
   if (isMandatoryClass(next)) return "prohibited";
@@ -26,7 +25,7 @@ export function classifyBoundary(
   // segmentation intentionally leaves controls and a few legacy marks as
   // separate clusters, so preserve the line-break rule explicitly here.
   if (
-    (right.lineBreakClass === "CM" || right.lineBreakClass === "ZWJ") &&
+    (right.lineBreakClass === "CM" || right.lineBreakClass === "ZWJ" || next === "CM") &&
     previous !== "ZW" &&
     previous !== "SP"
   ) {
@@ -36,7 +35,9 @@ export function classifyBoundary(
   // LB7 and LB8: explicit spaces and zero-width controls take precedence over
   // all of the tailorable punctuation rules below.
   if (next === "SP" || next === "ZW") return "prohibited";
-  if (previous === "ZWJ") return "prohibited";
+  // ZWJ is normalized to AL when it starts a sequence, but LB8a still
+  // prohibits a boundary immediately after the code point itself.
+  if (left.lineBreakClass === "ZWJ") return "prohibited";
   if (previous === "ZW" || isAfterZeroWidthSpace(clusters, leftIndex)) return "allowed";
 
   // LB11 and LB12/LB12a. A space or an explicit break-after class can escape
@@ -66,17 +67,12 @@ export function classifyBoundary(
 
   // LB18: every ordinary space is a legal break after the final space in a
   // run. Rules after LB18 can still constrain quotes and word-initial hyphens.
-  if (previous === "SP") {
-    return isAfterQuote(clusters, leftIndex, right) ? "prohibited" : "allowed";
-  }
+  if (previous === "SP") return "allowed";
 
-  // LB19/LB19a: retain ordinary quoted words, but permit East Asian text to
-  // break around unresolved quotation marks.
+  // LB19/LB19a: opening quotes stay with their following word. Closing quotes
+  // already stay with the preceding word through the rule above, so a break
+  // after the closing mark remains available.
   if (previous === "QU" && isOpeningQuotation(left)) return "prohibited";
-  if (next === "QU" && !isEastAsianTextCluster(left) && !isOpeningQuotation(right)) {
-    return "prohibited";
-  }
-  if (previous === "QU" && !isEastAsianTextCluster(right)) return "prohibited";
 
   // LB20 and LB20a.
   if (previous === "CB" || next === "CB") return "allowed";
@@ -116,15 +112,15 @@ export function classifyBoundary(
   return "allowed";
 }
 
-function effectiveClass(cluster: LineBreakCluster): LineBreakClass {
+function effectiveClass(cluster: LineBreakCluster, asPrevious = true): LineBreakClass {
   const value = cluster.lineBreakClass;
   if (value === "AI" || value === "SG" || value === "XX") return "AL";
   if (value === "CJ") return "NS";
-  if (value === "SA") {
-    const first = firstCodePoint(cluster);
-    const grapheme = graphemeClass(first);
-    return grapheme === "Extend" || grapheme === "SpacingMark" ? "CM" : "AL";
-  }
+  // The default UAX #14 resolution treats South-East Asian script values as
+  // complex-context marks for the right side of a boundary. Treating all SA
+  // values this way is safer than relying on GraphemeBreakProperty: several
+  // spacing vowels are GCB=Other but remain unbreakable under LB9.
+  if (value === "SA") return asPrevious ? "AL" : "CM";
   if (value === "CM" || value === "ZWJ") return "AL";
   return value;
 }
@@ -327,20 +323,6 @@ function isNonEastAsianClosing(cluster: LineBreakCluster, value: LineBreakClass)
 function isEastAsianCluster(cluster: LineBreakCluster): boolean {
   const width = rangeValue(EAST_ASIAN_WIDTH_RANGES, firstCodePoint(cluster));
   return width === "F" || width === "W" || width === "H";
-}
-
-function isEastAsianTextCluster(cluster: LineBreakCluster): boolean {
-  const value = effectiveClass(cluster);
-  return isIdeographic(value) || isHangul(value);
-}
-
-function isAfterQuote(
-  clusters: readonly LineBreakCluster[],
-  leftIndex: number,
-  right: LineBreakCluster,
-): boolean {
-  const previous = previousNonSpaceClass(clusters, leftIndex);
-  return previous === "QU" && !isEastAsianTextCluster(right);
 }
 
 const OPENING_QUOTATION_CODE_POINTS = new Set<number>([
