@@ -986,7 +986,10 @@ void test("keeps scheduler signing in a later artifact admission phase", () => {
   assert.ok(admissionJobIndex > handoffIndex);
   assert.ok(admissionIndex > admissionJobIndex);
   assert.ok(gateIndex > admissionIndex);
-  assert.match(workflow, /phase:\n\s+description: "execute a lab or admit an external signer response"/u);
+  assert.match(
+    workflow,
+    /phase:\n\s+description: "execute a lab or admit an external signer response"/u,
+  );
   assert.match(workflow, /source_run_id:/u);
   assert.match(workflow, /source_artifact:/u);
   assert.match(workflow, /signer_run_id:/u);
@@ -1006,7 +1009,10 @@ void test("keeps scheduler signing in a later artifact admission phase", () => {
   assert.match(workflow, /SYTUI_SCHEDULER_TRUST_SHA256/u);
   assert.match(workflow, /unsigned-receipt\.sha256/u);
   assert.match(workflow, /signer response was unavailable or admission failed/u);
-  assert.match(workflow, /unsigned handoff awaits external signer admission; capability remains blocked/u);
+  assert.match(
+    workflow,
+    /unsigned handoff awaits external signer admission; capability remains blocked/u,
+  );
   assert.match(workflow, /checkout the execution commit/u);
   assert.match(workflow, /run-id: \$\{\{ inputs\.source_run_id \}\}/u);
   assert.match(workflow, /run-id: \$\{\{ inputs\.signer_run_id \}\}/u);
