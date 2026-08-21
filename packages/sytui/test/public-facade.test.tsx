@@ -173,16 +173,25 @@ async function waitForInput(input: TestInput): Promise<void> {
   throw new Error("stdio input listener did not attach");
 }
 
+function requireArtifacts<T extends { readonly artifacts?: unknown }>(
+  result: T,
+): NonNullable<T["artifacts"]> {
+  if (result.artifacts === undefined || result.artifacts === null)
+    throw new Error("render artifacts missing");
+  return result.artifacts;
+}
+
 describe("sytui public facade", () => {
   it("renders a root TSX element through the canonical JSX pipeline", () => {
     const renderRoot = createSytuiRenderRoot();
     const first = renderRoot(<text>Hello</text>, renderContext);
     const second = renderRoot(<text>Again</text>, renderContext);
+    const firstArtifacts = requireArtifacts(first);
 
     expect(first.frame.sceneRevision).toBe("1");
     expect(second.frame.sceneRevision).toBe("2");
-    expect(first.artifacts.sceneRevision).toBe(first.frame.sceneRevision);
-    expect(first.artifacts.sessionGeneration).toBe("1");
+    expect(firstArtifacts.sceneRevision).toBe(first.frame.sceneRevision);
+    expect(firstArtifacts.sessionGeneration).toBe("1");
   });
 
   it("uses committed focus instead of pointer targets when rendering artifacts", () => {
@@ -222,11 +231,15 @@ describe("sytui public facade", () => {
       events: [pointerReceipt("press", 7n)],
       interaction: { ...focusedContext.interaction, focusedNodeId: 7n },
     });
+    const focusedArtifacts = requireArtifacts(focused);
+    const movedArtifacts = requireArtifacts(moved);
+    const wheeledArtifacts = requireArtifacts(wheeled);
+    const clickedArtifacts = requireArtifacts(clicked);
 
-    expect(focused.artifacts.accessibility.focusedNodeId).toBe("2");
-    expect(moved.artifacts.accessibility.focusedNodeId).toBe("2");
-    expect(wheeled.artifacts.accessibility.focusedNodeId).toBe("2");
-    expect(clicked.artifacts.accessibility.focusedNodeId).toBe("7");
+    expect(focusedArtifacts.accessibility.focusedNodeId).toBe("2");
+    expect(movedArtifacts.accessibility.focusedNodeId).toBe("2");
+    expect(wheeledArtifacts.accessibility.focusedNodeId).toBe("2");
+    expect(clickedArtifacts.accessibility.focusedNodeId).toBe("7");
   });
 
   it("accepts the JSX AppSource shape at the public app boundary", () => {
