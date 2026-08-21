@@ -45,6 +45,10 @@ const PERFORMANCE_EVIDENCE_ADMISSION = Object.freeze({
     "P4-05 performance evidence admission is disabled in production until a configuration-independent pinned signer/trust root and authenticated control root are available",
 });
 
+function compareText(left, right) {
+  return left.localeCompare(right);
+}
+
 function assertPinnedControlRoot() {
   if (process.env.SYTUI_CONTROL_ROOT !== undefined) {
     throw new Error(
@@ -210,7 +214,7 @@ function verifyPinnedSignedCommit(commit, label) {
   }
   const result = spawnSync(
     gitPath,
-    ["-c", `gpg.program=${gpgProgram}`, "verify-commit", "--raw", commit],
+    ["-c", `gpg.program=${String(gpgProgram)}`, "verify-commit", "--raw", commit],
     {
       cwd: ROOT,
       encoding: "utf8",
@@ -454,8 +458,8 @@ function bindingObject(value) {
 function bindingIdentityPayload(binding) {
   return {
     artifactHash: binding.artifactHash,
-    artifactPaths: [...binding.artifactPaths].toSorted(),
-    candidatePaths: [...binding.candidatePaths].toSorted(),
+    artifactPaths: [...binding.artifactPaths].toSorted(compareText),
+    candidatePaths: [...binding.candidatePaths].toSorted(compareText),
     implementationCommit: binding.implementationCommit,
     implementationHash: binding.implementationHash,
     implementationId: binding.implementationId,
@@ -463,11 +467,11 @@ function bindingIdentityPayload(binding) {
     rendererModule: binding.rendererModule,
     routeHash: binding.routeHash,
     runnerDigest: binding.runnerDigest,
-    runnerPaths: [...binding.runnerPaths].toSorted(),
+    runnerPaths: [...binding.runnerPaths].toSorted(compareText),
     semanticHash: binding.semanticHash,
     semanticInputsHash: binding.semanticInputsHash,
     sourceDigest: binding.sourceDigest,
-    sourcePaths: [...binding.sourcePaths].toSorted(),
+    sourcePaths: [...binding.sourcePaths].toSorted(compareText),
   };
 }
 
