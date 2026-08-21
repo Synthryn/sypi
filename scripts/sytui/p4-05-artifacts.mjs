@@ -18,12 +18,14 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const CONTROL_ROOT = "/Users/dev/Projects/SyTUI/orchestration";
-const DEFAULT_OUTPUT = join(CONTROL_ROOT, "artifacts", "P4-05");
+const DEFAULT_OUTPUT_ROOT = "/Users/dev/Projects/SyTUI/orchestration";
+const CONTROL_ROOT = null;
+const DEFAULT_OUTPUT = join(DEFAULT_OUTPUT_ROOT, "artifacts", "P4-05");
 const REBUILD_COMMAND = "npm run sytui:build && npm run sytui:test";
 const DISABLE_COMMAND = "SYTUI_DIRTY_RUNTIME=0";
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const COMMIT_PATTERN = /^[a-f0-9]{40}$/u;
+const FINGERPRINT_PATTERN = /^(?:[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})$/u;
 const DIRTY_PATHS = Object.freeze(["layout", "cache", "composition", "scroll", "patch"]);
 const SOURCE_BINDING_ENV = "SYTUI_P4_05_BINDING";
 const PERFORMANCE_EVIDENCE_ENV = "SYTUI_P4_05_EVIDENCE";
@@ -33,6 +35,9 @@ const PERFORMANCE_AUTHORITY_SCHEMA = 1;
 const PERFORMANCE_SIGNER_POLICY = Object.freeze({
   enabled: false,
   fingerprint: null,
+  gitPath: null,
+  gpgHome: null,
+  gpgProgram: null,
 });
 const PERFORMANCE_EVIDENCE_ADMISSION = Object.freeze({
   enabled: false,
@@ -156,6 +161,29 @@ function immutableCommitExists(commit) {
   return result.error === undefined && result.status === 0;
 }
 
+function assertPinnedSignature(output, fingerprint, label) {
+  if (
+    typeof output !== "string" ||
+    typeof fingerprint !== "string" ||
+    !FINGERPRINT_PATTERN.test(fingerprint)
+  ) {
+    throw new Error(`${label} has no valid pinned signer configuration`);
+  }
+  const lines = output.split(/\r?\n/u);
+  const fingerprints = lines.flatMap((line) => {
+    const match = /^\[GNUPG:\] VALIDSIG ([A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})(?: |$)/u.exec(line);
+    return match === null ? [] : [match[1].toUpperCase()];
+  });
+  if (fingerprints.length === 0) {
+    throw new Error(`${label} is unsigned or has no valid GPG signature`);
+  }
+  const trusted = lines.some((line) => /^\[GNUPG:\] TRUST_(FULLY|ULTIMATE) /u.test(line));
+  if (!trusted) throw new Error(`${label} has no trusted GPG signature`);
+  if (!fingerprints.includes(fingerprint.toUpperCase())) {
+    throw new Error(`${label} was signed by a key outside the pinned signer`);
+  }
+}
+
 function verifyPinnedSignedCommit(commit, label) {
   if (
     !COMMIT_PATTERN.test(commit) ||
@@ -166,6 +194,43 @@ function verifyPinnedSignedCommit(commit, label) {
       `${label} cannot be admitted: no configuration-independent pinned signer/trust root is configured`,
     );
   }
+  const { gitPath, gpgHome, gpgProgram, fingerprint } = PERFORMANCE_SIGNER_POLICY;
+  if (
+    typeof gitPath !== "string" ||
+    !isAbsolute(gitPath) ||
+    typeof gpgHome !== "string" ||
+    !isAbsolute(gpgHome) ||
+    typeof gpgProgram !== "string" ||
+    !isAbsolute(gpgProgram) ||
+    !FINGERPRINT_PATTERN.test(fingerprint)
+  ) {
+    throw new Error(
+      `${label} cannot be admitted: no configuration-independent pinned signer/trust root is configured`,
+    );
+  }
+  const result = spawnSync(
+    gitPath,
+    ["-c", `gpg.program=${gpgProgram}`, "verify-commit", "--raw", commit],
+    {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: {
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_SYSTEM: "/dev/null",
+        GIT_NO_REPLACE_OBJECTS: "1",
+        GNUPGHOME: gpgHome,
+        PATH: "/usr/bin:/bin",
+      },
+    },
+  );
+  const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+  if (result.error !== undefined || result.status !== 0) {
+    throw new Error(
+      `${label} is not independently trusted: its commit is unsigned or unverifiable`,
+    );
+  }
+  assertPinnedSignature(output, fingerprint, label);
 }
 
 function workingSourceBytes(path) {
@@ -370,6 +435,9 @@ function parsePerformanceEvidenceInput(evidence) {
 }
 
 function performanceAuthorityPath() {
+  if (CONTROL_ROOT === null) {
+    throw new Error(PERFORMANCE_EVIDENCE_ADMISSION.reason);
+  }
   return join(CONTROL_ROOT, "artifacts", "P4-05", PERFORMANCE_AUTHORITY_FILE);
 }
 
@@ -626,6 +694,15 @@ function implementationArtifact(equivalence, binding) {
 }
 
 function readP4Environment() {
+  if (CONTROL_ROOT === null) {
+    return {
+      availability: "unavailable",
+      dedicatedHost: false,
+      reason: "P4-04 control-root authority is unavailable; dirty work remains disabled",
+      routeHash: null,
+      timingGate: false,
+    };
+  }
   const path = join(CONTROL_ROOT, "artifacts", "P4-04", "environment-manifest.json");
   if (!existsSync(path)) {
     return {
@@ -932,6 +1009,7 @@ async function main() {
 
 export {
   bindingObject,
+  assertPinnedSignature,
   implementationArtifact,
   loadBinding,
   loadPerformanceEvidence,

@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
+  assertPinnedSignature,
   bindingObject,
   implementationArtifact,
   performanceEvidenceFields,
@@ -212,6 +213,24 @@ test("rejects any locally verifiable commit without a pinned signer", () => {
   assert.throws(
     () => verifyPinnedSignedCommit("a".repeat(40), "attacker-owned signed commit"),
     /no configuration-independent pinned signer\/trust root is configured/u,
+  );
+});
+
+test("rejects unsigned verification output", () => {
+  assert.throws(
+    () => assertPinnedSignature("[GNUPG:] NEWSIG", "a".repeat(40), "unsigned commit"),
+    /unsigned or has no valid GPG signature/u,
+  );
+});
+
+test("rejects verification output from the wrong signer", () => {
+  const output = [
+    `[GNUPG:] VALIDSIG ${"a".repeat(40)} 2026-08-21 0 4 0 1 10 ${"a".repeat(40)}`,
+    "[GNUPG:] TRUST_FULLY 0 pgp",
+  ].join("\n");
+  assert.throws(
+    () => assertPinnedSignature(output, "b".repeat(40), "wrong-key commit"),
+    /outside the pinned signer/u,
   );
 });
 
