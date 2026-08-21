@@ -3,11 +3,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { runFastGate, runStage } from "./fast-gate.mjs";
+import {
+  FAST_GATE_STAGE_TIMEOUTS_MS,
+  FAST_GATE_STAGES,
+  runFastGate,
+  runStage,
+} from "./fast-gate.mjs";
 
 const silentLogger = Object.freeze({
   info() {},
   error() {},
+});
+
+test("default gate keeps the full aggregate bounded", () => {
+  assert.ok(FAST_GATE_STAGES.includes("sytui:example:runtime:check"));
+  assert.ok(FAST_GATE_STAGES.includes("sytui:script:test:rest"));
+  assert.equal(FAST_GATE_STAGES.includes("sytui:example:check"), false);
+  for (const timeoutMs of Object.values(FAST_GATE_STAGE_TIMEOUTS_MS)) {
+    assert.ok(timeoutMs > 0 && timeoutMs <= 300_000);
+  }
 });
 
 const waitCode = "setTimeout(() => {}, 60000)";

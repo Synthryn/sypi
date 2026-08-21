@@ -42,6 +42,22 @@ void test("accepts the current attribution, package, and strict-gate inventory",
   assert.equal(audit.nestedFormatterCount, 0);
   assert.ok(audit.laneFileCount > 0);
   assert.equal(audit.orchestrationCount, Object.keys(SYTUI_ORCHESTRATION_BUDGETS).length);
+  assert.equal(input.rootPackage.scripts["sytui:check"], "npm run sytui:check:fast");
+});
+
+void test("bounds every reachable script test lane", () => {
+  for (const name of [
+    "sytui:script:test",
+    "sytui:script:test:rest",
+    "sytui:script:test:fast",
+    "sytui:script:test:fast:contracts",
+    "sytui:runner:test",
+  ]) {
+    const command = input.rootPackage.scripts[name];
+    const timeout = /--test-timeout=(\d+)/u.exec(command ?? "");
+    assert.ok(timeout, `${name} timeout`);
+    assert.ok(Number(timeout[1]) <= 120_000, `${name} timeout ceiling`);
+  }
 });
 
 void test("rejects orchestration growth past the checked baseline", () => {
