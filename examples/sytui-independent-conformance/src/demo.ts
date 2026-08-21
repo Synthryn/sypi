@@ -1,9 +1,7 @@
 import { pathToFileURL } from "node:url";
 
-import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytui/core";
 import {
   CapabilityLedger,
-  InputInteractionHost,
   InputParser,
   ModeLeaseManager,
   NodeTerminalHost,
@@ -15,6 +13,7 @@ import {
   TerminalSession,
   type NodeHostClock,
   type NodeHostTeardownScheduler,
+  type InputInteractionHost,
   type StdioInputStream,
   type StdioOutputStream,
   type StdioTerminal,
@@ -29,7 +28,6 @@ const ROUTE_ID = "sytui-shell-demo";
 const ROUTE_GENERATION = "1";
 const DEFAULT_COLUMNS = 80;
 const DEFAULT_ROWS = 24;
-const INPUT_TARGET_ID = 1n;
 
 export interface ShellTerminalOptions {
   readonly clock?: NodeHostClock;
@@ -51,6 +49,7 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
   const shell = createShellDemo();
   const terminal = createStdioTerminal({
     ...(options.input === undefined ? {} : { input: options.input }),
+    modes: { bracketedPaste: true, mouse: true },
     ...(options.output === undefined ? {} : { output: options.output }),
     rawMode: options.rawMode ?? true,
   });
@@ -87,7 +86,7 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
     session,
     teardown: { scheduler: teardownScheduler(), timeoutMs: 5_000 },
   });
-  const interaction = createInteractionHost();
+  const interaction = shell.interaction;
   const viewport = options.viewport ?? { columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS };
 
   const app = new TerminalApp({
@@ -95,23 +94,16 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
     interaction,
     profile: { kind: "plain" },
     render: async ({ events }) => {
-      for (const receipt of events) {
-        if (receipt.event.type === "eof") continue;
-        const routed = await shell.dispatchTerminal(receipt.event);
-        if (!routed.ok) {
-          throw new ShellTerminalError(routed.error.code, routed.error.remedy);
+      if (events.length > 0) {
+        const settled = await shell.settleTerminalInput(events);
+        if (!settled.ok) {
+          throw new ShellTerminalError(settled.error.code, settled.error.remedy);
         }
       }
       const current = events.length === 0 ? viewport : shell.snapshot().viewport;
       const rendered = shell.render(current);
       if (!rendered.ok) {
         throw new ShellTerminalError(rendered.error.code, rendered.error.remedy);
-      }
-      const replaced = interaction.replaceArtifacts({
-        hitRegions: [inputRegion(rendered.value.viewport)],
-      });
-      if (!replaced.ok) {
-        throw new ShellTerminalError(replaced.error.code, replaced.error.remedy);
       }
       return rendered.value.frame;
     },
@@ -132,71 +124,6 @@ class ShellTerminalError extends Error {
     super(`${code}: ${remedy}`);
     this.name = "ShellTerminalError";
   }
-}
-
-function createInteractionHost(): InputInteractionHost {
-  const commands = new CommandRegistry();
-  const dispatcher = new EventDispatcher();
-  const focus = new FocusManager();
-  const hitTester = new HitTester();
-  const target = dispatcher.registerTarget({
-    nodeId: INPUT_TARGET_ID,
-    parentId: null,
-    layer: "content",
-    visible: true,
-    pointerEvents: "auto",
-    focusable: false,
-    disabled: false,
-  });
-  if (!target.ok) throw new Error(target.error.code);
-  const command = commands.register({
-    id: "sytui.shell.input",
-    title: "route shell input",
-    source: "host-safety",
-    keyboardRoutes: [
-      "backtab",
-      "down",
-      "end",
-      "enter",
-      "escape",
-      "home",
-      "left",
-      "pagedown",
-      "pageup",
-      "right",
-      "space",
-      "tab",
-      "up",
-    ].map((key) => ({ keys: [{ key }] })),
-    pointerRoutes: [{ gesture: "activate", button: "primary" }, { gesture: "scroll" }],
-  });
-  if (!command.ok) throw new Error(command.error.code);
-  const initial = hitTester.replace([
-    inputRegion({ columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS }),
-  ]);
-  if (!initial.ok) throw new Error(initial.error.code);
-  return new InputInteractionHost({
-    commands,
-    dispatcher,
-    focus,
-    hitTester,
-    onCommand: () => undefined,
-    onPaste: () => undefined,
-    onResize: () => undefined,
-    onText: () => undefined,
-  });
-}
-
-function inputRegion(viewport: Readonly<{ readonly columns: number; readonly rows: number }>) {
-  return {
-    targetId: INPUT_TARGET_ID,
-    ownerId: INPUT_TARGET_ID,
-    rect: { column: 1, row: 1, width: viewport.columns, height: viewport.rows },
-    layer: "content" as const,
-    paintOrder: 0,
-    visible: true,
-    pointerEvents: "auto" as const,
-  };
 }
 
 function routeEvidence() {

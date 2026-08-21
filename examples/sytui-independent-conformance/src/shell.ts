@@ -12,7 +12,12 @@ import {
   type UIActionRegistry,
   type UIActionResult,
 } from "@sytui/jsx";
-import { InputInteractionHost, type InputParserEvent, type InputTextEvent } from "@sytui/host-node";
+import {
+  InputInteractionHost,
+  type InputInteractionReceipt,
+  type InputParserEvent,
+  type InputTextEvent,
+} from "@sytui/host-node";
 
 import { renderShell, type ShellRender } from "./shell-renderer.js";
 
@@ -58,6 +63,8 @@ export interface ShellTerminalDispatch {
 }
 
 export interface ShellDemo {
+  /** The one interaction host used by direct dispatch and TerminalApp. */
+  readonly interaction: InputInteractionHost;
   readonly snapshot: () => ShellSnapshot;
   readonly render: (
     viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
@@ -73,6 +80,10 @@ export interface ShellDemo {
   readonly dispatchTerminal: (
     event: InputParserEvent,
   ) => Promise<UIActionResult<ShellTerminalDispatch>>;
+  /** Wait for commands routed by an already-dispatched TerminalApp batch. */
+  readonly settleTerminalInput: (
+    events?: readonly InputInteractionReceipt[],
+  ) => Promise<UIActionResult<null>>;
   readonly openModal: () => Promise<UIActionResult<ShellDispatch>>;
 }
 
@@ -209,20 +220,37 @@ export function createShellDemo(): ShellDemo {
     const normalizedEvent = normalizeParserEvent(event);
     const result = host.dispatch(normalizedEvent);
     if (!result.ok) return hostFailure(result.error);
+    const settled = await settleTerminalInput();
+    if (!settled.ok) return settled;
+    const updated = rerender();
+    return success({ route: result.value.route, render: updated, event: normalizedEvent });
+  };
+
+  const settleTerminalInput = async (
+    _events: readonly InputInteractionReceipt[] = [],
+  ): Promise<UIActionResult<null>> => {
     const tasks = pending;
     pending = [];
     const actionResults = await Promise.all(tasks);
     const failed = actionResults.find((candidate) => !candidate.ok);
     if (failed !== undefined && !failed.ok) return failure(failed.error);
     state.focusedNodeId = hostController.focus.state.focusedNodeId?.toString(10) ?? null;
-    const updated = rerender();
-    return success({ route: result.value.route, render: updated, event: normalizedEvent });
+    return success(null);
   };
 
   const openModal = (): Promise<UIActionResult<ShellDispatch>> =>
     dispatch("navbar", { kind: "programmatic", commandId: "shell.dialog.open" });
 
-  return Object.freeze({ snapshot, render, dispatch, dispatchText, dispatchTerminal, openModal });
+  return Object.freeze({
+    interaction: host,
+    snapshot,
+    render,
+    dispatch,
+    dispatchText,
+    dispatchTerminal,
+    settleTerminalInput,
+    openModal,
+  });
 }
 
 function registerActions(actions: UIActionRegistry, state: MutableShellState): void {
@@ -334,8 +362,18 @@ function createHost(
     if (!rootRegistered) {
       const rootScope = next.focusScopes.find((scope) => scope.id === "root");
       if (rootScope === undefined) throw new Error("missing root focus scope");
+      const modalNodeIds = new Set(
+        next.scene.nodes.filter((node) => node.props.kind === "overlay").map((node) => node.id),
+      );
       const stableRootNodes = next.scene.nodes
-        .filter((node) => node.style.interaction.focusable)
+        .filter(
+          (node) =>
+            node.style.interaction.focusable &&
+            !modalNodeIds.has(node.id) &&
+            !next.focusScopes.some(
+              (scope) => scope.id === "modal" && scope.nodeIds.includes(BigInt(node.id)),
+            ),
+        )
         .map((node) => BigInt(node.id));
       const rootNodeIds = uniqueNodeIds([...rootScope.nodeIds, ...stableRootNodes]);
       const registered = focus.registerScope({
@@ -464,7 +502,10 @@ function reconcileModalFocus(
   ) {
     if (modal === undefined) throw new Error("missing modal focus scope");
     if (!modalRegistered) {
-      const registered = focus.registerScope(modal);
+      const registered = focus.registerScope({
+        ...modal,
+        invokerId: focus.state.focusedNodeId,
+      });
       if (!registered.ok) throw new Error(registered.error.code);
       setModalRegistered(true);
     }

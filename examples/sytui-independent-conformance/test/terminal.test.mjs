@@ -57,6 +57,32 @@ function waitFor(predicate) {
   });
 }
 
+function findHitRegion(rendered, targetId) {
+  const nodes = new Map(rendered.scene.nodes.map((node) => [node.id.toString(), node]));
+  const pending = [targetId.toString()];
+  const visited = new Set();
+  while (pending.length > 0) {
+    const nodeId = pending.shift();
+    if (nodeId === undefined || visited.has(nodeId)) continue;
+    visited.add(nodeId);
+    const region = rendered.hitRegions.find(
+      (candidate) =>
+        candidate.targetId === BigInt(nodeId) &&
+        candidate.rect.width > 0 &&
+        candidate.rect.height > 0,
+    );
+    if (region !== undefined) return region;
+    const node = nodes.get(nodeId);
+    if (node !== undefined) pending.push(...node.children.map((childId) => childId.toString()));
+  }
+  return undefined;
+}
+
+function mouseReport(region, release = false) {
+  const suffix = release ? "m" : "M";
+  return `\u001b[<0;${region.rect.column + 1};${region.rect.row + 1}${suffix}`;
+}
+
 test("runs the authored shell through stdio, parser, host, and frame writer", async () => {
   const input = new FakeInput();
   const output = new FakeOutput();
@@ -88,4 +114,74 @@ test("runs the authored shell through stdio, parser, host, and frame writer", as
   assert.deepEqual(input.rawModeCalls, [true, false]);
   assert.equal(input.listenerCount("data"), 0);
   assert.ok(output.writes.length > 1);
+});
+
+test("keeps mouse, modal focus, text cursor, resize, and EOF on one host", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    input,
+    output,
+    rawMode: true,
+  });
+  assert.equal(terminal.interaction, terminal.shell.interaction);
+  const running = terminal.app.run();
+
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  const initial = terminal.shell.render({ columns: 80, rows: 24 });
+  assert.equal(initial.ok, true);
+  const openNode = initial.value.scene.nodes.find((node) => node.semantics?.name === "open run");
+  assert.ok(openNode);
+  const openRegion = findHitRegion(initial.value, openNode.id);
+  assert.ok(openRegion);
+
+  input.emit("data", `${mouseReport(openRegion)}${mouseReport(openRegion, true)}`);
+  await waitFor(() => terminal.app.snapshot.framesWritten === 2);
+  assert.equal(terminal.shell.snapshot().dialogOpen, true);
+  const modalFocus = terminal.shell.snapshot().focusedNodeId;
+  assert.equal(modalFocus, initial.value.targets.dialog);
+
+  input.emit("data", "\t");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(terminal.app.snapshot.framesWritten, 2);
+  assert.equal(terminal.shell.snapshot().tabIndex, 0);
+  assert.equal(terminal.shell.snapshot().focusedNodeId, modalFocus);
+
+  const modal = terminal.shell.render({ columns: 80, rows: 24 });
+  assert.equal(modal.ok, true);
+  const modalRegion = findHitRegion(modal.value, modal.value.targets.dialog);
+  assert.ok(modalRegion);
+  input.emit("data", `${mouseReport(modalRegion)}${mouseReport(modalRegion, true)}`);
+  await waitFor(() => terminal.app.snapshot.framesWritten === 3);
+  assert.equal(terminal.shell.snapshot().dialogOpen, false);
+
+  const afterModal = terminal.shell.render({ columns: 80, rows: 24 });
+  assert.equal(afterModal.ok, true);
+  const searchRegion = findHitRegion(afterModal.value, afterModal.value.targets.search);
+  assert.ok(searchRegion);
+  input.emit("data", `${mouseReport(searchRegion)}${mouseReport(searchRegion, true)}`);
+  await waitFor(() => terminal.app.snapshot.framesWritten === 4);
+  input.emit("data", "r");
+  await waitFor(() => terminal.app.snapshot.framesWritten === 5);
+  assert.equal(terminal.shell.snapshot().searchValue, "r");
+  const typed = terminal.shell.render({ columns: 80, rows: 24 });
+  assert.equal(typed.ok, true);
+  assert.deepEqual(typed.value.frame.cursor, {
+    column: searchRegion.rect.column,
+    row: searchRegion.rect.row,
+    shape: "bar",
+    visible: true,
+  });
+
+  output.emit("resize", { columns: 40, rows: 12 });
+  await waitFor(() => terminal.app.snapshot.framesWritten === 6);
+  assert.deepEqual(terminal.shell.snapshot().viewport, { columns: 40, rows: 12 });
+
+  input.emit("end");
+  const receipt = await running;
+  assert.equal(receipt.outcome, "eof");
+  assert.equal(terminal.app.snapshot.state, "closed");
+  assert.deepEqual(input.rawModeCalls, [true, false]);
+  assert.equal(input.listenerCount("data"), 0);
 });

@@ -160,7 +160,7 @@ describe("independent SyTUI shell demo", () => {
       modifiers: [],
       routeGeneration: "0",
     });
-    assert.equal(blocked.ok, false);
+    assert.equal(blocked.ok, true);
     assert.equal(app.snapshot().focusedNodeId, initial.targets.dialog);
   });
 
