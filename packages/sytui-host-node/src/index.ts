@@ -169,7 +169,12 @@ export type {
 } from "./app.ts";
 export { TerminalAppFacade, createApp, runApp } from "./facade.ts";
 export type { TerminalAppFacadeOptions, TerminalAppSource } from "./facade.ts";
-export { CONPTY_ADAPTER, POSIX_TTY_ADAPTER, PlatformAdapterError } from "./platform-adapter.ts";
+export {
+  CONPTY_ADAPTER,
+  POSIX_TTY_ADAPTER,
+  PlatformAdapterError,
+  selectPlatformProfile,
+} from "./platform-adapter.ts";
 export type {
   ConptyAnsiVtProfile,
   ConptyBuildConfiguration,
@@ -181,6 +186,8 @@ export type {
   PlatformAdapterAccepted,
   PlatformAdapterErrorCode,
   PlatformAdapterKind,
+  PlatformProfileSelection,
+  PlatformProfileSelectionInput,
   PlatformAdapterValidation,
   PlatformAdapterVersion,
   PlatformConfigurationRevision,
