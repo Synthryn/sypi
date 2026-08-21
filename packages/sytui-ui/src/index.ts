@@ -1,11 +1,16 @@
 import {
   Button,
+  Editor,
   Focusable,
   Input,
+  List,
   Navbar,
   Panel,
+  Popover,
   Sidebar,
   Stack,
+  Table,
+  Tabs,
   Text,
   type StackProps,
 } from "./components.ts";
@@ -20,15 +25,40 @@ import {
   type UIStyle,
 } from "@sytui/jsx";
 
-export { Button, Focusable, Input, Navbar, Panel, Sidebar, Stack, Text };
+export {
+  Button,
+  Editor,
+  Focusable,
+  Input,
+  List,
+  Navbar,
+  Panel,
+  Popover,
+  Sidebar,
+  Stack,
+  Table,
+  Tabs,
+  Text,
+};
 export type {
   ButtonProps,
+  EditorProps,
   FocusableProps,
   InputProps,
+  ListItem,
+  ListProps,
   NavbarProps,
   PanelProps,
+  PopoverProps,
+  PopoverRole,
   SidebarProps,
   StackProps,
+  TabItem,
+  TableCell,
+  TableColumn,
+  TableProps,
+  TableRow,
+  TabsProps,
   TextProps,
 } from "./components.ts";
 

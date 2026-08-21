@@ -1,12 +1,18 @@
 import {
   Input as NativeInput,
+  Overlay as NativeOverlay,
   Text as NativeText,
   View as NativeView,
   type InputProps as NativeInputProps,
   type TextProps as NativeTextProps,
   type UICommonProps,
+  type UIChild,
+  type UIActionBinding,
   type UIElement,
+  type UIKey,
   type UIProps,
+  type UILayoutStyle,
+  type UIPaintStyle,
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
@@ -48,13 +54,91 @@ export interface InputProps extends NativeInputProps {
   readonly disabled?: boolean;
 }
 
+export interface TabItem {
+  readonly id: UIKey;
+  readonly label: string;
+  readonly panel?: UIChild;
+  readonly disabled?: boolean;
+  readonly selected?: boolean;
+  readonly commandId?: string;
+}
+
+export interface TabsProps extends UICommonProps {
+  readonly label?: string;
+  readonly items: readonly TabItem[];
+  readonly activeId?: UIKey;
+  readonly emptyLabel?: string;
+}
+
+export interface ListItem {
+  readonly id: UIKey;
+  readonly label: string;
+  readonly description?: string;
+  readonly disabled?: boolean;
+  readonly selected?: boolean;
+  readonly commandId?: string;
+}
+
+export interface ListProps extends UICommonProps {
+  readonly label?: string;
+  readonly items: readonly ListItem[];
+  readonly selectedId?: UIKey;
+  readonly emptyLabel?: string;
+}
+
+export type TableCell = string | number | bigint;
+
+export interface TableColumn {
+  readonly id: string;
+  readonly label: string;
+}
+
+export interface TableRow {
+  readonly id: UIKey;
+  readonly cells: readonly TableCell[];
+  readonly disabled?: boolean;
+  readonly selected?: boolean;
+  readonly commandId?: string;
+}
+
+export interface TableProps extends UICommonProps {
+  readonly label?: string;
+  readonly columns: readonly TableColumn[];
+  readonly rows: readonly TableRow[];
+  readonly selectedId?: UIKey;
+  readonly rowCommandId?: string;
+  readonly emptyLabel?: string;
+}
+
+export type PopoverRole = "dialog" | "menu" | "region";
+
+export interface PopoverProps extends UICommonProps {
+  readonly label?: string;
+  readonly description?: string;
+  readonly open?: boolean;
+  readonly dismissible?: boolean;
+  readonly role?: PopoverRole;
+  readonly anchorId?: UIKey;
+  readonly closeCommandId?: string;
+}
+
+export interface EditorProps extends UICommonProps {
+  readonly label?: string;
+  readonly value?: string;
+  readonly placeholder?: string;
+  readonly disabled?: boolean;
+  readonly height?: number;
+  readonly saveCommandId?: string;
+  readonly cancelCommandId?: string;
+}
+
 export const Stack = (props: StackProps): UIElement => {
-  const { children, direction = "column", gap = 0, ...rest } = props;
+  const { children, direction = "column", gap, ...rest } = props;
   return NativeView(
     cleanProps({
       ...rest,
       children,
-      style: mergeLayout(rest.style, { direction, gap }),
+      style: mergeLayout(rest.style, { direction, ...(gap === undefined ? {} : { gap }) }),
     }),
   );
 };
@@ -145,17 +229,22 @@ export const Button = (props: ButtonProps): UIElement => {
 
 export const Text = (props: TextProps): UIElement => {
   const { tone = "default", ...rest } = props;
-  const foreground =
+  const style =
     tone === "muted"
-      ? "bright-black"
-      : tone === "accent"
-        ? "cyan"
-        : tone === "danger"
-          ? "red"
-          : tone === "success"
-            ? "green"
-            : undefined;
-  const style = foreground === undefined ? rest.style : mergePaint(rest.style, { foreground });
+      ? mergePaint(rest.style, {
+          emphasis: appendEmphasis(rest.style?.paint?.emphasis, "dim"),
+        })
+      : (() => {
+          const foreground =
+            tone === "accent"
+              ? "cyan"
+              : tone === "danger"
+                ? "red"
+                : tone === "success"
+                  ? "green"
+                  : undefined;
+          return foreground === undefined ? rest.style : mergePaint(rest.style, { foreground });
+        })();
   return NativeText(cleanProps({ ...rest, style }));
 };
 
@@ -181,19 +270,289 @@ export const Input = (props: InputProps): UIElement => {
   );
 };
 
+/** A browser-style tab strip with an active, focusable panel. */
+export const Tabs = (props: TabsProps): UIElement => {
+  const { children, items, activeId, emptyLabel = "no tabs", label = "tabs", ...rest } = props;
+  const activeIndex = activeTabIndex(items, activeId);
+  const active = activeIndex < 0 ? undefined : items[activeIndex];
+  const tabChildren = items.map((item, index) => {
+    const disabled = item.disabled === true;
+    const selected = activeIndex === index;
+    return NativeView(
+      cleanProps({
+        id: item.id,
+        label: item.label,
+        children: Text({ text: item.label }),
+        style: mergeInteraction(mergeLayout(undefined, { width: fraction(1), overflow: "clip" }), {
+          disabled,
+          focusable: true,
+        }),
+        semantics: withRole(
+          withTabState({ name: item.label }, selected, disabled),
+          "tab",
+          item.label,
+        ),
+        bindings: actionBindings(
+          item.commandId ?? "tabs.select",
+          `select ${item.label}`,
+          disabled,
+          ["Enter", " "],
+        ),
+      }),
+    );
+  });
+  const tabList = NativeView(
+    cleanProps({
+      label: `${label} list`,
+      children: tabChildren,
+      style: mergeLayout(undefined, { direction: "row", gap: 1, overflow: "scroll" }),
+      semantics: withRole({ value: active?.label ?? emptyLabel }, "tablist", `${label} list`),
+    }),
+  );
+  const panel = NativeView(
+    cleanProps({
+      ...(rest.id === undefined ? {} : { id: `${String(rest.id)}:panel` }),
+      label: active?.label ?? `${label} panel`,
+      children: active?.panel ?? children ?? Text({ text: emptyLabel, tone: "muted" }),
+      style: mergeLayout(undefined, { overflow: "clip" }),
+      semantics: withRole(
+        { value: active?.label ?? emptyLabel },
+        "tabpanel",
+        active?.label ?? `${label} panel`,
+      ),
+    }),
+  );
+  return NativeView(
+    cleanProps({
+      ...rest,
+      children: [tabList, panel],
+      label,
+      style: mergeLayout(rest.style, { direction: "column", overflow: "clip" }),
+      semantics: withRole(rest.semantics, "region", label),
+    }),
+  );
+};
+
+/** A selectable, focusable list whose items remain safe at narrow widths. */
+export const List = (props: ListProps): UIElement => {
+  const { children, items, selectedId, emptyLabel = "no items", label = "list", ...rest } = props;
+  const itemChildren = items.map((item) => {
+    const disabled = item.disabled === true;
+    const selected =
+      selectedId === undefined ? item.selected === true : sameKey(item.id, selectedId);
+    return NativeView(
+      cleanProps({
+        id: item.id,
+        label: item.label,
+        children: [
+          Text({ text: item.label }),
+          ...(item.description === undefined
+            ? []
+            : [Text({ text: item.description, tone: "muted" })]),
+        ],
+        style: mergeInteraction(mergeLayout(undefined, { overflow: "clip" }), {
+          disabled,
+          focusable: true,
+        }),
+        semantics: withRole(
+          withSelection(
+            item.description === undefined ? undefined : { description: item.description },
+            selected,
+            disabled,
+          ),
+          "listitem",
+          item.label,
+        ),
+        bindings: actionBindings(
+          item.commandId ?? "list.select",
+          `select ${item.label}`,
+          disabled,
+          ["Enter", " "],
+        ),
+      }),
+    );
+  });
+  const visibleChildren =
+    itemChildren.length === 0 ? [Text({ text: emptyLabel, tone: "muted" })] : itemChildren;
+  return NativeView(
+    cleanProps({
+      ...rest,
+      label,
+      children: [...visibleChildren, ...(children === undefined ? [] : [children])],
+      style: mergeLayout(rest.style, { direction: "column", overflow: "clip" }),
+      semantics: withRole(rest.semantics, "list", label),
+    }),
+  );
+};
+
+/** A responsive grid that divides columns into equal, clipped cell tracks. */
+export const Table = (props: TableProps): UIElement => {
+  const {
+    children,
+    columns,
+    rows,
+    selectedId,
+    rowCommandId = "table.select",
+    emptyLabel = "no rows",
+    label = "table",
+    ...rest
+  } = props;
+  const header = NativeView(
+    cleanProps({
+      label: `${label} columns`,
+      children: columns.map((column) =>
+        Text({ text: column.label, style: mergeLayout(undefined, cellLayout(columns.length)) }),
+      ),
+      style: mergeLayout(undefined, { direction: "row", overflow: "clip" }),
+      semantics: withRole({}, "heading", `${label} columns`),
+    }),
+  );
+  const rowChildren = rows.map((row) => {
+    const disabled = row.disabled === true;
+    const selected = selectedId === undefined ? row.selected === true : sameKey(row.id, selectedId);
+    const rowCells = columns.map((column, index) =>
+      Text({
+        text: tableCell(row.cells[index]),
+        label: column.label,
+        style: mergeLayout(undefined, cellLayout(columns.length)),
+      }),
+    );
+    return NativeView(
+      cleanProps({
+        id: row.id,
+        label: `row ${String(row.id)}`,
+        children: rowCells,
+        style: mergeInteraction(mergeLayout(undefined, { direction: "row", overflow: "clip" }), {
+          disabled,
+          focusable: true,
+        }),
+        semantics: withRole(
+          withSelection({}, selected, disabled),
+          "listitem",
+          `row ${String(row.id)}`,
+        ),
+        bindings: actionBindings(
+          row.commandId ?? rowCommandId,
+          `select row ${String(row.id)}`,
+          disabled,
+          ["Enter", " "],
+        ),
+      }),
+    );
+  });
+  return NativeView(
+    cleanProps({
+      ...rest,
+      label,
+      children: [
+        header,
+        ...(rowChildren.length === 0 ? [Text({ text: emptyLabel, tone: "muted" })] : rowChildren),
+        ...(children === undefined ? [] : [children]),
+      ],
+      style: mergeLayout(rest.style, { direction: "column", overflow: "clip" }),
+      semantics: withRole(rest.semantics, "grid", label),
+    }),
+  );
+};
+
+/** An opt-in popover overlay with a stable dialog/menu semantic surface. */
+export const Popover = (props: PopoverProps): UIElement => {
+  const {
+    children,
+    label = "popover",
+    description,
+    open = false,
+    dismissible = false,
+    role = "dialog",
+    anchorId,
+    closeCommandId = "popover.close",
+    bindings,
+    ...rest
+  } = props;
+  if (!open) {
+    return NativeView(
+      cleanProps({ ...rest, children: undefined, semantics: undefined, bindings: undefined }),
+    );
+  }
+  const sourceSemantics = {
+    ...rest.semantics,
+    ...(description === undefined ? {} : { description }),
+    ...(anchorId === undefined || rest.semantics?.relationships !== undefined
+      ? {}
+      : { relationships: [anchorId] }),
+  };
+  return NativeOverlay(
+    cleanProps({
+      ...rest,
+      children,
+      layer: "popover",
+      style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "clip" }), {
+        disabled: false,
+        focusable: true,
+      }),
+      semantics: withRole(sourceSemantics, role, label),
+      bindings:
+        bindings ??
+        (dismissible
+          ? actionBindings(closeCommandId, `close ${label}`, false, ["Escape"])
+          : undefined),
+    }),
+  );
+};
+
+/** A multiline, focusable editor with conventional save/cancel bindings. */
+export const Editor = (props: EditorProps): UIElement => {
+  const {
+    children,
+    label = "editor",
+    value,
+    placeholder,
+    disabled = false,
+    height,
+    saveCommandId = "editor.save",
+    cancelCommandId = "editor.cancel",
+    bindings,
+    ...rest
+  } = props;
+  return NativeInput(
+    cleanProps({
+      ...rest,
+      children,
+      value,
+      placeholder,
+      multiline: true,
+      style: mergeInteraction(
+        mergeLayout(rest.style, {
+          direction: "column",
+          overflow: "clip",
+          ...(height === undefined ? {} : { height: cells(height) }),
+        }),
+        { disabled, focusable: true },
+      ),
+      semantics: withRole(
+        withValue(withDisabled(rest.semantics, disabled), value),
+        "textbox",
+        label,
+      ),
+      bindings: bindings ?? editorBindings(saveCommandId, cancelCommandId, disabled),
+    }),
+  );
+};
+
 function cells(value: number): Readonly<{ readonly kind: "cells"; readonly value: number }> {
-  return Object.freeze({ kind: "cells", value: Math.max(0, Math.floor(value)) });
+  return Object.freeze({
+    kind: "cells",
+    value: Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0,
+  });
 }
 
-function mergeLayout(
-  style: UIStyle | undefined,
-  patch: Readonly<{
-    readonly direction?: "column" | "row";
-    readonly width?: Readonly<{ readonly kind: "cells"; readonly value: number }>;
-    readonly height?: Readonly<{ readonly kind: "cells"; readonly value: number }>;
-    readonly gap?: number;
-  }>,
-): UIStyle {
+function fraction(
+  weight: number,
+): Readonly<{ readonly kind: "fraction"; readonly weight: number }> {
+  return Object.freeze({ kind: "fraction", weight: Math.max(1, Math.floor(weight)) });
+}
+
+function mergeLayout(style: UIStyle | undefined, patch: UILayoutStyle): UIStyle {
   return {
     ...style,
     layout: { ...style?.layout, ...patch },
@@ -210,11 +569,17 @@ function mergeInteraction(
   };
 }
 
-function mergePaint(
-  style: UIStyle | undefined,
-  patch: Readonly<{ readonly foreground: string }>,
-): UIStyle {
+function mergePaint(style: UIStyle | undefined, patch: UIPaintStyle): UIStyle {
   return { ...style, paint: { ...style?.paint, ...patch } };
+}
+
+function appendEmphasis(
+  emphasis: UIPaintStyle["emphasis"],
+  value: NonNullable<UIPaintStyle["emphasis"]>[number],
+): NonNullable<UIPaintStyle["emphasis"]> {
+  return emphasis?.includes(value) === true
+    ? emphasis
+    : Object.freeze([...(emphasis ?? []), value]);
 }
 
 function withRole(
@@ -232,6 +597,87 @@ function withDisabled(
   disabled: boolean,
 ): UISemanticsPatch | undefined {
   return { ...semantics, state: { ...semantics?.state, disabled } };
+}
+
+function withSelection(
+  semantics: UISemanticsPatch | undefined,
+  selected: boolean,
+  disabled: boolean,
+): UISemanticsPatch {
+  return { ...semantics, state: { ...semantics?.state, disabled, selected } };
+}
+
+function withTabState(
+  semantics: UISemanticsPatch | undefined,
+  selected: boolean,
+  disabled: boolean,
+): UISemanticsPatch {
+  return { ...semantics, state: { ...semantics?.state, disabled, selected } };
+}
+
+function withValue(
+  semantics: UISemanticsPatch | undefined,
+  value: string | undefined,
+): UISemanticsPatch | undefined {
+  return value === undefined ? semantics : { ...semantics, value: semantics?.value ?? value };
+}
+
+function activeTabIndex(items: readonly TabItem[], activeId: UIKey | undefined): number {
+  if (items.length === 0) return -1;
+  if (activeId !== undefined) {
+    const requested = items.findIndex((item) => sameKey(item.id, activeId));
+    if (requested >= 0 && items[requested]?.disabled !== true) return requested;
+  }
+  const selected = items.findIndex((item) => item.selected === true && item.disabled !== true);
+  if (selected >= 0) return selected;
+  const enabled = items.findIndex((item) => item.disabled !== true);
+  return enabled >= 0 ? enabled : 0;
+}
+
+function sameKey(left: UIKey, right: UIKey): boolean {
+  return String(left) === String(right);
+}
+
+function cellLayout(columnCount: number): UILayoutStyle {
+  return {
+    width: fraction(columnCount > 0 ? 1 : 1),
+    overflow: "clip",
+  };
+}
+
+function tableCell(value: TableCell | undefined): string {
+  return value === undefined ? "" : String(value);
+}
+
+function actionBindings(
+  commandId: string,
+  title: string,
+  disabled: boolean,
+  keys: readonly string[],
+): readonly UIActionBinding[] {
+  return Object.freeze([
+    {
+      commandId,
+      title,
+      disabled,
+      keyboardRoutes: Object.freeze(
+        keys.map((key) => Object.freeze({ keys: Object.freeze([key]) })),
+      ),
+      pointerRoutes: Object.freeze([{ gesture: "activate", button: "primary" }]),
+    } satisfies UIActionBinding,
+  ]);
+}
+
+function editorBindings(
+  saveCommandId: string,
+  cancelCommandId: string,
+  disabled: boolean,
+): readonly UIActionBinding[] {
+  return Object.freeze([
+    ...actionBindings("editor.focus", "focus editor", disabled, ["Enter"]),
+    ...actionBindings(saveCommandId, "save editor", disabled, ["Control+S"]),
+    ...actionBindings(cancelCommandId, "cancel editor", disabled, ["Escape"]),
+  ]);
 }
 
 function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {
