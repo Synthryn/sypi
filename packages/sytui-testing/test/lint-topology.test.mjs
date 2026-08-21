@@ -53,9 +53,56 @@ const PACKAGE_DIRECTORIES = [
   "sytui-ui",
   "sytui-vue",
 ];
+const INDEPENDENT_EXAMPLE_ROOT = `${ROOT}examples/sytui-independent-conformance`;
 
 void test("all SyTUI package lint commands load their strict nested config", () => {
   assert.doesNotThrow(verifyTopology);
+});
+
+void test("the independent conformance lint lane loads the strict nested config", () => {
+  const manifest = readRecord(`${INDEPENDENT_EXAMPLE_ROOT}/package.json`);
+  assert.match(
+    manifest.scripts?.["sytui:lint"],
+    /^oxlint --config \.oxlintrc\.json --type-aware --tsconfig tsconfig\.oxlint\.json --deny-warnings --report-unused-disable-directives src test$/u,
+  );
+
+  const config = readRecord(`${INDEPENDENT_EXAMPLE_ROOT}/.oxlintrc.json`);
+  assert.deepEqual(config.extends, ["../../packages/sytui-oxlint.json"]);
+  assert.equal("ignores" in config, false, "example ignores no files");
+  assert.equal("ignorePatterns" in config, false, "example ignores no patterns");
+  assert.equal(config.overrides, undefined, "example adds no weaker local override");
+
+  const printed = readOutputRecord(
+    execFileSync(OXLINT, ["--config", ".oxlintrc.json", "--print-config", "src/shell.ts"], {
+      cwd: INDEPENDENT_EXAMPLE_ROOT,
+      encoding: "utf8",
+    }),
+  );
+  assert.equal(
+    printed.rules?.["promise/no-multiple-resolved"],
+    "deny",
+    "example strict promise rules",
+  );
+  const typeScriptOverride = printed.overrides?.find((override) =>
+    override.files?.includes("**/*.ts"),
+  );
+  assert.equal(
+    typeScriptOverride?.rules?.["typescript/no-unsafe-assignment"],
+    "deny",
+    "example strict TypeScript rules",
+  );
+  const sourceOverride = printed.overrides?.find((override) =>
+    override.files?.includes("src/**/*.ts"),
+  );
+  assert.deepEqual(sourceOverride?.rules?.["max-lines"], [
+    "deny",
+    [{ max: 800, skipBlankLines: true, skipComments: true }],
+  ]);
+  assert.deepEqual(sourceOverride?.rules?.["max-lines-per-function"], [
+    "deny",
+    [{ max: 120, skipBlankLines: true, skipComments: true }],
+  ]);
+  assert.deepEqual(sourceOverride?.rules?.complexity, ["deny", [{ max: 30 }]]);
 });
 
 void test("authored package sources reject god files while exempting only generated Unicode data", () => {

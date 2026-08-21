@@ -1,19 +1,4 @@
 {
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
-  "extends": ["../../packages/sytui-oxlint.json"],
-  "overrides": [
-    {
-      "files": ["src/**/*.ts", "src/**/*.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 800,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
-      }
-    }
-  ]
+  "extends": ["../../packages/sytui-oxlint.json"]
 }
