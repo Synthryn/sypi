@@ -274,6 +274,55 @@ function withFocus(): SceneSnapshot {
   };
 }
 
+function withOverflowVisibleDescendant(): SceneSnapshot {
+  const root = {
+    ...scene.nodes[0],
+    children: ["50"],
+    style: { ...scene.nodes[0]?.style, layout: { ...baseLayout, direction: "column" } },
+  };
+  const collapsedParent = {
+    bindings: [],
+    children: ["51"],
+    id: "50",
+    kind: "View" as const,
+    portalTarget: null,
+    props: { kind: "view" as const, label: null },
+    semantics: null,
+    style: {
+      interaction: { ...baseInteraction, focusable: true },
+      layout: {
+        ...baseLayout,
+        height: { kind: "cells" as const, value: 0 },
+        overflow: "visible" as const,
+      },
+      paint: basePaint,
+    },
+  };
+  const escapedText = {
+    bindings: [],
+    children: [],
+    id: "51",
+    kind: "Text" as const,
+    portalTarget: null,
+    props: { kind: "text" as const, selectable: true, text: "escaped" },
+    semantics: null,
+    style: {
+      interaction: baseInteraction,
+      layout: {
+        ...baseLayout,
+        height: { kind: "cells" as const, value: 1 },
+        width: { kind: "cells" as const, value: 7 },
+      },
+      paint: basePaint,
+    },
+  };
+  return {
+    ...scene,
+    nodes: [root, collapsedParent, escapedText],
+    surfaces: [{ ...scene.surfaces[0], columns: 20, rows: 4 }],
+  };
+}
+
 function withNestedModal(): SceneSnapshot {
   const modalRoot = {
     bindings: [],
@@ -833,6 +882,19 @@ describe("SyTUI scene render pipeline", () => {
       row: 0,
       width: 8,
     });
+  });
+
+  it("does not route visible overflow descendants through clipped owners", () => {
+    const result = requireResult(
+      renderScene(withOverflowVisibleDescendant(), { viewport: { columns: 20, rows: 4 } }),
+    );
+    const childRegion = result.hitRegions.find((region) => region.targetId === 51n);
+    const parentTarget = result.targets.find((target) => target.nodeId === 50n);
+
+    expect(childRegion).toMatchObject({ ownerId: 51n, targetId: 51n, visible: true });
+    expect(parentTarget).toMatchObject({ focusable: false, nodeId: 50n, visible: false });
+    expect(result.focusOrder).toEqual([]);
+    expect(result.frame.spans.find((span) => span.text === "e")?.hitOwner).not.toBeNull();
   });
 
   it("keeps view labels semantic-only instead of painting them with children", () => {

@@ -70,7 +70,6 @@ export function renderScene(
       admittedScene.nodes.map((node) => [node.id, node] as const),
     );
     const parents = mapNodeParents(admittedScene);
-    const hitOwners = buildHitOwners(nodes, parents);
     const layers = computeNodeLayers(admittedScene, nodes);
     const layout = solveSceneLayout(
       admittedScene,
@@ -80,6 +79,13 @@ export function renderScene(
       layers,
     );
     if (!layout.ok) return layout;
+
+    // A visible overflow descendant can escape a zero-sized ancestor.  Do not
+    // retain that ancestor as the hit owner: interaction targets only include
+    // visible placements, so the resulting owner would be impossible to
+    // dispatch to.  Rebuild ownership over visible nodes and bypass clipped
+    // ancestors while preserving the nearest visible actionable owner.
+    const hitOwners = buildVisibleHitOwners(nodes, parents, layout.value);
 
     const styles = collectStyles(layout.value, nodes);
     const spans = attachBackgroundHitOwners(
@@ -143,6 +149,31 @@ export function renderScene(
 
 export const renderSceneFrame = renderScene;
 export const renderSceneSnapshot = renderScene;
+
+function buildVisibleHitOwners(
+  nodes: ReadonlyMap<string, SceneNode>,
+  parents: ReadonlyMap<string, string>,
+  layout: LayoutResult,
+): ReadonlyMap<string, string | null> {
+  const visibleIds = new Set(
+    layout.placements
+      .filter((placement) => placement.visible && placement.clippedRect !== null)
+      .map((placement) => placement.id),
+  );
+  const visibleNodes = new Map<string, SceneNode>();
+  for (const [nodeId, node] of nodes) {
+    if (visibleIds.has(nodeId)) visibleNodes.set(nodeId, node);
+  }
+  const visibleParents = new Map<string, string>();
+  for (const nodeId of visibleNodes.keys()) {
+    let parentId = parents.get(nodeId);
+    while (parentId !== undefined && !visibleNodes.has(parentId)) {
+      parentId = parents.get(parentId);
+    }
+    if (parentId !== undefined) visibleParents.set(nodeId, parentId);
+  }
+  return buildHitOwners(visibleNodes, visibleParents);
+}
 
 function snapshotRenderOptions(options: SceneRenderOptions): RenderOptionsSnapshot {
   const viewport = options.viewport;
