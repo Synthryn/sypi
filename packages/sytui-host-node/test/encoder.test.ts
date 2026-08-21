@@ -223,6 +223,66 @@ describe("SyTUI terminal encoder", () => {
     expect(validateContractValue("TerminalTransaction", transaction)).toMatchObject({ ok: true });
   });
 
+  it("suppresses NO_COLOR SGR colors without removing interactive output", () => {
+    const target = requireFrame(
+      composeCellFrame({
+        frameId: "1",
+        sceneRevision: "1",
+        columns: 2,
+        rows: 1,
+        unicodeProfileHash: HASH_A,
+        themeProfileHash: HASH_A,
+        cursor: { column: 1, row: 0, visible: true, shape: "bar" },
+        styles: [
+          {
+            id: "accent",
+            foreground: "red",
+            background: "blue",
+            attributes: ["bold"],
+          },
+        ],
+        links: [{ id: "docs", uri: "https://example.test/docs" }],
+        spans: [
+          {
+            id: "content",
+            row: 0,
+            startColumn: 0,
+            width: 2,
+            text: "hi",
+            styleId: "accent",
+            linkId: "docs",
+            semanticOwner: "surface",
+            hitOwner: null,
+          },
+        ],
+      }),
+    );
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(
+        input(
+          target,
+          {
+            kind: "terminfo",
+            name: "xterm-256color",
+            noColor: true,
+            osc8: true,
+          },
+          { capabilitySnapshot: capabilities(true) },
+        ),
+      ),
+    );
+
+    expect(new TextDecoder().decode(Uint8Array.from(bytes(transaction)))).toBe(
+      "\u001b[2J\u001b[1;1H\u001b[0;1m\u001b]8;;https://example.test/docs\u0007hi\u001b]8;;\u0007\u001b[0m\u001b[K\u001b[1;2H\u001b[?25h",
+    );
+    expect(transaction.operations).toContainEqual({ kind: "style", styleId: "1" });
+    expect(transaction.operations).toContainEqual({ kind: "link", linkId: "0" });
+    expect(transaction.operations).toContainEqual({ kind: "cursor", column: 1, row: 0 });
+    const output = new TextDecoder().decode(Uint8Array.from(bytes(transaction)));
+    expect(output).not.toContain("\u001b[38");
+    expect(output).not.toContain("\u001b[48");
+  });
+
   it("uses the baseline for deterministic incremental rows", () => {
     const baseline = frame("1", ["hi"]);
     const transaction = requireTransaction(

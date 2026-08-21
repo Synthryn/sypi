@@ -38,6 +38,7 @@ type FrameSpan = CellFrame["spans"][number];
 interface FrameIndex {
   readonly frameId: string;
   readonly columns: number;
+  readonly noColor: boolean;
   readonly rows: number;
   readonly cursor: CellFrame["cursor"];
   readonly rowSpans: readonly (readonly FrameSpan[])[];
@@ -52,12 +53,18 @@ interface FrameIndex {
 
 export type EncoderProfile =
   | Readonly<{ readonly kind: "plain" }>
-  | Readonly<{ readonly kind: "ansi"; readonly osc8?: boolean }>
-  | Readonly<{ readonly kind: "terminfo"; readonly name: string; readonly osc8?: boolean }>;
+  | Readonly<{ readonly kind: "ansi"; readonly noColor?: boolean; readonly osc8?: boolean }>
+  | Readonly<{
+      readonly kind: "terminfo";
+      readonly name: string;
+      readonly noColor?: boolean;
+      readonly osc8?: boolean;
+    }>;
 
 export interface ResolvedEncoderProfile {
   readonly kind: "plain" | "ansi";
   readonly name: string;
+  readonly noColor: boolean;
   readonly osc8: boolean;
   readonly usedFallback: boolean;
 }
@@ -98,12 +105,19 @@ export class EncoderInputError extends Error {
 
 export function resolveEncoderProfile(profile: EncoderProfile): ResolvedEncoderProfile {
   if (profile.kind === "plain") {
-    return Object.freeze({ kind: "plain", name: "plain", osc8: false, usedFallback: false });
+    return Object.freeze({
+      kind: "plain",
+      name: "plain",
+      noColor: false,
+      osc8: false,
+      usedFallback: false,
+    });
   }
   if (profile.kind === "ansi") {
     return Object.freeze({
       kind: "ansi",
       name: "ansi",
+      noColor: profile.noColor === true,
       osc8: profile.osc8 === true,
       usedFallback: false,
     });
@@ -112,6 +126,7 @@ export function resolveEncoderProfile(profile: EncoderProfile): ResolvedEncoderP
     return Object.freeze({
       kind: "ansi",
       name: profile.name,
+      noColor: profile.noColor === true,
       osc8: profile.osc8 === true,
       usedFallback: false,
     });
@@ -119,6 +134,7 @@ export function resolveEncoderProfile(profile: EncoderProfile): ResolvedEncoderP
   return Object.freeze({
     kind: "ansi",
     name: "ansi",
+    noColor: profile.noColor === true,
     osc8: profile.osc8 === true,
     usedFallback: true,
   });
@@ -130,11 +146,11 @@ export function encodeTerminalTransaction(
   try {
     validateInput(input);
     const profile = resolveEncoderProfile(input.profile);
-    const frame = createFrameIndex(input.targetFrame);
+    const frame = createFrameIndex(input.targetFrame, profile.noColor);
     const baseline =
       input.baselineFrame === undefined || input.baselineFrame === null
         ? null
-        : createFrameIndex(input.baselineFrame);
+        : createFrameIndex(input.baselineFrame, profile.noColor);
     const fullFrame =
       profile.kind === "plain" ||
       input.forceFullFrame === true ||
@@ -285,7 +301,7 @@ function encodeAnsi(
         );
       }
       appendOperation(operations, { kind: "style", styleId: style.id }, writer);
-      appendBytes(writer, frame.styleBytes.get(style.id) ?? styleBytes(style));
+      appendBytes(writer, frame.styleBytes.get(style.id) ?? styleBytes(style, frame.noColor));
       if (osc8 && span.linkId === null && activeLink !== null) {
         appendOperation(operations, { kind: "link", linkId: null }, writer);
         appendBytes(writer, CLOSE_LINK_BYTES);
@@ -368,7 +384,7 @@ function linkBytesForUri(uri: string): readonly number[] {
   return [ESC, OSC, ...TEXT_ENCODER.encode(`8;;${uri}`), BEL];
 }
 
-function styleBytes(style: CellStyleRecord): number[] {
+function styleBytes(style: CellStyleRecord, noColor = false): number[] {
   const codes: string[] = ["0"];
   for (const attribute of style.attributes) {
     codes.push(
@@ -383,7 +399,7 @@ function styleBytes(style: CellStyleRecord): number[] {
               : "7",
     );
   }
-  codes.push(colorCode(style.foreground, false), colorCode(style.background, true));
+  if (!noColor) codes.push(colorCode(style.foreground, false), colorCode(style.background, true));
   return csi(`${codes.join(";")}m`);
 }
 
@@ -412,7 +428,7 @@ function ansiColorCode(color: string, background: boolean): string | null {
   return String((background ? 40 : 30) + index);
 }
 
-function createFrameIndex(frame: CellFrame): FrameIndex {
+function createFrameIndex(frame: CellFrame, noColor: boolean): FrameIndex {
   const rows: FrameSpan[][] = Array.from({ length: frame.rows }, () => []);
   const orderedSpans = frame.spans.toSorted(
     (left, right) =>
@@ -435,7 +451,9 @@ function createFrameIndex(frame: CellFrame): FrameIndex {
   const rowTexts = rows.map((spans) => rowText(frame.columns, spans));
   const styles = new Map(frame.styles.map((style) => [style.id, style]));
   const links = new Map(frame.links.map((link) => [link.id, link]));
-  const styleBytesById = new Map(frame.styles.map((style) => [style.id, styleBytes(style)]));
+  const styleBytesById = new Map(
+    frame.styles.map((style) => [style.id, styleBytes(style, noColor)]),
+  );
   const linkBytesById = new Map(frame.links.map((link) => [link.id, linkBytesForUri(link.uri)]));
   const rowSignatures = rows.map((spans, row) =>
     rowSignature(rowTexts[row] ?? "", spans, styles, links),
@@ -443,6 +461,7 @@ function createFrameIndex(frame: CellFrame): FrameIndex {
   return {
     frameId: frame.frameId,
     columns: frame.columns,
+    noColor,
     rows: frame.rows,
     cursor: frame.cursor,
     rowSpans: rows,
