@@ -23,6 +23,14 @@ const TARGET_NAMES: Readonly<Record<ShellTarget, string>> = Object.freeze({
   jobs: "jobs",
   dialog: "run details",
 });
+const SHELL_TARGETS: readonly ShellTarget[] = [
+  "navbar",
+  "sidebar",
+  "tabs",
+  "search",
+  "jobs",
+  "dialog",
+];
 
 export interface ShellRender {
   readonly kind: "sytui-shell";
@@ -353,8 +361,15 @@ function normalizeKey(key: string): string {
 }
 
 function targetMap(scene: SceneSnapshot): ContractResult<Readonly<Record<ShellTarget, string>>> {
-  const result = {} as Record<ShellTarget, string>;
-  for (const target of Object.keys(TARGET_NAMES) as ShellTarget[]) {
+  const result: Record<ShellTarget, string> = {
+    navbar: "",
+    sidebar: "",
+    tabs: "",
+    search: "",
+    jobs: "",
+    dialog: "",
+  };
+  for (const target of SHELL_TARGETS) {
     const wanted = TARGET_NAMES[target];
     const node = scene.nodes.find((candidate) => candidate.semantics?.name === wanted);
     if (node === undefined) return invalidTarget(target);

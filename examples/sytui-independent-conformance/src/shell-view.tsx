@@ -26,301 +26,12 @@ export function authoredShell(
   const sidebarWidth = narrow
     ? viewport.columns
     : Math.min(viewport.columns, Math.max(12, Math.floor(viewport.columns * 0.24)));
-  const contentDirection = narrow ? "column" : "row";
   const activeTarget = activeShellTarget(state);
   return (
     <Stack id="shell-root" style={{ layout: DEFAULT_LAYOUT }} direction="column">
-      <Navbar
-        id="navigation"
-        label="navigation"
-        semantics={{
-          role: "application",
-          name: "navigation",
-          description: "workspace navigation",
-          value: navigationStatus(state, narrow),
-        }}
-        style={{
-          layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(2) },
-          paint: { background: "black" },
-        }}
-        bindings={navigationBindings()}
-      >
-        <Text
-          text={narrow ? "sytui" : "sytui workspace"}
-          tone="accent"
-          style={{ paint: { emphasis: ["bold"] } }}
-        />
-        <Text
-          text={navigationStatus(state, narrow)}
-          tone={activeTarget === "navbar" ? "accent" : "muted"}
-        />
-        <Button
-          id="open-run"
-          label="open run"
-          commandId="shell.dialog.open"
-          style={{
-            paint:
-              activeTarget === "navbar"
-                ? { foreground: "cyan", emphasis: ["bold", "underline"] }
-                : { foreground: "default" },
-          }}
-          bindings={bindings("shell.dialog.open", ["enter"], true)}
-        >
-          <Text text={activeTarget === "navbar" ? "[run]" : "run"} tone="accent" />
-        </Button>
-      </Navbar>
-      <Stack
-        id="content"
-        direction={contentDirection}
-        style={{
-          layout: { ...DEFAULT_LAYOUT, direction: contentDirection, gap: 1, height: fraction(1) },
-        }}
-      >
-        <Sidebar
-          id="explorer"
-          label="explorer"
-          width={sidebarWidth}
-          semantics={{
-            role: "list",
-            name: "explorer",
-            description: "workspace sections",
-            value: sidebarLabel(state.sidebarIndex),
-          }}
-          style={{ paint: { background: "black" } }}
-          bindings={sidebarBindings()}
-        >
-          <Text text={narrow ? "files" : "explorer"} tone="muted" />
-          <Text
-            id="sidebar-workspace"
-            text={sidebarItem("workspace", state.sidebarIndex === 0)}
-            tone={state.sidebarIndex === 0 ? "accent" : "default"}
-            semantics={sidebarItemSemantics("workspace", state.sidebarIndex === 0)}
-            bindings={selectionBindings("sidebar", 0)}
-          />
-          <Text
-            id="sidebar-components"
-            text={sidebarItem("components", state.sidebarIndex === 1)}
-            tone={state.sidebarIndex === 1 ? "accent" : "default"}
-            semantics={sidebarItemSemantics("components", state.sidebarIndex === 1)}
-            bindings={selectionBindings("sidebar", 1)}
-          />
-          <Text
-            id="sidebar-docs"
-            text={sidebarItem("docs", state.sidebarIndex === 2)}
-            tone={state.sidebarIndex === 2 ? "accent" : "default"}
-            semantics={sidebarItemSemantics("docs", state.sidebarIndex === 2)}
-            bindings={selectionBindings("sidebar", 2)}
-          />
-        </Sidebar>
-        <Panel
-          id="workspace"
-          label="workspace"
-          semantics={{
-            role: "region",
-            name: "workspace",
-            description: "active workspace content",
-            value: tabLabel(state.tabIndex),
-          }}
-          style={{
-            layout: {
-              ...DEFAULT_LAYOUT,
-              height: fraction(1),
-              width: fraction(1),
-              padding: narrow ? 0 : 1,
-            },
-            paint: { background: "black" },
-          }}
-        >
-          <Text text={narrow ? "overview" : workspaceHeading(state)} tone="accent" />
-          {narrow ? null : <Text text={workspaceSummary(state)} tone="muted" />}
-          <Focusable
-            id="views"
-            label="views"
-            role="tablist"
-            semantics={{
-              role: "tablist",
-              name: "views",
-              description: "workspace views",
-              value: tabLabel(state.tabIndex),
-              state: { selected: true },
-            }}
-            style={{
-              ...focusPaint(activeTarget === "tabs"),
-              layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1) },
-            }}
-            bindings={tabBindings()}
-          >
-            <Stack
-              id="tab-strip"
-              direction="row"
-              style={{
-                layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(1) },
-              }}
-            >
-              {tabItems(state.tabIndex, activeTarget === "tabs", viewport.columns >= 80).map(
-                (item) => (
-                  <Text
-                    id={item.id}
-                    key={item.id}
-                    text={item.text}
-                    tone={item.selected ? "accent" : "default"}
-                    semantics={item.semantics}
-                    bindings={selectionBindings("tabs", item.index)}
-                  />
-                ),
-              )}
-            </Stack>
-          </Focusable>
-          <Input
-            id="filter"
-            label="filter jobs"
-            value={state.searchValue}
-            placeholder={narrow ? "filter" : "filter jobs"}
-            semantics={{
-              role: "textbox",
-              name: "filter jobs",
-              description: "filter the jobs list",
-              value: state.searchValue,
-            }}
-            style={focusPaint(activeTarget === "search")}
-            bindings={[
-              ...bindings("shell.search.focus", ["/"], true),
-              ...bindings("shell.search.clear", ["escape"], false),
-            ]}
-          />
-          <Focusable
-            id="jobs"
-            label="jobs"
-            role="grid"
-            semantics={{
-              role: "grid",
-              name: "jobs",
-              description: "recent workspace jobs",
-              value: `offset ${state.jobOffset}`,
-            }}
-            style={{
-              ...focusPaint(activeTarget === "jobs"),
-              layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(3) },
-            }}
-            bindings={jobBindings()}
-          >
-            <Stack
-              id="job-strip"
-              direction="column"
-              style={{
-                layout: {
-                  ...DEFAULT_LAYOUT,
-                  direction: "column",
-                  gap: 0,
-                  width: fraction(1),
-                  height: cells(3),
-                },
-              }}
-            >
-              {jobItems(
-                state.searchValue,
-                state.jobOffset,
-                activeTarget === "jobs",
-                viewport.columns < 80,
-              ).map((item) => (
-                <Text
-                  id={item.id}
-                  key={item.id}
-                  text={item.text}
-                  tone={item.selected ? "accent" : "default"}
-                  semantics={item.semantics}
-                  bindings={selectionBindings("jobs", item.index)}
-                />
-              ))}
-            </Stack>
-          </Focusable>
-          <Text
-            text={viewport.columns < 24 ? "recent files" : recentFiles(state)}
-            tone={activeTarget === "jobs" ? "accent" : "default"}
-          />
-          {viewport.columns < 24 ? null : <Text text={throughput(state)} tone="muted" />}
-          <Dialog
-            id="run-details"
-            layer="modal"
-            style={{
-              layout: {
-                ...DEFAULT_LAYOUT,
-                width: fraction(1),
-                height: state.dialogOpen ? cells(narrow ? 7 : 6) : cells(0),
-                padding: state.dialogOpen ? 1 : 0,
-                overflow: "clip",
-              },
-              paint: {
-                foreground: state.dialogOpen ? "white" : "default",
-                background: state.dialogOpen ? "blue" : "default",
-                emphasis: state.dialogOpen ? ["bold"] : [],
-              },
-              interaction: {
-                disabled: !state.dialogOpen,
-                focusable: true,
-                pointerEvents: "auto",
-              },
-            }}
-            semantics={{
-              role: "dialog",
-              name: "run details",
-              description: "enter a note for the selected run",
-              value: state.modalValue,
-              state: { disabled: !state.dialogOpen, expanded: state.dialogOpen },
-              live: "polite",
-            }}
-            bindings={[
-              ...bindings("shell.dialog.close", ["escape"], true, !state.dialogOpen),
-              ...bindings("shell.dialog.submit", ["enter"], false, !state.dialogOpen),
-            ]}
-          >
-            <Text
-              text={
-                state.dialogOpen
-                  ? `run details\n${state.modalValue || "type a note"}\nesc close`
-                  : ""
-              }
-            />
-            {state.dialogOpen ? (
-              <Stack
-                id="run-actions"
-                direction={narrow ? "column" : "row"}
-                style={{
-                  layout: {
-                    ...DEFAULT_LAYOUT,
-                    direction: narrow ? "column" : "row",
-                    gap: narrow ? 0 : 2,
-                    height: cells(narrow ? 2 : 1),
-                  },
-                }}
-              >
-                <Text
-                  id="queue-run"
-                  text="[enter] queue run"
-                  tone="success"
-                  semantics={{ role: "button", name: "queue run", value: "submit run" }}
-                  bindings={pointerBinding("shell.dialog.submit.button", "queue run")}
-                />
-                <Text
-                  id="cancel-run"
-                  text="[esc] cancel"
-                  tone="muted"
-                  semantics={{ role: "button", name: "cancel run", value: "close dialog" }}
-                  bindings={pointerBinding("shell.dialog.close.button", "cancel run")}
-                />
-              </Stack>
-            ) : null}
-          </Dialog>
-        </Panel>
-      </Stack>
-      {viewport.columns < 24 ? null : (
-        <Text
-          id="status"
-          text={`status: ${state.statusMessage}`}
-          tone={state.dialogOpen ? "accent" : "muted"}
-          style={{ layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1) } }}
-        />
-      )}
+      {navigationView(state, narrow, activeTarget)}
+      {contentView(state, viewport, narrow, sidebarWidth, activeTarget)}
+      {statusFooter(state, viewport.columns)}
       <Text
         id="key-legend"
         text={keyLegend(state, viewport.columns)}
@@ -334,6 +45,348 @@ export function authoredShell(
   );
 }
 
+function navigationView(
+  state: ShellSnapshot,
+  narrow: boolean,
+  activeTarget: ShellTarget,
+): UIElement {
+  return (
+    <Navbar
+      id="navigation"
+      label="navigation"
+      semantics={{
+        role: "application",
+        name: "navigation",
+        description: "workspace navigation",
+        value: navigationStatus(state, narrow),
+      }}
+      style={{
+        layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(2) },
+        paint: { background: "black" },
+      }}
+      bindings={navigationBindings()}
+    >
+      <Text
+        text={narrow ? "sytui" : "sytui workspace"}
+        tone="accent"
+        style={{ paint: { emphasis: ["bold"] } }}
+      />
+      <Text
+        text={navigationStatus(state, narrow)}
+        tone={activeTarget === "navbar" ? "accent" : "muted"}
+      />
+      <Button
+        id="open-run"
+        label="open run"
+        commandId="shell.dialog.open"
+        style={{
+          paint:
+            activeTarget === "navbar"
+              ? { foreground: "cyan", emphasis: ["bold", "underline"] }
+              : { foreground: "default" },
+        }}
+        bindings={bindings("shell.dialog.open", ["enter"], true)}
+      >
+        <Text text={activeTarget === "navbar" ? "[run]" : "run"} tone="accent" />
+      </Button>
+    </Navbar>
+  );
+}
+
+function contentView(
+  state: ShellSnapshot,
+  viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
+  narrow: boolean,
+  sidebarWidth: number,
+  activeTarget: ShellTarget,
+): UIElement {
+  const contentDirection = narrow ? "column" : "row";
+  return (
+    <Stack
+      id="content"
+      direction={contentDirection}
+      style={{
+        layout: { ...DEFAULT_LAYOUT, direction: contentDirection, gap: 1, height: fraction(1) },
+      }}
+    >
+      {sidebarView(state, narrow, sidebarWidth)}
+      {workspaceView(state, viewport, narrow, activeTarget)}
+    </Stack>
+  );
+}
+
+function sidebarView(state: ShellSnapshot, narrow: boolean, sidebarWidth: number): UIElement {
+  return (
+    <Sidebar
+      id="explorer"
+      label="explorer"
+      width={sidebarWidth}
+      semantics={{
+        role: "list",
+        name: "explorer",
+        description: "workspace sections",
+        value: sidebarLabel(state.sidebarIndex),
+      }}
+      style={{ paint: { background: "black" } }}
+      bindings={sidebarBindings()}
+    >
+      <Text text={narrow ? "files" : "explorer"} tone="muted" />
+      <Text
+        id="sidebar-workspace"
+        text={sidebarItem("workspace", state.sidebarIndex === 0)}
+        tone={state.sidebarIndex === 0 ? "accent" : "default"}
+        semantics={sidebarItemSemantics("workspace", state.sidebarIndex === 0)}
+        bindings={selectionBindings("sidebar", 0)}
+      />
+      <Text
+        id="sidebar-components"
+        text={sidebarItem("components", state.sidebarIndex === 1)}
+        tone={state.sidebarIndex === 1 ? "accent" : "default"}
+        semantics={sidebarItemSemantics("components", state.sidebarIndex === 1)}
+        bindings={selectionBindings("sidebar", 1)}
+      />
+      <Text
+        id="sidebar-docs"
+        text={sidebarItem("docs", state.sidebarIndex === 2)}
+        tone={state.sidebarIndex === 2 ? "accent" : "default"}
+        semantics={sidebarItemSemantics("docs", state.sidebarIndex === 2)}
+        bindings={selectionBindings("sidebar", 2)}
+      />
+    </Sidebar>
+  );
+}
+
+function workspaceView(
+  state: ShellSnapshot,
+  viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
+  narrow: boolean,
+  activeTarget: ShellTarget,
+): UIElement {
+  return (
+    <Panel
+      id="workspace"
+      label="workspace"
+      semantics={{
+        role: "region",
+        name: "workspace",
+        description: "active workspace content",
+        value: tabLabel(state.tabIndex),
+      }}
+      style={{
+        layout: {
+          ...DEFAULT_LAYOUT,
+          height: fraction(1),
+          width: fraction(1),
+          padding: narrow ? 0 : 1,
+        },
+        paint: { background: "black" },
+      }}
+    >
+      <Text text={narrow ? "overview" : workspaceHeading(state)} tone="accent" />
+      {narrow ? null : <Text text={workspaceSummary(state)} tone="muted" />}
+      {tabsView(state, viewport.columns >= 80, activeTarget === "tabs")}
+      <Input
+        id="filter"
+        label="filter jobs"
+        value={state.searchValue}
+        placeholder={narrow ? "filter" : "filter jobs"}
+        semantics={{
+          role: "textbox",
+          name: "filter jobs",
+          description: "filter the jobs list",
+          value: state.searchValue,
+        }}
+        style={focusPaint(activeTarget === "search")}
+        bindings={[
+          ...bindings("shell.search.focus", ["/"], true),
+          ...bindings("shell.search.clear", ["escape"], false),
+        ]}
+      />
+      {jobsView(state, viewport.columns < 80, activeTarget === "jobs")}
+      <Text
+        text={viewport.columns < 24 ? "recent files" : recentFiles(state)}
+        tone={activeTarget === "jobs" ? "accent" : "default"}
+      />
+      {viewport.columns < 24 ? null : <Text text={throughput(state)} tone="muted" />}
+      {runDialog(state, narrow)}
+    </Panel>
+  );
+}
+
+function tabsView(state: ShellSnapshot, showOutput: boolean, focused: boolean): UIElement {
+  return (
+    <Focusable
+      id="views"
+      label="views"
+      role="tablist"
+      semantics={{
+        role: "tablist",
+        name: "views",
+        description: "workspace views",
+        value: tabLabel(state.tabIndex),
+        state: { selected: true },
+      }}
+      style={{
+        ...focusPaint(focused),
+        layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1) },
+      }}
+      bindings={tabBindings()}
+    >
+      <Stack
+        id="tab-strip"
+        direction="row"
+        style={{
+          layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(1) },
+        }}
+      >
+        {tabItems(state.tabIndex, focused, showOutput).map((item) => (
+          <Text
+            id={item.id}
+            key={item.id}
+            text={item.text}
+            tone={item.selected ? "accent" : "default"}
+            semantics={item.semantics}
+            bindings={selectionBindings("tabs", item.index)}
+          />
+        ))}
+      </Stack>
+    </Focusable>
+  );
+}
+
+function jobsView(state: ShellSnapshot, compact: boolean, focused: boolean): UIElement {
+  return (
+    <Focusable
+      id="jobs"
+      label="jobs"
+      role="grid"
+      semantics={{
+        role: "grid",
+        name: "jobs",
+        description: "recent workspace jobs",
+        value: `offset ${state.jobOffset}`,
+      }}
+      style={{
+        ...focusPaint(focused),
+        layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(3) },
+      }}
+      bindings={jobBindings()}
+    >
+      <Stack
+        id="job-strip"
+        direction="column"
+        style={{
+          layout: {
+            ...DEFAULT_LAYOUT,
+            direction: "column",
+            gap: 0,
+            width: fraction(1),
+            height: cells(3),
+          },
+        }}
+      >
+        {jobItems(state.searchValue, state.jobOffset, focused, compact).map((item) => (
+          <Text
+            id={item.id}
+            key={item.id}
+            text={item.text}
+            tone={item.selected ? "accent" : "default"}
+            semantics={item.semantics}
+            bindings={selectionBindings("jobs", item.index)}
+          />
+        ))}
+      </Stack>
+    </Focusable>
+  );
+}
+
+function runDialog(state: ShellSnapshot, narrow: boolean): UIElement {
+  return (
+    <Dialog
+      id="run-details"
+      layer="modal"
+      style={{
+        layout: {
+          ...DEFAULT_LAYOUT,
+          width: fraction(1),
+          height: state.dialogOpen ? cells(narrow ? 7 : 6) : cells(0),
+          padding: state.dialogOpen ? 1 : 0,
+          overflow: "clip",
+        },
+        paint: {
+          foreground: state.dialogOpen ? "white" : "default",
+          background: state.dialogOpen ? "blue" : "default",
+          emphasis: state.dialogOpen ? ["bold"] : [],
+        },
+        interaction: {
+          disabled: !state.dialogOpen,
+          focusable: true,
+          pointerEvents: "auto",
+        },
+      }}
+      semantics={{
+        role: "dialog",
+        name: "run details",
+        description: "enter a note for the selected run",
+        value: state.modalValue,
+        state: { disabled: !state.dialogOpen, expanded: state.dialogOpen },
+        live: "polite",
+      }}
+      bindings={[
+        ...bindings("shell.dialog.close", ["escape"], true, !state.dialogOpen),
+        ...bindings("shell.dialog.submit", ["enter"], false, !state.dialogOpen),
+      ]}
+    >
+      <Text
+        text={
+          state.dialogOpen ? `run details\n${state.modalValue || "type a note"}\nesc close` : ""
+        }
+      />
+      {state.dialogOpen ? (
+        <Stack
+          id="run-actions"
+          direction={narrow ? "column" : "row"}
+          style={{
+            layout: {
+              ...DEFAULT_LAYOUT,
+              direction: narrow ? "column" : "row",
+              gap: narrow ? 0 : 2,
+              height: cells(narrow ? 2 : 1),
+            },
+          }}
+        >
+          <Text
+            id="queue-run"
+            text="[enter] queue run"
+            tone="success"
+            semantics={{ role: "button", name: "queue run", value: "submit run" }}
+            bindings={pointerBinding("shell.dialog.submit.button", "queue run")}
+          />
+          <Text
+            id="cancel-run"
+            text="[esc] cancel"
+            tone="muted"
+            semantics={{ role: "button", name: "cancel run", value: "close dialog" }}
+            bindings={pointerBinding("shell.dialog.close.button", "cancel run")}
+          />
+        </Stack>
+      ) : null}
+    </Dialog>
+  );
+}
+
+function statusFooter(state: ShellSnapshot, columns: number): readonly (UIElement | null)[] {
+  return [
+    columns < 24 ? null : (
+      <Text
+        id="status"
+        text={`status: ${state.statusMessage}`}
+        tone={state.dialogOpen ? "accent" : "muted"}
+        style={{ layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1) } }}
+      />
+    ),
+  ];
+}
 function activeShellTarget(state: ShellSnapshot): ShellTarget {
   return state.dialogOpen ? "dialog" : state.target;
 }
