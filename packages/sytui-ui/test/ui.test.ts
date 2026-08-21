@@ -4,6 +4,8 @@ import {
   Box,
   Button,
   Column,
+  createActionBinding,
+  createActionRegistry,
   Dialog,
   Editor,
   Input,
@@ -19,11 +21,55 @@ import {
   Tabs,
   type UIElement,
 } from "../src/index.ts";
+import { projectElement } from "@sytui/jsx";
+import type { SceneSnapshot } from "@sytui/spec";
 
 function childAt(element: UIElement, index: number): UIElement {
   const child = element.children[index];
   if (child === undefined) throw new Error(`missing child ${index}`);
   return child;
+}
+
+function projectUi(element: UIElement): SceneSnapshot {
+  const result = projectElement(element, {
+    sessionGeneration: 1n,
+    revision: 1n,
+    baseRevision: null,
+    viewport: { columns: 80, rows: 24 },
+  });
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
+
+function nodeForCommand(scene: SceneSnapshot, commandId: string): SceneSnapshot["nodes"][number] {
+  const node = scene.nodes.find((candidate) =>
+    candidate.bindings.some((binding) => binding.commandId === commandId),
+  );
+  if (node === undefined) throw new Error(`missing action node ${commandId}`);
+  return node;
+}
+
+async function dispatchPair(
+  registry: ReturnType<typeof createActionRegistry>,
+  scene: SceneSnapshot,
+  commandId: string,
+  key: string,
+  gesture: "activate" | "context",
+  button: "primary" | "secondary",
+): Promise<void> {
+  const node = nodeForCommand(scene, commandId);
+  await expect(registry.dispatch(scene, node.id, { kind: "keyboard", key })).resolves.toMatchObject(
+    {
+      ok: true,
+      value: { commandId, inputRoute: "keyboard" },
+    },
+  );
+  await expect(
+    registry.dispatch(scene, node.id, { kind: "pointer", gesture, button }),
+  ).resolves.toMatchObject({
+    ok: true,
+    value: { commandId, inputRoute: "pointer" },
+  });
 }
 
 describe("@sytui/ui browser-familiar primitives", () => {
@@ -73,6 +119,92 @@ describe("@sytui/ui browser-familiar primitives", () => {
         ],
       },
     });
+  });
+
+  it("creates an immutable paired binding for third-party primitives", () => {
+    const binding = createActionBinding({
+      commandId: "document.open",
+      title: "open document",
+      keyboardRoutes: [{ keys: ["Control+O"] }],
+      pointerRoutes: [{ gesture: "context", button: "secondary" }],
+    });
+
+    expect(binding).toEqual({
+      commandId: "document.open",
+      title: "open document",
+      disabled: false,
+      keyboardRoutes: [{ keys: ["Control+O"] }],
+      pointerRoutes: [{ gesture: "context", button: "secondary" }],
+    });
+    expect(Object.isFrozen(binding)).toBe(true);
+    expect(Object.isFrozen(binding.keyboardRoutes)).toBe(true);
+    expect(Object.isFrozen(binding.keyboardRoutes?.[0]?.keys)).toBe(true);
+    expect(Object.isFrozen(binding.pointerRoutes)).toBe(true);
+  });
+
+  it("lets the runtime consume every browser-familiar primitive binding", async () => {
+    const scene = projectUi(
+      Stack({
+        children: [
+          Button({ id: "save-button", label: "Save", commandId: "demo.button" }),
+          Input({ id: "name-input", label: "Name" }),
+          Tabs({
+            id: "tabs",
+            items: [{ id: "logs-tab", label: "Logs", commandId: "demo.tabs" }],
+            children: Text({ text: "No panel" }),
+          }),
+          List({
+            id: "files-list",
+            items: [{ id: "readme-item", label: "README", commandId: "demo.list" }],
+          }),
+          Table({
+            id: "jobs-table",
+            columns: [{ id: "name", label: "Name" }],
+            rows: [{ id: "job-row", cells: ["build"], commandId: "demo.table" }],
+          }),
+          Dialog({
+            id: "confirm-dialog",
+            label: "Confirm",
+            dismissible: true,
+            children: Text({ text: "Continue?" }),
+          }),
+        ],
+      }),
+    );
+    const calls: string[] = [];
+    const registry = createActionRegistry();
+    for (const commandId of [
+      "demo.button",
+      "input.focus",
+      "demo.tabs",
+      "demo.list",
+      "demo.table",
+      "dialog.close",
+    ]) {
+      expect(registry.register(commandId, () => calls.push(commandId))).toMatchObject({ ok: true });
+    }
+
+    await dispatchPair(registry, scene, "demo.button", "Enter", "activate", "primary");
+    await dispatchPair(registry, scene, "input.focus", "Enter", "activate", "primary");
+    await dispatchPair(registry, scene, "demo.tabs", "Enter", "activate", "primary");
+    await dispatchPair(registry, scene, "demo.list", "Enter", "activate", "primary");
+    await dispatchPair(registry, scene, "demo.table", "Enter", "activate", "primary");
+    await dispatchPair(registry, scene, "dialog.close", "Escape", "context", "secondary");
+
+    expect(calls).toEqual([
+      "demo.button",
+      "demo.button",
+      "input.focus",
+      "input.focus",
+      "demo.tabs",
+      "demo.tabs",
+      "demo.list",
+      "demo.list",
+      "demo.table",
+      "demo.table",
+      "dialog.close",
+      "dialog.close",
+    ]);
   });
 
   it("allows application bindings and styles to replace defaults", () => {

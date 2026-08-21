@@ -24,6 +24,20 @@ import {
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
+import { createActionBinding } from "./actions.ts";
+
+export { createActionBinding, createActionRegistry, UIActionRegistry } from "./actions.ts";
+export type {
+  ActionBindingOptions,
+  UIActionContext,
+  UIActionDispatch,
+  UIActionError,
+  UIActionErrorCode,
+  UIActionHandler,
+  UIActionInput,
+  UIActionRegistryOptions,
+  UIActionResult,
+} from "./actions.ts";
 
 export {
   Button,
@@ -159,12 +173,12 @@ function dialogSemantics(
 
 function dialogBindings(): readonly UIActionBinding[] {
   return Object.freeze([
-    {
+    createActionBinding({
       commandId: "dialog.close",
       title: "close dialog",
       keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Escape"]) }]),
       pointerRoutes: Object.freeze([{ gesture: "context" as const, button: "secondary" as const }]),
-    } satisfies UIActionBinding,
+    }),
   ]);
 }
 

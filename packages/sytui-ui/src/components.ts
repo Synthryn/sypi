@@ -16,6 +16,7 @@ import {
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
+import { createActionBinding } from "./actions.ts";
 
 export interface StackProps extends UICommonProps {
   readonly direction?: "column" | "row";
@@ -656,7 +657,7 @@ function actionBindings(
   keys: readonly string[],
 ): readonly UIActionBinding[] {
   return Object.freeze([
-    {
+    createActionBinding({
       commandId,
       title,
       disabled,
@@ -664,7 +665,7 @@ function actionBindings(
         keys.map((key) => Object.freeze({ keys: Object.freeze([key]) })),
       ),
       pointerRoutes: Object.freeze([{ gesture: "activate", button: "primary" }]),
-    } satisfies UIActionBinding,
+    }),
   ]);
 }
 
