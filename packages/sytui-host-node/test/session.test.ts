@@ -158,6 +158,41 @@ describe("SyTUI terminal session", () => {
     });
   });
 
+  it("keeps suspension state when an in-flight send resolves late", async () => {
+    const pending = deferred<WriterWriteResult>();
+    const session = new TerminalSession({
+      parser: new InputParser(),
+      writer: new SerializedWriter({
+        write() {
+          return pending.promise;
+        },
+      }),
+      modes: new ModeLeaseManager({
+        read: () => "disabled" as const,
+        set: () => undefined,
+      }),
+    });
+    await session.open();
+
+    const sending = session.send(output("late", "stale-frame", true));
+    await Promise.resolve();
+    const suspending = session.suspend();
+    pending.resolve({ status: "accepted", acceptedBytes: 3 });
+
+    const [receipt] = await Promise.all([sending, suspending]);
+    expect(receipt).toMatchObject({
+      outcome: "completed",
+      baselineFrameId: null,
+      recoveryState: "full-frame-required",
+      state: "suspended",
+    });
+    expect(session.snapshot).toMatchObject({
+      state: "suspended",
+      baselineFrameId: null,
+      recoveryState: "full-frame-required",
+    });
+  });
+
   it("recovers from uncertain output only with a complete frame", async () => {
     const harness = createSession([
       { status: "uncertain", acceptedBytes: 1 },

@@ -94,6 +94,14 @@ interface LeaseEntry {
   suspended: boolean;
 }
 
+interface ModeEntry {
+  readonly mode: TerminalMode;
+  readonly priorState: ModePriorState;
+  readonly order: number;
+  count: number;
+  suspended: boolean;
+}
+
 interface TokenState {
   result: ModeLeaseResult | null;
   operation: Promise<ModeLeaseResult> | null;
@@ -103,6 +111,7 @@ export class ModeLeaseManager {
   readonly #controller: ModeController;
   readonly #maxLeases: number;
   readonly #entries: LeaseEntry[] = [];
+  readonly #modes: ModeEntry[] = [];
   #nextOrder = 0;
   #epoch = 0n;
   #suspended = false;
@@ -144,6 +153,12 @@ export class ModeLeaseManager {
     request: ModeLeaseRequest,
   ): Promise<ModeLeaseToken> {
     this.assertOpen();
+    if (this.#suspended) {
+      const report = await this.resumeExclusive();
+      const error = report.errors[0];
+      if (error !== undefined) throw error;
+    }
+    let modeEntry = this.findMode(mode);
     let entry = this.findEntry(mode, request.surfaceId);
     if (entry === undefined) {
       if (this.#entries.filter((candidate) => candidate.count > 0).length >= this.#maxLeases) {
@@ -154,22 +169,46 @@ export class ModeLeaseManager {
           "release an existing mode lease before acquiring another",
         );
       }
-      const priorState = await this.readMode(mode);
+      if (modeEntry === undefined) {
+        const priorState = await this.readMode(mode);
+        modeEntry = {
+          mode,
+          priorState,
+          order: this.#nextOrder,
+          count: 0,
+          suspended: false,
+        };
+        this.#nextOrder += 1;
+        this.#modes.push(modeEntry);
+      }
       entry = {
         mode,
         surfaceId: request.surfaceId,
         surfaceKind: request.surfaceKind,
-        priorState,
+        priorState: modeEntry.priorState,
         order: this.#nextOrder,
         count: 0,
         state: "released",
-        suspended: false,
+        suspended: modeEntry.suspended,
       };
       this.#nextOrder += 1;
       this.#entries.push(entry);
     }
-    if (entry.count === 0 && !entry.suspended) await this.setMode(entry.mode, true);
+    if (modeEntry === undefined) {
+      modeEntry = this.findMode(mode);
+      if (modeEntry === undefined) {
+        throw new ModeLeaseError(
+          "SYTUI_MODE_CONTROLLER_FAILURE",
+          "a tracked terminal mode",
+          mode,
+          "restore the mode manager through a fresh terminal route",
+        );
+      }
+    }
+    if (modeEntry.count === 0 && !modeEntry.suspended) await this.setMode(modeEntry.mode, true);
     entry.count += 1;
+    modeEntry.count += 1;
+    entry.suspended = modeEntry.suspended;
     entry.state = "acquired";
     this.#suspended = false;
     this.#epoch += 1n;
@@ -193,18 +232,28 @@ export class ModeLeaseManager {
     if (this.#suspended) return Object.freeze({ restored: [], errors: [] });
     const restored: ModeLeaseRecord[] = [];
     const errors: ModeLeaseError[] = [];
-    for (let index = this.#entries.length - 1; index >= 0; index -= 1) {
-      const entry = this.#entries[index];
-      if (entry === undefined || entry.count === 0 || entry.suspended) continue;
-      entry.state = "restoring";
+    for (let index = this.#modes.length - 1; index >= 0; index -= 1) {
+      const modeEntry = this.#modes[index];
+      if (modeEntry === undefined || modeEntry.count === 0 || modeEntry.suspended) continue;
+      const entries = this.entriesFor(modeEntry.mode);
+      for (const entry of entries) {
+        if (entry.count > 0) entry.state = "restoring";
+      }
       try {
-        await this.restoreEntry(entry);
-        entry.suspended = true;
-        entry.state = "released";
-        restored.push(this.record(entry));
+        await this.restoreMode(modeEntry);
+        modeEntry.suspended = true;
+        for (let entryIndex = entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
+          const entry = entries[entryIndex];
+          if (entry === undefined || entry.count === 0) continue;
+          entry.suspended = true;
+          entry.state = "released";
+          restored.push(this.record(entry));
+        }
       } catch (cause: unknown) {
-        entry.state = "acquired";
-        errors.push(toModeError(cause, "suspend", entry.mode));
+        for (const entry of entries) {
+          if (entry.count > 0) entry.state = "acquired";
+        }
+        errors.push(toModeError(cause, "suspend", modeEntry.mode));
       }
     }
     this.#suspended = true;
@@ -223,16 +272,23 @@ export class ModeLeaseManager {
     if (!this.#suspended) return Object.freeze({ restored: [], errors: [] });
     const restored: ModeLeaseRecord[] = [];
     const errors: ModeLeaseError[] = [];
-    for (const entry of this.#entries) {
-      if (entry.count === 0 || !entry.suspended) continue;
-      entry.state = "restoring";
+    for (const modeEntry of this.#modes) {
+      if (modeEntry.count === 0 || !modeEntry.suspended) continue;
+      const entries = this.entriesFor(modeEntry.mode);
+      for (const entry of entries) {
+        if (entry.count > 0) entry.state = "restoring";
+      }
       try {
-        await this.setMode(entry.mode, true);
-        entry.suspended = false;
-        entry.state = "acquired";
-        restored.push(this.record(entry));
+        await this.setMode(modeEntry.mode, true);
+        modeEntry.suspended = false;
+        for (const entry of entries) {
+          if (entry.count === 0) continue;
+          entry.suspended = false;
+          entry.state = "acquired";
+          restored.push(this.record(entry));
+        }
       } catch (cause: unknown) {
-        errors.push(toModeError(cause, "resume", entry.mode));
+        errors.push(toModeError(cause, "resume", modeEntry.mode));
       }
     }
     this.#suspended = false;
@@ -247,19 +303,33 @@ export class ModeLeaseManager {
   private async restoreAllExclusive(): Promise<ModeRestoreReport> {
     const restored: ModeLeaseRecord[] = [];
     const errors: ModeLeaseError[] = [];
-    for (let index = this.#entries.length - 1; index >= 0; index -= 1) {
-      const entry = this.#entries[index];
-      if (entry === undefined || (entry.count === 0 && entry.state !== "restoring")) continue;
-      entry.state = "restoring";
+    for (let index = this.#modes.length - 1; index >= 0; index -= 1) {
+      const modeEntry = this.#modes[index];
+      if (modeEntry === undefined) continue;
+      const entries = this.entriesFor(modeEntry.mode);
+      const needsRestore =
+        modeEntry.count > 0 || entries.some((entry) => entry.state === "restoring");
+      if (!needsRestore) continue;
+      for (const entry of entries) {
+        if (entry.count > 0 || entry.state === "restoring") entry.state = "restoring";
+      }
       try {
-        await this.restoreEntry(entry);
-        entry.count = 0;
-        entry.suspended = false;
-        entry.state = "released";
-        restored.push(this.record(entry));
+        await this.restoreMode(modeEntry);
+        modeEntry.count = 0;
+        modeEntry.suspended = false;
+        for (let entryIndex = entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
+          const entry = entries[entryIndex];
+          if (entry === undefined) continue;
+          entry.count = 0;
+          entry.suspended = false;
+          entry.state = "released";
+          restored.push(this.record(entry));
+        }
       } catch (cause: unknown) {
-        entry.state = "restoring";
-        errors.push(toModeError(cause, "restore", entry.mode));
+        for (const entry of entries) {
+          if (entry.count > 0 || entry.state === "restoring") entry.state = "restoring";
+        }
+        errors.push(toModeError(cause, "restore", modeEntry.mode));
       }
     }
     this.#suspended = false;
@@ -296,20 +366,40 @@ export class ModeLeaseManager {
   }
 
   private async releaseExclusive(entry: LeaseEntry, surfaceId: string): Promise<ModeLeaseResult> {
+    const modeEntry = this.findMode(entry.mode);
     if (entry.count > 0) entry.count -= 1;
-    if (entry.count > 0) {
-      entry.state = "acquired";
-      this.#epoch += 1n;
+    if (modeEntry !== undefined && modeEntry.count > 0) modeEntry.count -= 1;
+    if (modeEntry === undefined) {
       return Object.freeze({
         mode: entry.mode,
         surfaceId,
         restored: false,
         record: this.record(entry),
+        error: new ModeLeaseError(
+          "SYTUI_MODE_CONTROLLER_FAILURE",
+          "a tracked terminal mode",
+          entry.mode,
+          "restore the mode manager through a fresh terminal route",
+        ),
+      });
+    }
+    if (modeEntry.count > 0) {
+      entry.state = entry.count > 0 ? "acquired" : "released";
+      entry.suspended = modeEntry.suspended;
+      this.#epoch += 1n;
+      const record = this.record(entry);
+      if (entry.count === 0) this.removeEntry(entry);
+      return Object.freeze({
+        mode: entry.mode,
+        surfaceId,
+        restored: false,
+        record,
         error: null,
       });
     }
-    if (entry.state === "released") {
+    if (modeEntry.suspended || entry.state === "released") {
       entry.suspended = false;
+      entry.state = "released";
       this.removeEntry(entry);
       return Object.freeze({
         mode: entry.mode,
@@ -321,15 +411,17 @@ export class ModeLeaseManager {
     }
     entry.state = "restoring";
     try {
-      await this.restoreEntry(entry);
+      await this.restoreMode(modeEntry);
+      modeEntry.suspended = false;
       entry.state = "released";
       entry.suspended = false;
+      const record = this.record(entry);
       this.removeEntry(entry);
       return Object.freeze({
         mode: entry.mode,
         surfaceId,
         restored: true,
-        record: this.record(entry),
+        record,
         error: null,
       });
     } catch (cause: unknown) {
@@ -346,12 +438,12 @@ export class ModeLeaseManager {
     }
   }
 
-  private async restoreEntry(entry: LeaseEntry): Promise<void> {
-    if (entry.priorState === "enabled") {
-      await this.setMode(entry.mode, true);
+  private async restoreMode(modeEntry: ModeEntry): Promise<void> {
+    if (modeEntry.priorState === "enabled") {
+      await this.setMode(modeEntry.mode, true);
       return;
     }
-    await this.setMode(entry.mode, false);
+    await this.setMode(modeEntry.mode, false);
   }
 
   private async readMode(mode: TerminalMode): Promise<ModePriorState> {
@@ -381,6 +473,14 @@ export class ModeLeaseManager {
     return this.#entries.find((entry) => entry.mode === mode && entry.surfaceId === surfaceId);
   }
 
+  private findMode(mode: TerminalMode): ModeEntry | undefined {
+    return this.#modes.find((entry) => entry.mode === mode);
+  }
+
+  private entriesFor(mode: TerminalMode): LeaseEntry[] {
+    return this.#entries.filter((entry) => entry.mode === mode);
+  }
+
   private enqueue<Value>(operation: () => Value | PromiseLike<Value>): Promise<Value> {
     const run = this.#operationTail.then(operation, operation);
     this.#operationTail = run.then(
@@ -393,13 +493,20 @@ export class ModeLeaseManager {
   private removeEntry(entry: LeaseEntry): void {
     const index = this.#entries.indexOf(entry);
     if (index >= 0) this.#entries.splice(index, 1);
+    if (!this.#entries.some((candidate) => candidate.mode === entry.mode)) {
+      const modeEntry = this.findMode(entry.mode);
+      if (modeEntry !== undefined) {
+        const modeIndex = this.#modes.indexOf(modeEntry);
+        if (modeIndex >= 0) this.#modes.splice(modeIndex, 1);
+      }
+    }
   }
 
   private pruneReleased(): void {
     for (let index = this.#entries.length - 1; index >= 0; index -= 1) {
       const entry = this.#entries[index];
       if (entry !== undefined && entry.count === 0 && entry.state === "released") {
-        this.#entries.splice(index, 1);
+        this.removeEntry(entry);
       }
     }
   }

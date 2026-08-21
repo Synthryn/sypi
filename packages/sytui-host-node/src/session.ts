@@ -125,6 +125,8 @@ export class TerminalSession {
   #state: TerminalSessionState = "new";
   #recoveryState: SessionRecoveryState = "full-frame-required";
   #baselineFrameId: string | null = null;
+  #lifecycleGeneration = 0;
+  #lifecycleTail: Promise<void> = Promise.resolve();
   #closeReport: SessionCloseReport | null = null;
   #closeOperation: Promise<SessionCloseReport> | null = null;
 
@@ -248,6 +250,7 @@ export class TerminalSession {
   async send(output: SessionOutput): Promise<SessionOutputReceipt> {
     this.assertOutputState();
     validateOutput(output);
+    const lifecycleGeneration = this.#lifecycleGeneration;
     if (output.routeGeneration !== undefined) this.assertRoute(output.routeGeneration);
     if (this.#recoveryState === "full-frame-required" && !output.completeFrame) {
       throw new TerminalSessionError(
@@ -273,18 +276,20 @@ export class TerminalSession {
       transactionId: output.transactionId,
       bytes: output.bytes,
     });
-    if (writer.outcome === "completed") {
-      this.#baselineFrameId = output.targetFrameId;
-      this.#recoveryState = "none";
-      this.#state = "active";
-    } else if (writer.outcome === "desynchronized") {
-      this.#baselineFrameId = null;
-      this.#recoveryState = "full-frame-required";
-      this.#state = "desynchronized";
-    } else {
-      this.#baselineFrameId = null;
-      this.#recoveryState = "full-frame-required";
-      this.#state = "failed";
+    if (lifecycleGeneration === this.#lifecycleGeneration) {
+      if (writer.outcome === "completed") {
+        this.#baselineFrameId = output.targetFrameId;
+        this.#recoveryState = "none";
+        this.#state = "active";
+      } else if (writer.outcome === "desynchronized") {
+        this.#baselineFrameId = null;
+        this.#recoveryState = "full-frame-required";
+        this.#state = "desynchronized";
+      } else {
+        this.#baselineFrameId = null;
+        this.#recoveryState = "full-frame-required";
+        this.#state = "failed";
+      }
     }
     return Object.freeze({
       transactionId: output.transactionId,
@@ -309,13 +314,20 @@ export class TerminalSession {
       this.#writer.suspend();
       this.#state = "suspended";
       this.invalidateBaseline();
-      const report = await this.#modes.suspend();
-      if (report.errors.length > 0) this.#state = "failed";
-      return report;
     } catch (cause: unknown) {
       this.#state = "failed";
       throw toSessionError(cause, "suspend");
     }
+    return this.enqueueLifecycle(async () => {
+      try {
+        const report = await this.#modes.suspend();
+        if (report.errors.length > 0 && this.#state === "suspended") this.#state = "failed";
+        return report;
+      } catch (cause: unknown) {
+        if (this.#state === "suspended") this.#state = "failed";
+        throw toSessionError(cause, "suspend");
+      }
+    });
   }
 
   async resume(): Promise<ModeRestoreReport> {
@@ -327,20 +339,26 @@ export class TerminalSession {
         "resume only after suspend or detach",
       );
     }
-    try {
-      const report = await this.#modes.resume();
-      if (report.errors.length > 0) {
-        this.#state = "failed";
+    const lifecycleGeneration = this.#lifecycleGeneration;
+    return this.enqueueLifecycle(async () => {
+      try {
+        const report = await this.#modes.resume();
+        if (report.errors.length > 0) {
+          if (this.#state === "suspended") this.#state = "failed";
+          return report;
+        }
+        if (lifecycleGeneration !== this.#lifecycleGeneration || this.#state !== "suspended") {
+          return report;
+        }
+        this.#writer.resume();
+        this.#state = "active";
+        this.invalidateBaseline();
         return report;
+      } catch (cause: unknown) {
+        if (this.#state === "suspended") this.#state = "failed";
+        throw toSessionError(cause, "resume");
       }
-      this.#writer.resume();
-      this.#state = "active";
-      this.invalidateBaseline();
-      return report;
-    } catch (cause: unknown) {
-      this.#state = "failed";
-      throw toSessionError(cause, "resume");
-    }
+    });
   }
 
   async detach(): Promise<ModeRestoreReport> {
@@ -353,6 +371,7 @@ export class TerminalSession {
 
   async fail(cause: unknown): Promise<SessionCloseReport> {
     this.#state = "failed";
+    this.invalidateBaseline();
     const report = await this.close();
     const error = toSessionError(cause, "failure");
     return Object.freeze({
@@ -365,7 +384,8 @@ export class TerminalSession {
     if (this.#closeReport !== null) return Promise.resolve(this.#closeReport);
     if (this.#closeOperation !== null) return this.#closeOperation;
     this.#state = "closing";
-    const operation = this.closeExclusive();
+    this.invalidateBaseline();
+    const operation = this.enqueueLifecycle(() => this.closeExclusive());
     this.#closeOperation = operation;
     return operation;
   }
@@ -453,8 +473,18 @@ export class TerminalSession {
   }
 
   private invalidateBaseline(): void {
+    this.#lifecycleGeneration += 1;
     this.#baselineFrameId = null;
     this.#recoveryState = "full-frame-required";
+  }
+
+  private enqueueLifecycle<Value>(operation: () => Value | PromiseLike<Value>): Promise<Value> {
+    const run = this.#lifecycleTail.then(operation, operation);
+    this.#lifecycleTail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 }
 
