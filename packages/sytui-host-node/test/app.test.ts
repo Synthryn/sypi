@@ -314,6 +314,14 @@ function failSecondWrite(writeNumber: number): Promise<void> {
   return writeNumber === 2 ? Promise.reject(new Error("write failed")) : Promise.resolve();
 }
 
+function delaySecondWrite(writeNumber: number, gate: Promise<void>): Promise<void> {
+  return writeNumber === 2 ? gate : Promise.resolve();
+}
+
+function signalSecondWrite(writeNumber: number, signal: () => void): void {
+  if (writeNumber === 2) signal();
+}
+
 interface AppFixture {
   readonly app: ReturnType<typeof createTerminalApp>;
   readonly closeCalls: number[];
@@ -643,6 +651,73 @@ describe("SyTUI terminal app runner", () => {
       { ok: true, value: { command: { commandId: "child.activate" }, targetId: 3n } },
     ]);
     expect(invocations.map((invocation) => invocation.commandId)).toContain("child.activate");
+  });
+
+  it("rejects a frame-only render after publishing interaction artifacts", async () => {
+    const fixtureState = fixture();
+    const renders: readonly (() => TerminalAppRenderResult)[] = [
+      () => ({ artifacts: artifactA(2, 1n), frame: frame("1", "1   ") }),
+      () => frame("2", "2   "),
+    ];
+    let renderCount = 0;
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => invokeRender(renders, renderCount++),
+    });
+
+    await app.start();
+    const writesBefore = fixtureState.writes.length;
+    await expect(app.step()).rejects.toMatchObject({
+      code: "SYTUI_APP_ARTIFACT_FAILURE",
+      expected: "a complete interaction artifact snapshot or explicit artifact reuse",
+    });
+    expect(fixtureState.writes.length).toBe(writesBefore);
+    expect(fixtureState.interaction.artifacts).toMatchObject({ sceneRevision: "1" });
+    expect(app.snapshot).toMatchObject({ state: "failed", frameId: "1" });
+    await fixtureState.app.close();
+  });
+
+  it("leases publication while a delayed write blocks artifact replacement", async () => {
+    const writeGate = Promise.withResolvers<void>();
+    const writeStarted = Promise.withResolvers<void>();
+    const fixtureState = fixture({
+      onWriteStart: (writeNumber) => signalSecondWrite(writeNumber, writeStarted.resolve),
+      writeDelay: (writeNumber) => delaySecondWrite(writeNumber, writeGate.promise),
+    });
+    let renderCount = 0;
+    const sequence = [
+      { artifacts: artifactA(2, 1n), frame: frame("1", "1   ") },
+      { artifacts: artifactB(2n), frame: frame("2", "2   ") },
+    ];
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => {
+        const rendered = renderSequence(sequence, renderCount);
+        renderCount += 1;
+        return rendered;
+      },
+    });
+
+    await app.start();
+    const step = app.step();
+    await writeStarted.promise;
+    expect(fixtureState.interaction.replaceArtifacts(artifactA(2, 3n))).toMatchObject({
+      ok: false,
+      error: {
+        operation: "interaction.artifacts.replace",
+        received: ["renderer publication is in progress"],
+      },
+    });
+    writeGate.resolve();
+    await expect(step).resolves.toMatchObject({ output: { session: { outcome: "completed" } } });
+    expect(fixtureState.interaction.artifacts).toMatchObject({ sceneRevision: "2" });
+    await fixtureState.app.close();
   });
 
   it("pins artifact identity across a delayed write and rejects a stale revision", async () => {

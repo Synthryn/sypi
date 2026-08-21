@@ -22,7 +22,6 @@ import type {
   InputResizeEvent,
   InputTextEvent,
 } from "./index.ts";
-
 import {
   artifactError,
   freezeArtifactSnapshot,
@@ -41,7 +40,10 @@ import {
   invokeInputAsync,
   invokeInputSync,
 } from "./interaction-handlers.ts";
-
+import {
+  InputInteractionPublicationLeaseManager,
+  type InputInteractionPublicationLease,
+} from "./interaction-lease.ts";
 export type {
   InputInteractionArtifactLimits,
   InputInteractionArtifactPreparation,
@@ -49,7 +51,7 @@ export type {
   InputInteractionArtifacts,
   InputInteractionParent,
 } from "./interaction-artifacts.ts";
-
+export type { InputInteractionPublicationLease } from "./interaction-lease.ts";
 const POINTER_ID = 0;
 
 export type InputInteractionRoute =
@@ -60,12 +62,10 @@ export type InputInteractionRoute =
   | "pointer"
   | "resize"
   | "text";
-
 export interface InputInteractionViewport {
   readonly columns: number;
   readonly rows: number;
 }
-
 export interface InputInteractionHostSnapshot {
   readonly terminalFocused: boolean;
   readonly viewport: InputInteractionViewport | null;
@@ -128,6 +128,7 @@ export class InputInteractionHost {
   readonly #artifactLimits: InputInteractionArtifactLimits;
   #artifactSnapshot: InputInteractionArtifactSnapshot | null = null;
   #artifactGeneration = 0;
+  readonly #publicationLeases = new InputInteractionPublicationLeaseManager();
   readonly #preparations = new WeakSet<InputInteractionArtifactPreparation>();
   #terminalFocused = true;
   #viewport: InputInteractionViewport | null = null;
@@ -164,6 +165,14 @@ export class InputInteractionHost {
   /** The last complete renderer publication accepted by this host. */
   get artifacts(): InputInteractionArtifactSnapshot | null {
     return this.#artifactSnapshot;
+  }
+
+  acquirePublicationLease(): InteractionResult<InputInteractionPublicationLease> {
+    return this.#publicationLeases.acquire();
+  }
+
+  releasePublicationLease(lease: InputInteractionPublicationLease): InteractionResult<boolean> {
+    return this.#publicationLeases.release(lease);
   }
 
   /**
@@ -323,6 +332,17 @@ export class InputInteractionHost {
   replaceArtifacts(
     artifacts: InputInteractionArtifacts | InputInteractionArtifactSnapshot,
   ): InteractionResult<boolean> {
+    if (this.#publicationLeases.active) {
+      return failure(
+        artifactError(
+          "interaction-target-invalid",
+          "interaction.artifacts.replace",
+          ["no active renderer publication lease"],
+          ["renderer publication is in progress"],
+          "wait for the active renderer publication to finish before replacing artifacts",
+        ),
+      );
+    }
     if (isCompleteArtifactSnapshot(artifacts)) {
       const preparation = this.prepareArtifacts(artifacts);
       if (!preparation.ok) return preparation;

@@ -27,6 +27,8 @@ export interface TerminalAppRenderContext {
 export interface TerminalAppRenderOutput {
   readonly artifacts?: InputInteractionArtifactSnapshot;
   readonly frame: CellFrame;
+  /** Permit a frame-only update only when the published artifact identity is unchanged. */
+  readonly reuseArtifacts?: true;
   /** Runs only after the frame write and interaction publication both succeed. */
   readonly onCommit?: () => void;
 }
@@ -261,6 +263,43 @@ export class TerminalApp {
     reason: TerminalAppRenderReason,
     events: readonly InputInteractionReceipt[],
   ): Promise<NodeHostWriteReceipt> {
+    const lease = this.#interaction.acquirePublicationLease();
+    if (!lease.ok) {
+      throw new TerminalAppError(
+        "SYTUI_APP_ARTIFACT_FAILURE",
+        "an available interaction publication lease",
+        lease.error.received[0] ?? lease.error.code,
+        lease.error.remedy,
+      );
+    }
+    const release = (): void => {
+      const released = this.#interaction.releasePublicationLease(lease.value);
+      if (!released.ok) {
+        this.#state = "failed";
+        throw new TerminalAppError(
+          "SYTUI_APP_ARTIFACT_FAILURE",
+          "the active interaction publication lease to be released",
+          released.error.received[0] ?? released.error.code,
+          released.error.remedy,
+        );
+      }
+    };
+    return this.renderFrameWithLease(reason, events).then(
+      (output) => {
+        release();
+        return output;
+      },
+      (cause: unknown) => {
+        release();
+        throw cause;
+      },
+    );
+  }
+
+  private async renderFrameWithLease(
+    reason: TerminalAppRenderReason,
+    events: readonly InputInteractionReceipt[],
+  ): Promise<NodeHostWriteReceipt> {
     const context: TerminalAppRenderContext = {
       events,
       interaction: this.#interaction.snapshot,
@@ -280,6 +319,29 @@ export class TerminalApp {
     }
     const frame = isTerminalAppRenderOutput(rendered) ? rendered.frame : rendered;
     const artifacts = isTerminalAppRenderOutput(rendered) ? rendered.artifacts : undefined;
+    const publishedArtifacts = this.#interaction.artifacts;
+    const reuseArtifacts = isTerminalAppRenderOutput(rendered) && rendered.reuseArtifacts === true;
+    if (publishedArtifacts !== null && artifacts === undefined && !reuseArtifacts) {
+      throw new TerminalAppError(
+        "SYTUI_APP_ARTIFACT_FAILURE",
+        "a complete interaction artifact snapshot or explicit artifact reuse",
+        "render omitted interaction artifacts after a complete publication",
+        "return artifacts for the new scene or set reuseArtifacts when the scene revision is unchanged",
+      );
+    }
+    if (
+      publishedArtifacts !== null &&
+      artifacts === undefined &&
+      reuseArtifacts &&
+      publishedArtifacts.sceneRevision !== frame.sceneRevision
+    ) {
+      throw new TerminalAppError(
+        "SYTUI_APP_ARTIFACT_FAILURE",
+        "reused artifacts with the same scene revision as the rendered frame",
+        `frame ${frame.sceneRevision}; published artifacts ${publishedArtifacts.sceneRevision}`,
+        "return complete artifacts when the scene revision changes",
+      );
+    }
     if (artifacts !== undefined && artifacts.sceneRevision !== frame.sceneRevision) {
       throw new TerminalAppError(
         "SYTUI_APP_ARTIFACT_FAILURE",

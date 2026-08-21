@@ -144,6 +144,7 @@ export type {
   InputInteractionKeyHandler,
   InputInteractionPasteHandler,
   InputInteractionParent,
+  InputInteractionPublicationLease,
   InputInteractionReceipt,
   InputInteractionRoute,
   InputInteractionTextHandler,
