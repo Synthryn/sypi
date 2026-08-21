@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const TICKET = "P5-03";
 const SCHEMA_VERSION = 1;
+const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const CANDIDATE_IDS = Object.freeze(["release-candidate-1", "release-candidate-2"]);
 const REQUIRED_TIERS = Object.freeze(["A", "B", "C"]);
 const DEFECT_CLASSES = Object.freeze([
@@ -17,6 +18,24 @@ const DEFECT_CLASSES = Object.freeze([
 ]);
 const DEFECT_STATUSES = new Set(["open", "reopened", "resolved", "closed"]);
 const ACTIVE_DEFECT_STATUSES = new Set(["open", "reopened"]);
+const TRUSTED_MANIFEST = JSON.parse(
+  readFileSync(new URL("../../spec/sytui/manifest.json", import.meta.url), "utf8"),
+);
+
+if (
+  !isRecord(TRUSTED_MANIFEST) ||
+  stringValue(TRUSTED_MANIFEST.contractId) === null ||
+  stringValue(TRUSTED_MANIFEST.revision) === null ||
+  !SHA256_PATTERN.test(String(TRUSTED_MANIFEST.manifestDigest)) ||
+  !SHA256_PATTERN.test(String(TRUSTED_MANIFEST.semanticHash))
+) {
+  throw new Error("p5-03: trusted SyTUI manifest identity is invalid");
+}
+
+const TRUSTED_CONTRACT_ID = TRUSTED_MANIFEST.contractId;
+const TRUSTED_CONTRACT_REVISION = TRUSTED_MANIFEST.revision;
+const TRUSTED_MANIFEST_DIGEST = TRUSTED_MANIFEST.manifestDigest;
+const TRUSTED_SEMANTIC_HASH = TRUSTED_MANIFEST.semanticHash;
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -37,6 +56,50 @@ function severityValue(value) {
 
 function blocker(code, detail, remedy, candidateId = null) {
   return { code, detail, remedy, candidateId };
+}
+
+function evaluateContractIdentity(candidate, candidateId, blockers) {
+  const identity = [
+    [
+      "CONTRACT_ID_MISMATCH",
+      "contractId",
+      TRUSTED_CONTRACT_ID,
+      "the candidate does not identify the trusted SyTUI contract",
+      `bind the candidate to contract ${TRUSTED_CONTRACT_ID}`,
+    ],
+    [
+      "CONTRACT_REVISION_MISMATCH",
+      "contractRevision",
+      TRUSTED_CONTRACT_REVISION,
+      "the candidate is not bound to the accepted SyTUI contract revision",
+      `rebuild the candidate against SyTUI revision ${TRUSTED_CONTRACT_REVISION}`,
+    ],
+    [
+      "CONTRACT_MANIFEST_DIGEST_MISMATCH",
+      "manifestDigest",
+      TRUSTED_MANIFEST_DIGEST,
+      "the candidate manifest digest does not match the trusted SyTUI manifest",
+      "regenerate candidate evidence from the current SyTUI manifest",
+    ],
+    [
+      "CONTRACT_SEMANTIC_HASH_MISMATCH",
+      "semanticHash",
+      TRUSTED_SEMANTIC_HASH,
+      "the candidate semantic hash does not match the trusted SyTUI manifest",
+      "regenerate candidate evidence from the current SyTUI semantic contract",
+    ],
+  ];
+  for (const [code, field, expected, detail, remedy] of identity) {
+    if (candidate[field] !== expected) blockers.push(blocker(code, detail, remedy, candidateId));
+  }
+  return {
+    contractId: candidate.contractId === TRUSTED_CONTRACT_ID ? candidate.contractId : null,
+    contractRevision:
+      candidate.contractRevision === TRUSTED_CONTRACT_REVISION ? candidate.contractRevision : null,
+    manifestDigest:
+      candidate.manifestDigest === TRUSTED_MANIFEST_DIGEST ? candidate.manifestDigest : null,
+    semanticHash: candidate.semanticHash === TRUSTED_SEMANTIC_HASH ? candidate.semanticHash : null,
+  };
 }
 
 function statusOfTier(value) {
@@ -347,7 +410,16 @@ function evaluateCandidate(candidate, blockers) {
         "provide a complete release candidate receipt before rerunning P5-03",
       ),
     );
-    return { id: null, contractRevision: null, unchangedDays: null, tiers: {}, defects: null };
+    return {
+      id: null,
+      contractId: null,
+      contractRevision: null,
+      manifestDigest: null,
+      semanticHash: null,
+      unchangedDays: null,
+      tiers: {},
+      defects: null,
+    };
   }
   const id = stringValue(candidate.id, "candidate id");
   if (id === null) {
@@ -359,6 +431,7 @@ function evaluateCandidate(candidate, blockers) {
       ),
     );
   }
+  const contractIdentity = evaluateContractIdentity(candidate, id, blockers);
   const contractRevision = stringValue(candidate.contractRevision, "contract revision");
   const unchangedDays = candidate.contractUnchangedDays;
   if (
@@ -401,7 +474,7 @@ function evaluateCandidate(candidate, blockers) {
   blockers.push(...defects.blockers);
   return {
     id,
-    contractRevision,
+    ...contractIdentity,
     unchangedDays: typeof unchangedDays === "number" ? unchangedDays : null,
     tiers: tierSummary,
     defects: { counts: defects.counts, byClass: defects.byClass },

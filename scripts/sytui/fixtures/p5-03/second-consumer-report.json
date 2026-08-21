@@ -10,7 +10,10 @@
   "candidates": [
     {
       "id": "release-candidate-1",
-      "contractRevision": "0.1",
+      "contractId": "sytui.core",
+      "contractRevision": "0.2",
+      "manifestDigest": "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
+      "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
       "contractUnchangedDays": 30,
       "tiers": {
         "A": { "status": "passed" },
@@ -22,7 +25,10 @@
     },
     {
       "id": "release-candidate-2",
-      "contractRevision": "0.1",
+      "contractId": "sytui.core",
+      "contractRevision": "0.2",
+      "manifestDigest": "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
+      "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
       "contractUnchangedDays": 30,
       "tiers": {
         "A": { "status": "passed" },

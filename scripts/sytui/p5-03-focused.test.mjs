@@ -135,6 +135,26 @@ test("requires a valid contract age and a named consumer receipt", () => {
   assert.ok(receipt.blockers.some((entry) => entry.code === "SECOND_CONSUMER_NOT_READY"));
 });
 
+test("requires each candidate to bind the trusted current SyTUI manifest", () => {
+  const cases = [
+    ["contractId", "other.contract", "CONTRACT_ID_MISMATCH"],
+    ["contractRevision", "0.1", "CONTRACT_REVISION_MISMATCH"],
+    ["contractRevision", "arbitrary", "CONTRACT_REVISION_MISMATCH"],
+    ["manifestDigest", "f".repeat(64), "CONTRACT_MANIFEST_DIGEST_MISMATCH"],
+    ["semanticHash", "e".repeat(64), "CONTRACT_SEMANTIC_HASH_MISMATCH"],
+  ];
+  for (const [field, value, code] of cases) {
+    const report = readyReport();
+    report.candidates[0][field] = value;
+
+    const receipt = evaluateReleaseCandidates(report);
+
+    assert.equal(receipt.status, "blocked");
+    assert.equal(receipt.releaseAccepted, false);
+    assert.ok(receipt.blockers.some((entry) => entry.code === code));
+  }
+});
+
 test("returns a review-only result once preparation inputs are complete", () => {
   const receipt = evaluateReleaseCandidates(readyReport());
 
