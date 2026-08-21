@@ -162,7 +162,6 @@ describe("SyTUI platform adapters", () => {
       { ...base, term: "DuMb" },
       { ...base, term: "unknown" },
       { ...base, term: "wezterm" },
-      { ...base, noColor: true },
       { ...base, term: undefined },
     ]) {
       expect(selectPlatformProfile(input)).toEqual({
@@ -173,6 +172,35 @@ describe("SyTUI platform adapters", () => {
         modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
       });
     }
+  });
+
+  it("keeps an interactive route when NO_COLOR disables styling", () => {
+    expect(
+      selectPlatformProfile({
+        platform: "linux",
+        inputIsTTY: true,
+        outputIsTTY: true,
+        rawModeAvailable: true,
+        noColor: true,
+        term: "xterm-256color",
+      }),
+    ).toEqual({
+      kind: "posix-tty",
+      adapter: POSIX_TTY_ADAPTER,
+      profile: { kind: "terminfo", name: "xterm-256color", noColor: true },
+      rawMode: true,
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
+    });
+    expect(
+      selectPlatformProfile({
+        platform: "win32",
+        inputIsTTY: true,
+        outputIsTTY: true,
+        rawModeAvailable: true,
+        noColor: true,
+        conptyBuild: { major: 10, minor: 0, build: 17_763 },
+      }).profile,
+    ).toEqual({ kind: "ansi", noColor: true });
   });
 
   it("selects POSIX using only the injected TERM and never claims xterm by default", () => {
@@ -218,11 +246,31 @@ describe("SyTUI platform adapters", () => {
         term: "screen-256color",
       }).modes,
     ).toEqual({
-      alternateScreen: false,
+      alternateScreen: true,
       bracketedPaste: false,
-      cursor: false,
-      mouse: false,
+      cursor: true,
+      mouse: true,
     });
+    for (const [term, modes] of [
+      ["tmux-256color", { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true }],
+      ["screen", { alternateScreen: true, bracketedPaste: false, cursor: true, mouse: true }],
+    ] as const) {
+      expect(
+        selectPlatformProfile({
+          platform: "linux",
+          inputIsTTY: true,
+          outputIsTTY: true,
+          rawModeAvailable: true,
+          noColor: false,
+          term,
+        }),
+      ).toMatchObject({
+        kind: "posix-tty",
+        profile: { kind: "terminfo", name: term },
+        rawMode: true,
+        modes,
+      });
+    }
     expect(
       selectPlatformProfile({
         platform: "linux",

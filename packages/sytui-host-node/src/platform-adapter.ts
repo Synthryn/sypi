@@ -36,7 +36,7 @@ export interface PlatformProfileSelectionInput {
 export interface PlatformProfileSelection {
   readonly kind: "plain" | PlatformAdapterKind;
   readonly adapter: PlatformAdapter | null;
-  readonly profile: EncoderProfile;
+  readonly profile: PlatformEncoderProfile;
   readonly rawMode: boolean;
   readonly modes: Readonly<{
     readonly alternateScreen: boolean;
@@ -45,6 +45,15 @@ export interface PlatformProfileSelection {
     readonly mouse: boolean;
   }>;
 }
+
+/**
+ * Encoder profile selected from terminal evidence.
+ *
+ * `noColor` is deliberately metadata rather than a route downgrade: the
+ * renderer can remove color/SGR styling while the host keeps the input and
+ * raw-mode capabilities proven by the terminal route.
+ */
+export type PlatformEncoderProfile = EncoderProfile & Readonly<{ readonly noColor?: boolean }>;
 
 export interface PosixTtyProfile {
   readonly kind: "posix-tty";
@@ -287,7 +296,35 @@ const INTERACTIVE_MODES = Object.freeze({
   mouse: true,
 });
 
-const BASIC_POSIX_MODES = Object.freeze({
+const ANSI_MODES = Object.freeze({
+  alternateScreen: false,
+  bracketedPaste: false,
+  cursor: false,
+  mouse: false,
+});
+
+const LINUX_MODES = Object.freeze({
+  alternateScreen: false,
+  bracketedPaste: false,
+  cursor: true,
+  mouse: true,
+});
+
+const SCREEN_MODES = Object.freeze({
+  alternateScreen: true,
+  bracketedPaste: false,
+  cursor: true,
+  mouse: true,
+});
+
+const TMUX_MODES = Object.freeze({
+  alternateScreen: true,
+  bracketedPaste: true,
+  cursor: true,
+  mouse: true,
+});
+
+const VT100_MODES = Object.freeze({
   alternateScreen: false,
   bracketedPaste: false,
   cursor: false,
@@ -312,8 +349,9 @@ const POSIX_PLATFORMS = new Set([
  *
  * A caller must provide a known terminal family and raw-mode capability before
  * a POSIX route is selected. Windows likewise requires an observed ConPTY
- * build. Missing or unsafe evidence falls back to control-free output; basic
- * POSIX families keep mode-changing controls disabled.
+ * build. Missing or unsafe evidence falls back to control-free output. A
+ * `NO_COLOR` request only annotates the encoder profile; it does not discard a
+ * usable interactive route.
  */
 export function selectPlatformProfile(input: unknown): PlatformProfileSelection {
   const evidence = parseProfileSelectionInput(input);
@@ -323,7 +361,7 @@ export function selectPlatformProfile(input: unknown): PlatformProfileSelection 
     evidence.inputIsTTY !== true ||
     evidence.outputIsTTY !== true ||
     evidence.rawModeAvailable !== true ||
-    (evidence.noColor !== undefined && evidence.noColor !== false)
+    (evidence.noColor !== undefined && typeof evidence.noColor !== "boolean")
   ) {
     return plainSelection();
   }
@@ -335,7 +373,7 @@ export function selectPlatformProfile(input: unknown): PlatformProfileSelection 
       return Object.freeze({
         kind: "conpty",
         adapter: CONPTY_ADAPTER,
-        profile: Object.freeze({ kind: "ansi" }),
+        profile: encoderProfile({ kind: "ansi" }, evidence.noColor === true),
         rawMode: true,
         modes: INTERACTIVE_MODES,
       });
@@ -349,14 +387,14 @@ export function selectPlatformProfile(input: unknown): PlatformProfileSelection 
   ) {
     return plainSelection();
   }
-  const modes = posixModes(evidence.term);
-  if (modes === null) return plainSelection();
+  const profile = posixProfile(evidence.term);
+  if (profile === null) return plainSelection();
   return Object.freeze({
     kind: "posix-tty",
     adapter: POSIX_TTY_ADAPTER,
-    profile: Object.freeze({ kind: "terminfo", name: evidence.term }),
+    profile: encoderProfile({ kind: "terminfo", name: evidence.term }, evidence.noColor === true),
     rawMode: true,
-    modes,
+    modes: profile.modes,
   });
 }
 
@@ -425,24 +463,34 @@ function plainSelection(): PlatformProfileSelection {
   });
 }
 
-function posixModes(term: string): typeof INTERACTIVE_MODES | typeof BASIC_POSIX_MODES | null {
+function encoderProfile(profile: EncoderProfile, noColor: boolean): PlatformEncoderProfile {
+  return Object.freeze(noColor ? { ...profile, noColor: true } : profile);
+}
+
+interface PosixTerminalProfile {
+  readonly modes:
+    | typeof ANSI_MODES
+    | typeof INTERACTIVE_MODES
+    | typeof LINUX_MODES
+    | typeof SCREEN_MODES
+    | typeof TMUX_MODES
+    | typeof VT100_MODES;
+}
+
+function posixProfile(term: string): PosixTerminalProfile | null {
   const normalized = term.toLowerCase();
   if (
     terminalFamily(normalized, "xterm") ||
     terminalFamily(normalized, "kitty") ||
     terminalFamily(normalized, "iterm")
   ) {
-    return INTERACTIVE_MODES;
+    return { modes: INTERACTIVE_MODES };
   }
-  if (
-    terminalFamily(normalized, "ansi") ||
-    terminalFamily(normalized, "linux") ||
-    terminalFamily(normalized, "screen") ||
-    terminalFamily(normalized, "tmux") ||
-    terminalFamily(normalized, "vt100")
-  ) {
-    return BASIC_POSIX_MODES;
-  }
+  if (terminalFamily(normalized, "tmux")) return { modes: TMUX_MODES };
+  if (terminalFamily(normalized, "screen")) return { modes: SCREEN_MODES };
+  if (terminalFamily(normalized, "linux")) return { modes: LINUX_MODES };
+  if (terminalFamily(normalized, "ansi")) return { modes: ANSI_MODES };
+  if (terminalFamily(normalized, "vt100")) return { modes: VT100_MODES };
   return null;
 }
 
