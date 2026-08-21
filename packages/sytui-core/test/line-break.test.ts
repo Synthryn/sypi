@@ -104,6 +104,34 @@ describe("Unicode line breaking", () => {
     ]);
   });
 
+  it("keeps a long mixed-width stream source-preserving at a two-column boundary", () => {
+    const text = "界".repeat(3) + "👩‍💻".repeat(3) + "abc";
+    const lines = wrapLineBreaks({ text, columns: 2 });
+
+    expect(lines.map((line) => line.text)).toEqual(["界", "界", "界", "👩‍💻", "👩‍💻", "👩‍💻", "ab", "c"]);
+    expect(lines.map((line) => [line.width, line.overflow])).toEqual([
+      [2, false],
+      [2, false],
+      [2, false],
+      [2, false],
+      [2, false],
+      [2, false],
+      [2, false],
+      [1, false],
+    ]);
+    expect(lines.map((line) => text.slice(line.sourceStart, line.sourceEnd)).join("")).toBe(text);
+    expect(lines.map((line) => [line.sourceStart, line.sourceEnd])).toEqual([
+      [0, 1],
+      [1, 2],
+      [2, 3],
+      [3, 8],
+      [8, 13],
+      [13, 18],
+      [18, 20],
+      [20, 21],
+    ]);
+  });
+
   it("splits long tokens only at grapheme boundaries and reports clipping risk", () => {
     expect(wrapLineBreaks({ text: "abcdef", columns: 3 }).map((line) => line.text)).toEqual([
       "abc",
@@ -119,6 +147,13 @@ describe("Unicode line breaking", () => {
     expect(wrapLineBreaks({ text: "a\r\nb", columns: 4 })).toEqual([
       expect.objectContaining({ text: "a", hardBreak: true, sourceEnd: 1 }),
       expect.objectContaining({ text: "b", hardBreak: false, sourceStart: 3 }),
+    ]);
+  });
+
+  it("retains overflow evidence when a wide cluster ends at a hard break", () => {
+    expect(wrapLineBreaks({ text: "界\n", columns: 1 })).toEqual([
+      expect.objectContaining({ text: "界", width: 2, hardBreak: true, overflow: true }),
+      expect.objectContaining({ text: "", hardBreak: false, overflow: false }),
     ]);
   });
 });

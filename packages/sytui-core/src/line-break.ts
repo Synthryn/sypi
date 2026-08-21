@@ -113,7 +113,7 @@ export function wrapLineBreaks(request: LineWrapRequest): readonly WrappedLine[]
     const cluster = clusters[cursor];
     if (cluster === undefined) break;
     if (isMandatoryCluster(cluster)) {
-      appendLine(lines, clusters, lineStart, cursor, width, true, false);
+      appendLine(lines, clusters, lineStart, cursor, width, true, width > request.columns);
       cursor += 1;
       lineStart = cursor;
       width = 0;
