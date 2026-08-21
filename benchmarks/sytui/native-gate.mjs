@@ -27,7 +27,7 @@ const SPEC_ARTIFACT = "spec/sytui/manifest.json";
 const SPEC_VECTOR_ARTIFACT = "spec/sytui/revision-vectors.json";
 const TRUSTED_SOURCE_COMMIT = process.env.SYTUI_TRUSTED_SOURCE_COMMIT ?? null;
 const TRUSTED_SPEC_MANIFEST_DIGEST =
-  "b7e572a8b9dd346bffaaeb916015abfda0b09ee918fe58aabf0d5fafb9a0d4fe";
+  "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031";
 const CANONICAL_TRIGGER = Object.freeze({
   workloadId: "W03",
   variant: "100k-fixed-and-variable-virtualized-rows",
@@ -1733,6 +1733,7 @@ function p405ArtifactSetDigestForEvidence(evidence) {
 
 function validateSpecManifest(value) {
   const allowed = new Set([
+    "artifactDigests",
     "compatibilityAxes",
     "contractId",
     "hashAlgorithm",
@@ -1756,6 +1757,11 @@ function validateSpecManifest(value) {
     !isRecord(value.schemaHashes) ||
     Object.keys(value.schemaHashes).length !== SPEC_CONTRACT_IDS.length ||
     SPEC_CONTRACT_IDS.some((id) => !sha256String(value.schemaHashes[id])) ||
+    !hasExactKeys(
+      value.artifactDigests,
+      new Set(["canonicalValues", "compatibilityMatrix", "invalidFixtures"]),
+    ) ||
+    Object.values(value.artifactDigests).some((digest) => !sha256String(digest)) ||
     !Array.isArray(value.requiredFeatures) ||
     !Array.isArray(value.optionalFeatures) ||
     !Array.isArray(value.revisions) ||
