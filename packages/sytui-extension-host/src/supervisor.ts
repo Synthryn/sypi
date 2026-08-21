@@ -425,7 +425,7 @@ class SupervisedComponent implements ComponentSupervisor {
     );
     if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.start");
     if (!gated.ok) return await this.#fail(gated.error, token);
-    const parsed = parseStartResult(gated.value);
+    const parsed = parseStartResult(gated.value, profile.outputBytes);
     if (!parsed.ok) return await this.#fail(parsed.error, token);
     if (parsed.value.kind === "trap") {
       return await this.#fail(

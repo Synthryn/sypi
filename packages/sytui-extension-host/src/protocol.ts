@@ -42,6 +42,7 @@ export type ParsedTurnResult =
 const MAX_TIMER_DELAY_MICROS = 60_000_000;
 const MAX_DIAGNOSTIC_MESSAGE = 256;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
+const TEXT_ENCODER = new TextEncoder();
 
 export function parseDispatchInput(value: unknown): ComponentHostResult<ComponentDispatchInput> {
   const normalized = normalizeComponentJson(value, "component.turn");
@@ -94,9 +95,14 @@ export function parseTaskSettlement(
   return componentSuccess(Object.freeze({ taskId, instanceId, generation, expectedRevision }));
 }
 
-export function parseStartResult(value: unknown): ComponentHostResult<ParsedStartResult> {
+export function parseStartResult(
+  value: unknown,
+  outputLimit: number,
+): ComponentHostResult<ParsedStartResult> {
   const normalized = normalizeComponentJson(value, "component.start");
   if (!normalized.ok) return normalized;
+  const outputBytes = boundedCanonicalByteLength(normalized.value, outputLimit);
+  if (outputBytes === null) return outputLimitFailure("component.start", outputLimit);
   const object = asObject(normalized.value);
   if (object === null) return invalidProtocol("component.start", "a runner result", "non-object");
   if (object["kind"] === "ready" && hasExactKeys(object, ["imports", "kind", "memoryBytes"])) {
@@ -118,20 +124,8 @@ export function parseTurnResult(
 ): ComponentHostResult<ParsedTurnResult> {
   const normalized = normalizeComponentJson(value, "component.turn.output");
   if (!normalized.ok) return normalized;
-  const outputBytes = canonicalByteLength(normalized.value);
-  if (outputBytes > outputLimit) {
-    return componentFailure(
-      "SYTUI_COMPONENT_RESOURCE_LIMIT",
-      "resource-limit",
-      "component.turn.output",
-      [`outputBytes no greater than ${outputLimit}`],
-      [`outputBytes:${outputBytes}`],
-      "reduce the complete value-only Component output",
-      {},
-      "bounded",
-      "failed",
-    );
-  }
+  const outputBytes = boundedCanonicalByteLength(normalized.value, outputLimit);
+  if (outputBytes === null) return outputLimitFailure("component.turn.output", outputLimit);
   const object = asObject(normalized.value);
   if (object === null)
     return invalidProtocol("component.turn.output", "a runner result", "non-object");
@@ -253,6 +247,73 @@ function parseRunnerImports(value: JsonValue | undefined): readonly string[] | n
     imports.push(entry);
   }
   return Object.freeze(imports);
+}
+
+function outputLimitFailure(operation: string, outputLimit: number): ComponentHostResult<never> {
+  return componentFailure(
+    "SYTUI_COMPONENT_RESOURCE_LIMIT",
+    "resource-limit",
+    operation,
+    [`outputBytes no greater than ${outputLimit}`],
+    [`outputBytes greater than ${outputLimit}`],
+    "reduce the complete value-only Component output",
+    {},
+    "bounded",
+    "failed",
+  );
+}
+
+function boundedCanonicalByteLength(value: JsonValue, outputLimit: number): number | null {
+  if (!Number.isSafeInteger(outputLimit) || outputLimit < 0) return null;
+  let bytes = 0;
+
+  const append = (count: number): boolean => {
+    if (count > outputLimit - bytes) return false;
+    bytes += count;
+    return true;
+  };
+
+  const measure = (current: JsonValue): boolean => {
+    if (current === null || typeof current === "boolean" || typeof current === "number") {
+      return append(encodedByteLength(JSON.stringify(current)));
+    }
+    if (typeof current === "string") return append(encodedByteLength(JSON.stringify(current)));
+    if (isJsonArray(current)) {
+      if (!append(1)) return false;
+      for (let index = 0; index < current.length; index += 1) {
+        if (index > 0 && !append(1)) return false;
+        const child = current[index];
+        if (child === undefined || !measure(child)) return false;
+      }
+      return append(1);
+    }
+    const object = asObject(current);
+    if (object === null || !append(1)) return false;
+    const keys = Object.keys(object).toSorted(compareUtf16);
+    for (let index = 0; index < keys.length; index += 1) {
+      if (index > 0 && !append(1)) return false;
+      const key = keys[index];
+      if (key === undefined || !append(encodedByteLength(JSON.stringify(key))) || !append(1)) {
+        return false;
+      }
+      const child = object[key];
+      if (child === undefined || !measure(child)) return false;
+    }
+    return append(1);
+  };
+
+  return measure(value) ? bytes : null;
+}
+
+function encodedByteLength(value: string | undefined): number {
+  if (value === undefined) return Number.MAX_SAFE_INTEGER;
+  return TEXT_ENCODER.encode(value).byteLength;
+}
+
+function compareUtf16(left: string, right: string): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
 }
 
 function parseDiagnostics(value: JsonValue | undefined): readonly ComponentDiagnostic[] | null {
