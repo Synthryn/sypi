@@ -628,24 +628,24 @@ describe("SyTUI terminal app runner", () => {
     const writeGate = Promise.withResolvers<void>();
     const writeStarted = Promise.withResolvers<void>();
     const fixtureState = fixture({
-      onWriteStart: (writeNumber) => {
-        if (writeNumber === 1) writeStarted.resolve();
-      },
-      writeDelay: (writeNumber) =>
-        writeNumber === 1 ? writeGate.promise : Promise.resolve(),
+      onWriteStart: () => writeStarted.resolve(),
+      writeDelay: () => writeGate.promise,
     });
     const firstArtifacts = artifactA(2, 1n);
     let renderCount = 0;
+    const sequence = [
+      { artifacts: firstArtifacts, frame: frame("1", "1   ") },
+      { artifacts: artifactA(2, 3n), frame: frame("2", "2   ") },
+    ];
     const app = createTerminalApp({
       host: fixtureState.host,
       interaction: fixtureState.interaction,
       profile: { kind: "plain" },
       resourceProfile: resource(),
       render: () => {
+        const rendered = renderSequence(sequence, renderCount);
         renderCount += 1;
-        return renderCount === 1
-          ? { artifacts: firstArtifacts, frame: frame("1", "1   ") }
-          : { artifacts: artifactA(2, 3n), frame: frame("2", "2   ") };
+        return rendered;
       },
     });
 

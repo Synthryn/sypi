@@ -12,6 +12,7 @@ import {
   InputInteractionHost,
   InputParser,
   type InputInteractionArtifactSnapshot,
+  type InputInteractionArtifactPreparation,
   type InputParserEvent,
 } from "../src/index.ts";
 
@@ -110,6 +111,13 @@ function accessibilityFixture() {
     sessionGeneration: 1n,
   });
   if (!result.ok) throw new Error(`unexpected accessibility error: ${result.error.code}`);
+  return result.value;
+}
+
+function preparedArtifact(
+  result: ReturnType<InputInteractionHost["prepareArtifacts"]>,
+): InputInteractionArtifactPreparation {
+  if (!result.ok) throw new Error(result.error.received[0] ?? result.error.code);
   return result.value;
 }
 
@@ -474,18 +482,16 @@ describe("SyTUI input interaction host", () => {
       ],
     };
     expect(host.prepareArtifacts(valid)).toMatchObject({ ok: true });
-    const first = host.prepareArtifacts(valid);
-    expect(first).toMatchObject({ ok: true });
-    if (!first.ok) return;
-    const second = host.prepareArtifacts({
-      ...valid,
-      accessibility: { ...valid.accessibility, revision: "2" },
-      sceneRevision: "2",
-    });
-    expect(second).toMatchObject({ ok: true });
-    if (!second.ok) return;
-    expect(host.commitArtifacts(second.value)).toEqual({ ok: true, value: true });
-    expect(host.commitArtifacts(first.value)).toMatchObject({
+    const first = preparedArtifact(host.prepareArtifacts(valid));
+    const second = preparedArtifact(
+      host.prepareArtifacts({
+        ...valid,
+        accessibility: { ...valid.accessibility, revision: "2" },
+        sceneRevision: "2",
+      }),
+    );
+    expect(host.commitArtifacts(second)).toEqual({ ok: true, value: true });
+    expect(host.commitArtifacts(first)).toMatchObject({
       ok: false,
       error: { operation: "interaction.artifacts.commit" },
     });
