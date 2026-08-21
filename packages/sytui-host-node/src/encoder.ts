@@ -252,7 +252,7 @@ function encodeAnsi(
       appendOperation(operations, { kind: "erase", cells: frame.columns }, writer);
       appendBytes(writer, csi("2K"));
     }
-    const spans = frame.spans.filter((span) => span.row === row);
+    const spans = rowSpans(frame, row);
     let activeLink: string | null = null;
     for (const span of spans) {
       if (span.startColumn !== 0) {
@@ -401,7 +401,7 @@ function ansiColorCode(color: string, background: boolean): string | null {
 }
 
 function rowText(frame: CellFrame, row: number): string {
-  const spans = frame.spans.filter((span) => span.row === row);
+  const spans = rowSpans(frame, row);
   let text = "";
   let column = 0;
   for (const span of spans) {
@@ -420,11 +420,18 @@ function rowText(frame: CellFrame, row: number): string {
 }
 
 function rowSignature(frame: CellFrame, row: number): string {
-  const spans = frame.spans
-    .filter((span) => span.row === row)
+  const spans = rowSpans(frame, row)
     .map((span) => `${span.startColumn}:${span.width}:${span.styleId}:${span.linkId ?? ""}`)
     .join(";");
   return `${rowText(frame, row)}|${spans}`;
+}
+
+function rowSpans(frame: CellFrame, row: number): readonly CellFrame["spans"][number][] {
+  return frame.spans
+    .filter((span) => span.row === row)
+    .toSorted(
+      (left, right) => left.startColumn - right.startColumn || left.id.localeCompare(right.id),
+    );
 }
 
 function hasCapability(snapshot: CapabilitySnapshot, feature: string): boolean {

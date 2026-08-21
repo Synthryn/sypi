@@ -141,6 +141,48 @@ function requireFrame(result: ReturnType<typeof composeCellFrame>): CellFrame {
   return result.value;
 }
 
+function outOfOrderFrame(frameId: string): CellFrame {
+  return requireFrame(
+    composeCellFrame({
+      frameId,
+      sceneRevision: "1",
+      columns: 6,
+      rows: 2,
+      unicodeProfileHash: HASH_A,
+      themeProfileHash: HASH_A,
+      spans: [
+        {
+          id: "second-row",
+          row: 1,
+          startColumn: 0,
+          width: 6,
+          text: "second",
+          semanticOwner: "surface",
+          hitOwner: null,
+        },
+        {
+          id: "late-first-row",
+          row: 0,
+          startColumn: 3,
+          width: 3,
+          text: "DEF",
+          semanticOwner: "surface",
+          hitOwner: null,
+        },
+        {
+          id: "early-first-row",
+          row: 0,
+          startColumn: 0,
+          width: 3,
+          text: "ABC",
+          semanticOwner: "surface",
+          hitOwner: null,
+        },
+      ],
+    }),
+  );
+}
+
 function bytes(transaction: TerminalTransaction): number[] {
   return [...Buffer.from(transaction.encodedBase64, "base64")];
 }
@@ -229,6 +271,17 @@ describe("SyTUI terminal encoder", () => {
     expect(encoded).not.toContain(0x1b);
     screen.apply(encoded);
     expect(screen.snapshot().rows).toEqual(["one", "two"]);
+  });
+
+  it("encodes out-of-order spans in row-major order for plain and ANSI output", () => {
+    const target = outOfOrderFrame("1");
+    const plain = requireTransaction(encodeTerminalTransaction(input(target, { kind: "plain" })));
+    expect(new TextDecoder().decode(Uint8Array.from(bytes(plain)))).toBe("ABCDEF\nsecond");
+
+    const ansi = requireTransaction(encodeTerminalTransaction(input(target, { kind: "ansi" })));
+    const screen = createVirtualScreen(6, 2);
+    screen.apply(Uint8Array.from(bytes(ansi)));
+    expect(screen.snapshot().rows).toEqual(["ABCDEF", "second"]);
   });
 
   it("falls back to visible text when OSC 8 is unavailable", () => {
