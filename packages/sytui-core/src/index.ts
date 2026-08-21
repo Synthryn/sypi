@@ -215,6 +215,8 @@ export type {
   FrameCellResolution,
   FrameContinuationResolution,
 } from "./frame.ts";
+export { renderScene, renderSceneFrame, renderSceneSnapshot } from "./render-pipeline.ts";
+export type { SceneRenderOptions, SceneRenderResult } from "./render-pipeline.ts";
 export {
   compileStyle,
   createStyleCompiler,
