@@ -412,7 +412,7 @@ export function evaluateReleaseCandidates(report) {
       !isRecord(consumer) ||
       consumer.independent !== true ||
       consumer.publicApisOnly !== true ||
-      !["conditional", "ready", "passed"].includes(consumer.status)
+      consumer.status !== "passed"
     ) {
       blockers.push(
         blocker(

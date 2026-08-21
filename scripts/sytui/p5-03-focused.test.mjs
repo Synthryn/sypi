@@ -13,6 +13,7 @@ const FIXTURE = JSON.parse(
 
 function readyReport() {
   const report = structuredClone(FIXTURE);
+  report.consumer.status = "passed";
   for (const candidate of report.candidates) {
     candidate.tiers.D[0].status = "passed";
   }
@@ -38,11 +39,27 @@ test("blocks the preparation fixture without claiming a release", () => {
   assert.deepEqual(
     receipt.blockers.map((entry) => entry.code),
     [
+      "SECOND_CONSUMER_NOT_READY",
       "TIER_D_CELL_NOT_PASSED",
       "TIER_D_CELL_NOT_PASSED",
       "INDEPENDENT_CONFORMANCE_REQUIRED",
       "EXTERNAL_ROUTES_REQUIRED",
     ],
+  );
+});
+
+test("blocks a conditional second consumer before release review", () => {
+  const report = readyReport();
+  report.consumer.status = "conditional";
+
+  const receipt = evaluateReleaseCandidates(report);
+
+  assert.equal(receipt.status, "blocked");
+  assert.equal(receipt.failClosed, true);
+  assert.equal(receipt.releaseAccepted, false);
+  assert.deepEqual(
+    receipt.blockers.map((entry) => entry.code),
+    ["SECOND_CONSUMER_NOT_READY"],
   );
 });
 
