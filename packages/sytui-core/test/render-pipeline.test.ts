@@ -5,6 +5,7 @@ import {
   HitTester,
   PointerRouter,
   renderScene,
+  type SceneRenderOptions,
   type SceneRenderResult,
 } from "../src/index.ts";
 import type { SceneSnapshot } from "@sytui/spec";
@@ -609,6 +610,40 @@ function createAdmissionMutationProbe(): Readonly<{
   return Object.freeze({ mutations: () => mutations, scene: proxied });
 }
 
+function createPostAdmissionMutationProbe(): Readonly<{
+  readonly options: SceneRenderOptions;
+  readonly scene: SceneSnapshot;
+  readonly mutations: () => number;
+}> {
+  const candidate = {
+    ...structuredClone(scene),
+    nodes: structuredClone(scene.nodes).map((node) => ({ ...node })),
+  };
+  let mutations = 0;
+  const options: SceneRenderOptions = {
+    get profile() {
+      if (mutations === 0) {
+        mutations += 1;
+        const textIndex = candidate.nodes.findIndex((node) => node.id === "13");
+        const textNode = candidate.nodes[textIndex];
+        if (textNode !== undefined) {
+          candidate.nodes[textIndex] = {
+            ...textNode,
+            props: {
+              kind: "text",
+              selectable: true,
+              text: "post-admission mutation\nsecond line\nthird line",
+            },
+          };
+        }
+      }
+      return undefined;
+    },
+    viewport: { columns: 20, rows: 4 },
+  };
+  return Object.freeze({ mutations: () => mutations, options, scene: candidate });
+}
+
 describe("SyTUI scene render pipeline", () => {
   it.each([20, 40, 80, 120])("composes a complete frame at %d columns", (columns) => {
     const result = requireResult(renderScene(scene, { viewport: { columns, rows: 4 } }));
@@ -900,6 +935,18 @@ describe("SyTUI scene render pipeline", () => {
     expect(probe.mutations()).toBe(1);
     expect(result.frame.spans.map((span) => span.text).join("")).toContain("content");
     expect(result.frame.spans.some((span) => span.text === "late mutation")).toBe(false);
+  });
+
+  it("keeps frame, layout, and accessibility on the admitted snapshot after caller mutation", () => {
+    const expected = requireResult(renderScene(scene, { viewport: { columns: 20, rows: 4 } }));
+    const probe = createPostAdmissionMutationProbe();
+
+    const result = requireResult(renderScene(probe.scene, probe.options));
+
+    expect(probe.mutations()).toBe(1);
+    expect(result.frame).toEqual(expected.frame);
+    expect(result.layout).toEqual(expected.layout);
+    expect(result.accessibility).toEqual(expected.accessibility);
   });
 
   it("keeps frame and accessibility revisions identical when overridden", () => {
