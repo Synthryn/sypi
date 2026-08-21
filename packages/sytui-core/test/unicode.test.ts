@@ -192,6 +192,85 @@ describe("SyTUI Unicode profiles and spans", () => {
     expect(clipped.spans[0]).toMatchObject({ semanticOwner: "surface", hitOwner: "button" });
   });
 
+  it("uses canonical line-break opportunities instead of splitting words or punctuation", () => {
+    const words = requireRender(renderUnicode({ text: "hello world", columns: 6, rows: 2 }));
+    expect(
+      words.spans
+        .filter((span) => span.row === 0)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("hello ");
+    expect(
+      words.spans
+        .filter((span) => span.row === 1)
+        .map((span) => span.text)
+        .join(""),
+    ).toBe("world");
+
+    const punctuation = requireRender(renderUnicode({ text: "foo,bar", columns: 3, rows: 3 }));
+    expect(
+      [0, 1, 2].map((row) =>
+        punctuation.spans
+          .filter((span) => span.row === row)
+          .map((span) => span.text)
+          .join(""),
+      ),
+    ).toEqual(["foo", ",", "bar"]);
+
+    const cjk = requireRender(renderUnicode({ text: "界界", columns: 2, rows: 2 }));
+    expect(cjk.spans.map((span) => [span.row, span.text])).toEqual([
+      [0, "界"],
+      [1, "界"],
+    ]);
+
+    const narrow = requireRender(renderUnicode({ text: "abcdefgh", columns: 3, rows: 3 }));
+    expect(
+      [0, 1, 2].map((row) =>
+        narrow.spans
+          .filter((span) => span.row === row)
+          .map((span) => span.text)
+          .join(""),
+      ),
+    ).toEqual(["abc", "def", "gh"]);
+  });
+
+  it("keeps combining, emoji, and CRLF clusters intact through canonical wrapping", () => {
+    const combining = requireRender(renderUnicode({ text: "a\u0301b", columns: 1, rows: 2 }));
+    expect(
+      combining.spans.map((span) => [span.row, span.text, span.sourceStart, span.sourceEnd]),
+    ).toEqual([
+      [0, "a\u0301", 0, 2],
+      [1, "b", 2, 3],
+    ]);
+
+    const emoji = requireRender(renderUnicode({ text: "👩‍💻x", columns: 2, rows: 2 }));
+    expect(emoji.spans.map((span) => [span.row, span.text])).toEqual([
+      [0, "👩‍💻"],
+      [1, "x"],
+    ]);
+
+    const crlf = requireRender(renderUnicode({ text: "a\r\nb", columns: 1, rows: 2 }));
+    expect(
+      crlf.spans.map((span) => [span.row, span.text, span.sourceStart, span.sourceEnd]),
+    ).toEqual([
+      [0, "a", 0, 1],
+      [1, "b", 3, 4],
+    ]);
+  });
+
+  it("treats Unicode paragraph separators as hard breaks", () => {
+    const rendered = requireRender(renderUnicode({ text: "a\u2028b", columns: 4, rows: 2 }));
+    expect(rendered.spans.map((span) => [span.row, span.text])).toEqual([
+      [0, "a"],
+      [1, "b"],
+    ]);
+    expect(
+      requireSegmentation(segmentUnicode({ text: "a\u2028b" })).clusters.map(
+        (cluster) => cluster.kind,
+      ),
+    ).toEqual(["text", "hard-break", "text"]);
+  });
+
   it("uses a replacement cell and diagnostic when a cluster cannot fit a nonzero viewport", () => {
     const result = requireRender(renderUnicode({ text: "界", columns: 1, rows: 1 }));
     expect(result.spans).toEqual([
