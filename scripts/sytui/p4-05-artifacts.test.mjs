@@ -6,8 +6,10 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +32,7 @@ import {
 } from "./p4-05-artifacts.mjs";
 
 function temporaryDirectory() {
-  return mkdtempSync(join(tmpdir(), "sytui-p4-05-artifacts-"));
+  return mkdtempSync(join(realpathSync(tmpdir()), "sytui-p4-05-artifacts-"));
 }
 
 function currentCommit() {
@@ -109,7 +111,7 @@ test("uses a portable state default and rejects non-canonical output roots", () 
   try {
     assert.equal(portableStateRoot({ SYPI_CODING_AGENT_DIR: root }), root);
     assert.throws(
-      () => portableStateRoot({ SYPI_CODING_AGENT_DIR: join(root, "..", "outside") }),
+      () => portableStateRoot({ SYPI_CODING_AGENT_DIR: `${root}/../outside` }),
       /must (?:be an absolute canonical directory|not contain symbolic links)/u,
     );
     assert.equal(parseArguments(["--", "--output", root]).output, root);
@@ -120,6 +122,23 @@ test("uses a portable state default and rejects non-canonical output roots", () 
     assert.throws(
       () => parseArguments(["--", "--output", "relative-output"]),
       /must be an absolute canonical directory/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("rejects an existing directory reached through a symlink ancestor", () => {
+  const root = temporaryDirectory();
+  const target = join(root, "target");
+  const link = join(root, "link");
+  const nested = join(target, "nested");
+  try {
+    mkdirSync(nested, { recursive: true });
+    symlinkSync(target, link, "dir");
+    assert.throws(
+      () => portableStateRoot({ SYPI_CODING_AGENT_DIR: join(link, "nested") }),
+      /must not contain symbolic links/u,
     );
   } finally {
     rmSync(root, { force: true, recursive: true });

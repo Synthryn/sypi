@@ -142,7 +142,9 @@ function canonicalRoot(value, label) {
     }
     if (stats.isSymbolicLink()) throw new Error(`${label} must not contain symbolic links`);
     if (!stats.isDirectory()) throw new Error(`${label} must be a directory`);
-    return root;
+    const parent = dirname(current);
+    if (parent === current) return root;
+    current = parent;
   }
 }
 
