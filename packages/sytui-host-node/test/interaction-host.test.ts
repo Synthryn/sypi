@@ -60,7 +60,8 @@ function registerButton(
 function hostFixture(
   overrides: Readonly<{
     readonly onCommand?: (invocation: CommandInvocation) => void | Promise<void>;
-    readonly onText?: (text: string) => void;
+    readonly onPaste?: (text: string) => void | Promise<void>;
+    readonly onText?: (text: string) => void | Promise<void>;
   }> = {},
 ) {
   const commands = new CommandRegistry();
@@ -78,6 +79,7 @@ function hostFixture(
     focus,
     hitTester,
     onCommand: overrides.onCommand,
+    onPaste: (event) => overrides.onPaste?.(event.text),
     onText: (event) => overrides.onText?.(event.text),
   });
   return { focus, host, seen };
@@ -139,6 +141,31 @@ describe("SyTUI input interaction host", () => {
     const result = await host.dispatchAsync(firstEvent(parse("\r")));
     expect(result).toMatchObject({ ok: true, value: { handled: true } });
     expect(calls).toEqual(["keyboard"]);
+  });
+
+  it("awaits async text and paste handlers before completing dispatch", async () => {
+    const calls: string[] = [];
+    const { host } = hostFixture({
+      onText: async (value) => {
+        await Promise.resolve();
+        calls.push(`text:${value}`);
+      },
+      onPaste: async (value) => {
+        await Promise.resolve();
+        calls.push(`paste:${value}`);
+      },
+    });
+    const text = { type: "text" as const, text: "typed", routeGeneration: "0" };
+    const paste = { type: "paste" as const, text: "pasted", routeGeneration: "0" };
+    await expect(host.dispatchAsync(text)).resolves.toMatchObject({
+      ok: true,
+      value: { route: "text", handled: true },
+    });
+    await expect(host.dispatchAsync(paste)).resolves.toMatchObject({
+      ok: true,
+      value: { route: "paste", handled: true },
+    });
+    expect(calls).toEqual(["text:typed", "paste:pasted"]);
   });
 
   it("returns sanitized failures from rejected async handlers", async () => {

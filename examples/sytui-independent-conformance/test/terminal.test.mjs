@@ -184,6 +184,20 @@ test("does not arm terminal modes on redirected output", async () => {
   assert.equal(input.listenerCount("data"), 0);
 });
 
+test("uses the output viewport for the initial frame", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  output.columns = 20;
+  output.rows = 12;
+  const terminal = createShellTerminal({ clock: { now: () => 1 }, input, output, rawMode: true });
+  const running = terminal.app.run();
+
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  assert.deepEqual(terminal.shell.snapshot().viewport, { columns: 20, rows: 12 });
+  input.emit("end");
+  await running;
+});
+
 test("keeps mouse, modal focus, text cursor, resize, and EOF on one host", async () => {
   const input = new FakeInput();
   const output = new FakeOutput();

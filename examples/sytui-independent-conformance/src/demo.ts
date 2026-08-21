@@ -56,7 +56,7 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
     rawMode: options.rawMode ?? true,
   });
   const route = routeEvidence();
-  const viewport = options.viewport ?? { columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS };
+  const viewport = options.viewport ?? initialViewport(output);
   const parser = new InputParser({ routeGeneration: route.routeGeneration });
   const capabilities = new CapabilityLedger({
     route: route.routeId,
@@ -138,6 +138,24 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
   app = appInstance;
 
   return Object.freeze({ app: appInstance, host, interaction, shell, terminal });
+}
+
+function initialViewport(
+  output: StdioOutputStream,
+): Readonly<{ readonly columns: number; readonly rows: number }> {
+  const columns = output.columns;
+  const rows = output.rows;
+  if (
+    columns !== undefined &&
+    rows !== undefined &&
+    Number.isSafeInteger(columns) &&
+    Number.isSafeInteger(rows) &&
+    columns > 0 &&
+    rows > 0
+  ) {
+    return Object.freeze({ columns, rows });
+  }
+  return Object.freeze({ columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS });
 }
 
 export async function runShellTerminal(

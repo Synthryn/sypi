@@ -193,9 +193,9 @@ export class InputInteractionHost {
       case "resize":
         return this.dispatchResize(event);
       case "text":
-        return this.dispatchText(event);
+        return this.dispatchTextAsync(event);
       case "paste":
-        return this.dispatchPaste(event);
+        return this.dispatchPasteAsync(event);
       case "control":
       case "eof":
       case "error":
