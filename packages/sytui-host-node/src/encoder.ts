@@ -413,9 +413,15 @@ function ansiColorCode(color: string, background: boolean): string | null {
 }
 
 function createFrameIndex(frame: CellFrame): FrameIndex {
-  const rowBuckets: FrameSpan[][] = Array.from({ length: frame.rows }, () => []);
-  for (const span of frame.spans) {
-    const bucket = rowBuckets[span.row];
+  const rows: FrameSpan[][] = Array.from({ length: frame.rows }, () => []);
+  const orderedSpans = frame.spans.toSorted(
+    (left, right) =>
+      left.row - right.row ||
+      left.startColumn - right.startColumn ||
+      left.id.localeCompare(right.id),
+  );
+  for (const span of orderedSpans) {
+    const bucket = rows[span.row];
     if (bucket === undefined) {
       throw new EncoderInputError(
         "SYTUI_BOUNDARY_MALFORMED_VALUE",
@@ -426,11 +432,6 @@ function createFrameIndex(frame: CellFrame): FrameIndex {
     }
     bucket.push(span);
   }
-  const rows = rowBuckets.map((spans) =>
-    spans.toSorted(
-      (left, right) => left.startColumn - right.startColumn || left.id.localeCompare(right.id),
-    ),
-  );
   const rowTexts = rows.map((spans) => rowText(frame.columns, spans));
   const styles = new Map(frame.styles.map((style) => [style.id, style]));
   const links = new Map(frame.links.map((link) => [link.id, link]));

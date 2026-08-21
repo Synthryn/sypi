@@ -406,6 +406,35 @@ describe("SyTUI terminal encoder", () => {
     }
   });
 
+  it("sorts a sparse large frame once before building its row index", () => {
+    const rows = Array.from({ length: 512 }, () => "");
+    rows[0] = "top";
+    rows[rows.length - 1] = "bottom";
+    const sortSpy = vi.spyOn(Array.prototype, "toSorted");
+
+    try {
+      const transaction = requireTransaction(
+        encodeTerminalTransaction(
+          input(
+            frame("1", rows),
+            { kind: "ansi" },
+            {
+              resourceProfile: resource({ terminalOperations: 4096, writeBoundaries: 4096 }),
+            },
+          ),
+        ),
+      );
+
+      expect(sortSpy).toHaveBeenCalledTimes(1);
+      expect(transaction.operations).toHaveLength(1 + rows.length * 3 + 5);
+      const output = new TextDecoder().decode(Uint8Array.from(bytes(transaction)));
+      expect(output).toContain("top");
+      expect(output).toContain("bottom");
+    } finally {
+      sortSpy.mockRestore();
+    }
+  });
+
   it("falls back to visible text when OSC 8 is unavailable", () => {
     const transaction = requireTransaction(
       encodeTerminalTransaction(
