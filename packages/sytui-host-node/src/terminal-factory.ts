@@ -105,6 +105,32 @@ export interface NodeTerminalEnvironment {
 }
 
 /**
+ * Complete low-level assembly for callers that own a terminal boundary.
+ *
+ * The factory deliberately accepts this as one bundle instead of allowing
+ * independent host, route, session, and stream replacements. The host is
+ * rebuilt from these values so every primitive is checked against the same
+ * route before an app is returned.
+ */
+export interface NodeTerminalAppAdvancedAssembly {
+  readonly adapter: PlatformAdapter;
+  readonly capabilities: CapabilityLedger;
+  readonly clock: NodeHostClock;
+  readonly handle: NodeTerminalHandle;
+  readonly probes: ProbeBroker;
+  readonly profile: EncoderProfile;
+  readonly routeConfiguration: PlatformRouteConfiguration;
+  readonly selection: PlatformProfileSelection;
+  readonly session: TerminalSession;
+  readonly stdio: StdioTerminal | null;
+  readonly teardown: Readonly<{
+    readonly scheduler: NodeHostTeardownScheduler;
+    readonly timeoutMs: number;
+  }>;
+  readonly writer: SerializedWriter;
+}
+
+/**
  * Options for the high-level Node entry point.
  *
  * With no lifecycle overrides this assembles a real stdio handle, parser,
@@ -117,33 +143,50 @@ export interface NodeTerminalAppFactoryOptions<State, Root> extends Omit<
   TerminalAppFacadeOptions<State, Root>,
   "host" | "interaction" | "profile"
 > {
+  /** Supply every low-level boundary together, never piecemeal. */
+  readonly advanced?: NodeTerminalAppAdvancedAssembly;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly adapter?: PlatformAdapter;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly capabilities?: CapabilityLedger;
   readonly clock?: NodeHostClock;
   readonly environment?: NodeTerminalEnvironment;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly handle?: NodeTerminalHandle;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly host?: NodeTerminalHost;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly initialModes?: readonly TerminalMode[];
   readonly input?: StdioInputStream;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly interaction?: InputInteractionHost;
   readonly interactionOptions?: InputInteractionHostOptions;
   readonly onRead?: (receipt: NodeHostReadReceipt) => void;
   readonly output?: StdioOutputStream;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly parser?: SessionParser;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly platformSelection?: PlatformProfileSelection;
   readonly profile?: EncoderProfile;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly probes?: ProbeBroker;
   readonly rawMode?: boolean;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly route?: RouteEvidence;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly routeConfiguration?: PlatformRouteConfiguration;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly routeGeneration?: string;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly session?: TerminalSession;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly stdio?: StdioTerminal;
   readonly surfaceId?: string;
   readonly teardown?: Readonly<{
     readonly scheduler: NodeHostTeardownScheduler;
     readonly timeoutMs: number;
   }>;
+  /** @deprecated use `advanced` for low-level assembly overrides. */
   readonly writer?: SerializedWriter;
 }
 
@@ -169,54 +212,83 @@ export interface NodeTerminalApp<State, Root> {
 export function createNodeTerminalApp<State, Root>(
   options: NodeTerminalAppFactoryOptions<State, Root>,
 ): NodeTerminalApp<State, Root> {
-  const selection = options.platformSelection ?? selectPlatformProfile(environmentInput(options));
-  const route = options.route ?? defaultRoute(selection, options.routeGeneration);
-  const stdio =
-    options.stdio ??
-    createStdioTerminal({
-      ...(options.input === undefined ? {} : { input: options.input }),
-      modes: selection.modes,
-      ...(options.output === undefined ? {} : { output: options.output }),
-      rawMode: selection.rawMode && (options.rawMode ?? true),
-    });
-  const adapter = options.adapter ?? selection.adapter ?? fallbackAdapter(selection);
-  const routeConfiguration =
-    options.routeConfiguration ?? defaultRouteConfiguration(route, selection, options.environment);
-  const capabilities =
-    options.capabilities ??
-    new CapabilityLedger({
-      route: route.routeId,
-      routeGeneration: route.routeGeneration,
-    });
-  const parser = options.parser ?? new InputParser({ routeGeneration: route.routeGeneration });
-  const writer = options.writer ?? new SerializedWriter(stdio.sink);
-  const session =
-    options.session ??
-    new TerminalSession({
-      initialModes: options.initialModes ?? defaultInitialModes(selection),
-      modes: new ModeLeaseManager(),
-      parser,
-      routeGeneration: route.routeGeneration,
-      surfaceId: options.surfaceId ?? "sytui-node-terminal",
-      writer,
-    });
-  const probes = options.probes ?? createProbeBroker(capabilities);
-  const host =
-    options.host ??
-    createHost({
-      adapter,
-      capabilities,
-      clock: options.clock ?? { now: () => Date.now() },
-      handle: options.handle ?? stdio.handle,
+  const advanced = options.advanced;
+  if (advanced !== undefined) {
+    validateAdvancedAssembly(options, advanced);
+    const interaction = options.interaction ?? createInteraction(options.interactionOptions);
+    const host = createHost({
+      adapter: advanced.adapter,
+      capabilities: advanced.capabilities,
+      clock: advanced.clock,
+      handle: advanced.handle,
       ...(options.onRead === undefined ? {} : { onRead: options.onRead }),
-      probes,
-      route: routeConfiguration,
-      session,
-      teardown: options.teardown ?? {
-        scheduler: defaultTeardownScheduler(),
-        timeoutMs: 5_000,
-      },
+      probes: advanced.probes,
+      route: advanced.routeConfiguration,
+      session: advanced.session,
+      teardown: advanced.teardown,
     });
+    const app = createTerminalApp({
+      host,
+      interaction,
+      profile: advanced.profile,
+      renderRoot: options.renderRoot,
+      resourceProfile: options.resourceProfile,
+      session: advanced.session,
+      source: options.source,
+    });
+    return Object.freeze({
+      adapter: advanced.adapter,
+      app,
+      capabilities: advanced.capabilities,
+      host,
+      interaction,
+      probes: advanced.probes,
+      selection: advanced.selection,
+      session: advanced.session,
+      stdio: advanced.stdio,
+      writer: advanced.writer,
+    });
+  }
+  rejectLegacyAssemblyOverrides(options);
+  const selection = selectPlatformProfile(environmentInput(options));
+  const route = defaultRoute(selection);
+  const stdio = createStdioTerminal({
+    ...(options.input === undefined ? {} : { input: options.input }),
+    modes: selection.modes,
+    ...(options.output === undefined ? {} : { output: options.output }),
+    rawMode: selection.rawMode && (options.rawMode ?? true),
+  });
+  const adapter = selection.adapter ?? fallbackAdapter(selection);
+  const routeConfiguration = defaultRouteConfiguration(route, selection, options.environment);
+  const capabilities = new CapabilityLedger({
+    route: route.routeId,
+    routeGeneration: route.routeGeneration,
+  });
+  const parser = new InputParser({ routeGeneration: route.routeGeneration });
+  const writer = new SerializedWriter(stdio.sink);
+  const session = new TerminalSession({
+    initialModes: defaultInitialModes(selection),
+    modes: new ModeLeaseManager(),
+    parser,
+    routeGeneration: route.routeGeneration,
+    surfaceId: options.surfaceId ?? "sytui-node-terminal",
+    writer,
+  });
+  const probes = createProbeBroker(capabilities);
+  const host = createHost({
+    adapter,
+    capabilities,
+    clock: options.clock ?? { now: () => Date.now() },
+    handle: stdio.handle,
+    ...(options.onRead === undefined ? {} : { onRead: options.onRead }),
+    probes,
+    route: routeConfiguration,
+    session,
+    teardown: options.teardown ?? {
+      scheduler: defaultTeardownScheduler(),
+      timeoutMs: 5_000,
+    },
+  });
   const interaction = options.interaction ?? createInteraction(options.interactionOptions);
   const app = createTerminalApp({
     host,
@@ -236,7 +308,7 @@ export function createNodeTerminalApp<State, Root>(
     probes,
     selection,
     session,
-    stdio: options.stdio === undefined ? stdio : options.stdio,
+    stdio,
     writer,
   });
 }
@@ -341,7 +413,9 @@ function defaultInitialModes(selection: PlatformProfileSelection): readonly Term
   if (selection.kind === "plain") return [];
   const modes: TerminalMode[] = ["raw"];
   if (selection.modes.alternateScreen) modes.push("alternate-screen");
+  if (selection.modes.bracketedPaste) modes.push("bracketed-paste");
   if (selection.modes.cursor) modes.push("cursor");
+  if (selection.modes.mouse) modes.push("mouse");
   return modes;
 }
 
@@ -409,6 +483,119 @@ class ObservingNodeTerminalHost extends NodeTerminalHost {
     this.#onRead(receipt);
     return receipt;
   }
+}
+
+const STANDALONE_ASSEMBLY_OPTION_KEYS = Object.freeze([
+  "adapter",
+  "capabilities",
+  "handle",
+  "host",
+  "initialModes",
+  "parser",
+  "platformSelection",
+  "probes",
+  "route",
+  "routeConfiguration",
+  "routeGeneration",
+  "session",
+  "stdio",
+  "writer",
+] as const);
+
+const ADVANCED_MIXED_OPTION_KEYS = Object.freeze([
+  ...STANDALONE_ASSEMBLY_OPTION_KEYS,
+  "clock",
+  "environment",
+  "input",
+  "output",
+  "profile",
+  "rawMode",
+  "surfaceId",
+  "teardown",
+] as const);
+
+function rejectLegacyAssemblyOverrides<State, Root>(
+  options: NodeTerminalAppFactoryOptions<State, Root>,
+): void {
+  const supplied = STANDALONE_ASSEMBLY_OPTION_KEYS.filter((key) => definedOption(options, key));
+  if (supplied.length === 0) return;
+  throw factoryError(
+    "one complete advanced terminal assembly",
+    `standalone low-level overrides: ${supplied.join(", ")}`,
+  );
+}
+
+function validateAdvancedAssembly<State, Root>(
+  options: NodeTerminalAppFactoryOptions<State, Root>,
+  advanced: NodeTerminalAppAdvancedAssembly,
+): void {
+  const mixed = ADVANCED_MIXED_OPTION_KEYS.filter((key) => definedOption(options, key));
+  if (mixed.length > 0) {
+    throw factoryError(
+      "advanced terminal assembly without standalone overrides",
+      `mixed advanced and standalone overrides: ${mixed.join(", ")}`,
+    );
+  }
+  if (
+    !(advanced.capabilities instanceof CapabilityLedger) ||
+    !(advanced.probes instanceof ProbeBroker) ||
+    !(advanced.session instanceof TerminalSession) ||
+    !(advanced.writer instanceof SerializedWriter)
+  ) {
+    throw factoryError("a complete advanced terminal assembly", "invalid assembly primitives");
+  }
+  validateEncoderProfile(advanced.profile);
+  validateEncoderProfile(advanced.selection.profile);
+  if (
+    advanced.adapter.kind !== advanced.selection.kind ||
+    advanced.selection.adapter === null ||
+    advanced.selection.adapter.kind !== advanced.adapter.kind
+  ) {
+    throw factoryError(
+      "an adapter and platform selection for the same route kind",
+      "mismatched advanced adapter and selection",
+    );
+  }
+  let accepted: ReturnType<PlatformAdapter["validate"]>;
+  try {
+    accepted = advanced.adapter.validate(advanced.routeConfiguration);
+  } catch (cause: unknown) {
+    throw factoryError(
+      "a route accepted by the advanced adapter",
+      cause instanceof Error ? cause.message : "adapter validation failed",
+    );
+  }
+  if (accepted.outcome === "refused") {
+    throw factoryError("a route accepted by the advanced adapter", accepted.error.code);
+  }
+  const session = advanced.session.snapshot;
+  const capabilities = advanced.capabilities.snapshot;
+  const probes = advanced.probes.snapshot;
+  if (
+    session.state !== "new" ||
+    session.routeGeneration !== accepted.value.route.routeGeneration ||
+    capabilities.route !== accepted.value.route.routeId ||
+    capabilities.routeGeneration !== accepted.value.route.routeGeneration ||
+    probes.route !== accepted.value.route.routeId ||
+    probes.routeGeneration !== accepted.value.route.routeGeneration
+  ) {
+    throw factoryError(
+      "new session, capability ledger, and probe broker for the same route",
+      "mismatched or already-open advanced lifecycle primitives",
+    );
+  }
+  if (advanced.stdio !== null && advanced.stdio.handle !== advanced.handle) {
+    throw factoryError(
+      "an advanced stdio terminal whose handle is the supplied handle",
+      "stdio and handle identity mismatch",
+    );
+  }
+}
+
+function definedOption(options: object, key: string): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(options, key) && Reflect.get(options, key) !== undefined
+  );
 }
 
 function validateFactoryOptions<State, Root>(

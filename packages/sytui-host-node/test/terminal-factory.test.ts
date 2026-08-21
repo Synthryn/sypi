@@ -10,11 +10,12 @@ import {
   HitTester,
   type CellFrameInput,
 } from "@sytui/core";
-import type { CellFrame, ResourceProfile, RouteEvidence } from "@sytui/spec";
+import type { CellFrame, ResourceProfile, RouteEvidence, TerminalTransaction } from "@sytui/spec";
 import {
   CapabilityLedger,
   createTerminalApp,
   createNodeTerminalApp,
+  encodeTerminalTransaction,
   InputInteractionHost,
   InputParser,
   ModeLeaseManager,
@@ -24,6 +25,7 @@ import {
   SerializedWriter,
   type StdioInputStream,
   type StdioOutputStream,
+  type NodeTerminalApp,
   TerminalAppFacade,
   TerminalSession,
   type NodeTerminalHandle,
@@ -162,8 +164,10 @@ class FactoryOutput extends EventEmitter implements StdioOutputStream {
   isTTY = true;
   columns = 80;
   rows = 24;
+  readonly bytes: number[] = [];
 
-  write(): boolean {
+  write(bytes: Uint8Array): boolean {
+    this.bytes.push(...bytes);
     return true;
   }
 }
@@ -204,19 +208,50 @@ function withProcessEnvironment(
 
 function frame(): CellFrame {
   const input: CellFrameInput = {
-    frameId: "factory-frame",
-    sceneRevision: "factory-frame",
+    frameId: "1",
+    sceneRevision: "1",
     columns: 1,
     rows: 1,
     unicodeProfileHash: HASH,
     themeProfileHash: HASH,
     cursor: null,
     links: [],
-    spans: [],
+    spans: [
+      {
+        id: "factory-span",
+        row: 0,
+        startColumn: 0,
+        width: 1,
+        text: "x",
+        linkId: null,
+        semanticOwner: "surface",
+        hitOwner: null,
+      },
+    ],
   };
   const result = composeCellFrame(input);
   if (!result.ok) throw new Error(`unexpected frame error: ${result.error.code}`);
   return result.value;
+}
+
+function acceptedRoute(runtime: NodeTerminalApp<string, string>): RouteEvidence {
+  const accepted = runtime.host.snapshot.acceptedRoute;
+  if (accepted === null) throw new Error("expected an accepted route");
+  return accepted.route;
+}
+
+function transaction(runtime: NodeTerminalApp<string, string>): TerminalTransaction {
+  const encoded = encodeTerminalTransaction({
+    transactionId: "2",
+    targetFrame: frame(),
+    routeEvidence: acceptedRoute(runtime),
+    capabilitySnapshot: runtime.capabilities.snapshot.capabilities,
+    resourceProfile: resource(),
+    modeEpoch: runtime.session.snapshot.mode.epoch,
+    profile: runtime.selection.profile,
+  });
+  if (!encoded.ok) throw new Error(`unexpected transaction error: ${encoded.error.code}`);
+  return encoded.value;
 }
 
 describe("terminal app factory", () => {
@@ -239,6 +274,60 @@ describe("terminal app factory", () => {
       });
       runtime.app.dispose();
     });
+  });
+
+  it("opens, reads, writes, and closes with injected stdio streams", async () => {
+    const input = new FactoryInput();
+    const output = new FactoryOutput();
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(input, output),
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    });
+
+    expect(runtime.selection.kind).toBe("posix-tty");
+    await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+    expect(runtime.host.snapshot.session.mode.leases.map(({ mode }) => mode)).toEqual([
+      "raw",
+      "alternate-screen",
+      "bracketed-paste",
+      "cursor",
+      "mouse",
+    ]);
+    const pendingRead = runtime.host.read();
+    input.emit("data", "a");
+    await expect(pendingRead).resolves.toMatchObject({
+      outcome: "events",
+      events: [{ type: "text", text: "a" }],
+    });
+    await expect(runtime.host.write(transaction(runtime))).resolves.toMatchObject({
+      session: { outcome: "completed" },
+    });
+    await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
+    expect(runtime.host.snapshot.session.mode.leases).toEqual([]);
+    expect(input.isRaw).toBe(false);
+    expect(output.bytes.length).toBeGreaterThan(0);
+  });
+
+  it("rejects standalone low-level overrides instead of mixing assemblies", () => {
+    const injected = inputs();
+    expect(() =>
+      createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        host: injected.host,
+      }),
+    ).toThrowError(
+      expect.objectContaining({
+        code: "SYTUI_APP_INVALID_STATE",
+      }),
+    );
+    void injected.host.close();
   });
 
   it("keeps dumb, NO_COLOR, and non-TTY environments control-free", () => {
