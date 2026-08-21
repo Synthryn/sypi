@@ -16,6 +16,7 @@ import {
 } from "./benchmarks.ts";
 
 export const DEDICATED_BENCHMARK_REVISION = "0.1" as const;
+export const MIN_TIMING_SAMPLES = 30 as const;
 export const P4_WORKLOADS = Object.freeze([
   "W00",
   "W01",
@@ -31,6 +32,96 @@ export const P4_WORKLOADS = Object.freeze([
   "W11",
 ] as const);
 export type P4Workload = (typeof P4_WORKLOADS)[number];
+
+export const P4_VARIANTS: Readonly<Record<P4Workload, string>> = Object.freeze({
+  W00: "empty-shell",
+  W01: "navbar-sidebar-panel-modal-focus-pointer",
+  W02: "5k-retained-tree-mutation-sweep",
+  W03: "100k-fixed-and-variable-virtualized-rows",
+  W04: "ascii-cjk-combining-emoji-zwj-indic-controls",
+  W05: "resize-storm-20-to-240-columns-200-events-per-second",
+  W06: "one-byte-and-high-rate-streaming-markdown",
+  W07: "overlays-transparency-clipping-scrolling-wide-spans-focus-trap",
+  W08: "no-op-one-cell-one-row-sparse-full-across-routes",
+  W09: "native-tsx-and-adapter-node-sizes",
+  W10: "short-write-failure-offsets-resize-reconnect",
+  W11: "idle-and-endurance-no-animation-bounded-logs",
+});
+
+export interface DedicatedBenchmarkCase {
+  readonly caseId: string;
+  readonly cardinality: number;
+}
+
+export const P4_CASES: Readonly<Record<P4Workload, readonly DedicatedBenchmarkCase[]>> =
+  Object.freeze({
+    W00: Object.freeze([{ caseId: "cold-empty-shell", cardinality: 1 }]),
+    W01: Object.freeze([
+      { caseId: "cold-100", cardinality: 100 },
+      { caseId: "warm-1000", cardinality: 1_000 },
+    ]),
+    W02: Object.freeze([
+      { caseId: "mutation-0-percent", cardinality: 0 },
+      { caseId: "mutation-1-percent", cardinality: 1 },
+      { caseId: "mutation-10-percent", cardinality: 10 },
+      { caseId: "mutation-100-percent", cardinality: 100 },
+    ]),
+    W03: Object.freeze([
+      { caseId: "fixed-height", cardinality: 100_000 },
+      { caseId: "variable-height", cardinality: 100_000 },
+    ]),
+    W04: Object.freeze([
+      { caseId: "ascii", cardinality: 1 },
+      { caseId: "cjk", cardinality: 1 },
+      { caseId: "combining", cardinality: 1 },
+      { caseId: "indic", cardinality: 1 },
+      { caseId: "emoji-zwj", cardinality: 1 },
+      { caseId: "mixed-bidi", cardinality: 1 },
+      { caseId: "ambiguous-width", cardinality: 1 },
+    ]),
+    W05: Object.freeze([
+      { caseId: "20-columns", cardinality: 20 },
+      { caseId: "240-columns", cardinality: 240 },
+      { caseId: "200-events-per-second", cardinality: 200 },
+    ]),
+    W06: Object.freeze([
+      { caseId: "one-byte", cardinality: 1 },
+      { caseId: "high-rate-markdown", cardinality: 1_000_000 },
+    ]),
+    W07: Object.freeze([
+      { caseId: "overlays", cardinality: 1 },
+      { caseId: "transparency", cardinality: 1 },
+      { caseId: "clipping", cardinality: 1 },
+      { caseId: "scrolling", cardinality: 1 },
+      { caseId: "wide-spans", cardinality: 1 },
+      { caseId: "focus-traps", cardinality: 1 },
+    ]),
+    W08: Object.freeze([
+      { caseId: "no-op", cardinality: 0 },
+      { caseId: "one-cell", cardinality: 1 },
+      { caseId: "one-row", cardinality: 1 },
+      { caseId: "sparse", cardinality: 1 },
+      { caseId: "full", cardinality: 1 },
+    ]),
+    W09: Object.freeze([
+      { caseId: "tsx-100", cardinality: 100 },
+      { caseId: "tsx-1000", cardinality: 1_000 },
+      { caseId: "tsx-10000", cardinality: 10_000 },
+      { caseId: "adapter-100", cardinality: 100 },
+      { caseId: "adapter-1000", cardinality: 1_000 },
+      { caseId: "adapter-10000", cardinality: 10_000 },
+    ]),
+    W10: Object.freeze([
+      { caseId: "short-write", cardinality: 1 },
+      { caseId: "failure-at-every-offset", cardinality: 1 },
+      { caseId: "resize-during-write", cardinality: 1 },
+      { caseId: "reconnect", cardinality: 1 },
+    ]),
+    W11: Object.freeze([
+      { caseId: "idle", cardinality: 1 },
+      { caseId: "endurance", cardinality: 1 },
+    ]),
+  });
 
 export const DEDICATED_PHASES = Object.freeze([
   "admission",
@@ -115,10 +206,12 @@ export interface DedicatedEnvironmentManifest {
 export interface DedicatedBenchmarkMeasurement {
   readonly workloadId: P4Workload;
   readonly variant: string;
-  readonly result: BenchmarkResult;
+  readonly result: DedicatedBenchmarkResult;
   readonly phases: Readonly<Record<DedicatedPhase, number>>;
   readonly counters: BenchmarkCounters;
   readonly samplesMicros: readonly number[];
+  readonly cases: readonly DedicatedBenchmarkCase[];
+  readonly caseResults: readonly DedicatedCaseResult[];
   readonly timing: Readonly<{
     readonly status: TimingStatus;
     readonly claimed: boolean;
@@ -127,18 +220,66 @@ export interface DedicatedBenchmarkMeasurement {
   readonly limitation: string | null;
 }
 
+export interface DedicatedBenchmarkResult extends BenchmarkResult {
+  readonly variant: string;
+}
+
+export interface DedicatedCaseResult {
+  readonly caseId: string;
+  readonly cardinality: number;
+  readonly status: "available" | "failed" | "unavailable";
+  readonly correctnessHash: string;
+  readonly samplesMicros: readonly number[];
+  readonly p50Micros: number;
+  readonly p95Micros: number;
+  readonly p99Micros: number;
+  readonly maxMicros: number;
+  readonly phases: Readonly<Record<DedicatedPhase, number>>;
+  readonly counters: BenchmarkCounters;
+  readonly cpuMicros: number;
+  readonly rssBytes: number;
+  readonly eventLoopUtilizationMicros: number;
+  readonly coalescedWork: number;
+  readonly timing: Readonly<{
+    readonly status: TimingStatus;
+    readonly claimed: boolean;
+    readonly source: "dedicated-monotonic-clock" | "deterministic-scenario" | "disabled";
+  }>;
+}
+
+export interface DedicatedCaseResource {
+  readonly caseId: string;
+  readonly cardinality: number;
+  readonly allocations: number;
+  readonly bytes: number;
+  readonly cellsScanned: number;
+  readonly changedCells: number;
+  readonly nodesVisited: number;
+  readonly queuePeak: number;
+  readonly writeCalls: number;
+  readonly cpuMicros: number;
+  readonly rssBytes: number;
+  readonly eventLoopUtilizationMicros: number;
+  readonly coalescedWork: number;
+  readonly phaseMicros: Readonly<Record<DedicatedPhase, number>>;
+}
+
 export interface DedicatedResourceCounters {
   readonly workloadId: P4Workload;
   readonly cpuMicros: number;
   readonly rssBytes: number;
   readonly allocations: number;
   readonly bytes: number;
+  readonly cellsScanned: number;
+  readonly nodesVisited: number;
   readonly queuePeak: number;
   readonly writeCalls: number;
   readonly changedCells: number;
   readonly phaseMicros: Readonly<Record<DedicatedPhase, number>>;
   readonly eventLoopUtilizationMicros: number;
   readonly coalescedWork: number;
+  readonly cases: readonly DedicatedBenchmarkCase[];
+  readonly caseResources: readonly DedicatedCaseResource[];
 }
 
 export interface DedicatedBenchmarkReport {
@@ -391,9 +532,14 @@ export function runDedicatedBenchmarks(
   }
   const workloads = options.workloads ?? P4_WORKLOADS;
   validateWorkloads(workloads);
-  const samples = boundedCount(options.samples ?? 3, "samples", 1, 100);
-  const warmup = boundedCount(options.warmup ?? 1, "warmup", 0, 10);
   const timingGate = environment.timingGate;
+  const samples = boundedCount(
+    options.samples ?? (timingGate ? MIN_TIMING_SAMPLES : 3),
+    "samples",
+    timingGate ? MIN_TIMING_SAMPLES : 1,
+    100,
+  );
+  const warmup = boundedCount(options.warmup ?? 1, "warmup", 0, 10);
   const clock = timingGate ? undefined : createDeterministicClock();
   const records: DedicatedBenchmarkMeasurement[] = [];
   const resourceCounters: DedicatedResourceCounters[] = [];
@@ -406,10 +552,12 @@ export function runDedicatedBenchmarks(
         ? isTierAWorkload(workloadId)
           ? unavailableMeasurement(
               workloadId,
+              environment.environmentId,
               environment.nextCommand ?? "dedicated host is unavailable",
             )
           : unavailableSyntheticMeasurement(
               workloadId,
+              environment.environmentId,
               environment.nextCommand ?? "dedicated host is unavailable",
             )
         : isTierAWorkload(workloadId)
@@ -422,7 +570,7 @@ export function runDedicatedBenchmarks(
               clock,
               timingGate,
             )
-          : syntheticMeasurement(workloadId, environment, timingGate);
+          : syntheticMeasurement(workloadId, environment);
     records.push(measurement);
     resourceCounters.push(toResourceCounters(measurement));
   }
@@ -439,14 +587,7 @@ export function runDedicatedBenchmarks(
       }
     }
   }
-  const correctnessHash = sha256Text(
-    serializeCanonicalJson(
-      records.map((measurement) => ({
-        correctnessHash: measurement.result.correctnessHash,
-        workloadId: measurement.workloadId,
-      })),
-    ),
-  );
+  const correctnessHash = aggregateCorrectnessHash(records);
   const hasUnavailableRecord = records.some((record) => record.result.status === "unavailable");
   return Object.freeze({
     schemaVersion: 1,
@@ -513,6 +654,7 @@ function runTierAWorkload(
     if (cause instanceof BenchmarkFailure && cause.code === "SYTUI_BENCHMARK_ADAPTER_UNAVAILABLE") {
       return unavailableMeasurement(
         workloadId,
+        environment.environmentId,
         "native JSX adapter probe is unavailable; run the adapter harness before enabling W09",
       );
     }
@@ -529,28 +671,31 @@ function isTierAWorkload(workloadId: P4Workload): workloadId is TierAWorkload {
 }
 
 function fromTierAMeasurement(measurement: BenchmarkMeasurement): DedicatedBenchmarkMeasurement {
-  return Object.freeze({
+  const timing = Object.freeze({
+    status: "enabled" as const,
+    claimed: true,
+    source: "dedicated-monotonic-clock" as const,
+  });
+  const samplesMicros = monotonicSamples(measurement.samplesMicros);
+  return withCaseEvidence({
     workloadId: measurement.workloadId,
     variant: measurement.variant,
-    result: measurement.result,
+    result: Object.freeze({ ...measurement.result, variant: measurement.variant }),
     phases: measurement.phases,
     counters: measurement.counters,
-    samplesMicros: measurement.samplesMicros,
-    timing: Object.freeze({
-      status: "enabled" as const,
-      claimed: true,
-      source: "dedicated-monotonic-clock" as const,
-    }),
+    samplesMicros,
+    timing,
     limitation: null,
   });
 }
 
 function disableTiming(measurement: BenchmarkMeasurement): DedicatedBenchmarkMeasurement {
-  return Object.freeze({
+  return withCaseEvidence({
     workloadId: measurement.workloadId,
     variant: measurement.variant,
     result: Object.freeze({
       ...measurement.result,
+      variant: measurement.variant,
       status: "unavailable" as const,
       samples: 0,
       p50Micros: 0,
@@ -575,63 +720,17 @@ function disableTiming(measurement: BenchmarkMeasurement): DedicatedBenchmarkMea
 function syntheticMeasurement(
   workloadId: Exclude<P4Workload, TierAWorkload>,
   environment: DedicatedEnvironment,
-  timingGate: boolean,
 ): DedicatedBenchmarkMeasurement {
   const workload = SYNTHETIC_WORKLOADS[workloadId];
-  const correctnessHash = hashJson(workload.correctness);
-  const result: BenchmarkResult = {
-    allocations: workload.counters.allocations,
-    artifactHash: sha256Text(`${DEDICATED_BENCHMARK_REVISION}:${workloadId}:${workload.variant}`),
-    benchmarkRevision: DEDICATED_BENCHMARK_REVISION,
-    bytes: workload.counters.bytes,
-    changedCells: workload.counters.changedCells,
-    correctnessHash,
-    cpuMicros: timingGate ? sum(workload.samplesMicros) : 0,
-    environmentId: environment.environmentId,
-    maxMicros: timingGate ? percentile(workload.samplesMicros, 1) : 0,
-    p50Micros: timingGate ? percentile(workload.samplesMicros, 0.5) : 0,
-    p95Micros: timingGate ? percentile(workload.samplesMicros, 0.95) : 0,
-    p99Micros: timingGate ? percentile(workload.samplesMicros, 0.99) : 0,
-    queuePeak: workload.counters.queuePeak,
-    rssBytes: 0,
-    samples: timingGate ? workload.samplesMicros.length : 0,
-    status: timingGate ? "available" : "unavailable",
-    workloadId,
-    writeCalls: workload.counters.writeCalls,
-  };
-  return Object.freeze({
-    workloadId,
-    variant: workload.variant,
-    result: Object.freeze(result),
-    phases: workload.phases,
-    counters: workload.counters,
-    samplesMicros: timingGate ? workload.samplesMicros : Object.freeze([]),
-    timing: Object.freeze({
-      status: timingGate ? ("enabled" as const) : ("disabled" as const),
-      claimed: timingGate,
-      source: "deterministic-scenario" as const,
-    }),
-    limitation: timingGate
-      ? null
-      : "timing gate disabled because this environment is not dedicated",
-  });
-}
-
-function unavailableSyntheticMeasurement(
-  workloadId: Exclude<P4Workload, TierAWorkload>,
-  limitation: string,
-): DedicatedBenchmarkMeasurement {
-  const workload = SYNTHETIC_WORKLOADS[workloadId];
-  const correctnessHash = hashJson({ workloadId, status: "unavailable" });
-  const result: BenchmarkResult = {
+  const result: DedicatedBenchmarkResult = {
     allocations: 0,
-    artifactHash: sha256Text(`${DEDICATED_BENCHMARK_REVISION}:${workloadId}:unavailable`),
+    artifactHash: sha256Text(`${DEDICATED_BENCHMARK_REVISION}:${workloadId}:${workload.variant}`),
     benchmarkRevision: DEDICATED_BENCHMARK_REVISION,
     bytes: 0,
     changedCells: 0,
-    correctnessHash,
+    correctnessHash: hashJson(workload.correctness),
     cpuMicros: 0,
-    environmentId: "unavailable",
+    environmentId: environment.environmentId,
     maxMicros: 0,
     p50Micros: 0,
     p95Micros: 0,
@@ -640,10 +739,55 @@ function unavailableSyntheticMeasurement(
     rssBytes: 0,
     samples: 0,
     status: "unavailable",
+    variant: workload.variant,
     workloadId,
     writeCalls: 0,
   };
-  return Object.freeze({
+  return withCaseEvidence({
+    workloadId,
+    variant: workload.variant,
+    result: Object.freeze(result),
+    phases: emptyPhases(),
+    counters: emptyCounters(),
+    samplesMicros: Object.freeze([]),
+    timing: Object.freeze({
+      status: "disabled" as const,
+      claimed: false,
+      source: "disabled" as const,
+    }),
+    limitation: "host-owned route is unavailable; deterministic scenario is correctness-only",
+  });
+}
+
+function unavailableSyntheticMeasurement(
+  workloadId: Exclude<P4Workload, TierAWorkload>,
+  environmentId: string,
+  limitation: string,
+): DedicatedBenchmarkMeasurement {
+  const workload = SYNTHETIC_WORKLOADS[workloadId];
+  const correctnessHash = hashJson({ workloadId, status: "unavailable" });
+  const result: DedicatedBenchmarkResult = {
+    allocations: 0,
+    artifactHash: sha256Text(`${DEDICATED_BENCHMARK_REVISION}:${workloadId}:unavailable`),
+    benchmarkRevision: DEDICATED_BENCHMARK_REVISION,
+    bytes: 0,
+    changedCells: 0,
+    correctnessHash,
+    cpuMicros: 0,
+    environmentId,
+    maxMicros: 0,
+    p50Micros: 0,
+    p95Micros: 0,
+    p99Micros: 0,
+    queuePeak: 0,
+    rssBytes: 0,
+    samples: 0,
+    status: "unavailable",
+    variant: workload.variant,
+    workloadId,
+    writeCalls: 0,
+  };
+  return withCaseEvidence({
     workloadId,
     variant: workload.variant,
     result: Object.freeze(result),
@@ -661,11 +805,12 @@ function unavailableSyntheticMeasurement(
 
 function unavailableMeasurement(
   workloadId: TierAWorkload,
+  environmentId: string,
   limitation: string,
 ): DedicatedBenchmarkMeasurement {
-  const variant = workloadId === "W09" ? "native-tsx-and-adapter-node-sizes" : "unavailable";
+  const variant = P4_VARIANTS[workloadId];
   const correctnessHash = hashJson({ workloadId, status: "unavailable" });
-  const result: BenchmarkResult = {
+  const result: DedicatedBenchmarkResult = {
     allocations: 0,
     artifactHash: sha256Text(`${DEDICATED_BENCHMARK_REVISION}:${workloadId}:${variant}`),
     benchmarkRevision: DEDICATED_BENCHMARK_REVISION,
@@ -673,7 +818,7 @@ function unavailableMeasurement(
     changedCells: 0,
     correctnessHash,
     cpuMicros: 0,
-    environmentId: "unavailable",
+    environmentId,
     maxMicros: 0,
     p50Micros: 0,
     p95Micros: 0,
@@ -682,10 +827,11 @@ function unavailableMeasurement(
     rssBytes: 0,
     samples: 0,
     status: "unavailable",
+    variant,
     workloadId,
     writeCalls: 0,
   };
-  return Object.freeze({
+  return withCaseEvidence({
     workloadId,
     variant,
     result: Object.freeze(result),
@@ -708,13 +854,157 @@ function toResourceCounters(measurement: DedicatedBenchmarkMeasurement): Dedicat
     rssBytes: measurement.result.rssBytes,
     allocations: measurement.counters.allocations,
     bytes: measurement.counters.bytes,
+    cellsScanned: measurement.counters.cellsScanned,
+    nodesVisited: measurement.counters.nodesVisited,
     queuePeak: measurement.counters.queuePeak,
     writeCalls: measurement.counters.writeCalls,
     changedCells: measurement.counters.changedCells,
     phaseMicros: measurement.phases,
     eventLoopUtilizationMicros: 0,
     coalescedWork: 0,
+    cases: measurement.cases,
+    caseResources: Object.freeze(measurement.caseResults.map(toCaseResource)),
   });
+}
+
+interface MeasurementEvidenceInput {
+  readonly workloadId: P4Workload;
+  readonly variant: string;
+  readonly result: DedicatedBenchmarkResult;
+  readonly phases: Readonly<Record<DedicatedPhase, number>>;
+  readonly counters: BenchmarkCounters;
+  readonly samplesMicros: readonly number[];
+  readonly timing: DedicatedBenchmarkMeasurement["timing"];
+  readonly limitation: string | null;
+}
+
+function withCaseEvidence(input: MeasurementEvidenceInput): DedicatedBenchmarkMeasurement {
+  const cases = P4_CASES[input.workloadId];
+  const hasTimingEvidence =
+    input.result.status === "available" &&
+    input.timing.status === "enabled" &&
+    input.timing.claimed &&
+    input.samplesMicros.length >= MIN_TIMING_SAMPLES;
+  const caseResults = cases.map((benchmarkCase) => {
+    const available = hasTimingEvidence;
+    const samplesMicros = available ? input.samplesMicros : [];
+    const phases = available ? input.phases : emptyPhases();
+    const counters = available ? input.counters : emptyCounters();
+    const correctnessHash = hashJson(
+      available
+        ? {
+            caseId: benchmarkCase.caseId,
+            correctnessHash: input.result.correctnessHash,
+            workloadId: input.workloadId,
+          }
+        : {
+            caseId: benchmarkCase.caseId,
+            correctnessHash: input.result.correctnessHash,
+            status: "unavailable",
+            workloadId: input.workloadId,
+          },
+    );
+    return Object.freeze({
+      caseId: benchmarkCase.caseId,
+      cardinality: benchmarkCase.cardinality,
+      status: available ? ("available" as const) : ("unavailable" as const),
+      correctnessHash,
+      samplesMicros: Object.freeze([...samplesMicros]),
+      p50Micros: available ? percentile(samplesMicros, 0.5) : 0,
+      p95Micros: available ? percentile(samplesMicros, 0.95) : 0,
+      p99Micros: available ? percentile(samplesMicros, 0.99) : 0,
+      maxMicros: available ? percentile(samplesMicros, 1) : 0,
+      phases,
+      counters,
+      cpuMicros: available ? input.result.cpuMicros : 0,
+      rssBytes: available ? input.result.rssBytes : 0,
+      eventLoopUtilizationMicros: 0,
+      coalescedWork: 0,
+      timing: available
+        ? input.timing
+        : Object.freeze({
+            status: "disabled" as const,
+            claimed: false,
+            source: "disabled" as const,
+          }),
+    });
+  });
+  const normalizedResult = Object.freeze({
+    ...input.result,
+    correctnessHash: aggregateCaseCorrectnessHash(caseResults),
+  });
+  return Object.freeze({
+    ...input,
+    result: normalizedResult,
+    cases: Object.freeze(cases),
+    caseResults: Object.freeze(caseResults),
+  });
+}
+
+function aggregateCaseCorrectnessHash(
+  caseResults: readonly Pick<DedicatedCaseResult, "caseId" | "cardinality" | "correctnessHash">[],
+): string {
+  return hashJson(
+    caseResults.map((caseResult) => ({
+      caseId: caseResult.caseId,
+      cardinality: caseResult.cardinality,
+      correctnessHash: caseResult.correctnessHash,
+    })),
+  );
+}
+
+function aggregateCorrectnessHash(records: readonly DedicatedBenchmarkMeasurement[]): string {
+  return hashJson(
+    records.map((measurement) => ({
+      correctnessHash: measurement.result.correctnessHash,
+      workloadId: measurement.workloadId,
+    })),
+  );
+}
+
+function toCaseResource(caseResult: DedicatedCaseResult): DedicatedCaseResource {
+  return Object.freeze({
+    caseId: caseResult.caseId,
+    cardinality: caseResult.cardinality,
+    allocations: caseResult.counters.allocations,
+    bytes: caseResult.counters.bytes,
+    cellsScanned: caseResult.counters.cellsScanned,
+    changedCells: caseResult.counters.changedCells,
+    nodesVisited: caseResult.counters.nodesVisited,
+    queuePeak: caseResult.counters.queuePeak,
+    writeCalls: caseResult.counters.writeCalls,
+    cpuMicros: caseResult.cpuMicros,
+    rssBytes: caseResult.rssBytes,
+    eventLoopUtilizationMicros: caseResult.eventLoopUtilizationMicros,
+    coalescedWork: caseResult.coalescedWork,
+    phaseMicros: caseResult.phases,
+  });
+}
+
+function monotonicSamples(samples: readonly number[]): readonly number[] {
+  if (samples.length < MIN_TIMING_SAMPLES) {
+    throw new DedicatedBenchmarkFailure(
+      "SYTUI_P4_04_INVALID_RUN",
+      `timing-gated workloads require at least ${MIN_TIMING_SAMPLES} samples`,
+    );
+  }
+  if (samples.some((sample) => !Number.isSafeInteger(sample) || sample < 0)) {
+    throw new DedicatedBenchmarkFailure(
+      "SYTUI_P4_04_INVALID_RUN",
+      "timing-gated samples must be non-negative integer microseconds",
+    );
+  }
+  const ordered = [...samples];
+  for (let position = 0; position < ordered.length; position += 1) {
+    let smallest = position;
+    for (let candidate = position + 1; candidate < ordered.length; candidate += 1) {
+      if ((ordered[candidate] ?? 0) < (ordered[smallest] ?? 0)) smallest = candidate;
+    }
+    const value = ordered[position] ?? 0;
+    ordered[position] = ordered[smallest] ?? 0;
+    ordered[smallest] = value;
+  }
+  return Object.freeze(ordered);
 }
 
 function syntheticWorkload(
@@ -774,10 +1064,6 @@ function toJsonValue(value: unknown): JsonValue {
     return Object.freeze(object);
   }
   throw new Error("manifest contains a non-JSON value");
-}
-
-function sum(values: readonly number[]): number {
-  return values.reduce((total, value) => total + value, 0);
 }
 
 function percentile(values: readonly number[], ratio: number): number {

@@ -4,7 +4,10 @@ import { sha256Text } from "@sytui/spec";
 import {
   createDedicatedEnvironmentManifest,
   DedicatedBenchmarkFailure,
+  MIN_TIMING_SAMPLES,
+  P4_CASES,
   P4_WORKLOADS,
+  P4_VARIANTS,
   runDedicatedBenchmarks,
   validateDedicatedEnvironmentManifest,
 } from "../src/index.ts";
@@ -98,6 +101,30 @@ describe("P4-04 dedicated benchmark harness", () => {
     expect(report.records.every((record) => record.result.samples === 0)).toBe(true);
   });
 
+  it("keeps generated W00-W11 records and resources on one route identity", () => {
+    const report = runDedicatedBenchmarks({
+      environmentId: "darwin-arm64-test",
+      manifest: manifest(),
+      samples: 1,
+      warmup: 0,
+    });
+
+    expect(report.records.map((record) => record.workloadId)).toEqual(P4_WORKLOADS);
+    expect(
+      report.records.every((record) => record.result.environmentId === report.environmentId),
+    ).toBe(true);
+    expect(report.records.map((record) => record.variant)).toEqual(
+      P4_WORKLOADS.map((workloadId) => P4_VARIANTS[workloadId]),
+    );
+    expect(report.records.every((record) => record.cases === P4_CASES[record.workloadId])).toBe(
+      true,
+    );
+    expect(report.resourceCounters.map((resource) => resource.workloadId)).toEqual(P4_WORKLOADS);
+    expect(
+      report.resourceCounters.every((resource) => resource.cases === P4_CASES[resource.workloadId]),
+    ).toBe(true);
+  });
+
   it("stops invalid timing manifests before running a workload", () => {
     expect(() => manifest(environment("conditional", true))).toThrow(DedicatedBenchmarkFailure);
     const valid = manifest();
@@ -118,5 +145,65 @@ describe("P4-04 dedicated benchmark harness", () => {
         workloads: ["W00"],
       }),
     ).toThrow("correctness hash differs from the pinned baseline");
+  });
+
+  it("emits canonical case resources for a timing-gated workload", () => {
+    const report = runDedicatedBenchmarks({
+      environmentId: "darwin-arm64-test",
+      manifest: manifest(environment("available", true)),
+      samples: MIN_TIMING_SAMPLES,
+      warmup: 0,
+      workloads: ["W00"],
+    });
+    const record = report.records[0];
+    const resources = report.resourceCounters[0];
+
+    expect(report.status).toBe("available");
+    expect(record?.result.variant).toBe("empty-shell");
+    expect(record?.cases).toEqual(P4_CASES.W00);
+    expect(record?.caseResults).toHaveLength(P4_CASES.W00.length);
+    expect(record?.result.samples).toBe(MIN_TIMING_SAMPLES);
+    expect(record?.samplesMicros).toHaveLength(MIN_TIMING_SAMPLES);
+    expect(record?.samplesMicros.every((sample) => sample >= 0)).toBe(true);
+    expect(record?.caseResults[0]).toMatchObject({
+      caseId: "cold-empty-shell",
+      cardinality: 1,
+      status: "available",
+      samplesMicros: record?.samplesMicros,
+      timing: { claimed: true, source: "dedicated-monotonic-clock", status: "enabled" },
+    });
+    expect(resources?.cases).toEqual(P4_CASES.W00);
+    expect(resources?.caseResources).toHaveLength(P4_CASES.W00.length);
+  });
+
+  it("rejects a timing-gated run with insufficient deterministic samples", () => {
+    expect(() =>
+      runDedicatedBenchmarks({
+        environmentId: "darwin-arm64-test",
+        manifest: manifest(environment("available", true)),
+        samples: MIN_TIMING_SAMPLES - 1,
+        warmup: 0,
+        workloads: ["W00"],
+      }),
+    ).toThrow(`samples must be an integer from ${MIN_TIMING_SAMPLES} through 100`);
+  });
+
+  it("keeps host-missing synthetic routes unavailable even on a dedicated manifest", () => {
+    const report = runDedicatedBenchmarks({
+      environmentId: "darwin-arm64-test",
+      manifest: manifest(environment("available", true)),
+      samples: MIN_TIMING_SAMPLES,
+      warmup: 0,
+      workloads: ["W05"],
+    });
+    const record = report.records[0];
+
+    expect(report.status).toBe("conditional");
+    expect(record?.result.status).toBe("unavailable");
+    expect(record?.result.environmentId).toBe(report.environmentId);
+    expect(record?.samplesMicros).toEqual([]);
+    expect(record?.caseResults.every((caseResult) => caseResult.status === "unavailable")).toBe(
+      true,
+    );
   });
 });

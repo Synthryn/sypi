@@ -20,9 +20,8 @@ const ARTIFACT_ROOT = join(CONTROL_ROOT, "artifacts", "P4-04");
 const NEXT_DEDICATED_COMMAND = `npm run sytui:build && node scripts/sytui/p4-04-artifacts.mjs -- --manifest ${join(ARTIFACT_ROOT, "environment-manifest.json")}`;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 
-const { createDedicatedEnvironmentManifest, runDedicatedBenchmarks } = await import(
-  pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js"))
-);
+const { createDedicatedEnvironmentManifest, MIN_TIMING_SAMPLES, runDedicatedBenchmarks } =
+  await import(pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js")));
 const { serializeCanonicalJson, sha256Text } = await import(
   pathToFileURL(join(ROOT, "packages/sytui-spec/dist/index.js"))
 );
@@ -214,7 +213,12 @@ function baselineCorrectness() {
   const path = join(CONTROL_ROOT, "artifacts", "P1-10", "W00-W04-W07-W09.json");
   if (!existsSync(path)) return undefined;
   const value = JSON.parse(readFileSync(path, "utf8"));
-  if (!Array.isArray(value.records)) return undefined;
+  if (
+    !Array.isArray(value.records) ||
+    value.records.some((record) => !Array.isArray(record?.caseResults))
+  ) {
+    return undefined;
+  }
   const expected = {};
   for (const record of value.records) {
     const workload = record?.workloadId;
@@ -414,7 +418,7 @@ async function main() {
     environmentId: selected.environmentId,
     expectedCorrectness: baselineCorrectness(),
     manifest,
-    samples: 1,
+    samples: selected.timingGate ? MIN_TIMING_SAMPLES : 1,
     warmup: 0,
   });
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
