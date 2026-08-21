@@ -72,6 +72,32 @@
       }
     },
     {
+      "files": [
+        "**/src/terminal-factory.ts",
+        "**/src/terminal-assembly.ts",
+        "**/src/terminal-assembly-validation.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 600,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
+        "max-lines-per-function": [
+          "error",
+          {
+            "max": 120,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
+        "complexity": ["error", { "max": 30 }]
+      }
+    },
+    {
       "files": ["src/selection.ts"],
       "rules": {
         "complexity": ["error", { "max": 33 }]
