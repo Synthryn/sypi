@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { composeCellFrame, type CellFrameInput } from "@sytui/core";
 import {
@@ -344,6 +344,66 @@ describe("SyTUI terminal encoder", () => {
     const screen = createVirtualScreen(6, 2);
     screen.apply(Uint8Array.from(bytes(ansi)));
     expect(screen.snapshot().rows).toEqual(["ABCDEF", "second"]);
+  });
+
+  it("keeps dense and sparse frame encoding row-indexed", () => {
+    const denseRows = Array.from(
+      { length: 24 },
+      (_, row) => `dense${String(row).padStart(2, "0")}`,
+    );
+    const sparseRows = [
+      "sparse0",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "sparse1",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "sparse2",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "sparse3",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ];
+    const dense = frame("1", denseRows);
+    const sparse = frame("2", sparseRows);
+    const filterSpy = vi.spyOn(Array.prototype, "filter");
+    const findSpy = vi.spyOn(Array.prototype, "find");
+
+    try {
+      const denseTransaction = requireTransaction(
+        encodeTerminalTransaction(input(dense, { kind: "ansi" })),
+      );
+      const sparseTransaction = requireTransaction(
+        encodeTerminalTransaction(input(sparse, { kind: "ansi" })),
+      );
+      expect(filterSpy).not.toHaveBeenCalled();
+      expect(findSpy).not.toHaveBeenCalled();
+      const denseScreen = createVirtualScreen(dense.columns, dense.rows);
+      const sparseScreen = createVirtualScreen(sparse.columns, sparse.rows);
+      denseScreen.apply(Uint8Array.from(bytes(denseTransaction)));
+      sparseScreen.apply(Uint8Array.from(bytes(sparseTransaction)));
+
+      expect(denseScreen.snapshot().rows).toEqual(denseRows);
+      expect(sparseScreen.snapshot().rows).toEqual(
+        sparseRows.map((row) => row.padEnd(sparse.columns, " ")),
+      );
+    } finally {
+      filterSpy.mockRestore();
+      findSpy.mockRestore();
+    }
   });
 
   it("falls back to visible text when OSC 8 is unavailable", () => {

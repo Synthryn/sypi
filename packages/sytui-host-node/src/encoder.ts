@@ -6,6 +6,7 @@ import {
   validateContractValue,
   type CapabilitySnapshot,
   type CellFrame,
+  type CellLinkRecord,
   type CellStyleRecord,
   type ContractResult,
   type ModeLease,
@@ -30,6 +31,24 @@ const KNOWN_TERMINFO_PROFILES = [
   "xterm-256color",
 ] as const;
 const TEXT_ENCODER = new TextEncoder();
+const CLOSE_LINK_BYTES = Object.freeze([ESC, OSC, ...TEXT_ENCODER.encode("8;;"), BEL]);
+
+type FrameSpan = CellFrame["spans"][number];
+
+interface FrameIndex {
+  readonly frameId: string;
+  readonly columns: number;
+  readonly rows: number;
+  readonly cursor: CellFrame["cursor"];
+  readonly rowSpans: readonly (readonly FrameSpan[])[];
+  readonly rowTexts: readonly string[];
+  readonly plainRowTexts: readonly string[];
+  readonly rowSignatures: readonly string[];
+  readonly styles: ReadonlyMap<string, CellStyleRecord>;
+  readonly styleBytes: ReadonlyMap<string, readonly number[]>;
+  readonly links: ReadonlyMap<string, CellLinkRecord>;
+  readonly linkBytes: ReadonlyMap<string, readonly number[]>;
+}
 
 export type EncoderProfile =
   | Readonly<{ readonly kind: "plain" }>
@@ -111,6 +130,11 @@ export function encodeTerminalTransaction(
   try {
     validateInput(input);
     const profile = resolveEncoderProfile(input.profile);
+    const frame = createFrameIndex(input.targetFrame);
+    const baseline =
+      input.baselineFrame === undefined || input.baselineFrame === null
+        ? null
+        : createFrameIndex(input.baselineFrame);
     const fullFrame =
       profile.kind === "plain" ||
       input.forceFullFrame === true ||
@@ -121,23 +145,15 @@ export function encodeTerminalTransaction(
     const writer = new TransactionByteWriter(input.resourceProfile);
     const operations: TerminalOperation[] = [];
     if (profile.kind === "plain") {
-      encodePlain(input.targetFrame, writer, operations);
+      encodePlain(frame, writer, operations);
     } else {
-      encodeAnsi(
-        input.targetFrame,
-        input.baselineFrame ?? null,
-        fullFrame,
-        profile,
-        input.capabilitySnapshot,
-        writer,
-        operations,
-      );
+      encodeAnsi(frame, baseline, fullFrame, profile, input.capabilitySnapshot, writer, operations);
     }
     const transaction = Object.freeze({
       spec: Object.freeze({ contractId: "TerminalTransaction" as const, revision: "0.2" as const }),
       transactionId: input.transactionId,
       baselineFrameId: fullFrame ? null : (input.baselineFrame?.frameId ?? null),
-      targetFrameId: input.targetFrame.frameId,
+      targetFrameId: frame.frameId,
       routeEvidence: input.routeEvidence,
       capabilitySnapshot: input.capabilitySnapshot,
       resourceProfile: input.resourceProfile,
@@ -208,12 +224,12 @@ class TransactionByteWriter {
 }
 
 function encodePlain(
-  frame: CellFrame,
+  frame: FrameIndex,
   writer: TransactionByteWriter,
   operations: TerminalOperation[],
 ): void {
   for (let row = 0; row < frame.rows; row += 1) {
-    const text = rowText(frame, row).trimEnd();
+    const text = (frame.plainRowTexts[row] ?? "").trimEnd();
     const suffix = row + 1 < frame.rows ? "\n" : "";
     appendOperation(
       operations,
@@ -225,8 +241,8 @@ function encodePlain(
 }
 
 function encodeAnsi(
-  frame: CellFrame,
-  baseline: CellFrame | null,
+  frame: FrameIndex,
+  baseline: FrameIndex | null,
   fullFrame: boolean,
   profile: ResolvedEncoderProfile,
   capabilities: CapabilitySnapshot,
@@ -242,7 +258,7 @@ function encodeAnsi(
     if (
       !fullFrame &&
       baseline !== null &&
-      rowSignature(frame, row) === rowSignature(baseline, row)
+      frame.rowSignatures[row] === baseline.rowSignatures[row]
     ) {
       continue;
     }
@@ -252,14 +268,14 @@ function encodeAnsi(
       appendOperation(operations, { kind: "erase", cells: frame.columns }, writer);
       appendBytes(writer, csi("2K"));
     }
-    const spans = rowSpans(frame, row);
+    const spans = frame.rowSpans[row] ?? [];
     let activeLink: string | null = null;
     for (const span of spans) {
       if (span.startColumn !== 0) {
         appendOperation(operations, { kind: "cursor", column: span.startColumn, row }, writer);
         appendBytes(writer, cursor(row, span.startColumn));
       }
-      const style = frame.styles.find((record) => record.id === span.styleId);
+      const style = frame.styles.get(span.styleId);
       if (style === undefined) {
         throw new EncoderInputError(
           "SYTUI_BOUNDARY_MALFORMED_VALUE",
@@ -269,25 +285,25 @@ function encodeAnsi(
         );
       }
       appendOperation(operations, { kind: "style", styleId: style.id }, writer);
-      appendBytes(writer, styleBytes(style));
+      appendBytes(writer, frame.styleBytes.get(style.id) ?? styleBytes(style));
       if (osc8 && span.linkId === null && activeLink !== null) {
         appendOperation(operations, { kind: "link", linkId: null }, writer);
-        appendBytes(writer, linkBytes(null, frame.links));
+        appendBytes(writer, CLOSE_LINK_BYTES);
         activeLink = null;
       } else if (osc8 && span.linkId !== null && activeLink !== span.linkId) {
         if (activeLink !== null) {
           appendOperation(operations, { kind: "link", linkId: null }, writer);
-          appendBytes(writer, linkBytes(null, frame.links));
+          appendBytes(writer, CLOSE_LINK_BYTES);
         }
         appendOperation(operations, { kind: "link", linkId: span.linkId }, writer);
-        appendBytes(writer, linkBytes(span.linkId, frame.links));
+        appendBytes(writer, encodedLinkBytes(frame, span.linkId));
         activeLink = span.linkId;
       }
       appendOperation(operations, { kind: "text", text: span.text }, writer, span.text);
     }
     if (activeLink !== null) {
       appendOperation(operations, { kind: "link", linkId: null }, writer);
-      appendBytes(writer, linkBytes(null, frame.links));
+      appendBytes(writer, CLOSE_LINK_BYTES);
     }
     appendOperation(operations, { kind: "style", styleId: "0" }, writer);
     appendBytes(writer, csi("0m"));
@@ -348,21 +364,8 @@ function cursor(row: number, column: number): number[] {
   return csi(`${row + 1};${column + 1}H`);
 }
 
-function linkBytes(
-  linkId: string | null,
-  links: readonly { readonly id: string; readonly uri: string }[],
-): number[] {
-  if (linkId === null) return [ESC, OSC, ...TEXT_ENCODER.encode("8;;"), BEL];
-  const link = links.find((record) => record.id === linkId);
-  if (link === undefined) {
-    throw new EncoderInputError(
-      "SYTUI_BOUNDARY_MALFORMED_VALUE",
-      "a link referenced by every encoded span",
-      "missing frame link",
-      "compose a CellFrame with cross-referenced links",
-    );
-  }
-  return [ESC, OSC, ...TEXT_ENCODER.encode(`8;;${link.uri}`), BEL];
+function linkBytesForUri(uri: string): readonly number[] {
+  return [ESC, OSC, ...TEXT_ENCODER.encode(`8;;${uri}`), BEL];
 }
 
 function styleBytes(style: CellStyleRecord): number[] {
@@ -409,8 +412,50 @@ function ansiColorCode(color: string, background: boolean): string | null {
   return String((background ? 40 : 30) + index);
 }
 
-function rowText(frame: CellFrame, row: number): string {
-  const spans = rowSpans(frame, row);
+function createFrameIndex(frame: CellFrame): FrameIndex {
+  const rowBuckets: FrameSpan[][] = Array.from({ length: frame.rows }, () => []);
+  for (const span of frame.spans) {
+    const bucket = rowBuckets[span.row];
+    if (bucket === undefined) {
+      throw new EncoderInputError(
+        "SYTUI_BOUNDARY_MALFORMED_VALUE",
+        "spans inside the frame row range",
+        "span outside frame rows",
+        "compose a CellFrame with spans inside its viewport",
+      );
+    }
+    bucket.push(span);
+  }
+  const rows = rowBuckets.map((spans) =>
+    spans.toSorted(
+      (left, right) => left.startColumn - right.startColumn || left.id.localeCompare(right.id),
+    ),
+  );
+  const rowTexts = rows.map((spans) => rowText(frame.columns, spans));
+  const styles = new Map(frame.styles.map((style) => [style.id, style]));
+  const links = new Map(frame.links.map((link) => [link.id, link]));
+  const styleBytesById = new Map(frame.styles.map((style) => [style.id, styleBytes(style)]));
+  const linkBytesById = new Map(frame.links.map((link) => [link.id, linkBytesForUri(link.uri)]));
+  const rowSignatures = rows.map((spans, row) =>
+    rowSignature(rowTexts[row] ?? "", spans, styles, links),
+  );
+  return {
+    frameId: frame.frameId,
+    columns: frame.columns,
+    rows: frame.rows,
+    cursor: frame.cursor,
+    rowSpans: rows,
+    rowTexts,
+    plainRowTexts: rowTexts.map((text) => text.trimEnd()),
+    rowSignatures,
+    styles,
+    styleBytes: styleBytesById,
+    links,
+    linkBytes: linkBytesById,
+  };
+}
+
+function rowText(columns: number, spans: readonly FrameSpan[]): string {
   let text = "";
   let column = 0;
   for (const span of spans) {
@@ -421,21 +466,23 @@ function rowText(frame: CellFrame, row: number): string {
     text += span.text;
     column += span.width;
   }
-  while (column < frame.columns) {
+  while (column < columns) {
     text += " ";
     column += 1;
   }
   return text;
 }
 
-function rowSignature(frame: CellFrame, row: number): string {
-  const spans = rowSpans(frame, row)
+function rowSignature(
+  text: string,
+  spans: readonly FrameSpan[],
+  styles: ReadonlyMap<string, CellStyleRecord>,
+  links: ReadonlyMap<string, CellLinkRecord>,
+): string {
+  const signature = spans
     .map((span) => {
-      const style = frame.styles.find((record) => record.id === span.styleId);
-      const link =
-        span.linkId === null
-          ? null
-          : (frame.links.find((record) => record.id === span.linkId)?.uri ?? null);
+      const style = styles.get(span.styleId);
+      const link = span.linkId === null ? null : (links.get(span.linkId)?.uri ?? null);
       // IDs are frame-local. Include their rendered values so a reused ID with
       // changed style/link data cannot incorrectly suppress an incremental row.
       return JSON.stringify([
@@ -450,15 +497,18 @@ function rowSignature(frame: CellFrame, row: number): string {
       ]);
     })
     .join(";");
-  return `${rowText(frame, row)}|${spans}`;
+  return `${text}|${signature}`;
 }
 
-function rowSpans(frame: CellFrame, row: number): readonly CellFrame["spans"][number][] {
-  return frame.spans
-    .filter((span) => span.row === row)
-    .toSorted(
-      (left, right) => left.startColumn - right.startColumn || left.id.localeCompare(right.id),
-    );
+function encodedLinkBytes(frame: FrameIndex, linkId: string): readonly number[] {
+  const bytes = frame.linkBytes.get(linkId);
+  if (bytes !== undefined) return bytes;
+  throw new EncoderInputError(
+    "SYTUI_BOUNDARY_MALFORMED_VALUE",
+    "a link referenced by every encoded span",
+    "missing frame link",
+    "compose a CellFrame with cross-referenced links",
+  );
 }
 
 function hasCapability(snapshot: CapabilitySnapshot, feature: string): boolean {
@@ -538,6 +588,7 @@ function validateIdentity(value: string, label: string): void {
 }
 
 function validateFrameText(frame: CellFrame): void {
+  const links = new Map(frame.links.map((link) => [link.id, link]));
   for (const span of frame.spans) {
     if (hasUnpairedSurrogate(span.text) || hasTerminalControl(span.text)) {
       throw new EncoderInputError(
@@ -548,7 +599,7 @@ function validateFrameText(frame: CellFrame): void {
       );
     }
     if (span.linkId !== null) {
-      const link = frame.links.find((record) => record.id === span.linkId);
+      const link = links.get(span.linkId);
       if (link !== undefined && hasTerminalControl(link.uri)) {
         throw new EncoderInputError(
           "SYTUI_BOUNDARY_MALFORMED_VALUE",
