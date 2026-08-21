@@ -2,7 +2,7 @@
   "name": "@example/sytui-independent-conformance",
   "version": "0.1.0",
   "private": true,
-  "description": "Preparation-only independent SyTUI conformance oracle",
+  "description": "Independent SyTUI conformance oracle and browser-familiar shell demo",
   "license": "MIT",
   "files": [
     "dist",
@@ -14,6 +14,7 @@
   "sideEffects": false,
   "scripts": {
     "sytui:build": "tsc -p tsconfig.build.json",
+    "sytui:demo": "npm run sytui:build && node dist/demo.js",
     "sytui:run": "node dist/cli.js",
     "sytui:artifacts": "npm run sytui:build && npm run sytui:run",
     "sytui:test": "npm run sytui:build && npm run sytui:test:built",
@@ -22,5 +23,10 @@
     "sytui:format": "oxfmt --config ../../.oxfmtrc.json --write src test",
     "sytui:format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
     "sytui:check": "npm run sytui:artifacts && npm run sytui:test:built && npm run sytui:lint && npm run sytui:format:check"
+  },
+  "peerDependencies": {
+    "@sytui/controllers": "0.0.0",
+    "@sytui/primitives": "0.0.0",
+    "@sytui/spec": "0.0.0"
   }
 }

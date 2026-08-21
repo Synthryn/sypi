@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -18,8 +18,8 @@ async function readArtifact(name) {
 }
 
 describe("independent conformance preparation oracle", () => {
-  test("has no SyPi or SyTUI implementation imports", async () => {
-    const files = (await readdir(join(root, "src"))).filter((file) => file.endsWith(".ts"));
+  test("keeps the oracle solver independent from SyPi and SyTUI", async () => {
+    const files = ["cli.ts", "json.ts", "solver.ts"];
     for (const file of files) {
       const source = await readFile(join(root, "src", file), "utf8");
       assert.doesNotMatch(
@@ -27,6 +27,15 @@ describe("independent conformance preparation oracle", () => {
         /(?:from|import)\s+(?:type\s+)?["'][^"']*(?:packages\/sytui|@sytui\/|sypi)/iu,
         file,
       );
+      assert.doesNotMatch(source, /\b(?:rust|cargo|golang|go build)\b/iu, file);
+    }
+  });
+
+  test("keeps the shell demo on public SyTUI package imports", async () => {
+    const files = ["demo.ts", "shell-primitives.ts", "shell-renderer.ts", "shell.ts"];
+    for (const file of files) {
+      const source = await readFile(join(root, "src", file), "utf8");
+      assert.doesNotMatch(source, /(?:from|import)\s+[^;]*["'][^"']*(?:packages\/|sypi)/iu, file);
       assert.doesNotMatch(source, /\b(?:rust|cargo|golang|go build)\b/iu, file);
     }
   });

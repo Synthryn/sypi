@@ -3,7 +3,12 @@
   "compilerOptions": {
     "outDir": "./dist",
     "rootDir": "./src",
-    "noEmitOnError": true
+    "noEmitOnError": true,
+    "paths": {
+      "@sytui/controllers": ["../../packages/sytui-controllers/dist/index.d.ts"],
+      "@sytui/primitives": ["../../packages/sytui-primitives/dist/index.d.ts"],
+      "@sytui/spec": ["../../packages/sytui-spec/dist/index.d.ts"]
+    }
   },
   "include": ["src/**/*.ts"]
 }
