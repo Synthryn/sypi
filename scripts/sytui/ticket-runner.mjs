@@ -1778,6 +1778,18 @@ export function createBootstrapReceipt(options = {}) {
   };
 }
 
+function canonicalBootstrapReceipt(receipt) {
+  return JSON.stringify({
+    authority: receipt.authority,
+    branch: receipt.branch,
+    head: receipt.head,
+    repoRoot: receipt.repoRoot,
+    schemaVersion: receipt.schemaVersion,
+    status: receipt.status,
+    ticket: receipt.ticket,
+  });
+}
+
 export function validateBootstrapReceipt(receipt, options = {}) {
   if (!isRecord(receipt)) {
     fail("GATE", "P0-00 bootstrap receipt must be an object", "regenerate the bootstrap receipt");
@@ -2303,6 +2315,38 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     `${ticket.ticket} diff`,
     context.pathProbe,
   );
+  const packetDigests = {};
+  if (ticket.ticket === "P0-00") {
+    if (!isRecord(result.focused) || typeof result.focused.output !== "string") {
+      fail(
+        "GATE",
+        "P0-00 focused proof has no output",
+        "rerun the P0-00 focused bootstrap proof before writing its artifacts",
+      );
+    }
+    let receipt;
+    try {
+      receipt = JSON.parse(result.focused.output);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      fail(
+        "GATE",
+        `P0-00 focused proof output is malformed: ${detail}`,
+        "rerun the P0-00 focused bootstrap proof before writing its artifacts",
+      );
+    }
+    validateBootstrapReceipt(receipt, { context });
+    const output = canonicalBootstrapReceipt(receipt);
+    if (output !== result.focused.output) {
+      fail(
+        "GATE",
+        "P0-00 focused proof output is not canonical",
+        "rerun the P0-00 focused bootstrap proof without formatting changes",
+      );
+    }
+    const bootstrapPath = writeBootstrapArtifact(ticket, packet, context, receipt);
+    packetDigests["bootstrap.json"] = artifactDigest(bootstrapPath, context.controlRoot);
+  }
   const commonDigests = Object.fromEntries(
     [
       ...COMMON_ARTIFACTS.filter((name) => name !== RECEIPT_ARTIFACT),
@@ -2312,7 +2356,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
   writeArtifact(
     context.controlRoot,
     join(directory, "result.json"),
-    `${JSON.stringify({ ...result, artifactDigests: { ...result.artifactDigests, ...commonDigests } }, null, 2)}\n`,
+    `${JSON.stringify({ ...result, artifactDigests: { ...result.artifactDigests, ...commonDigests, ...packetDigests } }, null, 2)}\n`,
     `${ticket.ticket} result`,
     context.pathProbe,
   );
@@ -2640,6 +2684,53 @@ function artifactPath(ticket, packet, name, context) {
   return file;
 }
 
+function writeBootstrapArtifact(ticket, packet, context, receipt) {
+  if (!packet.artifacts.includes("bootstrap.json")) {
+    fail(
+      "CONTRACT",
+      "P0-00 packet does not declare bootstrap.json",
+      "declare bootstrap.json as the P0-00 packet artifact before running the bootstrap proof",
+    );
+  }
+  const file = artifactPath(ticket, packet, "bootstrap.json", context);
+  const output = canonicalBootstrapReceipt(receipt);
+  writeArtifact(context.controlRoot, file, output, "P0-00 bootstrap receipt", context.pathProbe);
+  return file;
+}
+
+function validateBootstrapArtifact(ticket, packet, result, context) {
+  if (ticket.ticket !== "P0-00") return;
+  if (!isRecord(result.focused) || typeof result.focused.output !== "string") {
+    fail(
+      "GATE",
+      "P0-00 result.json has no focused proof output",
+      "record the canonical focused bootstrap output before accepting P0-00",
+    );
+  }
+  const file = artifactPath(ticket, packet, "bootstrap.json", context);
+  const output = readText(file, "P0-00 bootstrap receipt", context.controlRoot, "GATE");
+  let receipt;
+  try {
+    receipt = JSON.parse(output);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    fail(
+      "GATE",
+      `P0-00 bootstrap receipt is malformed: ${detail}`,
+      "regenerate the canonical bootstrap receipt before accepting P0-00",
+    );
+  }
+  validateBootstrapReceipt(receipt, { context });
+  const canonical = canonicalBootstrapReceipt(receipt);
+  if (output !== canonical || result.focused.output !== canonical) {
+    fail(
+      "GATE",
+      "P0-00 bootstrap receipt does not equal its canonical focused output",
+      "regenerate bootstrap.json and result.json from the same focused proof",
+    );
+  }
+}
+
 function validateArtifactEntry(ticket, packet, entry, context) {
   if (!isRecord(entry) || entry.ticket !== ticket.ticket) {
     fail(
@@ -2887,6 +2978,7 @@ function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
       "run the focused ticket test and record its artifact digests",
     );
   }
+  validateBootstrapArtifact(ticket, packet, result, context);
   const required = [...COMMON_ARTIFACTS, ...packet.artifacts];
   const patchPath = join(directory, "diff.patch");
   const diffPath =
@@ -2960,7 +3052,7 @@ function runFocusedTest(ticket, context) {
     validateBootstrapReceipt(receipt, { context });
     return {
       command: focusedCommand(ticket.ticket),
-      output: JSON.stringify(receipt),
+      output: canonicalBootstrapReceipt(receipt),
     };
   }
   const command = focusedCommand(ticket.ticket);
@@ -3022,10 +3114,11 @@ function parseBootstrapArguments(args) {
 function actionBootstrap(args, options) {
   parseBootstrapArguments(args);
   const context = loadContext(options);
-  validateTicketForEntry("P0-00", context);
+  const { packet, ticket } = validateTicketForEntry("P0-00", context);
   const receipt = createBootstrapReceipt({ context });
   validateBootstrapReceipt(receipt, { context });
-  return JSON.stringify(receipt);
+  writeBootstrapArtifact(ticket, packet, context, receipt);
+  return canonicalBootstrapReceipt(receipt);
 }
 
 function actionArtifacts(args, context) {

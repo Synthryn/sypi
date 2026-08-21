@@ -3298,6 +3298,8 @@ function command({ binaryDiff = "", branch, changed = [], worktree }) {
   return (executable, args, cwd) => {
     assert.equal(executable, "git");
     assert.equal(cwd, worktree);
+    if (args.join(" ") === "rev-parse --show-toplevel") return worktree;
+    if (args.join(" ") === "rev-parse HEAD") return baseCommit;
     if (args.join(" ") === "branch --show-current") return branch;
     if (args.join(" ") === `merge-base HEAD ${baseCommit}`) return baseCommit;
     if (args.join(" ") === `diff --name-only ${baseCommit}`) return changed.join("\n");
@@ -3315,7 +3317,6 @@ function writePassedArtifacts(controlRoot, ticket, artifacts, artifactSources = 
     "handoff.md": "handoff\n",
     ...artifacts,
   };
-  for (const [name, value] of Object.entries(files)) writeFileSync(join(directory, name), value);
   const register = JSON.parse(readFileSync(join(controlRoot, "tickets.json"), "utf8"));
   const registeredTicket = register.tickets.find((candidate) => candidate.ticket === ticket);
   assert.ok(registeredTicket);
@@ -3341,6 +3342,18 @@ function writePassedArtifacts(controlRoot, ticket, artifacts, artifactSources = 
     ticket,
     worktree: registeredTicket.worktree,
   };
+  if (ticket === "P0-00") {
+    files["bootstrap.json"] = JSON.stringify({
+      authority: entry.authority,
+      branch: entry.branch,
+      head: baseCommit,
+      repoRoot: realpathSync(registeredTicket.worktree),
+      schemaVersion: 2,
+      status: "passed",
+      ticket,
+    });
+  }
+  for (const [name, value] of Object.entries(files)) writeFileSync(join(directory, name), value);
   const entryBytes = `${JSON.stringify(entry, null, 2)}\n`;
   writeFileSync(join(directory, "entry.json"), entryBytes);
   const artifactDigests = Object.fromEntries(
@@ -3349,12 +3362,19 @@ function writePassedArtifacts(controlRoot, ticket, artifacts, artifactSources = 
       hash(value),
     ]),
   );
-  writeJson(join(directory, "result.json"), {
+  const result = {
     artifactDigests,
     artifactSources,
     status: "passed",
     ticket,
-  });
+  };
+  if (ticket === "P0-00") {
+    result.focused = {
+      command: focusedCommand(ticket),
+      output: files["bootstrap.json"],
+    };
+  }
+  writeJson(join(directory, "result.json"), result);
 }
 
 function writeImmutableSources(controlRoot, ticket, artifacts) {
@@ -3515,12 +3535,48 @@ void test("emits a schema-v2 P0-00 entry from the bootstrap focused proof", () =
   const directory = join(value.controlRoot, "artifacts", "P0-00");
   const entry = JSON.parse(readFileSync(join(directory, "entry.json"), "utf8"));
   const result = JSON.parse(readFileSync(join(directory, "result.json"), "utf8"));
+  const bootstrap = readFileSync(join(directory, "bootstrap.json"), "utf8");
   assert.equal(entry.schemaVersion, 2);
   assert.equal(entry.ticket, "P0-00");
   assert.equal(result.status, "passed");
+  assert.equal(bootstrap, result.focused.output);
+  assert.equal(result.artifactDigests["bootstrap.json"], hash(bootstrap));
   assert.deepEqual(
     JSON.parse(result.focused.output),
     createBootstrapReceipt(bootstrapOptions(value)),
+  );
+});
+
+void test("rejects arbitrary or stale P0-00 bootstrap evidence at artifact admission", () => {
+  const value = fixture();
+  reserveBootstrap(value);
+  const proofOptions = { ...options(value), ...bootstrapOptions(value) };
+  runAction("test", ["--ticket", "P0-00"], proofOptions);
+  const directory = join(value.controlRoot, "artifacts", "P0-00");
+  const bootstrapPath = join(directory, "bootstrap.json");
+  writeFileSync(bootstrapPath, "arbitrary bootstrap\n");
+  assert.throws(
+    () => runAction("artifacts", ["--ticket", "P0-00"], proofOptions),
+    (error) => error instanceof TicketRunnerError && error.code === "GATE",
+  );
+
+  const receipt = createBootstrapReceipt(bootstrapOptions(value));
+  receipt.head = "b".repeat(40);
+  writeFileSync(bootstrapPath, JSON.stringify(receipt));
+  assert.throws(
+    () => runAction("artifacts", ["--ticket", "P0-00"], proofOptions),
+    (error) => error instanceof TicketRunnerError && error.code === "GATE",
+  );
+});
+
+void test("writes the standalone bootstrap proof to bootstrap.json", () => {
+  const value = fixture();
+  reserveBootstrap(value);
+  const proofOptions = { ...options(value), ...bootstrapOptions(value) };
+  const output = runAction("bootstrap", ["--ticket", "P0-00"], proofOptions);
+  assert.equal(
+    readFileSync(join(value.controlRoot, "artifacts", "P0-00", "bootstrap.json"), "utf8"),
+    output,
   );
 });
 
