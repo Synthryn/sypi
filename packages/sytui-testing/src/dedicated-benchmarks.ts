@@ -885,21 +885,56 @@ function withCaseEvidence(input: MeasurementEvidenceInput): DedicatedBenchmarkMe
     input.timing.status === "enabled" &&
     input.timing.claimed &&
     input.samplesMicros.length >= MIN_TIMING_SAMPLES;
+  // The Tier A runner currently reports one aggregate execution for each
+  // workload. That execution cannot be attributed to multiple canonical
+  // cases without making the same sample stream look independent. Keep the
+  // aggregate timing claim only when the workload has exactly one case.
+  const canAttributeTiming = hasTimingEvidence && cases.length === 1;
+  const effectiveInput =
+    hasTimingEvidence && !canAttributeTiming
+      ? {
+          ...input,
+          result: Object.freeze({
+            ...input.result,
+            status: "unavailable" as const,
+            samples: 0,
+            p50Micros: 0,
+            p95Micros: 0,
+            p99Micros: 0,
+            maxMicros: 0,
+            cpuMicros: 0,
+            rssBytes: 0,
+          }),
+          phases: emptyPhases(),
+          counters: emptyCounters(),
+          samplesMicros: Object.freeze([]),
+          timing: Object.freeze({
+            status: "disabled" as const,
+            claimed: false,
+            source: "disabled" as const,
+          }),
+          limitation:
+            input.limitation ??
+            "case-specific evidence is unavailable; aggregate workload timing is not claimed",
+        }
+      : input;
   const caseResults = cases.map((benchmarkCase) => {
-    const available = hasTimingEvidence;
-    const samplesMicros = available ? input.samplesMicros : [];
-    const phases = available ? input.phases : emptyPhases();
-    const counters = available ? input.counters : emptyCounters();
+    const available = canAttributeTiming;
+    const samplesMicros = available ? effectiveInput.samplesMicros : [];
+    const phases = available ? effectiveInput.phases : emptyPhases();
+    const counters = available ? effectiveInput.counters : emptyCounters();
     const correctnessHash = hashJson(
       available
         ? {
             caseId: benchmarkCase.caseId,
-            correctnessHash: input.result.correctnessHash,
+            cardinality: benchmarkCase.cardinality,
+            correctnessHash: effectiveInput.result.correctnessHash,
             workloadId: input.workloadId,
           }
         : {
             caseId: benchmarkCase.caseId,
-            correctnessHash: input.result.correctnessHash,
+            cardinality: benchmarkCase.cardinality,
+            correctnessHash: effectiveInput.result.correctnessHash,
             status: "unavailable",
             workloadId: input.workloadId,
           },
@@ -916,12 +951,12 @@ function withCaseEvidence(input: MeasurementEvidenceInput): DedicatedBenchmarkMe
       maxMicros: available ? percentile(samplesMicros, 1) : 0,
       phases,
       counters,
-      cpuMicros: available ? input.result.cpuMicros : 0,
-      rssBytes: available ? input.result.rssBytes : 0,
+      cpuMicros: available ? effectiveInput.result.cpuMicros : 0,
+      rssBytes: available ? effectiveInput.result.rssBytes : 0,
       eventLoopUtilizationMicros: 0,
       coalescedWork: 0,
       timing: available
-        ? input.timing
+        ? effectiveInput.timing
         : Object.freeze({
             status: "disabled" as const,
             claimed: false,
@@ -930,11 +965,11 @@ function withCaseEvidence(input: MeasurementEvidenceInput): DedicatedBenchmarkMe
     });
   });
   const normalizedResult = Object.freeze({
-    ...input.result,
+    ...effectiveInput.result,
     correctnessHash: aggregateCaseCorrectnessHash(caseResults),
   });
   return Object.freeze({
-    ...input,
+    ...effectiveInput,
     result: normalizedResult,
     cases: Object.freeze(cases),
     caseResults: Object.freeze(caseResults),

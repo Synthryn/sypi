@@ -176,6 +176,40 @@ describe("P4-04 dedicated benchmark harness", () => {
     expect(resources?.caseResources).toHaveLength(P4_CASES.W00.length);
   });
 
+  it("rejects duplicated aggregate evidence for multi-case workloads", () => {
+    const report = runDedicatedBenchmarks({
+      environmentId: "darwin-arm64-test",
+      manifest: manifest(environment("available", true)),
+      samples: MIN_TIMING_SAMPLES,
+      warmup: 0,
+      workloads: ["W01"],
+    });
+    const record = report.records[0];
+
+    expect(report.status).toBe("conditional");
+    expect(record?.result.status).toBe("unavailable");
+    expect(record?.result.samples).toBe(0);
+    expect(record?.samplesMicros).toEqual([]);
+    expect(record?.timing).toEqual({
+      claimed: false,
+      source: "disabled",
+      status: "disabled",
+    });
+    expect(record?.caseResults).toHaveLength(P4_CASES.W01.length);
+    expect(record?.caseResults.every((caseResult) => caseResult.status === "unavailable")).toBe(
+      true,
+    );
+    expect(record?.caseResults.every((caseResult) => caseResult.samplesMicros.length === 0)).toBe(
+      true,
+    );
+    expect(new Set(record?.caseResults.map((caseResult) => caseResult.caseId)).size).toBe(
+      P4_CASES.W01.length,
+    );
+    expect(new Set(record?.caseResults.map((caseResult) => caseResult.correctnessHash)).size).toBe(
+      P4_CASES.W01.length,
+    );
+  });
+
   it("rejects a timing-gated run with insufficient deterministic samples", () => {
     expect(() =>
       runDedicatedBenchmarks({
