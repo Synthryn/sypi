@@ -217,6 +217,7 @@ export function assembleNodeTerminalApp<State, Root>(
       route.routeGeneration,
     );
   const app = createTerminalApp({
+    environment: options.environment,
     host,
     interaction,
     profile: resolveProfile(options.profile, selection),
@@ -224,6 +225,7 @@ export function assembleNodeTerminalApp<State, Root>(
     resourceProfile: options.resourceProfile,
     session,
     source: options.source,
+    styleEnvironment: options.styleEnvironment,
   });
   return Object.freeze({
     adapter,
@@ -261,6 +263,7 @@ function assembleAdvancedTerminalApp<State, Root>(
     teardown: advanced.teardown,
   });
   const app = createTerminalApp({
+    environment: undefined,
     host,
     interaction,
     profile: advanced.profile,
@@ -268,6 +271,7 @@ function assembleAdvancedTerminalApp<State, Root>(
     resourceProfile: options.resourceProfile,
     session: advanced.session,
     source: options.source,
+    styleEnvironment: options.styleEnvironment,
   });
   return Object.freeze({
     adapter: advanced.adapter,

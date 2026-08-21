@@ -9,6 +9,7 @@ import {
   FocusManager,
   HitTester,
   type CellFrameInput,
+  type StyleEnvironment,
 } from "@sytui/core";
 import type { CellFrame, ResourceProfile, RouteEvidence, TerminalTransaction } from "@sytui/spec";
 import {
@@ -33,6 +34,7 @@ import {
   TerminalSession,
   type NodeTerminalHandle,
   type TerminalAppFactoryOptions,
+  type TerminalAppSourceRenderContext,
   type WriterSink,
 } from "../src/index.ts";
 
@@ -694,6 +696,60 @@ describe("terminal app factory", () => {
       });
       runtime.app.dispose();
     });
+  });
+
+  it("forwards merged host style defaults to direct Node app sources", async () => {
+    let seen: Readonly<StyleEnvironment> | undefined;
+    const input = new FactoryInput();
+    const output = new FactoryOutput();
+    const base = factoryOptions(input, output);
+    const runtime = createNodeTerminalApp({
+      ...base,
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "screen-256color",
+      },
+      styleEnvironment: { colorScheme: "light", reducedMotion: true },
+      source: {
+        ...base.source,
+        render: (_state: string, context?: TerminalAppSourceRenderContext): string => {
+          seen = context?.styleEnvironment;
+          return "root";
+        },
+      },
+    });
+
+    await runtime.app.start();
+
+    expect(seen).toEqual({
+      ascii: false,
+      colorDepth: "ansi256",
+      colorScheme: "light",
+      mouse: true,
+      noColor: false,
+      reducedMotion: true,
+    });
+    await runtime.app.close();
+  });
+
+  it("rejects style overrides that claim capabilities absent from the Node route", () => {
+    expect(() =>
+      createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: false,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        styleEnvironment: { mouse: true },
+      }),
+    ).toThrowError(expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }));
   });
 
   it("keeps a plain fallback from accepting an interactive encoder profile", () => {

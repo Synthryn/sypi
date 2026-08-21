@@ -1,5 +1,11 @@
 import type { NodeHostCloseReport, NodeHostWriteReceipt } from "./host-node.ts";
-import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytui/core";
+import {
+  CommandRegistry,
+  EventDispatcher,
+  FocusManager,
+  HitTester,
+  type StyleEnvironment,
+} from "@sytui/core";
 import {
   createTerminalApp,
   TerminalAppError,
@@ -14,9 +20,10 @@ import { InputInteractionHost, type InputInteractionHostOptions } from "./intera
 
 const DEFAULT_SOURCE_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
 
-/** Host-neutral terminal dimensions exposed to source render functions. */
+/** Host-neutral terminal capabilities exposed to source render functions. */
 export interface TerminalAppSourceRenderContext {
   readonly viewport: Readonly<{ readonly columns: number; readonly rows: number }>;
+  readonly styleEnvironment: Readonly<StyleEnvironment>;
 }
 
 /** The minimal source contract needed to connect a state store to a terminal app. */
@@ -30,11 +37,22 @@ export interface TerminalAppSource<State, Root> {
 }
 
 export interface TerminalAppFacadeOptions<State, Root> extends Omit<TerminalAppOptions, "render"> {
+  /** Host evidence used to derive conservative style defaults. */
+  readonly environment?: TerminalAppHostEnvironment;
   readonly source: TerminalAppSource<State, Root>;
+  /** Optional style overrides validated against the owning terminal route. */
+  readonly styleEnvironment?: StyleEnvironment;
   readonly renderRoot: (
     root: Root,
     context: TerminalAppRenderContext,
   ) => TerminalAppRenderResult | Promise<TerminalAppRenderResult>;
+}
+
+export interface TerminalAppHostEnvironment {
+  readonly inputIsTTY?: boolean;
+  readonly noColor?: boolean;
+  readonly outputIsTTY?: boolean;
+  readonly term?: string;
 }
 
 /**
@@ -232,16 +250,119 @@ export function createApp<State, Root>(
   options: TerminalAppFacadeOptions<State, Root>,
 ): TerminalAppFacade<State, Root> {
   const { source, renderRoot, ...appOptions } = options;
+  const styleEnvironment = resolveStyleEnvironment(options);
   const app = createTerminalApp({
     ...appOptions,
     render: (context) => {
       const sourceContext: TerminalAppSourceRenderContext = {
         viewport: context.interaction.viewport ?? DEFAULT_SOURCE_VIEWPORT,
+        styleEnvironment,
       };
       return renderRoot(source.render(source.getSnapshot(), sourceContext), context);
     },
   });
   return new TerminalAppFacade(app, source);
+}
+
+function resolveStyleEnvironment<State, Root>(
+  options: TerminalAppFacadeOptions<State, Root>,
+): Readonly<StyleEnvironment> {
+  const hostEnvironment = options.environment ?? {};
+  const inputIsTTY = hostEnvironment.inputIsTTY ?? readTTY(Reflect.get(options, "input"), "stdin");
+  const outputIsTTY =
+    hostEnvironment.outputIsTTY ?? readTTY(Reflect.get(options, "output"), "stdout");
+  const term = hostEnvironment.term ?? readAmbientTerm();
+  const ambientNoColor = hostEnvironment.noColor ?? readAmbientNoColor();
+  const interactive = inputIsTTY && outputIsTTY && term !== "dumb";
+  const defaults: StyleEnvironment = Object.freeze({
+    ascii: term === "dumb",
+    colorDepth:
+      ambientNoColor || !outputIsTTY || term === "dumb" ? "monochrome" : termColorDepth(term),
+    mouse: interactive,
+    noColor: ambientNoColor || !outputIsTTY || term === "dumb",
+  });
+  const explicit = options.styleEnvironment;
+  if (explicit !== undefined) validateStyleOverride(explicit, defaults, interactive);
+  const merged = { ...defaults, ...explicit };
+  if (merged.noColor === true || merged.colorDepth === "monochrome") {
+    merged.noColor = true;
+    merged.colorDepth = "monochrome";
+  }
+  return Object.freeze(merged);
+}
+
+function readTTY(value: unknown, stream: "stdin" | "stdout"): boolean {
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, "isTTY");
+    if (typeof descriptor?.value === "boolean") return descriptor.value;
+  }
+  const ambient = stream === "stdin" ? process.stdin : process.stdout;
+  return ambient.isTTY ?? false;
+}
+
+function readAmbientTerm(): string | undefined {
+  const descriptor = readEnvironmentDescriptor("TERM");
+  return typeof descriptor === "string" ? descriptor : undefined;
+}
+
+function readAmbientNoColor(): boolean {
+  return readEnvironmentDescriptor("NO_COLOR") !== undefined;
+}
+
+function readEnvironmentDescriptor(key: "NO_COLOR" | "TERM"): unknown {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(process.env, key);
+    return descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function termColorDepth(term: string | undefined): "ansi16" | "ansi256" | "truecolor" {
+  const normalized = term?.toLowerCase() ?? "";
+  if (normalized.includes("truecolor") || normalized.includes("24bit")) return "truecolor";
+  if (normalized.includes("256color")) return "ansi256";
+  return "ansi16";
+}
+
+function validateStyleOverride(
+  override: StyleEnvironment,
+  defaults: StyleEnvironment,
+  interactive: boolean,
+): void {
+  if (override.noColor === false && defaults.noColor === true) {
+    throw incoherentStyleOverride("noColor=false cannot override a no-color terminal");
+  }
+  if (override.colorDepth !== undefined && defaults.noColor === true) {
+    if (override.colorDepth !== "monochrome") {
+      throw incoherentStyleOverride("a color depth cannot override a no-color terminal");
+    }
+  }
+  if (
+    override.noColor === true &&
+    override.colorDepth !== undefined &&
+    override.colorDepth !== "monochrome"
+  ) {
+    throw incoherentStyleOverride("noColor=true requires a monochrome color depth");
+  }
+  if (override.noColor === false && override.colorDepth === "monochrome") {
+    throw incoherentStyleOverride("noColor=false cannot use a monochrome color depth");
+  }
+  if (override.mouse === true && !interactive) {
+    throw incoherentStyleOverride("mouse=true requires interactive input and output TTYs");
+  }
+  if (override.ascii === false && defaults.ascii === true) {
+    throw incoherentStyleOverride("ascii=false cannot override TERM=dumb");
+  }
+}
+
+function incoherentStyleOverride(received: string): TerminalAppError {
+  return new TerminalAppError(
+    "SYTUI_APP_INVALID_STATE",
+    "style overrides coherent with the owning terminal environment",
+    received,
+    "remove the conflicting style override or provide matching terminal evidence",
+  );
 }
 
 export async function runApp<State, Root>(

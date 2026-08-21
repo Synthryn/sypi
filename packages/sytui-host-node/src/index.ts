@@ -175,6 +175,7 @@ export type {
 } from "./app.ts";
 export { TerminalAppFacade, createApp, createFacadeInteractionHost, runApp } from "./facade.ts";
 export type {
+  TerminalAppHostEnvironment,
   TerminalAppFacadeOptions,
   TerminalAppSource,
   TerminalAppSourceRenderContext,
