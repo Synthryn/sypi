@@ -18,7 +18,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const CONTROL_ROOT = process.env.SYTUI_CONTROL_ROOT ?? "/Users/dev/Projects/SyTUI/orchestration";
+const CONTROL_ROOT = "/Users/dev/Projects/SyTUI/orchestration";
 const DEFAULT_OUTPUT = join(CONTROL_ROOT, "artifacts", "P4-05");
 const REBUILD_COMMAND = "npm run sytui:build && npm run sytui:test";
 const DISABLE_COMMAND = "SYTUI_DIRTY_RUNTIME=0";
@@ -30,11 +30,23 @@ const PERFORMANCE_EVIDENCE_ENV = "SYTUI_P4_05_EVIDENCE";
 const PERFORMANCE_AUTHORITY_FILE = "evidence-authority.json";
 const PERFORMANCE_RECEIPT_SCHEMA = 2;
 const PERFORMANCE_AUTHORITY_SCHEMA = 1;
+const PERFORMANCE_SIGNER_POLICY = Object.freeze({
+  enabled: false,
+  fingerprint: null,
+});
 const PERFORMANCE_EVIDENCE_ADMISSION = Object.freeze({
   enabled: false,
   reason:
     "P4-05 performance evidence admission is disabled in production until a configuration-independent pinned signer/trust root and authenticated control root are available",
 });
+
+function assertPinnedControlRoot() {
+  if (process.env.SYTUI_CONTROL_ROOT !== undefined) {
+    throw new Error(
+      "P4-05 production refuses caller-selected SYTUI_CONTROL_ROOT; use the pinned control root",
+    );
+  }
+}
 const PERFORMANCE_AUTHORITY_FIELDS = Object.freeze([
   "accepted",
   "artifactHash",
@@ -144,15 +156,14 @@ function immutableCommitExists(commit) {
   return result.error === undefined && result.status === 0;
 }
 
-function verifySignedCommit(commit, label) {
-  const result = spawnSync("git", ["verify-commit", "--raw", commit], {
-    cwd: ROOT,
-    encoding: "utf8",
-    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
-  });
-  if (result.error !== undefined || result.status !== 0) {
+function verifyPinnedSignedCommit(commit, label) {
+  if (
+    !COMMIT_PATTERN.test(commit) ||
+    !PERFORMANCE_SIGNER_POLICY.enabled ||
+    PERFORMANCE_SIGNER_POLICY.fingerprint === null
+  ) {
     throw new Error(
-      `${label} is not independently trusted: its commit is unsigned or unverifiable`,
+      `${label} cannot be admitted: no configuration-independent pinned signer/trust root is configured`,
     );
   }
 }
@@ -445,7 +456,7 @@ function validatePerformanceAuthority(authority, receipt, binding, authorityPath
   if (!immutableCommitExists(authoritySource.commit)) {
     throw new Error("P4-05 performance authority source commit is unavailable");
   }
-  verifySignedCommit(authoritySource.commit, "P4-05 performance authority source");
+  verifyPinnedSignedCommit(authoritySource.commit, "P4-05 performance authority source");
   const authoritySourcePath = safeRepositoryPath(authoritySource.path, "authority source path");
   const source = immutableJson(
     immutableSourceBytes(authoritySource.commit, authoritySourcePath),
@@ -467,6 +478,7 @@ function validatePerformanceAuthority(authority, receipt, binding, authorityPath
 }
 
 function trustedPerformanceEvidence(evidence, binding, options = {}) {
+  assertPinnedControlRoot();
   if (isRecord(options) && Object.hasOwn(options, "authorityPath")) {
     throw new Error(
       "P4-05 caller-controlled performance authority paths are refused; use the control-plane authority",
@@ -603,11 +615,12 @@ function implementationArtifact(equivalence, binding) {
     artifactHash: binding.artifactHash,
     candidatePaths: binding.candidatePaths,
     implementationHash: binding.implementationHash,
+    implementationCommit: binding.implementationCommit,
     implementationId: binding.implementationId,
     profileId: binding.profileId,
+    routeHash: binding.routeHash,
     semanticHash: binding.semanticHash,
     semanticInputsHash: binding.semanticInputsHash,
-    routeHash: binding.routeHash,
     sourcePaths: binding.sourcePaths,
   };
 }
@@ -776,6 +789,7 @@ function writeBundle(output, files, operations = {}) {
   const backup = existing ? mkdtempSync(join(parent, `${basename(output)}.backup-`)) : null;
   let movedExisting = false;
   let installed = false;
+  let preserveBackup = false;
   try {
     if (existing) {
       const existingStats = lstatSync(output);
@@ -798,17 +812,38 @@ function writeBundle(output, files, operations = {}) {
     installed = true;
     if (backup !== null) remove(backup, { force: true, recursive: true });
   } catch (cause) {
-    if (installed) remove(output, { force: true, recursive: true });
-    if (movedExisting && backup !== null && existsSync(backup)) rename(backup, output);
+    if (installed) {
+      try {
+        remove(output, { force: true, recursive: true });
+      } catch (cleanupError) {
+        preserveBackup = true;
+        throw new Error(`artifact rollback could not remove the new bundle`, {
+          cause: cleanupError,
+        });
+      }
+    }
+    if (movedExisting && backup !== null && existsSync(backup)) {
+      try {
+        rename(backup, output);
+      } catch (restoreError) {
+        preserveBackup = true;
+        throw new Error(`artifact rollback failed; accepted backup retained at ${backup}`, {
+          cause: restoreError,
+        });
+      }
+    }
     throw cause;
   } finally {
     if (existsSync(temporary)) remove(temporary, { force: true, recursive: true });
-    if (backup !== null && existsSync(backup)) remove(backup, { force: true, recursive: true });
+    if (!preserveBackup && backup !== null && existsSync(backup)) {
+      remove(backup, { force: true, recursive: true });
+    }
   }
   return Object.keys(files);
 }
 
 async function main() {
+  assertPinnedControlRoot();
   const {
     DIRTY_EQUIVALENCE_CORPUS,
     DIRTY_EQUIVALENCE_REVISION,
@@ -897,12 +932,14 @@ async function main() {
 
 export {
   bindingObject,
+  implementationArtifact,
   loadBinding,
   loadPerformanceEvidence,
   parseArguments,
   performanceEvidenceFields,
   sha256Json,
   trustedPerformanceEvidence,
+  verifyPinnedSignedCommit,
   writeBundle,
 };
 

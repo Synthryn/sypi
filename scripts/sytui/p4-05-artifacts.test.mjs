@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -15,9 +16,11 @@ import { test } from "node:test";
 
 import {
   bindingObject,
+  implementationArtifact,
   performanceEvidenceFields,
   sha256Json,
   trustedPerformanceEvidence,
+  verifyPinnedSignedCommit,
   writeBundle,
 } from "./p4-05-artifacts.mjs";
 
@@ -85,6 +88,32 @@ test("binding hashes are derived from immutable source bytes", () => {
   assert.throws(
     () => bindingObject(binding({ implementationHash: "f".repeat(64) })),
     /implementationHash does not match immutable implementation source bytes/u,
+  );
+});
+
+test("producer implementation metadata carries the native gate identity", () => {
+  const boundBinding = bindingObject(binding());
+  const artifact = implementationArtifact(
+    { implementation: { implementationId: boundBinding.implementationId } },
+    boundBinding,
+  );
+  assert.deepEqual(
+    {
+      artifactHash: artifact?.artifactHash,
+      implementationCommit: artifact?.implementationCommit,
+      profileId: artifact?.profileId,
+      routeHash: artifact?.routeHash,
+      semanticHash: artifact?.semanticHash,
+      semanticInputsHash: artifact?.semanticInputsHash,
+    },
+    {
+      artifactHash: boundBinding.artifactHash,
+      implementationCommit: boundBinding.implementationCommit,
+      profileId: boundBinding.profileId,
+      routeHash: boundBinding.routeHash,
+      semanticHash: boundBinding.semanticHash,
+      semanticInputsHash: boundBinding.semanticInputsHash,
+    },
   );
 });
 
@@ -173,13 +202,17 @@ try {
       failure = error;
     }
     assert.ok(failure instanceof Error);
-    assert.match(
-      failure.stderr?.toString("utf8") ?? "",
-      /performance evidence admission is disabled in production/u,
-    );
+    assert.match(failure.stderr?.toString("utf8") ?? "", /caller-selected SYTUI_CONTROL_ROOT/u);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+test("rejects any locally verifiable commit without a pinned signer", () => {
+  assert.throws(
+    () => verifyPinnedSignedCommit("a".repeat(40), "attacker-owned signed commit"),
+    /no configuration-independent pinned signer\/trust root is configured/u,
+  );
 });
 
 test("does not add performance identity to the conditional artifact", () => {
@@ -265,6 +298,45 @@ test("writeBundle restores the old bundle when directory installation fails", ()
     );
     assert.equal(readFileSync(join(output, "value-gate-results.json"), "utf8"), "old-value\n");
     assert.deepEqual(readdirSync(root), ["P4-05"]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("retains the last accepted backup when recovery itself fails", () => {
+  const root = temporaryDirectory();
+  const output = join(root, "P4-05");
+  try {
+    writeBundle(output, { "dirty-equivalence-report.json": "accepted\n" });
+    const realRename = renameSync;
+    let renameCalls = 0;
+    let failure;
+    try {
+      writeBundle(
+        output,
+        { "dirty-equivalence-report.json": "rejected\n" },
+        {
+          rename(source, target) {
+            renameCalls += 1;
+            if (renameCalls === 2 || renameCalls === 3) {
+              throw new Error("injected install or recovery failure");
+            }
+            realRename(source, target);
+          },
+        },
+      );
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof Error);
+    assert.match(failure.message, /accepted backup retained at .+P4-05\.backup-/u);
+    const backupPath = failure.message.slice(failure.message.indexOf(" at ") + 4);
+    assert.equal(existsSync(backupPath), true);
+    assert.equal(
+      readFileSync(join(backupPath, "dirty-equivalence-report.json"), "utf8"),
+      "accepted\n",
+    );
+    assert.equal(existsSync(output), false);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
