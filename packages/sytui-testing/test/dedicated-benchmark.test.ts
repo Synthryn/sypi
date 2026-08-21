@@ -59,6 +59,44 @@ function manifest(host = environment()) {
   });
 }
 
+function implementationBinding(value = manifest()) {
+  const environmentValue = value.environments[0];
+  if (environmentValue === undefined) throw new Error("test manifest has no environment");
+  return {
+    implementationHash: environmentValue.artifactHash,
+    implementationId: "test-reference",
+    sourcePaths: [
+      "package-lock.json",
+      "packages/sytui-testing/src/benchmarks.ts",
+      "packages/sytui-testing/src/dedicated-benchmarks.ts",
+    ],
+  };
+}
+
+function caseRunner(workloadId: string, benchmarkCase: { caseId: string; cardinality: number }) {
+  const cardinality = benchmarkCase.cardinality;
+  return {
+    correctness: { workloadId, caseId: benchmarkCase.caseId, cardinality },
+    counters: {
+      allocations: cardinality + 1,
+      bytes: cardinality + 2,
+      cellsScanned: cardinality + 3,
+      changedCells: cardinality,
+      nodesVisited: cardinality + 4,
+      queuePeak: Math.min(cardinality, 8),
+      writeCalls: cardinality + 5,
+    },
+    phases: {
+      adapter: cardinality,
+      admission: cardinality + 1,
+      composition: cardinality + 2,
+      interaction: cardinality + 3,
+      layout: cardinality + 4,
+      unicode: cardinality + 5,
+    },
+  };
+}
+
 describe("P4-04 dedicated benchmark harness", () => {
   it("produces repeatable correctness and bounded records without a timing claim", () => {
     const options = {
@@ -159,9 +197,11 @@ describe("P4-04 dedicated benchmark harness", () => {
   it("emits canonical case resources for a timing-gated workload", () => {
     const report = runDedicatedBenchmarks({
       environmentId: "darwin-arm64-test",
+      implementation: implementationBinding(manifest(environment("available", true))),
       manifest: manifest(environment("available", true)),
       samples: MIN_TIMING_SAMPLES,
       warmup: 0,
+      caseRunner,
       workloads: ["W00"],
     });
     const record = report.records[0];
@@ -185,44 +225,162 @@ describe("P4-04 dedicated benchmark harness", () => {
     expect(resources?.caseResources).toHaveLength(P4_CASES.W00.length);
   });
 
-  it("rejects duplicated aggregate evidence for multi-case workloads", () => {
+  it("runs every canonical case independently instead of duplicating aggregate evidence", () => {
+    const timingManifest = manifest(environment("available", true));
     const report = runDedicatedBenchmarks({
       environmentId: "darwin-arm64-test",
-      manifest: manifest(environment("available", true)),
+      implementation: implementationBinding(timingManifest),
+      manifest: timingManifest,
       samples: MIN_TIMING_SAMPLES,
       warmup: 0,
+      caseRunner,
       workloads: ["W01"],
     });
     const record = report.records[0];
 
-    expect(report.status).toBe("conditional");
-    expect(record?.result.status).toBe("unavailable");
-    expect(record?.result.samples).toBe(0);
-    expect(record?.samplesMicros).toEqual([]);
+    expect(report.status).toBe("available");
+    expect(record?.result.status).toBe("available");
+    expect(record?.result.samples).toBe(MIN_TIMING_SAMPLES * P4_CASES.W01.length);
+    expect(record?.samplesMicros).toHaveLength(MIN_TIMING_SAMPLES * P4_CASES.W01.length);
     expect(record?.timing).toEqual({
-      claimed: false,
-      source: "disabled",
-      status: "disabled",
+      claimed: true,
+      source: "dedicated-monotonic-clock",
+      status: "enabled",
     });
     expect(record?.caseResults).toHaveLength(P4_CASES.W01.length);
-    expect(record?.caseResults.every((caseResult) => caseResult.status === "unavailable")).toBe(
-      true,
-    );
-    expect(record?.caseResults.every((caseResult) => caseResult.samplesMicros.length === 0)).toBe(
-      true,
-    );
-    expect(new Set(record?.caseResults.map((caseResult) => caseResult.caseId)).size).toBe(
-      P4_CASES.W01.length,
-    );
+    expect(record?.caseResults.every((caseResult) => caseResult.status === "available")).toBe(true);
+    expect(
+      record?.caseResults.every(
+        (caseResult) => caseResult.samplesMicros.length === MIN_TIMING_SAMPLES,
+      ),
+    ).toBe(true);
+    expect(record?.caseResults.map((caseResult) => caseResult.counters.allocations)).toEqual([
+      101, 1_001,
+    ]);
     expect(new Set(record?.caseResults.map((caseResult) => caseResult.correctnessHash)).size).toBe(
       P4_CASES.W01.length,
     );
+    expect(record?.caseResults.map((caseResult) => caseResult.samplesMicros)).not.toBe(
+      record?.caseResults[1]?.samplesMicros,
+    );
+    expect(
+      record?.caseResults.every((caseResult) =>
+        Object.values(caseResult.counters).every((counter) => Number.isSafeInteger(counter)),
+      ),
+    ).toBe(true);
+  });
+
+  it("emits native-gate-shaped evidence for every timing-gated workload", () => {
+    const timingManifest = manifest(environment("available", true));
+    const report = runDedicatedBenchmarks({
+      environmentId: "darwin-arm64-test",
+      implementation: implementationBinding(timingManifest),
+      manifest: timingManifest,
+      samples: MIN_TIMING_SAMPLES,
+      warmup: 0,
+      caseRunner,
+    });
+
+    expect(report.status).toBe("available");
+    expect(report.records).toHaveLength(P4_WORKLOADS.length);
+    for (const record of report.records) {
+      expect(record.result.status).toBe("available");
+      expect(record.result.samples).toBeGreaterThanOrEqual(MIN_TIMING_SAMPLES);
+      expect(record.samplesMicros.length).toBe(record.result.samples);
+      expect(record.caseResults).toHaveLength(record.cases.length);
+      expect(record.caseResults.every((caseResult) => caseResult.status === "available")).toBe(
+        true,
+      );
+      expect(
+        record.caseResults.every(
+          (caseResult) => caseResult.samplesMicros.length >= MIN_TIMING_SAMPLES,
+        ),
+      ).toBe(true);
+      expect(record.caseResults.every((caseResult) => caseResult.timing.claimed)).toBe(true);
+      expect(record.caseResults.every((caseResult) => caseResult.timing.status === "enabled")).toBe(
+        true,
+      );
+    }
+    expect(report.resourceCounters).toHaveLength(P4_WORKLOADS.length);
+    for (const resource of report.resourceCounters) {
+      expect(resource.caseResources).toHaveLength(resource.cases.length);
+      expect(
+        resource.caseResources.every((caseResource) =>
+          Number.isSafeInteger(caseResource.allocations),
+        ),
+      ).toBe(true);
+      expect(
+        resource.caseResources.every((caseResource) => Number.isSafeInteger(caseResource.bytes)),
+      ).toBe(true);
+      expect(
+        resource.caseResources.every((caseResource) =>
+          Number.isSafeInteger(caseResource.cellsScanned),
+        ),
+      ).toBe(true);
+      expect(
+        resource.caseResources.every((caseResource) =>
+          Number.isSafeInteger(caseResource.changedCells),
+        ),
+      ).toBe(true);
+      expect(
+        resource.caseResources.every((caseResource) =>
+          Number.isSafeInteger(caseResource.nodesVisited),
+        ),
+      ).toBe(true);
+      expect(
+        resource.caseResources.every((caseResource) =>
+          Number.isSafeInteger(caseResource.queuePeak),
+        ),
+      ).toBe(true);
+      expect(
+        resource.caseResources.every((caseResource) =>
+          Number.isSafeInteger(caseResource.writeCalls),
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("refuses timing claims without an implementation binding or case runner", () => {
+    const timingManifest = manifest(environment("available", true));
+    expect(() =>
+      runDedicatedBenchmarks({
+        environmentId: "darwin-arm64-test",
+        implementation: {
+          ...implementationBinding(timingManifest),
+          implementationHash: "f".repeat(64),
+        },
+        manifest: timingManifest,
+        samples: MIN_TIMING_SAMPLES,
+        warmup: 0,
+        workloads: ["W00"],
+      }),
+    ).toThrow("must match the environment artifactHash");
+    expect(() =>
+      runDedicatedBenchmarks({
+        environmentId: "darwin-arm64-test",
+        manifest: timingManifest,
+        samples: MIN_TIMING_SAMPLES,
+        warmup: 0,
+        workloads: ["W00"],
+      }),
+    ).toThrow("implementation binding");
+    expect(() =>
+      runDedicatedBenchmarks({
+        environmentId: "darwin-arm64-test",
+        implementation: implementationBinding(timingManifest),
+        manifest: timingManifest,
+        samples: MIN_TIMING_SAMPLES,
+        warmup: 0,
+        workloads: ["W00"],
+      }),
+    ).toThrow("independent case runner");
   });
 
   it("rejects a timing-gated run with insufficient deterministic samples", () => {
     expect(() =>
       runDedicatedBenchmarks({
         environmentId: "darwin-arm64-test",
+        implementation: implementationBinding(manifest(environment("available", true))),
         manifest: manifest(environment("available", true)),
         samples: MIN_TIMING_SAMPLES - 1,
         warmup: 0,
@@ -232,10 +390,12 @@ describe("P4-04 dedicated benchmark harness", () => {
   });
 
   it("keeps host-missing synthetic routes unavailable even on a dedicated manifest", () => {
+    const timingManifest = manifest(environment("available", true));
     const report = runDedicatedBenchmarks({
       environmentId: "darwin-arm64-test",
-      manifest: manifest(environment("available", true)),
-      samples: MIN_TIMING_SAMPLES,
+      implementation: implementationBinding(timingManifest),
+      manifest: manifest(),
+      samples: 1,
       warmup: 0,
       workloads: ["W05"],
     });

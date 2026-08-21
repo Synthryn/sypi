@@ -6,6 +6,8 @@ import {
   type JsonValue,
 } from "@sytui/spec";
 
+import { performance } from "node:perf_hooks";
+
 import {
   BenchmarkFailure,
   runTierABenchmarks,
@@ -139,6 +141,15 @@ type Availability = "available" | "conditional" | "unavailable";
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
 const TIER_A_WORKLOADS = new Set<string>(["W00", "W01", "W02", "W03", "W04", "W07", "W08", "W09"]);
+const DEDICATED_COUNTER_KEYS = Object.freeze([
+  "allocations",
+  "bytes",
+  "cellsScanned",
+  "changedCells",
+  "nodesVisited",
+  "queuePeak",
+  "writeCalls",
+] as const);
 
 export interface DedicatedRoute {
   readonly routeId: string;
@@ -315,8 +326,32 @@ export interface DedicatedBenchmarkOptions {
   readonly samples?: number;
   readonly warmup?: number;
   readonly adapterProbe?: BenchmarkAdapterProbe;
+  readonly caseRunner?: DedicatedCaseRunner;
+  readonly implementation?: DedicatedImplementationBinding;
   readonly expectedCorrectness?: Readonly<Partial<Record<P4Workload, string>>>;
 }
+
+export interface DedicatedCaseExecution {
+  readonly correctness: JsonValue;
+  readonly phases: Readonly<Record<DedicatedPhase, number>>;
+  readonly counters: BenchmarkCounters;
+}
+
+export type DedicatedCaseRunner = (
+  workloadId: P4Workload,
+  benchmarkCase: DedicatedBenchmarkCase,
+) => DedicatedCaseExecution;
+
+export interface DedicatedImplementationBinding {
+  readonly implementationId: string;
+  readonly implementationHash: string;
+  readonly sourcePaths: readonly string[];
+}
+
+type MutableDedicatedPhases = Record<DedicatedPhase, number>;
+type MutableDedicatedCounters = {
+  -readonly [Key in keyof BenchmarkCounters]: BenchmarkCounters[Key];
+};
 
 export class DedicatedBenchmarkFailure extends Error {
   readonly code:
@@ -542,6 +577,16 @@ export function runDedicatedBenchmarks(
   );
   const warmup = boundedCount(options.warmup ?? 1, "warmup", 0, 10);
   const clock = timingGate ? undefined : createDeterministicClock();
+  const caseRunner = options.caseRunner;
+  if (timingGate) {
+    validateImplementationBinding(options.implementation, environment);
+    if (caseRunner === undefined) {
+      throw new DedicatedBenchmarkFailure(
+        "SYTUI_P4_04_INVALID_RUN",
+        "timing-gated runs require an independent case runner for every canonical case",
+      );
+    }
+  }
   const records: DedicatedBenchmarkMeasurement[] = [];
   const resourceCounters: DedicatedResourceCounters[] = [];
   const limitations = [...environment.limitations];
@@ -562,16 +607,20 @@ export function runDedicatedBenchmarks(
               environment.nextCommand ?? "dedicated host is unavailable",
             )
         : isTierAWorkload(workloadId)
-          ? runTierAWorkload(
-              workloadId,
-              environment,
-              samples,
-              warmup,
-              options.adapterProbe,
-              clock,
-              timingGate,
-            )
-          : syntheticMeasurement(workloadId, environment);
+          ? timingGate
+            ? runCaseBackedWorkload(workloadId, environment, samples, warmup, caseRunner)
+            : runTierAWorkload(
+                workloadId,
+                environment,
+                samples,
+                warmup,
+                options.adapterProbe,
+                clock,
+                timingGate,
+              )
+          : timingGate
+            ? runCaseBackedWorkload(workloadId, environment, samples, warmup, caseRunner)
+            : syntheticMeasurement(workloadId, environment);
     records.push(measurement);
     resourceCounters.push(toResourceCounters(measurement));
   }
@@ -665,6 +714,284 @@ function runTierAWorkload(
       `${workloadId} failed: ${detail}`,
     );
   }
+}
+
+function runCaseBackedWorkload(
+  workloadId: P4Workload,
+  environment: DedicatedEnvironment,
+  samples: number,
+  warmup: number,
+  caseRunner: DedicatedCaseRunner | undefined,
+): DedicatedBenchmarkMeasurement {
+  if (caseRunner === undefined) {
+    throw new DedicatedBenchmarkFailure(
+      "SYTUI_P4_04_INVALID_RUN",
+      "timing-gated runs require an independent case runner for every canonical case",
+    );
+  }
+  const timing = Object.freeze({
+    status: "enabled" as const,
+    claimed: true,
+    source: "dedicated-monotonic-clock" as const,
+  });
+  const caseResults = P4_CASES[workloadId].map((benchmarkCase) =>
+    runDedicatedCase(workloadId, benchmarkCase, samples, warmup, caseRunner, timing),
+  );
+  const samplesMicros = Object.freeze(
+    caseResults.flatMap((caseResult) => caseResult.samplesMicros),
+  );
+  const counters = aggregateCaseCounters(caseResults);
+  const phases = aggregateCasePhases(caseResults);
+  const correctnessHash = aggregateCaseCorrectnessHash(caseResults);
+  const result: DedicatedBenchmarkResult = Object.freeze({
+    allocations: counters.allocations,
+    artifactHash: sha256Text(
+      `${DEDICATED_BENCHMARK_REVISION}:${workloadId}:${P4_VARIANTS[workloadId]}`,
+    ),
+    benchmarkRevision: DEDICATED_BENCHMARK_REVISION,
+    bytes: counters.bytes,
+    changedCells: counters.changedCells,
+    correctnessHash,
+    cpuMicros: caseResults.reduce((total, caseResult) => total + caseResult.cpuMicros, 0),
+    environmentId: environment.environmentId,
+    maxMicros: percentile(samplesMicros, 1),
+    p50Micros: percentile(samplesMicros, 0.5),
+    p95Micros: percentile(samplesMicros, 0.95),
+    p99Micros: percentile(samplesMicros, 0.99),
+    queuePeak: counters.queuePeak,
+    rssBytes: caseResults.reduce((peak, caseResult) => Math.max(peak, caseResult.rssBytes), 0),
+    samples: samplesMicros.length,
+    status: "available",
+    variant: P4_VARIANTS[workloadId],
+    workloadId,
+    writeCalls: counters.writeCalls,
+  });
+  return Object.freeze({
+    workloadId,
+    variant: P4_VARIANTS[workloadId],
+    result,
+    phases,
+    counters,
+    samplesMicros,
+    cases: Object.freeze(P4_CASES[workloadId]),
+    caseResults: Object.freeze(caseResults),
+    timing,
+    limitation: null,
+  });
+}
+
+function runDedicatedCase(
+  workloadId: P4Workload,
+  benchmarkCase: DedicatedBenchmarkCase,
+  samples: number,
+  warmup: number,
+  caseRunner: DedicatedCaseRunner,
+  timing: DedicatedCaseResult["timing"],
+): DedicatedCaseResult {
+  for (let index = 0; index < warmup; index += 1) {
+    runCaseExecution(workloadId, benchmarkCase, caseRunner);
+  }
+  const samplesMicros: number[] = [];
+  const phaseTotals = mutablePhases();
+  const counterTotals = mutableCounters();
+  let correctnessHash: string | null = null;
+  let cpuMicros = 0;
+  let rssBytes = 0;
+  for (let index = 0; index < samples; index += 1) {
+    const beforeCpu = process.cpuUsage();
+    const beforeRss = process.memoryUsage().rss;
+    const started = monotonicMicros();
+    const execution = runCaseExecution(workloadId, benchmarkCase, caseRunner);
+    const elapsed = Math.max(0, Math.round(monotonicMicros() - started));
+    const afterCpu = process.cpuUsage(beforeCpu);
+    samplesMicros.push(elapsed);
+    cpuMicros += afterCpu.user + afterCpu.system;
+    rssBytes = Math.max(rssBytes, beforeRss, process.memoryUsage().rss);
+    addPhaseTotals(phaseTotals, execution.phases);
+    addCounterTotals(counterTotals, execution.counters);
+    const currentHash = hashJson(execution.correctness);
+    if (correctnessHash === null) correctnessHash = currentHash;
+    else if (correctnessHash !== currentHash) {
+      throw new DedicatedBenchmarkFailure(
+        "SYTUI_P4_04_CORRECTNESS_MISMATCH",
+        `${workloadId}/${benchmarkCase.caseId} produced different correctness hashes across samples`,
+      );
+    }
+  }
+  const averagedPhases = averagePhases(phaseTotals, samples);
+  const averagedCounters = averageCounters(counterTotals, samples);
+  const caseCorrectnessHash =
+    correctnessHash ??
+    hashJson({
+      workloadId,
+      caseId: benchmarkCase.caseId,
+      cardinality: benchmarkCase.cardinality,
+    });
+  return Object.freeze({
+    caseId: benchmarkCase.caseId,
+    cardinality: benchmarkCase.cardinality,
+    status: "available" as const,
+    correctnessHash: hashJson({
+      caseId: benchmarkCase.caseId,
+      cardinality: benchmarkCase.cardinality,
+      correctnessHash: caseCorrectnessHash,
+      workloadId,
+    }),
+    samplesMicros: monotonicSamples(samplesMicros),
+    p50Micros: percentile(samplesMicros, 0.5),
+    p95Micros: percentile(samplesMicros, 0.95),
+    p99Micros: percentile(samplesMicros, 0.99),
+    maxMicros: percentile(samplesMicros, 1),
+    phases: averagedPhases,
+    counters: averagedCounters,
+    cpuMicros,
+    rssBytes,
+    eventLoopUtilizationMicros: 0,
+    coalescedWork: 0,
+    timing,
+  });
+}
+
+function runCaseExecution(
+  workloadId: P4Workload,
+  benchmarkCase: DedicatedBenchmarkCase,
+  caseRunner: DedicatedCaseRunner,
+): DedicatedCaseExecution {
+  try {
+    const execution: unknown = caseRunner(workloadId, benchmarkCase);
+    if (!isCaseExecution(execution)) {
+      throw new Error("case runner returned an invalid execution");
+    }
+    hashJson(execution.correctness);
+    return execution;
+  } catch (cause: unknown) {
+    if (cause instanceof DedicatedBenchmarkFailure) throw cause;
+    const detail = cause instanceof Error ? cause.message : "unknown case failure";
+    throw new DedicatedBenchmarkFailure(
+      "SYTUI_P4_04_WORKLOAD_FAILED",
+      `${workloadId}/${benchmarkCase.caseId} failed: ${detail}`,
+    );
+  }
+}
+
+function isCaseExecution(value: unknown): value is DedicatedCaseExecution {
+  const record = objectRecord(value);
+  const phases = objectRecord(record?.phases);
+  const counters = objectRecord(record?.counters);
+  return (
+    record !== null &&
+    phases !== null &&
+    hasExactKeys(phases, DEDICATED_PHASES) &&
+    DEDICATED_PHASES.every((phase) => nonNegativeNumber(phases[phase])) &&
+    counters !== null &&
+    hasExactKeys(counters, DEDICATED_COUNTER_KEYS) &&
+    Object.values(counters).every(
+      (counter) => typeof counter === "number" && nonNegativeCounter(counter),
+    )
+  );
+}
+
+function objectRecord(value: unknown): Readonly<Record<string, unknown>> | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const record: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) record[key] = entry;
+  return record;
+}
+
+function hasExactKeys(value: Readonly<Record<string, unknown>>, keys: readonly string[]): boolean {
+  return (
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.prototype.hasOwnProperty.call(value, key))
+  );
+}
+
+function monotonicMicros(): number {
+  return Math.max(0, Math.round(performance.now() * 1_000));
+}
+
+function addPhaseTotals(
+  target: MutableDedicatedPhases,
+  source: Readonly<Record<DedicatedPhase, number>>,
+): void {
+  for (const phase of DEDICATED_PHASES) target[phase] += source[phase];
+}
+
+function addCounterTotals(target: MutableDedicatedCounters, source: BenchmarkCounters): void {
+  target.allocations += source.allocations;
+  target.bytes += source.bytes;
+  target.cellsScanned += source.cellsScanned;
+  target.changedCells += source.changedCells;
+  target.nodesVisited += source.nodesVisited;
+  target.queuePeak = Math.max(target.queuePeak, source.queuePeak);
+  target.writeCalls += source.writeCalls;
+}
+
+function aggregateCaseCounters(caseResults: readonly DedicatedCaseResult[]): BenchmarkCounters {
+  const counters = mutableCounters();
+  for (const caseResult of caseResults) addCounterTotals(counters, caseResult.counters);
+  return Object.freeze(counters);
+}
+
+function aggregateCasePhases(
+  caseResults: readonly DedicatedCaseResult[],
+): Readonly<Record<DedicatedPhase, number>> {
+  const phases = mutablePhases();
+  for (const caseResult of caseResults) addPhaseTotals(phases, caseResult.phases);
+  return Object.freeze(phases);
+}
+
+function mutablePhases(): MutableDedicatedPhases {
+  return {
+    adapter: 0,
+    admission: 0,
+    composition: 0,
+    interaction: 0,
+    layout: 0,
+    unicode: 0,
+  };
+}
+
+function mutableCounters(): MutableDedicatedCounters {
+  return {
+    allocations: 0,
+    bytes: 0,
+    cellsScanned: 0,
+    changedCells: 0,
+    nodesVisited: 0,
+    queuePeak: 0,
+    writeCalls: 0,
+  };
+}
+
+function averagePhases(
+  source: Readonly<Record<DedicatedPhase, number>>,
+  samples: number,
+): Readonly<Record<DedicatedPhase, number>> {
+  const phases = mutablePhases();
+  for (const phase of DEDICATED_PHASES) {
+    phases[phase] = Math.max(0, Math.round(source[phase] / samples));
+  }
+  return Object.freeze(phases);
+}
+
+function averageCounters(source: BenchmarkCounters, samples: number): BenchmarkCounters {
+  return Object.freeze({
+    allocations: Math.max(0, Math.round(source.allocations / samples)),
+    bytes: Math.max(0, Math.round(source.bytes / samples)),
+    cellsScanned: Math.max(0, Math.round(source.cellsScanned / samples)),
+    changedCells: Math.max(0, Math.round(source.changedCells / samples)),
+    nodesVisited: Math.max(0, Math.round(source.nodesVisited / samples)),
+    queuePeak: source.queuePeak,
+    writeCalls: Math.max(0, Math.round(source.writeCalls / samples)),
+  });
+}
+
+function nonNegativeCounter(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function nonNegativeNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 function isTierAWorkload(workloadId: P4Workload): workloadId is TierAWorkload {
@@ -1199,5 +1526,50 @@ function validateEnvironmentShape(environment: DedicatedEnvironment): void {
   }
   if (environment.availability !== "available" && environment.nextCommand === null) {
     invalidManifest(`${environment.environmentId} needs an executable next command`);
+  }
+}
+
+function validateImplementationBinding(
+  binding: DedicatedImplementationBinding | undefined,
+  environment: DedicatedEnvironment,
+): void {
+  if (binding === undefined) {
+    throw new DedicatedBenchmarkFailure(
+      "SYTUI_P4_04_INVALID_RUN",
+      "timing-gated runs require an implementation binding",
+    );
+  }
+  if (binding.implementationId.length === 0) {
+    throw new DedicatedBenchmarkFailure(
+      "SYTUI_P4_04_INVALID_RUN",
+      "implementation binding requires implementationId",
+    );
+  }
+  if (!SHA256_PATTERN.test(binding.implementationHash)) {
+    throw new DedicatedBenchmarkFailure(
+      "SYTUI_P4_04_INVALID_RUN",
+      "implementation binding requires a SHA-256 implementationHash",
+    );
+  }
+  if (binding.implementationHash !== environment.artifactHash) {
+    throw new DedicatedBenchmarkFailure(
+      "SYTUI_P4_04_INVALID_RUN",
+      "implementation binding must match the environment artifactHash",
+    );
+  }
+  if (
+    binding.sourcePaths.length === 0 ||
+    new Set(binding.sourcePaths).size !== binding.sourcePaths.length ||
+    binding.sourcePaths.some(
+      (sourcePath) =>
+        sourcePath.length === 0 ||
+        sourcePath.startsWith("/") ||
+        sourcePath.split("/").includes(".."),
+    )
+  ) {
+    throw new DedicatedBenchmarkFailure(
+      "SYTUI_P4_04_INVALID_RUN",
+      "implementation binding requires unique repository-relative sourcePaths",
+    );
   }
 }

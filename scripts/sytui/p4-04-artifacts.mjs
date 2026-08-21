@@ -86,6 +86,18 @@ function artifactHash() {
   );
 }
 
+function implementationBinding(environment) {
+  return {
+    implementationHash: environment.artifactHash,
+    implementationId: "sytui-typescript-reference",
+    sourcePaths: [
+      "package-lock.json",
+      "packages/sytui-testing/src/benchmarks.ts",
+      "packages/sytui-testing/src/dedicated-benchmarks.ts",
+    ],
+  };
+}
+
 function currentHost() {
   const architecture = process.arch;
   const platform = process.platform;
@@ -425,6 +437,7 @@ async function main() {
     adapterProbe: adapterProbe(),
     environmentId: selected.environmentId,
     expectedCorrectness: baselineCorrectness(),
+    implementation: implementationBinding(selected),
     manifest,
     samples: selected.timingGate ? MIN_TIMING_SAMPLES : 1,
     warmup: 0,
