@@ -42,6 +42,28 @@ function findAccessibilityNode(rendered, targetId) {
   return rendered.accessibility.nodes.find((node) => node.id.toString() === targetId.toString());
 }
 
+async function activateSemantic(app, name) {
+  const rendered = requireSuccess(app.render({ columns: 80, rows: 24 }));
+  const node = rendered.scene.nodes.find((candidate) => candidate.semantics?.name === name);
+  assert.ok(node);
+  const region = findExactHitRegion(rendered, node.id);
+  assert.ok(region);
+  for (const action of ["press", "release"]) {
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "mouse",
+        action,
+        button: "primary",
+        column: region.rect.column,
+        row: region.rect.row,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+  }
+}
+
 describe("independent SyTUI shell demo", () => {
   test("renders the canonical scene and frame at terminal widths", () => {
     const app = createShellDemo();
@@ -107,6 +129,39 @@ describe("independent SyTUI shell demo", () => {
     }
     assert.equal(pointer.snapshot().target, "tabs");
     assert.equal(pointer.snapshot().focusedNodeId, rendered.targets.tabs);
+  });
+
+  test("selects indexed sidebar, tab, and job targets with equivalent state", async () => {
+    const keyboardSidebar = createShellDemo();
+    requireSuccess(await keyboardSidebar.dispatch("sidebar", { kind: "keyboard", key: "down" }));
+    requireSuccess(await keyboardSidebar.dispatch("sidebar", { kind: "keyboard", key: "down" }));
+    const pointerSidebar = createShellDemo();
+    await activateSemantic(pointerSidebar, "docs");
+    assert.deepEqual(
+      {
+        target: keyboardSidebar.snapshot().target,
+        index: keyboardSidebar.snapshot().sidebarIndex,
+      },
+      { target: pointerSidebar.snapshot().target, index: pointerSidebar.snapshot().sidebarIndex },
+    );
+
+    const keyboardTabs = createShellDemo();
+    requireSuccess(await keyboardTabs.dispatch("tabs", { kind: "keyboard", key: "3" }));
+    const pointerTabs = createShellDemo();
+    await activateSemantic(pointerTabs, "output");
+    assert.deepEqual(
+      { target: keyboardTabs.snapshot().target, index: keyboardTabs.snapshot().tabIndex },
+      { target: pointerTabs.snapshot().target, index: pointerTabs.snapshot().tabIndex },
+    );
+
+    const keyboardJobs = createShellDemo();
+    requireSuccess(await keyboardJobs.dispatch("jobs", { kind: "keyboard", key: "3" }));
+    const pointerJobs = createShellDemo();
+    await activateSemantic(pointerJobs, "release queued");
+    assert.deepEqual(
+      { target: keyboardJobs.snapshot().target, index: keyboardJobs.snapshot().jobOffset },
+      { target: pointerJobs.snapshot().target, index: pointerJobs.snapshot().jobOffset },
+    );
   });
 
   test("keeps focus traversal limited to visible rendered targets", () => {
@@ -383,6 +438,20 @@ describe("independent SyTUI shell demo", () => {
     assert.equal(app.snapshot().searchValue, "ab[pasted]");
   });
 
+  test("deletes one grapheme cluster per Backspace", async () => {
+    const app = createShellDemo();
+    requireSuccess(app.dispatchText("search", "👩‍💻"));
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Backspace",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().searchValue, "");
+  });
+
   test("routes terminal keyboard, mouse, resize, and modal input", async () => {
     const app = createShellDemo();
     const tab = requireSuccess(
@@ -534,7 +603,7 @@ describe("independent SyTUI shell demo", () => {
     const search = findExactHitRegion(rendered.render, rendered.render.targets.search);
     assert.ok(search);
     assert.deepEqual(rendered.render.frame.cursor, {
-      column: search.rect.column + 1,
+      column: search.rect.column,
       row: search.rect.row,
       shape: "bar",
       visible: true,

@@ -3,10 +3,12 @@ import {
   EventDispatcher,
   FocusManager,
   HitTester,
+  segmentUnicode,
   type InteractionError,
 } from "@sytui/core";
 import {
   createActionRegistry,
+  type UIActionDispatch,
   type UIActionError,
   type UIActionInput,
   type UIActionRegistry,
@@ -278,7 +280,10 @@ export function createShellDemo(): ShellDemo {
     const focusedTarget = (
       Object.entries(current.targets) as readonly (readonly [ShellTarget, string])[]
     ).find(([, nodeId]) => nodeId === state.focusedNodeId)?.[0];
-    if (focusedTarget !== undefined) state.target = focusedTarget;
+    const selectionHandled = actionResults.some(
+      (candidate) => candidate.ok && isSelectionCommand(candidate.value),
+    );
+    if (focusedTarget !== undefined && !selectionHandled) state.target = focusedTarget;
     return success(null);
   };
 
@@ -299,7 +304,7 @@ export function createShellDemo(): ShellDemo {
 }
 
 function registerActions(actions: UIActionRegistry, state: MutableShellState): void {
-  const handlers: Readonly<Record<string, () => void>> = {
+  const handlers: Record<string, () => void> = {
     "shell.nav.next": () => {
       state.navbarIndex = (state.navbarIndex + 1) % 3;
     },
@@ -318,19 +323,19 @@ function registerActions(actions: UIActionRegistry, state: MutableShellState): v
       state.dialogOpen = false;
     },
     "shell.sidebar.next": () => {
-      state.sidebarIndex = Math.min(2, state.sidebarIndex + 1);
+      selectSidebar(state, Math.min(2, state.sidebarIndex + 1));
     },
     "shell.sidebar.previous": () => {
-      state.sidebarIndex = Math.max(0, state.sidebarIndex - 1);
+      selectSidebar(state, Math.max(0, state.sidebarIndex - 1));
     },
     "shell.sidebar.activate": () => {
       state.target = "sidebar";
     },
     "shell.tabs.next": () => {
-      state.tabIndex = (state.tabIndex + 1) % 3;
+      selectTabs(state, (state.tabIndex + 1) % 3);
     },
     "shell.tabs.previous": () => {
-      state.tabIndex = (state.tabIndex + 2) % 3;
+      selectTabs(state, (state.tabIndex + 2) % 3);
     },
     "shell.tabs.activate": () => {
       state.target = "tabs";
@@ -339,15 +344,20 @@ function registerActions(actions: UIActionRegistry, state: MutableShellState): v
       state.target = "search";
     },
     "shell.jobs.next": () => {
-      state.jobOffset = Math.min(2, state.jobOffset + 1);
+      selectJob(state, Math.min(2, state.jobOffset + 1));
     },
     "shell.jobs.previous": () => {
-      state.jobOffset = Math.max(0, state.jobOffset - 1);
+      selectJob(state, Math.max(0, state.jobOffset - 1));
     },
     "shell.jobs.activate": () => {
       state.target = "jobs";
     },
   };
+  for (const index of [0, 1, 2]) {
+    handlers[`shell.sidebar.select.${index}`] = () => selectSidebar(state, index);
+    handlers[`shell.tabs.select.${index}`] = () => selectTabs(state, index);
+    handlers[`shell.jobs.select.${index}`] = () => selectJob(state, index);
+  }
   for (const [commandId, handler] of Object.entries(handlers)) {
     const registered = actions.register(commandId, () => {
       handler();
@@ -355,6 +365,31 @@ function registerActions(actions: UIActionRegistry, state: MutableShellState): v
     });
     if (!registered.ok) throw new Error(`${registered.error.code}:${commandId}`);
   }
+}
+
+function selectSidebar(state: MutableShellState, index: number): void {
+  state.sidebarIndex = index;
+  state.target = "sidebar";
+}
+
+function selectTabs(state: MutableShellState, index: number): void {
+  state.tabIndex = index;
+  state.target = "tabs";
+}
+
+function selectJob(state: MutableShellState, index: number): void {
+  state.jobOffset = index;
+  state.target = "jobs";
+}
+
+function isSelectionCommand(value: unknown): value is UIActionDispatch {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "commandId" in value &&
+    typeof value.commandId === "string" &&
+    /^shell\.(sidebar|tabs|jobs)\.select\.[0-2]$/u.test(value.commandId)
+  );
 }
 
 function createHost(
@@ -483,7 +518,8 @@ function reconcileFocusedNode(
 function isShellFocusableNode(node: SceneNode): boolean {
   return (
     !node.style.interaction.disabled &&
-    (node.style.interaction.focusable || node.bindings.some((binding) => !binding.disabled))
+    (node.style.interaction.focusable ||
+      (node.props.kind !== "text" && node.bindings.some((binding) => !binding.disabled)))
   );
 }
 
@@ -525,12 +561,19 @@ function applyHostKey(
   const dialogId = BigInt(rendered.targets.dialog);
   if (event.key === "delete")
     return focused === searchId || (focused === dialogId && state.dialogOpen);
-  if (focused === searchId) state.searchValue = removeLastCodePoint(state.searchValue);
+  if (focused === searchId) state.searchValue = removeLastGrapheme(state.searchValue);
   else if (focused === dialogId && state.dialogOpen)
-    state.modalValue = removeLastCodePoint(state.modalValue);
+    state.modalValue = removeLastGrapheme(state.modalValue);
   else return false;
   state.revision += 1n;
   return true;
+}
+
+function removeLastGrapheme(value: string): string {
+  const segmented = segmentUnicode({ text: value });
+  if (!segmented.ok) return removeLastCodePoint(value);
+  const last = segmented.value.clusters.at(-1);
+  return last === undefined ? "" : value.slice(0, last.sourceStart);
 }
 
 function removeLastCodePoint(value: string): string {

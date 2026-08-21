@@ -257,7 +257,7 @@ function buildSceneBindings(scene: SceneSnapshot): {
       }
       seen.add(binding.commandId);
       const hostCommandId = `sytui.${node.id}.${index}`;
-      const pointerRoutes = POINTER_ACTIONS.has(binding.commandId)
+      const pointerRoutes = isPointerAction(binding.commandId, binding)
         ? binding.pointerRoutes.map((route) => ({
             gesture: route.gesture,
             button: route.button ?? null,
@@ -308,7 +308,22 @@ function buildSceneBindings(scene: SceneSnapshot): {
 function isShellFocusableNode(node: SceneSnapshot["nodes"][number]): boolean {
   return (
     !node.style.interaction.disabled &&
-    (node.style.interaction.focusable || node.bindings.some((binding) => !binding.disabled))
+    (node.style.interaction.focusable ||
+      (node.props.kind !== "text" && node.bindings.some((binding) => !binding.disabled)))
+  );
+}
+
+function isPointerAction(
+  commandId: string,
+  binding: SceneSnapshot["nodes"][number]["bindings"][number],
+): boolean {
+  if (POINTER_ACTIONS.has(commandId)) return true;
+  return (
+    /^shell\.(sidebar|tabs|jobs)\.select\.[0-2]$/u.test(commandId) &&
+    binding.pointerRoutes.some(
+      (route) =>
+        route.gesture === "activate" && (route.button === null || route.button === "primary"),
+    )
   );
 }
 
@@ -354,17 +369,43 @@ function inputCursor(
   const node = scene.nodes.find((candidate) => candidate.id === focusedNodeId);
   if (node?.props.kind !== "input") return null;
   const placement = rendered.layout.placements.find((candidate) => candidate.id === node.id);
-  if (placement === undefined || placement.rect.width < 1 || placement.rect.height < 1) return null;
+  if (
+    placement === undefined ||
+    placement.clippedRect === null ||
+    placement.clippedRect.width < 1 ||
+    placement.clippedRect.height < 1
+  ) {
+    return null;
+  }
   const value = typeof node.props.value === "string" ? node.props.value : "";
   const measured = segmentUnicode({ text: value });
   const cellWidth = measured.ok ? lastLineCellWidth(measured.value.clusters) : value.length;
-  const offset = Math.min(Math.max(0, cellWidth), placement.rect.width - 1);
+  const visible = placement.clippedRect;
+  const lastColumn = visible.x + visible.width - 1;
+  const requestedColumn = Math.min(
+    Math.max(visible.x, placement.rect.x + Math.max(0, cellWidth)),
+    lastColumn,
+  );
+  const column = cursorColumn(rendered, visible.y, requestedColumn, visible.x, lastColumn);
   return Object.freeze({
-    column: placement.rect.x + offset,
-    row: placement.rect.y,
+    column,
+    row: Math.min(Math.max(visible.y, placement.rect.y), visible.y + visible.height - 1),
     shape: "bar",
     visible: true,
   });
+}
+
+function cursorColumn(
+  rendered: SceneRenderResult,
+  row: number,
+  requested: number,
+  firstColumn: number,
+  lastColumn: number,
+): number {
+  const bounded = Math.min(Math.max(firstColumn, requested), lastColumn);
+  const cell = rendered.frame.cells[row * rendered.frame.columns + bounded];
+  if (cell?.kind !== "continuation") return bounded;
+  return Math.max(firstColumn, bounded - cell.headOffset);
 }
 
 function lastLineCellWidth(

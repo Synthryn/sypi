@@ -85,16 +85,25 @@ export function authoredShell(
         >
           <Text text={narrow ? "files" : "explorer"} tone="muted" />
           <Text
+            id="sidebar-workspace"
             text={sidebarItem("workspace", state.sidebarIndex === 0)}
             tone={state.sidebarIndex === 0 ? "accent" : "default"}
+            semantics={sidebarItemSemantics("workspace", state.sidebarIndex === 0)}
+            bindings={selectionBindings("sidebar", 0)}
           />
           <Text
+            id="sidebar-components"
             text={sidebarItem("components", state.sidebarIndex === 1)}
             tone={state.sidebarIndex === 1 ? "accent" : "default"}
+            semantics={sidebarItemSemantics("components", state.sidebarIndex === 1)}
+            bindings={selectionBindings("sidebar", 1)}
           />
           <Text
+            id="sidebar-docs"
             text={sidebarItem("docs", state.sidebarIndex === 2)}
             tone={state.sidebarIndex === 2 ? "accent" : "default"}
+            semantics={sidebarItemSemantics("docs", state.sidebarIndex === 2)}
+            bindings={selectionBindings("sidebar", 2)}
           />
         </Sidebar>
         <Panel
@@ -131,10 +140,24 @@ export function authoredShell(
             style={focusPaint(activeTarget === "tabs")}
             bindings={tabBindings()}
           >
-            <Text
-              text={`${focusMarker(activeTarget === "tabs")}tabs: ${tabLabel(state.tabIndex)}`}
-              tone={activeTarget === "tabs" ? "accent" : "default"}
-            />
+            <Stack
+              id="tab-strip"
+              direction="row"
+              style={{
+                layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(1) },
+              }}
+            >
+              {tabItems(state.tabIndex, activeTarget === "tabs").map((item) => (
+                <Text
+                  id={item.id}
+                  key={item.id}
+                  text={item.text}
+                  tone={item.selected ? "accent" : "default"}
+                  semantics={item.semantics}
+                  bindings={selectionBindings("tabs", item.index)}
+                />
+              ))}
+            </Stack>
           </Focusable>
           <Input
             id="filter"
@@ -163,10 +186,24 @@ export function authoredShell(
             style={focusPaint(activeTarget === "jobs")}
             bindings={jobBindings()}
           >
-            <Text
-              text={`${focusMarker(activeTarget === "jobs")}jobs: build ready | tests running | release queued | offset ${state.jobOffset}`}
-              tone={activeTarget === "jobs" ? "accent" : "default"}
-            />
+            <Stack
+              id="job-strip"
+              direction="row"
+              style={{
+                layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(1) },
+              }}
+            >
+              {jobItems(state.jobOffset, activeTarget === "jobs").map((item) => (
+                <Text
+                  id={item.id}
+                  key={item.id}
+                  text={item.text}
+                  tone={item.selected ? "accent" : "default"}
+                  semantics={item.semantics}
+                  bindings={selectionBindings("jobs", item.index)}
+                />
+              ))}
+            </Stack>
           </Focusable>
           <Text
             text={narrow ? "recent files" : "recent files: README.md PLAN.md DECISIONS.md"}
@@ -242,6 +279,15 @@ function sidebarItem(label: string, selected: boolean): string {
   return `${selected ? ">" : " "} ${label}`;
 }
 
+function sidebarItemSemantics(label: string, selected: boolean) {
+  return {
+    role: "treeitem" as const,
+    name: label,
+    value: label,
+    state: { selected },
+  };
+}
+
 function sidebarLabel(index: number): string {
   const labels = ["workspace", "components", "docs"] as const;
   return labels[index] ?? labels[0];
@@ -252,8 +298,36 @@ function tabLabel(index: number): string {
   return labels[index] ?? labels[0];
 }
 
-function focusMarker(active: boolean): string {
-  return active ? "* " : "  ";
+function tabItems(index: number, focused: boolean) {
+  const labels = ["summary", "activity", "output"] as const;
+  return labels.map((label, itemIndex) => ({
+    id: `tab-${itemIndex}`,
+    index: itemIndex,
+    selected: index === itemIndex,
+    text: `${index === itemIndex && focused ? "* " : "  "}${label}`,
+    semantics: {
+      role: "tab" as const,
+      name: label,
+      value: label,
+      state: { selected: index === itemIndex },
+    },
+  }));
+}
+
+function jobItems(index: number, focused: boolean) {
+  const labels = ["jobs: build ready", "tests running", "release queued"] as const;
+  return labels.map((label, itemIndex) => ({
+    id: `job-${itemIndex}`,
+    index: itemIndex,
+    selected: index === itemIndex,
+    text: `${index === itemIndex && focused ? "* " : "  "}${label}`,
+    semantics: {
+      role: "listitem" as const,
+      name: label,
+      value: label,
+      state: { selected: index === itemIndex },
+    },
+  }));
 }
 
 function focusPaint(active: boolean): Readonly<{
@@ -268,11 +342,12 @@ function focusPaint(active: boolean): Readonly<{
 }
 
 function keyLegend(state: ShellSnapshot, columns: number): string {
-  if (columns < 24) return state.dialogOpen ? "esc close type" : "tab / filter enter";
-  if (columns < 60) return state.dialogOpen ? "esc close type note" : "tab focus enter run";
+  if (columns < 24) return state.dialogOpen ? "esc close type" : "tab 1-3 / filter";
+  if (columns < 60)
+    return state.dialogOpen ? "esc close type note" : "tab focus 1-3 select enter run";
   return state.dialogOpen
     ? "esc close   type note   click outside blocked"
-    : "tab focus   enter run   click select   / filter";
+    : "tab focus   1-3 select   enter run   click select   / filter";
 }
 
 function navigationBindings(): readonly UIActionBinding[] {
@@ -288,6 +363,9 @@ function sidebarBindings(): readonly UIActionBinding[] {
     ...bindings("shell.sidebar.next", ["down"], false),
     ...bindings("shell.sidebar.previous", ["up"], false),
     ...bindings("shell.sidebar.activate", ["space"], true),
+    keyboardSelectionBinding("sidebar", 0, "1"),
+    keyboardSelectionBinding("sidebar", 1, "2"),
+    keyboardSelectionBinding("sidebar", 2, "3"),
   ];
 }
 
@@ -296,6 +374,9 @@ function tabBindings(): readonly UIActionBinding[] {
     ...bindings("shell.tabs.next", ["tab"], false),
     ...bindings("shell.tabs.previous", ["backtab"], false),
     ...bindings("shell.tabs.activate", ["enter", "space"], true),
+    keyboardSelectionBinding("tabs", 0, "1"),
+    keyboardSelectionBinding("tabs", 1, "2"),
+    keyboardSelectionBinding("tabs", 2, "3"),
   ];
 }
 
@@ -304,7 +385,30 @@ function jobBindings(): readonly UIActionBinding[] {
     ...bindings("shell.jobs.next", ["pagedown"], false),
     ...bindings("shell.jobs.previous", ["pageup"], false),
     ...bindings("shell.jobs.activate", ["."], true),
+    keyboardSelectionBinding("jobs", 0, "1"),
+    keyboardSelectionBinding("jobs", 1, "2"),
+    keyboardSelectionBinding("jobs", 2, "3"),
   ];
+}
+
+function selectionBindings(
+  target: "sidebar" | "tabs" | "jobs",
+  index: number,
+): readonly UIActionBinding[] {
+  return bindings(`shell.${target}.select.${index}`, ["enter", "space"], true);
+}
+
+function keyboardSelectionBinding(
+  target: "sidebar" | "tabs" | "jobs",
+  index: number,
+  key: string,
+): UIActionBinding {
+  return {
+    commandId: `shell.${target}.select.${index}`,
+    title: `select ${target} ${index + 1}`,
+    keyboardRoutes: [{ keys: [key] }],
+    pointerRoutes: [{ gesture: "context", button: "secondary" }],
+  };
 }
 
 function bindings(
