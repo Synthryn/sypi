@@ -792,12 +792,14 @@ describe("SyTUI terminal app runner", () => {
     await app.start();
     await app.app.step();
     const framesBeforeAction = app.snapshot.framesWritten;
+    const write = vi.spyOn(fixtureState.host, "write");
     const step = await app.app.step();
     await app.whenIdle();
 
     expect(step.events.at(-1)?.event.type).toBe("key");
     expect(app.snapshot.framesWritten).toBe(framesBeforeAction + 1);
     expect(reasons).toHaveLength(framesBeforeAction + 1);
+    expect(write).toHaveBeenCalledTimes(1);
     await app.close();
   });
 
@@ -841,6 +843,7 @@ describe("SyTUI terminal app runner", () => {
     });
 
     await app.start();
+    const write = vi.spyOn(fixtureState.host, "write");
     let stepSettled = false;
     const step = app.app.step().finally(() => {
       stepSettled = true;
@@ -856,6 +859,7 @@ describe("SyTUI terminal app runner", () => {
     expect(repaintStarted).toBe(true);
     expect(app.snapshot).toMatchObject({ framesWritten: 2, frameId: "2" });
     expect(reasons).toEqual(["initial", "refresh"]);
+    expect(write).toHaveBeenCalledTimes(1);
 
     readGate.resolve();
     await expect(step).resolves.toMatchObject({ outcome: "events" });
@@ -1565,5 +1569,40 @@ describe("SyTUI terminal app runner", () => {
     expect(fixtureState.host.snapshot.session.state).toBe("closed");
     expect(fixtureState.host.snapshot.session.mode.leases).toHaveLength(0);
     expect(() => app.invalidate()).toThrowError(/SYTUI_APP_INVALID_STATE/);
+  });
+
+  it("preserves the start failure when source cleanup also fails", async () => {
+    const fixtureState = fixture();
+    const listeners = new Set<() => void>();
+    const cleanupFailure = new Error("source cleanup failed");
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => "broken",
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+          throw cleanupFailure;
+        };
+      },
+    };
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: () => {
+        throw new Error("initial render failed");
+      },
+    });
+
+    await expect(app.start()).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "initial render failed",
+    });
+    expect(app.lastError).toBe(cleanupFailure);
+    expect(listeners).toHaveLength(0);
+    expect(fixtureState.closeCalls).toHaveLength(1);
   });
 });

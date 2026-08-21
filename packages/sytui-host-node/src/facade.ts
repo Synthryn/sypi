@@ -32,7 +32,7 @@ export interface TerminalAppFacadeOptions<State, Root> extends Omit<TerminalAppO
 export class TerminalAppFacade<State, Root> {
   readonly #app: TerminalApp;
   readonly #source: TerminalAppSource<State, Root>;
-  readonly #unsubscribe: () => void;
+  #unsubscribe: (() => void) | null;
   #disposed = false;
   #lastError: unknown = null;
   #pending = false;
@@ -106,7 +106,14 @@ export class TerminalAppFacade<State, Root> {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
-    this.#unsubscribe();
+    const unsubscribe = this.#unsubscribe;
+    this.#unsubscribe = null;
+    if (unsubscribe === null) return;
+    try {
+      unsubscribe();
+    } catch (cause: unknown) {
+      this.#lastError ??= cause;
+    }
   }
 
   private sourceChanged(): void {
@@ -118,11 +125,13 @@ export class TerminalAppFacade<State, Root> {
 
   private scheduleRender(): Promise<NodeHostWriteReceipt | null> {
     if (this.#scheduled !== null) return this.#scheduled;
-    const operation = Promise.resolve().then(() => {
-      if (!this.#pending || this.#app.snapshot.state !== "active") return null;
+    let operation: Promise<NodeHostWriteReceipt | null>;
+    if (!this.#pending || this.#app.snapshot.state !== "active") {
+      operation = Promise.resolve(null);
+    } else {
       this.#pending = false;
-      return this.#app.requestRender();
-    });
+      operation = this.#app.requestRender();
+    }
     const tracked = operation.then(
       (output) => {
         this.#scheduled = null;
