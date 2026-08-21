@@ -29,6 +29,15 @@ function findHitRegion(rendered, targetId) {
   return undefined;
 }
 
+function findExactHitRegion(rendered, targetId) {
+  return rendered.hitRegions.find(
+    (candidate) =>
+      candidate.targetId === BigInt(targetId) &&
+      candidate.rect.width > 0 &&
+      candidate.rect.height > 0,
+  );
+}
+
 describe("independent SyTUI shell demo", () => {
   test("renders the canonical scene and frame at terminal widths", () => {
     const app = createShellDemo();
@@ -56,6 +65,107 @@ describe("independent SyTUI shell demo", () => {
     );
     assert.equal(pointer.inputRoute, "pointer");
     assert.equal(pointer.commandId, "shell.sidebar.activate");
+  });
+
+  test("moves focus through root scope and traps Tab in the modal scope", async () => {
+    const app = createShellDemo();
+    const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const openRun = initial.scene.nodes.find((node) => node.semantics?.name === "open run");
+    assert.ok(openRun);
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.tabs);
+
+    requireSuccess(
+      await app.dispatchTerminal({ type: "key", key: "Tab", modifiers: [], routeGeneration: "0" }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.search);
+    requireSuccess(
+      await app.dispatchTerminal({ type: "key", key: "Tab", modifiers: [], routeGeneration: "0" }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.jobs);
+    requireSuccess(
+      await app.dispatchTerminal({ type: "key", key: "Tab", modifiers: [], routeGeneration: "0" }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.navbar);
+    requireSuccess(
+      await app.dispatchTerminal({ type: "key", key: "Tab", modifiers: [], routeGeneration: "0" }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, openRun.id);
+    requireSuccess(
+      await app.dispatchTerminal({ type: "key", key: "Tab", modifiers: [], routeGeneration: "0" }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.sidebar);
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Backtab",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, openRun.id);
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Backtab",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.navbar);
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Backtab",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.jobs);
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Backtab",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.search);
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Backtab",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.tabs);
+
+    requireSuccess(await app.openModal());
+    const modal = app.snapshot().focusedNodeId;
+    assert.equal(modal, initial.targets.dialog);
+    requireSuccess(
+      await app.dispatchTerminal({ type: "key", key: "Tab", modifiers: [], routeGeneration: "0" }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, modal);
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Backtab",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().focusedNodeId, modal);
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Escape",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().dialogOpen, false);
+    assert.equal(app.snapshot().focusedNodeId, initial.targets.tabs);
   });
 
   test("rerenders input state through the authored UI tree", () => {
@@ -123,8 +233,11 @@ describe("independent SyTUI shell demo", () => {
         node.semantics?.name === "open run",
     );
     assert.ok(openNode);
-    const openRegion = findHitRegion(initial, openNode.id);
+    const nestedTextId = openNode.children[0];
+    assert.ok(nestedTextId);
+    const openRegion = findExactHitRegion(initial, nestedTextId);
     assert.ok(openRegion);
+    assert.equal(openRegion.ownerId, BigInt(openNode.id));
     for (const action of ["press", "release"]) {
       const result = requireSuccess(
         await app.dispatchTerminal({
