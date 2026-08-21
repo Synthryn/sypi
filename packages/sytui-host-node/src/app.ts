@@ -202,10 +202,17 @@ export class TerminalApp {
   async close(): Promise<NodeHostCloseReport> {
     if (this.#closeOperation !== null) return this.#closeOperation;
     this.#state = "closing";
-    const operation = this.#host.close().then((report) => {
-      this.#state = report.outcome === "closed" ? "closed" : "failed";
-      return report;
-    });
+    // Close the host immediately so pending reads can be cancelled, then wait
+    // for the app queue to settle before reporting teardown complete. Without
+    // this join, a source-triggered repaint can outlive the terminal handle
+    // and reject after callers have already observed a closed app.
+    const hostClose = Promise.resolve().then(() => this.#host.close());
+    const operation = Promise.all([hostClose, this.#stepTail.catch(() => undefined)]).then(
+      ([report]) => {
+        this.#state = report.outcome === "closed" ? "closed" : "failed";
+        return report;
+      },
+    );
     this.#closeOperation = operation;
     return operation;
   }

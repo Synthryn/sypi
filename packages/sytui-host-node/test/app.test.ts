@@ -611,6 +611,67 @@ describe("SyTUI terminal app runner", () => {
     await app.close();
   });
 
+  it("waits for an external repaint before tearing down the terminal", async () => {
+    const renderStarted = Promise.withResolvers<void>();
+    const renderGate = Promise.withResolvers<void>();
+    const fixtureState = fixture();
+    const listeners = new Set<() => void>();
+    const renderWaits: Array<(() => Promise<void>) | undefined> = [
+      undefined,
+      async () => {
+        renderStarted.resolve();
+        await renderGate.promise;
+      },
+    ];
+    let value = "before";
+    let renderCount = 0;
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => value,
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: async (root) => {
+        renderCount += 1;
+        const wait = renderWaits.shift();
+        await wait?.();
+        return frame(String(renderCount), root.slice(0, 4).padEnd(4));
+      },
+    });
+
+    await app.start();
+    value = "after";
+    for (const listener of listeners) listener();
+    await renderStarted.promise;
+
+    let teardownSettled = false;
+    const teardown = app.close().then(
+      (report) => {
+        teardownSettled = true;
+        return report;
+      },
+      (cause: unknown) => {
+        teardownSettled = true;
+        throw cause;
+      },
+    );
+    await Promise.resolve();
+    expect(teardownSettled).toBe(false);
+
+    renderGate.resolve();
+    await expect(teardown).resolves.toMatchObject({ outcome: "closed" });
+    expect(fixtureState.closeCalls).toHaveLength(1);
+    expect(app.snapshot).toMatchObject({ state: "closed", inputEvents: 0 });
+  });
+
   it("coalesces concurrent refresh requests behind one serialized write", async () => {
     const writeGate = Promise.withResolvers<void>();
     const writeStarted = Promise.withResolvers<void>();
