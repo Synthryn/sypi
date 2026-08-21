@@ -5,6 +5,7 @@ import {
   TableController,
   TabsController,
   TextInputController,
+  VirtualizationController,
   type Controller,
   type ControllerDispatch,
   type ControllerInput,
@@ -13,6 +14,7 @@ import {
   type DialogSnapshot,
   type SelectionSnapshot,
   type TextInputSnapshot,
+  type VirtualizationSnapshot,
 } from "@sytui/controllers";
 import type { UIActionContext, UIKey } from "@sytui/jsx";
 
@@ -23,6 +25,7 @@ export {
   TableController,
   TabsController,
   TextInputController,
+  VirtualizationController,
 };
 export type {
   Controller,
@@ -33,6 +36,7 @@ export type {
   DialogSnapshot,
   SelectionSnapshot,
   TextInputSnapshot,
+  VirtualizationSnapshot,
 };
 
 /** Optional data needed when an action targets one item in a controller. */
@@ -40,6 +44,8 @@ export interface ControllerActionOptions {
   readonly index?: number;
   readonly delta?: number;
   readonly text?: string;
+  /** Optional override for a controller command when a binding uses a custom ID. */
+  readonly commandId?: string;
 }
 
 /**
@@ -52,7 +58,7 @@ export function dispatchControllerAction<State extends ControllerSnapshot>(
   context: UIActionContext,
   options: ControllerActionOptions = {},
 ): ControllerResult<ControllerDispatch<State>> {
-  return controller.dispatch(controllerInput(context, options));
+  return controller.dispatch(controllerInput(controller.snapshot, context, options));
 }
 
 /** Finds the selection index represented by an action's stable item ID. */
@@ -77,41 +83,65 @@ export function matchingSelectionSnapshot(
 }
 
 function controllerInput(
+  snapshot: ControllerSnapshot,
   context: UIActionContext,
   options: ControllerActionOptions,
 ): ControllerInput {
+  const selectionIndex = options.index;
   if (context.inputRoute === "pointer") {
     return {
       kind: "pointer",
       gesture: context.gesture ?? "activate",
-      ...(options.index === undefined ? {} : { index: options.index }),
+      ...(selectionIndex === undefined ? {} : { index: selectionIndex }),
       ...(options.delta === undefined ? {} : { delta: options.delta }),
     };
   }
   if (context.inputRoute === "keyboard") {
     const stroke = context.sequence?.at(-1);
+    const key = context.key ?? stroke?.key ?? "";
+    if (isSelectionSnapshot(snapshot) && selectionIndex !== undefined && isActivationKey(key)) {
+      return { kind: "command", commandId: "selection.select", index: selectionIndex };
+    }
     return {
       kind: "keyboard",
-      key: context.key ?? stroke?.key ?? "",
+      key,
       modifiers: context.modifiers ?? stroke?.modifiers,
     };
   }
   return {
     kind: "command",
-    commandId: controllerCommandId(context.commandId),
-    ...(options.index === undefined ? {} : { index: options.index }),
+    commandId: controllerCommandId(
+      options.commandId ?? context.commandId,
+      snapshot,
+      selectionIndex,
+    ),
+    ...(selectionIndex === undefined ? {} : { index: selectionIndex }),
     ...(options.delta === undefined ? {} : { amount: options.delta }),
     ...(options.text === undefined ? {} : { text: options.text }),
   };
 }
 
-function controllerCommandId(commandId: string): string {
+function controllerCommandId(
+  commandId: string,
+  snapshot: ControllerSnapshot,
+  selectionIndex: number | undefined,
+): string {
   switch (commandId) {
     case "tabs.select":
     case "list.select":
     case "table.select":
       return "selection.select";
     default:
-      return commandId;
+      return isSelectionSnapshot(snapshot) && selectionIndex !== undefined
+        ? "selection.select"
+        : commandId;
   }
+}
+
+function isSelectionSnapshot(snapshot: ControllerSnapshot): snapshot is SelectionSnapshot {
+  return "kind" in snapshot && snapshot.kind === "selection";
+}
+
+function isActivationKey(key: string): boolean {
+  return key === "Enter" || key === " ";
 }

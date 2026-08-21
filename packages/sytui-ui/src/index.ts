@@ -14,6 +14,7 @@ import {
   Text,
   type StackProps,
 } from "./components.ts";
+import { ScrollArea } from "./scroll-area.ts";
 import {
   Overlay as NativeOverlay,
   View as NativeView,
@@ -52,6 +53,7 @@ export {
   TableController,
   TabsController,
   TextInputController,
+  VirtualizationController,
 } from "./controllers.ts";
 export type {
   Controller,
@@ -62,6 +64,7 @@ export type {
   DialogSnapshot,
   SelectionSnapshot,
   TextInputSnapshot,
+  VirtualizationSnapshot,
 } from "./controllers.ts";
 
 export {
@@ -74,6 +77,7 @@ export {
   Panel,
   Popover,
   Sidebar,
+  ScrollArea,
   Stack,
   Table,
   Tabs,
@@ -100,6 +104,7 @@ export type {
   TabsProps,
   TextProps,
 } from "./components.ts";
+export type { ScrollAreaProps } from "./scroll-area.ts";
 
 /** A neutral layout surface for composing application-owned primitives. */
 export interface BoxProps extends UICommonProps {

@@ -12,17 +12,20 @@ import {
   Editor,
   Input,
   List,
+  ListController,
   Navbar,
   Panel,
   Popover,
   Row,
   Sidebar,
+  ScrollArea,
   Stack,
   Text,
   Table,
   Tabs,
   TabsController,
   TextInputController,
+  VirtualizationController,
   selectionIndexForAction,
   type UIElement,
 } from "../src/index.ts";
@@ -57,6 +60,11 @@ function nodeForCommand(scene: SceneSnapshot, commandId: string): SceneSnapshot[
   );
   if (node === undefined) throw new Error(`missing action node ${commandId}`);
   return node;
+}
+
+function scrollDelta(context: UIActionContext): number {
+  if (context.inputRoute === "pointer") return 3;
+  return context.key === "ArrowDown" ? 1 : -1;
 }
 
 async function dispatchPair(
@@ -110,7 +118,7 @@ describe("@sytui/ui browser-familiar primitives", () => {
         bindings: [
           {
             commandId: "document.save",
-            keyboardRoutes: [{ keys: ["Enter"] }],
+            keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
             pointerRoutes: [{ gesture: "activate", button: "primary" }],
           },
         ],
@@ -641,5 +649,90 @@ describe("@sytui/ui browser-familiar primitives", () => {
     );
     expect(rendered.cellFrame).toMatchObject({ columns: 20, rows: 8 });
     expect(rendered.cellFrame.cells).toHaveLength(160);
+  });
+
+  it("binds list item actions to controller state without manual index plumbing", async () => {
+    const controller = new ListController({
+      items: [
+        { id: "readme", label: "README" },
+        { id: "plan", label: "PLAN" },
+      ],
+    });
+    const scene = projectUi(
+      List({
+        id: "files",
+        controller,
+        items: [
+          { id: "readme", label: "README", commandId: "files.readme" },
+          { id: "plan", label: "PLAN", commandId: "files.open" },
+        ],
+      }),
+    );
+    const registry = createActionRegistry();
+    expect(
+      registry.register("files.open", (context) => {
+        const result = dispatchControllerAction(controller, context, { index: 1 });
+        expect(result).toMatchObject({ ok: true, value: { snapshot: { activeIndex: 1 } } });
+      }),
+    ).toMatchObject({ ok: true });
+
+    const node = nodeForCommand(scene, "files.open");
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "keyboard", key: "Enter" }),
+    ).resolves.toMatchObject({ ok: true, value: { inputRoute: "keyboard" } });
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { inputRoute: "pointer" } });
+    expect(controller.snapshot.activeIndex).toBe(1);
+  });
+
+  it("binds scroll area keyboard and wheel routes to virtualization state", async () => {
+    const controller = new VirtualizationController({ itemCount: 100, viewportSize: 5 });
+    const scroll = ScrollArea({
+      id: "results-scroll",
+      label: "results",
+      controller,
+      children: Text({ text: "results" }),
+    });
+    expect(scroll).toMatchObject({
+      kind: "scroll-area",
+      props: {
+        offsetRow: 0,
+        semantics: { role: "region", name: "results", value: "row 0" },
+        style: {
+          layout: { direction: "column", overflow: "scroll" },
+          interaction: { focusable: true, pointerEvents: "auto" },
+        },
+        bindings: [
+          {
+            commandId: "virtualization.scroll",
+            keyboardRoutes: [{ keys: ["ArrowUp"] }, { keys: ["ArrowDown"] }],
+            pointerRoutes: [{ gesture: "scroll", button: null }],
+          },
+        ],
+      },
+    });
+
+    const scene = projectUi(scroll);
+    const registry = createActionRegistry();
+    expect(
+      registry.register("virtualization.scroll", (context) => {
+        expect(
+          dispatchControllerAction(controller, context, { delta: scrollDelta(context) }),
+        ).toMatchObject({ ok: true });
+      }),
+    ).toMatchObject({ ok: true });
+    const node = nodeForCommand(scene, "virtualization.scroll");
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "keyboard", key: "ArrowDown" }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "pointer", gesture: "scroll", button: null }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(controller.snapshot.offset).toBe(4);
   });
 });

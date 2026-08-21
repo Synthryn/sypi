@@ -240,7 +240,10 @@ export const Button = (props: ButtonProps): UIElement => {
             commandId,
             title: label,
             disabled,
-            keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Enter"]) }]),
+            keyboardRoutes: Object.freeze([
+              { keys: Object.freeze(["Enter"]) },
+              { keys: Object.freeze([" "]) },
+            ]),
             pointerRoutes: Object.freeze([{ gesture: "activate", button: "primary" }]),
           },
         ]),
