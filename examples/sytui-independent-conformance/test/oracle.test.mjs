@@ -32,7 +32,7 @@ describe("independent conformance preparation oracle", () => {
   });
 
   test("keeps the shell demo on public SyTUI package imports", async () => {
-    const files = ["demo.ts", "shell-primitives.ts", "shell-renderer.ts", "shell.ts"];
+    const files = ["demo.ts", "shell-renderer.ts", "shell.ts"];
     for (const file of files) {
       const source = await readFile(join(root, "src", file), "utf8");
       assert.doesNotMatch(source, /(?:from|import)\s+[^;]*["'][^"']*(?:packages\/|sypi)/iu, file);

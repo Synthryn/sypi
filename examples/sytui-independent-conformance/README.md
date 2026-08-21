@@ -4,9 +4,12 @@ This directory also contains a small public-package-only SyTUI shell example.
 It is intentionally independent from SyPi application code and demonstrates a
 browser-familiar information architecture without hiding terminal constraints:
 navbar, explorer sidebar, tabs, main panels, a filter input, jobs table, and a
-modal run-details flow. Keyboard and pointer events use the same controller
-dispatch API, while the renderer switches between stacked 20-column output and
-split 40/80-column output.
+modal run-details flow. The authored UI tree uses public `@sytui/ui` elements,
+projects through `@sytui/jsx/projectElement`, and renders through
+`@sytui/core/renderScene` into a `CellFrame`. Lines, hit regions, and
+accessibility data come from those canonical outputs. Keyboard, mouse, resize,
+and text events use the shared action registry and injected
+`@sytui/host-node` interaction host across 20/40/80/120-column viewports.
 
 Run the deterministic demo from this directory with:
 
@@ -15,8 +18,7 @@ npm run sytui:demo
 ```
 
 The demo is a composition example, not a replacement terminal host. An app can
-feed its `lines` to a host session and map hit regions to the same
-`dispatch(target, input)` calls.
+feed its frame to a terminal session and use the same public interaction APIs.
 
 ## Oracle
 

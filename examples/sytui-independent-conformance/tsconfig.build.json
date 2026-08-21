@@ -5,9 +5,11 @@
     "rootDir": "./src",
     "noEmitOnError": true,
     "paths": {
-      "@sytui/controllers": ["../../packages/sytui-controllers/dist/index.d.ts"],
-      "@sytui/primitives": ["../../packages/sytui-primitives/dist/index.d.ts"],
-      "@sytui/spec": ["../../packages/sytui-spec/dist/index.d.ts"]
+      "@sytui/core": ["../../packages/sytui-core/dist/index.d.ts"],
+      "@sytui/host-node": ["../../packages/sytui-host-node/dist/index.d.ts"],
+      "@sytui/jsx": ["../../packages/sytui-jsx/dist/index.d.ts"],
+      "@sytui/spec": ["../../packages/sytui-spec/dist/index.d.ts"],
+      "@sytui/ui": ["../../packages/sytui-ui/dist/index.d.ts"]
     }
   },
   "include": ["src/**/*.ts"]

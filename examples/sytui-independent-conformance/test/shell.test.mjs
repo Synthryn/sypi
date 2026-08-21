@@ -9,52 +9,90 @@ function requireSuccess(result) {
 }
 
 describe("independent SyTUI shell demo", () => {
-  test("renders stacked and split browser-familiar layouts", () => {
+  test("renders the canonical scene and frame at terminal widths", () => {
     const app = createShellDemo();
-    const narrow = requireSuccess(app.render({ columns: 20, rows: 30 }));
-    const medium = requireSuccess(app.render({ columns: 40, rows: 30 }));
-    const wide = requireSuccess(app.render({ columns: 80, rows: 30 }));
-
-    assert.equal(narrow.mode, "stacked");
-    assert.equal(medium.mode, "split");
-    assert.equal(wide.mode, "split");
-    assert.equal(narrow.variants.navbar, "command-strip");
-    assert.equal(narrow.variants.sidebar, "drawer");
-    assert.equal(narrow.variants.dialog, "sheet");
-    assert.equal(medium.variants.navbar, "navbar");
-    assert.equal(wide.variants.navbar, "navbar");
-    assert.ok(narrow.lines.some((line) => line.includes("sytui")));
-    assert.ok(medium.lines.some((line) => line.includes("|")));
-    assert.ok(wide.lines.every((line) => line.length <= 80));
+    for (const columns of [20, 40, 80, 120]) {
+      const rendered = requireSuccess(app.render({ columns, rows: 24 }));
+      assert.equal(rendered.frame.columns, columns);
+      assert.equal(rendered.frame.rows, 24);
+      assert.equal(rendered.scene.spec.contractId, "sytui.core");
+      assert.ok(rendered.frame.spans.length > 0);
+      assert.ok(rendered.hitRegions.length > 0);
+      assert.ok(rendered.accessibility.nodes.length > 0);
+      assert.equal(rendered.mode, columns < 40 ? "stacked" : "split");
+    }
   });
 
-  test("keeps keyboard and pointer input equivalent for navigation", () => {
+  test("routes keyboard and pointer actions through the shared registry", async () => {
     const app = createShellDemo();
-
-    requireSuccess(app.dispatch("sidebar", { kind: "keyboard", key: "ArrowDown" }));
-    assert.equal(app.snapshot().sidebar.activeIndex, 1);
-    requireSuccess(app.dispatch("sidebar", { kind: "pointer", gesture: "activate", index: 2 }));
-    assert.equal(app.snapshot().sidebar.activeIndex, 2);
-
-    requireSuccess(app.dispatch("tabs", { kind: "keyboard", key: "ArrowDown" }));
-    requireSuccess(app.dispatch("tabs", { kind: "pointer", gesture: "activate", index: 2 }));
-    assert.equal(app.snapshot().tabs.activeIndex, 2);
+    const keyboard = requireSuccess(
+      await app.dispatch("sidebar", { kind: "keyboard", key: "ArrowDown" }),
+    );
+    assert.equal(keyboard.inputRoute, "keyboard");
+    assert.equal(app.snapshot().sidebarIndex, 1);
+    const pointer = requireSuccess(
+      await app.dispatch("sidebar", { kind: "pointer", gesture: "activate", button: "primary" }),
+    );
+    assert.equal(pointer.inputRoute, "pointer");
+    assert.equal(pointer.commandId, "shell.sidebar.activate");
   });
 
-  test("supports a modal and text input through the public controllers", () => {
+  test("rerenders input state through the authored UI tree", () => {
     const app = createShellDemo();
+    requireSuccess(app.dispatchText("search", "r"));
+    const rendered = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    assert.equal(app.snapshot().searchValue, "r");
+    assert.ok(rendered.scene.nodes.some((node) => node.props.value === "r"));
+    assert.ok(rendered.lines.some((line) => line.includes("r")));
+  });
 
-    requireSuccess(app.dispatch("search", { kind: "pointer", gesture: "activate" }));
-    requireSuccess(app.dispatch("search", { kind: "keyboard", key: "r" }));
-    assert.equal(app.snapshot().search.value, "r");
+  test("routes terminal keyboard, mouse, resize, and modal input", async () => {
+    const app = createShellDemo();
+    const tab = requireSuccess(
+      await app.dispatchTerminal({ type: "key", key: "Tab", modifiers: [], routeGeneration: "0" }),
+    );
+    assert.equal(tab.route, "keyboard");
+    assert.equal(app.snapshot().tabIndex, 1);
 
-    requireSuccess(app.dispatch("dialog", { kind: "pointer", gesture: "activate" }));
-    assert.equal(app.snapshot().dialog.open, true);
-    assert.equal(app.snapshot().modalInput.value, "r");
-    requireSuccess(app.dispatch("dialog", { kind: "keyboard", key: "n" }));
-    assert.equal(app.snapshot().modalInput.value, "rn");
-    requireSuccess(app.dispatch("dialog", { kind: "keyboard", key: "Escape" }));
-    assert.equal(app.snapshot().dialog.open, false);
+    const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const sidebar = initial.hitRegions.find(
+      (region) => region.targetId === initial.targets.sidebar,
+    );
+    assert.ok(sidebar);
+    const mouse = requireSuccess(
+      await app.dispatchTerminal({
+        type: "mouse",
+        action: "press",
+        button: "primary",
+        column: sidebar.column,
+        row: sidebar.row,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(mouse.route, "pointer");
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "resize",
+        columns: 20,
+        rows: 12,
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().viewport.columns, 20);
+    requireSuccess(await app.openModal());
+    requireSuccess(app.dispatchText("dialog", "n"));
+    assert.equal(app.snapshot().modalValue, "n");
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Escape",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().dialogOpen, false);
   });
 
   test("rejects an invalid viewport instead of producing an empty frame", () => {

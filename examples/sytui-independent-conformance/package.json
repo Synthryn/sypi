@@ -25,8 +25,10 @@
     "sytui:check": "npm run sytui:artifacts && npm run sytui:test:built && npm run sytui:lint && npm run sytui:format:check"
   },
   "peerDependencies": {
-    "@sytui/controllers": "0.0.0",
-    "@sytui/primitives": "0.0.0",
-    "@sytui/spec": "0.0.0"
+    "@sytui/core": "0.0.0",
+    "@sytui/host-node": "0.0.0",
+    "@sytui/jsx": "0.0.0",
+    "@sytui/spec": "0.0.0",
+    "@sytui/ui": "0.0.0"
   }
 }
