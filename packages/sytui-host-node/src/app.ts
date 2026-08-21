@@ -258,15 +258,18 @@ export class TerminalApp {
     return this.closeInternal("requested");
   }
 
-  private closeAutomatically(): Promise<NodeHostCloseReport> {
-    return this.closeInternal("automatic");
+  private closeAutomatically(preserveFailureState = false): Promise<NodeHostCloseReport> {
+    return this.closeInternal("automatic", preserveFailureState);
   }
 
-  private closeInternal(reason: "automatic" | "requested"): Promise<NodeHostCloseReport> {
+  private closeInternal(
+    reason: "automatic" | "requested",
+    preserveFailureState = false,
+  ): Promise<NodeHostCloseReport> {
     if (this.#closeOperation !== null) return this.#closeOperation;
     this.#lifecycleGeneration += 1;
     this.#closeReason = reason;
-    this.#state = "closing";
+    if (!preserveFailureState) this.#state = "closing";
     // Close the host immediately so pending reads can be cancelled, then wait
     // for the app queue to settle before reporting teardown complete. Without
     // this join, a source-triggered repaint can outlive the terminal handle
@@ -343,7 +346,14 @@ export class TerminalApp {
     try {
       return await this.stepOnceInternal();
     } catch (cause: unknown) {
-      if (this.#state === "active") this.#state = "failed";
+      if (this.#state === "active") {
+        this.#failure ??= toAppError("run terminal app step", cause);
+        this.#state = "failed";
+        // The step is still unwinding, so closeInternal joins its tail without
+        // blocking this rejection. The host is closed immediately and the
+        // close report settles after the failed step releases the tail.
+        void this.closeAutomatically(true);
+      }
       throw cause;
     }
   }

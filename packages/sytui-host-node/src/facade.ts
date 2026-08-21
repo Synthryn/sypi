@@ -23,6 +23,8 @@ export interface TerminalAppSource<State, Root> {
   /** Existing one-argument sources remain valid; hosts supply the context. */
   render(state: State, context?: TerminalAppSourceRenderContext): Root;
   subscribe(listener: () => void): () => void;
+  /** Release source-owned resources when the facade leaves the terminal. */
+  dispose?: () => void;
 }
 
 export interface TerminalAppFacadeOptions<State, Root> extends Omit<TerminalAppOptions, "render"> {
@@ -116,9 +118,13 @@ export class TerminalAppFacade<State, Root> {
     this.#disposed = true;
     const unsubscribe = this.#unsubscribe;
     this.#unsubscribe = null;
-    if (unsubscribe === null) return;
     try {
-      unsubscribe();
+      unsubscribe?.();
+    } catch (cause: unknown) {
+      this.#lastError ??= cause;
+    }
+    try {
+      this.#source.dispose?.();
     } catch (cause: unknown) {
       this.#lastError ??= cause;
     }

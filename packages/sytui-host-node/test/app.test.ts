@@ -754,6 +754,61 @@ describe("SyTUI terminal app runner", () => {
     await app.close();
   });
 
+  it("disposes source-owned resources exactly once when the app closes", async () => {
+    const fixtureState = fixture();
+    const dispose = vi.fn<() => void>();
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => "ready",
+      render: (state) => state,
+      subscribe: () => () => undefined,
+      dispose,
+    };
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: (root) => frame("1", root.padEnd(4)),
+    });
+
+    await app.start();
+    await Promise.all([app.close(), app.close()]);
+
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(fixtureState.closeCalls).toHaveLength(1);
+  });
+
+  it("preserves a render failure when source disposal also fails", async () => {
+    const fixtureState = fixture();
+    const cleanupFailure = new Error("source disposal failed");
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => "broken",
+      render: (state) => state,
+      subscribe: () => () => undefined,
+      dispose: () => {
+        throw cleanupFailure;
+      },
+    };
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: () => {
+        throw new Error("initial render failed");
+      },
+    });
+
+    await expect(app.start()).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "initial render failed",
+    });
+    expect(app.lastError).toBe(cleanupFailure);
+    expect(fixtureState.closeCalls).toHaveLength(1);
+  });
+
   it("coalesces source invalidation raised by one input action", async () => {
     const listeners = new Set<() => void>();
     let value = "before";
@@ -1452,7 +1507,9 @@ describe("SyTUI terminal app runner", () => {
       framesWritten: 1,
       state: "failed",
     });
-    await fixtureState.app.close();
+    await expect(fixtureState.app.close()).resolves.toMatchObject({ outcome: "closed" });
+    expect(fixtureState.closeCalls).toHaveLength(1);
+    expect(fixtureState.app.snapshot.state).toBe("closed");
   });
 
   it("rejects refresh requests after close", async () => {
