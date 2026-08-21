@@ -41,24 +41,26 @@ if (passed) {
       );
       const value = JSON.parse(readFileSync(join(output, "value-gate-results.json"), "utf8"));
       const equivalenceBytes = readFileSync(join(output, "dirty-equivalence-report.json"));
-      const bindingFields = [
+      const equivalenceBindingFields = [
         "artifactHash",
         "implementationCommit",
-        "implementationHash",
         "profileId",
         "routeHash",
         "semanticHash",
         "semanticInputsHash",
       ];
+      const valueBindingFields = [...equivalenceBindingFields, "implementationHash"];
       passed =
         equivalence.transitionCount === 1_000_000 &&
         equivalence.generated.mismatches === 0 &&
         equivalence.implementationBound === false &&
+        value.implementationBound === false &&
         equivalence.unavailablePaths.length === 5 &&
-        bindingFields.every(
+        equivalenceBindingFields.every(
           (field) => Object.hasOwn(equivalence, field) && Object.hasOwn(value, field),
         ) &&
-        bindingFields.every((field) => equivalence[field] === null && value[field] === null) &&
+        valueBindingFields.every((field) => value[field] === null) &&
+        equivalenceBindingFields.every((field) => equivalence[field] === null) &&
         value.equivalenceHash === createHash("sha256").update(equivalenceBytes).digest("hex") &&
         value.admitDirtyWork === false &&
         value.runtime.dedicatedHost === false &&

@@ -325,12 +325,11 @@ async function rendererFunctions(binding) {
   return { cleanRender, dirtyRender };
 }
 
-function bindingFields(binding) {
+function equivalenceBindingFields(binding) {
   return binding === null
     ? {
         artifactHash: null,
         implementationCommit: null,
-        implementationHash: null,
         profileId: null,
         routeHash: null,
         semanticHash: null,
@@ -339,12 +338,18 @@ function bindingFields(binding) {
     : {
         artifactHash: binding.artifactHash,
         implementationCommit: binding.implementationCommit,
-        implementationHash: binding.implementationHash,
         profileId: binding.profileId,
         routeHash: binding.routeHash,
         semanticHash: binding.semanticHash,
         semanticInputsHash: binding.semanticInputsHash,
       };
+}
+
+function valueBindingFields(binding) {
+  return {
+    ...equivalenceBindingFields(binding),
+    implementationHash: binding === null ? null : binding.implementationHash,
+  };
 }
 
 function implementationArtifact(equivalence, binding) {
@@ -589,9 +594,10 @@ async function main() {
     evidence,
     runtime: runtimeDiagnostics(dirtyRuntimeDiagnostics),
   });
-  const fields = bindingFields(boundBinding);
+  const equivalenceFields = equivalenceBindingFields(boundBinding);
+  const valueFields = valueBindingFields(boundBinding);
   const equivalenceArtifact = {
-    ...fields,
+    ...equivalenceFields,
     benchmarkRevision: DIRTY_EQUIVALENCE_REVISION,
     corpus: equivalence.corpus,
     generated: equivalence.generated,
@@ -609,9 +615,10 @@ async function main() {
   const equivalenceText = `${JSON.stringify(equivalenceArtifact, null, 2)}\n`;
   const valueArtifact = {
     ...value,
-    ...fields,
+    ...valueFields,
     corpusSize: DIRTY_EQUIVALENCE_CORPUS.length,
     equivalenceHash: sha256Text(equivalenceText),
+    implementationBound: equivalence.implementationBound,
     ticket: "P4-05",
   };
   const files = {
