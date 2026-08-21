@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+
+import { Dialog, Editor, Popover, Stack, Text } from "../src/index.ts";
+import { renderElement } from "@sytui/jsx";
+import { requireRender } from "./helpers.ts";
+
+describe("@sytui/ui overlays and editing", () => {
+  it("creates a modal dialog with opt-in dismissal and preserved semantics", () => {
+    const dialog = Dialog({
+      label: "Confirm delete",
+      description: "Confirm the destructive operation",
+      dismissible: true,
+      children: Text({ text: "Delete this file?" }),
+    });
+
+    expect(dialog).toMatchObject({
+      kind: "overlay",
+      props: {
+        layer: "modal",
+        semantics: {
+          role: "dialog",
+          name: "Confirm delete",
+          description: "Confirm the destructive operation",
+        },
+        style: { layout: { direction: "column" }, interaction: { focusable: true } },
+        bindings: [
+          {
+            commandId: "dialog.close",
+            keyboardRoutes: [{ keys: ["Escape"] }],
+            pointerRoutes: [{ gesture: "context", button: "secondary" }],
+          },
+        ],
+      },
+    });
+  });
+
+  it("lets an application own dialog bindings and layer", () => {
+    const dialog = Dialog({
+      layer: "popover",
+      bindings: [],
+      children: Text({ text: "Popover content" }),
+    });
+
+    expect(dialog).toMatchObject({
+      kind: "overlay",
+      props: { layer: "popover", bindings: [], semantics: { role: "dialog" } },
+    });
+  });
+
+  it("gives popovers and editors explicit lifecycle and editing routes", () => {
+    const popover = Popover({
+      open: true,
+      label: "commands",
+      description: "available commands",
+      anchorId: "command-button",
+      dismissible: true,
+      children: Text({ text: "Run" }),
+    });
+    const closed = Popover({ open: false, children: Text({ text: "hidden" }) });
+    const editor = Editor({ label: "message", value: "draft", height: 4 });
+
+    expect(popover).toMatchObject({
+      kind: "overlay",
+      props: {
+        layer: "popover",
+        semantics: {
+          role: "dialog",
+          description: "available commands",
+          relationships: ["command-button"],
+        },
+        style: {
+          layout: { direction: "column", overflow: "clip" },
+          interaction: { focusable: true },
+        },
+        bindings: [{ commandId: "popover.close", keyboardRoutes: [{ keys: ["Escape"] }] }],
+      },
+    });
+    expect(closed).toMatchObject({ kind: "view", children: [], props: {} });
+    expect(editor).toMatchObject({
+      kind: "input",
+      props: {
+        multiline: true,
+        semantics: { role: "textbox", name: "message", value: "draft" },
+        style: {
+          layout: { direction: "column", height: { kind: "cells", value: 4 } },
+          interaction: { focusable: true, disabled: false },
+        },
+        bindings: [
+          { commandId: "editor.focus" },
+          { commandId: "editor.save", keyboardRoutes: [{ keys: ["Control+S"] }] },
+          { commandId: "editor.cancel", keyboardRoutes: [{ keys: ["Escape"] }] },
+        ],
+      },
+    });
+  });
+
+  it("makes closed overlays inert and zero-sized despite custom styles", () => {
+    const style = {
+      layout: { width: { kind: "cells" as const, value: 12 }, padding: 4, gap: 3 },
+      interaction: { disabled: false, focusable: true, pointerEvents: "auto" as const },
+      paint: { background: "red" },
+    };
+    const dialog = Dialog({
+      id: "closed-dialog",
+      open: false,
+      style,
+      semantics: { role: "dialog", name: "should be hidden" },
+      bindings: [{ commandId: "dialog.close", keyboardRoutes: [{ keys: ["Escape"] }] }],
+      children: Text({ text: "hidden dialog" }),
+    });
+    const popover = Popover({
+      id: "closed-popover",
+      open: false,
+      style,
+      semantics: { role: "dialog", name: "should be hidden" },
+      bindings: [{ commandId: "popover.close", keyboardRoutes: [{ keys: ["Escape"] }] }],
+      children: Text({ text: "hidden popover" }),
+    });
+
+    for (const closed of [dialog, popover]) {
+      expect(closed).toMatchObject({
+        kind: "view",
+        children: [],
+        props: {
+          style: {
+            layout: {
+              width: { kind: "cells", value: 0 },
+              height: { kind: "cells", value: 0 },
+              gap: 0,
+              padding: 0,
+            },
+            interaction: { disabled: true, focusable: false, pointerEvents: "none" },
+          },
+        },
+      });
+      expect(closed.props).not.toHaveProperty("semantics");
+      expect(closed.props).not.toHaveProperty("bindings");
+    }
+
+    const rendered = requireRender(
+      renderElement(
+        Stack({ children: [Text({ text: "before" }), dialog, popover, Text({ text: "after" })] }),
+        {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns: 20, rows: 4 },
+        },
+      ),
+    );
+    const hiddenNodes = rendered.scene.nodes.filter(
+      (node) => node.style.interaction.pointerEvents === "none",
+    );
+    expect(hiddenNodes).toHaveLength(2);
+    for (const node of hiddenNodes) {
+      const placement = rendered.result.layout.placements.find(
+        (candidate) => candidate.id === node.id,
+      );
+      expect(placement).toMatchObject({
+        rect: { width: 0, height: 0 },
+        clippedRect: null,
+        visible: false,
+      });
+    }
+  });
+});

@@ -135,6 +135,8 @@ export interface PopoverProps extends UICommonProps {
   readonly open?: boolean;
   readonly dismissible?: boolean;
   readonly role?: PopoverRole;
+  /** Visual layer used by the overlay; popovers may opt into modal trapping. */
+  readonly layer?: "popover" | "modal";
   readonly anchorId?: UIKey;
   readonly closeCommandId?: string;
   /** Optional dialog lifecycle state; closed controllers render no content. */
@@ -541,6 +543,7 @@ export const Popover = (props: PopoverProps): UIElement => {
     open = false,
     dismissible = false,
     role = "dialog",
+    layer = "popover",
     anchorId,
     closeCommandId = "popover.close",
     controller,
@@ -569,11 +572,17 @@ export const Popover = (props: PopoverProps): UIElement => {
     cleanProps({
       ...rest,
       children,
-      layer: "popover",
-      style: mergeInteraction(mergeLayout(rest.style, { direction: "column", overflow: "clip" }), {
-        disabled: false,
-        focusable: true,
-      }),
+      layer,
+      style: mergeInteraction(
+        mergeLayout(rest.style, {
+          direction: rest.style?.layout?.direction ?? "column",
+          overflow: rest.style?.layout?.overflow ?? "clip",
+        }),
+        {
+          disabled: false,
+          focusable: true,
+        },
+      ),
       semantics: withRole(sourceSemantics, role, label),
       bindings:
         bindings ??

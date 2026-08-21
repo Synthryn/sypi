@@ -193,20 +193,74 @@ export const Dialog = (props: DialogProps): UIElement => {
 };
 
 /** A drawer-specialized popover with menu semantics and safe dismissal defaults. */
-export type DrawerProps = PopoverProps;
+export interface DrawerProps extends PopoverProps {
+  /** Optional drawer panel width in terminal cells. */
+  readonly panelWidth?: number;
+  /** Accessible name for the surface outside the drawer panel. */
+  readonly backdropLabel?: string;
+  /** Command emitted by a primary click on the outside surface. */
+  readonly backdropCommandId?: string;
+}
 
 export const Drawer = (props: DrawerProps): UIElement => {
+  const {
+    panelWidth: sourcePanelWidth,
+    backdropLabel: sourceBackdropLabel,
+    backdropCommandId: sourceBackdropCommandId,
+    ...popoverProps
+  } = props;
   const label = props.label ?? "drawer";
   const closeCommandId = props.closeCommandId ?? "popover.close";
+  const backdropLabel = sourceBackdropLabel ?? `close ${label}`;
+  const backdropCommandId = sourceBackdropCommandId ?? closeCommandId;
   const bindings =
     props.bindings ??
     (props.dismissible === false ? undefined : defaultDrawerBindings(closeCommandId, label));
+  const panel = NativeView(
+    cleanProps({
+      children: props.children,
+      style: {
+        layout: {
+          direction: "column",
+          overflow: props.style?.layout?.overflow ?? "clip",
+          ...(sourcePanelWidth === undefined ? {} : { width: drawerCells(sourcePanelWidth) }),
+        },
+      },
+    }),
+  );
+  const backdrop = NativeView(
+    cleanProps({
+      label: backdropLabel,
+      style: {
+        layout: {
+          direction: "column",
+          width: { kind: "fraction", weight: 1 },
+          height: { kind: "percent", basisPoints: 10_000 },
+        },
+        interaction: { pointerEvents: "auto", focusable: false, disabled: false },
+      },
+      semantics: { role: "region", name: backdropLabel },
+      bindings:
+        props.dismissible === false
+          ? undefined
+          : [
+              createActionBinding({
+                commandId: backdropCommandId,
+                title: `close ${label}`,
+                pointerRoutes: Object.freeze([{ gesture: "activate", button: "primary" }]),
+              }),
+            ],
+    }),
+  );
   return Popover({
-    ...props,
+    ...popoverProps,
     role: props.role === "dialog" ? "menu" : (props.role ?? "menu"),
+    layer: "modal",
     dismissible: props.dismissible ?? true,
     open: props.open ?? false,
     label,
+    style: drawerStyle(props.style),
+    children: [panel, backdrop],
     ...(bindings === undefined ? {} : { bindings }),
   });
 };
@@ -271,6 +325,7 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
   const mode = responsiveMode(columns);
   const safeColumns = boundedColumns(columns);
   const safeSidebarWidth = Math.min(safeColumns, boundedSidebarWidth(sidebarWidth));
+  const drawerWidth = narrowDrawerWidth(safeColumns, safeSidebarWidth);
   const content = Panel({
     id: suffixedId(id, "content"),
     label: contentLabel ?? `${label} content`,
@@ -302,6 +357,7 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
     description: `${sidebarLabel} navigation`,
     open: drawerOpen,
     closeCommandId: drawerCloseCommandId,
+    panelWidth: drawerWidth,
     controller: drawerController,
     children: Sidebar({
       label: sidebarLabel,
@@ -392,12 +448,36 @@ function defaultDrawerBindings(commandId: string, label: string): readonly UIAct
   ]);
 }
 
+function drawerStyle(style: UIStyle | undefined): UIStyle {
+  return {
+    ...style,
+    layout: {
+      ...style?.layout,
+      direction: "row",
+      width: { kind: "percent", basisPoints: 10_000 },
+      height: { kind: "percent", basisPoints: 10_000 },
+    },
+  };
+}
+
+function drawerCells(value: number): Readonly<{ readonly kind: "cells"; readonly value: number }> {
+  return Object.freeze({
+    kind: "cells",
+    value: Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0,
+  });
+}
+
 function boundedColumns(columns: number): number {
   return Number.isSafeInteger(columns) ? Math.min(32_768, Math.max(1, columns)) : 1;
 }
 
 function boundedSidebarWidth(width: number): number {
   return Number.isSafeInteger(width) ? Math.min(32_768, Math.max(1, width)) : 1;
+}
+
+function narrowDrawerWidth(columns: number, sidebarWidth: number): number {
+  const preferred = Math.max(1, Math.floor(columns * 0.75));
+  return Math.max(1, Math.min(sidebarWidth, preferred));
 }
 
 function suffixedId(id: UIKey | undefined, suffix: string): UIKey | undefined {
