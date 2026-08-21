@@ -330,6 +330,11 @@ function signalSecondWrite(writeNumber: number, signal: () => void): void {
   if (writeNumber === 2) signal();
 }
 
+function refreshFailureRender(renderNumber: number): TerminalAppRenderResult {
+  if (renderNumber === 2) throw new Error("refresh render failed");
+  return frame(String(renderNumber), `${renderNumber}   `);
+}
+
 interface AppFixture {
   readonly app: ReturnType<typeof createTerminalApp>;
   readonly closeCalls: number[];
@@ -535,6 +540,54 @@ describe("SyTUI terminal app runner", () => {
     });
     await expect(fixtureState.app.run()).resolves.toMatchObject({ outcome: "eof" });
     expect(trace).toEqual(["render", "handler", "render", "handler", "render", "render"]);
+  });
+
+  it("refreshes an active app for external state without input", async () => {
+    const fixtureState = fixture();
+    const reasons: string[] = [];
+    const eventCounts: number[] = [];
+    let value = "before";
+    let renderCount = 0;
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: ({ events, reason }) => {
+        reasons.push(reason);
+        eventCounts.push(events.length);
+        renderCount += 1;
+        return frame(String(renderCount), value.padEnd(4));
+      },
+    });
+
+    await app.start();
+    value = "after";
+    await expect(app.requestRender()).resolves.toMatchObject({ session: { outcome: "completed" } });
+    expect(reasons).toEqual(["initial", "refresh"]);
+    expect(eventCounts).toEqual([0, 0]);
+    expect(app.snapshot).toMatchObject({ frameId: "2", framesWritten: 2, inputEvents: 0 });
+    await app.close();
+  });
+
+  it("coalesces concurrent refresh requests behind one serialized write", async () => {
+    const writeGate = Promise.withResolvers<void>();
+    const writeStarted = Promise.withResolvers<void>();
+    const fixtureState = fixture({
+      onWriteStart: (writeNumber) => signalSecondWrite(writeNumber, writeStarted.resolve),
+      writeDelay: (writeNumber) => delaySecondWrite(writeNumber, writeGate.promise),
+    });
+
+    await fixtureState.app.start();
+    const first = fixtureState.app.requestRender();
+    await writeStarted.promise;
+    const second = fixtureState.app.requestRender();
+    expect(second).toBe(first);
+    writeGate.resolve();
+    await expect(Promise.all([first, second])).resolves.toHaveLength(2);
+    expect(fixtureState.frames).toEqual(["initial:0:none", "refresh:0:1"]);
+    expect(fixtureState.app.snapshot).toMatchObject({ framesWritten: 2, frameId: "2" });
+    await fixtureState.app.close();
   });
 
   it("serializes concurrent steps across delayed reads and writes", async () => {
@@ -929,6 +982,41 @@ describe("SyTUI terminal app runner", () => {
       state: "failed",
     });
     await fixtureState.app.close();
+  });
+
+  it("rejects refresh requests after close", async () => {
+    const fixtureState = fixture();
+    await fixtureState.app.start();
+    await fixtureState.app.close();
+
+    await expect(fixtureState.app.requestRender()).rejects.toMatchObject({
+      code: "SYTUI_APP_INVALID_STATE",
+      received: "closed",
+    });
+  });
+
+  it("fails refresh and rejects later requests after the app enters failed state", async () => {
+    const fixtureState = fixture();
+    let renderCount = 0;
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => refreshFailureRender((renderCount += 1)),
+    });
+
+    await app.start();
+    await expect(app.requestRender()).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "refresh render failed",
+    });
+    expect(app.snapshot).toMatchObject({ state: "failed", framesWritten: 1, frameId: "1" });
+    await expect(app.requestRender()).rejects.toMatchObject({
+      code: "SYTUI_APP_INVALID_STATE",
+      received: "failed",
+    });
+    await app.close();
   });
 
   it("records the committed frame before a post-publication callback fails", async () => {

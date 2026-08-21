@@ -16,7 +16,7 @@ import type {
 import type { CellFrame, ResourceProfile } from "@sytui/spec";
 import type { InputParserEvent } from "./index.ts";
 
-export type TerminalAppRenderReason = "initial" | "input";
+export type TerminalAppRenderReason = "initial" | "input" | "refresh";
 
 export interface TerminalAppRenderContext {
   readonly events: readonly InputInteractionReceipt[];
@@ -105,6 +105,7 @@ export class TerminalApp {
   #sessionGeneration: string | null = null;
   #framesWritten = 0;
   #inputEvents = 0;
+  #requestRenderOperation: Promise<NodeHostWriteReceipt> | null = null;
   #runOperation: Promise<TerminalAppRunReceipt> | null = null;
   #stepTail: Promise<void> = Promise.resolve();
   #state: TerminalAppState = "new";
@@ -160,6 +161,35 @@ export class TerminalApp {
       () => undefined,
     );
     return operation;
+  }
+
+  requestRender(): Promise<NodeHostWriteReceipt> {
+    if (this.#state !== "active") {
+      return Promise.reject(this.invalidState("requestRender", this.#state));
+    }
+    if (this.#requestRenderOperation !== null) return this.#requestRenderOperation;
+    const operation = this.#stepTail.then(
+      () => this.requestRenderOnce(),
+      () => this.requestRenderOnce(),
+    );
+    this.#stepTail = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    let tracked: Promise<NodeHostWriteReceipt>;
+    tracked = operation.then(
+      (output) => {
+        if (this.#requestRenderOperation === tracked) this.#requestRenderOperation = null;
+        return output;
+      },
+      (cause: unknown) => {
+        if (this.#state === "active") this.#state = "failed";
+        if (this.#requestRenderOperation === tracked) this.#requestRenderOperation = null;
+        throw cause;
+      },
+    );
+    this.#requestRenderOperation = tracked;
+    return tracked;
   }
 
   run(): Promise<TerminalAppRunReceipt> {
@@ -239,6 +269,11 @@ export class TerminalApp {
       output,
       outcome: "events" as const,
     });
+  }
+
+  private async requestRenderOnce(): Promise<NodeHostWriteReceipt> {
+    if (this.#state !== "active") throw this.invalidState("requestRender", this.#state);
+    return this.renderFrame("refresh", []);
   }
 
   private async routeInput(
