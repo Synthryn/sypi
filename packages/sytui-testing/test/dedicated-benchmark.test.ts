@@ -129,8 +129,17 @@ describe("P4-04 dedicated benchmark harness", () => {
     expect(() => manifest(environment("conditional", true))).toThrow(DedicatedBenchmarkFailure);
     const valid = manifest();
     expect(validateDedicatedEnvironmentManifest(valid).ok).toBe(true);
+    expect(Object.isFrozen(valid)).toBe(true);
+    expect(Object.isFrozen(valid.environments)).toBe(true);
+    expect(validateDedicatedEnvironmentManifest(valid).ok).toBe(true);
     expect(() =>
       validateDedicatedEnvironmentManifest({ ...valid, manifestHash: "0".repeat(64) }),
+    ).toThrow("manifest hash does not match pinned metadata");
+    expect(() =>
+      validateDedicatedEnvironmentManifest({
+        ...valid,
+        traces: { ...valid.traces, reason: "tampered" },
+      }),
     ).toThrow("manifest hash does not match pinned metadata");
   });
 

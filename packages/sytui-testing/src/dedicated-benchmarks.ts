@@ -203,6 +203,12 @@ export interface DedicatedEnvironmentManifest {
   readonly manifestHash: string;
 }
 
+type UnsignedDedicatedEnvironmentManifest = Omit<DedicatedEnvironmentManifest, "manifestHash">;
+
+// Manifests produced here are deeply immutable, so their constructor digest
+// remains valid for later validation calls.
+const CREATED_MANIFEST_HASHES = new WeakMap<DedicatedEnvironmentManifest, string>();
+
 export interface DedicatedBenchmarkMeasurement {
   readonly workloadId: P4Workload;
   readonly variant: string;
@@ -483,10 +489,13 @@ export function createDedicatedEnvironmentManifest(
       limitations: Object.freeze([...windowsDiagnostics.limitations]),
     }),
   };
-  return Object.freeze({
+  const manifestHash = hashManifest(unsigned);
+  const manifest = Object.freeze({
     ...unsigned,
-    manifestHash: sha256Text(serializeCanonicalJson(toJsonValue(unsigned))),
+    manifestHash,
   });
+  CREATED_MANIFEST_HASHES.set(manifest, manifestHash);
+  return manifest;
 }
 
 export function validateDedicatedEnvironmentManifest(
@@ -503,15 +512,7 @@ export function validateDedicatedEnvironmentManifest(
   if (manifest.windowsDiagnostics.nextCommand.length === 0) {
     invalidManifest("Windows diagnostics need an executable next command");
   }
-  const unsigned = {
-    schemaVersion: manifest.schemaVersion,
-    ticket: manifest.ticket,
-    benchmarkRevision: manifest.benchmarkRevision,
-    traces: manifest.traces,
-    environments: manifest.environments,
-    windowsDiagnostics: manifest.windowsDiagnostics,
-  };
-  if (manifest.manifestHash !== sha256Text(serializeCanonicalJson(toJsonValue(unsigned)))) {
+  if (manifest.manifestHash !== hashManifest(manifest)) {
     invalidManifest("manifest hash does not match pinned metadata");
   }
   return Object.freeze({ ok: true as const, value: manifest });
@@ -1083,6 +1084,25 @@ function emptyCounters(): BenchmarkCounters {
 
 function hashJson(value: JsonValue): string {
   return sha256Text(serializeCanonicalJson(value));
+}
+
+function hashManifest(
+  manifest: UnsignedDedicatedEnvironmentManifest | DedicatedEnvironmentManifest,
+): string {
+  if ("manifestHash" in manifest) {
+    const cached = CREATED_MANIFEST_HASHES.get(manifest);
+    if (cached !== undefined) return cached;
+  }
+  return hashJson(
+    toJsonValue({
+      schemaVersion: manifest.schemaVersion,
+      ticket: manifest.ticket,
+      benchmarkRevision: manifest.benchmarkRevision,
+      traces: manifest.traces,
+      environments: manifest.environments,
+      windowsDiagnostics: manifest.windowsDiagnostics,
+    }),
+  );
 }
 
 function toJsonValue(value: unknown): JsonValue {
