@@ -3,9 +3,10 @@
 import { dirname, resolve } from "node:path";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
+import { verifyManifest } from "../../packages/sytui-spec/src/manifest.ts";
+
 const TICKET = "P5-03";
 const SCHEMA_VERSION = 1;
-const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const CANDIDATE_IDS = Object.freeze(["release-candidate-1", "release-candidate-2"]);
 const REQUIRED_TIERS = Object.freeze(["A", "B", "C"]);
 const DEFECT_CLASSES = Object.freeze([
@@ -18,19 +19,17 @@ const DEFECT_CLASSES = Object.freeze([
 ]);
 const DEFECT_STATUSES = new Set(["open", "reopened", "resolved", "closed"]);
 const ACTIVE_DEFECT_STATUSES = new Set(["open", "reopened"]);
-const TRUSTED_MANIFEST = JSON.parse(
-  readFileSync(new URL("../../spec/sytui/manifest.json", import.meta.url), "utf8"),
-);
-
-if (
-  !isRecord(TRUSTED_MANIFEST) ||
-  stringValue(TRUSTED_MANIFEST.contractId) === null ||
-  stringValue(TRUSTED_MANIFEST.revision) === null ||
-  !SHA256_PATTERN.test(String(TRUSTED_MANIFEST.manifestDigest)) ||
-  !SHA256_PATTERN.test(String(TRUSTED_MANIFEST.semanticHash))
-) {
-  throw new Error("p5-03: trusted SyTUI manifest identity is invalid");
+export function verifyTrustedManifest(value) {
+  const result = verifyManifest(value);
+  if (!result.ok) {
+    throw new Error(`p5-03: trusted SyTUI manifest is untrusted (${result.error.code})`);
+  }
+  return result.value;
 }
+
+const TRUSTED_MANIFEST = verifyTrustedManifest(
+  JSON.parse(readFileSync(new URL("../../spec/sytui/manifest.json", import.meta.url), "utf8")),
+);
 
 const TRUSTED_CONTRACT_ID = TRUSTED_MANIFEST.contractId;
 const TRUSTED_CONTRACT_REVISION = TRUSTED_MANIFEST.revision;

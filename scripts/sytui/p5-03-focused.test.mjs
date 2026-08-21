@@ -5,10 +5,18 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { evaluateDefects, evaluateReleaseCandidates } from "./p5-03-focused.mjs";
+import { computeManifestDigest } from "../../packages/sytui-spec/src/manifest.ts";
+import {
+  evaluateDefects,
+  evaluateReleaseCandidates,
+  verifyTrustedManifest,
+} from "./p5-03-focused.mjs";
 
 const FIXTURE = JSON.parse(
   readFileSync(new URL("./fixtures/p5-03/second-consumer-report.json", import.meta.url), "utf8"),
+);
+const MANIFEST = JSON.parse(
+  readFileSync(new URL("../../spec/sytui/manifest.json", import.meta.url), "utf8"),
 );
 
 function readyReport() {
@@ -153,6 +161,23 @@ test("requires each candidate to bind the trusted current SyTUI manifest", () =>
     assert.equal(receipt.releaseAccepted, false);
     assert.ok(receipt.blockers.some((entry) => entry.code === code));
   }
+});
+
+test("rejects stale and self-consistent untrusted manifests", () => {
+  const stale = structuredClone(MANIFEST);
+  stale.manifestDigest = "f".repeat(64);
+  assert.throws(
+    () => verifyTrustedManifest(stale),
+    /p5-03: trusted SyTUI manifest is untrusted \(SYTUI_HASH_MISMATCH\)/u,
+  );
+
+  const forged = structuredClone(MANIFEST);
+  forged.artifactDigests.compatibilityMatrix = "e".repeat(64);
+  forged.manifestDigest = computeManifestDigest(forged);
+  assert.throws(
+    () => verifyTrustedManifest(forged),
+    /p5-03: trusted SyTUI manifest is untrusted \(SYTUI_HASH_MISMATCH\)/u,
+  );
 });
 
 test("returns a review-only result once preparation inputs are complete", () => {
