@@ -3,9 +3,12 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import type { StdioInputStream, StdioOutputStream } from "@sytui/host-node";
 import type { CommandInvocation } from "@sytui/core";
+import { Stack, Text } from "@sytui/ui";
+import { createApp, type AppSource, type UIActionContext, type RenderContext } from "sytui";
 
 import {
   createDashboardApp,
+  createPublicDashboardConsumer,
   createPublicDashboardTerminalApp,
   diagnoseFixture,
   exerciseLifecycle,
@@ -294,12 +297,25 @@ describe("independent SyTUI second consumer", () => {
     ).toMatchObject({ ok: false, error: { code: "controller-disposed" } });
   });
 
-  it("keeps public button activation parity and emits ASCII without color", async () => {
+  it("routes public actions and preserves styled Unicode output", async () => {
     const input = new TestInput();
     const output = new TestOutput();
-    const terminal = createPublicDashboardTerminalApp({
+    const consumer = createPublicDashboardConsumer();
+    const calls: UIActionContext[] = [];
+    const handlerState = { activations: 0, dialogOpen: false };
+    const source: AppSource<ReturnType<typeof consumer.source.getSnapshot>> = {
+      getSnapshot: () => consumer.source.getSnapshot(),
+      subscribe: (listener) => consumer.source.subscribe(listener),
+      render: (state, context?: RenderContext) =>
+        Stack({
+          children: [consumer.source.render(state, context), Text({ text: "▁▂█", tone: "accent" })],
+        }),
+      dispose: () => consumer.source.dispose?.(),
+    };
+    const app = createApp({
       environment: {
         inputIsTTY: true,
+        noColor: false,
         outputIsTTY: true,
         platform: "linux",
         rawModeAvailable: true,
@@ -307,25 +323,34 @@ describe("independent SyTUI second consumer", () => {
       },
       input,
       output,
+      profile: { kind: "terminfo", name: "xterm-256color", noColor: false },
       resourceProfile,
+      styleEnvironment: {
+        ascii: false,
+        colorDepth: "truecolor",
+        noColor: false,
+      },
+      actions: {
+        "dialog.open": (context) => {
+          calls.push(context);
+          handlerState.activations += 1;
+          handlerState.dialogOpen = requireSuccess(
+            consumer.controllers.dialog.open("public-action"),
+          ).open;
+        },
+        "dialog.close": (context) => {
+          calls.push(context);
+          handlerState.dialogOpen = requireSuccess(consumer.controllers.dialog.close()).open;
+        },
+      },
+      source,
     });
 
-    await terminal.app.start();
-    let artifacts = requireDefined(terminal.app.interaction.artifacts);
-    const keyboard = terminal.consumer.dispatch(commandInvocation("dialog.open", 902n, "keyboard"));
-    expect(keyboard.ok).toBe(true);
-    expect(terminal.consumer.snapshot().dialog.open).toBe(true);
-    await terminal.app.whenIdle();
-
-    const closed = terminal.consumer.dispatch(commandInvocation("dialog.close", 909n, "keyboard"));
-    expect(closed.ok).toBe(true);
-    expect(terminal.consumer.snapshot().dialog.open).toBe(false);
-    await terminal.app.whenIdle();
-
-    artifacts = requireDefined(terminal.app.interaction.artifacts);
+    await app.start();
+    let artifacts = requireDefined(app.interaction.artifacts);
     const openButton = requireDefined(targetRegion(artifacts.hitRegions, 902n));
     for (const action of ["press", "release"] as const) {
-      const pointer = terminal.app.interaction.dispatch({
+      const pointer = await app.interaction.dispatchAsync({
         type: "mouse",
         action,
         button: "primary",
@@ -337,18 +362,41 @@ describe("independent SyTUI second consumer", () => {
       });
       expect(pointer.ok).toBe(true);
     }
-    expect(terminal.consumer.snapshot().dialog.open).toBe(true);
+    await app.whenIdle();
+    expect(handlerState).toMatchObject({ activations: 1, dialogOpen: true });
+    expect(calls.map((context) => context.inputRoute)).toEqual(["pointer"]);
+    expect(consumer.snapshot().dialog.open).toBe(true);
 
     const rawOutput = new TextDecoder().decode(Uint8Array.from(output.bytes));
-    const colorSgr = new RegExp(
-      `${String.fromCodePoint(0x1b)}\\[[0-9;]*(?:3[0-9]|4[0-9]|9[0-7]|10[0-7])(?:;[0-9]+)*m`,
-      "u",
-    );
-    expect(rawOutput).not.toMatch(colorSgr);
+    const cyanSgr = new RegExp(`${String.fromCodePoint(0x1b)}\\[[0-9;]*36(?:;[0-9]+)*m`, "u");
+    expect(rawOutput).toMatch(cyanSgr);
     const plainOutput = visibleOutput(output.bytes);
-    expect(isAscii(plainOutput)).toBe(true);
+    expect(plainOutput).toContain("▁▂█");
+    expect(isAscii(plainOutput)).toBe(false);
 
-    await terminal.close();
+    const escaped = await app.interaction.dispatchAsync({
+      type: "key",
+      key: "Escape",
+      modifiers: [],
+      routeGeneration: "1",
+    });
+    expect(escaped).toMatchObject({ ok: true, value: { handled: true, route: "keyboard" } });
+    await app.whenIdle();
+    expect(handlerState.dialogOpen).toBe(false);
+
+    const reopened = await app.interaction.dispatchAsync({
+      type: "key",
+      key: "Enter",
+      modifiers: [],
+      routeGeneration: "1",
+    });
+    expect(reopened).toMatchObject({ ok: true, value: { handled: true, route: "keyboard" } });
+    await app.whenIdle();
+    expect(handlerState).toMatchObject({ activations: 2, dialogOpen: true });
+    expect(calls.map((context) => context.inputRoute)).toEqual(["pointer", "keyboard", "keyboard"]);
+    expect(consumer.snapshot().dialog.open).toBe(true);
+
+    await app.close();
   });
 
   it("keeps the public dashboard responsive across bounded live resizes", async () => {
