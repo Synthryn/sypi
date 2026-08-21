@@ -154,7 +154,7 @@ export type {
   InputInteractionTextHandler,
   InputInteractionViewport,
 } from "./interaction-host.ts";
-export { TerminalApp, TerminalAppError, createTerminalApp, runTerminalApp } from "./app.ts";
+export { TerminalApp, TerminalAppError } from "./app.ts";
 export type {
   TerminalAppErrorCode,
   TerminalAppOptions,
@@ -169,6 +169,8 @@ export type {
 } from "./app.ts";
 export { TerminalAppFacade, createApp, runApp } from "./facade.ts";
 export type { TerminalAppFacadeOptions, TerminalAppSource } from "./facade.ts";
+export { createTerminalApp, runTerminalApp } from "./terminal-factory.ts";
+export type { TerminalAppFactoryOptions } from "./terminal-factory.ts";
 export {
   CONPTY_ADAPTER,
   POSIX_TTY_ADAPTER,
