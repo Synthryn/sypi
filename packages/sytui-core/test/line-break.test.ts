@@ -64,4 +64,37 @@ describe("Unicode line breaking", () => {
       expect.objectContaining({ text: "界", width: 2, overflow: true }),
     ]);
   });
+
+  it("keeps CJK, combining marks, and ZWJ emoji intact while wrapping", () => {
+    expect(wrapLineBreaks({ text: "界界", columns: 2 }).map((line) => line.text)).toEqual([
+      "界",
+      "界",
+    ]);
+    expect(wrapLineBreaks({ text: "a\u0301b", columns: 1 }).map((line) => line.text)).toEqual([
+      "a\u0301",
+      "b",
+    ]);
+    expect(wrapLineBreaks({ text: "👩‍💻x", columns: 2 }).map((line) => line.text)).toEqual([
+      "👩‍💻",
+      "x",
+    ]);
+  });
+
+  it("splits long tokens only at grapheme boundaries and reports clipping risk", () => {
+    expect(wrapLineBreaks({ text: "abcdef", columns: 3 }).map((line) => line.text)).toEqual([
+      "abc",
+      "def",
+    ]);
+    expect(wrapLineBreaks({ text: "界a", columns: 1 })).toEqual([
+      expect.objectContaining({ text: "界", width: 2, overflow: true }),
+      expect.objectContaining({ text: "a", width: 1, overflow: false }),
+    ]);
+  });
+
+  it("preserves CRLF as one hard break while keeping the following line visible", () => {
+    expect(wrapLineBreaks({ text: "a\r\nb", columns: 4 })).toEqual([
+      expect.objectContaining({ text: "a", hardBreak: true, sourceEnd: 1 }),
+      expect.objectContaining({ text: "b", hardBreak: false, sourceStart: 3 }),
+    ]);
+  });
 });

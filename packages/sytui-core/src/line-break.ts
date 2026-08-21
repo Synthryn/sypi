@@ -130,6 +130,10 @@ export interface WrappedLine {
  * their own layout policy without splitting a combining sequence, flag, or
  * ZWJ emoji. Hard line terminators are marked mandatory; spaces and common
  * punctuation are marked as opportunities.
+ *
+ * This is intentionally a terminal-focused subset, not a full UAX #14
+ * conformance claim. The Unicode LineBreakTest corpus is not bundled yet;
+ * unsupported class combinations fail closed as prohibited boundaries.
  */
 export function analyzeLineBreaks(input: string | LineBreakRequest): LineBreakAnalysis {
   const request = typeof input === "string" ? { text: input } : input;
@@ -213,7 +217,15 @@ export function wrapLineBreaks(request: LineWrapRequest): readonly WrappedLine[]
     const nextWidth = width + cluster.width;
     if (nextWidth > request.columns && lineStart < cursor) {
       if (lastAllowed >= lineStart) {
-        appendLine(lines, clusters, lineStart, lastAllowed + 1, widthAtLastAllowed, false, false);
+        appendLine(
+          lines,
+          clusters,
+          lineStart,
+          lastAllowed + 1,
+          widthAtLastAllowed,
+          false,
+          widthAtLastAllowed > request.columns,
+        );
         cursor = lastAllowed + 1;
       } else {
         appendLine(lines, clusters, lineStart, cursor, width, false, width > request.columns);
