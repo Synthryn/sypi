@@ -707,6 +707,22 @@ function createRenderOptionsViewportProbe(): Readonly<{
   return Object.freeze({ options, viewportReads: () => viewportReads });
 }
 
+function createRenderOptionsCursorProbe(): Readonly<{
+  readonly cursor: { column: number; row: number; shape: "bar"; visible: boolean };
+  readonly options: SceneRenderOptions;
+}> {
+  const cursor = { column: 1, row: 0, shape: "bar" as const, visible: true };
+  const options: SceneRenderOptions = {
+    cursor,
+    get profile() {
+      cursor.column = 0;
+      return undefined;
+    },
+    viewport: { columns: 20, rows: 4 },
+  };
+  return Object.freeze({ cursor, options });
+}
+
 describe("SyTUI scene render pipeline", () => {
   it.each([20, 40, 80, 120])("composes a complete frame at %d columns", (columns) => {
     const result = requireResult(renderScene(scene, { viewport: { columns, rows: 4 } }));
@@ -1034,6 +1050,15 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.layout.viewport).toEqual({ columns: 20, rows: 4 });
     expect(result.frame.cells).toHaveLength(80);
     expect(result.frame.spans.map((span) => span.text).join("")).toContain("content");
+  });
+
+  it("snapshots cursor fields before later option getters can mutate them", () => {
+    const probe = createRenderOptionsCursorProbe();
+
+    const result = requireResult(renderScene(scene, probe.options));
+
+    expect(probe.cursor.column).toBe(0);
+    expect(result.frame.cursor).toEqual({ column: 1, row: 0, shape: "bar", visible: true });
   });
 
   it("keeps frame and accessibility revisions identical when overridden", () => {

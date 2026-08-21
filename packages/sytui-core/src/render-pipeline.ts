@@ -177,8 +177,17 @@ function buildVisibleHitOwners(
 
 function snapshotRenderOptions(options: SceneRenderOptions): RenderOptionsSnapshot {
   const viewport = options.viewport;
+  const cursor = options.cursor;
   return Object.freeze({
-    cursor: options.cursor ?? null,
+    cursor:
+      cursor === undefined || cursor === null
+        ? null
+        : Object.freeze({
+            column: cursor.column,
+            row: cursor.row,
+            shape: cursor.shape,
+            visible: cursor.visible,
+          }),
     focusedNodeId: options.focusedNodeId ?? null,
     frameId: options.frameId,
     profile: options.profile,
