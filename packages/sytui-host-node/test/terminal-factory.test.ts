@@ -532,11 +532,47 @@ describe("terminal app factory", () => {
     void injected.host.close();
   });
 
-  it("keeps dumb, NO_COLOR, and non-TTY environments control-free", () => {
+  it("keeps dumb and non-TTY environments control-free while NO_COLOR stays interactive", () => {
     const cases = [
-      { environment: { term: "dumb" }, outputIsTTY: true },
-      { environment: { noColor: "1", term: "xterm-256color" }, outputIsTTY: true },
-      { environment: { term: "xterm-256color" }, outputIsTTY: false },
+      {
+        environment: { term: "dumb" },
+        expectedKind: "plain",
+        expectedModes: {
+          alternateScreen: false,
+          bracketedPaste: false,
+          cursor: false,
+          mouse: false,
+        },
+        expectedProfile: { kind: "plain" },
+        expectedRawMode: false,
+        outputIsTTY: true,
+      },
+      {
+        environment: { noColor: "1", term: "xterm-256color" },
+        expectedKind: "posix-tty",
+        expectedModes: {
+          alternateScreen: true,
+          bracketedPaste: true,
+          cursor: true,
+          mouse: true,
+        },
+        expectedProfile: { kind: "terminfo", noColor: true },
+        expectedRawMode: true,
+        outputIsTTY: true,
+      },
+      {
+        environment: { term: "xterm-256color" },
+        expectedKind: "plain",
+        expectedModes: {
+          alternateScreen: false,
+          bracketedPaste: false,
+          cursor: false,
+          mouse: false,
+        },
+        expectedProfile: { kind: "plain" },
+        expectedRawMode: false,
+        outputIsTTY: false,
+      },
     ] as const;
 
     for (const testCase of cases) {
@@ -551,14 +587,10 @@ describe("terminal app factory", () => {
           },
         });
 
-        expect(runtime.selection.kind).toBe("plain");
-        expect(runtime.selection.rawMode).toBe(false);
-        expect(runtime.selection.modes).toEqual({
-          alternateScreen: false,
-          bracketedPaste: false,
-          cursor: false,
-          mouse: false,
-        });
+        expect(runtime.selection.kind).toBe(testCase.expectedKind);
+        expect(runtime.selection.rawMode).toBe(testCase.expectedRawMode);
+        expect(runtime.selection.modes).toEqual(testCase.expectedModes);
+        expect(runtime.selection.profile).toMatchObject(testCase.expectedProfile);
         runtime.app.dispose();
       });
     }
