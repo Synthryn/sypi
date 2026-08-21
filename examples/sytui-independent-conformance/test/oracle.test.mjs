@@ -46,6 +46,15 @@ describe("independent conformance preparation oracle", () => {
     assert.equal(config.compilerOptions?.typeRoots, undefined);
   });
 
+  test("keeps the example lint lane on the strict SyTUI policy", async () => {
+    const config = JSON.parse(await readFile(join(root, ".oxlintrc.json"), "utf8"));
+    assert.deepEqual(config.extends, ["../../.oxlintrc.json"]);
+    const sourceOverride = config.overrides.find((entry) => entry.files.includes("src/**/*.ts"));
+    assert.equal(sourceOverride.rules["max-lines"][1].max, 800);
+    const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+    assert.match(manifest.scripts["sytui:lint"], /--config \.oxlintrc\.json/u);
+  });
+
   test("regenerates deterministic vector and recovery records", async () => {
     const firstOutput = runOracle();
     assert.match(firstOutput, /12 vectors, 4 recovery scenarios prepared/u);

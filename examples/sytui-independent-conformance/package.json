@@ -19,7 +19,7 @@
     "sytui:artifacts": "npm run sytui:build && npm run sytui:run",
     "sytui:test": "npm run sytui:build && npm run sytui:test:built",
     "sytui:test:built": "node --test test/*.test.mjs",
-    "sytui:lint": "oxlint --config ../../.oxlintrc.json --type-aware --tsconfig tsconfig.oxlint.json --deny-warnings --report-unused-disable-directives src test",
+    "sytui:lint": "oxlint --config .oxlintrc.json --type-aware --tsconfig tsconfig.oxlint.json --deny-warnings --report-unused-disable-directives src test",
     "sytui:format": "oxfmt --config ../../.oxfmtrc.json --write src test",
     "sytui:format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
     "sytui:check": "npm run sytui:artifacts && npm run sytui:test:built && npm run sytui:lint && npm run sytui:format:check"
