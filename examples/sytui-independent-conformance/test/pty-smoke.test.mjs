@@ -41,9 +41,11 @@ test(
 );
 
 function ptySkipReason() {
-  if (process.platform === "win32") return "skipped: POSIX PTY smoke is not available on Windows";
+  if (!["aix", "darwin", "freebsd", "linux", "openbsd", "sunos"].includes(process.platform)) {
+    return "skipped: POSIX PTY smoke is unavailable on this platform";
+  }
   const probe = spawnSync(EXPECT, ["-v"], { encoding: "utf8" });
-  if (probe.error?.code === "ENOENT" || probe.status === null) {
+  if (probe.error?.code === "ENOENT" || probe.status !== 0) {
     return "skipped: POSIX PTY dependency 'expect' is not installed";
   }
   return undefined;
