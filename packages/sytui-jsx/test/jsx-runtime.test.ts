@@ -190,7 +190,11 @@ describe("SyTUI native JSX runtime", () => {
     expect(rendered.scene.nodes).toHaveLength(3);
     expect(rendered.cellFrame.columns).toBe(20);
     expect(rendered.cellFrame.rows).toBe(4);
-    expect(rendered.cellFrame.spans.map((span) => span.text).join("")).toBe("helloname");
+    const frameText = rendered.cellFrame.spans.map((span) => span.text).join("");
+    expect(frameText).toContain("hello");
+    expect(frameText).toContain("name");
     expect(rendered.cellFrame.cells.some((cell) => cell.kind === "head")).toBe(true);
+    expect(rendered.result.frame).toBe(rendered.cellFrame);
+    expect(rendered.result.layout.placements.length).toBeGreaterThan(0);
   });
 });

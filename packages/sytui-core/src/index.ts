@@ -182,6 +182,17 @@ export type {
   LayoutResult,
   LayoutViewport,
 } from "./layout.ts";
+export { analyzeLineBreaks, wrapLineBreaks } from "./line-break.ts";
+export type {
+  LineBreakAnalysis,
+  LineBreakBoundary,
+  LineBreakClass,
+  LineBreakCluster,
+  LineBreakOpportunity,
+  LineBreakRequest,
+  LineWrapRequest,
+  WrappedLine,
+} from "./line-break.ts";
 export { getUnicodeProfile, renderUnicode, segmentUnicode, UNICODE_PROFILES } from "./unicode.ts";
 export type {
   UnicodeCell,
@@ -255,6 +266,8 @@ export type {
   ThemeGlyph,
   ThemeMode,
 } from "./style.ts";
+export { renderScene, renderSceneFrame, renderSceneSnapshot } from "./render-pipeline.ts";
+export type { SceneRenderOptions, SceneRenderResult } from "./render-pipeline.ts";
 
 export interface CommittedScene {
   readonly canonicalJson: string;
