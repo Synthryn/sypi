@@ -15,9 +15,10 @@ const silentLogger = Object.freeze({
   error() {},
 });
 
-test("default gate keeps the full aggregate bounded", () => {
+void test("default gate keeps the full aggregate bounded", () => {
   assert.ok(FAST_GATE_STAGES.includes("sytui:example:runtime:check"));
-  assert.ok(FAST_GATE_STAGES.includes("sytui:script:test:rest"));
+  assert.ok(FAST_GATE_STAGES.includes("sytui:script:test:fast"));
+  assert.equal(FAST_GATE_STAGES.includes("sytui:script:test:rest"), false);
   assert.equal(FAST_GATE_STAGES.includes("sytui:example:check"), false);
   for (const timeoutMs of Object.values(FAST_GATE_STAGE_TIMEOUTS_MS)) {
     assert.ok(timeoutMs > 0 && timeoutMs <= 300_000);
@@ -26,7 +27,7 @@ test("default gate keeps the full aggregate bounded", () => {
 
 const waitCode = "setTimeout(() => {}, 60000)";
 
-test("terminates a timed-out stage process group", async () => {
+void test("terminates a timed-out stage process group", async () => {
   const childScript = [
     "const { spawn } = require('node:child_process');",
     `spawn(process.execPath, ['-e', ${JSON.stringify(waitCode)}], { stdio: 'ignore' });`,
@@ -49,7 +50,7 @@ test("terminates a timed-out stage process group", async () => {
   }
 });
 
-test("terminates the active stage when the total deadline expires", async () => {
+void test("terminates the active stage when the total deadline expires", async () => {
   const result = await runFastGate({
     stages: ["sytui:first", "sytui:second"],
     stageTimeoutsMs: { "sytui:first": 1000, "sytui:second": 1000 },
@@ -66,7 +67,7 @@ test("terminates the active stage when the total deadline expires", async () => 
   assert.match(result.message, /sytui:first/u);
 });
 
-test("reports a non-zero stage exit with its stage name", async () => {
+void test("reports a non-zero stage exit with its stage name", async () => {
   const result = await runStage("sytui:failing", {
     command: process.execPath,
     args: ["-e", "process.exit(7)"],

@@ -148,6 +148,34 @@ describe("run-parallel", () => {
     expect(observedPeak(limitedLog)).toBe(2);
   });
 
+  it("passes one worker to every SyTUI package test lane", () => {
+    const source = [
+      "const fs=require('node:fs')",
+      "const log=process.env.SYPI_RUN_PARALLEL_LOG",
+      "const job=process.env.npm_lifecycle_event",
+      "if(typeof log!=='string'||typeof job!=='string')process.exit(2)",
+      "fs.appendFileSync(log,job+':'+(process.env.SYTUI_VITEST_MAX_WORKERS??'unset')+'\\n')",
+    ].join(";");
+    const cwd = scratchPackage({
+      "sytui:package:test:core": `node -e ${JSON.stringify(source)}`,
+      "sytui:lint:core": `node -e ${JSON.stringify(source)}`,
+    });
+    const logPath = join(cwd, "workers.log");
+    const result = runParallel(
+      cwd,
+      ["--limit", "2", "sytui:package:test:core", "sytui:lint:core"],
+      undefined,
+      {
+        SYPI_RUN_PARALLEL_LOG: logPath,
+        SYTUI_VITEST_MAX_WORKERS: "caller-override",
+      },
+    );
+    expect(result.status).toBe(0);
+    const entries = readFileSync(logPath, "utf8").trim().split("\n");
+    expect(entries).toContain("sytui:package:test:core:1");
+    expect(entries).toContain("sytui:lint:core:caller-override");
+  });
+
   it("runs every phase and reports a duration for each", () => {
     const cwd = scratchPackage({
       one: 'node -e "console.log(1)"',

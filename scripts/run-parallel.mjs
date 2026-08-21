@@ -22,6 +22,7 @@ import { createInterface } from "node:readline";
 const args = process.argv.slice(2);
 
 const SYTUI_DEFAULT_LIMIT = 8;
+const SYTUI_PACKAGE_TEST_WORKERS = 1;
 let limit = Infinity;
 if (args[0] === "--limit") {
   limit = Number(args[1]);
@@ -127,15 +128,25 @@ function ciVitestWorkerLimit(name) {
   return requested === undefined ? undefined : Math.min(requested, cores);
 }
 
+function syTuiPackageTestWorkerLimit(name) {
+  return name.startsWith("sytui:package:test:") ? SYTUI_PACKAGE_TEST_WORKERS : undefined;
+}
+
 function runChild(name) {
   return new Promise((resolve) => {
     const started = performance.now();
     const prefix = `[${name}]`;
     const workerLimit = ciVitestWorkerLimit(name);
+    const syTuiWorkerLimit = syTuiPackageTestWorkerLimit(name);
     const env =
-      workerLimit === undefined
-        ? process.env
-        : { ...process.env, SYPI_VITEST_MAX_WORKERS: String(workerLimit) };
+      syTuiWorkerLimit !== undefined
+        ? { ...process.env, SYTUI_VITEST_MAX_WORKERS: String(syTuiWorkerLimit) }
+        : workerLimit === undefined
+          ? process.env
+          : { ...process.env, SYPI_VITEST_MAX_WORKERS: String(workerLimit) };
+    if (syTuiWorkerLimit !== undefined) {
+      console.log(`${prefix} SyTUI Vitest worker budget ${syTuiWorkerLimit}`);
+    }
     if (workerLimit !== undefined) {
       console.log(`${prefix} vitest worker budget ${workerLimit}`);
     }

@@ -1,9 +1,10 @@
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
+import { sytuiVitestTestDefaults } from "../sytui-vitest.ts";
 
 export default defineConfig({
   test: {
-    include: ["test/**/*.test.ts"],
+    ...sytuiVitestTestDefaults(),
     server: {
       deps: {
         inline: ["solid-js", "solid-js/universal"],

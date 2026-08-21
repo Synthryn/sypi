@@ -19,7 +19,7 @@ export const FAST_GATE_STAGE_DEADLINES = Object.freeze([
   Object.freeze({ name: "sytui:package:test", timeoutMs: 300_000 }),
   Object.freeze({ name: "sytui:example:runtime:check", timeoutMs: 300_000 }),
   Object.freeze({ name: "sytui:artifacts:check", timeoutMs: 120_000 }),
-  Object.freeze({ name: "sytui:script:test:rest", timeoutMs: 300_000 }),
+  Object.freeze({ name: "sytui:script:test:fast", timeoutMs: 300_000 }),
 ]);
 
 export const FAST_GATE_STAGES = Object.freeze(FAST_GATE_STAGE_DEADLINES.map(({ name }) => name));
@@ -104,7 +104,11 @@ function runTaskkill(pid) {
  */
 export async function terminateProcessTree(
   pid,
-  { platform = process.platform, kill = process.kill, graceMs = FAST_GATE_KILL_GRACE_MS } = {},
+  {
+    platform = process.platform,
+    kill = (targetPid, signal) => process.kill(targetPid, signal),
+    graceMs = FAST_GATE_KILL_GRACE_MS,
+  } = {},
 ) {
   if (!Number.isInteger(pid) || pid <= 0) return;
   if (platform === "win32") {
