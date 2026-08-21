@@ -45,6 +45,22 @@ const REGISTER_GATE_BY_STATE = Object.freeze({
   blocked: Object.freeze(["blocked"]),
   reverted: Object.freeze(["not-run", "reverted"]),
 });
+const ACTIVE_TICKET_STATES = new Set(["reserved", "in_progress", "review"]);
+const SUPPORTED_SCHEMA_KEYS = new Set([
+  "$id",
+  "$schema",
+  "additionalProperties",
+  "const",
+  "enum",
+  "items",
+  "minItems",
+  "minLength",
+  "pattern",
+  "properties",
+  "required",
+  "type",
+  "uniqueItems",
+]);
 const FOCUSED_COMMANDS = new Map([
   ["P0-01", [process.execPath, "--test", "scripts/sytui/ticket-runner.test.mjs"]],
   ["P0-02", ["npm", "--prefix", "packages/sytui-spec", "run", "test"]],
@@ -523,6 +539,92 @@ function loadPacket(planPath, ticketId) {
   return { artifacts: names, source };
 }
 
+function authoritativePlanRoster(planPath) {
+  const plan = readText(planPath, "PLAN.md");
+  for (const line of plan.matchAll(/^#### ([^\n]+)$/gm)) {
+    const ticketHeading = /^((?:P\d+)-\d+)(?: - (.*))?$/.exec(line[1]);
+    if (ticketHeading !== null && !TICKET_PATTERN.test(ticketHeading[1])) {
+      fail(
+        "CONTRACT",
+        `PLAN.md has an invalid ticket heading ${ticketHeading[1]}`,
+        "use the canonical P0-P5 two-digit ticket ID format in PLAN.md",
+      );
+    }
+  }
+  const headings = [...plan.matchAll(/^#### (P[0-5]-[0-9]{2}) - ([^\n]+?)\s*$/gm)];
+  if (headings.length === 0) {
+    fail(
+      "CONTRACT",
+      "PLAN.md has no authoritative ticket headings",
+      "restore one unique #### Pn-nn - title heading for every registered ticket",
+    );
+  }
+  const roster = new Map();
+  for (const heading of headings) {
+    const ticketId = heading[1];
+    const title = heading[2].trim();
+    if (title.length === 0) {
+      fail(
+        "CONTRACT",
+        `PLAN.md has an empty title for ${ticketId}`,
+        "restore the canonical ticket title in the PLAN packet heading",
+      );
+    }
+    if (roster.has(ticketId)) {
+      fail(
+        "CONTRACT",
+        `PLAN.md contains duplicate ticket heading ${ticketId}`,
+        "retain exactly one authoritative PLAN packet for each ticket ID",
+      );
+    }
+    roster.set(ticketId, title);
+  }
+  return roster;
+}
+
+function validateAuthoritativeRoster(control, planPath) {
+  const roster = authoritativePlanRoster(planPath);
+  const registered = new Map();
+  for (const ticket of control.tickets) {
+    if (!isRecord(ticket)) continue;
+    const ticketId = ticket.ticket;
+    if (registered.has(ticketId)) continue;
+    registered.set(ticketId, ticket);
+  }
+  const missing = [...roster.keys()].filter((ticketId) => !registered.has(ticketId));
+  const extra = [...registered.keys()].filter((ticketId) => !roster.has(ticketId));
+  if (missing.length > 0 || extra.length > 0) {
+    const details = [
+      missing.length > 0 ? `missing ${missing.join(", ")}` : null,
+      extra.length > 0 ? `unplanned ${extra.join(", ")}` : null,
+    ]
+      .filter((detail) => detail !== null)
+      .join("; ");
+    fail(
+      "AUTH",
+      `tickets.json does not match the authoritative PLAN roster: ${details}`,
+      "restore the exact PLAN ticket roster before dispatch",
+    );
+  }
+  for (const [ticketId, title] of roster) {
+    const ticket = registered.get(ticketId);
+    if (ticket.title !== title) {
+      fail(
+        "AUTH",
+        `ticket ${ticketId} title does not match the authoritative PLAN heading`,
+        "restore the canonical ticket title from PLAN.md",
+      );
+    }
+    if (ticket.phase !== ticketId.slice(0, 2)) {
+      fail(
+        "AUTH",
+        `ticket ${ticketId} crosses phase authority with phase ${String(ticket.phase)}`,
+        "set the ticket phase to the phase encoded by its authoritative ID",
+      );
+    }
+  }
+}
+
 function schemaTypeMatches(value, type) {
   if (type === "null") return value === null;
   if (type === "object") return isRecord(value);
@@ -538,6 +640,19 @@ function schemaPath(path, key) {
   return `${path}.${key}`;
 }
 
+function compileSchemaPattern(pattern, path) {
+  try {
+    return RegExp(pattern);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    fail(
+      "AUTH",
+      `register schema ${path}.pattern is invalid: ${detail}`,
+      "repair the regular expression in register-schema.json",
+    );
+  }
+}
+
 function validateSchemaDefinition(schema, path) {
   if (!isRecord(schema)) {
     fail(
@@ -546,12 +661,22 @@ function validateSchemaDefinition(schema, path) {
       "repair register-schema.json before running the ticket command",
     );
   }
-  if (Object.hasOwn(schema, "$ref")) {
+  const unsupported = Object.keys(schema).filter((key) => !SUPPORTED_SCHEMA_KEYS.has(key));
+  if (unsupported.length > 0) {
     fail(
       "AUTH",
-      `register schema ${path} uses unsupported $ref composition`,
-      "inline the register schema properties so control validation remains deterministic",
+      `register schema ${path} uses unsupported keyword${unsupported.length === 1 ? "" : "s"}: ${unsupported.join(", ")}`,
+      "remove unsupported JSON Schema keywords and use the runner's closed validation subset",
     );
+  }
+  for (const metadataKey of ["$id", "$schema"]) {
+    if (Object.hasOwn(schema, metadataKey) && typeof schema[metadataKey] !== "string") {
+      fail(
+        "AUTH",
+        `register schema ${path}.${metadataKey} must be a string`,
+        "record string schema metadata in register-schema.json",
+      );
+    }
   }
   if (Object.hasOwn(schema, "type")) {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type];
@@ -564,7 +689,11 @@ function validateSchemaDefinition(schema, path) {
       "object",
       "string",
     ]);
-    if (types.length === 0 || types.some((type) => typeof type !== "string")) {
+    if (
+      types.length === 0 ||
+      types.some((type) => typeof type !== "string") ||
+      new Set(types).size !== types.length
+    ) {
       fail(
         "AUTH",
         `register schema ${path}.type is invalid`,
@@ -593,6 +722,70 @@ function validateSchemaDefinition(schema, path) {
       );
     }
   }
+  if (Object.hasOwn(schema, "const")) {
+    try {
+      JSON.stringify(schema.const);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      fail(
+        "AUTH",
+        `register schema ${path}.const is not JSON-compatible: ${detail}`,
+        "record a JSON-compatible schema constant",
+      );
+    }
+  }
+  if (Object.hasOwn(schema, "enum")) {
+    if (!Array.isArray(schema.enum) || schema.enum.length === 0) {
+      fail(
+        "AUTH",
+        `register schema ${path}.enum is invalid`,
+        "record a non-empty JSON value enum in register-schema.json",
+      );
+    }
+    const serialized = schema.enum.map((value) => JSON.stringify(value));
+    if (new Set(serialized).size !== serialized.length) {
+      fail(
+        "AUTH",
+        `register schema ${path}.enum contains duplicate values`,
+        "remove duplicate values from the schema enum",
+      );
+    }
+  }
+  if (Object.hasOwn(schema, "minLength")) {
+    if (!Number.isInteger(schema.minLength) || schema.minLength < 0) {
+      fail(
+        "AUTH",
+        `register schema ${path}.minLength is invalid`,
+        "record a non-negative integer string length bound",
+      );
+    }
+  }
+  if (Object.hasOwn(schema, "minItems")) {
+    if (!Number.isInteger(schema.minItems) || schema.minItems < 0) {
+      fail(
+        "AUTH",
+        `register schema ${path}.minItems is invalid`,
+        "record a non-negative integer array length bound",
+      );
+    }
+  }
+  if (Object.hasOwn(schema, "uniqueItems") && typeof schema.uniqueItems !== "boolean") {
+    fail(
+      "AUTH",
+      `register schema ${path}.uniqueItems is invalid`,
+      "record uniqueItems as a boolean",
+    );
+  }
+  if (Object.hasOwn(schema, "pattern")) {
+    if (typeof schema.pattern !== "string") {
+      fail(
+        "AUTH",
+        `register schema ${path}.pattern is invalid`,
+        "record pattern as a valid regular expression string",
+      );
+    }
+    compileSchemaPattern(schema.pattern, path);
+  }
   if (Object.hasOwn(schema, "properties")) {
     if (!isRecord(schema.properties)) {
       fail(
@@ -608,13 +801,23 @@ function validateSchemaDefinition(schema, path) {
   if (Object.hasOwn(schema, "items")) {
     validateSchemaDefinition(schema.items, `${path}.items`);
   }
-  if (Object.hasOwn(schema, "additionalProperties") && isRecord(schema.additionalProperties)) {
-    validateSchemaDefinition(schema.additionalProperties, `${path}.additionalProperties`);
+  if (Object.hasOwn(schema, "additionalProperties")) {
+    if (schema.additionalProperties !== false && !isRecord(schema.additionalProperties)) {
+      fail(
+        "AUTH",
+        `register schema ${path}.additionalProperties is invalid`,
+        "close objects with false or provide an inline object schema",
+      );
+    }
+    if (isRecord(schema.additionalProperties)) {
+      validateSchemaDefinition(schema.additionalProperties, `${path}.additionalProperties`);
+    }
   }
   if (Object.hasOwn(schema, "required")) {
     if (
       !Array.isArray(schema.required) ||
-      schema.required.some((name) => typeof name !== "string")
+      schema.required.some((name) => typeof name !== "string") ||
+      new Set(schema.required).size !== schema.required.length
     ) {
       fail(
         "AUTH",
@@ -622,17 +825,22 @@ function validateSchemaDefinition(schema, path) {
         "record required property names as a string array",
       );
     }
-    if (isRecord(schema.properties)) {
-      const unknownRequired = schema.required.filter(
-        (name) => !Object.hasOwn(schema.properties, name),
+    if (!isRecord(schema.properties)) {
+      fail(
+        "AUTH",
+        `register schema ${path}.required has no properties object`,
+        "declare required names in the same register schema properties object",
       );
-      if (unknownRequired.length > 0) {
-        fail(
-          "AUTH",
-          `register schema ${path}.required names undeclared properties: ${unknownRequired.join(", ")}`,
-          "declare every required property in the same schema object",
-        );
-      }
+    }
+    const unknownRequired = schema.required.filter(
+      (name) => !Object.hasOwn(schema.properties, name),
+    );
+    if (unknownRequired.length > 0) {
+      fail(
+        "AUTH",
+        `register schema ${path}.required names undeclared properties: ${unknownRequired.join(", ")}`,
+        "declare every required property in the same register schema properties object",
+      );
     }
   }
 }
@@ -678,17 +886,7 @@ function validateAgainstSchema(value, schema, path) {
       );
     }
     if (typeof schema.pattern === "string") {
-      let expression;
-      try {
-        expression = new RegExp(schema.pattern);
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        fail(
-          "AUTH",
-          `register schema ${path}.pattern is invalid: ${detail}`,
-          "repair the regular expression in register-schema.json",
-        );
-      }
+      const expression = compileSchemaPattern(schema.pattern, path);
       if (!expression.test(value)) {
         fail(
           "AUTH",
@@ -844,7 +1042,106 @@ function validateRegisterInvariants(control) {
   }
 }
 
-function validateRegister(control, schema) {
+function validateExclusiveActiveAssignments(control, now) {
+  const active = control.tickets.filter(
+    (ticket) => isRecord(ticket) && ACTIVE_TICKET_STATES.has(ticket.state),
+  );
+  const tickets = new Map(
+    control.tickets
+      .filter((ticket) => isRecord(ticket) && typeof ticket.ticket === "string")
+      .map((ticket) => [ticket.ticket, ticket]),
+  );
+  const reaches = (fromId, targetId) => {
+    const visited = new Set();
+    const pending = [fromId];
+    while (pending.length > 0) {
+      const currentId = pending.pop();
+      if (currentId === targetId) return true;
+      if (visited.has(currentId)) continue;
+      visited.add(currentId);
+      const current = tickets.get(currentId);
+      if (!isRecord(current) || !Array.isArray(current.prerequisiteArtifacts)) continue;
+      pending.push(...current.prerequisiteArtifacts);
+    }
+    return false;
+  };
+  const isSequentialPair = (first, second) =>
+    first.handoff === second.ticket ||
+    second.handoff === first.ticket ||
+    reaches(first.ticket, second.ticket) ||
+    reaches(second.ticket, first.ticket);
+  const parsedNow = Date.parse(now);
+  if (Number.isNaN(parsedNow)) {
+    fail(
+      "AUTH",
+      `runner clock ${String(now)} is not a valid lease timestamp`,
+      "set SYTUI_NOW to an ISO-8601 timestamp before dispatch",
+    );
+  }
+  const owners = new Map();
+  const worktrees = new Map();
+  const scopes = new Map();
+  for (const ticket of active) {
+    const ticketId = requireString(ticket.ticket, "active ticket ID");
+    const owner = requireString(ticket.owner, `ticket ${ticketId} owner`);
+    const worktree = requireString(ticket.worktree, `ticket ${ticketId} worktree`);
+    const leaseUntil = requireString(ticket.leaseUntil, `ticket ${ticketId} leaseUntil`);
+    const leaseExpiry = Date.parse(leaseUntil);
+    if (Number.isNaN(leaseExpiry) || parsedNow > leaseExpiry) {
+      fail(
+        "AUTH",
+        `ticket ${ticketId} has no valid active lease through ${leaseUntil}`,
+        "record a unique unexpired lease before dispatch",
+      );
+    }
+    const ownerConflicts = owners.get(owner) ?? [];
+    for (const ownerConflict of ownerConflicts) {
+      if (isSequentialPair(ticket, tickets.get(ownerConflict))) continue;
+      fail(
+        "AUTH",
+        `active lease owner ${owner} is shared by ${ownerConflict} and ${ticketId}`,
+        "give each active ticket a distinct owner lease",
+      );
+    }
+    ownerConflicts.push(ticketId);
+    owners.set(owner, ownerConflicts);
+    const worktreeKey = resolve(worktree);
+    const worktreeConflicts = worktrees.get(worktreeKey) ?? [];
+    for (const worktreeConflict of worktreeConflicts) {
+      if (isSequentialPair(ticket, tickets.get(worktreeConflict))) continue;
+      fail(
+        "AUTH",
+        `active worktree ${worktreeKey} is shared by ${worktreeConflict} and ${ticketId}`,
+        "give each active ticket an isolated worktree",
+      );
+    }
+    worktreeConflicts.push(ticketId);
+    worktrees.set(worktreeKey, worktreeConflicts);
+    if (!Array.isArray(ticket.allowedScopes) || ticket.allowedScopes.length === 0) {
+      fail(
+        "AUTH",
+        `active ticket ${ticketId} has no exclusive scope declaration`,
+        "record at least one allowed scope before dispatch",
+      );
+    }
+    const ticketScopes = new Set(
+      ticket.allowedScopes.map((scope) => requireString(scope, `ticket ${ticketId} scope`)),
+    );
+    for (const [otherId, otherScopes] of scopes) {
+      const overlap = [...ticketScopes].find((scope) => otherScopes.has(scope));
+      if (overlap !== undefined && !isSequentialPair(ticket, tickets.get(otherId))) {
+        fail(
+          "AUTH",
+          `active scope ${overlap} overlaps between ${otherId} and ${ticketId}`,
+          "sequence overlapping scope work or assign disjoint active scopes",
+        );
+      }
+    }
+    scopes.set(ticketId, ticketScopes);
+  }
+}
+
+function validateRegister(control, schema, planPath, now) {
   if (schema.type !== "object") {
     fail(
       "AUTH",
@@ -855,6 +1152,8 @@ function validateRegister(control, schema) {
   validateSchemaDefinition(schema, "$");
   validateAgainstSchema(control, schema, "tickets.json");
   validateRegisterInvariants(control);
+  validateAuthoritativeRoster(control, planPath);
+  validateExclusiveActiveAssignments(control, now);
 }
 
 function loadContext(options = {}) {
@@ -896,8 +1195,7 @@ function loadContext(options = {}) {
       "repair authority, baseline, and register schema files",
     );
   }
-  validateRegister(control, schema);
-  return {
+  const context = {
     authority,
     baseline,
     command: options.command ?? defaultCommand,
@@ -909,6 +1207,9 @@ function loadContext(options = {}) {
     schema,
     spawn: options.spawn ?? spawnSync,
   };
+  validateCurrentAuthority(context);
+  validateRegister(control, schema, authority.documents.plan.path, context.now);
+  return context;
 }
 
 function documentKey(name) {

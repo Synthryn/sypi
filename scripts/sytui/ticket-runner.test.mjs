@@ -3257,6 +3257,22 @@ function fixture({
           ...(includeP402 ? [p402] : []),
         ],
   };
+  if (Array.isArray(register.tickets)) {
+    const registeredIds = new Set(register.tickets.map((ticket) => ticket.ticket));
+    const filteredPlan = planDocument
+      .split(/(?=^#### P[0-5]-[0-9]{2} - )/m)
+      .filter((packet) => {
+        const ticketId = /^#### (P[0-5]-[0-9]{2}) - /m.exec(packet)?.[1];
+        return ticketId === undefined || registeredIds.has(ticketId);
+      })
+      .join("");
+    writeFileSync(authority.documents.plan.path, filteredPlan);
+    authority.documents.plan.sha256 = hash(filteredPlan);
+    for (const ticket of register.tickets) {
+      ticket.authority.planSha256 = authority.documents.plan.sha256;
+    }
+    writeJson(join(controlRoot, "authority.json"), authority);
+  }
   writeJson(join(controlRoot, "tickets.json"), register);
   return { branch, controlRoot, root, worktree: repository };
 }
@@ -3751,6 +3767,152 @@ void test("rejects unknown prerequisite and handoff references", () => {
       error instanceof TicketRunnerError &&
       error.code === "AUTH" &&
       error.message.includes("references unknown prerequisite P5-99"),
+  );
+});
+
+void test("requires active tickets to carry exclusive live leases", () => {
+  const value = fixture();
+  const ticketsPath = join(value.controlRoot, "tickets.json");
+  const register = JSON.parse(readFileSync(ticketsPath, "utf8"));
+  const ticket = register.tickets.find((candidate) => candidate.ticket === "P0-01");
+  assert.ok(ticket);
+  ticket.leaseUntil = null;
+  writeJson(ticketsPath, register);
+
+  assert.throws(
+    () => runAction("entry", ["--ticket", "P0-01"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "AUTH" &&
+      error.message.includes("leaseUntil"),
+  );
+});
+
+void test("rejects owner, worktree, and active-scope collisions", () => {
+  for (const collision of ["owner", "worktree", "scope"]) {
+    const value = fixture({ includeP402: true });
+    const ticketsPath = join(value.controlRoot, "tickets.json");
+    const register = JSON.parse(readFileSync(ticketsPath, "utf8"));
+    const first = register.tickets.find((candidate) => candidate.ticket === "P0-01");
+    const second = register.tickets.find((candidate) => candidate.ticket === "P4-02");
+    assert.ok(first);
+    assert.ok(second);
+    second.state = "in_progress";
+    second.gate = "in_progress";
+    if (collision === "owner") second.owner = first.owner;
+    if (collision === "worktree") {
+      second.owner = "release-worker";
+      second.worktree = first.worktree;
+    }
+    if (collision === "scope") {
+      second.owner = "release-worker";
+      second.worktree = join(value.root, "release-worktree");
+      second.allowedScopes = [...first.allowedScopes];
+    }
+    writeJson(ticketsPath, register);
+
+    assert.throws(
+      () => runAction("entry", ["--ticket", "P0-01"], options(value)),
+      (error) =>
+        error instanceof TicketRunnerError &&
+        error.code === "AUTH" &&
+        (error.message.includes("owner") ||
+          error.message.includes("worktree") ||
+          error.message.includes("scope")),
+      collision,
+    );
+  }
+});
+
+void test("requires the exact PLAN ticket roster and canonical titles", () => {
+  const missing = fixture();
+  const missingPath = join(missing.controlRoot, "tickets.json");
+  const missingRegister = JSON.parse(readFileSync(missingPath, "utf8"));
+  missingRegister.tickets = missingRegister.tickets.filter((ticket) => ticket.ticket !== "P0-01");
+  writeJson(missingPath, missingRegister);
+  assert.throws(
+    () => runAction("entry", ["--ticket", "P0-00"], options(missing)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "AUTH" &&
+      error.message.includes("missing P0-01"),
+  );
+
+  const replaced = fixture();
+  const replacedPath = join(replaced.controlRoot, "tickets.json");
+  const replacedRegister = JSON.parse(readFileSync(replacedPath, "utf8"));
+  const replacedTicket = replacedRegister.tickets.find((ticket) => ticket.ticket === "P0-01");
+  assert.ok(replacedTicket);
+  replacedTicket.ticket = "P0-09";
+  writeJson(replacedPath, replacedRegister);
+  assert.throws(
+    () => runAction("entry", ["--ticket", "P0-00"], options(replaced)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "AUTH" &&
+      error.message.includes("unplanned P0-09"),
+  );
+
+  const renamed = fixture();
+  const renamedPath = join(renamed.controlRoot, "tickets.json");
+  const renamedRegister = JSON.parse(readFileSync(renamedPath, "utf8"));
+  const renamedTicket = renamedRegister.tickets.find((ticket) => ticket.ticket === "P0-01");
+  assert.ok(renamedTicket);
+  renamedTicket.title = "Replacement";
+  writeJson(renamedPath, renamedRegister);
+  assert.throws(
+    () => runAction("entry", ["--ticket", "P0-00"], options(renamed)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "AUTH" &&
+      error.message.includes("title does not match"),
+  );
+});
+
+void test("rejects malformed ticket-like PLAN headings", () => {
+  const value = fixture();
+  const authorityPath = join(value.controlRoot, "authority.json");
+  const authority = JSON.parse(readFileSync(authorityPath, "utf8"));
+  const planPath = authority.documents.plan.path;
+  const plan = `${readFileSync(planPath, "utf8")}\n#### P6-01 - Outside the registered phases\n`;
+  writeFileSync(planPath, plan);
+  authority.documents.plan.sha256 = hash(plan);
+  writeJson(authorityPath, authority);
+
+  assert.throws(
+    () => runAction("entry", ["--ticket", "P0-00"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "CONTRACT" &&
+      error.message.includes("invalid ticket heading P6-01"),
+  );
+});
+
+void test("fails closed for malformed and unsupported schema keywords", () => {
+  const unsupported = fixture();
+  const unsupportedPath = join(unsupported.controlRoot, "register-schema.json");
+  const unsupportedSchema = JSON.parse(readFileSync(unsupportedPath, "utf8"));
+  unsupportedSchema.unevaluatedProperties = false;
+  writeJson(unsupportedPath, unsupportedSchema);
+  assert.throws(
+    () => runAction("entry", ["--ticket", "P0-00"], options(unsupported)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "AUTH" &&
+      error.message.includes("unsupported keyword"),
+  );
+
+  const malformed = fixture();
+  const malformedPath = join(malformed.controlRoot, "register-schema.json");
+  const malformedSchema = JSON.parse(readFileSync(malformedPath, "utf8"));
+  malformedSchema.properties.tickets.minItems = -1;
+  writeJson(malformedPath, malformedSchema);
+  assert.throws(
+    () => runAction("entry", ["--ticket", "P0-00"], options(malformed)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "AUTH" &&
+      error.message.includes("minItems is invalid"),
   );
 });
 
