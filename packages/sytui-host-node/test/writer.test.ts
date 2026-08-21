@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   SerializedWriter,
+  SYNCHRONIZED_OUTPUT_DISABLE_BYTES,
   WriterError,
   type WriterSink,
   type WriterWriteResult,
@@ -51,7 +52,33 @@ function plannedSink(plan: readonly WriterWriteResult[], calls: number[]): Write
   };
 }
 
+function partialThenFailSink(writes: Uint8Array[]): WriterSink {
+  let calls = 0;
+  return {
+    write(bytes, offset) {
+      writes.push(bytes.slice(offset));
+      calls += 1;
+      if (calls === 1) return { status: "accepted", acceptedBytes: 8 };
+      throw new Error("sink failure");
+    },
+  };
+}
+
 describe("SyTUI serialized writer", () => {
+  it("best-effort disables synchronized output after partial sink failure", async () => {
+    const writes: Uint8Array[] = [];
+    const writer = new SerializedWriter(partialThenFailSink(writes));
+
+    await expect(
+      writer.submit({
+        transactionId: "sync-failure",
+        bytes: Uint8Array.from({ length: 12 }, (_, index) => index),
+        recoveryBytes: Uint8Array.from(SYNCHRONIZED_OUTPUT_DISABLE_BYTES),
+      }),
+    ).resolves.toMatchObject({ outcome: "failed", acceptedByteOffset: 8 });
+    expect(writes.at(-1)).toEqual(Uint8Array.from(SYNCHRONIZED_OUTPUT_DISABLE_BYTES));
+  });
+
   it("tracks short writes from the exact accepted offset", async () => {
     const calls: number[] = [];
     const writer = new SerializedWriter(

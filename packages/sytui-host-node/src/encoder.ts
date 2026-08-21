@@ -33,6 +33,7 @@ const KNOWN_TERMINFO_PROFILES = [
 ] as const;
 const TEXT_ENCODER = new TextEncoder();
 const CLOSE_LINK_BYTES = Object.freeze([ESC, OSC, ...TEXT_ENCODER.encode("8;;"), BEL]);
+const CLOSE_SYNC_OUTPUT_BYTES = Object.freeze([ESC, CSI, ...TEXT_ENCODER.encode("?2026l")]);
 
 type FrameSpan = CellFrame["spans"][number];
 
@@ -159,7 +160,9 @@ export function encodeTerminalTransaction(
       input.baselineFrame === undefined ||
       input.baselineFrame.columns !== input.targetFrame.columns ||
       input.baselineFrame.rows !== input.targetFrame.rows;
-    const writer = new TransactionByteWriter(input.resourceProfile);
+    const syncOutput =
+      profile.kind === "ansi" && hasCapability(input.capabilitySnapshot, SYNC_OUTPUT_FEATURE);
+    const writer = new TransactionByteWriter(input.resourceProfile, syncOutput);
     const operations: TerminalOperation[] = [];
     if (profile.kind === "plain") {
       encodePlain(frame, writer, operations);
@@ -198,11 +201,15 @@ class TransactionByteWriter {
   readonly #maxOperations: number;
   readonly #bytes: number[] = [];
   readonly #boundaries: number[] = [];
+  #reservedBytes: number;
+  #reservedBoundaries: number;
 
-  constructor(profile: ResourceProfile) {
+  constructor(profile: ResourceProfile, reserveSynchronizedOutput = false) {
     this.#maxBytes = profile.outputBytes;
     this.#maxBoundaries = profile.writeBoundaries;
     this.#maxOperations = profile.terminalOperations;
+    this.#reservedBytes = reserveSynchronizedOutput ? CLOSE_SYNC_OUTPUT_BYTES.length : 0;
+    this.#reservedBoundaries = reserveSynchronizedOutput ? 1 : 0;
   }
 
   get bytes(): readonly number[] {
@@ -217,9 +224,15 @@ class TransactionByteWriter {
     return this.#maxOperations;
   }
 
+  closeSynchronizedOutput(): void {
+    this.#reservedBytes = 0;
+    this.#reservedBoundaries = 0;
+    this.append(Uint8Array.from(CLOSE_SYNC_OUTPUT_BYTES));
+  }
+
   append(bytes: Uint8Array): void {
     if (bytes.byteLength === 0) return;
-    if (this.#bytes.length + bytes.byteLength > this.#maxBytes) {
+    if (this.#bytes.length + bytes.byteLength > this.#maxBytes - this.#reservedBytes) {
       throw new EncoderInputError(
         "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
         `at most ${this.#maxBytes} encoded bytes`,
@@ -227,7 +240,7 @@ class TransactionByteWriter {
         "reduce the frame or increase the bounded output profile",
       );
     }
-    if (this.#boundaries.length >= this.#maxBoundaries) {
+    if (this.#boundaries.length >= this.#maxBoundaries - this.#reservedBoundaries) {
       throw new EncoderInputError(
         "SYTUI_BOUNDARY_LIMIT_EXCEEDED",
         `at most ${this.#maxBoundaries} write boundaries`,
@@ -276,91 +289,104 @@ function encodeAnsi(
     );
     appendBytes(writer, csi("?2026h"));
   }
-  if (fullFrame) {
-    appendBytes(writer, csi("2J"));
-    appendOperation(operations, { kind: "erase", cells: frame.columns * frame.rows }, writer);
-  }
-  for (let row = 0; row < frame.rows; row += 1) {
-    if (
-      !fullFrame &&
-      baseline !== null &&
-      frame.rowSignatures[row] === baseline.rowSignatures[row]
-    ) {
-      continue;
+  try {
+    if (fullFrame) {
+      appendBytes(writer, csi("2J"));
+      appendOperation(operations, { kind: "erase", cells: frame.columns * frame.rows }, writer);
     }
-    appendOperation(operations, { kind: "cursor", column: 0, row }, writer);
-    appendBytes(writer, cursor(row, 0));
-    if (!fullFrame) {
-      appendOperation(operations, { kind: "erase", cells: frame.columns }, writer);
-      appendBytes(writer, csi("2K"));
-    }
-    const spans = frame.rowSpans[row] ?? [];
-    let activeLink: string | null = null;
-    for (const span of spans) {
-      if (span.startColumn !== 0) {
-        appendOperation(operations, { kind: "cursor", column: span.startColumn, row }, writer);
-        appendBytes(writer, cursor(row, span.startColumn));
+    for (let row = 0; row < frame.rows; row += 1) {
+      if (
+        !fullFrame &&
+        baseline !== null &&
+        frame.rowSignatures[row] === baseline.rowSignatures[row]
+      ) {
+        continue;
       }
-      const style = frame.styles.get(span.styleId);
-      if (style === undefined) {
-        throw new EncoderInputError(
-          "SYTUI_BOUNDARY_MALFORMED_VALUE",
-          "a style referenced by every frame span",
-          "missing frame style",
-          "compose a CellFrame with cross-referenced styles",
-        );
+      appendOperation(operations, { kind: "cursor", column: 0, row }, writer);
+      appendBytes(writer, cursor(row, 0));
+      if (!fullFrame) {
+        appendOperation(operations, { kind: "erase", cells: frame.columns }, writer);
+        appendBytes(writer, csi("2K"));
       }
-      appendOperation(operations, { kind: "style", styleId: style.id }, writer);
-      appendBytes(writer, frame.styleBytes.get(style.id) ?? styleBytes(style, frame.noColor));
-      if (osc8 && span.linkId === null && activeLink !== null) {
-        appendOperation(operations, { kind: "link", linkId: null }, writer);
-        appendBytes(writer, CLOSE_LINK_BYTES);
-        activeLink = null;
-      } else if (osc8 && span.linkId !== null && activeLink !== span.linkId) {
-        if (activeLink !== null) {
+      const spans = frame.rowSpans[row] ?? [];
+      let activeLink: string | null = null;
+      for (const span of spans) {
+        if (span.startColumn !== 0) {
+          appendOperation(operations, { kind: "cursor", column: span.startColumn, row }, writer);
+          appendBytes(writer, cursor(row, span.startColumn));
+        }
+        const style = frame.styles.get(span.styleId);
+        if (style === undefined) {
+          throw new EncoderInputError(
+            "SYTUI_BOUNDARY_MALFORMED_VALUE",
+            "a style referenced by every frame span",
+            "missing frame style",
+            "compose a CellFrame with cross-referenced styles",
+          );
+        }
+        appendOperation(operations, { kind: "style", styleId: style.id }, writer);
+        appendBytes(writer, frame.styleBytes.get(style.id) ?? styleBytes(style, frame.noColor));
+        if (osc8 && span.linkId === null && activeLink !== null) {
           appendOperation(operations, { kind: "link", linkId: null }, writer);
           appendBytes(writer, CLOSE_LINK_BYTES);
+          activeLink = null;
+        } else if (osc8 && span.linkId !== null && activeLink !== span.linkId) {
+          if (activeLink !== null) {
+            appendOperation(operations, { kind: "link", linkId: null }, writer);
+            appendBytes(writer, CLOSE_LINK_BYTES);
+          }
+          appendOperation(operations, { kind: "link", linkId: span.linkId }, writer);
+          appendBytes(writer, encodedLinkBytes(frame, span.linkId));
+          activeLink = span.linkId;
         }
-        appendOperation(operations, { kind: "link", linkId: span.linkId }, writer);
-        appendBytes(writer, encodedLinkBytes(frame, span.linkId));
-        activeLink = span.linkId;
+        appendOperation(operations, { kind: "text", text: span.text }, writer, span.text);
       }
-      appendOperation(operations, { kind: "text", text: span.text }, writer, span.text);
+      if (activeLink !== null) {
+        appendOperation(operations, { kind: "link", linkId: null }, writer);
+        appendBytes(writer, CLOSE_LINK_BYTES);
+      }
+      appendOperation(operations, { kind: "style", styleId: "0" }, writer);
+      appendBytes(writer, csi("0m"));
+      appendOperation(operations, { kind: "erase", cells: frame.columns }, writer);
+      appendBytes(writer, csi("K"));
     }
-    if (activeLink !== null) {
-      appendOperation(operations, { kind: "link", linkId: null }, writer);
-      appendBytes(writer, CLOSE_LINK_BYTES);
+    if (frame.cursor !== null) {
+      appendOperation(
+        operations,
+        { kind: "cursor", column: frame.cursor.column, row: frame.cursor.row },
+        writer,
+      );
+      appendBytes(writer, cursor(frame.cursor.row, frame.cursor.column));
+      appendBytes(writer, csi(frame.cursor.visible ? "?25h" : "?25l"));
+    } else if (fullFrame || baseline?.cursor !== null) {
+      const previousCursor = baseline?.cursor ?? { column: 0, row: 0 };
+      appendOperation(
+        operations,
+        { kind: "cursor", column: previousCursor.column, row: previousCursor.row },
+        writer,
+      );
+      appendBytes(writer, cursor(previousCursor.row, previousCursor.column));
+      appendBytes(writer, csi("?25l"));
     }
-    appendOperation(operations, { kind: "style", styleId: "0" }, writer);
-    appendBytes(writer, csi("0m"));
-    appendOperation(operations, { kind: "erase", cells: frame.columns }, writer);
-    appendBytes(writer, csi("K"));
+  } finally {
+    appendSynchronizedOutputClose(syncOutput, operations, writer);
   }
-  if (frame.cursor !== null) {
-    appendOperation(
-      operations,
-      { kind: "cursor", column: frame.cursor.column, row: frame.cursor.row },
-      writer,
-    );
-    appendBytes(writer, cursor(frame.cursor.row, frame.cursor.column));
-    appendBytes(writer, csi(frame.cursor.visible ? "?25h" : "?25l"));
-  } else if (fullFrame || baseline?.cursor !== null) {
-    const previousCursor = baseline?.cursor ?? { column: 0, row: 0 };
-    appendOperation(
-      operations,
-      { kind: "cursor", column: previousCursor.column, row: previousCursor.row },
-      writer,
-    );
-    appendBytes(writer, cursor(previousCursor.row, previousCursor.column));
-    appendBytes(writer, csi("?25l"));
-  }
-  if (syncOutput) {
+}
+
+function appendSynchronizedOutputClose(
+  enabled: boolean,
+  operations: TerminalOperation[],
+  writer: TransactionByteWriter,
+): void {
+  if (!enabled) return;
+  try {
     appendOperation(
       operations,
       { kind: "feature", feature: SYNC_OUTPUT_FEATURE, enabled: false },
       writer,
     );
-    appendBytes(writer, csi("?2026l"));
+  } finally {
+    writer.closeSynchronizedOutput();
   }
 }
 

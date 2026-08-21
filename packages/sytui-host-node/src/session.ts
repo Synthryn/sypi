@@ -84,6 +84,7 @@ export interface SessionOutput {
   readonly bytes: Uint8Array;
   readonly routeGeneration?: string;
   readonly completeFrame: boolean;
+  readonly recoveryBytes?: Uint8Array;
 }
 
 export interface SessionOutputReceipt {
@@ -312,6 +313,7 @@ export class TerminalSession {
     const writer = await this.#writer.submit({
       transactionId: output.transactionId,
       bytes: output.bytes,
+      ...(output.recoveryBytes === undefined ? {} : { recoveryBytes: output.recoveryBytes }),
     });
     if (lifecycleGeneration !== this.#lifecycleGeneration) {
       if (writer.outcome !== "completed" && this.#state !== "closing" && this.#state !== "closed") {

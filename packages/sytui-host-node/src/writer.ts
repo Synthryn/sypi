@@ -1,4 +1,7 @@
 const MAX_SAFE_QUEUE_BYTES = 4_194_304;
+export const SYNCHRONIZED_OUTPUT_DISABLE_BYTES = Object.freeze([
+  0x1b, 0x5b, 0x3f, 0x32, 0x30, 0x32, 0x36, 0x6c,
+]);
 
 export type WriterState =
   | "idle"
@@ -62,6 +65,7 @@ export class WriterError extends Error {
 export interface WriterSubmission {
   readonly transactionId: string;
   readonly bytes: Uint8Array;
+  readonly recoveryBytes?: Uint8Array;
 }
 
 export type WriterOutcome = "completed" | "desynchronized" | "failed";
@@ -85,6 +89,7 @@ export interface WriterSnapshot {
 interface WriterJob {
   readonly submission: WriterSubmission;
   readonly resolve: (receipt: WriterReceipt) => void;
+  readonly recoveryBytes: Uint8Array | null;
   offset: number;
 }
 
@@ -121,6 +126,8 @@ export class SerializedWriter {
     this.validateSubmission(submission);
     this.assertAcceptingWork();
     const bytes = new Uint8Array(submission.bytes);
+    const recoveryBytes =
+      submission.recoveryBytes === undefined ? null : Uint8Array.from(submission.recoveryBytes);
     const normalized = Object.freeze({
       transactionId: submission.transactionId,
       bytes,
@@ -137,7 +144,12 @@ export class SerializedWriter {
       );
     }
     return new Promise<WriterReceipt>((resolve) => {
-      this.#queue.push({ submission: normalized, resolve, offset: 0 });
+      this.#queue.push({
+        submission: normalized,
+        recoveryBytes,
+        resolve,
+        offset: 0,
+      });
       this.#queuedBytes += bytes.byteLength;
       void this.pump();
     });
@@ -230,6 +242,7 @@ export class SerializedWriter {
     const pump = this.#pumpPromise;
     if (pump !== null) await pump;
     if (this.#active !== undefined) {
+      await this.closeActiveSynchronizedOutput();
       this.resolveActive("failed", this.#active.offset, closedWriterError());
     }
     try {
@@ -278,7 +291,7 @@ export class SerializedWriter {
       while (job.offset < job.submission.bytes.byteLength) {
         if (this.isSuspended()) return;
         if (this.isClosed()) {
-          this.resolveActive("failed", job.offset, closedWriterError());
+          await this.failActiveAfterLifecycleChange(closedWriterError());
           return;
         }
         let result: WriterWriteResult;
@@ -292,10 +305,10 @@ export class SerializedWriter {
             "close the session and create a new terminal route",
           );
           if (this.isClosed() || this.isSuspended()) {
-            this.failActiveAfterLifecycleChange(error);
+            await this.failActiveAfterLifecycleChange(error);
             return;
           }
-          this.fail(error);
+          await this.fail(error);
           return;
         }
         let validated: WriterWriteResult | WriterError;
@@ -304,27 +317,27 @@ export class SerializedWriter {
         } catch (cause: unknown) {
           const error = invalidWriteResultError(cause);
           if (this.isClosed() || this.isSuspended()) {
-            this.failActiveAfterLifecycleChange(error);
+            await this.failActiveAfterLifecycleChange(error);
           } else {
-            this.fail(error);
+            await this.fail(error);
           }
           return;
         }
         if (validated instanceof WriterError) {
           if (this.isClosed() || this.isSuspended()) {
-            this.failActiveAfterLifecycleChange(validated);
+            await this.failActiveAfterLifecycleChange(validated);
             return;
           }
-          this.fail(validated);
+          await this.fail(validated);
           return;
         }
         job.offset += validated.acceptedBytes;
         if (this.isClosed()) {
-          this.resolveActive("failed", job.offset, closedWriterError());
+          await this.failActiveAfterLifecycleChange(closedWriterError());
           return;
         }
         if (this.isSuspended() && validated.status === "uncertain") {
-          this.failActiveAfterLifecycleChange(
+          await this.failActiveAfterLifecycleChange(
             new WriterError(
               "SYTUI_WRITER_DESYNCHRONIZED",
               "a known accepted offset",
@@ -335,6 +348,7 @@ export class SerializedWriter {
           return;
         }
         if (validated.status === "uncertain") {
+          await this.closeActiveSynchronizedOutput();
           this.#state = "desynchronized";
           this.resolveActive(
             "desynchronized",
@@ -459,16 +473,28 @@ export class SerializedWriter {
     }
   }
 
-  private fail(error: WriterError): void {
+  private async fail(error: WriterError): Promise<void> {
     this.#state = "failed";
+    await this.closeActiveSynchronizedOutput();
     this.resolveActive("failed", this.#active?.offset ?? 0, error);
     this.rejectQueued(error);
   }
 
-  private failActiveAfterLifecycleChange(error: WriterError): void {
+  private async failActiveAfterLifecycleChange(error: WriterError): Promise<void> {
     const offset = this.#active?.offset ?? 0;
+    await this.closeActiveSynchronizedOutput();
     this.resolveActive("failed", offset, error);
     this.rejectQueued(error);
+  }
+
+  private async closeActiveSynchronizedOutput(): Promise<void> {
+    const active = this.#active;
+    if (active === undefined || active.recoveryBytes === null || active.offset === 0) return;
+    try {
+      await this.#sink.write(active.recoveryBytes, 0);
+    } catch (cause: unknown) {
+      void cause;
+    }
   }
 
   private isSuspended(): boolean {

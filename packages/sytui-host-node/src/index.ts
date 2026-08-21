@@ -42,7 +42,12 @@ export type {
   ModeSurfaceKind,
   TerminalMode,
 } from "./mode-lease.ts";
-export { SerializedWriter, WriterError, DEFAULT_WRITER_LIMITS } from "./writer.ts";
+export {
+  DEFAULT_WRITER_LIMITS,
+  SerializedWriter,
+  SYNCHRONIZED_OUTPUT_DISABLE_BYTES,
+  WriterError,
+} from "./writer.ts";
 export type {
   WriterErrorCode,
   WriterLimits,

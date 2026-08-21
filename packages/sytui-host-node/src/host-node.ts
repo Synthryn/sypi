@@ -59,6 +59,7 @@ import {
   type ObservedOperation,
   type TeardownDeadline,
 } from "./host-node-teardown.ts";
+import { SYNCHRONIZED_OUTPUT_DISABLE_BYTES } from "./writer.ts";
 
 export type {
   NodeHostClock,
@@ -303,12 +304,20 @@ export class NodeTerminalHost {
     this.assertTransaction(transaction);
     let session: SessionOutputReceipt;
     try {
+      const bytes = decodeBase64(transaction.encodedBase64);
+      const synchronizedOutput = transaction.operations.some(
+        (operation) =>
+          operation.kind === "feature" && operation.feature === "sync-output" && operation.enabled,
+      );
       session = await this.#session.send({
         transactionId: transaction.transactionId,
         targetFrameId: transaction.targetFrameId,
-        bytes: decodeBase64(transaction.encodedBase64),
+        bytes,
         routeGeneration: transaction.routeEvidence.routeGeneration,
         completeFrame: transaction.baselineFrameId === null,
+        ...(synchronizedOutput
+          ? { recoveryBytes: Uint8Array.from(SYNCHRONIZED_OUTPUT_DISABLE_BYTES) }
+          : {}),
       });
     } catch (cause: unknown) {
       throw toHostError("write terminal transaction", cause);
