@@ -1,0 +1,347 @@
+import { encodeTerminalTransaction, type EncoderProfile } from "./encoder.ts";
+import type {
+  NodeHostCloseReport,
+  NodeHostReadReceipt,
+  NodeHostWriteReceipt,
+  NodeTerminalHost,
+} from "./host-node.ts";
+import type {
+  InputInteractionHost,
+  InputInteractionHostSnapshot,
+  InputInteractionReceipt,
+} from "./interaction-host.ts";
+import type { CellFrame, ResourceProfile } from "@sytui/spec";
+import type { InputParserEvent } from "./index.ts";
+
+export type TerminalAppRenderReason = "initial" | "input";
+
+export interface TerminalAppRenderContext {
+  readonly events: readonly InputInteractionReceipt[];
+  readonly interaction: InputInteractionHostSnapshot;
+  readonly previousFrame: CellFrame | null;
+  readonly reason: TerminalAppRenderReason;
+}
+
+export interface TerminalAppOptions {
+  readonly host: NodeTerminalHost;
+  readonly interaction: InputInteractionHost;
+  readonly profile: EncoderProfile;
+  readonly render: (context: TerminalAppRenderContext) => CellFrame | Promise<CellFrame>;
+  readonly resourceProfile: ResourceProfile;
+}
+
+export type TerminalAppState = "active" | "closed" | "closing" | "failed" | "new" | "opening";
+
+export interface TerminalAppSnapshot {
+  readonly frameId: string | null;
+  readonly framesWritten: number;
+  readonly inputEvents: number;
+  readonly state: TerminalAppState;
+}
+
+export interface TerminalAppStepReceipt {
+  readonly events: readonly InputInteractionReceipt[];
+  readonly input: NodeHostReadReceipt;
+  readonly output: NodeHostWriteReceipt | null;
+  readonly outcome: "eof" | "events" | "unavailable";
+}
+
+export interface TerminalAppRunReceipt {
+  readonly close: NodeHostCloseReport;
+  readonly framesWritten: number;
+  readonly inputEvents: number;
+  readonly outcome: "eof" | "unavailable";
+  readonly steps: number;
+}
+
+export type TerminalAppErrorCode =
+  | "SYTUI_APP_ENCODE_FAILURE"
+  | "SYTUI_APP_INPUT_FAILURE"
+  | "SYTUI_APP_INVALID_STATE"
+  | "SYTUI_APP_RENDER_FAILURE"
+  | "SYTUI_APP_WRITE_FAILURE";
+
+export class TerminalAppError extends Error {
+  readonly code: TerminalAppErrorCode;
+  readonly expected: string;
+  readonly received: string;
+  readonly remedy: string;
+
+  constructor(code: TerminalAppErrorCode, expected: string, received: string, remedy: string) {
+    super(`${code}: ${received}`);
+    this.name = "TerminalAppError";
+    this.code = code;
+    this.expected = expected;
+    this.received = received;
+    this.remedy = remedy;
+  }
+}
+
+export class TerminalApp {
+  readonly #host: NodeTerminalHost;
+  readonly #interaction: InputInteractionHost;
+  readonly #profile: EncoderProfile;
+  readonly #render: TerminalAppOptions["render"];
+  readonly #resourceProfile: ResourceProfile;
+  #closeOperation: Promise<NodeHostCloseReport> | null = null;
+  #frame: CellFrame | null = null;
+  #framesWritten = 0;
+  #inputEvents = 0;
+  #runOperation: Promise<TerminalAppRunReceipt> | null = null;
+  #state: TerminalAppState = "new";
+  #transactionNumber = 0;
+
+  constructor(options: TerminalAppOptions) {
+    this.#host = options.host;
+    this.#interaction = options.interaction;
+    this.#profile = options.profile;
+    this.#render = options.render;
+    this.#resourceProfile = options.resourceProfile;
+  }
+
+  get snapshot(): TerminalAppSnapshot {
+    return Object.freeze({
+      frameId: this.#frame?.frameId ?? null,
+      framesWritten: this.#framesWritten,
+      inputEvents: this.#inputEvents,
+      state: this.#state,
+    });
+  }
+
+  async start(): Promise<TerminalAppSnapshot> {
+    if (this.#state === "active") return this.snapshot;
+    if (this.#state !== "new") {
+      throw this.invalidState("start", this.#state);
+    }
+    this.#state = "opening";
+    try {
+      const host = await this.#host.open();
+      if (host.acceptedRoute === null) {
+        throw new TerminalAppError(
+          "SYTUI_APP_INVALID_STATE",
+          "an opened host with an accepted route",
+          "missing accepted terminal route",
+          "open the host from one validated terminal route",
+        );
+      }
+      await this.renderFrame("initial", []);
+      this.#state = "active";
+      return this.snapshot;
+    } catch (cause: unknown) {
+      this.#state = "failed";
+      await this.close();
+      throw toAppError("start terminal app", cause);
+    }
+  }
+
+  async step(): Promise<TerminalAppStepReceipt> {
+    await this.start();
+    if (this.#state !== "active") throw this.invalidState("step", this.#state);
+    const input = await this.#host.read();
+    if (input.outcome !== "events") {
+      return Object.freeze({
+        events: Object.freeze([]),
+        input,
+        output: null,
+        outcome: input.outcome,
+      });
+    }
+    const routed = this.routeInput(input.events);
+    this.#inputEvents += routed.length;
+    if (routed.some((event) => event.event.type === "resize")) this.#frame = null;
+    const shouldRender = routed.some((result) => result.handled);
+    const output = shouldRender ? await this.renderFrame("input", routed) : null;
+    return Object.freeze({
+      events: Object.freeze(routed),
+      input,
+      output,
+      outcome: "events" as const,
+    });
+  }
+
+  run(): Promise<TerminalAppRunReceipt> {
+    if (this.#runOperation !== null) return this.#runOperation;
+    const operation = this.runLoop();
+    this.#runOperation = operation;
+    return operation;
+  }
+
+  async close(): Promise<NodeHostCloseReport> {
+    if (this.#closeOperation !== null) return this.#closeOperation;
+    this.#state = "closing";
+    const operation = this.#host.close().then((report) => {
+      this.#state = report.outcome === "closed" ? "closed" : "failed";
+      return report;
+    });
+    this.#closeOperation = operation;
+    return operation;
+  }
+
+  private async runLoop(): Promise<TerminalAppRunReceipt> {
+    let outcome: "eof" | "unavailable" = "unavailable";
+    let steps = 0;
+    try {
+      await this.start();
+      while (this.#state === "active") {
+        const step = await this.step();
+        steps += 1;
+        if (step.outcome !== "events") {
+          outcome = step.outcome;
+          break;
+        }
+      }
+      const close = await this.close();
+      return Object.freeze({
+        close,
+        framesWritten: this.#framesWritten,
+        inputEvents: this.#inputEvents,
+        outcome,
+        steps,
+      });
+    } catch (cause: unknown) {
+      await this.close();
+      throw cause;
+    }
+  }
+
+  private routeInput(events: readonly InputParserEvent[]): readonly InputInteractionReceipt[] {
+    const results = this.#interaction.dispatchBatch(events);
+    const routed: InputInteractionReceipt[] = [];
+    for (const result of results) {
+      if (!result.ok) {
+        throw new TerminalAppError(
+          "SYTUI_APP_INPUT_FAILURE",
+          "input events accepted by the interaction host",
+          result.error.received[0] ?? result.error.code,
+          result.error.remedy,
+        );
+      }
+      routed.push(result.value);
+    }
+    return Object.freeze(routed);
+  }
+
+  private async renderFrame(
+    reason: TerminalAppRenderReason,
+    events: readonly InputInteractionReceipt[],
+  ): Promise<NodeHostWriteReceipt> {
+    const context: TerminalAppRenderContext = {
+      events,
+      interaction: this.#interaction.snapshot,
+      previousFrame: this.#frame,
+      reason,
+    };
+    let frame: CellFrame;
+    try {
+      frame = await this.#render(context);
+    } catch (cause: unknown) {
+      throw new TerminalAppError(
+        "SYTUI_APP_RENDER_FAILURE",
+        "a renderer that returns a CellFrame",
+        describeCause(cause),
+        "repair the renderer before running the terminal app again",
+      );
+    }
+    const host = this.#host.snapshot;
+    const accepted = host.acceptedRoute;
+    if (accepted === null) {
+      throw new TerminalAppError(
+        "SYTUI_APP_INVALID_STATE",
+        "an accepted terminal route before rendering",
+        "missing accepted terminal route",
+        "open the terminal app before rendering a frame",
+      );
+    }
+    const encoded = encodeTerminalTransaction({
+      transactionId: this.nextTransactionId(),
+      targetFrame: frame,
+      baselineFrame: this.#frame,
+      routeEvidence: accepted.route,
+      capabilitySnapshot: host.capabilities.capabilities,
+      resourceProfile: this.#resourceProfile,
+      modeEpoch: host.session.mode.epoch,
+      profile: this.#profile,
+    });
+    if (!encoded.ok) {
+      throw new TerminalAppError(
+        "SYTUI_APP_ENCODE_FAILURE",
+        "a frame accepted by the terminal encoder",
+        encoded.error.received[0] ?? encoded.error.code,
+        encoded.error.remedy,
+      );
+    }
+    let output: NodeHostWriteReceipt;
+    try {
+      output = await this.#host.write(encoded.value);
+    } catch (cause: unknown) {
+      throw new TerminalAppError(
+        "SYTUI_APP_WRITE_FAILURE",
+        "a terminal host that accepts the encoded transaction",
+        describeCause(cause),
+        "repair the terminal host transaction boundary before writing again",
+      );
+    }
+    if (output.session.outcome !== "completed") {
+      throw new TerminalAppError(
+        "SYTUI_APP_WRITE_FAILURE",
+        "a completed terminal frame write",
+        output.session.outcome,
+        "restore terminal output and submit a complete frame",
+      );
+    }
+    this.#frame = frame;
+    this.#framesWritten += 1;
+    return output;
+  }
+
+  private nextTransactionId(): string {
+    this.#transactionNumber += 1;
+    return String(this.#transactionNumber);
+  }
+
+  private invalidState(operation: string, state: TerminalAppState): TerminalAppError {
+    return new TerminalAppError(
+      "SYTUI_APP_INVALID_STATE",
+      `a terminal app that can ${operation}`,
+      state,
+      "create a fresh terminal app after closing or resolving the failed app",
+    );
+  }
+}
+
+export function createTerminalApp(options: TerminalAppOptions): TerminalApp {
+  return new TerminalApp(options);
+}
+
+export async function runTerminalApp(options: TerminalAppOptions): Promise<TerminalAppRunReceipt> {
+  return createTerminalApp(options).run();
+}
+
+function toAppError(operation: string, cause: unknown): TerminalAppError {
+  if (cause instanceof TerminalAppError) return cause;
+  return new TerminalAppError(
+    "SYTUI_APP_INVALID_STATE",
+    `a successful ${operation} operation`,
+    describeCause(cause),
+    "repair the terminal app boundary and run it again",
+  );
+}
+
+function describeCause(cause: unknown): string {
+  if (cause instanceof Error) {
+    const details = cause as Error & {
+      readonly code?: unknown;
+      readonly expected?: unknown;
+      readonly received?: unknown;
+    };
+    if (
+      typeof details.code === "string" &&
+      typeof details.expected === "string" &&
+      typeof details.received === "string"
+    ) {
+      return `${details.code}: expected ${details.expected}; received ${details.received}`;
+    }
+    return cause.message;
+  }
+  return "terminal app boundary failed without an Error cause";
+}

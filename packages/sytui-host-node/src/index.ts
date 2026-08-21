@@ -1570,6 +1570,17 @@ export type {
   InputInteractionRoute,
   InputInteractionViewport,
 } from "./interaction-host.ts";
+export { TerminalApp, TerminalAppError, createTerminalApp, runTerminalApp } from "./app.ts";
+export type {
+  TerminalAppErrorCode,
+  TerminalAppOptions,
+  TerminalAppRenderContext,
+  TerminalAppRenderReason,
+  TerminalAppRunReceipt,
+  TerminalAppSnapshot,
+  TerminalAppState,
+  TerminalAppStepReceipt,
+} from "./app.ts";
 export { CONPTY_ADAPTER, POSIX_TTY_ADAPTER, PlatformAdapterError } from "./platform-adapter.ts";
 export type {
   ConptyAnsiVtProfile,
