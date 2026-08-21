@@ -294,6 +294,41 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
   });
 
+  it("fails closed instead of silently dropping an input burst", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, rawMode: false });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    for (let index = 0; index < 257; index += 1) {
+      input.emit("data", Uint8Array.from([0x61]));
+    }
+
+    await expect(handle.read()).resolves.toEqual({
+      outcome: "unavailable",
+      reason: "stdio input queue capacity exceeded",
+    });
+    await expect(handle.read()).resolves.toEqual({
+      outcome: "unavailable",
+      reason: "stdio input queue capacity exceeded",
+    });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
+  it("ignores data that arrives after EOF", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, rawMode: false });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    input.emit("end");
+    input.emit("data", Uint8Array.from([0x61]));
+
+    await expect(handle.read()).resolves.toEqual({ outcome: "eof" });
+    await expect(handle.read()).resolves.toEqual({ outcome: "eof" });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
   it("writes only through the injected stdout and waits for backpressure", async () => {
     const output = new FakeOutput();
     const terminal = createStdioTerminal({ input: new FakeInput(), output });

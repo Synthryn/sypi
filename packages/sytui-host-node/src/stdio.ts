@@ -18,6 +18,8 @@ const MOUSE_DISABLE = "\u001b[?1006l\u001b[?1002l";
 const BRACKETED_PASTE_ENABLE = "\u001b[?2004h";
 const BRACKETED_PASTE_DISABLE = "\u001b[?2004l";
 const MAX_CLEANUP_REASON_LENGTH = 512;
+const MAX_QUEUED_READS = 256;
+const INPUT_QUEUE_OVERFLOW_REASON = "stdio input queue capacity exceeded";
 
 type StdioTerminalMode = "alternateScreen" | "bracketedPaste" | "cursor" | "mouse";
 
@@ -95,6 +97,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #pendingReads: PendingRead[] = [];
   #closeResult: NodeTerminalHandleCloseResult | null = null;
   #eof = false;
+  #queueFailure: string | null = null;
   #openedModes = false;
   #openedRaw = false;
   #priorRaw = false;
@@ -179,6 +182,9 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     if (this.#state !== "open") {
       return Promise.resolve({ outcome: "unavailable", reason: "stdio terminal handle is closed" });
     }
+    if (this.#queueFailure !== null) {
+      return Promise.resolve({ outcome: "unavailable", reason: this.#queueFailure });
+    }
     const queued = this.#queuedReads.shift();
     if (queued !== undefined) return Promise.resolve(queued);
     if (this.#eof) return Promise.resolve({ outcome: "eof" });
@@ -261,6 +267,8 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   }
 
   enqueue(result: NodeTerminalHandleReadResult): void {
+    if (this.#queueFailure !== null) return;
+    if (this.#eof && result.outcome !== "eof") return;
     if (result.outcome === "eof") this.#eof = true;
     const normalized = Object.freeze(result);
     const pending = this.#pendingReads.shift();
@@ -268,7 +276,12 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       pending(normalized);
       return;
     }
-    if (this.#queuedReads.length < 256) this.#queuedReads.push(normalized);
+    if (this.#queuedReads.length >= MAX_QUEUED_READS) {
+      this.#queuedReads.length = 0;
+      this.#queueFailure = INPUT_QUEUE_OVERFLOW_REASON;
+      return;
+    }
+    this.#queuedReads.push(normalized);
   }
 
   resolvePending(result: NodeTerminalHandleReadResult): void {
