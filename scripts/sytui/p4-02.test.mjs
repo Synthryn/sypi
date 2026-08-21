@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 
 import {
   buildTierBcdArtifacts,
+  createTestExecutionCache,
   evaluateScheduledJob,
+  isTestExecutionCache,
   loadControlledRouteAttestationInput,
   loadTierBcdLab,
   routeAttestationPayload,
@@ -30,6 +32,12 @@ import {
   EXECUTION_ENVIRONMENT_POLICY_DIGEST,
 } from "../../benchmarks/sytui/tier-c-evaluator.mjs";
 
+const testExecutionCache = createTestExecutionCache();
+
+function buildArtifacts(lab, options = {}) {
+  return buildTierBcdArtifacts(lab, { ...options, executionCache: testExecutionCache });
+}
+
 function compareCapabilities(left, right) {
   return (
     left.scheduleId.localeCompare(right.scheduleId) ||
@@ -45,6 +53,12 @@ void test("validates change jobs, schedules, and release targets", () => {
   assert.equal(validated.targets.length, 6);
   assert.ok(validated.jobs.every((job) => job.trigger.kind === "change"));
   assert.ok(validated.schedules.every((schedule) => schedule.timezone === "UTC"));
+});
+
+void test("does not activate the test cache from production-shaped options", () => {
+  const values = new Map();
+  assert.equal(isTestExecutionCache({ testOnly: true, values }), false);
+  assert.equal(isTestExecutionCache(testExecutionCache), true);
 });
 
 void test("isolates production boundary environment and binds its policy evidence", () => {
@@ -94,8 +108,8 @@ void test("isolates production boundary environment and binds its policy evidenc
 
 void test("builds deterministic conditional evidence and executable schedule receipts", async () => {
   const lab = loadTierBcdLab();
-  const first = await buildTierBcdArtifacts(lab);
-  const second = await buildTierBcdArtifacts(lab);
+  const first = await buildArtifacts(lab);
+  const second = await buildArtifacts(lab);
   assert.deepEqual(second, first);
   const report = JSON.parse(first["tier-bcd-report.json"]);
   assert.equal(report.claims.physicalRouteClaims, 0);
@@ -171,7 +185,7 @@ void test("builds deterministic conditional evidence and executable schedule rec
 });
 
 void test("locks parser witnesses as test-only and fails closed for uninstalled parsers", async () => {
-  const artifacts = await buildTierBcdArtifacts(loadTierBcdLab());
+  const artifacts = await buildArtifacts(loadTierBcdLab());
   const lock = JSON.parse(artifacts["witness-lock.json"]);
   assert.deepEqual(
     lock.witnesses.map((witness) => witness.id),
@@ -300,7 +314,7 @@ void test("rejects a self-rooted route registry even with a caller-controlled di
 
     const evidencePath = join(root, "receipt.json");
     writeFileSync(evidencePath, `${JSON.stringify(trusted.evidence)}\n`);
-    const artifacts = await buildTierBcdArtifacts(lab, {
+    const artifacts = await buildArtifacts(lab, {
       evidencePathByTarget: new Map([[target.id, evidencePath]]),
       expectedCommit: trusted.options.expectedCommit,
       ...controlled,
@@ -365,7 +379,7 @@ void test("admits a fixed root-signed route registry and records its anchor", as
     assert.equal(controlled.attestationTrustRootKeyId, "sytui-control-plane-root-01");
     assert.match(controlled.attestationTrustRootDigest, /^[a-f0-9]{64}$/u);
 
-    const artifacts = await buildTierBcdArtifacts(lab, {
+    const artifacts = await buildArtifacts(lab, {
       evidencePathByTarget: new Map([["darwin-arm64-pty", receiptPath]]),
       expectedCommit: "c".repeat(64),
       ...controlled,
@@ -439,7 +453,7 @@ void test("keeps caller-generated target receipts conditional", async () => {
       trusted.privateKey,
     ).toString("base64url");
     writeFileSync(evidencePath, `${JSON.stringify(trusted.evidence)}\n`);
-    const artifacts = await buildTierBcdArtifacts(lab, {
+    const artifacts = await buildArtifacts(lab, {
       evidencePathByTarget: new Map([[target.id, evidencePath]]),
       ...trusted.options,
     });
@@ -479,7 +493,7 @@ void test("rejects cross-target, incomplete, and forged route receipts", async (
     const crossTarget = join(root, "cross-target.json");
     const cross = trustedEvidenceFor(otherTarget, job);
     writeFileSync(crossTarget, `${JSON.stringify(cross.evidence)}\n`);
-    const crossArtifacts = await buildTierBcdArtifacts(lab, {
+    const crossArtifacts = await buildArtifacts(lab, {
       evidencePathByTarget: new Map([[target.id, crossTarget]]),
       ...cross.options,
     });
@@ -489,7 +503,7 @@ void test("rejects cross-target, incomplete, and forged route receipts", async (
     const incompleteEvidence = trustedEvidenceFor(target, job).evidence;
     delete incompleteEvidence.architecture;
     writeFileSync(incomplete, `${JSON.stringify(incompleteEvidence)}\n`);
-    const incompleteArtifacts = await buildTierBcdArtifacts(lab, {
+    const incompleteArtifacts = await buildArtifacts(lab, {
       evidencePathByTarget: new Map([[target.id, incomplete]]),
     });
     assert.equal(
@@ -501,7 +515,7 @@ void test("rejects cross-target, incomplete, and forged route receipts", async (
     const forgedEvidence = trustedEvidenceFor(target, job).evidence;
     forgedEvidence.route = "conpty";
     writeFileSync(forged, `${JSON.stringify(forgedEvidence)}\n`);
-    const forgedArtifacts = await buildTierBcdArtifacts(lab, {
+    const forgedArtifacts = await buildArtifacts(lab, {
       evidencePathByTarget: new Map([[target.id, forged]]),
     });
     assert.equal(JSON.parse(forgedArtifacts["tier-bcd-report.json"]).claims.physicalRouteClaims, 0);
@@ -510,7 +524,7 @@ void test("rejects cross-target, incomplete, and forged route receipts", async (
     const staleEvidence = trustedEvidenceFor(target, job).evidence;
     staleEvidence.attestation.signature = "0".repeat(86);
     writeFileSync(staleDigest, `${JSON.stringify(staleEvidence)}\n`);
-    const staleArtifacts = await buildTierBcdArtifacts(lab, {
+    const staleArtifacts = await buildArtifacts(lab, {
       evidencePathByTarget: new Map([[target.id, staleDigest]]),
     });
     assert.equal(JSON.parse(staleArtifacts["tier-bcd-report.json"]).claims.physicalRouteClaims, 0);
@@ -522,7 +536,7 @@ void test("rejects cross-target, incomplete, and forged route receipts", async (
 void test("rejects job-level evidence and records a deterministic schedule result", async () => {
   const lab = loadTierBcdLab();
   await assert.rejects(
-    () => buildTierBcdArtifacts(lab, { evidencePathByJob: new Map() }),
+    () => buildArtifacts(lab, { evidencePathByJob: new Map() }),
     /job-level route evidence is unsupported/,
   );
   const validated = validateTierBcdLab(lab);
@@ -548,7 +562,7 @@ void test("rejects job-level evidence and records a deterministic schedule resul
 });
 
 void test("executes every scheduled corpus case and records oracle-bound evidence", async () => {
-  const artifacts = await buildTierBcdArtifacts(loadTierBcdLab());
+  const artifacts = await buildArtifacts(loadTierBcdLab());
   const receipt = JSON.parse(artifacts["scheduled-failure-log.json"]);
   for (const run of receipt.runs.filter((candidate) => candidate.tier === "C")) {
     if (run.kind === "fuzz") {
@@ -595,7 +609,7 @@ void test("executes every scheduled corpus case and records oracle-bound evidenc
 void test("invokes the release executor and binds its case evidence to the schedule receipt", async () => {
   const lab = loadTierBcdLab();
   const validated = validateTierBcdLab(lab);
-  const artifacts = await buildTierBcdArtifacts(lab);
+  const artifacts = await buildArtifacts(lab);
   const failureLog = JSON.parse(artifacts["scheduled-failure-log.json"]);
   const run = failureLog.runs.find((candidate) => candidate.kind === "release-lab");
   assert.ok(run);
@@ -692,7 +706,9 @@ void test("admits the exact persisted evaluator run in the second scheduler phas
   const schedule = validated.schedules.find((candidate) => candidate.kind === "adversarial");
   assert.ok(schedule);
   const rows = [];
-  const unsignedRun = evaluateScheduledJob(schedule, validated, rows);
+  const unsignedRun = evaluateScheduledJob(schedule, validated, rows, {
+    executionCache: testExecutionCache,
+  });
   const unsignedReceipt = selectedUnsignedScheduleReceipt(unsignedRun, validated);
   verifyUnsignedScheduleReceipt(unsignedReceipt, schedule, validated);
   const signed = signedSchedulerFixture(schedule, validated, rows);
@@ -721,7 +737,9 @@ void test("admits the exact persisted evaluator run in the second scheduler phas
 });
 
 function signedSchedulerFixture(schedule, validated, rows, overrides = {}) {
-  const base = evaluateScheduledJob(schedule, validated, rows);
+  const base = evaluateScheduledJob(schedule, validated, rows, {
+    executionCache: testExecutionCache,
+  });
   const keyId = "scheduler-test-key";
   const expectedCommit = "d".repeat(64);
   const workflowId = "sytui-test-workflow";
@@ -882,7 +900,7 @@ void test("ignores caller-selected route trust outside the test-only harness", a
     ).toString("base64url");
     const path = join(root, "self-trust.json");
     writeFileSync(path, `${JSON.stringify(trusted.evidence)}\n`);
-    const artifacts = await buildTierBcdArtifacts(lab, {
+    const artifacts = await buildArtifacts(lab, {
       evidencePathByTarget: new Map([[target.id, path]]),
       expectedCommit: trusted.options.expectedCommit,
       attestationTrust: trusted.options.attestationTrust,
@@ -899,7 +917,7 @@ void test("fails closed when the fixture oracle changes or a legacy receipt self
   const lab = loadTierBcdLab();
   const mutated = structuredClone(lab);
   mutated.adversarial.corpus[0].expected.code = "SYTUI_FORGED";
-  const report = JSON.parse((await buildTierBcdArtifacts(mutated))["scheduled-failure-log.json"]);
+  const report = JSON.parse((await buildArtifacts(mutated))["scheduled-failure-log.json"]);
   const adversarial = report.runs.find((candidate) => candidate.id === "nightly-adversarial");
   assert.ok(adversarial);
   assert.ok(["failed", "blocked"].includes(adversarial.status));
@@ -939,7 +957,7 @@ void test("fails closed when the fixture oracle changes or a legacy receipt self
     );
     const result = JSON.parse(
       (
-        await buildTierBcdArtifacts(lab, {
+        await buildArtifacts(lab, {
           evidencePathByTarget: new Map([[target.id, path]]),
         })
       )["tier-bcd-report.json"],

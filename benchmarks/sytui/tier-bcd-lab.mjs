@@ -60,6 +60,7 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
 const CRON_PATTERN = /^\S+ \S+ \S+ \S+ \S+$/u;
 const RECEIPT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/u;
 const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+const TEST_EXECUTION_CACHE_TOKEN = Symbol("sytui-test-execution-cache");
 const PLATFORM_PATTERN = /^(?:darwin|linux|win32)$/u;
 const ARCHITECTURES = new Set([
   "arm",
@@ -255,6 +256,41 @@ export function sha256Text(value) {
 
 function digestJson(value) {
   return sha256Text(canonicalize(value));
+}
+
+export function createTestExecutionCache() {
+  return Object.freeze({
+    testOnly: true,
+    token: TEST_EXECUTION_CACHE_TOKEN,
+    values: new Map(),
+  });
+}
+
+export function isTestExecutionCache(value) {
+  return (
+    isRecord(value) &&
+    value.testOnly === true &&
+    value.token === TEST_EXECUTION_CACHE_TOKEN &&
+    value.values instanceof Map
+  );
+}
+
+function cachedExecution(cache, key, execute) {
+  if (!isTestExecutionCache(cache)) return execute();
+  const cached = cache.values.get(key);
+  if (cached !== undefined) return structuredClone(cached);
+  const value = execute();
+  cache.values.set(key, structuredClone(value));
+  return value;
+}
+
+function evaluatorCacheKey(paths) {
+  return paths
+    .map((relativePath) => {
+      const path = join(ROOT, relativePath);
+      return [relativePath, existsSync(path) ? sha256Text(readFileSync(path)) : null];
+    })
+    .toSorted(([left], [right]) => left.localeCompare(right));
 }
 
 function scheduleRunPayload(run) {
@@ -1494,13 +1530,18 @@ function runReleaseLabExecutor(routeEvidence = []) {
   }
 }
 
-function runFuzzSchedule(schedule, validated) {
+function runFuzzSchedule(schedule, validated, executionCache) {
   const fixture = scheduleFixture(schedule, validated);
   const evaluatorSources = implementationSources(FUZZ_EVALUATOR_SOURCES);
   const evaluatorDigests = evaluatorSources.map((source) => source.sha256);
+  const cacheKey = digestJson({
+    kind: "fuzz",
+    fixtureDigest: fixture.digest,
+    evaluatorSources: evaluatorCacheKey(FUZZ_EVALUATOR_SOURCES),
+  });
   let report;
   try {
-    report = runFuzzCorpus(validated.fuzz);
+    report = cachedExecution(executionCache, cacheKey, () => runFuzzCorpus(validated.fuzz));
   } catch (error) {
     const reason = `credentialless parser fuzz evaluator was unavailable: ${
       error instanceof Error ? error.message : String(error)
@@ -1622,13 +1663,18 @@ function runFuzzSchedule(schedule, validated) {
   };
 }
 
-function runCorpusSchedule(schedule, validated) {
-  if (schedule.kind === "fuzz") return runFuzzSchedule(schedule, validated);
+function runCorpusSchedule(schedule, validated, executionCache) {
+  if (schedule.kind === "fuzz") return runFuzzSchedule(schedule, validated, executionCache);
   const fixture = scheduleFixture(schedule, validated);
   const evaluatorSources = implementationSources(ADVERSARIAL_EVALUATOR_SOURCES);
   const evaluatorDigests = evaluatorSources.map((source) => source.sha256);
-  const executions = fixture.entries.map((entry) =>
-    executeSecurityCase(entry, schedule.kind === "fuzz" ? "parser-fuzz" : "adversarial-security"),
+  const cacheKey = digestJson({
+    kind: "adversarial",
+    fixtureDigest: fixture.digest,
+    evaluatorSources: evaluatorCacheKey(ADVERSARIAL_EVALUATOR_SOURCES),
+  });
+  const executions = cachedExecution(executionCache, cacheKey, () =>
+    fixture.entries.map((entry) => executeSecurityCase(entry, "adversarial-security")),
   );
   const failures = executions
     .filter((execution) => execution.status === "failed")
@@ -1950,7 +1996,7 @@ export function evaluateScheduledJob(schedule, validated, rows, options = {}) {
   const run =
     schedule.kind === "release-lab"
       ? runReleaseSchedule(schedule, validated, rows, options)
-      : runCorpusSchedule(schedule, validated);
+      : runCorpusSchedule(schedule, validated, options.executionCache);
   return { ...run, exitCode: scheduleExitCode(run.status) };
 }
 
@@ -2170,7 +2216,14 @@ export async function buildTierBcdArtifacts(lab, options = {}) {
     rowsByJob.set(row.job, current);
   }
   const jobs = validated.jobs.map((job) => jobResult(job, rowsByJob.get(job.id) ?? []));
-  const scheduleRuns = validated.schedules.map((schedule) => {
+  const schedules =
+    options.onlyScheduleId === undefined
+      ? validated.schedules
+      : validated.schedules.filter((schedule) => schedule.id === options.onlyScheduleId);
+  if (options.onlyScheduleId !== undefined && schedules.length !== 1) {
+    throw new Error(`unknown scheduled job ${options.onlyScheduleId}`);
+  }
+  const scheduleRuns = schedules.map((schedule) => {
     const scheduleOptions =
       options.unsignedScheduleId === undefined || options.unsignedScheduleId === schedule.id
         ? options
@@ -2367,6 +2420,7 @@ async function main() {
     }
     const artifacts = await buildTierBcdArtifacts(lab, {
       ...schedulerOptions,
+      onlyScheduleId: schedule.id,
       ...(unsignedRun === undefined ? {} : { unsignedRun, unsignedScheduleId: schedule.id }),
     });
     const failureLog = JSON.parse(artifacts["scheduled-failure-log.json"]);
