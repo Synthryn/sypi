@@ -54,7 +54,197 @@
             "skipBlankLines": true,
             "skipComments": true
           }
+        ],
+        "max-lines-per-function": [
+          "error",
+          {
+            "max": 120,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
+        "complexity": [
+          "error",
+          {
+            "max": 30
+          }
         ]
+      }
+    },
+    {
+      "files": ["src/selection.ts"],
+      "rules": {
+        "complexity": ["error", { "max": 33 }]
+      }
+    },
+    {
+      "files": ["src/interaction-commands.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 130, "skipBlankLines": true, "skipComments": true }
+        ]
+      }
+    },
+    {
+      "files": ["src/layout-solver.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 130, "skipBlankLines": true, "skipComments": true }
+        ],
+        "complexity": ["error", { "max": 46 }]
+      }
+    },
+    {
+      "files": ["src/interaction-focus.ts"],
+      "rules": {
+        "complexity": ["error", { "max": 31 }]
+      }
+    },
+    {
+      "files": ["src/line-break-rules.ts"],
+      "rules": {
+        "complexity": ["error", { "max": 66 }]
+      }
+    },
+    {
+      "files": ["src/unicode-grapheme.ts"],
+      "rules": {
+        "complexity": ["error", { "max": 41 }]
+      }
+    },
+    {
+      "files": ["src/supervised-component.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 175, "skipBlankLines": true, "skipComments": true }
+        ]
+      }
+    },
+    {
+      "files": ["src/policy.ts"],
+      "rules": {
+        "complexity": ["error", { "max": 35 }]
+      }
+    },
+    {
+      "files": ["src/declarative-parse.ts"],
+      "rules": {
+        "complexity": ["error", { "max": 36 }]
+      }
+    },
+    {
+      "files": ["src/interaction-artifacts.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 179, "skipBlankLines": true, "skipComments": true }
+        ],
+        "complexity": ["error", { "max": 32 }]
+      }
+    },
+    {
+      "files": ["src/writer.ts"],
+      "rules": {
+        "complexity": ["error", { "max": 31 }]
+      }
+    },
+    {
+      "files": ["src/app.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 155, "skipBlankLines": true, "skipComments": true }
+        ],
+        "complexity": ["error", { "max": 31 }]
+      }
+    },
+    {
+      "files": ["src/manifest.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 123, "skipBlankLines": true, "skipComments": true }
+        ]
+      }
+    },
+    {
+      "files": ["src/validation-accessibility.ts"],
+      "rules": {
+        "complexity": ["error", { "max": 42 }]
+      }
+    },
+    {
+      "files": ["src/validation-terminal.ts"],
+      "rules": {
+        "complexity": ["error", { "max": 33 }]
+      }
+    },
+    {
+      "files": ["src/validation-schema.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 188, "skipBlankLines": true, "skipComments": true }
+        ],
+        "complexity": ["error", { "max": 55 }]
+      }
+    },
+    {
+      "files": ["src/validation-scene.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 126, "skipBlankLines": true, "skipComments": true }
+        ],
+        "complexity": ["error", { "max": 65 }]
+      }
+    },
+    {
+      "files": ["src/compatibility.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 154, "skipBlankLines": true, "skipComments": true }
+        ]
+      }
+    },
+    {
+      "files": ["src/guards.ts"],
+      "rules": {
+        "complexity": ["error", { "max": 31 }]
+      }
+    },
+    {
+      "files": ["src/scenario.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 189, "skipBlankLines": true, "skipComments": true }
+        ],
+        "complexity": ["error", { "max": 34 }]
+      }
+    },
+    {
+      "files": ["src/diagnostics-inspector.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 141, "skipBlankLines": true, "skipComments": true }
+        ],
+        "complexity": ["error", { "max": 32 }]
+      }
+    },
+    {
+      "files": ["src/authoring-conformance.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 232, "skipBlankLines": true, "skipComments": true }
+        ],
+        "complexity": ["error", { "max": 32 }]
       }
     }
   ]

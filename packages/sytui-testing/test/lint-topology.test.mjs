@@ -10,6 +10,34 @@ import { inspectBoundarySyntax } from "../../../scripts/sytui/check-boundary-syn
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const OXLINT = fileURLToPath(new URL("../../../node_modules/.bin/oxlint", import.meta.url));
 const TESTING_SIBLING_EDGES = ["@sytui/controllers", "@sytui/jsx"];
+const STRICT_SOURCE_RULES = Object.freeze({
+  "max-lines-per-function": ["error", { max: 120, skipBlankLines: true, skipComments: true }],
+  complexity: ["error", { max: 30 }],
+});
+const LEGACY_SOURCE_BASELINE = Object.freeze({
+  "src/selection.ts": { complexity: 33 },
+  "src/interaction-commands.ts": { maxLinesPerFunction: 130 },
+  "src/layout-solver.ts": { maxLinesPerFunction: 130, complexity: 46 },
+  "src/interaction-focus.ts": { complexity: 31 },
+  "src/line-break-rules.ts": { complexity: 66 },
+  "src/unicode-grapheme.ts": { complexity: 41 },
+  "src/supervised-component.ts": { maxLinesPerFunction: 175 },
+  "src/policy.ts": { complexity: 35 },
+  "src/declarative-parse.ts": { complexity: 36 },
+  "src/interaction-artifacts.ts": { maxLinesPerFunction: 179, complexity: 32 },
+  "src/writer.ts": { complexity: 31 },
+  "src/app.ts": { maxLinesPerFunction: 155, complexity: 31 },
+  "src/manifest.ts": { maxLinesPerFunction: 123 },
+  "src/validation-accessibility.ts": { complexity: 42 },
+  "src/validation-terminal.ts": { complexity: 33 },
+  "src/validation-schema.ts": { maxLinesPerFunction: 188, complexity: 55 },
+  "src/validation-scene.ts": { maxLinesPerFunction: 126, complexity: 65 },
+  "src/compatibility.ts": { maxLinesPerFunction: 154 },
+  "src/guards.ts": { complexity: 31 },
+  "src/scenario.ts": { maxLinesPerFunction: 189, complexity: 34 },
+  "src/diagnostics-inspector.ts": { maxLinesPerFunction: 141, complexity: 32 },
+  "src/authoring-conformance.ts": { maxLinesPerFunction: 232, complexity: 32 },
+});
 const PACKAGE_DIRECTORIES = [
   "sytui-controllers",
   "sytui-core",
@@ -72,6 +100,57 @@ function verifyGodFileTopology() {
     "error",
     { max: 800, skipBlankLines: true, skipComments: true },
   ]);
+  assert.deepEqual(
+    sourceOverride?.rules?.["max-lines-per-function"],
+    STRICT_SOURCE_RULES["max-lines-per-function"],
+  );
+  assert.deepEqual(sourceOverride?.rules?.complexity, STRICT_SOURCE_RULES.complexity);
+
+  const baselineOverrides = shared.overrides.filter(
+    (override) =>
+      Array.isArray(override.files) &&
+      override.files.length === 1 &&
+      typeof override.files[0] === "string" &&
+      override.files[0].startsWith("src/"),
+  );
+  assert.equal(
+    baselineOverrides.length,
+    Object.keys(LEGACY_SOURCE_BASELINE).length,
+    "each legacy source exception must be explicit",
+  );
+  for (const [file, baseline] of Object.entries(LEGACY_SOURCE_BASELINE)) {
+    const override = baselineOverrides.find((candidate) => candidate.files[0] === file);
+    assert.ok(override, `${file} legacy source baseline`);
+    assert.equal(
+      override.rules?.["max-lines-per-function"]?.[0],
+      baseline.maxLinesPerFunction === undefined ? undefined : "error",
+      `${file} max-lines-per-function remains enforced`,
+    );
+    if (baseline.maxLinesPerFunction !== undefined)
+      assert.deepEqual(
+        override.rules["max-lines-per-function"],
+        [
+          "error",
+          {
+            max: baseline.maxLinesPerFunction,
+            skipBlankLines: true,
+            skipComments: true,
+          },
+        ],
+        `${file} max-lines-per-function baseline`,
+      );
+    assert.equal(
+      override.rules?.complexity?.[0],
+      baseline.complexity === undefined ? undefined : "error",
+      `${file} complexity remains enforced`,
+    );
+    if (baseline.complexity !== undefined)
+      assert.deepEqual(
+        override.rules.complexity,
+        ["error", { max: baseline.complexity }],
+        `${file} complexity baseline`,
+      );
+  }
 
   const core = readRecord(`${ROOT}packages/sytui-core/.oxlintrc.json`);
   assert.deepEqual(core.overrides, [
@@ -89,6 +168,8 @@ function verifyGodFileTopology() {
     (override) => Array.isArray(override.files) && override.files.includes("src/**/*.ts"),
   );
   assert.equal(printedSourceOverride?.rules?.["max-lines"]?.[0], "deny");
+  assert.equal(printedSourceOverride?.rules?.["max-lines-per-function"]?.[0], "deny");
+  assert.equal(printedSourceOverride?.rules?.complexity?.[0], "deny");
 
   const generatedConfig = readOutputRecord(
     execFileSync(OXLINT, ["--print-config", "src/unicode-data.ts"], {
@@ -103,6 +184,8 @@ function verifyGodFileTopology() {
 
   const temporaryDirectory = mkdtempSync(join(packageRoot, "src", "lint-topology-"));
   const syntheticPath = join(temporaryDirectory, "too-large.ts");
+  const syntheticFunctionPath = join(temporaryDirectory, "too-long-function.ts");
+  const syntheticComplexityPath = join(temporaryDirectory, "too-complex.ts");
   try {
     writeFileSync(
       syntheticPath,
@@ -110,17 +193,44 @@ function verifyGodFileTopology() {
         "\n",
       ) + "\n",
     );
-    let failure;
-    try {
-      execFileSync(OXLINT, ["--type-aware", "--deny-warnings", syntheticPath], {
-        cwd: packageRoot,
-        encoding: "utf8",
-      });
-    } catch (error) {
-      failure = error;
-    }
-    assert.ok(failure);
-    assert.match(`${failure.stdout ?? ""}${failure.stderr ?? ""}`, /max-lines/);
+    writeFileSync(
+      syntheticFunctionPath,
+      [
+        "export function tooLong() {",
+        "  return [",
+        ...Array.from({ length: 121 }, () => '    "value",'),
+        "  ].length;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      syntheticComplexityPath,
+      [
+        "export function tooComplex(value: number): number {",
+        ...Array.from({ length: 31 }, (_, index) => `  if (value === ${index}) return value;`),
+        "  return -1;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const lintFailure = (path) => {
+      try {
+        execFileSync(OXLINT, ["--type-aware", "--deny-warnings", path], {
+          cwd: packageRoot,
+          encoding: "utf8",
+        });
+      } catch (error) {
+        return `${error.stdout ?? ""}${error.stderr ?? ""}`;
+      }
+      return "";
+    };
+    const fileFailure = lintFailure(syntheticPath);
+    const functionFailure = lintFailure(syntheticFunctionPath);
+    const complexityFailure = lintFailure(syntheticComplexityPath);
+    assert.match(fileFailure, /max-lines/u);
+    assert.match(functionFailure, /max-lines-per-function/u);
+    assert.match(complexityFailure, /complexity/u);
   } finally {
     rmSync(temporaryDirectory, { recursive: true, force: true });
   }
