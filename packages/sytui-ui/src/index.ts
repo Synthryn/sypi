@@ -1,4 +1,26 @@
-export { Button, Focusable, Input, Navbar, Panel, Sidebar, Stack, Text } from "./components.ts";
+import {
+  Button,
+  Focusable,
+  Input,
+  Navbar,
+  Panel,
+  Sidebar,
+  Stack,
+  Text,
+  type StackProps,
+} from "./components.ts";
+import {
+  Overlay as NativeOverlay,
+  View as NativeView,
+  type UIActionBinding,
+  type UICommonProps,
+  type UIElement,
+  type UIProps,
+  type UISemantics,
+  type UIStyle,
+} from "@sytui/jsx";
+
+export { Button, Focusable, Input, Navbar, Panel, Sidebar, Stack, Text };
 export type {
   ButtonProps,
   FocusableProps,
@@ -9,3 +31,117 @@ export type {
   StackProps,
   TextProps,
 } from "./components.ts";
+
+/** A neutral layout surface for composing application-owned primitives. */
+export interface BoxProps extends UICommonProps {
+  readonly label?: string;
+}
+
+/** A vertical `Stack` with a fixed direction that cannot be overridden. */
+export type ColumnProps = Omit<StackProps, "direction">;
+
+/** A horizontal `Stack` with a fixed direction that cannot be overridden. */
+export type RowProps = Omit<StackProps, "direction">;
+
+export interface DialogProps extends UICommonProps {
+  /** Accessible name used when `semantics.name` is not supplied. */
+  readonly label?: string;
+  /** Optional accessible description for the dialog surface. */
+  readonly description?: string;
+  /** Layer assigned to the overlay; modal is the safe default. */
+  readonly layer?: "chrome" | "popover" | "modal" | "system";
+  /** Adds the standard Escape/secondary-click dismissal binding. */
+  readonly dismissible?: boolean;
+}
+
+/**
+ * Creates a plain view without imposing a role or interaction behavior.
+ * Use `Box` when a component needs a stable layout boundary but no visual
+ * policy of its own.
+ */
+export const Box = (props: BoxProps): UIElement => {
+  const { children, label, ...rest } = props;
+  return NativeView(cleanProps({ ...rest, children, label }));
+};
+
+/** Creates a column stack without requiring a direction prop at each callsite. */
+export const Column = (props: ColumnProps): UIElement => Stack({ ...props, direction: "column" });
+
+/** Creates a row stack without requiring a direction prop at each callsite. */
+export const Row = (props: RowProps): UIElement => Stack({ ...props, direction: "row" });
+
+/**
+ * Creates a modal-capable overlay with a stable dialog role. Dismissal is
+ * opt-in so applications can choose whether Escape and secondary-click are
+ * commands for their own dialog lifecycle.
+ */
+export const Dialog = (props: DialogProps): UIElement => {
+  const {
+    children,
+    label = "dialog",
+    description,
+    layer = "modal",
+    dismissible = false,
+    bindings,
+    ...rest
+  } = props;
+  return NativeOverlay(
+    cleanProps({
+      ...rest,
+      children,
+      layer,
+      style: mergeDialogStyle(rest.style),
+      semantics: dialogSemantics(rest.semantics, label, description),
+      bindings: bindings ?? (dismissible ? dialogBindings() : undefined),
+    }),
+  );
+};
+
+/** Public authoring types needed by third-party component libraries. */
+export type { UIActionBinding, UICommonProps, UIElement, UIProps, UISemantics, UIStyle };
+
+function mergeDialogStyle(style: UIStyle | undefined): UIStyle {
+  return {
+    ...style,
+    layout: { ...style?.layout, direction: "column" },
+    interaction: { ...style?.interaction, focusable: true },
+  };
+}
+
+function dialogSemantics(
+  source: UISemantics | undefined,
+  label: string,
+  description: string | undefined,
+): UISemantics {
+  return Object.freeze({
+    role: "dialog",
+    name: source?.name ?? label,
+    ...(description === undefined && source?.description === undefined
+      ? {}
+      : { description: description ?? source?.description }),
+    ...(source?.value === undefined ? {} : { value: source.value }),
+    ...(source?.relationships === undefined ? {} : { relationships: source.relationships }),
+    ...(source?.live === undefined ? {} : { live: source.live }),
+    ...(source?.sensitive === undefined ? {} : { sensitive: source.sensitive }),
+    ...(source?.state === undefined ? {} : { state: source.state }),
+  });
+}
+
+function dialogBindings(): readonly UIActionBinding[] {
+  return Object.freeze([
+    {
+      commandId: "dialog.close",
+      title: "close dialog",
+      keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Escape"]) }]),
+      pointerRoutes: Object.freeze([{ gesture: "context" as const, button: "secondary" as const }]),
+    } satisfies UIActionBinding,
+  ]);
+}
+
+function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(props)) {
+    if (value !== undefined) clean[key] = value;
+  }
+  return clean;
+}

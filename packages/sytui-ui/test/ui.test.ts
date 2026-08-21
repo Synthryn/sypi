@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { Button, Input, Navbar, Panel, Sidebar, Stack, Text } from "../src/index.ts";
+import {
+  Box,
+  Button,
+  Column,
+  Dialog,
+  Input,
+  Navbar,
+  Panel,
+  Row,
+  Sidebar,
+  Stack,
+  Text,
+} from "../src/index.ts";
 
 describe("@sytui/ui browser-familiar primitives", () => {
   it("exports composable shell primitives with semantic roles", () => {
@@ -75,6 +87,70 @@ describe("@sytui/ui browser-familiar primitives", () => {
           },
         ],
       },
+    });
+  });
+
+  it("provides neutral box and fixed-direction composition helpers", () => {
+    const child = Text({ text: "content" });
+    const box = Box({
+      label: "content surface",
+      children: child,
+      style: { layout: { padding: 2 }, paint: { background: "blue" } },
+    });
+    const column = Column({ children: box, gap: 1 });
+    const row = Row({ children: [Text({ text: "left" }), Text({ text: "right" })] });
+
+    expect(box).toMatchObject({
+      kind: "view",
+      props: {
+        label: "content surface",
+        style: { layout: { padding: 2 }, paint: { background: "blue" } },
+      },
+      children: [child],
+    });
+    expect(column.props).toMatchObject({ style: { layout: { direction: "column", gap: 1 } } });
+    expect(row.props).toMatchObject({ style: { layout: { direction: "row" } } });
+  });
+
+  it("creates a modal dialog with opt-in dismissal and preserved semantics", () => {
+    const dialog = Dialog({
+      label: "Confirm delete",
+      description: "Confirm the destructive operation",
+      dismissible: true,
+      children: Text({ text: "Delete this file?" }),
+    });
+
+    expect(dialog).toMatchObject({
+      kind: "overlay",
+      props: {
+        layer: "modal",
+        semantics: {
+          role: "dialog",
+          name: "Confirm delete",
+          description: "Confirm the destructive operation",
+        },
+        style: { layout: { direction: "column" }, interaction: { focusable: true } },
+        bindings: [
+          {
+            commandId: "dialog.close",
+            keyboardRoutes: [{ keys: ["Escape"] }],
+            pointerRoutes: [{ gesture: "context", button: "secondary" }],
+          },
+        ],
+      },
+    });
+  });
+
+  it("lets an application own dialog bindings and layer", () => {
+    const dialog = Dialog({
+      layer: "popover",
+      bindings: [],
+      children: Text({ text: "Popover content" }),
+    });
+
+    expect(dialog).toMatchObject({
+      kind: "overlay",
+      props: { layer: "popover", bindings: [], semantics: { role: "dialog" } },
     });
   });
 });
