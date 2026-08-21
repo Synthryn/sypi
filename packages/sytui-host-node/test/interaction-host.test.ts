@@ -11,6 +11,9 @@ import {
 import {
   InputInteractionHost,
   InputParser,
+  type InputInteractionAsyncCommandHandler,
+  type InputInteractionCommandHandler,
+  type InputInteractionHandlerResult,
   type InputInteractionArtifactSnapshot,
   type InputInteractionArtifactPreparation,
   type InputParserEvent,
@@ -67,9 +70,16 @@ function registerButton(
 
 function hostFixture(
   overrides: Readonly<{
-    readonly onCommand?: (invocation: CommandInvocation) => void | Promise<void>;
-    readonly onPaste?: (text: string) => void | Promise<void>;
-    readonly onText?: (text: string) => void | Promise<void>;
+    readonly onCommand?: InputInteractionCommandHandler;
+    readonly onCommandAsync?: InputInteractionAsyncCommandHandler;
+    readonly onPaste?: (text: string) => InputInteractionHandlerResult;
+    readonly onPasteAsync?: (
+      text: string,
+    ) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
+    readonly onText?: (text: string) => InputInteractionHandlerResult;
+    readonly onTextAsync?: (
+      text: string,
+    ) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
   }> = {},
 ) {
   const commands = new CommandRegistry();
@@ -87,8 +97,18 @@ function hostFixture(
     focus,
     hitTester,
     onCommand: overrides.onCommand,
-    onPaste: (event) => overrides.onPaste?.(event.text),
-    onText: (event) => overrides.onText?.(event.text),
+    onCommandAsync: overrides.onCommandAsync,
+    onPaste:
+      overrides.onPaste === undefined ? undefined : (event) => overrides.onPaste?.(event.text),
+    onPasteAsync:
+      overrides.onPasteAsync === undefined
+        ? undefined
+        : (event) => overrides.onPasteAsync?.(event.text),
+    onText: overrides.onText === undefined ? undefined : (event) => overrides.onText?.(event.text),
+    onTextAsync:
+      overrides.onTextAsync === undefined
+        ? undefined
+        : (event) => overrides.onTextAsync?.(event.text),
   });
   return { focus, host, seen };
 }
@@ -164,7 +184,7 @@ describe("SyTUI input interaction host", () => {
   it("awaits async command handlers before completing dispatch", async () => {
     const calls: string[] = [];
     const { focus, host } = hostFixture({
-      onCommand: async (invocation) => {
+      onCommandAsync: async (invocation) => {
         await Promise.resolve();
         calls.push(invocation.inputRoute);
       },
@@ -175,14 +195,35 @@ describe("SyTUI input interaction host", () => {
     expect(calls).toEqual(["keyboard"]);
   });
 
+  it("does not invoke async-only handlers from synchronous dispatch", () => {
+    let started = false;
+    const { focus, host } = hostFixture({
+      onCommandAsync: () => {
+        started = true;
+        return Promise.reject(new Error("must not start"));
+      },
+    });
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+
+    expect(host.dispatch(firstEvent(parse("\r")))).toMatchObject({
+      ok: false,
+      error: {
+        code: "interaction-event-failed",
+        operation: "interaction.input.command",
+        received: ["an asynchronous command handler is configured"],
+      },
+    });
+    expect(started).toBe(false);
+  });
+
   it("awaits async text and paste handlers before completing dispatch", async () => {
     const calls: string[] = [];
     const { host } = hostFixture({
-      onText: async (value) => {
+      onTextAsync: async (value) => {
         await Promise.resolve();
         calls.push(`text:${value}`);
       },
-      onPaste: async (value) => {
+      onPasteAsync: async (value) => {
         await Promise.resolve();
         calls.push(`paste:${value}`);
       },
@@ -202,7 +243,7 @@ describe("SyTUI input interaction host", () => {
 
   it("returns sanitized failures from rejected async handlers", async () => {
     const { focus, host } = hostFixture({
-      onCommand: async () => {
+      onCommandAsync: async () => {
         await Promise.resolve();
         throw new Error("secret async state");
       },

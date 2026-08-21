@@ -74,15 +74,23 @@ export interface InputInteractionHostSnapshot {
 
 export type InputInteractionHandlerResult = boolean | void;
 
-export type InputInteractionKeyHandler = (
+export type InputInteractionKeyHandler = (event: InputKeyEvent) => InputInteractionHandlerResult;
+
+export type InputInteractionAsyncKeyHandler = (
   event: InputKeyEvent,
 ) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
 
-export type InputInteractionTextHandler = (
+export type InputInteractionTextHandler = (event: InputTextEvent) => InputInteractionHandlerResult;
+
+export type InputInteractionAsyncTextHandler = (
   event: InputTextEvent,
 ) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
 
 export type InputInteractionPasteHandler = (
+  event: InputPasteEvent,
+) => InputInteractionHandlerResult;
+
+export type InputInteractionAsyncPasteHandler = (
   event: InputPasteEvent,
 ) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
 
@@ -91,11 +99,15 @@ export interface InputInteractionHostOptions {
   readonly dispatcher: EventDispatcher;
   readonly focus: FocusManager;
   readonly hitTester: HitTester;
-  readonly onCommand?: (invocation: CommandInvocation) => void | Promise<void>;
+  readonly onCommand?: (invocation: CommandInvocation) => undefined;
+  readonly onCommandAsync?: (invocation: CommandInvocation) => undefined | Promise<void>;
   readonly onKey?: InputInteractionKeyHandler;
+  readonly onKeyAsync?: InputInteractionAsyncKeyHandler;
   readonly onPaste?: InputInteractionPasteHandler;
+  readonly onPasteAsync?: InputInteractionAsyncPasteHandler;
   readonly onResize?: (event: InputResizeEvent) => void;
   readonly onText?: InputInteractionTextHandler;
+  readonly onTextAsync?: InputInteractionAsyncTextHandler;
 }
 
 export interface InputInteractionReceipt {
@@ -110,9 +122,11 @@ export interface InputInteractionReceipt {
   readonly viewport: InputInteractionViewport | null;
 }
 
-export type InputInteractionCommandHandler = (
+export type InputInteractionCommandHandler = (invocation: CommandInvocation) => undefined;
+
+export type InputInteractionAsyncCommandHandler = (
   invocation: CommandInvocation,
-) => void | Promise<void>;
+) => undefined | Promise<void>;
 
 export class InputInteractionHost {
   readonly #commands: CommandRegistry;
@@ -121,10 +135,14 @@ export class InputInteractionHost {
   readonly #hitTester: HitTester;
   readonly #keyboard: KeyboardRouter;
   readonly #onCommand: InputInteractionCommandHandler | undefined;
+  readonly #onCommandAsync: InputInteractionAsyncCommandHandler | undefined;
   readonly #onKey: InputInteractionKeyHandler | undefined;
+  readonly #onKeyAsync: InputInteractionAsyncKeyHandler | undefined;
   readonly #onPaste: InputInteractionPasteHandler | undefined;
+  readonly #onPasteAsync: InputInteractionAsyncPasteHandler | undefined;
   readonly #onResize: ((event: InputResizeEvent) => void) | undefined;
   readonly #onText: InputInteractionTextHandler | undefined;
+  readonly #onTextAsync: InputInteractionAsyncTextHandler | undefined;
   readonly #pointer: PointerRouter;
   readonly #artifactLimits: InputInteractionArtifactLimits;
   #artifactSnapshot: InputInteractionArtifactSnapshot | null = null;
@@ -141,10 +159,14 @@ export class InputInteractionHost {
     this.#hitTester = options.hitTester;
     this.#keyboard = new KeyboardRouter(options.commands, options.dispatcher);
     this.#onCommand = options.onCommand;
+    this.#onCommandAsync = options.onCommandAsync;
     this.#onKey = options.onKey;
+    this.#onKeyAsync = options.onKeyAsync;
     this.#onPaste = options.onPaste;
+    this.#onPasteAsync = options.onPasteAsync;
     this.#onResize = options.onResize;
     this.#onText = options.onText;
+    this.#onTextAsync = options.onTextAsync;
     this.#pointer = new PointerRouter(options.hitTester, options.dispatcher);
     this.#artifactLimits = Object.freeze({
       maxBindings: options.commands.limits.maxBindings,
@@ -431,7 +453,11 @@ export class InputInteractionHost {
     const outcome = this.#keyboard.dispatch(input, this.context("keyboard"));
     if (!outcome.ok) return failure(outcome.error);
     if (outcome.value.command !== null) {
-      const handler = invokeCommandSync(this.#onCommand, outcome.value.command);
+      const handler = invokeCommandSync(
+        this.#onCommand,
+        outcome.value.command,
+        this.#onCommandAsync !== undefined,
+      );
       if (!handler.ok) return handler;
     } else {
       if (event.key === "escape") {
@@ -448,7 +474,7 @@ export class InputInteractionHost {
           return this.receipt(event, "keyboard", true, moved.value, null, outcome.value);
         }
       }
-      const handler = invokeInputSync("key", this.#onKey, event);
+      const handler = invokeInputSync("key", this.#onKey, event, this.#onKeyAsync !== undefined);
       if (!handler.ok) return handler;
       return this.receipt(
         event,
@@ -486,7 +512,10 @@ export class InputInteractionHost {
     const outcome = this.#keyboard.dispatch(input, this.context("keyboard"));
     if (!outcome.ok) return failure(outcome.error);
     if (outcome.value.command !== null) {
-      const handler = await invokeCommandAsync(this.#onCommand, outcome.value.command);
+      const handler = await invokeCommandAsync(
+        this.#onCommandAsync ?? this.#onCommand,
+        outcome.value.command,
+      );
       if (!handler.ok) return handler;
     } else {
       if (event.key === "escape") {
@@ -503,7 +532,7 @@ export class InputInteractionHost {
           return this.receipt(event, "keyboard", true, moved.value, null, outcome.value);
         }
       }
-      const handler = await invokeInputAsync("key", this.#onKey, event);
+      const handler = await invokeInputAsync("key", this.#onKeyAsync ?? this.#onKey, event);
       if (!handler.ok) return handler;
       return this.receipt(
         event,
@@ -578,7 +607,11 @@ export class InputInteractionHost {
         : success(null);
     if (!command.ok) return failure(command.error);
     if (command.value !== null) {
-      const handler = invokeCommandSync(this.#onCommand, command.value);
+      const handler = invokeCommandSync(
+        this.#onCommand,
+        command.value,
+        this.#onCommandAsync !== undefined,
+      );
       if (!handler.ok) return handler;
     }
     return this.receipt(
@@ -649,7 +682,10 @@ export class InputInteractionHost {
         : success(null);
     if (!command.ok) return failure(command.error);
     if (command.value !== null) {
-      const handler = await invokeCommandAsync(this.#onCommand, command.value);
+      const handler = await invokeCommandAsync(
+        this.#onCommandAsync ?? this.#onCommand,
+        command.value,
+      );
       if (!handler.ok) return handler;
     }
     return this.receipt(
@@ -699,7 +735,7 @@ export class InputInteractionHost {
       const keyboard = this.dispatchKey(printableKeyEvent(event));
       if (!keyboard.ok || keyboard.value.handled) return keyboard;
     }
-    const handled = invokeInputSync("text", this.#onText, event);
+    const handled = invokeInputSync("text", this.#onText, event, this.#onTextAsync !== undefined);
     if (!handled.ok) return handled;
     return this.receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
   }
@@ -711,7 +747,7 @@ export class InputInteractionHost {
       const keyboard = await this.dispatchKeyAsync(printableKeyEvent(event));
       if (!keyboard.ok || keyboard.value.handled) return keyboard;
     }
-    const handled = await invokeInputAsync("text", this.#onText, event);
+    const handled = await invokeInputAsync("text", this.#onTextAsync ?? this.#onText, event);
     if (!handled.ok) return handled;
     return this.receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
   }
@@ -726,7 +762,12 @@ export class InputInteractionHost {
   }
 
   private dispatchPaste(event: InputPasteEvent): InteractionResult<InputInteractionReceipt> {
-    const handled = invokeInputSync("paste", this.#onPaste, event);
+    const handled = invokeInputSync(
+      "paste",
+      this.#onPaste,
+      event,
+      this.#onPasteAsync !== undefined,
+    );
     if (!handled.ok) return handled;
     return this.receipt(event, "paste", handled.value, this.#focus.state.focusedNodeId, null, null);
   }
@@ -734,7 +775,7 @@ export class InputInteractionHost {
   private async dispatchPasteAsync(
     event: InputPasteEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    const handled = await invokeInputAsync("paste", this.#onPaste, event);
+    const handled = await invokeInputAsync("paste", this.#onPasteAsync ?? this.#onPaste, event);
     if (!handled.ok) return handled;
     return this.receipt(event, "paste", handled.value, this.#focus.state.focusedNodeId, null, null);
   }

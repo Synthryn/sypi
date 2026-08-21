@@ -2,21 +2,22 @@ import type { CommandInvocation, InteractionError, InteractionResult } from "@sy
 
 type HandlerResult = boolean | void;
 type InputHandlerOperation = "key" | "paste" | "text";
-type InputHandler<Event> = (event: Event) => HandlerResult | Promise<HandlerResult>;
+type SyncInputHandler<Event> = (event: Event) => HandlerResult;
+type AsyncInputHandler<Event> = (event: Event) => HandlerResult | Promise<HandlerResult>;
+type SyncCommandHandler = (invocation: CommandInvocation) => undefined;
+type AsyncCommandHandler = (invocation: CommandInvocation) => undefined | Promise<void>;
 
 export function invokeInputSync<Event>(
   operation: InputHandlerOperation,
-  handler: InputHandler<Event> | undefined,
+  handler: SyncInputHandler<Event> | undefined,
   event: Event,
+  asyncHandlerConfigured = false,
 ): InteractionResult<boolean> {
-  if (handler === undefined) return success(false);
+  if (handler === undefined) {
+    return asyncHandlerConfigured ? failure(asyncHandlerError(operation)) : success(false);
+  }
   try {
-    const result = handler(event);
-    if (isPromiseLike(result)) {
-      void Promise.resolve(result).catch(() => undefined);
-      return failure(handlerError(operation, result));
-    }
-    return success(result !== false);
+    return success(handler(event) !== false);
   } catch (cause: unknown) {
     return failure(handlerError(operation, cause));
   }
@@ -24,7 +25,7 @@ export function invokeInputSync<Event>(
 
 export async function invokeInputAsync<Event>(
   operation: InputHandlerOperation,
-  handler: InputHandler<Event> | undefined,
+  handler: AsyncInputHandler<Event> | undefined,
   event: Event,
 ): Promise<InteractionResult<boolean>> {
   if (handler === undefined) return success(false);
@@ -37,16 +38,15 @@ export async function invokeInputAsync<Event>(
 }
 
 export function invokeCommandSync(
-  handler: ((invocation: CommandInvocation) => void | Promise<void>) | undefined,
+  handler: SyncCommandHandler | undefined,
   invocation: CommandInvocation,
+  asyncHandlerConfigured = false,
 ): InteractionResult<null> {
-  if (handler === undefined) return success(null);
+  if (handler === undefined) {
+    return asyncHandlerConfigured ? failure(asyncHandlerError("command")) : success(null);
+  }
   try {
-    const result = handler(invocation);
-    if (isPromiseLike(result)) {
-      void Promise.resolve(result).catch(() => undefined);
-      return failure(handlerError("command", result));
-    }
+    handler(invocation);
     return success(null);
   } catch (cause: unknown) {
     return failure(handlerError("command", cause));
@@ -54,7 +54,7 @@ export function invokeCommandSync(
 }
 
 export async function invokeCommandAsync(
-  handler: ((invocation: CommandInvocation) => void | Promise<void>) | undefined,
+  handler: AsyncCommandHandler | undefined,
   invocation: CommandInvocation,
 ): Promise<InteractionResult<null>> {
   if (handler === undefined) return success(null);
@@ -80,10 +80,16 @@ export function handlerError(operation: string, cause: unknown): InteractionErro
   });
 }
 
-function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as { readonly then?: unknown };
-  return typeof candidate.then === "function";
+function asyncHandlerError(operation: string): InteractionError {
+  return Object.freeze({
+    code: "interaction-event-failed" as const,
+    operation: `interaction.input.${operation}`,
+    expected: Object.freeze([`a synchronous ${operation} input handler`]),
+    received: Object.freeze([`an asynchronous ${operation} handler is configured`]),
+    remedy: `dispatch the event with dispatchAsync or configure a synchronous ${operation} handler`,
+    severity: "error" as const,
+    redacted: true as const,
+  });
 }
 
 function success<Value>(value: Value): InteractionResult<Value> {
