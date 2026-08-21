@@ -229,6 +229,31 @@ describe("SyTUI serialized writer", () => {
     ]);
   });
 
+  it("shares same-turn close callers before sink teardown starts", async () => {
+    const sinkClosed = deferred<void>();
+    let closeCalls = 0;
+    const writer = new SerializedWriter({
+      write(bytes, offset) {
+        return { status: "accepted", acceptedBytes: bytes.byteLength - offset };
+      },
+      close() {
+        closeCalls += 1;
+        return sinkClosed.promise;
+      },
+    });
+
+    const first = writer.close();
+    const second = writer.close();
+
+    expect(second).toBe(first);
+    expect(closeCalls).toBe(0);
+    await settleMicrotasks();
+    expect(closeCalls).toBe(1);
+
+    sinkClosed.resolve();
+    await expect(first).resolves.toMatchObject({ state: "closed" });
+  });
+
   it("does not tear down a sink before a reentrant write settles", async () => {
     const pending = deferred<WriterWriteResult>();
     let nestedClose: Promise<unknown> | undefined;

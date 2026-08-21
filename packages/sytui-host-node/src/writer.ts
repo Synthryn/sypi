@@ -457,7 +457,7 @@ export class SerializedWriter {
   private failActiveAfterLifecycleChange(error: WriterError): void {
     const offset = this.#active?.offset ?? 0;
     this.resolveActive("failed", offset, error);
-    if (this.isSuspended()) this.rejectQueued(error);
+    this.rejectQueued(error);
   }
 
   private isSuspended(): boolean {
