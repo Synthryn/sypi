@@ -37,6 +37,16 @@ export interface SceneRenderResult extends SceneRenderInteraction {
   readonly layout: LayoutResult;
 }
 
+interface RenderOptionsSnapshot {
+  readonly cursor: CellFrameCursorInput | null;
+  readonly focusedNodeId: string | bigint | null;
+  readonly frameId: string | bigint | undefined;
+  readonly profile: UnicodeProfileId | undefined;
+  readonly sceneRevision: string | bigint | undefined;
+  readonly themeProfileHash: string | undefined;
+  readonly viewport: LayoutViewport;
+}
+
 /**
  * Admit a complete scene, solve its cell layout, render Unicode clusters, and
  * compose one immutable frame. Framework adapters call this instead of
@@ -54,14 +64,21 @@ export function renderScene(
     // object again: proxies or concurrent mutation must not change a frame
     // after validation has established its limits and references.
     const admittedScene = admittedSceneSnapshot(admitted.value);
-    const profile = getUnicodeProfile(options.profile);
+    const renderOptions = snapshotRenderOptions(options);
+    const profile = getUnicodeProfile(renderOptions.profile);
     const nodes = new Map<string, SceneNode>(
       admittedScene.nodes.map((node) => [node.id, node] as const),
     );
     const parents = mapNodeParents(admittedScene);
     const hitOwners = buildHitOwners(nodes, parents);
     const layers = computeNodeLayers(admittedScene, nodes);
-    const layout = solveSceneLayout(admittedScene, nodes, profile.id, options.viewport, layers);
+    const layout = solveSceneLayout(
+      admittedScene,
+      nodes,
+      profile.id,
+      renderOptions.viewport,
+      layers,
+    );
     if (!layout.ok) return layout;
 
     const styles = collectStyles(layout.value, nodes);
@@ -70,7 +87,7 @@ export function renderScene(
         layout.value,
         nodes,
         profile.id,
-        options.viewport,
+        renderOptions.viewport,
         styles.ids,
         layers,
         hitOwners,
@@ -78,15 +95,15 @@ export function renderScene(
       hitOwners,
     );
     const frame = composeCellFrame({
-      columns: options.viewport.columns,
-      cursor: options.cursor ?? null,
-      frameId: options.frameId ?? admittedScene.revision,
+      columns: renderOptions.viewport.columns,
+      cursor: renderOptions.cursor,
+      frameId: renderOptions.frameId ?? admittedScene.revision,
       links: [],
-      rows: options.viewport.rows,
-      sceneRevision: options.sceneRevision ?? admittedScene.revision,
+      rows: renderOptions.viewport.rows,
+      sceneRevision: renderOptions.sceneRevision ?? admittedScene.revision,
       spans,
       styles: styles.records,
-      themeProfileHash: options.themeProfileHash ?? DEFAULT_THEME_PROFILE_HASH,
+      themeProfileHash: renderOptions.themeProfileHash ?? DEFAULT_THEME_PROFILE_HASH,
       unicodeProfileHash: profile.hash,
     });
     if (!frame.ok) return frame;
@@ -101,7 +118,7 @@ export function renderScene(
       admittedScene,
       layout.value,
       nodes,
-      options.focusedNodeId ?? null,
+      renderOptions.focusedNodeId,
       frame.value.sceneRevision,
     );
     if (!accessibility.ok) return accessibility;
@@ -126,3 +143,16 @@ export function renderScene(
 
 export const renderSceneFrame = renderScene;
 export const renderSceneSnapshot = renderScene;
+
+function snapshotRenderOptions(options: SceneRenderOptions): RenderOptionsSnapshot {
+  const viewport = options.viewport;
+  return Object.freeze({
+    cursor: options.cursor ?? null,
+    focusedNodeId: options.focusedNodeId ?? null,
+    frameId: options.frameId,
+    profile: options.profile,
+    sceneRevision: options.sceneRevision,
+    themeProfileHash: options.themeProfileHash,
+    viewport: Object.freeze({ columns: viewport.columns, rows: viewport.rows }),
+  });
+}

@@ -644,6 +644,20 @@ function createPostAdmissionMutationProbe(): Readonly<{
   return Object.freeze({ mutations: () => mutations, options, scene: candidate });
 }
 
+function createRenderOptionsViewportProbe(): Readonly<{
+  readonly options: SceneRenderOptions;
+  readonly viewportReads: () => number;
+}> {
+  let viewportReads = 0;
+  const options: SceneRenderOptions = {
+    get viewport() {
+      viewportReads += 1;
+      return viewportReads === 1 ? { columns: 20, rows: 4 } : { columns: 1, rows: 1 };
+    },
+  };
+  return Object.freeze({ options, viewportReads: () => viewportReads });
+}
+
 describe("SyTUI scene render pipeline", () => {
   it.each([20, 40, 80, 120])("composes a complete frame at %d columns", (columns) => {
     const result = requireResult(renderScene(scene, { viewport: { columns, rows: 4 } }));
@@ -947,6 +961,17 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame).toEqual(expected.frame);
     expect(result.layout).toEqual(expected.layout);
     expect(result.accessibility).toEqual(expected.accessibility);
+  });
+
+  it("derives every render artifact from one immutable viewport snapshot", () => {
+    const probe = createRenderOptionsViewportProbe();
+
+    const result = requireResult(renderScene(scene, probe.options));
+
+    expect(probe.viewportReads()).toBe(1);
+    expect(result.layout.viewport).toEqual({ columns: 20, rows: 4 });
+    expect(result.frame.cells).toHaveLength(80);
+    expect(result.frame.spans.map((span) => span.text).join("")).toContain("content");
   });
 
   it("keeps frame and accessibility revisions identical when overridden", () => {
