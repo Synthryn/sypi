@@ -40,14 +40,12 @@ test("reconstructs the public shell screen through terminal app input", async ()
     screen.apply(Uint8Array.from(output.writes));
 
     const initial = screen.snapshot();
-    const initialRender = terminal.shell.render({ columns, rows });
-    assert.equal(initialRender.ok, true, `${columns}x${rows} initial render`);
-    if (!initialRender.ok) continue;
+    const initialRender = requireRender(terminal.shell.render({ columns, rows }));
     assert.equal(initial.cursor.visible, false, `${columns}x${rows} initial cursor`);
     assert.match(initial.rows.join("\n"), /sytui/u);
-    assert.match(initial.rows.join("\n"), columns < 40 ? /files/u : /workspace overview/u);
-    assert.ok((initial.rows.at(-1) ?? "").includes(legend(columns)));
-    assertScreenProjection(initial.rows, initialRender.value.frame, `${columns}x${rows} initial`);
+    assert.match(initial.rows.join("\n"), initialPattern(columns));
+    assert.ok(lastRow(initial.rows).includes(legend(columns)));
+    assertScreenProjection(initial.rows, initialRender.frame, `${columns}x${rows} initial`);
 
     await send(input, terminal, output, screen, "\t");
     const search = screen.snapshot();
@@ -57,10 +55,8 @@ test("reconstructs the public shell screen through terminal app input", async ()
     const typed = screen.snapshot();
     assert.equal(terminal.shell.snapshot().searchValue, "typed");
     assert.match(typed.rows.join("\n"), /typed/u);
-    const typedRender = terminal.shell.render({ columns, rows });
-    assert.equal(typedRender.ok, true, `${columns}x${rows} typed render`);
-    if (!typedRender.ok) continue;
-    assertScreenProjection(typed.rows, typedRender.value.frame, `${columns}x${rows} typed`);
+    const typedRender = requireRender(terminal.shell.render({ columns, rows }));
+    assertScreenProjection(typed.rows, typedRender.frame, `${columns}x${rows} typed`);
 
     await send(input, terminal, output, screen, "\t");
     const jobs = screen.snapshot();
@@ -75,16 +71,14 @@ test("reconstructs the public shell screen through terminal app input", async ()
     assert.equal(modal.cursor.visible, false, `${columns}x${rows} modal cursor`);
     assert.match(modal.rows.join("\n"), /run details/u);
     assert.match(modal.rows.join("\n"), /esc close/u);
-    assert.ok((modal.rows.at(-1) ?? "").includes(modalLegend(columns)));
+    assert.ok(lastRow(modal.rows).includes(modalLegend(columns)));
 
     await send(input, terminal, output, screen, "\u001b[200~note\u001b[201~");
     const pasted = screen.snapshot();
     assert.equal(terminal.shell.snapshot().modalValue, "typednote");
     assert.match(pasted.rows.join("\n"), /note/u);
-    const pastedRender = terminal.shell.render({ columns, rows });
-    assert.equal(pastedRender.ok, true, `${columns}x${rows} pasted render`);
-    if (!pastedRender.ok) continue;
-    assertScreenProjection(pasted.rows, pastedRender.value.frame, `${columns}x${rows} pasted`);
+    const pastedRender = requireRender(terminal.shell.render({ columns, rows }));
+    assertScreenProjection(pasted.rows, pastedRender.frame, `${columns}x${rows} pasted`);
 
     await send(input, terminal, output, screen, "\u001b\u001b");
     const closedModal = screen.snapshot();
@@ -148,15 +142,11 @@ test("renders mouse modal input before q teardown on a real TTY path", async () 
   await waitFor(() => terminal.app.snapshot.state === "active");
   screen.apply(Uint8Array.from(output.writes));
 
-  const rendered = terminal.shell.render({ columns: 120, rows: 24 });
-  assert.equal(rendered.ok, true);
-  if (!rendered.ok) return;
-  const openRun = rendered.value.scene.nodes.find((node) => node.semantics?.name === "open run");
-  assert.ok(openRun);
-  if (openRun === undefined) return;
-  const openRegion = findHitRegion(rendered.value, openRun.id);
-  assert.ok(openRegion);
-  if (openRegion === undefined) return;
+  const rendered = requireRender(terminal.shell.render({ columns: 120, rows: 24 }));
+  const openRun = requirePresent(
+    rendered.scene.nodes.find((node) => node.semantics?.name === "open run"),
+  );
+  const openRegion = requirePresent(findHitRegion(rendered, openRun.id));
 
   await send(
     input,
@@ -217,6 +207,25 @@ function assertModeTeardown(output) {
   ]) {
     assert.equal(countOccurrences(bytes, sequence), 1, sequence);
   }
+}
+
+function requireRender(result) {
+  assert.equal(result.ok, true);
+  return result.value;
+}
+
+function requirePresent(value) {
+  assert.ok(value);
+  return value;
+}
+
+function initialPattern(columns) {
+  if (columns < 40) return /files/u;
+  return /workspace overview/u;
+}
+
+function lastRow(rows) {
+  return rows.at(-1) ?? "";
 }
 
 function assertScreenProjection(rows, frame, label) {

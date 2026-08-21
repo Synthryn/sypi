@@ -128,6 +128,14 @@ function assertTerminalRestored(input, output) {
   assert.ok(countOccurrences(bytes, "\u001b[?25h") >= 1, "cursor is restored");
 }
 
+function errorMessage(error) {
+  return error?.message ?? "";
+}
+
+function terminalReady(input, output) {
+  return input.isRaw && output.writes.length > 0;
+}
+
 test("mounts the shell through the source-backed app facade", async () => {
   const input = new FakeInput();
   const output = new FakeOutput();
@@ -376,7 +384,7 @@ test("reports stdio input failures instead of treating them as normal closure", 
   const receipt = await running;
   assert.equal(receipt.outcome, "unavailable");
   assert.equal(receipt.error?.code, "SYTUI_HOST_HANDLE_FAILURE");
-  assert.match(receipt.error?.message ?? "", /terminal handle operation failed/u);
+  assert.match(errorMessage(receipt.error), /terminal handle operation failed/u);
   assert.equal(terminal.app.snapshot.state, "closed");
   assertTerminalRestored(input, output);
 });
@@ -446,7 +454,7 @@ test("restores stdio modes once when SIGINT or SIGTERM closes the runner", async
       rawMode: true,
     });
 
-    await waitFor(() => input.isRaw && output.writes.length > 0);
+    await waitFor(() => terminalReady(input, output));
     await new Promise((resolve) => setImmediate(resolve));
     process.emit(signal);
     const receipt = await running;

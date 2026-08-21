@@ -42,6 +42,35 @@ function findAccessibilityNode(rendered, targetId) {
   return rendered.accessibility.nodes.find((node) => node.id.toString() === targetId.toString());
 }
 
+function isVisibleRegion(region) {
+  return region.visible && region.rect.width > 0 && region.rect.height > 0;
+}
+
+function assertViewportLayout(rendered, columns) {
+  assert.equal(rendered.mode, viewportMode(columns));
+  const expectedText = viewportText(columns);
+  assert.ok(rendered.lines.some((line) => line.includes(expectedText.primary)));
+  assert.ok(rendered.lines.some((line) => line.includes(expectedText.secondary)));
+}
+
+function viewportMode(columns) {
+  if (columns < 40) return "stacked";
+  return "split";
+}
+
+function viewportText(columns) {
+  if (columns < 40) return { primary: "files", secondary: "overview" };
+  return { primary: "explorer", secondary: "workspace overview" };
+}
+
+function findOpenRunNode(rendered) {
+  return rendered.scene.nodes.find(
+    (node) =>
+      node.bindings.some((binding) => binding.commandId === "shell.dialog.open") &&
+      node.semantics?.name === "open run",
+  );
+}
+
 async function activateSemantic(app, name) {
   const rendered = requireSuccess(app.render({ columns: 80, rows: 24 }));
   const node = rendered.scene.nodes.find((candidate) => candidate.semantics?.name === name);
@@ -75,15 +104,8 @@ describe("independent SyTUI shell demo", () => {
       assert.ok(rendered.frame.spans.length > 0);
       assert.ok(rendered.hitRegions.length > 0);
       assert.ok(rendered.accessibility.nodes.length > 0);
-      assert.equal(rendered.mode, columns < 40 ? "stacked" : "split");
       assert.ok(rendered.lines.every((line) => line.length <= columns));
-      if (columns < 40) {
-        assert.ok(rendered.lines.some((line) => line.includes("files")));
-        assert.ok(rendered.lines.some((line) => line.includes("overview")));
-      } else {
-        assert.ok(rendered.lines.some((line) => line.includes("explorer")));
-        assert.ok(rendered.lines.some((line) => line.includes("workspace overview")));
-      }
+      assertViewportLayout(rendered, columns);
     }
     const split = requireSuccess(createShellDemo().render({ columns: 40, rows: 24 }));
     assert.ok(!split.lines.some((line) => line.includes("componentsfilter")));
@@ -172,9 +194,7 @@ describe("independent SyTUI shell demo", () => {
     ]) {
       const rendered = requireSuccess(createShellDemo().render(viewport));
       const visibleIds = new Set(
-        rendered.hitRegions
-          .filter((region) => region.visible && region.rect.width > 0 && region.rect.height > 0)
-          .map((region) => region.targetId.toString()),
+        rendered.hitRegions.filter(isVisibleRegion).map((region) => region.targetId.toString()),
       );
       for (const nodeId of rendered.focusableNodeIds) assert.ok(visibleIds.has(nodeId));
       assert.deepEqual(rendered.artifacts.focusOrder, rendered.focusableNodeIds.map(BigInt));
@@ -632,36 +652,40 @@ describe("independent SyTUI shell demo", () => {
   test("keeps pointer release activation and modal focus inertness canonical", async () => {
     const app = createShellDemo();
     const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
-    const openNode = initial.scene.nodes.find(
-      (node) =>
-        node.bindings.some((binding) => binding.commandId === "shell.dialog.open") &&
-        node.semantics?.name === "open run",
-    );
+    const openNode = findOpenRunNode(initial);
     assert.ok(openNode);
     const nestedTextId = openNode.children[0];
     assert.ok(nestedTextId);
     const openRegion = findExactHitRegion(initial, nestedTextId);
     assert.ok(openRegion);
     assert.equal(openRegion.ownerId, BigInt(openNode.id));
-    for (const action of ["press", "release"]) {
-      const result = requireSuccess(
-        await app.dispatchTerminal({
-          type: "mouse",
-          action,
-          button: "primary",
-          column: openRegion.rect.column,
-          row: openRegion.rect.row,
-          delta: 0,
-          modifiers: [],
-          routeGeneration: "0",
-        }),
-      );
-      if (action === "release") {
-        assert.equal(app.snapshot().dialogOpen, true);
-        assert.equal(result.render.focusScopes.at(-1)?.id, "modal");
-        assert.equal(app.snapshot().focusedNodeId, result.render.targets.dialog);
-      }
-    }
+    requireSuccess(
+      await app.dispatchTerminal({
+        type: "mouse",
+        action: "press",
+        button: "primary",
+        column: openRegion.rect.column,
+        row: openRegion.rect.row,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    const release = requireSuccess(
+      await app.dispatchTerminal({
+        type: "mouse",
+        action: "release",
+        button: "primary",
+        column: openRegion.rect.column,
+        row: openRegion.rect.row,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(app.snapshot().dialogOpen, true);
+    assert.equal(release.render.focusScopes.at(-1)?.id, "modal");
+    assert.equal(app.snapshot().focusedNodeId, release.render.targets.dialog);
 
     const background = findHitRegion(
       requireSuccess(app.render({ columns: 80, rows: 24 })),

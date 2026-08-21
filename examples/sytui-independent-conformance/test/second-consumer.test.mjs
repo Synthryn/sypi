@@ -41,6 +41,19 @@ const RESOURCE_PROFILE = {
   restartsPerMinute: 3,
 };
 
+function incrementCounter(source, invocation) {
+  if (invocation.commandId === "counter.increment") source.increment();
+}
+
+function isPointerRegion(candidate) {
+  return (
+    candidate.visible &&
+    candidate.pointerEvents === "auto" &&
+    candidate.rect.width > 0 &&
+    candidate.rect.height > 0
+  );
+}
+
 function parsedInput(...chunks) {
   const parser = new InputParser({ routeGeneration: ROUTE.routeGeneration });
   return chunks.flatMap((chunk, index) => parser.feed(chunk, { atMs: index + 1 }));
@@ -106,9 +119,7 @@ test("mounts an independent TSX consumer and keeps keyboard and mouse parity", a
     dispatcher,
     focus,
     hitTester,
-    onCommand: (invocation) => {
-      if (invocation.commandId === "counter.increment") source.increment();
-    },
+    onCommand: (invocation) => incrementCounter(source, invocation),
   });
   const app = createApp({
     host: fixtureState.host,
@@ -128,13 +139,7 @@ test("mounts an independent TSX consumer and keeps keyboard and mouse parity", a
   assert.equal(source.getSnapshot().count, 1);
   assert.ok(fixtureState.writes.some((transaction) => transaction.targetFrameId === "2"));
 
-  const region = interaction.artifacts?.hitRegions.find(
-    (candidate) =>
-      candidate.visible &&
-      candidate.pointerEvents === "auto" &&
-      candidate.rect.width > 0 &&
-      candidate.rect.height > 0,
-  );
+  const region = interaction.artifacts?.hitRegions.find(isPointerRegion);
   assert.ok(region);
   const mouseEvents = parsedInput(mouseReport(region), mouseReport(region, true));
   fixtureState.host.read = async () => ({
