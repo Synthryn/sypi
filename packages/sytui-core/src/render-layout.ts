@@ -352,7 +352,13 @@ function wrappedTextRows(text: string, columns: number, profile: UnicodeProfileI
     wrap: true,
   });
   if (!rendered.ok) throw new Error(`text measurement failed: ${rendered.error.code}`);
-  return Math.max(1, rendered.value.usedRows);
+  // `renderUnicode` emits the line that precedes a hard break, but the empty
+  // line after a trailing break has no spans to visit.  It still consumes a
+  // terminal row and must participate in auto-height measurement; otherwise a
+  // node authored as `"value\\n"` loses its final blank row on the next layout
+  // pass.
+  const trailingHardBreak = rendered.value.clusters.at(-1)?.kind === "hard-break";
+  return Math.max(1, rendered.value.usedRows + (trailingHardBreak ? 1 : 0));
 }
 
 export function renderWrappedText(

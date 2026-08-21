@@ -691,6 +691,18 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.spans.some((span) => span.row > 0)).toBe(true);
   });
 
+  it("keeps the empty row after a trailing line break in auto-height text", () => {
+    const result = requireResult(
+      renderScene(withTextValue("value\n"), { viewport: { columns: 20, rows: 4 } }),
+    );
+    const textPlacement = requirePlacement(result, "13");
+    const textSpans = sourceSpans(result);
+
+    expect(textPlacement.rect.height).toBe(2);
+    expect(textSpans.map((span) => span.text).join("")).toBe("value");
+    expect(result.frame.spans.some((span) => span.row === 1)).toBe(false);
+  });
+
   it("renders scrolled content from its logical origin before clipping", () => {
     const horizontal = requireResult(
       renderScene(withScrolledText(2, 0, "abcdef"), { viewport: { columns: 6, rows: 2 } }),
