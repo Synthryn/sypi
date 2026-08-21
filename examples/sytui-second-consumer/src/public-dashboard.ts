@@ -10,7 +10,12 @@ import {
   type SelectionSnapshot,
   type TextInputSnapshot,
 } from "@sytui/controllers";
-import type { InputResizeEvent } from "@sytui/host-node";
+import type {
+  InputKeyEvent,
+  InputPasteEvent,
+  InputResizeEvent,
+  InputTextEvent,
+} from "@sytui/host-node";
 import {
   CommandRegistry,
   EventDispatcher,
@@ -20,11 +25,11 @@ import {
 } from "@sytui/core";
 import {
   Button,
-  Editor,
+  Dialog,
+  Input,
   List,
   Navbar,
   Panel,
-  Popover,
   ResponsiveShell,
   Stack,
   Table,
@@ -192,6 +197,31 @@ export function createPublicDashboardConsumer(
     dispatcher: new EventDispatcher(),
     focus: new FocusManager(),
     hitTester: new HitTester(),
+    onKey: (event: InputKeyEvent): boolean => {
+      if (!isSearchTarget(target) || !isSearchKey(event)) return false;
+      const result = controllers.search.dispatch({
+        kind: "keyboard",
+        key: event.key,
+        modifiers: event.modifiers.map((modifier) => (modifier === "ctrl" ? "control" : modifier)),
+      });
+      return result.ok;
+    },
+    onText: (event: InputTextEvent): boolean => {
+      if (!isSearchTarget(target)) return false;
+      return controllers.search.dispatch({
+        kind: "command",
+        commandId: "input.insert",
+        text: event.text,
+      }).ok;
+    },
+    onPaste: (event: InputPasteEvent): boolean => {
+      if (!isSearchTarget(target)) return false;
+      return controllers.search.dispatch({
+        kind: "command",
+        commandId: "input.insert",
+        text: event.text,
+      }).ok;
+    },
     onResize: (event: InputResizeEvent): void => {
       viewport = safeViewport(event);
       notify();
@@ -318,15 +348,18 @@ function renderPublicDashboard(
               selectedId: selectedId(state.table),
               controller: controllers.table,
             }),
-            Editor({
+            Input({
               id: 908n,
               label: "filter jobs",
               placeholder: "type to filter jobs",
               value: state.search.value,
+              multiline: true,
               controller: controllers.search,
-              height: 3,
+              style: {
+                layout: { direction: "column", height: { kind: "cells", value: 3 } },
+              },
             }),
-            Popover({
+            Dialog({
               id: 909n,
               label: "run details",
               description: "choose an action for the selected run",
@@ -398,19 +431,57 @@ function dispatchPublicCommand(
       return controllers.dialog.close();
     case "dialog.confirm":
       setTarget("dialog");
-      return success({
+      return closeDialog(controllers.dialog, {
         commandId: invocation.commandId,
-        changed: false,
         activated: true,
-        snapshot: controllers.dialog.snapshot,
       });
     case "input.focus":
     case "editor.focus":
       setTarget("search");
       return controllers.search.dispatch({ kind: "command", commandId: "input.focus" });
+    case "editor.save":
+    case "editor.cancel":
+      setTarget("search");
+      return success({
+        commandId: invocation.commandId,
+        changed: false,
+        activated: true,
+        snapshot: controllers.search.snapshot,
+      });
     default:
       return failure(publicCommandError(invocation.commandId));
   }
+}
+
+function closeDialog(
+  controller: DialogController,
+  action: Readonly<{ readonly commandId: string; readonly activated: boolean }>,
+): ControllerResult<unknown> {
+  const closed = controller.close();
+  if (!closed.ok) return closed;
+  return success({
+    commandId: action.commandId,
+    changed: true,
+    activated: action.activated,
+    snapshot: closed.value,
+  });
+}
+
+function isSearchTarget(target: DashboardTarget): boolean {
+  return target === "search";
+}
+
+function isSearchKey(event: InputKeyEvent): boolean {
+  if (event.modifiers.length > 0) return false;
+  return (
+    event.key === "Backspace" ||
+    event.key === "Delete" ||
+    event.key === "ArrowLeft" ||
+    event.key === "ArrowRight" ||
+    event.key === "Home" ||
+    event.key === "End" ||
+    Array.from(event.key).length === 1
+  );
 }
 
 function publicCommandId(commandId: string): string {

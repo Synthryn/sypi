@@ -318,39 +318,42 @@ describe("independent SyTUI second consumer", () => {
     expect(terminalText).toContain("sytui");
     expect(terminalText).toContain("build");
 
-    const wideResize = terminal.app.interaction.dispatch({
-      type: "resize",
-      columns: 80,
-      rows: 24,
-      routeGeneration: "1",
-    });
-    expect(wideResize.ok).toBe(true);
-    await terminal.app.whenIdle();
-    expect(terminal.app.interaction.snapshot.viewport).toEqual({ columns: 80, rows: 24 });
-    artifacts = requireDefined(terminal.app.interaction.artifacts);
-    visibleTargetIds = visibleFocusableIds(artifacts.targets);
-    visibleHitRegions = visibleRegions(artifacts.hitRegions);
-    expect(visibleTargetIds.has(301n)).toBe(true);
-    expect(visibleTargetIds.has(401n)).toBe(true);
-    expect(visibleTargetIds.has(908n)).toBe(true);
-    expect(hasVisibleContentRegion(visibleHitRegions, 905n)).toBe(true);
+    const assertViewport = (columns: number): void => {
+      expect(terminal.app.interaction.snapshot.viewport).toEqual({ columns, rows: 24 });
+      artifacts = requireDefined(terminal.app.interaction.artifacts);
+      visibleTargetIds = visibleFocusableIds(artifacts.targets);
+      visibleHitRegions = visibleRegions(artifacts.hitRegions);
+      expect(visibleTargetIds.has(301n)).toBe(true);
+      expect(visibleTargetIds.has(401n)).toBe(true);
+      expect(visibleTargetIds.has(908n)).toBe(true);
+      const content = requireDefined(visibleHitRegions.find((region) => region.targetId === 905n));
+      const geometry = requireDefined(
+        new Map([
+          [20, { column: 0, width: 20 }],
+          [40, { column: 24, width: 16 }],
+          [80, { column: 24, width: 56 }],
+          [120, { column: 24, width: 96 }],
+        ]).get(columns),
+      );
+      expect(content.rect.column).toBe(geometry.column);
+      expect(content.rect.width).toBe(geometry.width);
+      for (const region of visibleHitRegions) {
+        expect(region.clipRect.column).toBeGreaterThanOrEqual(0);
+        expect(region.clipRect.column + region.clipRect.width).toBeLessThanOrEqual(columns);
+      }
+    };
 
-    const narrowResize = terminal.app.interaction.dispatch({
-      type: "resize",
-      columns: 20,
-      rows: 24,
-      routeGeneration: "1",
-    });
-    expect(narrowResize.ok).toBe(true);
-    await terminal.app.whenIdle();
-    expect(terminal.app.interaction.snapshot.viewport).toEqual({ columns: 20, rows: 24 });
-    artifacts = requireDefined(terminal.app.interaction.artifacts);
-    visibleTargetIds = visibleFocusableIds(artifacts.targets);
-    visibleHitRegions = visibleRegions(artifacts.hitRegions);
-    expect(visibleTargetIds.has(301n)).toBe(true);
-    expect(visibleTargetIds.has(401n)).toBe(true);
-    expect(visibleTargetIds.has(908n)).toBe(true);
-    expect(hasVisibleContentRegion(visibleHitRegions, 905n)).toBe(true);
+    for (const columns of [40, 80, 120, 20]) {
+      const resized = terminal.app.interaction.dispatch({
+        type: "resize",
+        columns,
+        rows: 24,
+        routeGeneration: "1",
+      });
+      expect(resized.ok).toBe(true);
+      await terminal.app.whenIdle();
+      assertViewport(columns);
+    }
 
     const tab = requireDefined(visibleHitRegions.find((region) => region.targetId === 302n));
     const pointerPress = terminal.app.interaction.dispatch({
@@ -379,6 +382,96 @@ describe("independent SyTUI second consumer", () => {
     expect(terminal.consumer.snapshot().tabs.activeIndex).toBe(1);
 
     await terminal.app.close();
+    expect(input.rawCalls).toEqual([true, false]);
+  });
+
+  it("keeps modal and text actions on the public facade path", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const terminal = createPublicDashboardTerminalApp({
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile,
+    });
+
+    await terminal.app.start();
+    const opened = terminal.consumer.dispatch(commandInvocation("dialog.open", 902n, "keyboard"));
+    expect(opened.ok).toBe(true);
+    await terminal.app.whenIdle();
+
+    let artifacts = requireDefined(terminal.app.interaction.artifacts);
+    expect(artifacts.focusScopes.some((scope) => scope.modal === true)).toBe(true);
+    const confirm = requireDefined(targetRegion(artifacts.hitRegions, 910n));
+    for (const action of ["press", "release"] as const) {
+      const result = terminal.app.interaction.dispatch({
+        type: "mouse",
+        action,
+        button: "primary",
+        column: confirm.rect.column,
+        row: confirm.rect.row,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "1",
+      });
+      expect(result.ok).toBe(true);
+    }
+    expect(terminal.consumer.snapshot().dialog.open).toBe(false);
+    await terminal.app.whenIdle();
+
+    const reopened = terminal.consumer.dispatch(commandInvocation("dialog.open", 902n, "keyboard"));
+    expect(reopened.ok).toBe(true);
+    await terminal.app.whenIdle();
+    const escaped = terminal.app.interaction.dispatch({
+      type: "key",
+      key: "Escape",
+      modifiers: [],
+      routeGeneration: "1",
+    });
+    expect(escaped).toMatchObject({ ok: true, value: { handled: true, route: "keyboard" } });
+    expect(terminal.consumer.snapshot().dialog.open).toBe(false);
+    await terminal.app.whenIdle();
+
+    artifacts = requireDefined(terminal.app.interaction.artifacts);
+    const editor = requireDefined(targetRegion(artifacts.hitRegions, 908n));
+    for (const action of ["press", "release"] as const) {
+      const result = terminal.app.interaction.dispatch({
+        type: "mouse",
+        action,
+        button: "primary",
+        column: editor.rect.column,
+        row: editor.rect.row,
+        delta: 0,
+        modifiers: [],
+        routeGeneration: "1",
+      });
+      expect(result.ok).toBe(true);
+    }
+    expect(terminal.app.interaction.snapshot.focusedNodeId).toBe(908n);
+    expect(
+      terminal.app.interaction.dispatch({ type: "text", text: "run", routeGeneration: "1" }),
+    ).toMatchObject({ ok: true, value: { handled: true, route: "text" } });
+    expect(
+      terminal.app.interaction.dispatch({ type: "paste", text: "-now", routeGeneration: "1" }),
+    ).toMatchObject({ ok: true, value: { handled: true, route: "paste" } });
+    expect(terminal.consumer.snapshot().search.value).toBe("run-now");
+    expect(
+      terminal.app.interaction.dispatch({
+        type: "key",
+        key: "Backspace",
+        modifiers: [],
+        routeGeneration: "1",
+      }),
+    ).toMatchObject({ ok: true, value: { handled: true, route: "keyboard" } });
+    expect(terminal.consumer.snapshot().search.value).toBe("run-no");
+
+    await terminal.close();
     expect(input.rawCalls).toEqual([true, false]);
   });
 

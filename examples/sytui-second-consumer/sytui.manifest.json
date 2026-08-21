@@ -7,6 +7,14 @@
   "adapterRevision": "0.1",
   "artifactVersion": "0.1.0",
   "supportLabel": "experimental",
-  "publicImports": ["@sytui/controllers", "@sytui/core", "@sytui/primitives", "@sytui/testing"],
+  "publicImports": [
+    "sytui",
+    "@sytui/controllers",
+    "@sytui/core",
+    "@sytui/host-node",
+    "@sytui/primitives",
+    "@sytui/testing",
+    "@sytui/ui"
+  ],
   "notes": "Independent consumer fixture; not an acceptance or support claim."
 }
