@@ -9,12 +9,14 @@ You need Node.js 22.19.0 or later.
 
 ```bash
 npm ci
-npm run check
+npm run check:fast
 ```
 
-`npm run check` builds the packages, then runs the whole gate: typecheck, lint,
-format check, import-boundary check, command-budget check, spec check, and the
-test suites. GitHub Actions runs the same gate. The [full contributor
+`npm run check:fast` is the short iteration loop: changed-file lint and format,
+plus changed tests. It deliberately does not claim full typecheck or suite
+coverage. `npm run check` builds the packages, then runs the whole gate:
+typecheck, lint, format check, import-boundary check, command-budget check,
+spec check, and the test suites. GitHub Actions runs the same full gate. The [full contributor
 guide](https://synthryn.com/sypi/build/contribute/) has the phase breakdown and
 single-suite commands.
 

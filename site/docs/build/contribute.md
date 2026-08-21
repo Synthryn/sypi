@@ -4,10 +4,12 @@ Set up a source checkout, run the gate that decides whether a change is finished
 
 ```bash
 npm ci
-npm run check
+npm run check:fast
 ```
 
-`npm run check` is the whole gate. Green means done. CI runs the same command on every pull request.
+Use `npm run check:fast` while iterating. It checks only changed non-SyTUI
+files and runs changed test files. Use `npm run check` before opening a pull
+request: it is the whole gate, and green means done.
 
 ## What you need before you start
 
@@ -36,6 +38,22 @@ npm start -- --model provider/model
 ```
 
 ## What the gate checks
+
+### The fast local check
+
+`npm run check:fast` is intentionally narrower than the release gate. It runs
+oxlint and oxfmt on changed files, then runs changed test files under the
+nearest package configuration. SyTUI paths are left to the SyTUI gates. When a
+source change has no changed test file, the command says so rather than
+pretending that a full suite ran:
+
+```bash
+npm run check:fast
+npm run check:fast -- --staged
+```
+
+Run the affected package suite explicitly when behavior coverage is needed,
+then run `npm run check` before pushing.
 
 `npm run check` runs four phases in order. Each phase must pass before the next one starts.
 

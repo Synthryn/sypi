@@ -156,11 +156,13 @@ describe("green gate", () => {
   it("fails closed when the required check job is skipped or cancelled", () => {
     const workflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
     expect(workflow).toMatch(
-      /\n  gate:\n    name: green gate\n    needs: \[check, sytui\]\n    if: always\(\)/u,
+      /\n  gate:\n    name: green gate\n    needs: \[scope, check, sytui, model_catalog\]\n    if: always\(\)/u,
     );
     expect(workflow).toContain("- name: require successful check receipt");
     expect(workflow).toContain("CHECK_RESULT: ${{ needs.check.result }}");
     expect(workflow).toContain('run: test "$CHECK_RESULT" = success');
+    expect(workflow).toContain("- name: require successful model catalog receipt");
+    expect(workflow).toContain("MODEL_CATALOG_RESULT: ${{ needs.model_catalog.result }}");
   });
 
   it("keeps credentialless three-OS checks cost-gated and isolated", () => {
