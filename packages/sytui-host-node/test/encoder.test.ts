@@ -90,6 +90,24 @@ function capabilities(osc8 = false): CapabilitySnapshot {
   };
 }
 
+function synchronizedCapabilities(): CapabilitySnapshot {
+  const baseline = capabilities();
+  return {
+    ...baseline,
+    evidence: [
+      ...baseline.evidence,
+      {
+        feature: "sync-output",
+        state: "observed",
+        source: "route-observation",
+        routeGeneration: "1",
+        recognition: "confirmed",
+        conflict: false,
+      },
+    ],
+  };
+}
+
 function resource(overrides: Readonly<Partial<ResourceProfile>> = {}): ResourceProfile {
   return {
     profileId: "test",
@@ -221,6 +239,54 @@ describe("SyTUI terminal encoder", () => {
     expect(transaction.writerState).toBe("idle");
     expect(transaction.outcome).toBe("pending");
     expect(validateContractValue("TerminalTransaction", transaction)).toMatchObject({ ok: true });
+  });
+
+  it("wraps complete ANSI transactions only after synchronized output is observed", () => {
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(
+        input(
+          frame("1", ["hi"]),
+          { kind: "ansi" },
+          {
+            capabilitySnapshot: synchronizedCapabilities(),
+          },
+        ),
+      ),
+    );
+    const output = new TextDecoder().decode(Uint8Array.from(bytes(transaction)));
+
+    expect(output).toBe(
+      "\u001b[?2026h\u001b[2J\u001b[1;1H\u001b[0;39;49mhi\u001b[0m\u001b[K\u001b[1;1H\u001b[?25l\u001b[?2026l",
+    );
+    expect(transaction.operations[0]).toEqual({
+      kind: "feature",
+      feature: "sync-output",
+      enabled: true,
+    });
+    expect(transaction.operations.at(-1)).toEqual({
+      kind: "feature",
+      feature: "sync-output",
+      enabled: false,
+    });
+    expect(validateContractValue("TerminalTransaction", transaction)).toMatchObject({ ok: true });
+  });
+
+  it("fails closed without returning a partially wrapped transaction", () => {
+    const result = encodeTerminalTransaction(
+      input(
+        frame("1", ["hi"]),
+        { kind: "ansi" },
+        {
+          capabilitySnapshot: synchronizedCapabilities(),
+          resourceProfile: resource({ outputBytes: 16 }),
+        },
+      ),
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
+    });
   });
 
   it("suppresses NO_COLOR SGR colors without removing interactive output", () => {

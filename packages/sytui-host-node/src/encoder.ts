@@ -20,6 +20,7 @@ const ESC = 0x1b;
 const BEL = 0x07;
 const CSI = 0x5b;
 const OSC = 0x5d;
+const SYNC_OUTPUT_FEATURE = "sync-output";
 const MAX_ID_LENGTH = 20;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 const KNOWN_TERMINFO_PROFILES = [
@@ -266,6 +267,15 @@ function encodeAnsi(
   operations: TerminalOperation[],
 ): void {
   const osc8 = profile.osc8 && hasCapability(capabilities, "osc-8");
+  const syncOutput = hasCapability(capabilities, SYNC_OUTPUT_FEATURE);
+  if (syncOutput) {
+    appendOperation(
+      operations,
+      { kind: "feature", feature: SYNC_OUTPUT_FEATURE, enabled: true },
+      writer,
+    );
+    appendBytes(writer, csi("?2026h"));
+  }
   if (fullFrame) {
     appendBytes(writer, csi("2J"));
     appendOperation(operations, { kind: "erase", cells: frame.columns * frame.rows }, writer);
@@ -343,6 +353,14 @@ function encodeAnsi(
     );
     appendBytes(writer, cursor(previousCursor.row, previousCursor.column));
     appendBytes(writer, csi("?25l"));
+  }
+  if (syncOutput) {
+    appendOperation(
+      operations,
+      { kind: "feature", feature: SYNC_OUTPUT_FEATURE, enabled: false },
+      writer,
+    );
+    appendBytes(writer, csi("?2026l"));
   }
 }
 
