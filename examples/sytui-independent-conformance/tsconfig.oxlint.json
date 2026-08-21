@@ -1,8 +1,7 @@
 {
-  "extends": "../../tsconfig.sytui.json",
+  "extends": "./tsconfig.build.json",
   "compilerOptions": {
-    "noEmit": true,
-    "typeRoots": ["../../node_modules/@types"]
+    "noEmit": true
   },
   "include": ["src/**/*.ts"],
   "exclude": ["dist", "node_modules"]

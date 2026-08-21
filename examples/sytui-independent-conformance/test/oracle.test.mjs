@@ -31,6 +31,12 @@ describe("independent conformance preparation oracle", () => {
     }
   });
 
+  test("keeps type-aware linting on the standalone Node configuration", async () => {
+    const config = JSON.parse(await readFile(join(root, "tsconfig.oxlint.json"), "utf8"));
+    assert.equal(config.extends, "./tsconfig.build.json");
+    assert.equal(config.compilerOptions?.typeRoots, undefined);
+  });
+
   test("regenerates deterministic vector and recovery records", async () => {
     const firstOutput = runOracle();
     assert.match(firstOutput, /12 vectors, 4 recovery scenarios prepared/u);
