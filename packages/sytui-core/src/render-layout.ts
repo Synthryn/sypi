@@ -298,16 +298,20 @@ function nodeToLayout(
     props.kind === "scroll-area"
       ? { columns: props.offsetColumn, rows: props.offsetRow }
       : undefined;
+  const intrinsic =
+    text === "" && children.length > 0
+      ? undefined
+      : {
+          ...boundedMetrics,
+          height: intrinsicHeight,
+        };
   return {
     children,
     direction: layout.direction,
     gap: layout.gap,
     height: toLayoutLength(layout.height, parentAxis === "row"),
     id: node.id,
-    intrinsic: {
-      ...boundedMetrics,
-      height: intrinsicHeight,
-    },
+    intrinsic,
     overflow: layout.overflow,
     padding: uniformInsets(layout.padding),
     scroll,

@@ -124,6 +124,15 @@ function requireResult(result: ReturnType<typeof renderScene>): SceneRenderResul
   return result.value;
 }
 
+function requirePlacement(
+  result: SceneRenderResult,
+  id: string,
+): SceneRenderResult["layout"]["placements"][number] {
+  const placement = result.layout.placements.find((entry) => entry.id === id);
+  if (placement === undefined) throw new Error(`missing placement: ${id}`);
+  return placement;
+}
+
 function withSidebarPercent(basisPoints: number): SceneSnapshot {
   return {
     ...scene,
@@ -340,6 +349,65 @@ function nestedButtonParentId(nodeId: string): bigint | null {
   }
 }
 
+function nestedColumnPanels(): SceneSnapshot {
+  const panelLayout = {
+    ...baseLayout,
+    height: { kind: "auto" as const },
+    width: { kind: "fraction" as const, weight: 1 },
+  };
+  const textLayout = {
+    ...baseLayout,
+    height: { kind: "auto" as const },
+    width: { kind: "fraction" as const, weight: 1 },
+  };
+  const view = (
+    id: string,
+    children: readonly string[],
+    layout: typeof panelLayout,
+  ): SceneSnapshot["nodes"][number] => ({
+    bindings: [],
+    children,
+    id,
+    kind: "View",
+    portalTarget: null,
+    props: { kind: "view", label: null },
+    semantics: null,
+    style: { interaction: baseInteraction, layout, paint: basePaint },
+  });
+  const text = (id: string, value: string): SceneSnapshot["nodes"][number] => ({
+    bindings: [],
+    children: [],
+    id,
+    kind: "Text",
+    portalTarget: null,
+    props: { kind: "text", selectable: true, text: value },
+    semantics: null,
+    style: { interaction: baseInteraction, layout: textLayout, paint: basePaint },
+  });
+  return {
+    baseRevision: null,
+    nodes: [
+      view("100", ["101", "103", "105"], {
+        ...baseLayout,
+        direction: "column",
+        height: { kind: "fraction", weight: 1 },
+        width: { kind: "fraction", weight: 1 },
+      }),
+      view("101", ["102"], panelLayout),
+      text("102", "workspace overview"),
+      view("103", ["104"], panelLayout),
+      text("104", "recent activity"),
+      view("105", ["106"], panelLayout),
+      text("106", "jobs"),
+    ],
+    revision: "1",
+    roots: [{ nodeId: "100", surfaceId: "1" }],
+    sessionGeneration: "1",
+    spec: { contractId: "sytui.core", revision: "0.2" },
+    surfaces: [{ columns: 40, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 6 }],
+  };
+}
+
 describe("SyTUI scene render pipeline", () => {
   it.each([20, 40, 80, 120])("composes a complete frame at %d columns", (columns) => {
     const result = requireResult(renderScene(scene, { viewport: { columns, rows: 4 } }));
@@ -376,6 +444,17 @@ describe("SyTUI scene render pipeline", () => {
     const textPlacement = result.layout.placements.find((placement) => placement.id === "13");
     expect(textPlacement?.rect.height).toBe(4);
     expect(result.frame.spans.some((span) => span.row > 0)).toBe(true);
+  });
+
+  it("uses child content for intrinsic heights of nested column containers", () => {
+    const result = requireResult(
+      renderScene(nestedColumnPanels(), { viewport: { columns: 40, rows: 6 } }),
+    );
+    const panels = ["101", "103", "105"].map((id) => requirePlacement(result, id));
+
+    expect(panels.map((placement) => placement.rect.y)).toEqual([0, 1, 2]);
+    expect(panels.every((placement) => placement.rect.height > 0)).toBe(true);
+    expect(panels.map((placement) => placement.rect.height)).toEqual([1, 1, 1]);
   });
 
   it("derives clip-aware accessibility, focus, and hit artifacts from the same layout", () => {
