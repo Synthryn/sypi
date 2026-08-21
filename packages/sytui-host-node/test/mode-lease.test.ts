@@ -125,6 +125,33 @@ describe("SyTUI mode leases", () => {
     expect(calls).toEqual(["raw:enabled", "raw:disabled"]);
   });
 
+  it("bounds queued logical surface entries independently of physical modes", async () => {
+    const read = deferred<ModePriorState>();
+    const manager = new ModeLeaseManager(
+      {
+        read: () => read.promise,
+        set: () => undefined,
+      },
+      { maxLeases: 1, maxSurfaceEntries: 1 },
+    );
+
+    const first = manager.acquire("raw", {
+      surfaceId: "first",
+      surfaceKind: "fullscreen",
+    });
+    const second = manager.acquire("raw", {
+      surfaceId: "second",
+      surfaceKind: "inline",
+    });
+    read.resolve("disabled");
+
+    await expect(first).resolves.toMatchObject({ mode: "raw", surfaceId: "first" });
+    await expect(second).rejects.toMatchObject({
+      code: "SYTUI_MODE_LIMIT_EXCEEDED",
+      received: "surface-entry capacity",
+    });
+  });
+
   it("restores each TTY-global mode once across suspended surfaces", async () => {
     const state: ControllerState = { prior: {}, calls: [] };
     const manager = new ModeLeaseManager(controller(state));

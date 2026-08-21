@@ -109,6 +109,7 @@ interface TokenState {
 export class ModeLeaseManager {
   readonly #controller: ModeController;
   readonly #maxLeases: number;
+  readonly #maxSurfaceEntries: number;
   readonly #entries: LeaseEntry[] = [];
   readonly #modes = new Map<TerminalMode, ModeEntry>();
   #nextOrder = 0;
@@ -121,16 +122,28 @@ export class ModeLeaseManager {
 
   constructor(
     controller: ModeController = NOOP_MODE_CONTROLLER,
-    options: Readonly<{ readonly maxLeases?: number }> = {},
+    options: Readonly<{
+      readonly maxLeases?: number;
+      readonly maxSurfaceEntries?: number;
+    }> = {},
   ) {
     this.#controller = controller;
     this.#maxLeases = options.maxLeases ?? 32;
+    this.#maxSurfaceEntries = options.maxSurfaceEntries ?? 256;
     if (!Number.isSafeInteger(this.#maxLeases) || this.#maxLeases <= 0) {
       throw new ModeLeaseError(
         "SYTUI_MODE_LIMIT_EXCEEDED",
         "a positive safe lease limit",
         `${this.#maxLeases}`,
         "configure a positive maximum lease count",
+      );
+    }
+    if (!Number.isSafeInteger(this.#maxSurfaceEntries) || this.#maxSurfaceEntries <= 0) {
+      throw new ModeLeaseError(
+        "SYTUI_MODE_LIMIT_EXCEEDED",
+        "a positive safe surface-entry limit",
+        `${this.#maxSurfaceEntries}`,
+        "configure a positive maximum surface-entry count",
       );
     }
   }
@@ -162,6 +175,14 @@ export class ModeLeaseManager {
     let modeEntry = this.findMode(mode);
     let entry = this.findEntry(modeEntry, request.surfaceId);
     if (entry === undefined) {
+      if (this.#entries.length >= this.#maxSurfaceEntries) {
+        throw new ModeLeaseError(
+          "SYTUI_MODE_LIMIT_EXCEEDED",
+          `at most ${this.#maxSurfaceEntries} logical surface entries`,
+          "surface-entry capacity",
+          "release an existing surface mode lease before acquiring another",
+        );
+      }
       if (modeEntry === undefined && this.#modes.size >= this.#maxLeases) {
         throw new ModeLeaseError(
           "SYTUI_MODE_LIMIT_EXCEEDED",
