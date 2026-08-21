@@ -212,13 +212,6 @@
         }
       ]
     },
-    "sytui/manifest.json": {
-      "revision": 1,
-      "hash": "sha256:965e7dfdfc710674d8b508ab1161a0e5ec04737b3f0cf92b86c269b2444938da",
-      "compat": "compatible",
-      "status": "provisional",
-      "editorial": []
-    },
     "state-layout.md": {
       "revision": 11,
       "hash": "sha256:a621840c85338ed52bba154865d4e9afc03a255c0eed88d83356d5e552a79c4c",
@@ -238,6 +231,132 @@
           "reason": "document global and extension-owned stores that have not adopted profile namespaces"
         }
       ]
+    },
+    "sytui/canonical-values.json": {
+      "revision": 1,
+      "hash": "sha256:ee48d49fa8e321f508cd7e02e83dc2fa98b3fb93f00e86e190b2c1af31af8211",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/closed-schema-report.json": {
+      "revision": 1,
+      "hash": "sha256:65f5099321a319cd4d63041480a9c1c28392e28d5a2b8422b814035655f11da0",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/compatibility-matrix.json": {
+      "revision": 1,
+      "hash": "sha256:3b05866d8af1ff924f2def8e8a6ff4baba30b876114035257804b282d1e2b6f1",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/digest-report.md": {
+      "revision": 1,
+      "hash": "sha256:d9d5f532b6fe7ca8b28068e9047a5bb0e16f1a9bd9e30d9aeeade8551ec07b80",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/invalid-fixtures.md": {
+      "revision": 1,
+      "hash": "sha256:e19ba8bcd3cdd5064756d66da874f364294775e1a84282bde981d4bb91350897",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/manifest-0.1.json": {
+      "revision": 1,
+      "hash": "sha256:1d14e15b42bc70a84646fde593f7b85a718a284ae957f39653ab836b0e585075",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/manifest.json": {
+      "revision": 1,
+      "hash": "sha256:965e7dfdfc710674d8b508ab1161a0e5ec04737b3f0cf92b86c269b2444938da",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/revision-ledger.json": {
+      "revision": 1,
+      "hash": "sha256:578bb11cbab061efb05f69003fbd1aa72d5854aa368478a1e6fadc534a93e660",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/revision-vectors.json": {
+      "revision": 1,
+      "hash": "sha256:7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/schema-identities.json": {
+      "revision": 1,
+      "hash": "sha256:4d943f8008309a01945a80224687c7998157741ab29ca4d24b4bb3dd5a1f491f",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/schemas/accessibility.schema.json": {
+      "revision": 1,
+      "hash": "sha256:76ade7b7a4f928b34e1acbd32b959992fcad90ce58b5f81ee72e34ecd096e33e",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/schemas/cell-frame.schema.json": {
+      "revision": 1,
+      "hash": "sha256:9c30567d79b3181d54a47a8c4d479fc9fa937e49d276d2ca4707f9916cd36c2d",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/schemas/events.schema.json": {
+      "revision": 1,
+      "hash": "sha256:db84564e0826194e0131651e88bb90a5223092a112c416cebd77c318270c0b6e",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/schemas/scenarios.schema.json": {
+      "revision": 1,
+      "hash": "sha256:ac6cee03476d07f10c4979d54d88b1bf12ae8ab25e8d454697cd4193fde9def4",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/schemas/sytui.core.schema.json": {
+      "revision": 1,
+      "hash": "sha256:e9b964d450711c3d39bd0e3ab918174e81ca78cce388c4d0c32d0922241a2711",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/schemas/terminal-transaction.schema.json": {
+      "revision": 1,
+      "hash": "sha256:c5ce8b7d8a4d9a83ecaf88a6feee57a373b01d6438cf8d57477912b040c3fb9b",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/schemas/traces.schema.json": {
+      "revision": 1,
+      "hash": "sha256:129b47a524b3ebf05c119e258357294798545ed2a57b87d8591815c9a44bac0c",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "sytui/semantic-identities.json": {
+      "revision": 1,
+      "hash": "sha256:38c00ea980e07bdb46f8bab48fbdc9a6910ee5b1589a0e2ec4f104158fb3dd4b",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
     }
   }
 }

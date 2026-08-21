@@ -574,6 +574,19 @@ describe("committed manifest", () => {
   const live = readManifest(ROOT);
   const onDisk = listSpecFiles(ROOT);
 
+  it("inventories the complete nested SyTUI contract corpus", () => {
+    expect(onDisk).toEqual(
+      expect.arrayContaining([
+        "sytui/canonical-values.json",
+        "sytui/compatibility-matrix.json",
+        "sytui/invalid-fixtures.md",
+        "sytui/manifest.json",
+        "sytui/revision-vectors.json",
+        "sytui/schemas/sytui.core.schema.json",
+      ]),
+    );
+  });
+
   it("covers every normative file with a fresh hash and a sound audit trail", () => {
     expect(onDisk.length).toBeGreaterThan(0);
     expect(checkCoverage(live, onDisk)).toEqual([]);

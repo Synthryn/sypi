@@ -722,4 +722,15 @@ describe("SyTUI compatibility negotiation", () => {
 
     expect(requireFailureCode(result)).toBe("SYTUI_MANIFEST_MALFORMED");
   });
+
+  it("refuses a 0.1 request against the concrete 0.2 schemas", () => {
+    const manifest = loadManifest();
+    const baseRequest = request(manifest);
+    const result = negotiateCompatibility(manifest, support(), {
+      ...baseRequest,
+      spec: { ...baseRequest.spec, revision: "0.1" },
+    });
+
+    expect(requireFailureCode(result)).toBe("SYTUI_CONTRACT_REVISION_UNSUPPORTED");
+  });
 });

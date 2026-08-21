@@ -71,7 +71,30 @@ export function listSpecFiles(root: string): string[] {
     .filter((n) => n.endsWith(".md") && n !== SPEC_README)
     .map((n) => n);
   const contracts = listContractManifests(specRoot);
-  return [...markdown, ...contracts].toSorted();
+  const sytuiCorpus = listSytuiCorpus(specRoot);
+  return [...new Set([...markdown, ...contracts, ...sytuiCorpus])].toSorted();
+}
+
+/**
+ * SyTUI publishes a nested contract manifest plus the corpus it names. Keep
+ * every nested byte in the root inventory so release comparison cannot treat
+ * a changed fixture or schema as an untracked implementation detail.
+ */
+function listSytuiCorpus(specRoot: string, relative = "sytui"): string[] {
+  const directory = join(specRoot, relative);
+  if (!existsSync(directory)) return [];
+  const entries = readdirSync(directory, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
+    const child = `${relative}/${entry.name}`;
+    if (entry.isDirectory()) {
+      files.push(...listSytuiCorpus(specRoot, child));
+    } else if (entry.isFile()) {
+      files.push(child);
+    }
+  }
+  return files;
 }
 
 function listContractManifests(specRoot: string, relative = ""): string[] {

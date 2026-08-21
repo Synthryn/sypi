@@ -10,6 +10,7 @@ import {
   SYTUI_CORE_CONTRACT_ID,
   isCanonicalGeneration,
   isSha256Digest,
+  SUPPORTED_SYTUI_CORE_REVISIONS,
   verifyManifest,
   type ContractManifest,
   type FeatureRevision,
@@ -142,7 +143,11 @@ export function negotiateCompatibility(
     contractId: trustedManifest.contractId,
     revision: trustedManifest.revision,
   };
-  if (!isExactV0Revision(request.spec.revision) || !revisionsMatch(expectedSpec, request.spec)) {
+  if (
+    !isExactV0Revision(request.spec.revision) ||
+    !SUPPORTED_SYTUI_CORE_REVISIONS.some((revision) => revision === request.spec.revision) ||
+    !revisionsMatch(expectedSpec, request.spec)
+  ) {
     return contractFailure({
       code: "SYTUI_CONTRACT_REVISION_UNSUPPORTED",
       class: "contract-mismatch",
