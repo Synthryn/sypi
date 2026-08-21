@@ -129,6 +129,46 @@ describe("SyTUI serialized writer", () => {
     ).resolves.toMatchObject({ outcome: "completed", acceptedByteOffset: 2 });
   });
 
+  it("settles admitted work when a sink returns a malformed result", async () => {
+    const malformed: WriterWriteResult = {
+      get acceptedBytes(): number {
+        throw new Error("malformed accepted byte count");
+      },
+      status: "accepted",
+    };
+    const writer = new SerializedWriter({
+      write: () => malformed,
+    });
+
+    const active = writer.submit({ transactionId: "malformed-active", bytes: Uint8Array.of(1) });
+    const queued = writer.submit({ transactionId: "malformed-queued", bytes: Uint8Array.of(2) });
+    const receipts = await Promise.all([active, queued]);
+
+    expect(receipts).toMatchObject([
+      {
+        transactionId: "malformed-active",
+        outcome: "failed",
+        acceptedByteOffset: 0,
+        writerState: "failed",
+        error: { code: "SYTUI_WRITER_INVALID_RESULT" },
+      },
+      {
+        transactionId: "malformed-queued",
+        outcome: "failed",
+        acceptedByteOffset: 0,
+        writerState: "failed",
+        error: { code: "SYTUI_WRITER_INVALID_RESULT" },
+      },
+    ]);
+    expect(writer.snapshot).toMatchObject({
+      state: "failed",
+      queuedTransactions: 0,
+      queuedBytes: 0,
+      activeTransactionId: null,
+    });
+    await expect(writer.close()).resolves.toMatchObject({ state: "closed" });
+  });
+
   it("serializes queued transactions and keeps queue capacity bounded", async () => {
     const order: string[] = [];
     const sink: WriterSink = {

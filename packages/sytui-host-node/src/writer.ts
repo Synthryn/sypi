@@ -298,7 +298,18 @@ export class SerializedWriter {
           this.fail(error);
           return;
         }
-        const validated = validateWriteResult(result, job.submission.bytes.byteLength - job.offset);
+        let validated: WriterWriteResult | WriterError;
+        try {
+          validated = validateWriteResult(result, job.submission.bytes.byteLength - job.offset);
+        } catch (cause: unknown) {
+          const error = invalidWriteResultError(cause);
+          if (this.isClosed() || this.isSuspended()) {
+            this.failActiveAfterLifecycleChange(error);
+          } else {
+            this.fail(error);
+          }
+          return;
+        }
         if (validated instanceof WriterError) {
           if (this.isClosed() || this.isSuspended()) {
             this.failActiveAfterLifecycleChange(validated);
@@ -560,4 +571,15 @@ function validateWriteResult(
     );
   }
   return result;
+}
+
+function invalidWriteResultError(cause: unknown): WriterError {
+  return new WriterError(
+    "SYTUI_WRITER_INVALID_RESULT",
+    "a normalized writer result",
+    cause instanceof Error
+      ? `writer result validation failed: ${cause.message}`
+      : "invalid writer result",
+    "return an accepted, blocked, or uncertain writer result",
+  );
 }

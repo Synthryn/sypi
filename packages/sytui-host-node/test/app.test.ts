@@ -701,6 +701,38 @@ describe("SyTUI terminal app runner", () => {
     expect(app.snapshot).toMatchObject({ frameId: "1", framesWritten: 1 });
   });
 
+  it("records the committed frame before a post-publication callback fails", async () => {
+    const fixtureState = fixture();
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => ({
+        artifacts: artifactA(2, 1n),
+        frame: frame("1", "1   "),
+        onCommit: () => {
+          throw new Error("commit failed");
+        },
+      }),
+    });
+
+    await expect(app.start()).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "commit failed",
+    });
+    expect(app.snapshot).toMatchObject({
+      frameId: "1",
+      framesWritten: 1,
+      state: "closed",
+    });
+    expect(fixtureState.interaction.artifacts).toMatchObject({
+      accessibility: { revision: "1" },
+      bindings: [{ id: "button.activate" }, { id: "legacy.activate" }],
+    });
+    expect(fixtureState.closeCalls).toHaveLength(1);
+  });
+
   it("closes the host when rendering fails", async () => {
     const fixtureState = fixture();
     const app = createTerminalApp({

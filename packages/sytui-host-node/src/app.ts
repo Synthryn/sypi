@@ -340,9 +340,20 @@ export class TerminalApp {
         );
       }
     }
-    if (isTerminalAppRenderOutput(rendered)) rendered.onCommit?.();
     this.#frame = frame;
     this.#framesWritten += 1;
+    if (isTerminalAppRenderOutput(rendered)) {
+      try {
+        rendered.onCommit?.();
+      } catch (cause: unknown) {
+        throw new TerminalAppError(
+          "SYTUI_APP_RENDER_FAILURE",
+          "a render commit callback that completes after publication",
+          describeCause(cause),
+          "repair the render commit callback before running the terminal app again",
+        );
+      }
+    }
     return output;
   }
 
