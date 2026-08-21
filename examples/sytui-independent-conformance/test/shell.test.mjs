@@ -8,6 +8,27 @@ function requireSuccess(result) {
   return result.value;
 }
 
+function findHitRegion(rendered, targetId) {
+  const nodes = new Map(rendered.scene.nodes.map((node) => [node.id.toString(), node]));
+  const pending = [targetId.toString()];
+  const visited = new Set();
+  while (pending.length > 0) {
+    const nodeId = pending.shift();
+    if (nodeId === undefined || visited.has(nodeId)) continue;
+    visited.add(nodeId);
+    const region = rendered.hitRegions.find(
+      (candidate) =>
+        candidate.targetId === BigInt(nodeId) &&
+        candidate.rect.width > 0 &&
+        candidate.rect.height > 0,
+    );
+    if (region !== undefined) return region;
+    const node = nodes.get(nodeId);
+    if (node !== undefined) pending.push(...node.children.map((childId) => childId.toString()));
+  }
+  return undefined;
+}
+
 describe("independent SyTUI shell demo", () => {
   test("renders the canonical scene and frame at terminal widths", () => {
     const app = createShellDemo();
@@ -55,9 +76,7 @@ describe("independent SyTUI shell demo", () => {
     assert.equal(app.snapshot().tabIndex, 1);
 
     const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
-    const sidebar = initial.hitRegions.find(
-      (region) => region.targetId === BigInt(initial.targets.sidebar),
-    );
+    const sidebar = findHitRegion(initial, initial.targets.sidebar);
     assert.ok(sidebar);
     const mouse = requireSuccess(
       await app.dispatchTerminal({
@@ -104,7 +123,7 @@ describe("independent SyTUI shell demo", () => {
         node.semantics?.name === "open run",
     );
     assert.ok(openNode);
-    const openRegion = initial.hitRegions.find((region) => region.targetId === BigInt(openNode.id));
+    const openRegion = findHitRegion(initial, openNode.id);
     assert.ok(openRegion);
     for (const action of ["press", "release"]) {
       const result = requireSuccess(
@@ -126,8 +145,9 @@ describe("independent SyTUI shell demo", () => {
       }
     }
 
-    const background = requireSuccess(app.render({ columns: 80, rows: 24 })).hitRegions.find(
-      (region) => region.targetId === BigInt(initial.targets.search),
+    const background = findHitRegion(
+      requireSuccess(app.render({ columns: 80, rows: 24 })),
+      initial.targets.search,
     );
     assert.ok(background);
     const blocked = await app.dispatchTerminal({
@@ -147,9 +167,7 @@ describe("independent SyTUI shell demo", () => {
   test("keeps input value and cursor state through the shared host", async () => {
     const app = createShellDemo();
     const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
-    const search = initial.hitRegions.find(
-      (region) => region.targetId === BigInt(initial.targets.search),
-    );
+    const search = findHitRegion(initial, initial.targets.search);
     assert.ok(search);
     for (const action of ["press", "release"]) {
       requireSuccess(
