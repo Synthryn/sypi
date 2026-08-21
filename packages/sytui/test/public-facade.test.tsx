@@ -20,7 +20,7 @@ import type {
   StdioOutputStream,
   TerminalAppRenderContext,
 } from "@sytui/host-node";
-import type { AppSource, RenderContext } from "@sytui/jsx";
+import type { AppSource, RenderContext, UIActionContext } from "@sytui/jsx";
 
 const resourceProfile = {
   profileId: "facade-test",
@@ -260,6 +260,68 @@ describe("sytui public facade", () => {
 
     expect(typeof createApp).toBe("function");
     expect(options.source.getSnapshot().label).toBe("hello");
+  });
+
+  it("bridges one public action across keyboard and mouse routes with a default profile", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const calls: UIActionContext[] = [];
+    const { resourceProfile: _resourceProfile, ...withoutProfile } = appOptions(input, output);
+    const source: AppSource<null> = {
+      getSnapshot: () => null,
+      render: () => (
+        <view
+          id={2n}
+          semantics={{ name: "run", role: "button" }}
+          style={{
+            interaction: { focusable: true },
+            layout: { height: { kind: "cells", value: 1 }, width: { kind: "cells", value: 8 } },
+          }}
+          bindings={[
+            {
+              commandId: "button.activate",
+              keyboardRoutes: [{ keys: ["Enter"] }],
+              pointerRoutes: [{ button: "primary", gesture: "activate" }],
+            },
+          ]}
+        >
+          <text>run</text>
+        </view>
+      ),
+      subscribe: () => () => undefined,
+      dispose: () => undefined,
+    };
+    const app = createApp({
+      ...withoutProfile,
+      actions: { "button.activate": (context) => calls.push(context) },
+      source,
+    });
+
+    await app.start();
+    const pointer = {
+      button: "primary" as const,
+      column: 0,
+      delta: 0,
+      modifiers: [],
+      routeGeneration: "1",
+      row: 0,
+      type: "mouse" as const,
+    };
+    await app.interaction.dispatchAsync({ ...pointer, action: "press" });
+    await app.interaction.dispatchAsync({ ...pointer, action: "release" });
+    await app.interaction.dispatchAsync({
+      key: "enter",
+      modifiers: [],
+      routeGeneration: "1",
+      type: "key",
+    });
+
+    expect(calls.map((context) => context.inputRoute)).toEqual(["pointer", "keyboard"]);
+    expect(calls).toEqual([
+      expect.objectContaining({ commandId: "button.activate", nodeId: "2" }),
+      expect.objectContaining({ commandId: "button.activate", nodeId: "2" }),
+    ]);
+    await app.close();
   });
 
   it("delegates lifecycle and terminal output to the Node host", async () => {

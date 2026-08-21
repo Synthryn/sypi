@@ -173,7 +173,7 @@ export type {
   TerminalAppState,
   TerminalAppStepReceipt,
 } from "./app.ts";
-export { TerminalAppFacade, createApp, runApp } from "./facade.ts";
+export { TerminalAppFacade, createApp, createFacadeInteractionHost, runApp } from "./facade.ts";
 export type {
   TerminalAppFacadeOptions,
   TerminalAppSource,

@@ -1,5 +1,6 @@
 import {
   createInputInteractionArtifactSnapshot,
+  createFacadeInteractionHost,
   createNodeTerminalApp,
   TerminalAppError,
   type NodeTerminalApp,
@@ -12,8 +13,17 @@ import {
   type TerminalAppRenderOutput,
   type TerminalAppSnapshot,
   type TerminalAppRunReceipt,
+  type InputInteractionArtifactSnapshot,
+  type InputInteractionHostOptions,
 } from "@sytui/host-node";
-import { renderElement, type AppSource, type UIElement, type SceneRenderOptions } from "@sytui/jsx";
+import {
+  renderElement,
+  type AppSource,
+  type UIActionContext,
+  type UIActionHandler,
+  type UIElement,
+  type SceneRenderOptions,
+} from "@sytui/jsx";
 
 const DEFAULT_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
 
@@ -23,6 +33,34 @@ export interface SytuiRenderOptions {
   readonly themeProfileHash?: string;
   readonly unicodeProfile?: SceneRenderOptions["unicodeProfile"];
 }
+
+/** A command handler keyed by the semantic command ID authored in TSX. */
+export type SytuiActionHandlers = Readonly<Record<string, UIActionHandler>>;
+
+/** Resource budget used when an application does not need a custom profile. */
+export type SytuiResourceProfile = NonNullable<
+  NodeTerminalAppFactoryOptions<unknown, UIElement>["resourceProfile"]
+>;
+
+/** Conservative bounded defaults for small and medium terminal applications. */
+export const DEFAULT_RESOURCE_PROFILE: SytuiResourceProfile = Object.freeze({
+  profileId: "sytui.default",
+  revision: "0.1",
+  memoryBytes: 16_777_216,
+  stackBytes: 1_048_576,
+  executionMicros: 1_000_000,
+  hostCallMicros: 100_000,
+  messageBytes: 4_194_304,
+  sceneNodes: 4_096,
+  sceneDepth: 256,
+  pendingTasks: 64,
+  eventsPerSecond: 1_000,
+  outputBytes: 4_194_304,
+  terminalOperations: 65_536,
+  writeBoundaries: 16_384,
+  persistentStateBytes: 0,
+  restartsPerMinute: 10,
+});
 
 export type SytuiProcessSignal = "SIGINT" | "SIGTERM";
 
@@ -41,10 +79,13 @@ export interface SytuiInterruptOptions {
 
 export interface SytuiAppOptions<State> extends Omit<
   NodeTerminalAppFactoryOptions<State, UIElement>,
-  "renderRoot" | "source"
+  "renderRoot" | "source" | "resourceProfile"
 > {
   readonly source: AppSource<State>;
+  /** Semantic command handlers shared by keyboard and pointer routes. */
+  readonly actions?: SytuiActionHandlers;
   readonly interrupts?: SytuiInterruptOptions;
+  readonly resourceProfile?: SytuiResourceProfile;
   readonly render?: SytuiRenderOptions;
 }
 
@@ -113,7 +154,44 @@ export function createSytuiRenderRoot(options: SytuiRenderOptions = {}): SytuiRe
 
 /** Create a source-backed app using SyTUI's canonical Node host and renderer. */
 export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp<State> {
-  const { interrupts, onRead, render, source, ...hostOptions } = options;
+  const {
+    actions,
+    interaction,
+    interrupts,
+    onRead,
+    render,
+    resourceProfile,
+    source,
+    ...hostOptions
+  } = options;
+  if (actions !== undefined && interaction !== undefined) {
+    throw new TerminalAppError(
+      "SYTUI_APP_INVALID_STATE",
+      "an interactionOptions-backed host when public actions are configured",
+      "a preassembled interaction host",
+      "remove interaction and configure the public actions map instead",
+    );
+  }
+  let latestArtifacts: InputInteractionArtifactSnapshot | null = null;
+  const canonicalRenderRoot = createSytuiRenderRoot(render);
+  const renderRoot: SytuiRenderRoot = (root, context) => {
+    const output = canonicalRenderRoot(root, context);
+    latestArtifacts = output.artifacts ?? latestArtifacts;
+    return output;
+  };
+  const interactionOptions = createActionInteractionOptions(
+    options.interactionOptions,
+    actions,
+    () => latestArtifacts,
+  );
+  const publicInteraction =
+    actions === undefined
+      ? interaction
+      : createFacadeInteractionHost(
+          { ...options.interactionOptions, ...interactionOptions },
+          initialViewport(options, render),
+          options.advanced?.routeConfiguration.route.routeGeneration,
+        );
   let app: SytuiApp<State> | null = null;
   const closeOnInterrupt = createInterruptCloser(() => app?.close());
   const read =
@@ -128,7 +206,12 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
   const assembled = createNodeTerminalApp({
     ...hostOptions,
     ...(read === undefined ? {} : { onRead: read }),
-    renderRoot: createSytuiRenderRoot(render),
+    ...(actions === undefined && options.interactionOptions !== undefined
+      ? { interactionOptions: options.interactionOptions }
+      : {}),
+    ...(publicInteraction === undefined ? {} : { interaction: publicInteraction }),
+    renderRoot,
+    resourceProfile: resourceProfile ?? DEFAULT_RESOURCE_PROFILE,
     source,
   });
   app = exposeLifecycle(assembled);
@@ -159,6 +242,7 @@ export function runApp<State>(options: SytuiAppOptions<State>): Promise<Terminal
 }
 
 export type { AppSource, AppRenderContext, RenderContext, UIElement, UIViewport } from "@sytui/jsx";
+export type { UIActionContext, UIActionHandler } from "@sytui/jsx";
 export type {
   NodeTerminalAppFactoryOptions,
   TerminalAppRenderContext,
@@ -236,6 +320,70 @@ function removeInterruptHandlers(
   listeners: readonly (readonly [SytuiProcessSignal, () => void])[],
 ): void {
   for (const [signal, listener] of listeners) processHooks.removeListener(signal, listener);
+}
+
+type SytuiCommandInvocation = Parameters<
+  NonNullable<InputInteractionHostOptions["onCommandAsync"]>
+>[0];
+
+function createActionInteractionOptions(
+  existing: InputInteractionHostOptions | undefined,
+  actions: SytuiActionHandlers | undefined,
+  getArtifacts: () => InputInteractionArtifactSnapshot | null,
+): Partial<InputInteractionHostOptions> | undefined {
+  if (actions === undefined) return existing;
+  return {
+    ...existing,
+    onCommandAsync: async (invocation) => {
+      if (existing?.onCommandAsync !== undefined) {
+        await existing.onCommandAsync(invocation);
+      } else {
+        existing?.onCommand?.(invocation);
+      }
+      const context = actionContext(invocation, getArtifacts());
+      const handler = actions[context.commandId] ?? actions[invocation.commandId];
+      if (typeof handler === "function") await handler(context);
+    },
+  };
+}
+
+function actionContext(
+  invocation: SytuiCommandInvocation,
+  artifacts: InputInteractionArtifactSnapshot | null,
+): UIActionContext {
+  const target = artifacts?.commandTargets?.find(
+    (candidate) => candidate.commandId === invocation.commandId,
+  );
+  return Object.freeze({
+    actionId: invocation.actionId ?? target?.actionId.toString(10) ?? "0",
+    commandId: target?.semanticCommandId ?? invocation.commandId,
+    inputRoute: invocation.inputRoute,
+    nodeId: invocation.targetId?.toString(10) ?? target?.nodeId.toString(10) ?? "0",
+  });
+}
+
+function initialViewport<State>(
+  options: SytuiAppOptions<State>,
+  render: SytuiRenderOptions | undefined,
+): Readonly<{ readonly columns: number; readonly rows: number }> {
+  const configured = render?.defaultViewport;
+  const output = options.output;
+  return Object.freeze({
+    columns:
+      positiveDimension(configured?.columns) ??
+      positiveDimension(output?.columns) ??
+      positiveDimension(process.stdout.columns) ??
+      DEFAULT_VIEWPORT.columns,
+    rows:
+      positiveDimension(configured?.rows) ??
+      positiveDimension(output?.rows) ??
+      positiveDimension(process.stdout.rows) ??
+      DEFAULT_VIEWPORT.rows,
+  });
+}
+
+function positiveDimension(value: number | undefined): number | null {
+  return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
 function defaultProcessHooks(): SytuiProcessHooks {

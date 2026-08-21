@@ -1,4 +1,5 @@
 import type { NodeHostCloseReport, NodeHostWriteReceipt } from "./host-node.ts";
+import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytui/core";
 import {
   createTerminalApp,
   TerminalAppError,
@@ -9,6 +10,7 @@ import {
   type TerminalAppSnapshot,
   type TerminalAppOptions,
 } from "./app.ts";
+import { InputInteractionHost, type InputInteractionHostOptions } from "./interaction-host.ts";
 
 const DEFAULT_SOURCE_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
 
@@ -33,6 +35,52 @@ export interface TerminalAppFacadeOptions<State, Root> extends Omit<TerminalAppO
     root: Root,
     context: TerminalAppRenderContext,
   ) => TerminalAppRenderResult | Promise<TerminalAppRenderResult>;
+}
+
+/**
+ * Build the default interaction graph while allowing a facade to install
+ * application callbacks without exposing registry construction to consumers.
+ * The optional viewport is seeded before the first render; resize events still
+ * come from the owning terminal host afterward.
+ */
+export function createFacadeInteractionHost(
+  options: Partial<InputInteractionHostOptions> = {},
+  viewport: Readonly<{ readonly columns: number; readonly rows: number }> = {
+    columns: 80,
+    rows: 24,
+  },
+  routeGeneration = "1",
+): InputInteractionHost {
+  const interaction = new InputInteractionHost({
+    commands: options.commands ?? new CommandRegistry(),
+    dispatcher: options.dispatcher ?? new EventDispatcher(),
+    focus: options.focus ?? new FocusManager(),
+    hitTester: options.hitTester ?? new HitTester(),
+    ...(options.onCommand === undefined ? {} : { onCommand: options.onCommand }),
+    ...(options.onCommandAsync === undefined ? {} : { onCommandAsync: options.onCommandAsync }),
+    ...(options.onKey === undefined ? {} : { onKey: options.onKey }),
+    ...(options.onKeyAsync === undefined ? {} : { onKeyAsync: options.onKeyAsync }),
+    ...(options.onPaste === undefined ? {} : { onPaste: options.onPaste }),
+    ...(options.onPasteAsync === undefined ? {} : { onPasteAsync: options.onPasteAsync }),
+    ...(options.onResize === undefined ? {} : { onResize: options.onResize }),
+    ...(options.onText === undefined ? {} : { onText: options.onText }),
+    ...(options.onTextAsync === undefined ? {} : { onTextAsync: options.onTextAsync }),
+  });
+  const seeded = interaction.dispatch({
+    type: "resize",
+    columns: viewport.columns,
+    rows: viewport.rows,
+    routeGeneration,
+  });
+  if (!seeded.ok) {
+    throw new TerminalAppError(
+      "SYTUI_APP_INVALID_STATE",
+      "an interaction host accepting its initial viewport",
+      seeded.error.code,
+      seeded.error.remedy,
+    );
+  }
+  return interaction;
 }
 
 /**
