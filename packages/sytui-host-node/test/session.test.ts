@@ -21,18 +21,25 @@ interface SessionHarness {
 interface Deferred<Value> {
   readonly promise: Promise<Value>;
   resolve(value: Value): void;
+  reject(reason: unknown): void;
 }
 
 function deferred<Value>(): Deferred<Value> {
   let resolvePromise: ((value: Value) => void) | undefined;
-  const promise = new Promise<Value>((resolve) => {
+  let rejectPromise: ((reason: unknown) => void) | undefined;
+  const promise = new Promise<Value>((resolve, reject) => {
     resolvePromise = resolve;
+    rejectPromise = reject;
   });
   return {
     promise,
     resolve(value) {
       if (resolvePromise === undefined) throw new Error("missing deferred resolver");
       resolvePromise(value);
+    },
+    reject(reason) {
+      if (rejectPromise === undefined) throw new Error("missing deferred rejecter");
+      rejectPromise(reason);
     },
   };
 }
@@ -190,6 +197,50 @@ describe("SyTUI terminal session", () => {
       state: "suspended",
       baselineFrameId: null,
       recoveryState: "full-frame-required",
+    });
+  });
+
+  it("fails closed when an in-flight write rejects during suspend", async () => {
+    const pending = deferred<WriterWriteResult>();
+    const session = new TerminalSession({
+      parser: new InputParser(),
+      writer: new SerializedWriter({
+        write() {
+          return pending.promise;
+        },
+      }),
+      modes: new ModeLeaseManager({
+        read: () => "disabled" as const,
+        set: () => undefined,
+      }),
+    });
+    await session.open();
+
+    const sending = session.send(output("late-failure", "stale-frame", true));
+    await Promise.resolve();
+    const suspending = session.suspend();
+    pending.reject(new Error("sink rejected"));
+
+    const [receipt] = await Promise.all([sending, suspending]);
+    expect(receipt).toMatchObject({
+      outcome: "failed",
+      baselineFrameId: null,
+      recoveryState: "full-frame-required",
+      state: "failed",
+      writer: { error: { code: "SYTUI_WRITER_SINK_FAILURE" } },
+    });
+    expect(session.snapshot).toMatchObject({
+      state: "failed",
+      baselineFrameId: null,
+      recoveryState: "full-frame-required",
+      writer: { state: "suspended" },
+    });
+    await expect(session.resume()).rejects.toMatchObject({
+      code: "SYTUI_SESSION_INVALID_STATE",
+    });
+    await expect(session.close()).resolves.toMatchObject({
+      state: "closed",
+      writer: { state: "closed" },
     });
   });
 

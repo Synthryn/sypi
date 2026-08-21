@@ -276,7 +276,13 @@ export class TerminalSession {
       transactionId: output.transactionId,
       bytes: output.bytes,
     });
-    if (lifecycleGeneration === this.#lifecycleGeneration) {
+    if (lifecycleGeneration !== this.#lifecycleGeneration) {
+      if (writer.outcome !== "completed" && this.#state !== "closing" && this.#state !== "closed") {
+        this.#baselineFrameId = null;
+        this.#recoveryState = "full-frame-required";
+        this.#state = "failed";
+      }
+    } else {
       if (writer.outcome === "completed") {
         this.#baselineFrameId = output.targetFrameId;
         this.#recoveryState = "none";
