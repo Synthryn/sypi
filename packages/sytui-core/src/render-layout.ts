@@ -21,13 +21,11 @@ import {
 } from "./layout.ts";
 import { visualLayerRank, type VisualLayer } from "./interaction.ts";
 import {
-  getUnicodeProfile,
   renderUnicode,
   segmentUnicode,
   type UnicodeProfileId,
   type UnicodeSpan,
 } from "./unicode.ts";
-import { wrapLineBreaks } from "./line-break.ts";
 import { SYNTHETIC_ROOT_ID, renderFailure, textForNode } from "./render-shared.ts";
 
 const MAX_RENDER_ROWS = 32_768;
@@ -345,26 +343,16 @@ function textMetrics(text: string, profile: UnicodeProfileId): TextMetrics {
 
 function wrappedTextRows(text: string, columns: number, profile: UnicodeProfileId): number {
   if (text === "") return 0;
-  const lines = wrapLineBreaks({
-    ambiguousWidth: getUnicodeProfile(profile).ambiguousWidth,
+  const rendered = renderUnicode({
     columns,
+    profile,
+    rows: MAX_RENDER_ROWS,
+    semanticOwner: "0",
     text,
+    wrap: true,
   });
-  let extraRows = 0;
-  for (const line of lines) {
-    if (line.text === "") continue;
-    const rendered = renderUnicode({
-      columns,
-      profile,
-      rows: MAX_RENDER_ROWS,
-      semanticOwner: "0",
-      text: line.text,
-      wrap: true,
-    });
-    if (!rendered.ok) throw new Error(`text measurement failed: ${rendered.error.code}`);
-    extraRows += Math.max(0, rendered.value.usedRows - 1);
-  }
-  return Math.max(1, lines.length + extraRows);
+  if (!rendered.ok) throw new Error(`text measurement failed: ${rendered.error.code}`);
+  return Math.max(1, rendered.value.usedRows);
 }
 
 export function renderWrappedText(
@@ -376,40 +364,17 @@ export function renderWrappedText(
   hitOwner: string | null,
 ): ContractResult<readonly UnicodeSpan[]> {
   try {
-    const lines = wrapLineBreaks({
-      ambiguousWidth: getUnicodeProfile(profile).ambiguousWidth,
+    const rendered = renderUnicode({
       columns,
+      hitOwner,
+      profile,
+      rows,
+      semanticOwner,
       text,
+      wrap: true,
     });
-    const spans: UnicodeSpan[] = [];
-    let extraRows = 0;
-    for (const [lineIndex, line] of lines.entries()) {
-      const row = lineIndex + extraRows;
-      if (line.text === "" || row >= rows) continue;
-      const rendered = renderUnicode({
-        columns,
-        profile,
-        rows: rows - row,
-        semanticOwner,
-        hitOwner,
-        text: line.text,
-        wrap: true,
-      });
-      if (!rendered.ok) return rendered;
-      for (const span of rendered.value.spans) {
-        spans.push(
-          Object.freeze({
-            ...span,
-            id: `${semanticOwner}:span-${spans.length}`,
-            row: row + span.row,
-            sourceEnd: span.sourceEnd + line.sourceStart,
-            sourceStart: span.sourceStart + line.sourceStart,
-          }),
-        );
-      }
-      extraRows += Math.max(0, rendered.value.usedRows - 1);
-    }
-    return contractSuccess(Object.freeze(spans));
+    if (!rendered.ok) return rendered;
+    return contractSuccess(Object.freeze([...rendered.value.spans]));
   } catch (cause: unknown) {
     return renderFailure(cause);
   }

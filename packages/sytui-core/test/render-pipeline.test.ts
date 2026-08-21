@@ -172,6 +172,34 @@ function withResponsiveText(): SceneSnapshot {
   };
 }
 
+function withTextValue(value: string): SceneSnapshot {
+  return {
+    ...scene,
+    nodes: scene.nodes.map((node) =>
+      node.id === "13" ? { ...node, props: { kind: "text", selectable: true, text: value } } : node,
+    ),
+  };
+}
+
+function hasSourceRange(span: SceneRenderResult["frame"]["spans"][number]): boolean {
+  return span.sourceStart !== null && span.sourceEnd !== null;
+}
+
+function sourceSpans(
+  result: SceneRenderResult,
+): readonly SceneRenderResult["frame"]["spans"][number][] {
+  return result.frame.spans.filter(hasSourceRange);
+}
+
+function appendSpanText(
+  rows: Map<number, string>,
+  span: SceneRenderResult["frame"]["spans"][number],
+): void {
+  const current = rows.get(span.row);
+  if (current === undefined) rows.set(span.row, span.text);
+  else rows.set(span.row, `${current}${span.text}`);
+}
+
 function withFocus(): SceneSnapshot {
   return {
     ...scene,
@@ -499,6 +527,43 @@ describe("SyTUI scene render pipeline", () => {
       ).toBe(source);
     },
   );
+
+  it("uses a legal word boundary for narrow scene text", () => {
+    const source = "alpha beta";
+    const result = requireResult(
+      renderScene(withTextValue(source), { viewport: { columns: 14, rows: 4 } }),
+    );
+    const spans = sourceSpans(result);
+    const byRow = new Map<number, string>();
+    for (const span of spans) appendSpanText(byRow, span);
+    expect([...byRow.values()]).toEqual(["alpha ", "beta"]);
+    expect(
+      spans
+        .toSorted((left, right) => Number(left.sourceStart) - Number(right.sourceStart))
+        .map((span) => source.slice(Number(span.sourceStart), Number(span.sourceEnd)))
+        .join(""),
+    ).toBe(source);
+  });
+
+  it.each([
+    ["CJK", "界界", ["界", "界"]],
+    ["emoji", "👩‍💻x", ["👩‍💻", "x"]],
+    ["combining", "a\u0301界", ["a\u0301", "界"]],
+  ])("keeps %s clusters intact while wrapping", (_label, source, expectedRows) => {
+    const result = requireResult(
+      renderScene(withTextValue(source), { viewport: { columns: 10, rows: 4 } }),
+    );
+    const spans = sourceSpans(result);
+    const byRow = new Map<number, string>();
+    for (const span of spans) appendSpanText(byRow, span);
+    expect([...byRow.values()]).toEqual(expectedRows);
+    expect(
+      spans
+        .toSorted((left, right) => Number(left.sourceStart) - Number(right.sourceStart))
+        .map((span) => source.slice(Number(span.sourceStart), Number(span.sourceEnd)))
+        .join(""),
+    ).toBe(source);
+  });
 
   it.each([
     [10_000, 20, 20],
