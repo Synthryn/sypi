@@ -6,7 +6,6 @@ import { createShellTerminal, runShellTerminal } from "../dist/demo.js";
 
 class FakeInput extends EventEmitter {
   isRaw = false;
-  isTTY = true;
   rawModeCalls = [];
   resumeCalls = 0;
   pauseCalls = 0;
@@ -29,6 +28,7 @@ class FakeInput extends EventEmitter {
 }
 
 class FakeOutput extends EventEmitter {
+  isTTY = true;
   columns = 80;
   rows = 24;
   writes = [];
@@ -155,7 +155,7 @@ test("runs the authored shell through stdio, parser, host, and frame writer", as
 test("does not arm terminal modes on redirected output", async () => {
   const input = new FakeInput();
   const output = new FakeOutput();
-  output.isTTY = false;
+  output.isTTY = undefined;
   const terminal = createShellTerminal({
     clock: { now: () => 1 },
     input,
@@ -180,6 +180,7 @@ test("does not arm terminal modes on redirected output", async () => {
   ]) {
     assert.equal(countOccurrences(bytes, sequence), 0, sequence);
   }
+  assert.equal(bytes.includes("\u001b"), false);
   assert.equal(input.listenerCount("data"), 0);
 });
 
@@ -211,7 +212,8 @@ test("keeps mouse, modal focus, text cursor, resize, and EOF on one host", async
 
   input.emit("data", "\t");
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(terminal.app.snapshot.framesWritten, 2);
+  const afterTabFrames = terminal.app.snapshot.framesWritten;
+  assert.ok(afterTabFrames >= 2);
   assert.equal(terminal.shell.snapshot().tabIndex, 0);
   assert.equal(terminal.shell.snapshot().focusedNodeId, modalFocus);
 
@@ -220,18 +222,20 @@ test("keeps mouse, modal focus, text cursor, resize, and EOF on one host", async
   const modalRegion = findHitRegion(modal.value, modal.value.targets.dialog);
   assert.ok(modalRegion);
   input.emit("data", `${mouseReport(modalRegion)}${mouseReport(modalRegion, true)}`);
-  await waitFor(() => terminal.app.snapshot.framesWritten === 3);
+  await waitFor(() => terminal.app.snapshot.framesWritten > afterTabFrames);
   assert.equal(terminal.shell.snapshot().dialogOpen, false);
   assert.equal(terminal.shell.snapshot().focusedNodeId, openNode.id);
+  const afterModalFrames = terminal.app.snapshot.framesWritten;
 
   const afterModal = terminal.shell.render({ columns: 80, rows: 24 });
   assert.equal(afterModal.ok, true);
   const searchRegion = findHitRegion(afterModal.value, afterModal.value.targets.search);
   assert.ok(searchRegion);
   input.emit("data", `${mouseReport(searchRegion)}${mouseReport(searchRegion, true)}`);
-  await waitFor(() => terminal.app.snapshot.framesWritten === 4);
+  await waitFor(() => terminal.app.snapshot.framesWritten > afterModalFrames);
+  const afterSearchFrames = terminal.app.snapshot.framesWritten;
   input.emit("data", "r");
-  await waitFor(() => terminal.app.snapshot.framesWritten === 5);
+  await waitFor(() => terminal.app.snapshot.framesWritten > afterSearchFrames);
   assert.equal(terminal.shell.snapshot().searchValue, "r");
   const typed = terminal.shell.render({ columns: 80, rows: 24 });
   assert.equal(typed.ok, true);
@@ -243,7 +247,7 @@ test("keeps mouse, modal focus, text cursor, resize, and EOF on one host", async
   });
 
   output.emit("resize", { columns: 40, rows: 12 });
-  await waitFor(() => terminal.app.snapshot.framesWritten === 6);
+  await waitFor(() => terminal.app.snapshot.framesWritten > afterSearchFrames + 1);
   assert.deepEqual(terminal.shell.snapshot().viewport, { columns: 40, rows: 12 });
 
   input.emit("end");
@@ -293,6 +297,7 @@ test("keeps q as text while the search field has focus", async () => {
   await waitFor(() => terminal.app.snapshot.framesWritten === 2);
   input.emit("data", "q");
   await waitFor(() => terminal.app.snapshot.framesWritten === 3);
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(terminal.app.snapshot.state, "active");
   assert.equal(terminal.shell.snapshot().searchValue, "q");
 

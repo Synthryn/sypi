@@ -51,11 +51,12 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
   const output = options.output ?? process.stdout;
   const terminal = createStdioTerminal({
     ...(options.input === undefined ? {} : { input: options.input }),
-    modes: output.isTTY === false ? {} : { bracketedPaste: true, mouse: true },
+    modes: output.isTTY === true ? { bracketedPaste: true, mouse: true } : {},
     output,
     rawMode: options.rawMode ?? true,
   });
   const route = routeEvidence();
+  const viewport = options.viewport ?? { columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS };
   const parser = new InputParser({ routeGeneration: route.routeGeneration });
   const capabilities = new CapabilityLedger({
     route: route.routeId,
@@ -80,6 +81,8 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
   });
   let app: TerminalApp | null = null;
   let quitRequested = false;
+  let searchTargetId: string | null = null;
+  let dialogTargetId: string | null = null;
   const requestQuit = (): void => {
     if (quitRequested) return;
     quitRequested = true;
@@ -101,16 +104,19 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
     requestQuit,
     () => {
       const snapshot = shell.snapshot();
-      return !snapshot.dialogOpen && snapshot.target !== "search" && snapshot.target !== "dialog";
+      return (
+        !snapshot.dialogOpen &&
+        snapshot.focusedNodeId !== searchTargetId &&
+        snapshot.focusedNodeId !== dialogTargetId
+      );
     },
   );
   const interaction = shell.interaction;
-  const viewport = options.viewport ?? { columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS };
 
   const appInstance = new TerminalApp({
     host,
     interaction,
-    profile: { kind: "ansi" },
+    profile: output.isTTY === true ? { kind: "ansi" } : { kind: "plain" },
     render: async ({ events }) => {
       if (events.length > 0) {
         const settled = await shell.settleTerminalInput(events);
@@ -123,6 +129,8 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
       if (!rendered.ok) {
         throw new ShellTerminalError(rendered.error.code, rendered.error.remedy);
       }
+      searchTargetId = rendered.value.targets.search;
+      dialogTargetId = rendered.value.targets.dialog;
       return rendered.value.frame;
     },
     resourceProfile: resourceProfile(),
