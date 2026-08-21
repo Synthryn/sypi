@@ -464,6 +464,24 @@ describe("terminal app factory", () => {
     }
   });
 
+  it("does not infer an interactive input route from a TTY output", () => {
+    const input = new FactoryInput();
+    Object.defineProperty(input, "isTTY", { configurable: true, value: undefined });
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(input, new FactoryOutput()),
+      environment: {
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    });
+
+    expect(runtime.selection.kind).toBe("plain");
+    expect(runtime.selection.rawMode).toBe(false);
+    runtime.app.dispose();
+  });
+
   it("lets explicit environment values override ambient TERM and NO_COLOR", () => {
     withProcessEnvironment({ noColor: "1", term: "dumb" }, () => {
       const runtime = createNodeTerminalApp({

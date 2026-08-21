@@ -339,7 +339,7 @@ function environmentInput<State, Root>(
   const ambientTerm = process.env.TERM;
   return {
     ...(environment.conptyBuild === undefined ? {} : { conptyBuild: environment.conptyBuild }),
-    inputIsTTY: environment.inputIsTTY ?? input.isTTY ?? outputIsTTY,
+    inputIsTTY: environment.inputIsTTY ?? input.isTTY === true,
     noColor: environment.noColor ?? ambientNoColor,
     outputIsTTY,
     platform: environment.platform ?? process.platform,

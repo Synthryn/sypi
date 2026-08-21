@@ -136,9 +136,11 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   constructor(options: StdioTerminalOptions = {}) {
     this.#input = options.input ?? process.stdin;
     this.#output = options.output ?? process.stdout;
+    const inputIsTTY = this.#input.isTTY === true;
     const outputIsTTY = this.#output.isTTY === true;
-    this.#modes = enabledModes(options.modes, outputIsTTY);
-    this.#rawMode = outputIsTTY && (options.rawMode ?? true);
+    const interactive = inputIsTTY && outputIsTTY;
+    this.#modes = enabledModes(options.modes, interactive);
+    this.#rawMode = interactive && (options.rawMode ?? true);
     this.#sink = createStdioWriter(this.#output);
   }
 

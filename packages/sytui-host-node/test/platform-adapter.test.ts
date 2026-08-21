@@ -160,6 +160,7 @@ describe("SyTUI platform adapters", () => {
       { ...base, outputIsTTY: false },
       { ...base, term: "dumb" },
       { ...base, term: "DuMb" },
+      { ...base, term: "unknown" },
       { ...base, term: "wezterm" },
       { ...base, noColor: true },
       { ...base, term: undefined },

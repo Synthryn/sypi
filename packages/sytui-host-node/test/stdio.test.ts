@@ -40,6 +40,7 @@ const PLAIN_CLOSE_PLAN = {
 } as const;
 
 class FakeInput extends EventEmitter implements StdioInputStream {
+  isTTY = true;
   failPause = false;
   failRawRestore = false;
   failResume = false;
@@ -169,6 +170,25 @@ describe("SyTUI stdio terminal boundary", () => {
     const input = new FakeInput();
     const output = new FakeOutput();
     output.isTTY = false;
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
+      rawMode: true,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(output.writes).toEqual([]);
+    expect(input.rawCalls).toEqual([]);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(output.writes).toEqual([]);
+    expect(input.rawCalls).toEqual([]);
+  });
+
+  it("fails closed for redirected input even when output is a TTY", () => {
+    const input = new FakeInput();
+    input.isTTY = false;
+    const output = new FakeOutput();
     const handle = createStdioTerminalHandle({
       input,
       output,
