@@ -82,7 +82,7 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
   const source: TerminalAppSource<ShellSnapshot, ShellSnapshot> = {
     getSnapshot: shell.snapshot,
     render: (state) => state,
-    subscribe: shell.subscribe,
+    subscribe: (listener) => shell.subscribe(listener),
   };
   const runtime = createNodeTerminalAppRuntime({
     clock: options.clock,
@@ -231,13 +231,11 @@ function resourceProfile(): ResourceProfile {
 
 export async function main(options: ShellTerminalOptions = {}): Promise<void> {
   const receipt = await runShellTerminal(options);
+  nodeProcess.exitCode = receipt.outcome === "unavailable" ? 1 : 0;
   if (receipt.outcome === "unavailable") {
     const detail = receipt.error?.message ?? "terminal input unavailable";
     writeText(nodeProcess.stderr, `sytui shell: terminal input unavailable: ${detail}\n`);
-    nodeProcess.exitCode = 1;
-    return;
   }
-  nodeProcess.exitCode = 0;
 }
 
 if (

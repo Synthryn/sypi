@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 
-import { createShellTerminal, runShellTerminal } from "../dist/demo.js";
+import { createShellTerminal, main, runShellTerminal } from "../dist/demo.js";
 
 class FakeInput extends EventEmitter {
+  isTTY = true;
   isRaw = false;
   rawModeCalls = [];
   resumeCalls = 0;
   pauseCalls = 0;
+  onResume = null;
 
   pause() {
     this.pauseCalls += 1;
@@ -17,6 +19,7 @@ class FakeInput extends EventEmitter {
 
   resume() {
     this.resumeCalls += 1;
+    this.onResume?.();
     return this;
   }
 
@@ -387,6 +390,26 @@ test("reports stdio input failures instead of treating them as normal closure", 
   assert.match(errorMessage(receipt.error), /terminal handle operation failed/u);
   assert.equal(terminal.app.snapshot.state, "closed");
   assertTerminalRestored(input, output);
+});
+
+test("maps a normal close to a successful process exit", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  input.onResume = () => input.emit("data", "q");
+  const previousExitCode = process.exitCode;
+  process.exitCode = undefined;
+  try {
+    await main({
+      clock: { now: () => 1 },
+      environment: INTERACTIVE_ENVIRONMENT,
+      input,
+      output,
+      rawMode: true,
+    });
+    assert.equal(process.exitCode, 0);
+  } finally {
+    process.exitCode = previousExitCode;
+  }
 });
 
 test("keeps q as text while the search field has focus", async () => {
