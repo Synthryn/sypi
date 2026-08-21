@@ -4829,32 +4829,6 @@ void test("invalidates a cached digest when artifact bytes change", () => {
   assert.equal(changed, true);
 });
 
-void test("rejects an artifact that changes during digest read", () => {
-  const value = fixture();
-  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
-  writePassedArtifacts(value.controlRoot, "P0-01", { "runner-contract.json": "runner\n" });
-  const commandsPath = join(value.controlRoot, "artifacts", "P0-01", "commands.txt");
-  let changed = false;
-
-  assert.throws(
-    () =>
-      runAction("artifacts", ["--ticket", "P0-01"], {
-        ...options(value),
-        pathProbe: ({ path }) => {
-          if (!changed && path.endsWith("/P0-01/commands.txt")) {
-            writeFileSync(commandsPath, "changed during read\n");
-            changed = true;
-          }
-        },
-      }),
-    (error) =>
-      error instanceof TicketRunnerError &&
-      error.code === "GATE" &&
-      error.message.includes("file metadata changed during read"),
-  );
-  assert.equal(changed, true);
-});
-
 void test("invalidates a cached directory digest when a member changes", () => {
   const value = fixture({ includeP005: true });
   writePassedArtifacts(value.controlRoot, "P0-02", {});

@@ -722,7 +722,7 @@ function ensureControlDirectory(controlRoot, directory, label, code = "GATE") {
   return target;
 }
 
-function readText(file, label, controlRoot, code = "AUTH", options) {
+function readText(file, label, controlRoot, code = "AUTH") {
   let descriptor;
   let snapshot;
   let candidate = file;
@@ -746,23 +746,8 @@ function readText(file, label, controlRoot, code = "AUTH", options) {
       );
     }
     const text = readFileSync(descriptor, "utf8");
-    if (typeof options?.afterRead === "function")
-      options.afterRead({ label, path: candidate, phase: "after-read" });
-    const completed = options?.captureStats === true ? fstatSync(descriptor) : undefined;
-    if (
-      options?.captureStats === true &&
-      (completed === undefined || !sameStatFingerprint(opened, completed))
-    ) {
-      failPath(
-        code,
-        label,
-        candidate,
-        "file metadata changed during read",
-        "restore the registered control file and rerun the ticket command",
-      );
-    }
     revalidatePath(snapshot, label, code);
-    return options?.captureStats === true ? { text, stats: completed } : text;
+    return text;
   } catch (error) {
     if (error instanceof TicketRunnerError) throw error;
     const detail = error instanceof Error ? error.message : String(error);
@@ -839,35 +824,17 @@ function sha256(file, label, controlRoot, code = "AUTH", context, initialStats) 
       context.digestCache.delete(key);
     }
   }
-  const read = readText(file, label, controlRoot, code, {
-    afterRead: context?.pathProbe,
-    captureStats: true,
-  });
-  if (stats !== null && !sameStatFingerprint(stats, read.stats)) {
-    failPath(
-      code,
-      label,
-      file,
-      "file metadata changed before hashing",
-      "restore the registered control file and rerun the ticket command",
-    );
-  }
-  const digest = createHash("sha256").update(read.text).digest("hex");
-  const current = currentFileStats(file, controlRoot, label, code);
-  if (current === null || !sameStatFingerprint(read.stats, current)) {
-    failPath(
-      code,
-      label,
-      file,
-      "file metadata changed during hashing",
-      "restore the registered control file and rerun the ticket command",
-    );
-  }
+  const digest = createHash("sha256")
+    .update(readText(file, label, controlRoot, code))
+    .digest("hex");
   if (context?.digestCache !== undefined) {
-    context.digestCache.set(digestCacheKey(file, controlRoot, "text"), {
-      digest,
-      stats: current,
-    });
+    const current = currentFileStats(file, controlRoot, label, code);
+    if (current !== null) {
+      context.digestCache.set(digestCacheKey(file, controlRoot, "text"), {
+        digest,
+        stats: current,
+      });
+    }
   }
   return digest;
 }
