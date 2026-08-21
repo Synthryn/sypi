@@ -231,6 +231,37 @@ describe("SyTUI interaction kernel", () => {
     ).toMatchObject({ ok: true, value: { handled: false, command: null, event: null } });
   });
 
+  it("does not route keyboard input to a disabled focused target", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    const focus = new FocusManager();
+    expect(dispatcher.registerTarget(pointerTarget(2n, null, true)).ok).toBe(true);
+    expect(focus.registerScope({ id: "main", nodeIds: [2n] }).ok).toBe(true);
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    expect(
+      registry.register({
+        id: "button.activate",
+        title: "activate button",
+        source: "focused-component",
+        keyboardRoutes: [{ keys: [stroke("enter")] }],
+      }).ok,
+    ).toBe(true);
+    const received: string[] = [];
+    expect(dispatcher.addListener(2n, "target", (event) => received.push(event.kind)).ok).toBe(
+      true,
+    );
+
+    const result = new KeyboardRouter(registry, dispatcher).dispatch(
+      { kind: "keyboard", sequence: [stroke("enter")] },
+      { ...context, focusedNodeId: 2n },
+    );
+    expect(result).toEqual({
+      ok: true,
+      value: { targetId: 2n, command: null, event: null, handled: false },
+    });
+    expect(received).toEqual([]);
+  });
+
   it("uses one command registry with deterministic precedence and conflict diagnostics", () => {
     const registry = new CommandRegistry();
     expect(
@@ -405,6 +436,39 @@ describe("SyTUI interaction kernel", () => {
     expect(dismiss.ok).toBe(true);
     expect(focus.handleEscape()).toMatchObject({ ok: true, value: { action: { id: "editor" } } });
     expect(focus.handleEscape()).toEqual({ ok: true, value: { handled: false, action: null } });
+  });
+
+  it("restores nested modal focus without escaping the remaining modal scope", () => {
+    const focus = new FocusManager();
+    expect(focus.registerScope({ id: "main", nodeIds: [1n] }).ok).toBe(true);
+    expect(
+      focus.registerScope({ id: "dialog", nodeIds: [10n], modal: true, parentId: "main" }).ok,
+    ).toBe(true);
+    expect(
+      focus.registerScope({ id: "confirm", nodeIds: [20n], modal: true, parentId: "dialog" }).ok,
+    ).toBe(true);
+    expect(focus.focus(1n)).toEqual({ ok: true, value: 1n });
+    expect(focus.pushModal("dialog")).toEqual({ ok: true, value: 1n });
+    expect(focus.focus(10n)).toEqual({ ok: true, value: 10n });
+    expect(focus.pushModal("confirm")).toEqual({ ok: true, value: 10n });
+    expect(focus.focus(20n)).toEqual({ ok: true, value: 20n });
+
+    expect(focus.popModal()).toEqual({ ok: true, value: 10n });
+    expect(focus.state).toMatchObject({
+      activeScopeId: "dialog",
+      focusedNodeId: 10n,
+      modalScopeIds: ["dialog"],
+    });
+    expect(focus.focus(1n)).toMatchObject({
+      ok: false,
+      error: { code: "interaction-focus-invalid" },
+    });
+    expect(focus.popModal()).toEqual({ ok: true, value: 1n });
+    expect(focus.state).toMatchObject({
+      activeScopeId: "main",
+      focusedNodeId: 1n,
+      modalScopeIds: [],
+    });
   });
 
   it("restores an explicit modal invoker after keyboard dismissal", () => {
@@ -672,6 +736,57 @@ describe("SyTUI interaction kernel", () => {
       ok: true,
       value: { targetId: 2n, cancelled: true, event: { event: { kind: "pointer" } } },
     });
+  });
+
+  it("filters disabled and inert pointer targets before dispatch", () => {
+    const hitTester = new HitTester();
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(1n, null, true)).ok).toBe(true);
+    expect(
+      hitTester.replace([
+        {
+          targetId: 1n,
+          ownerId: 1n,
+          rect: { column: 0, row: 0, width: 2, height: 1 },
+          layer: "content",
+          paintOrder: 0,
+          visible: true,
+          pointerEvents: "auto",
+        },
+      ]),
+    ).toEqual({ ok: true, value: true });
+    const router = new PointerRouter(hitTester, dispatcher);
+    expect(
+      router.press({
+        kind: "pointer",
+        pointerId: 1,
+        phase: "press",
+        column: 0,
+        row: 0,
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).toMatchObject({ ok: true, value: { targetId: null, cancelled: false } });
+
+    expect(dispatcher.replaceTargets([pointerTarget(1n, null, false)]).ok).toBe(true);
+    expect(
+      dispatcher.replaceTargets([
+        {
+          ...pointerTarget(1n, null),
+          pointerEvents: "none",
+        },
+      ]),
+    ).toEqual({ ok: true, value: true });
+    expect(
+      router.wheel({
+        kind: "wheel",
+        pointerId: 2,
+        column: 0,
+        row: 0,
+        deltaColumn: 0,
+        deltaRow: 1,
+      }),
+    ).toMatchObject({ ok: true, value: { targetId: null, cancelled: false } });
   });
 
   it("rejects malformed geometry and duplicate targets with typed errors", () => {

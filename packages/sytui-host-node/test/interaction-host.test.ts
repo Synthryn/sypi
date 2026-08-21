@@ -343,6 +343,65 @@ describe("SyTUI input interaction host", () => {
     expect(seen).toEqual(["pointer", "pointer"]);
   });
 
+  it("does not dispatch stale mouse regions for disabled targets", () => {
+    const commands = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    const focus = new FocusManager();
+    const hitTester = new HitTester();
+    expect(
+      dispatcher.registerTarget({
+        nodeId: 2n,
+        parentId: null,
+        layer: "content",
+        visible: true,
+        pointerEvents: "auto",
+        focusable: true,
+        disabled: true,
+      }),
+    ).toEqual({ ok: true, value: true });
+    expect(focus.registerScope({ id: "main", nodeIds: [2n] })).toEqual({
+      ok: true,
+      value: true,
+    });
+    expect(
+      commands.register({
+        id: "button.activate",
+        title: "activate button",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      hitTester.replace([
+        {
+          targetId: 2n,
+          ownerId: 2n,
+          rect: { column: 2, row: 1, width: 4, height: 2 },
+          layer: "content",
+          paintOrder: 0,
+          visible: true,
+          pointerEvents: "auto",
+        },
+      ]),
+    ).toEqual({ ok: true, value: true });
+    const seen: string[] = [];
+    expect(dispatcher.addListener(2n, "target", (event) => seen.push(event.kind)).ok).toBe(true);
+    const host = new InputInteractionHost({ commands, dispatcher, focus, hitTester });
+
+    const results = host.dispatchBatch(parse(`${escape}[<0;3;2M${escape}[<0;3;2m`));
+    expect(results).toHaveLength(2);
+    expect(results[0]).toMatchObject({
+      ok: true,
+      value: { route: "pointer", handled: false, targetId: null },
+    });
+    expect(results[1]).toMatchObject({
+      ok: true,
+      value: { route: "pointer", handled: false, targetId: null, command: null },
+    });
+    expect(seen).toEqual([]);
+  });
+
   it("activates a nested text target through its button owner", () => {
     const commands = new CommandRegistry();
     const dispatcher = new EventDispatcher();
@@ -509,6 +568,20 @@ describe("SyTUI input interaction host", () => {
       terminalFocused: false,
       viewport: { columns: 80, rows: 24 },
     });
+  });
+
+  it("keeps non-printable text out of keyboard shortcut routing", () => {
+    const text: string[] = [];
+    const { host } = hostFixture({
+      onText: (value) => {
+        text.push(value);
+      },
+    });
+    expect(host.dispatch({ type: "text", text: "\u007f", routeGeneration: "0" })).toMatchObject({
+      ok: true,
+      value: { route: "text", handled: true, command: null, keyboard: null },
+    });
+    expect(text).toEqual(["\u007f"]);
   });
 
   it("preflights artifacts against live limits and a non-default focus root", () => {

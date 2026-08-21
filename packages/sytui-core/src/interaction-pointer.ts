@@ -2,6 +2,7 @@ import type {
   EventDispatchResult,
   EventDispatcher,
   InteractionInput,
+  InteractionTarget,
 } from "./interaction-events.ts";
 import {
   decimalId,
@@ -308,7 +309,13 @@ export class PointerRouter {
     }
     const hit = this.#hitTester.hitTest(input.column, input.row);
     if (!hit.ok) return hit;
-    if (hit.value === null) return success(this.emptyPointerOutcome(false));
+    if (
+      hit.value === null ||
+      !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.targetId)) ||
+      !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.ownerId))
+    ) {
+      return success(this.emptyPointerOutcome(false));
+    }
     this.#pointers.set(input.pointerId, {
       pressedTargetId: hit.value.targetId,
       pressedOwnerId: hit.value.ownerId,
@@ -345,6 +352,14 @@ export class PointerRouter {
     const hit = this.#hitTester.hitTest(input.column, input.row);
     if (!hit.ok) return hit;
     const targetId = state.capturedTargetId ?? hit.value?.targetId ?? null;
+    if (
+      state.capturedTargetId === null &&
+      (hit.value === null ||
+        !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.targetId)) ||
+        !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.ownerId)))
+    ) {
+      return success(this.emptyPointerOutcome(true));
+    }
     const ownerId =
       state.capturedTargetId === null ? (hit.value?.ownerId ?? null) : state.pressedOwnerId;
     const activated =
@@ -378,6 +393,14 @@ export class PointerRouter {
     const hit = this.#hitTester.hitTest(input.column, input.row);
     if (!hit.ok) return hit;
     const targetId = state?.capturedTargetId ?? hit.value?.targetId ?? null;
+    if (
+      (state === undefined || state.capturedTargetId === null) &&
+      (hit.value === null ||
+        !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.targetId)) ||
+        !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.ownerId)))
+    ) {
+      return success(this.emptyPointerOutcome(false));
+    }
     if (targetId === null) return success(this.emptyPointerOutcome(false));
     const ownerId =
       state?.capturedTargetId === null || state === undefined
@@ -449,7 +472,13 @@ export class PointerRouter {
     }
     const hit = this.#hitTester.hitTest(input.column, input.row);
     if (!hit.ok) return hit;
-    if (hit.value === null) return success(this.emptyPointerOutcome(false));
+    if (
+      hit.value === null ||
+      !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.targetId)) ||
+      !pointerTargetEnabled(this.#dispatcher.getTarget(hit.value.ownerId))
+    ) {
+      return success(this.emptyPointerOutcome(false));
+    }
     const event = this.#dispatcher.dispatch(hit.value.targetId, input);
     if (!event.ok) return event;
     return success(
@@ -488,4 +517,10 @@ export class PointerRouter {
 
 function validPointerId(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
+}
+
+function pointerTargetEnabled(target: InteractionTarget | undefined): boolean {
+  return (
+    target !== undefined && target.visible && target.pointerEvents === "auto" && !target.disabled
+  );
 }

@@ -561,7 +561,7 @@ export class InputInteractionHost {
       if (!hit.ok) return failure(hit.error);
       if (hit.value !== null) {
         const target = this.#dispatcher.getTarget(hit.value.ownerId);
-        if (target?.focusable === true && !target.disabled) {
+        if (target?.focusable === true && target.visible && !target.disabled) {
           const focused = this.#focus.focus(hit.value.ownerId);
           if (!focused.ok) return failure(focused.error);
         }
@@ -637,7 +637,7 @@ export class InputInteractionHost {
       if (!hit.ok) return failure(hit.error);
       if (hit.value !== null) {
         const target = this.#dispatcher.getTarget(hit.value.ownerId);
-        if (target?.focusable === true && !target.disabled) {
+        if (target?.focusable === true && target.visible && !target.disabled) {
           const focused = this.#focus.focus(hit.value.ownerId);
           if (!focused.ok) return failure(focused.error);
         }
@@ -818,7 +818,9 @@ export class InputInteractionHost {
 function isSinglePrintable(text: string): boolean {
   const codePoints = Array.from(text);
   const codePoint = codePoints[0]?.codePointAt(0);
-  return codePoints.length === 1 && codePoint !== undefined && codePoint >= 0x20;
+  return (
+    codePoints.length === 1 && codePoint !== undefined && codePoint >= 0x20 && codePoint !== 0x7f
+  );
 }
 
 function printableKeyEvent(event: InputTextEvent): InputKeyEvent {

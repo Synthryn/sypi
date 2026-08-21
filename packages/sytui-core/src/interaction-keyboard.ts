@@ -38,6 +38,20 @@ export class KeyboardRouter {
     input: Extract<InteractionInput, { readonly kind: "keyboard" }>,
     context: CommandContext,
   ): InteractionResult<KeyboardOutcome> {
+    const focusedNodeId = context.focusedNodeId;
+    if (focusedNodeId !== null) {
+      const focused = this.#dispatcher.getTarget(focusedNodeId);
+      if (focused === undefined || !focused.visible || !focused.focusable || focused.disabled) {
+        return success(
+          Object.freeze({
+            targetId: focusedNodeId,
+            command: null,
+            event: null,
+            handled: false,
+          }),
+        );
+      }
+    }
     const normalized: KeyStroke[] = [];
     for (const stroke of input.sequence) {
       const result = normalizeKeyStroke(stroke);
