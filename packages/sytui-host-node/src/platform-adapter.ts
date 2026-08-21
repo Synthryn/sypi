@@ -1,6 +1,7 @@
 import { types as nodeTypes } from "node:util";
 
 import { validateContractValue, type RouteEvidence, type RouteHop } from "@sytui/spec";
+import type { EncoderProfile } from "./encoder.ts";
 
 const ADAPTER_VERSION = "0.1";
 const CONFIGURATION_REVISION = "0.1";
@@ -16,6 +17,33 @@ const VERSION_PATTERN = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/u;
 export type PlatformAdapterKind = "conpty" | "posix-tty";
 export type PlatformAdapterVersion = typeof ADAPTER_VERSION;
 export type PlatformConfigurationRevision = typeof CONFIGURATION_REVISION;
+
+export interface PlatformProfileSelectionInput {
+  /** Injected platform identifier; no ambient process state is read. */
+  readonly platform: string;
+  readonly inputIsTTY: boolean;
+  readonly outputIsTTY: boolean;
+  readonly rawModeAvailable: boolean;
+  /** The caller owns translating NO_COLOR presence into this boolean. */
+  readonly noColor?: boolean;
+  /** The caller owns reading TERM; no terminal name is assumed when absent. */
+  readonly term?: string;
+  /** Windows callers must supply the observed ConPTY build. */
+  readonly conptyBuild?: ConptyBuildConfiguration;
+}
+
+export interface PlatformProfileSelection {
+  readonly kind: "plain" | PlatformAdapterKind;
+  readonly adapter: PlatformAdapter | null;
+  readonly profile: EncoderProfile;
+  readonly rawMode: boolean;
+  readonly modes: Readonly<{
+    readonly alternateScreen: boolean;
+    readonly bracketedPaste: boolean;
+    readonly cursor: boolean;
+    readonly mouse: false;
+  }>;
+}
 
 export interface PosixTtyProfile {
   readonly kind: "posix-tty";
@@ -201,6 +229,86 @@ export const CONPTY_ADAPTER: PlatformAdapter = Object.freeze({
   version: ADAPTER_VERSION,
   validate: validateConptyRoute,
 });
+
+const PLAIN_MODES = Object.freeze({
+  alternateScreen: false,
+  bracketedPaste: false,
+  cursor: false,
+  mouse: false,
+});
+
+const INTERACTIVE_MODES = Object.freeze({
+  alternateScreen: true,
+  bracketedPaste: true,
+  cursor: true,
+  mouse: false,
+});
+
+const POSIX_PLATFORMS = new Set([
+  "aix",
+  "android",
+  "darwin",
+  "freebsd",
+  "haiku",
+  "linux",
+  "netbsd",
+  "openbsd",
+  "posix",
+  "sunos",
+]);
+
+/**
+ * Selects the least capable safe profile from injected terminal evidence.
+ *
+ * A caller must provide a terminal name and raw-mode capability before a
+ * POSIX route is selected. Windows likewise requires an observed ConPTY
+ * build. Missing or unsafe evidence falls back to control-free output.
+ */
+export function selectPlatformProfile(
+  input: PlatformProfileSelectionInput,
+): PlatformProfileSelection {
+  if (!input.inputIsTTY || !input.outputIsTTY || input.noColor === true) {
+    return plainSelection();
+  }
+  if (input.term?.toLowerCase() === "dumb") {
+    return plainSelection();
+  }
+  if (input.platform === "win32") {
+    if (input.rawModeAvailable && input.conptyBuild !== undefined) {
+      if (isSupportedConptyBuild(input.conptyBuild)) {
+        return Object.freeze({
+          kind: "conpty",
+          adapter: CONPTY_ADAPTER,
+          profile: Object.freeze({ kind: "ansi" }),
+          rawMode: true,
+          modes: INTERACTIVE_MODES,
+        });
+      }
+    }
+    return plainSelection();
+  }
+  if (!isPlatformIdentifier(input.term)) return plainSelection();
+  if (!input.rawModeAvailable || !POSIX_PLATFORMS.has(input.platform)) {
+    return plainSelection();
+  }
+  return Object.freeze({
+    kind: "posix-tty",
+    adapter: POSIX_TTY_ADAPTER,
+    profile: Object.freeze({ kind: "terminfo", name: input.term }),
+    rawMode: true,
+    modes: INTERACTIVE_MODES,
+  });
+}
+
+function plainSelection(): PlatformProfileSelection {
+  return Object.freeze({
+    kind: "plain",
+    adapter: null,
+    profile: Object.freeze({ kind: "plain" }),
+    rawMode: false,
+    modes: PLAIN_MODES,
+  });
+}
 
 function validatePosixTtyRoute(configuration: unknown): PlatformAdapterValidation {
   const parsed = parsePosixTtyRoute(configuration);

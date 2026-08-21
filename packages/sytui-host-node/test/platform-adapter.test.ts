@@ -11,6 +11,7 @@ import {
   type PlatformAdapterValidation,
   type PosixTtyRouteConfiguration,
 } from "../src/index.ts";
+import { selectPlatformProfile } from "../src/platform-adapter.ts";
 
 const HASH = "a".repeat(64);
 
@@ -132,6 +133,98 @@ function containsTerminalBytes(value: unknown): boolean {
 }
 
 describe("SyTUI platform adapters", () => {
+  it("selects the control-free profile for unsafe or explicitly plain output", () => {
+    const base = {
+      platform: "linux",
+      inputIsTTY: true,
+      outputIsTTY: true,
+      rawModeAvailable: true,
+      term: "screen-256color",
+    } as const;
+
+    for (const input of [
+      { ...base, inputIsTTY: false },
+      { ...base, outputIsTTY: false },
+      { ...base, term: "dumb" },
+      { ...base, noColor: true },
+      { ...base, term: undefined },
+    ]) {
+      expect(selectPlatformProfile(input)).toEqual({
+        kind: "plain",
+        adapter: null,
+        profile: { kind: "plain" },
+        rawMode: false,
+        modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
+      });
+    }
+  });
+
+  it("selects POSIX using only the injected TERM and never claims xterm by default", () => {
+    const selected = selectPlatformProfile({
+      platform: "linux",
+      inputIsTTY: true,
+      outputIsTTY: true,
+      rawModeAvailable: true,
+      term: "screen-256color",
+    });
+
+    expect(selected).toEqual({
+      kind: "posix-tty",
+      adapter: POSIX_TTY_ADAPTER,
+      profile: { kind: "terminfo", name: "screen-256color" },
+      rawMode: true,
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: false },
+    });
+    expect(
+      selectPlatformProfile({
+        platform: "linux",
+        inputIsTTY: true,
+        outputIsTTY: true,
+        rawModeAvailable: true,
+      }).profile,
+    ).toEqual({ kind: "plain" });
+  });
+
+  it("requires POSIX support evidence and uses ConPTY only for a supported Windows build", () => {
+    const base = {
+      platform: "linux",
+      inputIsTTY: true,
+      outputIsTTY: true,
+      rawModeAvailable: true,
+      term: "ansi",
+    } as const;
+    expect(selectPlatformProfile({ ...base, rawModeAvailable: false }).kind).toBe("plain");
+    expect(selectPlatformProfile({ ...base, platform: "unknown" }).kind).toBe("plain");
+    expect(
+      selectPlatformProfile({
+        ...base,
+        platform: "win32",
+        conptyBuild: { major: 10, minor: 0, build: 17_763 },
+      }),
+    ).toEqual({
+      kind: "conpty",
+      adapter: CONPTY_ADAPTER,
+      profile: { kind: "ansi" },
+      rawMode: true,
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: false },
+    });
+    expect(
+      selectPlatformProfile({
+        ...base,
+        platform: "win32",
+        term: undefined,
+        conptyBuild: { major: 10, minor: 0, build: 17_763 },
+      }).kind,
+    ).toBe("conpty");
+    expect(
+      selectPlatformProfile({
+        ...base,
+        platform: "win32",
+        conptyBuild: { major: 10, minor: 0, build: 17_762 },
+      }).kind,
+    ).toBe("plain");
+  });
+
   it("accepts an explicit versioned POSIX TTY configuration", () => {
     const result = accepted(POSIX_TTY_ADAPTER.validate(posixConfiguration()));
 

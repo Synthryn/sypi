@@ -246,7 +246,7 @@ export function authoredShell(
               layout: {
                 ...DEFAULT_LAYOUT,
                 width: fraction(1),
-                height: state.dialogOpen ? cells(narrow ? 5 : 6) : cells(0),
+                height: state.dialogOpen ? cells(narrow ? 7 : 6) : cells(0),
                 padding: state.dialogOpen ? 1 : 0,
                 overflow: "clip",
               },
@@ -284,9 +284,14 @@ export function authoredShell(
             {state.dialogOpen ? (
               <Stack
                 id="run-actions"
-                direction="row"
+                direction={narrow ? "column" : "row"}
                 style={{
-                  layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 2, height: cells(1) },
+                  layout: {
+                    ...DEFAULT_LAYOUT,
+                    direction: narrow ? "column" : "row",
+                    gap: narrow ? 0 : 2,
+                    height: cells(narrow ? 2 : 1),
+                  },
                 }}
               >
                 <Text
