@@ -6,6 +6,7 @@ import { visualLayerRank, type VisualLayer } from "./interaction.ts";
 import { layerForNode, renderWrappedText } from "./render-layout.ts";
 import { type UnicodeProfileId } from "./unicode.ts";
 import { textForNode } from "./render-shared.ts";
+import { resolveStylePaint, type ResolvedStyleEnvironment } from "./style-theme.ts";
 
 function spanFits(
   width: number,
@@ -37,6 +38,7 @@ function cellKey(row: number, column: number): string {
 export function collectStyles(
   layout: LayoutResult,
   nodes: ReadonlyMap<string, SceneNode>,
+  environment: ResolvedStyleEnvironment,
 ): Readonly<{
   readonly records: readonly CellStyleRecord[];
   readonly ids: ReadonlyMap<string, string>;
@@ -45,13 +47,11 @@ export function collectStyles(
   const ids = new Map<string, string>();
   for (const placement of layout.placements) {
     const node = nodes.get(placement.id);
-    if (
-      node === undefined ||
-      (textForNode(node) === "" && node.style.paint.background === "default")
-    ) {
+    if (node === undefined) continue;
+    const paint = resolveStylePaint(node.style.paint, environment);
+    if (textForNode(node) === "" && paint.background === "default") {
       continue;
     }
-    const paint = node.style.paint;
     const key = JSON.stringify([paint.foreground, paint.background, paint.emphasis]);
     if (ids.has(key)) continue;
     const id = `style:${records.length}`;
@@ -74,6 +74,7 @@ export function composeSceneSpans(
   styleIds: ReadonlyMap<string, string>,
   layers: ReadonlyMap<string, VisualLayer>,
   hitOwners: ReadonlyMap<string, string | null>,
+  environment: ResolvedStyleEnvironment,
 ): readonly CellFrameSpanInput[] {
   const occupied = new Set<string>();
   const spans: CellFrameSpanInput[] = [];
@@ -96,12 +97,9 @@ export function composeSceneSpans(
     )
       continue;
     const text = textForNode(node);
-    if (text === "" && node.style.paint.background === "default") continue;
-    const styleKey = JSON.stringify([
-      node.style.paint.foreground,
-      node.style.paint.background,
-      node.style.paint.emphasis,
-    ]);
+    const paint = resolveStylePaint(node.style.paint, environment);
+    if (text === "" && paint.background === "default") continue;
+    const styleKey = JSON.stringify([paint.foreground, paint.background, paint.emphasis]);
     const style = styleIds.get(styleKey);
     if (style === undefined) throw new Error(`style record ${styleKey} is missing`);
     if (text !== "") {
@@ -135,7 +133,7 @@ export function composeSceneSpans(
         markOccupied(span.width, row, startColumn, occupied);
       }
     }
-    if (node.style.paint.background !== "default") {
+    if (paint.background !== "default") {
       spans.push(...composeBackgroundSpansForPlacement(placement, node, viewport, style, occupied));
     }
   }

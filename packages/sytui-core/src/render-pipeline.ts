@@ -1,6 +1,5 @@
 import {
   contractSuccess,
-  sha256Text,
   type AccessibilitySnapshot,
   type CellFrame,
   type ContractResult,
@@ -18,8 +17,12 @@ import { buildAccessibility, buildHitOwners, mapNodeParents } from "./render-int
 import { buildSceneRenderInteraction, type SceneRenderInteraction } from "./render-artifacts.ts";
 import { attachBackgroundHitOwners } from "./render-pipeline-spans.ts";
 import { renderFailure } from "./render-shared.ts";
-
-const DEFAULT_THEME_PROFILE_HASH = sha256Text("sytui.theme.adaptive-terminal-default");
+import {
+  resolveStyleEnvironment,
+  styleEnvironmentProfileHash,
+  type ResolvedStyleEnvironment,
+} from "./style-theme.ts";
+import type { StyleEnvironment } from "./style.ts";
 
 export interface SceneRenderOptions {
   readonly viewport: LayoutViewport;
@@ -29,12 +32,14 @@ export interface SceneRenderOptions {
   readonly sceneRevision?: string | bigint;
   readonly cursor?: CellFrameCursorInput | null;
   readonly focusedNodeId?: string | bigint | null;
+  readonly styleEnvironment?: StyleEnvironment;
 }
 
 export interface SceneRenderResult extends SceneRenderInteraction {
   readonly accessibility: AccessibilitySnapshot;
   readonly frame: CellFrame;
   readonly layout: LayoutResult;
+  readonly styleEnvironment: ResolvedStyleEnvironment;
 }
 
 interface RenderOptionsSnapshot {
@@ -43,6 +48,7 @@ interface RenderOptionsSnapshot {
   readonly frameId: string | bigint | undefined;
   readonly profile: UnicodeProfileId | undefined;
   readonly sceneRevision: string | bigint | undefined;
+  readonly styleEnvironment: StyleEnvironment;
   readonly themeProfileHash: string | undefined;
   readonly viewport: LayoutViewport;
 }
@@ -65,6 +71,9 @@ export function renderScene(
     // after validation has established its limits and references.
     const admittedScene = admittedSceneSnapshot(admitted.value);
     const renderOptions = snapshotRenderOptions(options);
+    const styleEnvironmentResult = resolveStyleEnvironment(renderOptions.styleEnvironment);
+    if (!styleEnvironmentResult.ok) return styleEnvironmentResult;
+    const styleEnvironment = styleEnvironmentResult.value;
     const profile = getUnicodeProfile(renderOptions.profile);
     const nodes = new Map<string, SceneNode>(
       admittedScene.nodes.map((node) => [node.id, node] as const),
@@ -87,7 +96,7 @@ export function renderScene(
     // ancestors while preserving the nearest visible actionable owner.
     const hitOwners = buildVisibleHitOwners(nodes, parents, layout.value);
 
-    const styles = collectStyles(layout.value, nodes);
+    const styles = collectStyles(layout.value, nodes, styleEnvironment);
     const spans = attachBackgroundHitOwners(
       composeSceneSpans(
         layout.value,
@@ -97,6 +106,7 @@ export function renderScene(
         styles.ids,
         layers,
         hitOwners,
+        styleEnvironment,
       ),
       hitOwners,
     );
@@ -109,7 +119,8 @@ export function renderScene(
       sceneRevision: renderOptions.sceneRevision ?? admittedScene.revision,
       spans,
       styles: styles.records,
-      themeProfileHash: renderOptions.themeProfileHash ?? DEFAULT_THEME_PROFILE_HASH,
+      themeProfileHash:
+        renderOptions.themeProfileHash ?? styleEnvironmentProfileHash(styleEnvironment),
       unicodeProfileHash: profile.hash,
     });
     if (!frame.ok) return frame;
@@ -139,6 +150,7 @@ export function renderScene(
         hitRegions: interactions.hitRegions,
         layout: layout.value,
         parents: interactions.parents,
+        styleEnvironment,
         targets: interactions.targets,
       }),
     );
@@ -192,6 +204,17 @@ function snapshotRenderOptions(options: SceneRenderOptions): RenderOptionsSnapsh
     frameId: options.frameId,
     profile: options.profile,
     sceneRevision: options.sceneRevision,
+    styleEnvironment:
+      options.styleEnvironment === undefined
+        ? Object.freeze({})
+        : Object.freeze({
+            ascii: options.styleEnvironment.ascii,
+            colorDepth: options.styleEnvironment.colorDepth,
+            colorScheme: options.styleEnvironment.colorScheme,
+            mouse: options.styleEnvironment.mouse,
+            noColor: options.styleEnvironment.noColor,
+            reducedMotion: options.styleEnvironment.reducedMotion,
+          }),
     themeProfileHash: options.themeProfileHash,
     viewport: Object.freeze({ columns: viewport.columns, rows: viewport.rows }),
   });

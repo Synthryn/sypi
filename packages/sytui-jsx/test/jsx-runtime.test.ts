@@ -238,4 +238,48 @@ describe("SyTUI native JSX runtime", () => {
     expect(rendered.result.frame).toBe(rendered.cellFrame);
     expect(rendered.result.layout.placements.length).toBeGreaterThan(0);
   });
+
+  it("carries a typed style environment into the core frame", () => {
+    const element = jsx(Text, {
+      text: "styled",
+      style: {
+        paint: { background: "surface", emphasis: ["bold"], foreground: "cyan" },
+      },
+    });
+    const options = {
+      sessionGeneration: 1n,
+      revision: 1n,
+      baseRevision: null,
+      viewport: { columns: 20, rows: 4 },
+    } as const;
+    const normal = requireResult(renderElement(element, options));
+    const plain = requireResult(
+      renderElement(element, {
+        ...options,
+        styleEnvironment: { ascii: true, noColor: true },
+      }),
+    );
+
+    expect(normal.cellFrame.styles).toContainEqual({
+      attributes: ["bold"],
+      background: "surface",
+      foreground: "cyan",
+      id: "1",
+    });
+    expect(normal.result.styleEnvironment).toMatchObject({
+      ascii: false,
+      noColor: false,
+    });
+    expect(plain.cellFrame.styles).toContainEqual({
+      attributes: ["bold"],
+      background: "default",
+      foreground: "default",
+      id: "1",
+    });
+    expect(plain.result.styleEnvironment).toMatchObject({
+      ascii: true,
+      colorDepth: "monochrome",
+      noColor: true,
+    });
+  });
 });

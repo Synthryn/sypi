@@ -33,8 +33,16 @@ import {
 const MAX_CACHE_ENTRIES = 1024;
 const STYLE_ATTRIBUTES = ["bold", "dim", "inverse", "italic", "underline"] as const;
 
-export { DARK_THEME, LIGHT_THEME, resolveGlyph, resolveTheme } from "./style-theme.ts";
+export {
+  DARK_THEME,
+  DEFAULT_THEME_PROFILE_HASH,
+  LIGHT_THEME,
+  resolveGlyph,
+  resolveStyleEnvironment,
+  resolveTheme,
+} from "./style-theme.ts";
 export { DEFAULT_THEME } from "./style-theme.ts";
+export type { ResolvedStyleEnvironment } from "./style-theme.ts";
 
 export type StyleAttribute = (typeof STYLE_ATTRIBUTES)[number];
 export type ThemeMode = "adaptive" | "dark" | "light";

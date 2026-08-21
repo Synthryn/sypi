@@ -2,6 +2,7 @@ import {
   renderScene as renderCoreScene,
   type SceneRenderInteraction,
   type SceneRenderResult,
+  type StyleEnvironment,
   type UnicodeProfileId,
 } from "@sytui/core";
 import {
@@ -18,6 +19,7 @@ export interface SceneRenderOptions extends SceneProjectionOptions {
   readonly unicodeProfile?: UnicodeProfileId;
   readonly themeProfileHash?: string;
   readonly focusedNodeId?: bigint | null;
+  readonly styleEnvironment?: StyleEnvironment;
 }
 
 export interface RenderedElement {
@@ -56,7 +58,7 @@ export function renderScene(
   scene: SceneSnapshot,
   options: Pick<
     SceneRenderOptions,
-    "viewport" | "unicodeProfile" | "themeProfileHash" | "focusedNodeId"
+    "viewport" | "unicodeProfile" | "themeProfileHash" | "focusedNodeId" | "styleEnvironment"
   >,
 ): ContractResult<SceneRenderResult> {
   return renderCoreScene(scene, {
@@ -64,6 +66,7 @@ export function renderScene(
     profile: options.unicodeProfile,
     themeProfileHash: options.themeProfileHash,
     focusedNodeId: options.focusedNodeId ?? null,
+    styleEnvironment: options.styleEnvironment,
   });
 }
 

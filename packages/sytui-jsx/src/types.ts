@@ -1,5 +1,7 @@
 export type UIKey = string | number | bigint;
 
+export type { StyleEnvironment } from "@sytui/core";
+
 /** Terminal cell dimensions supplied to an application source render. */
 export interface UIViewport {
   readonly columns: number;

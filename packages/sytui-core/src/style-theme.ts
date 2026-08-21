@@ -1,6 +1,12 @@
-import { contractSuccess, type ContractResult } from "@sytui/spec";
+import { contractSuccess, sha256Text, type ContractResult, type PaintStyle } from "@sytui/spec";
 
-import type { ResolvedTheme, StyleEnvironment, StyleTheme, ThemeGlyph } from "./style.ts";
+import type {
+  ColorDepth,
+  ResolvedTheme,
+  StyleEnvironment,
+  StyleTheme,
+  ThemeGlyph,
+} from "./style.ts";
 import {
   invalid,
   styleFailure,
@@ -56,6 +62,66 @@ export const LIGHT_THEME: StyleTheme = Object.freeze({
   id: "light-terminal",
   mode: "light",
 });
+
+const DEFAULT_THEME_PROFILE_ID = "sytui.theme.adaptive-terminal-default";
+export const DEFAULT_THEME_PROFILE_HASH = sha256Text(DEFAULT_THEME_PROFILE_ID);
+
+/** The immutable environment used by the renderer after boundary validation. */
+export interface ResolvedStyleEnvironment {
+  readonly colorScheme: "dark" | "light";
+  readonly colorDepth: ColorDepth;
+  readonly mouse: boolean;
+  readonly reducedMotion: boolean;
+  readonly noColor: boolean;
+  readonly ascii: boolean;
+}
+
+export function resolveStyleEnvironment(
+  environment: StyleEnvironment = {},
+): ContractResult<ResolvedStyleEnvironment> {
+  try {
+    validateEnvironment(environment);
+    const colorDepth =
+      environment.noColor === true
+        ? "monochrome"
+        : (environment.colorDepth ?? DEFAULT_THEME.colorDepth);
+    return contractSuccess(
+      Object.freeze({
+        colorScheme: environment.colorScheme ?? "dark",
+        colorDepth,
+        mouse: environment.mouse ?? false,
+        reducedMotion: environment.reducedMotion ?? false,
+        noColor: environment.noColor === true || colorDepth === "monochrome",
+        ascii: environment.ascii === true,
+      }),
+    );
+  } catch (cause: unknown) {
+    return styleFailure(cause);
+  }
+}
+
+/** Applies the renderer's colour capability without changing authored emphasis. */
+export function resolveStylePaint(
+  paint: PaintStyle,
+  environment: ResolvedStyleEnvironment,
+): PaintStyle {
+  if (!environment.noColor) return paint;
+  return Object.freeze({ ...paint, foreground: "default", background: "default" });
+}
+
+export function styleEnvironmentProfileHash(environment: ResolvedStyleEnvironment): string {
+  if (
+    environment.colorScheme === "dark" &&
+    environment.colorDepth === "truecolor" &&
+    !environment.mouse &&
+    !environment.reducedMotion &&
+    !environment.noColor &&
+    !environment.ascii
+  ) {
+    return DEFAULT_THEME_PROFILE_HASH;
+  }
+  return sha256Text(`${DEFAULT_THEME_PROFILE_ID}:${JSON.stringify(environment)}`);
+}
 
 export function resolveTheme(
   theme: StyleTheme = DEFAULT_THEME,
