@@ -208,6 +208,98 @@ describe("SyTUI input interaction host", () => {
     expect(seen).toEqual(["pointer", "pointer"]);
   });
 
+  it("activates a nested text target through its button owner", () => {
+    const commands = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    const focus = new FocusManager();
+    const hitTester = new HitTester();
+    expect(
+      dispatcher.registerTarget({
+        nodeId: 2n,
+        parentId: null,
+        layer: "content",
+        visible: true,
+        pointerEvents: "auto",
+        focusable: true,
+        disabled: false,
+      }),
+    ).toEqual({ ok: true, value: true });
+    expect(
+      dispatcher.registerTarget({
+        nodeId: 3n,
+        parentId: 2n,
+        layer: "content",
+        visible: true,
+        pointerEvents: "auto",
+        focusable: false,
+        disabled: false,
+      }),
+    ).toEqual({ ok: true, value: true });
+    expect(focus.registerScope({ id: "main", nodeIds: [2n] })).toEqual({
+      ok: true,
+      value: true,
+    });
+    expect(
+      commands.register({
+        id: "button.activate",
+        title: "activate button",
+        source: "focused-component",
+        targetId: 2n,
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+      }),
+    ).toEqual({ ok: true, value: { commandId: "button.activate", bindingCount: 1 } });
+    expect(
+      hitTester.replace([
+        {
+          targetId: 3n,
+          ownerId: 2n,
+          rect: { column: 2, row: 1, width: 4, height: 2 },
+          layer: "content",
+          paintOrder: 0,
+          visible: true,
+          pointerEvents: "auto",
+        },
+      ]),
+    ).toEqual({ ok: true, value: true });
+
+    const bubbledTargets: bigint[] = [];
+    const targetEvents: bigint[] = [];
+    expect(
+      dispatcher.addListener(2n, "bubble", (event) => bubbledTargets.push(event.targetId)),
+    ).toMatchObject({ ok: true });
+    expect(
+      dispatcher.addListener(3n, "target", (event) => targetEvents.push(event.targetId)),
+    ).toMatchObject({ ok: true });
+    const invocations: CommandInvocation[] = [];
+    const host = new InputInteractionHost({
+      commands,
+      dispatcher,
+      focus,
+      hitTester,
+      onCommand: (invocation) => invocations.push(invocation),
+    });
+
+    const results = host.dispatchBatch(parse(`${escape}[<0;3;2M${escape}[<0;3;2m`));
+    expect(results).toHaveLength(2);
+    expect(results[0]).toMatchObject({
+      ok: true,
+      value: { targetId: 3n, pointer: { ownerId: 2n, activated: false } },
+    });
+    expect(results[1]).toMatchObject({
+      ok: true,
+      value: {
+        targetId: 3n,
+        handled: true,
+        command: { commandId: "button.activate", inputRoute: "pointer", targetId: 2n },
+        pointer: { ownerId: 2n, activated: true },
+      },
+    });
+    expect(focus.state.focusedNodeId).toBe(2n);
+    expect(invocations.map((invocation) => invocation.targetId)).toEqual([2n]);
+    expect(targetEvents).toEqual([3n, 3n]);
+    expect(bubbledTargets).toEqual([3n, 3n]);
+  });
+
   it("keeps pointer capture and cancellation available to the host owner", () => {
     const { host } = hostFixture();
     const press = firstEvent(parse(`${escape}[<0;3;2M`));

@@ -254,9 +254,9 @@ export class InputInteractionHost {
       const hit = this.#hitTester.hitTest(event.column, event.row);
       if (!hit.ok) return failure(hit.error);
       if (hit.value !== null) {
-        const target = this.#dispatcher.getTarget(hit.value.targetId);
+        const target = this.#dispatcher.getTarget(hit.value.ownerId);
         if (target?.focusable === true && !target.disabled) {
-          const focused = this.#focus.focus(hit.value.targetId);
+          const focused = this.#focus.focus(hit.value.ownerId);
           if (!focused.ok) return failure(focused.error);
         }
       }
@@ -290,12 +290,13 @@ export class InputInteractionHost {
             : this.#pointer.move(input);
     if (!outcome.ok) return failure(outcome.error);
     const targetId = outcome.value.targetId;
+    const ownerId = outcome.value.ownerId;
     const command =
       event.action === "wheel" || outcome.value.activated
         ? this.dispatchPointerCommand(
             event.action === "wheel" ? "scroll" : "activate",
             button,
-            targetId,
+            ownerId,
           )
         : success(null);
     if (!command.ok) return failure(command.error);
@@ -325,9 +326,9 @@ export class InputInteractionHost {
       const hit = this.#hitTester.hitTest(event.column, event.row);
       if (!hit.ok) return failure(hit.error);
       if (hit.value !== null) {
-        const target = this.#dispatcher.getTarget(hit.value.targetId);
+        const target = this.#dispatcher.getTarget(hit.value.ownerId);
         if (target?.focusable === true && !target.disabled) {
-          const focused = this.#focus.focus(hit.value.targetId);
+          const focused = this.#focus.focus(hit.value.ownerId);
           if (!focused.ok) return failure(focused.error);
         }
       }
@@ -360,12 +361,13 @@ export class InputInteractionHost {
             ? this.#pointer.release(input)
             : this.#pointer.move(input);
     if (!outcome.ok) return failure(outcome.error);
+    const ownerId = outcome.value.ownerId;
     const command =
       event.action === "wheel" || outcome.value.activated
         ? this.dispatchPointerCommand(
             event.action === "wheel" ? "scroll" : "activate",
             button,
-            outcome.value.targetId,
+            ownerId,
           )
         : success(null);
     if (!command.ok) return failure(command.error);
@@ -389,11 +391,11 @@ export class InputInteractionHost {
   private dispatchPointerCommand(
     gesture: "activate" | "scroll",
     button: "auxiliary" | "primary" | "secondary" | null,
-    targetId: bigint | null,
+    ownerId: bigint | null,
   ): InteractionResult<CommandInvocation | null> {
-    if (targetId === null) return success(null);
+    if (ownerId === null) return success(null);
     const command = this.#commands.dispatch(
-      { kind: "pointer", gesture, button, targetId },
+      { kind: "pointer", gesture, button, targetId: ownerId },
       this.context("pointer"),
     );
     if (!command.ok && command.error.code === "interaction-command-missing") return success(null);
