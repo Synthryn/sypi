@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 import { auditQuality, collectQualityInput } from "./check-quality.mjs";
@@ -151,4 +154,33 @@ void test("requires each non-package lint lane to load the SyTUI policy", () => 
     lintConfig.text,
     /"files":\s*\[\s*"\*\*\/scripts\/sytui\/\*\*\/\*\.test\.mjs"\s*\],\s*"rules":\s*\{\s*"vitest\/no-conditional-in-test":\s*"off"\s*\}/u,
   );
+});
+
+void test("executes the independent conformance typecheck, lint, and format lanes", () => {
+  const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
+  const exampleRoot = fileURLToPath(
+    new URL("../../examples/sytui-independent-conformance/", import.meta.url),
+  );
+  const manifest = JSON.parse(readFileSync(`${exampleRoot}/package.json`, "utf8"));
+  assert.match(manifest.scripts["sytui:lint"], /--type-aware/u);
+  assert.match(manifest.scripts["sytui:lint"], /--deny-warnings/u);
+  assert.match(manifest.scripts["sytui:lint"], /src test/u);
+  assert.match(manifest.scripts["sytui:format:check"], /--check src test/u);
+  assert.match(input.rootPackage.scripts["sytui:example:check"], /sytui-independent-conformance/u);
+  assert.match(input.rootPackage.scripts["sytui:lint:examples"], /sytui-independent-conformance/u);
+  assert.match(
+    input.rootPackage.scripts["sytui:format:examples:check"],
+    /sytui-independent-conformance/u,
+  );
+
+  const typecheckFiles = execFileSync("npm", ["run", "sytui:typecheck", "--", "--listFilesOnly"], {
+    cwd: repositoryRoot,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  assert.match(typecheckFiles, /examples[\\/]sytui-independent-conformance[\\/]src[\\/]cli\.ts/u);
+
+  for (const command of ["sytui:lint", "sytui:format:check"]) {
+    execFileSync("npm", ["run", command], { cwd: exampleRoot, stdio: "pipe" });
+  }
 });

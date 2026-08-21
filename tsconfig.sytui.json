@@ -29,6 +29,7 @@
     "benchmarks/sytui/**/*.ts",
     "examples/sytui-third-party/**/*.ts",
     "examples/sytui-second-consumer/**/*.ts",
+    "examples/sytui-independent-conformance/**/*.ts",
     "spec/sytui/**/*.ts"
   ],
   "exclude": ["**/dist/**", "**/node_modules/**"]
