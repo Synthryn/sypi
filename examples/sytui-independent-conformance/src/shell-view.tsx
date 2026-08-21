@@ -3,7 +3,7 @@
 import { Overlay, type UIActionBinding, type UIElement } from "@sytui/jsx";
 import { Button, Focusable, Input, Navbar, Panel, Sidebar, Stack, Text } from "@sytui/ui";
 
-import type { ShellSnapshot } from "./shell.js";
+import type { ShellSnapshot, ShellTarget } from "./shell.js";
 
 const DEFAULT_LAYOUT = Object.freeze({
   direction: "column" as const,
@@ -19,48 +19,91 @@ export function authoredShell(
   const narrow = viewport.columns < 40;
   const sidebarWidth = narrow
     ? viewport.columns
-    : Math.max(10, Math.floor(viewport.columns * 0.24));
+    : Math.min(viewport.columns, Math.max(12, Math.floor(viewport.columns * 0.24)));
   const contentDirection = narrow ? "column" : "row";
+  const activeTarget = activeShellTarget(state);
   return (
     <Stack id="shell-root" style={{ layout: DEFAULT_LAYOUT }} direction="column">
       <Navbar
         id="navigation"
         label="navigation"
-        style={{ layout: { ...DEFAULT_LAYOUT, direction: "row", height: cells(2) } }}
+        style={{
+          layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(2) },
+          paint: { background: "black" },
+        }}
         bindings={navigationBindings()}
       >
-        <Text text={narrow ? "sytui" : "sytui workspace"} tone="accent" />
+        <Text
+          text={narrow ? "sytui" : "sytui workspace"}
+          tone="accent"
+          style={{ paint: { emphasis: ["bold"] } }}
+        />
+        <Text
+          text={navigationStatus(state, narrow)}
+          tone={activeTarget === "navbar" ? "accent" : "muted"}
+        />
         <Button
           id="open-run"
           label="open run"
           commandId="shell.dialog.open"
+          style={{
+            paint:
+              activeTarget === "navbar"
+                ? { foreground: "cyan", emphasis: ["bold", "underline"] }
+                : { foreground: "default" },
+          }}
           bindings={bindings("shell.dialog.open", ["enter"], true)}
         >
-          <Text text="run" />
+          <Text text={activeTarget === "navbar" ? "[run]" : "run"} tone="accent" />
         </Button>
       </Navbar>
       <Stack
         id="content"
         direction={contentDirection}
-        style={{ layout: { ...DEFAULT_LAYOUT, direction: contentDirection, height: fraction(1) } }}
+        style={{
+          layout: { ...DEFAULT_LAYOUT, direction: contentDirection, gap: 1, height: fraction(1) },
+        }}
       >
-        <Sidebar id="explorer" label="explorer" width={sidebarWidth} bindings={sidebarBindings()}>
+        <Sidebar
+          id="explorer"
+          label="explorer"
+          width={sidebarWidth}
+          style={{ paint: { background: "black" } }}
+          bindings={sidebarBindings()}
+        >
           <Text text={narrow ? "files" : "explorer"} tone="muted" />
           <Text
-            text={`> ${state.sidebarIndex === 0 ? "workspace" : state.sidebarIndex === 1 ? "components" : "docs"}`}
+            text={sidebarItem("workspace", state.sidebarIndex === 0)}
+            tone={state.sidebarIndex === 0 ? "accent" : "default"}
           />
-          <Text text="  components" />
-          <Text text="  docs" />
+          <Text
+            text={sidebarItem("components", state.sidebarIndex === 1)}
+            tone={state.sidebarIndex === 1 ? "accent" : "default"}
+          />
+          <Text
+            text={sidebarItem("docs", state.sidebarIndex === 2)}
+            tone={state.sidebarIndex === 2 ? "accent" : "default"}
+          />
         </Sidebar>
         <Panel
           id="workspace"
           label="workspace"
-          style={{ layout: { ...DEFAULT_LAYOUT, height: fraction(1), width: fraction(1) } }}
+          style={{
+            layout: { ...DEFAULT_LAYOUT, height: fraction(1), width: fraction(1) },
+            paint: { background: "black" },
+          }}
         >
           <Text text={narrow ? "overview" : "workspace overview"} tone="accent" />
-          <Focusable id="views" label="views" role="tablist" bindings={tabBindings()}>
+          <Focusable
+            id="views"
+            label="views"
+            role="tablist"
+            style={focusPaint(activeTarget === "tabs")}
+            bindings={tabBindings()}
+          >
             <Text
-              text={`tabs: ${state.tabIndex === 0 ? "summary" : state.tabIndex === 1 ? "activity" : "output"}`}
+              text={`${focusMarker(activeTarget === "tabs")}tabs: ${tabLabel(state.tabIndex)}`}
+              tone={activeTarget === "tabs" ? "accent" : "default"}
             />
           </Focusable>
           <Input
@@ -68,20 +111,42 @@ export function authoredShell(
             label="filter jobs"
             value={state.searchValue}
             placeholder={narrow ? "filter" : "filter jobs"}
+            style={focusPaint(activeTarget === "search")}
             bindings={bindings("shell.search.focus", ["/"], true)}
           />
-          <Focusable id="jobs" label="jobs" role="grid" bindings={jobBindings()}>
+          <Focusable
+            id="jobs"
+            label="jobs"
+            role="grid"
+            style={focusPaint(activeTarget === "jobs")}
+            bindings={jobBindings()}
+          >
             <Text
-              text={`jobs: build ready | tests running | release queued | offset ${state.jobOffset}`}
+              text={`${focusMarker(activeTarget === "jobs")}jobs: build ready | tests running | release queued | offset ${state.jobOffset}`}
+              tone={activeTarget === "jobs" ? "accent" : "default"}
             />
           </Focusable>
-          <Text text={narrow ? "recent files" : "recent files: README.md PLAN.md DECISIONS.md"} />
+          <Text
+            text={narrow ? "recent files" : "recent files: README.md PLAN.md DECISIONS.md"}
+            tone={activeTarget === "jobs" ? "accent" : "default"}
+          />
           <Text text="throughput: ..-^^" />
           <Overlay
             id="run-details"
             layer="modal"
             style={{
-              layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: fraction(1) },
+              layout: {
+                ...DEFAULT_LAYOUT,
+                width: fraction(1),
+                height: state.dialogOpen ? cells(narrow ? 5 : 6) : cells(0),
+                padding: state.dialogOpen ? 1 : 0,
+                overflow: "clip",
+              },
+              paint: {
+                foreground: state.dialogOpen ? "white" : "default",
+                background: state.dialogOpen ? "blue" : "default",
+                emphasis: state.dialogOpen ? ["bold"] : [],
+              },
               interaction: {
                 disabled: !state.dialogOpen,
                 focusable: true,
@@ -98,15 +163,66 @@ export function authoredShell(
             <Text
               text={
                 state.dialogOpen
-                  ? `run details: ${state.modalValue || "type a note"} (confirm / escape)`
+                  ? `run details\n${state.modalValue || "type a note"}\nesc close`
                   : ""
               }
             />
           </Overlay>
         </Panel>
       </Stack>
+      <Text
+        id="key-legend"
+        text={keyLegend(state, viewport.columns)}
+        tone="muted"
+        style={{
+          layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1), overflow: "clip" },
+          paint: { emphasis: ["dim"] },
+        }}
+      />
     </Stack>
   );
+}
+
+function activeShellTarget(state: ShellSnapshot): ShellTarget {
+  return state.dialogOpen ? "dialog" : state.target;
+}
+
+function navigationStatus(state: ShellSnapshot, narrow: boolean): string {
+  const labels = ["overview", "activity", "settings"] as const;
+  const label = labels[state.navbarIndex] ?? labels[0];
+  return narrow ? `#${state.navbarIndex + 1}` : `${state.navbarIndex + 1}/3 ${label}`;
+}
+
+function sidebarItem(label: string, selected: boolean): string {
+  return `${selected ? ">" : " "} ${label}`;
+}
+
+function tabLabel(index: number): string {
+  const labels = ["summary", "activity", "output"] as const;
+  return labels[index] ?? labels[0];
+}
+
+function focusMarker(active: boolean): string {
+  return active ? "* " : "  ";
+}
+
+function focusPaint(active: boolean): Readonly<{
+  readonly paint: Readonly<{
+    readonly foreground: string;
+    readonly emphasis: readonly ("bold" | "dim" | "inverse" | "italic" | "underline")[];
+  }>;
+}> {
+  return active
+    ? { paint: { foreground: "cyan", emphasis: ["bold", "inverse"] } }
+    : { paint: { foreground: "default", emphasis: [] } };
+}
+
+function keyLegend(state: ShellSnapshot, columns: number): string {
+  if (columns < 24) return state.dialogOpen ? "esc close type" : "tab focus enter";
+  if (columns < 60) return state.dialogOpen ? "esc close type note" : "tab focus enter run";
+  return state.dialogOpen
+    ? "esc close   type note   click outside blocked"
+    : "tab focus   enter run   click select   / filter";
 }
 
 function navigationBindings(): readonly UIActionBinding[] {

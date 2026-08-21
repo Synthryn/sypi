@@ -248,6 +248,10 @@ export function createShellDemo(): ShellDemo {
     const failed = actionResults.find((candidate) => !candidate.ok);
     if (failed !== undefined && !failed.ok) return failure(failed.error);
     state.focusedNodeId = hostController.focus.state.focusedNodeId?.toString(10) ?? null;
+    const focusedTarget = (
+      Object.entries(current.targets) as readonly (readonly [ShellTarget, string])[]
+    ).find(([, nodeId]) => nodeId === state.focusedNodeId)?.[0];
+    if (focusedTarget !== undefined) state.target = focusedTarget;
     return success(null);
   };
 
