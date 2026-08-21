@@ -356,6 +356,15 @@ export class TerminalApp {
         outcome: input.outcome,
       });
     }
+    if (this.#state !== "active") {
+      this.#inputEvents += input.events.length;
+      return Object.freeze({
+        events: Object.freeze([]),
+        input,
+        output: null,
+        outcome: "events" as const,
+      });
+    }
     this.#inputDispatching = true;
     let routed: readonly InputInteractionReceipt[];
     try {

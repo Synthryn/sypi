@@ -2,7 +2,7 @@
 
 import { EventEmitter } from "node:events";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createApp,
@@ -268,6 +268,20 @@ describe("sytui public facade", () => {
 
     await expect(running).resolves.toMatchObject({ outcome: "closed" });
     expect(input.rawCalls).toEqual([true, false]);
+  });
+
+  it("consumes raw Ctrl-C before interaction handlers receive it", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const app = createSytuiApp(appOptions(input, output));
+    const dispatch = vi.spyOn(app.interaction, "dispatchBatchAsync");
+    const running = app.app.run();
+
+    await waitForInput(input);
+    input.emit("data", Uint8Array.from([0x03]));
+
+    await expect(running).resolves.toMatchObject({ outcome: "closed", inputEvents: 1 });
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("owns injected process signals only while the high-level runner is active", async () => {
