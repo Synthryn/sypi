@@ -160,6 +160,7 @@ describe("SyTUI platform adapters", () => {
       { ...base, outputIsTTY: false },
       { ...base, term: "dumb" },
       { ...base, term: "DuMb" },
+      { ...base, term: "wezterm" },
       { ...base, noColor: true },
       { ...base, term: undefined },
     ]) {
@@ -180,15 +181,46 @@ describe("SyTUI platform adapters", () => {
       outputIsTTY: true,
       rawModeAvailable: true,
       noColor: false,
-      term: "screen-256color",
+      term: "xterm-256color",
     });
 
     expect(selected).toEqual({
       kind: "posix-tty",
       adapter: POSIX_TTY_ADAPTER,
-      profile: { kind: "terminfo", name: "screen-256color" },
+      profile: { kind: "terminfo", name: "xterm-256color" },
       rawMode: true,
       modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
+    });
+    expect(
+      selectPlatformProfile({
+        platform: "linux",
+        inputIsTTY: true,
+        outputIsTTY: true,
+        rawModeAvailable: true,
+        noColor: false,
+        term: "vt100",
+      }),
+    ).toEqual({
+      kind: "posix-tty",
+      adapter: POSIX_TTY_ADAPTER,
+      profile: { kind: "terminfo", name: "vt100" },
+      rawMode: true,
+      modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
+    });
+    expect(
+      selectPlatformProfile({
+        platform: "linux",
+        inputIsTTY: true,
+        outputIsTTY: true,
+        rawModeAvailable: true,
+        noColor: false,
+        term: "screen-256color",
+      }).modes,
+    ).toEqual({
+      alternateScreen: false,
+      bracketedPaste: false,
+      cursor: false,
+      mouse: false,
     });
     expect(
       selectPlatformProfile({

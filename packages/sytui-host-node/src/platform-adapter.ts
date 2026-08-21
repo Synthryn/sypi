@@ -287,6 +287,13 @@ const INTERACTIVE_MODES = Object.freeze({
   mouse: true,
 });
 
+const BASIC_POSIX_MODES = Object.freeze({
+  alternateScreen: false,
+  bracketedPaste: false,
+  cursor: false,
+  mouse: false,
+});
+
 const POSIX_PLATFORMS = new Set([
   "aix",
   "android",
@@ -303,9 +310,10 @@ const POSIX_PLATFORMS = new Set([
 /**
  * Selects the least capable safe profile from injected terminal evidence.
  *
- * A caller must provide a terminal name and raw-mode capability before a
- * POSIX route is selected. Windows likewise requires an observed ConPTY
- * build. Missing or unsafe evidence falls back to control-free output.
+ * A caller must provide a known terminal family and raw-mode capability before
+ * a POSIX route is selected. Windows likewise requires an observed ConPTY
+ * build. Missing or unsafe evidence falls back to control-free output; basic
+ * POSIX families keep mode-changing controls disabled.
  */
 export function selectPlatformProfile(input: unknown): PlatformProfileSelection {
   const evidence = parseProfileSelectionInput(input);
@@ -341,12 +349,14 @@ export function selectPlatformProfile(input: unknown): PlatformProfileSelection 
   ) {
     return plainSelection();
   }
+  const modes = posixModes(evidence.term);
+  if (modes === null) return plainSelection();
   return Object.freeze({
     kind: "posix-tty",
     adapter: POSIX_TTY_ADAPTER,
     profile: Object.freeze({ kind: "terminfo", name: evidence.term }),
     rawMode: true,
-    modes: INTERACTIVE_MODES,
+    modes,
   });
 }
 
@@ -413,6 +423,31 @@ function plainSelection(): PlatformProfileSelection {
     rawMode: false,
     modes: PLAIN_MODES,
   });
+}
+
+function posixModes(term: string): typeof INTERACTIVE_MODES | typeof BASIC_POSIX_MODES | null {
+  const normalized = term.toLowerCase();
+  if (
+    terminalFamily(normalized, "xterm") ||
+    terminalFamily(normalized, "kitty") ||
+    terminalFamily(normalized, "iterm")
+  ) {
+    return INTERACTIVE_MODES;
+  }
+  if (
+    terminalFamily(normalized, "ansi") ||
+    terminalFamily(normalized, "linux") ||
+    terminalFamily(normalized, "screen") ||
+    terminalFamily(normalized, "tmux") ||
+    terminalFamily(normalized, "vt100")
+  ) {
+    return BASIC_POSIX_MODES;
+  }
+  return null;
+}
+
+function terminalFamily(term: string, family: string): boolean {
+  return term === family || term.startsWith(`${family}-`) || term.startsWith(`${family}.`);
 }
 
 function validatePlainRoute(configuration: unknown): PlatformAdapterValidation {

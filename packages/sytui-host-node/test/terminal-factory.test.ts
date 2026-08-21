@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -12,6 +14,7 @@ import type { CellFrame, ResourceProfile, RouteEvidence } from "@sytui/spec";
 import {
   CapabilityLedger,
   createTerminalApp,
+  createNodeTerminalApp,
   InputInteractionHost,
   InputParser,
   ModeLeaseManager,
@@ -19,6 +22,8 @@ import {
   POSIX_TTY_ADAPTER,
   ProbeBroker,
   SerializedWriter,
+  type StdioInputStream,
+  type StdioOutputStream,
   TerminalAppFacade,
   TerminalSession,
   type NodeTerminalHandle,
@@ -135,6 +140,68 @@ function interaction(): InputInteractionHost {
   });
 }
 
+class FactoryInput extends EventEmitter implements StdioInputStream {
+  isTTY = true;
+  isRaw = false;
+
+  pause(): this {
+    return this;
+  }
+
+  resume(): this {
+    return this;
+  }
+
+  setRawMode(enabled: boolean): this {
+    this.isRaw = enabled;
+    return this;
+  }
+}
+
+class FactoryOutput extends EventEmitter implements StdioOutputStream {
+  isTTY = true;
+  columns = 80;
+  rows = 24;
+
+  write(): boolean {
+    return true;
+  }
+}
+
+function factoryOptions(input: StdioInputStream, output: StdioOutputStream) {
+  return {
+    input,
+    output,
+    renderRoot: () => frame(),
+    resourceProfile: resource(),
+    source: {
+      getSnapshot: () => "root",
+      render: (state: string) => state,
+      subscribe: () => () => undefined,
+    },
+  };
+}
+
+function withProcessEnvironment(
+  values: Readonly<{ readonly noColor?: string; readonly term?: string }>,
+  callback: () => void,
+): void {
+  const previousNoColor = process.env.NO_COLOR;
+  const previousTerm = process.env.TERM;
+  try {
+    if (values.noColor === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = values.noColor;
+    if (values.term === undefined) delete process.env.TERM;
+    else process.env.TERM = values.term;
+    callback();
+  } finally {
+    if (previousNoColor === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = previousNoColor;
+    if (previousTerm === undefined) delete process.env.TERM;
+    else process.env.TERM = previousTerm;
+  }
+}
+
 function frame(): CellFrame {
   const input: CellFrameInput = {
     frameId: "factory-frame",
@@ -153,6 +220,82 @@ function frame(): CellFrame {
 }
 
 describe("terminal app factory", () => {
+  it("collects TERM for an interactive POSIX route", () => {
+    withProcessEnvironment({ term: "xterm-256color" }, () => {
+      const runtime = createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+        },
+      });
+
+      expect(runtime.selection.kind).toBe("posix-tty");
+      expect(runtime.selection.profile).toEqual({
+        kind: "terminfo",
+        name: "xterm-256color",
+      });
+      runtime.app.dispose();
+    });
+  });
+
+  it("keeps dumb, NO_COLOR, and non-TTY environments control-free", () => {
+    const cases = [
+      { environment: { term: "dumb" }, outputIsTTY: true },
+      { environment: { noColor: "1", term: "xterm-256color" }, outputIsTTY: true },
+      { environment: { term: "xterm-256color" }, outputIsTTY: false },
+    ] as const;
+
+    for (const testCase of cases) {
+      withProcessEnvironment(testCase.environment, () => {
+        const runtime = createNodeTerminalApp({
+          ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+          environment: {
+            inputIsTTY: true,
+            outputIsTTY: testCase.outputIsTTY,
+            platform: "linux",
+            rawModeAvailable: true,
+          },
+        });
+
+        expect(runtime.selection.kind).toBe("plain");
+        expect(runtime.selection.rawMode).toBe(false);
+        expect(runtime.selection.modes).toEqual({
+          alternateScreen: false,
+          bracketedPaste: false,
+          cursor: false,
+          mouse: false,
+        });
+        runtime.app.dispose();
+      });
+    }
+  });
+
+  it("lets explicit environment values override ambient TERM and NO_COLOR", () => {
+    withProcessEnvironment({ noColor: "1", term: "dumb" }, () => {
+      const runtime = createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        environment: {
+          inputIsTTY: true,
+          noColor: false,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "screen-256color",
+        },
+      });
+
+      expect(runtime.selection.kind).toBe("posix-tty");
+      expect(runtime.selection.profile).toEqual({
+        kind: "terminfo",
+        name: "screen-256color",
+      });
+      runtime.app.dispose();
+    });
+  });
+
   it("wraps a validated source and injected lifecycle inputs", () => {
     const injected = inputs();
     const options: TerminalAppFactoryOptions<string, string> = {

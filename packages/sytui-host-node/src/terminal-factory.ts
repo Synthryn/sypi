@@ -263,14 +263,18 @@ function environmentInput<State, Root>(
   const output = options.output ?? process.stdout;
   const environment = options.environment ?? {};
   const outputIsTTY = environment.outputIsTTY ?? output.isTTY === true;
+  const ambientNoColor = process.env.NO_COLOR !== undefined;
+  const ambientTerm = process.env.TERM;
   return {
     ...(environment.conptyBuild === undefined ? {} : { conptyBuild: environment.conptyBuild }),
     inputIsTTY: environment.inputIsTTY ?? input.isTTY ?? outputIsTTY,
-    ...(environment.noColor === undefined ? {} : { noColor: environment.noColor }),
+    noColor: environment.noColor ?? ambientNoColor,
     outputIsTTY,
     platform: environment.platform ?? process.platform,
     rawModeAvailable: environment.rawModeAvailable ?? input.setRawMode !== undefined,
-    ...(environment.term === undefined ? {} : { term: environment.term }),
+    ...(environment.term === undefined && ambientTerm === undefined
+      ? {}
+      : { term: environment.term ?? ambientTerm }),
   };
 }
 
@@ -334,7 +338,11 @@ function fallbackAdapter(selection: PlatformProfileSelection): PlatformAdapter {
 }
 
 function defaultInitialModes(selection: PlatformProfileSelection): readonly TerminalMode[] {
-  return selection.kind === "plain" ? [] : ["raw", "alternate-screen", "cursor"];
+  if (selection.kind === "plain") return [];
+  const modes: TerminalMode[] = ["raw"];
+  if (selection.modes.alternateScreen) modes.push("alternate-screen");
+  if (selection.modes.cursor) modes.push("cursor");
+  return modes;
 }
 
 function createProbeBroker(capabilities: CapabilityLedger): ProbeBroker {
