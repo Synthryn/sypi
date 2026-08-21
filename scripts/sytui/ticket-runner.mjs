@@ -31,6 +31,17 @@ const CURRENT_RECEIPT_SCHEMA_VERSION = 2;
 const LEGACY_RECEIPT_SCHEMA_VERSION = 1;
 const READ_MEMO_MAX_BYTES = 16 * 1024 * 1024;
 const MAX_AUTHORIZED_ANCESTRY_COMMITS = 16;
+const GIT_ANCESTRY_OVERRIDE_KEYS = Object.freeze([
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_COMMON_DIR",
+  "GIT_DIR",
+  "GIT_INDEX_FILE",
+  "GIT_NAMESPACE",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_QUARANTINE_PATH",
+  "GIT_REPLACE_REF_BASE",
+  "GIT_WORK_TREE",
+]);
 const NO_FOLLOW = fsConstants.O_NOFOLLOW ?? 0;
 let artifactWriteSequence = 0;
 const P402_RELEASE_TARGET_IDS = Object.freeze([
@@ -2593,9 +2604,18 @@ function commitIsAncestor(ancestor, descendant, context, ticketId) {
   if (typeof context.isCommitAncestor === "function") {
     result = context.isCommitAncestor(ancestor, descendant);
   } else {
+    const environment = {
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([environmentKey]) => !GIT_ANCESTRY_OVERRIDE_KEYS.includes(environmentKey),
+        ),
+      ),
+      GIT_NO_REPLACE_OBJECTS: "1",
+    };
     const command = spawnSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], {
-      cwd: context.repoRoot,
+      cwd: context.repoCanonicalRoot ?? context.repoRoot,
       encoding: "utf8",
+      env: environment,
     });
     if (command.error !== undefined) {
       fail(

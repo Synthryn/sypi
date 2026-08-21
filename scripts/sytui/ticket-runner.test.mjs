@@ -5134,6 +5134,95 @@ void test("bounds the authorized immutable ancestry list", () => {
   );
 });
 
+void test("verifies ancestry from the canonical repository without Git object overrides", () => {
+  const repository = mkdtempSync(join(tmpdir(), "sytui-ticket-ancestry-repo-"));
+  roots.push(repository);
+  const value = fixture({ includeP003: true, worktree: repository });
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: repository,
+      encoding: "utf8",
+      env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  git("init", "--quiet");
+  git("config", "user.email", "fixture@example.invalid");
+  git("config", "user.name", "SyTUI fixture");
+  writeFileSync(join(repository, "ancestry.txt"), "ancestor\n");
+  git("add", "ancestry.txt");
+  git("commit", "--quiet", "-m", "ancestor");
+  const ancestor = git("rev-parse", "HEAD");
+  writeFileSync(join(repository, "ancestry.txt"), "implementation\n");
+  git("commit", "--quiet", "-am", "implementation");
+  const implementation = git("rev-parse", "HEAD");
+
+  const manifest = "spec/sytui/manifest.json";
+  const historicalManifest = "manifest-v0.1\n";
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  writePassedArtifacts(value.controlRoot, "P0-02", {});
+  const resultPath = join(value.controlRoot, "artifacts", "P0-02", "result.json");
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  result.artifactDigests[manifest] = hash(historicalManifest);
+  writeJson(resultPath, result);
+  writeImmutableSources(value.controlRoot, "P0-02", {
+    [manifest]: { commit: ancestor, path: manifest },
+  });
+  const ticketsPath = join(value.controlRoot, "tickets.json");
+  const register = JSON.parse(readFileSync(ticketsPath, "utf8"));
+  const ticket = register.tickets.find((candidate) => candidate.ticket === "P0-02");
+  assert.ok(ticket);
+  ticket.implementationCommit = implementation;
+  writeJson(ticketsPath, register);
+  const directory = join(value.controlRoot, "artifacts", "P0-02");
+  const entryPath = join(directory, "entry.json");
+  const entry = JSON.parse(readFileSync(entryPath, "utf8"));
+  entry.implementationCommit = implementation;
+  const entryBytes = `${JSON.stringify(entry, null, 2)}\n`;
+  writeFileSync(entryPath, entryBytes);
+  result.artifactDigests["entry.json"] = hash(entryBytes);
+  writeJson(resultPath, result);
+  const sourcesPath = join(directory, "immutable-sources.json");
+  const sources = JSON.parse(readFileSync(sourcesPath, "utf8"));
+  sources.receiptSha256 = hash(readFileSync(resultPath));
+  writeJson(sourcesPath, sources);
+
+  const overriddenKeys = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_QUARANTINE_PATH",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_WORK_TREE",
+    "GIT_NO_REPLACE_OBJECTS",
+  ];
+  const previous = new Map(overriddenKeys.map((key) => [key, process.env[key]]));
+  const invalidPath = join(value.root, "missing-git-state");
+  try {
+    for (const key of overriddenKeys) process.env[key] = invalidPath;
+    process.env.GIT_NO_REPLACE_OBJECTS = "0";
+    assert.match(
+      runAction("test", ["--ticket", "P0-03"], {
+        ...options(value),
+        readImmutableArtifact: (sourceCommit, sourcePath) => {
+          assert.equal(sourceCommit, ancestor);
+          assert.equal(sourcePath, manifest);
+          return Buffer.from(historicalManifest);
+        },
+        spawn: () => ({ status: 0, stderr: "", stdout: "schema artifacts passed\n" }),
+      }),
+      /focused checks passed/,
+    );
+  } finally {
+    for (const [key, previousValue] of previous) {
+      if (previousValue === undefined) Reflect.deleteProperty(process.env, key);
+      else process.env[key] = previousValue;
+    }
+  }
+});
+
 void test("excludes the receipt from artifact digests after recording", () => {
   const value = fixture();
   writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
