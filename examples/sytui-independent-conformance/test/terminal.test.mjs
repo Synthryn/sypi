@@ -150,6 +150,29 @@ test("mounts the shell through the source-backed app facade", async () => {
   assert.equal(terminal.app.snapshot.state, "closed");
 });
 
+test("repaints one frame for a programmatic shell mutation", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
+    input,
+    output,
+    rawMode: true,
+  });
+
+  await terminal.app.start();
+  assert.equal(terminal.app.snapshot.framesWritten, 1);
+
+  const opened = await terminal.shell.openModal();
+  assert.equal(opened.ok, true);
+  await terminal.app.whenIdle();
+
+  assert.equal(terminal.shell.snapshot().dialogOpen, true);
+  assert.equal(terminal.app.snapshot.framesWritten, 2);
+  await terminal.app.close();
+});
+
 test("runs the authored shell through stdio, parser, host, and frame writer", async () => {
   const input = new FakeInput();
   const output = new FakeOutput();

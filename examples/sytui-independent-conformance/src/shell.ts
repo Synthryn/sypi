@@ -73,6 +73,8 @@ export interface ShellTerminalDispatch {
 export interface ShellDemo {
   /** The one interaction host used by direct dispatch and TerminalApp. */
   readonly interaction: InputInteractionHost;
+  /** Subscribe to state changes initiated through the public shell API. */
+  readonly subscribe: (listener: () => void) => () => void;
   readonly snapshot: () => ShellSnapshot;
   readonly render: (
     viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
@@ -116,6 +118,7 @@ export function createShellDemo(): ShellDemo {
   };
   const actions = createActionRegistry();
   registerActions(actions, state);
+  const listeners = new Set<() => void>();
   let current = requireRender(state);
   let pending: Promise<UIActionResult<unknown>>[] = [];
   const hostController = createHost(current, actions, state, (task) => pending.push(task));
@@ -142,6 +145,10 @@ export function createShellDemo(): ShellDemo {
       reportFailure(state, error);
       return failure(error);
     }
+  };
+
+  const notify = (): void => {
+    for (const listener of listeners) listener();
   };
 
   const render = (
@@ -214,6 +221,7 @@ export function createShellDemo(): ShellDemo {
       if (!rerendered.ok) return rerendered;
       updated = rerendered.value;
     }
+    notify();
     return success({
       target,
       commandId: result.value.commandId,
@@ -269,6 +277,7 @@ export function createShellDemo(): ShellDemo {
     state.revision += 1n;
     const rerendered = rerenderSafely();
     if (!rerendered.ok) return rerendered;
+    notify();
     return success({
       target,
       commandId: "input.insert",
@@ -313,6 +322,7 @@ export function createShellDemo(): ShellDemo {
     if (!settled.ok) return settled;
     const rerendered = rerenderSafely();
     if (!rerendered.ok) return rerendered;
+    notify();
     return success({
       route: result.value.route,
       handled: result.value.handled,
@@ -355,6 +365,10 @@ export function createShellDemo(): ShellDemo {
 
   return Object.freeze({
     interaction: host,
+    subscribe: (listener: () => void): (() => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     snapshot,
     render,
     commitRender,

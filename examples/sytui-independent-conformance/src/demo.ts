@@ -75,7 +75,7 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
   const source: TerminalAppSource<ShellSnapshot, ShellSnapshot> = {
     getSnapshot: shell.snapshot,
     render: (state) => state,
-    subscribe: () => () => undefined,
+    subscribe: shell.subscribe,
   };
   const runtime = createNodeTerminalApp({
     clock: options.clock,
