@@ -5116,7 +5116,7 @@ void test("bounds the authorized immutable ancestry list", () => {
   const ticket = register.tickets.find((candidate) => candidate.ticket === "P0-02");
   assert.ok(ticket);
   ticket.coordinatorPrerequisiteCommits = Array.from({ length: 17 }, (_, index) =>
-    `${index.toString(16).repeat(40)}`.slice(0, 40),
+    index.toString(16).repeat(40).slice(0, 40),
   );
   writeJson(ticketsPath, register);
 
