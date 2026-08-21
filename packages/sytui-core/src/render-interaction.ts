@@ -46,6 +46,7 @@ export function buildInteractionArtifacts(
   hitOwners: ReadonlyMap<string, string | null>,
 ): InteractionArtifacts {
   const focusOrder: bigint[] = [];
+  const rootFocus: bigint[] = [];
   const modalFocus: bigint[] = [];
   const hitRegions: HitRegion[] = [];
   for (const placement of layout.placements) {
@@ -59,6 +60,7 @@ export function buildInteractionArtifacts(
     if (node.style.interaction.focusable && !node.style.interaction.disabled) {
       focusOrder.push(targetId);
       if (layer === "modal") modalFocus.push(targetId);
+      else rootFocus.push(targetId);
     }
     hitRegions.push(
       Object.freeze({
@@ -84,7 +86,7 @@ export function buildInteractionArtifacts(
     );
   }
   const scopes: FocusScopeDefinition[] = [
-    Object.freeze({ id: "root", nodeIds: Object.freeze(focusOrder) }),
+    Object.freeze({ id: "root", nodeIds: Object.freeze(rootFocus) }),
   ];
   if (modalFocus.length > 0) {
     scopes.push(

@@ -247,7 +247,10 @@ export const Drawer = (props: DrawerProps): UIElement => {
               createActionBinding({
                 commandId: backdropCommandId,
                 title: `close ${label}`,
-                pointerRoutes: Object.freeze([{ gesture: "activate", button: "primary" }]),
+                pointerRoutes: Object.freeze([
+                  { gesture: "activate", button: "primary" },
+                  { gesture: "context", button: "secondary" },
+                ]),
               }),
             ],
     }),
@@ -343,6 +346,7 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
   if (mode === "wide" || narrowMode === "stack") {
     return Stack({
       ...rest,
+      style: shellStyle(rest.style, mode === "wide" ? "row" : "column"),
       children: [navigation, content],
       direction: mode === "wide" ? "row" : "column",
       id,
@@ -374,6 +378,7 @@ export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
   });
   return Stack({
     ...rest,
+    style: shellStyle(rest.style, "column"),
     children: [toggle, content, drawer],
     direction: "column",
     id,
@@ -456,6 +461,17 @@ function drawerStyle(style: UIStyle | undefined): UIStyle {
       direction: "row",
       width: { kind: "percent", basisPoints: 10_000 },
       height: { kind: "percent", basisPoints: 10_000 },
+    },
+  };
+}
+
+function shellStyle(style: UIStyle | undefined, direction: "column" | "row"): UIStyle {
+  return {
+    ...style,
+    layout: {
+      ...style?.layout,
+      direction,
+      width: style?.layout?.width ?? { kind: "percent", basisPoints: 10_000 },
     },
   };
 }

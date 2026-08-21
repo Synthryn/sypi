@@ -464,6 +464,16 @@ export class FocusManager {
     nodeId: NodeId | null,
   ): FocusScopeDefinition | undefined {
     if (nodeId === null) return undefined;
+    const activeModalId = this.#modalStack.at(-1);
+    if (activeModalId !== undefined) {
+      const activeModal = scopes.get(activeModalId);
+      if (activeModal?.nodeIds.some((candidate) => candidate === nodeId)) return activeModal;
+    }
+    for (const scope of scopes.values()) {
+      if (scope.modal === true && scope.nodeIds.some((candidate) => candidate === nodeId)) {
+        return scope;
+      }
+    }
     for (const scope of scopes.values()) {
       if (scope.nodeIds.some((candidate) => candidate === nodeId)) return scope;
     }

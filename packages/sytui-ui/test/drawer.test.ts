@@ -61,7 +61,10 @@ describe("@sytui/ui drawer interaction", () => {
         bindings: [
           {
             commandId: "popover.close",
-            pointerRoutes: [{ gesture: "activate", button: "primary" }],
+            pointerRoutes: [
+              { gesture: "activate", button: "primary" },
+              { gesture: "context", button: "secondary" },
+            ],
           },
         ],
       },
@@ -98,7 +101,13 @@ describe("@sytui/ui drawer interaction", () => {
     );
     expect(backdropNode?.style.interaction.focusable).toBe(false);
     expect(backdropNode?.bindings).toMatchObject([
-      { commandId: "shell.drawer.close", pointerRoutes: [{ button: "primary" }] },
+      {
+        commandId: "shell.drawer.close",
+        pointerRoutes: [
+          { gesture: "activate", button: "primary" },
+          { gesture: "context", button: "secondary" },
+        ],
+      },
     ]);
     const backdropPlacement = required(
       rendered.result.layout.placements.find((placement) => placement.id === backdropNode.id),
@@ -124,7 +133,10 @@ describe("@sytui/ui drawer interaction", () => {
     expect(backdropBindings).toMatchObject([
       {
         commandId: "drawer.dismiss",
-        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        pointerRoutes: [
+          { gesture: "activate", button: "primary" },
+          { gesture: "context", button: "secondary" },
+        ],
       },
     ]);
   });
@@ -145,7 +157,10 @@ describe("@sytui/ui drawer interaction", () => {
       bindings: [
         {
           commandId: "files.backdrop",
-          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+          pointerRoutes: [
+            { gesture: "activate", button: "primary" },
+            { gesture: "context", button: "secondary" },
+          ],
         },
       ],
     });

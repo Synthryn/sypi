@@ -15,6 +15,17 @@ import {
 import { renderElement } from "@sytui/jsx";
 import { childAt, dispatchPair, nodeForRole, projectUi, requireRender } from "./helpers.ts";
 
+function required<Value>(value: Value | undefined, message: string): Value {
+  if (value === undefined) throw new Error(message);
+  return value;
+}
+
+function isContentNode(node: {
+  readonly semantics: { readonly role: string; readonly name?: string } | null;
+}): boolean {
+  return node.semantics?.role === "region" && node.semantics.name === "application content";
+}
+
 describe("@sytui/ui responsive shell", () => {
   it("exports composable shell primitives with semantic roles", () => {
     const shell = Stack({
@@ -159,5 +170,34 @@ describe("@sytui/ui responsive shell", () => {
       style: { layout: { width: { kind: "fraction", weight: 1 } } },
     });
     expect(shell.children).toHaveLength(2);
+  });
+
+  it.each([40, 80, 120])("keeps content visible at %i columns", (columns) => {
+    const rendered = requireRender(
+      renderElement(
+        ResponsiveShell({
+          id: `wide-${columns}`,
+          columns,
+          sidebar: Text({ text: "navigation" }),
+          children: Text({ text: "content" }),
+        }),
+        {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns, rows: 8 },
+        },
+      ),
+    );
+    const content = required(
+      rendered.scene.nodes.find(isContentNode),
+      `missing content node at ${columns} columns`,
+    );
+    const placement = required(
+      rendered.result.layout.placements.find((candidate) => candidate.id === content.id),
+      `missing content placement at ${columns} columns`,
+    );
+    expect(placement.visible).toBe(true);
+    expect(placement.rect).toMatchObject({ x: 24, width: columns - 24 });
   });
 });

@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+
+import type { SceneNode } from "@sytui/spec";
+
+import { FocusManager } from "../src/index.ts";
+import { type LayoutResult } from "../src/layout.ts";
+import { buildInteractionArtifacts } from "../src/render-interaction.ts";
+
+const style: SceneNode["style"] = {
+  interaction: { disabled: false, focusable: true, pointerEvents: "auto" },
+  layout: {
+    direction: "column",
+    gap: 0,
+    height: { kind: "cells", value: 1 },
+    overflow: "clip",
+    padding: 0,
+    width: { kind: "cells", value: 8 },
+  },
+  paint: { background: "default", emphasis: [], foreground: "default" },
+};
+
+function node(id: string): SceneNode {
+  return {
+    bindings: [],
+    children: [],
+    id,
+    kind: "View",
+    portalTarget: null,
+    props: { kind: "view", label: id },
+    semantics: null,
+    style,
+  };
+}
+
+const layout: LayoutResult = {
+  activeConditions: [],
+  canonicalJson: "{}",
+  diagnostics: [],
+  placements: [
+    {
+      clippedRect: { height: 1, width: 8, x: 0, y: 0 },
+      contentRect: { height: 1, width: 8, x: 0, y: 0 },
+      id: "1",
+      isOverlay: false,
+      ownerId: null,
+      rect: { height: 1, width: 8, x: 0, y: 0 },
+      sourceOrder: 0,
+      visible: true,
+      zIndex: 0,
+    },
+    {
+      clippedRect: { height: 1, width: 8, x: 0, y: 0 },
+      contentRect: { height: 1, width: 8, x: 0, y: 0 },
+      id: "2",
+      isOverlay: true,
+      ownerId: null,
+      rect: { height: 1, width: 8, x: 0, y: 0 },
+      sourceOrder: 1,
+      visible: true,
+      zIndex: 1,
+    },
+  ],
+  semanticHash: "test",
+  viewport: { columns: 20, rows: 4 },
+};
+
+describe("render interaction focus scopes", () => {
+  it("keeps modal focusables out of the background scope", () => {
+    const nodes = new Map<string, SceneNode>([
+      ["1", node("1")],
+      ["2", node("2")],
+    ]);
+    const artifacts = buildInteractionArtifacts(
+      layout,
+      nodes,
+      new Map([
+        ["1", "content" as const],
+        ["2", "modal" as const],
+      ]),
+      new Map([
+        ["1", null],
+        ["2", null],
+      ]),
+    );
+
+    expect(artifacts.focusOrder).toEqual([1n, 2n]);
+    expect(artifacts.focusScopes).toEqual([
+      { id: "root", nodeIds: [1n] },
+      { id: "modal", modal: true, nodeIds: [2n], parentId: "root" },
+    ]);
+
+    const focus = new FocusManager();
+    expect(focus.replaceScopes(artifacts.focusScopes)).toEqual({ ok: true, value: true });
+    expect(focus.focus(1n)).toEqual({ ok: true, value: 1n });
+    expect(focus.pushModal("modal")).toEqual({ ok: true, value: 1n });
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    expect(focus.focus(1n)).toMatchObject({
+      ok: false,
+      error: { code: "interaction-focus-invalid" },
+    });
+    expect(focus.popModal()).toEqual({ ok: true, value: 1n });
+  });
+
+  it("prefers an active modal owner when a legacy scope duplicates its node", () => {
+    const focus = new FocusManager();
+    expect(
+      focus.replaceScopes([
+        { id: "root", nodeIds: [1n, 2n] },
+        { id: "dialog", modal: true, nodeIds: [2n], parentId: "root" },
+      ]),
+    ).toEqual({ ok: true, value: true });
+    expect(focus.focus(1n)).toEqual({ ok: true, value: 1n });
+    expect(focus.pushModal("dialog")).toEqual({ ok: true, value: 1n });
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    expect(focus.focus(1n)).toMatchObject({
+      ok: false,
+      error: { code: "interaction-focus-invalid" },
+    });
+    expect(focus.popModal()).toEqual({ ok: true, value: 1n });
+  });
+});
