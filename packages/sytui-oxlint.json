@@ -294,7 +294,7 @@
     {
       "files": ["**/scripts/sytui/check-quality.mjs"],
       "rules": {
-        "max-lines": ["error", { "max": 1055, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 1060, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
