@@ -240,7 +240,7 @@ export class ModeLeaseManager {
         if (entry.count > 0) entry.state = "restoring";
       }
       try {
-        await this.restoreMode(modeEntry);
+        if (!modeEntry.suspended) await this.restoreMode(modeEntry);
         modeEntry.suspended = true;
         for (let entryIndex = entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
           const entry = entries[entryIndex];
@@ -370,17 +370,15 @@ export class ModeLeaseManager {
     if (entry.count > 0) entry.count -= 1;
     if (modeEntry !== undefined && modeEntry.count > 0) modeEntry.count -= 1;
     if (modeEntry === undefined) {
+      entry.count = 0;
+      entry.suspended = false;
+      entry.state = "released";
       return Object.freeze({
         mode: entry.mode,
         surfaceId,
-        restored: false,
+        restored: true,
         record: this.record(entry),
-        error: new ModeLeaseError(
-          "SYTUI_MODE_CONTROLLER_FAILURE",
-          "a tracked terminal mode",
-          entry.mode,
-          "restore the mode manager through a fresh terminal route",
-        ),
+        error: null,
       });
     }
     if (modeEntry.count > 0) {
