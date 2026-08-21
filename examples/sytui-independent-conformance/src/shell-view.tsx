@@ -36,19 +36,20 @@ export function authoredShell(
   viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
   widgets?: ShellWidgetControllers,
 ): UIElement {
+  const viewState = responsiveShellState(state, viewport.columns);
   const narrow = viewport.columns < 40;
   const sidebarWidth = narrow
     ? viewport.columns
     : Math.min(viewport.columns, Math.max(12, Math.floor(viewport.columns * 0.24)));
-  const activeTarget = activeShellTarget(state);
+  const activeTarget = activeShellTarget(viewState);
   return (
     <Stack id="shell-root" style={{ layout: DEFAULT_LAYOUT }} direction="column">
-      {navigationView(state, narrow, activeTarget, widgets)}
-      {contentView(state, viewport, narrow, sidebarWidth, activeTarget, widgets)}
-      {statusFooter(state, viewport.columns)}
+      {navigationView(viewState, narrow, activeTarget, widgets)}
+      {contentView(viewState, viewport, narrow, sidebarWidth, activeTarget, widgets)}
+      {statusFooter(viewState, viewport.columns)}
       <Text
         id="key-legend"
-        text={keyLegend(state, viewport.columns)}
+        text={keyLegend(viewState, viewport.columns)}
         tone="muted"
         style={{
           layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1), overflow: "clip" },
@@ -258,7 +259,8 @@ function tabsView(
   const labels = showOutput
     ? (["summary", "activity", "output"] as const)
     : (["summary", "activity"] as const);
-  const activeLabel = labels[Math.min(state.tabIndex, labels.length - 1)] ?? "summary";
+  const activeIndex = Math.min(state.tabIndex, labels.length - 1);
+  const activeLabel = labels[activeIndex] ?? "summary";
   return (
     <Tabs
       id="views"
@@ -275,7 +277,7 @@ function tabsView(
         role: "tablist",
         name: "views",
         description: "workspace views",
-        value: tabLabel(state.tabIndex),
+        value: activeLabel,
         state: { selected: true },
       }}
       style={{
@@ -344,8 +346,8 @@ function runDialog(
     <Dialog
       id="run-details"
       layer="modal"
-      open
-      controller={state.dialogOpen ? widgets?.dialog : undefined}
+      open={state.dialogOpen}
+      controller={widgets?.dialog}
       style={{
         layout: {
           ...DEFAULT_LAYOUT,
@@ -449,6 +451,11 @@ function statusTone(status: string): "default" | "muted" | "accent" | "danger" |
 }
 function activeShellTarget(state: ShellSnapshot): ShellTarget {
   return state.dialogOpen ? "dialog" : state.target;
+}
+
+function responsiveShellState(state: ShellSnapshot, columns: number): ShellSnapshot {
+  if (columns >= 80 || state.tabIndex < 2) return state;
+  return Object.freeze({ ...state, tabIndex: 1 });
 }
 
 function workspaceHeading(state: ShellSnapshot): string {

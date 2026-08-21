@@ -42,6 +42,13 @@ function findAccessibilityNode(rendered, targetId) {
   return rendered.accessibility.nodes.find((node) => node.id.toString() === targetId.toString());
 }
 
+function findSceneText(rendered, text) {
+  for (const node of rendered.scene.nodes) {
+    if (node.props.kind === "text" && node.props.text === text) return node;
+  }
+  return undefined;
+}
+
 function isVisibleRegion(region) {
   return region.visible && region.rect.width > 0 && region.rect.height > 0;
 }
@@ -495,10 +502,8 @@ describe("independent SyTUI shell demo", () => {
     const search = findAccessibilityNode(initial, initial.targets.search);
     const dialog = findAccessibilityNode(initial, initial.targets.dialog);
     assert.ok(search);
-    assert.ok(dialog);
+    assert.equal(dialog, undefined);
     assert.equal(search.value, "");
-    assert.equal(dialog.state.disabled, true);
-    assert.equal(dialog.state.expanded, false);
 
     requireSuccess(app.dispatchText("search", "r"));
     const updated = requireSuccess(app.render({ columns: 20, rows: 12 }));
@@ -516,6 +521,21 @@ describe("independent SyTUI shell demo", () => {
     assert.equal(openDialog.state.disabled, false);
     assert.equal(openDialog.state.expanded, true);
     assert.ok(modal.accessibilityView.lines.some((line) => line.includes("run details")));
+  });
+
+  test("reconciles the output tab when resizing to a narrow viewport", async () => {
+    const app = createShellDemo();
+    requireSuccess(await app.dispatch("tabs", { kind: "keyboard", key: "3" }));
+    assert.equal(app.snapshot().tabIndex, 2);
+    const narrow = requireSuccess(app.render({ columns: 60, rows: 24 }));
+    assert.equal(app.snapshot().tabIndex, 1);
+    const views = findAccessibilityNode(narrow, narrow.targets.tabs);
+    assert.ok(views);
+    assert.equal(views.value, "activity");
+    const activityView = findSceneText(narrow, "activity view");
+    const outputView = findSceneText(narrow, "output view");
+    assert.notEqual(activityView, undefined);
+    assert.equal(outputView, undefined);
   });
 
   test("restores focus to the modal invoker after keyboard cancellation", async () => {

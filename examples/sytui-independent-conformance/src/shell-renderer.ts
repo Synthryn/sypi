@@ -31,6 +31,7 @@ const SHELL_TARGETS: readonly ShellTarget[] = [
   "jobs",
   "dialog",
 ];
+const CLOSED_DIALOG_TARGET = "0";
 
 export interface ShellRender {
   readonly kind: "sytui-shell";
@@ -399,8 +400,26 @@ function targetMap(scene: SceneSnapshot): ContractResult<Readonly<Record<ShellTa
   };
   for (const target of SHELL_TARGETS) {
     const wanted = TARGET_NAMES[target];
-    const node = scene.nodes.find((candidate) => candidate.semantics?.name === wanted);
-    if (node === undefined) return invalidTarget(target);
+    const node = scene.nodes.find(
+      (candidate) =>
+        candidate.semantics?.name === wanted ||
+        (target === "dialog" && candidate.id === "run-details"),
+    );
+    if (node === undefined) {
+      if (target === "dialog") {
+        let closedDialog: SceneSnapshot["nodes"][number] | undefined;
+        for (let index = scene.nodes.length - 1; index >= 0; index -= 1) {
+          const candidate = scene.nodes[index];
+          if (candidate?.props.kind === "view" && candidate.children.length === 0) {
+            closedDialog = candidate;
+            break;
+          }
+        }
+        result.dialog = closedDialog?.id ?? CLOSED_DIALOG_TARGET;
+        continue;
+      }
+      return invalidTarget(target);
+    }
     result[target] = node.id;
   }
   return { ok: true, value: Object.freeze(result) };

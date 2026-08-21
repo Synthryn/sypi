@@ -128,6 +128,7 @@ export function createShellDemo(): ShellDemo {
   const snapshot = (): ShellSnapshot => Object.freeze({ ...state });
 
   const rerender = (): ShellRender => {
+    reconcileResponsiveState(state, state.viewport.columns);
     syncShellWidgetControllers(widgets, state);
     current = requireRender(state, widgets);
     const previousFocus = state.focusedNodeId;
@@ -158,6 +159,7 @@ export function createShellDemo(): ShellDemo {
     viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
     options: ShellRenderOptions = {},
   ) => {
+    reconcileResponsiveState(state, viewport.columns);
     syncShellWidgetControllers(widgets, state);
     const result = renderShell(
       viewport,
@@ -215,6 +217,10 @@ export function createShellDemo(): ShellDemo {
     ...operations,
     openModal,
   });
+}
+
+function reconcileResponsiveState(state: MutableShellState, columns: number): void {
+  if (columns < 80 && state.tabIndex > 1) state.tabIndex = 1;
 }
 
 function requireRender(state: MutableShellState, widgets: ShellWidgetControllers): ShellRender {
