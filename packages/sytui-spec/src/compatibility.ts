@@ -115,11 +115,11 @@ export interface NegotiatedCompatibility {
 }
 
 export function negotiateCompatibility(
-  manifest: ContractManifest,
+  manifestValue: unknown,
   supportValue: unknown,
   requestValue: unknown,
 ): ContractResult<NegotiatedCompatibility> {
-  const verifiedManifest = verifyManifest(manifest);
+  const verifiedManifest = verifyManifest(manifestValue);
   if (!verifiedManifest.ok) return verifiedManifest;
   const trustedManifest = verifiedManifest.value;
   const manifestContext = contractErrorContext({

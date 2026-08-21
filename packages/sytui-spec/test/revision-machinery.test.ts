@@ -711,4 +711,15 @@ describe("SyTUI compatibility negotiation", () => {
       requireFailureCode(negotiateCompatibility(selfConsistentForge, support(), request(manifest))),
     ).toBe("SYTUI_HASH_MISMATCH");
   });
+
+  it("rejects a historical caller manifest before negotiation", () => {
+    const manifest = loadManifest();
+    const result = negotiateCompatibility(
+      readJson(legacyManifestUrl),
+      support(),
+      request(manifest),
+    );
+
+    expect(requireFailureCode(result)).toBe("SYTUI_MANIFEST_MALFORMED");
+  });
 });
