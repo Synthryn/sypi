@@ -31,7 +31,14 @@ import {
   markdownNativeGates,
   nativeGateExitCode,
 } from "../../benchmarks/sytui/native-gate.mjs";
-import { defaultCommand, focusedCommand, TicketRunnerError, runAction } from "./ticket-runner.mjs";
+import {
+  createBootstrapReceipt,
+  defaultCommand,
+  focusedCommand,
+  TicketRunnerError,
+  runAction,
+  validateBootstrapReceipt,
+} from "./ticket-runner.mjs";
 
 const roots = [];
 const hash = (text) => createHash("sha256").update(text).digest("hex");
@@ -3380,6 +3387,40 @@ function options(fixtureValue, changed = []) {
   };
 }
 
+function bootstrapOptions(fixtureValue, changed = []) {
+  const authority = JSON.parse(
+    readFileSync(join(fixtureValue.controlRoot, "authority.json"), "utf8"),
+  );
+  const fallback = command({ ...fixtureValue, changed });
+  return {
+    authorityDocuments: authority.documents,
+    command: (executable, args, cwd) => {
+      if (args.join(" ") === "rev-parse --show-toplevel") return fixtureValue.worktree;
+      if (args.join(" ") === "rev-parse HEAD") return baseCommit;
+      return fallback(executable, args, cwd);
+    },
+    repoRoot: fixtureValue.worktree,
+  };
+}
+
+function reserveBootstrap(fixtureValue) {
+  const ticketsPath = join(fixtureValue.controlRoot, "tickets.json");
+  const register = JSON.parse(readFileSync(ticketsPath, "utf8"));
+  const bootstrap = register.tickets.find((ticket) => ticket.ticket === "P0-00");
+  assert.ok(bootstrap);
+  bootstrap.gate = "reserved";
+  bootstrap.state = "reserved";
+  const runner = register.tickets.find((ticket) => ticket.ticket === "P0-01");
+  assert.ok(runner);
+  runner.baseCommit = null;
+  runner.gate = "not-run";
+  runner.owner = null;
+  runner.state = "planned";
+  runner.worktree = null;
+  runner.leaseUntil = null;
+  writeJson(ticketsPath, register);
+}
+
 function prepareP002Prerequisite(value) {
   writePassedArtifacts(value.controlRoot, "P0-02", {});
   const manifest = "spec/sytui/manifest.json";
@@ -3392,6 +3433,96 @@ function prepareP002Prerequisite(value) {
   result.artifactDigests[manifest] = hash(manifestText);
   writeJson(resultPath, result);
 }
+
+void test("creates and validates a deterministic schema-v2 bootstrap receipt", () => {
+  const value = fixture();
+  const receipt = createBootstrapReceipt(bootstrapOptions(value));
+  assert.equal(receipt.schemaVersion, 2);
+  assert.equal(receipt.ticket, "P0-00");
+  assert.equal(receipt.status, "passed");
+  assert.equal(receipt.repoRoot, realpathSync(value.worktree));
+  assert.equal(receipt.branch, value.branch);
+  assert.equal(receipt.head, baseCommit);
+  assert.deepEqual(
+    receipt.authority,
+    Object.fromEntries(
+      Object.entries(
+        JSON.parse(readFileSync(join(value.controlRoot, "authority.json"), "utf8")).documents,
+      ).map(([name, document]) => [
+        name === "sytuiAgents" ? "agentsSha256" : `${name}Sha256`,
+        document.sha256,
+      ]),
+    ),
+  );
+  assert.deepEqual(validateBootstrapReceipt(receipt, bootstrapOptions(value)), receipt);
+  assert.deepEqual(
+    createBootstrapReceipt(bootstrapOptions(value)),
+    createBootstrapReceipt(bootstrapOptions(value)),
+  );
+});
+
+void test("rejects stale bootstrap proof fields and authority hashes", () => {
+  const value = fixture();
+  const proofOptions = bootstrapOptions(value);
+  const receipt = createBootstrapReceipt(proofOptions);
+  for (const [field, replacement] of [
+    ["repoRoot", "/wrong"],
+    ["branch", "wrong"],
+    ["head", "b".repeat(40)],
+  ]) {
+    assert.throws(
+      () => validateBootstrapReceipt({ ...receipt, [field]: replacement }, proofOptions),
+      (error) => error instanceof TicketRunnerError && error.code === "GATE",
+      field,
+    );
+  }
+  assert.throws(
+    () =>
+      validateBootstrapReceipt(
+        { ...receipt, authority: { ...receipt.authority, planSha256: "f".repeat(64) } },
+        proofOptions,
+      ),
+    (error) => error instanceof TicketRunnerError && error.code === "GATE",
+  );
+  assert.throws(
+    () => validateBootstrapReceipt({ ...receipt, schemaVersion: 1 }, proofOptions),
+    (error) => error instanceof TicketRunnerError && error.code === "GATE",
+  );
+});
+
+void test("keeps blocked bootstrap tickets out of the receipt path", () => {
+  const value = fixture();
+  const ticketsPath = join(value.controlRoot, "tickets.json");
+  const register = JSON.parse(readFileSync(ticketsPath, "utf8"));
+  const bootstrap = register.tickets.find((ticket) => ticket.ticket === "P0-00");
+  assert.ok(bootstrap);
+  bootstrap.gate = "blocked";
+  bootstrap.state = "blocked";
+  writeJson(ticketsPath, register);
+  assert.throws(
+    () => runAction("bootstrap", ["--ticket", "P0-00"], options(value)),
+    (error) => error instanceof TicketRunnerError && error.code === "AUTH",
+  );
+});
+
+void test("emits a schema-v2 P0-00 entry from the bootstrap focused proof", () => {
+  const value = fixture();
+  reserveBootstrap(value);
+  runAction("test", ["--ticket", "P0-00"], {
+    ...options(value),
+    ...bootstrapOptions(value),
+  });
+  const directory = join(value.controlRoot, "artifacts", "P0-00");
+  const entry = JSON.parse(readFileSync(join(directory, "entry.json"), "utf8"));
+  const result = JSON.parse(readFileSync(join(directory, "result.json"), "utf8"));
+  assert.equal(entry.schemaVersion, 2);
+  assert.equal(entry.ticket, "P0-00");
+  assert.equal(result.status, "passed");
+  assert.deepEqual(
+    JSON.parse(result.focused.output),
+    createBootstrapReceipt(bootstrapOptions(value)),
+  );
+});
 
 void test("accepts a valid entry with accepted prerequisite evidence", () => {
   const value = fixture();

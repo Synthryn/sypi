@@ -72,6 +72,10 @@ const SUPPORTED_SCHEMA_KEYS = new Set([
   "uniqueItems",
 ]);
 const FOCUSED_COMMANDS = new Map([
+  [
+    "P0-00",
+    [process.execPath, "scripts/sytui/ticket-runner.mjs", "bootstrap", "--ticket", "P0-00"],
+  ],
   ["P0-01", [process.execPath, "--test", "scripts/sytui/ticket-runner.test.mjs"]],
   ["P0-02", ["npm", "--prefix", "packages/sytui-spec", "run", "test"]],
   ["P0-03", ["npm", "--prefix", "packages/sytui-spec", "run", "ticket:p0-03"]],
@@ -1656,6 +1660,210 @@ function loadContext(options = {}) {
   return context;
 }
 
+function bootstrapDocumentSource(options, context) {
+  if (isRecord(context?.authority?.documents)) return context.authority.documents;
+  if (isRecord(options.authorityDocuments)) return options.authorityDocuments;
+  const authorityRoot =
+    options.authorityRoot ?? process.env.SYTUI_AUTHORITY_ROOT ?? "/Users/dev/Projects/SyTUI";
+  if (typeof authorityRoot !== "string" || authorityRoot.length === 0) {
+    fail(
+      "AUTH",
+      "SYTUI_AUTHORITY_ROOT must be a non-empty path",
+      "set SYTUI_AUTHORITY_ROOT to the authority document directory",
+    );
+  }
+  return {
+    plan: { path: join(authorityRoot, "PLAN.md") },
+    sytuiAgents: { path: join(authorityRoot, "AGENTS.md") },
+    tech: { path: join(authorityRoot, "TECH.md") },
+  };
+}
+
+function bootstrapDocuments(options, context) {
+  const source = bootstrapDocumentSource(options, context);
+  const documents = [];
+  for (const [name, value] of Object.entries(source)) {
+    if (!isRecord(value)) {
+      fail(
+        "AUTH",
+        `bootstrap authority document ${name} must be an object`,
+        "record authority document paths before creating the bootstrap receipt",
+      );
+    }
+    const path = requireString(value.path, `bootstrap authority document ${name} path`);
+    const expected = Object.hasOwn(value, "sha256")
+      ? requireSha256(value.sha256, `bootstrap authority document ${name} sha256`)
+      : null;
+    if (expected === null && name !== "tech" && name !== "plan" && name !== "sytuiAgents") continue;
+    const canonicalPath = canonicalReadablePath(
+      path,
+      `bootstrap authority document ${name}`,
+      "AUTH",
+    );
+    const actual = sha256(canonicalPath, `bootstrap authority document ${name}`);
+    if (expected !== null && actual !== expected) {
+      fail(
+        "AUTH",
+        `bootstrap authority document ${name} hash is stale`,
+        "refresh the authority snapshot before creating the bootstrap receipt",
+      );
+    }
+    documents.push({ name, path: canonicalPath, sha256: actual });
+  }
+  const names = new Set(documents.map((document) => document.name));
+  for (const required of ["tech", "plan"]) {
+    if (!names.has(required)) {
+      fail(
+        "AUTH",
+        `bootstrap authority document ${required} is missing`,
+        "provide both TECH.md and PLAN.md authority documents",
+      );
+    }
+  }
+  return documents.toSorted((left, right) => left.name.localeCompare(right.name));
+}
+
+function bootstrapProof(options = {}) {
+  const context = isRecord(options.context) ? options.context : null;
+  const repoRoot = resolve(options.repoRoot ?? context?.repoRoot ?? process.cwd());
+  const repoCanonicalRoot =
+    context?.repoCanonicalRoot ?? canonicalExistingDirectory(repoRoot, "SYTUI_REPO_ROOT");
+  const command = options.command ?? context?.command ?? defaultCommand;
+  const proofContext = { command, repoRoot };
+  const gitRoot = requireString(
+    git("rev-parse", ["--show-toplevel"], proofContext).trim(),
+    "Git repository root",
+    "AUTH",
+  );
+  const canonicalGitRoot = canonicalExistingDirectory(gitRoot, "Git repository root", "AUTH");
+  if (canonicalGitRoot !== repoCanonicalRoot) {
+    fail(
+      "AUTH",
+      `Git repository root is ${canonicalGitRoot}, not ${repoCanonicalRoot}`,
+      "run the bootstrap proof from the registered repository worktree",
+    );
+  }
+  const branch = requireString(
+    git("branch", ["--show-current"], proofContext).trim(),
+    "Git branch",
+    "AUTH",
+  );
+  const head = requireString(git("rev-parse", ["HEAD"], proofContext).trim(), "Git HEAD", "AUTH");
+  if (!COMMIT_PATTERN.test(head)) {
+    fail(
+      "AUTH",
+      "Git HEAD must be a lowercase 40-character commit",
+      "record the full current commit before creating the bootstrap receipt",
+    );
+  }
+  const authority = Object.fromEntries(
+    bootstrapDocuments(options, context).map((document) => [
+      documentKey(document.name),
+      document.sha256,
+    ]),
+  );
+  return { authority, branch, head, repoRoot: canonicalGitRoot };
+}
+
+export function createBootstrapReceipt(options = {}) {
+  const proof = bootstrapProof(options);
+  return {
+    authority: proof.authority,
+    branch: proof.branch,
+    head: proof.head,
+    repoRoot: proof.repoRoot,
+    schemaVersion: CURRENT_RECEIPT_SCHEMA_VERSION,
+    status: "passed",
+    ticket: "P0-00",
+  };
+}
+
+export function validateBootstrapReceipt(receipt, options = {}) {
+  if (!isRecord(receipt)) {
+    fail("GATE", "P0-00 bootstrap receipt must be an object", "regenerate the bootstrap receipt");
+  }
+  const keys = Object.keys(receipt).toSorted();
+  const expectedKeys = [
+    "authority",
+    "branch",
+    "head",
+    "repoRoot",
+    "schemaVersion",
+    "status",
+    "ticket",
+  ];
+  if (JSON.stringify(keys) !== JSON.stringify(expectedKeys)) {
+    fail(
+      "GATE",
+      "P0-00 bootstrap receipt has an unexpected field set",
+      "regenerate the schema-v2 bootstrap receipt without extra metadata",
+    );
+  }
+  if (receipt.schemaVersion !== CURRENT_RECEIPT_SCHEMA_VERSION) {
+    fail(
+      "GATE",
+      `P0-00 bootstrap receipt has unsupported schema version ${String(receipt.schemaVersion)}`,
+      "regenerate the bootstrap receipt with schema version 2",
+    );
+  }
+  if (receipt.ticket !== "P0-00" || receipt.status !== "passed") {
+    fail(
+      "GATE",
+      "P0-00 bootstrap receipt is not a passed P0-00 receipt",
+      "regenerate the bootstrap receipt for P0-00",
+    );
+  }
+  const proof = bootstrapProof(options);
+  if (receipt.repoRoot !== proof.repoRoot) {
+    fail(
+      "GATE",
+      "P0-00 bootstrap receipt has a stale repository root",
+      "regenerate the bootstrap receipt from the registered worktree",
+    );
+  }
+  if (receipt.branch !== proof.branch) {
+    fail(
+      "GATE",
+      "P0-00 bootstrap receipt has a stale branch",
+      "regenerate the bootstrap receipt on the registered branch",
+    );
+  }
+  if (receipt.head !== proof.head) {
+    fail(
+      "GATE",
+      "P0-00 bootstrap receipt has a stale HEAD",
+      "regenerate the bootstrap receipt at the current commit",
+    );
+  }
+  if (!isRecord(receipt.authority)) {
+    fail(
+      "GATE",
+      "P0-00 bootstrap receipt has no authority hashes",
+      "regenerate the bootstrap receipt from the current authority documents",
+    );
+  }
+  const authorityKeys = Object.keys(receipt.authority).toSorted();
+  const expectedAuthorityKeys = Object.keys(proof.authority).toSorted();
+  if (JSON.stringify(authorityKeys) !== JSON.stringify(expectedAuthorityKeys)) {
+    fail(
+      "GATE",
+      "P0-00 bootstrap receipt has an incomplete authority hash set",
+      "regenerate the bootstrap receipt with the current authority documents",
+    );
+  }
+  for (const [name, expected] of Object.entries(proof.authority)) {
+    const actual = receipt.authority[name];
+    if (typeof actual !== "string" || !SHA256_PATTERN.test(actual) || actual !== expected) {
+      fail(
+        "GATE",
+        `P0-00 bootstrap receipt has a stale ${name} authority hash`,
+        "regenerate the bootstrap receipt from the current authority documents",
+      );
+    }
+  }
+  return receipt;
+}
+
 function documentKey(name) {
   return name === "sytuiAgents" ? "agentsSha256" : `${name}Sha256`;
 }
@@ -2747,6 +2955,14 @@ function recordArtifactDigests(ticketId, context) {
 }
 
 function runFocusedTest(ticket, context) {
+  if (ticket.ticket === "P0-00") {
+    const receipt = createBootstrapReceipt({ context });
+    validateBootstrapReceipt(receipt, { context });
+    return {
+      command: focusedCommand(ticket.ticket),
+      output: JSON.stringify(receipt),
+    };
+  }
   const command = focusedCommand(ticket.ticket);
   if (command === null) {
     fail(
@@ -2792,6 +3008,26 @@ function actionTest(args, context) {
   return `sytui-test: ${ticketId} focused checks passed`;
 }
 
+function parseBootstrapArguments(args) {
+  if (args.length === 0) return;
+  if (args.length !== 2 || args[0] !== "--ticket" || args[1] !== "P0-00") {
+    fail(
+      "AUTH",
+      "bootstrap command requires no arguments or exactly --ticket P0-00",
+      "run the P0-00 bootstrap proof without arguments or with --ticket P0-00",
+    );
+  }
+}
+
+function actionBootstrap(args, options) {
+  parseBootstrapArguments(args);
+  const context = loadContext(options);
+  validateTicketForEntry("P0-00", context);
+  const receipt = createBootstrapReceipt({ context });
+  validateBootstrapReceipt(receipt, { context });
+  return JSON.stringify(receipt);
+}
+
 function actionArtifacts(args, context) {
   const ticketId = parseTicketArguments(args);
   validateTicketForEntry(ticketId, context);
@@ -2827,6 +3063,7 @@ function actionPhase(args, context) {
 }
 
 export function runAction(action, args, options = {}) {
+  if (action === "bootstrap") return actionBootstrap(args, options);
   const context = loadContext(options);
   if (action === "entry") return actionEntry(args, context);
   if (action === "test") return actionTest(args, context);
