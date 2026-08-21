@@ -218,7 +218,7 @@ export function createPublicDashboardTerminalApp(
     consumer,
     close: async () => {
       try {
-        return await app.app.close();
+        return await app.close();
       } finally {
         consumer.dispose();
       }
@@ -248,11 +248,15 @@ function renderPublicDashboard(
         ],
       }),
       Stack({
-        direction: "row",
+        // Keep the primary surface reachable on terminals narrower than the
+        // desktop sidebar. The project list is a compact drawer above the
+        // content instead of consuming a fixed side track.
+        direction: "column",
         children: [
           Sidebar({
             id: 903n,
-            label: "projects",
+            label: "projects drawer",
+            width: 20,
             children: List({
               id: 904n,
               label: "project list",

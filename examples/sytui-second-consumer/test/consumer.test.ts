@@ -35,9 +35,14 @@ class TestInput extends EventEmitter implements StdioInputStream {
 
 class TestOutput extends EventEmitter implements StdioOutputStream {
   readonly isTTY = true;
-  readonly columns = 100;
-  readonly rows = 40;
+  columns = 100;
+  rows = 40;
   readonly bytes: number[] = [];
+
+  setViewport(columns: number, rows: number): void {
+    this.columns = columns;
+    this.rows = rows;
+  }
 
   write(bytes: Uint8Array): boolean {
     this.bytes.push(...bytes);
@@ -92,6 +97,36 @@ function targetRegion<Value extends { readonly targetId: bigint; readonly ownerI
   targetId: bigint,
 ): Value | undefined {
   return regions.find((region) => region.targetId === targetId || region.ownerId === targetId);
+}
+
+function visibleOutput(bytes: readonly number[]): string {
+  const ansi = new RegExp(`${String.fromCodePoint(0x1b)}\\[[0-9;?]*[ -/]*[@-~]`, "gu");
+  return new TextDecoder().decode(Uint8Array.from(bytes)).replace(ansi, "");
+}
+
+function visibleFocusableIds(
+  targets: readonly {
+    readonly focusable: boolean;
+    readonly nodeId: bigint;
+    readonly visible: boolean;
+  }[],
+): ReadonlySet<bigint> {
+  return new Set(
+    targets.filter((target) => target.visible && target.focusable).map((target) => target.nodeId),
+  );
+}
+
+function visibleRegions<Value extends { readonly visible: boolean }>(
+  regions: readonly Value[],
+): readonly Value[] {
+  return regions.filter((region) => region.visible);
+}
+
+function hasVisibleContentRegion(
+  regions: readonly { readonly clipRect: { readonly width: number }; readonly targetId: bigint }[],
+  targetId: bigint,
+): boolean {
+  return regions.some((region) => region.targetId === targetId && region.clipRect.width > 0);
 }
 
 describe("independent SyTUI second consumer", () => {
@@ -204,7 +239,7 @@ describe("independent SyTUI second consumer", () => {
       resourceProfile,
     });
 
-    const started = await terminal.app.app.start();
+    const started = await terminal.app.start();
     const artifacts = requireDefined(terminal.app.interaction.artifacts);
     expect(started.framesWritten).toBe(1);
     expect(artifacts.bindings.map((binding) => binding.id)).toEqual(
@@ -214,7 +249,7 @@ describe("independent SyTUI second consumer", () => {
     const keyboard = terminal.consumer.dispatch(commandInvocation("tabs.select", 302n, "keyboard"));
     expect(keyboard.ok).toBe(true);
     expect(terminal.consumer.snapshot().tabs.activeIndex).toBe(1);
-    await terminal.app.app.whenIdle();
+    await terminal.app.whenIdle();
 
     const tabRegion = requireDefined(targetRegion(artifacts.hitRegions, 303n));
     const pointerPress = terminal.app.interaction.dispatch({
@@ -240,7 +275,7 @@ describe("independent SyTUI second consumer", () => {
     expect(pointerPress.ok).toBe(true);
     expect(pointer.ok).toBe(true);
     expect(terminal.consumer.snapshot().tabs.activeIndex).toBe(2);
-    await terminal.app.app.whenIdle();
+    await terminal.app.whenIdle();
 
     const closed = await terminal.close();
     expect(closed.outcome).toBe("closed");
@@ -249,6 +284,68 @@ describe("independent SyTUI second consumer", () => {
     expect(
       terminal.consumer.dispatch(commandInvocation("tabs.select", 301n, "keyboard")),
     ).toMatchObject({ ok: false, error: { code: "controller-disposed" } });
+  });
+
+  it("keeps the public dashboard usable at the 20-column minimum", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    output.setViewport(20, 24);
+    const terminal = createPublicDashboardTerminalApp({
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input,
+      output,
+      resourceProfile,
+    });
+
+    const started = await terminal.app.start();
+    const artifacts = requireDefined(terminal.app.interaction.artifacts);
+    const visibleTargetIds = visibleFocusableIds(artifacts.targets);
+    const visibleHitRegions = visibleRegions(artifacts.hitRegions);
+    const terminalText = visibleOutput(output.bytes);
+
+    expect(started.state).toBe("active");
+    expect([...visibleTargetIds]).toEqual(expect.arrayContaining([301n, 401n, 908n]));
+    expect(visibleTargetIds.has(301n)).toBe(true);
+    expect(visibleTargetIds.has(401n)).toBe(true);
+    expect(visibleTargetIds.has(908n)).toBe(true);
+    expect(hasVisibleContentRegion(visibleHitRegions, 905n)).toBe(true);
+    expect(terminalText).toContain("sytui");
+    expect(terminalText).toContain("build");
+
+    const tab = requireDefined(visibleHitRegions.find((region) => region.targetId === 302n));
+    const pointerPress = terminal.app.interaction.dispatch({
+      type: "mouse",
+      action: "press",
+      button: "primary",
+      column: tab.rect.column,
+      row: tab.rect.row,
+      delta: 0,
+      modifiers: [],
+      routeGeneration: "1",
+    });
+    const pointer = terminal.app.interaction.dispatch({
+      type: "mouse",
+      action: "release",
+      button: "primary",
+      column: tab.rect.column,
+      row: tab.rect.row,
+      delta: 0,
+      modifiers: [],
+      routeGeneration: "1",
+    });
+    expect(pointerPress.ok).toBe(true);
+    expect(pointer.ok).toBe(true);
+    await terminal.app.whenIdle();
+    expect(terminal.consumer.snapshot().tabs.activeIndex).toBe(1);
+
+    await terminal.app.close();
+    expect(input.rawCalls).toEqual([true, false]);
   });
 
   it("exposes route and Unicode diagnostics through the public testing API", () => {
