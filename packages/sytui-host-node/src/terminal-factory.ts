@@ -260,7 +260,7 @@ export function createNodeTerminalApp<State, Root>(
   const environment = environmentInput(options);
   const selection = selectPlatformProfile(environment);
   const route = createPlatformRouteEvidence(selection);
-  const rawMode = selection.rawMode && (options.rawMode ?? true);
+  const rawMode = selection.rawMode && isEnabledOverride(options.rawMode);
   const stdio = createStdioTerminal({
     ...(options.input === undefined ? {} : { input: options.input }),
     inputIsTTY: environment.inputIsTTY,
@@ -375,11 +375,28 @@ function readAmbientEnvironment(): Readonly<{
   readonly term?: string;
 }> {
   const environment = process.env;
-  const term = environment.TERM;
+  const noColor = readOwnEnvironmentValue(environment, "NO_COLOR") !== undefined;
+  const term = readOwnEnvironmentValue(environment, "TERM");
   return Object.freeze({
-    noColor: environment.NO_COLOR !== undefined,
-    ...(term === undefined ? {} : { term }),
+    noColor,
+    ...(typeof term === "string" ? { term } : {}),
   });
+}
+
+function readOwnEnvironmentValue(
+  environment: NodeJS.ProcessEnv,
+  key: "NO_COLOR" | "TERM",
+): unknown {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(environment, key);
+    return descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isEnabledOverride(value: unknown): boolean {
+  return value === undefined || value === true;
 }
 
 function fallbackAdapter(selection: PlatformProfileSelection): PlatformAdapter {

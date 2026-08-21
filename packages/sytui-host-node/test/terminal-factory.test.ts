@@ -447,6 +447,37 @@ describe("terminal app factory", () => {
     await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
   });
 
+  it("keeps malformed raw-mode overrides from claiming a session lease", async () => {
+    const input = new FactoryInput();
+    const options = {
+      ...factoryOptions(input, new FactoryOutput()),
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    };
+    Reflect.set(options, "rawMode", "false");
+
+    const runtime = createNodeTerminalApp(options);
+
+    await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+    expect(runtime.host.snapshot.session.mode.leases.map(({ mode }) => mode)).toEqual([
+      "alternate-screen",
+      "bracketed-paste",
+      "cursor",
+      "mouse",
+    ]);
+    expect(runtime.host.snapshot.session.mode.leases).not.toContainEqual(
+      expect.objectContaining({ mode: "raw" }),
+    );
+    expect(input.isRaw).toBe(false);
+    await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
+  });
+
   it("opens, writes, and closes an ownership-bound advanced assembly", async () => {
     const injected = advancedInputs();
     const runtime = createNodeTerminalApp(advancedOptions(injected.assembly));
