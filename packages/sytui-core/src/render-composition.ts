@@ -84,8 +84,17 @@ export function composeSceneSpans(
   });
   for (const placement of placements) {
     const node = nodes.get(placement.id);
-    const rect = placement.clippedRect;
-    if (node === undefined || rect === null || rect.width < 1 || rect.height < 1) continue;
+    const logicalRect = placement.rect;
+    const clippedRect = placement.clippedRect;
+    if (
+      node === undefined ||
+      clippedRect === null ||
+      logicalRect.width < 1 ||
+      logicalRect.height < 1 ||
+      clippedRect.width < 1 ||
+      clippedRect.height < 1
+    )
+      continue;
     const text = textForNode(node);
     if (text === "" && node.style.paint.background === "default") continue;
     const styleKey = JSON.stringify([
@@ -98,16 +107,17 @@ export function composeSceneSpans(
     if (text !== "") {
       const rendered = renderWrappedText(
         text,
-        rect.width,
-        rect.height,
+        logicalRect.width,
+        logicalRect.height,
         profile,
         node.id,
         hitOwners.get(node.id) ?? null,
       );
       if (!rendered.ok) throw new Error(`text rendering failed: ${rendered.error.code}`);
       for (const span of rendered.value) {
-        const row = rect.y + span.row;
-        const startColumn = rect.x + span.startColumn;
+        const row = logicalRect.y + span.row;
+        const startColumn = logicalRect.x + span.startColumn;
+        if (!spanWithinRect(row, startColumn, span.width, clippedRect)) continue;
         if (!spanFits(span.width, row, startColumn, viewport, occupied)) continue;
         spans.push({
           hitOwner: span.hitOwner,
@@ -130,6 +140,25 @@ export function composeSceneSpans(
     }
   }
   return Object.freeze(spans);
+}
+
+function spanWithinRect(
+  row: number,
+  column: number,
+  width: number,
+  rect: Readonly<{
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }>,
+): boolean {
+  return (
+    row >= rect.y &&
+    row < rect.y + rect.height &&
+    column >= rect.x &&
+    column + width <= rect.x + rect.width
+  );
 }
 
 function composeBackgroundSpansForPlacement(

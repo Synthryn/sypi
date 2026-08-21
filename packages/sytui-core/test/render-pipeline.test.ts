@@ -172,6 +172,57 @@ function withResponsiveText(): SceneSnapshot {
   };
 }
 
+function withScrolledText(offsetColumn: number, offsetRow: number, value: string): SceneSnapshot {
+  return {
+    ...scene,
+    nodes: scene.nodes
+      .filter((node) => node.id !== "11")
+      .map((node) => {
+        if (node.id === "10") {
+          return {
+            ...node,
+            children: ["12"],
+            style: { ...node.style, layout: { ...node.style.layout, direction: "column" } },
+          };
+        }
+        if (node.id === "12") {
+          return {
+            ...node,
+            children: ["13"],
+            kind: "ScrollArea",
+            props: { kind: "scroll-area", offsetColumn, offsetRow },
+            style: {
+              ...node.style,
+              layout: {
+                ...node.style.layout,
+                direction: "column",
+                height: { kind: "fraction", weight: 1 },
+                overflow: "clip",
+                width: { kind: "fraction", weight: 1 },
+              },
+            },
+          };
+        }
+        if (node.id === "13") {
+          return {
+            ...node,
+            props: { kind: "text", selectable: true, text: value },
+            style: {
+              ...node.style,
+              layout: {
+                ...node.style.layout,
+                height: { kind: "cells", value: 3 },
+                width: { kind: "cells", value: 6 },
+              },
+            },
+          };
+        }
+        return node;
+      }),
+    surfaces: [{ columns: 6, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 2 }],
+  };
+}
+
 function withTextValue(value: string): SceneSnapshot {
   return {
     ...scene,
@@ -585,6 +636,26 @@ describe("SyTUI scene render pipeline", () => {
     const textPlacement = result.layout.placements.find((placement) => placement.id === "13");
     expect(textPlacement?.rect.height).toBe(4);
     expect(result.frame.spans.some((span) => span.row > 0)).toBe(true);
+  });
+
+  it("renders scrolled content from its logical origin before clipping", () => {
+    const horizontal = requireResult(
+      renderScene(withScrolledText(2, 0, "abcdef"), { viewport: { columns: 6, rows: 2 } }),
+    );
+    expect(horizontal.frame.spans.map((span) => [span.text, span.row, span.startColumn])).toEqual([
+      ["c", 0, 0],
+      ["d", 0, 1],
+      ["e", 0, 2],
+      ["f", 0, 3],
+    ]);
+
+    const vertical = requireResult(
+      renderScene(withScrolledText(0, 1, "a\nb\nc"), { viewport: { columns: 6, rows: 2 } }),
+    );
+    expect(vertical.frame.spans.map((span) => [span.text, span.row, span.startColumn])).toEqual([
+      ["b", 0, 0],
+      ["c", 1, 0],
+    ]);
   });
 
   it("uses child content for intrinsic heights of nested column containers", () => {
