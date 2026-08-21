@@ -63,7 +63,7 @@ function createDefectRegister(run) {
   return [
     "# P0-07 defect register",
     "",
-    "Each row is one isolated mutation. `first failure` is the first changed evidence layer in the deterministic semantic, cell/layout, encoder/session order.",
+    "Each row is one isolated mutation through the authored-scene, CellFrame, and memory-host transaction pipeline. `first failure` is the first changed artifact in semantic, cell/layout, encoder/session order; downstream propagation is expected, but upstream churn fails the case.",
     "",
     "| defect | intended layer | first failure | changed layers | unrelated golden churn | result |",
     "| --- | --- | --- | --- | --- | --- |",
@@ -76,7 +76,7 @@ function createReport(run) {
   return [
     "# P0-07 thirty-defect localization report",
     "",
-    "The suite seeds 30 deliberately isolated defects: ten semantic, ten cell/layout, and ten encoder/session. A case passes only when exactly its intended evidence layer changes, that layer is the first observed failure, and no unrelated golden churn appears.",
+    "The suite seeds 30 deliberately isolated defects: ten semantic, ten cell/layout, and ten encoder/session. A case passes when its intended artifact is the first observed change and no upstream golden churn appears. The pipeline admits an authored JSX-like tree, composes a Unicode CellFrame, and drives a deterministic memory-host transaction/session.",
     "",
     `- total cases: ${run.total}`,
     `- localized passes: ${run.passed}`,
