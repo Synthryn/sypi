@@ -1,5 +1,19 @@
 export type UIKey = string | number | bigint;
 
+/** Terminal cell dimensions supplied to an application source render. */
+export interface UIViewport {
+  readonly columns: number;
+  readonly rows: number;
+}
+
+/** Host-neutral context for source renders. */
+export interface RenderContext {
+  readonly viewport: UIViewport;
+}
+
+/** Familiar alias for callers that prefer an app-specific name. */
+export type AppRenderContext = RenderContext;
+
 export type UILength =
   | Readonly<{ readonly kind: "auto" }>
   | Readonly<{ readonly kind: "cells"; readonly value: number }>
@@ -213,7 +227,13 @@ export type MountResult<Value> =
 export interface AppSource<State> {
   getSnapshot(): State;
   subscribe(listener: () => void): () => void;
-  render(state: State): UIElement;
+  /**
+   * Render the current state for the active terminal viewport.
+   *
+   * The context remains optional so existing one-argument sources continue to
+   * type-check; hosts always provide it when invoking a source.
+   */
+  render(state: State, context?: RenderContext): UIElement;
   dispose(): void;
 }
 
@@ -254,4 +274,5 @@ export type MountListener<State> = (snapshot: MountedSnapshot<State>) => void;
 export interface MountOptions {
   readonly sessionGeneration?: bigint;
   readonly maxRequests?: number;
+  readonly viewport?: UIViewport;
 }

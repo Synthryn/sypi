@@ -174,7 +174,11 @@ export type {
   TerminalAppStepReceipt,
 } from "./app.ts";
 export { TerminalAppFacade, createApp, runApp } from "./facade.ts";
-export type { TerminalAppFacadeOptions, TerminalAppSource } from "./facade.ts";
+export type {
+  TerminalAppFacadeOptions,
+  TerminalAppSource,
+  TerminalAppSourceRenderContext,
+} from "./facade.ts";
 export { createTerminalApp, runTerminalApp } from "./terminal-factory.ts";
 export { createNodeTerminalApp, runNodeTerminalApp } from "./terminal-factory.ts";
 export type {

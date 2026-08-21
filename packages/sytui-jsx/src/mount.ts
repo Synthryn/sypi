@@ -21,8 +21,11 @@ import type {
   MountRequest,
   MountResult,
   MountedSnapshot,
+  RenderContext,
   UIElement,
 } from "./types.ts";
+
+const DEFAULT_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
 
 /** Render options supplied by a mounted app; identity is owned by the mount. */
 export type MountedRenderOptions = Omit<
@@ -115,6 +118,7 @@ export class NodeHandle<State> {
 
 export class MountedApp<State> {
   readonly #source: AppSource<State>;
+  readonly #renderContext: RenderContext;
   readonly #sessionGeneration: bigint;
   readonly #maxRequests: number;
   readonly #listeners: MountListener<State>[] = [];
@@ -125,10 +129,13 @@ export class MountedApp<State> {
 
   constructor(source: AppSource<State>, options: MountOptions = {}) {
     this.#source = source;
+    this.#renderContext = Object.freeze({
+      viewport: options.viewport ?? DEFAULT_VIEWPORT,
+    });
     this.#sessionGeneration = options.sessionGeneration ?? 1n;
     this.#maxRequests = boundedLimit(options.maxRequests ?? MAX_MOUNT_REQUESTS, MAX_MOUNT_REQUESTS);
     const state = source.getSnapshot();
-    const element = source.render(state);
+    const element = source.render(state, this.#renderContext);
     this.#snapshot = Object.freeze({
       sessionGeneration: this.#sessionGeneration,
       revision: 1n,
@@ -207,7 +214,7 @@ export class MountedApp<State> {
       );
     try {
       const state = this.#source.getSnapshot();
-      const element = this.#source.render(state);
+      const element = this.#source.render(state, this.#renderContext);
       this.#snapshot = Object.freeze({
         sessionGeneration: this.#sessionGeneration,
         revision: this.#snapshot.revision + 1n,

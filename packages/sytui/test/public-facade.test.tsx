@@ -20,7 +20,7 @@ import type {
   StdioOutputStream,
   TerminalAppRenderContext,
 } from "@sytui/host-node";
-import type { AppSource } from "@sytui/jsx";
+import type { AppSource, RenderContext } from "@sytui/jsx";
 
 const resourceProfile = {
   profileId: "facade-test",
@@ -101,8 +101,8 @@ class TestInput extends EventEmitter implements StdioInputStream {
 
 class TestOutput extends EventEmitter implements StdioOutputStream {
   readonly isTTY = true;
-  readonly columns = 20;
-  readonly rows = 4;
+  columns = 20;
+  rows = 4;
   readonly bytes: number[] = [];
 
   write(bytes: Uint8Array): boolean {
@@ -179,6 +179,11 @@ function requireArtifacts<T extends { readonly artifacts?: unknown }>(
   if (result.artifacts === undefined || result.artifacts === null)
     throw new Error("render artifacts missing");
   return result.artifacts;
+}
+
+function requireRenderContext(context: RenderContext | undefined): RenderContext {
+  if (context === undefined) throw new Error("source render context missing");
+  return context;
 }
 
 describe("sytui public facade", () => {
@@ -293,6 +298,42 @@ describe("sytui public facade", () => {
     await app.whenIdle();
 
     expect(app.snapshot).toMatchObject({ framesWritten: 2, state: "active" });
+    await app.close();
+  });
+
+  it("passes the live terminal viewport to source renders", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const viewports: Array<Readonly<{ readonly columns: number; readonly rows: number }>> = [];
+    const source: AppSource<Readonly<{ readonly label: string }>> = {
+      getSnapshot: () => ({ label: "viewport" }),
+      render: (_state, context) => {
+        viewports.push(requireRenderContext(context).viewport);
+        return <text>viewport</text>;
+      },
+      subscribe: () => () => undefined,
+      dispose: () => undefined,
+    };
+    const app = createApp({ ...appOptions(input, output), source });
+
+    await app.start();
+    for (const viewport of [
+      { columns: 40, rows: 8 },
+      { columns: 80, rows: 24 },
+      { columns: 120, rows: 40 },
+    ]) {
+      output.columns = viewport.columns;
+      output.rows = viewport.rows;
+      output.emit("resize");
+      await app.app.app.step();
+    }
+
+    expect(viewports).toEqual([
+      { columns: 20, rows: 4 },
+      { columns: 40, rows: 8 },
+      { columns: 80, rows: 24 },
+      { columns: 120, rows: 40 },
+    ]);
     await app.close();
   });
 

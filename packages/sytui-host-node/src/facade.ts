@@ -10,10 +10,18 @@ import {
   type TerminalAppOptions,
 } from "./app.ts";
 
+const DEFAULT_SOURCE_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
+
+/** Host-neutral terminal dimensions exposed to source render functions. */
+export interface TerminalAppSourceRenderContext {
+  readonly viewport: Readonly<{ readonly columns: number; readonly rows: number }>;
+}
+
 /** The minimal source contract needed to connect a state store to a terminal app. */
 export interface TerminalAppSource<State, Root> {
   getSnapshot(): State;
-  render(state: State): Root;
+  /** Existing one-argument sources remain valid; hosts supply the context. */
+  render(state: State, context?: TerminalAppSourceRenderContext): Root;
   subscribe(listener: () => void): () => void;
 }
 
@@ -172,7 +180,12 @@ export function createApp<State, Root>(
   const { source, renderRoot, ...appOptions } = options;
   const app = createTerminalApp({
     ...appOptions,
-    render: (context) => renderRoot(source.render(source.getSnapshot()), context),
+    render: (context) => {
+      const sourceContext: TerminalAppSourceRenderContext = {
+        viewport: context.interaction.viewport ?? DEFAULT_SOURCE_VIEWPORT,
+      };
+      return renderRoot(source.render(source.getSnapshot(), sourceContext), context);
+    },
   });
   return new TerminalAppFacade(app, source);
 }

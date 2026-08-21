@@ -158,12 +158,13 @@ export function runApp<State>(options: SytuiAppOptions<State>): Promise<Terminal
   return runSytuiApp(options);
 }
 
-export type { AppSource, UIElement } from "@sytui/jsx";
+export type { AppSource, AppRenderContext, RenderContext, UIElement, UIViewport } from "@sytui/jsx";
 export type {
   NodeTerminalAppFactoryOptions,
   TerminalAppRenderContext,
   TerminalAppRenderOutput,
   TerminalAppRunReceipt,
+  TerminalAppSourceRenderContext,
 } from "@sytui/host-node";
 
 function createInterruptCloser(close: () => Promise<unknown> | undefined): () => void {

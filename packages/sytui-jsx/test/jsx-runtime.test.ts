@@ -15,6 +15,7 @@ import {
   projectElement,
   renderElement,
   type AppSource,
+  type RenderContext,
   type UIElement,
 } from "../src/index.ts";
 
@@ -62,6 +63,11 @@ function sourceWithState(initial: Readonly<{ readonly value: string }>): {
 
 function unsafeElement(): UIElement {
   return jsx("text", { value: () => "not serializable" });
+}
+
+function requireRenderContext(context: RenderContext | undefined): RenderContext {
+  if (context === undefined) throw new Error("source render context missing");
+  return context;
 }
 
 describe("SyTUI native JSX runtime", () => {
@@ -119,6 +125,37 @@ describe("SyTUI native JSX runtime", () => {
     ]);
     expect(app.dispose()).toEqual({ ok: true, value: null });
     expect(handle.focus()).toMatchObject({ ok: false, error: { code: "mount-disposed" } });
+  });
+
+  it("supplies the configured viewport to initial and refreshed source renders", () => {
+    const viewports: Array<Readonly<{ readonly columns: number; readonly rows: number }>> = [];
+    let state = "first";
+    let listener: (() => void) | null = null;
+    const source: AppSource<string> = {
+      getSnapshot: () => state,
+      subscribe: (next) => {
+        listener = next;
+        return () => {
+          listener = null;
+        };
+      },
+      render: (value, context) => {
+        viewports.push(requireRenderContext(context).viewport);
+        return jsx(Text, { text: value });
+      },
+      dispose: () => undefined,
+    };
+    const app = mount(source, { viewport: { columns: 20, rows: 4 } });
+
+    state = "second";
+    listener?.();
+
+    expect(viewports).toEqual([
+      { columns: 20, rows: 4 },
+      { columns: 20, rows: 4 },
+    ]);
+    expect(app.snapshot.state).toBe("second");
+    app.dispose();
   });
 
   it("rejects unsafe semantic props and supports keyed editor input", () => {
