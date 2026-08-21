@@ -449,12 +449,18 @@ function createFrameIndex(frame: CellFrame, noColor: boolean): FrameIndex {
     bucket.push(span);
   }
   const rowTexts = rows.map((spans) => rowText(frame.columns, spans));
-  const styles = new Map(frame.styles.map((style) => [style.id, style]));
-  const links = new Map(frame.links.map((link) => [link.id, link]));
-  const styleBytesById = new Map(
-    frame.styles.map((style) => [style.id, styleBytes(style, noColor)]),
+  const styles = new Map<string, CellStyleRecord>(
+    frame.styles.map((style) => [style.id, style] as const),
   );
-  const linkBytesById = new Map(frame.links.map((link) => [link.id, linkBytesForUri(link.uri)]));
+  const links = new Map<string, CellLinkRecord>(
+    frame.links.map((link) => [link.id, link] as const),
+  );
+  const styleBytesById = new Map<string, readonly number[]>(
+    frame.styles.map((style) => [style.id, styleBytes(style, noColor)] as const),
+  );
+  const linkBytesById = new Map<string, readonly number[]>(
+    frame.links.map((link) => [link.id, linkBytesForUri(link.uri)] as const),
+  );
   const rowSignatures = rows.map((spans, row) =>
     rowSignature(rowTexts[row] ?? "", spans, styles, links),
   );
@@ -608,7 +614,9 @@ function validateIdentity(value: string, label: string): void {
 }
 
 function validateFrameText(frame: CellFrame): void {
-  const links = new Map(frame.links.map((link) => [link.id, link]));
+  const links = new Map<string, CellLinkRecord>(
+    frame.links.map((link) => [link.id, link] as const),
+  );
   for (const span of frame.spans) {
     if (hasUnpairedSurrogate(span.text) || hasTerminalControl(span.text)) {
       throw new EncoderInputError(

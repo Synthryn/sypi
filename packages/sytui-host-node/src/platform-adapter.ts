@@ -331,7 +331,7 @@ const VT100_MODES = Object.freeze({
   mouse: false,
 });
 
-const POSIX_PLATFORMS = new Set([
+const POSIX_PLATFORMS = new Set<string>([
   "aix",
   "android",
   "darwin",
@@ -411,7 +411,7 @@ interface ProfileSelectionEvidence {
 function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | null {
   if (!isRecord(value)) return null;
 
-  const allowed = new Set([
+  const allowed = new Set<string>([
     "conptyBuild",
     "inputIsTTY",
     "noColor",

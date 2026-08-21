@@ -75,7 +75,7 @@ function buildTargets(
     if (!regions.has(region.targetId.toString(10)))
       regions.set(region.targetId.toString(10), region);
   }
-  const focusable = new Set(interaction.focusOrder.map((nodeId) => nodeId.toString(10)));
+  const focusable = new Set<string>(interaction.focusOrder.map((nodeId) => nodeId.toString(10)));
   return Object.freeze(
     scene.nodes.map((node) => {
       const nodeId = BigInt(node.id);
