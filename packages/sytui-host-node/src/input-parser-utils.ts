@@ -1,0 +1,357 @@
+import {
+  DEFAULT_INPUT_PARSER_LIMITS,
+  InputParserConfigurationError,
+  type InputMouseButton,
+  type InputModifier,
+  type InputParserLimits,
+} from "./input-parser-types.ts";
+
+export interface ParsedCsi {
+  readonly privateMarker: string | null;
+  readonly parameters: readonly (number | null)[];
+  readonly valid: boolean;
+}
+
+export interface MouseData {
+  readonly code: number;
+  readonly column: number;
+  readonly row: number;
+}
+
+type MutableLimits = { -readonly [Key in keyof InputParserLimits]: InputParserLimits[Key] };
+
+export const ESC = 0x1b;
+const CSI = 0x5b;
+const MAX_ROUTE_GENERATION_LENGTH = 64;
+const MAX_COORDINATE = 1_000_000;
+export const PASTE_START = [ESC, CSI, 0x32, 0x30, 0x30, 0x7e] as const;
+export const PASTE_END = [ESC, CSI, 0x32, 0x30, 0x31, 0x7e] as const;
+
+const INPUT_LIMIT_KEYS = [
+  "maxInputBytes",
+  "maxEventsPerFeed",
+  "maxSequenceBytes",
+  "maxCsiBytes",
+  "maxOscBytes",
+  "maxDcsBytes",
+  "maxApcBytes",
+  "maxPasteBytes",
+  "maxTextBytes",
+  "maxUtf8Bytes",
+  "sequenceTimeoutMs",
+] as const satisfies readonly (keyof InputParserLimits)[];
+
+export function normalizeLimits(
+  overrides: Readonly<Partial<InputParserLimits>>,
+): Readonly<InputParserLimits> {
+  const limits: MutableLimits = { ...DEFAULT_INPUT_PARSER_LIMITS };
+  for (const key of INPUT_LIMIT_KEYS) {
+    const value = overrides[key];
+    if (value !== undefined) limits[key] = value;
+  }
+  for (const [key, value] of Object.entries(limits)) {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new InputParserConfigurationError(`${key} must be a positive safe integer`);
+    }
+  }
+  if (limits.maxEventsPerFeed < 2) {
+    throw new InputParserConfigurationError("maxEventsPerFeed must leave room for a limit error");
+  }
+  if (limits.maxUtf8Bytes !== 4) {
+    throw new InputParserConfigurationError("maxUtf8Bytes must remain 4 for Unicode scalar values");
+  }
+  if (limits.maxInputBytes > 4_194_304 || limits.maxPasteBytes > 4_194_304) {
+    throw new InputParserConfigurationError(
+      "input and paste limits exceed the hard safety ceiling",
+    );
+  }
+  return Object.freeze(limits);
+}
+
+export function validateRouteGeneration(value: string): string {
+  if (value.length === 0 || value.length > MAX_ROUTE_GENERATION_LENGTH) {
+    throw new InputParserConfigurationError("route generation must be bounded and non-empty");
+  }
+  return value;
+}
+
+export function inputLength(input: Uint8Array | string): number {
+  return typeof input === "string" ? input.length : input.byteLength;
+}
+
+export function toInputBytes(input: Uint8Array | string, maxBytes: number): Uint8Array | null {
+  if (inputLength(input) > maxBytes) return null;
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+  return bytes.byteLength <= maxBytes ? bytes : null;
+}
+
+export function boundedAdd(current: number, increment: number): number {
+  return Math.min(Number.MAX_SAFE_INTEGER, current + increment);
+}
+
+export function isDimension(value: number): boolean {
+  return Number.isSafeInteger(value) && value > 0 && value <= MAX_COORDINATE;
+}
+
+export function isUtf8Continuation(byte: number): boolean {
+  return byte >= 0x80 && byte <= 0xbf;
+}
+
+export function utf8ExpectedLength(byte: number): number {
+  if (byte >= 0xc2 && byte <= 0xdf) return 2;
+  if (byte >= 0xe0 && byte <= 0xef) return 3;
+  if (byte >= 0xf0 && byte <= 0xf4) return 4;
+  return 0;
+}
+
+export function decodeUtf8(bytes: readonly number[]): string | null {
+  let output = "";
+  for (let index = 0; index < bytes.length; index += 1) {
+    const first = bytes[index];
+    if (first === undefined) return null;
+    const length = utf8ExpectedLength(first);
+    if (length === 0) {
+      if (first < 0x80) {
+        output += String.fromCharCode(first);
+        continue;
+      }
+      return null;
+    }
+    const second = bytes[index + 1];
+    const third = bytes[index + 2];
+    const fourth = bytes[index + 3];
+    if (second === undefined || !isUtf8Continuation(second)) return null;
+    if (length >= 3 && (third === undefined || !isUtf8Continuation(third))) return null;
+    if (length === 4 && (fourth === undefined || !isUtf8Continuation(fourth))) return null;
+    const thirdByte = third ?? 0;
+    const fourthByte = fourth ?? 0;
+    const codePoint =
+      length === 2
+        ? ((first & 0x1f) << 6) | (second & 0x3f)
+        : length === 3
+          ? ((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (thirdByte & 0x3f)
+          : ((first & 0x07) << 18) |
+            ((second & 0x3f) << 12) |
+            ((thirdByte & 0x3f) << 6) |
+            (fourthByte & 0x3f);
+    if (
+      (length === 2 && codePoint < 0x80) ||
+      (length === 3 && codePoint < 0x800) ||
+      (length === 4 && codePoint < 0x10000) ||
+      codePoint > 0x10ffff ||
+      (codePoint >= 0xd800 && codePoint <= 0xdfff)
+    ) {
+      return null;
+    }
+    output += String.fromCodePoint(codePoint);
+    index += length - 1;
+  }
+  return output;
+}
+
+export function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (const character of text) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    bytes += codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
+  }
+  return bytes;
+}
+
+export function safePayload(bytes: readonly number[]): string {
+  let output = "";
+  for (const byte of bytes) {
+    if (byte >= 0x20 && byte <= 0x7e && byte !== ESC) output += String.fromCharCode(byte);
+    else if (byte === 0x09) output += "\\t";
+    else output += `\\x${byte.toString(16).padStart(2, "0")}`;
+  }
+  return output;
+}
+
+export function sameBytes(left: readonly number[], right: readonly number[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < right.length; index += 1) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
+export function isPrefix(candidate: readonly number[], pattern: readonly number[]): boolean {
+  if (candidate.length > pattern.length) return false;
+  for (let index = 0; index < candidate.length; index += 1) {
+    if (candidate[index] !== pattern[index]) return false;
+  }
+  return true;
+}
+
+export function parseCsi(value: string): ParsedCsi {
+  let privateMarker: string | null = null;
+  let parameters = value;
+  const first = parameters[0];
+  if (first === "?" || first === ">" || first === "<" || first === "=") {
+    privateMarker = first;
+    parameters = parameters.slice(1);
+  }
+  if (parameters.length === 0) return { privateMarker, parameters: [], valid: true };
+  const parts = parameters.split(";");
+  const parsed: (number | null)[] = [];
+  for (const part of parts) {
+    if (part.length === 0) {
+      parsed.push(null);
+      continue;
+    }
+    let number = 0;
+    for (const character of part) {
+      if (character < "0" || character > "9")
+        return { privateMarker, parameters: [], valid: false };
+      number = number * 10 + Number(character);
+      if (!Number.isSafeInteger(number) || number > MAX_COORDINATE) {
+        return { privateMarker, parameters: [], valid: false };
+      }
+    }
+    parsed.push(number);
+  }
+  return { privateMarker, parameters: parsed, valid: true };
+}
+
+export function csiKey(final: string): string | null {
+  switch (final) {
+    case "A":
+      return "up";
+    case "B":
+      return "down";
+    case "C":
+      return "right";
+    case "D":
+      return "left";
+    case "H":
+      return "home";
+    case "F":
+      return "end";
+    case "Z":
+      return "tab";
+    default:
+      return null;
+  }
+}
+
+export function ss3Key(final: string): string | null {
+  switch (final) {
+    case "A":
+      return "up";
+    case "B":
+      return "down";
+    case "C":
+      return "right";
+    case "D":
+      return "left";
+    case "F":
+      return "end";
+    case "H":
+      return "home";
+    case "P":
+      return "f1";
+    case "Q":
+      return "f2";
+    case "R":
+      return "f3";
+    case "S":
+      return "f4";
+    default:
+      return null;
+  }
+}
+
+export function tildeKey(value: number | null): string | null {
+  switch (value) {
+    case null:
+      return null;
+    case 1:
+    case 7:
+      return "home";
+    case 2:
+      return "insert";
+    case 3:
+      return "delete";
+    case 4:
+    case 8:
+      return "end";
+    case 5:
+      return "pageup";
+    case 6:
+      return "pagedown";
+    case 11:
+      return "f1";
+    case 12:
+      return "f2";
+    case 13:
+      return "f3";
+    case 14:
+      return "f4";
+    case 15:
+      return "f5";
+    case 17:
+      return "f6";
+    case 18:
+      return "f7";
+    case 19:
+      return "f8";
+    case 20:
+      return "f9";
+    case 21:
+      return "f10";
+    case 23:
+      return "f11";
+    case 24:
+      return "f12";
+    default:
+      return null;
+  }
+}
+
+export function modifiersFromCsi(parameters: readonly (number | null)[]): readonly InputModifier[] {
+  const code = parameters.length > 1 ? parameters[1] : null;
+  return modifiersFromCode(code);
+}
+
+export function modifiersFromCode(code: number | null): readonly InputModifier[] {
+  if (code === null || code <= 1) return Object.freeze([]);
+  const mask = code - 1;
+  const modifiers: InputModifier[] = [];
+  if ((mask & 1) !== 0) modifiers.push("shift");
+  if ((mask & 2) !== 0) modifiers.push("alt");
+  if ((mask & 4) !== 0) modifiers.push("ctrl");
+  if ((mask & 8) !== 0) modifiers.push("meta");
+  return Object.freeze(modifiers);
+}
+
+export function parseMouse(parameters: readonly (number | null)[]): MouseData | null {
+  if (parameters.length < 3) return null;
+  const code = parameters[0];
+  const column = parameters[1];
+  const row = parameters[2];
+  if (code === null || column === null || row === null) return null;
+  if (column < 1 || row < 1 || column > MAX_COORDINATE || row > MAX_COORDINATE) return null;
+  return { code, column, row };
+}
+
+export function mouseModifiers(code: number): readonly InputModifier[] {
+  const modifiers: InputModifier[] = [];
+  if ((code & 4) !== 0) modifiers.push("shift");
+  if ((code & 8) !== 0) modifiers.push("alt");
+  if ((code & 16) !== 0) modifiers.push("ctrl");
+  return Object.freeze(modifiers);
+}
+
+export function mouseButton(code: number): InputMouseButton {
+  switch (code) {
+    case 0:
+      return "primary";
+    case 1:
+      return "middle";
+    case 2:
+      return "secondary";
+    default:
+      return "none";
+  }
+}
