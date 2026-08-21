@@ -39,6 +39,7 @@ export {
   LIGHT_THEME,
   resolveGlyph,
   resolveStyleEnvironment,
+  resolveThemeGlyphText,
   resolveTheme,
 } from "./style-theme.ts";
 export { DEFAULT_THEME } from "./style-theme.ts";

@@ -6,7 +6,11 @@ import { visualLayerRank, type VisualLayer } from "./interaction.ts";
 import { layerForNode, renderWrappedText } from "./render-layout.ts";
 import { type UnicodeProfileId } from "./unicode.ts";
 import { textForNode } from "./render-shared.ts";
-import { resolveStylePaint, type ResolvedStyleEnvironment } from "./style-theme.ts";
+import {
+  resolveStylePaint,
+  resolveThemeGlyphText,
+  type ResolvedStyleEnvironment,
+} from "./style-theme.ts";
 
 function spanFits(
   width: number,
@@ -96,7 +100,7 @@ export function composeSceneSpans(
       clippedRect.height < 1
     )
       continue;
-    const text = textForNode(node);
+    const text = resolveThemeGlyphText(textForNode(node), environment.ascii);
     const paint = resolveStylePaint(node.style.paint, environment);
     if (text === "" && paint.background === "default") continue;
     const styleKey = JSON.stringify([paint.foreground, paint.background, paint.emphasis]);

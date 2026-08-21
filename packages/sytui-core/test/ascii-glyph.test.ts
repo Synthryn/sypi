@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import type { SceneSnapshot } from "@sytui/spec";
+
+import { renderScene } from "../src/index.ts";
+
+const baseStyle = {
+  interaction: { disabled: false, focusable: false, pointerEvents: "auto" as const },
+  layout: {
+    direction: "column" as const,
+    gap: 0,
+    height: { kind: "auto" as const },
+    overflow: "visible" as const,
+    padding: 0,
+    width: { kind: "auto" as const },
+  },
+  paint: { background: "default", emphasis: [], foreground: "default" },
+};
+
+function scene(text: string): SceneSnapshot {
+  return {
+    baseRevision: null,
+    nodes: [
+      {
+        bindings: [],
+        children: ["11"],
+        id: "10",
+        kind: "View",
+        portalTarget: null,
+        props: { kind: "view", label: null },
+        semantics: null,
+        style: {
+          ...baseStyle,
+          layout: {
+            ...baseStyle.layout,
+            height: { kind: "fraction", weight: 1 },
+            width: { kind: "fraction", weight: 1 },
+          },
+        },
+      },
+      {
+        bindings: [],
+        children: [],
+        id: "11",
+        kind: "Text",
+        portalTarget: null,
+        props: { kind: "text", selectable: false, text },
+        semantics: null,
+        style: baseStyle,
+      },
+    ],
+    revision: "1",
+    roots: [{ nodeId: "10", surfaceId: "1" }],
+    sessionGeneration: "1",
+    spec: { contractId: "sytui.core", revision: "0.2" },
+    surfaces: [{ columns: 20, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 2 }],
+  };
+}
+
+function requireFrame(text: string, ascii: boolean) {
+  const result = renderScene(scene(text), {
+    styleEnvironment: { ascii },
+    viewport: { columns: 20, rows: 2 },
+  });
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value.frame;
+}
+
+describe("ASCII theme glyph lowering", () => {
+  it("lowers a semantic border run before CellFrame composition", () => {
+    const unicode = requireFrame("────", false);
+    const ascii = requireFrame("────", true);
+
+    expect(unicode.spans.map((span) => span.text).join("")).toBe("────");
+    expect(ascii.spans.map((span) => span.text).join("")).toBe("----");
+    expect(ascii.cells.slice(0, 4).map((cell) => cell.kind)).toEqual([
+      "head",
+      "head",
+      "head",
+      "head",
+    ]);
+  });
+
+  it("does not transliterate authored Unicode mixed with a theme glyph", () => {
+    const frame = requireFrame("界─", true);
+
+    expect(frame.spans.map((span) => span.text).join("")).toBe("界─");
+  });
+});

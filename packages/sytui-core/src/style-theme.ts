@@ -172,6 +172,36 @@ export function resolveGlyph(
   }
 }
 
+/**
+ * Lowers a complete run of declared theme glyphs for an ASCII terminal.
+ *
+ * Text that contains any non-theme character is returned unchanged. This
+ * keeps authored Unicode content intact while allowing semantic UI runs such
+ * as a border or marker row to use the portable profile.
+ */
+export function resolveThemeGlyphText(
+  text: string,
+  ascii: boolean,
+  glyphs: Readonly<Record<string, ThemeGlyph>> = DEFAULT_THEME.glyphs,
+): string {
+  if (!ascii || text === "") return text;
+
+  const entries = Object.values(glyphs)
+    .filter((glyph) => glyph.unicode !== glyph.ascii)
+    .toSorted((left, right) => right.unicode.length - left.unicode.length);
+  if (entries.length === 0) return text;
+
+  let offset = 0;
+  let output = "";
+  while (offset < text.length) {
+    const entry = entries.find(({ unicode }) => text.startsWith(unicode, offset));
+    if (entry === undefined) return text;
+    output += entry.ascii;
+    offset += entry.unicode.length;
+  }
+  return output;
+}
+
 function freezeGlyphs(
   glyphs: Readonly<Record<string, ThemeGlyph>>,
 ): Readonly<Record<string, ThemeGlyph>> {
