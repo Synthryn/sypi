@@ -10,6 +10,8 @@ import {
   MountInputError,
   UIInputError,
 } from "./shared.ts";
+import { renderElement, type RenderedElement, type SceneRenderOptions } from "./render.ts";
+import type { ContractResult } from "@sytui/spec";
 import type {
   AppSource,
   MountError,
@@ -21,6 +23,14 @@ import type {
   MountedSnapshot,
   UIElement,
 } from "./types.ts";
+
+/** Render options supplied by a mounted app; identity is owned by the mount. */
+export type MountedRenderOptions = Omit<
+  SceneRenderOptions,
+  "baseRevision" | "revision" | "sessionGeneration"
+> & {
+  readonly baseRevision?: bigint | null;
+};
 
 export class NodeHandle<State> {
   readonly #app: MountedApp<State>;
@@ -146,6 +156,27 @@ export class MountedApp<State> {
 
   get element(): UIElement {
     return this.#snapshot.element;
+  }
+
+  /**
+   * Project the current mounted revision through the canonical renderer.
+   * Scene/session identity comes from the mount so a caller cannot render a
+   * stale element with an unrelated revision or generation.
+   */
+  render(options: MountedRenderOptions): ContractResult<RenderedElement> {
+    const revision = this.#snapshot.revision;
+    const baseRevision =
+      options.baseRevision === undefined
+        ? revision > 1n
+          ? revision - 1n
+          : null
+        : options.baseRevision;
+    return renderElement(this.#snapshot.element, {
+      ...options,
+      baseRevision,
+      revision,
+      sessionGeneration: this.#sessionGeneration,
+    });
   }
 
   subscribe(listener: MountListener<State>): () => void {

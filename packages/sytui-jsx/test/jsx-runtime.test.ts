@@ -108,6 +108,10 @@ describe("SyTUI native JSX runtime", () => {
     expect(state.source.render(state.source.getSnapshot())).toMatchObject({ kind: "view" });
     state.update({ value: "second" });
     expect(app.snapshot).toMatchObject({ revision: 2n, state: { value: "second" } });
+    const rendered = requireResult(app.render({ viewport: { columns: 20, rows: 4 } }));
+    expect(rendered.scene).toMatchObject({ baseRevision: "1", revision: "2" });
+    expect(rendered.interaction.targets).toHaveLength(3);
+    expect(rendered.cellFrame.spans.map((span) => span.text).join("")).toContain("second");
     expect(app.drainRequests().map((request) => request.kind)).toEqual([
       "focus",
       "scroll",

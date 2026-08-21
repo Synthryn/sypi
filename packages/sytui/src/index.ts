@@ -5,9 +5,12 @@ import {
   type NodeTerminalApp,
   type NodeTerminalAppFactoryOptions,
   type InputParserEvent,
+  type NodeHostCloseReport,
   type NodeHostReadReceipt,
+  type NodeHostWriteReceipt,
   type TerminalAppRenderContext,
   type TerminalAppRenderOutput,
+  type TerminalAppSnapshot,
   type TerminalAppRunReceipt,
 } from "@sytui/host-node";
 import { renderElement, type AppSource, type UIElement, type SceneRenderOptions } from "@sytui/jsx";
@@ -45,7 +48,23 @@ export interface SytuiAppOptions<State> extends Omit<
   readonly render?: SytuiRenderOptions;
 }
 
-export type SytuiApp<State> = NodeTerminalApp<State, UIElement>;
+/**
+ * The application returned by the high-level facade.
+ *
+ * The assembled terminal boundaries remain available under their existing
+ * names for diagnostics and adapters.  Lifecycle methods are also exposed on
+ * the root so application code does not need to know about the internal
+ * `app.app` assembly property.
+ */
+export type SytuiApp<State> = NodeTerminalApp<State, UIElement> & {
+  readonly snapshot: TerminalAppSnapshot;
+  start(): Promise<TerminalAppSnapshot>;
+  run(): Promise<TerminalAppRunReceipt>;
+  close(): Promise<NodeHostCloseReport>;
+  invalidate(): Promise<NodeHostWriteReceipt | null>;
+  whenIdle(): Promise<void>;
+  dispose(): void;
+};
 
 export type SytuiRenderRoot = (
   root: UIElement,
@@ -95,7 +114,7 @@ export function createSytuiRenderRoot(options: SytuiRenderOptions = {}): SytuiRe
 export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp<State> {
   const { interrupts, onRead, render, source, ...hostOptions } = options;
   let app: SytuiApp<State> | null = null;
-  const closeOnInterrupt = createInterruptCloser(() => app?.app.close());
+  const closeOnInterrupt = createInterruptCloser(() => app?.close());
   const read =
     interrupts?.enabled === false && onRead === undefined
       ? undefined
@@ -105,12 +124,13 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
           }
           onRead?.(receipt);
         };
-  app = createNodeTerminalApp({
+  const assembled = createNodeTerminalApp({
     ...hostOptions,
     ...(read === undefined ? {} : { onRead: read }),
     renderRoot: createSytuiRenderRoot(render),
     source,
   });
+  app = exposeLifecycle(assembled);
   return app;
 }
 
@@ -121,15 +141,21 @@ export async function runSytuiApp<State>(
   const app = createSytuiApp(options);
   const removeSignals = installInterruptHandlers(app, options.interrupts);
   try {
-    return await app.app.run();
+    return await app.run();
   } finally {
     removeSignals();
   }
 }
 
-/** Familiar aliases for the default SyTUI application entry point. */
-export const createApp = createSytuiApp;
-export const runApp = runSytuiApp;
+/** Familiar alias for the default SyTUI application entry point. */
+export function createApp<State>(options: SytuiAppOptions<State>): SytuiApp<State> {
+  return createSytuiApp(options);
+}
+
+/** Run the default SyTUI application entry point until it exits. */
+export function runApp<State>(options: SytuiAppOptions<State>): Promise<TerminalAppRunReceipt> {
+  return runSytuiApp(options);
+}
 
 export type { AppSource, UIElement } from "@sytui/jsx";
 export type {
@@ -164,7 +190,7 @@ function installInterruptHandlers<State>(
 ): () => void {
   if (options?.enabled === false) return () => undefined;
   const processHooks = options?.process ?? defaultProcessHooks();
-  const closeOnInterrupt = createInterruptCloser(() => app.app.close());
+  const closeOnInterrupt = createInterruptCloser(() => app.close());
   const listeners: readonly [SytuiProcessSignal, () => void][] = [
     ["SIGINT", closeOnInterrupt],
     ["SIGTERM", closeOnInterrupt],
@@ -185,6 +211,22 @@ function installInterruptHandlers<State>(
     removed = true;
     removeInterruptHandlers(processHooks, installed);
   };
+}
+
+function exposeLifecycle<State>(assembled: NodeTerminalApp<State, UIElement>): SytuiApp<State> {
+  const facade = assembled.app;
+  return Object.freeze({
+    ...assembled,
+    get snapshot(): TerminalAppSnapshot {
+      return facade.snapshot;
+    },
+    start: (): Promise<TerminalAppSnapshot> => facade.start(),
+    run: (): Promise<TerminalAppRunReceipt> => facade.run(),
+    close: (): Promise<NodeHostCloseReport> => facade.close(),
+    invalidate: (): Promise<NodeHostWriteReceipt | null> => facade.invalidate(),
+    whenIdle: (): Promise<void> => facade.whenIdle(),
+    dispose: (): void => facade.dispose(),
+  });
 }
 
 function removeInterruptHandlers(

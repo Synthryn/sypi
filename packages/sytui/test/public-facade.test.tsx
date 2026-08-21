@@ -263,12 +263,37 @@ describe("sytui public facade", () => {
       ...appOptions(new TestInput(), output),
     });
 
-    const started = await app.app.start();
-    const closed = await app.app.close();
+    const started = await app.start();
+    const closed = await app.close();
 
     expect(started.framesWritten).toBe(1);
     expect(closed.outcome).toBe("closed");
     expect(output.bytes.length).toBeGreaterThan(0);
+  });
+
+  it("repaints source updates through the canonical renderer", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const listeners = new Set<() => void>();
+    let label = "before";
+    const source: AppSource<Readonly<{ readonly label: string }>> = {
+      getSnapshot: () => ({ label }),
+      render: (state) => <text>{state.label}</text>,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      dispose: () => undefined,
+    };
+    const app = createApp({ ...appOptions(input, output), source });
+
+    await app.start();
+    label = "after";
+    for (const listener of listeners) listener();
+    await app.whenIdle();
+
+    expect(app.snapshot).toMatchObject({ framesWritten: 2, state: "active" });
+    await app.close();
   });
 
   it("closes normally when raw Ctrl-C arrives on the input stream", async () => {

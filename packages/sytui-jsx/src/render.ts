@@ -1,5 +1,6 @@
 import {
   renderScene as renderCoreScene,
+  type SceneRenderInteraction,
   type SceneRenderResult,
   type UnicodeProfileId,
 } from "@sytui/core";
@@ -23,6 +24,12 @@ export interface RenderedElement {
   readonly scene: SceneSnapshot;
   readonly result: SceneRenderResult;
   readonly cellFrame: CellFrame;
+  /**
+   * The complete interaction projection produced with the frame.  Keeping
+   * this beside the frame makes the canonical topology available to hosts and
+   * adapters without asking each consumer to rebuild focus or hit metadata.
+   */
+  readonly interaction: SceneRenderInteraction;
 }
 
 /** Projects JSX and delegates layout, Unicode, interaction, and framing to core. */
@@ -35,7 +42,12 @@ export function renderElement(
   const result = renderScene(projected.value, options);
   if (!result.ok) return result;
   return contractSuccess(
-    Object.freeze({ scene: projected.value, result: result.value, cellFrame: result.value.frame }),
+    Object.freeze({
+      cellFrame: result.value.frame,
+      interaction: interactionProjection(result.value),
+      result: result.value,
+      scene: projected.value,
+    }),
   );
 }
 
@@ -52,5 +64,17 @@ export function renderScene(
     profile: options.unicodeProfile,
     themeProfileHash: options.themeProfileHash,
     focusedNodeId: options.focusedNodeId ?? null,
+  });
+}
+
+function interactionProjection(result: SceneRenderResult): SceneRenderInteraction {
+  return Object.freeze({
+    bindings: result.bindings,
+    commandTargets: result.commandTargets,
+    focusOrder: result.focusOrder,
+    focusScopes: result.focusScopes,
+    hitRegions: result.hitRegions,
+    parents: result.parents,
+    targets: result.targets,
   });
 }
