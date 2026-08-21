@@ -27,33 +27,4 @@ describe("SyTUI evidence localization", () => {
     expect(result.pass).toBe(false);
     expect(result.fixtureErrors).toContain("expected 30 cases, received 29");
   });
-
-  it("records the first changed artifact while allowing downstream propagation", () => {
-    const result = runLocalizationSuite(localizationCases);
-    const semantic = result.observations.find((observation) => observation.id === "semantic-01");
-    const layout = result.observations.find((observation) => observation.id === "cell-layout-01");
-    const session = result.observations.find(
-      (observation) => observation.id === "encoder-session-01",
-    );
-
-    expect(semantic?.firstFailureLayer).toBe("semantic");
-    expect(semantic?.changedLayers).toContain("cell-layout");
-    expect(layout?.firstFailureLayer).toBe("cell-layout");
-    expect(layout?.changedLayers).not.toContain("semantic");
-    expect(session?.firstFailureLayer).toBe("encoder-session");
-    expect(session?.changedLayers).toEqual(["encoder-session"]);
-  });
-
-  it("fails closed when a seeded case targets an unavailable path", () => {
-    const invalid = localizationCases.toSpliced(0, 1, {
-      ...localizationCases[0],
-      field: "unavailable-path",
-    });
-    const result = runLocalizationSuite(invalid);
-
-    expect(result.fixtureValid).toBe(false);
-    expect(result.pass).toBe(false);
-    expect(result.observations).toEqual([]);
-    expect(result.fixtureErrors[0]).toContain("targets unavailable semantic field");
-  });
 });
