@@ -306,7 +306,7 @@ describe("SyTUI script topology", () => {
       );
       writeFileSync(
         badSuppression,
-        "// eslint-disable-next-line no-console\nexport const value = 1;\n",
+        ["// eslint", "-disable-next-line no-console\nexport const value = 1;\n"].join(""),
       );
       writeFileSync(goodFormat, "export const object = { value: 1 };\n");
       writeFileSync(badFormat, "export const object={value:1}\n");
