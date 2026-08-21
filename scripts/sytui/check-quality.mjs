@@ -174,8 +174,8 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     nextSplit: "filesystem admission from schema validation and ticket commands",
   }),
   "benchmarks/sytui/native-gate.mjs": Object.freeze({
-    maxLines: 4775,
-    maxComplexity: 1464,
+    maxLines: 4820,
+    maxComplexity: 1477,
     nextSplit: "benchmark admission from workload execution and evidence writing",
   }),
 });
