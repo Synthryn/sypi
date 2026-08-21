@@ -13,6 +13,7 @@ import {
   DeterministicExecutionGate,
   DeferredComponentRunner,
   HostileComponentRunner,
+  StopDeadlineExecutionGate,
 } from "./fixtures/hostile-component.ts";
 
 const sceneCase = canonicalValues.cases.find((entry) => entry.schemaId === "SceneSnapshot");
@@ -690,7 +691,7 @@ describe("SyTUI supervised Component test host", () => {
     const failure = requireFailure(await host.dispatch(dispatchInput(host)));
 
     expect(failure.code).toBe("SYTUI_COMPONENT_DEADLINE");
-    expect(gate.limits).toEqual([500, 1000]);
+    expect(gate.limits).toEqual([500, 1000, 500]);
     expect(runner.turns).toHaveLength(0);
     expect(host.snapshot.phase).toBe("failed");
   });
@@ -791,6 +792,47 @@ describe("SyTUI supervised Component test host", () => {
       alreadyClosed: true,
       cleanupFailed: true,
     });
+  });
+
+  it("forces disposal when runner stop misses its cleanup deadline", async () => {
+    const runner = new HostileComponentRunner();
+    const gate = new StopDeadlineExecutionGate();
+    const host = createHost(runner, gate);
+    requireSuccess(await host.start());
+    runner.neverStop = true;
+
+    const closed = requireSuccess(await host.close());
+
+    expect(closed).toEqual({ alreadyClosed: false, cleanupFailed: true });
+    expect(runner.stops).toHaveLength(1);
+    expect(runner.forcedDisposals).toEqual(runner.stops);
+    expect(gate.limits).toEqual([500, 500]);
+    expect(host.snapshot).toMatchObject({ phase: "closed", cleanupFailed: true });
+  });
+
+  it("preserves automatic task cancellation receipts across failed close retries", async () => {
+    const runner = new HostileComponentRunner();
+    const host = createHost(runner);
+    runner.queueTurn(completedTurn(scene(), { tasks: [task()] }));
+    requireSuccess(await host.start());
+    requireSuccess(await host.dispatch(dispatchInput(host)));
+    runner.failStop = true;
+
+    const firstFailure = requireFailure(await host.close());
+    const repeatedFailure = requireFailure(await host.close());
+
+    expect(firstFailure.code).toBe("SYTUI_COMPONENT_RUNNER_DIED");
+    expect(repeatedFailure.code).toBe("SYTUI_COMPONENT_RUNNER_DIED");
+    expect(host.snapshot).toMatchObject({
+      phase: "failed",
+      pendingTasks: 0,
+      terminalTasks: [{ taskId: "timer.one", outcome: "cancelled" }],
+      presentation: { restart: "close-pending" },
+    });
+
+    runner.failStop = false;
+    requireSuccess(await host.close());
+    expect(host.snapshot.terminalTasks).toEqual([{ taskId: "timer.one", outcome: "cancelled" }]);
   });
 
   it("does not report clean close after failure cleanup fails", async () => {

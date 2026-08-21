@@ -143,6 +143,7 @@ export interface ComponentRunner {
   start(request: ComponentRunnerStartRequest): Promise<unknown>;
   turn(request: ComponentRunnerTurnRequest): Promise<unknown>;
   stop(request: ComponentRunnerStopRequest): Promise<void>;
+  forceDispose(request: ComponentRunnerStopRequest): void;
 }
 
 export type ComponentExecutionGateResult =
@@ -192,7 +193,7 @@ export interface ComponentFailurePlaceholder {
   readonly generation: string;
   readonly code: ComponentHostErrorCode;
   readonly message: "component unavailable";
-  readonly restart: "available" | "breaker-open";
+  readonly restart: "available" | "breaker-open" | "close-pending";
 }
 
 export type ComponentPresentation =

@@ -25,15 +25,33 @@ export class DeterministicExecutionGate implements ComponentExecutionGate {
   }
 }
 
+export class StopDeadlineExecutionGate implements ComponentExecutionGate {
+  readonly limits: number[] = [];
+  #calls = 0;
+
+  async run(
+    limitMicros: number,
+    operation: () => Promise<unknown>,
+  ): Promise<ComponentExecutionGateResult> {
+    this.limits.push(limitMicros);
+    this.#calls += 1;
+    if (this.#calls === 1) return { kind: "completed", value: await operation() };
+    void operation().catch(() => undefined);
+    return { kind: "deadline" };
+  }
+}
+
 export class HostileComponentRunner implements ComponentRunner {
   readonly starts: ComponentRunnerStartRequest[] = [];
   readonly turns: ComponentRunnerTurnRequest[] = [];
   readonly stops: ComponentRunnerStopRequest[] = [];
+  readonly forcedDisposals: ComponentRunnerStopRequest[] = [];
   readonly #startResults: unknown[] = [];
   readonly #turnResults: unknown[] = [];
   failStart = false;
   failTurn = false;
   failStop = false;
+  neverStop = false;
 
   queueStart(result: unknown): void {
     this.#startResults.push(result);
@@ -65,7 +83,12 @@ export class HostileComponentRunner implements ComponentRunner {
 
   stop(request: ComponentRunnerStopRequest): Promise<void> {
     this.stops.push(request);
+    if (this.neverStop) return new Promise<void>(() => undefined);
     return this.failStop ? Promise.reject(new Error("hostile stop failure")) : Promise.resolve();
+  }
+
+  forceDispose(request: ComponentRunnerStopRequest): void {
+    this.forcedDisposals.push(request);
   }
 }
 
@@ -124,6 +147,10 @@ export class DeferredComponentRunner implements ComponentRunner {
   stop(request: ComponentRunnerStopRequest): Promise<void> {
     this.stops.push(request);
     return Promise.resolve();
+  }
+
+  forceDispose(request: ComponentRunnerStopRequest): void {
+    void request;
   }
 
   resolveStart(result?: unknown): void {

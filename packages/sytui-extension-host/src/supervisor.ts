@@ -387,6 +387,7 @@ class SupervisedComponent implements ComponentSupervisor {
         this.#generation.toString(),
         "SYTUI_COMPONENT_RUNNER_DIED",
         breakerOpen,
+        true,
       );
       return componentFailure(
         "SYTUI_COMPONENT_RUNNER_DIED",
@@ -726,16 +727,32 @@ class SupervisedComponent implements ComponentSupervisor {
 
   async #stopRunner(reason: ComponentRunnerStopRequest["reason"]): Promise<boolean> {
     if (!this.#runnerActive) return true;
+    const request = Object.freeze({
+      instanceId: this.#admission.manifest.instanceId,
+      generation: this.#generation.toString(),
+      reason,
+    });
     try {
-      await this.#runner.stop({
-        instanceId: this.#admission.manifest.instanceId,
-        generation: this.#generation.toString(),
-        reason,
-      });
+      const result = await this.#executionGate.run(
+        this.#admission.manifest.resourceProfile.hostCallMicros,
+        () => this.#runner.stop(request),
+      );
+      if (result.kind === "deadline") return this.#forceDispose(request);
       this.#runnerActive = false;
       return true;
     } catch {
       this.#cleanupFailed = true;
+      return false;
+    }
+  }
+
+  #forceDispose(request: ComponentRunnerStopRequest): boolean {
+    this.#cleanupFailed = true;
+    try {
+      this.#runner.forceDispose(request);
+      this.#runnerActive = false;
+      return true;
+    } catch {
       return false;
     }
   }
@@ -754,13 +771,18 @@ class SupervisedComponent implements ComponentSupervisor {
   }
 
   #clearTasks(recordCancellation: boolean): void {
-    this.#automaticTaskOutcomes = recordCancellation
-      ? Object.freeze(
-          [...this.#pendingTasks.keys()].map((taskId) =>
-            Object.freeze({ taskId, outcome: "cancelled" as const }),
-          ),
-        )
-      : Object.freeze([]);
+    if (recordCancellation) {
+      const knownTaskIds = new Set(this.#automaticTaskOutcomes.map(({ taskId }) => taskId));
+      const newCancellations = [...this.#pendingTasks.keys()]
+        .filter((taskId) => !knownTaskIds.has(taskId))
+        .map((taskId) => Object.freeze({ taskId, outcome: "cancelled" as const }));
+      this.#automaticTaskOutcomes = Object.freeze([
+        ...this.#automaticTaskOutcomes,
+        ...newCancellations,
+      ]);
+    } else {
+      this.#automaticTaskOutcomes = Object.freeze([]);
+    }
     this.#pendingTasks.clear();
     this.#terminalTasks.clear();
     this.#terminalTaskRevision = null;
@@ -889,6 +911,7 @@ function failurePlaceholder(
   generation: string,
   code: ComponentHostError["code"],
   breakerOpen: boolean,
+  closePending = false,
 ): ComponentFailurePlaceholder {
   return Object.freeze({
     kind: "component-failure-placeholder",
@@ -897,7 +920,7 @@ function failurePlaceholder(
     generation,
     code,
     message: "component unavailable",
-    restart: breakerOpen ? "breaker-open" : "available",
+    restart: closePending ? "close-pending" : breakerOpen ? "breaker-open" : "available",
   });
 }
 
