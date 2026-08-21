@@ -1,24 +1,18 @@
 import {
-  CommandRegistry,
-  EventDispatcher,
-  FocusManager,
-  HitTester,
   KeyboardRouter,
   PointerRouter,
+  type CommandRegistry,
   type CommandContext,
-  type CommandDefinition,
   type CommandInvocation,
-  type HitRegion,
-  type FocusScopeDefinition,
-  type InteractionTarget,
+  type EventDispatcher,
+  type FocusManager,
+  type HitTester,
   type InteractionError,
   type InteractionInput,
   type InteractionResult,
   type KeyboardOutcome,
   type PointerOutcome,
 } from "@sytui/core";
-import type { AccessibilitySnapshot, Uint64String } from "@sytui/spec";
-
 import type {
   InputFocusEvent,
   InputKeyEvent,
@@ -28,6 +22,26 @@ import type {
   InputResizeEvent,
   InputTextEvent,
 } from "./index.ts";
+
+import {
+  artifactError,
+  freezeArtifactSnapshot,
+  isCompleteArtifactSnapshot,
+  rootScopeIdFor,
+  validateArtifactSnapshot,
+  type InputInteractionArtifactLimits,
+  type InputInteractionArtifactPreparation,
+  type InputInteractionArtifactSnapshot,
+  type InputInteractionArtifacts,
+} from "./interaction-artifacts.ts";
+
+export type {
+  InputInteractionArtifactLimits,
+  InputInteractionArtifactPreparation,
+  InputInteractionArtifactSnapshot,
+  InputInteractionArtifacts,
+  InputInteractionParent,
+} from "./interaction-artifacts.ts";
 
 const POINTER_ID = 0;
 
@@ -43,52 +57,6 @@ export type InputInteractionRoute =
 export interface InputInteractionViewport {
   readonly columns: number;
   readonly rows: number;
-}
-
-export interface InputInteractionArtifacts {
-  readonly hitRegions: readonly HitRegion[];
-}
-
-export interface InputInteractionArtifactLimits {
-  readonly maxCommands?: number;
-  readonly maxBindings?: number;
-  readonly maxTargets?: number;
-  readonly maxScopes?: number;
-  readonly maxRegions?: number;
-  readonly rootScopeId?: string;
-}
-
-/**
- * A complete renderer interaction publication. The registries remain owned by
- * the host, while this immutable snapshot keeps one render's metadata tied to
- * its hit map and lets adapters publish a replacement in one operation.
- */
-export interface InputInteractionArtifactSnapshot extends InputInteractionArtifacts {
-  readonly accessibility: AccessibilitySnapshot;
-  readonly bindings: readonly CommandDefinition[];
-  readonly focusOrder: readonly bigint[];
-  readonly focusScopes: readonly FocusScopeDefinition[];
-  readonly parents: readonly InputInteractionParent[];
-  /** The scene revision rendered by the frame published with these artifacts. */
-  readonly sceneRevision: Uint64String;
-  /** The terminal UI session generation that owns this publication. */
-  readonly sessionGeneration: Uint64String;
-  readonly targets: readonly InteractionTarget[];
-}
-
-/**
- * A validated, not-yet-published render publication. Applications prepare a
- * complete interaction snapshot before writing its frame, then commit it only
- * after the terminal accepts that frame. The host rejects stale preparations.
- */
-export interface InputInteractionArtifactPreparation {
-  readonly artifacts: InputInteractionArtifactSnapshot;
-  readonly generation: number;
-}
-
-export interface InputInteractionParent {
-  readonly childId: bigint;
-  readonly parentId: bigint | null;
 }
 
 export interface InputInteractionHostSnapshot {
@@ -821,281 +789,4 @@ function handlerError(operation: string, cause: unknown): InteractionError {
     severity: "error" as const,
     redacted: true as const,
   });
-}
-
-function isCompleteArtifactSnapshot(
-  artifacts: InputInteractionArtifacts | InputInteractionArtifactSnapshot,
-): artifacts is InputInteractionArtifactSnapshot {
-  return (
-    "accessibility" in artifacts &&
-    "bindings" in artifacts &&
-    "focusOrder" in artifacts &&
-    "focusScopes" in artifacts &&
-    "parents" in artifacts &&
-    "targets" in artifacts
-  );
-}
-
-function validateArtifactSnapshot(
-  artifacts: InputInteractionArtifactSnapshot,
-  limits: InputInteractionArtifactLimits,
-): InteractionResult<boolean> {
-  try {
-    const commands = new CommandRegistry({
-      maxBindings: limits.maxBindings,
-      maxCommands: limits.maxCommands,
-    }).replace(artifacts.bindings);
-    if (!commands.ok) return commands;
-    const targets = new EventDispatcher({ maxTargets: limits.maxTargets }).replaceTargets(
-      artifacts.targets,
-    );
-    if (!targets.ok) return targets;
-    const rootScopeId = limits.rootScopeId ?? rootScopeIdFor(artifacts.focusScopes);
-    const scopes = new FocusManager({
-      maxScopes: limits.maxScopes,
-      rootScopeId,
-    }).replaceScopes(artifacts.focusScopes);
-    if (!scopes.ok) return scopes;
-    const hits = new HitTester({ maxRegions: limits.maxRegions }).replace(artifacts.hitRegions);
-    if (!hits.ok) return hits;
-    return validateArtifactReferences(artifacts);
-  } catch (cause: unknown) {
-    return failure(
-      artifactError(
-        "interaction-target-invalid",
-        "interaction.artifacts.validate",
-        ["a structurally valid interaction artifact snapshot"],
-        [cause instanceof Error ? "invalid artifact value" : "unknown artifact value"],
-        "derive a complete artifact snapshot from one committed scene",
-      ),
-    );
-  }
-}
-
-function rootScopeIdFor(scopes: readonly FocusScopeDefinition[]): string {
-  return (
-    scopes.find((scope) => scope.id === "root")?.id ??
-    scopes.find((scope) => scope.parentId === undefined || scope.parentId === null)?.id ??
-    "root"
-  );
-}
-
-function validateArtifactReferences(
-  artifacts: InputInteractionArtifactSnapshot,
-): InteractionResult<boolean> {
-  if (!isCanonicalUint64(artifacts.sceneRevision)) {
-    return failure(
-      artifactError(
-        "interaction-target-invalid",
-        "interaction.artifacts.identity",
-        ["a canonical scene revision"],
-        [artifacts.sceneRevision],
-        "derive the artifact identity from the rendered CellFrame",
-      ),
-    );
-  }
-  if (!isCanonicalUint64(artifacts.sessionGeneration)) {
-    return failure(
-      artifactError(
-        "interaction-target-invalid",
-        "interaction.artifacts.identity",
-        ["a canonical session generation"],
-        [artifacts.sessionGeneration],
-        "derive the artifact identity from the rendered SceneSnapshot",
-      ),
-    );
-  }
-  if (artifacts.accessibility.revision !== artifacts.sceneRevision) {
-    return failure(
-      artifactError(
-        "interaction-target-invalid",
-        "interaction.artifacts.identity",
-        ["accessibility and artifact scene revisions to match"],
-        [artifacts.accessibility.revision, artifacts.sceneRevision],
-        "derive all complete artifacts from one rendered scene revision",
-      ),
-    );
-  }
-  if (artifacts.accessibility.sessionGeneration !== artifacts.sessionGeneration) {
-    return failure(
-      artifactError(
-        "interaction-target-invalid",
-        "interaction.artifacts.identity",
-        ["accessibility and artifact session generations to match"],
-        [artifacts.accessibility.sessionGeneration, artifacts.sessionGeneration],
-        "derive all complete artifacts from one terminal UI session",
-      ),
-    );
-  }
-  const targets = new Map<string, InteractionTarget>();
-  for (const target of artifacts.targets) {
-    if (typeof target.nodeId !== "bigint") {
-      return failure(
-        artifactError(
-          "interaction-target-invalid",
-          "interaction.artifacts.targets",
-          ["bigint target IDs"],
-          ["non-bigint target ID"],
-          "preserve semantic node IDs as bigint values",
-        ),
-      );
-    }
-    targets.set(target.nodeId.toString(10), target);
-  }
-
-  const parents = new Map<string, bigint | null>();
-  for (const parent of artifacts.parents) {
-    if (typeof parent.childId !== "bigint") {
-      return failure(
-        artifactError(
-          "interaction-target-invalid",
-          "interaction.artifacts.parents",
-          ["bigint child IDs"],
-          ["non-bigint child ID"],
-          "derive parent metadata from the same semantic target set",
-        ),
-      );
-    }
-    const childKey = parent.childId.toString(10);
-    if (!targets.has(childKey) || parents.has(childKey)) {
-      return failure(
-        artifactError(
-          "interaction-target-invalid",
-          "interaction.artifacts.parents",
-          ["one parent record for every admitted target"],
-          [childKey],
-          "emit parent metadata once for each target in the scene",
-        ),
-      );
-    }
-    const target = targets.get(childKey);
-    const targetParent = target?.parentId ?? null;
-    if (parent.parentId !== targetParent) {
-      return failure(
-        artifactError(
-          "interaction-target-invalid",
-          "interaction.artifacts.parents",
-          ["parent metadata matching each target parentId"],
-          [childKey],
-          "derive target and parent registries from the same scene",
-        ),
-      );
-    }
-    parents.set(childKey, parent.parentId);
-  }
-  if (parents.size !== targets.size) {
-    return failure(
-      artifactError(
-        "interaction-target-invalid",
-        "interaction.artifacts.parents",
-        ["parent metadata for every target"],
-        [String(parents.size), String(targets.size)],
-        "emit a complete target ancestry with the artifact snapshot",
-      ),
-    );
-  }
-
-  const focusOrder = new Set<string>();
-  for (const nodeId of artifacts.focusOrder) {
-    const key = nodeId.toString(10);
-    const target = targets.get(key);
-    if (target === undefined || !target.focusable || target.disabled || focusOrder.has(key)) {
-      return failure(
-        artifactError(
-          "interaction-focus-invalid",
-          "interaction.artifacts.focus-order",
-          ["unique enabled focusable targets"],
-          [key],
-          "derive focus order from enabled focusable targets",
-        ),
-      );
-    }
-    focusOrder.add(key);
-  }
-  for (const scope of artifacts.focusScopes) {
-    for (const nodeId of scope.nodeIds) {
-      const key = nodeId.toString(10);
-      const target = targets.get(key);
-      if (target === undefined || !target.focusable || target.disabled) {
-        return failure(
-          artifactError(
-            "interaction-focus-invalid",
-            "interaction.artifacts.focus-scope",
-            ["scope nodes that are enabled focusable targets"],
-            [scope.id, key],
-            "derive focus scopes from the target interaction state",
-          ),
-        );
-      }
-    }
-  }
-  for (const binding of artifacts.bindings) {
-    if (
-      binding.targetId !== undefined &&
-      binding.targetId !== null &&
-      !targets.has(binding.targetId.toString(10))
-    ) {
-      return failure(
-        artifactError(
-          "interaction-command-invalid",
-          "interaction.artifacts.bindings",
-          ["command target IDs admitted by the target registry"],
-          [binding.id],
-          "derive command bindings and targets from one scene revision",
-        ),
-      );
-    }
-  }
-  for (const region of artifacts.hitRegions) {
-    if (!targets.has(region.targetId.toString(10)) || !targets.has(region.ownerId.toString(10))) {
-      return failure(
-        artifactError(
-          "interaction-hit-test-invalid",
-          "interaction.artifacts.hit-regions",
-          ["hit targets and owners admitted by the target registry"],
-          [region.targetId.toString(10), region.ownerId.toString(10)],
-          "derive hit regions from the same target registry as input dispatch",
-        ),
-      );
-    }
-  }
-  return success(true);
-}
-
-function artifactError(
-  code: InteractionError["code"],
-  operation: string,
-  expected: readonly string[],
-  received: readonly string[],
-  remedy: string,
-): InteractionError {
-  return Object.freeze({
-    code,
-    operation,
-    expected: Object.freeze([...expected]),
-    received: Object.freeze([...received]),
-    remedy,
-    severity: "error" as const,
-    redacted: true as const,
-  });
-}
-
-function freezeArtifactSnapshot(
-  artifacts: InputInteractionArtifactSnapshot,
-): InputInteractionArtifactSnapshot {
-  return Object.freeze({
-    accessibility: artifacts.accessibility,
-    bindings: Object.freeze([...artifacts.bindings]),
-    focusOrder: Object.freeze([...artifacts.focusOrder]),
-    focusScopes: Object.freeze([...artifacts.focusScopes]),
-    hitRegions: Object.freeze([...artifacts.hitRegions]),
-    parents: Object.freeze([...artifacts.parents]),
-    sceneRevision: artifacts.sceneRevision,
-    sessionGeneration: artifacts.sessionGeneration,
-    targets: Object.freeze([...artifacts.targets]),
-  });
-}
-
-function isCanonicalUint64(value: string): boolean {
-  return /^(?:0|[1-9][0-9]*)$/u.test(value) && BigInt(value) <= 18_446_744_073_709_551_615n;
 }

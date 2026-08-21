@@ -102,6 +102,11 @@ function firstEvent(events: readonly InputParserEvent[]): InputParserEvent {
   return event;
 }
 
+function required<Value>(value: Value | undefined): Value {
+  if (value === undefined) throw new Error("test fixture did not provide a value");
+  return value;
+}
+
 function accessibilityFixture() {
   const result = createAccessibilitySnapshot({
     focusedNodeId: null,
@@ -495,6 +500,31 @@ describe("SyTUI input interaction host", () => {
       ok: false,
       error: { operation: "interaction.artifacts.commit" },
     });
+    const delayedInput = {
+      ...valid,
+      bindings: [...valid.bindings],
+      focusOrder: [...valid.focusOrder],
+      focusScopes: [...valid.focusScopes],
+      hitRegions: [...valid.hitRegions],
+      parents: [...valid.parents],
+      targets: [...valid.targets],
+    };
+    const delayed = preparedArtifact(host.prepareArtifacts(delayedInput));
+    Object.assign(required(delayedInput.bindings.at(0)), { title: "mutated after prepare" });
+    delayedInput.bindings.push({
+      id: "late",
+      keyboardRoutes: [{ keys: [{ key: "b" }] }],
+      source: "application",
+      targetId: 1n,
+      title: "late",
+    });
+    expect(host.commitArtifacts(delayed)).toEqual({ ok: true, value: true });
+    expect(host.artifacts).toMatchObject({
+      bindings: [{ id: "one", title: "one" }],
+    });
+    expect(Object.isFrozen(host.artifacts)).toBe(true);
+    expect(Object.isFrozen(host.artifacts?.bindings)).toBe(true);
+    expect(Object.isFrozen(host.artifacts?.bindings.at(0))).toBe(true);
     expect(
       host.prepareArtifacts({
         ...valid,
