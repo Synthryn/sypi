@@ -27,6 +27,9 @@ const COMMIT_PATTERN = /^[a-f0-9]{40}$/u;
 const DIRTY_PATHS = Object.freeze(["layout", "cache", "composition", "scroll", "patch"]);
 const SOURCE_BINDING_ENV = "SYTUI_P4_05_BINDING";
 const PERFORMANCE_EVIDENCE_ENV = "SYTUI_P4_05_EVIDENCE";
+const PERFORMANCE_AUTHORITY_FILE = "evidence-authority.json";
+const PERFORMANCE_RECEIPT_SCHEMA = 2;
+const PERFORMANCE_AUTHORITY_SCHEMA = 1;
 
 function fail(message) {
   process.stderr.write(`p4-05: ${message}\n`);
@@ -64,6 +67,10 @@ function parseArguments(argv) {
 
 function sha256Text(value) {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function sha256Json(value) {
+  return sha256Text(JSON.stringify(value));
 }
 
 function isRecord(value) {
@@ -109,6 +116,16 @@ function immutableSourceBytes(commit, path) {
     );
   }
   return result.stdout;
+}
+
+function immutableCommitExists(commit) {
+  if (!COMMIT_PATTERN.test(commit)) return false;
+  const result = spawnSync("git", ["cat-file", "-e", `${commit}^{commit}`], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
+  });
+  return result.error === undefined && result.status === 0;
 }
 
 function workingSourceBytes(path) {
@@ -209,9 +226,15 @@ function bindingObject(value) {
       ? source
       : sourcePaths(value.artifactPaths, "implementation artifactPaths");
   const candidate = candidatePaths(value.candidatePaths);
-  const sourceBytes = new Map(
-    source.map((path) => [path, immutableSourceBytes(implementationCommit, path)]),
-  );
+  const immutableBytes = new Map();
+  const bytesForPath = (path) => {
+    const cached = immutableBytes.get(path);
+    if (cached !== undefined) return cached;
+    const bytes = immutableSourceBytes(implementationCommit, path);
+    immutableBytes.set(path, bytes);
+    return bytes;
+  };
+  const sourceBytes = new Map(source.map((path) => [path, bytesForPath(path)]));
   for (const path of source) {
     const immutable = sourceBytes.get(path);
     if (immutable === undefined || !immutable.equals(workingSourceBytes(path))) {
@@ -221,13 +244,11 @@ function bindingObject(value) {
     }
   }
   const sourceDigest = digestSources(source, sourceBytes);
-  const artifactBytes = new Map(
-    artifacts.map((path) => [
-      path,
-      sourceBytes.get(path) ?? immutableSourceBytes(implementationCommit, path),
-    ]),
-  );
-  const artifactDigest = digestSources(artifacts, artifactBytes);
+  const artifactBytes = new Map(artifacts.map((path) => [path, bytesForPath(path)]));
+  const artifactDigest =
+    source.length === artifacts.length && source.every((path) => artifacts.includes(path))
+      ? sourceDigest
+      : digestSources(artifacts, artifactBytes);
   if (value.implementationHash !== undefined && value.implementationHash !== sourceDigest) {
     throw new Error("implementationHash does not match immutable implementation source bytes");
   }
@@ -287,26 +308,132 @@ function loadBinding(binding) {
   return bindingObject(value);
 }
 
-function loadPerformanceEvidence(evidence) {
-  if (evidence === null || evidence === undefined) return [];
-  const value =
-    isRecord(evidence) || Array.isArray(evidence) || typeof evidence !== "string"
-      ? evidence
-      : evidence.trimStart().startsWith("[") || evidence.trimStart().startsWith("{")
-        ? (() => {
-            try {
-              return JSON.parse(evidence);
-            } catch (error) {
-              const detail = error instanceof Error ? error.message : "unknown parse failure";
-              throw new Error(`P4-05 performance evidence is malformed: ${detail}`, {
-                cause: error,
-              });
-            }
-          })()
-        : readJsonFile(resolve(evidence), "P4-05 performance evidence");
-  const entries = Array.isArray(value) ? value : isRecord(value) ? value.evidence : undefined;
-  if (!Array.isArray(entries)) throw new Error("P4-05 performance evidence must be an array");
-  return entries;
+function parsePerformanceEvidenceInput(evidence) {
+  if (evidence === null || evidence === undefined) return null;
+  if (isRecord(evidence)) return evidence;
+  if (Array.isArray(evidence)) return evidence;
+  if (typeof evidence !== "string") {
+    throw new Error("P4-05 performance evidence must be a receipt object or JSON file");
+  }
+  const trimmed = evidence.trimStart();
+  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+    try {
+      return JSON.parse(evidence);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "unknown parse failure";
+      throw new Error(`P4-05 performance evidence is malformed: ${detail}`, {
+        cause: error,
+      });
+    }
+  }
+  return readJsonFile(resolve(evidence), "P4-05 performance evidence");
+}
+
+function performanceAuthorityPath(path) {
+  return path === undefined
+    ? join(CONTROL_ROOT, "artifacts", "P4-05", PERFORMANCE_AUTHORITY_FILE)
+    : resolve(path);
+}
+
+function validatePerformanceAuthority(authority, receipt, binding, authorityPath) {
+  if (!isRecord(authority)) {
+    throw new Error(`P4-05 performance authority is unavailable: ${authorityPath}`);
+  }
+  if (
+    authority.schemaVersion !== PERFORMANCE_AUTHORITY_SCHEMA ||
+    authority.ticket !== "P4-05" ||
+    authority.accepted !== true
+  ) {
+    throw new Error("P4-05 performance authority is not an accepted control-plane decision");
+  }
+  if (binding === null) {
+    throw new Error("P4-05 performance evidence requires an implementation binding");
+  }
+  if (authority.implementationCommit !== binding.implementationCommit) {
+    throw new Error("P4-05 performance authority is bound to a different implementation commit");
+  }
+  if (authority.implementationHash !== binding.implementationHash) {
+    throw new Error("P4-05 performance authority is bound to a different implementation hash");
+  }
+  if (authority.artifactHash !== binding.artifactHash) {
+    throw new Error("P4-05 performance authority is bound to a different artifact hash");
+  }
+  if (authority.evidenceCommit !== receipt.evidenceCommit) {
+    throw new Error("P4-05 performance evidence commit is not authorized by the control plane");
+  }
+  if (authority.evidenceDigest !== receipt.evidenceDigest) {
+    throw new Error("P4-05 performance evidence digest is not authorized by the control plane");
+  }
+}
+
+function trustedPerformanceEvidence(evidence, binding, options = {}) {
+  const value = parsePerformanceEvidenceInput(evidence);
+  if (value === null) {
+    return Object.freeze({ authority: null, entries: Object.freeze([]) });
+  }
+  if (!isRecord(value)) {
+    throw new Error(
+      "P4-05 performance evidence must be an immutable receipt; raw or unpinned evidence is refused",
+    );
+  }
+  if (value.schemaVersion !== PERFORMANCE_RECEIPT_SCHEMA || value.ticket !== "P4-05") {
+    throw new Error("P4-05 performance evidence receipt has an unsupported schema or ticket");
+  }
+  if (!Array.isArray(value.evidence) || value.evidence.length === 0) {
+    throw new Error("P4-05 performance evidence receipt must contain at least one workload");
+  }
+  const implementationCommit = value.implementationCommit;
+  if (
+    typeof implementationCommit !== "string" ||
+    implementationCommit !== binding?.implementationCommit
+  ) {
+    throw new Error("P4-05 performance evidence is not bound to the implementation commit");
+  }
+  const implementationHash = digestValue(value.implementationHash, "implementationHash");
+  const artifactHash = digestValue(value.artifactHash, "artifactHash");
+  if (binding === null || implementationHash !== binding.implementationHash) {
+    throw new Error("P4-05 performance evidence is not bound to immutable implementation bytes");
+  }
+  if (binding === null || artifactHash !== binding.artifactHash) {
+    throw new Error("P4-05 performance evidence is not bound to immutable artifact bytes");
+  }
+  const evidenceCommit = value.evidenceCommit;
+  if (typeof evidenceCommit !== "string" || !COMMIT_PATTERN.test(evidenceCommit)) {
+    throw new Error("P4-05 performance evidence requires a full evidence commit");
+  }
+  if (evidenceCommit === implementationCommit || !immutableCommitExists(evidenceCommit)) {
+    throw new Error("P4-05 performance evidence commit is not a separate immutable commit");
+  }
+  const evidenceDigest = digestValue(value.evidenceDigest, "evidenceDigest");
+  if (evidenceDigest !== sha256Json(value.evidence)) {
+    throw new Error("P4-05 performance evidence digest does not match its workload bytes");
+  }
+  const receipt = Object.freeze({
+    artifactHash,
+    evidenceCommit,
+    evidenceDigest,
+    implementationCommit,
+    implementationHash,
+  });
+  const authorityPath = performanceAuthorityPath(options.authorityPath);
+  const authority = readJsonFile(authorityPath, "P4-05 performance authority");
+  validatePerformanceAuthority(authority, receipt, binding, authorityPath);
+  return Object.freeze({
+    authority: Object.freeze({ ...receipt }),
+    entries: Object.freeze([...value.evidence]),
+  });
+}
+
+function loadPerformanceEvidence(evidence, binding, options = {}) {
+  return trustedPerformanceEvidence(evidence, binding, options).entries;
+}
+
+function performanceEvidenceFields(receipt) {
+  if (receipt.authority === null || receipt.authority === undefined) return {};
+  return {
+    performanceEvidenceCommit: receipt.authority.evidenceCommit,
+    performanceEvidenceDigest: receipt.authority.evidenceDigest,
+  };
 }
 
 async function rendererFunctions(binding) {
@@ -442,8 +569,9 @@ function validateBindingRoute(binding) {
   }
 }
 
-function markdownReport(equivalence, value, output, revision) {
+function markdownReport(equivalence, value, output, revision, evidenceReceipt) {
   const generated = equivalence.generated;
+  const evidenceAuthority = evidenceReceipt.authority;
   return `# P4-05 equivalence and value gate
 
 ## Result
@@ -458,6 +586,8 @@ function markdownReport(equivalence, value, output, revision) {
 - implementation evidence: ${equivalence.implementationStatus}
 - implementation bound: ${equivalence.implementationBound ? "yes" : "no"}
 - unavailable candidate paths: ${equivalence.unavailablePaths.join(", ")}
+- performance evidence commit: ${evidenceAuthority?.evidenceCommit ?? "unavailable"}
+- performance evidence digest: ${evidenceAuthority?.evidenceDigest ?? "unavailable"}
 - value status: ${value.status}
 - dirty admission: ${value.admitDirtyWork ? "enabled" : "disabled"}
 
@@ -571,6 +701,7 @@ async function main() {
   const parsed = parseArguments(process.argv.slice(2));
   const binding = loadBinding(parsed.binding);
   validateBindingRoute(binding);
+  const evidenceReceipt = trustedPerformanceEvidence(parsed.evidence, binding);
   const renderers = await rendererFunctions(binding);
   const equivalenceOptions =
     renderers === null || binding === null
@@ -588,7 +719,7 @@ async function main() {
         };
   const equivalence = runDirtyEquivalence(equivalenceOptions);
   const boundBinding = equivalence.implementationBound ? binding : null;
-  const evidence = loadPerformanceEvidence(parsed.evidence);
+  const evidence = evidenceReceipt.entries;
   const value = runDirtyValueGate({
     equivalence,
     evidence,
@@ -616,6 +747,7 @@ async function main() {
   const valueArtifact = {
     ...value,
     ...valueFields,
+    ...performanceEvidenceFields(evidenceReceipt),
     corpusSize: DIRTY_EQUIVALENCE_CORPUS.length,
     equivalenceHash: sha256Text(equivalenceText),
     implementationBound: equivalence.implementationBound,
@@ -628,21 +760,32 @@ async function main() {
       value,
       parsed.output,
       DIRTY_EQUIVALENCE_REVISION,
+      evidenceReceipt,
     ),
     "value-gate-results.json": `${JSON.stringify(valueArtifact, null, 2)}\n`,
   };
   writeBundle(parsed.output, files);
+  const equivalenceHash = valueArtifact.equivalenceHash;
   process.stdout.write(
     `${JSON.stringify({
       output: parsed.output,
       status: value.status,
-      equivalenceHash: sha256Text(equivalenceText),
+      equivalenceHash,
       transitionCount: DIRTY_TRANSITION_COUNT,
     })}\n`,
   );
 }
 
-export { bindingObject, loadBinding, loadPerformanceEvidence, parseArguments, writeBundle };
+export {
+  bindingObject,
+  loadBinding,
+  loadPerformanceEvidence,
+  parseArguments,
+  performanceEvidenceFields,
+  sha256Json,
+  trustedPerformanceEvidence,
+  writeBundle,
+};
 
 if (
   process.argv[1] !== undefined &&
