@@ -128,13 +128,17 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
         }
       }
       const current = events.length === 0 ? viewport : shell.snapshot().viewport;
-      const rendered = shell.render(current);
+      const rendered = shell.render(current, { publishInteraction: false });
       if (!rendered.ok) {
         throw new ShellTerminalError(rendered.error.code, rendered.error.remedy);
       }
       searchTargetId = rendered.value.targets.search;
       dialogTargetId = rendered.value.targets.dialog;
-      return rendered.value.frame;
+      return {
+        artifacts: rendered.value.artifacts,
+        frame: rendered.value.frame,
+        onCommit: () => shell.commitRender(rendered.value),
+      };
     },
     resourceProfile: resourceProfile(),
   });

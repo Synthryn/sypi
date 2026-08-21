@@ -2,12 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import {
   CommandRegistry,
+  createAccessibilitySnapshot,
   EventDispatcher,
   FocusManager,
   HitTester,
   type CommandInvocation,
 } from "@sytui/core";
-import { InputInteractionHost, InputParser, type InputParserEvent } from "../src/index.ts";
+import {
+  InputInteractionHost,
+  InputParser,
+  type InputInteractionArtifactSnapshot,
+  type InputParserEvent,
+} from "../src/index.ts";
 
 const escape = String.fromCharCode(0x1b);
 
@@ -93,6 +99,18 @@ function firstEvent(events: readonly InputParserEvent[]): InputParserEvent {
   const event = events.at(0);
   if (event === undefined) throw new Error("input fixture did not produce an event");
   return event;
+}
+
+function accessibilityFixture() {
+  const result = createAccessibilitySnapshot({
+    focusedNodeId: null,
+    fullResync: true,
+    nodes: [],
+    revision: 1n,
+    sessionGeneration: 1n,
+  });
+  if (!result.ok) throw new Error(`unexpected accessibility error: ${result.error.code}`);
+  return result.value;
 }
 
 describe("SyTUI input interaction host", () => {
@@ -395,5 +413,79 @@ describe("SyTUI input interaction host", () => {
       terminalFocused: false,
       viewport: { columns: 80, rows: 24 },
     });
+  });
+
+  it("preflights artifacts against live limits and a non-default focus root", () => {
+    const commands = new CommandRegistry({ maxBindings: 1, maxCommands: 1 });
+    const dispatcher = new EventDispatcher({ maxTargets: 1 });
+    const focus = new FocusManager({ maxScopes: 1, rootScopeId: "app-root" });
+    const hitTester = new HitTester({ maxRegions: 1 });
+    const host = new InputInteractionHost({
+      artifactLimits: {
+        maxBindings: 1,
+        maxCommands: 1,
+        maxRegions: 1,
+        maxScopes: 1,
+        maxTargets: 1,
+        rootScopeId: "app-root",
+      },
+      commands,
+      dispatcher,
+      focus,
+      hitTester,
+    });
+    const valid: InputInteractionArtifactSnapshot = {
+      accessibility: accessibilityFixture(),
+      bindings: [
+        {
+          id: "one",
+          keyboardRoutes: [{ keys: [{ key: "a" }] }],
+          source: "application",
+          targetId: 1n,
+          title: "one",
+        },
+      ],
+      focusOrder: [1n],
+      focusScopes: [{ id: "app-root", nodeIds: [1n] }],
+      hitRegions: [
+        {
+          layer: "content",
+          ownerId: 1n,
+          paintOrder: 0,
+          pointerEvents: "auto",
+          rect: { column: 0, row: 0, width: 1, height: 1 },
+          targetId: 1n,
+          visible: true,
+        },
+      ],
+      parents: [{ childId: 1n, parentId: null }],
+      targets: [
+        {
+          disabled: false,
+          focusable: true,
+          layer: "content",
+          nodeId: 1n,
+          parentId: null,
+          pointerEvents: "auto",
+          visible: true,
+        },
+      ],
+    };
+    expect(host.prepareArtifacts(valid)).toMatchObject({ ok: true });
+    expect(
+      host.prepareArtifacts({
+        ...valid,
+        bindings: [
+          ...valid.bindings,
+          {
+            id: "two",
+            keyboardRoutes: [{ keys: [{ key: "b" }] }],
+            source: "application",
+            targetId: 1n,
+            title: "two",
+          },
+        ],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "interaction-limit-exceeded" } });
   });
 });

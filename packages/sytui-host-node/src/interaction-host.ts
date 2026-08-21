@@ -49,6 +49,15 @@ export interface InputInteractionArtifacts {
   readonly hitRegions: readonly HitRegion[];
 }
 
+export interface InputInteractionArtifactLimits {
+  readonly maxCommands?: number;
+  readonly maxBindings?: number;
+  readonly maxTargets?: number;
+  readonly maxScopes?: number;
+  readonly maxRegions?: number;
+  readonly rootScopeId?: string;
+}
+
 /**
  * A complete renderer interaction publication. The registries remain owned by
  * the host, while this immutable snapshot keeps one render's metadata tied to
@@ -102,6 +111,8 @@ export interface InputInteractionHostOptions {
   readonly dispatcher: EventDispatcher;
   readonly focus: FocusManager;
   readonly hitTester: HitTester;
+  /** Match non-default registry bounds used by the supplied live registries. */
+  readonly artifactLimits?: InputInteractionArtifactLimits;
   readonly onCommand?: (invocation: CommandInvocation) => void | Promise<void>;
   readonly onKey?: InputInteractionKeyHandler;
   readonly onPaste?: InputInteractionPasteHandler;
@@ -137,6 +148,7 @@ export class InputInteractionHost {
   readonly #onResize: ((event: InputResizeEvent) => void) | undefined;
   readonly #onText: InputInteractionTextHandler | undefined;
   readonly #pointer: PointerRouter;
+  readonly #artifactLimits: InputInteractionArtifactLimits;
   #artifactSnapshot: InputInteractionArtifactSnapshot | null = null;
   #artifactGeneration = 0;
   readonly #preparations = new WeakSet<InputInteractionArtifactPreparation>();
@@ -155,6 +167,10 @@ export class InputInteractionHost {
     this.#onResize = options.onResize;
     this.#onText = options.onText;
     this.#pointer = new PointerRouter(options.hitTester, options.dispatcher);
+    this.#artifactLimits = Object.freeze({
+      ...options.artifactLimits,
+      rootScopeId: options.artifactLimits?.rootScopeId ?? options.focus.state.activeScopeId,
+    });
   }
 
   get snapshot(): InputInteractionHostSnapshot {
@@ -191,7 +207,7 @@ export class InputInteractionHost {
         ),
       );
     }
-    const validated = validateArtifactSnapshot(frozen);
+    const validated = validateArtifactSnapshot(frozen, this.#artifactLimits);
     if (!validated.ok) return validated;
     const preparation: InputInteractionArtifactPreparation = Object.freeze({
       artifacts: frozen,
@@ -355,6 +371,11 @@ export class InputInteractionHost {
       if (!targets.ok) return targets;
       const scopes = this.#focus.replaceScopes(artifacts.focusScopes);
       if (!scopes.ok) return scopes;
+      for (const scope of artifacts.focusScopes) {
+        if (scope.modal !== true || this.#focus.state.modalScopeIds.includes(scope.id)) continue;
+        const pushed = this.#focus.pushModal(scope.id, scope.invokerId);
+        if (!pushed.ok) return pushed;
+      }
       const hits = this.#hitTester.replace(artifacts.hitRegions);
       if (!hits.ok) return hits;
       return success(true);
@@ -813,16 +834,25 @@ function isCompleteArtifactSnapshot(
 
 function validateArtifactSnapshot(
   artifacts: InputInteractionArtifactSnapshot,
+  limits: InputInteractionArtifactLimits,
 ): InteractionResult<boolean> {
   try {
-    const commands = new CommandRegistry().replace(artifacts.bindings);
+    const commands = new CommandRegistry({
+      maxBindings: limits.maxBindings,
+      maxCommands: limits.maxCommands,
+    }).replace(artifacts.bindings);
     if (!commands.ok) return commands;
-    const targets = new EventDispatcher().replaceTargets(artifacts.targets);
+    const targets = new EventDispatcher({ maxTargets: limits.maxTargets }).replaceTargets(
+      artifacts.targets,
+    );
     if (!targets.ok) return targets;
-    const rootScopeId = rootScopeIdFor(artifacts.focusScopes);
-    const scopes = new FocusManager({ rootScopeId }).replaceScopes(artifacts.focusScopes);
+    const rootScopeId = limits.rootScopeId ?? rootScopeIdFor(artifacts.focusScopes);
+    const scopes = new FocusManager({
+      maxScopes: limits.maxScopes,
+      rootScopeId,
+    }).replaceScopes(artifacts.focusScopes);
     if (!scopes.ok) return scopes;
-    const hits = new HitTester().replace(artifacts.hitRegions);
+    const hits = new HitTester({ maxRegions: limits.maxRegions }).replace(artifacts.hitRegions);
     if (!hits.ok) return hits;
     return validateArtifactReferences(artifacts);
   } catch (cause: unknown) {

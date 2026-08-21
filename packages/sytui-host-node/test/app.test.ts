@@ -666,6 +666,7 @@ describe("SyTUI terminal app runner", () => {
 
   it("keeps frame A registries when frame B write fails", async () => {
     const fixtureState = fixture({ writeDelay: failSecondWrite });
+    let commits = 0;
     let renderCount = 0;
     const sequence = [
       { artifacts: artifactA(2, 1n), frame: frame("1", "1   ") },
@@ -678,12 +679,20 @@ describe("SyTUI terminal app runner", () => {
       resourceProfile: resource(),
       render: () => {
         renderCount += 1;
-        return renderSequence(sequence, renderCount - 1);
+        const rendered = renderSequence(sequence, renderCount - 1);
+        return {
+          ...rendered,
+          onCommit: () => {
+            commits += 1;
+          },
+        };
       },
     });
 
     await app.start();
+    expect(commits).toBe(1);
     await expect(app.step()).rejects.toMatchObject({ code: "SYTUI_APP_WRITE_FAILURE" });
+    expect(commits).toBe(1);
     expect(fixtureState.interaction.artifacts).toMatchObject({
       accessibility: { revision: "1" },
       bindings: [{ id: "button.activate" }, { id: "legacy.activate" }],

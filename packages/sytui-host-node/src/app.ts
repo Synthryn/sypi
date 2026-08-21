@@ -27,6 +27,8 @@ export interface TerminalAppRenderContext {
 export interface TerminalAppRenderOutput {
   readonly artifacts?: InputInteractionArtifactSnapshot;
   readonly frame: CellFrame;
+  /** Runs only after the frame write and interaction publication both succeed. */
+  readonly onCommit?: () => void;
 }
 
 export type TerminalAppRenderResult = CellFrame | TerminalAppRenderOutput;
@@ -338,6 +340,7 @@ export class TerminalApp {
         );
       }
     }
+    if (isTerminalAppRenderOutput(rendered)) rendered.onCommit?.();
     this.#frame = frame;
     this.#framesWritten += 1;
     return output;

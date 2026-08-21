@@ -30,14 +30,6 @@ const FOCUS_TRAVERSAL_COMMANDS: Readonly<Record<string, FocusTraversalDirection>
   "shell.tabs.next": "next",
   "shell.tabs.previous": "previous",
 });
-const POINTER_ACTIONS = new Set([
-  "shell.dialog.open",
-  "shell.dialog.close",
-  "shell.sidebar.activate",
-  "shell.search.focus",
-  "shell.jobs.activate",
-]);
-
 type ShellInput = Extract<
   UIActionInput,
   { readonly kind: "keyboard" | "pointer" | "programmatic" }
@@ -54,6 +46,7 @@ export interface ShellSnapshot {
   readonly modalValue: string;
   readonly dialogOpen: boolean;
   readonly focusedNodeId: string | null;
+  readonly modalInvokerNodeId: string | null;
   readonly revision: bigint;
 }
 
@@ -62,6 +55,11 @@ export interface ShellDispatch {
   readonly commandId: string;
   readonly inputRoute: "keyboard" | "pointer" | "programmatic" | "text";
   readonly render: ShellRender;
+}
+
+export interface ShellRenderOptions {
+  /** Keep interaction registries unchanged until TerminalApp commits the frame. */
+  readonly publishInteraction?: boolean;
 }
 
 export interface ShellTerminalDispatch {
@@ -76,7 +74,10 @@ export interface ShellDemo {
   readonly snapshot: () => ShellSnapshot;
   readonly render: (
     viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
+    options?: ShellRenderOptions,
   ) => ReturnType<typeof renderShell>;
+  /** Publish callback metadata after TerminalApp accepts the matching frame. */
+  readonly commitRender: (rendered: ShellRender) => void;
   readonly dispatch: (
     target: ShellTarget,
     input: ShellInput,
@@ -105,14 +106,15 @@ interface MutableShellState {
   searchValue: string;
   modalValue: string;
   dialogOpen: boolean;
-  modalInvokerNodeId: string | null;
   focusedNodeId: string | null;
+  modalInvokerNodeId: string | null;
   revision: bigint;
 }
 
 interface ShellHostController {
   readonly host: InputInteractionHost;
   readonly focus: FocusManager;
+  readonly commit: (rendered: ShellRender) => void;
   readonly update: (rendered: ShellRender) => void;
 }
 
@@ -127,8 +129,8 @@ export function createShellDemo(): ShellDemo {
     searchValue: "",
     modalValue: "",
     dialogOpen: false,
-    modalInvokerNodeId: null,
     focusedNodeId: null,
+    modalInvokerNodeId: null,
     revision: 1n,
   };
   const actions = createActionRegistry();
@@ -151,21 +153,29 @@ export function createShellDemo(): ShellDemo {
     return current;
   };
 
-  const render = (viewport: Readonly<{ readonly columns: number; readonly rows: number }>) => {
+  const render = (
+    viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
+    options: ShellRenderOptions = {},
+  ) => {
     const result = renderShell(
       viewport,
       Object.freeze({ ...state, viewport: Object.freeze({ ...viewport }) }),
     );
     if (!result.ok) return result;
     state.viewport = Object.freeze({ ...viewport });
-    current = result.value;
     const previousFocus = state.focusedNodeId;
-    hostController.update(current);
-    if (state.focusedNodeId !== previousFocus) {
-      current = requireRender(state);
-      hostController.update(current);
+    if (options.publishInteraction !== false) {
+      hostController.update(result.value);
+      if (state.focusedNodeId !== previousFocus) {
+        current = requireRender(state);
+        hostController.update(current);
+      }
     }
     return result;
+  };
+
+  const commitRender = (rendered: ShellRender): void => {
+    hostController.commit(rendered);
   };
 
   const dispatch = async (
@@ -279,6 +289,7 @@ export function createShellDemo(): ShellDemo {
     interaction: host,
     snapshot,
     render,
+    commitRender,
     dispatch,
     dispatchText,
     dispatchTerminal,
@@ -303,8 +314,8 @@ function registerActions(actions: UIActionRegistry, state: MutableShellState): v
       state.modalValue = state.searchValue;
     },
     "shell.dialog.close": () => {
-      state.dialogOpen = false;
       state.modalInvokerNodeId = null;
+      state.dialogOpen = false;
     },
     "shell.sidebar.next": () => {
       state.sidebarIndex = Math.min(2, state.sidebarIndex + 1);
@@ -345,16 +356,13 @@ function createHost(
 ): ShellHostController {
   const commands = new CommandRegistry();
   const dispatcher = new EventDispatcher();
-  const focus = new FocusManager({ rootScopeId: "shell-host" });
+  const focus = new FocusManager();
   const hitTester = new HitTester();
   const commandTargets = new Map<
     string,
     Readonly<{ readonly nodeId: string; readonly commandId: string }>
   >();
-  const registeredTargets = new Set<string>();
   let current = rendered;
-  let rootRegistered = false;
-  let modalRegistered = false;
 
   const host = new InputInteractionHost({
     commands,
@@ -391,151 +399,36 @@ function createHost(
     onText: (event) => applyHostText(state, focus, current, event),
   });
 
-  const update = (next: ShellRender): void => {
+  const stage = (next: ShellRender): void => {
     current = next;
-    for (const definition of commands.list()) {
-      const unregistered = commands.unregister(definition.id);
-      if (!unregistered.ok) throw new Error(unregistered.error.code);
-    }
     commandTargets.clear();
-    for (const nodeId of registeredTargets) {
-      const unregistered = dispatcher.unregisterTarget(BigInt(nodeId));
-      if (!unregistered.ok) throw new Error(unregistered.error.code);
-    }
-    registeredTargets.clear();
-
-    registerSceneTargets(dispatcher, next);
-    for (const node of next.scene.nodes) registeredTargets.add(node.id);
-    registerSceneBindings(commands, commandTargets, next);
-    const hitMap = hitTester.replace(next.hitRegions);
-    if (!hitMap.ok) throw new Error(hitMap.error.code);
-
-    if (!rootRegistered) {
-      const rootScope = next.focusScopes.find((scope) => scope.id === "root");
-      if (rootScope === undefined) throw new Error("missing root focus scope");
-      const modalNodeIds = new Set(
-        next.scene.nodes.filter((node) => node.props.kind === "overlay").map((node) => node.id),
+    for (const target of next.commandTargets) {
+      commandTargets.set(
+        target.commandId,
+        Object.freeze({ nodeId: target.nodeId, commandId: target.actionId }),
       );
-      const stableRootNodes = next.scene.nodes
-        .filter(
-          (node) =>
-            isShellFocusableNode(node) &&
-            !modalNodeIds.has(node.id) &&
-            !next.focusScopes.some(
-              (scope) => scope.id === "modal" && scope.nodeIds.includes(BigInt(node.id)),
-            ),
-        )
-        .map((node) => BigInt(node.id));
-      const rootNodeIds = uniqueNodeIds([...stableRootNodes, ...rootScope.nodeIds]);
-      const registered = focus.registerScope({
-        id: "root",
-        nodeIds: rootNodeIds,
-      });
-      if (!registered.ok) throw new Error(registered.error.code);
-      rootRegistered = true;
     }
-    reconcileModalFocus(focus, next, state.modalInvokerNodeId, modalRegistered, (value) => {
-      modalRegistered = value;
-    });
+  };
+
+  const update = (next: ShellRender): void => {
+    const replaced = host.replaceArtifacts(next.artifacts);
+    if (!replaced.ok) throw new Error(replaced.error.code);
+    stage(next);
+    reconcileModalFocus(focus, next);
+    reconcileFocusedNode(focus, next, state);
+  };
+
+  const commit = (next: ShellRender): void => {
+    stage(next);
+    reconcileModalFocus(focus, next);
     reconcileFocusedNode(focus, next, state);
   };
 
   update(rendered);
-  return Object.freeze({ host, focus, update });
+  return Object.freeze({ host, focus, commit, update });
 }
 
-function registerSceneTargets(dispatcher: EventDispatcher, rendered: ShellRender): void {
-  const parents = new Map<string, string>();
-  for (const node of rendered.scene.nodes) {
-    for (const childId of node.children) parents.set(childId, node.id);
-  }
-  for (const node of rendered.scene.nodes) {
-    const id = BigInt(node.id);
-    const region = rendered.hitRegions.find((candidate) => candidate.targetId === id);
-    const registered = dispatcher.registerTarget({
-      nodeId: id,
-      parentId: parents.has(node.id) ? BigInt(parents.get(node.id) ?? "0") : null,
-      layer: region?.layer ?? (node.props.kind === "overlay" ? "modal" : "content"),
-      visible: region?.visible ?? true,
-      pointerEvents: region?.pointerEvents ?? node.style.interaction.pointerEvents,
-      focusable: isShellFocusableNode(node),
-      disabled: node.style.interaction.disabled,
-    });
-    if (!registered.ok) throw new Error(registered.error.code);
-  }
-}
-
-function registerSceneBindings(
-  commands: CommandRegistry,
-  commandTargets: Map<string, Readonly<{ readonly nodeId: string; readonly commandId: string }>>,
-  rendered: ShellRender,
-): void {
-  for (const node of rendered.scene.nodes) {
-    const seen = new Set<string>();
-    for (const [index, binding] of node.bindings.entries()) {
-      if (
-        binding.disabled ||
-        node.style.interaction.disabled ||
-        seen.has(binding.commandId) ||
-        (binding.keyboardRoutes.length === 0 && binding.pointerRoutes.length === 0)
-      ) {
-        continue;
-      }
-      seen.add(binding.commandId);
-      const hostCommandId = `sytui.${node.id}.${index}`;
-      const pointerRoutes = POINTER_ACTIONS.has(binding.commandId)
-        ? binding.pointerRoutes.map((route) => ({
-            gesture: route.gesture,
-            button: route.button ?? null,
-          }))
-        : [];
-      const focusDirection = FOCUS_TRAVERSAL_COMMANDS[binding.commandId];
-      const register = (
-        commandId: string,
-        targetId: bigint | undefined,
-        keyboardRoutes: typeof binding.keyboardRoutes,
-        routes: typeof pointerRoutes,
-        source: "host-safety" | "modal-scope" | "focused-component",
-      ): void => {
-        const registered = commands.register({
-          id: commandId,
-          title: binding.title,
-          source,
-          ...(targetId === undefined ? {} : { targetId }),
-          keyboardRoutes: keyboardRoutes.map((route) => ({
-            keys: route.keys.map((key) => ({ key: normalizeKey(key) })),
-          })),
-          pointerRoutes: routes,
-        });
-        if (!registered.ok) throw new Error(`${registered.error.code}:${commandId}`);
-        commandTargets.set(
-          commandId,
-          Object.freeze({ nodeId: node.id, commandId: binding.commandId }),
-        );
-      };
-      if (focusDirection !== undefined && binding.keyboardRoutes.length > 0) {
-        register(`${hostCommandId}.keyboard`, undefined, binding.keyboardRoutes, [], "host-safety");
-      }
-      if (focusDirection === undefined || pointerRoutes.length > 0) {
-        register(
-          `${hostCommandId}.owner`,
-          BigInt(node.id),
-          focusDirection === undefined ? binding.keyboardRoutes : [],
-          pointerRoutes,
-          node.props.kind === "overlay" ? "modal-scope" : "focused-component",
-        );
-      }
-    }
-  }
-}
-
-function reconcileModalFocus(
-  focus: FocusManager,
-  rendered: ShellRender,
-  modalInvokerNodeId: string | null,
-  modalRegistered: boolean,
-  setModalRegistered: (value: boolean) => void,
-): void {
+function reconcileModalFocus(focus: FocusManager, rendered: ShellRender): void {
   const modal = rendered.focusScopes.find((scope) => scope.id === "modal" && scope.modal === true);
   const activeModal = focus.state.modalScopeIds.at(-1);
   if (
@@ -544,31 +437,11 @@ function reconcileModalFocus(
     )
   ) {
     if (modal === undefined) throw new Error("missing modal focus scope");
-    if (!modalRegistered) {
-      const registered = focus.registerScope({
-        ...modal,
-        invokerId: modalInvokerNodeId === null ? null : BigInt(modalInvokerNodeId),
-      });
-      if (!registered.ok) throw new Error(registered.error.code);
-      setModalRegistered(true);
-    }
     if (activeModal === undefined) {
-      const pushed = focus.pushModal(
-        "modal",
-        modalInvokerNodeId === null ? null : BigInt(modalInvokerNodeId),
-      );
+      const pushed = focus.pushModal("modal", modal.invokerId);
       if (!pushed.ok) throw new Error(pushed.error.code);
     }
     return;
-  }
-  if (activeModal === "modal") {
-    const popped = focus.popModal();
-    if (!popped.ok) throw new Error(popped.error.code);
-  }
-  if (modalRegistered) {
-    const removed = focus.removeScope("modal");
-    if (!removed.ok) throw new Error(removed.error.code);
-    setModalRegistered(false);
   }
 }
 
@@ -599,18 +472,6 @@ function isShellFocusableNode(node: SceneNode): boolean {
     !node.style.interaction.disabled &&
     (node.style.interaction.focusable || node.bindings.some((binding) => !binding.disabled))
   );
-}
-
-function uniqueNodeIds(nodeIds: readonly bigint[]): readonly bigint[] {
-  const seen = new Set<string>();
-  const result: bigint[] = [];
-  for (const nodeId of nodeIds) {
-    const key = nodeId.toString(10);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(nodeId);
-  }
-  return Object.freeze(result);
 }
 
 function applyHostText(

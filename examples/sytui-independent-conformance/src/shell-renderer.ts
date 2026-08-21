@@ -3,10 +3,13 @@ import {
   renderScene as renderCoreScene,
   type AccessibilityView,
   type CellFrameCursorInput,
+  type CommandDefinition,
+  type InteractionTarget,
   type SceneRenderResult,
 } from "@sytui/core";
 import { projectElement } from "@sytui/jsx";
 import type { AccessibilitySnapshot, ContractResult, SceneSnapshot } from "@sytui/spec";
+import type { InputInteractionArtifactSnapshot, InputInteractionParent } from "@sytui/host-node";
 
 import type { ShellSnapshot, ShellTarget } from "./shell.js";
 import { authoredShell } from "./shell-view.js";
@@ -35,7 +38,27 @@ export interface ShellRender {
   readonly accessibility: AccessibilitySnapshot;
   readonly accessibilityView: AccessibilityView;
   readonly variants: Readonly<Record<string, string>>;
+  readonly artifacts: InputInteractionArtifactSnapshot;
+  readonly commandTargets: readonly ShellCommandTarget[];
 }
+
+export interface ShellCommandTarget {
+  readonly commandId: string;
+  readonly nodeId: string;
+  readonly actionId: string;
+}
+
+const FOCUS_TRAVERSAL_COMMANDS: Readonly<Record<string, "next" | "previous">> = Object.freeze({
+  "shell.tabs.next": "next",
+  "shell.tabs.previous": "previous",
+});
+const POINTER_ACTIONS = new Set([
+  "shell.dialog.open",
+  "shell.dialog.close",
+  "shell.sidebar.activate",
+  "shell.search.focus",
+  "shell.jobs.activate",
+]);
 
 export function renderShell(
   viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
@@ -72,6 +95,11 @@ export function renderShell(
   });
   if (!accessibilityView.ok) return accessibilityView;
   const mode = viewport.columns < 40 ? "stacked" : "split";
+  const interaction = buildInteractionPublication(
+    projected.value,
+    rendered.value,
+    state.modalInvokerNodeId,
+  );
   return {
     ok: true,
     value: Object.freeze({
@@ -96,8 +124,176 @@ export function renderShell(
         panel: mode === "split" ? "panel" : "stacked-panel",
         dialog: mode === "split" ? "dialog" : "sheet",
       }),
+      artifacts: interaction.artifacts,
+      commandTargets: interaction.commandTargets,
     }),
   };
+}
+
+interface InteractionPublication {
+  readonly artifacts: InputInteractionArtifactSnapshot;
+  readonly commandTargets: readonly ShellCommandTarget[];
+}
+
+function buildInteractionPublication(
+  scene: SceneSnapshot,
+  rendered: SceneRenderResult,
+  modalInvokerNodeId: string | null,
+): InteractionPublication {
+  const parents = new Map<string, string>();
+  for (const node of scene.nodes) {
+    for (const childId of node.children) parents.set(childId, node.id);
+  }
+  const modalNodeIds = new Set(
+    rendered.focusScopes
+      .find((scope) => scope.id === "modal" && scope.modal === true)
+      ?.nodeIds.map((nodeId) => nodeId.toString(10)) ?? [],
+  );
+  const focusOrder = scene.nodes
+    .filter((node) => isShellFocusableNode(node) && !modalNodeIds.has(node.id))
+    .map((node) => BigInt(node.id));
+  const focusScopes = rendered.focusScopes.map((scope) => {
+    if (scope.id === "root") {
+      return Object.freeze({ ...scope, nodeIds: Object.freeze([...focusOrder]) });
+    }
+    if (scope.id === "modal" && modalInvokerNodeId !== null) {
+      return Object.freeze({ ...scope, invokerId: BigInt(modalInvokerNodeId) });
+    }
+    return scope;
+  });
+  const interactionTargets: InteractionTarget[] = [];
+  const parentRecords: InputInteractionParent[] = [];
+  for (const node of scene.nodes) {
+    const region = rendered.hitRegions.find((candidate) => candidate.targetId === BigInt(node.id));
+    const parentId = parents.get(node.id);
+    interactionTargets.push(
+      Object.freeze({
+        nodeId: BigInt(node.id),
+        parentId: parentId === undefined ? null : BigInt(parentId),
+        layer: region?.layer ?? (node.props.kind === "overlay" ? "modal" : "content"),
+        visible: region?.visible ?? true,
+        pointerEvents: region?.pointerEvents ?? node.style.interaction.pointerEvents,
+        focusable: isShellFocusableNode(node),
+        disabled: node.style.interaction.disabled,
+      }),
+    );
+    parentRecords.push(
+      Object.freeze({
+        childId: BigInt(node.id),
+        parentId: parentId === undefined ? null : BigInt(parentId),
+      }),
+    );
+  }
+  const bindings = buildSceneBindings(scene);
+  const artifacts: InputInteractionArtifactSnapshot = Object.freeze({
+    accessibility: rendered.accessibility,
+    bindings: Object.freeze(bindings.bindings),
+    focusOrder: Object.freeze([...focusOrder]),
+    focusScopes: Object.freeze(focusScopes),
+    hitRegions: rendered.hitRegions,
+    parents: Object.freeze(parentRecords),
+    targets: Object.freeze(interactionTargets),
+  });
+  return Object.freeze({
+    artifacts,
+    commandTargets: Object.freeze(bindings.commandTargets),
+  });
+}
+
+function buildSceneBindings(scene: SceneSnapshot): {
+  readonly bindings: readonly CommandDefinition[];
+  readonly commandTargets: readonly ShellCommandTarget[];
+} {
+  const bindings: CommandDefinition[] = [];
+  const commandTargets: ShellCommandTarget[] = [];
+  for (const node of scene.nodes) {
+    const seen = new Set<string>();
+    for (const [index, binding] of node.bindings.entries()) {
+      if (
+        binding.disabled ||
+        node.style.interaction.disabled ||
+        seen.has(binding.commandId) ||
+        (binding.keyboardRoutes.length === 0 && binding.pointerRoutes.length === 0)
+      ) {
+        continue;
+      }
+      seen.add(binding.commandId);
+      const hostCommandId = `sytui.${node.id}.${index}`;
+      const pointerRoutes = POINTER_ACTIONS.has(binding.commandId)
+        ? binding.pointerRoutes.map((route) => ({
+            gesture: route.gesture,
+            button: route.button ?? null,
+          }))
+        : [];
+      const focusDirection = FOCUS_TRAVERSAL_COMMANDS[binding.commandId];
+      const register = (
+        commandId: string,
+        targetId: bigint | undefined,
+        keyboardRoutes: typeof binding.keyboardRoutes,
+        routes: typeof pointerRoutes,
+        source: "host-safety" | "modal-scope" | "focused-component",
+      ): void => {
+        bindings.push({
+          id: commandId,
+          title: binding.title,
+          source,
+          ...(targetId === undefined ? {} : { targetId }),
+          keyboardRoutes: keyboardRoutes.map((route) => ({
+            keys: route.keys.map((key) => ({ key: normalizeKey(key) })),
+          })),
+          pointerRoutes: routes,
+        });
+        commandTargets.push(
+          Object.freeze({ commandId, nodeId: node.id, actionId: binding.commandId }),
+        );
+      };
+      if (focusDirection !== undefined && binding.keyboardRoutes.length > 0) {
+        register(`${hostCommandId}.keyboard`, undefined, binding.keyboardRoutes, [], "host-safety");
+      }
+      if (focusDirection === undefined || pointerRoutes.length > 0) {
+        register(
+          `${hostCommandId}.owner`,
+          BigInt(node.id),
+          focusDirection === undefined ? binding.keyboardRoutes : [],
+          pointerRoutes,
+          node.props.kind === "overlay" ? "modal-scope" : "focused-component",
+        );
+      }
+    }
+  }
+  return Object.freeze({
+    bindings: Object.freeze(bindings),
+    commandTargets: Object.freeze(commandTargets),
+  });
+}
+
+function isShellFocusableNode(node: SceneSnapshot["nodes"][number]): boolean {
+  return (
+    !node.style.interaction.disabled &&
+    (node.style.interaction.focusable || node.bindings.some((binding) => !binding.disabled))
+  );
+}
+
+function normalizeKey(key: string): string {
+  const aliases: Readonly<Record<string, string>> = {
+    ArrowDown: "down",
+    ArrowLeft: "left",
+    ArrowRight: "right",
+    ArrowUp: "up",
+    Backspace: "backspace",
+    Backtab: "backtab",
+    Delete: "delete",
+    End: "end",
+    Enter: "enter",
+    Escape: "escape",
+    Home: "home",
+    Insert: "insert",
+    PageDown: "pagedown",
+    PageUp: "pageup",
+    Space: "space",
+    Tab: "tab",
+  };
+  return aliases[key] ?? key;
 }
 
 function targetMap(scene: SceneSnapshot): ContractResult<Readonly<Record<ShellTarget, string>>> {
