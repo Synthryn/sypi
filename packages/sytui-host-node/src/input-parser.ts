@@ -406,7 +406,16 @@ export class InputParser extends InputParserBase {
       if (key !== null) return this.emitKey(key, modifiersFromCsi(parameters));
     }
     const key = csiKey(final);
-    if (key !== null) return this.emitKey(key, modifiersFromCsi(parameters));
+    if (key !== null) {
+      const modifiers = modifiersFromCsi(parameters);
+      if (key === "tab" && modifiers.includes("shift")) {
+        return this.emitKey(
+          "previous",
+          modifiers.filter((modifier) => modifier !== "shift"),
+        );
+      }
+      return this.emitKey(key, modifiers);
+    }
     if (final === "c" || final === "n" || final === "R") {
       return this.pushEvent({
         type: "reply",

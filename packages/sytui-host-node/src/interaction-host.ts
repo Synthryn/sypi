@@ -408,6 +408,20 @@ export class InputInteractionHost {
       const handler = this.invokeCommandSync(outcome.value.command);
       if (!handler.ok) return handler;
     } else {
+      if (event.key === "escape") {
+        const escaped = this.#focus.handleEscape();
+        if (!escaped.ok) return failure(escaped.error);
+        if (escaped.value.handled) {
+          return this.receipt(event, "keyboard", true, outcome.value.targetId, null, outcome.value);
+        }
+      }
+      if (event.key === "tab" || event.key === "previous") {
+        const moved = this.#focus.move(event.key === "tab" ? "next" : "previous");
+        if (!moved.ok) return failure(moved.error);
+        if (moved.value !== null) {
+          return this.receipt(event, "keyboard", true, moved.value, null, outcome.value);
+        }
+      }
       const handler = this.invokeInputSync("key", this.#onKey, event);
       if (!handler.ok) return handler;
       return this.receipt(
@@ -449,6 +463,20 @@ export class InputInteractionHost {
       const handler = await this.invokeCommandAsync(outcome.value.command);
       if (!handler.ok) return handler;
     } else {
+      if (event.key === "escape") {
+        const escaped = this.#focus.handleEscape();
+        if (!escaped.ok) return failure(escaped.error);
+        if (escaped.value.handled) {
+          return this.receipt(event, "keyboard", true, outcome.value.targetId, null, outcome.value);
+        }
+      }
+      if (event.key === "tab" || event.key === "previous") {
+        const moved = this.#focus.move(event.key === "tab" ? "next" : "previous");
+        if (!moved.ok) return failure(moved.error);
+        if (moved.value !== null) {
+          return this.receipt(event, "keyboard", true, moved.value, null, outcome.value);
+        }
+      }
       const handler = await this.invokeInputAsync("key", this.#onKey, event);
       if (!handler.ok) return handler;
       return this.receipt(
@@ -641,6 +669,10 @@ export class InputInteractionHost {
   }
 
   private dispatchText(event: InputTextEvent): InteractionResult<InputInteractionReceipt> {
+    if (!this.focusedTextInput() && isSinglePrintable(event.text)) {
+      const keyboard = this.dispatchKey(printableKeyEvent(event));
+      if (!keyboard.ok || keyboard.value.handled) return keyboard;
+    }
     const handled = this.invokeInputSync("text", this.#onText, event);
     if (!handled.ok) return handled;
     return this.receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
@@ -649,9 +681,22 @@ export class InputInteractionHost {
   private async dispatchTextAsync(
     event: InputTextEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
+    if (!this.focusedTextInput() && isSinglePrintable(event.text)) {
+      const keyboard = await this.dispatchKeyAsync(printableKeyEvent(event));
+      if (!keyboard.ok || keyboard.value.handled) return keyboard;
+    }
     const handled = await this.invokeInputAsync("text", this.#onText, event);
     if (!handled.ok) return handled;
     return this.receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
+  }
+
+  private focusedTextInput(): boolean {
+    const focusedNodeId = this.#focus.state.focusedNodeId;
+    if (focusedNodeId === null || this.#artifactSnapshot === null) return false;
+    const focused = this.#artifactSnapshot.accessibility.nodes.find(
+      (node) => node.id === focusedNodeId.toString(10),
+    );
+    return focused?.role === "textbox";
   }
 
   private dispatchPaste(event: InputPasteEvent): InteractionResult<InputInteractionReceipt> {
@@ -769,6 +814,21 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as { readonly then?: unknown };
   return typeof candidate.then === "function";
+}
+
+function isSinglePrintable(text: string): boolean {
+  const codePoints = Array.from(text);
+  const codePoint = codePoints[0]?.codePointAt(0);
+  return codePoints.length === 1 && codePoint !== undefined && codePoint >= 0x20;
+}
+
+function printableKeyEvent(event: InputTextEvent): InputKeyEvent {
+  return Object.freeze({
+    type: "key",
+    key: event.text,
+    modifiers: Object.freeze([]),
+    routeGeneration: event.routeGeneration,
+  });
 }
 
 function success<Value>(value: Value): InteractionResult<Value> {

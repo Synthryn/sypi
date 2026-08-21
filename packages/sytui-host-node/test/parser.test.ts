@@ -48,6 +48,14 @@ describe("SyTUI bounded input parser", () => {
     ]);
   });
 
+  it("normalizes CSI Shift+Tab as a previous-navigation key", () => {
+    const parser = new InputParser();
+
+    expect(parser.feed(`${escape}[1;2Z`, { atMs: 1 })).toEqual([
+      { type: "key", key: "previous", modifiers: [], routeGeneration: "0" },
+    ]);
+  });
+
   it("preserves control semantics across every byte split", () => {
     const input = new TextEncoder().encode(
       `${escape}[1;5A${escape}OP${escape}[<0;4;2M${escape}]2;title${String.fromCharCode(0x07)}${escape}P1;reply${escape}\\`,
@@ -129,6 +137,15 @@ describe("SyTUI bounded input parser", () => {
     expect(errorCodes(parser.advance(12))).toEqual(["SYTUI_INPUT_SEQUENCE_TIMEOUT"]);
     expect(errorCodes(parser.feed(Uint8Array.from([0xff]), { atMs: 13 }))).toEqual([
       "SYTUI_INPUT_MALFORMED_UTF8",
+    ]);
+  });
+
+  it("turns a lone Escape into a cancel key instead of a timeout error", () => {
+    const parser = new InputParser({ limits: { sequenceTimeoutMs: 10 } });
+
+    expect(parser.feed(escape, { atMs: 1 })).toEqual([]);
+    expect(parser.advance(12)).toEqual([
+      { type: "key", key: "escape", modifiers: [], routeGeneration: "0" },
     ]);
   });
 

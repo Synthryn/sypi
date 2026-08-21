@@ -272,6 +272,16 @@ export abstract class InputParserBase {
     const startedAt = this.sequenceStartedAt;
     if (startedAt === undefined || timestamp - startedAt < this.parserLimits.sequenceTimeoutMs)
       return;
+    if (this.state === "escape" && this.sequenceBytes === 1) {
+      this.abortPending();
+      this.pushEvent({
+        type: "key",
+        key: "escape",
+        modifiers: Object.freeze([]),
+        routeGeneration: this.routeGeneration,
+      });
+      return;
+    }
     this.emitError(
       "SYTUI_INPUT_SEQUENCE_TIMEOUT",
       "resource-limit",

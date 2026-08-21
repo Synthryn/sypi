@@ -45,6 +45,7 @@ function registerButton(
         { keys: [{ key: "Enter" }] },
         { keys: [{ key: "ArrowDown" }] },
         { keys: [{ key: "Tab" }] },
+        { keys: [{ key: "q" }] },
       ],
       pointerRoutes: [{ gesture: "activate", button: "primary" }],
     }).ok,
@@ -226,6 +227,41 @@ describe("SyTUI input interaction host", () => {
       ok: true,
       value: { handled: true, command: { commandId: "button.activate" } },
     });
+  });
+
+  it("routes a printable shortcut through commands for non-text targets", () => {
+    const { focus, host } = hostFixture();
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+
+    expect(host.dispatch(firstEvent(parse("q")))).toMatchObject({
+      ok: true,
+      value: {
+        route: "keyboard",
+        handled: true,
+        event: { type: "key", key: "q" },
+        command: { commandId: "button.activate", inputRoute: "keyboard" },
+      },
+    });
+  });
+
+  it("consumes Shift+Tab as previous focus movement and Escape as cancellation", () => {
+    const { focus, host } = hostFixture();
+    expect(focus.registerScope({ id: "extra", nodeIds: [3n], parentId: "main" }).ok).toBe(true);
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+
+    expect(host.dispatch(firstEvent(parse(`${escape}[1;2Z`)))).toMatchObject({
+      ok: true,
+      value: { route: "keyboard", handled: true, event: { key: "previous" } },
+    });
+    const dismiss = focus.registerEscape({ id: "editor", kind: "editing" });
+    expect(dismiss.ok).toBe(true);
+    expect(
+      host.dispatch({ type: "key", key: "escape", modifiers: [], routeGeneration: "0" }),
+    ).toMatchObject({
+      ok: true,
+      value: { route: "keyboard", handled: true, command: null },
+    });
+    expect(focus.state.escapeIds).toEqual([]);
   });
 
   it("redacts thrown app handler messages", () => {
