@@ -8,8 +8,11 @@ import {
   type PaintStyle,
 } from "@sytui/spec";
 
+import type { CellFrameStyleInput } from "./frame.ts";
+
 import { DEFAULT_THEME, resolveTheme } from "./style-theme.ts";
 import {
+  cloneLength,
   invalid,
   styleFailure,
   validateBound,
@@ -178,6 +181,51 @@ export interface DeclaredStyleIR {
 
 export type StyleIR = DeclaredStyleIR;
 
+/**
+ * The CellFrame paint table has no geometry.  A renderer therefore chooses
+ * whether a style is used for content or for a border span, while this
+ * projection keeps the colour and attributes identical to the compiled IR.
+ */
+export type CellFramePaintRole = "content" | "border";
+
+export function toDeclaredStyle(style: StyleIR): DeclaredStyle {
+  return Object.freeze({
+    layout: Object.freeze({
+      direction: style.layout.direction,
+      width: cloneLength(style.layout.width),
+      height: cloneLength(style.layout.height),
+      gap: style.layout.gap,
+      padding: style.layout.padding,
+      overflow: style.layout.overflow,
+    }),
+    paint: Object.freeze({
+      foreground: style.paint.foreground,
+      background: style.paint.background,
+      emphasis: Object.freeze([...style.paint.emphasis]),
+    }),
+    interaction: Object.freeze({
+      disabled: style.interaction.disabled,
+      focusable: style.interaction.focusable,
+      pointerEvents: style.interaction.pointerEvents,
+    }),
+  });
+}
+
+export function toCellFrameStyleInput(
+  style: StyleIR,
+  role: CellFramePaintRole = "content",
+  id?: string,
+): CellFrameStyleInput {
+  const foreground =
+    role === "border" ? (style.paint.border ?? style.paint.foreground) : style.paint.foreground;
+  return Object.freeze({
+    ...(id === undefined ? {} : { id }),
+    attributes: Object.freeze([...style.paint.emphasis]),
+    background: style.paint.background,
+    foreground,
+  });
+}
+
 export interface StyleCompileInput {
   readonly defaults?: AuthorStyle;
   readonly theme?: StyleTheme;
@@ -308,5 +356,10 @@ function compileUncached(input: StyleCompileInput): ContractResult<StyleCompilat
     utilities,
     appliedVariants,
   );
-  return contractSuccess(compilation);
+  return contractSuccess(
+    Object.freeze({
+      ...compilation,
+      style: toDeclaredStyle(compilation.ir),
+    }),
+  );
 }

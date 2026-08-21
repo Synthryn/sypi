@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
+import type { CellFrame } from "@sytui/spec";
 
 import {
+  composeCellFrame,
   compileStyle,
   DARK_THEME,
   DEFAULT_THEME,
   LIGHT_THEME,
   resolveTheme,
   StyleCompiler,
+  toCellFrameStyleInput,
+  toDeclaredStyle,
   type AuthorStyle,
   type StyleCompilation,
   type StyleTheme,
@@ -18,6 +22,11 @@ function requireCompilation(result: ReturnType<typeof compileStyle>): StyleCompi
 }
 
 function requireTheme(result: ReturnType<typeof resolveTheme>) {
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
+
+function requireFrame(result: ReturnType<typeof composeCellFrame>): CellFrame {
   if (!result.ok) throw new Error(result.error.code);
   return result.value;
 }
@@ -135,7 +144,7 @@ describe("SyTUI StyleIR and utility compiler", () => {
   it("enforces NO_COLOR, ASCII glyphs, and disabled interaction safety", () => {
     const compilation = requireCompilation(
       compileStyle({
-        utilities: "fg-text bg-surface",
+        utilities: "fg-text bg-surface border-accent",
         style: { interaction: { disabled: true, pointerEvents: "auto" } },
         environment: { noColor: true, ascii: true },
       }),
@@ -144,6 +153,7 @@ describe("SyTUI StyleIR and utility compiler", () => {
     expect(compilation.style.paint.foreground).toBe("default");
     expect(compilation.style.paint.background).toBe("default");
     expect(compilation.style.interaction.pointerEvents).toBe("none");
+    expect(compilation.ir.paint.border).toBe("default");
     expect(compilation.ir.glyphProfile).toBe("ascii");
     expect(compilation.glyphs.horizontal).toBe("-");
   });
@@ -160,5 +170,66 @@ describe("SyTUI StyleIR and utility compiler", () => {
     expect(Object.isFrozen(compilation.style)).toBe(true);
     expect(Object.isFrozen(compilation.style.layout)).toBe(true);
     expect(Object.isFrozen(compilation.style.paint)).toBe(true);
+  });
+
+  it("projects compiled paint into strict CellFrame records", () => {
+    const compilation = requireCompilation(
+      compileStyle({ utilities: "fg-text bg-surface border-accent bold" }),
+    );
+    const declared = toDeclaredStyle(compilation.ir);
+    const content = toCellFrameStyleInput(compilation.ir, "content", "content");
+    const border = toCellFrameStyleInput(compilation.ir, "border", "border");
+    const frameResult = composeCellFrame({
+      columns: 6,
+      frameId: "1",
+      links: [],
+      rows: 2,
+      sceneRevision: "1",
+      spans: [
+        {
+          hitOwner: null,
+          id: "border-span",
+          linkId: null,
+          row: 0,
+          semanticOwner: "panel",
+          sourceEnd: null,
+          sourceStart: null,
+          startColumn: 0,
+          styleId: "border",
+          text: "──────",
+          width: 6,
+        },
+        {
+          hitOwner: "text",
+          id: "text-span",
+          linkId: null,
+          row: 1,
+          semanticOwner: "panel",
+          sourceEnd: 4,
+          sourceStart: 0,
+          startColumn: 0,
+          styleId: "content",
+          text: "text",
+          width: 4,
+        },
+      ],
+      styles: [border, content],
+      themeProfileHash: "0".repeat(64),
+      unicodeProfileHash: "0".repeat(64),
+    });
+
+    const frame = requireFrame(frameResult);
+    expect(declared.paint).toEqual({
+      background: "surface",
+      emphasis: ["bold"],
+      foreground: "dark-text",
+    });
+    expect(compilation.ir.paint.border).toBe("dark-accent");
+    expect(frame.styles).toEqual([
+      { attributes: [], background: "default", foreground: "default", id: "0" },
+      { attributes: ["bold"], background: "surface", foreground: "dark-accent", id: "1" },
+      { attributes: ["bold"], background: "surface", foreground: "dark-text", id: "2" },
+    ]);
+    expect(frame.spans.map((span) => span.styleId)).toEqual(["1", "2"]);
   });
 });

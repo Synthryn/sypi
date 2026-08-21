@@ -220,9 +220,12 @@ export {
   resolveGlyph,
   resolveTheme,
   StyleCompiler,
+  toCellFrameStyleInput,
+  toDeclaredStyle,
 } from "./style.ts";
 export type {
   AuthorStyle,
+  CellFramePaintRole,
   ColorDepth,
   DeclaredStyleIR,
   ResolvedTheme,

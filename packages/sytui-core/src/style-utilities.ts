@@ -409,7 +409,11 @@ export function finalizeStyle(
   const foreground = noColor ? "default" : resolveColorName(mutable.paint.foreground, theme, true);
   const background = noColor ? "default" : resolveColorName(mutable.paint.background, theme, true);
   const border =
-    mutable.paint.border === null ? null : resolveColorName(mutable.paint.border, theme, true);
+    mutable.paint.border === null
+      ? null
+      : noColor
+        ? "default"
+        : resolveColorName(mutable.paint.border, theme, true);
   const interaction = Object.freeze({
     disabled: mutable.interaction.disabled,
     focusable: mutable.interaction.focusable,
