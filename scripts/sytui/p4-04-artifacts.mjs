@@ -330,6 +330,14 @@ function resourceArtifact(report) {
   };
 }
 
+function requireNativeTimingEvidence(report) {
+  if (report.timingGate !== true || report.status !== "available") {
+    throw new Error(
+      "P4-04 native-gate artifacts require an available dedicated timing gate and complete case evidence",
+    );
+  }
+}
+
 function reproduction(environment, output) {
   const command = `npm run sytui:build && node scripts/sytui/p4-04-artifacts.mjs -- --output ${output}`;
   const names = environment.environments
@@ -421,6 +429,7 @@ async function main() {
     samples: selected.timingGate ? MIN_TIMING_SAMPLES : 1,
     warmup: 0,
   });
+  requireNativeTimingEvidence(report);
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
   const resultsText = `${JSON.stringify(resultArtifact(report), null, 2)}\n`;
   const resourcesText = `${JSON.stringify(resourceArtifact(report), null, 2)}\n`;
