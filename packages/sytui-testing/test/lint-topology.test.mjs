@@ -40,7 +40,7 @@ function verifyGodFileTopology() {
   assert.deepEqual(sourceOverride?.files, ["src/**/*.ts", "src/**/*.tsx"]);
   assert.deepEqual(sourceOverride?.rules?.["max-lines"], [
     "error",
-    { max: 2000, skipBlankLines: true, skipComments: true },
+    { max: 800, skipBlankLines: true, skipComments: true },
   ]);
 
   const core = readRecord(`${ROOT}packages/sytui-core/.oxlintrc.json`);
@@ -76,7 +76,7 @@ function verifyGodFileTopology() {
   try {
     writeFileSync(
       syntheticPath,
-      Array.from({ length: 2001 }, (_, index) => `export const line${index} = ${index};`).join(
+      Array.from({ length: 801 }, (_, index) => `export const line${index} = ${index};`).join(
         "\n",
       ) + "\n",
     );
