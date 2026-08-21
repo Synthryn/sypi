@@ -252,11 +252,12 @@ export function createNodeTerminalApp<State, Root>(
   rejectLegacyAssemblyOverrides(options);
   const selection = selectPlatformProfile(environmentInput(options));
   const route = defaultRoute(selection);
+  const rawMode = selection.rawMode && (options.rawMode ?? true);
   const stdio = createStdioTerminal({
     ...(options.input === undefined ? {} : { input: options.input }),
     modes: selection.modes,
     ...(options.output === undefined ? {} : { output: options.output }),
-    rawMode: selection.rawMode && (options.rawMode ?? true),
+    rawMode,
   });
   const adapter = selection.adapter ?? fallbackAdapter(selection);
   const routeConfiguration = defaultRouteConfiguration(route, selection, options.environment);
@@ -267,7 +268,7 @@ export function createNodeTerminalApp<State, Root>(
   const parser = new InputParser({ routeGeneration: route.routeGeneration });
   const writer = new SerializedWriter(stdio.sink);
   const session = new TerminalSession({
-    initialModes: defaultInitialModes(selection),
+    initialModes: defaultInitialModes(selection, rawMode),
     modes: new ModeLeaseManager(),
     parser,
     routeGeneration: route.routeGeneration,
@@ -343,7 +344,7 @@ function environmentInput<State, Root>(
     noColor: environment.noColor ?? ambientNoColor,
     outputIsTTY,
     platform: environment.platform ?? process.platform,
-    rawModeAvailable: environment.rawModeAvailable ?? input.setRawMode !== undefined,
+    rawModeAvailable: environment.rawModeAvailable ?? typeof input.setRawMode === "function",
     ...(environment.term === undefined && ambientTerm === undefined
       ? {}
       : { term: environment.term ?? ambientTerm }),
@@ -409,9 +410,13 @@ function fallbackAdapter(selection: PlatformProfileSelection): PlatformAdapter {
   return selection.kind === "plain" ? PLAIN_ADAPTER : POSIX_TTY_ADAPTER;
 }
 
-function defaultInitialModes(selection: PlatformProfileSelection): readonly TerminalMode[] {
+function defaultInitialModes(
+  selection: PlatformProfileSelection,
+  rawModeEnabled = selection.rawMode,
+): readonly TerminalMode[] {
   if (selection.kind === "plain") return [];
-  const modes: TerminalMode[] = ["raw"];
+  const modes: TerminalMode[] = [];
+  if (rawModeEnabled) modes.push("raw");
   if (selection.modes.alternateScreen) modes.push("alternate-screen");
   if (selection.modes.bracketedPaste) modes.push("bracketed-paste");
   if (selection.modes.cursor) modes.push("cursor");
@@ -558,6 +563,7 @@ function validateAdvancedAssembly<State, Root>(
   }
   validateEncoderProfile(advanced.profile);
   validateEncoderProfile(advanced.selection.profile);
+  validateAdvancedSelection(advanced);
   if (
     advanced.adapter.kind !== advanced.selection.kind ||
     advanced.selection.adapter === null ||
@@ -600,6 +606,45 @@ function validateAdvancedAssembly<State, Root>(
     throw factoryError(
       "an advanced stdio terminal whose handle is the supplied handle",
       "stdio and handle identity mismatch",
+    );
+  }
+}
+
+function validateAdvancedSelection(advanced: NodeTerminalAppAdvancedAssembly): void {
+  if (advanced.routeConfiguration.kind !== advanced.selection.kind) {
+    throw factoryError(
+      "a route configuration and platform selection for the same route kind",
+      "mismatched advanced route and selection",
+    );
+  }
+  const routeProfile = advanced.routeConfiguration.profile;
+  const selectedProfile = advanced.selection.profile;
+  if (advanced.selection.kind === "plain") {
+    if (routeProfile.kind !== "plain" || selectedProfile.kind !== "plain") {
+      throw factoryError(
+        "a plain route with a plain platform profile",
+        "mismatched advanced plain route profile",
+      );
+    }
+    return;
+  }
+  if (advanced.selection.kind === "conpty") {
+    if (routeProfile.kind !== "conpty-ansi-vt" || selectedProfile.kind !== "ansi") {
+      throw factoryError(
+        "a ConPTY route with an ANSI platform profile",
+        "mismatched advanced ConPTY route profile",
+      );
+    }
+    return;
+  }
+  if (
+    routeProfile.kind !== "posix-tty" ||
+    selectedProfile.kind !== "terminfo" ||
+    routeProfile.terminfoProfile !== selectedProfile.name
+  ) {
+    throw factoryError(
+      "a POSIX route with a matching terminfo platform profile",
+      "mismatched advanced POSIX route profile",
     );
   }
 }

@@ -379,6 +379,32 @@ describe("terminal app factory", () => {
     expect(output.bytes.length).toBeGreaterThan(0);
   });
 
+  it("does not claim a raw mode lease when raw input is explicitly disabled", async () => {
+    const input = new FactoryInput();
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(input, new FactoryOutput()),
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      rawMode: false,
+    });
+
+    await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+    expect(runtime.host.snapshot.session.mode.leases.map(({ mode }) => mode)).toEqual([
+      "alternate-screen",
+      "bracketed-paste",
+      "cursor",
+      "mouse",
+    ]);
+    expect(input.isRaw).toBe(false);
+    await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
+  });
+
   it("opens, writes, and closes an ownership-bound advanced assembly", async () => {
     const injected = advancedInputs();
     const runtime = createNodeTerminalApp(advancedOptions(injected.assembly));
@@ -410,6 +436,21 @@ describe("terminal app factory", () => {
     const assembly = {
       ...injected.assembly,
       probes: alternateProbe(alternateCapabilities),
+    };
+
+    expect(() => createNodeTerminalApp(advancedOptions(assembly))).toThrowError(
+      expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }),
+    );
+  });
+
+  it("rejects an advanced route profile that disagrees with its selection", () => {
+    const injected = advancedInputs();
+    const assembly = {
+      ...injected.assembly,
+      selection: {
+        ...injected.assembly.selection,
+        profile: { kind: "terminfo" as const, name: "screen-256color" },
+      },
     };
 
     expect(() => createNodeTerminalApp(advancedOptions(assembly))).toThrowError(

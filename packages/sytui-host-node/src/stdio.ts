@@ -163,7 +163,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       this.#input.on("error", this.#onError);
       this.#input.on("close", this.#onClose);
       this.#output.on("resize", this.#onResize);
-      if (this.#openRawMode && this.#input.setRawMode !== undefined) {
+      if (this.#openRawMode && typeof this.#input.setRawMode === "function") {
         this.#openedRaw = true;
         this.#input.setRawMode(true);
       }
