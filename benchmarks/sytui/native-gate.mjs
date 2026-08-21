@@ -13,10 +13,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-const DEFAULT_CONTROL_ROOT = "/Users/dev/Projects/SyTUI/orchestration";
-const CONTROL_ROOT = resolve(process.env.SYTUI_CONTROL_ROOT ?? DEFAULT_CONTROL_ROOT);
+const DEFAULT_STATE_ROOT = join(homedir(), ".sypi");
+const CONTROL_ROOT = configuredControlRoot();
 const DEFAULT_OUTPUT = join(CONTROL_ROOT, "artifacts", "P4-06");
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const COMMIT_PATTERN = /^[a-f0-9]{40}$/u;
@@ -112,6 +113,50 @@ const COMPARISON_SIGNATURE_FIELDS = Object.freeze([
   "signature",
 ]);
 const TYPESCRIPT_RETAINED_PATH = "packages/sytui-core/src/frame.ts";
+
+function canonicalRoot(value, label) {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    !isAbsolute(value) ||
+    value.split(/[\\/]/u).includes("..")
+  ) {
+    throw new Error(`${label} must be an absolute canonical directory`);
+  }
+  const root = resolve(value);
+  let current = root;
+  while (true) {
+    let stats;
+    try {
+      stats = lstatSync(current);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+        const parent = dirname(current);
+        if (parent === current) {
+          throw new Error(`${label} has no existing parent directory`, { cause: error });
+        }
+        current = parent;
+        continue;
+      }
+      throw error;
+    }
+    if (stats.isSymbolicLink()) throw new Error(`${label} must not contain symbolic links`);
+    if (!stats.isDirectory()) throw new Error(`${label} must be a directory`);
+    return root;
+  }
+}
+
+export function portableStateRoot(environment = process.env) {
+  return canonicalRoot(
+    environment.SYPI_CODING_AGENT_DIR ?? DEFAULT_STATE_ROOT,
+    "SYPI_CODING_AGENT_DIR",
+  );
+}
+
+export function configuredControlRoot(environment = process.env) {
+  const configured = environment.SYTUI_CONTROL_ROOT;
+  return canonicalRoot(configured ?? portableStateRoot(environment), "SYTUI_CONTROL_ROOT");
+}
 
 // These registries are intentionally module-private.  A JSON object containing
 // the same fields is not an authorization object; only the production loaders
