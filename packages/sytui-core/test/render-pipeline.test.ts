@@ -579,6 +579,36 @@ function createCallerProxyProbe(): Readonly<{
   return Object.freeze({ nodesReads: () => nodesReads, scene: proxied });
 }
 
+function createAdmissionMutationProbe(): Readonly<{
+  readonly scene: SceneSnapshot;
+  readonly mutations: () => number;
+}> {
+  const candidate = {
+    ...structuredClone(scene),
+    nodes: structuredClone(scene.nodes).map((node) => ({ ...node })),
+  };
+  let mutations = 0;
+  const proxied = new Proxy(candidate, {
+    getOwnPropertyDescriptor(target, property) {
+      const descriptor = Object.getOwnPropertyDescriptor(target, property);
+      if (property === "nodes" && descriptor !== undefined && mutations === 0) {
+        mutations += 1;
+        const textIndex = target.nodes.findIndex((node) => node.id === "13");
+        const textNode = target.nodes[textIndex];
+        if (textNode !== undefined) {
+          target.nodes = target.nodes.map((node) =>
+            node === textNode
+              ? { ...node, props: { kind: "text", selectable: true, text: "late mutation" } }
+              : node,
+          );
+        }
+      }
+      return descriptor;
+    },
+  });
+  return Object.freeze({ mutations: () => mutations, scene: proxied });
+}
+
 describe("SyTUI scene render pipeline", () => {
   it.each([20, 40, 80, 120])("composes a complete frame at %d columns", (columns) => {
     const result = requireResult(renderScene(scene, { viewport: { columns, rows: 4 } }));
@@ -860,6 +890,30 @@ describe("SyTUI scene render pipeline", () => {
     expect(probe.nodesReads()).toBe(0);
     expect(result.frame.spans.map((span) => span.text).join("")).toContain("content");
     expect(result.frame.spans.some((span) => span.text === "caller mutation")).toBe(false);
+  });
+
+  it("keeps the first admitted value when the caller mutates during admission", () => {
+    const probe = createAdmissionMutationProbe();
+
+    const result = requireResult(renderScene(probe.scene, { viewport: { columns: 20, rows: 4 } }));
+
+    expect(probe.mutations()).toBe(1);
+    expect(result.frame.spans.map((span) => span.text).join("")).toContain("content");
+    expect(result.frame.spans.some((span) => span.text === "late mutation")).toBe(false);
+  });
+
+  it("keeps frame and accessibility revisions identical when overridden", () => {
+    const result = requireResult(
+      renderScene(scene, {
+        frameId: 9n,
+        sceneRevision: 7n,
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+
+    expect(result.frame.frameId).toBe("9");
+    expect(result.frame.sceneRevision).toBe("7");
+    expect(result.accessibility.revision).toBe("7");
   });
 
   it("paints a modal surface above content at the same legal cell coordinates", () => {

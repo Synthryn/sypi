@@ -102,6 +102,7 @@ export function renderScene(
       layout.value,
       nodes,
       options.focusedNodeId ?? null,
+      frame.value.sceneRevision,
     );
     if (!accessibility.ok) return accessibility;
     return contractSuccess(

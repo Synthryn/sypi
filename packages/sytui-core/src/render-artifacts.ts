@@ -15,6 +15,8 @@ import {
 } from "./interaction.ts";
 import { layerForNode } from "./render-layout.ts";
 
+const MAX_COMMAND_ID_LENGTH = 128;
+
 export interface SceneRenderParent {
   readonly childId: bigint;
   readonly parentId: bigint | null;
@@ -155,9 +157,19 @@ function uniqueCommandId(binding: ActionBinding, nodeId: string, usedIds: Set<st
     usedIds.add(binding.commandId);
     return binding.commandId;
   }
-  const candidate = `${binding.commandId}@${nodeId}.${binding.actionId}`;
-  if (usedIds.has(candidate)) {
-    throw new Error(`duplicate rendered command ID ${candidate}`);
+
+  const scoped = `${binding.commandId}@${nodeId}.${binding.actionId}`;
+  const fallback = `sytui@${nodeId}.${binding.actionId}`;
+  const base = scoped.length <= MAX_COMMAND_ID_LENGTH ? scoped : fallback;
+  let candidate = base;
+  let ordinal = 2;
+  while (usedIds.has(candidate)) {
+    const suffix = `.${ordinal}`;
+    candidate =
+      base.length + suffix.length <= MAX_COMMAND_ID_LENGTH
+        ? `${base}${suffix}`
+        : `${fallback}${suffix}`;
+    ordinal += 1;
   }
   usedIds.add(candidate);
   return candidate;

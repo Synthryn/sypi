@@ -119,6 +119,7 @@ export function buildAccessibility(
   layout: LayoutResult,
   nodes: ReadonlyMap<string, SceneNode>,
   focusedNodeId: string | bigint | null,
+  revision: string | bigint = scene.revision,
 ): ContractResult<AccessibilitySnapshot> {
   const parents = new Map<string, string>();
   for (const node of scene.nodes) {
@@ -164,9 +165,17 @@ export function buildAccessibility(
     focusedNodeId: focused !== null && semanticIds.has(focused.toString()) ? focused : null,
     fullResync: true,
     nodes: sources,
-    revision: parseDecimalId(scene.revision),
+    revision: parseDecimalId(normalizeRevision(revision)),
     sessionGeneration: parseDecimalId(scene.sessionGeneration),
   });
+}
+
+function normalizeRevision(value: string | bigint): string {
+  if (typeof value === "bigint") {
+    if (value < 0n) throw new Error("scene revision must be non-negative");
+    return value.toString(10);
+  }
+  return value;
 }
 
 function semanticParent(
