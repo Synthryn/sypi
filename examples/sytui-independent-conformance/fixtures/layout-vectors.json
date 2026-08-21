@@ -1,0 +1,50 @@
+{
+  "format": "sytui-independent-v0",
+  "kind": "layout-vectors",
+  "vectors": [
+    {
+      "id": "row-percent-and-auto",
+      "direction": "row",
+      "available": 10,
+      "items": [
+        {
+          "id": "fixed-half",
+          "basis": { "kind": "percent", "basisPoints": 5000 },
+          "min": 5,
+          "max": 5
+        },
+        { "id": "remaining", "basis": { "kind": "auto" }, "min": 0 }
+      ],
+      "expected": [
+        { "id": "fixed-half", "start": 0, "end": 5 },
+        { "id": "remaining", "start": 5, "end": 10 }
+      ]
+    },
+    {
+      "id": "row-half-even-tie",
+      "direction": "row",
+      "available": 5,
+      "items": [
+        { "id": "left", "basis": { "kind": "fraction", "weight": 1 } },
+        { "id": "right", "basis": { "kind": "fraction", "weight": 1 } }
+      ],
+      "expected": [
+        { "id": "left", "start": 0, "end": 2 },
+        { "id": "right", "start": 2, "end": 5 }
+      ]
+    },
+    {
+      "id": "column-clamped-cells",
+      "direction": "column",
+      "available": 10,
+      "items": [
+        { "id": "limited", "basis": { "kind": "cells", "value": 8 }, "min": 0, "max": 4 },
+        { "id": "minimum", "basis": { "kind": "cells", "value": 2 }, "min": 6, "max": 6 }
+      ],
+      "expected": [
+        { "id": "limited", "start": 0, "end": 4 },
+        { "id": "minimum", "start": 4, "end": 10 }
+      ]
+    }
+  ]
+}

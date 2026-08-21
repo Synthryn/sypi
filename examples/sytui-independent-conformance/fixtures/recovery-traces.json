@@ -1,0 +1,124 @@
+{
+  "format": "sytui-independent-v0",
+  "kind": "recovery-traces",
+  "scenarios": [
+    {
+      "spec": { "contractId": "scenarios", "revision": "0.2" },
+      "scenarioId": "resize-and-paired-input",
+      "contractHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seed": "1",
+      "initialViewport": { "columns": 80, "rows": 24 },
+      "unicodeProfileHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "themeHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "routeEvidence": {
+        "routeId": "local",
+        "routeGeneration": "1",
+        "observedAt": "1",
+        "topology": [
+          { "kind": "terminal", "name": "fixture", "version": "0.1", "configurationHash": null }
+        ]
+      },
+      "capabilitySnapshot": { "routeGeneration": "1", "evidence": [] },
+      "events": [
+        {
+          "kind": "input",
+          "sequence": "1",
+          "virtualTimeMicros": "1",
+          "inputId": "enter-key",
+          "route": "keyboard",
+          "commandId": "shell.submit"
+        },
+        {
+          "kind": "input",
+          "sequence": "2",
+          "virtualTimeMicros": "2",
+          "inputId": "enter-click",
+          "route": "pointer",
+          "commandId": "shell.submit"
+        },
+        {
+          "kind": "resize",
+          "sequence": "3",
+          "virtualTimeMicros": "3",
+          "columns": 40,
+          "rows": 10,
+          "routeGeneration": "2"
+        }
+      ],
+      "expectedOutcome": "completed"
+    },
+    {
+      "spec": { "contractId": "scenarios", "revision": "0.2" },
+      "scenarioId": "short-write-failure",
+      "contractHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seed": "2",
+      "initialViewport": { "columns": 80, "rows": 24 },
+      "unicodeProfileHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "themeHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "routeEvidence": {
+        "routeId": "local",
+        "routeGeneration": "1",
+        "observedAt": "1",
+        "topology": [
+          { "kind": "terminal", "name": "fixture", "version": "0.1", "configurationHash": null }
+        ]
+      },
+      "capabilitySnapshot": { "routeGeneration": "1", "evidence": [] },
+      "events": [
+        {
+          "kind": "fault",
+          "sequence": "1",
+          "virtualTimeMicros": "1",
+          "faultId": "writer-failure",
+          "boundary": "writer",
+          "atOffset": 1
+        }
+      ],
+      "expectedOutcome": "desynchronized"
+    },
+    {
+      "spec": { "contractId": "scenarios", "revision": "0.2" },
+      "scenarioId": "normal-close",
+      "contractHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seed": "3",
+      "initialViewport": { "columns": 20, "rows": 4 },
+      "unicodeProfileHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "themeHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "routeEvidence": {
+        "routeId": "local",
+        "routeGeneration": "1",
+        "observedAt": "1",
+        "topology": [
+          { "kind": "terminal", "name": "fixture", "version": "0.1", "configurationHash": null }
+        ]
+      },
+      "capabilitySnapshot": { "routeGeneration": "1", "evidence": [] },
+      "events": [
+        { "kind": "close", "sequence": "1", "virtualTimeMicros": "1", "reason": "normal" }
+      ],
+      "expectedOutcome": "closed"
+    },
+    {
+      "spec": { "contractId": "scenarios", "revision": "0.2" },
+      "scenarioId": "failure-close",
+      "contractHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seed": "4",
+      "initialViewport": { "columns": 20, "rows": 4 },
+      "unicodeProfileHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "themeHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "routeEvidence": {
+        "routeId": "local",
+        "routeGeneration": "1",
+        "observedAt": "1",
+        "topology": [
+          { "kind": "terminal", "name": "fixture", "version": "0.1", "configurationHash": null }
+        ]
+      },
+      "capabilitySnapshot": { "routeGeneration": "1", "evidence": [] },
+      "events": [
+        { "kind": "close", "sequence": "1", "virtualTimeMicros": "1", "reason": "failure" }
+      ],
+      "expectedOutcome": "failed"
+    }
+  ]
+}

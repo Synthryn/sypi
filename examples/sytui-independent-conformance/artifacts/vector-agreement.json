@@ -1,0 +1,175 @@
+{
+  "artifactKind": "independent-vector-agreement",
+  "format": "sytui-independent-v0",
+  "preparationOnly": true,
+  "fixtureIdentity": "12fcd21388eb2c42ca8ef189bd2bbf69093d940e43930af2d42830ab23936101",
+  "vectors": {
+    "semantic": [
+      {
+        "id": "shell-with-input",
+        "status": "agreed",
+        "reason": null,
+        "output": {
+          "status": "accepted",
+          "reason": null,
+          "revision": "1",
+          "nodeCount": 3,
+          "surfaceCount": 1,
+          "actionCount": 1
+        }
+      },
+      {
+        "id": "stale-base-revision",
+        "status": "agreed",
+        "reason": null,
+        "output": {
+          "status": "refused",
+          "reason": "SYTUI_STALE_REVISION"
+        }
+      },
+      {
+        "id": "duplicate-node-id",
+        "status": "agreed",
+        "reason": null,
+        "output": {
+          "status": "refused",
+          "reason": "SYTUI_DUPLICATE_ID"
+        }
+      },
+      {
+        "id": "stale-session-generation",
+        "status": "agreed",
+        "reason": null,
+        "output": {
+          "status": "refused",
+          "reason": "SYTUI_STALE_GENERATION"
+        }
+      }
+    ],
+    "layout": [
+      {
+        "id": "row-percent-and-auto",
+        "status": "agreed",
+        "reason": null,
+        "output": [
+          {
+            "id": "fixed-half",
+            "start": 0,
+            "end": 5
+          },
+          {
+            "id": "remaining",
+            "start": 5,
+            "end": 10
+          }
+        ]
+      },
+      {
+        "id": "row-half-even-tie",
+        "status": "agreed",
+        "reason": null,
+        "output": [
+          {
+            "id": "left",
+            "start": 0,
+            "end": 2
+          },
+          {
+            "id": "right",
+            "start": 2,
+            "end": 5
+          }
+        ]
+      },
+      {
+        "id": "column-clamped-cells",
+        "status": "agreed",
+        "reason": null,
+        "output": [
+          {
+            "id": "limited",
+            "start": 0,
+            "end": 4
+          },
+          {
+            "id": "minimum",
+            "start": 4,
+            "end": 10
+          }
+        ]
+      }
+    ],
+    "cellFrames": [
+      {
+        "id": "wide-span",
+        "status": "agreed",
+        "reason": null,
+        "output": {
+          "status": "accepted",
+          "columns": 4,
+          "rows": 2,
+          "spanCount": 1,
+          "occupiedCells": 2
+        }
+      },
+      {
+        "id": "out-of-bounds-span",
+        "status": "agreed",
+        "reason": null,
+        "output": {
+          "status": "refused",
+          "reason": "SYTUI_CELLFRAME_SPAN_BOUNDS"
+        }
+      }
+    ],
+    "transactions": [
+      {
+        "id": "completed-write",
+        "status": "agreed",
+        "reason": null,
+        "output": {
+          "status": "accepted",
+          "targetFrameId": "7",
+          "operationCount": 1,
+          "byteLength": 2,
+          "acceptedByteOffset": 2,
+          "writerState": "writerAccepted",
+          "recoveryState": "none",
+          "outcome": "completed"
+        }
+      },
+      {
+        "id": "uncertain-progress",
+        "status": "agreed",
+        "reason": null,
+        "output": {
+          "status": "accepted",
+          "targetFrameId": "8",
+          "operationCount": 1,
+          "byteLength": 3,
+          "acceptedByteOffset": 1,
+          "writerState": "desynchronized",
+          "recoveryState": "full-frame-required",
+          "outcome": "desynchronized"
+        }
+      },
+      {
+        "id": "offset-overrun",
+        "status": "agreed",
+        "reason": null,
+        "output": {
+          "status": "refused",
+          "reason": "SYTUI_TRANSACTION_OFFSET_INVALID"
+        }
+      }
+    ]
+  },
+  "counts": {
+    "semantic": 4,
+    "layout": 3,
+    "cellFrames": 2,
+    "transactions": 3,
+    "agreed": 12,
+    "mismatches": 0
+  }
+}

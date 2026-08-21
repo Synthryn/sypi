@@ -1,0 +1,22 @@
+{
+  "name": "@example/sytui-independent-conformance",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Preparation-only independent SyTUI conformance oracle",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "fixtures",
+    "artifacts",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "sytui:build": "tsc -p tsconfig.build.json",
+    "sytui:run": "node dist/cli.js",
+    "sytui:artifacts": "npm run sytui:build && npm run sytui:run",
+    "sytui:test": "npm run sytui:build && node --test test/*.test.mjs",
+    "sytui:check": "npm run sytui:artifacts && npm run sytui:test"
+  }
+}

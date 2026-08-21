@@ -1,0 +1,77 @@
+{
+  "artifactKind": "independent-recovery-agreement",
+  "format": "sytui-independent-v0",
+  "preparationOnly": true,
+  "fixtureIdentity": "18382dee8f620e30fc163b8730f68e933cb999de5f94687c22257720b4767581",
+  "scenarios": [
+    {
+      "id": "resize-and-paired-input",
+      "status": "agreed",
+      "expectedOutcome": "completed",
+      "actualOutcome": "completed",
+      "state": {
+        "baselineValid": false,
+        "phase": "active",
+        "recoveryState": "full-frame-required",
+        "routeGeneration": "2",
+        "commandCount": 2,
+        "lastCommand": "shell.submit"
+      },
+      "parity": "paired-command",
+      "reason": null
+    },
+    {
+      "id": "short-write-failure",
+      "status": "agreed",
+      "expectedOutcome": "desynchronized",
+      "actualOutcome": "desynchronized",
+      "state": {
+        "baselineValid": false,
+        "phase": "desynchronized",
+        "recoveryState": "full-frame-required",
+        "routeGeneration": "1",
+        "commandCount": 0,
+        "lastCommand": null
+      },
+      "parity": "not-applicable",
+      "reason": null
+    },
+    {
+      "id": "normal-close",
+      "status": "agreed",
+      "expectedOutcome": "closed",
+      "actualOutcome": "closed",
+      "state": {
+        "baselineValid": true,
+        "phase": "closed",
+        "recoveryState": "none",
+        "routeGeneration": "1",
+        "commandCount": 0,
+        "lastCommand": null
+      },
+      "parity": "not-applicable",
+      "reason": null
+    },
+    {
+      "id": "failure-close",
+      "status": "agreed",
+      "expectedOutcome": "failed",
+      "actualOutcome": "failed",
+      "state": {
+        "baselineValid": true,
+        "phase": "failed",
+        "recoveryState": "full-frame-required",
+        "routeGeneration": "1",
+        "commandCount": 0,
+        "lastCommand": null
+      },
+      "parity": "not-applicable",
+      "reason": null
+    }
+  ],
+  "counts": {
+    "scenarios": 4,
+    "agreed": 4,
+    "refused": 0
+  }
+}

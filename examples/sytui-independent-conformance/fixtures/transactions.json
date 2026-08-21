@@ -1,0 +1,156 @@
+{
+  "format": "sytui-independent-v0",
+  "kind": "transactions",
+  "transactions": [
+    {
+      "id": "completed-write",
+      "transaction": {
+        "spec": { "contractId": "TerminalTransaction", "revision": "0.2" },
+        "transactionId": "1",
+        "baselineFrameId": null,
+        "targetFrameId": "7",
+        "routeEvidence": {
+          "routeId": "local",
+          "routeGeneration": "1",
+          "observedAt": "1",
+          "topology": [
+            { "kind": "terminal", "name": "fixture", "version": "0.1", "configurationHash": null }
+          ]
+        },
+        "capabilitySnapshot": {
+          "routeGeneration": "1",
+          "evidence": [
+            {
+              "feature": "mouse",
+              "state": "observed",
+              "source": "configuration",
+              "routeGeneration": "1",
+              "recognition": "confirmed",
+              "conflict": false
+            }
+          ]
+        },
+        "resourceProfile": {
+          "profileId": "fixture",
+          "revision": "0.1",
+          "memoryBytes": 1048576,
+          "stackBytes": 65536,
+          "executionMicros": 100000,
+          "hostCallMicros": 10000,
+          "messageBytes": 1048576,
+          "sceneNodes": 256,
+          "sceneDepth": 32,
+          "pendingTasks": 8,
+          "eventsPerSecond": 100,
+          "outputBytes": 1048576,
+          "terminalOperations": 4096,
+          "writeBoundaries": 4096,
+          "persistentStateBytes": 0,
+          "restartsPerMinute": 3
+        },
+        "modeEpoch": "1",
+        "operations": [{ "kind": "text", "text": "hi" }],
+        "encodedBase64": "aGk=",
+        "writeBoundaries": [0, 2],
+        "acceptedByteOffset": 2,
+        "writerState": "writerAccepted",
+        "recoveryState": "none",
+        "modeLeases": [],
+        "outcome": "completed"
+      },
+      "expected": { "status": "accepted" }
+    },
+    {
+      "id": "uncertain-progress",
+      "transaction": {
+        "spec": { "contractId": "TerminalTransaction", "revision": "0.2" },
+        "transactionId": "2",
+        "baselineFrameId": "7",
+        "targetFrameId": "8",
+        "routeEvidence": {
+          "routeId": "local",
+          "routeGeneration": "1",
+          "observedAt": "1",
+          "topology": [
+            { "kind": "terminal", "name": "fixture", "version": "0.1", "configurationHash": null }
+          ]
+        },
+        "capabilitySnapshot": { "routeGeneration": "1", "evidence": [] },
+        "resourceProfile": {
+          "profileId": "fixture",
+          "revision": "0.1",
+          "memoryBytes": 1048576,
+          "stackBytes": 65536,
+          "executionMicros": 100000,
+          "hostCallMicros": 10000,
+          "messageBytes": 1048576,
+          "sceneNodes": 256,
+          "sceneDepth": 32,
+          "pendingTasks": 8,
+          "eventsPerSecond": 100,
+          "outputBytes": 1048576,
+          "terminalOperations": 4096,
+          "writeBoundaries": 4096,
+          "persistentStateBytes": 0,
+          "restartsPerMinute": 3
+        },
+        "modeEpoch": "2",
+        "operations": [{ "kind": "text", "text": "abc" }],
+        "encodedBase64": "YWJj",
+        "writeBoundaries": [0, 1],
+        "acceptedByteOffset": 1,
+        "writerState": "desynchronized",
+        "recoveryState": "full-frame-required",
+        "modeLeases": [],
+        "outcome": "desynchronized"
+      },
+      "expected": { "status": "accepted" }
+    },
+    {
+      "id": "offset-overrun",
+      "transaction": {
+        "spec": { "contractId": "TerminalTransaction", "revision": "0.2" },
+        "transactionId": "3",
+        "baselineFrameId": null,
+        "targetFrameId": "9",
+        "routeEvidence": {
+          "routeId": "local",
+          "routeGeneration": "1",
+          "observedAt": "1",
+          "topology": [
+            { "kind": "terminal", "name": "fixture", "version": "0.1", "configurationHash": null }
+          ]
+        },
+        "capabilitySnapshot": { "routeGeneration": "1", "evidence": [] },
+        "resourceProfile": {
+          "profileId": "fixture",
+          "revision": "0.1",
+          "memoryBytes": 1048576,
+          "stackBytes": 65536,
+          "executionMicros": 100000,
+          "hostCallMicros": 10000,
+          "messageBytes": 1048576,
+          "sceneNodes": 256,
+          "sceneDepth": 32,
+          "pendingTasks": 8,
+          "eventsPerSecond": 100,
+          "outputBytes": 1048576,
+          "terminalOperations": 4096,
+          "writeBoundaries": 4096,
+          "persistentStateBytes": 0,
+          "restartsPerMinute": 3
+        },
+        "modeEpoch": "1",
+        "operations": [],
+        "encodedBase64": "aGk=",
+        "writeBoundaries": [0, 2],
+        "acceptedByteOffset": 3,
+        "writerState": "writing",
+        "recoveryState": "none",
+        "modeLeases": [],
+        "outcome": "pending"
+      },
+      "expected": { "status": "refused" }
+    }
+  ]
+}

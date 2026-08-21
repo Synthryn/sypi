@@ -1,0 +1,91 @@
+{
+  "format": "sytui-independent-v0",
+  "kind": "cell-frames",
+  "frames": [
+    {
+      "id": "wide-span",
+      "frame": {
+        "spec": { "contractId": "CellFrame", "revision": "0.2" },
+        "frameId": "7",
+        "sceneRevision": "1",
+        "columns": 4,
+        "rows": 2,
+        "unicodeProfileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "themeProfileHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cursor": { "column": 1, "row": 0, "visible": true, "shape": "bar" },
+        "styles": [
+          { "id": "0", "foreground": "default", "background": "default", "attributes": [] },
+          { "id": "1", "foreground": "cyan", "background": "default", "attributes": ["bold"] }
+        ],
+        "links": [{ "id": "0", "uri": "https://example.test/docs" }],
+        "spans": [
+          {
+            "id": "0",
+            "row": 0,
+            "startColumn": 1,
+            "width": 2,
+            "text": "界",
+            "styleId": "1",
+            "linkId": "0",
+            "semanticOwner": "10",
+            "hitOwner": "11",
+            "sourceStart": 0,
+            "sourceEnd": 1
+          }
+        ],
+        "cells": [
+          { "kind": "empty", "styleId": "0", "linkId": null },
+          { "kind": "head", "spanId": "0" },
+          { "kind": "continuation", "spanId": "0", "headOffset": 1 },
+          { "kind": "empty", "styleId": "0", "linkId": null },
+          { "kind": "empty", "styleId": "0", "linkId": null },
+          { "kind": "empty", "styleId": "0", "linkId": null },
+          { "kind": "empty", "styleId": "0", "linkId": null },
+          { "kind": "empty", "styleId": "0", "linkId": null }
+        ],
+        "frameHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": { "status": "accepted" }
+    },
+    {
+      "id": "out-of-bounds-span",
+      "frame": {
+        "spec": { "contractId": "CellFrame", "revision": "0.2" },
+        "frameId": "8",
+        "sceneRevision": "1",
+        "columns": 4,
+        "rows": 1,
+        "unicodeProfileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "themeProfileHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cursor": null,
+        "styles": [
+          { "id": "0", "foreground": "default", "background": "default", "attributes": [] }
+        ],
+        "links": [],
+        "spans": [
+          {
+            "id": "0",
+            "row": 0,
+            "startColumn": 3,
+            "width": 2,
+            "text": "xx",
+            "styleId": "0",
+            "linkId": null,
+            "semanticOwner": "10",
+            "hitOwner": null,
+            "sourceStart": null,
+            "sourceEnd": null
+          }
+        ],
+        "cells": [
+          { "kind": "empty", "styleId": "0", "linkId": null },
+          { "kind": "empty", "styleId": "0", "linkId": null },
+          { "kind": "empty", "styleId": "0", "linkId": null },
+          { "kind": "empty", "styleId": "0", "linkId": null }
+        ],
+        "frameHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": { "status": "refused" }
+    }
+  ]
+}

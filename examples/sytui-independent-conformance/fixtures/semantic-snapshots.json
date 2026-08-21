@@ -1,0 +1,269 @@
+{
+  "format": "sytui-independent-v0",
+  "kind": "semantic-snapshots",
+  "cases": [
+    {
+      "id": "shell-with-input",
+      "snapshot": {
+        "spec": { "contractId": "sytui.core", "revision": "0.2" },
+        "sessionGeneration": "1",
+        "baseRevision": null,
+        "revision": "1",
+        "surfaces": [
+          {
+            "id": "1",
+            "kind": "fullscreen",
+            "columns": 80,
+            "rows": 24,
+            "ownership": "entire-viewport"
+          }
+        ],
+        "roots": [{ "surfaceId": "1", "nodeId": "1" }],
+        "nodes": [
+          {
+            "id": "1",
+            "kind": "View",
+            "children": ["2", "3"],
+            "props": { "kind": "view", "label": "shell" },
+            "style": {
+              "layout": {
+                "direction": "column",
+                "width": { "kind": "cells", "value": 80 },
+                "height": { "kind": "cells", "value": 24 },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "clip"
+              },
+              "paint": { "foreground": "default", "background": "default", "emphasis": [] },
+              "interaction": { "disabled": false, "focusable": false, "pointerEvents": "auto" }
+            },
+            "semantics": {
+              "role": "application",
+              "name": "shell",
+              "description": null,
+              "value": null,
+              "state": { "checked": null, "disabled": false, "expanded": null, "selected": false },
+              "relationships": [],
+              "live": "off",
+              "sensitive": false
+            },
+            "bindings": [],
+            "portalTarget": null
+          },
+          {
+            "id": "2",
+            "kind": "Text",
+            "children": [],
+            "props": { "kind": "text", "text": "hello", "selectable": true },
+            "style": {
+              "layout": {
+                "direction": "row",
+                "width": { "kind": "auto" },
+                "height": { "kind": "auto" },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "visible"
+              },
+              "paint": { "foreground": "default", "background": "default", "emphasis": [] },
+              "interaction": { "disabled": false, "focusable": false, "pointerEvents": "auto" }
+            },
+            "semantics": null,
+            "bindings": [],
+            "portalTarget": null
+          },
+          {
+            "id": "3",
+            "kind": "Input",
+            "children": [],
+            "props": { "kind": "input", "value": "", "placeholder": "command", "multiline": false },
+            "style": {
+              "layout": {
+                "direction": "row",
+                "width": { "kind": "cells", "value": 20 },
+                "height": { "kind": "cells", "value": 1 },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "clip"
+              },
+              "paint": { "foreground": "default", "background": "default", "emphasis": [] },
+              "interaction": { "disabled": false, "focusable": true, "pointerEvents": "auto" }
+            },
+            "semantics": {
+              "role": "textbox",
+              "name": "command",
+              "description": null,
+              "value": "",
+              "state": { "checked": null, "disabled": false, "expanded": null, "selected": false },
+              "relationships": [],
+              "live": "off",
+              "sensitive": false
+            },
+            "bindings": [
+              {
+                "actionId": "1",
+                "commandId": "shell.submit",
+                "title": "submit",
+                "disabled": false,
+                "keyboardRoutes": [{ "keys": ["Enter"] }],
+                "pointerRoutes": [{ "gesture": "activate", "button": "primary" }]
+              }
+            ],
+            "portalTarget": null
+          }
+        ]
+      },
+      "expected": { "status": "accepted", "reason": null }
+    },
+    {
+      "id": "stale-base-revision",
+      "snapshot": {
+        "spec": { "contractId": "sytui.core", "revision": "0.2" },
+        "sessionGeneration": "1",
+        "baseRevision": "4",
+        "revision": "4",
+        "surfaces": [
+          {
+            "id": "1",
+            "kind": "fullscreen",
+            "columns": 1,
+            "rows": 1,
+            "ownership": "entire-viewport"
+          }
+        ],
+        "roots": [{ "surfaceId": "1", "nodeId": "1" }],
+        "nodes": [
+          {
+            "id": "1",
+            "kind": "View",
+            "children": [],
+            "props": { "kind": "view", "label": null },
+            "style": {
+              "layout": {
+                "direction": "column",
+                "width": { "kind": "cells", "value": 1 },
+                "height": { "kind": "cells", "value": 1 },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "clip"
+              },
+              "paint": { "foreground": "default", "background": "default", "emphasis": [] },
+              "interaction": { "disabled": false, "focusable": false, "pointerEvents": "auto" }
+            },
+            "semantics": null,
+            "bindings": [],
+            "portalTarget": null
+          }
+        ]
+      },
+      "expected": { "status": "refused", "reason": "SYTUI_STALE_REVISION" }
+    },
+    {
+      "id": "duplicate-node-id",
+      "snapshot": {
+        "spec": { "contractId": "sytui.core", "revision": "0.2" },
+        "sessionGeneration": "1",
+        "baseRevision": null,
+        "revision": "1",
+        "surfaces": [
+          {
+            "id": "1",
+            "kind": "fullscreen",
+            "columns": 1,
+            "rows": 1,
+            "ownership": "entire-viewport"
+          }
+        ],
+        "roots": [{ "surfaceId": "1", "nodeId": "1" }],
+        "nodes": [
+          {
+            "id": "1",
+            "kind": "View",
+            "children": [],
+            "props": { "kind": "view", "label": null },
+            "style": {
+              "layout": {
+                "direction": "column",
+                "width": { "kind": "cells", "value": 1 },
+                "height": { "kind": "cells", "value": 1 },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "clip"
+              },
+              "paint": { "foreground": "default", "background": "default", "emphasis": [] },
+              "interaction": { "disabled": false, "focusable": false, "pointerEvents": "auto" }
+            },
+            "semantics": null,
+            "bindings": [],
+            "portalTarget": null
+          },
+          {
+            "id": "1",
+            "kind": "Text",
+            "children": [],
+            "props": { "kind": "text", "text": "duplicate", "selectable": false },
+            "style": {
+              "layout": {
+                "direction": "row",
+                "width": { "kind": "auto" },
+                "height": { "kind": "auto" },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "visible"
+              },
+              "paint": { "foreground": "default", "background": "default", "emphasis": [] },
+              "interaction": { "disabled": false, "focusable": false, "pointerEvents": "auto" }
+            },
+            "semantics": null,
+            "bindings": [],
+            "portalTarget": null
+          }
+        ]
+      },
+      "expected": { "status": "refused", "reason": "SYTUI_DUPLICATE_ID" }
+    },
+    {
+      "id": "stale-session-generation",
+      "currentGeneration": "1",
+      "snapshot": {
+        "spec": { "contractId": "sytui.core", "revision": "0.2" },
+        "sessionGeneration": "2",
+        "baseRevision": null,
+        "revision": "1",
+        "surfaces": [
+          {
+            "id": "1",
+            "kind": "fullscreen",
+            "columns": 1,
+            "rows": 1,
+            "ownership": "entire-viewport"
+          }
+        ],
+        "roots": [{ "surfaceId": "1", "nodeId": "1" }],
+        "nodes": [
+          {
+            "id": "1",
+            "kind": "View",
+            "children": [],
+            "props": { "kind": "view", "label": null },
+            "style": {
+              "layout": {
+                "direction": "column",
+                "width": { "kind": "cells", "value": 1 },
+                "height": { "kind": "cells", "value": 1 },
+                "gap": 0,
+                "padding": 0,
+                "overflow": "clip"
+              },
+              "paint": { "foreground": "default", "background": "default", "emphasis": [] },
+              "interaction": { "disabled": false, "focusable": false, "pointerEvents": "auto" }
+            },
+            "semantics": null,
+            "bindings": [],
+            "portalTarget": null
+          }
+        ]
+      },
+      "expected": { "status": "refused", "reason": "SYTUI_STALE_GENERATION" }
+    }
+  ]
+}
