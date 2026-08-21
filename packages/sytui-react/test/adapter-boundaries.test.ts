@@ -190,6 +190,22 @@ describe("SyTUI React experiment boundaries", () => {
     });
   });
 
+  it("rejects callback props instead of silently dropping them", () => {
+    const result = tryMountReact(
+      reactPrimitive("text", { id: 1n, text: "action", onActivate: () => undefined }),
+      { project: equalityProjector },
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "react-adapter-render-failed",
+        redacted: true,
+        received: ["<ReactHostError>"],
+      },
+    });
+  });
+
   it("redacts sensitive values through the shared accessibility projection", () => {
     const mounted = requireResult(
       tryMountReact(

@@ -246,4 +246,45 @@ describe("SyTUI React experiment", () => {
     expect(mounted.transaction?.projected.scene).toEqual(narrow.scene);
     mounted.dispose();
   });
+
+  it("reprojects the mounted tree when viewport and focus change", () => {
+    const mounted = requireResult(
+      tryMountReact(reactShell("stable", "sidebar"), {
+        project: equalityProjector,
+        sessionGeneration: 7n,
+        viewport: { columns: 80, rows: 24 },
+        focusedNodeId: 2n,
+      }),
+    );
+    const initialRevision = mounted.snapshot.revision;
+    const updated = mounted.updateContext({
+      viewport: { columns: 20, rows: 10 },
+      focusedNodeId: 2n,
+    });
+
+    expect(updated).toMatchObject({ ok: true, value: { revision: initialRevision + 1n } });
+    expect(
+      mounted.snapshot.transaction?.projected.scene.nodes.find((node) => node.id === "1")?.props,
+    ).toMatchObject({ label: "drawer" });
+    expect(mounted.snapshot.transaction?.projected.accessibility.focusedNodeId).toBe("2");
+    expect(mounted.updateContext({ focusedNodeId: null })).toMatchObject({
+      ok: true,
+      value: { revision: initialRevision + 2n },
+    });
+    expect(mounted.snapshot.transaction?.projected.accessibility.focusedNodeId).toBeNull();
+    mounted.dispose();
+  });
+
+  it("returns a typed error for invalid live context updates", () => {
+    const mounted = requireResult(
+      tryMountReact(reactShell("stable", "sidebar"), { project: equalityProjector }),
+    );
+
+    expect(mounted.updateContext({ viewport: { columns: -1, rows: 24 } })).toMatchObject({
+      ok: false,
+      error: { code: "react-adapter-invalid-input" },
+    });
+    expect(mounted.snapshot.status).toBe("active");
+    mounted.dispose();
+  });
 });

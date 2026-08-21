@@ -19,6 +19,12 @@ export interface ReactProjectionContext {
   readonly focusedNodeId: bigint | null;
 }
 
+/** Runtime context changes re-project the committed React tree without remounting it. */
+export interface ReactMountContextUpdate {
+  readonly viewport?: ReactViewport;
+  readonly focusedNodeId?: bigint | null;
+}
+
 export type ReactSceneProjector<Projected> = (
   element: UIElement,
   context: ReactProjectionContext,
@@ -86,6 +92,9 @@ export interface ReactMountedRoot<Projected> {
   readonly transaction: ReactSceneTransaction<Projected> | null;
   subscribe(listener: (snapshot: ReactMountSnapshot<Projected>) => void): () => void;
   update(element: ReactNode): ReactAdapterResult<ReactSceneTransaction<Projected>>;
+  updateContext(
+    context: ReactMountContextUpdate,
+  ): ReactAdapterResult<ReactSceneTransaction<Projected>>;
   flush(): ReactAdapterResult<ReactSceneTransaction<Projected>>;
   flushSync(action: () => void): ReactAdapterResult<ReactSceneTransaction<Projected>>;
   dispose(): ReactAdapterResult<null>;
@@ -125,6 +134,8 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
   readonly #host: ReactHostRootController;
   readonly #listeners: Array<(snapshot: ReactMountSnapshot<Projected>) => void> = [];
   readonly #trace: ReactLifecycleTrace[] = [];
+  #viewport: ReactViewport;
+  #focusedNodeId: bigint | null;
   #snapshot: ReactMountSnapshot<Projected> = Object.freeze({
     status: "active",
     revision: 0n,
@@ -145,6 +156,8 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
       viewport: options.viewport ?? { columns: 80, rows: 24 },
       focusedNodeId: options.focusedNodeId ?? null,
     };
+    this.#viewport = this.#options.viewport;
+    this.#focusedNodeId = this.#options.focusedNodeId;
     validateMountOptions(this.#options);
     this.#host = createReactHostRoot(
       () => this.markHostCommit(),
@@ -212,6 +225,37 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
       this.captureRenderError(cause);
     }
     return this.currentTransaction("react.update");
+  }
+
+  updateContext(
+    context: ReactMountContextUpdate,
+  ): ReactAdapterResult<ReactSceneTransaction<Projected>> {
+    if (this.#phase === "disposed" || this.#phase === "disposing") {
+      return failure(this.disposedError("react.update-context"));
+    }
+    if (this.#phase === "failed") {
+      return failure(this.#error ?? renderError("react.update-context", null));
+    }
+    try {
+      if (!isRecord(context)) throw new ReactAdapterException(invalidContextError(context));
+      const viewport = "viewport" in context ? context.viewport : this.#viewport;
+      if (!isValidViewport(viewport)) {
+        throw new ReactAdapterException(invalidContextError(viewport));
+      }
+      const focusedNodeId =
+        "focusedNodeId" in context ? (context.focusedNodeId ?? null) : this.#focusedNodeId;
+      if (focusedNodeId !== null && typeof focusedNodeId !== "bigint") {
+        throw new ReactAdapterException(invalidContextError(focusedNodeId));
+      }
+      this.#viewport = viewport;
+      this.#focusedNodeId = focusedNodeId;
+      this.#pendingCommit = true;
+      this.publishPendingCommit();
+    } catch (cause: unknown) {
+      if (cause instanceof ReactAdapterException) return failure(cause.error);
+      this.captureRenderError(cause);
+    }
+    return this.currentTransaction("react.update-context");
   }
 
   flush(): ReactAdapterResult<ReactSceneTransaction<Projected>> {
@@ -302,8 +346,8 @@ class ReactMount<Projected> implements ReactMountedRoot<Projected> {
         revision,
         baseRevision:
           previousSnapshot.transaction === null ? null : previousSnapshot.transaction.revision,
-        viewport: this.#options.viewport,
-        focusedNodeId: this.#options.focusedNodeId,
+        viewport: this.#viewport,
+        focusedNodeId: this.#focusedNodeId,
       });
       if (!projected.ok) {
         this.captureProjectionError(projected.error, revision, previousSnapshot);
@@ -474,15 +518,7 @@ function validateMountOptions<Projected>(options: ReactMountOptions<Projected>):
     );
   }
   const viewport = options.viewport;
-  if (
-    viewport === undefined ||
-    !Number.isSafeInteger(viewport.columns) ||
-    !Number.isSafeInteger(viewport.rows) ||
-    viewport.columns < 0 ||
-    viewport.rows < 0 ||
-    viewport.columns > 32_768 ||
-    viewport.rows > 32_768
-  ) {
+  if (!isValidViewport(viewport)) {
     throw new ReactAdapterException(
       adapterError(
         "react-adapter-invalid-input",
@@ -512,6 +548,41 @@ function validateMountOptions<Projected>(options: ReactMountOptions<Projected>):
       ),
     );
   }
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isValidViewport(value: unknown): value is ReactViewport {
+  if (!isRecord(value)) return false;
+  const columns = value.columns;
+  const rows = value.rows;
+  if (typeof columns !== "number" || typeof rows !== "number") return false;
+  return (
+    Number.isSafeInteger(columns) &&
+    Number.isSafeInteger(rows) &&
+    columns >= 0 &&
+    rows >= 0 &&
+    columns <= 32_768 &&
+    rows <= 32_768
+  );
+}
+
+function invalidContextError(received: unknown): ReactAdapterError {
+  return adapterError(
+    "react-adapter-invalid-input",
+    "react.update-context",
+    ["a bounded viewport and an optional bigint focus node ID"],
+    [describeContext(received)],
+    "provide viewport dimensions between 0 and 32768 and a bigint focus node ID or null",
+    null,
+  );
+}
+
+function describeContext(value: unknown): string {
+  if (isRecord(value)) return `{${Object.keys(value).join(",")}}`;
+  return typeof value;
 }
 
 function success<Value>(value: Value): ReactAdapterResult<Value> {

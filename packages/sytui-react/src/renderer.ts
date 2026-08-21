@@ -21,7 +21,6 @@ interface ReactHostElement {
   readonly kind: "element";
   readonly type: ReactPrimitiveType;
   readonly props: Map<string, UIPropValue>;
-  readonly callbacks: Map<string, (...args: readonly unknown[]) => unknown>;
   readonly children: ReactHostNode[];
   parent: ReactHostParent | null;
   hidden: boolean;
@@ -301,7 +300,6 @@ function createHostElement(type: ReactPrimitiveType, props: ReactHostProps): Rea
     kind: "element",
     type,
     props: new Map<string, UIPropValue>(),
-    callbacks: new Map<string, (...args: readonly unknown[]) => unknown>(),
     children: [],
     parent: null,
     hidden: false,
@@ -316,26 +314,21 @@ function replaceProps(element: ReactHostElement, props: ReactHostProps): void {
     throw new ReactHostError("property count exceeds the adapter limit");
   }
   const nextProps = new Map<string, UIPropValue>();
-  const nextCallbacks = new Map<string, (...args: readonly unknown[]) => unknown>();
   for (const [key, value] of entries) {
     if (key === "children" || key === "key" || key === "ref") continue;
     if (key.startsWith("on")) {
-      if (!isCallback(value)) {
-        throw new ReactHostError(`callback property ${key} is not callable`);
-      }
-      nextCallbacks.set(key, value);
-      continue;
+      throw new ReactHostError(
+        `callback property ${key} is unsupported; declare a stable action binding instead`,
+      );
     }
     if (key.length > 256) throw new ReactHostError("property name exceeds the adapter limit");
     nextProps.set(key, clonePropValue(value, 0));
   }
-  if (nextProps.size > MAX_PROPS || nextCallbacks.size > MAX_PROPS) {
+  if (nextProps.size > MAX_PROPS) {
     throw new ReactHostError("property count exceeds the adapter limit");
   }
   element.props.clear();
-  element.callbacks.clear();
   for (const [key, value] of nextProps) element.props.set(key, value);
-  for (const [key, value] of nextCallbacks) element.callbacks.set(key, value);
 }
 
 function clonePropValue(value: unknown, depth: number): UIPropValue {
@@ -367,10 +360,6 @@ function clonePropValue(value: unknown, depth: number): UIPropValue {
     result[key] = clonePropValue(item, depth + 1);
   }
   return Object.freeze(result);
-}
-
-function isCallback(value: unknown): value is (...args: readonly unknown[]) => unknown {
-  return typeof value === "function";
 }
 
 function isOpaqueRoot(value: unknown): value is object {

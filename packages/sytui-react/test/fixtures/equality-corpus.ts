@@ -91,7 +91,6 @@ export function reactShell(
         state: { disabled: false, selected: false },
       },
       bindings: [{ commandId: "content.activate", title: "activate content" }],
-      onActivate: () => undefined,
     }),
     reactPrimitive("input", { id: 3n, value: text, placeholder: "write", multiline: true }),
     reactPrimitive(
