@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.sytui.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["src/**/*.ts", "test/**/*.ts", "test/**/*.tsx"]
+}
