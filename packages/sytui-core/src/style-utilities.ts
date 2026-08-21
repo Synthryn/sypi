@@ -1,0 +1,523 @@
+import { type LengthValue } from "@sytui/spec";
+
+import type {
+  AuthorStyle,
+  ResolvedTheme,
+  StyleAttribute,
+  StyleCapabilities,
+  StyleCompilation,
+  StyleCompileInput,
+  StyleEnvironment,
+  StylePredicate,
+  StyleGlyphProfile,
+  StyleRecipe,
+  StyleState,
+  StyleVariant,
+  StyleCompoundVariant,
+} from "./style.ts";
+import {
+  StyleInputError,
+  cloneLength,
+  invalid,
+  limit,
+  unavailable,
+  validateAuthorStyle,
+  validateBound,
+  validateIdentifier,
+  validateUtilityToken,
+} from "./style-validation.ts";
+
+const MAX_UTILITY_COUNT = 256;
+const MAX_ALIAS_DEPTH = 32;
+
+export interface MutableStyle {
+  readonly layout: {
+    direction: "column" | "row";
+    width: LengthValue;
+    height: LengthValue;
+    gap: number;
+    padding: number;
+    overflow: "clip" | "scroll" | "visible";
+    minWidth: number | null;
+    minHeight: number | null;
+  };
+  readonly paint: {
+    foreground: string;
+    background: string;
+    emphasis: StyleAttribute[];
+    border: string | null;
+    truncate: boolean;
+  };
+  readonly interaction: {
+    disabled: boolean;
+    focusable: boolean;
+    pointerEvents: "auto" | "none";
+  };
+  glyphProfile: StyleGlyphProfile;
+  grow: boolean;
+}
+
+export function createMutableStyle(): MutableStyle {
+  return {
+    layout: {
+      direction: "column",
+      width: Object.freeze({ kind: "auto" }),
+      height: Object.freeze({ kind: "auto" }),
+      gap: 0,
+      padding: 0,
+      overflow: "visible",
+      minWidth: null,
+      minHeight: null,
+    },
+    paint: {
+      foreground: "default",
+      background: "default",
+      emphasis: [],
+      border: null,
+      truncate: false,
+    },
+    interaction: {
+      disabled: false,
+      focusable: false,
+      pointerEvents: "auto",
+    },
+    glyphProfile: "unicode",
+    grow: false,
+  };
+}
+
+export function applyAuthorStyle(
+  target: MutableStyle,
+  patch: AuthorStyle | undefined,
+  label: string,
+): void {
+  if (patch === undefined) return;
+  validateAuthorStyle(patch, label);
+  if (patch.layout !== undefined) {
+    const layout = patch.layout;
+    if (layout.direction !== undefined) target.layout.direction = layout.direction;
+    if (layout.width !== undefined) target.layout.width = cloneLength(layout.width);
+    if (layout.height !== undefined) target.layout.height = cloneLength(layout.height);
+    if (layout.gap !== undefined) target.layout.gap = layout.gap;
+    if (layout.padding !== undefined) target.layout.padding = layout.padding;
+    if (layout.overflow !== undefined) target.layout.overflow = layout.overflow;
+    if (layout.minWidth !== undefined) target.layout.minWidth = layout.minWidth;
+    if (layout.minHeight !== undefined) target.layout.minHeight = layout.minHeight;
+  }
+  if (patch.paint !== undefined) {
+    const paint = patch.paint;
+    if (paint.foreground !== undefined) target.paint.foreground = paint.foreground;
+    if (paint.background !== undefined) target.paint.background = paint.background;
+    if (paint.emphasis !== undefined) target.paint.emphasis = [...paint.emphasis];
+    if (paint.border !== undefined) target.paint.border = paint.border;
+    if (paint.truncate !== undefined) {
+      target.paint.truncate = paint.truncate;
+      if (paint.truncate) target.layout.overflow = "clip";
+    }
+  }
+  if (patch.interaction !== undefined) {
+    const interaction = patch.interaction;
+    if (interaction.disabled !== undefined) target.interaction.disabled = interaction.disabled;
+    if (interaction.focusable !== undefined) target.interaction.focusable = interaction.focusable;
+    if (interaction.pointerEvents !== undefined) {
+      target.interaction.pointerEvents = interaction.pointerEvents;
+    }
+  }
+  if (patch.glyphProfile !== undefined) target.glyphProfile = patch.glyphProfile;
+}
+
+export function applyVariants(
+  target: MutableStyle,
+  variants: readonly StyleVariant[] | readonly StyleCompoundVariant[],
+  state: StyleState,
+  capabilities: StyleCapabilities,
+  conditions: ReadonlySet<string>,
+  applied: string[],
+): void {
+  for (const [index, variant] of variants.entries()) {
+    if (!predicateMatches(variant.when, state, capabilities, conditions)) continue;
+    applyAuthorStyle(target, variant.style, `variant ${index}`);
+    applied.push(variant.name ?? String(index));
+  }
+}
+
+function predicateMatches(
+  predicate: StylePredicate,
+  state: StyleState,
+  capabilities: StyleCapabilities,
+  conditions: ReadonlySet<string>,
+): boolean {
+  for (const key of ["focus", "focusWithin", "selected", "active", "disabled"] as const) {
+    const expected = predicate.state?.[key];
+    if (expected !== undefined && state[key] !== expected) return false;
+  }
+  for (const key of ["colorDepth", "mouse", "reducedMotion"] as const) {
+    const expected = predicate.capabilities?.[key];
+    if (expected !== undefined && capabilities[key] !== expected) return false;
+  }
+  return (predicate.conditions ?? []).every((condition) => conditions.has(condition));
+}
+
+export function resolveRecipe(
+  input: StyleCompileInput,
+  theme: ResolvedTheme,
+): StyleRecipe | undefined {
+  if (input.themeRecipe !== undefined) return input.themeRecipe;
+  if (typeof input.recipe === "string") {
+    const recipe = theme.recipes[input.recipe];
+    if (recipe === undefined) invalid("a declared theme recipe", input.recipe);
+    return recipe;
+  }
+  return undefined;
+}
+
+export function expandUtilities(
+  utilities: string | readonly string[] | undefined,
+  theme: ResolvedTheme,
+): readonly string[] {
+  if (utilities === undefined) return Object.freeze([]);
+  const values = typeof utilities === "string" ? utilities.split(/\s+/u) : [...utilities];
+  const expanded: string[] = [];
+  for (const value of values) {
+    if (value === "") continue;
+    expandUtility(value, theme.utilityAliases, [], expanded);
+    if (expanded.length > MAX_UTILITY_COUNT) limit("utility count", expanded.length);
+  }
+  return Object.freeze(expanded);
+}
+
+function expandUtility(
+  token: string,
+  aliases: Readonly<Record<string, string>>,
+  stack: readonly string[],
+  output: string[],
+): void {
+  validateUtilityToken(token);
+  const parsed = splitUtility(token);
+  const alias = aliases[parsed.utility];
+  if (alias === undefined) {
+    output.push(token);
+    if (output.length > MAX_UTILITY_COUNT) limit("utility alias expansion", output.length);
+    return;
+  }
+  if (stack.length >= MAX_ALIAS_DEPTH || stack.includes(parsed.utility)) {
+    throw new StyleInputError(
+      "SYTUI_BOUNDARY_CYCLE",
+      "an acyclic utility alias graph",
+      parsed.utility,
+      "remove the alias cycle and retry",
+    );
+  }
+  const aliasParts = alias.split(/\s+/u).filter((part) => part !== "");
+  if (aliasParts.length > MAX_UTILITY_COUNT) limit("utility alias expansion", aliasParts.length);
+  for (const aliasPart of aliasParts) {
+    const prefixed =
+      parsed.prefixes.length === 0 ? aliasPart : `${parsed.prefixes.join(":")}:${aliasPart}`;
+    expandUtility(prefixed, aliases, [...stack, parsed.utility], output);
+  }
+}
+
+export function applyUtility(
+  target: MutableStyle,
+  token: string,
+  state: StyleState,
+  capabilities: StyleCapabilities,
+  conditions: ReadonlySet<string>,
+  theme: ResolvedTheme,
+): void {
+  const parsed = splitUtility(token);
+  if (!matchesUtilityVariants(parsed.prefixes, state, capabilities, conditions)) return;
+  const utility = parsed.utility;
+  if (utility === "row" || utility === "col") {
+    target.layout.direction = utility === "row" ? "row" : "column";
+    return;
+  }
+  if (utility === "grow") {
+    target.grow = true;
+    return;
+  }
+  const gap = utilityValue(utility, "gap");
+  if (gap !== undefined) {
+    target.layout.gap = boundedUtilityNumber(gap, "gap");
+    return;
+  }
+  const padding = utilityValue(utility, "p");
+  if (padding !== undefined) {
+    target.layout.padding = boundedUtilityNumber(padding, "padding");
+    return;
+  }
+  const width = utilityValue(utility, "w");
+  if (width !== undefined) {
+    target.layout.width = Object.freeze({
+      kind: "cells",
+      value: boundedUtilityNumber(width, "width"),
+    });
+    return;
+  }
+  const minimumWidth = utilityValue(utility, "min-w");
+  if (minimumWidth !== undefined) {
+    target.layout.minWidth = boundedUtilityNumber(minimumWidth, "minimum width");
+    return;
+  }
+  if (
+    utility === "bold" ||
+    utility === "dim" ||
+    utility === "inverse" ||
+    utility === "italic" ||
+    utility === "underline"
+  ) {
+    addAttribute(target.paint.emphasis, utility);
+    return;
+  }
+  if (utility === "truncate") {
+    target.paint.truncate = true;
+    target.layout.overflow = "clip";
+    return;
+  }
+  if (utility === "disabled") {
+    target.interaction.disabled = true;
+    return;
+  }
+  const foreground = utilityValue(utility, "fg");
+  if (foreground !== undefined) {
+    if (theme.tokens[foreground] === undefined && theme.tokenAliases[foreground] === undefined) {
+      invalid("a declared theme color token", foreground);
+    }
+    target.paint.foreground = foreground;
+    return;
+  }
+  const background = utilityValue(utility, "bg");
+  if (background !== undefined) {
+    if (theme.tokens[background] === undefined && theme.tokenAliases[background] === undefined) {
+      invalid("a declared theme color token", background);
+    }
+    target.paint.background = background;
+    return;
+  }
+  const border = utilityValue(utility, "border");
+  if (border !== undefined) {
+    if (theme.tokens[border] === undefined && theme.tokenAliases[border] === undefined) {
+      invalid("a declared theme color token", border);
+    }
+    target.paint.border = border;
+    return;
+  }
+  invalid("a recognized SyTUI utility", utility);
+}
+
+function matchesUtilityVariants(
+  prefixes: readonly string[],
+  state: StyleState,
+  capabilities: StyleCapabilities,
+  conditions: ReadonlySet<string>,
+): boolean {
+  for (const prefix of prefixes) {
+    const stateKey = stateVariantKey(prefix);
+    if (stateKey !== undefined) {
+      if (!state[stateKey]) return false;
+      continue;
+    }
+    if (
+      prefix === "mono" ||
+      prefix === "ansi16" ||
+      prefix === "ansi256" ||
+      prefix === "truecolor"
+    ) {
+      if (capabilities.colorDepth !== (prefix === "mono" ? "monochrome" : prefix)) {
+        unavailable(`the ${prefix} color capability`);
+      }
+      continue;
+    }
+    if (prefix === "mouse") {
+      if (!capabilities.mouse) unavailable("mouse capability");
+      continue;
+    }
+    if (prefix === "reduced-motion") {
+      if (!capabilities.reducedMotion) return false;
+      continue;
+    }
+    if (prefix.startsWith("@")) {
+      if (!conditions.has(prefix.slice(1))) return false;
+      continue;
+    }
+    invalid("a recognized utility variant", prefix);
+  }
+  return true;
+}
+
+function stateVariantKey(prefix: string): keyof StyleState | undefined {
+  switch (prefix) {
+    case "focus":
+      return "focus";
+    case "focus-within":
+      return "focusWithin";
+    case "selected":
+      return "selected";
+    case "active":
+      return "active";
+    case "disabled":
+      return "disabled";
+    default:
+      return undefined;
+  }
+}
+
+function splitUtility(token: string): {
+  readonly prefixes: readonly string[];
+  readonly utility: string;
+} {
+  const parts = token.split(":");
+  const utility = parts.pop();
+  if (utility === undefined || utility === "") invalid("a utility name after variants", token);
+  if (parts.some((part) => part === "")) invalid("non-empty utility variants", token);
+  return Object.freeze({ prefixes: Object.freeze(parts), utility });
+}
+
+function utilityValue(utility: string, prefix: string): string | undefined {
+  const marker = `${prefix}-`;
+  return utility.startsWith(marker) ? utility.slice(marker.length) : undefined;
+}
+
+function boundedUtilityNumber(value: string, label: string): number {
+  if (!/^\d+$/u.test(value)) invalid(`a non-negative integer ${label}`, value);
+  const number = Number(value);
+  validateBound(number, label);
+  return number;
+}
+
+function addAttribute(attributes: StyleAttribute[], attribute: StyleAttribute): void {
+  if (!attributes.includes(attribute)) attributes.push(attribute);
+}
+
+export function finalizeStyle(
+  mutable: MutableStyle,
+  theme: ResolvedTheme,
+  capabilities: StyleCapabilities,
+  environment: StyleEnvironment,
+  utilities: readonly string[],
+  appliedVariants: readonly string[],
+): StyleCompilation {
+  if (mutable.grow) {
+    if (mutable.layout.direction === "row" && mutable.layout.width.kind === "auto") {
+      mutable.layout.width = Object.freeze({ kind: "fraction", weight: 1 });
+    }
+    if (mutable.layout.direction === "column" && mutable.layout.height.kind === "auto") {
+      mutable.layout.height = Object.freeze({ kind: "fraction", weight: 1 });
+    }
+  }
+  const noColor = environment.noColor === true || capabilities.colorDepth === "monochrome";
+  const foreground = noColor ? "default" : resolveColorName(mutable.paint.foreground, theme, true);
+  const background = noColor ? "default" : resolveColorName(mutable.paint.background, theme, true);
+  const border =
+    mutable.paint.border === null ? null : resolveColorName(mutable.paint.border, theme, true);
+  const interaction = Object.freeze({
+    disabled: mutable.interaction.disabled,
+    focusable: mutable.interaction.focusable,
+    pointerEvents: mutable.interaction.disabled ? "none" : mutable.interaction.pointerEvents,
+  });
+  const layout = Object.freeze({
+    direction: mutable.layout.direction,
+    width: cloneLength(mutable.layout.width),
+    height: cloneLength(mutable.layout.height),
+    gap: mutable.layout.gap,
+    padding: mutable.layout.padding,
+    overflow: mutable.layout.overflow,
+    minWidth: mutable.layout.minWidth,
+    minHeight: mutable.layout.minHeight,
+  });
+  const paint = Object.freeze({
+    foreground,
+    background,
+    emphasis: Object.freeze([...mutable.paint.emphasis]),
+    border,
+    truncate: mutable.paint.truncate,
+  });
+  const ir = Object.freeze({
+    spec: Object.freeze({ contractId: "DeclaredStyleIR" as const, revision: "0.1" as const }),
+    layout,
+    paint,
+    interaction,
+    glyphProfile: environment.ascii === true ? "ascii" : mutable.glyphProfile,
+  });
+  const style = Object.freeze({
+    layout: Object.freeze({
+      direction: layout.direction,
+      width: layout.width,
+      height: layout.height,
+      gap: layout.gap,
+      padding: layout.padding,
+      overflow: layout.overflow,
+    }),
+    paint: Object.freeze({
+      foreground,
+      background,
+      emphasis: paint.emphasis,
+    }),
+    interaction,
+  });
+  const glyphs = Object.freeze(
+    Object.fromEntries(
+      Object.entries(theme.glyphs).map(([name, glyph]) => [
+        name,
+        environment.ascii === true || theme.ascii ? glyph.ascii : glyph.unicode,
+      ]),
+    ) as Record<string, string>,
+  );
+  return Object.freeze({
+    ir,
+    style,
+    glyphs,
+    utilities: Object.freeze([...utilities]),
+    appliedVariants: Object.freeze([...appliedVariants]),
+  });
+}
+
+export function resolveColorName(
+  value: string,
+  theme: ResolvedTheme,
+  allowLiteral = false,
+): string {
+  if (value === "default") return value;
+  if (theme.tokens[value] === undefined && theme.tokenAliases[value] === undefined) {
+    if (allowLiteral) {
+      validateIdentifier(value, "theme color value");
+      return value;
+    }
+    invalid("a declared theme color token", value);
+  }
+  const aliases = theme.tokenAliases;
+  let current = value;
+  const visited = new Set<string>();
+  for (let depth = 0; depth < MAX_ALIAS_DEPTH; depth += 1) {
+    if (visited.has(current)) {
+      throw new StyleInputError(
+        "SYTUI_BOUNDARY_CYCLE",
+        "an acyclic theme token alias graph",
+        current,
+        "remove the token alias cycle and retry",
+      );
+    }
+    visited.add(current);
+    const alias = aliases[current];
+    if (alias === undefined) {
+      const resolved = theme.tokens[current];
+      if (resolved === undefined) {
+        if (allowLiteral) {
+          validateIdentifier(current, "theme color value");
+          return current;
+        }
+        invalid("a declared theme color token", current);
+      }
+      validateIdentifier(resolved, "theme color value");
+      return resolved;
+    }
+    validateIdentifier(alias, "theme token alias");
+    current = alias;
+  }
+  throw new StyleInputError(
+    "SYTUI_BOUNDARY_CYCLE",
+    "a bounded theme token alias graph",
+    value,
+    "shorten the token alias chain and retry",
+  );
+}
