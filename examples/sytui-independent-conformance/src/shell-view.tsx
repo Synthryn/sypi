@@ -1,7 +1,7 @@
 /** @jsxImportSource @sytui/jsx */
 
-import { Overlay, type UIActionBinding, type UIElement } from "@sytui/jsx";
-import { Button, Focusable, Input, Navbar, Panel, Sidebar, Stack, Text } from "@sytui/ui";
+import { type UIActionBinding, type UIElement } from "@sytui/jsx";
+import { Button, Dialog, Focusable, Input, Navbar, Panel, Sidebar, Stack, Text } from "@sytui/ui";
 
 import type { ShellSnapshot, ShellTarget } from "./shell.js";
 
@@ -239,7 +239,7 @@ export function authoredShell(
             tone={activeTarget === "jobs" ? "accent" : "default"}
           />
           {viewport.columns < 24 ? null : <Text text={throughput(state)} tone="muted" />}
-          <Overlay
+          <Dialog
             id="run-details"
             layer="modal"
             style={{
@@ -310,7 +310,7 @@ export function authoredShell(
                 />
               </Stack>
             ) : null}
-          </Overlay>
+          </Dialog>
         </Panel>
       </Stack>
       {viewport.columns < 24 ? null : (
