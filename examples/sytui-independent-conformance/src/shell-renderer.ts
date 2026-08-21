@@ -56,6 +56,9 @@ const FOCUS_TRAVERSAL_COMMANDS: Readonly<Record<string, "next" | "previous">> = 
 const POINTER_ACTIONS = new Set([
   "shell.dialog.open",
   "shell.dialog.close",
+  "shell.dialog.submit",
+  "shell.dialog.close.button",
+  "shell.dialog.submit.button",
   "shell.sidebar.activate",
   "shell.tabs.activate",
   "shell.search.focus",

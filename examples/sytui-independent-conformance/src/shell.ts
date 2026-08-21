@@ -46,6 +46,7 @@ export interface ShellSnapshot {
   readonly jobOffset: number;
   readonly searchValue: string;
   readonly modalValue: string;
+  readonly statusMessage: string;
   readonly dialogOpen: boolean;
   readonly focusedNodeId: string | null;
   readonly modalInvokerNodeId: string | null;
@@ -107,6 +108,7 @@ interface MutableShellState {
   jobOffset: number;
   searchValue: string;
   modalValue: string;
+  statusMessage: string;
   dialogOpen: boolean;
   focusedNodeId: string | null;
   modalInvokerNodeId: string | null;
@@ -130,6 +132,7 @@ export function createShellDemo(): ShellDemo {
     jobOffset: 0,
     searchValue: "",
     modalValue: "",
+    statusMessage: "ready",
     dialogOpen: false,
     focusedNodeId: null,
     modalInvokerNodeId: null,
@@ -243,11 +246,14 @@ export function createShellDemo(): ShellDemo {
       const next = appendInputText(state.searchValue, text);
       if (next === null) return failure(inputLimitError());
       state.searchValue = next;
+      state.jobOffset = 0;
+      state.statusMessage = "filter updated";
       state.focusedNodeId = current.targets.search;
     } else if (state.dialogOpen) {
       const next = appendInputText(state.modalValue, text);
       if (next === null) return failure(inputLimitError());
       state.modalValue = next;
+      state.statusMessage = "note edited";
       state.focusedNodeId = current.targets.dialog;
     } else return failure(missingModalError());
     state.revision += 1n;
@@ -317,10 +323,31 @@ function registerActions(actions: UIActionRegistry, state: MutableShellState): v
       }
       state.dialogOpen = true;
       state.modalValue = state.searchValue;
+      state.statusMessage = "run details opened";
     },
     "shell.dialog.close": () => {
       state.modalInvokerNodeId = null;
       state.dialogOpen = false;
+      state.statusMessage = "dialog closed";
+    },
+    "shell.dialog.submit": () => {
+      state.modalInvokerNodeId = null;
+      state.dialogOpen = false;
+      state.target = "navbar";
+      state.statusMessage =
+        state.modalValue.length === 0 ? "run queued without a note" : "run queued";
+    },
+    "shell.dialog.submit.button": () => {
+      state.modalInvokerNodeId = null;
+      state.dialogOpen = false;
+      state.target = "navbar";
+      state.statusMessage =
+        state.modalValue.length === 0 ? "run queued without a note" : "run queued";
+    },
+    "shell.dialog.close.button": () => {
+      state.modalInvokerNodeId = null;
+      state.dialogOpen = false;
+      state.statusMessage = "dialog closed";
     },
     "shell.sidebar.next": () => {
       selectSidebar(state, Math.min(2, state.sidebarIndex + 1));
@@ -330,6 +357,7 @@ function registerActions(actions: UIActionRegistry, state: MutableShellState): v
     },
     "shell.sidebar.activate": () => {
       state.target = "sidebar";
+      state.statusMessage = "sidebar selected";
     },
     "shell.tabs.next": () => {
       selectTabs(state, (state.tabIndex + 1) % 3);
@@ -339,9 +367,17 @@ function registerActions(actions: UIActionRegistry, state: MutableShellState): v
     },
     "shell.tabs.activate": () => {
       state.target = "tabs";
+      state.statusMessage = "tab selected";
     },
     "shell.search.focus": () => {
       state.target = "search";
+      state.statusMessage = "filter active";
+    },
+    "shell.search.clear": () => {
+      state.searchValue = "";
+      state.jobOffset = 0;
+      state.target = "search";
+      state.statusMessage = "filter cleared";
     },
     "shell.jobs.next": () => {
       selectJob(state, Math.min(2, state.jobOffset + 1));
@@ -351,6 +387,7 @@ function registerActions(actions: UIActionRegistry, state: MutableShellState): v
     },
     "shell.jobs.activate": () => {
       state.target = "jobs";
+      state.statusMessage = "job selected";
     },
   };
   for (const index of [0, 1, 2]) {
@@ -539,10 +576,13 @@ function applyHostText(
     const next = appendInputText(state.searchValue, text);
     if (next === null) return false;
     state.searchValue = next;
+    state.jobOffset = 0;
+    state.statusMessage = "filter updated";
   } else if (focused === dialogId && state.dialogOpen) {
     const next = appendInputText(state.modalValue, text);
     if (next === null) return false;
     state.modalValue = next;
+    state.statusMessage = "note edited";
   } else return false;
   state.revision += 1n;
   return true;

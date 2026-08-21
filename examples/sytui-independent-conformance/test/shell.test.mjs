@@ -203,6 +203,62 @@ describe("independent SyTUI shell demo", () => {
     assert.equal(app.snapshot().searchValue, "r");
   });
 
+  test("filters jobs live and clears the query with the keyboard", async () => {
+    const app = createShellDemo();
+    requireSuccess(app.dispatchText("search", "test"));
+    let rendered = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    assert.ok(rendered.lines.some((line) => line.includes("tests running")));
+    assert.ok(!rendered.lines.some((line) => line.includes("jobs: build ready")));
+    assert.equal(app.snapshot().jobOffset, 0);
+
+    requireSuccess(await app.dispatch("search", { kind: "keyboard", key: "Escape" }));
+    requireSuccess(app.dispatchText("search", "zzz"));
+    rendered = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    assert.ok(rendered.lines.some((line) => line.includes('no jobs match "zzz"')));
+    requireSuccess(await app.dispatch("search", { kind: "keyboard", key: "Escape" }));
+    assert.equal(app.snapshot().searchValue, "");
+    assert.ok(
+      requireSuccess(app.render({ columns: 80, rows: 24 })).lines.some((line) =>
+        line.includes("jobs: build ready"),
+      ),
+    );
+  });
+
+  test("submits the run modal from keyboard and pointer controls", async () => {
+    const keyboard = createShellDemo();
+    requireSuccess(await keyboard.openModal());
+    const submitted = requireSuccess(
+      await keyboard.dispatch("dialog", { kind: "keyboard", key: "Enter" }),
+    );
+    assert.equal(submitted.commandId, "shell.dialog.submit");
+    assert.equal(keyboard.snapshot().dialogOpen, false);
+    assert.equal(keyboard.snapshot().statusMessage, "run queued without a note");
+
+    const pointer = createShellDemo();
+    requireSuccess(await pointer.openModal());
+    const modal = requireSuccess(pointer.render({ columns: 80, rows: 24 }));
+    const queue = modal.scene.nodes.find((node) => node.semantics?.name === "queue run");
+    assert.ok(queue);
+    const region = findExactHitRegion(modal, queue.id);
+    assert.ok(region);
+    for (const action of ["press", "release"]) {
+      requireSuccess(
+        await pointer.dispatchTerminal({
+          type: "mouse",
+          action,
+          button: "primary",
+          column: region.rect.column,
+          row: region.rect.row,
+          delta: 0,
+          modifiers: [],
+          routeGeneration: "0",
+        }),
+      );
+    }
+    assert.equal(pointer.snapshot().dialogOpen, false);
+    assert.equal(pointer.snapshot().statusMessage, "run queued without a note");
+  });
+
   test("moves focus through root scope and traps Tab in the modal scope", async () => {
     const app = createShellDemo();
     const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));

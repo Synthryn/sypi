@@ -12,6 +12,12 @@ const DEFAULT_LAYOUT = Object.freeze({
   overflow: "clip" as const,
 });
 
+const JOBS = Object.freeze([
+  Object.freeze({ label: "jobs: build ready", detail: "build · ready · 12s" }),
+  Object.freeze({ label: "tests running", detail: "tests · running · 8s" }),
+  Object.freeze({ label: "release queued", detail: "release · queued · --" }),
+]);
+
 export function authoredShell(
   state: ShellSnapshot,
   viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
@@ -125,7 +131,8 @@ export function authoredShell(
             paint: { background: "black" },
           }}
         >
-          <Text text={narrow ? "overview" : "workspace overview"} tone="accent" />
+          <Text text={narrow ? "overview" : workspaceHeading(state)} tone="accent" />
+          {narrow ? null : <Text text={workspaceSummary(state)} tone="muted" />}
           <Focusable
             id="views"
             label="views"
@@ -137,7 +144,10 @@ export function authoredShell(
               value: tabLabel(state.tabIndex),
               state: { selected: true },
             }}
-            style={focusPaint(activeTarget === "tabs")}
+            style={{
+              ...focusPaint(activeTarget === "tabs"),
+              layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1) },
+            }}
             bindings={tabBindings()}
           >
             <Stack
@@ -147,16 +157,18 @@ export function authoredShell(
                 layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(1) },
               }}
             >
-              {tabItems(state.tabIndex, activeTarget === "tabs").map((item) => (
-                <Text
-                  id={item.id}
-                  key={item.id}
-                  text={item.text}
-                  tone={item.selected ? "accent" : "default"}
-                  semantics={item.semantics}
-                  bindings={selectionBindings("tabs", item.index)}
-                />
-              ))}
+              {tabItems(state.tabIndex, activeTarget === "tabs", viewport.columns >= 80).map(
+                (item) => (
+                  <Text
+                    id={item.id}
+                    key={item.id}
+                    text={item.text}
+                    tone={item.selected ? "accent" : "default"}
+                    semantics={item.semantics}
+                    bindings={selectionBindings("tabs", item.index)}
+                  />
+                ),
+              )}
             </Stack>
           </Focusable>
           <Input
@@ -171,7 +183,10 @@ export function authoredShell(
               value: state.searchValue,
             }}
             style={focusPaint(activeTarget === "search")}
-            bindings={bindings("shell.search.focus", ["/"], true)}
+            bindings={[
+              ...bindings("shell.search.focus", ["/"], true),
+              ...bindings("shell.search.clear", ["escape"], false),
+            ]}
           />
           <Focusable
             id="jobs"
@@ -183,17 +198,31 @@ export function authoredShell(
               description: "recent workspace jobs",
               value: `offset ${state.jobOffset}`,
             }}
-            style={focusPaint(activeTarget === "jobs")}
+            style={{
+              ...focusPaint(activeTarget === "jobs"),
+              layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(3) },
+            }}
             bindings={jobBindings()}
           >
             <Stack
               id="job-strip"
-              direction="row"
+              direction="column"
               style={{
-                layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(1) },
+                layout: {
+                  ...DEFAULT_LAYOUT,
+                  direction: "column",
+                  gap: 0,
+                  width: fraction(1),
+                  height: cells(3),
+                },
               }}
             >
-              {jobItems(state.jobOffset, activeTarget === "jobs").map((item) => (
+              {jobItems(
+                state.searchValue,
+                state.jobOffset,
+                activeTarget === "jobs",
+                viewport.columns < 80,
+              ).map((item) => (
                 <Text
                   id={item.id}
                   key={item.id}
@@ -206,10 +235,10 @@ export function authoredShell(
             </Stack>
           </Focusable>
           <Text
-            text={narrow ? "recent files" : "recent files: README.md PLAN.md DECISIONS.md"}
+            text={viewport.columns < 24 ? "recent files" : recentFiles(state)}
             tone={activeTarget === "jobs" ? "accent" : "default"}
           />
-          <Text text="throughput: ..-^^" />
+          {viewport.columns < 24 ? null : <Text text={throughput(state)} tone="muted" />}
           <Overlay
             id="run-details"
             layer="modal"
@@ -240,7 +269,10 @@ export function authoredShell(
               state: { disabled: !state.dialogOpen, expanded: state.dialogOpen },
               live: "polite",
             }}
-            bindings={bindings("shell.dialog.close", ["escape"], true, !state.dialogOpen)}
+            bindings={[
+              ...bindings("shell.dialog.close", ["escape"], true, !state.dialogOpen),
+              ...bindings("shell.dialog.submit", ["enter"], false, !state.dialogOpen),
+            ]}
           >
             <Text
               text={
@@ -249,9 +281,41 @@ export function authoredShell(
                   : ""
               }
             />
+            {state.dialogOpen ? (
+              <Stack
+                id="run-actions"
+                direction="row"
+                style={{
+                  layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 2, height: cells(1) },
+                }}
+              >
+                <Text
+                  id="queue-run"
+                  text="[enter] queue run"
+                  tone="success"
+                  semantics={{ role: "button", name: "queue run", value: "submit run" }}
+                  bindings={pointerBinding("shell.dialog.submit.button", "queue run")}
+                />
+                <Text
+                  id="cancel-run"
+                  text="[esc] cancel"
+                  tone="muted"
+                  semantics={{ role: "button", name: "cancel run", value: "close dialog" }}
+                  bindings={pointerBinding("shell.dialog.close.button", "cancel run")}
+                />
+              </Stack>
+            ) : null}
           </Overlay>
         </Panel>
       </Stack>
+      {viewport.columns < 24 ? null : (
+        <Text
+          id="status"
+          text={`status: ${state.statusMessage}`}
+          tone={state.dialogOpen ? "accent" : "muted"}
+          style={{ layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1) } }}
+        />
+      )}
       <Text
         id="key-legend"
         text={keyLegend(state, viewport.columns)}
@@ -267,6 +331,28 @@ export function authoredShell(
 
 function activeShellTarget(state: ShellSnapshot): ShellTarget {
   return state.dialogOpen ? "dialog" : state.target;
+}
+
+function workspaceHeading(state: ShellSnapshot): string {
+  const pages = ["overview", "activity", "settings"] as const;
+  const page = pages[state.navbarIndex] ?? pages[0];
+  return page === "overview" ? "workspace overview" : `${page} workspace`;
+}
+
+function workspaceSummary(state: ShellSnapshot): string {
+  const section = sidebarLabel(state.sidebarIndex);
+  const view = tabLabel(state.tabIndex);
+  return `${section} / ${view} · ${jobMatchCount(state.searchValue)} jobs`;
+}
+
+function recentFiles(state: ShellSnapshot): string {
+  if (state.sidebarIndex === 2) return "recent files: TECH.md PLAN.md README.md";
+  if (state.sidebarIndex === 1) return "recent files: Button.tsx Panel.tsx Input.tsx";
+  return "recent files: README.md PLAN.md DECISIONS.md";
+}
+
+function throughput(state: ShellSnapshot): string {
+  return state.tabIndex === 1 ? "activity: ..-^^" : "throughput: ..-^^";
 }
 
 function navigationStatus(state: ShellSnapshot, narrow: boolean): string {
@@ -298,8 +384,10 @@ function tabLabel(index: number): string {
   return labels[index] ?? labels[0];
 }
 
-function tabItems(index: number, focused: boolean) {
-  const labels = ["summary", "activity", "output"] as const;
+function tabItems(index: number, focused: boolean, showOutput: boolean) {
+  const labels = showOutput
+    ? (["summary", "activity", "output"] as const)
+    : (["summary", "activity"] as const);
   return labels.map((label, itemIndex) => ({
     id: `tab-${itemIndex}`,
     index: itemIndex,
@@ -314,20 +402,45 @@ function tabItems(index: number, focused: boolean) {
   }));
 }
 
-function jobItems(index: number, focused: boolean) {
-  const labels = ["jobs: build ready", "tests running", "release queued"] as const;
-  return labels.map((label, itemIndex) => ({
+function jobItems(query: string, index: number, focused: boolean, compact: boolean) {
+  const matching = JOBS.filter((job) => matchesQuery(job, query));
+  if (matching.length === 0) {
+    return [
+      {
+        id: "job-empty",
+        index: 0,
+        selected: true,
+        text: `  no jobs match ${JSON.stringify(query)}`,
+        semantics: {
+          role: "listitem" as const,
+          name: "no matching jobs",
+          value: query,
+          state: { selected: true },
+        },
+      },
+    ];
+  }
+  return matching.map((job, itemIndex) => ({
     id: `job-${itemIndex}`,
     index: itemIndex,
     selected: index === itemIndex,
-    text: `${index === itemIndex && focused ? "* " : "  "}${label}`,
+    text: `${index === itemIndex && focused ? "* " : "  "}${compact ? job.label : `${job.label}  ${job.detail}`}`,
     semantics: {
       role: "listitem" as const,
-      name: label,
-      value: label,
+      name: job.label,
+      value: job.detail,
       state: { selected: index === itemIndex },
     },
   }));
+}
+
+function matchesQuery(job: (typeof JOBS)[number], query: string): boolean {
+  const normalized = query.trim().toLowerCase();
+  return normalized.length === 0 || `${job.label} ${job.detail}`.toLowerCase().includes(normalized);
+}
+
+function jobMatchCount(query: string): number {
+  return JOBS.filter((job) => matchesQuery(job, query)).length;
 }
 
 function focusPaint(active: boolean): Readonly<{
@@ -426,6 +539,17 @@ function bindings(
       pointerRoutes: pointer
         ? [{ gesture: "activate", button: "primary" as const }]
         : [{ gesture: "context" as const, button: "secondary" as const }],
+    },
+  ];
+}
+
+function pointerBinding(commandId: string, title: string): readonly UIActionBinding[] {
+  return [
+    {
+      commandId,
+      title,
+      keyboardRoutes: [],
+      pointerRoutes: [{ gesture: "activate", button: "primary" }],
     },
   ];
 }
