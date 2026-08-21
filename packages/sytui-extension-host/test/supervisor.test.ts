@@ -767,18 +767,30 @@ describe("SyTUI supervised Component test host", () => {
     });
   });
 
-  it("records cleanup failure while preserving a closed terminal state", async () => {
+  it("retries failed close cleanup before entering the closed terminal state", async () => {
     const runner = new HostileComponentRunner();
     const host = createHost(runner);
     requireSuccess(await host.start());
     runner.failStop = true;
 
     const failure = requireFailure(await host.close());
-    const repeated = requireSuccess(await host.close());
+    const repeatedFailure = requireFailure(await host.close());
 
     expect(failure.code).toBe("SYTUI_COMPONENT_RUNNER_DIED");
-    expect(repeated).toEqual({ alreadyClosed: true, cleanupFailed: true });
+    expect(repeatedFailure.code).toBe("SYTUI_COMPONENT_RUNNER_DIED");
+    expect(runner.stops).toHaveLength(2);
+    expect(host.snapshot).toMatchObject({ phase: "failed", cleanupFailed: true });
+
+    runner.failStop = false;
+    const recovered = requireSuccess(await host.close());
+
+    expect(recovered).toEqual({ alreadyClosed: false, cleanupFailed: true });
+    expect(runner.stops).toHaveLength(3);
     expect(host.snapshot).toMatchObject({ phase: "closed", cleanupFailed: true });
+    expect(requireSuccess(await host.close())).toEqual({
+      alreadyClosed: true,
+      cleanupFailed: true,
+    });
   });
 
   it("does not report clean close after failure cleanup fails", async () => {
@@ -792,16 +804,19 @@ describe("SyTUI supervised Component test host", () => {
     const closingFailure = requireFailure(await host.close());
 
     expect(executionFailure.code).toBe("SYTUI_COMPONENT_RUNNER_DIED");
-    expect(host.snapshot).toMatchObject({ phase: "closed", cleanupFailed: true });
+    expect(host.snapshot).toMatchObject({ phase: "failed", cleanupFailed: true });
     expect(closingFailure).toMatchObject({
       code: "SYTUI_COMPONENT_RUNNER_DIED",
       operation: "component.close",
       terminalOutcome: "failed",
     });
     expect(runner.stops).toHaveLength(2);
-    expect(requireSuccess(await host.close())).toEqual({
-      alreadyClosed: true,
-      cleanupFailed: true,
+
+    runner.failStop = false;
+    expect(await host.close()).toEqual({
+      ok: true,
+      value: { alreadyClosed: false, cleanupFailed: true },
     });
+    expect(host.snapshot.phase).toBe("closed");
   });
 });

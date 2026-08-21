@@ -123,6 +123,7 @@ class SupervisedComponent implements ComponentSupervisor {
   async #start(token: LifecycleToken): Promise<ComponentHostResult<ComponentStartReceipt>> {
     if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.start");
     if (this.#phase === "closed") return this.#closedFailure("component.start");
+    if (this.#closeRequested) return this.#closePendingFailure("component.start");
     if (this.#phase === "breaker-open") return this.#breakerFailure("component.start");
     if (this.#phase !== "stopped") {
       return this.#stateFailure("component.start", "stopped");
@@ -136,6 +137,7 @@ class SupervisedComponent implements ComponentSupervisor {
   ): Promise<ComponentHostResult<ComponentTurnReceipt>> {
     if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.turn");
     if (this.#phase === "closed") return this.#closedFailure("component.turn");
+    if (this.#closeRequested) return this.#closePendingFailure("component.turn");
     if (this.#phase !== "running") return this.#stateFailure("component.turn", "running");
     const input = parseDispatchInput(value);
     if (!input.ok) return input;
@@ -320,6 +322,7 @@ class SupervisedComponent implements ComponentSupervisor {
   async #restart(token: LifecycleToken): Promise<ComponentHostResult<ComponentRestartReceipt>> {
     if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.restart");
     if (this.#phase === "closed") return this.#closedFailure("component.restart");
+    if (this.#closeRequested) return this.#closePendingFailure("component.restart");
     if (this.#phase === "breaker-open") return this.#breakerFailure("component.restart");
     if (this.#phase !== "failed") return this.#stateFailure("component.restart", "failed");
     const limit = this.#admission.manifest.resourceProfile.restartsPerMinute;
@@ -368,7 +371,7 @@ class SupervisedComponent implements ComponentSupervisor {
 
   async #close(token: LifecycleToken): Promise<ComponentHostResult<ComponentCloseReceipt>> {
     if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.close");
-    if (this.#phase === "closed") {
+    if (this.#phase === "closed" && !this.#runnerActive) {
       return componentSuccess(
         Object.freeze({ alreadyClosed: true, cleanupFailed: this.#cleanupFailed }),
       );
@@ -376,21 +379,29 @@ class SupervisedComponent implements ComponentSupervisor {
     this.#clearTasks(true);
     const cleanupSucceeded = await this.#stopRunner("close");
     if (!this.#isCurrentLifecycle(token)) return this.#cancelled("component.close");
-    this.#phase = "closed";
-    this.#presentation = EMPTY_PRESENTATION;
     if (!cleanupSucceeded) {
+      const breakerOpen = this.#phase === "breaker-open";
+      this.#phase = breakerOpen ? "breaker-open" : "failed";
+      this.#presentation = failurePlaceholder(
+        this.#admission.manifest.instanceId,
+        this.#generation.toString(),
+        "SYTUI_COMPONENT_RUNNER_DIED",
+        breakerOpen,
+      );
       return componentFailure(
         "SYTUI_COMPONENT_RUNNER_DIED",
         "host-failure",
         "component.close",
         ["runner cleanup acknowledgment"],
         ["cleanup failed"],
-        "discard the isolated runner process and preserve the closed host state",
+        "retry component.close after the isolated runner acknowledges cleanup",
         this.#context(),
-        "never",
+        "after-correction",
         "failed",
       );
     }
+    this.#phase = "closed";
+    this.#presentation = EMPTY_PRESENTATION;
     return componentSuccess(
       Object.freeze({ alreadyClosed: false, cleanupFailed: this.#cleanupFailed }),
     );
@@ -654,6 +665,7 @@ class SupervisedComponent implements ComponentSupervisor {
       return this.#stateFailure("component.task", "no active lifecycle transition");
     }
     if (this.#phase === "closed") return this.#closedFailure("component.task");
+    if (this.#closeRequested) return this.#closePendingFailure("component.task");
     if (this.#phase !== "running") return this.#stateFailure("component.task", "running");
     const input = parseTaskSettlement(value);
     if (!input.ok) return input;
@@ -829,6 +841,20 @@ class SupervisedComponent implements ComponentSupervisor {
       "create a new supervised instance",
       this.#context(),
       "never",
+    );
+  }
+
+  #closePendingFailure<Value>(operation: string): ComponentHostResult<Value> {
+    return componentFailure(
+      "SYTUI_COMPONENT_INVALID_STATE",
+      "invalid-state",
+      operation,
+      ["a supervisor without a pending close"],
+      ["close cleanup pending"],
+      "retry component.close until runner cleanup is acknowledged",
+      this.#context(),
+      "after-correction",
+      "failed",
     );
   }
 
