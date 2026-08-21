@@ -10,17 +10,12 @@ import {
 
 import { composeCellFrame, type CellFrameCursorInput } from "./frame.ts";
 import { type LayoutResult, type LayoutViewport } from "./layout.ts";
-import { type FocusScopeDefinition, type HitRegion } from "./interaction.ts";
 import { getUnicodeProfile, type UnicodeProfileId } from "./unicode.ts";
 import { normalizeSceneCandidate } from "./scene-admission.ts";
 import { collectStyles, composeSceneSpans } from "./render-composition.ts";
 import { computeNodeLayers, solveSceneLayout } from "./render-layout.ts";
-import {
-  buildAccessibility,
-  buildHitOwners,
-  buildInteractionArtifacts,
-  mapNodeParents,
-} from "./render-interaction.ts";
+import { buildAccessibility, buildHitOwners, mapNodeParents } from "./render-interaction.ts";
+import { buildSceneRenderInteraction, type SceneRenderInteraction } from "./render-artifacts.ts";
 import { attachBackgroundHitOwners } from "./render-pipeline-spans.ts";
 import { renderFailure } from "./render-shared.ts";
 
@@ -36,12 +31,9 @@ export interface SceneRenderOptions {
   readonly focusedNodeId?: string | bigint | null;
 }
 
-export interface SceneRenderResult {
+export interface SceneRenderResult extends SceneRenderInteraction {
   readonly accessibility: AccessibilitySnapshot;
   readonly frame: CellFrame;
-  readonly focusOrder: readonly bigint[];
-  readonly focusScopes: readonly FocusScopeDefinition[];
-  readonly hitRegions: readonly HitRegion[];
   readonly layout: LayoutResult;
 }
 
@@ -92,7 +84,7 @@ export function renderScene(
       unicodeProfileHash: profile.hash,
     });
     if (!frame.ok) return frame;
-    const interactions = buildInteractionArtifacts(layout.value, nodes, layers, hitOwners);
+    const interactions = buildSceneRenderInteraction(scene, layout.value, nodes, layers, hitOwners);
     const accessibility = buildAccessibility(
       scene,
       layout.value,
@@ -103,11 +95,15 @@ export function renderScene(
     return contractSuccess(
       Object.freeze({
         accessibility: accessibility.value,
+        bindings: interactions.bindings,
+        commandTargets: interactions.commandTargets,
         frame: frame.value,
         focusOrder: interactions.focusOrder,
         focusScopes: interactions.focusScopes,
         hitRegions: interactions.hitRegions,
         layout: layout.value,
+        parents: interactions.parents,
+        targets: interactions.targets,
       }),
     );
   } catch (cause: unknown) {

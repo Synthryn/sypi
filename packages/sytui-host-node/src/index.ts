@@ -132,6 +132,7 @@ export type {
   NodeTerminalHostState,
 } from "./host-node.ts";
 export { InputInteractionHost } from "./interaction-host.ts";
+export { createInputInteractionArtifactSnapshot } from "./interaction-artifacts.ts";
 export type {
   InputInteractionArtifactPreparation,
   InputInteractionArtifactLimits,

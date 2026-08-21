@@ -33,7 +33,7 @@ export function mapNodeParents(scene: SceneSnapshot): ReadonlyMap<string, string
   return parents;
 }
 
-interface InteractionArtifacts {
+export interface InteractionArtifacts {
   readonly focusOrder: readonly bigint[];
   readonly focusScopes: readonly FocusScopeDefinition[];
   readonly hitRegions: readonly HitRegion[];

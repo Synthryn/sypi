@@ -2,14 +2,12 @@
 
 import { renderElement, type UIElement } from "@sytui/jsx";
 import { Button, createActionBinding, Stack, Text } from "@sytui/ui";
-import type {
-  InputInteractionArtifactSnapshot,
-  TerminalAppRenderContext,
-  TerminalAppRenderOutput,
-  TerminalAppSource,
+import {
+  createInputInteractionArtifactSnapshot,
+  type TerminalAppRenderContext,
+  type TerminalAppRenderOutput,
+  type TerminalAppSource,
 } from "@sytui/host-node";
-import type { CommandDefinition, SceneRenderResult } from "@sytui/core";
-import type { SceneSnapshot } from "@sytui/spec";
 
 const VIEWPORT = Object.freeze({ columns: 24, rows: 8 });
 const SESSION_GENERATION = 1n;
@@ -109,77 +107,7 @@ export function createCounterRenderer(
     }
     return {
       frame: rendered.value.cellFrame,
-      artifacts: interactionArtifacts(rendered.value.scene, rendered.value.result),
+      artifacts: createInputInteractionArtifactSnapshot(rendered.value.result),
     };
   };
-}
-
-function interactionArtifacts(
-  scene: SceneSnapshot,
-  rendered: SceneRenderResult,
-): InputInteractionArtifactSnapshot {
-  const parents = new Map<string, string>();
-  for (const node of scene.nodes) {
-    for (const child of node.children) parents.set(child, node.id);
-  }
-  const visibleRegions = rendered.hitRegions.filter(
-    (region) => region.visible && region.rect.width > 0 && region.rect.height > 0,
-  );
-  const visibleIds = new Set(visibleRegions.map((region) => region.targetId.toString(10)));
-  const focusableIds = new Set(rendered.focusOrder.map((nodeId) => nodeId.toString(10)));
-  const bindings = scene.nodes.flatMap((node) =>
-    node.bindings.map((binding) => commandDefinition(node.id, binding)),
-  );
-  return Object.freeze({
-    accessibility: rendered.accessibility,
-    bindings: Object.freeze(bindings),
-    focusOrder: Object.freeze([...rendered.focusOrder]),
-    focusScopes: Object.freeze([...rendered.focusScopes]),
-    hitRegions: Object.freeze([...rendered.hitRegions]),
-    parents: Object.freeze(
-      scene.nodes.map((node) =>
-        Object.freeze({
-          childId: BigInt(node.id),
-          parentId: parents.has(node.id) ? BigInt(parents.get(node.id) as string) : null,
-        }),
-      ),
-    ),
-    sceneRevision: scene.revision,
-    sessionGeneration: scene.sessionGeneration,
-    targets: Object.freeze(
-      scene.nodes.map((node) => {
-        const region = visibleRegions.find((candidate) => candidate.targetId === BigInt(node.id));
-        return Object.freeze({
-          nodeId: BigInt(node.id),
-          parentId: parents.has(node.id) ? BigInt(parents.get(node.id) as string) : null,
-          layer: region?.layer ?? "content",
-          visible: visibleIds.has(node.id),
-          pointerEvents: region?.pointerEvents ?? node.style.interaction.pointerEvents,
-          focusable: focusableIds.has(node.id),
-          disabled: node.style.interaction.disabled,
-        });
-      }),
-    ),
-  });
-}
-
-function commandDefinition(
-  nodeId: string,
-  binding: SceneSnapshot["nodes"][number]["bindings"][number],
-): CommandDefinition {
-  return Object.freeze({
-    id: binding.commandId,
-    actionId: BigInt(binding.actionId),
-    title: binding.title,
-    source: "focused-component",
-    targetId: BigInt(nodeId),
-    disabled: binding.disabled,
-    keyboardRoutes: binding.keyboardRoutes.map((route) => ({
-      keys: route.keys.map((key) => ({ key })),
-    })),
-    pointerRoutes: binding.pointerRoutes.map((route) => ({
-      gesture: route.gesture,
-      button: route.button,
-    })),
-  });
 }

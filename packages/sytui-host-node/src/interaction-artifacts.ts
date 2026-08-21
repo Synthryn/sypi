@@ -3,6 +3,8 @@ import {
   EventDispatcher,
   FocusManager,
   HitTester,
+  type SceneRenderCommandTarget,
+  type SceneRenderResult,
   type CommandDefinition,
   type FocusScopeDefinition,
   type HitRegion,
@@ -33,6 +35,8 @@ export interface InputInteractionArtifactLimits {
 export interface InputInteractionArtifactSnapshot extends InputInteractionArtifacts {
   readonly accessibility: AccessibilitySnapshot;
   readonly bindings: readonly CommandDefinition[];
+  /** Maps registry IDs back to the authored scene action when IDs are scoped. */
+  readonly commandTargets?: readonly SceneRenderCommandTarget[];
   readonly focusOrder: readonly bigint[];
   readonly focusScopes: readonly FocusScopeDefinition[];
   readonly parents: readonly InputInteractionParent[];
@@ -57,6 +61,27 @@ export interface InputInteractionArtifactPreparation {
 export interface InputInteractionParent {
   readonly childId: bigint;
   readonly parentId: bigint | null;
+}
+
+/**
+ * Adapt one core render publication without rebuilding its interaction graph
+ * in a host or framework adapter.
+ */
+export function createInputInteractionArtifactSnapshot(
+  rendered: SceneRenderResult,
+): InputInteractionArtifactSnapshot {
+  return Object.freeze({
+    accessibility: rendered.accessibility,
+    bindings: rendered.bindings,
+    commandTargets: rendered.commandTargets,
+    focusOrder: rendered.focusOrder,
+    focusScopes: rendered.focusScopes,
+    hitRegions: rendered.hitRegions,
+    parents: rendered.parents,
+    sceneRevision: rendered.frame.sceneRevision,
+    sessionGeneration: rendered.accessibility.sessionGeneration,
+    targets: rendered.targets,
+  });
 }
 
 export function createArtifactPreparation(

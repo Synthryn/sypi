@@ -211,6 +211,11 @@ export type {
 } from "./frame.ts";
 export { renderScene, renderSceneFrame, renderSceneSnapshot } from "./render-pipeline.ts";
 export type { SceneRenderOptions, SceneRenderResult } from "./render-pipeline.ts";
+export type {
+  SceneRenderCommandTarget,
+  SceneRenderInteraction,
+  SceneRenderParent,
+} from "./render-artifacts.ts";
 export {
   compileStyle,
   createStyleCompiler,
