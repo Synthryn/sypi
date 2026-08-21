@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   CommandRegistry,
@@ -27,6 +27,7 @@ import {
   type ModeController,
   type NodeTerminalHandle,
   type NodeHostTeardownScheduler,
+  type PlatformAdapterAccepted,
   type PosixTtyRouteConfiguration,
   type WriterSink,
   type InputInteractionArtifactPreparation,
@@ -79,6 +80,12 @@ function configuration(routeEvidence: RouteEvidence): PosixTtyRouteConfiguration
       terminfoProfile: "xterm-256color",
     },
   };
+}
+
+function acceptedPlatformRoute(): PlatformAdapterAccepted {
+  const result = POSIX_TTY_ADAPTER.validate(configuration(route()));
+  if (result.outcome === "accepted") return result.value;
+  throw new Error(`unexpected route error: ${result.error.code}`);
 }
 
 function resource(): ResourceProfile {
@@ -542,6 +549,47 @@ describe("SyTUI terminal app runner", () => {
     await expect(Promise.all([first, second])).resolves.toHaveLength(2);
     expect(fixtureState.app.snapshot).toMatchObject({ state: "active", framesWritten: 1 });
     await fixtureState.app.close();
+  });
+
+  it("cancels startup before a delayed host can render after close", async () => {
+    const fixtureState = fixture();
+    const openedSnapshot = Object.freeze({
+      ...fixtureState.host.snapshot,
+      acceptedRoute: acceptedPlatformRoute(),
+    });
+    const openGate = Promise.withResolvers<typeof openedSnapshot>();
+    let writes = 0;
+    let renders = 0;
+    vi.spyOn(fixtureState.host, "open").mockReturnValue(openGate.promise);
+    vi.spyOn(fixtureState.host, "snapshot", "get").mockReturnValue(openedSnapshot);
+    vi.spyOn(fixtureState.host, "write").mockImplementation(() => {
+      writes += 1;
+      throw new Error("write after close");
+    });
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => {
+        renders += 1;
+        return frame("1", "1   ");
+      },
+    });
+
+    try {
+      const starting = app.start();
+      const closing = app.close();
+      openGate.resolve(openedSnapshot);
+
+      await expect(closing).resolves.toMatchObject({ outcome: "closed" });
+      await expect(starting).rejects.toMatchObject({ code: "SYTUI_APP_INVALID_STATE" });
+      expect(renders).toBe(0);
+      expect(writes).toBe(0);
+      expect(app.snapshot).toMatchObject({ framesWritten: 0, state: "closed" });
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it("counts each input event once for single-event and batched reads", async () => {

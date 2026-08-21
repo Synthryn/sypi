@@ -13,7 +13,7 @@ import type {
   InputInteractionPublicationLease,
   InputInteractionReceipt,
 } from "./interaction-host.ts";
-import type { CellFrame, ResourceProfile } from "@sytui/spec";
+import type { CellFrame, ResourceProfile, TerminalTransaction } from "@sytui/spec";
 import type { InputParserEvent } from "./index.ts";
 
 export type TerminalAppRenderReason = "initial" | "input" | "refresh";
@@ -133,6 +133,7 @@ export class TerminalApp {
   #failure: TerminalAppError | null = null;
   #deferredInputRender: DeferredInputRender | null = null;
   #inputDispatching = false;
+  #lifecycleGeneration = 0;
   #stepTail: Promise<void> = Promise.resolve();
   #state: TerminalAppState = "new";
   #transactionNumber = 0;
@@ -160,8 +161,9 @@ export class TerminalApp {
     if (this.#state !== "new") {
       return Promise.reject(this.invalidState("start", this.#state));
     }
+    const lifecycleGeneration = this.#lifecycleGeneration;
     this.#state = "opening";
-    const operation = this.startExclusive();
+    const operation = this.startExclusive(lifecycleGeneration);
     let tracked: Promise<TerminalAppSnapshot>;
     tracked = operation.then(
       (snapshot) => {
@@ -177,9 +179,10 @@ export class TerminalApp {
     return tracked;
   }
 
-  private async startExclusive(): Promise<TerminalAppSnapshot> {
+  private async startExclusive(lifecycleGeneration: number): Promise<TerminalAppSnapshot> {
     try {
       const host = await this.#host.open();
+      this.assertLifecycle(lifecycleGeneration, "start");
       if (host.acceptedRoute === null) {
         throw new TerminalAppError(
           "SYTUI_APP_INVALID_STATE",
@@ -188,11 +191,17 @@ export class TerminalApp {
           "open the host from one validated terminal route",
         );
       }
-      await this.enqueueRender(() => this.renderFrame("initial", []));
+      await this.enqueueRender(() => {
+        this.assertLifecycle(lifecycleGeneration, "start");
+        return this.renderFrame("initial", [], lifecycleGeneration);
+      });
+      this.assertLifecycle(lifecycleGeneration, "start");
       this.#state = "active";
       return this.snapshot;
     } catch (cause: unknown) {
-      this.#state = "failed";
+      if (this.#state === "opening" && this.#lifecycleGeneration === lifecycleGeneration) {
+        this.#state = "failed";
+      }
       await this.closeAutomatically();
       throw toAppError("start terminal app", cause);
     }
@@ -254,6 +263,7 @@ export class TerminalApp {
 
   private closeInternal(reason: "automatic" | "requested"): Promise<NodeHostCloseReport> {
     if (this.#closeOperation !== null) return this.#closeOperation;
+    this.#lifecycleGeneration += 1;
     this.#closeReason = reason;
     this.#state = "closing";
     // Close the host immediately so pending reads can be cancelled, then wait
@@ -414,7 +424,9 @@ export class TerminalApp {
   private async renderFrame(
     reason: TerminalAppRenderReason,
     events: readonly InputInteractionReceipt[],
+    lifecycleGeneration = this.#lifecycleGeneration,
   ): Promise<NodeHostWriteReceipt> {
+    this.assertLifecycle(lifecycleGeneration, this.renderOperation(reason));
     const lease = this.#interaction.acquirePublicationLease();
     if (!lease.ok) {
       throw new TerminalAppError(
@@ -436,7 +448,7 @@ export class TerminalApp {
         );
       }
     };
-    return this.renderFrameWithLease(reason, events, lease.value).then(
+    return this.renderFrameWithLease(reason, events, lease.value, lifecycleGeneration).then(
       (output) => {
         release();
         return output;
@@ -452,7 +464,9 @@ export class TerminalApp {
     reason: TerminalAppRenderReason,
     events: readonly InputInteractionReceipt[],
     lease: InputInteractionPublicationLease,
+    lifecycleGeneration: number,
   ): Promise<NodeHostWriteReceipt> {
+    const operation = this.renderOperation(reason);
     const context: TerminalAppRenderContext = {
       events,
       interaction: this.#interaction.snapshot,
@@ -470,6 +484,7 @@ export class TerminalApp {
         "repair the renderer before running the terminal app again",
       );
     }
+    this.assertLifecycle(lifecycleGeneration, operation);
     const frame = isTerminalAppRenderOutput(rendered) ? rendered.frame : rendered;
     const artifacts = isTerminalAppRenderOutput(rendered) ? rendered.artifacts : undefined;
     const publishedArtifacts = this.#interaction.artifacts;
@@ -556,17 +571,9 @@ export class TerminalApp {
         encoded.error.remedy,
       );
     }
-    let output: NodeHostWriteReceipt;
-    try {
-      output = await this.#host.write(encoded.value);
-    } catch (cause: unknown) {
-      throw new TerminalAppError(
-        "SYTUI_APP_WRITE_FAILURE",
-        "a terminal host that accepts the encoded transaction",
-        describeCause(cause),
-        "repair the terminal host transaction boundary before writing again",
-      );
-    }
+    this.assertLifecycle(lifecycleGeneration, operation);
+    const output = await this.writeFrame(encoded.value);
+    this.assertLifecycle(lifecycleGeneration, operation);
     if (output.session.outcome !== "completed") {
       throw new TerminalAppError(
         "SYTUI_APP_WRITE_FAILURE",
@@ -604,6 +611,19 @@ export class TerminalApp {
     return output;
   }
 
+  private async writeFrame(transaction: TerminalTransaction): Promise<NodeHostWriteReceipt> {
+    try {
+      return await this.#host.write(transaction);
+    } catch (cause: unknown) {
+      throw new TerminalAppError(
+        "SYTUI_APP_WRITE_FAILURE",
+        "a terminal host that accepts the encoded transaction",
+        describeCause(cause),
+        "repair the terminal host transaction boundary before writing again",
+      );
+    }
+  }
+
   private nextTransactionId(): string {
     this.#transactionNumber += 1;
     return String(this.#transactionNumber);
@@ -637,6 +657,20 @@ export class TerminalApp {
       state,
       "create a fresh terminal app after closing or resolving the failed app",
     );
+  }
+
+  private assertLifecycle(generation: number, operation: string): void {
+    if (
+      generation === this.#lifecycleGeneration &&
+      (this.#state === "opening" || this.#state === "active")
+    ) {
+      return;
+    }
+    throw this.invalidState(operation, this.#state);
+  }
+
+  private renderOperation(reason: TerminalAppRenderReason): "requestRender" | "start" {
+    return reason === "initial" ? "start" : "requestRender";
   }
 }
 
