@@ -171,6 +171,10 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       recordCleanupFailure(failures, "mode", () => this.#restoreModes());
       recordCleanupFailure(failures, "raw", () => this.#restoreInput());
       failures.push({ cause, stage: "open" });
+      this.#state = "closed";
+      if (!failures.some(({ stage }) => stage !== "open")) {
+        this.#closeResult = Object.freeze({ outcome: "closed" });
+      }
       return Object.freeze({
         outcome: "refused",
         reason: describeCleanupFailures(failures),
@@ -213,7 +217,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
         ? Object.freeze({ outcome: "closed" })
         : Object.freeze({ outcome: "uncertain", reason: describeCleanupFailures(failures) });
     this.#state = "closed";
-    this.#closeResult = result;
+    if (result.outcome === "closed") this.#closeResult = result;
     this.resolvePending({ outcome: "unavailable", reason: "stdio terminal handle is closed" });
     this.#queuedReads.length = 0;
     return result;
@@ -237,9 +241,9 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
 
   #restoreInput(): unknown {
     if (!this.#openedRaw) return undefined;
-    this.#openedRaw = false;
     try {
       this.#input.setRawMode?.(this.#priorRaw);
+      this.#openedRaw = false;
       return undefined;
     } catch (cause: unknown) {
       return cause;

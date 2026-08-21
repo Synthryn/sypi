@@ -27,6 +27,7 @@ const CLOSE_PLAN = {
 class FakeInput extends EventEmitter implements StdioInputStream {
   failPause = false;
   failRawRestore = false;
+  failResume = false;
   removeFailures = new Set<string>();
   removeAttempts: string[] = [];
   isRaw = false;
@@ -42,6 +43,7 @@ class FakeInput extends EventEmitter implements StdioInputStream {
 
   resume(): this {
     this.resumeCalls += 1;
+    if (this.failResume) throw new Error("resume failed");
     return this;
   }
 
@@ -236,6 +238,35 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(input.rawCalls).toEqual([true, false]);
     expect(output.writes).toHaveLength(2);
     expect(input.listenerCount("data")).toBe(0);
+  });
+
+  it("retries an uncertain cleanup after a transient raw-mode failure", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, modes: { mouse: true } });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    input.failRawRestore = true;
+    expect(handle.close(CLOSE_PLAN)).toMatchObject({ outcome: "uncertain" });
+
+    input.failRawRestore = false;
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(input.rawCalls).toEqual([true, false, false]);
+  });
+
+  it("does not reuse a handle after a failed open", () => {
+    const input = new FakeInput();
+    input.failResume = true;
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, modes: { mouse: true } });
+
+    expect(handle.open(OPEN_PLAN)).toMatchObject({ outcome: "refused" });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(handle.open(OPEN_PLAN)).toEqual({
+      outcome: "refused",
+      reason: "stdio terminal handle is not new",
+    });
+    expect(output.writes).toHaveLength(2);
   });
 
   it("combines cleanup failures without allowing an unbounded reason", () => {
