@@ -214,6 +214,9 @@ export function createNodeTerminalApp<State, Root>(
 ): NodeTerminalApp<State, Root> {
   const advanced = options.advanced;
   if (advanced !== undefined) {
+    if (!isRecord(advanced)) {
+      throw factoryError("a complete advanced terminal assembly", "an invalid assembly value");
+    }
     validateAdvancedAssembly(options, advanced);
     const interaction = options.interaction ?? createInteraction(options.interactionOptions);
     const host = createHost({
@@ -597,6 +600,9 @@ function validateAdvancedAssembly<State, Root>(
       `mixed advanced and standalone overrides: ${mixed.join(", ")}`,
     );
   }
+  if (!isAdvancedAssemblyShape(advanced)) {
+    throw factoryError("a complete advanced terminal assembly", "invalid assembly primitives");
+  }
   if (
     !(advanced.capabilities instanceof CapabilityLedger) ||
     !(advanced.probes instanceof ProbeBroker) ||
@@ -623,7 +629,8 @@ function validateAdvancedAssembly<State, Root>(
   if (
     advanced.adapter.kind !== advanced.selection.kind ||
     advanced.selection.adapter === null ||
-    advanced.selection.adapter.kind !== advanced.adapter.kind
+    advanced.selection.adapter.kind !== advanced.adapter.kind ||
+    advanced.selection.adapter !== advanced.adapter
   ) {
     throw factoryError(
       "an adapter and platform selection for the same route kind",
@@ -664,6 +671,51 @@ function validateAdvancedAssembly<State, Root>(
       "stdio and handle identity mismatch",
     );
   }
+}
+
+function isAdvancedAssemblyShape(value: unknown): value is NodeTerminalAppAdvancedAssembly {
+  if (!isRecord(value)) return false;
+  if (!isPlatformAdapter(value.adapter) || !isTerminalHandle(value.handle)) return false;
+  if (!isRecord(value.clock) || typeof value.clock.now !== "function") return false;
+  if (!isRecord(value.routeConfiguration) || !isRecord(value.selection)) return false;
+
+  const teardown = value.teardown;
+  if (!isRecord(teardown) || !isRecord(teardown.scheduler)) return false;
+  const timeoutMs = teardown.timeoutMs;
+  if (
+    typeof teardown.scheduler.schedule !== "function" ||
+    typeof timeoutMs !== "number" ||
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs <= 0 ||
+    timeoutMs > 5_000
+  ) {
+    return false;
+  }
+
+  const stdio = value.stdio;
+  if (stdio === null) return true;
+  if (!isRecord(stdio) || !isTerminalHandle(stdio.handle) || !isRecord(stdio.sink)) {
+    return false;
+  }
+  return typeof stdio.sink.write === "function";
+}
+
+function isPlatformAdapter(value: unknown): value is PlatformAdapter {
+  if (!isRecord(value)) return false;
+  return (
+    (value.kind === "conpty" || value.kind === "plain" || value.kind === "posix-tty") &&
+    typeof value.version === "string" &&
+    typeof value.validate === "function"
+  );
+}
+
+function isTerminalHandle(value: unknown): value is NodeTerminalHandle {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.open === "function" &&
+    typeof value.read === "function" &&
+    typeof value.close === "function"
+  );
 }
 
 function validateAdvancedSelection(advanced: NodeTerminalAppAdvancedAssembly): void {

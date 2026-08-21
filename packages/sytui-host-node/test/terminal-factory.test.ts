@@ -499,6 +499,33 @@ describe("terminal app factory", () => {
     );
   });
 
+  it("rejects an advanced selection that replaces its adapter identity", () => {
+    const injected = advancedInputs();
+    const assembly = {
+      ...injected.assembly,
+      selection: {
+        ...injected.assembly.selection,
+        adapter: { ...POSIX_TTY_ADAPTER },
+      },
+    };
+
+    expect(() => createNodeTerminalApp(advancedOptions(assembly))).toThrowError(
+      expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }),
+    );
+  });
+
+  it("rejects an advanced assembly with an invalid handle before mounting it", () => {
+    const injected = advancedInputs();
+    const assembly = {
+      ...injected.assembly,
+    };
+    Reflect.set(assembly, "handle", null);
+
+    expect(() => createNodeTerminalApp(advancedOptions(assembly))).toThrowError(
+      expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }),
+    );
+  });
+
   it("rejects advanced assembly mixed with factory-owned environment", () => {
     const injected = advancedInputs();
 
