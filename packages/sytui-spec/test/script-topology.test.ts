@@ -97,6 +97,9 @@ const SYTUI_LONG_EXTERNAL_RELEASE_LAB_TEST_FILES = [
   "p4-02.test.mjs",
   "release-lab-executor.test.mjs",
 ] as const;
+const SYTUI_FAST_CONTRACT_TEST_NAME_PATTERN =
+  "^(keeps scheduler signing in a later artifact admission phase|admits the exact persisted evaluator run in the second scheduler phase|verifies signed corpus and release scheduler envelopes|derives independent canonical digests for route admission bindings|rejects a caller-owned ledger and preserves a marker against delete/replay|rejects duplicate admission target IDs before building its lookup map|derives the route admission state root from the core override|keeps a malformed route marker available for a corrected admission)$";
+const SYTUI_FAST_CONTRACT_TEST_FILES = SYTUI_LONG_EXTERNAL_RELEASE_LAB_TEST_FILES;
 const SYTUI_SCRIPT_TEST_FILES = readdirSync(join(ROOT, "scripts/sytui"))
   .filter((file) => file.endsWith(".test.mjs"))
   .toSorted();
@@ -352,7 +355,7 @@ describe("SyTUI script topology", () => {
     expect(rootScripts["sytui:lint:fast"]).not.toContain("npm run sytui:build");
 
     const fastScriptTest = rootScripts["sytui:script:test:fast"];
-    const expectedFastScriptTest = `node --test ${SYTUI_FAST_SCRIPT_TEST_FILES.map((file) => `scripts/sytui/${file}`).join(" ")}`;
+    const expectedFastScriptTest = `node --test ${SYTUI_FAST_SCRIPT_TEST_FILES.map((file) => `scripts/sytui/${file}`).join(" ")} && npm run sytui:script:test:fast:contracts`;
     expect(fastScriptTest).toBe(expectedFastScriptTest);
     for (const file of SYTUI_FAST_SCRIPT_TEST_FILES) {
       expect(fastScriptTest).toContain(`scripts/sytui/${file}`);
@@ -360,6 +363,16 @@ describe("SyTUI script topology", () => {
     for (const file of SYTUI_LONG_EXTERNAL_RELEASE_LAB_TEST_FILES) {
       expect(fastScriptTest).not.toContain(`scripts/sytui/${file}`);
     }
+    const fastContractScriptTest = rootScripts["sytui:script:test:fast:contracts"];
+    expect(fastContractScriptTest).toBe(
+      `node --test --test-name-pattern='${SYTUI_FAST_CONTRACT_TEST_NAME_PATTERN}' ${SYTUI_FAST_CONTRACT_TEST_FILES.map((file) => `scripts/sytui/${file}`).join(" ")}`,
+    );
+    for (const file of SYTUI_FAST_CONTRACT_TEST_FILES) {
+      expect(fastContractScriptTest).toContain(`scripts/sytui/${file}`);
+    }
+    expect(fastContractScriptTest).toContain(
+      `--test-name-pattern='${SYTUI_FAST_CONTRACT_TEST_NAME_PATTERN}'`,
+    );
     expect(rootScripts["sytui:script:test"]).toBe(
       `node --test --test-concurrency=8 ${SYTUI_SCRIPT_TEST_GLOB}`,
     );
@@ -389,6 +402,9 @@ describe("SyTUI script topology", () => {
     expect(scriptValue("sytui:check")).not.toContain("sytui:testing:package:");
     const fastReferences = stageReferences(scriptValue("sytui:check:fast"));
     expect(new Set(fastReferences).size).toBe(fastReferences.length);
+    expect(scriptValue("sytui:script:test:fast")).toContain(
+      "npm run sytui:script:test:fast:contracts",
+    );
   });
 
   /* Oxfmt removes empty lines inside JSON objects; keep the SyTUI scripts as a
