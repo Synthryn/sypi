@@ -116,10 +116,7 @@ const SYTUI_SCRIPT_TEST_FILES = readdirSync(join(ROOT, "scripts/sytui"))
 const SYTUI_FAST_SCRIPT_TEST_RUN_FILES = SYTUI_SCRIPT_TEST_FAST_FILES.filter(
   (file) => file !== "check-quality.test.mjs",
 );
-const SYTUI_FAST_SCRIPT_TEST_FILES = [
-  ...SYTUI_FAST_SCRIPT_TEST_RUN_FILES,
-  "ticket-runner.test.mjs",
-];
+const SYTUI_FAST_SCRIPT_TEST_FILES = [...SYTUI_FAST_SCRIPT_TEST_RUN_FILES];
 const SYTUI_SCRIPT_TEST_COMMAND = `node --test --test-concurrency=8 --test-timeout=120000 ${SYTUI_SCRIPT_TEST_FAST_FILES.map((file) => `scripts/sytui/${file}`).join(" ")} && node --test --test-concurrency=1 --test-timeout=120000 ${[...SYTUI_LONG_EXTERNAL_RELEASE_LAB_TEST_FILES, "ticket-runner.test.mjs"].map((file) => `scripts/sytui/${file}`).join(" ")}`;
 
 const rootScripts = readScripts("package.json");
@@ -357,7 +354,7 @@ describe("SyTUI script topology", () => {
     expect(rootScripts["sytui:lint:fast"]).not.toContain("npm run sytui:build");
 
     const fastScriptTest = rootScripts["sytui:script:test:fast"];
-    const expectedFastScriptTest = `node --test --test-concurrency=8 --test-timeout=120000 ${SYTUI_FAST_SCRIPT_TEST_RUN_FILES.map((file) => `scripts/sytui/${file}`).join(" ")} && node --test --test-concurrency=1 --test-timeout=120000 scripts/sytui/ticket-runner.test.mjs && npm run sytui:script:test:fast:contracts`;
+    const expectedFastScriptTest = `node --test --test-concurrency=8 --test-timeout=120000 ${SYTUI_FAST_SCRIPT_TEST_RUN_FILES.map((file) => `scripts/sytui/${file}`).join(" ")}`;
     expect(fastScriptTest).toBe(expectedFastScriptTest);
     for (const file of SYTUI_FAST_SCRIPT_TEST_FILES) {
       expect(fastScriptTest).toContain(`scripts/sytui/${file}`);
@@ -402,9 +399,8 @@ describe("SyTUI script topology", () => {
     expect(scriptValue("sytui:check")).not.toContain("sytui:testing:package:");
     const fastReferences = stageReferences(scriptValue("sytui:check:fast"));
     expect(new Set(fastReferences).size).toBe(fastReferences.length);
-    expect(scriptValue("sytui:script:test:fast")).toContain(
-      "npm run sytui:script:test:fast:contracts",
-    );
+    expect(scriptValue("sytui:script:test:fast")).not.toContain("ticket-runner.test.mjs");
+    expect(scriptValue("sytui:script:test:fast")).not.toContain("sytui:script:test:fast:contracts");
   });
 
   /* Oxfmt removes empty lines inside JSON objects; keep the SyTUI scripts as a
