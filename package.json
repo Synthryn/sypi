@@ -94,7 +94,7 @@
     "sytui:example:check": "npm_config_cache=\"${TMPDIR:-/tmp}/sytui-npm-cache\" npm --prefix examples/sytui-third-party run sytui:check && npm_config_cache=\"${TMPDIR:-/tmp}/sytui-second-consumer-npm-cache\" npm --prefix examples/sytui-second-consumer run sytui:check && npm_config_cache=\"${TMPDIR:-/tmp}/sytui-independent-conformance-npm-cache\" npm --prefix examples/sytui-independent-conformance run sytui:check",
     "sytui:artifacts:check": "npm --prefix packages/sytui-spec run artifacts:check",
     "sytui:runner:test": "node --test scripts/sytui/ticket-runner.test.mjs",
-    "sytui:script:test": "node --test scripts/sytui/*.test.mjs",
+    "sytui:script:test": "node --test --test-concurrency=8 scripts/sytui/*.test.mjs",
     "sytui:build": "node scripts/sytui/build-packages.mjs",
     "sytui:entry": "node scripts/sytui/ticket-runner.mjs entry",
     "sytui:test": "node scripts/sytui/ticket-runner.mjs test",

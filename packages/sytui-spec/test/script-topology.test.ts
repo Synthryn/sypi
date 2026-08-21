@@ -303,7 +303,7 @@ describe("SyTUI script topology", () => {
 
   it("executes every standalone SyTUI script test", () => {
     const scriptTest = rootScripts["sytui:script:test"];
-    expect(scriptTest).toBe(`node --test ${SYTUI_SCRIPT_TEST_GLOB}`);
+    expect(scriptTest).toBe(`node --test --test-concurrency=8 ${SYTUI_SCRIPT_TEST_GLOB}`);
     expect(rootScripts["sytui:lint:scripts:tests"]).not.toContain(
       "--allow vitest/no-conditional-in-test",
     );
