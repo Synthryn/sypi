@@ -83,22 +83,21 @@ export interface ModeLeaseSnapshot {
   readonly leases: readonly ModeLeaseRecord[];
 }
 
-interface LeaseEntry {
-  readonly mode: TerminalMode;
-  readonly surfaceId: string;
-  readonly surfaceKind: ModeSurfaceKind;
-  readonly priorState: ModePriorState;
-  readonly order: number;
-  count: number;
-  state: ModeLeaseState;
-  suspended: boolean;
-}
-
 interface ModeEntry {
   readonly mode: TerminalMode;
   readonly priorState: ModePriorState;
   readonly order: number;
   count: number;
+  suspended: boolean;
+}
+
+interface LeaseEntry {
+  readonly modeEntry: ModeEntry;
+  readonly surfaceId: string;
+  readonly surfaceKind: ModeSurfaceKind;
+  readonly order: number;
+  count: number;
+  state: ModeLeaseState;
   suspended: boolean;
 }
 
@@ -111,11 +110,12 @@ export class ModeLeaseManager {
   readonly #controller: ModeController;
   readonly #maxLeases: number;
   readonly #entries: LeaseEntry[] = [];
-  readonly #modes: ModeEntry[] = [];
+  readonly #modes = new Map<TerminalMode, ModeEntry>();
   #nextOrder = 0;
   #epoch = 0n;
   #suspended = false;
   #closed = false;
+  #closing = false;
   #operationTail: Promise<void> = Promise.resolve();
   #closeOperation: Promise<ModeRestoreReport> | null = null;
 
@@ -144,6 +144,7 @@ export class ModeLeaseManager {
   }
 
   async acquire(mode: TerminalMode, request: ModeLeaseRequest): Promise<ModeLeaseToken> {
+    this.assertAcceptingAcquire();
     validateRequest(mode, request);
     return this.enqueue(() => this.acquireExclusive(mode, request));
   }
@@ -152,19 +153,19 @@ export class ModeLeaseManager {
     mode: TerminalMode,
     request: ModeLeaseRequest,
   ): Promise<ModeLeaseToken> {
-    this.assertOpen();
+    this.assertNotClosed();
     if (this.#suspended) {
       const report = await this.resumeExclusive();
       const error = report.errors[0];
       if (error !== undefined) throw error;
     }
     let modeEntry = this.findMode(mode);
-    let entry = this.findEntry(mode, request.surfaceId);
+    let entry = this.findEntry(modeEntry, request.surfaceId);
     if (entry === undefined) {
-      if (this.#entries.filter((candidate) => candidate.count > 0).length >= this.#maxLeases) {
+      if (modeEntry === undefined && this.#modes.size >= this.#maxLeases) {
         throw new ModeLeaseError(
           "SYTUI_MODE_LIMIT_EXCEEDED",
-          `at most ${this.#maxLeases} active mode leases`,
+          `at most ${this.#maxLeases} active physical mode leases`,
           "mode lease capacity",
           "release an existing mode lease before acquiring another",
         );
@@ -179,13 +180,12 @@ export class ModeLeaseManager {
           suspended: false,
         };
         this.#nextOrder += 1;
-        this.#modes.push(modeEntry);
+        this.#modes.set(mode, modeEntry);
       }
       entry = {
-        mode,
+        modeEntry,
         surfaceId: request.surfaceId,
         surfaceKind: request.surfaceKind,
-        priorState: modeEntry.priorState,
         order: this.#nextOrder,
         count: 0,
         state: "released",
@@ -232,10 +232,11 @@ export class ModeLeaseManager {
     if (this.#suspended) return Object.freeze({ restored: [], errors: [] });
     const restored: ModeLeaseRecord[] = [];
     const errors: ModeLeaseError[] = [];
-    for (let index = this.#modes.length - 1; index >= 0; index -= 1) {
-      const modeEntry = this.#modes[index];
+    const modes = [...this.#modes.values()];
+    for (let index = modes.length - 1; index >= 0; index -= 1) {
+      const modeEntry = modes[index];
       if (modeEntry === undefined || modeEntry.count === 0 || modeEntry.suspended) continue;
-      const entries = this.entriesFor(modeEntry.mode);
+      const entries = this.entriesFor(modeEntry);
       for (const entry of entries) {
         if (entry.count > 0) entry.state = "restoring";
       }
@@ -272,9 +273,9 @@ export class ModeLeaseManager {
     if (!this.#suspended) return Object.freeze({ restored: [], errors: [] });
     const restored: ModeLeaseRecord[] = [];
     const errors: ModeLeaseError[] = [];
-    for (const modeEntry of this.#modes) {
+    for (const modeEntry of this.#modes.values()) {
       if (modeEntry.count === 0 || !modeEntry.suspended) continue;
-      const entries = this.entriesFor(modeEntry.mode);
+      const entries = this.entriesFor(modeEntry);
       for (const entry of entries) {
         if (entry.count > 0) entry.state = "restoring";
       }
@@ -303,10 +304,11 @@ export class ModeLeaseManager {
   private async restoreAllExclusive(): Promise<ModeRestoreReport> {
     const restored: ModeLeaseRecord[] = [];
     const errors: ModeLeaseError[] = [];
-    for (let index = this.#modes.length - 1; index >= 0; index -= 1) {
-      const modeEntry = this.#modes[index];
+    const modes = [...this.#modes.values()];
+    for (let index = modes.length - 1; index >= 0; index -= 1) {
+      const modeEntry = modes[index];
       if (modeEntry === undefined) continue;
-      const entries = this.entriesFor(modeEntry.mode);
+      const entries = this.entriesFor(modeEntry);
       const needsRestore =
         modeEntry.count > 0 || entries.some((entry) => entry.state === "restoring");
       if (!needsRestore) continue;
@@ -340,6 +342,7 @@ export class ModeLeaseManager {
 
   close(): Promise<ModeRestoreReport> {
     if (this.#closeOperation !== null) return this.#closeOperation;
+    this.#closing = true;
     const operation = this.enqueue(async () => {
       if (this.#closed) return Object.freeze({ restored: [], errors: [] });
       const report = await this.restoreAllExclusive();
@@ -371,13 +374,13 @@ export class ModeLeaseManager {
     modeEntry: ModeEntry,
     surfaceId: string,
   ): Promise<ModeLeaseResult> {
-    const currentModeEntry = this.findMode(entry.mode);
+    const currentModeEntry = this.findMode(modeEntry.mode);
     if (currentModeEntry !== modeEntry || !this.#entries.includes(entry)) {
       entry.count = 0;
       entry.suspended = false;
       entry.state = "released";
       return Object.freeze({
-        mode: entry.mode,
+        mode: modeEntry.mode,
         surfaceId,
         restored: true,
         record: this.record(entry),
@@ -393,7 +396,7 @@ export class ModeLeaseManager {
       const record = this.record(entry);
       if (entry.count === 0) this.removeEntry(entry);
       return Object.freeze({
-        mode: entry.mode,
+        mode: modeEntry.mode,
         surfaceId,
         restored: false,
         record,
@@ -405,7 +408,7 @@ export class ModeLeaseManager {
       entry.state = "released";
       this.removeEntry(entry);
       return Object.freeze({
-        mode: entry.mode,
+        mode: modeEntry.mode,
         surfaceId,
         restored: true,
         record: this.record(entry),
@@ -421,16 +424,16 @@ export class ModeLeaseManager {
       const record = this.record(entry);
       this.removeEntry(entry);
       return Object.freeze({
-        mode: entry.mode,
+        mode: modeEntry.mode,
         surfaceId,
         restored: true,
         record,
         error: null,
       });
     } catch (cause: unknown) {
-      const error = toModeError(cause, "release", entry.mode);
+      const error = toModeError(cause, "release", modeEntry.mode);
       return Object.freeze({
-        mode: entry.mode,
+        mode: modeEntry.mode,
         surfaceId,
         restored: false,
         record: this.record(entry),
@@ -472,16 +475,19 @@ export class ModeLeaseManager {
     }
   }
 
-  private findEntry(mode: TerminalMode, surfaceId: string): LeaseEntry | undefined {
-    return this.#entries.find((entry) => entry.mode === mode && entry.surfaceId === surfaceId);
+  private findEntry(modeEntry: ModeEntry | undefined, surfaceId: string): LeaseEntry | undefined {
+    if (modeEntry === undefined) return undefined;
+    return this.#entries.find(
+      (entry) => entry.modeEntry === modeEntry && entry.surfaceId === surfaceId,
+    );
   }
 
   private findMode(mode: TerminalMode): ModeEntry | undefined {
-    return this.#modes.find((entry) => entry.mode === mode);
+    return this.#modes.get(mode);
   }
 
-  private entriesFor(mode: TerminalMode): LeaseEntry[] {
-    return this.#entries.filter((entry) => entry.mode === mode);
+  private entriesFor(modeEntry: ModeEntry): LeaseEntry[] {
+    return this.#entries.filter((entry) => entry.modeEntry === modeEntry);
   }
 
   private enqueue<Value>(operation: () => Value | PromiseLike<Value>): Promise<Value> {
@@ -496,12 +502,8 @@ export class ModeLeaseManager {
   private removeEntry(entry: LeaseEntry): void {
     const index = this.#entries.indexOf(entry);
     if (index >= 0) this.#entries.splice(index, 1);
-    if (!this.#entries.some((candidate) => candidate.mode === entry.mode)) {
-      const modeEntry = this.findMode(entry.mode);
-      if (modeEntry !== undefined) {
-        const modeIndex = this.#modes.indexOf(modeEntry);
-        if (modeIndex >= 0) this.#modes.splice(modeIndex, 1);
-      }
+    if (!this.#entries.some((candidate) => candidate.modeEntry === entry.modeEntry)) {
+      this.#modes.delete(entry.modeEntry.mode);
     }
   }
 
@@ -516,22 +518,44 @@ export class ModeLeaseManager {
 
   private record(entry: LeaseEntry): ModeLeaseRecord {
     return Object.freeze({
-      mode: entry.mode,
+      mode: entry.modeEntry.mode,
       surfaceId: entry.surfaceId,
       surfaceKind: entry.surfaceKind,
       count: entry.count,
-      priorState: entry.priorState,
+      priorState: entry.modeEntry.priorState,
       targetState: "enabled" as const,
       state: entry.state,
     });
   }
 
-  private assertOpen(): void {
+  private assertAcceptingAcquire(): void {
+    if (this.#closed || this.#closing) {
+      throw new ModeLeaseError(
+        "SYTUI_MODE_CLOSED",
+        "an open mode manager",
+        this.#closed ? "closed mode manager" : "closing mode manager",
+        "create a new terminal session",
+      );
+    }
+  }
+
+  private assertNotClosed(): void {
     if (this.#closed) {
       throw new ModeLeaseError(
         "SYTUI_MODE_CLOSED",
         "an open mode manager",
         "closed mode manager",
+        "create a new terminal session",
+      );
+    }
+  }
+
+  private assertOpen(): void {
+    if (this.#closed || this.#closing) {
+      throw new ModeLeaseError(
+        "SYTUI_MODE_CLOSED",
+        "an open mode manager",
+        this.#closed ? "closed mode manager" : "closing mode manager",
         "create a new terminal session",
       );
     }

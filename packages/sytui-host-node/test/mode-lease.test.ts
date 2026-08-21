@@ -87,6 +87,44 @@ describe("SyTUI mode leases", () => {
     expect(state.calls).toEqual(["raw:enabled", "raw:disabled"]);
   });
 
+  it("uses one physical mode key for prior state, capacity, and teardown", async () => {
+    let reads = 0;
+    const calls: string[] = [];
+    const manager = new ModeLeaseManager(
+      {
+        read() {
+          reads += 1;
+          return "disabled" as const;
+        },
+        set(mode, enabled) {
+          calls.push(modeCall(mode, enabled));
+        },
+      },
+      { maxLeases: 1 },
+    );
+
+    const first = await manager.acquire("raw", {
+      surfaceId: "first",
+      surfaceKind: "fullscreen",
+    });
+    const second = await manager.acquire("raw", {
+      surfaceId: "second",
+      surfaceKind: "inline",
+    });
+
+    expect(reads).toBe(1);
+    expect(manager.snapshot.leases).toMatchObject([
+      { mode: "raw", surfaceId: "first", priorState: "disabled" },
+      { mode: "raw", surfaceId: "second", priorState: "disabled" },
+    ]);
+    await expect(
+      manager.acquire("cursor", { surfaceId: "third", surfaceKind: "fullscreen" }),
+    ).rejects.toMatchObject({ code: "SYTUI_MODE_LIMIT_EXCEEDED" });
+    await second.release();
+    await first.release();
+    expect(calls).toEqual(["raw:enabled", "raw:disabled"]);
+  });
+
   it("restores each TTY-global mode once across suspended surfaces", async () => {
     const state: ControllerState = { prior: {}, calls: [] };
     const manager = new ModeLeaseManager(controller(state));
@@ -140,6 +178,33 @@ describe("SyTUI mode leases", () => {
       manager.acquire("mouse", { surfaceId: "late", surfaceKind: "fullscreen" }),
     ).rejects.toMatchObject({ code: "SYTUI_MODE_CLOSED" });
     expect(calls).toEqual(["mouse:enabled", "mouse:disabled"]);
+  });
+
+  it("rejects a late acquire while a close waits for an earlier operation", async () => {
+    const read = deferred<ModePriorState>();
+    const calls: string[] = [];
+    const manager = new ModeLeaseManager({
+      read: () => read.promise,
+      set(mode, enabled) {
+        calls.push(modeCall(mode, enabled));
+      },
+    });
+
+    const pending = manager.acquire("raw", {
+      surfaceId: "pending",
+      surfaceKind: "fullscreen",
+    });
+    const closing = manager.close();
+    const late = manager.acquire("mouse", {
+      surfaceId: "late",
+      surfaceKind: "fullscreen",
+    });
+
+    read.resolve("disabled");
+    await expect(pending).resolves.toMatchObject({ mode: "raw" });
+    await expect(closing).resolves.toMatchObject({ errors: [] });
+    await expect(late).rejects.toMatchObject({ code: "SYTUI_MODE_CLOSED" });
+    expect(calls).toEqual(["raw:enabled", "raw:disabled"]);
   });
 
   it("restores active modes in reverse acquisition order", async () => {
