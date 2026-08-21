@@ -160,6 +160,51 @@ function withFocus(): SceneSnapshot {
   };
 }
 
+function withNestedModal(): SceneSnapshot {
+  const modalRoot = {
+    bindings: [],
+    children: ["31"],
+    id: "30",
+    kind: "Overlay" as const,
+    portalTarget: null,
+    props: { kind: "overlay" as const, layer: "modal" as const },
+    semantics: null,
+    style: {
+      interaction: baseInteraction,
+      layout: {
+        ...baseLayout,
+        height: { kind: "cells" as const, value: 2 },
+        width: { kind: "cells" as const, value: 12 },
+      },
+      paint: { ...basePaint, background: "blue" },
+    },
+  };
+  const modalText = {
+    bindings: [],
+    children: [],
+    id: "31",
+    kind: "Text" as const,
+    portalTarget: null,
+    props: { kind: "text" as const, selectable: true, text: "MODAL" },
+    semantics: null,
+    style: {
+      interaction: baseInteraction,
+      layout: { ...baseLayout, height: { kind: "auto" as const } },
+      paint: { ...basePaint, foreground: "white" },
+    },
+  };
+  return {
+    ...scene,
+    nodes: [
+      ...scene.nodes.map((node) =>
+        node.id === "10" ? { ...node, children: [...node.children, "30"] } : node,
+      ),
+      modalRoot,
+      modalText,
+    ],
+  };
+}
+
 function withModalSurface(): SceneSnapshot {
   const modalRoot = {
     bindings: [],
@@ -274,6 +319,12 @@ describe("SyTUI scene render pipeline", () => {
     });
   });
 
+  it("keeps view labels semantic-only instead of painting them with children", () => {
+    const result = requireResult(renderScene(scene, { viewport: { columns: 20, rows: 4 } }));
+    expect(result.frame.spans.some((span) => span.text.includes("Side"))).toBe(false);
+    expect(result.accessibility.nodes.find((node) => node.id === "11")?.name).toBe("Sidebar");
+  });
+
   it("keeps Unicode continuations and owner spans intact after layout offsets", () => {
     const result = requireResult(renderScene(scene, { viewport: { columns: 20, rows: 4 } }));
     const wideSpan = result.frame.spans.find((span) => span.text === "界");
@@ -308,6 +359,27 @@ describe("SyTUI scene render pipeline", () => {
       x: 0,
       y: 0,
     });
+  });
+
+  it("anchors nested overlays outside ordinary tracks and emits a valid modal frame", () => {
+    const result = requireResult(
+      renderScene(withNestedModal(), { viewport: { columns: 20, rows: 4 } }),
+    );
+    expect(result.frame.cells).toHaveLength(80);
+    expect(result.layout.placements.find((placement) => placement.id === "11")?.rect).toEqual({
+      height: 4,
+      width: 8,
+      x: 0,
+      y: 0,
+    });
+    expect(result.layout.placements.find((placement) => placement.id === "12")?.rect.x).toBe(8);
+    const modalPlacement = result.layout.placements.find((placement) => placement.id === "30");
+    expect(modalPlacement?.isOverlay).toBe(true);
+    expect(modalPlacement?.rect).toEqual({ height: 2, width: 12, x: 0, y: 0 });
+    expect(modalPlacement?.zIndex).toBeGreaterThan(0);
+    expect(result.frame.spans.some((span) => span.text === "M")).toBe(true);
+    const contentSpans = result.frame.spans.filter((span) => span.text === "c");
+    expect(contentSpans.every((span) => span.startColumn >= 12)).toBe(true);
   });
 
   it("returns a contract failure for a scene that is not admitted", () => {

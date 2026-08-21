@@ -84,7 +84,7 @@ export function renderScene(
     const profile = getUnicodeProfile(options.profile);
     const nodes = new Map(scene.nodes.map((node) => [node.id, node] as const));
     const layers = computeNodeLayers(scene, nodes);
-    const layout = solveSceneLayout(scene, nodes, profile.id, options.viewport);
+    const layout = solveSceneLayout(scene, nodes, profile.id, options.viewport, layers);
     if (!layout.ok) return layout;
 
     const styles = collectStyles(layout.value, nodes);
@@ -140,8 +140,19 @@ function solveSceneLayout(
   nodes: ReadonlyMap<string, SceneNode>,
   profile: UnicodeProfileId,
   viewport: LayoutViewport,
+  layers: ReadonlyMap<string, VisualLayer>,
 ): ContractResult<LayoutResult> {
   const intrinsicHeights = new Map<string, number>();
+  const surfaceByNode = mapNodeSurfaces(scene, nodes);
+  const floatingBySurface = new Map<string, string[]>();
+  for (const node of scene.nodes) {
+    if (!isFloatingNode(node)) continue;
+    const surfaceId = surfaceByNode.get(node.id);
+    if (surfaceId === undefined) throw new Error(`floating node ${node.id} has no surface`);
+    const nodesForSurface = floatingBySurface.get(surfaceId) ?? [];
+    nodesForSurface.push(node.id);
+    floatingBySurface.set(surfaceId, nodesForSurface);
+  }
   let previous: LayoutResult | null = null;
   for (let pass = 0; pass < 4; pass += 1) {
     const layouts: LayoutResult[] = [];
@@ -151,7 +162,7 @@ function solveSceneLayout(
         rows: Math.min(viewport.rows, surface.rows),
       };
       const roots = scene.roots
-        .filter((root) => root.surfaceId === surface.id)
+        .filter((root) => root.surfaceId === surface.id && !isFloatingNode(nodes.get(root.nodeId)))
         .map((root) => root.nodeId);
       const root = createLayoutTree(
         roots,
@@ -164,6 +175,27 @@ function solveSceneLayout(
       const solved = solveLayout({ root, viewport: surfaceViewport });
       if (!solved.ok) return solved;
       layouts.push(solved.value);
+      for (const floatingId of floatingBySurface.get(surface.id) ?? []) {
+        const floatingTree = createLayoutTree(
+          [floatingId],
+          nodes,
+          profile,
+          surfaceViewport,
+          surface.id,
+          intrinsicHeights,
+          `${SYNTHETIC_ROOT_ID}:floating:${floatingId}`,
+        );
+        const floating = solveLayout({ root: floatingTree, viewport: surfaceViewport });
+        if (!floating.ok) return floating;
+        layouts.push(
+          anchorFloatingLayout(
+            floating.value,
+            surfaceViewport,
+            visualLayerRank(layers.get(floatingId) ?? "content"),
+            floatingId,
+          ),
+        );
+      }
     }
     const merged = mergeSurfaceLayouts(layouts, viewport);
     let changed = false;
@@ -235,6 +267,97 @@ function mergeSurfaceLayouts(
   });
 }
 
+function mapNodeSurfaces(
+  scene: SceneSnapshot,
+  nodes: ReadonlyMap<string, SceneNode>,
+): ReadonlyMap<string, string> {
+  const surfaceByNode = new Map<string, string>();
+  const visit = (nodeId: string, surfaceId: string): void => {
+    const node = nodes.get(nodeId);
+    if (node === undefined) throw new Error(`scene node ${nodeId} is missing`);
+    if (surfaceByNode.has(node.id)) return;
+    const targetSurface = node.props.kind === "portal" ? node.portalTarget : surfaceId;
+    if (targetSurface === null) throw new Error(`portal node ${node.id} has no target surface`);
+    surfaceByNode.set(node.id, targetSurface);
+    for (const childId of node.children) visit(childId, targetSurface);
+  };
+  for (const root of scene.roots) visit(root.nodeId, root.surfaceId);
+  return surfaceByNode;
+}
+
+function isFloatingNode(node: SceneNode | undefined): boolean {
+  return node?.props.kind === "overlay" || node?.props.kind === "portal";
+}
+
+function anchorFloatingLayout(
+  layout: LayoutResult,
+  viewport: LayoutViewport,
+  zIndex: number,
+  floatingId: string,
+): LayoutResult {
+  const anchor = surfaceOverlayAnchor();
+  const syntheticRootId = `${SYNTHETIC_ROOT_ID}:floating:${floatingId}`;
+  const placements = layout.placements.map((placement) => {
+    const rect = offsetRect(placement.rect, anchor);
+    const contentRect = offsetRect(placement.contentRect, anchor);
+    const clippedRect =
+      placement.clippedRect === null
+        ? null
+        : clipRect(offsetRect(placement.clippedRect, anchor), viewport);
+    return Object.freeze({
+      ...placement,
+      clippedRect,
+      contentRect,
+      isOverlay: placement.id !== syntheticRootId,
+      rect,
+      visible: placement.visible && clippedRect !== null,
+      zIndex,
+    });
+  });
+  const frozenPlacements = Object.freeze(placements);
+  const canonicalJson = JSON.stringify({
+    activeConditions: layout.activeConditions,
+    diagnostics: layout.diagnostics,
+    placements: frozenPlacements,
+    viewport,
+  });
+  return Object.freeze({
+    ...layout,
+    canonicalJson,
+    placements: frozenPlacements,
+    semanticHash: sha256Text(canonicalJson),
+    viewport: Object.freeze({ ...viewport }),
+  });
+}
+
+function surfaceOverlayAnchor(): Readonly<{ readonly x: number; readonly y: number }> {
+  return Object.freeze({ x: 0, y: 0 });
+}
+
+function offsetRect(
+  rect: LayoutResult["placements"][number]["rect"],
+  offset: Readonly<{ readonly x: number; readonly y: number }>,
+): LayoutResult["placements"][number]["rect"] {
+  return {
+    height: rect.height,
+    width: rect.width,
+    x: rect.x + offset.x,
+    y: rect.y + offset.y,
+  };
+}
+
+function clipRect(
+  rect: LayoutResult["placements"][number]["rect"],
+  viewport: LayoutViewport,
+): LayoutResult["placements"][number]["rect"] | null {
+  const x = Math.max(0, rect.x);
+  const y = Math.max(0, rect.y);
+  const right = Math.min(viewport.columns, rect.x + rect.width);
+  const bottom = Math.min(viewport.rows, rect.y + rect.height);
+  if (right <= x || bottom <= y) return null;
+  return { height: bottom - y, width: right - x, x, y };
+}
+
 function createLayoutTree(
   roots: readonly string[],
   nodes: ReadonlyMap<string, SceneNode>,
@@ -242,6 +365,7 @@ function createLayoutTree(
   viewport: LayoutViewport,
   surfaceId: string,
   intrinsicHeights: ReadonlyMap<string, number>,
+  syntheticRootId = `${SYNTHETIC_ROOT_ID}:${surfaceId}`,
 ): LayoutNode {
   return {
     align: "stretch",
@@ -250,7 +374,7 @@ function createLayoutTree(
     ),
     direction: "row",
     height: fixed(viewport.rows),
-    id: `${SYNTHETIC_ROOT_ID}:${surfaceId}`,
+    id: syntheticRootId,
     width: fixed(viewport.columns),
   };
 }
@@ -274,9 +398,13 @@ function nodeToLayout(
     intrinsicHeights.get(node.id) ?? boundedMetrics.height,
   );
   const layout = node.style.layout;
-  const children = node.children.map((childId) =>
-    nodeToLayout(childId, nodes, profile, viewport, layout.direction, intrinsicHeights),
-  );
+  const children = node.children
+    .map((childId) =>
+      isFloatingNode(nodes.get(childId))
+        ? null
+        : nodeToLayout(childId, nodes, profile, viewport, layout.direction, intrinsicHeights),
+    )
+    .filter((child): child is LayoutNode => child !== null);
   const scroll =
     props.kind === "scroll-area"
       ? { columns: props.offsetColumn, rows: props.offsetRow }
@@ -429,8 +557,9 @@ function computeNodeLayers(
 }
 
 function nodeLayer(node: SceneNode, inherited: VisualLayer): VisualLayer {
-  if (node.props.kind !== "overlay") return inherited;
-  return node.props.layer;
+  if (node.props.kind === "overlay") return node.props.layer;
+  if (node.props.kind === "portal") return "popover";
+  return inherited;
 }
 
 function layerForNode(
@@ -835,7 +964,7 @@ function textForNode(node: SceneNode): string {
     case "text":
       return node.props.text;
     case "view":
-      return node.props.label ?? "";
+      return "";
     case "overlay":
     case "portal":
     case "scroll-area":
