@@ -124,10 +124,10 @@ export function buildAccessibility(
   for (const node of scene.nodes) {
     for (const child of node.children) parents.set(child, node.id);
   }
-  const semanticIds = new Set(
+  const semanticIds = new Set<string>(
     scene.nodes.filter((node) => node.semantics !== null).map((node) => node.id),
   );
-  const placements = new Map(
+  const placements = new Map<string, LayoutResult["placements"][number]>(
     layout.placements
       .filter((placement) => nodes.has(placement.id))
       .map((placement) => [placement.id, placement] as const),
@@ -187,7 +187,7 @@ function accessibilityActions(node: SceneNode): readonly AccessibilityAction[] {
   if (node.bindings.length > 0) actions.push("activate");
   if (node.style.interaction.focusable) actions.push("focus");
   if (node.props.kind === "input") actions.push("set-value");
-  return Object.freeze([...new Set(actions)]);
+  return Object.freeze([...new Set<AccessibilityAction>(actions)]);
 }
 
 function normalizeFocusedId(value: string | bigint | null): bigint | null {

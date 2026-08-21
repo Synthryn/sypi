@@ -4,6 +4,7 @@ import {
   type AccessibilitySnapshot,
   type CellFrame,
   type ContractResult,
+  type SceneNode,
   type SceneSnapshot,
 } from "@sytui/spec";
 
@@ -57,7 +58,7 @@ export function renderScene(
 
   try {
     const profile = getUnicodeProfile(options.profile);
-    const nodes = new Map(scene.nodes.map((node) => [node.id, node] as const));
+    const nodes = new Map<string, SceneNode>(scene.nodes.map((node) => [node.id, node] as const));
     const parents = mapNodeParents(scene);
     const hitOwners = buildHitOwners(nodes, parents);
     const layers = computeNodeLayers(scene, nodes);

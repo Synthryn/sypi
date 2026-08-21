@@ -280,7 +280,7 @@ function nodeToLayout(
   profile: UnicodeProfileId,
   viewport: LayoutViewport,
   parentAxis: "row" | "column" = "row",
-  intrinsicHeights: ReadonlyMap<string, number> = new Map(),
+  intrinsicHeights: ReadonlyMap<string, number> = new Map<string, number>(),
 ): LayoutNode {
   const node = nodes.get(nodeId);
   if (node === undefined) throw new Error(`scene node ${nodeId} is missing`);

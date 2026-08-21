@@ -7,7 +7,7 @@ import {
 import type { LineBreakClass } from "./line-break-types.ts";
 import type { DataRange, GraphemeClass, IncbClass } from "./unicode-types.ts";
 
-const LINE_BREAK_CLASSES = new Set([
+const LINE_BREAK_CLASSES = new Set<string>([
   "AI",
   "AK",
   "AL",

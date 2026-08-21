@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { inspectBoundarySyntax } from "../../../scripts/sytui/check-boundary-syntax.mjs";
+
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const OXLINT = fileURLToPath(new URL("../../../node_modules/.bin/oxlint", import.meta.url));
 const TESTING_SIBLING_EDGES = ["@sytui/controllers", "@sytui/jsx"];
@@ -30,6 +32,34 @@ void test("all SyTUI package lint commands load their strict nested config", () 
 
 void test("authored package sources reject god files while exempting only generated Unicode data", () => {
   assert.doesNotThrow(verifyGodFileTopology);
+});
+
+void test("syntax boundary finds explicit any forms without matching prose", () => {
+  const source = [
+    "type Alias = any;",
+    "const regex = /any/u;",
+    "type Union =",
+    "  any | string;",
+    "type Tuple = [any];",
+    "const map = new Map",
+    "  ();",
+    "const set = new Set /* comment */",
+    "  ();",
+    "const typed = new Map<string, number>();",
+    "const globalMap = new globalThis.Map();",
+    "const parenthesizedSet = new (Set)();",
+    "const property = object.any;",
+    "const objectLiteral = { any: 1 };",
+    "const jsx = <Text>any</Text>;",
+    'const prose = "any"; // any',
+  ].join("\n");
+  const syntax = inspectBoundarySyntax(source);
+  assert.deepEqual([...syntax.anyLines], [1, 4, 5]);
+  assert.deepEqual([...syntax.untypedCollectionLines], [6, 8, 11, 12]);
+  assert.deepEqual(
+    [...inspectBoundarySyntax("const value = <any>input;", "fixture.ts").anyLines],
+    [1],
+  );
 });
 
 function verifyGodFileTopology() {

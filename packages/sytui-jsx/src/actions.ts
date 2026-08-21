@@ -290,7 +290,7 @@ function actionKeyStroke(value: UIActionKey): KeyStroke | null {
   if (parsed === null) return null;
   if (parsed.key === value.key) return value;
   const modifiers = [...(parsed.modifiers ?? []), ...(value.modifiers ?? [])];
-  if (new Set(modifiers).size !== modifiers.length) return null;
+  if (new Set<KeyModifier>(modifiers).size !== modifiers.length) return null;
   return { key: parsed.key, modifiers };
 }
 

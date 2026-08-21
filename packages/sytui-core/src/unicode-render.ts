@@ -271,7 +271,7 @@ function splitHardBreaks(
 function canonicalBoundaryKinds(
   rawClusters: readonly RawCluster[],
 ): ReadonlyMap<number, LineBreakOpportunity> {
-  if (rawClusters.length === 0) return new Map();
+  if (rawClusters.length === 0) return new Map<number, LineBreakOpportunity>();
   const canonicalText = rawClusters
     .flatMap((cluster) => cluster.units.map((unit) => unit.text))
     .join("");

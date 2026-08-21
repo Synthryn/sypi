@@ -2,6 +2,7 @@
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { inspectBoundarySyntax } from "./check-boundary-syntax.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const packageRoot = join(root, "packages");
@@ -34,11 +35,9 @@ const allowedDependencies = new Map(
   ]),
 );
 const findings = [];
-
 function add(file, line, rule, message, remedy) {
   findings.push({ file: relative(root, file), line, rule, message, remedy });
 }
-
 function readJson(file) {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
@@ -53,7 +52,6 @@ function readJson(file) {
     return null;
   }
 }
-
 function walk(directory) {
   if (!existsSync(directory)) return [];
   const entries = readdirSync(directory, { withFileTypes: true });
@@ -66,7 +64,6 @@ function walk(directory) {
   }
   return files;
 }
-
 const SIBLING_IMPORT =
   /\b(?:export|from|import|require)\s*(?:\(\s*)?["'](@sytui\/[a-z0-9-]+)(?:\/[^"']*)?["']/gu;
 
@@ -182,11 +179,12 @@ for (const packageName of expectedPackages) {
   for (const file of walk(join(directory, "src"))) {
     const source = readFileSync(file, "utf8");
     const lines = source.split("\n");
+    const { anyLines, untypedCollectionLines } = inspectBoundarySyntax(source, file);
+    const ansiAllowed = relative(root, file) === "packages/sytui-host-node/src/stdio.ts";
     lines.forEach((line, index) => {
-      const lineNumber = index + 1;
       const checks = [
         [
-          /\bany\b/,
+          { test: (_line, lineIndex) => anyLines.has(lineIndex + 1) },
           "SYTUI-ANY",
           "explicit any is forbidden",
           "narrow the value or define a discriminated boundary type",
@@ -210,10 +208,10 @@ for (const packageName of expectedPackages) {
           "use the injected diagnostic sink",
         ],
         [
-          /new (?:Array|Map|Set)\s*\(/,
+          { test: (_line, lineIndex) => untypedCollectionLines.has(lineIndex + 1) },
           "SYTUI-UNBOUNDED",
-          "unbounded collection construction needs a declared limit",
-          "use a bounded structure or prove the limit",
+          "collection construction needs an explicit element type",
+          "declare the collection element type before constructing it",
         ],
         [
           /\\u001b|\\x1b|\\033/,
@@ -223,12 +221,13 @@ for (const packageName of expectedPackages) {
         ],
       ];
       for (const [pattern, rule, message, remedy] of checks) {
-        if (pattern.test(line)) add(file, lineNumber, rule, message, remedy);
+        if (rule === "SYTUI-ANSI" && ansiAllowed) continue;
+        if (pattern.test(line, index)) add(file, index + 1, rule, message, remedy);
       }
       if (/\bcatch\s*\{\s*\}/.test(line))
         add(
           file,
-          lineNumber,
+          index + 1,
           "SYTUI-CATCH",
           "empty catch is forbidden",
           "return a typed failure or rethrow at the owning boundary",

@@ -103,7 +103,7 @@ export function projectElement(
       usedActionIds: new Set<string>(),
       portalGroups: new Map<string, string[]>(),
       portalSurfaceIds: new Map<string, string>(),
-      usedSurfaceIds: new Set(["1"]),
+      usedSurfaceIds: new Set<string>(["1"]),
     };
     const rootId = walkElement(element, "0", state);
     let mainRootId = rootId;
