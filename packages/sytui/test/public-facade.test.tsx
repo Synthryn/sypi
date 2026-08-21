@@ -4,7 +4,15 @@ import { EventEmitter } from "node:events";
 
 import { describe, expect, it } from "vitest";
 
-import { createApp, createSytuiRenderRoot, type SytuiAppOptions } from "../src/index.ts";
+import {
+  createApp,
+  createSytuiApp,
+  createSytuiRenderRoot,
+  runSytuiApp,
+  type SytuiAppOptions,
+  type SytuiProcessHooks,
+  type SytuiProcessSignal,
+} from "../src/index.ts";
 import type {
   InputInteractionReceipt,
   InputMouseEvent,
@@ -74,6 +82,7 @@ function pointerReceipt(
 class TestInput extends EventEmitter implements StdioInputStream {
   readonly isTTY = true;
   isRaw = false;
+  readonly rawCalls: boolean[] = [];
 
   pause(): this {
     return this;
@@ -84,6 +93,7 @@ class TestInput extends EventEmitter implements StdioInputStream {
   }
 
   setRawMode(enabled: boolean): this {
+    this.rawCalls.push(enabled);
     this.isRaw = enabled;
     return this;
   }
@@ -99,6 +109,68 @@ class TestOutput extends EventEmitter implements StdioOutputStream {
     this.bytes.push(...bytes);
     return true;
   }
+}
+
+class TestProcessHooks implements SytuiProcessHooks {
+  readonly #listeners = new Map<SytuiProcessSignal, Set<() => void>>();
+
+  on(signal: SytuiProcessSignal, listener: () => void): this {
+    const listeners = this.#listeners.get(signal) ?? new Set<() => void>();
+    listeners.add(listener);
+    this.#listeners.set(signal, listeners);
+    return this;
+  }
+
+  removeListener(signal: SytuiProcessSignal, listener: () => void): this {
+    this.#listeners.get(signal)?.delete(listener);
+    return this;
+  }
+
+  emit(signal: SytuiProcessSignal): void {
+    for (const listener of this.#listeners.get(signal) ?? []) listener();
+  }
+
+  listenerCount(signal: SytuiProcessSignal): number {
+    return this.#listeners.get(signal)?.size ?? 0;
+  }
+}
+
+function createSource(): AppSource<Readonly<{ readonly label: string }>> {
+  return {
+    getSnapshot: () => ({ label: "hello" }),
+    render: ({ label }) => <text>{label}</text>,
+    subscribe: () => () => undefined,
+    dispose: () => undefined,
+  };
+}
+
+function appOptions(
+  input: TestInput,
+  output: TestOutput,
+  options: Pick<SytuiAppOptions<Readonly<{ readonly label: string }>>, "interrupts"> = {},
+): SytuiAppOptions<Readonly<{ readonly label: string }>> {
+  return {
+    environment: {
+      inputIsTTY: true,
+      outputIsTTY: true,
+      platform: "linux",
+      rawModeAvailable: true,
+      term: "xterm-256color",
+    },
+    input,
+    output,
+    resourceProfile,
+    source: createSource(),
+    ...options,
+  };
+}
+
+async function waitForInput(input: TestInput): Promise<void> {
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    if (input.listenerCount("data") === 1) return;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  throw new Error("stdio input listener did not attach");
 }
 
 describe("sytui public facade", () => {
@@ -173,24 +245,9 @@ describe("sytui public facade", () => {
   });
 
   it("delegates lifecycle and terminal output to the Node host", async () => {
-    const source: AppSource<Readonly<{ readonly label: string }>> = {
-      getSnapshot: () => ({ label: "hello" }),
-      render: ({ label }) => <text>{label}</text>,
-      subscribe: () => () => undefined,
-      dispose: () => undefined,
-    };
     const output = new TestOutput();
     const app = createApp({
-      environment: {
-        inputIsTTY: true,
-        outputIsTTY: true,
-        platform: "linux",
-        rawModeAvailable: true,
-      },
-      input: new TestInput(),
-      output,
-      resourceProfile,
-      source,
+      ...appOptions(new TestInput(), output),
     });
 
     const started = await app.app.start();
@@ -199,5 +256,67 @@ describe("sytui public facade", () => {
     expect(started.framesWritten).toBe(1);
     expect(closed.outcome).toBe("closed");
     expect(output.bytes.length).toBeGreaterThan(0);
+  });
+
+  it("closes normally when raw Ctrl-C arrives on the input stream", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const running = runSytuiApp(appOptions(input, output));
+
+    await waitForInput(input);
+    input.emit("data", Uint8Array.from([0x03]));
+
+    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    expect(input.rawCalls).toEqual([true, false]);
+  });
+
+  it("owns injected process signals only while the high-level runner is active", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const processHooks = new TestProcessHooks();
+    const running = runSytuiApp(
+      appOptions(input, output, { interrupts: { process: processHooks } }),
+    );
+
+    await waitForInput(input);
+    expect(processHooks.listenerCount("SIGINT")).toBe(1);
+    expect(processHooks.listenerCount("SIGTERM")).toBe(1);
+    processHooks.emit("SIGTERM");
+
+    await expect(running).resolves.toMatchObject({ outcome: "closed" });
+    expect(processHooks.listenerCount("SIGINT")).toBe(0);
+    expect(processHooks.listenerCount("SIGTERM")).toBe(0);
+    expect(input.rawCalls).toEqual([true, false]);
+  });
+
+  it("does not install process handlers when interrupt handling is opted out", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const processHooks = new TestProcessHooks();
+    const running = runSytuiApp(
+      appOptions(input, output, { interrupts: { enabled: false, process: processHooks } }),
+    );
+
+    await waitForInput(input);
+    expect(processHooks.listenerCount("SIGINT")).toBe(0);
+    expect(processHooks.listenerCount("SIGTERM")).toBe(0);
+    processHooks.emit("SIGINT");
+    input.emit("end");
+
+    await expect(running).resolves.toMatchObject({ outcome: "eof" });
+    expect(input.rawCalls).toEqual([true, false]);
+  });
+
+  it("shares concurrent close and restores terminal modes once", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const app = createSytuiApp(appOptions(input, output));
+    await app.app.start();
+
+    const first = app.app.close();
+    const second = app.app.close();
+
+    await Promise.all([first, second]);
+    expect(input.rawCalls).toEqual([true, false]);
   });
 });
