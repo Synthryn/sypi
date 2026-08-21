@@ -242,6 +242,14 @@ function sourceSpans(
   return result.frame.spans.filter(hasSourceRange);
 }
 
+function isBackgroundSpan(span: SceneRenderResult["frame"]["spans"][number]): boolean {
+  return span.sourceStart === null && span.sourceEnd === null && span.text.trim() === "";
+}
+
+function hasSourceStart(span: SceneRenderResult["frame"]["spans"][number]): boolean {
+  return span.sourceStart !== null;
+}
+
 function appendSpanText(
   rows: Map<number, string>,
   span: SceneRenderResult["frame"]["spans"][number],
@@ -453,6 +461,21 @@ function withNestedButton(): SceneSnapshot {
     sessionGeneration: "1",
     spec: { contractId: "sytui.core", revision: "0.2" },
     surfaces: [{ columns: 20, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 4 }],
+  };
+}
+
+function withNestedButtonBackground(): SceneSnapshot {
+  const nestedScene = withNestedButton();
+  return {
+    ...nestedScene,
+    nodes: nestedScene.nodes.map((node) =>
+      node.id === "41"
+        ? {
+            ...node,
+            style: { ...node.style, paint: { ...node.style.paint, background: "blue" } },
+          }
+        : node,
+    ),
   };
 }
 
@@ -765,6 +788,17 @@ describe("SyTUI scene render pipeline", () => {
       ok: true,
       value: { activated: true, cancelled: false, ownerId: 40n, targetId: 41n },
     });
+  });
+
+  it("keeps passive descendant background cells owned by the actionable ancestor", () => {
+    const result = requireResult(
+      renderScene(withNestedButtonBackground(), { viewport: { columns: 20, rows: 4 } }),
+    );
+    const backgroundSpans = result.frame.spans.filter(isBackgroundSpan);
+    const textOwner = result.frame.spans.find(hasSourceStart)?.hitOwner;
+    expect(backgroundSpans.length).toBeGreaterThan(0);
+    expect(textOwner).not.toBeNull();
+    expect(backgroundSpans.every((span) => span.hitOwner === textOwner)).toBe(true);
   });
 
   it("is deterministic for replayed admitted scenes", () => {

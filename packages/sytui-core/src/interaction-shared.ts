@@ -216,11 +216,7 @@ export function commandsOverlap(left: CommandDefinition, right: CommandDefinitio
   const leftTarget = left.targetId;
   const rightTarget = right.targetId;
   const targetOverlap =
-    leftTarget === undefined ||
-    rightTarget === undefined ||
-    leftTarget === null ||
-    rightTarget === null ||
-    leftTarget === rightTarget;
+    leftTarget === undefined || rightTarget === undefined || leftTarget === rightTarget;
   if (!targetOverlap) return false;
   return (
     left.contextDomain === undefined ||

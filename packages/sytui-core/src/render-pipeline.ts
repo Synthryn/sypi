@@ -21,6 +21,7 @@ import {
   buildInteractionArtifacts,
   mapNodeParents,
 } from "./render-interaction.ts";
+import { attachBackgroundHitOwners } from "./render-pipeline-spans.ts";
 import { renderFailure } from "./render-shared.ts";
 
 const DEFAULT_THEME_PROFILE_HASH = sha256Text("sytui.theme.adaptive-terminal-default");
@@ -66,13 +67,16 @@ export function renderScene(
     if (!layout.ok) return layout;
 
     const styles = collectStyles(layout.value, nodes);
-    const spans = composeSceneSpans(
-      layout.value,
-      nodes,
-      profile.id,
-      options.viewport,
-      styles.ids,
-      layers,
+    const spans = attachBackgroundHitOwners(
+      composeSceneSpans(
+        layout.value,
+        nodes,
+        profile.id,
+        options.viewport,
+        styles.ids,
+        layers,
+        hitOwners,
+      ),
       hitOwners,
     );
     const frame = composeCellFrame({

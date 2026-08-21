@@ -142,6 +142,41 @@ describe("SyTUI interaction kernel", () => {
     ).toMatchObject({ ok: true, value: { commandId: "right.activate", targetId: 2n } });
   });
 
+  it("keeps an explicit no-target route separate from target-specific routes", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "global.activate",
+        title: "activate globally",
+        source: "focused-component",
+        targetId: null,
+        keyboardRoutes: [{ keys: [stroke("enter")] }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      registry.register({
+        id: "button.activate",
+        title: "activate button",
+        source: "focused-component",
+        targetId: 2n,
+        keyboardRoutes: [{ keys: [stroke("enter")] }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(registry.diagnostics()).toEqual([]);
+    expect(
+      registry.dispatch(
+        { kind: "keyboard", sequence: [stroke("enter")], targetId: 2n },
+        { ...context, focusedNodeId: 2n },
+      ),
+    ).toMatchObject({ ok: true, value: { commandId: "button.activate", targetId: 2n } });
+    expect(
+      registry.dispatch(
+        { kind: "keyboard", sequence: [stroke("enter")], targetId: null },
+        { ...context, focusedNodeId: null },
+      ),
+    ).toMatchObject({ ok: true, value: { commandId: "global.activate", targetId: null } });
+  });
+
   it("redacts thrown listener messages in interaction errors", () => {
     const dispatcher = new EventDispatcher();
     expect(dispatcher.registerTarget(pointerTarget(1n, null)).ok).toBe(true);

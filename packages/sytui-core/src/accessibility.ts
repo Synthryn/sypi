@@ -82,21 +82,21 @@ export function createAccessibilitySnapshot(
 ): ContractResult<AccessibilitySnapshot> {
   try {
     validateProjectionInput(input);
-    const ids: string[] = [];
+    const ids = new Set<string>();
     const nodes: AccessibilityNode[] = [];
     const textualProjection: AccessibilityTextLine[] = [];
     const liveUpdates: AccessibilitySnapshot["liveUpdates"][number][] = [];
 
     for (const source of input.nodes) {
       const id = uint64(source.id, "node ID");
-      if (ids.includes(id)) invalid("unique accessibility node IDs", id);
-      ids.push(id);
+      if (ids.has(id)) invalid("unique accessibility node IDs", id);
+      ids.add(id);
     }
 
     for (const source of input.nodes) {
       const id = uint64(source.id, "node ID");
       const parentId = source.parentId === null ? null : uint64(source.parentId, "parent node ID");
-      if (parentId !== null && !ids.includes(parentId)) {
+      if (parentId !== null && !ids.has(parentId)) {
         invalid("parent IDs that name a projected node", parentId);
       }
       const sensitive = source.sensitive === true;
