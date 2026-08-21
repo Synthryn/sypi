@@ -266,9 +266,6 @@ export type {
   ThemeGlyph,
   ThemeMode,
 } from "./style.ts";
-export { renderScene, renderSceneFrame, renderSceneSnapshot } from "./render-pipeline.ts";
-export type { SceneRenderOptions, SceneRenderResult } from "./render-pipeline.ts";
-
 export interface CommittedScene {
   readonly canonicalJson: string;
   readonly ids: SceneIdScopes;
