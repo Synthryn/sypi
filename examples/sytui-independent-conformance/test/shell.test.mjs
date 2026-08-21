@@ -67,6 +67,28 @@ describe("independent SyTUI shell demo", () => {
     assert.equal(pointer.commandId, "shell.sidebar.activate");
   });
 
+  test("keeps direct keyboard shortcuts distinct from text input", async () => {
+    const app = createShellDemo();
+    const shortcut = requireSuccess(await app.dispatch("search", { kind: "keyboard", key: "/" }));
+    assert.equal(shortcut.commandId, "shell.search.focus");
+    assert.equal(shortcut.inputRoute, "keyboard");
+    assert.equal(app.snapshot().searchValue, "");
+
+    const typed = requireSuccess(await app.dispatch("search", { kind: "keyboard", key: "r" }));
+    assert.equal(typed.commandId, "input.insert");
+    assert.equal(typed.inputRoute, "text");
+    assert.equal(app.snapshot().searchValue, "r");
+
+    const modified = await app.dispatch("search", {
+      kind: "keyboard",
+      key: "q",
+      modifiers: ["control"],
+    });
+    assert.equal(modified.ok, false);
+    assert.equal(modified.error?.code, "action-not-found");
+    assert.equal(app.snapshot().searchValue, "r");
+  });
+
   test("moves focus through root scope and traps Tab in the modal scope", async () => {
     const app = createShellDemo();
     const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));

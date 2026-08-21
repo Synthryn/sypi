@@ -173,18 +173,20 @@ export function createShellDemo(): ShellDemo {
     focusRequestedTarget(state, current, target);
     const normalizedInput = normalizeActionInput(input);
     const focusDirection = focusTraversalDirection(normalizedInput);
-    if (
-      normalizedInput.kind === "keyboard" &&
-      normalizedInput.key.length === 1 &&
-      (target === "search" || target === "dialog")
-    ) {
+    const nodeId = current.targets[target];
+    const result = await actions.dispatch(current.scene, nodeId, normalizedInput);
+    if (!result.ok) {
+      if (
+        result.error.code !== "action-not-found" ||
+        !isTextInputTarget(target) ||
+        !isTextInputKey(normalizedInput)
+      ) {
+        return result;
+      }
       const text = dispatchText(target, normalizedInput.key);
       if (!text.ok) return text;
       return text;
     }
-    const nodeId = current.targets[target];
-    const result = await actions.dispatch(current.scene, nodeId, normalizedInput);
-    if (!result.ok) return result;
     let updated = rerender();
     if (focusDirection !== null) {
       const moved = hostController.focus.move(focusDirection);
@@ -645,6 +647,18 @@ function focusRequestedTarget(
 
 function normalizeActionInput(input: ShellInput): ShellInput {
   return input.kind === "keyboard" ? { ...input, key: normalizeKey(input.key) } : input;
+}
+
+function isTextInputTarget(target: ShellTarget): target is "search" | "dialog" {
+  return target === "search" || target === "dialog";
+}
+
+function isTextInputKey(input: ShellInput): input is Extract<ShellInput, { kind: "keyboard" }> {
+  return (
+    input.kind === "keyboard" &&
+    input.key.length === 1 &&
+    (input.modifiers ?? []).every((modifier) => modifier === "shift")
+  );
 }
 
 function focusTraversalDirection(input: ShellInput): FocusTraversalDirection | null {
