@@ -81,6 +81,31 @@ export type LineBreakClass =
 
 export type LineBreakOpportunity = "prohibited" | "allowed" | "mandatory";
 
+export interface LineBreakProfile {
+  readonly id: "sytui-line-break-terminal-subset-v1";
+  readonly unicodeVersion: "17.0.0";
+  readonly ruleRevision: "55";
+  readonly conformance: "terminal-subset";
+  readonly officialFixture: "not-bundled";
+  readonly scope: readonly string[];
+}
+
+/** Explicitly identifies the supported terminal-focused UAX #14 subset. */
+export const LINE_BREAK_PROFILE: LineBreakProfile = Object.freeze({
+  id: "sytui-line-break-terminal-subset-v1",
+  unicodeVersion: "17.0.0",
+  ruleRevision: "55",
+  conformance: "terminal-subset",
+  officialFixture: "not-bundled",
+  scope: Object.freeze([
+    "grapheme-safe-boundaries",
+    "mandatory-breaks",
+    "space-and-punctuation-opportunities",
+    "cjk-and-emoji-opportunities",
+    "deterministic-terminal-wrapping",
+  ]),
+});
+
 export interface LineBreakRequest {
   readonly text: string;
   /** Ambiguous East Asian characters occupy one or two terminal cells. */
@@ -106,6 +131,7 @@ export interface LineBreakBoundary {
 }
 
 export interface LineBreakAnalysis {
+  readonly profile: LineBreakProfile;
   readonly clusters: readonly LineBreakCluster[];
   readonly boundaries: readonly LineBreakBoundary[];
 }
@@ -171,6 +197,7 @@ export function analyzeLineBreaks(input: string | LineBreakRequest): LineBreakAn
     );
   }
   return Object.freeze({
+    profile: LINE_BREAK_PROFILE,
     clusters: Object.freeze(clusters),
     boundaries: Object.freeze(boundaries),
   });

@@ -1,8 +1,20 @@
 import { describe, expect, it } from "vitest";
 
-import { analyzeLineBreaks, wrapLineBreaks } from "../src/line-break.ts";
+import { analyzeLineBreaks, LINE_BREAK_PROFILE, wrapLineBreaks } from "../src/line-break.ts";
 
 describe("Unicode line breaking", () => {
+  it("advertises the terminal subset instead of claiming full UAX #14", () => {
+    const result = analyzeLineBreaks("text");
+
+    expect(result.profile).toBe(LINE_BREAK_PROFILE);
+    expect(result.profile).toMatchObject({
+      conformance: "terminal-subset",
+      officialFixture: "not-bundled",
+      unicodeVersion: "17.0.0",
+      ruleRevision: "55",
+    });
+  });
+
   it("marks CRLF and Unicode paragraph separators as mandatory", () => {
     const result = analyzeLineBreaks("a\r\nb\u2028c");
 
