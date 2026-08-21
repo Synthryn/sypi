@@ -95,11 +95,13 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #sink: WriterSink;
   readonly #queuedReads: NodeTerminalHandleReadResult[] = [];
   readonly #pendingReads: PendingRead[] = [];
+  #activeModes: readonly StdioTerminalMode[] = [];
   #closeResult: NodeTerminalHandleCloseResult | null = null;
   #eof = false;
   #queueFailure: string | null = null;
   #openedModes = false;
   #openedRaw = false;
+  #openRawMode = false;
   #priorRaw = false;
   #state: StdioHandleState = "new";
 
@@ -144,20 +146,22 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     return this.#sink;
   }
 
-  open(_plan: PlatformOpenPlan): NodeTerminalHandleOpenResult {
+  open(plan: PlatformOpenPlan): NodeTerminalHandleOpenResult {
     if (this.#state !== "new") {
       return Object.freeze({ outcome: "refused", reason: "stdio terminal handle is not new" });
     }
     this.#priorRaw = this.#input.isRaw === true;
+    this.#activeModes = plan.kind === "open-plain" ? [] : this.#modes;
+    this.#openRawMode = plan.kind !== "open-plain" && this.#rawMode;
     try {
-      this.#openedModes = this.#modes.length > 0;
+      this.#openedModes = this.#activeModes.length > 0;
       this.#writeModes(true);
       this.#input.on("data", this.#onData);
       this.#input.on("end", this.#onEnd);
       this.#input.on("error", this.#onError);
       this.#input.on("close", this.#onClose);
       this.#output.on("resize", this.#onResize);
-      if (this.#rawMode && this.#input.setRawMode !== undefined) {
+      if (this.#openRawMode && this.#input.setRawMode !== undefined) {
         this.#openedRaw = true;
         this.#input.setRawMode(true);
       }
@@ -262,7 +266,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   }
 
   #writeModes(enabled: boolean): void {
-    const modes = enabled ? this.#modes : this.#modes.toReversed();
+    const modes = enabled ? this.#activeModes : this.#activeModes.toReversed();
     const sequences = modes
       .map((mode) => MODE_SEQUENCES[mode][enabled ? "enable" : "disable"])
       .map((sequence) => new TextEncoder().encode(sequence));

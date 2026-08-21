@@ -9,6 +9,7 @@ import {
   ModeLeaseManager,
   NodeTerminalHost,
   NodeTerminalHostError,
+  PLAIN_ADAPTER,
   POSIX_TTY_ADAPTER,
   ProbeBroker,
   SerializedWriter,
@@ -24,6 +25,7 @@ import {
   type NodeTerminalHandleReadResult,
   type PlatformOpenPlan,
   type PlatformTeardownPlan,
+  type PlainRouteConfiguration,
   type PosixTtyRouteConfiguration,
   type ProbeBrokerOptions,
   type ProbeBrokerSnapshot,
@@ -44,6 +46,7 @@ interface HarnessOptions {
   readonly handleOpenResult?: NodeTerminalHandleOpenResult;
   readonly handleRead?: NodeTerminalHandle["read"];
   readonly probeClose?: () => Promise<ProbeBrokerSnapshot>;
+  readonly plainRoute?: boolean;
   readonly reads?: readonly NodeTerminalHandleReadResult[];
   readonly scheduler?: NodeHostTeardownScheduler;
   readonly sessionClose?: () => Promise<SessionCloseReport>;
@@ -287,6 +290,16 @@ function configuration(routeEvidence: RouteEvidence): PosixTtyRouteConfiguration
   };
 }
 
+function plainConfiguration(routeEvidence: RouteEvidence): PlainRouteConfiguration {
+  return {
+    kind: "plain",
+    adapterVersion: "0.1",
+    configurationRevision: "0.1",
+    route: routeEvidence,
+    profile: { kind: "plain", revision: "0.1" },
+  };
+}
+
 function createHarness(options: HarnessOptions = {}): HostHarness {
   const routeEvidence = route();
   const calls: string[] = [];
@@ -380,8 +393,11 @@ function createHarness(options: HarnessOptions = {}): HostHarness {
       },
     });
   const host = new NodeTerminalHost({
-    adapter: POSIX_TTY_ADAPTER,
-    route: configuration(routeEvidence),
+    adapter: options.plainRoute === true ? PLAIN_ADAPTER : POSIX_TTY_ADAPTER,
+    route:
+      options.plainRoute === true
+        ? plainConfiguration(routeEvidence)
+        : configuration(routeEvidence),
     capabilities,
     probes,
     session,
@@ -476,6 +492,41 @@ function transaction(harness: HostHarness, options: TransactionOptions = {}): Te
 }
 
 describe("SyTUI native-free Node host", () => {
+  it("opens and closes a control-free route without a POSIX plan", async () => {
+    const harness = createHarness({ plainRoute: true });
+
+    await expect(harness.host.open()).resolves.toMatchObject({
+      state: "active",
+      acceptedRoute: {
+        kind: "plain",
+        open: { kind: "open-plain" },
+        teardown: { kind: "close-plain-handle" },
+      },
+    });
+    expect(harness.openPlans).toEqual([
+      {
+        kind: "open-plain",
+        revision: "0.1",
+        routeId: "route-1",
+        routeGeneration: "1",
+        profile: { kind: "plain", revision: "0.1" },
+      },
+    ]);
+
+    await expect(harness.host.close()).resolves.toMatchObject({
+      outcome: "closed",
+      issues: [],
+    });
+    expect(harness.closePlans).toEqual([
+      {
+        kind: "close-plain-handle",
+        revision: "0.1",
+        routeId: "route-1",
+        routeGeneration: "1",
+      },
+    ]);
+  });
+
   it("flushes one Escape after the parser deadline without leaking its timer", async () => {
     const deadline = deferred<void>();
     const followup = deferred<NodeTerminalHandleReadResult>();

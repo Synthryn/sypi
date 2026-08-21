@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import type { RouteEvidence, RouteHop } from "@sytui/spec";
 import {
   CONPTY_ADAPTER,
+  PLAIN_ADAPTER,
   POSIX_TTY_ADAPTER,
   type ConptyRouteConfiguration,
   type PlatformAdapter,
   PlatformAdapterError,
   type PlatformAdapterAccepted,
   type PlatformAdapterValidation,
+  type PlainRouteConfiguration,
   type PosixTtyRouteConfiguration,
 } from "../src/index.ts";
 import { selectPlatformProfile } from "../src/platform-adapter.ts";
@@ -54,6 +56,16 @@ function conptyConfiguration(): ConptyRouteConfiguration {
     profile: { kind: "conpty-ansi-vt", revision: "0.1" },
     build: { major: 10, minor: 0, build: 17_763 },
     teardown: { kind: "close-pseudoconsole-handle", revision: "0.1" },
+  };
+}
+
+function plainConfiguration(): PlainRouteConfiguration {
+  return {
+    kind: "plain",
+    adapterVersion: "0.1",
+    configurationRevision: "0.1",
+    route: route(),
+    profile: { kind: "plain", revision: "0.1" },
   };
 }
 
@@ -153,7 +165,7 @@ describe("SyTUI platform adapters", () => {
     ]) {
       expect(selectPlatformProfile(input)).toEqual({
         kind: "plain",
-        adapter: null,
+        adapter: PLAIN_ADAPTER,
         profile: { kind: "plain" },
         rawMode: false,
         modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
@@ -252,7 +264,7 @@ describe("SyTUI platform adapters", () => {
       expect(() => selectPlatformProfile(input)).not.toThrow();
       expect(selectPlatformProfile(input)).toMatchObject({
         kind: "plain",
-        adapter: null,
+        adapter: PLAIN_ADAPTER,
         profile: { kind: "plain" },
         rawMode: false,
         modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
@@ -280,7 +292,7 @@ describe("SyTUI platform adapters", () => {
     for (const input of [accessor, proxy]) {
       expect(selectPlatformProfile(input)).toMatchObject({
         kind: "plain",
-        adapter: null,
+        adapter: PLAIN_ADAPTER,
         profile: { kind: "plain" },
         rawMode: false,
         modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
@@ -317,6 +329,37 @@ describe("SyTUI platform adapters", () => {
         routeId: "route-1",
         routeGeneration: "1",
       },
+    });
+  });
+
+  it("accepts a control-free plain route without claiming POSIX or ConPTY", () => {
+    const result = accepted(PLAIN_ADAPTER.validate(plainConfiguration()));
+
+    expect(result).toEqual({
+      kind: "plain",
+      route: route(),
+      profile: { kind: "plain", revision: "0.1" },
+      open: {
+        kind: "open-plain",
+        revision: "0.1",
+        routeId: "route-1",
+        routeGeneration: "1",
+        profile: { kind: "plain", revision: "0.1" },
+      },
+      teardown: {
+        kind: "close-plain-handle",
+        revision: "0.1",
+        routeId: "route-1",
+        routeGeneration: "1",
+      },
+    });
+    expect(PLAIN_ADAPTER.validate(posixConfiguration())).toMatchObject({
+      outcome: "refused",
+      error: { code: "SYTUI_PLATFORM_CONFIGURATION_INVALID" },
+    });
+    expect(PLAIN_ADAPTER.validate(conptyConfiguration())).toMatchObject({
+      outcome: "refused",
+      error: { code: "SYTUI_PLATFORM_CONFIGURATION_INVALID" },
     });
   });
 

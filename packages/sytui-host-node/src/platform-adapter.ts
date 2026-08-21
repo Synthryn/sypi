@@ -1,20 +1,21 @@
-import { types as nodeTypes } from "node:util";
-
-import { validateContractValue, type RouteEvidence, type RouteHop } from "@sytui/spec";
+import type { RouteEvidence } from "@sytui/spec";
 import type { EncoderProfile } from "./encoder.ts";
+import {
+  formatBuild,
+  hasExactOwnDataProperties,
+  isAdapterVersion,
+  isBuildPart,
+  isPlatformIdentifier,
+  isRecord,
+  isSupportedConptyBuild,
+  parseRouteEvidence,
+} from "./platform-adapter-validation.ts";
 
 const ADAPTER_VERSION = "0.1";
 const CONFIGURATION_REVISION = "0.1";
 const MINIMUM_CONPTY_BUILD = 17_763;
-const MAX_TEXT_LENGTH = 128;
-const MAX_IDENTIFIER_LENGTH = 64;
-const MAX_BUILD_PART = 65_535;
-const MAX_ROUTE_HOPS = 32;
-const UINT64_MAX = 18_446_744_073_709_551_615n;
-const PLATFORM_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+:-]*$/u;
-const VERSION_PATTERN = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/u;
 
-export type PlatformAdapterKind = "conpty" | "posix-tty";
+export type PlatformAdapterKind = "conpty" | "plain" | "posix-tty";
 export type PlatformAdapterVersion = typeof ADAPTER_VERSION;
 export type PlatformConfigurationRevision = typeof CONFIGURATION_REVISION;
 
@@ -51,12 +52,25 @@ export interface PosixTtyProfile {
   readonly terminfoProfile: string;
 }
 
+export interface PlainTerminalProfile {
+  readonly kind: "plain";
+  readonly revision: PlatformConfigurationRevision;
+}
+
 export interface ConptyAnsiVtProfile {
   readonly kind: "conpty-ansi-vt";
   readonly revision: PlatformConfigurationRevision;
 }
 
-export type PlatformTerminalProfile = PosixTtyProfile | ConptyAnsiVtProfile;
+export type PlatformTerminalProfile = PlainTerminalProfile | PosixTtyProfile | ConptyAnsiVtProfile;
+
+export interface PlainRouteConfiguration {
+  readonly kind: "plain";
+  readonly adapterVersion: PlatformAdapterVersion;
+  readonly configurationRevision: PlatformConfigurationRevision;
+  readonly route: RouteEvidence;
+  readonly profile: PlainTerminalProfile;
+}
 
 export interface PosixTtyRouteConfiguration {
   readonly kind: "posix-tty";
@@ -87,7 +101,10 @@ export interface ConptyRouteConfiguration {
   readonly teardown: ConptyTeardownConfiguration;
 }
 
-export type PlatformRouteConfiguration = PosixTtyRouteConfiguration | ConptyRouteConfiguration;
+export type PlatformRouteConfiguration =
+  | PlainRouteConfiguration
+  | PosixTtyRouteConfiguration
+  | ConptyRouteConfiguration;
 
 interface ParsedCommonConfiguration {
   readonly adapterVersion: string;
@@ -98,6 +115,11 @@ interface ParsedCommonConfiguration {
 interface ParsedPosixTtyRoute extends ParsedCommonConfiguration {
   readonly kind: "posix-tty";
   readonly profile: PosixTtyProfile;
+}
+
+interface ParsedPlainRoute extends ParsedCommonConfiguration {
+  readonly kind: "plain";
+  readonly profile: PlainTerminalProfile;
 }
 
 interface ParsedConptyRoute extends ParsedCommonConfiguration {
@@ -115,6 +137,14 @@ export interface PosixTtyOpenPlan {
   readonly profile: PosixTtyProfile;
 }
 
+export interface PlainOpenPlan {
+  readonly kind: "open-plain";
+  readonly revision: PlatformConfigurationRevision;
+  readonly routeId: string;
+  readonly routeGeneration: string;
+  readonly profile: PlainTerminalProfile;
+}
+
 export interface ConptyOpenPlan {
   readonly kind: "open-conpty";
   readonly revision: PlatformConfigurationRevision;
@@ -124,10 +154,17 @@ export interface ConptyOpenPlan {
   readonly build: ConptyBuildConfiguration;
 }
 
-export type PlatformOpenPlan = PosixTtyOpenPlan | ConptyOpenPlan;
+export type PlatformOpenPlan = PlainOpenPlan | PosixTtyOpenPlan | ConptyOpenPlan;
 
 export interface PosixTtyTeardownPlan {
   readonly kind: "close-posix-tty-handle";
+  readonly revision: PlatformConfigurationRevision;
+  readonly routeId: string;
+  readonly routeGeneration: string;
+}
+
+export interface PlainTeardownPlan {
+  readonly kind: "close-plain-handle";
   readonly revision: PlatformConfigurationRevision;
   readonly routeId: string;
   readonly routeGeneration: string;
@@ -141,7 +178,7 @@ export interface ConptyTeardownPlan {
   readonly build: ConptyBuildConfiguration;
 }
 
-export type PlatformTeardownPlan = PosixTtyTeardownPlan | ConptyTeardownPlan;
+export type PlatformTeardownPlan = PlainTeardownPlan | PosixTtyTeardownPlan | ConptyTeardownPlan;
 
 export interface PlatformAdapterAccepted {
   readonly kind: PlatformAdapterKind;
@@ -222,6 +259,12 @@ export const POSIX_TTY_ADAPTER: PlatformAdapter = Object.freeze({
   kind: "posix-tty",
   version: ADAPTER_VERSION,
   validate: validatePosixTtyRoute,
+});
+
+export const PLAIN_ADAPTER: PlatformAdapter = Object.freeze({
+  kind: "plain",
+  version: ADAPTER_VERSION,
+  validate: validatePlainRoute,
 });
 
 export const CONPTY_ADAPTER: PlatformAdapter = Object.freeze({
@@ -365,10 +408,43 @@ function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | 
 function plainSelection(): PlatformProfileSelection {
   return Object.freeze({
     kind: "plain",
-    adapter: null,
+    adapter: PLAIN_ADAPTER,
     profile: Object.freeze({ kind: "plain" }),
     rawMode: false,
     modes: PLAIN_MODES,
+  });
+}
+
+function validatePlainRoute(configuration: unknown): PlatformAdapterValidation {
+  const parsed = parsePlainRoute(configuration);
+  if (parsed instanceof PlatformAdapterError) return refusal(parsed);
+  if (parsed.adapterVersion !== ADAPTER_VERSION) {
+    return refusal(
+      new PlatformAdapterError(
+        "SYTUI_PLATFORM_VERSION_UNSUPPORTED",
+        `plain adapter version ${ADAPTER_VERSION}`,
+        "an unsupported plain adapter version",
+        "select a supported plain adapter version",
+      ),
+    );
+  }
+  return acceptance({
+    kind: "plain",
+    route: parsed.route,
+    profile: parsed.profile,
+    open: Object.freeze({
+      kind: "open-plain",
+      revision: CONFIGURATION_REVISION,
+      routeId: parsed.route.routeId,
+      routeGeneration: parsed.route.routeGeneration,
+      profile: parsed.profile,
+    }),
+    teardown: Object.freeze({
+      kind: "close-plain-handle",
+      revision: CONFIGURATION_REVISION,
+      routeId: parsed.route.routeId,
+      routeGeneration: parsed.route.routeGeneration,
+    }),
   });
 }
 
@@ -471,6 +547,27 @@ function parsePosixTtyRoute(configuration: unknown): ParsedPosixTtyRoute | Platf
   return Object.freeze({ kind: "posix-tty", ...common, profile });
 }
 
+function parsePlainRoute(configuration: unknown): ParsedPlainRoute | PlatformAdapterError {
+  if (
+    !isRecord(configuration) ||
+    !hasExactOwnDataProperties(configuration, [
+      "adapterVersion",
+      "configurationRevision",
+      "kind",
+      "profile",
+      "route",
+    ]) ||
+    configuration.kind !== "plain"
+  ) {
+    return configurationFailure("a plain terminal route configuration", "a different route kind");
+  }
+  const common = parseCommonConfiguration(configuration);
+  if (common instanceof PlatformAdapterError) return common;
+  const profile = parsePlainProfile(configuration.profile);
+  if (profile instanceof PlatformAdapterError) return profile;
+  return Object.freeze({ kind: "plain", ...common, profile });
+}
+
 function parseConptyRoute(configuration: unknown): ParsedConptyRoute | PlatformAdapterError {
   if (
     !isRecord(configuration) ||
@@ -525,7 +622,7 @@ function parseCommonConfiguration(
       "an unsupported configuration revision",
     );
   }
-  const route = parseRouteEvidence(value.route);
+  const route = parseRouteEvidence(value.route, configurationFailure);
   if (route instanceof PlatformAdapterError) return route;
   return Object.freeze({
     adapterVersion: value.adapterVersion,
@@ -552,6 +649,21 @@ function parsePosixProfile(value: unknown): PosixTtyProfile | PlatformAdapterErr
     revision: CONFIGURATION_REVISION,
     terminfoProfile: value.terminfoProfile,
   });
+}
+
+function parsePlainProfile(value: unknown): PlainTerminalProfile | PlatformAdapterError {
+  if (
+    !isRecord(value) ||
+    !hasExactOwnDataProperties(value, ["kind", "revision"]) ||
+    value.kind !== "plain" ||
+    value.revision !== CONFIGURATION_REVISION
+  ) {
+    return configurationFailure(
+      "a versioned plain terminal profile",
+      "an invalid plain terminal profile",
+    );
+  }
+  return Object.freeze({ kind: "plain", revision: CONFIGURATION_REVISION });
 }
 
 function parseConptyProfile(value: unknown): ConptyAnsiVtProfile | PlatformAdapterError {
@@ -597,81 +709,6 @@ function parseConptyTeardown(value: unknown): ConptyTeardownConfiguration | Plat
   return Object.freeze({ kind: "close-pseudoconsole-handle", revision: CONFIGURATION_REVISION });
 }
 
-function parseRouteEvidence(value: unknown): RouteEvidence | PlatformAdapterError {
-  if (
-    !isRecord(value) ||
-    !hasExactOwnDataProperties(value, ["observedAt", "routeGeneration", "routeId", "topology"]) ||
-    !isBoundedText(value.routeId) ||
-    !isUint64String(value.routeGeneration)
-  ) {
-    return configurationFailure(
-      "a bounded route ID and uint64 route generation",
-      "an invalid route",
-    );
-  }
-  const topologyValues = readClosedArray(value.topology, MAX_ROUTE_HOPS);
-  if (!isUint64String(value.observedAt) || topologyValues === null) {
-    return configurationFailure(
-      "a versioned route evidence record",
-      "an invalid route evidence record",
-    );
-  }
-  const topology: RouteHop[] = [];
-  for (const hop of topologyValues) {
-    const parsed = parseRouteHop(hop);
-    if (parsed instanceof PlatformAdapterError) return parsed;
-    topology.push(parsed);
-  }
-  const parsed = Object.freeze({
-    routeId: value.routeId,
-    routeGeneration: value.routeGeneration,
-    observedAt: value.observedAt,
-    topology: Object.freeze(topology),
-  });
-  const validation = validateContractValue("RouteEvidence", parsed);
-  return validation.ok
-    ? parsed
-    : configurationFailure("valid closed route evidence", validation.error.code);
-}
-
-function parseRouteHop(value: unknown): RouteHop | PlatformAdapterError {
-  if (
-    !isRecord(value) ||
-    !hasExactOwnDataProperties(value, ["configurationHash", "kind", "name", "version"]) ||
-    !isBoundedText(value.name)
-  ) {
-    return configurationFailure("a bounded route hop", "an invalid route hop");
-  }
-  if (
-    value.kind !== "conpty" &&
-    value.kind !== "screen" &&
-    value.kind !== "ssh" &&
-    value.kind !== "terminal" &&
-    value.kind !== "tmux" &&
-    value.kind !== "zellij"
-  ) {
-    return configurationFailure("a known route hop kind", "an unknown route hop kind");
-  }
-  if (value.version !== null && !isBoundedText(value.version)) {
-    return configurationFailure(
-      "a bounded route hop version or null",
-      "an invalid route hop version",
-    );
-  }
-  if (value.configurationHash !== null && !isSha256(value.configurationHash)) {
-    return configurationFailure(
-      "a SHA-256 configuration hash or null",
-      "an invalid route configuration hash",
-    );
-  }
-  return Object.freeze({
-    kind: value.kind,
-    name: value.name,
-    version: value.version,
-    configurationHash: value.configurationHash,
-  });
-}
-
 function acceptance(value: PlatformAdapterAccepted): PlatformAdapterValidation {
   return Object.freeze({ outcome: "accepted", value: Object.freeze(value) });
 }
@@ -687,149 +724,4 @@ function configurationFailure(expected: string, received: string): PlatformAdapt
     received,
     "supply a complete versioned platform route configuration",
   );
-}
-
-function isSupportedConptyBuild(value: unknown): value is ConptyBuildConfiguration {
-  if (
-    !isRecord(value) ||
-    !hasExactOwnDataProperties(value, ["build", "major", "minor"]) ||
-    !isBuildPart(value.major) ||
-    !isBuildPart(value.minor) ||
-    !isBuildPart(value.build)
-  ) {
-    return false;
-  }
-  return (
-    value.major > 10 ||
-    (value.major === 10 &&
-      (value.minor > 0 || (value.minor === 0 && value.build >= MINIMUM_CONPTY_BUILD)))
-  );
-}
-
-function formatBuild(build: ConptyBuildConfiguration): string {
-  return `${build.major}.${build.minor}.${build.build}`;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return (
-    !nodeTypes.isProxy(value) &&
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value)
-  );
-}
-
-function hasExactOwnDataProperties(
-  value: Readonly<Record<string, unknown>>,
-  expected: readonly string[],
-): boolean {
-  try {
-    const prototype: unknown = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) return false;
-    const keys = Reflect.ownKeys(value);
-    if (
-      keys.length !== expected.length ||
-      keys.some((key) => typeof key !== "string" || !expected.includes(key))
-    ) {
-      return false;
-    }
-    return expected.every((key) => {
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      return descriptor !== undefined && "value" in descriptor && descriptor.enumerable === true;
-    });
-  } catch {
-    return false;
-  }
-}
-
-function readClosedArray(value: unknown, maximumLength: number): readonly unknown[] | null {
-  if (nodeTypes.isProxy(value) || !Array.isArray(value)) return null;
-  try {
-    const prototype: unknown = Object.getPrototypeOf(value);
-    if (prototype !== Array.prototype) return null;
-    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, "length");
-    const rawLength: unknown = lengthDescriptor?.value;
-    if (
-      lengthDescriptor === undefined ||
-      !("value" in lengthDescriptor) ||
-      typeof rawLength !== "number" ||
-      !Number.isSafeInteger(rawLength) ||
-      rawLength < 0 ||
-      rawLength > maximumLength
-    ) {
-      return null;
-    }
-    const length = rawLength;
-    const keys = Reflect.ownKeys(value);
-    if (keys.length !== length + 1) return null;
-    const entries: unknown[] = [];
-    for (let index = 0; index < length; index += 1) {
-      const descriptor = Object.getOwnPropertyDescriptor(value, `${index}`);
-      if (descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable) {
-        return null;
-      }
-      entries.push(descriptor.value);
-    }
-    return Object.freeze(entries);
-  } catch {
-    return null;
-  }
-}
-
-function isBoundedText(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= MAX_TEXT_LENGTH &&
-    !hasControlCharacter(value)
-  );
-}
-
-function isPlatformIdentifier(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= MAX_IDENTIFIER_LENGTH &&
-    PLATFORM_IDENTIFIER_PATTERN.test(value)
-  );
-}
-
-function isAdapterVersion(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length <= MAX_IDENTIFIER_LENGTH &&
-    VERSION_PATTERN.test(value)
-  );
-}
-
-function isBuildPart(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 0 &&
-    value <= MAX_BUILD_PART
-  );
-}
-
-function isUint64String(value: unknown): value is string {
-  if (typeof value !== "string" || value.length > 20 || !/^(?:0|[1-9][0-9]*)$/u.test(value)) {
-    return false;
-  }
-  try {
-    return BigInt(value) <= UINT64_MAX;
-  } catch {
-    return false;
-  }
-}
-
-function isSha256(value: unknown): value is string {
-  return typeof value === "string" && /^[a-f0-9]{64}$/u.test(value);
-}
-
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const codeUnit = value.charCodeAt(index);
-    if (codeUnit <= 0x1f || (codeUnit >= 0x7f && codeUnit <= 0x9f)) return true;
-  }
-  return false;
 }

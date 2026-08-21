@@ -24,6 +24,21 @@ const CLOSE_PLAN = {
   routeGeneration: "1",
 } as const;
 
+const PLAIN_OPEN_PLAN = {
+  kind: "open-plain",
+  revision: "0.1",
+  routeId: "stdio-route",
+  routeGeneration: "1",
+  profile: { kind: "plain", revision: "0.1" },
+} as const;
+
+const PLAIN_CLOSE_PLAN = {
+  kind: "close-plain-handle",
+  revision: "0.1",
+  routeId: "stdio-route",
+  routeGeneration: "1",
+} as const;
+
 class FakeInput extends EventEmitter implements StdioInputStream {
   failPause = false;
   failRawRestore = false;
@@ -165,6 +180,24 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(output.writes).toEqual([]);
     expect(input.rawCalls).toEqual([]);
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(output.writes).toEqual([]);
+    expect(input.rawCalls).toEqual([]);
+  });
+
+  it("keeps a plain route control-free even when streams are TTYs", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
+      rawMode: true,
+    });
+
+    expect(handle.open(PLAIN_OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(output.writes).toEqual([]);
+    expect(input.rawCalls).toEqual([]);
+    expect(handle.close(PLAIN_CLOSE_PLAN)).toEqual({ outcome: "closed" });
     expect(output.writes).toEqual([]);
     expect(input.rawCalls).toEqual([]);
   });
