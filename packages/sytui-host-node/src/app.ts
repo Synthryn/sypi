@@ -321,7 +321,11 @@ export class TerminalApp {
     } catch (cause: unknown) {
       const close = await this.closeAutomatically();
       if (this.#failure !== null) throw this.#failure;
-      if (this.#closeReason === "requested" && close.outcome === "closed") {
+      if (
+        this.#closeReason === "requested" &&
+        close.outcome === "closed" &&
+        isRequestedCloseCancellation(cause)
+      ) {
         return Object.freeze({
           close,
           error: null,
@@ -719,6 +723,14 @@ function describeCause(cause: unknown): string {
     return cause.message;
   }
   return "terminal app boundary failed without an Error cause";
+}
+
+function isRequestedCloseCancellation(cause: unknown): boolean {
+  return (
+    cause instanceof TerminalAppError &&
+    cause.code === "SYTUI_APP_INVALID_STATE" &&
+    cause.received === "closing"
+  );
 }
 
 function isTerminalAppRenderOutput(

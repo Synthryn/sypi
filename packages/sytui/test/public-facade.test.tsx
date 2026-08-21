@@ -297,6 +297,24 @@ describe("sytui public facade", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it("preserves an input observer failure when Ctrl-C requests close", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const callbackError = new Error("input observer failed");
+    const running = runSytuiApp({
+      ...appOptions(input, output),
+      onRead: () => {
+        throw callbackError;
+      },
+    });
+
+    await waitForInput(input);
+    input.emit("data", Uint8Array.from([0x03]));
+
+    await expect(running).rejects.toBe(callbackError);
+    expect(input.rawCalls).toEqual([true, false]);
+  });
+
   it("owns injected process signals only while the high-level runner is active", async () => {
     const input = new TestInput();
     const output = new TestOutput();
