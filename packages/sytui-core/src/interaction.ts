@@ -1,3 +1,8 @@
+import {
+  validateFocusScopeReplacement,
+  validateTargetReplacement,
+} from "./interaction-reconciliation.ts";
+
 type ActionId = bigint;
 type NodeId = bigint;
 
@@ -541,6 +546,27 @@ export class CommandRegistry {
     return success(true);
   }
 
+  /**
+   * Validate and atomically replace the command routes for a rendered scene.
+   * The candidate registry is built off to the side, so a malformed route or
+   * conflict leaves the currently dispatchable registry untouched.
+   */
+  replace(definitions: readonly CommandDefinition[]): InteractionResult<boolean> {
+    const candidate = new CommandRegistry({
+      maxBindings: this.#maxBindings,
+      maxCommands: this.#maxCommands,
+    });
+    for (const definition of definitions) {
+      const registered = candidate.register(definition);
+      if (!registered.ok) return registered;
+    }
+    this.#commands.clear();
+    for (const [key, command] of candidate.#commands) this.#commands.set(key, command);
+    this.#conflicts.length = 0;
+    this.#conflicts.push(...candidate.#conflicts);
+    return success(true);
+  }
+
   get(commandId: string): CommandDefinition | undefined {
     return this.#commands.get(commandId)?.definition;
   }
@@ -1069,6 +1095,27 @@ export class EventDispatcher {
     return success(true);
   }
 
+  /**
+   * Validate and atomically replace the target parent graph. Listener buckets
+   * for stable node IDs survive the replacement; removed targets lose theirs.
+   */
+  replaceTargets(targets: readonly InteractionTarget[]): InteractionResult<boolean> {
+    const checked = validateTargetReplacement(targets, this.#maxTargets);
+    if (!checked.ok) return checked;
+    const retainedListeners = new Map<string, ListenerBucket>();
+    for (const target of checked.value) {
+      const key = decimalId(target.nodeId);
+      const bucket = this.#listeners.get(key);
+      if (bucket !== undefined) retainedListeners.set(key, bucket);
+    }
+    this.#targets.clear();
+    for (const target of checked.value) this.#targets.set(decimalId(target.nodeId), target);
+    this.#listeners.clear();
+    for (const [key, bucket] of retainedListeners) this.#listeners.set(key, bucket);
+    this.#listenerFailure = null;
+    return success(true);
+  }
+
   addListener(
     nodeId: NodeId,
     phase: InteractionEventPhase,
@@ -1249,6 +1296,7 @@ export class FocusManager {
   readonly #selected = new Set<string>();
   readonly #maxScopes: number;
   readonly #maxEscapeEntries: number;
+  readonly #rootScopeId: string;
   #focusedNodeId: NodeId | null = null;
   #activeScopeId: string;
 
@@ -1267,7 +1315,8 @@ export class FocusManager {
       MAX_ESCAPE_ENTRIES,
       Math.max(1, Math.floor(options.maxEscapeEntries ?? MAX_ESCAPE_ENTRIES)),
     );
-    this.#activeScopeId = options.rootScopeId ?? "root";
+    this.#rootScopeId = options.rootScopeId ?? "root";
+    this.#activeScopeId = this.#rootScopeId;
     this.#scopes.set(
       this.#activeScopeId,
       Object.freeze({ id: this.#activeScopeId, nodeIds: Object.freeze([]) }),
@@ -1282,6 +1331,79 @@ export class FocusManager {
       modalScopeIds: Object.freeze([...this.#modalStack]),
       escapeIds: Object.freeze(this.#escapeStack.map((entry) => entry.id)),
     });
+  }
+
+  /**
+   * Validate and atomically replace the focus scopes emitted by a scene.
+   * Stable scope IDs retain modal, selection, and focus state when their node
+   * remains available; removed nodes fall back to the first node in the active
+   * scope instead of leaving an invalid focus target behind.
+   */
+  replaceScopes(scopes: readonly FocusScopeDefinition[]): InteractionResult<boolean> {
+    const currentRoot = this.#scopes.get(this.#rootScopeId);
+    if (currentRoot === undefined) {
+      return failure(
+        errorRecord(
+          "interaction-focus-invalid",
+          "interaction.focus.scope.replace",
+          ["a registered root scope"],
+          [this.#rootScopeId],
+          "restore the configured root scope before replacing focus scopes",
+        ),
+      );
+    }
+    const checked = validateFocusScopeReplacement(
+      scopes,
+      this.#rootScopeId,
+      currentRoot,
+      MAX_INTERACTION_TARGETS,
+      this.#maxScopes,
+    );
+    if (!checked.ok) return checked;
+
+    const nextModalStack = this.#modalStack.filter((scopeId) => {
+      const scope = checked.value.get(scopeId);
+      return scope !== undefined && scope.modal === true;
+    });
+    const previousActiveScope = this.#scopes.get(this.#activeScopeId);
+    const activeScopeId =
+      nextModalStack.at(-1) ??
+      (checked.value.has(this.#activeScopeId)
+        ? this.#activeScopeId
+        : (this.scopeForNodeIn(checked.value, this.#focusedNodeId)?.id ?? this.#rootScopeId));
+    const activeScope = checked.value.get(activeScopeId) ?? checked.value.get(this.#rootScopeId);
+    const previousInvoker = previousActiveScope?.invokerId ?? null;
+    const focusedNodeId =
+      activeScope !== undefined &&
+      this.#focusedNodeId !== null &&
+      activeScope.nodeIds.includes(this.#focusedNodeId)
+        ? this.#focusedNodeId
+        : activeScope !== undefined &&
+            previousInvoker !== null &&
+            activeScope.nodeIds.includes(previousInvoker)
+          ? previousInvoker
+          : (activeScope?.nodeIds[0] ?? null);
+    const available = new Set<string>();
+    for (const scope of checked.value.values()) {
+      for (const nodeId of scope.nodeIds) available.add(decimalId(nodeId));
+    }
+    const nextSelected = [...this.#selected].filter((nodeId) => available.has(nodeId));
+    const nextEscapeStack = this.#escapeStack.filter((entry) => {
+      if (entry.scopeId !== undefined && !checked.value.has(entry.scopeId)) return false;
+      return entry.kind !== "modal" || nextModalStack.includes(entry.scopeId ?? "");
+    });
+
+    this.#scopes.clear();
+    for (const [scopeId, scope] of checked.value) this.#scopes.set(scopeId, scope);
+    this.#modalStack.length = 0;
+    this.#modalStack.push(...nextModalStack);
+    this.#escapeStack.length = 0;
+    this.#escapeStack.push(...nextEscapeStack);
+    this.#selected.clear();
+    for (const nodeId of nextSelected) this.#selected.add(nodeId);
+    this.#activeScopeId = activeScopeId;
+    this.#focusedNodeId = focusedNodeId;
+    return success(true);
   }
 
   registerScope(scope: FocusScopeDefinition): InteractionResult<boolean> {
@@ -1406,7 +1528,7 @@ export class FocusManager {
     const modalEntry = this.#escapeStack.findIndex((entry) => entry.id === `modal:${scopeId}`);
     if (modalEntry >= 0) this.#escapeStack.splice(modalEntry, 1);
     const scope = this.#scopes.get(scopeId);
-    this.#activeScopeId = this.#modalStack.at(-1) ?? scope?.parentId ?? "root";
+    this.#activeScopeId = this.#modalStack.at(-1) ?? scope?.parentId ?? this.#rootScopeId;
     const active = this.#scopes.get(this.#activeScopeId);
     const invoker = scope?.invokerId;
     const restore =
@@ -1536,7 +1658,15 @@ export class FocusManager {
   }
 
   private scopeForNode(nodeId: NodeId): FocusScopeDefinition | undefined {
-    for (const scope of this.#scopes.values()) {
+    return this.scopeForNodeIn(this.#scopes, nodeId);
+  }
+
+  private scopeForNodeIn(
+    scopes: ReadonlyMap<string, FocusScopeDefinition>,
+    nodeId: NodeId | null,
+  ): FocusScopeDefinition | undefined {
+    if (nodeId === null) return undefined;
+    for (const scope of scopes.values()) {
       if (scope.nodeIds.some((candidate) => candidate === nodeId)) return scope;
     }
     return undefined;

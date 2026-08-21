@@ -372,6 +372,134 @@ describe("SyTUI interaction kernel", () => {
     expect(focus.handleEscape()).toEqual({ ok: true, value: { handled: false, action: null } });
   });
 
+  it("replaces command bindings off to the side and rolls back invalid candidates", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "old.route",
+        title: "old route",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("enter")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.replace([
+        {
+          id: "new.route",
+          title: "new route",
+          source: "application",
+          keyboardRoutes: [{ keys: [stroke("tab")] }],
+        },
+      ]),
+    ).toEqual({ ok: true, value: true });
+    expect(registry.get("old.route")).toBeUndefined();
+    expect(registry.get("new.route")).toMatchObject({ id: "new.route" });
+    expect(
+      registry.dispatch({ kind: "keyboard", sequence: [stroke("tab")] }, context),
+    ).toMatchObject({ ok: true, value: { commandId: "new.route" } });
+
+    const before = registry.list();
+    expect(
+      registry.replace([
+        {
+          id: "new.route",
+          title: "new route",
+          source: "application",
+          keyboardRoutes: [{ keys: [stroke("left")] }],
+        },
+        {
+          id: "new.route",
+          title: "duplicate route",
+          source: "application",
+          keyboardRoutes: [{ keys: [stroke("right")] }],
+        },
+      ]),
+    ).toMatchObject({ ok: false, error: { code: "interaction-command-invalid" } });
+    expect(registry.list()).toEqual(before);
+    expect(
+      registry.dispatch({ kind: "keyboard", sequence: [stroke("tab")] }, context),
+    ).toMatchObject({ ok: true, value: { commandId: "new.route" } });
+  });
+
+  it("replaces target ancestry atomically while retaining listeners for stable IDs", () => {
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(1n, null)).ok).toBe(true);
+    expect(dispatcher.registerTarget(pointerTarget(2n, 1n)).ok).toBe(true);
+    const received: string[] = [];
+    expect(
+      dispatcher.addListener(2n, "target", (event) => received.push(event.kind)),
+    ).toMatchObject({ ok: true });
+
+    expect(
+      dispatcher.replaceTargets([
+        pointerTarget(1n, null),
+        pointerTarget(2n, 3n),
+        pointerTarget(3n, null),
+      ]),
+    ).toEqual({ ok: true, value: true });
+    expect(dispatcher.dispatch(2n, { kind: "programmatic", commandId: "route" })).toMatchObject({
+      ok: true,
+      value: { path: [2n, 3n] },
+    });
+    expect(received).toEqual(["programmatic"]);
+
+    expect(dispatcher.replaceTargets([pointerTarget(1n, 2n), pointerTarget(2n, 1n)])).toMatchObject(
+      { ok: false, error: { code: "interaction-target-invalid" } },
+    );
+    expect(dispatcher.dispatch(2n, { kind: "programmatic", commandId: "route" })).toMatchObject({
+      ok: true,
+      value: { path: [2n, 3n] },
+    });
+    expect(received).toEqual(["programmatic", "programmatic"]);
+  });
+
+  it("reconciles focus scopes while preserving focus and modal invokers", () => {
+    const focus = new FocusManager();
+    expect(
+      focus.replaceScopes([
+        { id: "root", nodeIds: [1n, 2n] },
+        { id: "dialog", nodeIds: [10n, 11n], modal: true, parentId: "root", invokerId: 2n },
+      ]),
+    ).toEqual({ ok: true, value: true });
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    expect(focus.select(1n, true)).toEqual({ ok: true, value: [1n] });
+    expect(focus.pushModal("dialog")).toEqual({ ok: true, value: 2n });
+    expect(focus.focus(10n)).toEqual({ ok: true, value: 10n });
+
+    expect(
+      focus.replaceScopes([
+        { id: "root", nodeIds: [1n, 2n, 3n] },
+        { id: "dialog", nodeIds: [10n, 12n], modal: true, parentId: "root", invokerId: 2n },
+      ]),
+    ).toEqual({ ok: true, value: true });
+    expect(focus.state).toMatchObject({
+      focusedNodeId: 10n,
+      selectedNodeIds: [1n],
+      activeScopeId: "dialog",
+      modalScopeIds: ["dialog"],
+    });
+
+    const beforeState = focus.state;
+    expect(
+      focus.replaceScopes([
+        { id: "root", nodeIds: [1n, 2n, 3n] },
+        { id: "dialog", nodeIds: [10n, 12n], modal: true, parentId: "missing" },
+      ]),
+    ).toMatchObject({ ok: false, error: { code: "interaction-focus-invalid" } });
+    expect(focus.state).toEqual(beforeState);
+
+    expect(focus.replaceScopes([{ id: "root", nodeIds: [1n, 2n, 3n] }])).toEqual({
+      ok: true,
+      value: true,
+    });
+    expect(focus.state).toMatchObject({
+      focusedNodeId: 2n,
+      selectedNodeIds: [1n],
+      activeScopeId: "root",
+      modalScopeIds: [],
+    });
+  });
+
   it("hits only visible owner spans in final layer/paint order and activates on matching release", () => {
     const hitTester = new HitTester();
     expect(
