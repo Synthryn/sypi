@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { createDashboardApp, exerciseRecovery, replayFixture } from "../src/index.ts";
+import {
+  createDashboardApp,
+  diagnoseFixture,
+  exerciseLifecycle,
+  exerciseRecovery,
+  replayFixture,
+} from "../src/index.ts";
 
 function requireSuccess<Value>(result: { readonly ok: boolean; readonly value?: Value }): Value {
   if (!result.ok || result.value === undefined) throw new Error("expected a successful result");
@@ -90,6 +96,32 @@ describe("independent SyTUI second consumer", () => {
     expect(observation.phase).toBe("active");
     expect(observation.recoveryState).toBe("restored");
     expect(observation.terminalText.length).toBeGreaterThan(0);
+  });
+
+  it("keeps cancellation and close lifecycle state deterministic", () => {
+    const first = requireSuccess(exerciseLifecycle());
+    const second = requireSuccess(exerciseLifecycle());
+
+    expect(first).toEqual(second);
+    expect(first).toMatchObject({
+      cancelledBuildId: "1",
+      closeReason: "cancelled",
+      phase: "closed",
+      queueSize: 0,
+      recoveryState: "none",
+    });
+  });
+
+  it("exposes route and Unicode diagnostics through the public testing API", () => {
+    const report = requireSuccess(diagnoseFixture());
+
+    expect(report.status).toBe("healthy");
+    expect(report.findings.map((finding) => finding.code)).toEqual([
+      "route-evidence-declared",
+      "unicode-profile-declared",
+    ]);
+    expect(report.claims).toHaveLength(2);
+    expect(report.artifactHash).toMatch(/^[a-f0-9]{64}$/u);
   });
 
   it("replays a local deterministic scenario through the public testing API", () => {

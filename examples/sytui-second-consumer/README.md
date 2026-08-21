@@ -7,9 +7,9 @@ SyPi internals, renderer internals, or unpublished files.
 The example includes a shell surface with a navbar, sidebar, panel, modal,
 tabs, table data widget, chart, list, and editor. `DashboardApp` routes both
 keyboard and pointer controller inputs, keeps text input focus explicit, and
-renders structural alternatives at narrow widths. The recovery and replay
-helpers use the public memory-host and testing APIs with local deterministic
-fixtures.
+renders structural alternatives at narrow widths. The recovery, lifecycle,
+diagnostics, and replay helpers use the public memory-host and testing APIs
+with local deterministic fixtures.
 
 Run the bounded checks from this directory:
 

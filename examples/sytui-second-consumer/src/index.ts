@@ -12,12 +12,21 @@ import {
   type TextInputSnapshot,
   type VirtualizationSnapshot,
 } from "@sytui/controllers";
-import { createMemoryHost, type MemoryHostResult, type MemoryHostState } from "@sytui/core";
+import {
+  createMemoryHost,
+  createRetainedHost,
+  type MemoryHostResult,
+  type MemoryHostState,
+  type RetainedHostResult,
+  type RetainedHostState,
+} from "@sytui/core";
 import { renderResponsiveSurface, type ResponsivePrimitiveInput } from "@sytui/primitives";
 import {
   replayScenario,
+  runDoctor,
   type ReplayResult,
   type ReplayTarget,
+  type DoctorReport,
   type ScenarioRunnerResult,
 } from "@sytui/testing";
 
@@ -79,6 +88,14 @@ export interface RecoveryObservation {
   readonly phase: MemoryHostState["phase"];
   readonly recoveryState: MemoryHostState["recoveryState"];
   readonly terminalText: string;
+}
+
+export interface LifecycleObservation {
+  readonly cancelledBuildId: string | null;
+  readonly closeReason: RetainedHostState["closeReason"];
+  readonly phase: RetainedHostState["phase"];
+  readonly queueSize: number;
+  readonly recoveryState: RetainedHostState["recoveryState"];
 }
 
 export interface DashboardApp {
@@ -349,11 +366,41 @@ export function exerciseRecovery(): MemoryHostResult<RecoveryObservation> {
   });
 }
 
+export function exerciseLifecycle(): RetainedHostResult<LifecycleObservation> {
+  const host = createRetainedHost(1n, { queueCapacity: 4 });
+  const opened = host.open();
+  if (!opened.ok) return opened;
+  const admitted = host.admitScene(sceneFixture);
+  if (!admitted.ok) return admitted;
+  const reduced = host.reduceNext();
+  if (!reduced.ok) return reduced;
+  const build = host.beginFrameBuild();
+  if (!build.ok) return build;
+  const cancelled = host.cancelFrameBuild("consumer cancellation");
+  if (!cancelled.ok) return cancelled;
+  const closed = host.close("cancelled");
+  if (!closed.ok) return closed;
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      cancelledBuildId: cancelled.value.cancellation?.buildId ?? null,
+      closeReason: closed.value.state.closeReason,
+      phase: closed.value.state.phase,
+      queueSize: closed.value.state.scheduler.queue.length,
+      recoveryState: closed.value.state.recoveryState,
+    }),
+  });
+}
+
 export function replayFixture(): ScenarioRunnerResult<ReplayResult> {
   const target: ReplayTarget = {
     dispatch: () => ({ ok: true as const, value: { status: "accepted" as const } }),
   };
   return replayScenario(scenarioFixture, { target });
+}
+
+export function diagnoseFixture(): ScenarioRunnerResult<DoctorReport> {
+  return runDoctor(scenarioFixture);
 }
 
 function success<Value>(value: Value): ControllerResult<Value> {
