@@ -434,14 +434,6 @@ describe("SyTUI input interaction host", () => {
     const focus = new FocusManager({ maxScopes: 1, rootScopeId: "app-root" });
     const hitTester = new HitTester({ maxRegions: 1 });
     const host = new InputInteractionHost({
-      artifactLimits: {
-        maxBindings: 1,
-        maxCommands: 1,
-        maxRegions: 1,
-        maxScopes: 1,
-        maxTargets: 1,
-        rootScopeId: "app-root",
-      },
       commands,
       dispatcher,
       focus,

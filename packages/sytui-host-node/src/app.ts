@@ -99,6 +99,7 @@ export class TerminalApp {
   readonly #resourceProfile: ResourceProfile;
   #closeOperation: Promise<NodeHostCloseReport> | null = null;
   #frame: CellFrame | null = null;
+  #sessionGeneration: string | null = null;
   #framesWritten = 0;
   #inputEvents = 0;
   #runOperation: Promise<TerminalAppRunReceipt> | null = null;
@@ -278,6 +279,18 @@ export class TerminalApp {
         "derive the frame and interaction artifacts from one scene revision",
       );
     }
+    if (
+      artifacts !== undefined &&
+      this.#sessionGeneration !== null &&
+      artifacts.sessionGeneration !== this.#sessionGeneration
+    ) {
+      throw new TerminalAppError(
+        "SYTUI_APP_ARTIFACT_FAILURE",
+        "artifacts with the same session generation as the active terminal app",
+        `app ${this.#sessionGeneration}; artifacts ${artifacts.sessionGeneration}`,
+        "derive the frame and interaction artifacts from one terminal UI session",
+      );
+    }
     let preparation: InputInteractionArtifactPreparation | null = null;
     if (artifacts !== undefined) {
       const prepared = this.#interaction.prepareArtifacts(artifacts);
@@ -348,6 +361,7 @@ export class TerminalApp {
           committed.error.remedy,
         );
       }
+      this.#sessionGeneration = preparation.artifacts.sessionGeneration;
     }
     this.#frame = frame;
     this.#framesWritten += 1;

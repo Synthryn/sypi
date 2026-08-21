@@ -98,6 +98,13 @@ export class CommandRegistry {
     );
   }
 
+  get limits(): Readonly<{ readonly maxBindings: number; readonly maxCommands: number }> {
+    return Object.freeze({
+      maxBindings: this.#maxBindings,
+      maxCommands: this.#maxCommands,
+    });
+  }
+
   get size(): number {
     return this.#commands.size;
   }

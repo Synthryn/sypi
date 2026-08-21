@@ -141,6 +141,10 @@ export class HitTester {
     );
   }
 
+  get limits(): Readonly<{ readonly maxRegions: number }> {
+    return Object.freeze({ maxRegions: this.#maxRegions });
+  }
+
   replace(regions: readonly HitRegion[]): InteractionResult<boolean> {
     if (regions.length > this.#maxRegions) {
       return failure(

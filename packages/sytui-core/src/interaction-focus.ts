@@ -94,6 +94,10 @@ export class FocusManager {
     );
   }
 
+  get limits(): Readonly<{ readonly maxScopes: number; readonly rootScopeId: string }> {
+    return Object.freeze({ maxScopes: this.#maxScopes, rootScopeId: this.#rootScopeId });
+  }
+
   get state(): FocusState {
     return Object.freeze({
       focusedNodeId: this.#focusedNodeId,

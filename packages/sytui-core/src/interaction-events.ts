@@ -155,6 +155,10 @@ export class EventDispatcher {
     );
   }
 
+  get limits(): Readonly<{ readonly maxTargets: number }> {
+    return Object.freeze({ maxTargets: this.#maxTargets });
+  }
+
   registerTarget(target: InteractionTarget): InteractionResult<boolean> {
     const key = decimalId(target.nodeId);
     if (target.nodeId < 0n || this.#targets.has(key)) {

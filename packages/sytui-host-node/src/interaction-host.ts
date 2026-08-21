@@ -83,8 +83,6 @@ export interface InputInteractionHostOptions {
   readonly dispatcher: EventDispatcher;
   readonly focus: FocusManager;
   readonly hitTester: HitTester;
-  /** Match non-default registry bounds used by the supplied live registries. */
-  readonly artifactLimits?: InputInteractionArtifactLimits;
   readonly onCommand?: (invocation: CommandInvocation) => void | Promise<void>;
   readonly onKey?: InputInteractionKeyHandler;
   readonly onPaste?: InputInteractionPasteHandler;
@@ -140,8 +138,12 @@ export class InputInteractionHost {
     this.#onText = options.onText;
     this.#pointer = new PointerRouter(options.hitTester, options.dispatcher);
     this.#artifactLimits = Object.freeze({
-      ...options.artifactLimits,
-      rootScopeId: options.artifactLimits?.rootScopeId ?? options.focus.state.activeScopeId,
+      maxBindings: options.commands.limits.maxBindings,
+      maxCommands: options.commands.limits.maxCommands,
+      maxRegions: options.hitTester.limits.maxRegions,
+      maxScopes: options.focus.limits.maxScopes,
+      maxTargets: options.dispatcher.limits.maxTargets,
+      rootScopeId: options.focus.limits.rootScopeId,
     });
   }
 

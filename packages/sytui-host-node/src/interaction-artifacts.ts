@@ -17,12 +17,12 @@ export interface InputInteractionArtifacts {
 }
 
 export interface InputInteractionArtifactLimits {
-  readonly maxCommands?: number;
-  readonly maxBindings?: number;
-  readonly maxTargets?: number;
-  readonly maxScopes?: number;
-  readonly maxRegions?: number;
-  readonly rootScopeId?: string;
+  readonly maxCommands: number;
+  readonly maxBindings: number;
+  readonly maxTargets: number;
+  readonly maxScopes: number;
+  readonly maxRegions: number;
+  readonly rootScopeId: string;
 }
 
 /**

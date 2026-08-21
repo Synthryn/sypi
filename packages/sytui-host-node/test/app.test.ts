@@ -167,6 +167,17 @@ function interactionArtifacts(column: number, revision: bigint): InputInteractio
   };
 }
 
+function withSessionGeneration(
+  artifacts: InputInteractionArtifactSnapshot,
+  sessionGeneration: string,
+): InputInteractionArtifactSnapshot {
+  return {
+    ...artifacts,
+    accessibility: { ...artifacts.accessibility, sessionGeneration },
+    sessionGeneration,
+  };
+}
+
 function buttonBinding(): CommandDefinition {
   return {
     id: "button.activate",
@@ -663,6 +674,39 @@ describe("SyTUI terminal app runner", () => {
     await expect(app.step()).rejects.toMatchObject({
       code: "SYTUI_APP_ARTIFACT_FAILURE",
       expected: "artifacts with the same scene revision as the rendered frame",
+    });
+    expect(fixtureState.writes.length).toBe(writesBefore);
+    expect(app.snapshot).toMatchObject({ frameId: "1", framesWritten: 1 });
+    await fixtureState.app.close();
+  });
+
+  it("rejects a new artifact session generation before writing", async () => {
+    const fixtureState = fixture();
+    let renderCount = 0;
+    const sequence = [
+      { artifacts: artifactA(2, 1n), frame: frame("1", "1   ") },
+      {
+        artifacts: withSessionGeneration(artifactA(2, 2n), "2"),
+        frame: frame("2", "2   "),
+      },
+    ];
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => {
+        const rendered = renderSequence(sequence, renderCount);
+        renderCount += 1;
+        return rendered;
+      },
+    });
+
+    await app.start();
+    const writesBefore = fixtureState.writes.length;
+    await expect(app.step()).rejects.toMatchObject({
+      code: "SYTUI_APP_ARTIFACT_FAILURE",
+      expected: "artifacts with the same session generation as the active terminal app",
     });
     expect(fixtureState.writes.length).toBe(writesBefore);
     expect(app.snapshot).toMatchObject({ frameId: "1", framesWritten: 1 });
