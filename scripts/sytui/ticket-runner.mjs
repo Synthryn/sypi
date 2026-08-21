@@ -391,31 +391,47 @@ function pathAncestors(path) {
   return ancestors.toReversed();
 }
 
-function statIdentity(stats) {
-  return {
-    device: stats.dev,
-    inode: stats.ino,
-    mode: stats.mode & 0o170000,
+function statIdentity(stats, includeMetadata = false) {
+  const field = (value) => (typeof value === "bigint" ? value.toString() : String(value));
+  const timestamp = (nanoseconds, milliseconds) =>
+    nanoseconds === undefined ? field(milliseconds) : field(nanoseconds);
+  const identity = {
+    device: field(stats.dev),
+    inode: field(stats.ino),
+    mode: field(
+      typeof stats.mode === "bigint" ? stats.mode & 0o170000n : stats.mode & 0o170000,
+    ),
   };
+  if (includeMetadata) {
+    return {
+      ...identity,
+      ctime: timestamp(stats.ctimeNs, stats.ctimeMs),
+      mtime: timestamp(stats.mtimeNs, stats.mtimeMs),
+      size: field(stats.size),
+    };
+  }
+  return identity;
 }
 
-function sameStatIdentity(left, right) {
-  const expected = statIdentity(left);
-  const actual = statIdentity(right);
-  return (
-    expected.device === actual.device &&
-    expected.inode === actual.inode &&
-    expected.mode === actual.mode
-  );
+function sameStatIdentity(left, right, includeMetadata = false) {
+  const expected = statIdentity(left, includeMetadata);
+  const actual = statIdentity(right, includeMetadata);
+  return Object.entries(expected).every(([key, value]) => actual[key] === value);
 }
 
-function snapshotPath(path, label, code = "GATE", allowMissingFinal = false) {
+function snapshotPath(
+  path,
+  label,
+  code = "GATE",
+  allowMissingFinal = false,
+  includeMetadata = false,
+) {
   const absolute = resolve(path);
   const snapshot = [];
   for (const ancestor of pathAncestors(absolute)) {
     let stats;
     try {
-      stats = lstatSync(ancestor);
+      stats = lstatSync(ancestor, includeMetadata ? { bigint: true } : undefined);
     } catch (error) {
       if (
         allowMissingFinal &&
@@ -451,16 +467,16 @@ function snapshotPath(path, label, code = "GATE", allowMissingFinal = false) {
   return snapshot;
 }
 
-function revalidatePath(snapshot, label, code = "GATE") {
+function revalidatePath(snapshot, label, code = "GATE", includeMetadata = false) {
   for (const expected of snapshot) {
     let actual;
     try {
-      actual = lstatSync(expected.path);
+      actual = lstatSync(expected.path, includeMetadata ? { bigint: true } : undefined);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       failPath(code, label, expected.path, detail, "restore the registered control path");
     }
-    if (!sameStatIdentity(expected.stats, actual)) {
+    if (!sameStatIdentity(expected.stats, actual, includeMetadata)) {
       failPath(
         code,
         label,
@@ -724,20 +740,24 @@ function readValidatedBytes(file, label, controlRoot, code = "AUTH", memo) {
     } else {
       candidate = canonicalReadablePath(file, label, code);
     }
-    const cachedEntry = memo?.entries.get(candidate);
+    const cache = controlRoot === undefined ? memo : undefined;
+    const cachedEntry = cache?.entries.get(candidate);
     if (cachedEntry !== undefined) {
-      if (typeof memo?.metrics?.beforeMemoHit === "function") {
-        memo.metrics.beforeMemoHit(candidate);
+      if (typeof cache?.metrics?.beforeMemoHit === "function") {
+        cache.metrics.beforeMemoHit(candidate);
       }
-      revalidatePath(cachedEntry.snapshot, label, code);
-      incrementReadMetric(memo, "memoHits");
+      revalidatePath(cachedEntry.snapshot, label, code, true);
+      incrementReadMetric(cache, "memoHits");
       return { candidate, cached: cachedEntry };
     }
-    snapshot = snapshotPath(candidate, label, code);
+    snapshot = snapshotPath(candidate, label, code, false, cache !== undefined);
     descriptor = openSync(candidate, fsConstants.O_RDONLY | NO_FOLLOW);
-    const opened = fstatSync(descriptor);
+    const opened = fstatSync(descriptor, cache === undefined ? undefined : { bigint: true });
     const expected = snapshot.at(-1)?.stats;
-    if (expected === undefined || !sameStatIdentity(expected, opened)) {
+    if (
+      expected === undefined ||
+      !sameStatIdentity(expected, opened, cache !== undefined)
+    ) {
       failPath(
         code,
         label,
@@ -747,11 +767,11 @@ function readValidatedBytes(file, label, controlRoot, code = "AUTH", memo) {
       );
     }
     const bytes = readFileSync(descriptor);
-    revalidatePath(snapshot, label, code);
+    revalidatePath(snapshot, label, code, cache !== undefined);
     const entry = { bytes, snapshot, sha256: null };
-    if (memo !== undefined && memo.bytes + bytes.byteLength <= READ_MEMO_MAX_BYTES) {
-      memo.entries.set(candidate, entry);
-      memo.bytes += bytes.byteLength;
+    if (cache !== undefined && cache.bytes + bytes.byteLength <= READ_MEMO_MAX_BYTES) {
+      cache.entries.set(candidate, entry);
+      cache.bytes += bytes.byteLength;
     }
     incrementReadMetric(memo, "fileReads");
     return { candidate, cached: entry };
@@ -2430,7 +2450,7 @@ function artifactDigest(file, controlRoot, memo) {
       "replace the artifact with a regular file or deterministic directory",
     );
   }
-  if (stats.isDirectory()) return directoryDigest(file, controlRoot, memo);
+  if (stats.isDirectory()) return directoryDigest(file, controlRoot);
   if (!stats.isFile()) {
     fail(
       "GATE",
@@ -2438,10 +2458,16 @@ function artifactDigest(file, controlRoot, memo) {
       "replace the artifact with a regular file or deterministic directory",
     );
   }
-  return sha256(file, "artifact", controlRoot, "GATE", memo);
+  return sha256(
+    file,
+    "artifact",
+    controlRoot,
+    "GATE",
+    controlRoot === undefined ? undefined : memo,
+  );
 }
 
-function directoryDigest(directory, controlRoot, memo) {
+function directoryDigest(directory, controlRoot) {
   const hash = createHash("sha256");
   const visit = (current, prefix) => {
     if (controlRoot !== undefined) {
@@ -2475,7 +2501,7 @@ function directoryDigest(directory, controlRoot, memo) {
       }
       hash.update(relativePath, "utf8");
       hash.update("\0", "utf8");
-      hash.update(readBytes(entryPath, "directory artifact", controlRoot, "GATE", memo));
+      hash.update(readBytes(entryPath, "directory artifact", controlRoot, "GATE"));
       hash.update("\0", "utf8");
     }
   };

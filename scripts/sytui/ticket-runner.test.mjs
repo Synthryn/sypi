@@ -4,6 +4,7 @@ import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto
 import { afterEach, test } from "node:test";
 import {
   existsSync,
+  lstatSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -3646,6 +3647,38 @@ void test("rejects a replaced path before reusing its memoized bytes", () => {
     (error) => error instanceof TicketRunnerError && error.code === "AUTH",
   );
   assert.equal(replaced, true);
+});
+
+void test("rejects a same-inode mutation before reusing memoized authority bytes", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  let mutated = false;
+  const readMetrics = {
+    beforeMemoHit(path) {
+      if (mutated) return;
+      mutated = true;
+      const before = lstatSync(path);
+      const bytes = readFileSync(path);
+      bytes[0] ^= 1;
+      writeFileSync(path, bytes);
+      const after = lstatSync(path);
+      assert.equal(after.ino, before.ino);
+      assert.equal(after.size, before.size);
+    },
+    fileReads: 0,
+    hashMemoHits: 0,
+    hashes: 0,
+    memoHits: 0,
+  };
+  assert.throws(
+    () =>
+      runAction("entry", ["--ticket", "P0-01"], {
+        ...options(value, ["scripts/sytui/ticket-runner.mjs"]),
+        readMetrics,
+      }),
+    (error) => error instanceof TicketRunnerError && error.code === "AUTH",
+  );
+  assert.equal(mutated, true);
 });
 
 void test("writes a newline-terminated binary patch artifact", () => {
