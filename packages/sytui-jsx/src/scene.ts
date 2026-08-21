@@ -1,0 +1,656 @@
+import {
+  contractErrorContext,
+  contractFailure,
+  contractSuccess,
+  validateContractValue,
+  type ActionBinding,
+  type ContractResult,
+  type DeclaredStyle,
+  type PrimitiveProps,
+  type SceneNode,
+  type SceneSnapshot,
+  type SceneSurface,
+  type SemanticInput,
+  type SurfaceRoot,
+} from "@sytui/spec";
+
+import type { UIElement, UIPropValue } from "./index.ts";
+
+const MAX_DIMENSION = 32_768;
+const MAX_NODES = 65_536;
+const MAX_BINDINGS = 4_096;
+const MAX_TEXT = 1_000_000;
+const UINT64_MAX = 18_446_744_073_709_551_615n;
+const DECIMAL_PATTERN = /^(?:0|[1-9][0-9]*)$/u;
+const IDENTIFIER_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
+
+export interface SceneProjectionOptions {
+  readonly sessionGeneration: bigint;
+  readonly revision: bigint;
+  readonly baseRevision: bigint | null;
+  readonly viewport: Readonly<{ readonly columns: number; readonly rows: number }>;
+}
+
+interface NodeDraft {
+  readonly element: UIElement;
+  readonly id: string;
+  node: SceneNode;
+}
+
+interface ProjectionState {
+  readonly options: SceneProjectionOptions;
+  readonly drafts: NodeDraft[];
+  readonly usedNodeIds: Set<string>;
+  readonly usedActionIds: Set<string>;
+  readonly portalGroups: Map<string, string[]>;
+  readonly portalSurfaceIds: Map<string, string>;
+  readonly usedSurfaceIds: Set<string>;
+}
+
+const DEFAULT_STYLE: DeclaredStyle = Object.freeze({
+  layout: Object.freeze({
+    direction: "column",
+    width: Object.freeze({ kind: "auto" }),
+    height: Object.freeze({ kind: "auto" }),
+    gap: 0,
+    padding: 0,
+    overflow: "visible",
+  }),
+  paint: Object.freeze({
+    foreground: "default",
+    background: "default",
+    emphasis: Object.freeze([]),
+  }),
+  interaction: Object.freeze({ disabled: false, focusable: false, pointerEvents: "auto" }),
+});
+
+const ROLE_VALUES: readonly SemanticInput["role"][] = [
+  "application",
+  "button",
+  "chart",
+  "dialog",
+  "document",
+  "grid",
+  "heading",
+  "link",
+  "list",
+  "listitem",
+  "log",
+  "menu",
+  "menuitem",
+  "progressbar",
+  "region",
+  "status",
+  "tab",
+  "tablist",
+  "tabpanel",
+  "textbox",
+  "tree",
+  "treeitem",
+];
+
+/** Projects a framework-neutral UIElement tree into the public scene contract. */
+export function projectElement(
+  element: UIElement,
+  options: SceneProjectionOptions,
+): ContractResult<SceneSnapshot> {
+  try {
+    validateOptions(options);
+    const state: ProjectionState = {
+      options,
+      drafts: [],
+      usedNodeIds: new Set<string>(),
+      usedActionIds: new Set<string>(),
+      portalGroups: new Map<string, string[]>(),
+      portalSurfaceIds: new Map<string, string>(),
+      usedSurfaceIds: new Set(["1"]),
+    };
+    const rootId = walkElement(element, "0", state);
+    let mainRootId = rootId;
+    if (element.kind === "portal") {
+      registerPortal(element, rootId, state);
+      mainRootId = addSyntheticRoot(state, "main");
+    }
+    const surfaces: SceneSurface[] = [
+      Object.freeze({
+        id: "1",
+        kind: "fullscreen",
+        columns: options.viewport.columns,
+        rows: options.viewport.rows,
+        ownership: "entire-viewport",
+      }),
+    ];
+    const roots: SurfaceRoot[] = [Object.freeze({ surfaceId: "1", nodeId: mainRootId })];
+    for (const [target, portalIds] of state.portalGroups) {
+      const surfaceId = portalSurfaceId(target, state);
+      const wrapper = addPortalRoot(state, target, surfaceId, portalIds);
+      surfaces.push(
+        Object.freeze({
+          id: surfaceId,
+          kind: "fixed",
+          columns: options.viewport.columns,
+          rows: options.viewport.rows,
+          ownership: "owned-region",
+        }),
+      );
+      roots.push(Object.freeze({ surfaceId, nodeId: wrapper }));
+    }
+    if (state.drafts.length > MAX_NODES) {
+      return sceneFailure("at most 65536 scene nodes", String(state.drafts.length));
+    }
+    const scene: SceneSnapshot = Object.freeze({
+      spec: Object.freeze({ contractId: "sytui.core", revision: "0.2" }),
+      sessionGeneration: String(options.sessionGeneration),
+      baseRevision: options.baseRevision === null ? null : String(options.baseRevision),
+      revision: String(options.revision),
+      surfaces: Object.freeze(surfaces),
+      roots: Object.freeze(roots),
+      nodes: Object.freeze(state.drafts.map((draft) => draft.node)),
+    });
+    const validated = validateContractValue("SceneSnapshot", scene);
+    if (!validated.ok) return validated;
+    return contractSuccess(scene);
+  } catch (cause: unknown) {
+    return sceneFailure("a bounded terminal primitive tree", describeCause(cause));
+  }
+}
+
+function validateOptions(options: SceneProjectionOptions): void {
+  if (
+    options.sessionGeneration < 0n ||
+    options.sessionGeneration > UINT64_MAX ||
+    options.revision < 1n ||
+    options.revision > UINT64_MAX ||
+    (options.baseRevision !== null &&
+      (options.baseRevision < 0n || options.baseRevision > UINT64_MAX))
+  ) {
+    throw new SceneInputError("scene revisions must be unsigned 64-bit values");
+  }
+  validateDimension(options.viewport.columns, "viewport columns");
+  validateDimension(options.viewport.rows, "viewport rows");
+}
+
+function validateDimension(value: number, label: string): void {
+  if (!Number.isSafeInteger(value) || value < 0 || value > MAX_DIMENSION) {
+    throw new SceneInputError(`${label} is outside the supported cell range`);
+  }
+}
+
+function walkElement(element: UIElement, path: string, state: ProjectionState): string {
+  const id = nodeId(element, path, state.usedNodeIds);
+  const node: SceneNode = Object.freeze({
+    id,
+    kind: primitiveKind(element),
+    children: Object.freeze([]),
+    props: primitiveProps(element, state.options.viewport.columns),
+    style: declaredStyle(element.props.style),
+    semantics: semanticInput(element),
+    bindings: actionBindings(element, id, state),
+    portalTarget:
+      element.kind === "portal"
+        ? portalSurfaceId(stringValue(element.props.target) ?? "main", state)
+        : null,
+  });
+  const draft: NodeDraft = { element, id, node };
+  state.drafts.push(draft);
+  const children: string[] = [];
+  for (let index = 0; index < element.children.length; index += 1) {
+    const child = element.children[index];
+    if (child === undefined) continue;
+    const childId = walkElement(child, `${path}.${index}`, state);
+    const childDraft = state.drafts.find((candidate) => candidate.id === childId);
+    if (childDraft?.element.kind === "portal") {
+      registerPortal(childDraft.element, childId, state);
+    } else {
+      children.push(childId);
+    }
+  }
+  draft.node = Object.freeze({ ...node, children: Object.freeze(children) });
+  return id;
+}
+
+function registerPortal(element: UIElement, id: string, state: ProjectionState): void {
+  const target = stringValue(element.props.target) ?? "main";
+  const ids = state.portalGroups.get(target) ?? [];
+  if (!ids.includes(id)) ids.push(id);
+  state.portalGroups.set(target, ids);
+}
+
+function addSyntheticRoot(state: ProjectionState, seed: string): string {
+  const id = nodeIdFromSeed(`synthetic:${seed}`, state.usedNodeIds);
+  state.drafts.unshift({
+    element: emptyElement("view"),
+    id,
+    node: Object.freeze({
+      id,
+      kind: "View",
+      children: Object.freeze([]),
+      props: Object.freeze({ kind: "view", label: null }),
+      style: DEFAULT_STYLE,
+      semantics: null,
+      bindings: Object.freeze([]),
+      portalTarget: null,
+    }),
+  });
+  return id;
+}
+
+function addPortalRoot(
+  state: ProjectionState,
+  target: string,
+  surfaceId: string,
+  portalIds: readonly string[],
+): string {
+  const id = nodeIdFromSeed(`portal-root:${target}:${surfaceId}`, state.usedNodeIds);
+  state.drafts.push({
+    element: emptyElement("view"),
+    id,
+    node: Object.freeze({
+      id,
+      kind: "View",
+      children: Object.freeze([...portalIds]),
+      props: Object.freeze({ kind: "view", label: null }),
+      style: DEFAULT_STYLE,
+      semantics: null,
+      bindings: Object.freeze([]),
+      portalTarget: null,
+    }),
+  });
+  return id;
+}
+
+function emptyElement(kind: "view"): UIElement {
+  return Object.freeze({ kind, key: null, props: Object.freeze({}), children: Object.freeze([]) });
+}
+
+function primitiveKind(element: UIElement): SceneNode["kind"] {
+  switch (element.kind) {
+    case "custom-surface":
+      return "CustomSurface";
+    case "input":
+      return "Input";
+    case "overlay":
+      return "Overlay";
+    case "portal":
+      return "Portal";
+    case "scroll-area":
+      return "ScrollArea";
+    case "text":
+      return "Text";
+    case "fragment":
+    case "view":
+      return "View";
+  }
+}
+
+function primitiveProps(element: UIElement, columns: number): PrimitiveProps {
+  const props = element.props;
+  const narrow = columns < 40;
+  switch (element.kind) {
+    case "custom-surface":
+      return Object.freeze({
+        kind: "custom-surface",
+        protocol: stringValue(props.protocol) ?? "sytui.custom-surface/0.1",
+        alt: stringValue(props.alt) ?? "custom surface",
+      });
+    case "input":
+      return Object.freeze({
+        kind: "input",
+        value: responsiveString(props, "value", narrow) ?? "",
+        placeholder: stringValue(props.placeholder) ?? "",
+        multiline: booleanValue(props.multiline) ?? false,
+      });
+    case "overlay":
+      return Object.freeze({ kind: "overlay", layer: layerValue(props.layer) });
+    case "portal":
+      return Object.freeze({ kind: "portal" });
+    case "scroll-area":
+      return Object.freeze({
+        kind: "scroll-area",
+        offsetColumn: nonNegativeInteger(props.offsetColumn) ?? 0,
+        offsetRow: nonNegativeInteger(props.offsetRow) ?? 0,
+      });
+    case "text":
+      return Object.freeze({
+        kind: "text",
+        text: responsiveString(props, "text", narrow) ?? "",
+        selectable: booleanValue(props.selectable) ?? false,
+      });
+    case "fragment":
+      return Object.freeze({ kind: "view", label: null });
+    case "view":
+      return Object.freeze({ kind: "view", label: responsiveString(props, "label", narrow) });
+  }
+}
+
+function responsiveString(
+  props: Readonly<{ readonly [key: string]: UIPropValue }>,
+  name: string,
+  narrow: boolean,
+): string | null {
+  const responsive = recordValue(props.responsive);
+  const responsiveName = narrow ? `narrow${capitalize(name)}` : `wide${capitalize(name)}`;
+  return stringValue(responsive?.[responsiveName]) ?? stringValue(props[name]);
+}
+
+function capitalize(value: string): string {
+  return `${value.slice(0, 1).toUpperCase()}${value.slice(1)}`;
+}
+
+function declaredStyle(value: UIPropValue | undefined): DeclaredStyle {
+  const source = recordValue(value);
+  if (source === null) return DEFAULT_STYLE;
+  const layout = recordValue(source.layout);
+  const paint = recordValue(source.paint);
+  const interaction = recordValue(source.interaction);
+  return Object.freeze({
+    layout: Object.freeze({
+      direction: layout?.direction === "row" ? "row" : "column",
+      width: lengthValue(layout?.width),
+      height: lengthValue(layout?.height),
+      gap: nonNegativeInteger(layout?.gap) ?? 0,
+      padding: nonNegativeInteger(layout?.padding) ?? 0,
+      overflow: overflowValue(layout?.overflow),
+    }),
+    paint: Object.freeze({
+      foreground: stringValue(paint?.foreground) ?? "default",
+      background: stringValue(paint?.background) ?? "default",
+      emphasis: emphasisValue(paint?.emphasis),
+    }),
+    interaction: Object.freeze({
+      disabled: booleanValue(interaction?.disabled) ?? false,
+      focusable: booleanValue(interaction?.focusable) ?? false,
+      pointerEvents: interaction?.pointerEvents === "none" ? "none" : "auto",
+    }),
+  });
+}
+
+function lengthValue(value: UIPropValue | undefined): DeclaredStyle["layout"]["width"] {
+  const source = recordValue(value);
+  if (source === null) return Object.freeze({ kind: "auto" });
+  const kind = stringValue(source.kind);
+  if (kind === "cells")
+    return Object.freeze({ kind: "cells", value: nonNegativeInteger(source.value) ?? 0 });
+  if (kind === "percent")
+    return Object.freeze({
+      kind: "percent",
+      basisPoints: nonNegativeInteger(source.basisPoints) ?? 0,
+    });
+  if (kind === "fraction")
+    return Object.freeze({
+      kind: "fraction",
+      weight: Math.max(1, nonNegativeInteger(source.weight) ?? 1),
+    });
+  return Object.freeze({ kind: "auto" });
+}
+
+function semanticInput(element: UIElement): SemanticInput | null {
+  const source = recordValue(element.props.semantics);
+  if (source === null) return null;
+  const role = semanticRole(stringValue(source.role));
+  if (role === null) throw new SceneInputError("semantics require a supported role");
+  const state = recordValue(source.state);
+  return Object.freeze({
+    role,
+    name: stringValue(source.name) ?? labelForElement(element),
+    description: stringValue(source.description),
+    value: stringValue(source.value),
+    state: Object.freeze({
+      checked: triState(state?.checked),
+      disabled: booleanValue(state?.disabled) ?? false,
+      expanded: triState(state?.expanded),
+      selected: booleanValue(state?.selected) ?? false,
+    }),
+    relationships: Object.freeze(
+      (arrayValue(source.relationships) ?? []).map((value) =>
+        identifierValue(value, "relationship"),
+      ),
+    ),
+    live: liveValue(source.live),
+    sensitive: booleanValue(source.sensitive) ?? false,
+  });
+}
+
+function actionBindings(
+  element: UIElement,
+  nodeIdentifier: string,
+  state: ProjectionState,
+): readonly ActionBinding[] {
+  const values = arrayValue(element.props.bindings);
+  if (values === null) return Object.freeze([]);
+  if (values.length > MAX_BINDINGS) throw new SceneInputError("too many action bindings");
+  const result: ActionBinding[] = [];
+  for (let index = 0; index < values.length; index += 1) {
+    const source = recordValue(values[index]);
+    if (source === null) throw new SceneInputError("bindings must be bounded objects");
+    const commandId = stringValue(source.commandId);
+    if (commandId === null || !IDENTIFIER_PATTERN.test(commandId)) {
+      throw new SceneInputError("bindings require a stable command ID");
+    }
+    const actionId = identifierValue(
+      source.actionId ?? `action:${nodeIdentifier}:${commandId}:${index}`,
+      "action ID",
+      state.usedActionIds,
+    );
+    result.push(
+      Object.freeze({
+        actionId,
+        commandId,
+        title: stringValue(source.title) ?? commandId,
+        disabled: booleanValue(source.disabled) ?? false,
+        keyboardRoutes: Object.freeze(routeKeys(source.keyboardRoutes)),
+        pointerRoutes: Object.freeze(pointerRoutesValue(source.pointerRoutes)),
+      }),
+    );
+  }
+  return Object.freeze(result);
+}
+
+function routeKeys(
+  value: UIPropValue | undefined,
+): readonly { readonly keys: readonly string[] }[] {
+  const routes = arrayValue(value);
+  if (routes === null || routes.length === 0)
+    return Object.freeze([{ keys: Object.freeze(["Enter"]) }]);
+  return Object.freeze(
+    routes.map((route) => {
+      const source = recordValue(route);
+      const keys = arrayValue(source?.keys);
+      if (keys === null || keys.length === 0)
+        throw new SceneInputError("keyboard routes require keys");
+      return Object.freeze({
+        keys: Object.freeze(keys.map((key) => boundedString(key, "keyboard key"))),
+      });
+    }),
+  );
+}
+
+function pointerRoutesValue(value: UIPropValue | undefined): readonly {
+  readonly gesture: "activate" | "context" | "drag" | "scroll";
+  readonly button: "auxiliary" | "primary" | "secondary" | null;
+}[] {
+  const routes = arrayValue(value);
+  if (routes === null || routes.length === 0) {
+    return Object.freeze([{ gesture: "activate", button: "primary" }]);
+  }
+  return Object.freeze(
+    routes.map((route) => {
+      const source = recordValue(route);
+      const gesture = stringValue(source?.gesture);
+      if (
+        gesture !== "activate" &&
+        gesture !== "context" &&
+        gesture !== "drag" &&
+        gesture !== "scroll"
+      ) {
+        throw new SceneInputError("pointer routes require a supported gesture");
+      }
+      const button = stringValue(source?.button);
+      return Object.freeze({
+        gesture,
+        button:
+          button === "auxiliary" || button === "secondary"
+            ? button
+            : button === "primary"
+              ? button
+              : null,
+      });
+    }),
+  );
+}
+
+function nodeId(element: UIElement, path: string, used: Set<string>): string {
+  const supplied = element.props.id;
+  return supplied === undefined
+    ? nodeIdFromSeed(`node:${element.key ?? path}`, used)
+    : identifierValue(supplied, "node ID", used);
+}
+
+function identifierValue(value: UIPropValue, label: string, used?: Set<string>): string {
+  const raw =
+    typeof value === "bigint"
+      ? String(value)
+      : typeof value === "number"
+        ? String(value)
+        : stringValue(value);
+  if (raw === null || raw.length === 0 || raw.length > 128)
+    throw new SceneInputError(`${label} must be bounded`);
+  const normalized = DECIMAL_PATTERN.test(raw) ? String(BigInt(raw)) : hashIdentifier(raw);
+  if (BigInt(normalized) > UINT64_MAX)
+    throw new SceneInputError(`${label} exceeds unsigned 64-bit range`);
+  if (used !== undefined) {
+    if (used.has(normalized)) throw new SceneInputError(`duplicate ${label} ${normalized}`);
+    used.add(normalized);
+  }
+  return normalized;
+}
+
+function nodeIdFromSeed(seed: string, used: Set<string>): string {
+  let value = hashIdentifier(seed);
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    if (!used.has(value)) {
+      used.add(value);
+      return value;
+    }
+    value = String(BigInt(value) === UINT64_MAX ? 2n : BigInt(value) + 1n);
+  }
+  throw new SceneInputError("stable node ID collision exceeds the retry bound");
+}
+
+function hashIdentifier(value: string): string {
+  let hash = 14_695_981_039_346_656_037n;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= BigInt(value.charCodeAt(index));
+    hash = (hash * 1_099_511_628_211n) & UINT64_MAX;
+  }
+  const normalized = hash === 0n || hash === 1n ? 2n : hash;
+  return String(normalized);
+}
+
+function portalSurfaceId(target: string, state: ProjectionState): string {
+  const existing = state.portalSurfaceIds.get(target);
+  if (existing !== undefined) return existing;
+  const id = nodeIdFromSeed(`surface:${target}`, state.usedSurfaceIds);
+  state.portalSurfaceIds.set(target, id);
+  return id;
+}
+
+function labelForElement(element: UIElement): string {
+  return stringValue(element.props.label) ?? stringValue(element.props.text) ?? element.kind;
+}
+
+function recordValue(value: UIPropValue | undefined): Readonly<Record<string, UIPropValue>> | null {
+  return value !== undefined && isRecord(value) ? value : null;
+}
+
+function isRecord(value: UIPropValue): value is Readonly<Record<string, UIPropValue>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function arrayValue(value: UIPropValue | undefined): readonly UIPropValue[] | null {
+  return Array.isArray(value) ? value : null;
+}
+
+function stringValue(value: UIPropValue | undefined): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function booleanValue(value: UIPropValue | undefined): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+function nonNegativeInteger(value: UIPropValue | undefined): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function boundedString(value: UIPropValue, label: string): string {
+  const text = stringValue(value);
+  if (text === null || text.length === 0 || text.length > MAX_TEXT)
+    throw new SceneInputError(`${label} must be bounded text`);
+  return text;
+}
+
+function layerValue(value: UIPropValue | undefined): "chrome" | "modal" | "popover" | "system" {
+  return value === "chrome" || value === "modal" || value === "system" ? value : "popover";
+}
+
+function overflowValue(value: UIPropValue | undefined): "clip" | "scroll" | "visible" {
+  return value === "clip" || value === "scroll" ? value : "visible";
+}
+
+function emphasisValue(
+  value: UIPropValue | undefined,
+): readonly ("bold" | "dim" | "inverse" | "italic" | "underline")[] {
+  const values = arrayValue(value);
+  if (values === null) return Object.freeze([]);
+  const result: ("bold" | "dim" | "inverse" | "italic" | "underline")[] = [];
+  for (const item of values) {
+    const emphasis = stringValue(item);
+    if (
+      (emphasis === "bold" ||
+        emphasis === "dim" ||
+        emphasis === "inverse" ||
+        emphasis === "italic" ||
+        emphasis === "underline") &&
+      !result.includes(emphasis)
+    ) {
+      result.push(emphasis);
+    }
+  }
+  return Object.freeze(result);
+}
+
+function semanticRole(value: string | null): SemanticInput["role"] | null {
+  return value === null ? null : (ROLE_VALUES.find((candidate) => candidate === value) ?? null);
+}
+
+function triState(value: UIPropValue | undefined): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+function liveValue(value: UIPropValue | undefined): "assertive" | "off" | "polite" {
+  return value === "assertive" || value === "polite" ? value : "off";
+}
+
+function sceneFailure(expected: string, received: string): ContractResult<never> {
+  return contractFailure({
+    code: "SYTUI_SCHEMA_VALIDATION_FAILED",
+    class: "invalid-input",
+    operation: "schema.validate",
+    expected: [expected],
+    received: [received],
+    remedy: "repair the JSX primitive tree and retry the complete scene",
+    context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+  });
+}
+
+function describeCause(cause: unknown): string {
+  return cause instanceof Error ? `<${cause.name}>` : `<${typeof cause}>`;
+}
+
+class SceneInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SceneInputError";
+  }
+}

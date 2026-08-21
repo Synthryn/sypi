@@ -12,9 +12,20 @@ import {
   jsxDEV,
   jsxs,
   mount,
+  projectElement,
+  renderElement,
   type AppSource,
   type UIElement,
 } from "../src/index.ts";
+
+type TestResult<Value> =
+  | Readonly<{ readonly ok: true; readonly value: Value }>
+  | Readonly<{ readonly ok: false; readonly error: Readonly<{ readonly code: string }> }>;
+
+function requireResult<Value>(result: TestResult<Value>): Value {
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
 
 function sourceWithState(initial: Readonly<{ readonly value: string }>): {
   readonly source: AppSource<Readonly<{ readonly value: string }>>;
@@ -114,5 +125,72 @@ describe("SyTUI native JSX runtime", () => {
       key: "editor",
       props: { value: "draft", placeholder: "write", multiline: true },
     });
+  });
+
+  it("projects named semantic props into a validated SceneSnapshot", () => {
+    const result = projectElement(
+      jsxs(View, {
+        id: "shell",
+        children: [
+          jsx(Text, {
+            id: "heading",
+            text: "SyTUI",
+            semantics: { role: "heading", name: "SyTUI" },
+          }),
+          jsx(Input, {
+            id: "editor",
+            value: "draft",
+            style: { interaction: { focusable: true } },
+            semantics: { role: "textbox", name: "editor" },
+            bindings: [
+              {
+                commandId: "editor.focus",
+                keyboardRoutes: [{ keys: ["Tab"] }],
+                pointerRoutes: [{ gesture: "activate", button: "primary" }],
+              },
+            ],
+          }),
+        ],
+      }),
+      {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 40, rows: 8 },
+      },
+    );
+
+    const scene = requireResult(result);
+    expect(scene.spec).toEqual({ contractId: "sytui.core", revision: "0.2" });
+    expect(scene.nodes.map((node) => node.kind)).toEqual(["View", "Text", "Input"]);
+    expect(scene.nodes[1]?.semantics).toMatchObject({ role: "heading", name: "SyTUI" });
+    expect(scene.nodes[2]?.bindings).toMatchObject([
+      {
+        commandId: "editor.focus",
+        keyboardRoutes: [{ keys: ["Tab"] }],
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+      },
+    ]);
+  });
+
+  it("renders JSX through the public Unicode and CellFrame APIs", () => {
+    const result = renderElement(
+      jsxs(View, {
+        children: [jsx(Text, { text: "hello" }), jsx(Input, { placeholder: "name" })],
+      }),
+      {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 4 },
+      },
+    );
+
+    const rendered = requireResult(result);
+    expect(rendered.scene.nodes).toHaveLength(3);
+    expect(rendered.cellFrame.columns).toBe(20);
+    expect(rendered.cellFrame.rows).toBe(4);
+    expect(rendered.cellFrame.spans.map((span) => span.text).join("")).toBe("helloname");
+    expect(rendered.cellFrame.cells.some((cell) => cell.kind === "head")).toBe(true);
   });
 });

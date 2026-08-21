@@ -6,6 +6,99 @@ const MAX_MOUNT_LISTENERS = 4_096;
 
 export type UIKey = string | number | bigint;
 
+export type UILength =
+  | Readonly<{ readonly kind: "auto" }>
+  | Readonly<{ readonly kind: "cells"; readonly value: number }>
+  | Readonly<{ readonly kind: "percent"; readonly basisPoints: number }>
+  | Readonly<{ readonly kind: "fraction"; readonly weight: number }>;
+
+export interface UILayoutStyle {
+  readonly direction?: "column" | "row";
+  readonly width?: UILength;
+  readonly height?: UILength;
+  readonly gap?: number;
+  readonly padding?: number;
+  readonly overflow?: "clip" | "scroll" | "visible";
+}
+
+export interface UIPaintStyle {
+  readonly foreground?: string;
+  readonly background?: string;
+  readonly emphasis?: readonly ("bold" | "dim" | "inverse" | "italic" | "underline")[];
+}
+
+export interface UIInteractionStyle {
+  readonly disabled?: boolean;
+  readonly focusable?: boolean;
+  readonly pointerEvents?: "auto" | "none";
+}
+
+export interface UIStyle {
+  readonly layout?: UILayoutStyle;
+  readonly paint?: UIPaintStyle;
+  readonly interaction?: UIInteractionStyle;
+}
+
+export type UISemanticRole =
+  | "application"
+  | "button"
+  | "chart"
+  | "dialog"
+  | "document"
+  | "grid"
+  | "heading"
+  | "link"
+  | "list"
+  | "listitem"
+  | "log"
+  | "menu"
+  | "menuitem"
+  | "progressbar"
+  | "region"
+  | "status"
+  | "tab"
+  | "tablist"
+  | "tabpanel"
+  | "textbox"
+  | "tree"
+  | "treeitem";
+
+export interface UISemanticState {
+  readonly checked?: boolean | null;
+  readonly disabled?: boolean;
+  readonly expanded?: boolean | null;
+  readonly selected?: boolean;
+}
+
+export interface UISemantics {
+  readonly role: UISemanticRole;
+  readonly name?: string;
+  readonly description?: string;
+  readonly value?: string;
+  readonly state?: UISemanticState;
+  readonly relationships?: readonly UIKey[];
+  readonly live?: "assertive" | "off" | "polite";
+  readonly sensitive?: boolean;
+}
+
+export interface UIKeyboardRoute {
+  readonly keys: readonly string[];
+}
+
+export interface UIPointerRoute {
+  readonly gesture: "activate" | "context" | "drag" | "scroll";
+  readonly button?: "auxiliary" | "primary" | "secondary" | null;
+}
+
+export interface UIActionBinding {
+  readonly actionId?: UIKey;
+  readonly commandId: string;
+  readonly title?: string;
+  readonly disabled?: boolean;
+  readonly keyboardRoutes?: readonly UIKeyboardRoute[];
+  readonly pointerRoutes?: readonly UIPointerRoute[];
+}
+
 export type UIElementKind =
   | "custom-surface"
   | "fragment"
@@ -39,41 +132,49 @@ export interface UIElement {
 export type UIComponent = (props: UIProps) => UIElement;
 export type UIElementType = UIElementKind | UIComponent;
 
-export interface ViewProps extends UIProps {
+export interface UICommonProps extends UIProps {
+  readonly children?: UIChild;
+  readonly id?: UIKey;
+  readonly style?: UIStyle;
+  readonly semantics?: UISemantics;
+  readonly bindings?: readonly UIActionBinding[];
+}
+
+export interface ViewProps extends UICommonProps {
   readonly children?: UIChild;
   readonly label?: string;
 }
 
-export interface TextProps extends UIProps {
+export interface TextProps extends UICommonProps {
   readonly children?: UIChild;
   readonly text?: string;
   readonly selectable?: boolean;
 }
 
-export interface InputProps extends UIProps {
+export interface InputProps extends UICommonProps {
   readonly children?: UIChild;
   readonly value?: string;
   readonly placeholder?: string;
   readonly multiline?: boolean;
 }
 
-export interface ScrollAreaProps extends UIProps {
+export interface ScrollAreaProps extends UICommonProps {
   readonly children?: UIChild;
   readonly offsetColumn?: number;
   readonly offsetRow?: number;
 }
 
-export interface PortalProps extends UIProps {
+export interface PortalProps extends UICommonProps {
   readonly children?: UIChild;
   readonly target?: string;
 }
 
-export interface OverlayProps extends UIProps {
+export interface OverlayProps extends UICommonProps {
   readonly children?: UIChild;
   readonly layer?: "chrome" | "popover" | "modal" | "system";
 }
 
-export interface CustomSurfaceProps extends UIProps {
+export interface CustomSurfaceProps extends UICommonProps {
   readonly children?: UIChild;
   readonly protocol?: string;
   readonly alt?: string;
@@ -780,3 +881,19 @@ const ELEMENT_KINDS: readonly string[] = [
 function isElementKind(value: string): value is UIElementKind {
   return ELEMENT_KINDS.includes(value);
 }
+
+export { projectElement } from "./scene.ts";
+export type { SceneProjectionOptions } from "./scene.ts";
+export { renderElement, renderScene } from "./render.ts";
+export type { RenderedElement, SceneRenderOptions } from "./render.ts";
+export { createActionRegistry, UIActionRegistry } from "./actions.ts";
+export type {
+  UIActionContext,
+  UIActionDispatch,
+  UIActionError,
+  UIActionErrorCode,
+  UIActionHandler,
+  UIActionInput,
+  UIActionRegistryOptions,
+  UIActionResult,
+} from "./actions.ts";

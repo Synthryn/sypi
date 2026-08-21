@@ -8,7 +8,14 @@ Use `jsxImportSource: "@sytui/jsx"` or import the runtime subpaths directly:
 - `@sytui/jsx/jsx-runtime` for production TSX
 - `@sytui/jsx/jsx-dev-runtime` for development TSX
 
-`UIElement` values are immutable, bounded semantic descriptions. `mount`
-subscribes to an `AppSource`, renders complete revisions, and exposes only
-semantic `NodeHandle` requests for focus, scroll, measurement, and commands.
-No renderer, TTY, ANSI bytes, DOM, or framework object crosses this package.
+`UIElement` values are immutable, bounded semantic descriptions. `projectElement`
+turns a tree into a validated `SceneSnapshot`; `renderElement` then invokes the
+public core Unicode and `CellFrame` renderer without exposing a TTY or ANSI
+writer. `mount` subscribes to an `AppSource`, renders complete revisions, and
+exposes only semantic `NodeHandle` requests for focus, scroll, measurement, and
+commands. No DOM, framework object, or terminal handle crosses this package.
+
+Interactive props use explicit semantic `bindings`: every action carries both
+keyboard routes and pointer routes. Callback functions are not serialized into
+terminal props; register them in a `UIActionRegistry` and dispatch a committed
+scene input so keyboard and pointer routes resolve to the same command handler.
