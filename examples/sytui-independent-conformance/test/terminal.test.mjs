@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 
-import { createShellTerminal } from "../dist/demo.js";
+import { createShellTerminal, runShellTerminal } from "../dist/demo.js";
 
 class FakeInput extends EventEmitter {
   isRaw = false;
@@ -83,6 +83,41 @@ function mouseReport(region, release = false) {
   return `\u001b[<0;${region.rect.column + 1};${region.rect.row + 1}${suffix}`;
 }
 
+function outputText(output) {
+  return new TextDecoder().decode(Uint8Array.from(output.writes));
+}
+
+function countOccurrences(value, needle) {
+  let count = 0;
+  let offset = 0;
+  while (true) {
+    const found = value.indexOf(needle, offset);
+    if (found < 0) return count;
+    count += 1;
+    offset = found + needle.length;
+  }
+}
+
+function assertTerminalRestored(input, output) {
+  const bytes = outputText(output);
+  assert.deepEqual(input.rawModeCalls, [true, false]);
+  assert.equal(input.listenerCount("data"), 0);
+  assert.equal(input.listenerCount("end"), 0);
+  assert.equal(input.listenerCount("error"), 0);
+  assert.equal(input.listenerCount("close"), 0);
+  assert.equal(output.listenerCount("resize"), 0);
+  for (const sequence of [
+    "\u001b[?1002h",
+    "\u001b[?1006h",
+    "\u001b[?2004h",
+    "\u001b[?2004l",
+    "\u001b[?1006l",
+    "\u001b[?1002l",
+  ]) {
+    assert.equal(countOccurrences(bytes, sequence), 1, sequence);
+  }
+}
+
 test("runs the authored shell through stdio, parser, host, and frame writer", async () => {
   const input = new FakeInput();
   const output = new FakeOutput();
@@ -98,6 +133,7 @@ test("runs the authored shell through stdio, parser, host, and frame writer", as
   assert.equal(terminal.app.snapshot.framesWritten, 1);
   assert.equal(input.isRaw, true);
   assert.ok(output.writes.length > 0);
+  assert.ok(outputText(output).includes("\u001b[2J"));
 
   input.emit("data", "\t");
   await waitFor(() => terminal.app.snapshot.framesWritten === 2);
@@ -185,4 +221,92 @@ test("keeps mouse, modal focus, text cursor, resize, and EOF on one host", async
   assert.equal(terminal.app.snapshot.state, "closed");
   assert.deepEqual(input.rawModeCalls, [true, false]);
   assert.equal(input.listenerCount("data"), 0);
+});
+
+test("quits from q and restores every stdio mode once", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    input,
+    output,
+    rawMode: true,
+  });
+  const running = terminal.app.run();
+
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  input.emit("data", "q");
+  const receipt = await running;
+  assert.equal(receipt.outcome, "unavailable");
+  assert.equal(terminal.app.snapshot.state, "closed");
+  assertTerminalRestored(input, output);
+});
+
+test("keeps q as text while the search field has focus", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    input,
+    output,
+    rawMode: true,
+  });
+  const running = terminal.app.run();
+
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  const rendered = terminal.shell.render({ columns: 80, rows: 24 });
+  assert.equal(rendered.ok, true);
+  const searchRegion = findHitRegion(rendered.value, rendered.value.targets.search);
+  assert.ok(searchRegion);
+  input.emit("data", `${mouseReport(searchRegion)}${mouseReport(searchRegion, true)}`);
+  await waitFor(() => terminal.app.snapshot.framesWritten === 2);
+  input.emit("data", "q");
+  await waitFor(() => terminal.app.snapshot.framesWritten === 3);
+  assert.equal(terminal.app.snapshot.state, "active");
+  assert.equal(terminal.shell.snapshot().searchValue, "q");
+
+  input.emit("end");
+  const receipt = await running;
+  assert.equal(receipt.outcome, "eof");
+  assert.equal(terminal.app.snapshot.state, "closed");
+  assertTerminalRestored(input, output);
+});
+
+test("quits from Ctrl-C and restores every stdio mode once", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    input,
+    output,
+    rawMode: true,
+  });
+  const running = terminal.app.run();
+
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  input.emit("data", "\u0003");
+  const receipt = await running;
+  assert.equal(receipt.outcome, "unavailable");
+  assert.equal(terminal.app.snapshot.state, "closed");
+  assertTerminalRestored(input, output);
+});
+
+test("restores stdio modes once when SIGINT or SIGTERM closes the runner", async () => {
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const running = runShellTerminal({
+      clock: { now: () => 1 },
+      input,
+      output,
+      rawMode: true,
+    });
+
+    await waitFor(() => input.isRaw && output.writes.length > 0);
+    await new Promise((resolve) => setImmediate(resolve));
+    process.emit(signal);
+    const receipt = await running;
+    assert.equal(receipt.outcome, "unavailable", signal);
+    assertTerminalRestored(input, output);
+  }
 });

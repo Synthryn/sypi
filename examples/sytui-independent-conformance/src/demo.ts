@@ -12,6 +12,7 @@ import {
   TerminalApp,
   TerminalSession,
   type NodeHostClock,
+  type NodeHostReadReceipt,
   type NodeHostTeardownScheduler,
   type InputInteractionHost,
   type StdioInputStream,
@@ -76,23 +77,39 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
     },
     querySink: { send: () => undefined },
   });
-  const host = new NodeTerminalHost({
-    adapter: POSIX_TTY_ADAPTER,
-    capabilities,
-    clock: options.clock ?? { now: () => Date.now() },
-    handle: terminal.handle,
-    probes,
-    route: routeConfiguration(route),
-    session,
-    teardown: { scheduler: teardownScheduler(), timeoutMs: 5_000 },
-  });
+  let app: TerminalApp | null = null;
+  let quitRequested = false;
+  const requestQuit = (): void => {
+    if (quitRequested) return;
+    quitRequested = true;
+    setImmediate(() => {
+      if (app !== null) void app.close();
+    });
+  };
+  const host = new QuitAwareNodeTerminalHost(
+    {
+      adapter: POSIX_TTY_ADAPTER,
+      capabilities,
+      clock: options.clock ?? { now: () => Date.now() },
+      handle: terminal.handle,
+      probes,
+      route: routeConfiguration(route),
+      session,
+      teardown: { scheduler: teardownScheduler(), timeoutMs: 5_000 },
+    },
+    requestQuit,
+    () => {
+      const snapshot = shell.snapshot();
+      return !snapshot.dialogOpen && snapshot.target !== "search" && snapshot.target !== "dialog";
+    },
+  );
   const interaction = shell.interaction;
   const viewport = options.viewport ?? { columns: DEFAULT_COLUMNS, rows: DEFAULT_ROWS };
 
-  const app = new TerminalApp({
+  const appInstance = new TerminalApp({
     host,
     interaction,
-    profile: { kind: "plain" },
+    profile: { kind: "ansi" },
     render: async ({ events }) => {
       if (events.length > 0) {
         const settled = await shell.settleTerminalInput(events);
@@ -109,14 +126,54 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
     },
     resourceProfile: resourceProfile(),
   });
+  app = appInstance;
 
-  return Object.freeze({ app, host, interaction, shell, terminal });
+  return Object.freeze({ app: appInstance, host, interaction, shell, terminal });
 }
 
 export async function runShellTerminal(
   options: ShellTerminalOptions = {},
 ): Promise<TerminalAppRunReceipt> {
-  return createShellTerminal(options).app.run();
+  const terminal = createShellTerminal(options);
+  let closeOperation: ReturnType<TerminalApp["close"]> | null = null;
+  const close = (): ReturnType<TerminalApp["close"]> => {
+    closeOperation ??= terminal.app.close();
+    return closeOperation;
+  };
+  const onSignal = (): void => {
+    void close();
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  try {
+    return await terminal.app.run();
+  } finally {
+    process.removeListener("SIGINT", onSignal);
+    process.removeListener("SIGTERM", onSignal);
+    await close();
+  }
+}
+
+class QuitAwareNodeTerminalHost extends NodeTerminalHost {
+  readonly #requestQuit: () => void;
+  readonly #isQuitEvent: (event: NodeHostReadReceipt["events"][number]) => boolean;
+
+  constructor(
+    options: ConstructorParameters<typeof NodeTerminalHost>[0],
+    requestQuit: () => void,
+    isQuitEventForCurrentMode: () => boolean,
+  ) {
+    super(options);
+    this.#requestQuit = requestQuit;
+    this.#isQuitEvent = (event) =>
+      isQuitEvent(event) && (event.type !== "text" || isQuitEventForCurrentMode());
+  }
+
+  override async read(): Promise<NodeHostReadReceipt> {
+    const receipt = await super.read();
+    if (receipt.events.some(this.#isQuitEvent)) this.#requestQuit();
+    return receipt;
+  }
 }
 
 class ShellTerminalError extends Error {
@@ -205,4 +262,14 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     );
     process.exitCode = 1;
   });
+}
+
+function isQuitEvent(event: NodeHostReadReceipt["events"][number]): boolean {
+  if (event.type === "text") return event.text === "q";
+  return (
+    event.type === "key" &&
+    event.key === "c" &&
+    event.modifiers.length === 1 &&
+    event.modifiers[0] === "ctrl"
+  );
 }
