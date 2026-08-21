@@ -111,6 +111,7 @@ const SYTUI_SURFACES = [
   "benchmarks/sytui/**",
   "examples/sytui-third-party/**",
   "examples/sytui-second-consumer/**",
+  "examples/sytui-independent-conformance/**",
   "spec/sytui/**",
   "tsconfig.sytui.json",
   ".github/workflows/sytui-*.yml",
@@ -221,7 +222,11 @@ describe("SyTUI script topology", () => {
       "sytui:lint:scripts": ["scripts/sytui"],
       "sytui:lint:scripts:tests": ["scripts/sytui/*.test.mjs"],
       "sytui:lint:benchmarks": ["benchmarks/sytui"],
-      "sytui:lint:examples": ["examples/sytui-third-party", "examples/sytui-second-consumer"],
+      "sytui:lint:examples": [
+        "examples/sytui-third-party",
+        "examples/sytui-second-consumer",
+        "examples/sytui-independent-conformance",
+      ],
     } as const;
     for (const [lane, targets] of Object.entries(lintLaneTargets)) {
       for (const target of targets) {
@@ -234,7 +239,11 @@ describe("SyTUI script topology", () => {
     const formatLaneTargets = {
       "sytui:format:scripts": ["scripts/sytui"],
       "sytui:format:benchmarks": ["benchmarks/sytui"],
-      "sytui:format:examples": ["examples/sytui-third-party", "examples/sytui-second-consumer"],
+      "sytui:format:examples": [
+        "examples/sytui-third-party",
+        "examples/sytui-second-consumer",
+        "examples/sytui-independent-conformance",
+      ],
       "sytui:format:spec": ["spec/sytui"],
       "sytui:format:workflow": [".github/workflows/sytui-*.yml"],
       "sytui:format:config": ["tsconfig.sytui.json"],
@@ -363,7 +372,7 @@ describe("SyTUI script topology", () => {
       "npm --prefix packages/sytui-spec run artifacts:check",
     );
     expect(rootScripts["sytui:example:check"]).toBe(
-      'npm_config_cache="${TMPDIR:-/tmp}/sytui-npm-cache" npm --prefix examples/sytui-third-party run sytui:check && npm_config_cache="${TMPDIR:-/tmp}/sytui-second-consumer-npm-cache" npm --prefix examples/sytui-second-consumer run sytui:check',
+      'npm_config_cache="${TMPDIR:-/tmp}/sytui-npm-cache" npm --prefix examples/sytui-third-party run sytui:check && npm_config_cache="${TMPDIR:-/tmp}/sytui-second-consumer-npm-cache" npm --prefix examples/sytui-second-consumer run sytui:check && npm_config_cache="${TMPDIR:-/tmp}/sytui-independent-conformance-npm-cache" npm --prefix examples/sytui-independent-conformance run sytui:check',
     );
     expect(rootScripts["sytui:test"]).toBe("node scripts/sytui/ticket-runner.mjs test");
     expect(rootScripts["typecheck:sytui"]).toBe("npm run sytui:typecheck");
