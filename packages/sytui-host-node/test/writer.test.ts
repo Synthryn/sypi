@@ -64,6 +64,19 @@ function partialThenFailSink(writes: Uint8Array[]): WriterSink {
   };
 }
 
+function partialThenFailWithShortRecoverySink(writes: Uint8Array[]): WriterSink {
+  let calls = 0;
+  return {
+    write(bytes, offset) {
+      writes.push(bytes.slice(offset));
+      calls += 1;
+      if (calls === 1) return { status: "accepted", acceptedBytes: 8 };
+      if (calls === 2) throw new Error("sink failure");
+      return { status: "accepted", acceptedBytes: Math.min(2, bytes.byteLength - offset) };
+    },
+  };
+}
+
 describe("SyTUI serialized writer", () => {
   it("best-effort disables synchronized output after partial sink failure", async () => {
     const writes: Uint8Array[] = [];
@@ -77,6 +90,32 @@ describe("SyTUI serialized writer", () => {
       }),
     ).resolves.toMatchObject({ outcome: "failed", acceptedByteOffset: 8 });
     expect(writes.at(-1)).toEqual(Uint8Array.from(SYNCHRONIZED_OUTPUT_DISABLE_BYTES));
+  });
+
+  it("completes synchronized recovery across short writes", async () => {
+    const writes: Uint8Array[] = [];
+    const writer = new SerializedWriter(partialThenFailWithShortRecoverySink(writes));
+
+    await expect(
+      writer.submit({
+        transactionId: "sync-short-recovery",
+        bytes: Uint8Array.from({ length: 12 }, (_, index) => index),
+        recoveryBytes: Uint8Array.from(SYNCHRONIZED_OUTPUT_DISABLE_BYTES),
+      }),
+    ).resolves.toMatchObject({ outcome: "failed", acceptedByteOffset: 8 });
+    expect(writes.slice(2).map((bytes) => bytes.byteLength)).toEqual([8, 6, 4, 2]);
+  });
+
+  it("counts recovery bytes against the transaction limit", () => {
+    const writer = new SerializedWriter(plannedSink([], []), { maxTransactionBytes: 4 });
+
+    expect(() =>
+      writer.submit({
+        transactionId: "sync-budget",
+        bytes: Uint8Array.of(1),
+        recoveryBytes: Uint8Array.from({ length: 4 }, () => 0),
+      }),
+    ).toThrowError(WriterError);
   });
 
   it("tracks short writes from the exact accepted offset", async () => {

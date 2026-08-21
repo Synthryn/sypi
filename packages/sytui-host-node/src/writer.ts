@@ -125,16 +125,34 @@ export class SerializedWriter {
   submit(submission: WriterSubmission): Promise<WriterReceipt> {
     this.validateSubmission(submission);
     this.assertAcceptingWork();
+    const recoveryLength = submission.recoveryBytes?.byteLength ?? 0;
+    if (recoveryLength > this.#limits.maxTransactionBytes) {
+      throw new WriterError(
+        "SYTUI_WRITER_TRANSACTION_LIMIT",
+        `at most ${this.#limits.maxTransactionBytes} recovery bytes`,
+        `${recoveryLength} recovery bytes`,
+        "use a bounded recovery sequence",
+      );
+    }
     const bytes = new Uint8Array(submission.bytes);
     const recoveryBytes =
       submission.recoveryBytes === undefined ? null : Uint8Array.from(submission.recoveryBytes);
+    const queuedBytes = bytes.byteLength + recoveryLength;
+    if (queuedBytes > this.#limits.maxTransactionBytes) {
+      throw new WriterError(
+        "SYTUI_WRITER_TRANSACTION_LIMIT",
+        `at most ${this.#limits.maxTransactionBytes} transaction and recovery bytes`,
+        `${queuedBytes} transaction and recovery bytes`,
+        "reduce the transaction or recovery sequence",
+      );
+    }
     const normalized = Object.freeze({
       transactionId: submission.transactionId,
       bytes,
     });
     if (
       this.#queue.length >= this.#limits.maxQueuedTransactions ||
-      this.#queuedBytes + bytes.byteLength > this.#limits.maxQueuedBytes
+      this.#queuedBytes + queuedBytes > this.#limits.maxQueuedBytes
     ) {
       throw new WriterError(
         "SYTUI_WRITER_QUEUE_LIMIT",
@@ -150,7 +168,7 @@ export class SerializedWriter {
         resolve,
         offset: 0,
       });
-      this.#queuedBytes += bytes.byteLength;
+      this.#queuedBytes += queuedBytes;
       void this.pump();
     });
   }
@@ -285,7 +303,7 @@ export class SerializedWriter {
       const active = this.#active;
       const job = active ?? this.#queue.shift();
       if (job === undefined) return;
-      if (active === undefined) this.#queuedBytes -= job.submission.bytes.byteLength;
+      if (active === undefined) this.#queuedBytes -= queuedJobBytes(job);
       this.#active = job;
       this.#state = "writing";
       while (job.offset < job.submission.bytes.byteLength) {
@@ -460,7 +478,7 @@ export class SerializedWriter {
     while (this.#queue.length > 0) {
       const job = this.#queue.shift();
       if (job === undefined) continue;
-      this.#queuedBytes -= job.submission.bytes.byteLength;
+      this.#queuedBytes -= queuedJobBytes(job);
       job.resolve(
         Object.freeze({
           transactionId: job.submission.transactionId,
@@ -489,11 +507,27 @@ export class SerializedWriter {
 
   private async closeActiveSynchronizedOutput(): Promise<void> {
     const active = this.#active;
-    if (active === undefined || active.recoveryBytes === null || active.offset === 0) return;
-    try {
-      await this.#sink.write(active.recoveryBytes, 0);
-    } catch (cause: unknown) {
-      void cause;
+    if (
+      active === undefined ||
+      active.recoveryBytes === null ||
+      active.recoveryBytes === undefined ||
+      active.offset === 0
+    ) {
+      return;
+    }
+    const recoveryBytes = active.recoveryBytes;
+    let offset = 0;
+    while (offset < recoveryBytes.byteLength) {
+      let result: WriterWriteResult;
+      try {
+        result = await this.#sink.write(recoveryBytes, offset);
+      } catch (cause: unknown) {
+        void cause;
+        return;
+      }
+      const validated = validateWriteResult(result, recoveryBytes.byteLength - offset);
+      if (validated instanceof WriterError || validated.status !== "accepted") return;
+      offset += validated.acceptedBytes;
     }
   }
 
@@ -504,6 +538,10 @@ export class SerializedWriter {
   private isClosed(): boolean {
     return this.#state === "closed";
   }
+}
+
+function queuedJobBytes(job: WriterJob): number {
+  return job.submission.bytes.byteLength + (job.recoveryBytes?.byteLength ?? 0);
 }
 
 function closedWriterError(): WriterError {
