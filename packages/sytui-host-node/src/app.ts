@@ -64,9 +64,10 @@ export interface TerminalAppStepReceipt {
 
 export interface TerminalAppRunReceipt {
   readonly close: NodeHostCloseReport;
+  readonly error: NodeHostReadReceipt["error"];
   readonly framesWritten: number;
   readonly inputEvents: number;
-  readonly outcome: "eof" | "unavailable";
+  readonly outcome: "closed" | "eof" | "unavailable";
   readonly steps: number;
 }
 
@@ -101,6 +102,7 @@ export class TerminalApp {
   readonly #render: TerminalAppOptions["render"];
   readonly #resourceProfile: ResourceProfile;
   #closeOperation: Promise<NodeHostCloseReport> | null = null;
+  #closeReason: "automatic" | "requested" | null = null;
   #frame: CellFrame | null = null;
   #sessionGeneration: string | null = null;
   #framesWritten = 0;
@@ -150,7 +152,7 @@ export class TerminalApp {
       return this.snapshot;
     } catch (cause: unknown) {
       this.#state = "failed";
-      await this.close();
+      await this.closeAutomatically();
       throw toAppError("start terminal app", cause);
     }
   }
@@ -197,7 +199,16 @@ export class TerminalApp {
   }
 
   async close(): Promise<NodeHostCloseReport> {
+    return this.closeInternal("requested");
+  }
+
+  private closeAutomatically(): Promise<NodeHostCloseReport> {
+    return this.closeInternal("automatic");
+  }
+
+  private closeInternal(reason: "automatic" | "requested"): Promise<NodeHostCloseReport> {
     if (this.#closeOperation !== null) return this.#closeOperation;
+    this.#closeReason = reason;
     this.#state = "closing";
     // Close the host immediately so pending reads can be cancelled, then wait
     // for the app queue to settle before reporting teardown complete. Without
@@ -217,7 +228,8 @@ export class TerminalApp {
   }
 
   private async runLoop(): Promise<TerminalAppRunReceipt> {
-    let outcome: "eof" | "unavailable" = "unavailable";
+    let outcome: "closed" | "eof" | "unavailable" = "unavailable";
+    let error: NodeHostReadReceipt["error"] = null;
     let steps = 0;
     try {
       await this.start();
@@ -225,20 +237,40 @@ export class TerminalApp {
         const step = await this.step();
         steps += 1;
         if (step.outcome !== "events") {
-          outcome = step.outcome;
+          if (step.outcome === "unavailable" && this.#closeReason === "requested") {
+            outcome = "closed";
+          } else {
+            outcome = step.outcome;
+            error = step.input.error;
+          }
           break;
         }
       }
-      const close = await this.close();
+      const close = await this.closeAutomatically();
+      if (this.#closeReason === "requested") {
+        outcome = close.outcome === "closed" ? "closed" : "unavailable";
+        if (outcome === "unavailable") error = close.issues[0]?.error ?? null;
+      }
       return Object.freeze({
         close,
+        error,
         framesWritten: this.#framesWritten,
         inputEvents: this.#inputEvents,
         outcome,
         steps,
       });
     } catch (cause: unknown) {
-      await this.close();
+      const close = await this.closeAutomatically();
+      if (this.#closeReason === "requested" && close.outcome === "closed") {
+        return Object.freeze({
+          close,
+          error: null,
+          framesWritten: this.#framesWritten,
+          inputEvents: this.#inputEvents,
+          outcome: "closed" as const,
+          steps,
+        });
+      }
       throw cause;
     }
   }
