@@ -404,6 +404,40 @@ function sameStatIdentity(left, right) {
   );
 }
 
+function statFingerprint(stats) {
+  return [stats.dev, stats.ino, stats.mode, stats.size, stats.mtimeMs, stats.ctimeMs].join(":");
+}
+
+function sameStatFingerprint(left, right) {
+  return statFingerprint(left) === statFingerprint(right);
+}
+
+function digestCacheKey(file, controlRoot, kind) {
+  return `${kind}\0${controlRoot === undefined ? "" : resolve(controlRoot)}\0${resolve(file)}`;
+}
+
+function currentFileStats(file, controlRoot, label, code) {
+  if (controlRoot !== undefined) return controlPathExists(controlRoot, file, label, code);
+  try {
+    return lstatSync(file);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function cachedFileIsCurrent(file, controlRoot, label, code, expected) {
+  const current = currentFileStats(file, controlRoot, label, code);
+  if (current === null || !sameStatFingerprint(expected, current)) return false;
+  const candidate =
+    controlRoot === undefined
+      ? canonicalReadablePath(file, label, code)
+      : secureControlPath(controlRoot, file, label, code);
+  const snapshot = snapshotPath(candidate, label, code);
+  revalidatePath(snapshot, label, code);
+  return true;
+}
+
 function snapshotPath(path, label, code = "GATE", allowMissingFinal = false) {
   const absolute = resolve(path);
   const snapshot = [];
@@ -780,10 +814,29 @@ function readBytes(file, label, controlRoot, code = "AUTH") {
   }
 }
 
-function sha256(file, label, controlRoot, code = "AUTH") {
-  return createHash("sha256")
+function sha256(file, label, controlRoot, code = "AUTH", context, initialStats) {
+  const stats = initialStats ?? currentFileStats(file, controlRoot, label, code);
+  if (stats !== null && context?.digestCache !== undefined) {
+    const key = digestCacheKey(file, controlRoot, "text");
+    const cached = context.digestCache.get(key);
+    if (cached !== undefined && sameStatFingerprint(cached.stats, stats)) {
+      if (cachedFileIsCurrent(file, controlRoot, label, code, cached.stats)) return cached.digest;
+      context.digestCache.delete(key);
+    }
+  }
+  const digest = createHash("sha256")
     .update(readText(file, label, controlRoot, code))
     .digest("hex");
+  if (context?.digestCache !== undefined) {
+    const current = currentFileStats(file, controlRoot, label, code);
+    if (current !== null) {
+      context.digestCache.set(digestCacheKey(file, controlRoot, "text"), {
+        digest,
+        stats: current,
+      });
+    }
+  }
+  return digest;
 }
 
 function sha256ImmutableArtifact(commit, path, context) {
@@ -1643,6 +1696,7 @@ function loadContext(options = {}) {
     command: options.command ?? defaultCommand,
     control,
     controlRoot,
+    digestCache: new Map(),
     now: options.now ?? process.env.SYTUI_NOW ?? new Date().toISOString(),
     pathProbe: options.pathProbe,
     repoCanonicalRoot,
@@ -1710,7 +1764,7 @@ function validateCurrentAuthority(context) {
     const path = requireString(document.path, `authority document ${name} path`);
     if (!Object.hasOwn(document, "sha256")) continue;
     const expectedHash = requireSha256(document.sha256, `authority document ${name} sha256`);
-    const actualHash = sha256(path, `authority document ${name}`);
+    const actualHash = sha256(path, `authority document ${name}`, undefined, "AUTH", context);
     if (actualHash !== expectedHash) {
       fail(
         "AUTH",
@@ -1732,6 +1786,9 @@ function validateAuthority(ticket, context) {
     const actualHash = sha256(
       requireString(document.path, `authority document ${name} path`),
       `authority document ${name}`,
+      undefined,
+      "AUTH",
+      context,
     );
     if (!isRecord(ticket.authority)) {
       fail(
@@ -2099,7 +2156,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     [
       ...COMMON_ARTIFACTS.filter((name) => name !== RECEIPT_ARTIFACT),
       diff.length > 0 ? "diff.patch" : "diff.txt",
-    ].map((name) => [name, artifactDigest(join(directory, name), context.controlRoot)]),
+    ].map((name) => [name, artifactDigest(join(directory, name), context.controlRoot, context)]),
   );
   writeArtifact(
     context.controlRoot,
@@ -2110,7 +2167,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
   );
 }
 
-function artifactDigest(file, controlRoot) {
+function artifactDigest(file, controlRoot, context) {
   const stats =
     controlRoot === undefined
       ? (() => {
@@ -2136,7 +2193,7 @@ function artifactDigest(file, controlRoot) {
       "replace the artifact with a regular file or deterministic directory",
     );
   }
-  if (stats.isDirectory()) return directoryDigest(file, controlRoot);
+  if (stats.isDirectory()) return directoryDigest(file, controlRoot, context);
   if (!stats.isFile()) {
     fail(
       "GATE",
@@ -2144,16 +2201,18 @@ function artifactDigest(file, controlRoot) {
       "replace the artifact with a regular file or deterministic directory",
     );
   }
-  return sha256(file, "artifact", controlRoot, "GATE");
+  return sha256(file, "artifact", controlRoot, "GATE", context, stats);
 }
 
-function directoryDigest(directory, controlRoot) {
-  const hash = createHash("sha256");
+function scanDirectory(directory, controlRoot) {
+  const files = [];
+  const snapshots = [];
   const visit = (current, prefix) => {
     if (controlRoot !== undefined) {
       secureControlPath(controlRoot, current, "directory artifact", "GATE");
     }
     const snapshot = snapshotPath(current, "directory artifact", "GATE");
+    snapshots.push(snapshot);
     const entries = readdirSync(current, { withFileTypes: true }).toSorted((left, right) =>
       left.name.localeCompare(right.name),
     );
@@ -2179,14 +2238,68 @@ function directoryDigest(directory, controlRoot) {
           "replace special directory entries with deterministic regular files",
         );
       }
-      hash.update(relativePath, "utf8");
-      hash.update("\0", "utf8");
-      hash.update(readBytes(entryPath, "directory artifact", controlRoot, "GATE"));
-      hash.update("\0", "utf8");
+      const stats = currentFileStats(entryPath, controlRoot, "directory artifact", "GATE");
+      if (stats === null) {
+        fail(
+          "GATE",
+          `directory artifact entry disappeared: ${entryPath}`,
+          "restore the deterministic directory artifact and rerun the ticket command",
+        );
+      }
+      if (stats.isSymbolicLink() || !stats.isFile()) {
+        fail(
+          "GATE",
+          `directory artifact entry is not a regular file: ${entryPath}`,
+          "replace special directory entries with deterministic regular files",
+        );
+      }
+      files.push({ path: entryPath, relativePath, stats });
     }
   };
   visit(directory, "");
-  return hash.digest("hex");
+  return { files, snapshots };
+}
+
+function directoryScanFingerprint(scan) {
+  return scan.files
+    .map(({ relativePath, stats }) => `${relativePath}\0${statFingerprint(stats)}`)
+    .join("\0");
+}
+
+function directoryScanIsCurrent(scan, controlRoot) {
+  for (const snapshot of scan.snapshots) revalidatePath(snapshot, "directory artifact", "GATE");
+  return scan.files.every(({ path, stats }) => {
+    const current = currentFileStats(path, controlRoot, "directory artifact", "GATE");
+    return current !== null && sameStatFingerprint(stats, current);
+  });
+}
+
+function directoryDigest(directory, controlRoot, context) {
+  const scan = scanDirectory(directory, controlRoot);
+  const fingerprint = directoryScanFingerprint(scan);
+  const key = digestCacheKey(directory, controlRoot, "directory");
+  const cached = context?.digestCache?.get(key);
+  if (cached !== undefined && cached.fingerprint === fingerprint) {
+    if (directoryScanIsCurrent(scan, controlRoot)) return cached.digest;
+    context.digestCache.delete(key);
+  }
+  const hash = createHash("sha256");
+  for (const { path, relativePath } of scan.files) {
+    hash.update(relativePath, "utf8");
+    hash.update("\0", "utf8");
+    hash.update(readBytes(path, "directory artifact", controlRoot, "GATE"));
+    hash.update("\0", "utf8");
+  }
+  if (!directoryScanIsCurrent(scan, controlRoot)) {
+    fail(
+      "GATE",
+      `directory artifact changed during digest: ${directory}`,
+      "restore the deterministic directory artifact and rerun the ticket command",
+    );
+  }
+  const digest = hash.digest("hex");
+  context?.digestCache?.set(key, { digest, fingerprint });
+  return digest;
 }
 
 function immutableArtifactSources(ticketId, directory, result, context, ticket) {
@@ -2228,6 +2341,7 @@ function immutableArtifactSources(ticketId, directory, result, context, ticket) 
         `${ticketId} result`,
         context.controlRoot,
         "GATE",
+        context,
       ) ||
     !isRecord(value.artifacts)
   ) {
@@ -2707,6 +2821,7 @@ function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
             COMMON_ARTIFACTS.includes(name) || name === basename(diffPath)
               ? context.controlRoot
               : undefined,
+            context,
           )
         : sha256ImmutableArtifact(source.commit, source.path, context);
     digests[name] = digest;
