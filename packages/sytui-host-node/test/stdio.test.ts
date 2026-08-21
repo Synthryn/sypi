@@ -25,6 +25,10 @@ const CLOSE_PLAN = {
 } as const;
 
 class FakeInput extends EventEmitter implements StdioInputStream {
+  failPause = false;
+  failRawRestore = false;
+  removeFailures = new Set<string>();
+  removeAttempts: string[] = [];
   isRaw = false;
   pauseCalls = 0;
   resumeCalls = 0;
@@ -32,6 +36,7 @@ class FakeInput extends EventEmitter implements StdioInputStream {
 
   override pause(): this {
     this.pauseCalls += 1;
+    if (this.failPause) throw new Error("pause failed");
     return this;
   }
 
@@ -42,8 +47,15 @@ class FakeInput extends EventEmitter implements StdioInputStream {
 
   setRawMode(enabled: boolean): this {
     this.rawCalls.push(enabled);
+    if (!enabled && this.failRawRestore) throw new Error("raw restore failed");
     this.isRaw = enabled;
     return this;
+  }
+
+  override removeListener(event: string, listener: (...arguments_: unknown[]) => void): this {
+    this.removeAttempts.push(event);
+    if (this.removeFailures.has(event)) throw new Error(`detach ${event} failed`);
+    return super.removeListener(event, listener);
   }
 }
 
@@ -51,9 +63,11 @@ class FakeOutput extends EventEmitter implements StdioOutputStream {
   columns = 100;
   rows = 40;
   blockWrites = false;
+  failWrites = false;
   writes: Uint8Array[] = [];
 
   write(bytes: Uint8Array): boolean {
+    if (this.failWrites) throw new Error("mode disable failed");
     this.writes.push(Uint8Array.from(bytes));
     return !this.blockWrites;
   }
@@ -111,6 +125,105 @@ describe("SyTUI stdio terminal boundary", () => {
       textBytes("\u001b[?1002h\u001b[?1006h\u001b[?2004h"),
       textBytes("\u001b[?2004l\u001b[?1006l\u001b[?1002l"),
     ]);
+  });
+
+  it("restores modes and raw input when listener detachment fails", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, modes: { mouse: true } });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    input.removeFailures.add("data");
+
+    const close = handle.close(CLOSE_PLAN);
+
+    expect(close).toMatchObject({ outcome: "uncertain" });
+    expect(close).toHaveProperty("reason", expect.stringContaining("detach:"));
+    expect(input.pauseCalls).toBe(1);
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(output.writes).toHaveLength(2);
+    expect(input.removeAttempts).toHaveLength(4);
+  });
+
+  it("restores modes and raw input when pausing fails", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, modes: { mouse: true } });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    input.failPause = true;
+
+    const close = handle.close(CLOSE_PLAN);
+
+    expect(close).toMatchObject({ outcome: "uncertain" });
+    expect(close).toHaveProperty("reason", expect.stringContaining("pause:"));
+    expect(input.pauseCalls).toBe(1);
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(output.writes).toHaveLength(2);
+    expect(input.listenerCount("data")).toBe(0);
+  });
+
+  it("restores raw input when mode disable fails", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, modes: { mouse: true } });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    output.failWrites = true;
+
+    const close = handle.close(CLOSE_PLAN);
+
+    expect(close).toMatchObject({ outcome: "uncertain" });
+    expect(close).toHaveProperty("reason", expect.stringContaining("mode:"));
+    expect(input.pauseCalls).toBe(1);
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(input.listenerCount("data")).toBe(0);
+  });
+
+  it("detaches listeners when raw-mode restoration fails", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, modes: { mouse: true } });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    input.failRawRestore = true;
+
+    const close = handle.close(CLOSE_PLAN);
+
+    expect(close).toMatchObject({ outcome: "uncertain" });
+    expect(close).toHaveProperty("reason", expect.stringContaining("raw:"));
+    expect(input.pauseCalls).toBe(1);
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(output.writes).toHaveLength(2);
+    expect(input.listenerCount("data")).toBe(0);
+  });
+
+  it("combines cleanup failures without allowing an unbounded reason", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { bracketedPaste: true, mouse: true },
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    input.removeFailures.add("data");
+    input.failPause = true;
+    input.failRawRestore = true;
+    output.failWrites = true;
+
+    const close = handle.close(CLOSE_PLAN);
+
+    expect(close).toHaveProperty("outcome", "uncertain");
+    expect(close).toHaveProperty("reason", expect.stringMatching(/^.{0,512}$/));
+    expect(close).toHaveProperty(
+      "reason",
+      expect.stringMatching(/^stdio terminal cleanup failed: detach:.*pause:.*mode:.*raw:/),
+    );
+    expect(input.pauseCalls).toBe(1);
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(input.removeAttempts).toHaveLength(4);
   });
 
   it("returns EOF and settles a pending read during deterministic cleanup", async () => {

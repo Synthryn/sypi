@@ -13,6 +13,7 @@ const MOUSE_ENABLE = "\u001b[?1002h\u001b[?1006h";
 const MOUSE_DISABLE = "\u001b[?1006l\u001b[?1002l";
 const BRACKETED_PASTE_ENABLE = "\u001b[?2004h";
 const BRACKETED_PASTE_DISABLE = "\u001b[?2004l";
+const MAX_CLEANUP_REASON_LENGTH = 512;
 
 type StdioTerminalMode = "bracketedPaste" | "mouse";
 
@@ -66,6 +67,12 @@ export interface StdioTerminal {
 
 type StdioHandleState = "closed" | "closing" | "new" | "open";
 type PendingRead = (result: NodeTerminalHandleReadResult) => void;
+type CleanupStage = "detach" | "mode" | "open" | "pause" | "raw";
+
+interface CleanupFailure {
+  readonly cause: unknown;
+  readonly stage: CleanupStage;
+}
 
 export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #input: StdioInputStream;
@@ -143,12 +150,14 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       this.#state = "open";
       return Object.freeze({ outcome: "opened" });
     } catch (cause: unknown) {
-      const detachFailure = this.#detachStreams();
-      const modeFailure = this.#restoreModes();
-      const restoreFailure = this.#restoreInput();
+      const failures: CleanupFailure[] = [];
+      this.#detachStreams(failures);
+      recordCleanupFailure(failures, "mode", () => this.#restoreModes());
+      recordCleanupFailure(failures, "raw", () => this.#restoreInput());
+      failures.push({ cause, stage: "open" });
       return Object.freeze({
         outcome: "refused",
-        reason: describeCause(modeFailure ?? restoreFailure ?? detachFailure ?? cause),
+        reason: describeCleanupFailures(failures),
       });
     }
   }
@@ -173,19 +182,17 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       return this.#closeResult;
     }
     this.#state = "closing";
-    let failure: unknown;
-    failure = this.#detachStreams();
-    try {
+    const failures: CleanupFailure[] = [];
+    this.#detachStreams(failures);
+    recordCleanupFailure(failures, "pause", () => {
       this.#input.pause();
-    } catch (cause: unknown) {
-      failure ??= cause;
-    }
-    failure ??= this.#restoreModes();
-    failure ??= this.#restoreInput();
+    });
+    recordCleanupFailure(failures, "mode", () => this.#restoreModes());
+    recordCleanupFailure(failures, "raw", () => this.#restoreInput());
     const result: NodeTerminalHandleCloseResult =
-      failure === undefined
+      failures.length === 0
         ? Object.freeze({ outcome: "closed" })
-        : Object.freeze({ outcome: "uncertain", reason: describeCause(failure) });
+        : Object.freeze({ outcome: "uncertain", reason: describeCleanupFailures(failures) });
     this.#state = "closed";
     this.#closeResult = result;
     this.resolvePending({ outcome: "unavailable", reason: "stdio terminal handle is closed" });
@@ -193,8 +200,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     return result;
   }
 
-  #detachStreams(): unknown {
-    let failure: unknown;
+  #detachStreams(failures: CleanupFailure[]): void {
     for (const [stream, event, listener] of [
       [this.#input, "data", this.#onData],
       [this.#input, "end", this.#onEnd],
@@ -205,10 +211,9 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       try {
         stream.removeListener(event, listener);
       } catch (cause: unknown) {
-        failure ??= cause;
+        failures.push({ cause, stage: "detach" });
       }
     }
-    return failure;
   }
 
   #restoreInput(): unknown {
@@ -355,6 +360,30 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null;
 }
 
+function recordCleanupFailure(
+  failures: CleanupFailure[],
+  stage: CleanupStage,
+  operation: () => unknown,
+): void {
+  try {
+    const cause = operation();
+    if (cause !== undefined) failures.push({ cause, stage });
+  } catch (cause: unknown) {
+    failures.push({ cause, stage });
+  }
+}
+
+function describeCleanupFailures(failures: readonly CleanupFailure[]): string {
+  const details = failures
+    .map(({ cause, stage }) => `${stage}: ${describeCause(cause)}`)
+    .join("; ");
+  const reason = `stdio terminal cleanup failed: ${details}`;
+  return reason.length <= MAX_CLEANUP_REASON_LENGTH
+    ? reason
+    : `${reason.slice(0, MAX_CLEANUP_REASON_LENGTH - 3)}...`;
+}
+
 function describeCause(cause: unknown): string {
-  return cause instanceof Error ? cause.message : "stdio terminal cleanup failed";
+  if (cause instanceof Error && cause.message.length > 0) return cause.message;
+  return "operation failed";
 }
