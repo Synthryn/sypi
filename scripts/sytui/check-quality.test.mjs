@@ -18,7 +18,7 @@ const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 function oversizedFixture(header = "") {
   return `${header}${Array.from(
-    { length: 801 },
+    { length: 2_201 },
     (_, index) => `export const fixtureValue${index} = ${index};`,
   ).join("\n")}\n`;
 }
