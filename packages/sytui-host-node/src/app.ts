@@ -176,9 +176,12 @@ export class TerminalApp {
         if (this.#requestRenderOperation === tracked) this.#requestRenderOperation = null;
         return output;
       },
-      (cause: unknown) => {
+      async (cause: unknown) => {
         if (this.#state === "active") this.#state = "failed";
         if (this.#requestRenderOperation === tracked) this.#requestRenderOperation = null;
+        if (this.#closeOperation === null && this.#state !== "closed") {
+          await this.close();
+        }
         throw cause;
       },
     );
