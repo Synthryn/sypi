@@ -233,6 +233,7 @@ function renderPublicDashboard(
   return Stack({
     id: 900n,
     label: "sytui dashboard",
+    style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
     children: [
       Navbar({
         id: 901n,
@@ -252,6 +253,7 @@ function renderPublicDashboard(
         // desktop sidebar. The project list is a compact drawer above the
         // content instead of consuming a fixed side track.
         direction: "column",
+        style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
         children: [
           Sidebar({
             id: 903n,
@@ -272,6 +274,7 @@ function renderPublicDashboard(
           Panel({
             id: 905n,
             label: "run summary",
+            style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
             children: [
               Tabs({
                 id: 906n,
