@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   componentFailure,
   createComponentSupervisor,
+  type ComponentExecutionGate,
   type ComponentHostError,
   type ComponentHostResult,
   type ComponentSupervisor,
@@ -99,7 +100,7 @@ function policy(overrides: Readonly<Record<string, unknown>> = {}): unknown {
 
 function createHost(
   runner: HostileComponentRunner | DeferredComponentRunner,
-  gate: DeterministicExecutionGate = new DeterministicExecutionGate(),
+  gate: ComponentExecutionGate = new DeterministicExecutionGate(),
   manifestValue: unknown = manifest(),
   policyValue: unknown = policy(),
 ): ComponentSupervisor {

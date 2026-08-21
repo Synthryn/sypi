@@ -13,6 +13,7 @@ import {
   type ProbeParserLeaseToken,
   type ProbeQuerySink,
   type ProbeReplyEnvelope,
+  type ProbeReplyReceipt,
   type TerminalProbeQuery,
 } from "../src/index.ts";
 
