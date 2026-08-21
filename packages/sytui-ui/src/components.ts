@@ -277,7 +277,11 @@ export const Input = (props: InputProps): UIElement => {
       ...rest,
       value,
       style: mergeInteraction(rest.style, { disabled, focusable: true }),
-      semantics: withRole(withDisabled(rest.semantics, disabled), "textbox", label),
+      semantics: withRole(
+        withValue(withDisabled(rest.semantics, disabled), value),
+        "textbox",
+        label,
+      ),
       bindings:
         rest.bindings ??
         Object.freeze([
@@ -542,7 +546,13 @@ export const Popover = (props: PopoverProps): UIElement => {
   } = props;
   if (!(controller?.snapshot.open ?? open)) {
     return NativeView(
-      cleanProps({ ...rest, children: undefined, semantics: undefined, bindings: undefined }),
+      cleanProps({
+        ...rest,
+        children: undefined,
+        semantics: undefined,
+        bindings: undefined,
+        style: closedOverlayStyle(),
+      }),
     );
   }
   const sourceSemantics = {
@@ -603,7 +613,7 @@ export const Editor = (props: EditorProps): UIElement => {
         { disabled, focusable: true },
       ),
       semantics: withRole(
-        withValue(withDisabled(rest.semantics, disabled), value),
+        withValue(withDisabled(rest.semantics, disabled), controllerValue ?? value),
         "textbox",
         label,
       ),
@@ -639,6 +649,20 @@ function mergeInteraction(
   return {
     ...style,
     interaction: { ...style?.interaction, ...patch },
+  };
+}
+
+function closedOverlayStyle(): UIStyle {
+  return {
+    layout: {
+      direction: "column",
+      width: cells(0),
+      height: cells(0),
+      gap: 0,
+      padding: 0,
+      overflow: "clip",
+    },
+    interaction: { disabled: true, focusable: false, pointerEvents: "none" },
   };
 }
 

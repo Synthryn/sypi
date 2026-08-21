@@ -446,6 +446,76 @@ describe("@sytui/ui browser-familiar primitives", () => {
     });
   });
 
+  it("makes closed overlays inert and zero-sized despite custom styles", () => {
+    const style = {
+      layout: { width: { kind: "cells" as const, value: 12 }, padding: 4, gap: 3 },
+      interaction: { disabled: false, focusable: true, pointerEvents: "auto" as const },
+      paint: { background: "red" },
+    };
+    const dialog = Dialog({
+      id: "closed-dialog",
+      open: false,
+      style,
+      semantics: { role: "dialog", name: "should be hidden" },
+      bindings: [{ commandId: "dialog.close", keyboardRoutes: [{ keys: ["Escape"] }] }],
+      children: Text({ text: "hidden dialog" }),
+    });
+    const popover = Popover({
+      id: "closed-popover",
+      open: false,
+      style,
+      semantics: { role: "dialog", name: "should be hidden" },
+      bindings: [{ commandId: "popover.close", keyboardRoutes: [{ keys: ["Escape"] }] }],
+      children: Text({ text: "hidden popover" }),
+    });
+
+    for (const closed of [dialog, popover]) {
+      expect(closed).toMatchObject({
+        kind: "view",
+        children: [],
+        props: {
+          style: {
+            layout: {
+              width: { kind: "cells", value: 0 },
+              height: { kind: "cells", value: 0 },
+              gap: 0,
+              padding: 0,
+            },
+            interaction: { disabled: true, focusable: false, pointerEvents: "none" },
+          },
+        },
+      });
+      expect(closed.props).not.toHaveProperty("semantics");
+      expect(closed.props).not.toHaveProperty("bindings");
+    }
+
+    const rendered = requireRender(
+      renderElement(
+        Stack({ children: [Text({ text: "before" }), dialog, popover, Text({ text: "after" })] }),
+        {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns: 20, rows: 4 },
+        },
+      ),
+    );
+    const hiddenNodes = rendered.scene.nodes.filter(
+      (node) => node.style.interaction.pointerEvents === "none",
+    );
+    expect(hiddenNodes).toHaveLength(2);
+    for (const node of hiddenNodes) {
+      const placement = rendered.result.layout.placements.find(
+        (candidate) => candidate.id === node.id,
+      );
+      expect(placement).toMatchObject({
+        rect: { width: 0, height: 0 },
+        clippedRect: null,
+        visible: false,
+      });
+    }
+  });
+
   it("drives selection and input views from headless controller snapshots", () => {
     const tabsController = new TabsController({
       items: [
@@ -495,11 +565,12 @@ describe("@sytui/ui browser-familiar primitives", () => {
     const inputController = new TextInputController({ value: "from controller" });
     expect(Input({ controller: inputController, label: "Name" }).props).toMatchObject({
       value: "from controller",
-      semantics: { role: "textbox", name: "Name" },
+      semantics: { role: "textbox", name: "Name", value: "from controller" },
     });
     expect(Editor({ controller: inputController, label: "Message" }).props).toMatchObject({
       value: "from controller",
       multiline: true,
+      semantics: { role: "textbox", name: "Message", value: "from controller" },
     });
   });
 

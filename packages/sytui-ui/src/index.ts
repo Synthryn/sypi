@@ -162,7 +162,13 @@ export const Dialog = (props: DialogProps): UIElement => {
   } = props;
   if (!(controller?.snapshot.open ?? open)) {
     return NativeView(
-      cleanProps({ ...rest, children: undefined, semantics: undefined, bindings: undefined }),
+      cleanProps({
+        ...rest,
+        children: undefined,
+        semantics: undefined,
+        bindings: undefined,
+        style: closedOverlayStyle(),
+      }),
     );
   }
   return NativeOverlay(
@@ -185,6 +191,20 @@ function mergeDialogStyle(style: UIStyle | undefined): UIStyle {
     ...style,
     layout: { ...style?.layout, direction: "column" },
     interaction: { ...style?.interaction, focusable: true },
+  };
+}
+
+function closedOverlayStyle(): UIStyle {
+  return {
+    layout: {
+      direction: "column",
+      width: { kind: "cells", value: 0 },
+      height: { kind: "cells", value: 0 },
+      gap: 0,
+      padding: 0,
+      overflow: "clip",
+    },
+    interaction: { disabled: true, focusable: false, pointerEvents: "none" },
   };
 }
 
