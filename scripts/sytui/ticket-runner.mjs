@@ -391,23 +391,28 @@ function pathAncestors(path) {
   return ancestors.toReversed();
 }
 
+function statField(value) {
+  return typeof value === "bigint" ? value.toString() : String(value);
+}
+
+function statTimestamp(nanoseconds, milliseconds) {
+  return nanoseconds === undefined ? statField(milliseconds) : statField(nanoseconds);
+}
+
 function statIdentity(stats, includeMetadata = false) {
-  const field = (value) => (typeof value === "bigint" ? value.toString() : String(value));
-  const timestamp = (nanoseconds, milliseconds) =>
-    nanoseconds === undefined ? field(milliseconds) : field(nanoseconds);
   const identity = {
-    device: field(stats.dev),
-    inode: field(stats.ino),
-    mode: field(
+    device: statField(stats.dev),
+    inode: statField(stats.ino),
+    mode: statField(
       typeof stats.mode === "bigint" ? stats.mode & 0o170000n : stats.mode & 0o170000,
     ),
   };
   if (includeMetadata) {
     return {
       ...identity,
-      ctime: timestamp(stats.ctimeNs, stats.ctimeMs),
-      mtime: timestamp(stats.mtimeNs, stats.mtimeMs),
-      size: field(stats.size),
+      ctime: statTimestamp(stats.ctimeNs, stats.ctimeMs),
+      mtime: statTimestamp(stats.mtimeNs, stats.mtimeMs),
+      size: statField(stats.size),
     };
   }
   return identity;
@@ -754,10 +759,7 @@ function readValidatedBytes(file, label, controlRoot, code = "AUTH", memo) {
     descriptor = openSync(candidate, fsConstants.O_RDONLY | NO_FOLLOW);
     const opened = fstatSync(descriptor, cache === undefined ? undefined : { bigint: true });
     const expected = snapshot.at(-1)?.stats;
-    if (
-      expected === undefined ||
-      !sameStatIdentity(expected, opened, cache !== undefined)
-    ) {
+    if (expected === undefined || !sameStatIdentity(expected, opened, cache !== undefined)) {
       failPath(
         code,
         label,

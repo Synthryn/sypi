@@ -3604,9 +3604,7 @@ void test("reuses validated authority bytes and hashes within one command", () =
   const entry = JSON.parse(
     readFileSync(join(value.controlRoot, "artifacts", "P0-01", "entry.json"), "utf8"),
   );
-  const authority = JSON.parse(
-    readFileSync(join(value.controlRoot, "authority.json"), "utf8"),
-  );
+  const authority = JSON.parse(readFileSync(join(value.controlRoot, "authority.json"), "utf8"));
   assert.deepEqual(
     entry.authority,
     Object.fromEntries(

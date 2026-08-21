@@ -88,9 +88,19 @@ const EXPECTED_SYTUI_SCRIPT_TEST_FILES = [
   "security-fuzz-case.test.mjs",
   "ticket-runner.test.mjs",
 ] as const;
+// These suites spawn release-lab subprocesses or model external route and
+// install prerequisites. They remain in the exhaustive gate and are omitted
+// only from the bounded credentialless developer gate.
+const SYTUI_LONG_EXTERNAL_RELEASE_LAB_TEST_FILES = [
+  "p4-02.test.mjs",
+  "release-lab-executor.test.mjs",
+] as const;
 const SYTUI_SCRIPT_TEST_FILES = readdirSync(join(ROOT, "scripts/sytui"))
   .filter((file) => file.endsWith(".test.mjs"))
   .toSorted();
+const SYTUI_FAST_SCRIPT_TEST_FILES = EXPECTED_SYTUI_SCRIPT_TEST_FILES.filter(
+  (file) => !SYTUI_LONG_EXTERNAL_RELEASE_LAB_TEST_FILES.some((longFile) => longFile === file),
+);
 
 const rootScripts = readScripts("package.json");
 const SYPI_GATES = [
@@ -147,6 +157,19 @@ const SYTUI_STANDALONE_STAGES = [
   "sytui:example:check",
   "sytui:artifacts:check",
   "sytui:script:test",
+];
+const SYTUI_FAST_STAGES = [
+  "sytui:typecheck",
+  "sytui:lint:fast",
+  "sytui:format:check",
+  "sytui:boundaries",
+  "sytui:errors",
+  "sytui:quality",
+  "sytui:quality:test",
+  "sytui:package:test",
+  "sytui:example:check",
+  "sytui:artifacts:check",
+  "sytui:script:test:fast",
 ];
 const SYTUI_PACKAGE_DIRECTORIES = [
   "sytui-controllers",
@@ -299,6 +322,32 @@ describe("SyTUI script topology", () => {
     expect(
       [...reachableStages(rootScripts, "sytui:check")].every((stage) => stage.startsWith("sytui:")),
     ).toBe(true);
+  });
+
+  it("keeps the fast developer gate bounded and out of the release gate", () => {
+    const fastCheck = scriptValue("sytui:check:fast");
+    expect(fastCheck).toBeTypeOf("string");
+    expect(new Set(directStages(fastCheck))).toEqual(new Set(SYTUI_FAST_STAGES));
+    expect(rootScripts["sytui:check"]).not.toContain("sytui:check:fast");
+
+    const fastStages = directStages(fastCheck);
+    expect(fastStages).not.toContain("sytui:package:build");
+    expect(fastStages).not.toContain("sytui:testing:package:build");
+    expect(fastStages).not.toContain("sytui:testing:package:test");
+    expect(rootScripts["sytui:lint:fast"]).toContain("npm run sytui:build");
+
+    const fastScriptTest = rootScripts["sytui:script:test:fast"];
+    const expectedFastScriptTest = `node --test ${SYTUI_FAST_SCRIPT_TEST_FILES.map((file) => `scripts/sytui/${file}`).join(" ")}`;
+    expect(fastScriptTest).toBe(expectedFastScriptTest);
+    for (const file of SYTUI_FAST_SCRIPT_TEST_FILES) {
+      expect(fastScriptTest).toContain(`scripts/sytui/${file}`);
+    }
+    for (const file of SYTUI_LONG_EXTERNAL_RELEASE_LAB_TEST_FILES) {
+      expect(fastScriptTest).not.toContain(`scripts/sytui/${file}`);
+    }
+    expect(rootScripts["sytui:script:test"]).toBe(`node --test ${SYTUI_SCRIPT_TEST_GLOB}`);
+    expect(directStages(scriptValue("sytui:check"))).toContain("sytui:script:test");
+    expect(directStages(scriptValue("sytui:check"))).not.toContain("sytui:script:test:fast");
   });
 
   it("executes every standalone SyTUI script test", () => {
