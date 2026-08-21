@@ -8,6 +8,7 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "paths": {
+      "sytui": ["./packages/sytui/src/index.ts"],
       "@sytui/spec": ["./packages/sytui-spec/src/index.ts"],
       "@sytui/core": ["./packages/sytui-core/src/index.ts"],
       "@sytui/controllers": ["./packages/sytui-controllers/src/index.ts"],
@@ -24,6 +25,8 @@
     }
   },
   "include": [
+    "packages/sytui/**/*.ts",
+    "packages/sytui/**/*.tsx",
     "packages/sytui-*/**/*.ts",
     "packages/sytui-*/**/*.tsx",
     "scripts/sytui/**/*.ts",

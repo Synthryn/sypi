@@ -39,6 +39,7 @@ const LEGACY_SOURCE_BASELINE = Object.freeze({
   "src/authoring-conformance.ts": { maxLinesPerFunction: 232, complexity: 32 },
 });
 const PACKAGE_DIRECTORIES = [
+  "sytui",
   "sytui-controllers",
   "sytui-core",
   "sytui-extension-host",
@@ -61,6 +62,7 @@ void test("all SyTUI package lint commands load their strict nested config", () 
 
 void test("the independent conformance lint lane loads the strict nested config", () => {
   const manifest = readRecord(`${INDEPENDENT_EXAMPLE_ROOT}/package.json`);
+  assert.equal(manifest.peerDependencies?.sytui, "0.0.0");
   assert.match(
     manifest.scripts?.["sytui:lint"],
     /^oxlint --config \.oxlintrc\.json --type-aware --tsconfig tsconfig\.oxlint\.json --deny-warnings --report-unused-disable-directives src test$/u,
@@ -320,6 +322,9 @@ function verifyTopology() {
   for (const directory of PACKAGE_DIRECTORIES) {
     const packageRoot = `${ROOT}packages/${directory}`;
     const manifest = readRecord(`${packageRoot}/package.json`);
+    const expectedName =
+      directory === "sytui" ? "sytui" : `@sytui/${directory.slice("sytui-".length)}`;
+    assert.equal(manifest.name, expectedName, `${directory} package name`);
     const hasScripts = existsSync(`${packageRoot}/scripts`);
     const expectedTarget = hasScripts ? "src test scripts" : "src test";
     assert.equal(

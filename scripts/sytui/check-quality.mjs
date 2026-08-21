@@ -6,6 +6,7 @@ import { basename, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const PACKAGE_GRAPH = Object.freeze({
+  sytui: ["@sytui/host-node", "@sytui/jsx"],
   "sytui-controllers": ["@sytui/core", "@sytui/spec"],
   "sytui-core": ["@sytui/spec"],
   "sytui-extension-host": ["@sytui/core", "@sytui/extension-sdk", "@sytui/spec"],
@@ -27,6 +28,7 @@ const PACKAGE_GRAPH = Object.freeze({
   "sytui-vue": ["@sytui/core", "@sytui/jsx", "@sytui/spec"],
 });
 const ROOT_EXCLUSIONS = [
+  "packages/sytui",
   "packages/sytui-*",
   "scripts/sytui/**",
   "test/sytui-*",
@@ -54,7 +56,6 @@ const QUALITY_LANES = Object.freeze([
   ["workflow", ".github/workflows"],
 ]);
 const CODE_EXTENSIONS = /\.(?:js|mjs|ts|tsx)$/u;
-
 // Existing orchestration files are grandfathered at their checked-in size. A
 // future split may lower a limit, but adding behavior must not raise one.
 export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
@@ -182,13 +183,12 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
 
 const GENERATED_DATA_PATH = /^scripts\/sytui\/[A-Za-z0-9._-]+\.generated-data\.mjs$/u;
 const GENERATED_DATA_HEADER = /^\/\/\s*@generated\s+data\b/u;
-
 export function collectQualityInput(root = ROOT) {
   const rootPackage = readJson(join(root, "package.json"));
   const packagesRoot = join(root, "packages");
   const packageDirectories = existsSync(packagesRoot)
     ? readdirSync(packagesRoot, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory() && entry.name.startsWith("sytui-"))
+        .filter((entry) => entry.isDirectory() && /^sytui(-|$)/u.test(entry.name))
         .map((entry) => entry.name)
         .toSorted()
     : [];
@@ -223,7 +223,7 @@ export function collectQualityInput(root = ROOT) {
   const formatterConfigs = walk(join(root, "packages"))
     .filter(
       (file) =>
-        basename(file) === ".oxfmtrc.json" && relative(root, file).startsWith("packages/sytui-"),
+        basename(file) === ".oxfmtrc.json" && relative(root, file).startsWith("packages/sytui"),
     )
     .map((file) => relative(root, file));
   const policyFiles = POLICY_FILES.map((path) =>
@@ -407,7 +407,7 @@ function checkRootSeparation(scripts, add) {
   }
   for (const directory of Object.keys(PACKAGE_GRAPH)) {
     for (const kind of ["lint", "format", "format:check"]) {
-      const scriptName = `sytui:package:${kind}:${directory.slice("sytui-".length)}`;
+      const scriptName = `sytui:package:${kind}:${directory.replace(/^sytui-/u, "")}`;
       if (
         !stringField(scripts, scriptName).includes(`npm --prefix packages/${directory} run ${kind}`)
       )
@@ -440,19 +440,19 @@ function checkPackageAggregateCoverage(scripts, add) {
     },
     {
       name: "sytui:package:test",
-      token: (directory) => `sytui:package:test:${directory.slice("sytui-".length)}`,
+      token: (directory) => `sytui:package:test:${directory.replace(/^sytui-/u, "")}`,
     },
     {
       name: "sytui:lint:packages",
-      token: (directory) => `sytui:package:lint:${directory.slice("sytui-".length)}`,
+      token: (directory) => `sytui:package:lint:${directory.replace(/^sytui-/u, "")}`,
     },
     {
       name: "sytui:format:packages",
-      token: (directory) => `sytui:package:format:${directory.slice("sytui-".length)}`,
+      token: (directory) => `sytui:package:format:${directory.replace(/^sytui-/u, "")}`,
     },
     {
       name: "sytui:format:packages:check",
-      token: (directory) => `sytui:package:format:check:${directory.slice("sytui-".length)}`,
+      token: (directory) => `sytui:package:format:check:${directory.replace(/^sytui-/u, "")}`,
     },
   ];
   for (const { name, token } of packageAggregates) {
@@ -539,7 +539,7 @@ function checkPackages(packageFiles, packageScriptFiles, add) {
       continue;
     }
     const manifest = packageFile.manifest;
-    const expectedName = `@sytui/${directory.slice("sytui-".length)}`;
+    const expectedName = directory.replace(/^sytui-(.+)$/u, "@sytui/$1");
     if (manifest.name !== expectedName)
       add(
         "SYTUI-PACKAGE-NAME",

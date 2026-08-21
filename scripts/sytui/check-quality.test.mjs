@@ -2,7 +2,8 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
@@ -13,17 +14,39 @@ import {
 } from "./check-quality.mjs";
 
 const input = collectQualityInput();
+const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
+
+function oversizedFixture(header = "") {
+  return `${header}${Array.from(
+    { length: 801 },
+    (_, index) => `export const fixtureValue${index} = ${index};`,
+  ).join("\n")}\n`;
+}
+
+function lintArguments(path) {
+  return [
+    "--config",
+    "packages/sytui-oxlint.json",
+    "--type-aware",
+    "--tsconfig",
+    "tsconfig.sytui.json",
+    "--deny-warnings",
+    "--no-error-on-unmatched-pattern",
+    path,
+  ];
+}
 
 void test("accepts the current attribution, package, and strict-gate inventory", () => {
   const audit = auditQuality(input);
 
   assert.equal(audit.pass, true);
   assert.equal(audit.findings.length, 0);
-  assert.equal(audit.packageCount, 13);
+  assert.equal(audit.packageCount, 14);
   assert.equal(audit.packageScriptCount, 2);
   assert.deepEqual(
     input.packageFiles.map((file) => file.directory),
     [
+      "sytui",
       "sytui-controllers",
       "sytui-core",
       "sytui-extension-host",
@@ -186,6 +209,23 @@ void test("rejects aggregate package lanes that omit a closed package", () => {
       name,
     );
   }
+  const facadeScripts = { ...input.rootPackage.scripts };
+  facadeScripts["sytui:package:build"] = facadeScripts["sytui:package:build"].replace(
+    "npm --prefix packages/sytui run build",
+    "",
+  );
+  const facadeAudit = auditQuality({
+    ...input,
+    rootPackage: { ...input.rootPackage, scripts: facadeScripts },
+  });
+  assert.ok(
+    facadeAudit.findings.some(
+      (finding) =>
+        finding.rule === "SYTUI-PACKAGE-AGGREGATE" &&
+        finding.path === "sytui:package:build" &&
+        finding.message.includes("sytui"),
+    ),
+  );
 });
 
 void test("applies source policy to non-package code lanes", () => {
@@ -235,8 +275,35 @@ void test("requires each non-package lint lane to load the SyTUI policy", () => 
   );
 });
 
+void test("applies script size rules and limits exceptions to generated data", () => {
+  const fixtureDirectory = mkdtempSync(join(repositoryRoot, "scripts", "sytui", ".lint-fixture-"));
+  const scriptPath = join(fixtureDirectory, "oversized.mjs");
+  const generatedPath = join(fixtureDirectory, "oversized.generated-data.mjs");
+  const oxlintPath = join(repositoryRoot, "node_modules", ".bin", "oxlint");
+
+  try {
+    writeFileSync(scriptPath, oversizedFixture());
+    writeFileSync(generatedPath, oversizedFixture("// @generated data\n"));
+
+    assert.throws(
+      () =>
+        execFileSync(oxlintPath, lintArguments(scriptPath), {
+          cwd: repositoryRoot,
+          encoding: "utf8",
+        }),
+      (error) => /max-lines/u.test(`${error.stdout ?? ""}${error.stderr ?? ""}`),
+    );
+    execFileSync(oxlintPath, lintArguments(generatedPath), {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+  } finally {
+    rmSync(fixtureDirectory, { recursive: true, force: true });
+  }
+});
+
 void test("executes the independent conformance typecheck, lint, and format lanes", () => {
-  const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
   const exampleRoot = fileURLToPath(
     new URL("../../examples/sytui-independent-conformance/", import.meta.url),
   );
@@ -251,6 +318,7 @@ void test("executes the independent conformance typecheck, lint, and format lane
     input.rootPackage.scripts["sytui:format:examples:check"],
     /sytui-independent-conformance/u,
   );
+  assert.equal(manifest.peerDependencies?.sytui, "0.0.0");
 
   const typecheckFiles = execFileSync("npm", ["run", "sytui:typecheck", "--", "--listFilesOnly"], {
     cwd: repositoryRoot,
@@ -258,6 +326,7 @@ void test("executes the independent conformance typecheck, lint, and format lane
     stdio: ["ignore", "pipe", "pipe"],
   });
   assert.match(typecheckFiles, /examples[\\/]sytui-independent-conformance[\\/]src[\\/]cli\.ts/u);
+  assert.match(typecheckFiles, /packages[\\/]sytui[\\/]src[\\/]index\.ts/u);
 
   for (const command of ["sytui:lint", "sytui:format:check"]) {
     execFileSync("npm", ["run", command], { cwd: exampleRoot, stdio: "pipe" });
