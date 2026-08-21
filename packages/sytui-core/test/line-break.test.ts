@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { analyzeLineBreaks, LINE_BREAK_PROFILE, wrapLineBreaks } from "../src/line-break.ts";
 
+const BREAK_MARKERS = Object.freeze({ prohibited: "×", allowed: "÷", mandatory: "÷" });
+
 describe("Unicode line breaking", () => {
   it("advertises the terminal subset instead of claiming full UAX #14", () => {
     const result = analyzeLineBreaks("text");
@@ -9,10 +11,20 @@ describe("Unicode line breaking", () => {
     expect(result.profile).toBe(LINE_BREAK_PROFILE);
     expect(result.profile).toMatchObject({
       conformance: "terminal-subset",
-      officialFixture: "not-bundled",
+      officialFixture: "bundled-bounded",
       unicodeVersion: "17.0.0",
       ruleRevision: "55",
+      tailorings: ["break-after-infix-punctuation-for-narrow-viewports"],
     });
+  });
+
+  it("passes the bounded Unicode 17 LineBreakTest-style terminal vectors", () => {
+    for (const vector of LINE_BREAK_TERMINAL_VECTORS) {
+      const result = analyzeLineBreaks(String.fromCodePoint(...vector.codePoints));
+      const actual = result.boundaries.map(({ kind }) => BREAK_MARKERS[kind]);
+
+      expect(actual, vector.name).toEqual(vector.boundaries);
+    }
   });
 
   it("marks CRLF and Unicode paragraph separators as mandatory", () => {
@@ -110,3 +122,38 @@ describe("Unicode line breaking", () => {
     ]);
   });
 });
+
+/**
+ * Bounded, source-preserving vectors selected from Unicode 17
+ * LineBreakTest.txt. The complete corpus stays out of the runtime package;
+ * these cases cover the terminal rules implemented by this profile.
+ */
+const LINE_BREAK_TERMINAL_VECTORS = [
+  { name: "space", codePoints: [0x61, 0x20, 0x62], boundaries: ["×", "÷", "÷"] },
+  { name: "crlf", codePoints: [0x61, 0x0d, 0x0a, 0x62], boundaries: ["×", "÷", "÷"] },
+  { name: "word joiner", codePoints: [0x61, 0x2060, 0x62], boundaries: ["×", "×", "÷"] },
+  { name: "zero width space", codePoints: [0x61, 0x200b, 0x62], boundaries: ["×", "÷", "÷"] },
+  { name: "glue", codePoints: [0x61, 0x00a0, 0x62], boundaries: ["×", "×", "÷"] },
+  { name: "parentheses", codePoints: [0x61, 0x28, 0x62, 0x29], boundaries: ["×", "×", "×", "÷"] },
+  {
+    name: "numeric expression",
+    codePoints: [0x31, 0x32, 0x2c, 0x33, 0x34],
+    boundaries: ["×", "×", "×", "×", "÷"],
+  },
+  { name: "prefix number", codePoints: [0x24, 0x31, 0x32], boundaries: ["×", "×", "÷"] },
+  { name: "postfix number", codePoints: [0x31, 0x32, 0x25], boundaries: ["×", "×", "÷"] },
+  { name: "ideographs", codePoints: [0x754c, 0x754c], boundaries: ["÷", "÷"] },
+  { name: "hangul syllables", codePoints: [0xac00, 0xac01], boundaries: ["÷", "÷"] },
+  { name: "regional indicators", codePoints: [0x1f1e6, 0x1f1e7, 0x1f1e8], boundaries: ["÷", "÷"] },
+  {
+    name: "opening quote",
+    codePoints: [0x61, 0x20, 0x00ab, 0x62],
+    boundaries: ["×", "÷", "×", "÷"],
+  },
+  {
+    name: "closing quote",
+    codePoints: [0x61, 0x20, 0x00bb, 0x62],
+    boundaries: ["×", "×", "×", "÷"],
+  },
+  { name: "double hyphen", codePoints: [0x2014, 0x20, 0x2014], boundaries: ["×", "×", "÷"] },
+] as const;
