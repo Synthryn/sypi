@@ -63,7 +63,8 @@ export type SytuiApp<State> = NodeTerminalApp<State, UIElement> & {
   close(): Promise<NodeHostCloseReport>;
   invalidate(): Promise<NodeHostWriteReceipt | null>;
   whenIdle(): Promise<void>;
-  dispose(): void;
+  /** Close the terminal and restore owned input/mode/listener state. */
+  dispose(): Promise<NodeHostCloseReport>;
 };
 
 export type SytuiRenderRoot = (
@@ -225,7 +226,7 @@ function exposeLifecycle<State>(assembled: NodeTerminalApp<State, UIElement>): S
     close: (): Promise<NodeHostCloseReport> => facade.close(),
     invalidate: (): Promise<NodeHostWriteReceipt | null> => facade.invalidate(),
     whenIdle: (): Promise<void> => facade.whenIdle(),
-    dispose: (): void => facade.dispose(),
+    dispose: (): Promise<NodeHostCloseReport> => facade.close(),
   });
 }
 

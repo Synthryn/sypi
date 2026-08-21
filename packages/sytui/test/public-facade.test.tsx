@@ -296,6 +296,34 @@ describe("sytui public facade", () => {
     await app.close();
   });
 
+  it("disposes a started app by restoring terminal ownership", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const app = createApp(appOptions(input, output));
+
+    await app.start();
+    expect(input.listenerCount("data")).toBe(1);
+    expect(input.listenerCount("end")).toBe(1);
+    expect(output.listenerCount("resize")).toBe(1);
+
+    const first = app.dispose();
+    const second = app.dispose();
+    const [firstReport, secondReport] = await Promise.all([first, second]);
+    expect(firstReport.outcome).toBe("closed");
+    expect(secondReport.outcome).toBe("closed");
+    expect(input.isRaw).toBe(false);
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(input.listenerCount("data")).toBe(0);
+    expect(input.listenerCount("end")).toBe(0);
+    expect(input.listenerCount("error")).toBe(0);
+    expect(input.listenerCount("close")).toBe(0);
+    expect(output.listenerCount("resize")).toBe(0);
+
+    const outputText = new TextDecoder().decode(Uint8Array.from(output.bytes));
+    expect(outputText).toContain("\u001b[?2004l");
+    expect(outputText).toContain("\u001b[?1049l");
+  });
+
   it("closes normally when raw Ctrl-C arrives on the input stream", async () => {
     const input = new TestInput();
     const output = new TestOutput();
