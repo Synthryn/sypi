@@ -1,9 +1,22 @@
 /** @jsxImportSource @sytui/jsx */
 
 import { type UIActionBinding, type UIElement } from "@sytui/jsx";
-import { Button, Dialog, Focusable, Input, Navbar, Panel, Sidebar, Stack, Text } from "@sytui/ui";
+import {
+  Button,
+  Dialog,
+  Input,
+  List,
+  Navbar,
+  Panel,
+  Popover,
+  Sidebar,
+  Stack,
+  Table,
+  Tabs,
+  Text,
+} from "@sytui/ui";
 
-import type { ShellSnapshot, ShellTarget } from "./shell.js";
+import type { ShellSnapshot, ShellTarget, ShellWidgetControllers } from "./shell.js";
 
 const DEFAULT_LAYOUT = Object.freeze({
   direction: "column" as const,
@@ -21,6 +34,7 @@ const JOBS = Object.freeze([
 export function authoredShell(
   state: ShellSnapshot,
   viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
+  widgets?: ShellWidgetControllers,
 ): UIElement {
   const narrow = viewport.columns < 40;
   const sidebarWidth = narrow
@@ -29,8 +43,8 @@ export function authoredShell(
   const activeTarget = activeShellTarget(state);
   return (
     <Stack id="shell-root" style={{ layout: DEFAULT_LAYOUT }} direction="column">
-      {navigationView(state, narrow, activeTarget)}
-      {contentView(state, viewport, narrow, sidebarWidth, activeTarget)}
+      {navigationView(state, narrow, activeTarget, widgets)}
+      {contentView(state, viewport, narrow, sidebarWidth, activeTarget, widgets)}
       {statusFooter(state, viewport.columns)}
       <Text
         id="key-legend"
@@ -49,6 +63,7 @@ function navigationView(
   state: ShellSnapshot,
   narrow: boolean,
   activeTarget: ShellTarget,
+  widgets: ShellWidgetControllers | undefined,
 ): UIElement {
   return (
     <Navbar
@@ -89,7 +104,29 @@ function navigationView(
       >
         <Text text={activeTarget === "navbar" ? "[run]" : "run"} tone="accent" />
       </Button>
+      {runHint(state, widgets)}
     </Navbar>
+  );
+}
+
+function runHint(state: ShellSnapshot, widgets: ShellWidgetControllers | undefined): UIElement {
+  const open = state.target === "navbar" && state.navbarIndex === 1 && !state.dialogOpen;
+  return (
+    <Popover
+      id="run-hint"
+      label="run hint"
+      role="menu"
+      description="keyboard and pointer shortcuts for the run dialog"
+      anchorId="open-run"
+      open={open}
+      controller={open ? widgets?.popover : undefined}
+      style={{
+        layout: { ...DEFAULT_LAYOUT, width: cells(30), height: cells(1), padding: 0 },
+        paint: { background: "black", foreground: "yellow" },
+      }}
+    >
+      <Text text="enter or click run for details" tone="muted" />
+    </Popover>
   );
 }
 
@@ -99,6 +136,7 @@ function contentView(
   narrow: boolean,
   sidebarWidth: number,
   activeTarget: ShellTarget,
+  widgets: ShellWidgetControllers | undefined,
 ): UIElement {
   const contentDirection = narrow ? "column" : "row";
   return (
@@ -109,13 +147,18 @@ function contentView(
         layout: { ...DEFAULT_LAYOUT, direction: contentDirection, gap: 1, height: fraction(1) },
       }}
     >
-      {sidebarView(state, narrow, sidebarWidth)}
-      {workspaceView(state, viewport, narrow, activeTarget)}
+      {sidebarView(state, narrow, sidebarWidth, widgets)}
+      {workspaceView(state, viewport, narrow, activeTarget, widgets)}
     </Stack>
   );
 }
 
-function sidebarView(state: ShellSnapshot, narrow: boolean, sidebarWidth: number): UIElement {
+function sidebarView(
+  state: ShellSnapshot,
+  narrow: boolean,
+  sidebarWidth: number,
+  widgets: ShellWidgetControllers | undefined,
+): UIElement {
   return (
     <Sidebar
       id="explorer"
@@ -131,26 +174,17 @@ function sidebarView(state: ShellSnapshot, narrow: boolean, sidebarWidth: number
       bindings={sidebarBindings()}
     >
       <Text text={narrow ? "files" : "explorer"} tone="muted" />
-      <Text
-        id="sidebar-workspace"
-        text={sidebarItem("workspace", state.sidebarIndex === 0)}
-        tone={state.sidebarIndex === 0 ? "accent" : "default"}
-        semantics={sidebarItemSemantics("workspace", state.sidebarIndex === 0)}
-        bindings={selectionBindings("sidebar", 0)}
-      />
-      <Text
-        id="sidebar-components"
-        text={sidebarItem("components", state.sidebarIndex === 1)}
-        tone={state.sidebarIndex === 1 ? "accent" : "default"}
-        semantics={sidebarItemSemantics("components", state.sidebarIndex === 1)}
-        bindings={selectionBindings("sidebar", 1)}
-      />
-      <Text
-        id="sidebar-docs"
-        text={sidebarItem("docs", state.sidebarIndex === 2)}
-        tone={state.sidebarIndex === 2 ? "accent" : "default"}
-        semantics={sidebarItemSemantics("docs", state.sidebarIndex === 2)}
-        bindings={selectionBindings("sidebar", 2)}
+      <List
+        id="sidebar-list"
+        label="sections"
+        controller={widgets?.sidebar}
+        selectedId={sidebarItemId(state.sidebarIndex)}
+        items={[
+          { id: "sidebar-workspace", label: "workspace", commandId: "shell.sidebar.select.0" },
+          { id: "sidebar-components", label: "components", commandId: "shell.sidebar.select.1" },
+          { id: "sidebar-docs", label: "docs", commandId: "shell.sidebar.select.2" },
+        ]}
+        style={{ layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: fraction(1) } }}
       />
     </Sidebar>
   );
@@ -161,6 +195,7 @@ function workspaceView(
   viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
   narrow: boolean,
   activeTarget: ShellTarget,
+  widgets: ShellWidgetControllers | undefined,
 ): UIElement {
   return (
     <Panel
@@ -184,11 +219,12 @@ function workspaceView(
     >
       <Text text={narrow ? "overview" : workspaceHeading(state)} tone="accent" />
       {narrow ? null : <Text text={workspaceSummary(state)} tone="muted" />}
-      {tabsView(state, viewport.columns >= 80, activeTarget === "tabs")}
+      {tabsView(state, viewport.columns >= 80, activeTarget === "tabs", widgets)}
       <Input
         id="filter"
         label="filter jobs"
         value={state.searchValue}
+        controller={widgets?.search}
         placeholder={narrow ? "filter" : "filter jobs"}
         semantics={{
           role: "textbox",
@@ -202,23 +238,39 @@ function workspaceView(
           ...bindings("shell.search.clear", ["escape"], false),
         ]}
       />
-      {jobsView(state, viewport.columns < 80, activeTarget === "jobs")}
+      {jobsView(state, viewport.columns < 80, activeTarget === "jobs", widgets)}
       <Text
         text={viewport.columns < 24 ? "recent files" : recentFiles(state)}
         tone={activeTarget === "jobs" ? "accent" : "default"}
       />
       {viewport.columns < 24 ? null : <Text text={throughput(state)} tone="muted" />}
-      {runDialog(state, narrow)}
+      {runDialog(state, narrow, widgets)}
     </Panel>
   );
 }
 
-function tabsView(state: ShellSnapshot, showOutput: boolean, focused: boolean): UIElement {
+function tabsView(
+  state: ShellSnapshot,
+  showOutput: boolean,
+  focused: boolean,
+  widgets: ShellWidgetControllers | undefined,
+): UIElement {
+  const labels = showOutput
+    ? (["summary", "activity", "output"] as const)
+    : (["summary", "activity"] as const);
+  const activeLabel = labels[Math.min(state.tabIndex, labels.length - 1)] ?? "summary";
   return (
-    <Focusable
+    <Tabs
       id="views"
       label="views"
-      role="tablist"
+      controller={showOutput ? widgets?.tabs : undefined}
+      activeId={activeLabel}
+      items={labels.map((label, index) => ({
+        id: label,
+        label,
+        commandId: `shell.tabs.select.${index}`,
+        panel: Text({ text: `${label} view`, tone: "muted" }),
+      }))}
       semantics={{
         role: "tablist",
         name: "views",
@@ -229,37 +281,40 @@ function tabsView(state: ShellSnapshot, showOutput: boolean, focused: boolean): 
       style={{
         ...focusPaint(focused),
         layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(1) },
+        interaction: { focusable: true, disabled: false, pointerEvents: "auto" },
       }}
       bindings={tabBindings()}
-    >
-      <Stack
-        id="tab-strip"
-        direction="row"
-        style={{
-          layout: { ...DEFAULT_LAYOUT, direction: "row", gap: 1, height: cells(1) },
-        }}
-      >
-        {tabItems(state.tabIndex, focused, showOutput).map((item) => (
-          <Text
-            id={item.id}
-            key={item.id}
-            text={item.text}
-            tone={item.selected ? "accent" : "default"}
-            semantics={item.semantics}
-            bindings={selectionBindings("tabs", item.index)}
-          />
-        ))}
-      </Stack>
-    </Focusable>
+    />
   );
 }
 
-function jobsView(state: ShellSnapshot, compact: boolean, focused: boolean): UIElement {
+function jobsView(
+  state: ShellSnapshot,
+  compact: boolean,
+  focused: boolean,
+  widgets: ShellWidgetControllers | undefined,
+): UIElement {
+  const columns = compact
+    ? [{ id: "job", label: "job" }]
+    : [
+        { id: "job", label: "job" },
+        { id: "detail", label: "detail" },
+      ];
+  const matching = JOBS.filter((job) => matchesQuery(job, state.searchValue));
+  const rows = matching.map((job, index) => ({
+    id: `job-${index}`,
+    cells: compact ? [job.label] : [job.label, job.detail],
+    commandId: `shell.jobs.select.${index}`,
+  }));
   return (
-    <Focusable
+    <Table
       id="jobs"
       label="jobs"
-      role="grid"
+      columns={columns}
+      rows={rows}
+      selectedId={`job-${state.jobOffset}`}
+      controller={widgets?.jobs}
+      rowCommandId="shell.jobs.activate"
       semantics={{
         role: "grid",
         name: "jobs",
@@ -268,43 +323,29 @@ function jobsView(state: ShellSnapshot, compact: boolean, focused: boolean): UIE
       }}
       style={{
         ...focusPaint(focused),
-        layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(3) },
+        layout: { ...DEFAULT_LAYOUT, width: fraction(1), height: cells(4) },
+        interaction: { focusable: true, disabled: false, pointerEvents: "auto" },
       }}
       bindings={jobBindings()}
     >
-      <Stack
-        id="job-strip"
-        direction="column"
-        style={{
-          layout: {
-            ...DEFAULT_LAYOUT,
-            direction: "column",
-            gap: 0,
-            width: fraction(1),
-            height: cells(3),
-          },
-        }}
-      >
-        {jobItems(state.searchValue, state.jobOffset, focused, compact).map((item) => (
-          <Text
-            id={item.id}
-            key={item.id}
-            text={item.text}
-            tone={item.selected ? "accent" : "default"}
-            semantics={item.semantics}
-            bindings={selectionBindings("jobs", item.index)}
-          />
-        ))}
-      </Stack>
-    </Focusable>
+      {rows.length === 0 ? (
+        <Text text={`no jobs match ${JSON.stringify(state.searchValue)}`} />
+      ) : null}
+    </Table>
   );
 }
 
-function runDialog(state: ShellSnapshot, narrow: boolean): UIElement {
+function runDialog(
+  state: ShellSnapshot,
+  narrow: boolean,
+  widgets: ShellWidgetControllers | undefined,
+): UIElement {
   return (
     <Dialog
       id="run-details"
       layer="modal"
+      open
+      controller={state.dialogOpen ? widgets?.dialog : undefined}
       style={{
         layout: {
           ...DEFAULT_LAYOUT,
@@ -438,77 +479,18 @@ function navigationStatus(state: ShellSnapshot, narrow: boolean): string {
   return narrow ? `#${state.navbarIndex + 1}` : `${state.navbarIndex + 1}/3 ${label}`;
 }
 
-function sidebarItem(label: string, selected: boolean): string {
-  return `${selected ? ">" : " "} ${label}`;
-}
-
-function sidebarItemSemantics(label: string, selected: boolean) {
-  return {
-    role: "treeitem" as const,
-    name: label,
-    value: label,
-    state: { selected },
-  };
-}
-
 function sidebarLabel(index: number): string {
   const labels = ["workspace", "components", "docs"] as const;
   return labels[index] ?? labels[0];
 }
 
+function sidebarItemId(index: number): string {
+  return `sidebar-${sidebarLabel(index)}`;
+}
+
 function tabLabel(index: number): string {
   const labels = ["summary", "activity", "output"] as const;
   return labels[index] ?? labels[0];
-}
-
-function tabItems(index: number, focused: boolean, showOutput: boolean) {
-  const labels = showOutput
-    ? (["summary", "activity", "output"] as const)
-    : (["summary", "activity"] as const);
-  return labels.map((label, itemIndex) => ({
-    id: `tab-${itemIndex}`,
-    index: itemIndex,
-    selected: index === itemIndex,
-    text: `${index === itemIndex && focused ? "* " : "  "}${label}`,
-    semantics: {
-      role: "tab" as const,
-      name: label,
-      value: label,
-      state: { selected: index === itemIndex },
-    },
-  }));
-}
-
-function jobItems(query: string, index: number, focused: boolean, compact: boolean) {
-  const matching = JOBS.filter((job) => matchesQuery(job, query));
-  if (matching.length === 0) {
-    return [
-      {
-        id: "job-empty",
-        index: 0,
-        selected: true,
-        text: `  no jobs match ${JSON.stringify(query)}`,
-        semantics: {
-          role: "listitem" as const,
-          name: "no matching jobs",
-          value: query,
-          state: { selected: true },
-        },
-      },
-    ];
-  }
-  return matching.map((job, itemIndex) => ({
-    id: `job-${itemIndex}`,
-    index: itemIndex,
-    selected: index === itemIndex,
-    text: `${index === itemIndex && focused ? "* " : "  "}${compact ? job.label : `${job.label}  ${job.detail}`}`,
-    semantics: {
-      role: "listitem" as const,
-      name: job.label,
-      value: job.detail,
-      state: { selected: index === itemIndex },
-    },
-  }));
 }
 
 function matchesQuery(job: (typeof JOBS)[number], query: string): boolean {
@@ -580,13 +562,6 @@ function jobBindings(): readonly UIActionBinding[] {
     keyboardSelectionBinding("jobs", 1, "2"),
     keyboardSelectionBinding("jobs", 2, "3"),
   ];
-}
-
-function selectionBindings(
-  target: "sidebar" | "tabs" | "jobs",
-  index: number,
-): readonly UIActionBinding[] {
-  return bindings(`shell.${actionTargetName(target)}.select.${index}`, ["enter", "space"], true);
 }
 
 function keyboardSelectionBinding(

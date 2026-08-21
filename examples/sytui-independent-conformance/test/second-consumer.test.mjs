@@ -2,10 +2,26 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createApp, InputInteractionHost, InputParser } from "@sytui/host-node";
+import { renderElement } from "@sytui/jsx";
 
 import { createCounterRenderer, createCounterSource } from "../dist/second-consumer.js";
 
 const { CommandRegistry, EventDispatcher, FocusManager, HitTester } = await import("@sytui/core");
+const {
+  Dialog,
+  DialogController,
+  Input,
+  List,
+  ListController,
+  Popover,
+  Stack,
+  Table,
+  TableController,
+  Tabs,
+  TabsController,
+  Text,
+  TextInputController,
+} = await import("@sytui/ui");
 
 const HASH = "a".repeat(64);
 const ROUTE = {
@@ -152,4 +168,89 @@ test("mounts an independent TSX consumer and keeps keyboard and mouse parity", a
 
   await app.close();
   assert.equal(app.snapshot.state, "closed");
+});
+
+test("renders controller-backed public widgets for a second consumer", () => {
+  const tabs = new TabsController({
+    items: [
+      { id: "summary", label: "summary" },
+      { id: "output", label: "output" },
+    ],
+  });
+  const list = new ListController({
+    items: [
+      { id: "one", label: "one" },
+      { id: "two", label: "two" },
+    ],
+  });
+  const table = new TableController({ items: [{ id: "job", label: "job" }] });
+  const input = new TextInputController({ value: "filter" });
+  const dialog = new DialogController();
+  const popover = new DialogController();
+  assert.equal(dialog.open("public-button").ok, true);
+  assert.equal(popover.open("public-button").ok, true);
+
+  const rendered = renderElement(
+    Stack({
+      children: [
+        Tabs({
+          id: "public-tabs",
+          controller: tabs,
+          items: [
+            { id: "summary", label: "summary" },
+            { id: "output", label: "output" },
+          ],
+        }),
+        Input({ id: "public-input", controller: input, label: "filter" }),
+        List({
+          id: "public-list",
+          controller: list,
+          label: "files",
+          items: [
+            { id: "one", label: "one" },
+            { id: "two", label: "two" },
+          ],
+        }),
+        Table({
+          id: "public-table",
+          controller: table,
+          label: "jobs",
+          columns: [{ id: "name", label: "name" }],
+          rows: [{ id: "job", cells: ["build"] }],
+        }),
+        Dialog({
+          id: "public-dialog",
+          controller: dialog,
+          label: "confirm",
+          children: Text({ text: "continue" }),
+        }),
+        Popover({
+          id: "public-popover",
+          controller: popover,
+          label: "commands",
+          children: Text({ text: "run" }),
+        }),
+      ],
+    }),
+    {
+      baseRevision: null,
+      revision: 1n,
+      sessionGeneration: 1n,
+      viewport: { columns: 48, rows: 16 },
+    },
+  );
+  assert.ok(rendered.ok);
+  const semanticNames = new Set(
+    rendered.value.result.accessibility.nodes.map((node) => node.name).filter(Boolean),
+  );
+  for (const name of ["tabs", "filter", "files", "jobs", "confirm", "commands"])
+    assert.equal(semanticNames.has(name), true, name);
+  assert.equal(
+    rendered.value.scene.nodes.some((node) => node.props.value === "filter"),
+    true,
+  );
+  assert.equal(
+    rendered.value.result.focusScopes.some((scope) => scope.modal === true),
+    true,
+  );
 });

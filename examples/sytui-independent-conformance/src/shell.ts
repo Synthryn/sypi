@@ -4,6 +4,15 @@ import {
   type InputInteractionReceipt,
   type InputParserEvent,
 } from "@sytui/host-node";
+import {
+  DialogController,
+  ListController,
+  TableController,
+  TabsController,
+  TextInputController,
+  type Controller,
+  type SelectionSnapshot,
+} from "@sytui/ui";
 
 import { registerActions } from "./shell-actions.js";
 import { failure, reportFailure, shellOperationError, success } from "./shell-errors.js";
@@ -29,6 +38,16 @@ export interface ShellSnapshot {
   readonly revision: bigint;
 }
 
+/** Stable headless state shared by the showcase's public UI primitives. */
+export interface ShellWidgetControllers {
+  readonly sidebar: ListController;
+  readonly tabs: TabsController;
+  readonly jobs: TableController;
+  readonly search: TextInputController;
+  readonly dialog: DialogController;
+  readonly popover: DialogController;
+}
+
 export interface ShellDispatch {
   readonly target: ShellTarget;
   readonly commandId: string;
@@ -50,6 +69,7 @@ export interface ShellTerminalDispatch {
 }
 
 export interface ShellDemo {
+  readonly widgets: ShellWidgetControllers;
   /** The one interaction host used by direct dispatch and TerminalApp. */
   readonly interaction: InputInteractionHost;
   /** Subscribe to state changes initiated through the public shell API. */
@@ -95,10 +115,12 @@ export function createShellDemo(): ShellDemo {
     modalInvokerNodeId: null,
     revision: 1n,
   };
+  const widgets = createShellWidgetControllers(state);
+  syncShellWidgetControllers(widgets, state);
   const actions = createActionRegistry();
   registerActions(actions, state);
   const listeners = new Set<() => void>();
-  let current = requireRender(state);
+  let current = requireRender(state, widgets);
   let pending: Promise<UIActionResult<unknown>>[] = [];
   const hostController = createHost(current, actions, state, (task) => pending.push(task));
   const host = hostController.host;
@@ -106,11 +128,13 @@ export function createShellDemo(): ShellDemo {
   const snapshot = (): ShellSnapshot => Object.freeze({ ...state });
 
   const rerender = (): ShellRender => {
-    current = requireRender(state);
+    syncShellWidgetControllers(widgets, state);
+    current = requireRender(state, widgets);
     const previousFocus = state.focusedNodeId;
     hostController.update(current);
     if (state.focusedNodeId !== previousFocus) {
-      current = requireRender(state);
+      syncShellWidgetControllers(widgets, state);
+      current = requireRender(state, widgets);
       hostController.update(current);
     }
     return current;
@@ -134,9 +158,11 @@ export function createShellDemo(): ShellDemo {
     viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
     options: ShellRenderOptions = {},
   ) => {
+    syncShellWidgetControllers(widgets, state);
     const result = renderShell(
       viewport,
       Object.freeze({ ...state, viewport: Object.freeze({ ...viewport }) }),
+      widgets,
     );
     if (!result.ok) return result;
     state.viewport = Object.freeze({ ...viewport });
@@ -144,7 +170,8 @@ export function createShellDemo(): ShellDemo {
     if (options.publishInteraction !== false) {
       hostController.update(result.value);
       if (state.focusedNodeId !== previousFocus) {
-        current = requireRender(state);
+        syncShellWidgetControllers(widgets, state);
+        current = requireRender(state, widgets);
         hostController.update(current);
       }
     }
@@ -182,6 +209,7 @@ export function createShellDemo(): ShellDemo {
       return () => listeners.delete(listener);
     },
     snapshot,
+    widgets,
     render,
     commitRender,
     ...operations,
@@ -189,8 +217,79 @@ export function createShellDemo(): ShellDemo {
   });
 }
 
-function requireRender(state: MutableShellState): ShellRender {
-  const result = renderShell(state.viewport, Object.freeze({ ...state }));
+function requireRender(state: MutableShellState, widgets: ShellWidgetControllers): ShellRender {
+  const result = renderShell(state.viewport, Object.freeze({ ...state }), widgets);
   if (!result.ok) throw new Error(`${result.error.code}:${result.error.remedy}`);
   return result.value;
+}
+
+function createShellWidgetControllers(state: MutableShellState): ShellWidgetControllers {
+  return Object.freeze({
+    sidebar: new ListController({
+      items: [
+        { id: "sidebar-workspace", label: "workspace" },
+        { id: "sidebar-components", label: "components" },
+        { id: "sidebar-docs", label: "docs" },
+      ],
+      selectedIndex: state.sidebarIndex,
+    }),
+    tabs: new TabsController({
+      items: [
+        { id: "summary", label: "summary" },
+        { id: "activity", label: "activity" },
+        { id: "output", label: "output" },
+      ],
+      selectedIndex: state.tabIndex,
+      loop: true,
+    }),
+    jobs: new TableController({
+      items: [
+        { id: "job-0", label: "jobs: build ready" },
+        { id: "job-1", label: "tests running" },
+        { id: "job-2", label: "release queued" },
+      ],
+      selectedIndex: state.jobOffset,
+    }),
+    search: new TextInputController({ value: state.searchValue, maxLength: 1024 }),
+    dialog: new DialogController(),
+    popover: new DialogController(),
+  });
+}
+
+function syncShellWidgetControllers(
+  widgets: ShellWidgetControllers,
+  state: MutableShellState,
+): void {
+  syncSelection(widgets.sidebar, state.sidebarIndex);
+  syncSelection(widgets.tabs, state.tabIndex);
+  syncSelection(widgets.jobs, state.jobOffset);
+  if (widgets.search.snapshot.value !== state.searchValue) {
+    const result = widgets.search.setValue(state.searchValue);
+    if (!result.ok) throw new Error(`${result.error.code}:${result.error.remedy}`);
+  }
+  if (state.dialogOpen && !widgets.dialog.snapshot.open) {
+    const result = widgets.dialog.open(state.modalInvokerNodeId);
+    if (!result.ok) throw new Error(`${result.error.code}:${result.error.remedy}`);
+  } else if (!state.dialogOpen && widgets.dialog.snapshot.open) {
+    const result = widgets.dialog.close();
+    if (!result.ok) throw new Error(`${result.error.code}:${result.error.remedy}`);
+  }
+  const popoverOpen = !state.dialogOpen && state.target === "navbar" && state.navbarIndex === 1;
+  if (popoverOpen && !widgets.popover.snapshot.open) {
+    const result = widgets.popover.open("open-run");
+    if (!result.ok) throw new Error(`${result.error.code}:${result.error.remedy}`);
+  } else if (!popoverOpen && widgets.popover.snapshot.open) {
+    const result = widgets.popover.close();
+    if (!result.ok) throw new Error(`${result.error.code}:${result.error.remedy}`);
+  }
+}
+
+function syncSelection(controller: Controller<SelectionSnapshot>, index: number): void {
+  if (controller.snapshot.activeIndex === index) return;
+  const result = controller.dispatch({
+    kind: "command",
+    commandId: "selection.select",
+    index,
+  });
+  if (!result.ok) throw new Error(`${result.error.code}:${result.error.remedy}`);
 }

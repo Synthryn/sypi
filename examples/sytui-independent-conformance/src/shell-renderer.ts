@@ -12,7 +12,7 @@ import { projectElement } from "@sytui/jsx";
 import type { AccessibilitySnapshot, ContractResult, SceneSnapshot } from "@sytui/spec";
 import type { InputInteractionArtifactSnapshot, InputInteractionParent } from "@sytui/host-node";
 
-import type { ShellSnapshot, ShellTarget } from "./shell.js";
+import type { ShellSnapshot, ShellTarget, ShellWidgetControllers } from "./shell.js";
 import { authoredShell } from "./shell-view.js";
 
 const TARGET_NAMES: Readonly<Record<ShellTarget, string>> = Object.freeze({
@@ -76,9 +76,10 @@ const POINTER_ACTIONS = new Set([
 export function renderShell(
   viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
   state: ShellSnapshot,
+  widgets?: ShellWidgetControllers,
 ): ContractResult<ShellRender> {
   if (!isViewport(viewport)) return invalidViewport(viewport);
-  const element = authoredShell(state, viewport);
+  const element = authoredShell(state, viewport, widgets);
   const projected = projectElement(element, {
     baseRevision: null,
     revision: state.revision,
@@ -112,6 +113,7 @@ export function renderShell(
     projected.value,
     rendered.value,
     state.modalInvokerNodeId,
+    targets.value,
   );
   return {
     ok: true,
@@ -152,6 +154,7 @@ function buildInteractionPublication(
   scene: SceneSnapshot,
   rendered: SceneRenderResult,
   modalInvokerNodeId: string | null,
+  targets: Readonly<Record<ShellTarget, string>>,
 ): InteractionPublication {
   const parents = new Map<string, string>();
   for (const node of scene.nodes) {
@@ -163,6 +166,7 @@ function buildInteractionPublication(
       ?.nodeIds.map((nodeId) => nodeId.toString(10)) ?? [],
   );
   const visibleNodeIds = visibleInteractionNodeIds(rendered);
+  const widgetContainerIds = new Set([targets.sidebar, targets.tabs, targets.jobs]);
   const focusOrder = rendered.layout.placements
     .map((placement) => scene.nodes.find((node) => node.id === placement.id))
     .filter(
@@ -170,6 +174,8 @@ function buildInteractionPublication(
         node !== undefined &&
         visibleNodeIds.has(node.id) &&
         isShellFocusableNode(node) &&
+        !hasWidgetContainerAncestor(node.id, parents, widgetContainerIds) &&
+        !isPassivePopover(node) &&
         !modalNodeIds.has(node.id),
     )
     .map((node) => BigInt(node.id));
@@ -193,6 +199,7 @@ function buildInteractionPublication(
   for (const node of scene.nodes) {
     const region = rendered.hitRegions.find((candidate) => candidate.targetId === BigInt(node.id));
     const parentId = parents.get(node.id);
+    const nestedWidgetTarget = hasWidgetContainerAncestor(node.id, parents, widgetContainerIds);
     interactionTargets.push(
       Object.freeze({
         nodeId: BigInt(node.id),
@@ -200,7 +207,11 @@ function buildInteractionPublication(
         layer: region?.layer ?? (node.props.kind === "overlay" ? "modal" : "content"),
         visible: isVisibleHitRegion(region),
         pointerEvents: region?.pointerEvents ?? node.style.interaction.pointerEvents,
-        focusable: isVisibleHitRegion(region) && isShellFocusableNode(node),
+        focusable:
+          isVisibleHitRegion(region) &&
+          isShellFocusableNode(node) &&
+          !nestedWidgetTarget &&
+          !isPassivePopover(node),
         disabled: node.style.interaction.disabled,
       }),
     );
@@ -227,6 +238,23 @@ function buildInteractionPublication(
     artifacts,
     commandTargets: Object.freeze(bindings.commandTargets),
   });
+}
+
+function hasWidgetContainerAncestor(
+  nodeId: string,
+  parents: ReadonlyMap<string, string>,
+  containers: ReadonlySet<string>,
+): boolean {
+  let parentId = parents.get(nodeId);
+  while (parentId !== undefined) {
+    if (containers.has(parentId)) return true;
+    parentId = parents.get(parentId);
+  }
+  return false;
+}
+
+function isPassivePopover(node: SceneSnapshot["nodes"][number]): boolean {
+  return node.props.kind === "overlay" && node.props.layer === "popover";
 }
 
 function visibleInteractionNodeIds(rendered: SceneRenderResult): ReadonlySet<string> {

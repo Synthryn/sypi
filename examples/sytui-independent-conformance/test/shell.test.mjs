@@ -73,7 +73,21 @@ function findOpenRunNode(rendered) {
 
 async function activateSemantic(app, name) {
   const rendered = requireSuccess(app.render({ columns: 80, rows: 24 }));
-  const node = rendered.scene.nodes.find((candidate) => candidate.semantics?.name === name);
+  const node =
+    rendered.scene.nodes.find(
+      (candidate) =>
+        candidate.semantics?.name === name || candidate.semantics?.name === `row ${name}`,
+    ) ??
+    rendered.scene.nodes.find(
+      (candidate) =>
+        candidate.semantics?.name?.startsWith("row ") &&
+        candidate.children.some((childId) =>
+          rendered.scene.nodes.some(
+            (child) =>
+              child.id === childId && child.props.kind === "text" && child.props.text === name,
+          ),
+        ),
+    );
   assert.ok(node);
   const region = findExactHitRegion(rendered, node.id);
   assert.ok(region);
