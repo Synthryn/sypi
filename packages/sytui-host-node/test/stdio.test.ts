@@ -1,0 +1,134 @@
+import { EventEmitter } from "node:events";
+import { describe, expect, it } from "vitest";
+
+import {
+  createStdioTerminal,
+  createStdioTerminalHandle,
+  createStdioWriter,
+  type StdioInputStream,
+  type StdioOutputStream,
+} from "../src/index.ts";
+
+const OPEN_PLAN = {
+  kind: "open-posix-tty",
+  revision: "0.1",
+  routeId: "stdio-route",
+  routeGeneration: "1",
+  profile: { kind: "posix-tty", revision: "0.1", terminfoProfile: "xterm-256color" },
+} as const;
+
+const CLOSE_PLAN = {
+  kind: "close-posix-tty-handle",
+  revision: "0.1",
+  routeId: "stdio-route",
+  routeGeneration: "1",
+} as const;
+
+class FakeInput extends EventEmitter implements StdioInputStream {
+  isRaw = false;
+  pauseCalls = 0;
+  resumeCalls = 0;
+  rawCalls: boolean[] = [];
+
+  override pause(): this {
+    this.pauseCalls += 1;
+    return this;
+  }
+
+  override resume(): this {
+    this.resumeCalls += 1;
+    return this;
+  }
+
+  setRawMode(enabled: boolean): this {
+    this.rawCalls.push(enabled);
+    this.isRaw = enabled;
+    return this;
+  }
+}
+
+class FakeOutput extends EventEmitter implements StdioOutputStream {
+  columns = 100;
+  rows = 40;
+  blockWrites = false;
+  writes: Uint8Array[] = [];
+
+  write(bytes: Uint8Array): boolean {
+    this.writes.push(Uint8Array.from(bytes));
+    return !this.blockWrites;
+  }
+}
+
+describe("SyTUI stdio terminal boundary", () => {
+  it("reads injected bytes and resize events, then restores raw mode", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(input.rawCalls).toEqual([true]);
+    expect(input.resumeCalls).toBe(1);
+
+    const source = Uint8Array.from([0x1b, 0x5b, 0x41]);
+    const inputRead = handle.read();
+    input.emit("data", source);
+    const inputResult = await inputRead;
+    expect(inputResult).toEqual({ outcome: "input", input: source });
+
+    const resizeRead = handle.read();
+    output.emit("resize");
+    await expect(resizeRead).resolves.toEqual({ outcome: "resize", columns: 100, rows: 40 });
+
+    const close = handle.close(CLOSE_PLAN);
+    expect(close).toEqual({ outcome: "closed" });
+    expect(input.rawCalls).toEqual([true, false]);
+    expect(input.pauseCalls).toBe(1);
+    expect(input.listenerCount("data")).toBe(0);
+    expect(output.listenerCount("resize")).toBe(0);
+  });
+
+  it("returns EOF and settles a pending read during deterministic cleanup", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, rawMode: false });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    const eofRead = handle.read();
+    input.emit("end");
+    await expect(eofRead).resolves.toEqual({ outcome: "eof" });
+    await expect(handle.read()).resolves.toEqual({ outcome: "eof" });
+
+    const pendingInput = new FakeInput();
+    const pendingHandle = createStdioTerminalHandle({
+      input: pendingInput,
+      output: new FakeOutput(),
+      rawMode: false,
+    });
+    expect(pendingHandle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    const pendingRead = pendingHandle.read();
+    expect(pendingHandle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    await expect(pendingRead).resolves.toEqual({
+      outcome: "unavailable",
+      reason: "stdio terminal handle is closed",
+    });
+    expect(pendingHandle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
+  it("writes only through the injected stdout and waits for backpressure", async () => {
+    const output = new FakeOutput();
+    const terminal = createStdioTerminal({ input: new FakeInput(), output });
+    const bytes = Uint8Array.from([1, 2, 3]);
+
+    expect(terminal.sink).toBe(terminal.handle.sink);
+    expect(terminal.sink.write(bytes, 1)).toEqual({ status: "accepted", acceptedBytes: 2 });
+    expect(output.writes).toEqual([Uint8Array.from([2, 3])]);
+
+    output.blockWrites = true;
+    const blocked = createStdioWriter(output).write(bytes, 0);
+    expect(blocked).toBeInstanceOf(Promise);
+    output.emit("drain");
+    await expect(blocked).resolves.toEqual({ status: "accepted", acceptedBytes: 3 });
+    expect(output.writes).toEqual([Uint8Array.from([2, 3]), bytes]);
+  });
+});

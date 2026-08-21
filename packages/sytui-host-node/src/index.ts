@@ -1623,3 +1623,15 @@ export type {
   AccessibilityNativeHostTransport,
   OptionalAccessibilityHostResult,
 } from "./accessibility-host.ts";
+export {
+  StdioTerminalHandle,
+  createStdioTerminal,
+  createStdioTerminalHandle,
+  createStdioWriter,
+} from "./stdio.ts";
+export type {
+  StdioInputStream,
+  StdioOutputStream,
+  StdioTerminal,
+  StdioTerminalOptions,
+} from "./stdio.ts";
