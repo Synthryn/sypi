@@ -7,6 +7,7 @@ import {
   FocusManager,
   HitTester,
   type CellFrameInput,
+  type CommandInvocation,
 } from "@sytui/core";
 import type { CellFrame, ResourceProfile, RouteEvidence } from "@sytui/spec";
 import {
@@ -118,7 +119,12 @@ interface AppFixture {
   readonly writes: number[];
 }
 
-function fixture(): AppFixture {
+interface FixtureOptions {
+  readonly onCommand?: (invocation: CommandInvocation) => void | Promise<void>;
+  readonly trace?: string[];
+}
+
+function fixture(options: FixtureOptions = {}): AppFixture {
   const terminalRoute = route();
   const capabilities = new CapabilityLedger({
     route: terminalRoute.routeId,
@@ -229,7 +235,13 @@ function fixture(): AppFixture {
       },
     ]).ok,
   ).toBe(true);
-  const interaction = new InputInteractionHost({ commands, dispatcher, focus, hitTester });
+  const interaction = new InputInteractionHost({
+    commands,
+    dispatcher,
+    focus,
+    hitTester,
+    onCommand: options.onCommand,
+  });
   const frames: string[] = [];
   const app = createTerminalApp({
     host,
@@ -239,6 +251,7 @@ function fixture(): AppFixture {
     render: ({ events, previousFrame, reason }) => {
       const id = String(frames.length + 1);
       frames.push(`${reason}:${events.length}:${previousFrame?.frameId ?? "none"}`);
+      options.trace?.push("render");
       return frame(id, `${id}   `);
     },
   });
@@ -272,6 +285,19 @@ describe("SyTUI terminal app runner", () => {
     ]);
     expect(fixtureState.writes.length).toBeGreaterThan(0);
     expect(fixtureState.closeCalls).toHaveLength(1);
+  });
+
+  it("waits for async interaction handlers before rerendering", async () => {
+    const trace: string[] = [];
+    const fixtureState = fixture({
+      trace,
+      onCommand: async () => {
+        await Promise.resolve();
+        trace.push("handler");
+      },
+    });
+    await expect(fixtureState.app.run()).resolves.toMatchObject({ outcome: "eof" });
+    expect(trace).toEqual(["render", "handler", "render", "handler", "render", "render"]);
   });
 
   it("closes the host when rendering fails", async () => {

@@ -48,6 +48,32 @@ function pointerTarget(
 }
 
 describe("SyTUI interaction kernel", () => {
+  it("normalizes terminal key aliases before matching routes", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "navigation.next",
+        title: "next item",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("ArrowDown")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "navigation.tab",
+        title: "next field",
+        source: "application",
+        keyboardRoutes: [{ keys: [stroke("Tab")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.dispatch({ kind: "keyboard", sequence: [stroke("down")] }, context),
+    ).toMatchObject({ ok: true, value: { commandId: "navigation.next" } });
+    expect(
+      registry.dispatch({ kind: "keyboard", sequence: [stroke("tab")] }, context),
+    ).toMatchObject({ ok: true, value: { commandId: "navigation.tab" } });
+  });
+
   it("allows equal routes for distinct target and context domains", () => {
     const registry = new CommandRegistry();
     expect(
@@ -205,7 +231,7 @@ describe("SyTUI interaction kernel", () => {
     expect(registry.diagnostics()).toEqual([
       {
         input: "keyboard",
-        signature: "Enter",
+        signature: "enter",
         winner: "modal.open",
         loser: "app.open",
         winnerSource: "modal-scope",

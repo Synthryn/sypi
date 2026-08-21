@@ -1564,6 +1564,8 @@ export type {
 } from "./host-node.ts";
 export { InputInteractionHost } from "./interaction-host.ts";
 export type {
+  InputInteractionCommandHandler,
+  InputInteractionArtifacts,
   InputInteractionHostOptions,
   InputInteractionHostSnapshot,
   InputInteractionReceipt,

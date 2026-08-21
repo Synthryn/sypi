@@ -158,6 +158,23 @@ const SOURCE_RANK: Readonly<Record<CommandSource, number>> = Object.freeze({
 });
 
 const MODIFIER_ORDER: readonly KeyModifier[] = ["control", "alt", "shift", "meta"];
+const KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  arrowdown: "down",
+  arrowleft: "left",
+  arrowright: "right",
+  arrowup: "up",
+  backspace: "backspace",
+  cr: "enter",
+  del: "delete",
+  esc: "escape",
+  escape: "escape",
+  linefeed: "enter",
+  pagedn: "pagedown",
+  pageup: "pageup",
+  return: "enter",
+  space: "space",
+  tab: "tab",
+});
 
 function success<Value>(value: Value): InteractionResult<Value> {
   return Object.freeze({ ok: true as const, value });
@@ -245,7 +262,10 @@ export function normalizeKeyStroke(input: KeyStroke): InteractionResult<KeyStrok
       ),
     );
   }
-  return success(Object.freeze({ key: input.key, modifiers: normalizeModifiers(modifiers) }));
+  const key = input.key.length === 1 ? input.key.toLowerCase() : input.key;
+  const normalizedName = key.toLowerCase();
+  const canonical = KEY_ALIASES[normalizedName] ?? normalizedName;
+  return success(Object.freeze({ key: canonical, modifiers: normalizeModifiers(modifiers) }));
 }
 
 function keySignature(keys: readonly KeyStroke[]): InteractionResult<string> {

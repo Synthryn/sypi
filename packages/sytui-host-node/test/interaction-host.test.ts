@@ -34,7 +34,11 @@ function registerButton(
       id: "button.activate",
       title: "activate button",
       source: "focused-component",
-      keyboardRoutes: [{ keys: [{ key: "enter" }] }],
+      keyboardRoutes: [
+        { keys: [{ key: "Enter" }] },
+        { keys: [{ key: "ArrowDown" }] },
+        { keys: [{ key: "Tab" }] },
+      ],
       pointerRoutes: [{ gesture: "activate", button: "primary" }],
     }).ok,
   ).toBe(true);
@@ -55,7 +59,7 @@ function registerButton(
 
 function hostFixture(
   overrides: Readonly<{
-    readonly onCommand?: (invocation: CommandInvocation) => void;
+    readonly onCommand?: (invocation: CommandInvocation) => void | Promise<void>;
     readonly onText?: (text: string) => void;
   }> = {},
 ) {
@@ -110,7 +114,9 @@ describe("SyTUI input interaction host", () => {
   it("invokes one typed app handler for keyboard and pointer activations", () => {
     const calls: string[] = [];
     const { focus, host } = hostFixture({
-      onCommand: (invocation) => calls.push(`${invocation.commandId}:${invocation.inputRoute}`),
+      onCommand: (invocation) => {
+        calls.push(`${invocation.commandId}:${invocation.inputRoute}`);
+      },
     });
     expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
     expect(host.dispatch(firstEvent(parse("\r")))).toMatchObject({
@@ -119,6 +125,49 @@ describe("SyTUI input interaction host", () => {
     });
     expect(host.dispatchBatch(parse(`${escape}[<0;3;2M${escape}[<0;3;2m`))).toHaveLength(2);
     expect(calls).toEqual(["button.activate:keyboard", "button.activate:pointer"]);
+  });
+
+  it("awaits async command handlers before completing dispatch", async () => {
+    const calls: string[] = [];
+    const { focus, host } = hostFixture({
+      onCommand: async (invocation) => {
+        await Promise.resolve();
+        calls.push(invocation.inputRoute);
+      },
+    });
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    const result = await host.dispatchAsync(firstEvent(parse("\r")));
+    expect(result).toMatchObject({ ok: true, value: { handled: true } });
+    expect(calls).toEqual(["keyboard"]);
+  });
+
+  it("returns sanitized failures from rejected async handlers", async () => {
+    const { focus, host } = hostFixture({
+      onCommand: async () => {
+        await Promise.resolve();
+        throw new Error("secret async state");
+      },
+    });
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    const result = await host.dispatchAsync(firstEvent(parse("\r")));
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "interaction-event-failed", redacted: true },
+    });
+    expect(JSON.stringify(result)).not.toContain("secret async state");
+  });
+
+  it("normalizes raw terminal arrows and tab to command vocabulary", () => {
+    const { focus, host } = hostFixture();
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    expect(host.dispatch(firstEvent(parse(`${escape}[B`)))).toMatchObject({
+      ok: true,
+      value: { handled: true, command: { commandId: "button.activate" } },
+    });
+    expect(host.dispatch(firstEvent(parse("\t")))).toMatchObject({
+      ok: true,
+      value: { handled: true, command: { commandId: "button.activate" } },
+    });
   });
 
   it("redacts thrown app handler messages", () => {
@@ -173,6 +222,34 @@ describe("SyTUI input interaction host", () => {
       ok: true,
       value: { targetId: 2n, cancelled: true, event: { event: { kind: "pointer" } } },
     });
+  });
+
+  it("replaces hit artifacts without losing press state or focus", () => {
+    const { focus, host } = hostFixture();
+    expect(host.dispatch(firstEvent(parse(`${escape}[<0;3;2M`)))).toMatchObject({
+      ok: true,
+      value: { targetId: 2n },
+    });
+    expect(
+      host.replaceArtifacts({
+        hitRegions: [
+          {
+            targetId: 2n,
+            ownerId: 2n,
+            rect: { column: 8, row: 1, width: 4, height: 2 },
+            layer: "content",
+            paintOrder: 1,
+            visible: true,
+            pointerEvents: "auto",
+          },
+        ],
+      }),
+    ).toEqual({ ok: true, value: true });
+    expect(host.dispatch(firstEvent(parse(`${escape}[<0;9;2m`)))).toMatchObject({
+      ok: true,
+      value: { targetId: 2n, pointer: { activated: true } },
+    });
+    expect(focus.state.focusedNodeId).toBe(2n);
   });
 
   it("keeps text, resize, and terminal focus deterministic without swallowing errors", () => {

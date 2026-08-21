@@ -146,7 +146,7 @@ export class TerminalApp {
         outcome: input.outcome,
       });
     }
-    const routed = this.routeInput(input.events);
+    const routed = await this.routeInput(input.events);
     this.#inputEvents += routed.length;
     if (routed.some((event) => event.event.type === "resize")) this.#frame = null;
     const shouldRender = routed.some((result) => result.handled);
@@ -204,8 +204,10 @@ export class TerminalApp {
     }
   }
 
-  private routeInput(events: readonly InputParserEvent[]): readonly InputInteractionReceipt[] {
-    const results = this.#interaction.dispatchBatch(events);
+  private async routeInput(
+    events: readonly InputParserEvent[],
+  ): Promise<readonly InputInteractionReceipt[]> {
+    const results = await this.#interaction.dispatchBatchAsync(events);
     const routed: InputInteractionReceipt[] = [];
     for (const result of results) {
       if (!result.ok) {
