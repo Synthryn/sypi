@@ -123,6 +123,9 @@ function options(overrides: Partial<DeclarativeLoaderOptions> = {}): Declarative
     platform: "darwin",
     profile: "default:0.1",
     capabilities: ["mouse"],
+    ...(overrides.contractRange === undefined && overrides.supportedContractRange === undefined
+      ? { supportedContractRange: "0.2" }
+      : {}),
     ...overrides,
   };
 }
@@ -345,6 +348,19 @@ describe("SyTUI declarative package boundary", () => {
     expect(loadDeclarativePackage(makePackage(), options({ capabilities: [] }))).toMatchObject({
       ok: false,
       error: { code: "SYTUI_REQUIRED_FEATURE_UNAVAILABLE" },
+    });
+  });
+
+  it("refuses to infer a contract range when the host omits one", () => {
+    const missingRange: DeclarativeLoaderOptions = {
+      platform: "darwin",
+      profile: "default:0.1",
+      capabilities: ["mouse"],
+    };
+
+    expect(loadDeclarativePackage(makePackage(), missingRange)).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_MANIFEST_MALFORMED" },
     });
   });
 

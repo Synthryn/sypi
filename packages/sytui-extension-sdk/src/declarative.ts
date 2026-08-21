@@ -525,7 +525,13 @@ function validateHostPolicy(
       "select a package with the exact host resource profile",
     );
   }
-  const range = options.contractRange ?? options.supportedContractRange ?? CONTRACT_REVISION;
+  const range = options.contractRange ?? options.supportedContractRange;
+  if (range === undefined) {
+    return malformed(
+      "an explicit supported contract range in declarative loader options",
+      "missing contract range",
+    );
+  }
   if (!isRevisionInRange(manifest.contractRevision, range)) {
     return failure(
       "SYTUI_CONTRACT_REVISION_UNSUPPORTED",
