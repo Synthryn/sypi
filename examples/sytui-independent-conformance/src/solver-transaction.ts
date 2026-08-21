@@ -93,14 +93,14 @@ function validateTransaction(transaction: JsonObject): JsonObject {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(encodedBase64)) {
     throw new Error("SYTUI_TRANSACTION_BASE64_INVALID");
   }
-  const bytes = Buffer.from(encodedBase64, "base64");
+  const byteLength = decodedByteLength(encodedBase64);
   const boundaries = asArray(
     required(transaction, "writeBoundaries", "transaction"),
     "write boundaries",
   ).map((entry, index) => numberValue(entry, `write boundary ${index}`));
   let previous = 0;
   for (const boundary of boundaries) {
-    if (boundary < previous || boundary > bytes.byteLength)
+    if (boundary < previous || boundary > byteLength)
       throw new Error("SYTUI_TRANSACTION_BOUNDARY_INVALID");
     previous = boundary;
   }
@@ -108,7 +108,7 @@ function validateTransaction(transaction: JsonObject): JsonObject {
     required(transaction, "acceptedByteOffset", "transaction"),
     "accepted byte offset",
   );
-  if (acceptedByteOffset > bytes.byteLength) throw new Error("SYTUI_TRANSACTION_OFFSET_INVALID");
+  if (acceptedByteOffset > byteLength) throw new Error("SYTUI_TRANSACTION_OFFSET_INVALID");
   const writerState = stringValue(
     required(transaction, "writerState", "transaction"),
     "writer state",
@@ -127,17 +127,22 @@ function validateTransaction(transaction: JsonObject): JsonObject {
   if (outcome === "desynchronized" && writerState !== "desynchronized") {
     throw new Error("SYTUI_TRANSACTION_WRITER_MISMATCH");
   }
-  if (outcome === "completed" && acceptedByteOffset !== bytes.byteLength) {
+  if (outcome === "completed" && acceptedByteOffset !== byteLength) {
     throw new Error("SYTUI_TRANSACTION_COMPLETION_OFFSET");
   }
   return {
     status: "accepted",
     targetFrameId,
     operationCount: operations.length,
-    byteLength: bytes.byteLength,
+    byteLength,
     acceptedByteOffset,
     writerState,
     recoveryState,
     outcome,
   };
+}
+
+function decodedByteLength(encodedBase64: string): number {
+  const padding = encodedBase64.endsWith("==") ? 2 : encodedBase64.endsWith("=") ? 1 : 0;
+  return (encodedBase64.length / 4) * 3 - padding;
 }

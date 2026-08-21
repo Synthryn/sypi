@@ -1,5 +1,11 @@
 import { segmentUnicode } from "@sytui/core";
-import type { InputParserEvent } from "@sytui/host-node";
+import type {
+  InputModifier,
+  InputParserErrorCode,
+  InputParserEvent,
+  InputParserSignal,
+  InputParserStringKind,
+} from "@sytui/host-node";
 import type { UIActionError } from "@sytui/jsx";
 
 import {
@@ -57,13 +63,11 @@ export function focusTraversalDirection(input: ShellInput): FocusTraversalDirect
 }
 
 export function normalizeParserEvent(event: unknown): InputParserEvent | null {
-  if (!isRecord(event) || typeof event.type !== "string") return null;
-  if (typeof event.routeGeneration !== "string") return null;
-  if (!PARSER_EVENT_TYPES.has(event.type as InputParserEvent["type"])) return null;
-  if (event.type === "key" && typeof event.key === "string") {
-    return asParserEvent(Object.freeze({ ...event, key: normalizeKey(event.key) }));
+  if (!isInputParserEvent(event)) return null;
+  if (event.type === "key") {
+    return Object.freeze({ ...event, key: normalizeKey(event.key) });
   }
-  return asParserEvent(event);
+  return event;
 }
 
 export function invalidParserEventError(event: unknown): UIActionError {
@@ -82,23 +86,168 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null;
 }
 
-function asParserEvent(event: Readonly<Record<string, unknown>>): InputParserEvent {
-  return event as unknown as InputParserEvent;
+function isInputParserEvent(value: unknown): value is InputParserEvent {
+  if (!isRecord(value) || typeof value.routeGeneration !== "string") return false;
+  switch (value.type) {
+    case "key":
+      return isKeyEvent(value);
+    case "text":
+    case "paste":
+      return isTextEvent(value);
+    case "mouse":
+      return isMouseEvent(value);
+    case "focus":
+      return isFocusEvent(value);
+    case "reply":
+      return isReplyEvent(value);
+    case "control":
+      return isControlEvent(value);
+    case "resize":
+      return isResizeEvent(value);
+    case "signal":
+      return isSignalEvent(value);
+    case "eof":
+      return true;
+    case "error":
+      return isErrorEvent(value);
+    default:
+      return false;
+  }
 }
 
-const PARSER_EVENT_TYPES: ReadonlySet<InputParserEvent["type"]> = new Set([
-  "key",
-  "text",
-  "paste",
-  "mouse",
-  "focus",
-  "reply",
-  "control",
-  "resize",
-  "signal",
-  "eof",
-  "error",
-]);
+function isKeyEvent(value: Readonly<Record<string, unknown>>): boolean {
+  return typeof value.key === "string" && isModifierArray(value.modifiers);
+}
+
+function isTextEvent(value: Readonly<Record<string, unknown>>): boolean {
+  return typeof value.text === "string";
+}
+
+function isMouseEvent(value: Readonly<Record<string, unknown>>): boolean {
+  return (
+    isMouseAction(value.action) &&
+    isMouseButton(value.button) &&
+    isSafeInteger(value.column) &&
+    isSafeInteger(value.row) &&
+    isMouseDelta(value.delta) &&
+    isModifierArray(value.modifiers)
+  );
+}
+
+function isFocusEvent(value: Readonly<Record<string, unknown>>): boolean {
+  return typeof value.focused === "boolean";
+}
+
+function isReplyEvent(value: Readonly<Record<string, unknown>>): boolean {
+  return (
+    isReplyKind(value.kind) &&
+    typeof value.command === "string" &&
+    typeof value.payload === "string"
+  );
+}
+
+function isControlEvent(value: Readonly<Record<string, unknown>>): boolean {
+  return (
+    isControlKind(value.kind) &&
+    typeof value.command === "string" &&
+    typeof value.recognized === "boolean"
+  );
+}
+
+function isResizeEvent(value: Readonly<Record<string, unknown>>): boolean {
+  return isSafeInteger(value.columns) && isSafeInteger(value.rows);
+}
+
+function isSignalEvent(value: Readonly<Record<string, unknown>>): boolean {
+  return isParserSignal(value.signal);
+}
+
+function isErrorEvent(value: Readonly<Record<string, unknown>>): boolean {
+  return (
+    isParserErrorCode(value.code) &&
+    isErrorClass(value.class) &&
+    isTerminalOutcome(value.terminalOutcome) &&
+    isRetryability(value.retryability) &&
+    isStringArray(value.expected) &&
+    isStringArray(value.received) &&
+    typeof value.remedy === "string"
+  );
+}
+
+function isModifierArray(value: unknown): value is readonly InputModifier[] {
+  return Array.isArray(value) && value.every(isInputModifier);
+}
+
+function isInputModifier(value: unknown): value is InputModifier {
+  return value === "shift" || value === "alt" || value === "ctrl" || value === "meta";
+}
+
+function isMouseAction(value: unknown): value is "press" | "release" | "move" | "wheel" {
+  return value === "press" || value === "release" || value === "move" || value === "wheel";
+}
+
+function isMouseButton(value: unknown): value is "none" | "primary" | "middle" | "secondary" {
+  return value === "none" || value === "primary" || value === "middle" || value === "secondary";
+}
+
+function isMouseDelta(value: unknown): value is -1 | 0 | 1 {
+  return value === -1 || value === 0 || value === 1;
+}
+
+function isReplyKind(value: unknown): value is InputParserStringKind | "csi" | "ss3" {
+  return (
+    value === "osc" || value === "dcs" || value === "apc" || value === "csi" || value === "ss3"
+  );
+}
+
+function isControlKind(value: unknown): value is "csi" | "ss3" | InputParserStringKind | "c0" {
+  return isReplyKind(value) || value === "c0";
+}
+
+function isParserSignal(value: unknown): value is InputParserSignal {
+  return (
+    value === "interrupt" ||
+    value === "terminate" ||
+    value === "quit" ||
+    value === "hangup" ||
+    value === "suspend" ||
+    value === "window-change"
+  );
+}
+
+function isParserErrorCode(value: unknown): value is InputParserErrorCode {
+  return (
+    value === "SYTUI_INPUT_INVALID_TIMESTAMP" ||
+    value === "SYTUI_INPUT_MALFORMED_UTF8" ||
+    value === "SYTUI_INPUT_MALFORMED_CONTROL" ||
+    value === "SYTUI_INPUT_SEQUENCE_TIMEOUT" ||
+    value === "SYTUI_INPUT_LIMIT_EXCEEDED" ||
+    value === "SYTUI_INPUT_ROUTE_TAIL_QUARANTINED" ||
+    value === "SYTUI_INPUT_TRUNCATED"
+  );
+}
+
+function isErrorClass(
+  value: unknown,
+): value is "invalid-input" | "resource-limit" | "stale-generation" {
+  return value === "invalid-input" || value === "resource-limit" || value === "stale-generation";
+}
+
+function isTerminalOutcome(value: unknown): value is "rejected" | "unavailable" {
+  return value === "rejected" || value === "unavailable";
+}
+
+function isRetryability(value: unknown): value is "after-correction" | "never" {
+  return value === "after-correction" || value === "never";
+}
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function isSafeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value);
+}
 
 function normalizeKey(key: string): string {
   const aliases: Readonly<Record<string, string>> = {

@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { nodeCrypto, nodeFileSystem } from "./node-runtime.js";
 
 export type JsonPrimitive = boolean | number | string | null;
 export type JsonValue = JsonPrimitive | readonly JsonValue[] | JsonObject;
@@ -26,7 +25,7 @@ export function parseJson(text: string, source: string): JsonValue {
 }
 
 export async function readJsonFile(path: URL): Promise<JsonValue> {
-  const text = await readFile(path, "utf8");
+  const text = await nodeFileSystem.readFile(path, "utf8");
   return parseJson(text, path.href);
 }
 
@@ -98,12 +97,14 @@ export function canonicalJson(value: JsonValue): string {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  const entries = Object.entries(value).toSorted(([left], [right]) => left.localeCompare(right));
+  if (!isJsonObject(value)) throw new Error("canonical JSON value is not an object");
+  const entries = Object.keys(value).map((key): readonly [string, JsonValue] => [key, value[key]]);
+  entries.sort(([left], [right]) => left.localeCompare(right));
   return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`).join(",")}}`;
 }
 
 export function sha256Canonical(value: JsonValue): string {
-  return createHash("sha256").update(canonicalJson(value), "utf8").digest("hex");
+  return nodeCrypto.createHash("sha256").update(canonicalJson(value), "utf8").digest("hex");
 }
 
 export function prettyJson(value: JsonValue): string {

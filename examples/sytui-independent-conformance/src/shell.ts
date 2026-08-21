@@ -1,37 +1,16 @@
-import { createActionRegistry, type UIActionDispatch, type UIActionResult } from "@sytui/jsx";
+import { createActionRegistry, type UIActionResult } from "@sytui/jsx";
 import {
   type InputInteractionHost,
   type InputInteractionReceipt,
   type InputParserEvent,
 } from "@sytui/host-node";
 
-import { registerActions, isSelectionCommand } from "./shell-actions.js";
-import {
-  failure,
-  hostFailureError,
-  inputLimitError,
-  missingModalError,
-  reportFailure,
-  shellOperationError,
-  success,
-} from "./shell-errors.js";
-import {
-  focusTraversalDirection,
-  appendInputText,
-  invalidParserEventError,
-  isTextInputKey,
-  isTextInputTarget,
-  normalizeActionInput,
-  normalizeParserEvent,
-} from "./shell-input.js";
+import { registerActions } from "./shell-actions.js";
+import { failure, reportFailure, shellOperationError, success } from "./shell-errors.js";
 import { createHost } from "./shell-host.js";
+import { createShellOperations } from "./shell-operations.js";
 import { renderShell, type ShellRender } from "./shell-renderer.js";
-import {
-  MAX_SHELL_INPUT_CODE_POINTS,
-  type MutableShellState,
-  type ShellInput,
-  type ShellTarget,
-} from "./shell-state.js";
+import { type MutableShellState, type ShellInput, type ShellTarget } from "./shell-state.js";
 export type { ShellTarget } from "./shell-state.js";
 
 export interface ShellSnapshot {
@@ -175,193 +154,26 @@ export function createShellDemo(): ShellDemo {
   const commitRender = (rendered: ShellRender): void => {
     hostController.commit(rendered);
   };
-
-  const dispatch = async (
-    target: ShellTarget,
-    input: ShellInput,
-  ): Promise<UIActionResult<ShellDispatch>> => {
-    const normalizedInput = normalizeActionInput(input);
-    const focusDirection = focusTraversalDirection(normalizedInput);
-    const nodeId = current.targets[target];
-    let result: UIActionResult<UIActionDispatch>;
-    try {
-      result = await actions.dispatch(current.scene, nodeId, normalizedInput);
-    } catch (cause: unknown) {
-      const error = shellOperationError("action.dispatch", cause);
-      reportFailure(state, error);
-      return failure(error);
-    }
-    if (!result.ok) {
-      if (
-        result.error.code !== "action-not-found" ||
-        !isTextInputTarget(target) ||
-        !isTextInputKey(normalizedInput)
-      ) {
-        reportFailure(state, result.error);
-        return result;
-      }
-      const text = dispatchText(target, normalizedInput.key);
-      if (!text.ok) return text;
-      return text;
-    }
-    state.target = target;
-    focusRequestedTarget(state, current, target);
-    const firstRender = rerenderSafely();
-    if (!firstRender.ok) return firstRender;
-    let updated = firstRender.value;
-    if (focusDirection !== null) {
-      const moved = hostController.focus.move(focusDirection);
-      if (!moved.ok) {
-        const error = hostFailureError(moved.error);
-        reportFailure(state, error);
-        return failure(error);
-      }
-      state.focusedNodeId = moved.value?.toString(10) ?? null;
-      const rerendered = rerenderSafely();
-      if (!rerendered.ok) return rerendered;
-      updated = rerendered.value;
-    }
-    notify();
-    return success({
-      target,
-      commandId: result.value.commandId,
-      inputRoute: result.value.inputRoute,
-      render: updated,
-    });
-  };
-
-  const dispatchText = (
-    target: "search" | "dialog",
-    text: string,
-  ): UIActionResult<ShellDispatch> => {
-    if (text.length === 0 || Array.from(text).length > MAX_SHELL_INPUT_CODE_POINTS) {
-      const error = {
-        code: "action-invalid-input",
-        operation: "shell.text",
-        expected: ["a bounded non-empty text value"],
-        received: [String(text.length)],
-        remedy: "send a bounded text event",
-        redacted: true,
-      } as const;
-      reportFailure(state, error);
-      return failure(error);
-    }
-    if (target === "search") {
-      const next = appendInputText(state.searchValue, text);
-      if (next === null) {
-        const error = inputLimitError();
-        reportFailure(state, error);
-        return failure(error);
-      }
-      state.target = target;
-      state.searchValue = next;
-      state.jobOffset = 0;
-      state.statusMessage = "filter updated";
-      state.focusedNodeId = current.targets.search;
-    } else if (state.dialogOpen) {
-      const next = appendInputText(state.modalValue, text);
-      if (next === null) {
-        const error = inputLimitError();
-        reportFailure(state, error);
-        return failure(error);
-      }
-      state.target = target;
-      state.modalValue = next;
-      state.statusMessage = "note edited";
-      state.focusedNodeId = current.targets.dialog;
-    } else {
-      const error = missingModalError();
-      reportFailure(state, error);
-      return failure(error);
-    }
-    state.revision += 1n;
-    const rerendered = rerenderSafely();
-    if (!rerendered.ok) return rerendered;
-    notify();
-    return success({
-      target,
-      commandId: "input.insert",
-      inputRoute: "text",
-      render: rerendered.value,
-    });
-  };
-
-  const dispatchTerminal = async (
-    event: InputParserEvent,
-  ): Promise<UIActionResult<ShellTerminalDispatch>> => {
-    pending = [];
-    const normalizedEvent = normalizeParserEvent(event);
-    if (normalizedEvent === null) {
-      const error = invalidParserEventError(event);
-      reportFailure(state, error);
-      return failure(error);
-    }
-    const statusBefore = state.statusMessage;
-    let result: ReturnType<typeof host.dispatch>;
-    try {
-      result = host.dispatch(normalizedEvent);
-    } catch (cause: unknown) {
-      const error = shellOperationError("shell.input", cause);
-      reportFailure(state, error);
-      return failure(error);
-    }
-    if (!result.ok) {
-      const error = hostFailureError(result.error);
-      reportFailure(state, error);
-      return failure(error);
-    }
-    if (!result.value.handled && state.statusMessage === statusBefore) {
-      return success({
-        route: result.value.route,
-        handled: false,
-        render: current,
-        event: normalizedEvent,
-      });
-    }
-    const settled = await settleTerminalInput();
-    if (!settled.ok) return settled;
-    const rerendered = rerenderSafely();
-    if (!rerendered.ok) return rerendered;
-    notify();
-    return success({
-      route: result.value.route,
-      handled: result.value.handled,
-      render: rerendered.value,
-      event: normalizedEvent,
-    });
-  };
-
-  const settleTerminalInput = async (
-    _events: readonly InputInteractionReceipt[] = [],
-  ): Promise<UIActionResult<null>> => {
-    const tasks = pending;
-    pending = [];
-    let actionResults: readonly UIActionResult<unknown>[];
-    try {
-      actionResults = await Promise.all(tasks);
-    } catch (cause: unknown) {
-      const error = shellOperationError("shell.input", cause);
-      reportFailure(state, error);
-      return failure(error);
-    }
-    const failed = actionResults.find((candidate) => !candidate.ok);
-    if (failed !== undefined && !failed.ok) {
-      reportFailure(state, failed.error);
-      return failure(failed.error);
-    }
-    state.focusedNodeId = hostController.focus.state.focusedNodeId?.toString(10) ?? null;
-    const focusedTarget = (
-      Object.entries(current.targets) as readonly (readonly [ShellTarget, string])[]
-    ).find(([, nodeId]) => nodeId === state.focusedNodeId)?.[0];
-    const selectionHandled = actionResults.some(
-      (candidate) => candidate.ok && isSelectionCommand(candidate.value),
-    );
-    if (focusedTarget !== undefined && !selectionHandled) state.target = focusedTarget;
-    return success(null);
-  };
+  const operations = createShellOperations({
+    actions,
+    host: host,
+    hostController,
+    state,
+    getCurrent: () => current,
+    rerenderSafely,
+    notify,
+    clearPending: () => {
+      pending = [];
+    },
+    takePending: () => {
+      const tasks = pending;
+      pending = [];
+      return tasks;
+    },
+  });
 
   const openModal = (): Promise<UIActionResult<ShellDispatch>> =>
-    dispatch("navbar", { kind: "programmatic", commandId: "shell.dialog.open" });
+    operations.dispatch("navbar", { kind: "programmatic", commandId: "shell.dialog.open" });
 
   return Object.freeze({
     interaction: host,
@@ -372,29 +184,9 @@ export function createShellDemo(): ShellDemo {
     snapshot,
     render,
     commitRender,
-    dispatch,
-    dispatchText,
-    dispatchTerminal,
-    settleTerminalInput,
+    ...operations,
     openModal,
   });
-}
-
-function focusRequestedTarget(
-  state: MutableShellState,
-  rendered: ShellRender,
-  target: ShellTarget,
-): void {
-  const nodeId = rendered.targets[target];
-  const node = rendered.scene.nodes.find((candidate) => candidate.id === nodeId);
-  if (
-    node !== undefined &&
-    node.style.interaction.focusable &&
-    !node.style.interaction.disabled &&
-    rendered.focusableNodeIds.includes(nodeId)
-  ) {
-    state.focusedNodeId = nodeId;
-  }
 }
 
 function requireRender(state: MutableShellState): ShellRender {
