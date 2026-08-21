@@ -43,6 +43,7 @@ function sytuiInventory(): readonly string[] {
     ...collectTypeScriptFiles(join(ROOT, "scripts/sytui")),
     ...collectTypeScriptFiles(join(ROOT, "benchmarks/sytui")),
     ...collectTypeScriptFiles(join(ROOT, "examples/sytui-third-party")),
+    ...collectTypeScriptFiles(join(ROOT, "examples/sytui-second-consumer")),
     ...collectTypeScriptFiles(join(ROOT, "spec/sytui")),
     ...rootTestFiles(),
   ].toSorted();

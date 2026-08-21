@@ -65,7 +65,15 @@ const ACTIVE_NON_PACKAGE_LINT_LANES = [
       .map((file) => join("scripts/sytui", file)),
   ],
   ["benchmarks", ["benchmarks/sytui"]],
-  ["examples", ["examples/sytui-third-party/src", "examples/sytui-third-party/test"]],
+  [
+    "examples",
+    [
+      "examples/sytui-third-party/src",
+      "examples/sytui-third-party/test",
+      "examples/sytui-second-consumer/src",
+      "examples/sytui-second-consumer/test",
+    ],
+  ],
 ] as const;
 
 const SYTUI_SCRIPT_TEST_GLOB = "scripts/sytui/*.test.mjs";
@@ -101,6 +109,7 @@ const SYTUI_SURFACES = [
   "test/sytui-*",
   "benchmarks/sytui/**",
   "examples/sytui-third-party/**",
+  "examples/sytui-second-consumer/**",
   "spec/sytui/**",
   "tsconfig.sytui.json",
   ".github/workflows/sytui-*.yml",
@@ -208,26 +217,32 @@ describe("SyTUI script topology", () => {
     for (const lane of SYTUI_LINT_LANES) expect(sytuiLint).toContain(`npm run ${lane}`);
     expect(sytuiLint).not.toContain("packages/sytui-*");
     const lintLaneTargets = {
-      "sytui:lint:scripts": "scripts/sytui",
-      "sytui:lint:scripts:tests": "scripts/sytui/*.test.mjs",
-      "sytui:lint:benchmarks": "benchmarks/sytui",
-      "sytui:lint:examples": "examples/sytui-third-party",
+      "sytui:lint:scripts": ["scripts/sytui"],
+      "sytui:lint:scripts:tests": ["scripts/sytui/*.test.mjs"],
+      "sytui:lint:benchmarks": ["benchmarks/sytui"],
+      "sytui:lint:examples": ["examples/sytui-third-party", "examples/sytui-second-consumer"],
     } as const;
-    for (const [lane, target] of Object.entries(lintLaneTargets))
-      expect(rootScripts[lane], `${lane} does not name ${target}`).toContain(target);
+    for (const [lane, targets] of Object.entries(lintLaneTargets)) {
+      for (const target of targets) {
+        expect(rootScripts[lane], `${lane} does not name ${target}`).toContain(target);
+      }
+    }
     const sytuiFormat = scriptValue("sytui:format:check");
     for (const lane of SYTUI_FORMAT_LANES) expect(sytuiFormat).toContain(`npm run ${lane}:check`);
     expect(scriptValue("sytui:format")).not.toContain("packages/sytui-*");
     const formatLaneTargets = {
-      "sytui:format:scripts": "scripts/sytui",
-      "sytui:format:benchmarks": "benchmarks/sytui",
-      "sytui:format:examples": "examples/sytui-third-party",
-      "sytui:format:spec": "spec/sytui",
-      "sytui:format:workflow": ".github/workflows/sytui-*.yml",
-      "sytui:format:config": "tsconfig.sytui.json",
+      "sytui:format:scripts": ["scripts/sytui"],
+      "sytui:format:benchmarks": ["benchmarks/sytui"],
+      "sytui:format:examples": ["examples/sytui-third-party", "examples/sytui-second-consumer"],
+      "sytui:format:spec": ["spec/sytui"],
+      "sytui:format:workflow": [".github/workflows/sytui-*.yml"],
+      "sytui:format:config": ["tsconfig.sytui.json"],
     } as const;
-    for (const [lane, target] of Object.entries(formatLaneTargets))
-      expect(rootScripts[lane], `${lane} does not name ${target}`).toContain(target);
+    for (const [lane, targets] of Object.entries(formatLaneTargets)) {
+      for (const target of targets) {
+        expect(rootScripts[lane], `${lane} does not name ${target}`).toContain(target);
+      }
+    }
 
     const vitestConfig = readFileSync(join(ROOT, "vitest.config.ts"), "utf8");
     expect(vitestConfig).toContain('"packages/**"');
@@ -347,7 +362,7 @@ describe("SyTUI script topology", () => {
       "npm --prefix packages/sytui-spec run artifacts:check",
     );
     expect(rootScripts["sytui:example:check"]).toBe(
-      'npm_config_cache="${TMPDIR:-/tmp}/sytui-npm-cache" npm --prefix examples/sytui-third-party run sytui:check',
+      'npm_config_cache="${TMPDIR:-/tmp}/sytui-npm-cache" npm --prefix examples/sytui-third-party run sytui:check && npm_config_cache="${TMPDIR:-/tmp}/sytui-second-consumer-npm-cache" npm --prefix examples/sytui-second-consumer run sytui:check',
     );
     expect(rootScripts["sytui:test"]).toBe("node scripts/sytui/ticket-runner.mjs test");
     expect(rootScripts["typecheck:sytui"]).toBe("npm run sytui:typecheck");

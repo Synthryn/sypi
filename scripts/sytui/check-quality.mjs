@@ -32,6 +32,7 @@ const ROOT_EXCLUSIONS = [
   "test/sytui-*",
   "benchmarks/sytui/**",
   "examples/sytui-third-party/**",
+  "examples/sytui-second-consumer/**",
   "spec/sytui/**",
   "tsconfig.sytui.json",
   ".github/workflows/sytui-*.yml",
@@ -45,7 +46,8 @@ const POLICY_FILES = [
 const QUALITY_LANES = Object.freeze([
   ["scripts", "scripts/sytui"],
   ["benchmarks", "benchmarks/sytui"],
-  ["examples", "examples/sytui-third-party"],
+  ["examples-third-party", "examples/sytui-third-party"],
+  ["examples-second-consumer", "examples/sytui-second-consumer"],
   ["spec", "spec/sytui"],
   ["workflow", ".github/workflows"],
 ]);
