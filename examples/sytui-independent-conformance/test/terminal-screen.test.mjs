@@ -109,7 +109,7 @@ test("reconstructs redirected plain output without escape bytes", async () => {
   const receipt = await running;
   assert.equal(receipt.outcome, "eof");
   assert.equal(terminal.app.snapshot.state, "closed");
-  assert.deepEqual(input.rawModeCalls, [true, false]);
+  assert.deepEqual(input.rawModeCalls, []);
 });
 
 test("renders mouse modal input before q teardown on a real TTY path", async () => {

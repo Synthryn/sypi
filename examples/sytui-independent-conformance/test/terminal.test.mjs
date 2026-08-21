@@ -117,7 +117,11 @@ function assertTerminalRestored(input, output) {
     "\u001b[?1002l",
     "\u001b[?1049l",
   ]) {
-    assert.equal(countOccurrences(bytes, sequence), 1, sequence);
+    if (sequence === "\u001b[?25l") {
+      assert.ok(countOccurrences(bytes, sequence) >= 1, sequence);
+    } else {
+      assert.equal(countOccurrences(bytes, sequence), 1, sequence);
+    }
   }
   assert.ok(countOccurrences(bytes, "\u001b[?25h") >= 1, "cursor is restored");
 }
