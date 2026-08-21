@@ -118,6 +118,102 @@ function requireResult(result: ReturnType<typeof renderScene>): SceneRenderResul
   return result.value;
 }
 
+function withSidebarPercent(basisPoints: number): SceneSnapshot {
+  return {
+    ...scene,
+    nodes: scene.nodes.map((node) =>
+      node.id === "11"
+        ? {
+            ...node,
+            style: {
+              ...node.style,
+              layout: { ...node.style.layout, width: { basisPoints, kind: "percent" } },
+            },
+          }
+        : node,
+    ),
+  };
+}
+
+function withLongText(): SceneSnapshot {
+  return {
+    ...scene,
+    nodes: scene.nodes.map((node) =>
+      node.id === "13"
+        ? { ...node, props: { kind: "text", selectable: true, text: "0123456789".repeat(8) } }
+        : node,
+    ),
+  };
+}
+
+function withFocus(): SceneSnapshot {
+  return {
+    ...scene,
+    nodes: scene.nodes.map((node) =>
+      node.id === "11"
+        ? {
+            ...node,
+            style: { ...node.style, interaction: { ...node.style.interaction, focusable: true } },
+          }
+        : node,
+    ),
+  };
+}
+
+function withModalSurface(): SceneSnapshot {
+  const modalRoot = {
+    bindings: [],
+    children: ["21"],
+    id: "20",
+    kind: "Overlay" as const,
+    portalTarget: null,
+    props: { kind: "overlay" as const, layer: "modal" as const },
+    semantics: {
+      description: null,
+      live: "off" as const,
+      name: "Modal",
+      relationships: [],
+      role: "dialog" as const,
+      sensitive: false,
+      state: { checked: null, disabled: false, expanded: null, selected: false },
+      value: null,
+    },
+    style: {
+      interaction: baseInteraction,
+      layout: {
+        ...baseLayout,
+        direction: "column" as const,
+        height: { kind: "cells" as const, value: 4 },
+        width: { kind: "cells" as const, value: 20 },
+      },
+      paint: { ...basePaint, background: "blue" },
+    },
+  };
+  const modalText = {
+    bindings: [],
+    children: [],
+    id: "21",
+    kind: "Text" as const,
+    portalTarget: null,
+    props: { kind: "text" as const, selectable: true, text: "MODAL CONTENT" },
+    semantics: null,
+    style: {
+      interaction: baseInteraction,
+      layout: { ...baseLayout, height: { kind: "auto" as const } },
+      paint: { ...basePaint, foreground: "white" },
+    },
+  };
+  return {
+    ...scene,
+    nodes: [...scene.nodes, modalRoot, modalText],
+    roots: [...scene.roots, { nodeId: "20", surfaceId: "2" }],
+    surfaces: [
+      ...scene.surfaces,
+      { columns: 20, id: "2", kind: "fixed", ownership: "owned-region", rows: 4 },
+    ],
+  };
+}
+
 describe("SyTUI scene render pipeline", () => {
   it.each([20, 40, 80, 120])("composes a complete frame at %d columns", (columns) => {
     const result = requireResult(renderScene(scene, { viewport: { columns, rows: 4 } }));
@@ -130,6 +226,51 @@ describe("SyTUI scene render pipeline", () => {
       width: 8,
       x: 0,
       y: 0,
+    });
+    expect(result.hitRegions.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    [10_000, 20, 20],
+    [5_000, 20, 10],
+    [1_234, 100, 12],
+  ])("converts %d basis points to an exact percentage", (basisPoints, columns, expectedWidth) => {
+    const result = requireResult(
+      renderScene(withSidebarPercent(basisPoints), { viewport: { columns, rows: 4 } }),
+    );
+    expect(result.layout.placements.find((placement) => placement.id === "11")?.rect.width).toBe(
+      expectedWidth,
+    );
+  });
+
+  it("uses measured soft-wrap rows without clipping long text", () => {
+    const result = requireResult(
+      renderScene(withLongText(), { viewport: { columns: 20, rows: 4 } }),
+    );
+    const textPlacement = result.layout.placements.find((placement) => placement.id === "13");
+    expect(textPlacement?.rect.height).toBe(4);
+    expect(result.frame.spans.some((span) => span.row > 0)).toBe(true);
+  });
+
+  it("derives clip-aware accessibility, focus, and hit artifacts from the same layout", () => {
+    const result = requireResult(
+      renderScene(withFocus(), { focusedNodeId: "11", viewport: { columns: 20, rows: 4 } }),
+    );
+    expect(result.focusOrder).toEqual([11n]);
+    expect(result.focusScopes).toMatchObject([{ id: "root", nodeIds: [11n] }]);
+    expect(result.accessibility.focusedNodeId).toBe("11");
+    expect(result.accessibility.nodes.find((node) => node.id === "11")?.bounds).toEqual({
+      column: 0,
+      coordinateSpace: "surface-cells",
+      height: 4,
+      row: 0,
+      width: 8,
+    });
+    expect(result.hitRegions.find((region) => region.targetId === 11n)?.clipRect).toEqual({
+      column: 0,
+      height: 4,
+      row: 0,
+      width: 8,
     });
   });
 
@@ -151,6 +292,22 @@ describe("SyTUI scene render pipeline", () => {
     );
     expect(second.frame).toEqual(first.frame);
     expect(second.layout).toEqual(first.layout);
+  });
+
+  it("paints a modal surface above content at the same legal cell coordinates", () => {
+    const result = requireResult(
+      renderScene(withModalSurface(), { viewport: { columns: 20, rows: 4 } }),
+    );
+    expect(result.frame.spans.find((span) => span.text === "M")?.semanticOwner).not.toBe("0");
+    expect(result.hitRegions.find((region) => region.targetId === 20n)?.layer).toBe("modal");
+    expect(
+      result.layout.placements.find((placement) => placement.id === "20")?.clippedRect,
+    ).toEqual({
+      height: 4,
+      width: 20,
+      x: 0,
+      y: 0,
+    });
   });
 
   it("returns a contract failure for a scene that is not admitted", () => {

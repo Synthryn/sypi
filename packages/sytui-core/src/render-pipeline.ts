@@ -3,6 +3,7 @@ import {
   contractFailure,
   contractSuccess,
   sha256Text,
+  type AccessibilitySnapshot,
   type CellFrame,
   type CellStyleRecord,
   type ContractResult,
@@ -24,14 +25,29 @@ import {
 } from "./layout.ts";
 import { composeCellFrame, type CellFrameCursorInput, type CellFrameSpanInput } from "./frame.ts";
 import {
+  createAccessibilitySnapshot,
+  type AccessibilityAction,
+  type AccessibilitySourceNode,
+} from "./accessibility.ts";
+import {
+  visualLayerRank,
+  type FocusScopeDefinition,
+  type HitRegion,
+  type InteractionRect,
+  type VisualLayer,
+} from "./interaction.ts";
+import {
   getUnicodeProfile,
   renderUnicode,
   segmentUnicode,
   type UnicodeProfileId,
+  type UnicodeSpan,
 } from "./unicode.ts";
+import { wrapLineBreaks } from "./line-break.ts";
 
 const SYNTHETIC_ROOT_ID = "sytui-surface-root";
 const DEFAULT_THEME_PROFILE_HASH = sha256Text("sytui.theme.adaptive-terminal-default");
+const DECIMAL_ID_PATTERN = /^(0|[1-9][0-9]{0,19})$/u;
 
 export interface SceneRenderOptions {
   readonly viewport: LayoutViewport;
@@ -40,10 +56,15 @@ export interface SceneRenderOptions {
   readonly frameId?: string | bigint;
   readonly sceneRevision?: string | bigint;
   readonly cursor?: CellFrameCursorInput | null;
+  readonly focusedNodeId?: string | bigint | null;
 }
 
 export interface SceneRenderResult {
+  readonly accessibility: AccessibilitySnapshot;
   readonly frame: CellFrame;
+  readonly focusOrder: readonly bigint[];
+  readonly focusScopes: readonly FocusScopeDefinition[];
+  readonly hitRegions: readonly HitRegion[];
   readonly layout: LayoutResult;
 }
 
@@ -62,15 +83,19 @@ export function renderScene(
   try {
     const profile = getUnicodeProfile(options.profile);
     const nodes = new Map(scene.nodes.map((node) => [node.id, node] as const));
-    const layoutTree = createLayoutTree(scene, nodes, profile.id, options.viewport);
-    const layout = solveLayout({
-      root: layoutTree,
-      viewport: options.viewport,
-    });
+    const layers = computeNodeLayers(scene, nodes);
+    const layout = solveSceneLayout(scene, nodes, profile.id, options.viewport);
     if (!layout.ok) return layout;
 
     const styles = collectStyles(layout.value, nodes);
-    const spans = composeSceneSpans(layout.value, nodes, profile.id, options.viewport, styles.ids);
+    const spans = composeSceneSpans(
+      layout.value,
+      nodes,
+      profile.id,
+      options.viewport,
+      styles.ids,
+      layers,
+    );
     const frame = composeCellFrame({
       columns: options.viewport.columns,
       cursor: options.cursor ?? null,
@@ -84,7 +109,24 @@ export function renderScene(
       unicodeProfileHash: profile.hash,
     });
     if (!frame.ok) return frame;
-    return contractSuccess(Object.freeze({ frame: frame.value, layout: layout.value }));
+    const interactions = buildInteractionArtifacts(layout.value, nodes, layers);
+    const accessibility = buildAccessibility(
+      scene,
+      layout.value,
+      nodes,
+      options.focusedNodeId ?? null,
+    );
+    if (!accessibility.ok) return accessibility;
+    return contractSuccess(
+      Object.freeze({
+        accessibility: accessibility.value,
+        frame: frame.value,
+        focusOrder: interactions.focusOrder,
+        focusScopes: interactions.focusScopes,
+        hitRegions: interactions.hitRegions,
+        layout: layout.value,
+      }),
+    );
   } catch (cause: unknown) {
     return renderFailure(cause);
   }
@@ -93,19 +135,122 @@ export function renderScene(
 export const renderSceneFrame = renderScene;
 export const renderSceneSnapshot = renderScene;
 
-function createLayoutTree(
+function solveSceneLayout(
   scene: SceneSnapshot,
   nodes: ReadonlyMap<string, SceneNode>,
   profile: UnicodeProfileId,
   viewport: LayoutViewport,
+): ContractResult<LayoutResult> {
+  const intrinsicHeights = new Map<string, number>();
+  let previous: LayoutResult | null = null;
+  for (let pass = 0; pass < 4; pass += 1) {
+    const layouts: LayoutResult[] = [];
+    for (const surface of scene.surfaces) {
+      const surfaceViewport = {
+        columns: Math.min(viewport.columns, surface.columns),
+        rows: Math.min(viewport.rows, surface.rows),
+      };
+      const roots = scene.roots
+        .filter((root) => root.surfaceId === surface.id)
+        .map((root) => root.nodeId);
+      const root = createLayoutTree(
+        roots,
+        nodes,
+        profile,
+        surfaceViewport,
+        surface.id,
+        intrinsicHeights,
+      );
+      const solved = solveLayout({ root, viewport: surfaceViewport });
+      if (!solved.ok) return solved;
+      layouts.push(solved.value);
+    }
+    const merged = mergeSurfaceLayouts(layouts, viewport);
+    let changed = false;
+    for (const placement of merged.placements) {
+      const node = nodes.get(placement.id);
+      if (
+        node === undefined ||
+        textForNode(node) === "" ||
+        node.style.layout.height.kind !== "auto"
+      ) {
+        continue;
+      }
+      const width = placement.rect.width;
+      if (width < 1) continue;
+      const measured = wrappedTextRows(textForNode(node), width, profile);
+      const current = intrinsicHeights.get(node.id) ?? 0;
+      if (measured > current) {
+        intrinsicHeights.set(node.id, measured);
+        changed = true;
+      }
+    }
+    previous = merged;
+    if (!changed) return contractSuccess(merged);
+  }
+  if (previous !== null) return contractSuccess(previous);
+  return contractFailure({
+    code: "SYTUI_SCHEMA_VALIDATION_FAILED",
+    class: "invalid-input",
+    operation: "schema.validate",
+    expected: ["a scene that converges to a bounded layout"],
+    received: ["layout did not converge"],
+    remedy: "reduce the scene text or viewport dimensions and retry",
+    context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+  });
+}
+
+function mergeSurfaceLayouts(
+  layouts: readonly LayoutResult[],
+  viewport: LayoutViewport,
+): LayoutResult {
+  const placements: LayoutResult["placements"][number][] = [];
+  const diagnostics: LayoutResult["diagnostics"][number][] = [];
+  const activeConditions: string[] = [];
+  let sourceOrder = 0;
+  for (const layout of layouts) {
+    for (const placement of layout.placements) {
+      placements.push(Object.freeze({ ...placement, sourceOrder: sourceOrder }));
+      sourceOrder += 1;
+    }
+    diagnostics.push(...layout.diagnostics);
+    activeConditions.push(...layout.activeConditions);
+  }
+  const frozenPlacements = Object.freeze(placements);
+  const frozenDiagnostics = Object.freeze(diagnostics);
+  const frozenConditions = Object.freeze(activeConditions);
+  const canonicalJson = JSON.stringify({
+    activeConditions: frozenConditions,
+    diagnostics: frozenDiagnostics,
+    placements: frozenPlacements,
+    viewport,
+  });
+  return Object.freeze({
+    activeConditions: frozenConditions,
+    canonicalJson,
+    diagnostics: frozenDiagnostics,
+    placements: frozenPlacements,
+    semanticHash: sha256Text(canonicalJson),
+    viewport: Object.freeze({ ...viewport }),
+  });
+}
+
+function createLayoutTree(
+  roots: readonly string[],
+  nodes: ReadonlyMap<string, SceneNode>,
+  profile: UnicodeProfileId,
+  viewport: LayoutViewport,
+  surfaceId: string,
+  intrinsicHeights: ReadonlyMap<string, number>,
 ): LayoutNode {
-  const roots = scene.roots.map((root) => nodeToLayout(root.nodeId, nodes, profile, viewport));
   return {
     align: "stretch",
-    children: roots,
+    children: roots.map((nodeId) =>
+      nodeToLayout(nodeId, nodes, profile, viewport, "row", intrinsicHeights),
+    ),
     direction: "row",
     height: fixed(viewport.rows),
-    id: SYNTHETIC_ROOT_ID,
+    id: `${SYNTHETIC_ROOT_ID}:${surfaceId}`,
     width: fixed(viewport.columns),
   };
 }
@@ -116,15 +261,21 @@ function nodeToLayout(
   profile: UnicodeProfileId,
   viewport: LayoutViewport,
   parentAxis: "row" | "column" = "row",
+  intrinsicHeights: ReadonlyMap<string, number> = new Map(),
 ): LayoutNode {
   const node = nodes.get(nodeId);
   if (node === undefined) throw new Error(`scene node ${nodeId} is missing`);
   const props = node.props;
   const text = textForNode(node);
   const metrics = textMetrics(text, profile);
+  const boundedMetrics = metricsForLayout(metrics, viewport);
+  const intrinsicHeight = Math.min(
+    viewport.rows,
+    intrinsicHeights.get(node.id) ?? boundedMetrics.height,
+  );
   const layout = node.style.layout;
   const children = node.children.map((childId) =>
-    nodeToLayout(childId, nodes, profile, viewport, layout.direction),
+    nodeToLayout(childId, nodes, profile, viewport, layout.direction, intrinsicHeights),
   );
   const scroll =
     props.kind === "scroll-area"
@@ -136,7 +287,10 @@ function nodeToLayout(
     gap: layout.gap,
     height: toLayoutLength(layout.height, parentAxis === "row"),
     id: node.id,
-    intrinsic: metricsForLayout(metrics, viewport),
+    intrinsic: {
+      ...boundedMetrics,
+      height: intrinsicHeight,
+    },
     overflow: layout.overflow,
     padding: uniformInsets(layout.padding),
     scroll,
@@ -160,6 +314,65 @@ function textMetrics(text: string, profile: UnicodeProfileId): TextMetrics {
   return { height, width: result.value.maxLineWidth };
 }
 
+function wrappedTextRows(text: string, columns: number, profile: UnicodeProfileId): number {
+  if (text === "") return 0;
+  return Math.max(
+    1,
+    wrapLineBreaks({
+      ambiguousWidth: getUnicodeProfile(profile).ambiguousWidth,
+      columns,
+      text,
+    }).length,
+  );
+}
+
+function renderWrappedText(
+  text: string,
+  columns: number,
+  rows: number,
+  profile: UnicodeProfileId,
+  semanticOwner: string,
+  hitOwner: string | null,
+): ContractResult<readonly UnicodeSpan[]> {
+  try {
+    const lines = wrapLineBreaks({
+      ambiguousWidth: getUnicodeProfile(profile).ambiguousWidth,
+      columns,
+      text,
+    });
+    const spans: UnicodeSpan[] = [];
+    for (let lineIndex = 0; lineIndex < lines.length && lineIndex < rows; lineIndex += 1) {
+      const line = lines[lineIndex];
+      if (line === undefined || line.text === "") continue;
+      const rendered = renderUnicode({
+        columns,
+        initialColumn: 0,
+        profile,
+        rows: 1,
+        semanticOwner,
+        hitOwner,
+        text: line.text,
+        wrap: false,
+      });
+      if (!rendered.ok) return rendered;
+      for (const span of rendered.value.spans) {
+        spans.push(
+          Object.freeze({
+            ...span,
+            id: `${semanticOwner}:span-${spans.length}`,
+            row: lineIndex,
+            sourceEnd: span.sourceEnd + line.sourceStart,
+            sourceStart: span.sourceStart + line.sourceStart,
+          }),
+        );
+      }
+    }
+    return contractSuccess(Object.freeze(spans));
+  } catch (cause: unknown) {
+    return renderFailure(cause);
+  }
+}
+
 function metricsForLayout(metrics: TextMetrics, viewport: LayoutViewport): TextMetrics {
   return {
     height: Math.min(metrics.height, viewport.rows),
@@ -177,10 +390,17 @@ function toLayoutLength(
     case "cells":
       return fixed(value.value);
     case "percent":
-      return percent(String(value.basisPoints / 1000));
+      return percent(percentValue(value.basisPoints));
     case "fraction":
       return crossAxis ? percent("100") : flex(String(value.weight));
   }
+}
+
+function percentValue(basisPoints: number): string {
+  const encoded = String(basisPoints).padStart(3, "0");
+  const whole = encoded.slice(0, -2);
+  const fraction = encoded.slice(-2).replace(/0+$/u, "");
+  return fraction === "" ? whole : `${whole}.${fraction}`;
 }
 
 function uniformInsets(padding: number): Readonly<{
@@ -190,6 +410,34 @@ function uniformInsets(padding: number): Readonly<{
   readonly left: number;
 }> {
   return { bottom: padding, left: padding, right: padding, top: padding };
+}
+
+function computeNodeLayers(
+  scene: SceneSnapshot,
+  nodes: ReadonlyMap<string, SceneNode>,
+): ReadonlyMap<string, VisualLayer> {
+  const layers = new Map<string, VisualLayer>();
+  const visit = (nodeId: string, inherited: VisualLayer): void => {
+    const node = nodes.get(nodeId);
+    if (node === undefined) return;
+    const layer = nodeLayer(node, inherited);
+    layers.set(node.id, layer);
+    for (const child of node.children) visit(child, layer);
+  };
+  for (const root of scene.roots) visit(root.nodeId, "content");
+  return layers;
+}
+
+function nodeLayer(node: SceneNode, inherited: VisualLayer): VisualLayer {
+  if (node.props.kind !== "overlay") return inherited;
+  return node.props.layer;
+}
+
+function layerForNode(
+  node: SceneNode | undefined,
+  layers: ReadonlyMap<string, VisualLayer>,
+): VisualLayer {
+  return node === undefined ? "content" : (layers.get(node.id) ?? "content");
 }
 
 function collectStyles(
@@ -203,7 +451,12 @@ function collectStyles(
   const ids = new Map<string, string>();
   for (const placement of layout.placements) {
     const node = nodes.get(placement.id);
-    if (node === undefined || textForNode(node) === "") continue;
+    if (
+      node === undefined ||
+      (textForNode(node) === "" && node.style.paint.background === "default")
+    ) {
+      continue;
+    }
     const paint = node.style.paint;
     const key = JSON.stringify([paint.foreground, paint.background, paint.emphasis]);
     if (ids.has(key)) continue;
@@ -225,27 +478,30 @@ function composeSceneSpans(
   profile: UnicodeProfileId,
   viewport: LayoutViewport,
   styleIds: ReadonlyMap<string, string>,
+  layers: ReadonlyMap<string, VisualLayer>,
 ): readonly CellFrameSpanInput[] {
   const occupied = new Set<string>();
   const spans: CellFrameSpanInput[] = [];
-  const placements = layout.placements.toSorted(
-    (left, right) => right.sourceOrder - left.sourceOrder,
-  );
+  const backgroundRanks = collectBackgroundRanks(layout, nodes, layers);
+  const placements = layout.placements.toSorted((left, right) => {
+    const leftLayer = visualLayerRank(layerForNode(nodes.get(left.id), layers));
+    const rightLayer = visualLayerRank(layerForNode(nodes.get(right.id), layers));
+    return rightLayer - leftLayer || right.sourceOrder - left.sourceOrder;
+  });
   for (const placement of placements) {
     const node = nodes.get(placement.id);
     const rect = placement.clippedRect;
     if (node === undefined || rect === null || rect.width < 1 || rect.height < 1) continue;
     const text = textForNode(node);
     if (text === "") continue;
-    const rendered = renderUnicode({
-      columns: rect.width,
-      hitOwner: hitOwnerFor(node),
-      profile,
-      rows: rect.height,
-      semanticOwner: node.id,
+    const rendered = renderWrappedText(
       text,
-      wrap: true,
-    });
+      rect.width,
+      rect.height,
+      profile,
+      node.id,
+      hitOwnerFor(node),
+    );
     if (!rendered.ok) throw new Error(`text rendering failed: ${rendered.error.code}`);
     const styleKey = JSON.stringify([
       node.style.paint.foreground,
@@ -254,10 +510,15 @@ function composeSceneSpans(
     ]);
     const style = styleIds.get(styleKey);
     if (style === undefined) throw new Error(`style record ${styleKey} is missing`);
-    for (const span of rendered.value.spans) {
+    const nodeLayerRank = visualLayerRank(layerForNode(node, layers));
+    for (const span of rendered.value) {
       const row = rect.y + span.row;
       const startColumn = rect.x + span.startColumn;
-      if (!spanFits(span.width, row, startColumn, viewport, occupied)) continue;
+      if (
+        !spanFits(span.width, row, startColumn, viewport, occupied, backgroundRanks, nodeLayerRank)
+      ) {
+        continue;
+      }
       spans.push({
         hitOwner: span.hitOwner,
         id: `${node.id}:${spans.length}`,
@@ -274,7 +535,260 @@ function composeSceneSpans(
       markOccupied(span.width, row, startColumn, occupied);
     }
   }
-  return spans;
+  return Object.freeze([
+    ...spans,
+    ...composeBackgroundSpans(layout, nodes, layers, viewport, styleIds, occupied),
+  ]);
+}
+
+function collectBackgroundRanks(
+  layout: LayoutResult,
+  nodes: ReadonlyMap<string, SceneNode>,
+  layers: ReadonlyMap<string, VisualLayer>,
+): ReadonlyMap<string, number> {
+  const ranks = new Map<string, number>();
+  for (const placement of layout.placements) {
+    const node = nodes.get(placement.id);
+    const rect = placement.clippedRect;
+    if (node === undefined || rect === null || node.style.paint.background === "default") continue;
+    const rank = visualLayerRank(layerForNode(node, layers));
+    for (let row = rect.y; row < rect.y + rect.height; row += 1) {
+      for (let column = rect.x; column < rect.x + rect.width; column += 1) {
+        const key = cellKey(row, column);
+        ranks.set(key, Math.max(ranks.get(key) ?? -1, rank));
+      }
+    }
+  }
+  return ranks;
+}
+
+function composeBackgroundSpans(
+  layout: LayoutResult,
+  nodes: ReadonlyMap<string, SceneNode>,
+  layers: ReadonlyMap<string, VisualLayer>,
+  viewport: LayoutViewport,
+  styleIds: ReadonlyMap<string, string>,
+  occupied: Set<string>,
+): readonly CellFrameSpanInput[] {
+  const spans: CellFrameSpanInput[] = [];
+  const placements = layout.placements.toSorted((left, right) => {
+    const leftLayer = visualLayerRank(layerForNode(nodes.get(left.id), layers));
+    const rightLayer = visualLayerRank(layerForNode(nodes.get(right.id), layers));
+    return rightLayer - leftLayer || right.sourceOrder - left.sourceOrder;
+  });
+  for (const placement of placements) {
+    const node = nodes.get(placement.id);
+    const rect = placement.clippedRect;
+    if (node === undefined || rect === null || node.style.paint.background === "default") continue;
+    const styleKey = JSON.stringify([
+      node.style.paint.foreground,
+      node.style.paint.background,
+      node.style.paint.emphasis,
+    ]);
+    const style = styleIds.get(styleKey);
+    if (style === undefined) throw new Error(`background style record ${styleKey} is missing`);
+    for (let row = rect.y; row < rect.y + rect.height; row += 1) {
+      let runStart: number | null = null;
+      for (let column = rect.x; column <= rect.x + rect.width; column += 1) {
+        const available =
+          column < rect.x + rect.width &&
+          column >= 0 &&
+          row >= 0 &&
+          row < viewport.rows &&
+          column < viewport.columns &&
+          !occupied.has(cellKey(row, column));
+        if (available && runStart === null) runStart = column;
+        if ((available && column < rect.x + rect.width) || runStart === null) continue;
+        spans.push({
+          hitOwner: null,
+          id: `${node.id}:background:${spans.length}`,
+          linkId: null,
+          row,
+          semanticOwner: node.id,
+          sourceEnd: null,
+          sourceStart: null,
+          startColumn: runStart,
+          styleId: style,
+          text: " ".repeat(column - runStart),
+          width: column - runStart,
+        });
+        for (let filled = runStart; filled < column; filled += 1) {
+          occupied.add(cellKey(row, filled));
+        }
+        runStart = null;
+      }
+    }
+  }
+  return Object.freeze(spans);
+}
+
+interface InteractionArtifacts {
+  readonly focusOrder: readonly bigint[];
+  readonly focusScopes: readonly FocusScopeDefinition[];
+  readonly hitRegions: readonly HitRegion[];
+}
+
+function buildInteractionArtifacts(
+  layout: LayoutResult,
+  nodes: ReadonlyMap<string, SceneNode>,
+  layers: ReadonlyMap<string, VisualLayer>,
+): InteractionArtifacts {
+  const focusOrder: bigint[] = [];
+  const modalFocus: bigint[] = [];
+  const hitRegions: HitRegion[] = [];
+  for (const placement of layout.placements) {
+    const node = nodes.get(placement.id);
+    if (node === undefined || !placement.visible || placement.clippedRect === null) continue;
+    const layer = layerForNode(node, layers);
+    const targetId = parseDecimalId(node.id);
+    const rect = interactionRect(placement.rect);
+    const clippedRect = interactionRect(placement.clippedRect);
+    if (node.style.interaction.focusable && !node.style.interaction.disabled) {
+      focusOrder.push(targetId);
+      if (layer === "modal") modalFocus.push(targetId);
+    }
+    hitRegions.push(
+      Object.freeze({
+        clipRect: clippedRect,
+        disabled: node.style.interaction.disabled,
+        layer,
+        ownerId: targetId,
+        ownerSpan: clippedRect,
+        paintOrder: visualLayerRank(layer) * 1_000_000 + placement.sourceOrder,
+        pointerEvents: node.style.interaction.pointerEvents,
+        rect,
+        targetId,
+        visible: true,
+        ...(node.props.kind === "scroll-area"
+          ? {
+              scrollOffset: Object.freeze({
+                column: node.props.offsetColumn,
+                row: node.props.offsetRow,
+              }),
+            }
+          : {}),
+      }),
+    );
+  }
+  const scopes: FocusScopeDefinition[] = [
+    Object.freeze({ id: "root", nodeIds: Object.freeze(focusOrder) }),
+  ];
+  if (modalFocus.length > 0) {
+    scopes.push(
+      Object.freeze({
+        id: "modal",
+        modal: true,
+        nodeIds: Object.freeze(modalFocus),
+        parentId: "root",
+      }),
+    );
+  }
+  return Object.freeze({
+    focusOrder: Object.freeze(focusOrder),
+    focusScopes: Object.freeze(scopes),
+    hitRegions: Object.freeze(hitRegions),
+  });
+}
+
+function interactionRect(
+  rect: Readonly<{
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }>,
+): InteractionRect {
+  return Object.freeze({ column: rect.x, height: rect.height, row: rect.y, width: rect.width });
+}
+
+function buildAccessibility(
+  scene: SceneSnapshot,
+  layout: LayoutResult,
+  nodes: ReadonlyMap<string, SceneNode>,
+  focusedNodeId: string | bigint | null,
+): ContractResult<AccessibilitySnapshot> {
+  const parents = new Map<string, string>();
+  for (const node of scene.nodes) {
+    for (const child of node.children) parents.set(child, node.id);
+  }
+  const semanticIds = new Set(
+    scene.nodes.filter((node) => node.semantics !== null).map((node) => node.id),
+  );
+  const placements = new Map(
+    layout.placements
+      .filter((placement) => nodes.has(placement.id))
+      .map((placement) => [placement.id, placement] as const),
+  );
+  const sources: AccessibilitySourceNode[] = [];
+  for (const node of scene.nodes) {
+    const semantics = node.semantics;
+    if (semantics === null) continue;
+    const placement = placements.get(node.id);
+    const text = textForNode(node);
+    const bounds =
+      placement?.clippedRect === null || placement?.clippedRect === undefined
+        ? null
+        : interactionRect(placement.clippedRect);
+    sources.push({
+      actions: accessibilityActions(node),
+      bounds,
+      description: semantics.description,
+      id: parseDecimalId(node.id),
+      live: semantics.live,
+      name: semantics.name,
+      parentId: semanticParent(node.id, parents, semanticIds),
+      relationships: semantics.relationships.map(parseDecimalId),
+      role: semantics.role,
+      sensitive: semantics.sensitive,
+      state: semantics.state,
+      text: semantics.sensitive ? "" : text,
+      textRange: semantics.sensitive ? null : { end: text.length, start: 0 },
+      value: semantics.value,
+    });
+  }
+  const focused = normalizeFocusedId(focusedNodeId);
+  return createAccessibilitySnapshot({
+    focusedNodeId: focused !== null && semanticIds.has(focused.toString()) ? focused : null,
+    fullResync: true,
+    nodes: sources,
+    revision: parseDecimalId(scene.revision),
+    sessionGeneration: parseDecimalId(scene.sessionGeneration),
+  });
+}
+
+function semanticParent(
+  nodeId: string,
+  parents: ReadonlyMap<string, string>,
+  semanticIds: ReadonlySet<string>,
+): bigint | null {
+  let parent = parents.get(nodeId);
+  while (parent !== undefined) {
+    if (semanticIds.has(parent)) return parseDecimalId(parent);
+    parent = parents.get(parent);
+  }
+  return null;
+}
+
+function accessibilityActions(node: SceneNode): readonly AccessibilityAction[] {
+  const actions: AccessibilityAction[] = [];
+  if (node.bindings.length > 0) actions.push("activate");
+  if (node.style.interaction.focusable) actions.push("focus");
+  if (node.props.kind === "input") actions.push("set-value");
+  return Object.freeze([...new Set(actions)]);
+}
+
+function normalizeFocusedId(value: string | bigint | null): bigint | null {
+  if (value === null) return null;
+  if (typeof value === "bigint") {
+    if (value < 0n) throw new Error("focused node ID must be non-negative");
+    return value;
+  }
+  return parseDecimalId(value);
+}
+
+function parseDecimalId(value: string): bigint {
+  if (!DECIMAL_ID_PATTERN.test(value)) throw new Error("scene ID must be a decimal string");
+  return BigInt(value);
 }
 
 function spanFits(
@@ -283,12 +797,15 @@ function spanFits(
   column: number,
   viewport: LayoutViewport,
   occupied: ReadonlySet<string>,
+  backgroundRanks: ReadonlyMap<string, number>,
+  nodeLayerRank: number,
 ): boolean {
   if (row < 0 || row >= viewport.rows || column < 0 || column + width > viewport.columns) {
     return false;
   }
   for (let offset = 0; offset < width; offset += 1) {
-    if (occupied.has(cellKey(row, column + offset))) return false;
+    const key = cellKey(row, column + offset);
+    if (occupied.has(key) || (backgroundRanks.get(key) ?? -1) > nodeLayerRank) return false;
   }
   return true;
 }
