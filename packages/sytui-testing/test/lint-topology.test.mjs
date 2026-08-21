@@ -35,6 +35,22 @@ void test("testing benchmarks declare every adapter package they import", () => 
   );
 });
 
+void test("dedicated benchmark modules use focused source complexity caps", () => {
+  const config = readRecord(`${ROOT}packages/sytui-testing/.oxlintrc.json`);
+  assert.equal(config.overrides?.length, 1, "dedicated benchmark source override count");
+  const override = config.overrides?.[0];
+  assert.deepEqual(override?.files, ["src/dedicated-benchmarks-*.ts"]);
+  assert.deepEqual(override.rules?.["max-lines"], [
+    "error",
+    { max: 700, skipBlankLines: true, skipComments: true },
+  ]);
+  assert.deepEqual(override.rules?.["max-lines-per-function"], [
+    "error",
+    { max: 120, skipBlankLines: true, skipComments: true },
+  ]);
+  assert.deepEqual(override.rules?.complexity, ["error", { max: 20 }]);
+});
+
 function verifyTopology() {
   for (const directory of PACKAGE_DIRECTORIES) {
     const packageRoot = `${ROOT}packages/${directory}`;
