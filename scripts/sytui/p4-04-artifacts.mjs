@@ -4,10 +4,13 @@ import { createHash } from "node:crypto";
 import { cpus, platform as osPlatform, release, totalmem } from "node:os";
 import { performance } from "node:perf_hooks";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -488,34 +491,138 @@ Windows diagnostics: ${environment.windowsDiagnostics.nextCommand}
 `;
 }
 
-function writeBundle(output, files) {
-  const parent = dirname(output);
-  mkdirSync(parent, { recursive: true });
-  const temporary = mkdtempSync(join(parent, `${basename(output)}.tmp-`));
-  const backup = mkdtempSync(join(parent, `${basename(output)}.baseline-`));
-  const replaced = [];
+const DEFAULT_BUNDLE_IO = Object.freeze({
+  copyDirectory(source, target) {
+    for (const entry of readdirSync(source, { withFileTypes: true })) {
+      cpSync(join(source, entry.name), join(target, entry.name), {
+        force: true,
+        recursive: true,
+      });
+    }
+  },
+  exists: existsSync,
+  mkdir: mkdirSync,
+  mkdtemp: mkdtempSync,
+  remove: rmSync,
+  rename: renameSync,
+  write: writeFileSync,
+});
+
+function errorMessage(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function causedError(message, cause) {
+  const error = new Error(message);
+  error.cause = cause;
+  return error;
+}
+
+function cleanupBundlePath(path, io) {
   try {
-    for (const [name, content] of Object.entries(files)) {
-      writeFileSync(join(temporary, name), content);
-    }
-    mkdirSync(output, { recursive: true });
-    for (const name of Object.keys(files)) {
-      const target = join(output, name);
-      if (existsSync(target)) writeFileSync(join(backup, name), readFileSync(target));
-      renameSync(join(temporary, name), target);
-      replaced.push(name);
-    }
-    rmSync(backup, { recursive: true, force: true });
+    if (!io.exists(path)) return null;
+    io.remove(path, { force: true, recursive: true });
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
+
+export function writeBundle(output, files, ioOverrides = {}) {
+  const io = { ...DEFAULT_BUNDLE_IO, ...ioOverrides };
+  const parent = dirname(output);
+  io.mkdir(parent, { recursive: true });
+  const temporary = io.mkdtemp(join(parent, `${basename(output)}.tmp-`));
+  let backup;
+  try {
+    backup = io.mkdtemp(join(parent, `${basename(output)}.baseline-`));
   } catch (cause) {
-    for (const name of replaced) {
-      rmSync(join(output, name), { force: true });
-      const saved = join(backup, name);
-      if (existsSync(saved)) renameSync(saved, join(output, name));
+    const cleanupError = cleanupBundlePath(temporary, io);
+    if (cleanupError !== null) {
+      throw causedError(
+        `bundle setup failed and temporary directory was retained at ${temporary}: ${errorMessage(cause)}; cleanup failed: ${errorMessage(cleanupError)}`,
+        cause,
+      );
     }
     throw cause;
-  } finally {
-    rmSync(temporary, { recursive: true, force: true });
-    rmSync(backup, { recursive: true, force: true });
+  }
+
+  let backupOwned = false;
+  let installed = false;
+  let failure = null;
+  try {
+    if (io.exists(output)) {
+      io.copyDirectory(output, temporary);
+    }
+    const placeholderCleanupError = cleanupBundlePath(backup, io);
+    if (placeholderCleanupError !== null) {
+      throw causedError(
+        `bundle could not prepare its baseline at ${backup}: ${errorMessage(placeholderCleanupError)}`,
+        placeholderCleanupError,
+      );
+    }
+    if (io.exists(output)) {
+      io.rename(output, backup);
+      backupOwned = true;
+    }
+    for (const [name, content] of Object.entries(files)) {
+      io.write(join(temporary, name), content);
+    }
+    io.rename(temporary, output);
+    installed = true;
+  } catch (cause) {
+    failure = cause;
+  }
+
+  if (failure === null && backupOwned) {
+    const backupCleanupError = cleanupBundlePath(backup, io);
+    if (backupCleanupError !== null) {
+      failure = causedError(
+        `bundle installed but the previous bundle was retained at ${backup}: ${errorMessage(backupCleanupError)}`,
+        backupCleanupError,
+      );
+    } else {
+      backupOwned = false;
+    }
+  }
+
+  if (failure !== null && backupOwned) {
+    let rollbackError = null;
+    if (installed) {
+      rollbackError = cleanupBundlePath(output, io);
+      if (rollbackError === null) installed = false;
+    }
+    if (rollbackError === null) {
+      try {
+        io.rename(backup, output);
+        backupOwned = false;
+      } catch (cause) {
+        rollbackError = cause;
+      }
+    }
+    if (rollbackError !== null) {
+      failure = causedError(
+        `bundle rollback failed; last accepted bundle retained at ${backup}: ${errorMessage(rollbackError)}`,
+        rollbackError,
+      );
+    }
+  }
+
+  const temporaryCleanupError = cleanupBundlePath(temporary, io);
+  if (failure !== null) {
+    if (temporaryCleanupError !== null) {
+      failure = causedError(
+        `${errorMessage(failure)}; temporary directory was retained at ${temporary}: ${errorMessage(temporaryCleanupError)}`,
+        failure,
+      );
+    }
+    throw failure;
+  }
+  if (temporaryCleanupError !== null) {
+    throw causedError(
+      `bundle installed but temporary directory was retained at ${temporary}: ${errorMessage(temporaryCleanupError)}`,
+      temporaryCleanupError,
+    );
   }
 }
 
@@ -552,8 +659,17 @@ async function main() {
   );
 }
 
-try {
-  await main();
-} catch (error) {
-  fail(error instanceof Error ? error.message : "unknown P4-04 failure");
+function isMainModule() {
+  const entry = process.argv[1];
+  return entry !== undefined && existsSync(entry)
+    ? realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url))
+    : false;
+}
+
+if (isMainModule()) {
+  try {
+    await main();
+  } catch (error) {
+    fail(error instanceof Error ? error.message : "unknown P4-04 failure");
+  }
 }

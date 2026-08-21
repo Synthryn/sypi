@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -9,6 +18,7 @@ import { pathToFileURL } from "node:url";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const SCRIPT = resolve(ROOT, "scripts/sytui/p4-04-artifacts.mjs");
+const { writeBundle } = await import(pathToFileURL(SCRIPT));
 const { createDedicatedEnvironmentManifest } = await import(
   pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js"))
 );
@@ -148,6 +158,66 @@ test("local conditional diagnostics remain fail-closed", () => {
       /native-gate artifacts require an available dedicated timing gate/u,
     );
     assert.equal(existsSync(output), false);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("retains the accepted baseline when rollback restore fails", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-p4-04-rollback-"));
+  try {
+    const output = join(root, "bundle");
+    mkdirSync(output, { recursive: true });
+    writeFileSync(join(output, "accepted.txt"), "accepted\n");
+    let installFailure = true;
+    let restoreFailure = true;
+
+    assert.throws(
+      () =>
+        writeBundle(
+          output,
+          { replacement: "replacement\n" },
+          {
+            rename(source, target) {
+              if (installFailure && target === output && source.includes(".tmp-")) {
+                installFailure = false;
+                throw new Error("injected install failure");
+              }
+              if (restoreFailure && target === output && source.includes(".baseline-")) {
+                restoreFailure = false;
+                throw new Error("injected restore failure");
+              }
+              renameSync(source, target);
+            },
+          },
+        ),
+      /bundle rollback failed; last accepted bundle retained at .*\.baseline-/u,
+    );
+
+    const baselineName = readdirSync(root).find((name) => name.includes(".baseline-"));
+    assert.notEqual(baselineName, undefined);
+    assert.equal(readFileSync(join(root, baselineName, "accepted.txt"), "utf8"), "accepted\n");
+    assert.equal(existsSync(output), false);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("preserves unrelated files during a successful bundle swap", () => {
+  const root = mkdtempSync(join(tmpdir(), "sytui-p4-04-swap-"));
+  try {
+    const output = join(root, "bundle");
+    mkdirSync(output, { recursive: true });
+    writeFileSync(join(output, "unrelated.txt"), "keep\n");
+
+    writeBundle(output, { results: "fresh\n" });
+
+    assert.equal(readFileSync(join(output, "unrelated.txt"), "utf8"), "keep\n");
+    assert.equal(readFileSync(join(output, "results"), "utf8"), "fresh\n");
+    assert.equal(
+      readdirSync(root).some((name) => name.includes(".baseline-")),
+      false,
+    );
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
