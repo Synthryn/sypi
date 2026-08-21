@@ -3,17 +3,21 @@ import {
   PointerRouter,
   type CommandRegistry,
   type CommandContext,
+  type CommandDefinition,
   type CommandInvocation,
   type EventDispatcher,
   type FocusManager,
   type HitRegion,
   type HitTester,
+  type FocusScopeDefinition,
+  type InteractionTarget,
   type InteractionError,
   type InteractionInput,
   type InteractionResult,
   type KeyboardOutcome,
   type PointerOutcome,
 } from "@sytui/core";
+import type { AccessibilitySnapshot } from "@sytui/spec";
 
 import type {
   InputFocusEvent,
@@ -45,10 +49,43 @@ export interface InputInteractionArtifacts {
   readonly hitRegions: readonly HitRegion[];
 }
 
+/**
+ * A complete renderer interaction publication. The registries remain owned by
+ * the host, while this immutable snapshot keeps one render's metadata tied to
+ * its hit map and lets adapters publish a replacement in one operation.
+ */
+export interface InputInteractionArtifactSnapshot extends InputInteractionArtifacts {
+  readonly accessibility: AccessibilitySnapshot;
+  readonly bindings: readonly CommandDefinition[];
+  readonly focusOrder: readonly bigint[];
+  readonly focusScopes: readonly FocusScopeDefinition[];
+  readonly parents: readonly InputInteractionParent[];
+  readonly targets: readonly InteractionTarget[];
+}
+
+export interface InputInteractionParent {
+  readonly childId: bigint;
+  readonly parentId: bigint | null;
+}
+
 export interface InputInteractionHostSnapshot {
   readonly terminalFocused: boolean;
   readonly viewport: InputInteractionViewport | null;
 }
+
+export type InputInteractionHandlerResult = boolean | void;
+
+export type InputInteractionKeyHandler = (
+  event: InputKeyEvent,
+) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
+
+export type InputInteractionTextHandler = (
+  event: InputTextEvent,
+) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
+
+export type InputInteractionPasteHandler = (
+  event: InputPasteEvent,
+) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
 
 export interface InputInteractionHostOptions {
   readonly commands: CommandRegistry;
@@ -56,9 +93,10 @@ export interface InputInteractionHostOptions {
   readonly focus: FocusManager;
   readonly hitTester: HitTester;
   readonly onCommand?: (invocation: CommandInvocation) => void | Promise<void>;
-  readonly onPaste?: (event: InputPasteEvent) => void;
+  readonly onKey?: InputInteractionKeyHandler;
+  readonly onPaste?: InputInteractionPasteHandler;
   readonly onResize?: (event: InputResizeEvent) => void;
-  readonly onText?: (event: InputTextEvent) => void;
+  readonly onText?: InputInteractionTextHandler;
 }
 
 export interface InputInteractionReceipt {
@@ -84,10 +122,12 @@ export class InputInteractionHost {
   readonly #hitTester: HitTester;
   readonly #keyboard: KeyboardRouter;
   readonly #onCommand: InputInteractionCommandHandler | undefined;
-  readonly #onPaste: ((event: InputPasteEvent) => void) | undefined;
+  readonly #onKey: InputInteractionKeyHandler | undefined;
+  readonly #onPaste: InputInteractionPasteHandler | undefined;
   readonly #onResize: ((event: InputResizeEvent) => void) | undefined;
-  readonly #onText: ((event: InputTextEvent) => void) | undefined;
+  readonly #onText: InputInteractionTextHandler | undefined;
   readonly #pointer: PointerRouter;
+  #artifactSnapshot: InputInteractionArtifactSnapshot | null = null;
   #terminalFocused = true;
   #viewport: InputInteractionViewport | null = null;
 
@@ -98,6 +138,7 @@ export class InputInteractionHost {
     this.#hitTester = options.hitTester;
     this.#keyboard = new KeyboardRouter(options.commands, options.dispatcher);
     this.#onCommand = options.onCommand;
+    this.#onKey = options.onKey;
     this.#onPaste = options.onPaste;
     this.#onResize = options.onResize;
     this.#onText = options.onText;
@@ -109,6 +150,11 @@ export class InputInteractionHost {
       terminalFocused: this.#terminalFocused,
       viewport: this.#viewport,
     });
+  }
+
+  /** The last complete renderer publication accepted by this host. */
+  get artifacts(): InputInteractionArtifactSnapshot | null {
+    return this.#artifactSnapshot;
   }
 
   dispatch(event: InputParserEvent): InteractionResult<InputInteractionReceipt> {
@@ -185,8 +231,22 @@ export class InputInteractionHost {
     return this.#pointer.cancel(POINTER_ID);
   }
 
-  replaceArtifacts(artifacts: InputInteractionArtifacts): InteractionResult<boolean> {
-    return this.#hitTester.replace(artifacts.hitRegions);
+  replaceArtifacts(
+    artifacts: InputInteractionArtifacts | InputInteractionArtifactSnapshot,
+  ): InteractionResult<boolean> {
+    // HitTester validates the complete candidate before replacing its map. Do
+    // not publish the metadata until that validation succeeds.
+    const replaced = this.#hitTester.replace(artifacts.hitRegions);
+    if (!replaced.ok) return replaced;
+    if (isCompleteArtifactSnapshot(artifacts)) {
+      this.#artifactSnapshot = freezeArtifactSnapshot(artifacts);
+    } else if (this.#artifactSnapshot !== null) {
+      this.#artifactSnapshot = freezeArtifactSnapshot({
+        ...this.#artifactSnapshot,
+        hitRegions: artifacts.hitRegions,
+      });
+    }
+    return replaced;
   }
 
   private dispatchKey(event: InputKeyEvent): InteractionResult<InputInteractionReceipt> {
@@ -206,6 +266,17 @@ export class InputInteractionHost {
     if (outcome.value.command !== null) {
       const handler = this.invokeCommandSync(outcome.value.command);
       if (!handler.ok) return handler;
+    } else {
+      const handler = this.invokeInputSync("key", this.#onKey, event);
+      if (!handler.ok) return handler;
+      return this.receipt(
+        event,
+        "keyboard",
+        handler.value,
+        outcome.value.targetId,
+        null,
+        outcome.value,
+      );
     }
     return this.receipt(
       event,
@@ -236,6 +307,17 @@ export class InputInteractionHost {
     if (outcome.value.command !== null) {
       const handler = await this.invokeCommandAsync(outcome.value.command);
       if (!handler.ok) return handler;
+    } else {
+      const handler = await this.invokeInputAsync("key", this.#onKey, event);
+      if (!handler.ok) return handler;
+      return this.receipt(
+        event,
+        "keyboard",
+        handler.value,
+        outcome.value.targetId,
+        null,
+        outcome.value,
+      );
     }
     return this.receipt(
       event,
@@ -418,35 +500,67 @@ export class InputInteractionHost {
   }
 
   private dispatchText(event: InputTextEvent): InteractionResult<InputInteractionReceipt> {
-    try {
-      this.#onText?.(event);
-    } catch (cause: unknown) {
-      return failure(handlerError("text", cause));
-    }
-    return this.receipt(
-      event,
-      "text",
-      this.#onText !== undefined,
-      this.#focus.state.focusedNodeId,
-      null,
-      null,
-    );
+    const handled = this.invokeInputSync("text", this.#onText, event);
+    if (!handled.ok) return handled;
+    return this.receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
+  }
+
+  private async dispatchTextAsync(
+    event: InputTextEvent,
+  ): Promise<InteractionResult<InputInteractionReceipt>> {
+    const handled = await this.invokeInputAsync("text", this.#onText, event);
+    if (!handled.ok) return handled;
+    return this.receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
   }
 
   private dispatchPaste(event: InputPasteEvent): InteractionResult<InputInteractionReceipt> {
+    const handled = this.invokeInputSync("paste", this.#onPaste, event);
+    if (!handled.ok) return handled;
+    return this.receipt(event, "paste", handled.value, this.#focus.state.focusedNodeId, null, null);
+  }
+
+  private async dispatchPasteAsync(
+    event: InputPasteEvent,
+  ): Promise<InteractionResult<InputInteractionReceipt>> {
+    const handled = await this.invokeInputAsync("paste", this.#onPaste, event);
+    if (!handled.ok) return handled;
+    return this.receipt(event, "paste", handled.value, this.#focus.state.focusedNodeId, null, null);
+  }
+
+  private invokeInputSync<Event>(
+    operation: "key" | "paste" | "text",
+    handler:
+      | ((event: Event) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>)
+      | undefined,
+    event: Event,
+  ): InteractionResult<boolean> {
+    if (handler === undefined) return success(false);
     try {
-      this.#onPaste?.(event);
+      const result = handler(event);
+      if (isPromiseLike(result)) {
+        void Promise.resolve(result).catch(() => undefined);
+        return failure(handlerError(operation, result));
+      }
+      return success(result !== false);
     } catch (cause: unknown) {
-      return failure(handlerError("paste", cause));
+      return failure(handlerError(operation, cause));
     }
-    return this.receipt(
-      event,
-      "paste",
-      this.#onPaste !== undefined,
-      this.#focus.state.focusedNodeId,
-      null,
-      null,
-    );
+  }
+
+  private async invokeInputAsync<Event>(
+    operation: "key" | "paste" | "text",
+    handler:
+      | ((event: Event) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>)
+      | undefined,
+    event: Event,
+  ): Promise<InteractionResult<boolean>> {
+    if (handler === undefined) return success(false);
+    try {
+      const result = await handler(event);
+      return success(result !== false);
+    } catch (cause: unknown) {
+      return failure(handlerError(operation, cause));
+    }
   }
 
   private invokeCommandSync(invocation: CommandInvocation): InteractionResult<null> {
@@ -535,5 +649,32 @@ function handlerError(operation: string, cause: unknown): InteractionError {
     remedy: `repair the ${operation} input handler before dispatching input again`,
     severity: "error" as const,
     redacted: true as const,
+  });
+}
+
+function isCompleteArtifactSnapshot(
+  artifacts: InputInteractionArtifacts | InputInteractionArtifactSnapshot,
+): artifacts is InputInteractionArtifactSnapshot {
+  return (
+    "accessibility" in artifacts &&
+    "bindings" in artifacts &&
+    "focusOrder" in artifacts &&
+    "focusScopes" in artifacts &&
+    "parents" in artifacts &&
+    "targets" in artifacts
+  );
+}
+
+function freezeArtifactSnapshot(
+  artifacts: InputInteractionArtifactSnapshot,
+): InputInteractionArtifactSnapshot {
+  return Object.freeze({
+    accessibility: artifacts.accessibility,
+    bindings: Object.freeze([...artifacts.bindings]),
+    focusOrder: Object.freeze([...artifacts.focusOrder]),
+    focusScopes: Object.freeze([...artifacts.focusScopes]),
+    hitRegions: Object.freeze([...artifacts.hitRegions]),
+    parents: Object.freeze([...artifacts.parents]),
+    targets: Object.freeze([...artifacts.targets]),
   });
 }

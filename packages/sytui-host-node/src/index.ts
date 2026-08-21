@@ -1564,19 +1564,27 @@ export type {
 } from "./host-node.ts";
 export { InputInteractionHost } from "./interaction-host.ts";
 export type {
+  InputInteractionArtifactSnapshot,
   InputInteractionCommandHandler,
   InputInteractionArtifacts,
+  InputInteractionHandlerResult,
   InputInteractionHostOptions,
   InputInteractionHostSnapshot,
+  InputInteractionKeyHandler,
+  InputInteractionPasteHandler,
+  InputInteractionParent,
   InputInteractionReceipt,
   InputInteractionRoute,
+  InputInteractionTextHandler,
   InputInteractionViewport,
 } from "./interaction-host.ts";
 export { TerminalApp, TerminalAppError, createTerminalApp, runTerminalApp } from "./app.ts";
 export type {
   TerminalAppErrorCode,
   TerminalAppOptions,
+  TerminalAppRenderOutput,
   TerminalAppRenderContext,
+  TerminalAppRenderResult,
   TerminalAppRenderReason,
   TerminalAppRunReceipt,
   TerminalAppSnapshot,

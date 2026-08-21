@@ -6,6 +6,7 @@ import type {
   NodeTerminalHost,
 } from "./host-node.ts";
 import type {
+  InputInteractionArtifactSnapshot,
   InputInteractionHost,
   InputInteractionHostSnapshot,
   InputInteractionReceipt,
@@ -22,11 +23,20 @@ export interface TerminalAppRenderContext {
   readonly reason: TerminalAppRenderReason;
 }
 
+export interface TerminalAppRenderOutput {
+  readonly artifacts?: InputInteractionArtifactSnapshot;
+  readonly frame: CellFrame;
+}
+
+export type TerminalAppRenderResult = CellFrame | TerminalAppRenderOutput;
+
 export interface TerminalAppOptions {
   readonly host: NodeTerminalHost;
   readonly interaction: InputInteractionHost;
   readonly profile: EncoderProfile;
-  readonly render: (context: TerminalAppRenderContext) => CellFrame | Promise<CellFrame>;
+  readonly render: (
+    context: TerminalAppRenderContext,
+  ) => TerminalAppRenderResult | Promise<TerminalAppRenderResult>;
   readonly resourceProfile: ResourceProfile;
 }
 
@@ -56,6 +66,7 @@ export interface TerminalAppRunReceipt {
 
 export type TerminalAppErrorCode =
   | "SYTUI_APP_ENCODE_FAILURE"
+  | "SYTUI_APP_ARTIFACT_FAILURE"
   | "SYTUI_APP_INPUT_FAILURE"
   | "SYTUI_APP_INVALID_STATE"
   | "SYTUI_APP_RENDER_FAILURE"
@@ -88,6 +99,7 @@ export class TerminalApp {
   #framesWritten = 0;
   #inputEvents = 0;
   #runOperation: Promise<TerminalAppRunReceipt> | null = null;
+  #stepTail: Promise<void> = Promise.resolve();
   #state: TerminalAppState = "new";
   #transactionNumber = 0;
 
@@ -134,29 +146,13 @@ export class TerminalApp {
     }
   }
 
-  async step(): Promise<TerminalAppStepReceipt> {
-    await this.start();
-    if (this.#state !== "active") throw this.invalidState("step", this.#state);
-    const input = await this.#host.read();
-    if (input.outcome !== "events") {
-      return Object.freeze({
-        events: Object.freeze([]),
-        input,
-        output: null,
-        outcome: input.outcome,
-      });
-    }
-    const routed = await this.routeInput(input.events);
-    this.#inputEvents += routed.length;
-    if (routed.some((event) => event.event.type === "resize")) this.#frame = null;
-    const shouldRender = routed.some((result) => result.handled);
-    const output = shouldRender ? await this.renderFrame("input", routed) : null;
-    return Object.freeze({
-      events: Object.freeze(routed),
-      input,
-      output,
-      outcome: "events" as const,
-    });
+  step(): Promise<TerminalAppStepReceipt> {
+    const operation = this.#stepTail.then(() => this.stepOnce());
+    this.#stepTail = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    return operation;
   }
 
   run(): Promise<TerminalAppRunReceipt> {
@@ -204,6 +200,31 @@ export class TerminalApp {
     }
   }
 
+  private async stepOnce(): Promise<TerminalAppStepReceipt> {
+    await this.start();
+    if (this.#state !== "active") throw this.invalidState("step", this.#state);
+    const input = await this.#host.read();
+    if (input.outcome !== "events") {
+      return Object.freeze({
+        events: Object.freeze([]),
+        input,
+        output: null,
+        outcome: input.outcome,
+      });
+    }
+    const routed = await this.routeInput(input.events);
+    this.#inputEvents += routed.length;
+    if (routed.some((event) => event.event.type === "resize")) this.#frame = null;
+    const shouldRender = routed.some((result) => result.handled);
+    const output = shouldRender ? await this.renderFrame("input", routed) : null;
+    return Object.freeze({
+      events: Object.freeze(routed),
+      input,
+      output,
+      outcome: "events" as const,
+    });
+  }
+
   private async routeInput(
     events: readonly InputParserEvent[],
   ): Promise<readonly InputInteractionReceipt[]> {
@@ -233,9 +254,9 @@ export class TerminalApp {
       previousFrame: this.#frame,
       reason,
     };
-    let frame: CellFrame;
+    let rendered: TerminalAppRenderResult;
     try {
-      frame = await this.#render(context);
+      rendered = await this.#render(context);
     } catch (cause: unknown) {
       throw new TerminalAppError(
         "SYTUI_APP_RENDER_FAILURE",
@@ -244,6 +265,7 @@ export class TerminalApp {
         "repair the renderer before running the terminal app again",
       );
     }
+    const frame = isTerminalAppRenderOutput(rendered) ? rendered.frame : rendered;
     const host = this.#host.snapshot;
     const accepted = host.acceptedRoute;
     if (accepted === null) {
@@ -293,6 +315,17 @@ export class TerminalApp {
     }
     this.#frame = frame;
     this.#framesWritten += 1;
+    if (isTerminalAppRenderOutput(rendered) && rendered.artifacts !== undefined) {
+      const replaced = this.#interaction.replaceArtifacts(rendered.artifacts);
+      if (!replaced.ok) {
+        throw new TerminalAppError(
+          "SYTUI_APP_ARTIFACT_FAILURE",
+          "a complete interaction artifact snapshot accepted by the host",
+          replaced.error.received[0] ?? replaced.error.code,
+          replaced.error.remedy,
+        );
+      }
+    }
     return output;
   }
 
@@ -346,4 +379,10 @@ function describeCause(cause: unknown): string {
     return cause.message;
   }
   return "terminal app boundary failed without an Error cause";
+}
+
+function isTerminalAppRenderOutput(
+  rendered: TerminalAppRenderResult,
+): rendered is TerminalAppRenderOutput {
+  return typeof rendered === "object" && rendered !== null && "frame" in rendered;
 }

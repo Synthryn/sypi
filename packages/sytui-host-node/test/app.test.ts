@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   CommandRegistry,
+  createAccessibilitySnapshot,
   composeCellFrame,
   EventDispatcher,
   FocusManager,
@@ -26,10 +27,21 @@ import {
   type NodeHostTeardownScheduler,
   type PosixTtyRouteConfiguration,
   type WriterSink,
+  type InputInteractionArtifactSnapshot,
 } from "../src/index.ts";
 
 const HASH = "a".repeat(64);
 const NEVER = new Promise<void>(() => undefined);
+
+function consumeDelay(queue: Promise<void>[]): Promise<void> {
+  const next = queue.shift();
+  return next === undefined ? Promise.resolve() : next;
+}
+
+type FixtureRead =
+  | Readonly<{ readonly outcome: "input"; readonly input: string }>
+  | Readonly<{ readonly outcome: "resize"; readonly columns: number; readonly rows: number }>
+  | Readonly<{ readonly outcome: "eof" }>;
 
 function route(): RouteEvidence {
   return {
@@ -110,6 +122,47 @@ function frame(frameId: string, text: string): CellFrame {
   return result.value;
 }
 
+function interactionArtifacts(column: number, revision: bigint): InputInteractionArtifactSnapshot {
+  const accessibility = createAccessibilitySnapshot({
+    sessionGeneration: 1n,
+    revision,
+    focusedNodeId: null,
+    nodes: [],
+    fullResync: true,
+  });
+  if (!accessibility.ok)
+    throw new Error(`unexpected accessibility error: ${accessibility.error.code}`);
+  return {
+    accessibility: accessibility.value,
+    bindings: [],
+    focusOrder: [2n],
+    focusScopes: [{ id: "root", nodeIds: [2n] }],
+    hitRegions: [
+      {
+        targetId: 2n,
+        ownerId: 2n,
+        rect: { column, row: 1, width: 4, height: 2 },
+        layer: "content",
+        paintOrder: Number(revision),
+        visible: true,
+        pointerEvents: "auto",
+      },
+    ],
+    parents: [{ childId: 2n, parentId: null }],
+    targets: [
+      {
+        nodeId: 2n,
+        parentId: null,
+        layer: "content",
+        visible: true,
+        pointerEvents: "auto",
+        focusable: true,
+        disabled: false,
+      },
+    ],
+  };
+}
+
 interface AppFixture {
   readonly app: ReturnType<typeof createTerminalApp>;
   readonly closeCalls: number[];
@@ -121,7 +174,10 @@ interface AppFixture {
 
 interface FixtureOptions {
   readonly onCommand?: (invocation: CommandInvocation) => void | Promise<void>;
+  readonly onWriteStart?: (writeNumber: number) => void;
+  readonly readDelay?: (readNumber: number) => Promise<void>;
   readonly trace?: string[];
+  readonly writeDelay?: (writeNumber: number) => Promise<void>;
 }
 
 function fixture(options: FixtureOptions = {}): AppFixture {
@@ -131,11 +187,7 @@ function fixture(options: FixtureOptions = {}): AppFixture {
     routeGeneration: terminalRoute.routeGeneration,
   });
   const parser = new InputParser({ routeGeneration: terminalRoute.routeGeneration });
-  const reads: Array<
-    | Readonly<{ readonly outcome: "input"; readonly input: string }>
-    | Readonly<{ readonly outcome: "resize"; readonly columns: number; readonly rows: number }>
-    | Readonly<{ readonly outcome: "eof" }>
-  > = [
+  const reads: FixtureRead[] = [
     {
       outcome: "input",
       input: `${String.fromCharCode(0x1b)}[<0;3;2M${String.fromCharCode(0x1b)}[<0;3;2m`,
@@ -145,10 +197,22 @@ function fixture(options: FixtureOptions = {}): AppFixture {
     { outcome: "eof" },
   ];
   const writes: number[] = [];
+  let readCalls = 0;
+  let writeCalls = 0;
   const sink: WriterSink = {
     write(bytes, offset) {
-      writes.push(...bytes.subarray(offset));
-      return { status: "accepted", acceptedBytes: bytes.byteLength - offset };
+      writeCalls += 1;
+      options.onWriteStart?.(writeCalls);
+      const result = { status: "accepted" as const, acceptedBytes: bytes.byteLength - offset };
+      const delay = options.writeDelay?.(writeCalls);
+      if (delay === undefined) {
+        writes.push(...bytes.subarray(offset));
+        return result;
+      }
+      return delay.then(() => {
+        writes.push(...bytes.subarray(offset));
+        return result;
+      });
     },
     close() {
       return undefined;
@@ -178,7 +242,12 @@ function fixture(options: FixtureOptions = {}): AppFixture {
   const closeCalls: number[] = [];
   const handle: NodeTerminalHandle = {
     open: () => ({ outcome: "opened" }),
-    read: () => reads.shift() ?? { outcome: "eof" },
+    read: () => {
+      readCalls += 1;
+      const result = reads.shift() ?? { outcome: "eof" };
+      const delay = options.readDelay?.(readCalls);
+      return delay === undefined ? result : delay.then(() => result);
+    },
     close: () => {
       closeCalls.push(1);
       return { outcome: "closed" };
@@ -298,6 +367,80 @@ describe("SyTUI terminal app runner", () => {
     });
     await expect(fixtureState.app.run()).resolves.toMatchObject({ outcome: "eof" });
     expect(trace).toEqual(["render", "handler", "render", "handler", "render", "render"]);
+  });
+
+  it("serializes concurrent steps across delayed reads and writes", async () => {
+    const readGate = Promise.withResolvers<void>();
+    const writeGate = Promise.withResolvers<void>();
+    const firstStepWriteStarted = Promise.withResolvers<void>();
+    const readDelays: Array<Promise<void>> = [readGate.promise];
+    const writeDelays: Array<Promise<void>> = [Promise.resolve(), writeGate.promise];
+    const writeStartSignals: Array<(() => void) | undefined> = [
+      undefined,
+      firstStepWriteStarted.resolve,
+    ];
+    const fixtureState = fixture({
+      onWriteStart: () => writeStartSignals.shift()?.(),
+      readDelay: () => consumeDelay(readDelays),
+      writeDelay: () => consumeDelay(writeDelays),
+    });
+
+    await fixtureState.app.start();
+    const first = fixtureState.app.step();
+    const second = fixtureState.app.step();
+    await Promise.resolve();
+    expect(fixtureState.frames).toEqual(["initial:0:none"]);
+
+    readGate.resolve();
+    await firstStepWriteStarted.promise;
+    await Promise.resolve();
+    expect(fixtureState.frames).toEqual(["initial:0:none", "input:2:1"]);
+
+    writeGate.resolve();
+    await expect(Promise.all([first, second])).resolves.toHaveLength(2);
+    expect(fixtureState.frames).toEqual(["initial:0:none", "input:2:1", "input:1:2"]);
+    expect(fixtureState.app.snapshot).toMatchObject({
+      frameId: "3",
+      framesWritten: 3,
+    });
+    await fixtureState.app.close();
+  });
+
+  it("publishes a complete interaction snapshot with each dynamic frame", async () => {
+    const fixtureState = fixture();
+    let renderCount = 0;
+    let column = 2;
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => {
+        renderCount += 1;
+        const artifacts = interactionArtifacts(column, BigInt(renderCount));
+        column = 8;
+        return {
+          artifacts,
+          frame: frame(String(renderCount), `${renderCount}   `),
+        };
+      },
+    });
+
+    await app.start();
+    expect(fixtureState.interaction.artifacts).toMatchObject({
+      accessibility: { revision: "1" },
+      focusOrder: [2n],
+      hitRegions: [{ rect: { column: 2 } }],
+      targets: [{ nodeId: 2n }],
+    });
+
+    await app.step();
+    expect(fixtureState.interaction.artifacts).toMatchObject({
+      accessibility: { revision: "2" },
+      focusScopes: [{ id: "root", nodeIds: [2n] }],
+      hitRegions: [{ rect: { column: 8 } }],
+      parents: [{ childId: 2n, parentId: null }],
+    });
   });
 
   it("closes the host when rendering fails", async () => {
