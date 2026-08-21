@@ -231,9 +231,10 @@ export class TerminalApp {
       },
       async (cause: unknown) => {
         const wasActive = this.#state === "active";
-        if (wasActive) {
-          this.#state = "failed";
+        const requestedClose = this.#closeReason === "requested";
+        if (!requestedClose) {
           this.#failure ??= toAppError("refresh terminal app", cause);
+          if (wasActive) this.#state = "failed";
         }
         if (this.#requestRenderOperation === tracked) this.#requestRenderOperation = null;
         if (this.#closeOperation === null && this.#state !== "closed") {

@@ -386,6 +386,7 @@ interface FixtureOptions {
   readonly onKey?: (event: InputKeyEvent) => boolean | void;
   readonly onWriteStart?: (writeNumber: number) => void;
   readonly readDelay?: (readNumber: number) => Promise<void>;
+  readonly reads?: readonly FixtureRead[];
   readonly trace?: string[];
   readonly writeDelay?: (writeNumber: number) => Promise<void>;
 }
@@ -398,13 +399,15 @@ function fixture(options: FixtureOptions = {}): AppFixture {
   });
   const parser = new InputParser({ routeGeneration: terminalRoute.routeGeneration });
   const reads: FixtureRead[] = [
-    {
-      outcome: "input",
-      input: `${String.fromCharCode(0x1b)}[<0;3;2M${String.fromCharCode(0x1b)}[<0;3;2m`,
-    },
-    { outcome: "input", input: "\r" },
-    { outcome: "resize", columns: 80, rows: 24 },
-    { outcome: "eof" },
+    ...(options.reads ?? [
+      {
+        outcome: "input",
+        input: `${String.fromCharCode(0x1b)}[<0;3;2M${String.fromCharCode(0x1b)}[<0;3;2m`,
+      },
+      { outcome: "input", input: "\r" },
+      { outcome: "resize", columns: 80, rows: 24 },
+      { outcome: "eof" },
+    ]),
   ];
   const writes: number[] = [];
   let readCalls = 0;
@@ -678,6 +681,42 @@ describe("SyTUI terminal app runner", () => {
     await app.close();
   });
 
+  it("keeps a requested close distinct from a refresh cancelled by teardown", async () => {
+    const renderStarted = Promise.withResolvers<void>();
+    const renderGate = Promise.withResolvers<void>();
+    const fixtureState = fixture();
+    let renderCount = 0;
+    const renders: readonly (() => TerminalAppRenderResult | Promise<TerminalAppRenderResult>)[] = [
+      () => frame("1", "x   "),
+      async () => {
+        renderStarted.resolve();
+        await renderGate.promise;
+        return frame("2", "x   ");
+      },
+    ];
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => invokeRender(renders, renderCount++),
+    });
+
+    await app.start();
+    const refresh = app.requestRender();
+    await renderStarted.promise;
+
+    const close = app.close();
+    renderGate.resolve();
+
+    await expect(refresh).rejects.toMatchObject({
+      code: "SYTUI_APP_INVALID_STATE",
+      received: "closing",
+    });
+    await expect(close).resolves.toMatchObject({ outcome: "closed" });
+    expect(app.snapshot).toMatchObject({ state: "closed", framesWritten: 1 });
+  });
+
   it("mounts a source and invalidates the terminal app when state changes", async () => {
     const fixtureState = fixture();
     const listeners = new Set<() => void>();
@@ -886,6 +925,55 @@ describe("SyTUI terminal app runner", () => {
     expect(fixtureState.host.snapshot.session.mode.leases).toHaveLength(0);
 
     readGate.resolve();
+  });
+
+  it("keeps a source repaint failure when the pending read exits normally", async () => {
+    const readStarted = Promise.withResolvers<void>();
+    const readGate = Promise.withResolvers<void>();
+    const fixtureState = fixture({
+      reads: [{ outcome: "eof" }],
+      readDelay: () => {
+        readStarted.resolve();
+        return readGate.promise;
+      },
+    });
+    const listeners = new Set<() => void>();
+    let value = "before";
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => value,
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: failRefreshRender,
+    });
+
+    await app.start();
+    const run = app.run();
+    await readStarted.promise;
+
+    value = "after";
+    for (const listener of listeners) listener();
+    await expect(app.whenIdle()).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "refresh render failed",
+    });
+
+    readGate.resolve();
+    await expect(run).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "refresh render failed",
+    });
+    expect(fixtureState.closeCalls).toHaveLength(1);
+    expect(fixtureState.host.snapshot.state).toBe("closed");
   });
 
   it("waits for an external repaint before tearing down the terminal", async () => {
