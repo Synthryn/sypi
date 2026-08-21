@@ -3,7 +3,7 @@
     "id": "semantic-01",
     "layer": "semantic",
     "field": "revision",
-    "defect": "stale revision accepted",
+    "defect": "stale scene revision accepted",
     "claim": "scene revision admission"
   },
   {
@@ -73,70 +73,70 @@
     "id": "cell-layout-01",
     "layer": "cell-layout",
     "field": "viewportColumns",
-    "defect": "viewport width off by one",
+    "defect": "wrong frame width",
     "claim": "viewport geometry"
   },
   {
     "id": "cell-layout-02",
     "layer": "cell-layout",
     "field": "viewportRows",
-    "defect": "viewport height off by one",
+    "defect": "wrong frame height",
     "claim": "viewport geometry"
   },
   {
     "id": "cell-layout-03",
     "layer": "cell-layout",
     "field": "panelWidth",
-    "defect": "panel allocation changed",
+    "defect": "wrong panel width",
     "claim": "layout allocation"
   },
   {
     "id": "cell-layout-04",
     "layer": "cell-layout",
     "field": "panelHeight",
-    "defect": "panel height changed",
+    "defect": "wrong panel height",
     "claim": "layout allocation"
   },
   {
     "id": "cell-layout-05",
     "layer": "cell-layout",
     "field": "spanOwner",
-    "defect": "cell span owner changed",
+    "defect": "stale frame owner",
     "claim": "owner-aware spans"
   },
   {
     "id": "cell-layout-06",
     "layer": "cell-layout",
     "field": "clipRect",
-    "defect": "clip rectangle leaked a cell",
+    "defect": "wrong clip rectangle",
     "claim": "clipping"
   },
   {
     "id": "cell-layout-07",
     "layer": "cell-layout",
     "field": "styleId",
-    "defect": "style identity changed",
+    "defect": "wrong style",
     "claim": "cell paint"
   },
   {
     "id": "cell-layout-08",
     "layer": "cell-layout",
     "field": "hitOwner",
-    "defect": "hit owner differs from painted owner",
+    "defect": "wrong hit owner",
     "claim": "hit testing"
   },
   {
     "id": "cell-layout-09",
     "layer": "cell-layout",
     "field": "cursorIntent",
-    "defect": "cursor intent changed",
+    "defect": "wrong cursor intent",
     "claim": "cursor projection"
   },
   {
     "id": "cell-layout-10",
     "layer": "cell-layout",
     "field": "unicodeWidth",
-    "defect": "cluster width changed",
+    "defect": "stale frame cluster width",
     "claim": "Unicode cell width"
   },
   {
@@ -206,7 +206,7 @@
     "id": "encoder-session-10",
     "layer": "encoder-session",
     "field": "writerOutcome",
-    "defect": "writer failure looked successful",
+    "defect": "short write looked successful",
     "claim": "typed writer outcome"
   }
 ]
