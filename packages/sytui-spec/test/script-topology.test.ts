@@ -82,6 +82,7 @@ const EXPECTED_SYTUI_SCRIPT_TEST_FILES = [
   "check-security.test.mjs",
   "localization.test.mjs",
   "p4-02.test.mjs",
+  "p4-04-artifacts.test.mjs",
   "p4-05-artifacts.test.mjs",
   "p5-03-focused.test.mjs",
   "release-lab-executor.test.mjs",

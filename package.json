@@ -95,7 +95,7 @@
     "sytui:artifacts:check": "npm --prefix packages/sytui-spec run artifacts:check",
     "sytui:runner:test": "node --test scripts/sytui/ticket-runner.test.mjs",
     "sytui:script:test": "node --test --test-concurrency=8 scripts/sytui/*.test.mjs",
-    "sytui:script:test:fast": "node --test scripts/sytui/check-quality.test.mjs scripts/sytui/check-security.test.mjs scripts/sytui/localization.test.mjs scripts/sytui/p4-05-artifacts.test.mjs scripts/sytui/p5-03-focused.test.mjs scripts/sytui/security-fuzz-case.test.mjs scripts/sytui/ticket-runner.test.mjs",
+    "sytui:script:test:fast": "node --test scripts/sytui/check-quality.test.mjs scripts/sytui/check-security.test.mjs scripts/sytui/localization.test.mjs scripts/sytui/p4-04-artifacts.test.mjs scripts/sytui/p4-05-artifacts.test.mjs scripts/sytui/p5-03-focused.test.mjs scripts/sytui/security-fuzz-case.test.mjs scripts/sytui/ticket-runner.test.mjs",
     "sytui:build": "node scripts/sytui/build-packages.mjs",
     "sytui:entry": "node scripts/sytui/ticket-runner.mjs entry",
     "sytui:test": "node scripts/sytui/ticket-runner.mjs test",
