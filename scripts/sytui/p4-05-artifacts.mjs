@@ -30,6 +30,11 @@ const PERFORMANCE_EVIDENCE_ENV = "SYTUI_P4_05_EVIDENCE";
 const PERFORMANCE_AUTHORITY_FILE = "evidence-authority.json";
 const PERFORMANCE_RECEIPT_SCHEMA = 2;
 const PERFORMANCE_AUTHORITY_SCHEMA = 1;
+const PERFORMANCE_EVIDENCE_ADMISSION = Object.freeze({
+  enabled: false,
+  reason:
+    "P4-05 performance evidence admission is disabled in production until a configuration-independent pinned signer/trust root and authenticated control root are available",
+});
 const PERFORMANCE_AUTHORITY_FIELDS = Object.freeze([
   "accepted",
   "artifactHash",
@@ -466,6 +471,9 @@ function trustedPerformanceEvidence(evidence, binding, options = {}) {
     throw new Error(
       "P4-05 caller-controlled performance authority paths are refused; use the control-plane authority",
     );
+  }
+  if (evidence !== null && evidence !== undefined && !PERFORMANCE_EVIDENCE_ADMISSION.enabled) {
+    throw new Error(PERFORMANCE_EVIDENCE_ADMISSION.reason);
   }
   const value = parsePerformanceEvidenceInput(evidence);
   if (value === null) {

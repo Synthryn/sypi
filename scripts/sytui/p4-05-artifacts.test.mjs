@@ -98,7 +98,7 @@ test("refuses raw performance measurements without an immutable receipt", () => 
   const boundBinding = bindingObject(binding());
   assert.throws(
     () => trustedPerformanceEvidence([{ workloadId: "fabricated" }], boundBinding),
-    /raw or unpinned evidence is refused/u,
+    /performance evidence admission is disabled in production/u,
   );
 });
 
@@ -118,13 +118,17 @@ test("refuses caller-controlled authority paths even when their claims match", (
   }
 });
 
-test("does not admit a caller-created control-plane sidecar", () => {
+test("does not admit an attacker-owned control root or signer", () => {
   const root = temporaryDirectory();
   try {
     const boundBinding = bindingObject(binding());
     const receipt = evidenceReceipt(boundBinding);
     const authorityDirectory = join(root, "artifacts", "P4-05");
     mkdirSync(authorityDirectory, { recursive: true });
+    const attackerSignerHome = join(root, "attacker-signer");
+    mkdirSync(attackerSignerHome);
+    const attackerGitConfig = join(root, "attacker-gitconfig");
+    writeFileSync(attackerGitConfig, "[gpg]\n\tprogram = attacker-signer\n");
     writeFileSync(
       join(authorityDirectory, "evidence-authority.json"),
       `${JSON.stringify({
@@ -158,6 +162,9 @@ try {
           ...process.env,
           BINDING_JSON: JSON.stringify(boundBinding),
           RECEIPT_JSON: JSON.stringify(receipt),
+          GIT_CONFIG_GLOBAL: attackerGitConfig,
+          GIT_CONFIG_NOSYSTEM: "1",
+          GNUPGHOME: attackerSignerHome,
           SYTUI_CONTROL_ROOT: root,
         },
         stdio: ["ignore", "ignore", "pipe"],
@@ -166,7 +173,10 @@ try {
       failure = error;
     }
     assert.ok(failure instanceof Error);
-    assert.match(failure.stderr?.toString("utf8") ?? "", /signed immutable authority source/u);
+    assert.match(
+      failure.stderr?.toString("utf8") ?? "",
+      /performance evidence admission is disabled in production/u,
+    );
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
@@ -176,7 +186,7 @@ test("does not add performance identity to the conditional artifact", () => {
   assert.deepEqual(performanceEvidenceFields({ authority: null, entries: [] }), {});
 });
 
-test("rejects changed evidence bytes before authority lookup", () => {
+test("rejects evidence before inspecting caller-provided bytes", () => {
   const root = temporaryDirectory();
   try {
     const boundBinding = bindingObject(binding());
@@ -187,7 +197,7 @@ test("rejects changed evidence bytes before authority lookup", () => {
     };
     assert.throws(
       () => trustedPerformanceEvidence(changed, boundBinding),
-      /digest does not match its workload bytes/u,
+      /performance evidence admission is disabled in production/u,
     );
   } finally {
     rmSync(root, { force: true, recursive: true });
