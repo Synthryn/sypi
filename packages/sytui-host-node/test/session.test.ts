@@ -44,6 +44,12 @@ function deferred<Value>(): Deferred<Value> {
   };
 }
 
+async function settleMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
 function modeCall(mode: TerminalMode, enabled: boolean): string {
   return `${mode}:${enabled ? "enabled" : "disabled"}`;
 }
@@ -241,6 +247,59 @@ describe("SyTUI terminal session", () => {
     await expect(session.close()).resolves.toMatchObject({
       state: "closed",
       writer: { state: "closed" },
+    });
+  });
+
+  it("settles queued sends when an active write rejects during suspend", async () => {
+    const pending = deferred<WriterWriteResult>();
+    const session = new TerminalSession({
+      parser: new InputParser(),
+      writer: new SerializedWriter({
+        write() {
+          return pending.promise;
+        },
+      }),
+      modes: new ModeLeaseManager({
+        read: () => "disabled" as const,
+        set: () => undefined,
+      }),
+    });
+    await session.open();
+
+    const active = session.send(output("active", "active-frame", true));
+    await settleMicrotasks();
+    const queued = [
+      session.send(output("queued-1", "queued-frame-1", true)),
+      session.send(output("queued-2", "queued-frame-2", true)),
+    ];
+    const suspending = session.suspend();
+    pending.reject(new Error("sink rejected"));
+
+    const receipts = await Promise.all([active, ...queued, suspending]);
+    expect(receipts.slice(0, 3)).toHaveLength(3);
+    for (const receipt of receipts.slice(0, 3)) {
+      expect(receipt).toMatchObject({
+        outcome: "failed",
+        baselineFrameId: null,
+        recoveryState: "full-frame-required",
+        state: "failed",
+        writer: {
+          outcome: "failed",
+          writerState: "suspended",
+          error: { code: "SYTUI_WRITER_SINK_FAILURE" },
+        },
+      });
+    }
+    expect(session.snapshot).toMatchObject({
+      state: "failed",
+      baselineFrameId: null,
+      recoveryState: "full-frame-required",
+      writer: {
+        state: "suspended",
+        queuedTransactions: 0,
+        queuedBytes: 0,
+        activeTransactionId: null,
+      },
     });
   });
 

@@ -292,7 +292,7 @@ export class SerializedWriter {
             "close the session and create a new terminal route",
           );
           if (this.isClosed() || this.isSuspended()) {
-            this.resolveActive("failed", job.offset, error);
+            this.failActiveAfterLifecycleChange(error);
             return;
           }
           this.fail(error);
@@ -301,7 +301,7 @@ export class SerializedWriter {
         const validated = validateWriteResult(result, job.submission.bytes.byteLength - job.offset);
         if (validated instanceof WriterError) {
           if (this.isClosed() || this.isSuspended()) {
-            this.resolveActive("failed", job.offset, validated);
+            this.failActiveAfterLifecycleChange(validated);
             return;
           }
           this.fail(validated);
@@ -313,9 +313,7 @@ export class SerializedWriter {
           return;
         }
         if (this.isSuspended() && validated.status === "uncertain") {
-          this.resolveActive(
-            "failed",
-            job.offset,
+          this.failActiveAfterLifecycleChange(
             new WriterError(
               "SYTUI_WRITER_DESYNCHRONIZED",
               "a known accepted offset",
@@ -454,6 +452,12 @@ export class SerializedWriter {
     this.#state = "failed";
     this.resolveActive("failed", this.#active?.offset ?? 0, error);
     this.rejectQueued(error);
+  }
+
+  private failActiveAfterLifecycleChange(error: WriterError): void {
+    const offset = this.#active?.offset ?? 0;
+    this.resolveActive("failed", offset, error);
+    if (this.isSuspended()) this.rejectQueued(error);
   }
 
   private isSuspended(): boolean {

@@ -10,18 +10,25 @@ import {
 interface Deferred<Value> {
   readonly promise: Promise<Value>;
   resolve(value: Value): void;
+  reject(reason: unknown): void;
 }
 
 function deferred<Value>(): Deferred<Value> {
   let resolvePromise: ((value: Value) => void) | undefined;
-  const promise = new Promise<Value>((resolve) => {
+  let rejectPromise: ((reason: unknown) => void) | undefined;
+  const promise = new Promise<Value>((resolve, reject) => {
     resolvePromise = resolve;
+    rejectPromise = reject;
   });
   return {
     promise,
     resolve(value) {
       if (resolvePromise === undefined) throw new Error("missing deferred resolver");
       resolvePromise(value);
+    },
+    reject(reason) {
+      if (rejectPromise === undefined) throw new Error("missing deferred rejecter");
+      rejectPromise(reason);
     },
   };
 }
@@ -277,6 +284,69 @@ describe("SyTUI serialized writer", () => {
       error: { code: "SYTUI_WRITER_DESYNCHRONIZED" },
     });
     expect(writer.snapshot.state).toBe("suspended");
+  });
+
+  it.each([
+    {
+      name: "sink rejection",
+      expectedCode: "SYTUI_WRITER_SINK_FAILURE",
+      expectedOffsets: [0, 0, 0],
+      settle(pending: Deferred<WriterWriteResult>): void {
+        pending.reject(new Error("sink rejected"));
+      },
+    },
+    {
+      name: "invalid result",
+      expectedCode: "SYTUI_WRITER_INVALID_RESULT",
+      expectedOffsets: [0, 0, 0],
+      settle(pending: Deferred<WriterWriteResult>): void {
+        pending.resolve({ status: "accepted", acceptedBytes: 0 });
+      },
+    },
+    {
+      name: "uncertain progress",
+      expectedCode: "SYTUI_WRITER_DESYNCHRONIZED",
+      expectedOffsets: [1, 0, 0],
+      settle(pending: Deferred<WriterWriteResult>): void {
+        pending.resolve({ status: "uncertain", acceptedBytes: 1 });
+      },
+    },
+  ])("fails all admitted queued work exactly once after $name during suspend", async (scenario) => {
+    const pending = deferred<WriterWriteResult>();
+    const writer = new SerializedWriter({
+      write() {
+        return pending.promise;
+      },
+    });
+
+    const active = writer.submit({ transactionId: "active", bytes: Uint8Array.of(1) });
+    await settleMicrotasks();
+    const queued = [
+      writer.submit({ transactionId: "queued-1", bytes: Uint8Array.of(2) }),
+      writer.submit({ transactionId: "queued-2", bytes: Uint8Array.of(3) }),
+    ];
+    writer.suspend();
+    scenario.settle(pending);
+
+    const receipts = await Promise.all([active, ...queued]);
+    expect(receipts).toHaveLength(3);
+    expect(receipts.map((receipt) => receipt.transactionId)).toEqual([
+      "active",
+      "queued-1",
+      "queued-2",
+    ]);
+    for (const [index, receipt] of receipts.entries()) {
+      expect(receipt.outcome).toBe("failed");
+      expect(receipt.acceptedByteOffset).toBe(scenario.expectedOffsets[index]);
+      expect(receipt.writerState).toBe("suspended");
+      expect(receipt.error?.code).toBe(scenario.expectedCode);
+    }
+    expect(writer.snapshot).toMatchObject({
+      state: "suspended",
+      queuedTransactions: 0,
+      queuedBytes: 0,
+      activeTransactionId: null,
+    });
   });
 
   it("keeps a suspend state after an in-flight write resolves", async () => {
