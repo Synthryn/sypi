@@ -1,69 +1,11 @@
-import {
-  contractSuccess,
-  type CellStyleRecord,
-  type ContractResult,
-  type SceneNode,
-} from "@sytui/spec";
+import { type CellStyleRecord, type SceneNode } from "@sytui/spec";
 
 import { type CellFrameSpanInput } from "./frame.ts";
 import { type LayoutResult, type LayoutViewport } from "./layout.ts";
 import { visualLayerRank, type VisualLayer } from "./interaction.ts";
-import { layerForNode } from "./render-layout.ts";
-import {
-  getUnicodeProfile,
-  renderUnicode,
-  type UnicodeProfileId,
-  type UnicodeSpan,
-} from "./unicode.ts";
-import { wrapLineBreaks } from "./line-break.ts";
-import { renderFailure, textForNode } from "./render-shared.ts";
-
-function renderWrappedText(
-  text: string,
-  columns: number,
-  rows: number,
-  profile: UnicodeProfileId,
-  semanticOwner: string,
-  hitOwner: string | null,
-): ContractResult<readonly UnicodeSpan[]> {
-  try {
-    const lines = wrapLineBreaks({
-      ambiguousWidth: getUnicodeProfile(profile).ambiguousWidth,
-      columns,
-      text,
-    });
-    const spans: UnicodeSpan[] = [];
-    for (let lineIndex = 0; lineIndex < lines.length && lineIndex < rows; lineIndex += 1) {
-      const line = lines[lineIndex];
-      if (line === undefined || line.text === "") continue;
-      const rendered = renderUnicode({
-        columns,
-        initialColumn: 0,
-        profile,
-        rows: 1,
-        semanticOwner,
-        hitOwner,
-        text: line.text,
-        wrap: false,
-      });
-      if (!rendered.ok) return rendered;
-      for (const span of rendered.value.spans) {
-        spans.push(
-          Object.freeze({
-            ...span,
-            id: `${semanticOwner}:span-${spans.length}`,
-            row: lineIndex,
-            sourceEnd: span.sourceEnd + line.sourceStart,
-            sourceStart: span.sourceStart + line.sourceStart,
-          }),
-        );
-      }
-    }
-    return contractSuccess(Object.freeze(spans));
-  } catch (cause: unknown) {
-    return renderFailure(cause);
-  }
-}
+import { layerForNode, renderWrappedText } from "./render-layout.ts";
+import { type UnicodeProfileId } from "./unicode.ts";
+import { textForNode } from "./render-shared.ts";
 
 function spanFits(
   width: number,

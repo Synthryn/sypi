@@ -161,6 +161,17 @@ function withLongText(): SceneSnapshot {
   };
 }
 
+function withResponsiveText(): SceneSnapshot {
+  return {
+    ...scene,
+    nodes: scene.nodes.map((node) =>
+      node.id === "13"
+        ? { ...node, props: { kind: "text", selectable: true, text: "\tone three" } }
+        : node,
+    ),
+  };
+}
+
 function withFocus(): SceneSnapshot {
   return {
     ...scene,
@@ -423,6 +434,43 @@ describe("SyTUI scene render pipeline", () => {
     });
     expect(result.hitRegions.length).toBeGreaterThan(0);
   });
+
+  it.each([20, 40, 80, 120])(
+    "keeps wrapped text inside the %d-column frame without dropping source units",
+    (columns) => {
+      const source = "\tone three";
+      const result = requireResult(
+        renderScene(withResponsiveText(), { viewport: { columns, rows: 4 } }),
+      );
+      const spans = result.frame.spans.map((span) => {
+        expect(span.sourceStart).not.toBeNull();
+        expect(span.sourceEnd).not.toBeNull();
+        return {
+          ...span,
+          sourceEnd: Number(span.sourceEnd),
+          sourceStart: Number(span.sourceStart),
+        };
+      });
+      const occupied = new Set<string>();
+      for (const span of spans) {
+        expect(span.row).toBeGreaterThanOrEqual(0);
+        expect(span.row).toBeLessThan(4);
+        expect(span.startColumn).toBeGreaterThanOrEqual(0);
+        expect(span.startColumn + span.width).toBeLessThanOrEqual(columns);
+        for (let offset = 0; offset < span.width; offset += 1) {
+          const cell = `${span.row}:${span.startColumn + offset}`;
+          expect(occupied.has(cell)).toBe(false);
+          occupied.add(cell);
+        }
+      }
+      expect(
+        spans
+          .toSorted((left, right) => left.sourceStart - right.sourceStart)
+          .map((span) => source.slice(span.sourceStart, span.sourceEnd))
+          .join(""),
+      ).toBe(source);
+    },
+  );
 
   it.each([
     [10_000, 20, 20],

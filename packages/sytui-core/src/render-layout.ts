@@ -20,9 +20,17 @@ import {
   type LayoutViewport,
 } from "./layout.ts";
 import { visualLayerRank, type VisualLayer } from "./interaction.ts";
-import { getUnicodeProfile, segmentUnicode, type UnicodeProfileId } from "./unicode.ts";
+import {
+  getUnicodeProfile,
+  renderUnicode,
+  segmentUnicode,
+  type UnicodeProfileId,
+  type UnicodeSpan,
+} from "./unicode.ts";
 import { wrapLineBreaks } from "./line-break.ts";
-import { SYNTHETIC_ROOT_ID, textForNode } from "./render-shared.ts";
+import { SYNTHETIC_ROOT_ID, renderFailure, textForNode } from "./render-shared.ts";
+
+const MAX_RENDER_ROWS = 32_768;
 
 export function solveSceneLayout(
   scene: SceneSnapshot,
@@ -337,14 +345,74 @@ function textMetrics(text: string, profile: UnicodeProfileId): TextMetrics {
 
 function wrappedTextRows(text: string, columns: number, profile: UnicodeProfileId): number {
   if (text === "") return 0;
-  return Math.max(
-    1,
-    wrapLineBreaks({
+  const lines = wrapLineBreaks({
+    ambiguousWidth: getUnicodeProfile(profile).ambiguousWidth,
+    columns,
+    text,
+  });
+  let extraRows = 0;
+  for (const line of lines) {
+    if (line.text === "") continue;
+    const rendered = renderUnicode({
+      columns,
+      profile,
+      rows: MAX_RENDER_ROWS,
+      semanticOwner: "0",
+      text: line.text,
+      wrap: true,
+    });
+    if (!rendered.ok) throw new Error(`text measurement failed: ${rendered.error.code}`);
+    extraRows += Math.max(0, rendered.value.usedRows - 1);
+  }
+  return Math.max(1, lines.length + extraRows);
+}
+
+export function renderWrappedText(
+  text: string,
+  columns: number,
+  rows: number,
+  profile: UnicodeProfileId,
+  semanticOwner: string,
+  hitOwner: string | null,
+): ContractResult<readonly UnicodeSpan[]> {
+  try {
+    const lines = wrapLineBreaks({
       ambiguousWidth: getUnicodeProfile(profile).ambiguousWidth,
       columns,
       text,
-    }).length,
-  );
+    });
+    const spans: UnicodeSpan[] = [];
+    let extraRows = 0;
+    for (const [lineIndex, line] of lines.entries()) {
+      const row = lineIndex + extraRows;
+      if (line.text === "" || row >= rows) continue;
+      const rendered = renderUnicode({
+        columns,
+        profile,
+        rows: rows - row,
+        semanticOwner,
+        hitOwner,
+        text: line.text,
+        wrap: true,
+      });
+      if (!rendered.ok) return rendered;
+      for (const span of rendered.value.spans) {
+        spans.push(
+          Object.freeze({
+            ...span,
+            id: `${semanticOwner}:span-${spans.length}`,
+            row: row + span.row,
+            sourceEnd: span.sourceEnd + line.sourceStart,
+            sourceStart: span.sourceStart + line.sourceStart,
+          }),
+        );
+      }
+      extraRows += Math.max(0, rendered.value.usedRows - 1);
+    }
+    return contractSuccess(Object.freeze(spans));
+  } catch (cause: unknown) {
+    return renderFailure(cause);
+  }
 }
 
 function metricsForLayout(metrics: TextMetrics, viewport: LayoutViewport): TextMetrics {
