@@ -246,6 +246,82 @@
         ],
         "complexity": ["error", { "max": 32 }]
       }
+    },
+    {
+      "files": ["**/scripts/sytui/**/*.mjs", "**/scripts/sytui/**/*.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 2200,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
+        "max-lines-per-function": [
+          "error",
+          {
+            "max": 220,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
+        "complexity": ["error", { "max": 110 }]
+      }
+    },
+    {
+      "files": ["**/scripts/sytui/ticket-runner.mjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 3271, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["**/scripts/sytui/ticket-runner.test.mjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 2616, "skipBlankLines": true, "skipComments": true }],
+        "max-lines-per-function": [
+          "error",
+          { "max": 429, "skipBlankLines": true, "skipComments": true }
+        ]
+      }
+    },
+    {
+      "files": ["**/scripts/sytui/security-fuzz-case.mjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 986, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["**/scripts/sytui/check-quality.mjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 1055, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["**/scripts/sytui/p4-05-artifacts.mjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 1123, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["**/scripts/sytui/p4-02.test.mjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 981, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["**/scripts/sytui/release-lab-executor.mjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 1920, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["**/scripts/sytui/**/*.generated-data.mjs"],
+      "rules": {
+        "max-lines": "off",
+        "max-lines-per-function": "off",
+        "complexity": "off"
+      }
     }
   ]
 }

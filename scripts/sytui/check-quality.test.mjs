@@ -141,6 +141,27 @@ void test("allows only explicitly marked generated-data modules outside the base
   );
 });
 
+void test("rejects generated-data modules without their provenance marker", () => {
+  const audit = auditQuality({
+    ...input,
+    laneFiles: [
+      ...input.laneFiles,
+      {
+        path: "scripts/sytui/unmarked.generated-data.mjs",
+        text: "export const values = [];\n",
+      },
+    ],
+  });
+
+  assert.ok(
+    audit.findings.some(
+      (finding) =>
+        finding.rule === "SYTUI-ORCHESTRATION-INVENTORY" &&
+        finding.path === "scripts/sytui/unmarked.generated-data.mjs",
+    ),
+  );
+});
+
 void test("rejects a missing inherited attribution marker", () => {
   const audit = auditQuality({
     ...input,
