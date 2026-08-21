@@ -6,7 +6,8 @@ import { inspectBoundarySyntax } from "./check-boundary-syntax.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const packageRoot = join(root, "packages");
-const PACKAGE_GRAPH = Object.freeze({
+export const PACKAGE_GRAPH = Object.freeze({
+  sytui: ["@sytui/host-node", "@sytui/jsx"],
   "sytui-controllers": ["@sytui/core", "@sytui/spec"],
   "sytui-core": ["@sytui/spec"],
   "sytui-extension-host": ["@sytui/core", "@sytui/extension-sdk", "@sytui/spec"],
@@ -35,6 +36,22 @@ const allowedDependencies = new Map(
   ]),
 );
 const findings = [];
+
+export function canonicalPackageName(packageDirectory) {
+  return packageDirectory === "sytui"
+    ? "sytui"
+    : `@sytui/${packageDirectory.slice("sytui-".length)}`;
+}
+
+export function discoverPackageDirectories(directory = packageRoot) {
+  return readdirSync(directory, { withFileTypes: true })
+    .filter(
+      (entry) => entry.isDirectory() && (entry.name === "sytui" || entry.name.startsWith("sytui-")),
+    )
+    .map((entry) => entry.name)
+    .toSorted();
+}
+
 function add(file, line, rule, message, remedy) {
   findings.push({ file: relative(root, file), line, rule, message, remedy });
 }
@@ -92,10 +109,7 @@ function checkImports(directory, manifest) {
   }
 }
 
-const discoveredPackages = readdirSync(packageRoot, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && entry.name.startsWith("sytui-"))
-  .map((entry) => entry.name)
-  .toSorted();
+const discoveredPackages = discoverPackageDirectories();
 const expectedPackages = [...allowedPackages].toSorted();
 for (const packageName of discoveredPackages) {
   if (!allowedPackages.has(packageName)) {
@@ -122,7 +136,7 @@ for (const packageName of expectedPackages) {
   const manifestPath = join(directory, "package.json");
   const manifest = readJson(manifestPath);
   if (manifest === null) continue;
-  if (manifest.name !== `@sytui/${packageName.slice("sytui-".length)}`) {
+  if (manifest.name !== canonicalPackageName(packageName)) {
     add(
       manifestPath,
       1,
