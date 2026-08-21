@@ -3,14 +3,43 @@
   "extends": ["../sytui-oxlint.json"],
   "overrides": [
     {
+      "files": ["src/diagnostics*.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 700,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
       "files": ["src/dedicated-benchmarks-*.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 700, "skipBlankLines": true, "skipComments": true }],
+        "max-lines": [
+          "error",
+          {
+            "max": 700,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
         "max-lines-per-function": [
           "error",
-          { "max": 120, "skipBlankLines": true, "skipComments": true }
+          {
+            "max": 120,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
         ],
-        "complexity": ["error", { "max": 20 }]
+        "complexity": [
+          "error",
+          {
+            "max": 20
+          }
+        ]
       }
     }
   ]

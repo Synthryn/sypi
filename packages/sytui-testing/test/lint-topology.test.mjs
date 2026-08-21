@@ -106,8 +106,10 @@ void test("testing benchmarks declare every adapter package they import", () => 
 
 void test("dedicated benchmark modules use focused source complexity caps", () => {
   const config = readRecord(`${ROOT}packages/sytui-testing/.oxlintrc.json`);
-  assert.equal(config.overrides?.length, 1, "dedicated benchmark source override count");
-  const override = config.overrides?.[0];
+  assert.equal(config.overrides?.length, 2, "testing source override count");
+  const override = config.overrides?.find((candidate) =>
+    candidate.files?.includes("src/dedicated-benchmarks-*.ts"),
+  );
   assert.deepEqual(override?.files, ["src/dedicated-benchmarks-*.ts"]);
   assert.deepEqual(override.rules?.["max-lines"], [
     "error",
@@ -118,6 +120,13 @@ void test("dedicated benchmark modules use focused source complexity caps", () =
     { max: 120, skipBlankLines: true, skipComments: true },
   ]);
   assert.deepEqual(override.rules?.complexity, ["error", { max: 20 }]);
+  const diagnosticsOverride = config.overrides?.find((candidate) =>
+    candidate.files?.includes("src/diagnostics*.ts"),
+  );
+  assert.deepEqual(diagnosticsOverride?.rules?.["max-lines"], [
+    "error",
+    { max: 700, skipBlankLines: true, skipComments: true },
+  ]);
 });
 
 function verifyTopology() {
