@@ -351,6 +351,7 @@ describe("terminal app factory", () => {
         outputIsTTY: true,
         platform: "win32",
         rawModeAvailable: true,
+        term: "xterm-256color",
       },
     });
 

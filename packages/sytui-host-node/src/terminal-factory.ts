@@ -259,7 +259,6 @@ export function createNodeTerminalApp<State, Root>(
   rejectLegacyAssemblyOverrides(options);
   const environment = environmentInput(options);
   const selection = selectPlatformProfile(environment);
-  const profile = resolveProfile(options.profile, selection);
   const route = createPlatformRouteEvidence(selection);
   const rawMode = selection.rawMode && (options.rawMode ?? true);
   const stdio = createStdioTerminal({
@@ -315,7 +314,7 @@ export function createNodeTerminalApp<State, Root>(
   const app = createTerminalApp({
     host,
     interaction,
-    profile,
+    profile: resolveProfile(options.profile, selection),
     renderRoot: options.renderRoot,
     resourceProfile: options.resourceProfile,
     session,
