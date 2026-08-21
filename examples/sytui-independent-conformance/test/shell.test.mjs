@@ -203,6 +203,80 @@ describe("independent SyTUI shell demo", () => {
     assert.equal(app.snapshot().searchValue, "r");
   });
 
+  test("keeps expected inert terminal events side-effect free", async () => {
+    const app = createShellDemo();
+    requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const snapshot = app.snapshot();
+    const result = requireSuccess(
+      await app.dispatchTerminal({
+        type: "reply",
+        kind: "csi",
+        command: "device-status",
+        payload: "",
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(result.route, "ignored");
+    assert.equal(result.handled, false);
+    assert.deepEqual(result.render.lines, initial.lines);
+    assert.equal(result.render.scene.semanticHash, initial.scene.semanticHash);
+    assert.deepEqual(app.snapshot(), snapshot);
+  });
+
+  test("rejects malformed terminal events with a user-facing error state", async () => {
+    const app = createShellDemo();
+    const result = await app.dispatchTerminal({ type: "unknown", routeGeneration: "0" });
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "action-invalid-input");
+    assert.equal(app.snapshot().statusMessage, "shell: input rejected");
+  });
+
+  test("does not mutate the active target when modal text is inert", async () => {
+    const app = createShellDemo();
+    const before = app.snapshot();
+    const result = await app.dispatch("dialog", { kind: "keyboard", key: "n" });
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "action-invalid-input");
+    assert.equal(app.snapshot().target, before.target);
+    assert.equal(app.snapshot().modalValue, before.modalValue);
+    assert.equal(app.snapshot().statusMessage, "shell: input rejected");
+  });
+
+  test("bounds text by Unicode code points without half-accepting input", () => {
+    const app = createShellDemo();
+    const accepted = app.dispatchText("search", "😀".repeat(256));
+    assert.equal(accepted.ok, true);
+    assert.equal(Array.from(app.snapshot().searchValue).length, 256);
+
+    const rejected = app.dispatchText("search", "x");
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.error?.code, "action-invalid-input");
+    assert.equal(Array.from(app.snapshot().searchValue).length, 256);
+    assert.equal(app.snapshot().statusMessage, "shell: input rejected");
+  });
+
+  test("treats backspace on an empty field as inert", async () => {
+    const app = createShellDemo();
+    requireSuccess(await app.dispatch("search", { kind: "keyboard", key: "/" }));
+    requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const initial = requireSuccess(app.render({ columns: 80, rows: 24 }));
+    const before = app.snapshot();
+    const result = requireSuccess(
+      await app.dispatchTerminal({
+        type: "key",
+        key: "Backspace",
+        modifiers: [],
+        routeGeneration: "0",
+      }),
+    );
+    assert.equal(result.handled, false);
+    assert.deepEqual(result.render.lines, initial.lines);
+    assert.equal(result.render.scene.semanticHash, initial.scene.semanticHash);
+    assert.equal(app.snapshot().searchValue, "");
+    assert.equal(app.snapshot().revision, before.revision);
+  });
+
   test("filters jobs live and clears the query with the keyboard", async () => {
     const app = createShellDemo();
     requireSuccess(app.dispatchText("search", "test"));

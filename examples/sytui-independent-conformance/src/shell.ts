@@ -67,6 +67,8 @@ export interface ShellRenderOptions {
 
 export interface ShellTerminalDispatch {
   readonly route: string;
+  /** Whether the host accepted the event as an active interaction. */
+  readonly handled: boolean;
   readonly render: ShellRender;
   readonly event: InputParserEvent;
 }
@@ -158,6 +160,16 @@ export function createShellDemo(): ShellDemo {
     return current;
   };
 
+  const rerenderSafely = (): UIActionResult<ShellRender> => {
+    try {
+      return success(rerender());
+    } catch (cause: unknown) {
+      const error = shellOperationError("shell.render", cause);
+      reportFailure(state, error);
+      return failure(error);
+    }
+  };
+
   const render = (
     viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
     options: ShellRenderOptions = {},
@@ -187,37 +199,46 @@ export function createShellDemo(): ShellDemo {
     target: ShellTarget,
     input: ShellInput,
   ): Promise<UIActionResult<ShellDispatch>> => {
-    state.target = target;
-    focusRequestedTarget(state, current, target);
     const normalizedInput = normalizeActionInput(input);
     const focusDirection = focusTraversalDirection(normalizedInput);
-    if (
-      !state.dialogOpen &&
-      normalizedInput.kind === "programmatic" &&
-      normalizedInput.commandId === "shell.dialog.open"
-    ) {
-      state.modalInvokerNodeId = state.focusedNodeId;
-    }
     const nodeId = current.targets[target];
-    const result = await actions.dispatch(current.scene, nodeId, normalizedInput);
+    let result: UIActionResult<UIActionDispatch>;
+    try {
+      result = await actions.dispatch(current.scene, nodeId, normalizedInput);
+    } catch (cause: unknown) {
+      const error = shellOperationError("action.dispatch", cause);
+      reportFailure(state, error);
+      return failure(error);
+    }
     if (!result.ok) {
       if (
         result.error.code !== "action-not-found" ||
         !isTextInputTarget(target) ||
         !isTextInputKey(normalizedInput)
       ) {
+        reportFailure(state, result.error);
         return result;
       }
       const text = dispatchText(target, normalizedInput.key);
       if (!text.ok) return text;
       return text;
     }
-    let updated = rerender();
+    state.target = target;
+    focusRequestedTarget(state, current, target);
+    const firstRender = rerenderSafely();
+    if (!firstRender.ok) return firstRender;
+    let updated = firstRender.value;
     if (focusDirection !== null) {
       const moved = hostController.focus.move(focusDirection);
-      if (!moved.ok) return hostFailure(moved.error);
+      if (!moved.ok) {
+        const error = hostFailureError(moved.error);
+        reportFailure(state, error);
+        return failure(error);
+      }
       state.focusedNodeId = moved.value?.toString(10) ?? null;
-      updated = rerender();
+      const rerendered = rerenderSafely();
+      if (!rerendered.ok) return rerendered;
+      updated = rerendered.value;
     }
     return success({
       target,
@@ -231,34 +252,55 @@ export function createShellDemo(): ShellDemo {
     target: "search" | "dialog",
     text: string,
   ): UIActionResult<ShellDispatch> => {
-    if (text.length === 0 || text.length > 256) {
-      return failure({
+    if (text.length === 0 || Array.from(text).length > MAX_SHELL_INPUT_CODE_POINTS) {
+      const error = {
         code: "action-invalid-input",
         operation: "shell.text",
         expected: ["a bounded non-empty text value"],
         received: [String(text.length)],
         remedy: "send a bounded text event",
         redacted: true,
-      });
+      } as const;
+      reportFailure(state, error);
+      return failure(error);
     }
-    state.target = target;
     if (target === "search") {
       const next = appendInputText(state.searchValue, text);
-      if (next === null) return failure(inputLimitError());
+      if (next === null) {
+        const error = inputLimitError();
+        reportFailure(state, error);
+        return failure(error);
+      }
+      state.target = target;
       state.searchValue = next;
       state.jobOffset = 0;
       state.statusMessage = "filter updated";
       state.focusedNodeId = current.targets.search;
     } else if (state.dialogOpen) {
       const next = appendInputText(state.modalValue, text);
-      if (next === null) return failure(inputLimitError());
+      if (next === null) {
+        const error = inputLimitError();
+        reportFailure(state, error);
+        return failure(error);
+      }
+      state.target = target;
       state.modalValue = next;
       state.statusMessage = "note edited";
       state.focusedNodeId = current.targets.dialog;
-    } else return failure(missingModalError());
+    } else {
+      const error = missingModalError();
+      reportFailure(state, error);
+      return failure(error);
+    }
     state.revision += 1n;
-    const updated = rerender();
-    return success({ target, commandId: "input.insert", inputRoute: "text", render: updated });
+    const rerendered = rerenderSafely();
+    if (!rerendered.ok) return rerendered;
+    return success({
+      target,
+      commandId: "input.insert",
+      inputRoute: "text",
+      render: rerendered.value,
+    });
   };
 
   const dispatchTerminal = async (
@@ -266,12 +308,43 @@ export function createShellDemo(): ShellDemo {
   ): Promise<UIActionResult<ShellTerminalDispatch>> => {
     pending = [];
     const normalizedEvent = normalizeParserEvent(event);
-    const result = host.dispatch(normalizedEvent);
-    if (!result.ok) return hostFailure(result.error);
+    if (normalizedEvent === null) {
+      const error = invalidParserEventError(event);
+      reportFailure(state, error);
+      return failure(error);
+    }
+    const statusBefore = state.statusMessage;
+    let result: ReturnType<typeof host.dispatch>;
+    try {
+      result = host.dispatch(normalizedEvent);
+    } catch (cause: unknown) {
+      const error = shellOperationError("shell.input", cause);
+      reportFailure(state, error);
+      return failure(error);
+    }
+    if (!result.ok) {
+      const error = hostFailureError(result.error);
+      reportFailure(state, error);
+      return failure(error);
+    }
+    if (!result.value.handled && state.statusMessage === statusBefore) {
+      return success({
+        route: result.value.route,
+        handled: false,
+        render: current,
+        event: normalizedEvent,
+      });
+    }
     const settled = await settleTerminalInput();
     if (!settled.ok) return settled;
-    const updated = rerender();
-    return success({ route: result.value.route, render: updated, event: normalizedEvent });
+    const rerendered = rerenderSafely();
+    if (!rerendered.ok) return rerendered;
+    return success({
+      route: result.value.route,
+      handled: result.value.handled,
+      render: rerendered.value,
+      event: normalizedEvent,
+    });
   };
 
   const settleTerminalInput = async (
@@ -279,9 +352,19 @@ export function createShellDemo(): ShellDemo {
   ): Promise<UIActionResult<null>> => {
     const tasks = pending;
     pending = [];
-    const actionResults = await Promise.all(tasks);
+    let actionResults: readonly UIActionResult<unknown>[];
+    try {
+      actionResults = await Promise.all(tasks);
+    } catch (cause: unknown) {
+      const error = shellOperationError("shell.input", cause);
+      reportFailure(state, error);
+      return failure(error);
+    }
     const failed = actionResults.find((candidate) => !candidate.ok);
-    if (failed !== undefined && !failed.ok) return failure(failed.error);
+    if (failed !== undefined && !failed.ok) {
+      reportFailure(state, failed.error);
+      return failure(failed.error);
+    }
     state.focusedNodeId = hostController.focus.state.focusedNodeId?.toString(10) ?? null;
     const focusedTarget = (
       Object.entries(current.targets) as readonly (readonly [ShellTarget, string])[]
@@ -574,13 +657,19 @@ function applyHostText(
   if (text.length === 0) return false;
   if (focused === searchId) {
     const next = appendInputText(state.searchValue, text);
-    if (next === null) return false;
+    if (next === null) {
+      setStatus(state, "shell: input limit reached");
+      return false;
+    }
     state.searchValue = next;
     state.jobOffset = 0;
     state.statusMessage = "filter updated";
   } else if (focused === dialogId && state.dialogOpen) {
     const next = appendInputText(state.modalValue, text);
-    if (next === null) return false;
+    if (next === null) {
+      setStatus(state, "shell: input limit reached");
+      return false;
+    }
     state.modalValue = next;
     state.statusMessage = "note edited";
   } else return false;
@@ -601,10 +690,15 @@ function applyHostKey(
   const dialogId = BigInt(rendered.targets.dialog);
   if (event.key === "delete")
     return focused === searchId || (focused === dialogId && state.dialogOpen);
-  if (focused === searchId) state.searchValue = removeLastGrapheme(state.searchValue);
-  else if (focused === dialogId && state.dialogOpen)
-    state.modalValue = removeLastGrapheme(state.modalValue);
-  else return false;
+  if (focused === searchId) {
+    const next = removeLastGrapheme(state.searchValue);
+    if (next === state.searchValue) return false;
+    state.searchValue = next;
+  } else if (focused === dialogId && state.dialogOpen) {
+    const next = removeLastGrapheme(state.modalValue);
+    if (next === state.modalValue) return false;
+    state.modalValue = next;
+  } else return false;
   state.revision += 1n;
   return true;
 }
@@ -673,8 +767,48 @@ function focusTraversalDirection(input: ShellInput): FocusTraversalDirection | n
   return null;
 }
 
-function normalizeParserEvent(event: InputParserEvent): InputParserEvent {
-  return event.type === "key" ? Object.freeze({ ...event, key: normalizeKey(event.key) }) : event;
+function normalizeParserEvent(event: unknown): InputParserEvent | null {
+  if (!isRecord(event) || typeof event.type !== "string") return null;
+  if (typeof event.routeGeneration !== "string") return null;
+  if (!PARSER_EVENT_TYPES.has(event.type as InputParserEvent["type"])) return null;
+  if (event.type === "key" && typeof event.key === "string") {
+    return asParserEvent(Object.freeze({ ...event, key: normalizeKey(event.key) }));
+  }
+  return asParserEvent(event);
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null;
+}
+
+function asParserEvent(event: Readonly<Record<string, unknown>>): InputParserEvent {
+  return event as unknown as InputParserEvent;
+}
+
+const PARSER_EVENT_TYPES: ReadonlySet<InputParserEvent["type"]> = new Set([
+  "key",
+  "text",
+  "paste",
+  "mouse",
+  "focus",
+  "reply",
+  "control",
+  "resize",
+  "signal",
+  "eof",
+  "error",
+]);
+
+function invalidParserEventError(event: unknown): UIActionError {
+  const type = isRecord(event) && typeof event.type === "string" ? event.type : typeof event;
+  return {
+    code: "action-invalid-input",
+    operation: "shell.input",
+    expected: ["a complete normalized terminal input event"],
+    received: [type],
+    remedy: "send a parser event with its required fields",
+    redacted: true,
+  };
 }
 
 function normalizeKey(key: string): string {
@@ -713,15 +847,46 @@ function failure<Value>(error: UIActionError): UIActionResult<Value> {
   return Object.freeze({ ok: false as const, error });
 }
 
-function hostFailure<Value>(error: InteractionError): UIActionResult<Value> {
-  return failure({
+function reportFailure(state: MutableShellState, error: UIActionError): void {
+  const message =
+    error.code === "action-invalid-input"
+      ? "shell: input rejected"
+      : error.code === "action-not-found"
+        ? "shell: control unavailable"
+        : error.code === "action-handler-missing"
+          ? "shell: action unavailable"
+          : "shell: action failed";
+  setStatus(state, message);
+}
+
+function setStatus(state: MutableShellState, message: string): void {
+  if (state.statusMessage === message) return;
+  state.statusMessage = message;
+  state.revision += 1n;
+}
+
+function shellOperationError(operation: string, cause: unknown): UIActionError {
+  return {
+    code: "action-handler-failed",
+    operation,
+    expected: ["a shell operation that completes without throwing"],
+    received: [
+      cause instanceof Error ? "handler threw an Error" : "handler threw an unknown value",
+    ],
+    remedy: "repair the shell operation before dispatching input again",
+    redacted: true,
+  };
+}
+
+function hostFailureError(error: InteractionError): UIActionError {
+  return {
     code: "action-handler-failed",
     operation: error.operation,
     expected: error.expected,
     received: error.received,
     remedy: error.remedy,
     redacted: true,
-  });
+  };
 }
 
 function missingModalError() {
