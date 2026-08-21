@@ -4,7 +4,7 @@
  * output. `scripts/check-spec.ts` drives it and owns every side effect.
  */
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** File in `spec/` that documents the directory rather than stating a contract. */
@@ -66,9 +66,31 @@ export function hashSpecFile(root: string, name: string): string {
 
 /** Normative spec files on disk, sorted; the README is documentation, not a contract. */
 export function listSpecFiles(root: string): string[] {
-  return readdirSync(join(root, "spec"))
+  const specRoot = join(root, "spec");
+  const markdown = readdirSync(specRoot)
     .filter((n) => n.endsWith(".md") && n !== SPEC_README)
-    .toSorted();
+    .map((n) => n);
+  const contracts = listContractManifests(specRoot);
+  return [...markdown, ...contracts].toSorted();
+}
+
+function listContractManifests(specRoot: string, relative = ""): string[] {
+  const directory = join(specRoot, relative);
+  const entries = readdirSync(directory, { withFileTypes: true });
+  const manifests: string[] = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
+    const child = relative === "" ? entry.name : `${relative}/${entry.name}`;
+    if (relative === "" && entry.name === "manifest.json") continue;
+    if (entry.isDirectory()) {
+      if (entry.name !== "schemas") manifests.push(...listContractManifests(specRoot, child));
+      continue;
+    }
+    if (entry.name === "manifest.json" && existsSync(join(specRoot, child))) {
+      manifests.push(child);
+    }
+  }
+  return manifests;
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

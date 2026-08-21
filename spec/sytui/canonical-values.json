@@ -2,7 +2,7 @@
   "fixtureRevision": "0.2",
   "contractRevision": "sytui.core:0.2",
   "canonicalization": "RFC8785-after-closed-schema-validation",
-  "schemaCatalogDigest": "6a768fda2ee6366d407a6c8469cf013a73a3a663f8e9d2f8e7fc7f9e8e040175",
+  "schemaCatalogDigest": "1cff7fb47fcca05f48502794462f9eaac80473860152e5989a2813c748ae0bc4",
   "cases": [
     {
       "id": "scene",
@@ -756,7 +756,7 @@
         "hashAlgorithm": "sha256",
         "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
         "schemaHashes": {
-          "sytui.core": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e",
+          "sytui.core": "afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585",
           "events": "53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48",
           "CellFrame": "0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2",
           "TerminalTransaction": "ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae",
@@ -764,7 +764,7 @@
           "scenarios": "70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f",
           "traces": "b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a"
         },
-        "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276",
+        "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7",
         "requiredFeatures": [
           {
             "featureId": "complete-scene-replacement",
@@ -782,50 +782,50 @@
             "contractId": "sytui.core",
             "revision": "0.2",
             "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
-            "schemaHash": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "schemaHash": "afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585",
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "events",
             "revision": "0.2",
             "semanticHash": "5845a59f79fde2cb4f5eedc89d91461d93ae47b07c330eed8d36cd012dd517eb",
             "schemaHash": "53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "CellFrame",
             "revision": "0.2",
             "semanticHash": "5521f70614c0d4da6eef2b01abcca03c32a4090adbeefa6726b106c9615755e0",
             "schemaHash": "0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "TerminalTransaction",
             "revision": "0.2",
             "semanticHash": "cb3dd8ac28ceed09af2335db3aaf829b674b0e82d62e17554c5d3bcb41d0a2d3",
             "schemaHash": "ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "accessibility",
             "revision": "0.2",
             "semanticHash": "085073e068113acf65ca7167404c3cd18c4c1c1e0e182a81fcf17c43fc7f9695",
             "schemaHash": "5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "scenarios",
             "revision": "0.2",
             "semanticHash": "b718ca0cbb5278a92242918ab56e6870ebced64184760a6be317bce11a69f876",
             "schemaHash": "70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "traces",
             "revision": "0.2",
             "semanticHash": "7f756393c3997294db9eec5e63392bf29ed89306e84bc529fbe2c93c144f5226",
             "schemaHash": "b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           }
         ],
         "compatibilityAxes": {
@@ -836,10 +836,15 @@
           "profile": "exact-profile-id",
           "capability": "observed-route-evidence"
         },
-        "manifestDigest": "b7e572a8b9dd346bffaaeb916015abfda0b09ee918fe58aabf0d5fafb9a0d4fe"
+        "manifestDigest": "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
+        "artifactDigests": {
+          "canonicalValues": "5934593313a5324be1505a1e267584f6880561fe49b0d9df7adcd46de03cbefc",
+          "compatibilityMatrix": "3b05866d8af1ff924f2def8e8a6ff4baba30b876114035257804b282d1e2b6f1",
+          "invalidFixtures": "e19ba8bcd3cdd5064756d66da874f364294775e1a84282bde981d4bb91350897"
+        }
       },
-      "canonicalJson": "{\"compatibilityAxes\":{\"adapter\":\"exact-v0\",\"capability\":\"observed-route-evidence\",\"feature\":\"required-refuses-optional-degrades\",\"package\":\"exact-semver-independent\",\"profile\":\"exact-profile-id\",\"spec\":\"exact-v0\"},\"contractId\":\"sytui.core\",\"hashAlgorithm\":\"sha256\",\"manifestDigest\":\"b7e572a8b9dd346bffaaeb916015abfda0b09ee918fe58aabf0d5fafb9a0d4fe\",\"optionalFeatures\":[{\"featureId\":\"accessibility-bridge\",\"revision\":\"0.1\"}],\"requiredFeatures\":[{\"featureId\":\"complete-scene-replacement\",\"revision\":\"0.1\"}],\"revision\":\"0.2\",\"revisions\":[{\"contractId\":\"sytui.core\",\"revision\":\"0.2\",\"schemaHash\":\"b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e\",\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"events\",\"revision\":\"0.2\",\"schemaHash\":\"53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48\",\"semanticHash\":\"5845a59f79fde2cb4f5eedc89d91461d93ae47b07c330eed8d36cd012dd517eb\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"CellFrame\",\"revision\":\"0.2\",\"schemaHash\":\"0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2\",\"semanticHash\":\"5521f70614c0d4da6eef2b01abcca03c32a4090adbeefa6726b106c9615755e0\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"TerminalTransaction\",\"revision\":\"0.2\",\"schemaHash\":\"ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae\",\"semanticHash\":\"cb3dd8ac28ceed09af2335db3aaf829b674b0e82d62e17554c5d3bcb41d0a2d3\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"accessibility\",\"revision\":\"0.2\",\"schemaHash\":\"5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca\",\"semanticHash\":\"085073e068113acf65ca7167404c3cd18c4c1c1e0e182a81fcf17c43fc7f9695\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"scenarios\",\"revision\":\"0.2\",\"schemaHash\":\"70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f\",\"semanticHash\":\"b718ca0cbb5278a92242918ab56e6870ebced64184760a6be317bce11a69f876\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"},{\"contractId\":\"traces\",\"revision\":\"0.2\",\"schemaHash\":\"b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a\",\"semanticHash\":\"7f756393c3997294db9eec5e63392bf29ed89306e84bc529fbe2c93c144f5226\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"}],\"schemaHashes\":{\"CellFrame\":\"0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2\",\"TerminalTransaction\":\"ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae\",\"accessibility\":\"5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca\",\"events\":\"53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48\",\"scenarios\":\"70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f\",\"sytui.core\":\"b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e\",\"traces\":\"b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a\"},\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"}",
-      "sha256": "f803779274c818bff0abd732cfa5504ae4549020b69f49ddfe21ed60108aa99a"
+      "canonicalJson": "{\"artifactDigests\":{\"canonicalValues\":\"5934593313a5324be1505a1e267584f6880561fe49b0d9df7adcd46de03cbefc\",\"compatibilityMatrix\":\"3b05866d8af1ff924f2def8e8a6ff4baba30b876114035257804b282d1e2b6f1\",\"invalidFixtures\":\"e19ba8bcd3cdd5064756d66da874f364294775e1a84282bde981d4bb91350897\"},\"compatibilityAxes\":{\"adapter\":\"exact-v0\",\"capability\":\"observed-route-evidence\",\"feature\":\"required-refuses-optional-degrades\",\"package\":\"exact-semver-independent\",\"profile\":\"exact-profile-id\",\"spec\":\"exact-v0\"},\"contractId\":\"sytui.core\",\"hashAlgorithm\":\"sha256\",\"manifestDigest\":\"6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031\",\"optionalFeatures\":[{\"featureId\":\"accessibility-bridge\",\"revision\":\"0.1\"}],\"requiredFeatures\":[{\"featureId\":\"complete-scene-replacement\",\"revision\":\"0.1\"}],\"revision\":\"0.2\",\"revisions\":[{\"contractId\":\"sytui.core\",\"revision\":\"0.2\",\"schemaHash\":\"afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585\",\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7\"},{\"contractId\":\"events\",\"revision\":\"0.2\",\"schemaHash\":\"53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48\",\"semanticHash\":\"5845a59f79fde2cb4f5eedc89d91461d93ae47b07c330eed8d36cd012dd517eb\",\"vectorSetDigest\":\"7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7\"},{\"contractId\":\"CellFrame\",\"revision\":\"0.2\",\"schemaHash\":\"0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2\",\"semanticHash\":\"5521f70614c0d4da6eef2b01abcca03c32a4090adbeefa6726b106c9615755e0\",\"vectorSetDigest\":\"7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7\"},{\"contractId\":\"TerminalTransaction\",\"revision\":\"0.2\",\"schemaHash\":\"ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae\",\"semanticHash\":\"cb3dd8ac28ceed09af2335db3aaf829b674b0e82d62e17554c5d3bcb41d0a2d3\",\"vectorSetDigest\":\"7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7\"},{\"contractId\":\"accessibility\",\"revision\":\"0.2\",\"schemaHash\":\"5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca\",\"semanticHash\":\"085073e068113acf65ca7167404c3cd18c4c1c1e0e182a81fcf17c43fc7f9695\",\"vectorSetDigest\":\"7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7\"},{\"contractId\":\"scenarios\",\"revision\":\"0.2\",\"schemaHash\":\"70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f\",\"semanticHash\":\"b718ca0cbb5278a92242918ab56e6870ebced64184760a6be317bce11a69f876\",\"vectorSetDigest\":\"7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7\"},{\"contractId\":\"traces\",\"revision\":\"0.2\",\"schemaHash\":\"b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a\",\"semanticHash\":\"7f756393c3997294db9eec5e63392bf29ed89306e84bc529fbe2c93c144f5226\",\"vectorSetDigest\":\"7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7\"}],\"schemaHashes\":{\"CellFrame\":\"0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2\",\"TerminalTransaction\":\"ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae\",\"accessibility\":\"5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca\",\"events\":\"53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48\",\"scenarios\":\"70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f\",\"sytui.core\":\"afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585\",\"traces\":\"b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a\"},\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7\"}",
+      "sha256": "84e5ec3a2a22eedc5e6074507aa875d2d54f09185b249305fd7b8875b26c271d"
     },
     {
       "id": "contract-revision",
@@ -848,11 +853,11 @@
         "contractId": "sytui.core",
         "revision": "0.2",
         "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
-        "schemaHash": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e",
-        "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+        "schemaHash": "afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585",
+        "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
       },
-      "canonicalJson": "{\"contractId\":\"sytui.core\",\"revision\":\"0.2\",\"schemaHash\":\"b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e\",\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276\"}",
-      "sha256": "63673b000b5a57222bd487f7d2b346944912d834bd6139fcfeebe0a7e97b8c27"
+      "canonicalJson": "{\"contractId\":\"sytui.core\",\"revision\":\"0.2\",\"schemaHash\":\"afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585\",\"semanticHash\":\"181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26\",\"vectorSetDigest\":\"7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7\"}",
+      "sha256": "ddea624fe015f487cb0863358ca85f600b7203e630a276636d3cb9bd1937174e"
     },
     {
       "id": "feature-revision",
@@ -4055,7 +4060,7 @@
         "hashAlgorithm": "sha256",
         "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
         "schemaHashes": {
-          "sytui.core": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e",
+          "sytui.core": "afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585",
           "events": "53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48",
           "CellFrame": "0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2",
           "TerminalTransaction": "ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae",
@@ -4063,7 +4068,7 @@
           "scenarios": "70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f",
           "traces": "b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a"
         },
-        "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276",
+        "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7",
         "requiredFeatures": [
           {
             "featureId": "complete-scene-replacement",
@@ -4085,50 +4090,50 @@
             "contractId": "sytui.core",
             "revision": "0.2",
             "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
-            "schemaHash": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "schemaHash": "afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585",
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "events",
             "revision": "0.2",
             "semanticHash": "5845a59f79fde2cb4f5eedc89d91461d93ae47b07c330eed8d36cd012dd517eb",
             "schemaHash": "53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "CellFrame",
             "revision": "0.2",
             "semanticHash": "5521f70614c0d4da6eef2b01abcca03c32a4090adbeefa6726b106c9615755e0",
             "schemaHash": "0df6ec6a446c50625b497caa248bb77b7bb23a8ec745b2006ece3de50ff47ee2",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "TerminalTransaction",
             "revision": "0.2",
             "semanticHash": "cb3dd8ac28ceed09af2335db3aaf829b674b0e82d62e17554c5d3bcb41d0a2d3",
             "schemaHash": "ad5b403e1c384052cd336c26c74c24ed7db9141596d5e6592228995379557aae",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "accessibility",
             "revision": "0.2",
             "semanticHash": "085073e068113acf65ca7167404c3cd18c4c1c1e0e182a81fcf17c43fc7f9695",
             "schemaHash": "5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "scenarios",
             "revision": "0.2",
             "semanticHash": "b718ca0cbb5278a92242918ab56e6870ebced64184760a6be317bce11a69f876",
             "schemaHash": "70cd294e4a09fedc2cd350b33794adab1e2d2c42d86d35c1d8d69f293ceda94f",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           },
           {
             "contractId": "traces",
             "revision": "0.2",
             "semanticHash": "7f756393c3997294db9eec5e63392bf29ed89306e84bc529fbe2c93c144f5226",
             "schemaHash": "b139a5f77aafa92933d9957a42623e5b797ee5e43b9b8d1d2b5a93c03643679a",
-            "vectorSetDigest": "42b0896473c1efd1687decc5366cae02d1389c267c806a53cb06670042f78276"
+            "vectorSetDigest": "7039b54040c95db1117ff149e26b2793812e147df533f6a65333a97ea74095b7"
           }
         ],
         "compatibilityAxes": {
@@ -4139,7 +4144,12 @@
           "profile": "exact-profile-id",
           "capability": "observed-route-evidence"
         },
-        "manifestDigest": "b7e572a8b9dd346bffaaeb916015abfda0b09ee918fe58aabf0d5fafb9a0d4fe"
+        "manifestDigest": "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
+        "artifactDigests": {
+          "canonicalValues": "5934593313a5324be1505a1e267584f6880561fe49b0d9df7adcd46de03cbefc",
+          "compatibilityMatrix": "3b05866d8af1ff924f2def8e8a6ff4baba30b876114035257804b282d1e2b6f1",
+          "invalidFixtures": "e19ba8bcd3cdd5064756d66da874f364294775e1a84282bde981d4bb91350897"
+        }
       },
       "expectedCode": "SYTUI_HASH_MISMATCH"
     },

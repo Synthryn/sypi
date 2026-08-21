@@ -279,6 +279,12 @@ const COMPATIBILITY_AXES = object({
   capability: literal("observed-route-evidence"),
 });
 
+const CONTRACT_ARTIFACT_DIGESTS = object({
+  canonicalValues: reference("Sha256"),
+  compatibilityMatrix: reference("Sha256"),
+  invalidFixtures: reference("Sha256"),
+});
+
 const CONTRACT_MANIFEST = object({
   contractId: literal("sytui.core"),
   revision: literal("0.2"),
@@ -294,6 +300,7 @@ const CONTRACT_MANIFEST = object({
     traces: reference("Sha256"),
   }),
   vectorSetDigest: reference("Sha256"),
+  artifactDigests: reference("ContractArtifactDigests"),
   requiredFeatures: array(reference("FeatureRevision"), { maxItems: 64 }),
   optionalFeatures: array(reference("FeatureRevision"), { maxItems: 64 }),
   revisions: array(reference("ContractRevisionRecord"), { minItems: 7, maxItems: 7 }),
@@ -502,6 +509,7 @@ export const CORE_SCHEMA: JsonSchemaDocument = document(
     FeatureRevision: FEATURE_REVISION,
     ContractRevisionRecord: CONTRACT_REVISION_RECORD,
     CompatibilityAxes: COMPATIBILITY_AXES,
+    ContractArtifactDigests: CONTRACT_ARTIFACT_DIGESTS,
     ContractManifest: CONTRACT_MANIFEST,
     ExtensionManifest: EXTENSION_MANIFEST,
     FailureRecord: FAILURE_RECORD,

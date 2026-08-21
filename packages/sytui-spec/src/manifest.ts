@@ -13,7 +13,7 @@ import { isContractIdentifier, isExactV0Revision } from "./revision.ts";
 
 export const SYTUI_CORE_CONTRACT_ID = "sytui.core";
 export const SYTUI_CORE_REVISION = "0.2";
-export const SUPPORTED_SYTUI_CORE_REVISIONS = Object.freeze(["0.1", "0.2"] as const);
+export const SUPPORTED_SYTUI_CORE_REVISIONS = Object.freeze([SYTUI_CORE_REVISION] as const);
 export const CONTRACT_IDS = Object.freeze([
   "sytui.core",
   "events",
@@ -64,6 +64,13 @@ export interface SchemaHashes {
   readonly traces: string;
 }
 
+/** Digests for the checked-in fixture artifacts that exercise this contract. */
+export interface ContractArtifactDigests {
+  readonly canonicalValues: string;
+  readonly compatibilityMatrix: string;
+  readonly invalidFixtures: string;
+}
+
 export interface CompatibilityAxisPolicy {
   readonly adapter: "exact-v0";
   readonly capability: "observed-route-evidence";
@@ -80,6 +87,7 @@ export interface ContractManifest {
   readonly semanticHash: string;
   readonly schemaHashes: SchemaHashes;
   readonly vectorSetDigest: string;
+  readonly artifactDigests: ContractArtifactDigests;
   readonly requiredFeatures: readonly FeatureRevision[];
   readonly optionalFeatures: readonly FeatureRevision[];
   readonly revisions: readonly ContractRevisionRecord[];
@@ -96,6 +104,7 @@ const GENERATION_PATTERN = /^(0|[1-9]\d*)$/;
 const MAX_FEATURES = 64;
 const MANIFEST_KEYS = Object.freeze([
   "compatibilityAxes",
+  "artifactDigests",
   "contractId",
   "hashAlgorithm",
   "manifestDigest",
@@ -116,6 +125,11 @@ const REVISION_KEYS = Object.freeze([
 ]);
 const FEATURE_KEYS = Object.freeze(["featureId", "revision"]);
 const AXIS_KEYS = Object.freeze(["adapter", "capability", "feature", "package", "profile", "spec"]);
+const ARTIFACT_DIGEST_KEYS = Object.freeze([
+  "canonicalValues",
+  "compatibilityMatrix",
+  "invalidFixtures",
+]);
 
 export function sha256Text(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
@@ -186,6 +200,14 @@ export function verifyManifest(value: unknown): ContractResult<ContractManifest>
       context,
     );
   }
+  const artifactDigests = parseArtifactDigests(candidate.artifactDigests);
+  if (artifactDigests === null) {
+    return malformedManifest(
+      "sha256 digests for every checked-in contract fixture",
+      "invalid artifactDigests",
+      context,
+    );
+  }
   const revisions = parseRevisionRecords(
     candidate.revisions,
     candidate.revision,
@@ -217,6 +239,7 @@ export function verifyManifest(value: unknown): ContractResult<ContractManifest>
     semanticHash: candidate.semanticHash,
     schemaHashes,
     vectorSetDigest: candidate.vectorSetDigest,
+    artifactDigests,
     requiredFeatures,
     optionalFeatures,
     revisions,
@@ -286,6 +309,21 @@ function parseSchemaHashes(value: unknown): SchemaHashes | null {
     scenarios,
     traces,
   });
+}
+
+function parseArtifactDigests(value: unknown): ContractArtifactDigests | null {
+  if (!isUnknownObject(value) || !hasExactKeys(value, ARTIFACT_DIGEST_KEYS)) return null;
+  const canonicalValues = value.canonicalValues;
+  const compatibilityMatrix = value.compatibilityMatrix;
+  const invalidFixtures = value.invalidFixtures;
+  if (
+    !isSha256Digest(canonicalValues) ||
+    !isSha256Digest(compatibilityMatrix) ||
+    !isSha256Digest(invalidFixtures)
+  ) {
+    return null;
+  }
+  return Object.freeze({ canonicalValues, compatibilityMatrix, invalidFixtures });
 }
 
 function parseFeatures(value: unknown): readonly FeatureRevision[] | null {
@@ -390,6 +428,7 @@ function freezeManifest(manifest: ContractManifest): ContractManifest {
   return Object.freeze({
     ...manifest,
     schemaHashes: Object.freeze({ ...manifest.schemaHashes }),
+    artifactDigests: Object.freeze({ ...manifest.artifactDigests }),
     requiredFeatures: Object.freeze([...manifest.requiredFeatures]),
     optionalFeatures: Object.freeze([...manifest.optionalFeatures]),
     revisions: Object.freeze([...manifest.revisions]),
@@ -405,6 +444,7 @@ function manifestDigestPayload(manifest: ContractManifest): UnknownObject {
     semanticHash: manifest.semanticHash,
     schemaHashes: manifest.schemaHashes,
     vectorSetDigest: manifest.vectorSetDigest,
+    artifactDigests: manifest.artifactDigests,
     requiredFeatures: manifest.requiredFeatures,
     optionalFeatures: manifest.optionalFeatures,
     revisions: manifest.revisions,

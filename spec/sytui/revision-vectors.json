@@ -19,7 +19,7 @@
       "contractId": "sytui.core",
       "revision": "0.2",
       "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
-      "schemaHash": "b9ffed7a1443352a935b5fa1c8f8929e1aae8bd6f6619422c2763cce4750b94e"
+      "schemaHash": "afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585"
     },
     {
       "contractId": "events",

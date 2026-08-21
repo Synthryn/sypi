@@ -623,6 +623,13 @@ describe("SyTUI malformed boundary rejection", () => {
       },
       { ...verified, semanticHash: "f".repeat(64) },
       { ...verified, vectorSetDigest: "e".repeat(64) },
+      {
+        ...verified,
+        artifactDigests: {
+          ...verified.artifactDigests,
+          canonicalValues: "c".repeat(64),
+        },
+      },
       { ...verified, manifestDigest: "d".repeat(64) },
     ];
     for (const candidate of cases) {

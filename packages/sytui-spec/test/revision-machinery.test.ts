@@ -10,6 +10,7 @@ import {
   parseRevision,
   sha256Text,
   TRUSTED_REVISION_LEDGER,
+  validateContractValue,
   verifyManifest,
   type CanonicalJsonValue,
   type CompatibilityRequest,
@@ -26,6 +27,7 @@ const manifestUrl = new URL("../../../spec/sytui/manifest.json", import.meta.url
 const legacyManifestUrl = new URL("../../../spec/sytui/manifest-0.1.json", import.meta.url);
 const vectorsUrl = new URL("../../../spec/sytui/revision-vectors.json", import.meta.url);
 const matrixUrl = new URL("../../../spec/sytui/compatibility-matrix.json", import.meta.url);
+const invalidFixturesUrl = new URL("../../../spec/sytui/invalid-fixtures.md", import.meta.url);
 const ledgerUrl = new URL("../../../spec/sytui/revision-ledger.json", import.meta.url);
 
 interface UnknownObject {
@@ -476,6 +478,12 @@ describe("SyTUI contract manifest", () => {
 
     expect(computeManifestDigest(manifest)).toBe(manifest.manifestDigest);
     expect(sha256Text(readFileSync(vectorsUrl, "utf8"))).toBe(manifest.vectorSetDigest);
+    expect(sha256Text(readFileSync(matrixUrl, "utf8"))).toBe(
+      manifest.artifactDigests.compatibilityMatrix,
+    );
+    expect(sha256Text(readFileSync(invalidFixturesUrl, "utf8"))).toBe(
+      manifest.artifactDigests.invalidFixtures,
+    );
     expect(readJson(ledgerUrl)).toEqual(TRUSTED_REVISION_LEDGER);
     expect(Object.isFrozen(TRUSTED_REVISION_LEDGER.entries)).toBe(true);
     expect(TRUSTED_REVISION_LEDGER.entries.every(Object.isFrozen)).toBe(true);
@@ -522,18 +530,35 @@ describe("SyTUI contract manifest", () => {
     expect(JSON.stringify(events)).toContain("action");
   });
 
-  it("preserves the exact trusted 0.1 manifest while accepting current 0.2", () => {
-    const legacy = requireSuccess(verifyManifest(readJson(legacyManifestUrl)));
+  it("refuses a self-consistent manifest after any fixture digest tamper", () => {
+    const manifest = loadManifest();
+    for (const key of ["canonicalValues", "compatibilityMatrix", "invalidFixtures"] as const) {
+      const tampered = {
+        ...manifest,
+        artifactDigests: { ...manifest.artifactDigests, [key]: "f".repeat(64) },
+      };
+      const selfConsistent = {
+        ...tampered,
+        manifestDigest: computeManifestDigest(tampered),
+      };
+      expect(requireFailureCode(verifyManifest(selfConsistent))).toBe("SYTUI_HASH_MISMATCH");
+    }
+  });
+
+  it("refuses the historical 0.1 manifest while accepting current 0.2", () => {
+    const legacyValue = readJson(legacyManifestUrl);
+    const legacy = verifyManifest(legacyValue);
+    expect(requireFailureCode(legacy)).toBe("SYTUI_MANIFEST_MALFORMED");
+    expect(requireFailureCode(validateContractValue("ContractManifest", legacyValue))).toBe(
+      "SYTUI_SCHEMA_VALIDATION_FAILED",
+    );
     const historicalSchemas = loadIdentityRecords(
       revisionVectors.historicalSchemaArtifactUrl,
       "schema",
     );
-    expect(legacy.revision).toBe("0.1");
-    expect(legacy.manifestDigest).toBe(
-      "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
-    );
+    expect(historicalSchemas.every((record) => record.revision === "0.1")).toBe(true);
     for (const record of historicalSchemas) {
-      expect(computeRevisionDigest(record)).toBe(legacy.schemaHashes[record.contractId]);
+      expect(computeRevisionDigest(record)).toMatch(/^[0-9a-f]{64}$/u);
     }
     expect(loadManifest().revision).toBe("0.2");
   });
@@ -666,5 +691,24 @@ describe("SyTUI compatibility negotiation", () => {
     expect(JSON.stringify(expectedSecret)).not.toContain("sk-secret");
     expect(JSON.stringify(receivedSecret)).toContain("<redacted>");
     expect(JSON.stringify(expectedSecret)).toContain("<redacted>");
+  });
+
+  it("verifies caller manifests before using their features or digest", () => {
+    const manifest = loadManifest();
+    const forged = {
+      ...manifest,
+      requiredFeatures: [
+        ...manifest.requiredFeatures,
+        { featureId: "forged-critical", revision: "0.1" },
+      ],
+    };
+    const selfConsistentForge = {
+      ...forged,
+      manifestDigest: computeManifestDigest(forged),
+    };
+
+    expect(
+      requireFailureCode(negotiateCompatibility(selfConsistentForge, support(), request(manifest))),
+    ).toBe("SYTUI_HASH_MISMATCH");
   });
 });

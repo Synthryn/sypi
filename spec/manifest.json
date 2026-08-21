@@ -212,6 +212,13 @@
         }
       ]
     },
+    "sytui/manifest.json": {
+      "revision": 1,
+      "hash": "sha256:965e7dfdfc710674d8b508ab1161a0e5ec04737b3f0cf92b86c269b2444938da",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
     "state-layout.md": {
       "revision": 11,
       "hash": "sha256:a621840c85338ed52bba154865d4e9afc03a255c0eed88d83356d5e552a79c4c",

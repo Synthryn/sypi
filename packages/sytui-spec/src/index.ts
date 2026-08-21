@@ -50,6 +50,7 @@ export {
   verifyManifest,
   type CompatibilityAxisPolicy,
   type CanonicalJsonValue,
+  type ContractArtifactDigests,
   type ContractId,
   type ContractManifest,
   type ContractRevisionRecord,

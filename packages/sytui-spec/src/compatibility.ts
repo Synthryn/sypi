@@ -10,6 +10,7 @@ import {
   SYTUI_CORE_CONTRACT_ID,
   isCanonicalGeneration,
   isSha256Digest,
+  verifyManifest,
   type ContractManifest,
   type FeatureRevision,
 } from "./manifest.ts";
@@ -118,9 +119,12 @@ export function negotiateCompatibility(
   supportValue: unknown,
   requestValue: unknown,
 ): ContractResult<NegotiatedCompatibility> {
+  const verifiedManifest = verifyManifest(manifest);
+  if (!verifiedManifest.ok) return verifiedManifest;
+  const trustedManifest = verifiedManifest.value;
   const manifestContext = contractErrorContext({
-    contractId: manifest.contractId,
-    contractRevision: manifest.revision,
+    contractId: trustedManifest.contractId,
+    contractRevision: trustedManifest.revision,
   });
   const parsedSupport = parseSupport(supportValue, manifestContext);
   if (!parsedSupport.ok) return parsedSupport;
@@ -129,21 +133,21 @@ export function negotiateCompatibility(
   const support = parsedSupport.value;
   const request = parsedRequest.value;
   const context = contractErrorContext({
-    contractId: manifest.contractId,
-    contractRevision: manifest.revision,
+    contractId: trustedManifest.contractId,
+    contractRevision: trustedManifest.revision,
     generation: request.generation,
   });
 
   const expectedSpec = {
-    contractId: manifest.contractId,
-    revision: manifest.revision,
+    contractId: trustedManifest.contractId,
+    revision: trustedManifest.revision,
   };
   if (!isExactV0Revision(request.spec.revision) || !revisionsMatch(expectedSpec, request.spec)) {
     return contractFailure({
       code: "SYTUI_CONTRACT_REVISION_UNSUPPORTED",
       class: "contract-mismatch",
       operation: "compatibility.negotiate",
-      expected: [`${manifest.contractId}:${manifest.revision}`],
+      expected: [`${trustedManifest.contractId}:${trustedManifest.revision}`],
       received: [
         `${safeContractValue(request.spec.contractId)}:${safeContractValue(request.spec.revision)}`,
       ],
@@ -151,12 +155,12 @@ export function negotiateCompatibility(
       context,
     });
   }
-  if (request.spec.semanticHash !== manifest.semanticHash) {
+  if (request.spec.semanticHash !== trustedManifest.semanticHash) {
     return contractFailure({
       code: "SYTUI_HASH_MISMATCH",
       class: "contract-mismatch",
       operation: "compatibility.negotiate",
-      expected: [manifest.semanticHash],
+      expected: [trustedManifest.semanticHash],
       received: [safeContractValue(request.spec.semanticHash)],
       remedy: "load the manifest and corpus published for the requested contract revision",
       context,
@@ -216,13 +220,13 @@ export function negotiateCompatibility(
   }
 
   const selectedRequired: FeatureRevision[] = [];
-  for (const feature of manifest.requiredFeatures) {
-    const failure = requireFeature(manifest, support, feature);
+  for (const feature of trustedManifest.requiredFeatures) {
+    const failure = requireFeature(trustedManifest, support, feature);
     if (failure !== null) return failure;
     appendFeature(selectedRequired, feature);
   }
   for (const feature of request.requiredFeatures) {
-    const failure = requireFeature(manifest, support, feature);
+    const failure = requireFeature(trustedManifest, support, feature);
     if (failure !== null) return failure;
     appendFeature(selectedRequired, feature);
   }
@@ -230,7 +234,7 @@ export function negotiateCompatibility(
   const selectedOptional: FeatureRevision[] = [];
   const unavailableOptional: FeatureRevision[] = [];
   for (const feature of request.optionalFeatures) {
-    const known = findKnownFeature(manifest, feature.featureId);
+    const known = findKnownFeature(trustedManifest, feature.featureId);
     if (
       known !== undefined &&
       known.revision === feature.revision &&
@@ -252,8 +256,8 @@ export function negotiateCompatibility(
       package: Object.freeze({ ...request.package }),
       spec: Object.freeze({
         contractId: SYTUI_CORE_CONTRACT_ID,
-        revision: manifest.revision,
-        semanticHash: manifest.semanticHash,
+        revision: trustedManifest.revision,
+        semanticHash: trustedManifest.semanticHash,
       }),
       adapters: freezeRevisions(request.adapters),
       features: Object.freeze({

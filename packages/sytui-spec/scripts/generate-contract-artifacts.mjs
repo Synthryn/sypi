@@ -818,6 +818,35 @@ function sha256(value) {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
+const DIGEST_PLACEHOLDER = "0".repeat(64);
+
+function canonicalValuesDigest(value) {
+  const masked = JSON.parse(JSON.stringify(value));
+  const manifestCases = [...masked.cases, ...masked.invalidCases].filter(
+    (candidate) =>
+      typeof candidate.value === "object" &&
+      candidate.value !== null &&
+      candidate.value.manifestDigest !== undefined,
+  );
+  if (manifestCases.length === 0) {
+    throw new Error("canonical values are missing the ContractManifest fixture");
+  }
+  for (const manifestCase of manifestCases) {
+    manifestCase.value.manifestDigest = DIGEST_PLACEHOLDER;
+    manifestCase.value.artifactDigests = {
+      canonicalValues: DIGEST_PLACEHOLDER,
+      compatibilityMatrix: DIGEST_PLACEHOLDER,
+      invalidFixtures: DIGEST_PLACEHOLDER,
+    };
+    if (typeof manifestCase.canonicalJson === "string") {
+      manifestCase.canonicalJson = serializeCanonicalJson(normalized(manifestCase.value));
+      manifestCase.sha256 = sha256(manifestCase.canonicalJson);
+    }
+  }
+  const canonical = serializeCanonicalJson(normalized(masked));
+  return sha256(canonical);
+}
+
 function json(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
@@ -918,18 +947,15 @@ const cases = validInputs.map(([id, schemaId, value]) => {
     sha256: result.value.sha256,
   };
 });
-writeFileSync(
-  resolve(outputRoot, "canonical-values.json"),
-  json({
-    fixtureRevision: "0.2",
-    contractRevision: "sytui.core:0.2",
-    canonicalization: "RFC8785-after-closed-schema-validation",
-    schemaCatalogDigest: report.catalogDigest,
-    cases,
-    invalidCases: invalidInputs,
-  }),
-  "utf8",
-);
+const canonicalValuesArtifact = {
+  fixtureRevision: "0.2",
+  contractRevision: "sytui.core:0.2",
+  canonicalization: "RFC8785-after-closed-schema-validation",
+  schemaCatalogDigest: report.catalogDigest,
+  cases,
+  invalidCases: invalidInputs,
+};
+writeFileSync(resolve(outputRoot, "canonical-values.json"), json(canonicalValuesArtifact), "utf8");
 
 const invalidLines = invalidInputs.map(
   (fixture) =>
@@ -953,6 +979,14 @@ scene fixtures also prove unique ownership, cycle/reference rejection, and
 paired keyboard/pointer routes for every declared action binding.
 `;
 writeFileSync(resolve(outputRoot, "invalid-fixtures.md"), invalidReport, "utf8");
+
+const expectedArtifactDigests = {
+  canonicalValues: canonicalValuesDigest(canonicalValuesArtifact),
+  compatibilityMatrix: sha256(
+    readFileSync(resolve(checkedOutputRoot, "compatibility-matrix.json"), "utf8"),
+  ),
+  invalidFixtures: "",
+};
 
 const formatterPackage = JSON.parse(
   readFileSync(resolve(repositoryRoot, "node_modules/oxfmt/package.json"), "utf8"),
@@ -978,6 +1012,21 @@ execFileSync(
   ],
   { cwd: repositoryRoot, stdio: "inherit" },
 );
+
+expectedArtifactDigests.invalidFixtures = sha256(
+  readFileSync(resolve(outputRoot, "invalid-fixtures.md"), "utf8"),
+);
+const artifactDigestsArePlaceholders = Object.values(manifest.artifactDigests).every(
+  (digest) => digest === DIGEST_PLACEHOLDER,
+);
+if (
+  !artifactDigestsArePlaceholders &&
+  JSON.stringify(manifest.artifactDigests) !== JSON.stringify(expectedArtifactDigests)
+) {
+  throw new Error(
+    `manifest artifact digests are stale; expected ${JSON.stringify(expectedArtifactDigests)}`,
+  );
+}
 
 const generatedFiles = [
   "canonical-values.json",

@@ -862,6 +862,22 @@
       "required": ["package", "spec", "adapter", "feature", "profile", "capability"],
       "additionalProperties": false
     },
+    "ContractArtifactDigests": {
+      "type": "object",
+      "properties": {
+        "canonicalValues": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "compatibilityMatrix": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "invalidFixtures": {
+          "$ref": "#/$defs/Sha256"
+        }
+      },
+      "required": ["canonicalValues", "compatibilityMatrix", "invalidFixtures"],
+      "additionalProperties": false
+    },
     "ContractManifest": {
       "type": "object",
       "properties": {
@@ -916,6 +932,9 @@
         "vectorSetDigest": {
           "$ref": "#/$defs/Sha256"
         },
+        "artifactDigests": {
+          "$ref": "#/$defs/ContractArtifactDigests"
+        },
         "requiredFeatures": {
           "type": "array",
           "items": {
@@ -954,6 +973,7 @@
         "semanticHash",
         "schemaHashes",
         "vectorSetDigest",
+        "artifactDigests",
         "requiredFeatures",
         "optionalFeatures",
         "revisions",
