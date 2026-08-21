@@ -286,7 +286,7 @@ describe("independent SyTUI second consumer", () => {
     ).toMatchObject({ ok: false, error: { code: "controller-disposed" } });
   });
 
-  it("keeps the public dashboard usable at the 20-column minimum", async () => {
+  it("keeps the public dashboard responsive across bounded live resizes", async () => {
     const input = new TestInput();
     const output = new TestOutput();
     output.setViewport(20, 24);
@@ -304,9 +304,9 @@ describe("independent SyTUI second consumer", () => {
     });
 
     const started = await terminal.app.start();
-    const artifacts = requireDefined(terminal.app.interaction.artifacts);
-    const visibleTargetIds = visibleFocusableIds(artifacts.targets);
-    const visibleHitRegions = visibleRegions(artifacts.hitRegions);
+    let artifacts = requireDefined(terminal.app.interaction.artifacts);
+    let visibleTargetIds = visibleFocusableIds(artifacts.targets);
+    let visibleHitRegions = visibleRegions(artifacts.hitRegions);
     const terminalText = visibleOutput(output.bytes);
 
     expect(started.state).toBe("active");
@@ -317,6 +317,40 @@ describe("independent SyTUI second consumer", () => {
     expect(hasVisibleContentRegion(visibleHitRegions, 905n)).toBe(true);
     expect(terminalText).toContain("sytui");
     expect(terminalText).toContain("build");
+
+    const wideResize = terminal.app.interaction.dispatch({
+      type: "resize",
+      columns: 80,
+      rows: 24,
+      routeGeneration: "1",
+    });
+    expect(wideResize.ok).toBe(true);
+    await terminal.app.whenIdle();
+    expect(terminal.app.interaction.snapshot.viewport).toEqual({ columns: 80, rows: 24 });
+    artifacts = requireDefined(terminal.app.interaction.artifacts);
+    visibleTargetIds = visibleFocusableIds(artifacts.targets);
+    visibleHitRegions = visibleRegions(artifacts.hitRegions);
+    expect(visibleTargetIds.has(301n)).toBe(true);
+    expect(visibleTargetIds.has(401n)).toBe(true);
+    expect(visibleTargetIds.has(908n)).toBe(true);
+    expect(hasVisibleContentRegion(visibleHitRegions, 905n)).toBe(true);
+
+    const narrowResize = terminal.app.interaction.dispatch({
+      type: "resize",
+      columns: 20,
+      rows: 24,
+      routeGeneration: "1",
+    });
+    expect(narrowResize.ok).toBe(true);
+    await terminal.app.whenIdle();
+    expect(terminal.app.interaction.snapshot.viewport).toEqual({ columns: 20, rows: 24 });
+    artifacts = requireDefined(terminal.app.interaction.artifacts);
+    visibleTargetIds = visibleFocusableIds(artifacts.targets);
+    visibleHitRegions = visibleRegions(artifacts.hitRegions);
+    expect(visibleTargetIds.has(301n)).toBe(true);
+    expect(visibleTargetIds.has(401n)).toBe(true);
+    expect(visibleTargetIds.has(908n)).toBe(true);
+    expect(hasVisibleContentRegion(visibleHitRegions, 905n)).toBe(true);
 
     const tab = requireDefined(visibleHitRegions.find((region) => region.targetId === 302n));
     const pointerPress = terminal.app.interaction.dispatch({

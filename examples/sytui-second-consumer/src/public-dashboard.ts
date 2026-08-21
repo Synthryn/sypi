@@ -10,6 +10,7 @@ import {
   type SelectionSnapshot,
   type TextInputSnapshot,
 } from "@sytui/controllers";
+import type { InputResizeEvent } from "@sytui/host-node";
 import {
   CommandRegistry,
   EventDispatcher,
@@ -24,7 +25,7 @@ import {
   Navbar,
   Panel,
   Popover,
-  Sidebar,
+  ResponsiveShell,
   Stack,
   Table,
   Tabs,
@@ -34,11 +35,14 @@ import {
 import {
   createApp,
   type AppSource,
+  type RenderContext,
   type SytuiApp,
   type SytuiAppOptions,
   type UIElement,
 } from "sytui";
 import type { DashboardTarget } from "./index.ts";
+
+const DEFAULT_PUBLIC_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
 
 const PUBLIC_DATA_ROWS = Object.freeze([
   ["build", "ready", "12s"],
@@ -104,7 +108,7 @@ export interface PublicDashboardConsumer {
 export interface PublicDashboardTerminalApp {
   readonly app: SytuiApp<PublicDashboardSnapshot>;
   readonly consumer: PublicDashboardConsumer;
-  readonly close: () => ReturnType<SytuiApp<PublicDashboardSnapshot>["app"]["close"]>;
+  readonly close: () => ReturnType<SytuiApp<PublicDashboardSnapshot>["close"]>;
 }
 
 /**
@@ -112,7 +116,12 @@ export interface PublicDashboardTerminalApp {
  * facade and UI component packages. The host still owns routing and scene
  * publication; this consumer only maps stable public command IDs to state.
  */
-export function createPublicDashboardConsumer(): PublicDashboardConsumer {
+export function createPublicDashboardConsumer(
+  initialViewport: Readonly<{
+    readonly columns: number;
+    readonly rows: number;
+  }> = DEFAULT_PUBLIC_VIEWPORT,
+): PublicDashboardConsumer {
   const controllers: PublicDashboardControllers = Object.freeze({
     nav: new MenuController({ items: controllerItems(PUBLIC_NAV_ITEMS) }),
     sidebar: new MenuController({ items: controllerItems(PUBLIC_SIDEBAR_ITEMS) }),
@@ -138,6 +147,7 @@ export function createPublicDashboardConsumer(): PublicDashboardConsumer {
     controllers.search.subscribe(notify),
   ];
   let target: DashboardTarget = "tabs";
+  let viewport = safeViewport(initialViewport);
   let disposed = false;
 
   function notify(): void {
@@ -162,7 +172,8 @@ export function createPublicDashboardConsumer(): PublicDashboardConsumer {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    render: (state) => renderPublicDashboard(state, controllers),
+    render: (state, context?: RenderContext) =>
+      renderPublicDashboard(state, controllers, context?.viewport ?? viewport),
     dispose: () => dispose(),
   };
 
@@ -181,6 +192,10 @@ export function createPublicDashboardConsumer(): PublicDashboardConsumer {
     dispatcher: new EventDispatcher(),
     focus: new FocusManager(),
     hitTester: new HitTester(),
+    onResize: (event: InputResizeEvent): void => {
+      viewport = safeViewport(event);
+      notify();
+    },
     onCommand: (invocation: CommandInvocation): undefined => {
       dispatch(invocation);
       return undefined;
@@ -207,7 +222,10 @@ export function createPublicDashboardConsumer(): PublicDashboardConsumer {
 export function createPublicDashboardTerminalApp(
   options: Omit<SytuiAppOptions<PublicDashboardSnapshot>, "interactionOptions" | "source">,
 ): PublicDashboardTerminalApp {
-  const consumer = createPublicDashboardConsumer();
+  const consumer = createPublicDashboardConsumer({
+    columns: options.output?.columns ?? DEFAULT_PUBLIC_VIEWPORT.columns,
+    rows: options.output?.rows ?? DEFAULT_PUBLIC_VIEWPORT.rows,
+  });
   const app = createApp({
     ...options,
     interactionOptions: consumer.interactionOptions,
@@ -229,6 +247,7 @@ export function createPublicDashboardTerminalApp(
 function renderPublicDashboard(
   state: PublicDashboardSnapshot,
   controllers: PublicDashboardControllers,
+  viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
 ): UIElement {
   return Stack({
     id: 900n,
@@ -248,101 +267,108 @@ function renderPublicDashboard(
           }),
         ],
       }),
-      Stack({
-        // Keep the primary surface reachable on terminals narrower than the
-        // desktop sidebar. The project list is a compact drawer above the
-        // content instead of consuming a fixed side track.
-        direction: "column",
-        style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
-        children: [
-          Sidebar({
-            id: 903n,
-            label: "projects drawer",
-            width: 20,
-            children: List({
-              id: 904n,
-              label: "project list",
-              items: PUBLIC_SIDEBAR_ITEMS.map((item) => ({
+      ResponsiveShell({
+        id: 903n,
+        label: "workspace",
+        columns: viewport.columns,
+        narrowMode: "stack",
+        sidebarLabel: "projects",
+        sidebarWidth: 24,
+        sidebar: List({
+          id: 904n,
+          label: "project list",
+          items: PUBLIC_SIDEBAR_ITEMS.map((item) => ({
+            id: item.id,
+            label: item.label,
+            commandId: "sidebar.select",
+          })),
+          selectedId: selectedId(state.sidebar),
+          controller: controllers.sidebar,
+        }),
+        children: Panel({
+          id: 905n,
+          label: "run summary",
+          style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
+          children: [
+            Tabs({
+              id: 906n,
+              label: "views",
+              items: PUBLIC_TAB_ITEMS.map((item) => ({
                 id: item.id,
                 label: item.label,
-                commandId: "sidebar.select",
+                commandId: "tabs.select",
+                panel: Text({ text: `${item.label} view`, tone: "muted" }),
               })),
-              selectedId: selectedId(state.sidebar),
-              controller: controllers.sidebar,
+              activeId: selectedId(state.tabs),
+              controller: controllers.tabs,
             }),
-          }),
-          Panel({
-            id: 905n,
-            label: "run summary",
-            style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
-            children: [
-              Tabs({
-                id: 906n,
-                label: "views",
-                items: PUBLIC_TAB_ITEMS.map((item) => ({
-                  id: item.id,
-                  label: item.label,
-                  commandId: "tabs.select",
-                  panel: Text({ text: `${item.label} view`, tone: "muted" }),
-                })),
-                activeId: selectedId(state.tabs),
-                controller: controllers.tabs,
-              }),
-              Table({
-                id: 907n,
-                label: "jobs",
-                columns: [
-                  { id: "name", label: "name" },
-                  { id: "state", label: "state" },
-                  { id: "age", label: "age" },
+            Table({
+              id: 907n,
+              label: "jobs",
+              columns: [
+                { id: "name", label: "name" },
+                { id: "state", label: "state" },
+                { id: "age", label: "age" },
+              ],
+              rows: PUBLIC_TABLE_ROWS.map((row) => ({
+                id: row.id,
+                cells: row.cells,
+                commandId: "table.select",
+              })),
+              selectedId: selectedId(state.table),
+              controller: controllers.table,
+            }),
+            Editor({
+              id: 908n,
+              label: "filter jobs",
+              placeholder: "type to filter jobs",
+              value: state.search.value,
+              controller: controllers.search,
+              height: 3,
+            }),
+            Popover({
+              id: 909n,
+              label: "run details",
+              description: "choose an action for the selected run",
+              controller: controllers.dialog,
+              dismissible: true,
+              children: Stack({
+                children: [
+                  Text({ text: "run actions" }),
+                  Button({
+                    id: 910n,
+                    label: "confirm run",
+                    commandId: "dialog.confirm",
+                    children: Text({ text: "confirm" }),
+                  }),
+                  Button({
+                    id: 911n,
+                    label: "cancel run",
+                    commandId: "dialog.cancel",
+                    children: Text({ text: "cancel" }),
+                  }),
                 ],
-                rows: PUBLIC_TABLE_ROWS.map((row) => ({
-                  id: row.id,
-                  cells: row.cells,
-                  commandId: "table.select",
-                })),
-                selectedId: selectedId(state.table),
-                controller: controllers.table,
               }),
-              Editor({
-                id: 908n,
-                label: "filter jobs",
-                placeholder: "type to filter jobs",
-                value: state.search.value,
-                controller: controllers.search,
-                height: 3,
-              }),
-              Popover({
-                id: 909n,
-                label: "run details",
-                description: "choose an action for the selected run",
-                controller: controllers.dialog,
-                dismissible: true,
-                children: Stack({
-                  children: [
-                    Text({ text: "run actions" }),
-                    Button({
-                      id: 910n,
-                      label: "confirm run",
-                      commandId: "dialog.confirm",
-                      children: Text({ text: "confirm" }),
-                    }),
-                    Button({
-                      id: 911n,
-                      label: "cancel run",
-                      commandId: "dialog.cancel",
-                      children: Text({ text: "cancel" }),
-                    }),
-                  ],
-                }),
-              }),
-              Text({ text: `focus: ${state.target}`, tone: "muted" }),
-            ],
-          }),
-        ],
+            }),
+            Text({ text: `focus: ${state.target}`, tone: "muted" }),
+          ],
+        }),
       }),
     ],
   });
+}
+
+function safeViewport(
+  viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
+): Readonly<{ readonly columns: number; readonly rows: number }> {
+  return Object.freeze({
+    columns: safeViewportDimension(viewport.columns, DEFAULT_PUBLIC_VIEWPORT.columns),
+    rows: safeViewportDimension(viewport.rows, DEFAULT_PUBLIC_VIEWPORT.rows),
+  });
+}
+
+function safeViewportDimension(value: number, fallback: number): number {
+  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
 function dispatchPublicCommand(
