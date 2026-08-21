@@ -52,6 +52,20 @@ afterEach(() => {
 });
 
 describe("run-parallel", () => {
+  it("bounds all-SyTUI batches without changing ordinary batches", () => {
+    const cwd = scratchPackage({
+      "sytui:one": 'node -e "console.log(1)"',
+      one: 'node -e "console.log(1)"',
+    });
+    const sytui = runParallel(cwd, ["sytui:one"]);
+    expect(sytui.status).toBe(0);
+    expect(sytui.output).toContain("run-parallel: SyTUI batch concurrency limit");
+
+    const ordinary = runParallel(cwd, ["one"]);
+    expect(ordinary.status).toBe(0);
+    expect(ordinary.output).not.toContain("SyTUI batch concurrency limit");
+  });
+
   it("runs every phase and reports a duration for each", () => {
     const cwd = scratchPackage({
       one: 'node -e "console.log(1)"',

@@ -10,8 +10,10 @@
  *
  * Usage: node scripts/run-parallel.mjs [--limit N] [--needs script=dependency[,dependency...]] <script> [<script>...]
  *
- * With no --limit, all scripts start at once. Exit code is 1 when any
- * child fails, 0 otherwise.
+ * With no --limit, all scripts start at once except an all-SyTUI batch, which
+ * uses up to eight workers (capped by the host's available parallelism). SyPi
+ * batches retain their unbounded default. Exit code is 1 when any child fails,
+ * 0 otherwise.
  */
 import { spawn } from "node:child_process";
 import { availableParallelism } from "node:os";
@@ -19,6 +21,7 @@ import { createInterface } from "node:readline";
 
 const args = process.argv.slice(2);
 
+const SYTUI_DEFAULT_LIMIT = 8;
 let limit = Infinity;
 if (args[0] === "--limit") {
   limit = Number(args[1]);
@@ -53,6 +56,12 @@ while (args[0] === "--needs") {
 if (args.length === 0) {
   console.error("run-parallel: no scripts given");
   process.exit(2);
+}
+
+const isSyTuiBatch = args.every((name) => name.startsWith("sytui:"));
+if (isSyTuiBatch && limit === Infinity) {
+  limit = Math.min(SYTUI_DEFAULT_LIMIT, availableParallelism());
+  console.log(`run-parallel: SyTUI batch concurrency limit ${limit}`);
 }
 
 const scriptNames = new Set(args);
