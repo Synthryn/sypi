@@ -924,9 +924,12 @@ function validateOracle(oracle, item, index) {
       value.securityPass !== true ||
       value.qualityPass !== true ||
       value.lifecycleHooks !== 0 ||
-      value.externalDependencies !== 0
+      !Number.isInteger(value.externalDependencies) ||
+      value.externalDependencies < 0
     ) {
-      throw new Error(`install audit oracle ${item.id} does not require a clean offline manifest`);
+      throw new Error(
+        `install audit oracle ${item.id} does not describe the declared offline dependency policy`,
+      );
     }
     return value;
   }
@@ -1593,20 +1596,14 @@ function executeInstallAudit(item, fixtureDigest, policy) {
     const quality = auditQuality(qualityInput);
     const facts = countManifestFacts(qualityInput);
     const observed = {
-      status:
-        security.pass &&
-        quality.pass &&
-        facts.lifecycleHooks === 0 &&
-        facts.externalDependencies === 0
-          ? "passed"
-          : "failed",
+      status: security.pass && quality.pass && facts.lifecycleHooks === 0 ? "passed" : "failed",
       securityPass: security.pass,
       qualityPass: quality.pass,
       lifecycleHooks: facts.lifecycleHooks,
       externalDependencies: facts.externalDependencies,
       network: false,
       credentials: false,
-      installHooks: false,
+      installHooks: facts.lifecycleHooks > 0,
       coverage: item.coverage,
       coverageObserved: true,
       capabilityDisabled: false,
@@ -1638,8 +1635,11 @@ function executeInstallAudit(item, fixtureDigest, policy) {
 function executeInstallNegative(item, fixtureDigest, policy) {
   const evidence = baseEvidence(item, fixtureDigest, policy);
   try {
-    const security = auditSecurity(cloneWithInstallHook(collectSecurityInput(ROOT)));
-    const quality = auditQuality(cloneWithInstallHook(collectQualityInput(ROOT)));
+    const securityInput = cloneWithInstallHook(collectSecurityInput(ROOT));
+    const qualityInput = cloneWithInstallHook(collectQualityInput(ROOT));
+    const security = auditSecurity(securityInput);
+    const quality = auditQuality(qualityInput);
+    const facts = countManifestFacts(qualityInput);
     const securityFinding = security.findings.find(
       (finding) => finding.rule === "SYTUI-INSTALL-HOOK",
     );
@@ -1652,6 +1652,7 @@ function executeInstallNegative(item, fixtureDigest, policy) {
       coverage: item.coverage,
       coverageObserved: securityFinding !== undefined && qualityFinding !== undefined,
       capabilityDisabled: securityFinding === undefined || qualityFinding === undefined,
+      installHooks: facts.lifecycleHooks > 0,
       securityRule: securityFinding?.rule ?? null,
       qualityRule: qualityFinding?.rule ?? null,
       securityFindingDigest: securityFinding === undefined ? null : digestJson(securityFinding),

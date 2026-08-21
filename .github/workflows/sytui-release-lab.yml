@@ -108,6 +108,18 @@ jobs:
             2>"$SCHEDULE_OUTPUT/stderr.log"
           status=$?
           printf '%s\n' "$status" >"$SCHEDULE_OUTPUT/exit-code"
+          mkdir -p "$SCHEDULE_OUTPUT/control-plane"
+          if [ -f "$SCHEDULE_OUTPUT/scheduled-unsigned-receipt.json" ]; then
+            node --input-type=module - \
+              "$SCHEDULE_OUTPUT/scheduled-unsigned-receipt.json" \
+              "$SCHEDULE_OUTPUT/control-plane/unsigned-receipt.sha256" <<'NODE'
+          import { createHash } from "node:crypto";
+          import { readFileSync, writeFileSync } from "node:fs";
+          const [, , receiptPath, digestPath] = process.argv;
+          const digest = createHash("sha256").update(readFileSync(receiptPath)).digest("hex");
+          writeFileSync(digestPath, `${digest}\n`, { mode: 0o600 });
+          NODE
+          fi
           # A process-level failure can happen before the lab writes its
           # receipt. Keep an explicit fail-closed record in the artifact rather
           # than losing the capability-disable evidence with the failed step.
@@ -158,7 +170,27 @@ jobs:
           if [ -z "${SYTUI_SCHEDULER_ENVELOPE_PATH:-}" ] || [ -z "${SYTUI_SCHEDULER_TRUST_PATH:-}" ] || [ -z "${SYTUI_SCHEDULER_TRUST_SHA256:-}" ]; then
             printf '%s\n' 'external scheduler signer/admission is not provisioned; scheduled capability remains blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
             printf '%s\n' 'required: SYTUI_SCHEDULER_ENVELOPE_PATH, SYTUI_SCHEDULER_TRUST_PATH, and SYTUI_SCHEDULER_TRUST_SHA256 after the first receipt' >"$SCHEDULE_OUTPUT/control-plane/contract"
-            exit 0
+            exit 2
+          fi
+          if [ ! -f "$SCHEDULE_OUTPUT/scheduled-unsigned-receipt.json" ] || [ ! -f "$SCHEDULE_OUTPUT/control-plane/unsigned-receipt.sha256" ]; then
+            printf '%s\n' 'unsigned scheduler receipt or digest is unavailable; scheduled capability remains blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
+            exit 2
+          fi
+          case "$SYTUI_SCHEDULER_ENVELOPE_PATH" in
+            "$GITHUB_WORKSPACE"|"$GITHUB_WORKSPACE"/*)
+              printf '%s\n' 'scheduler envelope must be provisioned outside the workspace' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
+              exit 2
+              ;;
+          esac
+          case "$SYTUI_SCHEDULER_TRUST_PATH" in
+            "$GITHUB_WORKSPACE"|"$GITHUB_WORKSPACE"/*)
+              printf '%s\n' 'scheduler trust anchor must be provisioned outside the workspace' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
+              exit 2
+              ;;
+          esac
+          if [ ! -f "$SYTUI_SCHEDULER_ENVELOPE_PATH" ] || [ ! -f "$SYTUI_SCHEDULER_TRUST_PATH" ]; then
+            printf '%s\n' 'external scheduler envelope or trust anchor is unavailable; scheduled capability remains blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
+            exit 2
           fi
           node benchmarks/sytui/tier-bcd-lab.mjs \
             --schedule "$SCHEDULE_ID" \
@@ -170,13 +202,18 @@ jobs:
             2>"$SCHEDULE_OUTPUT/post-admission-stderr.log"
           status=$?
           printf '%s\n' "$status" >"$SCHEDULE_OUTPUT/post-admission-exit-code"
-          exit 0
+          exit "$status"
       - name: require an admitted green receipt
         if: always()
         run: |
-          node --input-type=module - "$SCHEDULE_OUTPUT/scheduled-failure-log.json" <<'NODE'
+          node --input-type=module - \
+            "$SCHEDULE_OUTPUT/scheduled-failure-log.json" \
+            "$SCHEDULE_OUTPUT/scheduled-unsigned-receipt.json" \
+            "$SCHEDULE_OUTPUT/control-plane/unsigned-receipt.sha256" \
+            "$SCHEDULE_OUTPUT/post-admission-exit-code" <<'NODE'
+          import { createHash } from "node:crypto";
           import { readFileSync } from "node:fs";
-          const [, , path] = process.argv;
+          const [, , path, unsignedPath, digestPath, postExitPath] = process.argv;
           let receipt;
           try {
             receipt = JSON.parse(readFileSync(path, "utf8"));
@@ -193,11 +230,26 @@ jobs:
               `scheduled run is not admitted: status=${String(receipt.status)} failures=${String(failures)} blockers=${String(blockers)} capabilityDisables=${String(disables)}`,
             );
           }
+          const unsigned = JSON.parse(readFileSync(unsignedPath, "utf8"));
+          const expectedDigest = readFileSync(digestPath, "utf8").trim();
+          const actualDigest = createHash("sha256").update(readFileSync(unsignedPath)).digest("hex");
+          if (expectedDigest !== actualDigest) {
+            throw new Error("unsigned scheduler receipt digest is stale");
+          }
+          if (receipt.runDigest !== unsigned.runDigest) {
+            throw new Error("admitted scheduler receipt is not bound to the unsigned run");
+          }
+          if (readFileSync(postExitPath, "utf8").trim() !== "0") {
+            throw new Error("scheduler signer did not admit a successful run");
+          }
           const run = Array.isArray(receipt.runs) && receipt.runs.length === 1 ? receipt.runs[0] : null;
           if (
             run === null ||
             !run.scheduler ||
             run.scheduler.status !== "verified" ||
+            run.id !== process.env.SCHEDULE_ID ||
+            run.scheduler.workflowId !== process.env.SYTUI_SCHEDULER_WORKFLOW_ID ||
+            run.scheduler.uniqueRunId !== process.env.SYTUI_SCHEDULER_UNIQUE_RUN_ID ||
             typeof run.scheduler.trustAnchorDigest !== "string" ||
             typeof run.scheduler.trustRootDigest !== "string" ||
             typeof run.scheduler.uniqueRunId !== "string"

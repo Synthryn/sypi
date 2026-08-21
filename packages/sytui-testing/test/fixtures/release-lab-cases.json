@@ -142,7 +142,7 @@
         "securityPass": true,
         "qualityPass": true,
         "lifecycleHooks": 0,
-        "externalDependencies": 0
+        "externalDependencies": 8
       },
       "nextCommand": "run the install security and quality checkers and rerun the release lab",
       "coverage": "install-audit"

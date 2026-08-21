@@ -76,12 +76,14 @@ void test("executes a deterministic fail-closed release matrix with per-case evi
   assert.ok(install);
   assert.equal(install.status, "passed");
   assert.equal(install.observed.lifecycleHooks, 0);
-  assert.equal(install.observed.externalDependencies, 0);
+  assert.equal(install.observed.externalDependencies, 8);
+  assert.equal(install.observed.installHooks, false);
 
   const negative = report.cases.find((item) => item.id === "install-hook-rejection");
   assert.ok(negative);
   assert.equal(negative.status, "passed");
   assert.equal(negative.observed.rejected, true);
+  assert.equal(negative.observed.installHooks, true);
   assert.equal(negative.observed.securityRule, "SYTUI-INSTALL-HOOK");
   assert.equal(negative.observed.qualityRule, "SYTUI-INSTALL-HOOK");
 

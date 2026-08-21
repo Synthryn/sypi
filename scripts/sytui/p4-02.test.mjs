@@ -970,6 +970,10 @@ void test("keeps scheduler signing post-execution and explicitly fail closed", (
   assert.match(workflow, /SYTUI_SCHEDULER_ENVELOPE_PATH/u);
   assert.match(workflow, /SYTUI_SCHEDULER_TRUST_PATH/u);
   assert.match(workflow, /SYTUI_SCHEDULER_TRUST_SHA256/u);
+  assert.match(workflow, /unsigned-receipt\.sha256/u);
+  assert.match(workflow, /external scheduler envelope or trust anchor is unavailable/u);
+  assert.match(workflow, /admitted scheduler receipt is not bound to the unsigned run/u);
+  assert.match(workflow, /scheduler envelope must be provisioned outside the workspace/u);
   assert.doesNotMatch(workflow, /SYTUI_ROUTE_ADMISSION_RUN_ID/u);
   assert.match(workflow, /no pre-run/u);
 });
