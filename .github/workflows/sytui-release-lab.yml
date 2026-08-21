@@ -1,9 +1,10 @@
 name: SyTUI release lab
 
 # The release-lab schedules are intentionally credentialless. They execute the
-# real Tier C/D runners, persist their signed/conditional receipts, and fail
-# closed until every scheduled run is admitted and green. A blocked receipt is
-# useful evidence, not a successful compatibility claim.
+# real Tier C/D runners, persist an unsigned receipt, and stop at an explicit
+# artifact handoff. A later authenticated dispatch may admit that exact
+# receipt; a missing signer response stays blocked. A blocked receipt is useful
+# evidence, not a successful compatibility claim.
 on:
   schedule:
     - cron: "17 2 * * *" # nightly-parser-fuzz
@@ -13,18 +14,51 @@ on:
     - cron: "29 3 * * 0" # weekly-release-lab
   workflow_dispatch:
     inputs:
+      phase:
+        description: "execute a lab or admit an external signer response"
+        type: choice
+        required: true
+        default: execute
+        options:
+          - execute
+          - admit
       cadence:
         description: "scheduled corpus to run"
         type: choice
-        required: true
+        required: false
         default: all
         options:
           - all
           - nightly
           - weekly
+      schedule_id:
+        description: "schedule id from the unsigned receipt (admit phase)"
+        type: string
+        required: false
+      source_run_id:
+        description: "execution workflow run id that owns the unsigned artifact"
+        type: string
+        required: false
+      source_commit:
+        description: "optional execution commit pin checked against the handoff"
+        type: string
+        required: false
+      source_artifact:
+        description: "unsigned handoff artifact name from the execution run"
+        type: string
+        required: false
+      signer_run_id:
+        description: "external signer workflow run id that owns its response"
+        type: string
+        required: false
+      signer_artifact:
+        description: "external signer response artifact name"
+        type: string
+        required: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: sytui-release-lab
@@ -47,6 +81,7 @@ env:
 
 jobs:
   scheduled-run:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.phase == 'execute')
     name: ${{ matrix.id }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -156,7 +191,7 @@ jobs:
           NODE
           fi
           exit "$status"
-      - name: persist external scheduler signer handoff
+      - name: persist unsigned scheduler signer handoff
         if: always()
         continue-on-error: true
         run: |
@@ -173,6 +208,7 @@ jobs:
           let status = "blocked";
           let reason = "unsigned scheduler receipt is unavailable";
           let unsignedReceiptSha256 = null;
+          let unsignedRunDigest = null;
           try {
             const unsignedReceipt = JSON.parse(readFileSync(unsignedPath, "utf8"));
             const digest = readFileSync(digestPath, "utf8").trim();
@@ -180,8 +216,9 @@ jobs:
               throw new Error("unsigned receipt or digest is not bound to this schedule");
             }
             status = "awaiting-external-signer";
-            reason = "external signer must retrieve this handoff and return a run-bound envelope";
+            reason = "external signer must retrieve this handoff and return a run-bound response artifact";
             unsignedReceiptSha256 = digest;
+            unsignedRunDigest = unsignedReceipt.runDigest;
           } catch (error) {
             reason = error instanceof Error ? error.message : String(error);
           }
@@ -193,19 +230,21 @@ jobs:
                 protocol: "sytui-scheduler-signing/v1",
                 status,
                 scheduleId,
+                executionRunId: process.env.GITHUB_RUN_ID,
                 workflowId: process.env.SYTUI_SCHEDULER_WORKFLOW_ID,
                 uniqueRunId: process.env.SYTUI_SCHEDULER_UNIQUE_RUN_ID,
                 commit: process.env.GITHUB_SHA,
                 unsignedReceiptPath: "../scheduled-unsigned-receipt.json",
                 unsignedReceiptSha256,
+                unsignedRunDigest,
                 requiredResponseFiles: [
-                  "scheduler-envelope.json",
-                  "scheduler-trust.json",
-                  "trust-sha256",
+                  "control-plane/scheduler-response.json",
+                  "control-plane/scheduler-envelope.json",
+                  "control-plane/scheduler-trust.json",
                 ],
                 reason,
                 nextCommand:
-                  "provision an external signer, bind its response to unsignedReceiptSha256, then rerun the second-admission step",
+                  "dispatch the admission phase with this artifact; bind its response to unsignedReceiptSha256 before admission",
               },
               null,
               2,
@@ -213,107 +252,299 @@ jobs:
             { mode: 0o600 },
           );
           NODE
-      - name: post-execution scheduler signing and second admission
+      - name: persist scheduled receipt and failure evidence
         if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sytui-release-lab-${{ matrix.id }}
+          if-no-files-found: error
+          retention-days: 14
+          path: ${{ env.SCHEDULE_OUTPUT }}
+
+  # The signer is not a step in the execution job. It receives the uploaded
+  # handoff, signs outside this run, and publishes a response artifact. An
+  # authenticated dispatch starts this job later and downloads both artifacts
+  # by immutable run id before it admits anything.
+  admission:
+    name: admit ${{ inputs.schedule_id || 'unsigned receipt' }}
+    if: github.event_name == 'workflow_dispatch' && inputs.phase == 'admit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SCHEDULE_ID: ${{ inputs.schedule_id }}
+      SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+      SOURCE_ARTIFACT: ${{ inputs.source_artifact }}
+      SIGNER_RUN_ID: ${{ inputs.signer_run_id }}
+      SIGNER_ARTIFACT: ${{ inputs.signer_artifact }}
+      # The checkout below is explicitly non-clean so downloaded artifacts
+      # survive while the evaluator is pinned to the handoff commit.
+      SOURCE_ROOT: ${{ github.workspace }}/.sytui-admission/source
+      SIGNER_ROOT: ${{ github.workspace }}/.sytui-admission/signer
+      ADMISSION_OUTPUT: ${{ github.workspace }}/.sytui-admission/output
+    steps:
+      - name: require explicit signer exchange inputs
+        run: |
+          set -eu
+          for value in "$SCHEDULE_ID" "$SOURCE_RUN_ID" "$SOURCE_ARTIFACT" "$SIGNER_RUN_ID" "$SIGNER_ARTIFACT"; do
+            test -n "$value" || {
+              echo "sytui-release-lab: admission requires schedule, source, and signer artifact inputs" >&2
+              exit 2
+            }
+          done
+          case "$SCHEDULE_ID" in
+            (*[!A-Za-z0-9._-]*|'') echo "sytui-release-lab: invalid schedule_id" >&2; exit 2 ;;
+          esac
+          case "$SOURCE_RUN_ID" in
+            (0|*[!0-9]*) echo "sytui-release-lab: source_run_id must be numeric" >&2; exit 2 ;;
+          esac
+          case "$SIGNER_RUN_ID" in
+            (0|*[!0-9]*) echo "sytui-release-lab: signer_run_id must be numeric" >&2; exit 2 ;;
+          esac
+          case "$SOURCE_ARTIFACT" in
+            (*[!A-Za-z0-9._-]*|'') echo "sytui-release-lab: invalid source_artifact" >&2; exit 2 ;;
+          esac
+          case "$SIGNER_ARTIFACT" in
+            (*[!A-Za-z0-9._-]*|'') echo "sytui-release-lab: invalid signer_artifact" >&2; exit 2 ;;
+          esac
+          mkdir -p "$SOURCE_ROOT" "$SIGNER_ROOT" "$ADMISSION_OUTPUT/control-plane"
+
+      - name: download unsigned execution artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ inputs.source_artifact }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id }}
+          path: ${{ env.SOURCE_ROOT }}
+
+      - name: download external signer response artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ inputs.signer_artifact }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.signer_run_id }}
+          path: ${{ env.SIGNER_ROOT }}
+
+      - name: verify exchange identity and provision downloaded response
+        id: exchange
+        env:
+          SOURCE_COMMIT_INPUT: ${{ inputs.source_commit }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import { createHash } from "node:crypto";
+          import { readFileSync, writeFileSync, chmodSync } from "node:fs";
+          import { join, resolve } from "node:path";
+
+          const sourceRoot = resolve(process.env.SOURCE_ROOT);
+          const signerRoot = resolve(process.env.SIGNER_ROOT);
+          const output = resolve(process.env.ADMISSION_OUTPUT);
+          const scheduleId = process.env.SCHEDULE_ID;
+          const sourceRunId = process.env.SOURCE_RUN_ID;
+          const signerRunId = process.env.SIGNER_RUN_ID;
+          const commitPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+          const digestPattern = /^[a-f0-9]{64}$/u;
+          const readJson = (path, label) => {
+            try {
+              return JSON.parse(readFileSync(path, "utf8"));
+            } catch (error) {
+              throw new Error(`${label} is missing or invalid: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          };
+          const requireRecord = (value, label) => {
+            if (value === null || typeof value !== "object" || Array.isArray(value)) {
+              throw new Error(`${label} must be an object`);
+            }
+            return value;
+          };
+          const requireString = (value, label) => {
+            if (typeof value !== "string" || value.length === 0) throw new Error(`${label} is missing`);
+            return value;
+          };
+          const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+          const sourceHandoff = readJson(join(sourceRoot, "control-plane", "signer-handoff.json"), "signer handoff");
+          const unsignedPath = join(sourceRoot, "scheduled-unsigned-receipt.json");
+          const unsignedBytes = readFileSync(unsignedPath);
+          const unsigned = requireRecord(readJson(unsignedPath, "unsigned schedule receipt"), "unsigned schedule receipt");
+          const responsePath = join(signerRoot, "control-plane", "scheduler-response.json");
+          const envelopePath = join(signerRoot, "control-plane", "scheduler-envelope.json");
+          const trustPath = join(signerRoot, "control-plane", "scheduler-trust.json");
+          const response = requireRecord(readJson(responsePath, "scheduler response"), "scheduler response");
+          const envelope = requireRecord(readJson(envelopePath, "scheduler envelope"), "scheduler envelope");
+          const receiptDigest = sha256(unsignedBytes);
+          const trustDigest = sha256(readFileSync(trustPath));
+          const envelopeDigest = sha256(readFileSync(envelopePath));
+          const identity = {
+            scheduleId,
+            sourceRunId,
+            workflowId: requireString(sourceHandoff.workflowId, "signer handoff.workflowId"),
+            uniqueRunId: requireString(sourceHandoff.uniqueRunId, "signer handoff.uniqueRunId"),
+            commit: requireString(sourceHandoff.commit, "signer handoff.commit"),
+            unsignedRunDigest: requireString(sourceHandoff.unsignedRunDigest, "signer handoff.unsignedRunDigest"),
+          };
+          if (sourceHandoff.status !== "awaiting-external-signer") {
+            throw new Error("signer handoff is not awaiting an external response");
+          }
+          if (sourceHandoff.scheduleId !== scheduleId || sourceHandoff.executionRunId !== sourceRunId) {
+            throw new Error("signer handoff is bound to a different schedule or execution run");
+          }
+          if (!commitPattern.test(identity.commit)) throw new Error("signer handoff commit is invalid");
+          if (process.env.SOURCE_COMMIT_INPUT !== "" && process.env.SOURCE_COMMIT_INPUT !== identity.commit) {
+            throw new Error("source_commit input does not match signer handoff");
+          }
+          if (!digestPattern.test(receiptDigest) || sourceHandoff.unsignedReceiptSha256 !== receiptDigest) {
+            throw new Error("unsigned receipt digest is not bound to the signer handoff");
+          }
+          if (unsigned.scheduleId !== scheduleId || unsigned.runDigest !== identity.unsignedRunDigest) {
+            throw new Error("unsigned receipt schedule or run digest is not bound to the signer handoff");
+          }
+          const unsignedRun = requireRecord(unsigned.run, "unsigned schedule receipt.run");
+          if (unsignedRun.id !== scheduleId || unsignedRun.status !== unsigned.status) {
+            throw new Error("unsigned receipt run identity is invalid");
+          }
+          const responseFields = [
+            "schemaVersion",
+            "protocol",
+            "status",
+            "scheduleId",
+            "sourceRunId",
+            "signerRunId",
+            "workflowId",
+            "uniqueRunId",
+            "commit",
+            "unsignedReceiptSha256",
+            "unsignedRunDigest",
+            "envelopePath",
+            "envelopeSha256",
+            "trustPath",
+            "trustSha256",
+          ];
+          if (Object.keys(response).some((key) => !responseFields.includes(key))) {
+            throw new Error("scheduler response has an unknown field");
+          }
+          if (response.schemaVersion !== 1 || response.protocol !== "sytui-scheduler-signing/v1" || response.status !== "signed") {
+            throw new Error("scheduler response schema or status is invalid");
+          }
+          for (const [field, expected] of Object.entries({
+            scheduleId: identity.scheduleId,
+            sourceRunId: identity.sourceRunId,
+            signerRunId,
+            workflowId: identity.workflowId,
+            uniqueRunId: identity.uniqueRunId,
+            commit: identity.commit,
+            unsignedReceiptSha256: receiptDigest,
+            unsignedRunDigest: identity.unsignedRunDigest,
+            envelopePath: "control-plane/scheduler-envelope.json",
+            trustPath: "control-plane/scheduler-trust.json",
+            envelopeSha256: envelopeDigest,
+            trustSha256: trustDigest,
+          })) {
+            if (response[field] !== expected) throw new Error(`scheduler response ${field} is not bound to the handoff`);
+          }
+          if (!digestPattern.test(response.envelopeSha256) || !digestPattern.test(response.trustSha256)) {
+            throw new Error("scheduler response file digests are invalid");
+          }
+          for (const [field, expected] of Object.entries({
+            scheduleId: identity.scheduleId,
+            runId: identity.scheduleId,
+            uniqueRunId: identity.uniqueRunId,
+            workflowId: identity.workflowId,
+            commit: identity.commit,
+            runDigest: identity.unsignedRunDigest,
+            status: unsignedRun.status,
+            exitCode: unsignedRun.exitCode,
+          })) {
+            if (envelope[field] !== expected) throw new Error(`scheduler envelope ${field} is not bound to the unsigned run`);
+          }
+          chmodSync(envelopePath, 0o600);
+          chmodSync(trustPath, 0o600);
+          writeFileSync(join(output, "control-plane", "signer-response.json"), `${JSON.stringify(response, null, 2)}\n`, { mode: 0o600 });
+          writeFileSync(join(output, "control-plane", "signer-handoff.json"), `${JSON.stringify(sourceHandoff, null, 2)}\n`, { mode: 0o600 });
+          writeFileSync(join(output, "control-plane", "unsigned-receipt.sha256"), `${receiptDigest}\n`, { mode: 0o600 });
+          writeFileSync(join(output, "control-plane", "signer-trust.sha256"), `${trustDigest}\n`, { mode: 0o600 });
+          writeFileSync(join(output, "control-plane", "signer-envelope.sha256"), `${envelopeDigest}\n`, { mode: 0o600 });
+          writeFileSync(join(output, "control-plane", "exchange-identity.json"), `${JSON.stringify({ ...identity, signerRunId, receiptDigest, envelopeDigest, trustDigest }, null, 2)}\n`, { mode: 0o600 });
+          writeFileSync(process.env.GITHUB_OUTPUT, `commit=${identity.commit}\n`, { flag: "a", mode: 0o600 });
+          writeFileSync(process.env.GITHUB_ENV, [
+            `SYPI_COMMIT_SHA=${identity.commit}`,
+            `SYTUI_COMMIT_SHA=${identity.commit}`,
+            `SYTUI_SCHEDULER_WORKFLOW_ID=${identity.workflowId}`,
+            `SYTUI_SCHEDULER_UNIQUE_RUN_ID=${identity.uniqueRunId}`,
+            `SYTUI_SCHEDULER_ENVELOPE_PATH=${envelopePath}`,
+            `SYTUI_SCHEDULER_TRUST_PATH=${trustPath}`,
+            `SYTUI_SCHEDULER_TRUST_SHA256=${trustDigest}`,
+            "",
+          ].join("\n"), { flag: "a", mode: 0o600 });
+          NODE
+
+      - name: checkout the execution commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ steps.exchange.outputs.commit }}
+          persist-credentials: false
+          fetch-depth: 0
+          clean: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: install SyTUI dependencies without lifecycle hooks
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: admit the exact unsigned receipt
+        id: admit
         continue-on-error: true
         run: |
           set +e
-          mkdir -p "$SCHEDULE_OUTPUT/control-plane"
-          # The first phase above produces the exact completed receipt. An
-          # external control-plane signer must inspect that receipt and
-          # provision both paths plus the pinned trust digest before this
-          # second phase can admit it. There is deliberately no pre-run
-          # fallback: a static envelope cannot bind the unique run or result.
-          if [ ! -f "$SCHEDULE_OUTPUT/control-plane/signer-handoff.json" ]; then
-            printf '%s\n' 'external scheduler signer handoff is unavailable; scheduled capability remains blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
-            exit 2
-          fi
-          if [ -z "${SYTUI_SCHEDULER_ENVELOPE_PATH:-}" ] || [ -z "${SYTUI_SCHEDULER_TRUST_PATH:-}" ] || [ -z "${SYTUI_SCHEDULER_TRUST_SHA256:-}" ]; then
-            printf '%s\n' 'external scheduler signer/admission is not provisioned; scheduled capability remains blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
-            printf '%s\n' 'required: SYTUI_SCHEDULER_ENVELOPE_PATH, SYTUI_SCHEDULER_TRUST_PATH, and SYTUI_SCHEDULER_TRUST_SHA256 after the first receipt' >"$SCHEDULE_OUTPUT/control-plane/contract"
-            exit 2
-          fi
-          if [ ! -f "$SCHEDULE_OUTPUT/scheduled-unsigned-receipt.json" ] || [ ! -f "$SCHEDULE_OUTPUT/control-plane/unsigned-receipt.sha256" ]; then
-            printf '%s\n' 'unsigned scheduler receipt or digest is unavailable; scheduled capability remains blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
-            exit 2
-          fi
-          case "$SYTUI_SCHEDULER_ENVELOPE_PATH" in
-            "$GITHUB_WORKSPACE"|"$GITHUB_WORKSPACE"/*)
-              printf '%s\n' 'scheduler envelope must be provisioned outside the workspace' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
-              exit 2
-              ;;
-          esac
-          case "$SYTUI_SCHEDULER_TRUST_PATH" in
-            "$GITHUB_WORKSPACE"|"$GITHUB_WORKSPACE"/*)
-              printf '%s\n' 'scheduler trust anchor must be provisioned outside the workspace' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
-              exit 2
-              ;;
-          esac
-          if [ ! -f "$SYTUI_SCHEDULER_ENVELOPE_PATH" ] || [ ! -f "$SYTUI_SCHEDULER_TRUST_PATH" ]; then
-            printf '%s\n' 'external scheduler envelope or trust anchor is unavailable; scheduled capability remains blocked' >"$SCHEDULE_OUTPUT/control-plane/unavailable"
-            exit 2
-          fi
           node benchmarks/sytui/tier-bcd-lab.mjs \
             --schedule "$SCHEDULE_ID" \
-            --output "$SCHEDULE_OUTPUT" \
-            --unsigned-receipt "$SCHEDULE_OUTPUT/scheduled-unsigned-receipt.json" \
+            --output "$ADMISSION_OUTPUT" \
+            --unsigned-receipt "$SOURCE_ROOT/scheduled-unsigned-receipt.json" \
             --scheduler-envelope "$SYTUI_SCHEDULER_ENVELOPE_PATH" \
             --scheduler-trust "$SYTUI_SCHEDULER_TRUST_PATH" \
-            >"$SCHEDULE_OUTPUT/post-admission-stdout.json" \
-            2>"$SCHEDULE_OUTPUT/post-admission-stderr.log"
+            >"$ADMISSION_OUTPUT/post-admission-stdout.json" \
+            2>"$ADMISSION_OUTPUT/post-admission-stderr.log"
           status=$?
-          printf '%s\n' "$status" >"$SCHEDULE_OUTPUT/post-admission-exit-code"
+          printf '%s\n' "$status" >"$ADMISSION_OUTPUT/post-admission-exit-code"
           exit "$status"
+
       - name: require an admitted green receipt
         if: always()
         run: |
-          node --input-type=module - \
-            "$SCHEDULE_OUTPUT/scheduled-failure-log.json" \
-            "$SCHEDULE_OUTPUT/scheduled-unsigned-receipt.json" \
-            "$SCHEDULE_OUTPUT/control-plane/unsigned-receipt.sha256" \
-            "$SCHEDULE_OUTPUT/post-admission-exit-code" <<'NODE'
+          node --input-type=module - <<'NODE'
           import { createHash } from "node:crypto";
           import { readFileSync } from "node:fs";
-          const [, , path, unsignedPath, digestPath, postExitPath] = process.argv;
-          let receipt;
-          try {
-            receipt = JSON.parse(readFileSync(path, "utf8"));
-          } catch (error) {
-            throw new Error(`scheduled receipt is missing or invalid: ${error instanceof Error ? error.message : String(error)}`);
-          }
+          import { join } from "node:path";
+
+          const output = process.env.ADMISSION_OUTPUT;
+          const sourceRoot = process.env.SOURCE_ROOT;
+          const receipt = JSON.parse(readFileSync(join(output, "scheduled-failure-log.json"), "utf8"));
+          const unsignedBytes = readFileSync(join(sourceRoot, "scheduled-unsigned-receipt.json"));
+          const unsigned = JSON.parse(unsignedBytes.toString("utf8"));
+          const exchange = JSON.parse(readFileSync(join(output, "control-plane", "exchange-identity.json"), "utf8"));
           if (receipt.failClosed !== true || receipt.status !== "passed") {
-            const failures = Array.isArray(receipt.failures) ? receipt.failures.length : "invalid";
-            const blockers = Array.isArray(receipt.blockers) ? receipt.blockers.length : "invalid";
-            const disables = Array.isArray(receipt.capabilityDisables)
-              ? receipt.capabilityDisables.length
-              : "invalid";
-            throw new Error(
-              `scheduled run is not admitted: status=${String(receipt.status)} failures=${String(failures)} blockers=${String(blockers)} capabilityDisables=${String(disables)}`,
-            );
+            throw new Error(`scheduled run is not admitted: status=${String(receipt.status)}`);
           }
-          const unsigned = JSON.parse(readFileSync(unsignedPath, "utf8"));
-          const expectedDigest = readFileSync(digestPath, "utf8").trim();
-          const actualDigest = createHash("sha256").update(readFileSync(unsignedPath)).digest("hex");
-          if (expectedDigest !== actualDigest) {
-            throw new Error("unsigned scheduler receipt digest is stale");
+          if (createHash("sha256").update(unsignedBytes).digest("hex") !== exchange.receiptDigest) {
+            throw new Error("admitted receipt is not bound to the persisted unsigned receipt");
           }
-          if (receipt.runDigest !== unsigned.runDigest) {
+          if (receipt.runDigest !== unsigned.runDigest || receipt.runDigest !== exchange.unsignedRunDigest) {
             throw new Error("admitted scheduler receipt is not bound to the unsigned run");
-          }
-          if (readFileSync(postExitPath, "utf8").trim() !== "0") {
-            throw new Error("scheduler signer did not admit a successful run");
           }
           const run = Array.isArray(receipt.runs) && receipt.runs.length === 1 ? receipt.runs[0] : null;
           if (
             run === null ||
+            run.id !== process.env.SCHEDULE_ID ||
             !run.scheduler ||
             run.scheduler.status !== "verified" ||
-            run.id !== process.env.SCHEDULE_ID ||
-            run.scheduler.workflowId !== process.env.SYTUI_SCHEDULER_WORKFLOW_ID ||
-            run.scheduler.uniqueRunId !== process.env.SYTUI_SCHEDULER_UNIQUE_RUN_ID ||
+            run.scheduler.workflowId !== exchange.workflowId ||
+            run.scheduler.uniqueRunId !== exchange.uniqueRunId ||
+            run.scheduler.envelope?.commit !== exchange.commit ||
+            run.scheduler.envelope?.runDigest !== exchange.unsignedRunDigest ||
             typeof run.scheduler.trustAnchorDigest !== "string" ||
-            typeof run.scheduler.trustRootDigest !== "string" ||
-            typeof run.scheduler.uniqueRunId !== "string"
+            typeof run.scheduler.trustRootDigest !== "string"
           ) {
             throw new Error("scheduled receipt is missing verified control-plane identity evidence");
           }
@@ -327,28 +558,45 @@ jobs:
           ) {
             throw new Error("scheduled receipt contains failure, blocker, or disabled-capability evidence");
           }
+          if (readFileSync(join(output, "post-admission-exit-code"), "utf8").trim() !== "0") {
+            throw new Error("external signer did not admit a successful run");
+          }
           NODE
-      - name: persist scheduled receipt and failure evidence
+
+      - name: persist admitted receipt and signer evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: sytui-release-lab-${{ matrix.id }}
+          name: sytui-release-lab-admitted-${{ inputs.schedule_id }}
           if-no-files-found: error
           retention-days: 14
-          path: ${{ env.SCHEDULE_OUTPUT }}
+          path: ${{ env.ADMISSION_OUTPUT }}
 
   gate:
     name: all scheduled runs admitted
     if: always()
-    needs: scheduled-run
+    needs:
+      - scheduled-run
+      - admission
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: fail closed on failed or blocked scheduled runs
         env:
           SCHEDULED_RESULT: ${{ needs.scheduled-run.result }}
+          ADMISSION_RESULT: ${{ needs.admission.result }}
+          REQUESTED_PHASE: ${{ github.event_name == 'workflow_dispatch' && inputs.phase || 'execute' }}
         run: |
+          if [ "$REQUESTED_PHASE" = "admit" ]; then
+            test "$ADMISSION_RESULT" = success || {
+              echo "sytui-release-lab: signer response was unavailable or admission failed; inspect the uploaded receipt artifacts" >&2
+              exit 1
+            }
+            exit 0
+          fi
           test "$SCHEDULED_RESULT" = success || {
-            echo "sytui-release-lab: one or more scheduled runs failed or were blocked; inspect the uploaded receipt artifacts" >&2
+            echo "sytui-release-lab: unsigned handoff failed; inspect the uploaded receipt artifacts" >&2
             exit 1
           }
+          echo "sytui-release-lab: unsigned handoff awaits external signer admission; capability remains blocked" >&2
+          exit 1

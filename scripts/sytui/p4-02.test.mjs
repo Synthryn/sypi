@@ -971,32 +971,45 @@ void test("fails closed when the fixture oracle changes or a legacy receipt self
   }
 });
 
-void test("keeps scheduler signing post-execution and explicitly fail closed", () => {
+void test("keeps scheduler signing in a later artifact admission phase", () => {
   const workflow = readFileSync(
     resolve(import.meta.dirname, "../../.github/workflows/sytui-release-lab.yml"),
     "utf8",
   );
   const executeIndex = workflow.indexOf("- name: execute scheduled SyTUI job");
-  const admissionIndex = workflow.indexOf(
-    "- name: post-execution scheduler signing and second admission",
-  );
+  const handoffIndex = workflow.indexOf("- name: persist unsigned scheduler signer handoff");
+  const admissionJobIndex = workflow.indexOf("  admission:");
+  const admissionIndex = workflow.indexOf("- name: admit the exact unsigned receipt");
   const gateIndex = workflow.indexOf("- name: require an admitted green receipt");
   assert.ok(executeIndex >= 0);
-  assert.ok(admissionIndex > executeIndex);
+  assert.ok(handoffIndex > executeIndex);
+  assert.ok(admissionJobIndex > handoffIndex);
+  assert.ok(admissionIndex > admissionJobIndex);
   assert.ok(gateIndex > admissionIndex);
-  assert.match(workflow, /persist external scheduler signer handoff/u);
+  assert.match(workflow, /phase:\n\s+description: "execute a lab or admit an external signer response"/u);
+  assert.match(workflow, /source_run_id:/u);
+  assert.match(workflow, /source_artifact:/u);
+  assert.match(workflow, /signer_run_id:/u);
+  assert.match(workflow, /signer_artifact:/u);
+  assert.match(workflow, /download unsigned execution artifact/u);
+  assert.match(workflow, /download external signer response artifact/u);
   assert.match(workflow, /signer-handoff\.json/u);
   assert.match(workflow, /sytui-scheduler-signing\/v1/u);
   assert.match(workflow, /requiredResponseFiles/u);
   assert.match(workflow, /bind its response to unsignedReceiptSha256/u);
-  assert.match(workflow, /external scheduler signer\/admission is not provisioned/u);
+  assert.match(workflow, /scheduler-response\.json/u);
+  assert.match(workflow, /source_commit input does not match signer handoff/u);
+  assert.match(workflow, /admitted receipt is not bound to the persisted unsigned receipt/u);
+  assert.match(workflow, /external signer did not admit a successful run/u);
   assert.match(workflow, /SYTUI_SCHEDULER_ENVELOPE_PATH/u);
   assert.match(workflow, /SYTUI_SCHEDULER_TRUST_PATH/u);
   assert.match(workflow, /SYTUI_SCHEDULER_TRUST_SHA256/u);
   assert.match(workflow, /unsigned-receipt\.sha256/u);
-  assert.match(workflow, /external scheduler envelope or trust anchor is unavailable/u);
-  assert.match(workflow, /admitted scheduler receipt is not bound to the unsigned run/u);
-  assert.match(workflow, /scheduler envelope must be provisioned outside the workspace/u);
+  assert.match(workflow, /signer response was unavailable or admission failed/u);
+  assert.match(workflow, /unsigned handoff awaits external signer admission; capability remains blocked/u);
+  assert.match(workflow, /checkout the execution commit/u);
+  assert.match(workflow, /run-id: \$\{\{ inputs\.source_run_id \}\}/u);
+  assert.match(workflow, /run-id: \$\{\{ inputs\.signer_run_id \}\}/u);
   assert.doesNotMatch(workflow, /SYTUI_ROUTE_ADMISSION_RUN_ID/u);
-  assert.match(workflow, /no pre-run/u);
+  assert.doesNotMatch(workflow, /post-execution scheduler signing and second admission/u);
 });
