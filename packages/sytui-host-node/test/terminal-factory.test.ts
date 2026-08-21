@@ -13,6 +13,7 @@ import {
 import type { CellFrame, ResourceProfile, RouteEvidence, TerminalTransaction } from "@sytui/spec";
 import {
   CapabilityLedger,
+  CONPTY_ADAPTER,
   createTerminalApp,
   createNodeTerminalApp,
   encodeTerminalTransaction,
@@ -340,6 +341,26 @@ describe("terminal app factory", () => {
     });
   });
 
+  it("keeps a supported ConPTY route aligned with its adapter", async () => {
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+      environment: {
+        conptyBuild: { major: 10, minor: 0, build: 17_763 },
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "win32",
+        rawModeAvailable: true,
+      },
+    });
+
+    expect(runtime.selection.kind).toBe("conpty");
+    expect(runtime.adapter).toBe(CONPTY_ADAPTER);
+    await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+    expect(runtime.host.snapshot.acceptedRoute?.kind).toBe("conpty");
+    await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
+  });
+
   it("opens, reads, writes, and closes with injected stdio streams", async () => {
     const input = new FactoryInput();
     const output = new FactoryOutput();
@@ -456,6 +477,24 @@ describe("terminal app factory", () => {
     expect(() => createNodeTerminalApp(advancedOptions(assembly))).toThrowError(
       expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }),
     );
+  });
+
+  it("rejects advanced assembly mixed with factory-owned environment", () => {
+    const injected = advancedInputs();
+
+    expect(() =>
+      createNodeTerminalApp({
+        ...advancedOptions(injected.assembly),
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+      }),
+    ).toThrowError(expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }));
+    void injected.host.close();
   });
 
   it("rejects standalone low-level overrides instead of mixing assemblies", () => {

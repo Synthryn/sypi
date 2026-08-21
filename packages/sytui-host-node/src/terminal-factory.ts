@@ -335,20 +335,31 @@ function environmentInput<State, Root>(
   const input = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;
   const environment = options.environment ?? {};
+  const ambient = readAmbientEnvironment();
   const outputIsTTY = environment.outputIsTTY ?? output.isTTY === true;
-  const ambientNoColor = process.env.NO_COLOR !== undefined;
-  const ambientTerm = process.env.TERM;
   return {
     ...(environment.conptyBuild === undefined ? {} : { conptyBuild: environment.conptyBuild }),
     inputIsTTY: environment.inputIsTTY ?? input.isTTY === true,
-    noColor: environment.noColor ?? ambientNoColor,
+    noColor: environment.noColor ?? ambient.noColor,
     outputIsTTY,
     platform: environment.platform ?? process.platform,
     rawModeAvailable: environment.rawModeAvailable ?? typeof input.setRawMode === "function",
-    ...(environment.term === undefined && ambientTerm === undefined
+    ...(environment.term === undefined && ambient.term === undefined
       ? {}
-      : { term: environment.term ?? ambientTerm }),
+      : { term: environment.term ?? ambient.term }),
   };
+}
+
+function readAmbientEnvironment(): Readonly<{
+  readonly noColor: boolean;
+  readonly term?: string;
+}> {
+  const environment = process.env;
+  const term = environment.TERM;
+  return Object.freeze({
+    noColor: environment.NO_COLOR !== undefined,
+    ...(term === undefined ? {} : { term }),
+  });
 }
 
 function defaultRoute(selection: PlatformProfileSelection, routeGeneration = "1"): RouteEvidence {
@@ -382,16 +393,26 @@ function defaultRouteConfiguration(
       profile: { kind: "plain", revision: "0.1" },
     };
   }
-  if (selection.kind === "conpty" && environment?.conptyBuild !== undefined) {
+  if (selection.kind === "conpty") {
+    const build = environment?.conptyBuild;
+    if (build === undefined) {
+      throw factoryError("a ConPTY build configuration", "missing ConPTY build configuration");
+    }
     return {
       kind: "conpty",
       adapterVersion: "0.1",
       configurationRevision: "0.1",
       route,
       profile: { kind: "conpty-ansi-vt", revision: "0.1" },
-      build: environment.conptyBuild,
+      build,
       teardown: { kind: "close-pseudoconsole-handle", revision: "0.1" },
     };
+  }
+  if (selection.kind !== "posix-tty" || selection.profile.kind !== "terminfo") {
+    throw factoryError(
+      "a POSIX selection with a terminfo profile",
+      "incoherent platform selection",
+    );
   }
   return {
     kind: "posix-tty",
@@ -401,7 +422,7 @@ function defaultRouteConfiguration(
     profile: {
       kind: "posix-tty",
       revision: "0.1",
-      terminfoProfile: selection.profile.kind === "terminfo" ? selection.profile.name : "ansi",
+      terminfoProfile: selection.profile.name,
     },
   };
 }
@@ -611,6 +632,17 @@ function validateAdvancedAssembly<State, Root>(
 }
 
 function validateAdvancedSelection(advanced: NodeTerminalAppAdvancedAssembly): void {
+  const modes = advanced.selection.modes;
+  if (
+    typeof advanced.selection.rawMode !== "boolean" ||
+    !isRecord(modes) ||
+    typeof modes.alternateScreen !== "boolean" ||
+    typeof modes.bracketedPaste !== "boolean" ||
+    typeof modes.cursor !== "boolean" ||
+    typeof modes.mouse !== "boolean"
+  ) {
+    throw factoryError("a complete platform mode selection", "invalid advanced mode selection");
+  }
   if (advanced.routeConfiguration.kind !== advanced.selection.kind) {
     throw factoryError(
       "a route configuration and platform selection for the same route kind",
@@ -620,7 +652,12 @@ function validateAdvancedSelection(advanced: NodeTerminalAppAdvancedAssembly): v
   const routeProfile = advanced.routeConfiguration.profile;
   const selectedProfile = advanced.selection.profile;
   if (advanced.selection.kind === "plain") {
-    if (routeProfile.kind !== "plain" || selectedProfile.kind !== "plain") {
+    if (
+      routeProfile.kind !== "plain" ||
+      selectedProfile.kind !== "plain" ||
+      advanced.selection.rawMode ||
+      Object.values(modes).some((enabled) => enabled)
+    ) {
       throw factoryError(
         "a plain route with a plain platform profile",
         "mismatched advanced plain route profile",
@@ -629,7 +666,12 @@ function validateAdvancedSelection(advanced: NodeTerminalAppAdvancedAssembly): v
     return;
   }
   if (advanced.selection.kind === "conpty") {
-    if (routeProfile.kind !== "conpty-ansi-vt" || selectedProfile.kind !== "ansi") {
+    if (
+      routeProfile.kind !== "conpty-ansi-vt" ||
+      selectedProfile.kind !== "ansi" ||
+      !advanced.selection.rawMode ||
+      Object.values(modes).some((enabled) => !enabled)
+    ) {
       throw factoryError(
         "a ConPTY route with an ANSI platform profile",
         "mismatched advanced ConPTY route profile",
@@ -640,6 +682,7 @@ function validateAdvancedSelection(advanced: NodeTerminalAppAdvancedAssembly): v
   if (
     routeProfile.kind !== "posix-tty" ||
     selectedProfile.kind !== "terminfo" ||
+    !advanced.selection.rawMode ||
     routeProfile.terminfoProfile !== selectedProfile.name
   ) {
     throw factoryError(
