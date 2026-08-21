@@ -306,9 +306,9 @@ function renderSequence(
 }
 
 function invokeRender(
-  sequence: readonly (() => TerminalAppRenderResult)[],
+  sequence: readonly (() => TerminalAppRenderResult | Promise<TerminalAppRenderResult>)[],
   index: number,
-): TerminalAppRenderResult {
+): TerminalAppRenderResult | Promise<TerminalAppRenderResult> {
   const render = sequence.at(index);
   if (render === undefined) throw new Error(`missing render fixture at ${index}`);
   return render();
