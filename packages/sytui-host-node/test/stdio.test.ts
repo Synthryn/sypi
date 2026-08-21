@@ -124,6 +124,27 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(output.listenerCount("resize")).toBe(0);
   });
 
+  it("honors validated TTY hints when streams do not expose TTY flags", () => {
+    const input = new FakeInput();
+    input.isTTY = false;
+    const output = new FakeOutput();
+    output.isTTY = false;
+    const handle = createStdioTerminalHandle({
+      input,
+      inputIsTTY: true,
+      modes: { mouse: true },
+      output,
+      outputIsTTY: true,
+      rawMode: true,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(input.rawCalls).toEqual([true]);
+    expect(output.writes).toEqual([textBytes("\u001b[?1002h\u001b[?1006h")]);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(input.rawCalls).toEqual([true, false]);
+  });
+
   it("enables requested xterm modes before input and restores paired modes on close", () => {
     const input = new FakeInput();
     const output = new FakeOutput();

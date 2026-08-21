@@ -63,6 +63,8 @@ export interface StdioOutputStream {
 
 export interface StdioTerminalOptions {
   readonly input?: StdioInputStream;
+  /** Override stream TTY detection when the host has already validated it. */
+  readonly inputIsTTY?: boolean;
   readonly modes?: Readonly<{
     readonly alternateScreen?: boolean;
     readonly bracketedPaste?: boolean;
@@ -70,6 +72,8 @@ export interface StdioTerminalOptions {
     readonly mouse?: boolean;
   }>;
   readonly output?: StdioOutputStream;
+  /** Override stream TTY detection when the host has already validated it. */
+  readonly outputIsTTY?: boolean;
   readonly rawMode?: boolean;
 }
 
@@ -136,8 +140,8 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   constructor(options: StdioTerminalOptions = {}) {
     this.#input = options.input ?? process.stdin;
     this.#output = options.output ?? process.stdout;
-    const inputIsTTY = this.#input.isTTY === true;
-    const outputIsTTY = this.#output.isTTY === true;
+    const inputIsTTY = options.inputIsTTY ?? this.#input.isTTY === true;
+    const outputIsTTY = options.outputIsTTY ?? this.#output.isTTY === true;
     const interactive = inputIsTTY && outputIsTTY;
     this.#modes = enabledModes(options.modes, interactive);
     this.#rawMode = interactive && (options.rawMode ?? true);

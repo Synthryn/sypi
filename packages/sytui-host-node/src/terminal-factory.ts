@@ -253,13 +253,16 @@ export function createNodeTerminalApp<State, Root>(
     });
   }
   rejectLegacyAssemblyOverrides(options);
-  const selection = selectPlatformProfile(environmentInput(options));
+  const environment = environmentInput(options);
+  const selection = selectPlatformProfile(environment);
   const route = defaultRoute(selection);
   const rawMode = selection.rawMode && (options.rawMode ?? true);
   const stdio = createStdioTerminal({
     ...(options.input === undefined ? {} : { input: options.input }),
+    inputIsTTY: environment.inputIsTTY,
     modes: selection.modes,
     ...(options.output === undefined ? {} : { output: options.output }),
+    outputIsTTY: environment.outputIsTTY,
     rawMode,
   });
   const adapter = selection.adapter ?? fallbackAdapter(selection);

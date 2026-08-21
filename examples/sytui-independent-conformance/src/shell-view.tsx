@@ -297,7 +297,7 @@ function jobsView(
   widgets: ShellWidgetControllers | undefined,
 ): UIElement {
   const columns = compact
-    ? [{ id: "job", label: "job" }]
+    ? [{ id: "job", label: "jobs" }]
     : [
         { id: "job", label: "job" },
         { id: "detail", label: "detail" },
