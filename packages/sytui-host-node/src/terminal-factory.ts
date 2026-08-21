@@ -290,7 +290,13 @@ export function createNodeTerminalApp<State, Root>(
       timeoutMs: 5_000,
     },
   });
-  const interaction = options.interaction ?? createInteraction(options.interactionOptions);
+  const interaction =
+    options.interaction ??
+    createInteraction(
+      options.interactionOptions,
+      terminalViewport(options.output ?? process.stdout),
+      route.routeGeneration,
+    );
   const app = createTerminalApp({
     host,
     interaction,
@@ -457,8 +463,12 @@ function createProbeBroker(capabilities: CapabilityLedger): ProbeBroker {
   });
 }
 
-function createInteraction(options: InputInteractionHostOptions | undefined): InputInteractionHost {
-  return new InputInteractionHost(
+function createInteraction(
+  options: InputInteractionHostOptions | undefined,
+  viewport?: Readonly<{ readonly columns: number; readonly rows: number }>,
+  routeGeneration = "1",
+): InputInteractionHost {
+  const interaction = new InputInteractionHost(
     options ?? {
       commands: new CommandRegistry(),
       dispatcher: new EventDispatcher(),
@@ -466,6 +476,31 @@ function createInteraction(options: InputInteractionHostOptions | undefined): In
       hitTester: new HitTester(),
     },
   );
+  if (viewport !== undefined) {
+    const seeded = interaction.dispatch({
+      type: "resize",
+      columns: viewport.columns,
+      rows: viewport.rows,
+      routeGeneration,
+    });
+    if (!seeded.ok) {
+      throw factoryError("an interaction host accepting its initial viewport", seeded.error.code);
+    }
+  }
+  return interaction;
+}
+
+function terminalViewport(
+  output: StdioOutputStream,
+): Readonly<{ readonly columns: number; readonly rows: number }> {
+  return Object.freeze({
+    columns: positiveDimension(output.columns) ?? 80,
+    rows: positiveDimension(output.rows) ?? 24,
+  });
+}
+
+function positiveDimension(value: number | undefined): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
 function defaultTeardownScheduler(): NodeHostTeardownScheduler {

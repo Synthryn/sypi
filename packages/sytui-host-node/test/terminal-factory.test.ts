@@ -227,8 +227,8 @@ class FactoryInput extends EventEmitter implements StdioInputStream {
 
 class FactoryOutput extends EventEmitter implements StdioOutputStream {
   isTTY = true;
-  columns = 80;
-  rows = 24;
+  columns: number | undefined = 80;
+  rows: number | undefined = 24;
   readonly bytes: number[] = [];
 
   write(bytes: Uint8Array): boolean {
@@ -359,6 +359,26 @@ describe("terminal app factory", () => {
     await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
     expect(runtime.host.snapshot.acceptedRoute?.kind).toBe("conpty");
     await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
+  });
+
+  it("seeds the interaction viewport from validated output dimensions", () => {
+    const output = new FactoryOutput();
+    output.columns = 132;
+    output.rows = 44;
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(new FactoryInput(), output),
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    });
+
+    expect(runtime.interaction.snapshot.viewport).toEqual({ columns: 132, rows: 44 });
+    runtime.app.dispose();
   });
 
   it("opens, reads, writes, and closes with injected stdio streams", async () => {
