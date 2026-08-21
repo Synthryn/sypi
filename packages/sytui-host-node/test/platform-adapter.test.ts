@@ -173,7 +173,7 @@ describe("SyTUI platform adapters", () => {
       adapter: POSIX_TTY_ADAPTER,
       profile: { kind: "terminfo", name: "screen-256color" },
       rawMode: true,
-      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: false },
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
     });
     expect(
       selectPlatformProfile({
@@ -206,7 +206,7 @@ describe("SyTUI platform adapters", () => {
       adapter: CONPTY_ADAPTER,
       profile: { kind: "ansi" },
       rawMode: true,
-      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: false },
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
     });
     expect(
       selectPlatformProfile({

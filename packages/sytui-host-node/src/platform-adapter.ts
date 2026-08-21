@@ -41,7 +41,7 @@ export interface PlatformProfileSelection {
     readonly alternateScreen: boolean;
     readonly bracketedPaste: boolean;
     readonly cursor: boolean;
-    readonly mouse: false;
+    readonly mouse: boolean;
   }>;
 }
 
@@ -241,7 +241,7 @@ const INTERACTIVE_MODES = Object.freeze({
   alternateScreen: true,
   bracketedPaste: true,
   cursor: true,
-  mouse: false,
+  mouse: true,
 });
 
 const POSIX_PLATFORMS = new Set([

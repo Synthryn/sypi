@@ -39,6 +39,8 @@ class FakeOutput extends EventEmitter {
   }
 }
 
+const INTERACTIVE_ENVIRONMENT = { noColor: false, term: "xterm-256color" };
+
 function waitFor(predicate) {
   return new Promise((resolve, reject) => {
     const deadline = setTimeout(
@@ -126,11 +128,34 @@ function assertTerminalRestored(input, output) {
   assert.ok(countOccurrences(bytes, "\u001b[?25h") >= 1, "cursor is restored");
 }
 
+test("mounts the shell through the source-backed app facade", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
+    input,
+    output,
+    rawMode: true,
+  });
+
+  const snapshot = terminal.app.source.getSnapshot();
+  assert.deepEqual(snapshot, terminal.shell.snapshot());
+  assert.deepEqual(terminal.app.source.render(snapshot), snapshot);
+
+  const started = await terminal.app.start();
+  assert.equal(started.state, "active");
+  assert.equal(terminal.app.snapshot.framesWritten, 1);
+  await terminal.app.close();
+  assert.equal(terminal.app.snapshot.state, "closed");
+});
+
 test("runs the authored shell through stdio, parser, host, and frame writer", async () => {
   const input = new FakeInput();
   const output = new FakeOutput();
   const terminal = createShellTerminal({
     clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
     input,
     output,
     rawMode: true,
@@ -200,7 +225,13 @@ test("uses the output viewport for the initial frame", async () => {
   const output = new FakeOutput();
   output.columns = 20;
   output.rows = 12;
-  const terminal = createShellTerminal({ clock: { now: () => 1 }, input, output, rawMode: true });
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
+    input,
+    output,
+    rawMode: true,
+  });
   const running = terminal.app.run();
 
   await waitFor(() => terminal.app.snapshot.state === "active");
@@ -214,6 +245,7 @@ test("keeps mouse, modal focus, text cursor, resize, and EOF on one host", async
   const output = new FakeOutput();
   const terminal = createShellTerminal({
     clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
     input,
     output,
     rawMode: true,
@@ -288,6 +320,7 @@ test("quits from q and restores every stdio mode once", async () => {
   const output = new FakeOutput();
   const terminal = createShellTerminal({
     clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
     input,
     output,
     rawMode: true,
@@ -307,6 +340,7 @@ test("keeps q as text while the search field has focus", async () => {
   const output = new FakeOutput();
   const terminal = createShellTerminal({
     clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
     input,
     output,
     rawMode: true,
@@ -338,6 +372,7 @@ test("quits from Ctrl-C and restores every stdio mode once", async () => {
   const output = new FakeOutput();
   const terminal = createShellTerminal({
     clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
     input,
     output,
     rawMode: true,
@@ -358,6 +393,7 @@ test("restores stdio modes once when SIGINT or SIGTERM closes the runner", async
     const output = new FakeOutput();
     const running = runShellTerminal({
       clock: { now: () => 1 },
+      environment: INTERACTIVE_ENVIRONMENT,
       input,
       output,
       rawMode: true,

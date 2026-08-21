@@ -19,6 +19,8 @@ const VIEWPORTS = [
   [120, 24],
 ];
 
+const INTERACTIVE_ENVIRONMENT = { noColor: false, term: "xterm-256color" };
+
 test("reconstructs the public shell screen through terminal app input", async () => {
   for (const [columns, rows] of VIEWPORTS) {
     const input = new FakeInput();
@@ -28,6 +30,7 @@ test("reconstructs the public shell screen through terminal app input", async ()
     const screen = createVirtualScreen(columns, rows);
     const terminal = createShellTerminal({
       clock: { now: () => 1 },
+      environment: INTERACTIVE_ENVIRONMENT,
       input,
       output,
       rawMode: true,
@@ -136,6 +139,7 @@ test("renders mouse modal input before q teardown on a real TTY path", async () 
   const screen = createVirtualScreen(output.columns, output.rows);
   const terminal = createShellTerminal({
     clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
     input,
     output,
     rawMode: true,
@@ -184,6 +188,7 @@ test("renders mouse modal input before q teardown on a real TTY path", async () 
   quitOutput.rows = 24;
   const quitTerminal = createShellTerminal({
     clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
     input: quitInput,
     output: quitOutput,
     rawMode: true,
