@@ -474,13 +474,9 @@ function ansiColorCode(color: string, background: boolean): string | null {
 
 function createFrameIndex(frame: CellFrame, noColor: boolean): FrameIndex {
   const rows: FrameSpan[][] = Array.from({ length: frame.rows }, () => []);
-  const orderedSpans = frame.spans.toSorted(
-    (left, right) =>
-      left.row - right.row ||
-      left.startColumn - right.startColumn ||
-      left.id.localeCompare(right.id),
-  );
-  for (const span of orderedSpans) {
+  let previousSpan: FrameSpan | undefined;
+  let canonicalOrder = true;
+  for (const span of frame.spans) {
     const bucket = rows[span.row];
     if (bucket === undefined) {
       throw new EncoderInputError(
@@ -490,7 +486,27 @@ function createFrameIndex(frame: CellFrame, noColor: boolean): FrameIndex {
         "compose a CellFrame with spans inside its viewport",
       );
     }
+    if (canonicalOrder && previousSpan !== undefined && compareFrameSpans(previousSpan, span) > 0) {
+      canonicalOrder = false;
+    }
+    previousSpan = span;
     bucket.push(span);
+  }
+  if (!canonicalOrder) {
+    const orderedSpans = frame.spans.toSorted(compareFrameSpans);
+    for (const bucket of rows) bucket.length = 0;
+    for (const span of orderedSpans) {
+      const bucket = rows[span.row];
+      if (bucket === undefined) {
+        throw new EncoderInputError(
+          "SYTUI_BOUNDARY_MALFORMED_VALUE",
+          "spans inside the frame row range",
+          "span outside frame rows",
+          "compose a CellFrame with spans inside its viewport",
+        );
+      }
+      bucket.push(span);
+    }
   }
   const rowTexts = rows.map((spans) => rowText(frame.columns, spans));
   const styles = new Map<string, CellStyleRecord>(
@@ -525,22 +541,24 @@ function createFrameIndex(frame: CellFrame, noColor: boolean): FrameIndex {
   };
 }
 
+function compareFrameSpans(left: FrameSpan, right: FrameSpan): number {
+  return (
+    left.row - right.row || left.startColumn - right.startColumn || left.id.localeCompare(right.id)
+  );
+}
+
 function rowText(columns: number, spans: readonly FrameSpan[]): string {
-  let text = "";
+  const parts: string[] = [];
   let column = 0;
   for (const span of spans) {
-    while (column < span.startColumn) {
-      text += " ";
-      column += 1;
+    if (column < span.startColumn) {
+      parts.push(" ".repeat(span.startColumn - column));
     }
-    text += span.text;
+    parts.push(span.text);
     column += span.width;
   }
-  while (column < columns) {
-    text += " ";
-    column += 1;
-  }
-  return text;
+  if (column < columns) parts.push(" ".repeat(columns - column));
+  return parts.join("");
 }
 
 function rowSignature(

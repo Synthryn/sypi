@@ -532,7 +532,7 @@ describe("SyTUI terminal encoder", () => {
     }
   });
 
-  it("sorts a sparse large frame once before building its row index", () => {
+  it("indexes canonical sparse frames without sorting", () => {
     const rows = Array.from({ length: 512 }, () => "");
     rows[0] = "top";
     rows[rows.length - 1] = "bottom";
@@ -551,11 +551,28 @@ describe("SyTUI terminal encoder", () => {
         ),
       );
 
-      expect(sortSpy).toHaveBeenCalledTimes(1);
+      expect(sortSpy).not.toHaveBeenCalled();
       expect(transaction.operations).toHaveLength(1 + rows.length * 3 + 5);
       const output = new TextDecoder().decode(Uint8Array.from(bytes(transaction)));
       expect(output).toContain("top");
       expect(output).toContain("bottom");
+    } finally {
+      sortSpy.mockRestore();
+    }
+  });
+
+  it("sorts only when spans arrive out of row-major order", () => {
+    const sortSpy = vi.spyOn(Array.prototype, "toSorted");
+
+    try {
+      const transaction = requireTransaction(
+        encodeTerminalTransaction(input(outOfOrderFrame("1"), { kind: "ansi" })),
+      );
+
+      expect(sortSpy).toHaveBeenCalledTimes(1);
+      const screen = createVirtualScreen(6, 2);
+      screen.apply(Uint8Array.from(bytes(transaction)));
+      expect(screen.snapshot().rows).toEqual(["ABCDEF", "second"]);
     } finally {
       sortSpy.mockRestore();
     }
