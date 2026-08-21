@@ -456,10 +456,20 @@ export class TerminalSession {
     for (let index = this.#modeTokens.length - 1; index >= 0; index -= 1) {
       const token = this.#modeTokens[index];
       if (token === undefined) continue;
-      const result = await token.release();
-      if (result.error !== null) errors.push(toSessionError(result.error, "restore"));
+      try {
+        const result = await token.release();
+        if (result.error !== null) errors.push(toSessionError(result.error, "restore"));
+      } catch (cause: unknown) {
+        errors.push(toSessionError(cause, "restore"));
+      }
     }
-    const modeReport = await this.#modes.close();
+    let modeReport: ModeRestoreReport;
+    try {
+      modeReport = await this.#modes.close();
+    } catch (cause: unknown) {
+      errors.push(toSessionError(cause, "restore"));
+      modeReport = Object.freeze({ restored: [], errors: [] });
+    }
     errors.push(...modeReport.errors.map((error) => toSessionError(error, "restore")));
     let writer: WriterSnapshot;
     try {
@@ -468,7 +478,11 @@ export class TerminalSession {
       errors.push(toSessionError(cause, "close writer"));
       writer = this.#writer.snapshot;
     }
-    this.#parser.reset();
+    try {
+      this.#parser.reset();
+    } catch (cause: unknown) {
+      errors.push(toSessionError(cause, "restore"));
+    }
     this.#state = "closed";
     this.#closeReport = Object.freeze({
       state: "closed",

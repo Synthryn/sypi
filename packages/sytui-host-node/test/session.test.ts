@@ -6,7 +6,9 @@ import {
   SerializedWriter,
   TerminalSession,
   type ModeController,
+  type ModeLeaseRequest,
   type ModePriorState,
+  type ModeLeaseToken,
   type TerminalMode,
   type WriterSink,
   type WriterWriteResult,
@@ -104,6 +106,24 @@ function output(
   };
 }
 
+class FailingTokenReleaseManager extends ModeLeaseManager {
+  #failed = false;
+
+  override async acquire(mode: TerminalMode, request: ModeLeaseRequest): Promise<ModeLeaseToken> {
+    const token = await super.acquire(mode, request);
+    return Object.freeze({
+      ...token,
+      release: async () => {
+        if (!this.#failed) {
+          this.#failed = true;
+          throw new Error("injected token release failure");
+        }
+        return token.release();
+      },
+    });
+  }
+}
+
 describe("SyTUI terminal session", () => {
   it("shares concurrent open callers while mode acquisition is pending", async () => {
     const priorState = deferred<ModePriorState>();
@@ -146,6 +166,48 @@ describe("SyTUI terminal session", () => {
       "raw:disabled",
     ]);
     await expect(harness.session.close()).resolves.toBe(report);
+  });
+
+  it("continues mode restoration when one token release rejects", async () => {
+    const modeCalls: string[] = [];
+    const modes = new FailingTokenReleaseManager({
+      read: () => "disabled" as const,
+      set(mode, enabled) {
+        modeCalls.push(modeCall(mode, enabled));
+      },
+    });
+    const session = new TerminalSession({
+      parser: new InputParser(),
+      writer: new SerializedWriter({
+        write(bytes, offset) {
+          return { status: "accepted" as const, acceptedBytes: bytes.byteLength - offset };
+        },
+      }),
+      modes,
+      initialModes: ["raw", "mouse", "bracketed-paste"],
+    });
+    await session.open();
+
+    const first = session.close();
+    const second = session.close();
+    expect(second).toBe(first);
+
+    const report = await first;
+    expect(report).toMatchObject({
+      state: "closed",
+      errors: [{ code: "SYTUI_SESSION_RESTORE_FAILURE" }],
+    });
+    expect(modeCalls).toEqual([
+      "raw:enabled",
+      "mouse:enabled",
+      "bracketed-paste:enabled",
+      "mouse:disabled",
+      "raw:disabled",
+      "bracketed-paste:disabled",
+    ]);
+    expect(modes.snapshot.leases).toEqual([]);
+    expect(session.snapshot.state).toBe("closed");
+    await expect(session.close()).resolves.toBe(report);
   });
 
   it("fails an opening session closed while a mode acquisition is pending", async () => {
