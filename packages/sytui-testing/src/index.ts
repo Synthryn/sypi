@@ -62,6 +62,7 @@ export {
 export type {
   LocalizationCase,
   LocalizationEvidence,
+  LocalizationEvidenceStatus,
   LocalizationLayer,
   LocalizationObservation,
   LocalizationRun,

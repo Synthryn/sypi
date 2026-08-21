@@ -16,6 +16,24 @@ describe("SyTUI evidence localization", () => {
     expect(result.passed).toBeGreaterThanOrEqual(28);
     expect(result.counts).toEqual({ semantic: 10, "cell-layout": 10, "encoder-session": 10 });
     expect(result.observations.every((observation) => observation.pass)).toBe(true);
+    expect(result.supported).toBe(21);
+    expect(result.unsupported).toBe(9);
+    expect(result.verified).toBe(false);
+    expect(
+      result.observations
+        .filter((observation) => !observation.verified)
+        .map((observation) => observation.id),
+    ).toEqual([
+      "semantic-05",
+      "semantic-06",
+      "semantic-08",
+      "semantic-10",
+      "encoder-session-01",
+      "encoder-session-02",
+      "encoder-session-06",
+      "encoder-session-07",
+      "encoder-session-08",
+    ]);
   });
 
   it("keeps the baseline deterministic and rejects an incomplete fixture", () => {

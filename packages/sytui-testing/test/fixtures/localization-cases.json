@@ -32,14 +32,16 @@
     "layer": "semantic",
     "field": "errorCode",
     "defect": "untyped failure crossed boundary",
-    "claim": "typed error"
+    "claim": "typed error",
+    "evidenceStatus": "unavailable"
   },
   {
     "id": "semantic-06",
     "layer": "semantic",
     "field": "cancellation",
     "defect": "cancel outcome omitted",
-    "claim": "cancellation terminal state"
+    "claim": "cancellation terminal state",
+    "evidenceStatus": "unavailable"
   },
   {
     "id": "semantic-07",
@@ -53,7 +55,8 @@
     "layer": "semantic",
     "field": "portalOwner",
     "defect": "portal changed logical owner",
-    "claim": "visual and logical ownership"
+    "claim": "visual and logical ownership",
+    "evidenceStatus": "unavailable"
   },
   {
     "id": "semantic-09",
@@ -67,7 +70,8 @@
     "layer": "semantic",
     "field": "closeReason",
     "defect": "close reason changed terminal outcome",
-    "claim": "lifecycle outcome"
+    "claim": "lifecycle outcome",
+    "evidenceStatus": "unavailable"
   },
   {
     "id": "cell-layout-01",
@@ -144,14 +148,16 @@
     "layer": "encoder-session",
     "field": "route",
     "defect": "route label changed",
-    "claim": "route evidence"
+    "claim": "route evidence",
+    "evidenceStatus": "unavailable"
   },
   {
     "id": "encoder-session-02",
     "layer": "encoder-session",
     "field": "modeLease",
     "defect": "mode lease omitted",
-    "claim": "terminal mode ownership"
+    "claim": "terminal mode ownership",
+    "evidenceStatus": "unavailable"
   },
   {
     "id": "encoder-session-03",
@@ -179,21 +185,24 @@
     "layer": "encoder-session",
     "field": "backpressure",
     "defect": "backpressure state lost",
-    "claim": "writer flow control"
+    "claim": "writer flow control",
+    "evidenceStatus": "unavailable"
   },
   {
     "id": "encoder-session-07",
     "layer": "encoder-session",
     "field": "capability",
     "defect": "unsupported capability emitted",
-    "claim": "capability fallback"
+    "claim": "capability fallback",
+    "evidenceStatus": "unavailable"
   },
   {
     "id": "encoder-session-08",
     "layer": "encoder-session",
     "field": "cleanup",
     "defect": "owned mode was not restored",
-    "claim": "cleanup"
+    "claim": "cleanup",
+    "evidenceStatus": "unavailable"
   },
   {
     "id": "encoder-session-09",
