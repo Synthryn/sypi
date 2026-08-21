@@ -68,6 +68,20 @@ const ACTIVE_NON_PACKAGE_LINT_LANES = [
   ["examples", ["examples/sytui-third-party/src", "examples/sytui-third-party/test"]],
 ] as const;
 
+const SYTUI_SCRIPT_TEST_GLOB = "scripts/sytui/*.test.mjs";
+const EXPECTED_SYTUI_SCRIPT_TEST_FILES = [
+  "check-quality.test.mjs",
+  "check-security.test.mjs",
+  "localization.test.mjs",
+  "p4-02.test.mjs",
+  "release-lab-executor.test.mjs",
+  "security-fuzz-case.test.mjs",
+  "ticket-runner.test.mjs",
+] as const;
+const SYTUI_SCRIPT_TEST_FILES = readdirSync(join(ROOT, "scripts/sytui"))
+  .filter((file) => file.endsWith(".test.mjs"))
+  .toSorted();
+
 const rootScripts = readScripts("package.json");
 const SYPI_GATES = [
   "check",
@@ -120,7 +134,7 @@ const SYTUI_STANDALONE_STAGES = [
   "sytui:testing:package:test",
   "sytui:example:check",
   "sytui:artifacts:check",
-  "sytui:runner:test",
+  "sytui:script:test",
 ];
 const SYTUI_PACKAGE_DIRECTORIES = [
   "sytui-controllers",
@@ -259,6 +273,24 @@ describe("SyTUI script topology", () => {
     expect(
       [...reachableStages(rootScripts, "sytui:check")].every((stage) => stage.startsWith("sytui:")),
     ).toBe(true);
+  });
+
+  it("executes every standalone SyTUI script test", () => {
+    const scriptTest = rootScripts["sytui:script:test"];
+    expect(scriptTest).toBe(`node --test ${SYTUI_SCRIPT_TEST_GLOB}`);
+    expect(rootScripts["sytui:lint:scripts:tests"]).not.toContain(
+      "--allow vitest/no-conditional-in-test",
+    );
+    // These harnesses use Node's built-in test API; scope the Vitest exception
+    // to this directory rather than weakening the lint lane globally.
+    expect(readFileSync(join(ROOT, "packages/sytui-oxlint.json"), "utf8")).toMatch(
+      /"files":\s*\[\s*"\*\*\/scripts\/sytui\/\*\*\/\*\.test\.mjs"\s*\],\s*"rules":\s*\{\s*"vitest\/no-conditional-in-test":\s*"off"\s*\}/u,
+    );
+    expect(SYTUI_SCRIPT_TEST_FILES.length).toBeGreaterThan(0);
+    expect(SYTUI_SCRIPT_TEST_FILES).toEqual(EXPECTED_SYTUI_SCRIPT_TEST_FILES);
+
+    const checkStages = directStages(scriptValue("sytui:check"));
+    expect(checkStages).toContain("sytui:script:test");
   });
 
   /* Oxfmt removes empty lines inside JSON objects; keep the SyTUI scripts as a

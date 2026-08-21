@@ -114,5 +114,14 @@ void test("requires each non-package lint lane to load the SyTUI policy", () => 
   }
   assert.match(scripts["sytui:lint:scripts"], /--ignore-pattern '\*\*\/\*\.test\.mjs'/u);
   assert.match(scripts["sytui:lint:scripts:tests"], /scripts\/sytui\/\*\.test\.mjs/u);
-  assert.match(scripts["sytui:lint:scripts:tests"], /--allow vitest\/no-conditional-in-test/u);
+  assert.doesNotMatch(
+    scripts["sytui:lint:scripts:tests"],
+    /--allow vitest\/no-conditional-in-test/u,
+  );
+  const lintConfig = input.lintConfigs.find((file) => file.path === "packages/sytui-oxlint.json");
+  assert.ok(lintConfig);
+  assert.match(
+    lintConfig.text,
+    /"files":\s*\[\s*"\*\*\/scripts\/sytui\/\*\*\/\*\.test\.mjs"\s*\],\s*"rules":\s*\{\s*"vitest\/no-conditional-in-test":\s*"off"\s*\}/u,
+  );
 });

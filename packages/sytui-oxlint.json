@@ -18,6 +18,10 @@
   },
   "overrides": [
     {
+      "files": ["**/scripts/sytui/**/*.test.mjs"],
+      "rules": { "vitest/no-conditional-in-test": "off" }
+    },
+    {
       "files": ["**/*.ts", "**/*.tsx"],
       "rules": {
         "typescript/ban-types": "error",
