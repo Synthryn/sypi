@@ -79,6 +79,11 @@ export class ProbeBroker {
     this.#lifecycleScheduler = options.lifecycleScheduler ?? defaultLifecycleScheduler;
   }
 
+  /** The capability ledger mutated by this broker, used to validate host roots. */
+  get ledger(): CapabilityLedger {
+    return this.#ledger;
+  }
+
   get snapshot(): ProbeBrokerSnapshot {
     const ledger = this.#ledger.snapshot;
     return Object.freeze({

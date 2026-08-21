@@ -142,6 +142,11 @@ export class TerminalSession {
     this.#routeGeneration = { value: validateRouteGeneration(options.routeGeneration ?? "0") };
   }
 
+  /** The writer owned by this session, used to validate assembled host roots. */
+  get writer(): SerializedWriter {
+    return this.#writer;
+  }
+
   get snapshot(): TerminalSessionSnapshot {
     return Object.freeze({
       state: this.#state,

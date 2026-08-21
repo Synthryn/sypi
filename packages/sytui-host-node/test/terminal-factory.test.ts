@@ -26,6 +26,8 @@ import {
   type StdioInputStream,
   type StdioOutputStream,
   type NodeTerminalApp,
+  type NodeTerminalAppAdvancedAssembly,
+  type NodeTerminalAppFactoryOptions,
   TerminalAppFacade,
   TerminalSession,
   type NodeTerminalHandle,
@@ -72,18 +74,19 @@ function resource(): ResourceProfile {
   };
 }
 
-function inputs(): Readonly<{
+function advancedInputs(): Readonly<{
+  readonly assembly: NodeTerminalAppAdvancedAssembly;
   readonly host: NodeTerminalHost;
-  readonly session: TerminalSession;
 }> {
   const terminalRoute = route();
   const capabilities = new CapabilityLedger({
     route: terminalRoute.routeId,
     routeGeneration: terminalRoute.routeGeneration,
   });
+  const writer = new SerializedWriter(emptySink());
   const session = new TerminalSession({
     parser: new InputParser({ routeGeneration: terminalRoute.routeGeneration }),
-    writer: new SerializedWriter(emptySink()),
+    writer,
     modes: new ModeLeaseManager(),
     routeGeneration: terminalRoute.routeGeneration,
     surfaceId: "factory-test",
@@ -102,28 +105,89 @@ function inputs(): Readonly<{
     read: () => ({ outcome: "eof" }),
     close: () => ({ outcome: "closed" }),
   };
-  const host = new NodeTerminalHost({
+  const routeConfiguration = {
+    kind: "posix-tty" as const,
+    adapterVersion: "0.1" as const,
+    configurationRevision: "0.1" as const,
+    route: terminalRoute,
+    profile: {
+      kind: "posix-tty" as const,
+      revision: "0.1" as const,
+      terminfoProfile: "xterm-256color",
+    },
+  };
+  const teardown = {
+    scheduler: {
+      schedule: () => ({ expired: new Promise<void>(() => undefined), cancel: () => undefined }),
+    },
+    timeoutMs: 5_000,
+  };
+  const assembly: NodeTerminalAppAdvancedAssembly = Object.freeze({
     adapter: POSIX_TTY_ADAPTER,
     capabilities,
     clock: { now: () => 0 },
     handle,
     probes,
-    route: {
-      kind: "posix-tty",
-      adapterVersion: "0.1",
-      configurationRevision: "0.1",
-      route: terminalRoute,
-      profile: { kind: "posix-tty", revision: "0.1", terminfoProfile: "xterm-256color" },
+    profile: { kind: "terminfo" as const, name: "xterm-256color" },
+    routeConfiguration,
+    selection: {
+      kind: "posix-tty" as const,
+      adapter: POSIX_TTY_ADAPTER,
+      profile: { kind: "terminfo" as const, name: "xterm-256color" },
+      rawMode: true,
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
     },
     session,
-    teardown: {
-      scheduler: {
-        schedule: () => ({ expired: new Promise<void>(() => undefined), cancel: () => undefined }),
-      },
-      timeoutMs: 5_000,
-    },
+    stdio: null,
+    teardown,
+    writer,
   });
-  return Object.freeze({ host, session });
+  const host = new NodeTerminalHost({
+    adapter: assembly.adapter,
+    capabilities: assembly.capabilities,
+    clock: assembly.clock,
+    handle: assembly.handle,
+    probes: assembly.probes,
+    route: assembly.routeConfiguration,
+    session: assembly.session,
+    teardown: assembly.teardown,
+  });
+  return Object.freeze({ assembly, host });
+}
+
+function inputs(): Readonly<{
+  readonly host: NodeTerminalHost;
+  readonly session: TerminalSession;
+}> {
+  const injected = advancedInputs();
+  return Object.freeze({ host: injected.host, session: injected.assembly.session });
+}
+
+function advancedOptions(
+  assembly: NodeTerminalAppAdvancedAssembly,
+): NodeTerminalAppFactoryOptions<string, string> {
+  return {
+    advanced: assembly,
+    renderRoot: () => frame(),
+    resourceProfile: resource(),
+    source: {
+      getSnapshot: () => "root",
+      render: (state: string) => state,
+      subscribe: () => () => undefined,
+    },
+  };
+}
+
+function alternateProbe(capabilities: CapabilityLedger): ProbeBroker {
+  return new ProbeBroker({
+    ledger: capabilities,
+    parserLeases: {
+      acquire(context) {
+        return Object.freeze({ ...context, release: () => undefined });
+      },
+    },
+    querySink: { send: () => undefined },
+  });
 }
 
 function emptySink(): WriterSink {
@@ -313,6 +377,44 @@ describe("terminal app factory", () => {
     expect(runtime.host.snapshot.session.mode.leases).toEqual([]);
     expect(input.isRaw).toBe(false);
     expect(output.bytes.length).toBeGreaterThan(0);
+  });
+
+  it("opens, writes, and closes an ownership-bound advanced assembly", async () => {
+    const injected = advancedInputs();
+    const runtime = createNodeTerminalApp(advancedOptions(injected.assembly));
+
+    expect(runtime.session.writer).toBe(injected.assembly.writer);
+    expect(runtime.probes.ledger).toBe(injected.assembly.capabilities);
+    await expect(runtime.host.open()).resolves.toMatchObject({ state: "active" });
+    await expect(runtime.host.write(transaction(runtime))).resolves.toMatchObject({
+      session: { outcome: "completed" },
+    });
+    await expect(runtime.host.close()).resolves.toMatchObject({ outcome: "closed" });
+  });
+
+  it("rejects an advanced writer that is not owned by its session", () => {
+    const injected = advancedInputs();
+    const assembly = { ...injected.assembly, writer: new SerializedWriter(emptySink()) };
+
+    expect(() => createNodeTerminalApp(advancedOptions(assembly))).toThrowError(
+      expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }),
+    );
+  });
+
+  it("rejects an advanced probe broker that uses another capability ledger", () => {
+    const injected = advancedInputs();
+    const alternateCapabilities = new CapabilityLedger({
+      route: route().routeId,
+      routeGeneration: route().routeGeneration,
+    });
+    const assembly = {
+      ...injected.assembly,
+      probes: alternateProbe(alternateCapabilities),
+    };
+
+    expect(() => createNodeTerminalApp(advancedOptions(assembly))).toThrowError(
+      expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }),
+    );
   });
 
   it("rejects standalone low-level overrides instead of mixing assemblies", () => {

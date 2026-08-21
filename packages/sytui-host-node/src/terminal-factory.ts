@@ -544,6 +544,18 @@ function validateAdvancedAssembly<State, Root>(
   ) {
     throw factoryError("a complete advanced terminal assembly", "invalid assembly primitives");
   }
+  if (advanced.session.writer !== advanced.writer) {
+    throw factoryError(
+      "an advanced writer owned by the supplied session",
+      "advanced session and writer identity mismatch",
+    );
+  }
+  if (advanced.probes.ledger !== advanced.capabilities) {
+    throw factoryError(
+      "an advanced probe broker owned by the supplied capability ledger",
+      "advanced probe broker and capability ledger identity mismatch",
+    );
+  }
   validateEncoderProfile(advanced.profile);
   validateEncoderProfile(advanced.selection.profile);
   if (
