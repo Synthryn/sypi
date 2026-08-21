@@ -1,4 +1,12 @@
 {
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
-  "extends": ["../sytui-oxlint.json"]
+  "extends": ["../sytui-oxlint.json"],
+  "overrides": [
+    {
+      "files": ["src/unicode-data.ts"],
+      "rules": {
+        "max-lines": "off"
+      }
+    }
+  ]
 }

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -26,6 +27,74 @@ const PACKAGE_DIRECTORIES = [
 void test("all SyTUI package lint commands load their strict nested config", () => {
   assert.doesNotThrow(verifyTopology);
 });
+
+void test("authored package sources reject god files while exempting only generated Unicode data", () => {
+  assert.doesNotThrow(verifyGodFileTopology);
+});
+
+function verifyGodFileTopology() {
+  const shared = readRecord(`${ROOT}packages/sytui-oxlint.json`);
+  const sourceOverride = shared.overrides?.find(
+    (override) => Array.isArray(override.files) && override.files.includes("src/**/*.ts"),
+  );
+  assert.deepEqual(sourceOverride?.files, ["src/**/*.ts", "src/**/*.tsx"]);
+  assert.deepEqual(sourceOverride?.rules?.["max-lines"], [
+    "error",
+    { max: 2000, skipBlankLines: true, skipComments: true },
+  ]);
+
+  const core = readRecord(`${ROOT}packages/sytui-core/.oxlintrc.json`);
+  assert.deepEqual(core.overrides, [
+    { files: ["src/unicode-data.ts"], rules: { "max-lines": "off" } },
+  ]);
+
+  const packageRoot = `${ROOT}packages/sytui-core`;
+  const sourceConfig = readOutputRecord(
+    execFileSync(OXLINT, ["--print-config", "src/index.ts"], {
+      cwd: packageRoot,
+      encoding: "utf8",
+    }),
+  );
+  const printedSourceOverride = sourceConfig.overrides?.find(
+    (override) => Array.isArray(override.files) && override.files.includes("src/**/*.ts"),
+  );
+  assert.equal(printedSourceOverride?.rules?.["max-lines"]?.[0], "deny");
+
+  const generatedConfig = readOutputRecord(
+    execFileSync(OXLINT, ["--print-config", "src/unicode-data.ts"], {
+      cwd: packageRoot,
+      encoding: "utf8",
+    }),
+  );
+  const printedGeneratedOverride = generatedConfig.overrides?.find(
+    (override) => Array.isArray(override.files) && override.files.includes("src/unicode-data.ts"),
+  );
+  assert.equal(printedGeneratedOverride?.rules?.["max-lines"], "allow");
+
+  const temporaryDirectory = mkdtempSync(join(packageRoot, "src", "lint-topology-"));
+  const syntheticPath = join(temporaryDirectory, "too-large.ts");
+  try {
+    writeFileSync(
+      syntheticPath,
+      Array.from({ length: 2001 }, (_, index) => `export const line${index} = ${index};`).join(
+        "\n",
+      ) + "\n",
+    );
+    let failure;
+    try {
+      execFileSync(OXLINT, ["--type-aware", "--deny-warnings", syntheticPath], {
+        cwd: packageRoot,
+        encoding: "utf8",
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure);
+    assert.match(`${failure.stdout ?? ""}${failure.stderr ?? ""}`, /max-lines/);
+  } finally {
+    rmSync(temporaryDirectory, { recursive: true, force: true });
+  }
+}
 
 void test("testing benchmarks declare every adapter package they import", () => {
   const manifest = readRecord(`${ROOT}packages/sytui-testing/package.json`);
@@ -67,7 +136,13 @@ function verifyTopology() {
     assert.ok(config.extends?.includes("../sytui-oxlint.json"), `${directory} strict inheritance`);
     assert.equal("ignores" in config, false, `${directory} ignores no files`);
     assert.equal("ignorePatterns" in config, false, `${directory} ignores no patterns`);
-    assert.equal(JSON.stringify(config).includes('"off"'), false, `${directory} has no disables`);
+    if (directory === "sytui-core") {
+      assert.deepEqual(config.overrides, [
+        { files: ["src/unicode-data.ts"], rules: { "max-lines": "off" } },
+      ]);
+    } else {
+      assert.equal(JSON.stringify(config).includes('"off"'), false, `${directory} has no disables`);
+    }
 
     const debugFiles = execFileSync(
       OXLINT,
