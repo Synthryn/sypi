@@ -98,6 +98,7 @@ jobs:
       - run: npm run vendor:binaries
       - name: prefer pinned search tools
         run: |
+          # shellcheck disable=SC2016
           node -e 'const fs=require("node:fs"),path=require("node:path"); fs.appendFileSync(process.env.GITHUB_PATH, path.join(process.env.GITHUB_WORKSPACE, "packages", "coding-agent", "vendor", "bin", `${process.platform}-${process.arch}`) + "\n")'
       # The binary-smoke suites replay the packed-artifact install with
       # `npm install --offline` against this runner's npm cache. `npm ci`
