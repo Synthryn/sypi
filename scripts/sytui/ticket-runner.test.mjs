@@ -3589,6 +3589,65 @@ void test("accepts a valid entry with accepted prerequisite evidence", () => {
   );
 });
 
+void test("reuses validated authority bytes and hashes within one command", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  const readMetrics = { fileReads: 0, hashMemoHits: 0, hashes: 0, memoHits: 0 };
+  assert.match(
+    runAction("entry", ["--ticket", "P0-01"], {
+      ...options(value, ["scripts/sytui/ticket-runner.mjs"]),
+      readMetrics,
+    }),
+    /accepted/,
+  );
+  const entry = JSON.parse(
+    readFileSync(join(value.controlRoot, "artifacts", "P0-01", "entry.json"), "utf8"),
+  );
+  const authority = JSON.parse(
+    readFileSync(join(value.controlRoot, "authority.json"), "utf8"),
+  );
+  assert.deepEqual(
+    entry.authority,
+    Object.fromEntries(
+      Object.entries(authority.documents).map(([name, document]) => [
+        name === "sytuiAgents" ? "agentsSha256" : `${name}Sha256`,
+        document.sha256,
+      ]),
+    ),
+  );
+  assert.ok(readMetrics.hashes > 0);
+  assert.ok(readMetrics.hashMemoHits > 0);
+  assert.ok(readMetrics.memoHits > 0);
+});
+
+void test("rejects a replaced path before reusing its memoized bytes", () => {
+  const value = fixture();
+  writePassedArtifacts(value.controlRoot, "P0-00", { "bootstrap.json": "bootstrap\n" });
+  let replaced = false;
+  const readMetrics = {
+    beforeMemoHit(path) {
+      if (replaced) return;
+      replaced = true;
+      const replacement = `${path}.replacement`;
+      writeFileSync(replacement, readFileSync(path));
+      renameSync(replacement, path);
+    },
+    fileReads: 0,
+    hashMemoHits: 0,
+    hashes: 0,
+    memoHits: 0,
+  };
+  assert.throws(
+    () =>
+      runAction("entry", ["--ticket", "P0-01"], {
+        ...options(value, ["scripts/sytui/ticket-runner.mjs"]),
+        readMetrics,
+      }),
+    (error) => error instanceof TicketRunnerError && error.code === "AUTH",
+  );
+  assert.equal(replaced, true);
+});
+
 void test("writes a newline-terminated binary patch artifact", () => {
   const value = fixture();
   const diff =

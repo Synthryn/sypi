@@ -29,6 +29,7 @@ const RECEIPT_ARTIFACT = "result.json";
 const COMMON_ARTIFACTS = ["entry.json", RECEIPT_ARTIFACT, "commands.txt", "handoff.md"];
 const CURRENT_RECEIPT_SCHEMA_VERSION = 2;
 const LEGACY_RECEIPT_SCHEMA_VERSION = 1;
+const READ_MEMO_MAX_BYTES = 16 * 1024 * 1024;
 const NO_FOLLOW = fsConstants.O_NOFOLLOW ?? 0;
 let artifactWriteSequence = 0;
 const P402_RELEASE_TARGET_IDS = Object.freeze([
@@ -692,7 +693,28 @@ function ensureControlDirectory(controlRoot, directory, label, code = "GATE") {
   return target;
 }
 
-function readText(file, label, controlRoot, code = "AUTH") {
+function createReadMemo(metrics) {
+  return {
+    bytes: 0,
+    entries: new Map(),
+    metrics: isRecord(metrics) ? metrics : null,
+  };
+}
+
+function incrementReadMetric(memo, name) {
+  if (memo?.metrics === null || memo?.metrics === undefined) return;
+  const current = memo.metrics[name];
+  if (typeof current === "number") memo.metrics[name] = current + 1;
+}
+
+function dropReadMemoEntry(memo, path) {
+  const entry = memo?.entries.get(path);
+  if (entry === undefined) return;
+  memo.entries.delete(path);
+  memo.bytes -= entry.bytes.byteLength;
+}
+
+function readValidatedBytes(file, label, controlRoot, code = "AUTH", memo) {
   let descriptor;
   let snapshot;
   let candidate = file;
@@ -702,58 +724,14 @@ function readText(file, label, controlRoot, code = "AUTH") {
     } else {
       candidate = canonicalReadablePath(file, label, code);
     }
-    snapshot = snapshotPath(candidate, label, code);
-    descriptor = openSync(candidate, fsConstants.O_RDONLY | NO_FOLLOW);
-    const opened = fstatSync(descriptor);
-    const expected = snapshot.at(-1)?.stats;
-    if (expected === undefined || !sameStatIdentity(expected, opened)) {
-      failPath(
-        code,
-        label,
-        candidate,
-        "file identity changed while opening",
-        "restore the registered control file and rerun the ticket command",
-      );
-    }
-    const text = readFileSync(descriptor, "utf8");
-    revalidatePath(snapshot, label, code);
-    return text;
-  } catch (error) {
-    if (error instanceof TicketRunnerError) throw error;
-    const detail = error instanceof Error ? error.message : String(error);
-    fail(
-      code,
-      `${label} is unavailable at ${file}: ${detail}`,
-      "restore the registered control file",
-    );
-  } finally {
-    if (descriptor !== undefined) closeSync(descriptor);
-  }
-}
-
-function readJson(file, label, controlRoot, code = "AUTH") {
-  const text = readText(file, label, controlRoot, code);
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    fail(
-      code,
-      `${label} is malformed at ${file}: ${detail}`,
-      "repair the control JSON and rerun the entry command",
-    );
-  }
-}
-
-function readBytes(file, label, controlRoot, code = "AUTH") {
-  let descriptor;
-  let snapshot;
-  let candidate = file;
-  try {
-    if (controlRoot !== undefined) {
-      candidate = secureControlPath(controlRoot, file, label, code);
-    } else {
-      candidate = canonicalReadablePath(file, label, code);
+    const cachedEntry = memo?.entries.get(candidate);
+    if (cachedEntry !== undefined) {
+      if (typeof memo?.metrics?.beforeMemoHit === "function") {
+        memo.metrics.beforeMemoHit(candidate);
+      }
+      revalidatePath(cachedEntry.snapshot, label, code);
+      incrementReadMetric(memo, "memoHits");
+      return { candidate, cached: cachedEntry };
     }
     snapshot = snapshotPath(candidate, label, code);
     descriptor = openSync(candidate, fsConstants.O_RDONLY | NO_FOLLOW);
@@ -770,7 +748,13 @@ function readBytes(file, label, controlRoot, code = "AUTH") {
     }
     const bytes = readFileSync(descriptor);
     revalidatePath(snapshot, label, code);
-    return bytes;
+    const entry = { bytes, snapshot, sha256: null };
+    if (memo !== undefined && memo.bytes + bytes.byteLength <= READ_MEMO_MAX_BYTES) {
+      memo.entries.set(candidate, entry);
+      memo.bytes += bytes.byteLength;
+    }
+    incrementReadMetric(memo, "fileReads");
+    return { candidate, cached: entry };
   } catch (error) {
     if (error instanceof TicketRunnerError) throw error;
     const detail = error instanceof Error ? error.message : String(error);
@@ -784,10 +768,37 @@ function readBytes(file, label, controlRoot, code = "AUTH") {
   }
 }
 
-function sha256(file, label, controlRoot, code = "AUTH") {
-  return createHash("sha256")
-    .update(readText(file, label, controlRoot, code))
-    .digest("hex");
+function readText(file, label, controlRoot, code = "AUTH", memo) {
+  return readValidatedBytes(file, label, controlRoot, code, memo).cached.bytes.toString("utf8");
+}
+
+function readJson(file, label, controlRoot, code = "AUTH", memo) {
+  const text = readText(file, label, controlRoot, code, memo);
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    fail(
+      code,
+      `${label} is malformed at ${file}: ${detail}`,
+      "repair the control JSON and rerun the entry command",
+    );
+  }
+}
+
+function readBytes(file, label, controlRoot, code = "AUTH", memo) {
+  return readValidatedBytes(file, label, controlRoot, code, memo).cached.bytes;
+}
+
+function sha256(file, label, controlRoot, code = "AUTH", memo) {
+  const { cached } = readValidatedBytes(file, label, controlRoot, code, memo);
+  if (cached.sha256 !== null) {
+    incrementReadMetric(memo, "hashMemoHits");
+    return cached.sha256;
+  }
+  cached.sha256 = createHash("sha256").update(cached.bytes).digest("hex");
+  incrementReadMetric(memo, "hashes");
+  return cached.sha256;
 }
 
 function sha256ImmutableArtifact(commit, path, context) {
@@ -912,8 +923,8 @@ function getTicket(control, ticketId) {
   return ticket;
 }
 
-function loadPacket(planPath, ticketId) {
-  const plan = readText(planPath, "PLAN.md");
+function loadPacket(planPath, ticketId, memo) {
+  const plan = readText(planPath, "PLAN.md", undefined, "AUTH", memo);
   const heading = new RegExp(`^#### ${ticketId.replace("-", "\\-")} - \\S(?:.*\\S)?$`, "m");
   const match = heading.exec(plan);
   if (match === null) {
@@ -956,8 +967,8 @@ function loadPacket(planPath, ticketId) {
   return { artifacts: names, source };
 }
 
-function authoritativePlanRoster(planPath) {
-  const plan = readText(planPath, "PLAN.md");
+function authoritativePlanRoster(planPath, memo) {
+  const plan = readText(planPath, "PLAN.md", undefined, "AUTH", memo);
   for (const line of plan.matchAll(/^#### ([^\n]*)$/gm)) {
     const heading = line[0];
     const content = line[1];
@@ -1001,8 +1012,8 @@ function authoritativePlanRoster(planPath) {
   return roster;
 }
 
-function validateAuthoritativeRoster(control, planPath) {
-  const roster = authoritativePlanRoster(planPath);
+function validateAuthoritativeRoster(control, planPath, memo) {
+  const roster = authoritativePlanRoster(planPath, memo);
   const registered = new Map();
   for (const ticket of control.tickets) {
     if (!isRecord(ticket)) continue;
@@ -1584,7 +1595,7 @@ function validateExclusiveActiveAssignments(control, now) {
   }
 }
 
-function validateRegister(control, schema, planPath, now) {
+function validateRegister(control, schema, planPath, now, memo) {
   if (schema.type !== "object") {
     fail(
       "AUTH",
@@ -1595,11 +1606,12 @@ function validateRegister(control, schema, planPath, now) {
   validateSchemaDefinition(schema, "$");
   validateAgainstSchema(control, schema, "tickets.json");
   validateRegisterInvariants(control);
-  validateAuthoritativeRoster(control, planPath);
+  validateAuthoritativeRoster(control, planPath, memo);
   validateExclusiveActiveAssignments(control, now);
 }
 
 function loadContext(options = {}) {
+  const readMemo = createReadMemo(options.readMetrics);
   const repoRoot = resolve(options.repoRoot ?? process.env.SYTUI_REPO_ROOT ?? process.cwd());
   const repoCanonicalRoot = canonicalExistingDirectory(repoRoot, "SYTUI_REPO_ROOT");
   const controlRoot = canonicalControlRoot(
@@ -1609,7 +1621,7 @@ function loadContext(options = {}) {
     "AUTH",
   );
   const controlPath = controlFile(controlRoot, "tickets.json", "ticket register");
-  const control = readJson(controlPath, "tickets.json", controlRoot);
+  const control = readJson(controlPath, "tickets.json", controlRoot, "AUTH", readMemo);
   if (!isRecord(control) || control.schemaVersion !== 1) {
     fail(
       "AUTH",
@@ -1621,14 +1633,14 @@ function loadContext(options = {}) {
   const baselineName = requireString(control.baseline, "tickets.json baseline");
   const authorityPath = controlFile(controlRoot, authorityName, "authority");
   const baselinePath = controlFile(controlRoot, baselineName, "baseline");
-  const authority = readJson(authorityPath, authorityName, controlRoot);
-  const baseline = readJson(baselinePath, baselineName, controlRoot);
+  const authority = readJson(authorityPath, authorityName, controlRoot, "AUTH", readMemo);
+  const baseline = readJson(baselinePath, baselineName, controlRoot, "AUTH", readMemo);
   const schemaName = requireString(
     control.registerSchema ?? "register-schema.json",
     "tickets.json registerSchema",
   );
   const registerSchemaPath = controlFile(controlRoot, schemaName, "register schema");
-  const schema = readJson(registerSchemaPath, schemaName, controlRoot);
+  const schema = readJson(registerSchemaPath, schemaName, controlRoot, "AUTH", readMemo);
   if (
     !isRecord(authority) ||
     !isRecord(authority.documents) ||
@@ -1652,11 +1664,12 @@ function loadContext(options = {}) {
     repoCanonicalRoot,
     repoRoot,
     readImmutableArtifact: options.readImmutableArtifact,
+    readMemo,
     schema,
     spawn: options.spawn ?? spawnSync,
   };
   validateCurrentAuthority(context);
-  validateRegister(control, schema, authority.documents.plan.path, context.now);
+  validateRegister(control, schema, authority.documents.plan.path, context.now, readMemo);
   return context;
 }
 
@@ -1679,7 +1692,7 @@ function bootstrapDocumentSource(options, context) {
   };
 }
 
-function bootstrapDocuments(options, context) {
+function bootstrapDocuments(options, context, memo) {
   const source = bootstrapDocumentSource(options, context);
   const documents = [];
   for (const [name, value] of Object.entries(source)) {
@@ -1700,7 +1713,13 @@ function bootstrapDocuments(options, context) {
       `bootstrap authority document ${name}`,
       "AUTH",
     );
-    const actual = sha256(canonicalPath, `bootstrap authority document ${name}`);
+    const actual = sha256(
+      canonicalPath,
+      `bootstrap authority document ${name}`,
+      undefined,
+      "AUTH",
+      memo,
+    );
     if (expected !== null && actual !== expected) {
       fail(
         "AUTH",
@@ -1725,6 +1744,7 @@ function bootstrapDocuments(options, context) {
 
 function bootstrapProof(options = {}) {
   const context = isRecord(options.context) ? options.context : null;
+  const readMemo = context?.readMemo ?? createReadMemo();
   const repoRoot = resolve(options.repoRoot ?? context?.repoRoot ?? process.cwd());
   const repoCanonicalRoot =
     context?.repoCanonicalRoot ?? canonicalExistingDirectory(repoRoot, "SYTUI_REPO_ROOT");
@@ -1757,7 +1777,7 @@ function bootstrapProof(options = {}) {
     );
   }
   const authority = Object.fromEntries(
-    bootstrapDocuments(options, context).map((document) => [
+    bootstrapDocuments(options, context, readMemo).map((document) => [
       documentKey(document.name),
       document.sha256,
     ]),
@@ -1930,7 +1950,13 @@ function validateCurrentAuthority(context) {
     const path = requireString(document.path, `authority document ${name} path`);
     if (!Object.hasOwn(document, "sha256")) continue;
     const expectedHash = requireSha256(document.sha256, `authority document ${name} sha256`);
-    const actualHash = sha256(path, `authority document ${name}`);
+    const actualHash = sha256(
+      path,
+      `authority document ${name}`,
+      undefined,
+      "AUTH",
+      context.readMemo,
+    );
     if (actualHash !== expectedHash) {
       fail(
         "AUTH",
@@ -1952,6 +1978,9 @@ function validateAuthority(ticket, context) {
     const actualHash = sha256(
       requireString(document.path, `authority document ${name} path`),
       `authority document ${name}`,
+      undefined,
+      "AUTH",
+      context.readMemo,
     );
     if (!isRecord(ticket.authority)) {
       fail(
@@ -2173,7 +2202,7 @@ function validateTicketForEntry(ticketId, context) {
   validateLease(ticket, context);
   validateRepository(ticket, context);
   validatePrerequisiteArtifacts(ticket, context);
-  const packet = loadPacket(context.authority.documents.plan.path, ticketId);
+  const packet = loadPacket(context.authority.documents.plan.path, ticketId, context.readMemo);
   validateScope(ticket, packet, context);
   return { packet, ticket };
 }
@@ -2192,8 +2221,9 @@ function verifyPathBeforeOperation(snapshot, label, code, pathProbe) {
   revalidatePath(snapshot, label, code);
 }
 
-function writeArtifact(controlRoot, file, value, label = "artifact", pathProbe) {
+function writeArtifact(controlRoot, file, value, label = "artifact", pathProbe, memo) {
   const target = secureControlPath(controlRoot, file, label, "GATE");
+  dropReadMemoEntry(memo, target);
   ensureControlDirectory(controlRoot, dirname(target), `${label} directory`, "GATE");
   const parentSnapshot = snapshotPath(dirname(target), `${label} directory`, "GATE");
   const existing = controlPathExists(controlRoot, target, label, "GATE");
@@ -2292,6 +2322,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     `${JSON.stringify(entry, null, 2)}\n`,
     `${ticket.ticket} entry`,
     context.pathProbe,
+    context.readMemo,
   );
   writeArtifact(
     context.controlRoot,
@@ -2299,6 +2330,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     `npm run sytui:${commandName} -- --ticket ${ticket.ticket}\n`,
     `${ticket.ticket} commands`,
     context.pathProbe,
+    context.readMemo,
   );
   writeArtifact(
     context.controlRoot,
@@ -2306,6 +2338,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     `# ${ticket.ticket} runner handoff\n\nStatus: ${result.status}\nBase commit: ${ticket.baseCommit}\n`,
     `${ticket.ticket} handoff`,
     context.pathProbe,
+    context.readMemo,
   );
   const diff = gitDiff(ticket, context);
   writeArtifact(
@@ -2314,6 +2347,7 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     diff.length > 0 ? diff : "no diff\n",
     `${ticket.ticket} diff`,
     context.pathProbe,
+    context.readMemo,
   );
   const packetDigests = {};
   if (ticket.ticket === "P0-00") {
@@ -2345,13 +2379,20 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
       );
     }
     const bootstrapPath = writeBootstrapArtifact(ticket, packet, context, receipt);
-    packetDigests["bootstrap.json"] = artifactDigest(bootstrapPath, context.controlRoot);
+    packetDigests["bootstrap.json"] = artifactDigest(
+      bootstrapPath,
+      context.controlRoot,
+      context.readMemo,
+    );
   }
   const commonDigests = Object.fromEntries(
     [
       ...COMMON_ARTIFACTS.filter((name) => name !== RECEIPT_ARTIFACT),
       diff.length > 0 ? "diff.patch" : "diff.txt",
-    ].map((name) => [name, artifactDigest(join(directory, name), context.controlRoot)]),
+    ].map((name) => [
+      name,
+      artifactDigest(join(directory, name), context.controlRoot, context.readMemo),
+    ]),
   );
   writeArtifact(
     context.controlRoot,
@@ -2359,10 +2400,11 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     `${JSON.stringify({ ...result, artifactDigests: { ...result.artifactDigests, ...commonDigests, ...packetDigests } }, null, 2)}\n`,
     `${ticket.ticket} result`,
     context.pathProbe,
+    context.readMemo,
   );
 }
 
-function artifactDigest(file, controlRoot) {
+function artifactDigest(file, controlRoot, memo) {
   const stats =
     controlRoot === undefined
       ? (() => {
@@ -2388,7 +2430,7 @@ function artifactDigest(file, controlRoot) {
       "replace the artifact with a regular file or deterministic directory",
     );
   }
-  if (stats.isDirectory()) return directoryDigest(file, controlRoot);
+  if (stats.isDirectory()) return directoryDigest(file, controlRoot, memo);
   if (!stats.isFile()) {
     fail(
       "GATE",
@@ -2396,10 +2438,10 @@ function artifactDigest(file, controlRoot) {
       "replace the artifact with a regular file or deterministic directory",
     );
   }
-  return sha256(file, "artifact", controlRoot, "GATE");
+  return sha256(file, "artifact", controlRoot, "GATE", memo);
 }
 
-function directoryDigest(directory, controlRoot) {
+function directoryDigest(directory, controlRoot, memo) {
   const hash = createHash("sha256");
   const visit = (current, prefix) => {
     if (controlRoot !== undefined) {
@@ -2433,7 +2475,7 @@ function directoryDigest(directory, controlRoot) {
       }
       hash.update(relativePath, "utf8");
       hash.update("\0", "utf8");
-      hash.update(readBytes(entryPath, "directory artifact", controlRoot, "GATE"));
+      hash.update(readBytes(entryPath, "directory artifact", controlRoot, "GATE", memo));
       hash.update("\0", "utf8");
     }
   };
@@ -2469,6 +2511,7 @@ function immutableArtifactSources(ticketId, directory, result, context, ticket) 
     `${ticketId} immutable artifact sources`,
     context.controlRoot,
     "GATE",
+    context.readMemo,
   );
   if (
     !isRecord(value) ||
@@ -2480,6 +2523,7 @@ function immutableArtifactSources(ticketId, directory, result, context, ticket) 
         `${ticketId} result`,
         context.controlRoot,
         "GATE",
+        context.readMemo,
       ) ||
     !isRecord(value.artifacts)
   ) {
@@ -2694,7 +2738,14 @@ function writeBootstrapArtifact(ticket, packet, context, receipt) {
   }
   const file = artifactPath(ticket, packet, "bootstrap.json", context);
   const output = canonicalBootstrapReceipt(receipt);
-  writeArtifact(context.controlRoot, file, output, "P0-00 bootstrap receipt", context.pathProbe);
+  writeArtifact(
+    context.controlRoot,
+    file,
+    output,
+    "P0-00 bootstrap receipt",
+    context.pathProbe,
+    context.readMemo,
+  );
   return file;
 }
 
@@ -2708,7 +2759,13 @@ function validateBootstrapArtifact(ticket, packet, result, context) {
     );
   }
   const file = artifactPath(ticket, packet, "bootstrap.json", context);
-  const output = readText(file, "P0-00 bootstrap receipt", context.controlRoot, "GATE");
+  const output = readText(
+    file,
+    "P0-00 bootstrap receipt",
+    context.controlRoot,
+    "GATE",
+    context.readMemo,
+  );
   let receipt;
   try {
     receipt = JSON.parse(output);
@@ -2873,12 +2930,14 @@ function validateP402AcceptanceEvidence(ticket, packet, context) {
     `${ticket.ticket} ${reportName}`,
     context.controlRoot,
     "GATE",
+    context.readMemo,
   );
   const schedule = readJson(
     artifactPath(ticket, packet, scheduleName, context),
     `${ticket.ticket} ${scheduleName}`,
     context.controlRoot,
     "GATE",
+    context.readMemo,
   );
   const reportStatus = isRecord(report) && typeof report.status === "string" ? report.status : null;
   const scheduleStatus =
@@ -2959,13 +3018,25 @@ function validateP402AcceptanceEvidence(ticket, packet, context) {
 
 function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
   const ticket = getTicket(context.control, ticketId);
-  const packet = loadPacket(context.authority.documents.plan.path, ticketId);
+  const packet = loadPacket(context.authority.documents.plan.path, ticketId, context.readMemo);
   const directory = artifactDirectory(ticketId, context);
   const entryPath = join(directory, "entry.json");
-  const entry = readJson(entryPath, `${ticketId} entry`, context.controlRoot, "GATE");
+  const entry = readJson(
+    entryPath,
+    `${ticketId} entry`,
+    context.controlRoot,
+    "GATE",
+    context.readMemo,
+  );
   validateArtifactEntry(ticket, packet, entry, context);
   const resultPath = join(directory, "result.json");
-  const result = readJson(resultPath, `${ticketId} result`, context.controlRoot, "GATE");
+  const result = readJson(
+    resultPath,
+    `${ticketId} result`,
+    context.controlRoot,
+    "GATE",
+    context.readMemo,
+  );
   if (
     !isRecord(result) ||
     result.ticket !== ticketId ||
@@ -3007,6 +3078,7 @@ function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
             COMMON_ARTIFACTS.includes(name) || name === basename(diffPath)
               ? context.controlRoot
               : undefined,
+            context.readMemo,
           )
         : sha256ImmutableArtifact(source.commit, source.path, context);
     digests[name] = digest;
@@ -3043,6 +3115,7 @@ function recordArtifactDigests(ticketId, context) {
     `${JSON.stringify({ ...result, artifactDigests: { ...result.artifactDigests, ...digests } }, null, 2)}\n`,
     `${ticketId} result`,
     context.pathProbe,
+    context.readMemo,
   );
 }
 
