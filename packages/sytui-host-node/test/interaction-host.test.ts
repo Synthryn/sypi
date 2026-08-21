@@ -113,6 +113,120 @@ function hostFixture(
   return { focus, host, seen };
 }
 
+function modalMouseFixture(
+  overrides: Readonly<{
+    readonly onCommand?: InputInteractionCommandHandler;
+    readonly onCommandAsync?: InputInteractionAsyncCommandHandler;
+  }> = {},
+) {
+  const commands = new CommandRegistry();
+  const dispatcher = new EventDispatcher();
+  const focus = new FocusManager();
+  const hitTester = new HitTester();
+  expect(
+    dispatcher.registerTarget({
+      nodeId: 10n,
+      parentId: null,
+      layer: "modal",
+      visible: true,
+      pointerEvents: "auto",
+      focusable: true,
+      disabled: false,
+    }),
+  ).toEqual({ ok: true, value: true });
+  expect(
+    dispatcher.registerTarget({
+      nodeId: 20n,
+      parentId: null,
+      layer: "modal",
+      visible: true,
+      pointerEvents: "auto",
+      focusable: false,
+      disabled: false,
+    }),
+  ).toEqual({ ok: true, value: true });
+  expect(focus.registerScope({ id: "dialog", nodeIds: [10n], modal: true })).toEqual({
+    ok: true,
+    value: true,
+  });
+  expect(focus.pushModal("dialog")).toMatchObject({ ok: true });
+  expect(
+    commands.register({
+      id: "dialog.submit",
+      title: "submit dialog",
+      source: "focused-component",
+      targetId: 10n,
+      pointerRoutes: [{ gesture: "activate", button: "primary" }],
+    }),
+  ).toMatchObject({ ok: true });
+  expect(
+    commands.register({
+      id: "dialog.close",
+      title: "close dialog",
+      source: "modal-scope",
+      targetId: 20n,
+      pointerRoutes: [
+        { gesture: "activate", button: "primary" },
+        { gesture: "context", button: "secondary" },
+      ],
+    }),
+  ).toMatchObject({ ok: true });
+  expect(
+    hitTester.replace([
+      {
+        targetId: 10n,
+        ownerId: 10n,
+        rect: { column: 0, row: 0, width: 3, height: 2 },
+        layer: "modal",
+        paintOrder: 1,
+        visible: true,
+        pointerEvents: "auto",
+      },
+      {
+        targetId: 20n,
+        ownerId: 20n,
+        rect: { column: 3, row: 0, width: 5, height: 2 },
+        layer: "modal",
+        paintOrder: 0,
+        visible: true,
+        pointerEvents: "auto",
+      },
+    ]),
+  ).toEqual({ ok: true, value: true });
+  const gestures: string[] = [];
+  for (const nodeId of [10n, 20n]) {
+    expect(
+      dispatcher.addListener(nodeId, "target", (event) => {
+        if (event.input.kind === "pointer") {
+          gestures.push(`${event.input.gesture}:${event.input.button}`);
+        }
+      }),
+    ).toMatchObject({ ok: true });
+  }
+  const invocations: CommandInvocation[] = [];
+  const host = new InputInteractionHost({
+    commands,
+    dispatcher,
+    focus,
+    hitTester,
+    onCommand:
+      overrides.onCommand ??
+      (overrides.onCommandAsync === undefined
+        ? (invocation) => {
+            invocations.push(invocation);
+          }
+        : undefined),
+    onCommandAsync:
+      overrides.onCommandAsync === undefined
+        ? undefined
+        : async (invocation) => {
+            invocations.push(invocation);
+            await overrides.onCommandAsync?.(invocation);
+          },
+  });
+  return { focus, gestures, host, invocations };
+}
+
 function parse(input: string): readonly InputParserEvent[] {
   return new InputParser().feed(input, { atMs: 1 });
 }
@@ -121,6 +235,11 @@ function firstEvent(events: readonly InputParserEvent[]): InputParserEvent {
   const event = events.at(0);
   if (event === undefined) throw new Error("input fixture did not produce an event");
   return event;
+}
+
+function mouseClick(button: "primary" | "secondary", column: number): readonly InputParserEvent[] {
+  const code = button === "primary" ? 0 : 2;
+  return parse(`${escape}[<${code};${column};1M${escape}[<${code};${column};1m`);
 }
 
 function required<Value>(value: Value | undefined): Value {
@@ -341,6 +460,88 @@ describe("SyTUI input interaction host", () => {
     });
     expect(focus.state.focusedNodeId).toBe(2n);
     expect(seen).toEqual(["pointer", "pointer"]);
+  });
+
+  it("routes primary and secondary modal backdrop clicks without stealing interior focus", () => {
+    const { focus, gestures, host, invocations } = modalMouseFixture();
+    const primaryBackdrop = host.dispatchBatch(mouseClick("primary", 5));
+    expect(primaryBackdrop[1]).toMatchObject({
+      ok: true,
+      value: {
+        handled: true,
+        command: { commandId: "dialog.close" },
+        pointer: { activated: true },
+      },
+    });
+    const secondaryBackdrop = host.dispatchBatch(mouseClick("secondary", 5));
+    expect(secondaryBackdrop[1]).toMatchObject({
+      ok: true,
+      value: {
+        handled: true,
+        command: { commandId: "dialog.close" },
+        pointer: { activated: true },
+      },
+    });
+    const interior = host.dispatchBatch(mouseClick("primary", 2));
+    expect(interior[1]).toMatchObject({
+      ok: true,
+      value: {
+        handled: true,
+        command: { commandId: "dialog.submit" },
+        pointer: { activated: true },
+      },
+    });
+    expect(invocations.map((invocation) => invocation.commandId)).toEqual([
+      "dialog.close",
+      "dialog.close",
+      "dialog.submit",
+    ]);
+    expect(gestures).toEqual([
+      "activate:primary",
+      "activate:primary",
+      "context:secondary",
+      "context:secondary",
+      "activate:primary",
+      "activate:primary",
+    ]);
+    expect(focus.state.focusedNodeId).toBe(10n);
+  });
+
+  it("keeps secondary modal backdrop routing in async dispatch", async () => {
+    const { focus, gestures, host, invocations } = modalMouseFixture({
+      onCommandAsync: async () => {
+        await Promise.resolve();
+      },
+    });
+    const primaryBackdrop = await host.dispatchBatchAsync(mouseClick("primary", 5));
+    expect(primaryBackdrop[1]).toMatchObject({
+      ok: true,
+      value: { handled: true, command: { commandId: "dialog.close" } },
+    });
+    const secondaryBackdrop = await host.dispatchBatchAsync(mouseClick("secondary", 5));
+    expect(secondaryBackdrop[1]).toMatchObject({
+      ok: true,
+      value: { handled: true, command: { commandId: "dialog.close" } },
+    });
+    const interior = await host.dispatchBatchAsync(mouseClick("primary", 2));
+    expect(interior[1]).toMatchObject({
+      ok: true,
+      value: { handled: true, command: { commandId: "dialog.submit" } },
+    });
+    expect(invocations.map((invocation) => invocation.commandId)).toEqual([
+      "dialog.close",
+      "dialog.close",
+      "dialog.submit",
+    ]);
+    expect(gestures).toEqual([
+      "activate:primary",
+      "activate:primary",
+      "context:secondary",
+      "context:secondary",
+      "activate:primary",
+      "activate:primary",
+    ]);
+    expect(focus.state.focusedNodeId).toBe(10n);
   });
 
   it("does not dispatch stale mouse regions for disabled targets", () => {

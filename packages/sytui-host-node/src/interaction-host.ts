@@ -586,7 +586,7 @@ export class InputInteractionHost {
             phase: event.action,
             column: event.column,
             row: event.row,
-            gesture: event.action === "move" ? "drag" : "activate",
+            gesture: normalizedPointerGesture(event),
             button,
           };
     const outcome =
@@ -602,11 +602,7 @@ export class InputInteractionHost {
     const ownerId = outcome.value.ownerId;
     const command =
       event.action === "wheel" || outcome.value.activated
-        ? this.dispatchPointerCommand(
-            event.action === "wheel" ? "scroll" : "activate",
-            button,
-            ownerId,
-          )
+        ? this.dispatchPointerCommand(normalizedPointerCommandGesture(event), button, ownerId)
         : success(null);
     if (!command.ok) return failure(command.error);
     if (command.value !== null) {
@@ -662,7 +658,7 @@ export class InputInteractionHost {
             phase: event.action,
             column: event.column,
             row: event.row,
-            gesture: event.action === "move" ? "drag" : "activate",
+            gesture: normalizedPointerGesture(event),
             button,
           };
     const outcome =
@@ -677,11 +673,7 @@ export class InputInteractionHost {
     const ownerId = outcome.value.ownerId;
     const command =
       event.action === "wheel" || outcome.value.activated
-        ? this.dispatchPointerCommand(
-            event.action === "wheel" ? "scroll" : "activate",
-            button,
-            ownerId,
-          )
+        ? this.dispatchPointerCommand(normalizedPointerCommandGesture(event), button, ownerId)
         : success(null);
     if (!command.ok) return failure(command.error);
     if (command.value !== null) {
@@ -705,7 +697,7 @@ export class InputInteractionHost {
   }
 
   private dispatchPointerCommand(
-    gesture: "activate" | "scroll",
+    gesture: "activate" | "context" | "scroll",
     button: "auxiliary" | "primary" | "secondary" | null,
     ownerId: bigint | null,
   ): InteractionResult<CommandInvocation | null> {
@@ -816,6 +808,18 @@ export class InputInteractionHost {
       }),
     );
   }
+}
+
+function normalizedPointerGesture(event: InputMouseEvent): "activate" | "context" | "drag" {
+  if (event.action === "move") return "drag";
+  return event.button === "secondary" ? "context" : "activate";
+}
+
+function normalizedPointerCommandGesture(
+  event: InputMouseEvent,
+): "activate" | "context" | "scroll" {
+  if (event.action === "wheel") return "scroll";
+  return event.button === "secondary" ? "context" : "activate";
 }
 
 function isSinglePrintable(text: string): boolean {
