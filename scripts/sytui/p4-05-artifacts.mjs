@@ -276,13 +276,37 @@ function digestSources(paths, bytesByPath) {
   return hash.digest("hex");
 }
 
+function digestImplementation(implementationSourcePaths, implementationRunnerPaths, bytesByPath) {
+  const entries = [
+    ...implementationSourcePaths.map((path) => ["source", path, bytesByPath.get(path)]),
+    ...implementationRunnerPaths.map((path) => ["runner", path, bytesByPath.get(path)]),
+  ].toSorted(([leftKind, leftPath], [rightKind, rightPath]) =>
+    `${leftKind}\0${leftPath}`.localeCompare(`${rightKind}\0${rightPath}`),
+  );
+  const hash = createHash("sha256");
+  for (const [kind, path, bytes] of entries) {
+    if (!Buffer.isBuffer(bytes)) throw new Error(`immutable bytes are missing for ${kind} ${path}`);
+    hash.update(kind, "utf8");
+    hash.update("\0", "utf8");
+    hash.update(path, "utf8");
+    hash.update("\0", "utf8");
+    hash.update(bytes);
+    hash.update("\0", "utf8");
+  }
+  return hash.digest("hex");
+}
+
 function sourcePaths(value, label) {
   if (!Array.isArray(value) || value.length === 0) {
-    throw new Error(`${label} must declare at least one source path`);
+    throw new Error(`${label} must declare at least one path`);
   }
   const paths = value.map((path) => safeRepositoryPath(path, label));
   if (new Set(paths).size !== paths.length) throw new Error(`${label} must not contain duplicates`);
   return paths;
+}
+
+function runnerPaths(value) {
+  return sourcePaths(value, "implementation runnerPaths");
 }
 
 function candidatePaths(value) {
@@ -330,6 +354,18 @@ function bindingObject(value) {
     value.artifactPaths === undefined
       ? source
       : sourcePaths(value.artifactPaths, "implementation artifactPaths");
+  if (value.runnerPaths !== undefined && value.runnerDependencies !== undefined) {
+    throw new Error("implementation binding must declare runnerPaths only once");
+  }
+  const declaredRunnerPaths =
+    value.runnerPaths === undefined ? value.runnerDependencies : value.runnerPaths;
+  if (declaredRunnerPaths === undefined) {
+    throw new Error("P4-05 implementation binding requires runnerPaths");
+  }
+  const runners = runnerPaths(declaredRunnerPaths);
+  if (new Set([...source, ...runners]).size !== source.length + runners.length) {
+    throw new Error("implementation sourcePaths and runnerPaths must not overlap");
+  }
   const candidate = candidatePaths(value.candidatePaths);
   const immutableBytes = new Map();
   const bytesForPath = (path) => {
@@ -340,6 +376,7 @@ function bindingObject(value) {
     return bytes;
   };
   const sourceBytes = new Map(source.map((path) => [path, bytesForPath(path)]));
+  const runnerBytes = new Map(runners.map((path) => [path, bytesForPath(path)]));
   for (const path of source) {
     const immutable = sourceBytes.get(path);
     if (immutable === undefined || !immutable.equals(workingSourceBytes(path))) {
@@ -348,14 +385,26 @@ function bindingObject(value) {
       );
     }
   }
+  for (const path of runners) {
+    const immutable = runnerBytes.get(path);
+    if (immutable === undefined || !immutable.equals(workingSourceBytes(path))) {
+      throw new Error(
+        `implementation runner ${path} differs from immutable commit ${implementationCommit}`,
+      );
+    }
+  }
   const sourceDigest = digestSources(source, sourceBytes);
+  const runnerDigest = digestSources(runners, runnerBytes);
+  const implementationDigest = digestImplementation(source, runners, immutableBytes);
   const artifactBytes = new Map(artifacts.map((path) => [path, bytesForPath(path)]));
   const artifactDigest =
     source.length === artifacts.length && source.every((path) => artifacts.includes(path))
       ? sourceDigest
       : digestSources(artifacts, artifactBytes);
-  if (value.implementationHash !== undefined && value.implementationHash !== sourceDigest) {
-    throw new Error("implementationHash does not match immutable implementation source bytes");
+  if (value.implementationHash !== undefined && value.implementationHash !== implementationDigest) {
+    throw new Error(
+      "implementationHash does not match immutable implementation source and runner bytes",
+    );
   }
   if (value.artifactHash !== undefined && value.artifactHash !== artifactDigest) {
     throw new Error("artifactHash does not match immutable artifact source bytes");
@@ -378,20 +427,55 @@ function bindingObject(value) {
   if (rendererModule !== null && !source.includes(rendererModule)) {
     throw new Error("rendererModule must be included in immutable sourcePaths");
   }
-  return Object.freeze({
+  const normalized = {
     artifactHash: artifactDigest,
     artifactPaths: Object.freeze(artifacts),
     candidatePaths: Object.freeze(candidate),
     implementationCommit,
-    implementationHash: sourceDigest,
+    implementationHash: implementationDigest,
     implementationId,
     profileId,
     rendererModule,
+    runnerDigest,
+    runnerPaths: Object.freeze(runners),
     semanticHash,
     semanticInputsHash,
     routeHash,
     sourceBytes,
+    sourceDigest,
     sourcePaths: Object.freeze(source),
+  };
+  return Object.freeze({
+    ...normalized,
+    bindingHash: sha256Json(bindingIdentityPayload(normalized)),
+  });
+}
+
+function bindingIdentityPayload(binding) {
+  return {
+    artifactHash: binding.artifactHash,
+    artifactPaths: [...binding.artifactPaths].toSorted(),
+    candidatePaths: [...binding.candidatePaths].toSorted(),
+    implementationCommit: binding.implementationCommit,
+    implementationHash: binding.implementationHash,
+    implementationId: binding.implementationId,
+    profileId: binding.profileId,
+    rendererModule: binding.rendererModule,
+    routeHash: binding.routeHash,
+    runnerDigest: binding.runnerDigest,
+    runnerPaths: [...binding.runnerPaths].toSorted(),
+    semanticHash: binding.semanticHash,
+    semanticInputsHash: binding.semanticInputsHash,
+    sourceDigest: binding.sourceDigest,
+    sourcePaths: [...binding.sourcePaths].toSorted(),
+  };
+}
+
+function bindingIdentity(binding) {
+  if (binding === null) return null;
+  return Object.freeze({
+    ...bindingIdentityPayload(binding),
+    bindingHash: binding.bindingHash,
   });
 }
 
@@ -677,20 +761,29 @@ function valueBindingFields(binding) {
 }
 
 function implementationArtifact(equivalence, binding) {
-  if (binding === null || equivalence.implementation === null) return null;
+  if (binding === null) return null;
   return {
     ...equivalence.implementation,
     artifactHash: binding.artifactHash,
     candidatePaths: binding.candidatePaths,
+    artifactPaths: binding.artifactPaths,
+    bindingHash: binding.bindingHash,
     implementationHash: binding.implementationHash,
     implementationCommit: binding.implementationCommit,
     implementationId: binding.implementationId,
     profileId: binding.profileId,
     routeHash: binding.routeHash,
+    runnerDigest: binding.runnerDigest,
+    runnerPaths: binding.runnerPaths,
     semanticHash: binding.semanticHash,
     semanticInputsHash: binding.semanticInputsHash,
+    sourceDigest: binding.sourceDigest,
     sourcePaths: binding.sourcePaths,
   };
+}
+
+function implementationBindingFields(binding) {
+  return { implementationBinding: bindingIdentity(binding) };
 }
 
 function readP4Environment() {
@@ -958,8 +1051,10 @@ async function main() {
   });
   const equivalenceFields = equivalenceBindingFields(boundBinding);
   const valueFields = valueBindingFields(boundBinding);
+  const identityFields = implementationBindingFields(binding);
   const equivalenceArtifact = {
     ...equivalenceFields,
+    ...identityFields,
     benchmarkRevision: DIRTY_EQUIVALENCE_REVISION,
     corpus: equivalence.corpus,
     generated: equivalence.generated,
@@ -978,6 +1073,7 @@ async function main() {
   const valueArtifact = {
     ...value,
     ...valueFields,
+    ...identityFields,
     ...performanceEvidenceFields(evidenceReceipt),
     corpusSize: DIRTY_EQUIVALENCE_CORPUS.length,
     equivalenceHash: sha256Text(equivalenceText),
@@ -1009,8 +1105,10 @@ async function main() {
 
 export {
   bindingObject,
+  bindingIdentity,
   assertPinnedSignature,
   implementationArtifact,
+  implementationBindingFields,
   loadBinding,
   loadPerformanceEvidence,
   parseArguments,

@@ -16,8 +16,10 @@ import { test } from "node:test";
 
 import {
   assertPinnedSignature,
+  bindingIdentity,
   bindingObject,
   implementationArtifact,
+  implementationBindingFields,
   performanceEvidenceFields,
   sha256Json,
   trustedPerformanceEvidence,
@@ -50,6 +52,7 @@ function binding(overrides = {}) {
     semanticHash: spec.semanticHash,
     semanticInputsHash: "b".repeat(64),
     sourcePaths: ["packages/sytui-testing/src/dirty-equivalence.ts"],
+    runnerPaths: ["scripts/sytui/p4-05-focused.mjs"],
     ...overrides,
   };
 }
@@ -85,10 +88,49 @@ function evidenceReceipt(boundBinding, overrides = {}) {
 test("binding hashes are derived from immutable source bytes", () => {
   const value = bindingObject(binding());
   assert.match(value.implementationHash, /^[a-f0-9]{64}$/u);
-  assert.equal(value.artifactHash, value.implementationHash);
+  assert.match(value.runnerDigest, /^[a-f0-9]{64}$/u);
+  assert.notEqual(value.artifactHash, value.implementationHash);
   assert.throws(
     () => bindingObject(binding({ implementationHash: "f".repeat(64) })),
-    /implementationHash does not match immutable implementation source bytes/u,
+    /implementationHash does not match immutable implementation source and runner bytes/u,
+  );
+});
+
+test("implementation identity binds runner bytes and metadata", () => {
+  const value = bindingObject(binding());
+  const identity = bindingIdentity(value);
+  assert.deepEqual(identity?.runnerPaths, ["scripts/sytui/p4-05-focused.mjs"]);
+  assert.equal(identity?.bindingHash, value.bindingHash);
+  assert.match(identity?.bindingHash ?? "", /^[a-f0-9]{64}$/u);
+  assert.notEqual(
+    value.implementationHash,
+    bindingObject(binding({ runnerPaths: ["scripts/sytui/p4-04-artifacts.mjs"] }))
+      .implementationHash,
+  );
+  assert.notEqual(
+    value.bindingHash,
+    bindingObject(binding({ profileId: "different-profile" })).bindingHash,
+  );
+});
+
+test("refuses a runner copied from a stale immutable commit", () => {
+  assert.throws(
+    () =>
+      bindingObject(
+        binding({
+          implementationCommit: previousCommit(),
+          runnerPaths: ["scripts/sytui/p4-04-artifacts.mjs"],
+        }),
+      ),
+    /implementation runner scripts\/sytui\/p4-04-artifacts\.mjs differs from immutable commit/u,
+  );
+});
+
+test("requires runner dependencies in an implementation binding", () => {
+  const { runnerPaths: _runnerPaths, ...withoutRunners } = binding();
+  assert.throws(
+    () => bindingObject(withoutRunners),
+    /implementation binding requires runnerPaths/u,
   );
 });
 
@@ -106,6 +148,8 @@ test("producer implementation metadata carries the native gate identity", () => 
       routeHash: artifact?.routeHash,
       semanticHash: artifact?.semanticHash,
       semanticInputsHash: artifact?.semanticInputsHash,
+      runnerPaths: artifact?.runnerPaths,
+      sourceDigest: artifact?.sourceDigest,
     },
     {
       artifactHash: boundBinding.artifactHash,
@@ -114,8 +158,22 @@ test("producer implementation metadata carries the native gate identity", () => 
       routeHash: boundBinding.routeHash,
       semanticHash: boundBinding.semanticHash,
       semanticInputsHash: boundBinding.semanticInputsHash,
+      runnerPaths: boundBinding.runnerPaths,
+      sourceDigest: boundBinding.sourceDigest,
     },
   );
+  assert.deepEqual(
+    implementationBindingFields(boundBinding).implementationBinding,
+    bindingIdentity(boundBinding),
+  );
+});
+
+test("serializes the binding identity even for a conditional artifact", () => {
+  const boundBinding = bindingObject(binding());
+  const artifact = implementationArtifact({ implementation: null }, boundBinding);
+  assert.equal(artifact?.implementationHash, boundBinding.implementationHash);
+  assert.equal(artifact?.bindingHash, boundBinding.bindingHash);
+  assert.deepEqual(artifact?.runnerPaths, boundBinding.runnerPaths);
 });
 
 test("keeps the conditional path when no trusted performance receipt exists", () => {
