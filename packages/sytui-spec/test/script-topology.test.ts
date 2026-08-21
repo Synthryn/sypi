@@ -478,6 +478,18 @@ describe("SyTUI script topology", () => {
     expect(packageScripts["ticket:p0-03"]).toBe("npm run test && npm run artifacts:check");
   });
 
+  it("discovers the private facade without admitting SyPi packages", () => {
+    const buildScript = readFileSync(join(ROOT, "scripts/sytui/build-packages.mjs"), "utf8");
+    expect(buildScript).toContain('(entry.name !== "sytui" && !entry.name.startsWith("sytui-"))');
+
+    const packageDirectories = readdirSync(join(ROOT, "packages"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .filter((directory) => /^sytui(?:-|$)/u.test(directory));
+    expect(packageDirectories).toContain("sytui");
+    expect(packageDirectories).not.toContain("tui");
+  });
+
   it("executes real positive and negative nested lint and format cases", () => {
     const directory = mkdtempSync(join(TEST_TMP_ROOT, "sytui-script-topology-"));
     const lintConfig = join(ROOT, "packages/sytui-oxlint.json");

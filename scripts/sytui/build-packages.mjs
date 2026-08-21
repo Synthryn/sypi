@@ -11,7 +11,8 @@ const PACKAGES_ROOT = join(ROOT, "packages");
 function readPackages() {
   const packages = new Map();
   for (const entry of readdirSync(PACKAGES_ROOT, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !entry.name.startsWith("sytui-")) continue;
+    if (!entry.isDirectory() || (entry.name !== "sytui" && !entry.name.startsWith("sytui-")))
+      continue;
     const directory = join(PACKAGES_ROOT, entry.name);
     const packageJsonPath = join(directory, "package.json");
     if (!existsSync(packageJsonPath)) continue;
