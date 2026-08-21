@@ -14,13 +14,17 @@ import {
   type RouteEvidence,
   type TerminalTransaction,
 } from "@sytui/spec";
+import { createVirtualScreen } from "./virtual-screen.ts";
 
 const HASH_A = "a".repeat(64);
 
 function frame(
   frameId: string,
   rows: readonly string[],
-  options: Readonly<{ readonly link?: boolean }> = {},
+  options: Readonly<{
+    readonly cursor?: CellFrameInput["cursor"];
+    readonly link?: boolean;
+  }> = {},
 ): CellFrame {
   const columns = Math.max(...rows.map((row) => row.length), 1);
   const frameInput: CellFrameInput = {
@@ -30,7 +34,7 @@ function frame(
     rows: rows.length,
     unicodeProfileHash: HASH_A,
     themeProfileHash: HASH_A,
-    cursor: null,
+    cursor: options.cursor ?? null,
     links: options.link === true ? [{ id: "docs", uri: "https://example.test/docs" }] : [],
     spans: rows.flatMap((text, row) =>
       text.length === 0
@@ -185,6 +189,46 @@ describe("SyTUI terminal encoder", () => {
     expect(transaction.baselineFrameId).toBe("1");
     expect(bytes(transaction)).not.toContain(0x4a);
     expect(transaction.operations).toContainEqual({ kind: "text", text: "ho" });
+  });
+
+  it("applies full and incremental ANSI frames to a virtual terminal", () => {
+    const baseline = frame("1", ["hello", "world"]);
+    const target = frame("2", ["hi", "there"], {
+      cursor: { column: 1, row: 1, visible: false, shape: "bar" },
+    });
+    const screen = createVirtualScreen(5, 2);
+    screen.apply(new TextEncoder().encode("xxxxx\nxxxxx"));
+    const full = requireTransaction(encodeTerminalTransaction(input(baseline, { kind: "ansi" })));
+    screen.apply(Uint8Array.from(bytes(full)));
+
+    expect(screen.snapshot()).toMatchObject({
+      rows: ["hello", "world"],
+      cursor: { column: 5, row: 1, visible: true },
+    });
+
+    const incremental = requireTransaction(
+      encodeTerminalTransaction(
+        input(target, { kind: "ansi" }, { baselineFrame: baseline, transactionId: "2" }),
+      ),
+    );
+    screen.apply(Uint8Array.from(bytes(incremental)));
+
+    expect(screen.snapshot()).toEqual({
+      rows: ["hi   ", "there"],
+      cursor: { column: 1, row: 1, visible: false },
+    });
+  });
+
+  it("renders the plain non-TTY path without escape bytes", () => {
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(input(frame("1", ["one", "two"]), { kind: "plain" })),
+    );
+    const encoded = Uint8Array.from(bytes(transaction));
+    const screen = createVirtualScreen(3, 2);
+
+    expect(encoded).not.toContain(0x1b);
+    screen.apply(encoded);
+    expect(screen.snapshot().rows).toEqual(["one", "two"]);
   });
 
   it("falls back to visible text when OSC 8 is unavailable", () => {
