@@ -37,15 +37,27 @@ test("reconstructs the public shell screen through terminal app input", async ()
     screen.apply(Uint8Array.from(output.writes));
 
     const initial = screen.snapshot();
+    const initialRender = terminal.shell.render({ columns, rows });
+    assert.equal(initialRender.ok, true, `${columns}x${rows} initial render`);
+    if (!initialRender.ok) continue;
     assert.equal(initial.cursor.visible, false, `${columns}x${rows} initial cursor`);
     assert.match(initial.rows.join("\n"), /sytui/u);
     assert.match(initial.rows.join("\n"), columns < 40 ? /files/u : /workspace overview/u);
     assert.ok((initial.rows.at(-1) ?? "").includes(legend(columns)));
+    assertScreenProjection(initial.rows, initialRender.value.frame, `${columns}x${rows} initial`);
 
     await send(input, terminal, output, screen, "\t");
     const search = screen.snapshot();
     assert.equal(search.cursor.visible, true, `${columns}x${rows} input cursor`);
     assert.match(search.rows.join("\n"), /filter/u);
+    await send(input, terminal, output, screen, "typed");
+    const typed = screen.snapshot();
+    assert.equal(terminal.shell.snapshot().searchValue, "typed");
+    assert.match(typed.rows.join("\n"), /typed/u);
+    const typedRender = terminal.shell.render({ columns, rows });
+    assert.equal(typedRender.ok, true, `${columns}x${rows} typed render`);
+    if (!typedRender.ok) continue;
+    assertScreenProjection(typed.rows, typedRender.value.frame, `${columns}x${rows} typed`);
 
     await send(input, terminal, output, screen, "\t");
     const jobs = screen.snapshot();
@@ -64,8 +76,12 @@ test("reconstructs the public shell screen through terminal app input", async ()
 
     await send(input, terminal, output, screen, "\u001b[200~note\u001b[201~");
     const pasted = screen.snapshot();
-    assert.equal(terminal.shell.snapshot().modalValue, "note");
+    assert.equal(terminal.shell.snapshot().modalValue, "typednote");
     assert.match(pasted.rows.join("\n"), /note/u);
+    const pastedRender = terminal.shell.render({ columns, rows });
+    assert.equal(pastedRender.ok, true, `${columns}x${rows} pasted render`);
+    if (!pastedRender.ok) continue;
+    assertScreenProjection(pasted.rows, pastedRender.value.frame, `${columns}x${rows} pasted`);
 
     await send(input, terminal, output, screen, "\u001b\u001b");
     const closedModal = screen.snapshot();
@@ -194,6 +210,29 @@ function assertModeTeardown(output) {
     "\u001b[?1002l",
   ]) {
     assert.equal(countOccurrences(bytes, sequence), 1, sequence);
+  }
+}
+
+function assertScreenProjection(rows, frame, label) {
+  const lines = Array.from({ length: frame.rows }, () =>
+    Array.from({ length: frame.columns }, () => " "),
+  );
+  for (const span of frame.spans) {
+    const line = lines[span.row];
+    if (line === undefined) continue;
+    for (const [offset, character] of [...span.text].entries()) {
+      const column = span.startColumn + offset;
+      if (column >= 0 && column < line.length) line[column] = character;
+    }
+  }
+  for (const [rowIndex, cells] of lines.entries()) {
+    const line = cells.join("").replace(/\s+$/u, "");
+    if (line.length === 0) continue;
+    assert.equal(
+      rows[rowIndex]?.slice(0, line.length),
+      line,
+      `${label} row ${rowIndex + 1} preserves the authored line`,
+    );
   }
 }
 
