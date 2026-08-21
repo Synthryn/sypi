@@ -1559,7 +1559,9 @@ function validateImplementationBinding(
   }
   if (
     binding.sourcePaths.length === 0 ||
-    new Set(binding.sourcePaths).size !== binding.sourcePaths.length ||
+    binding.sourcePaths.some(
+      (sourcePath, index) => binding.sourcePaths.indexOf(sourcePath) !== index,
+    ) ||
     binding.sourcePaths.some(
       (sourcePath) =>
         sourcePath.length === 0 ||
