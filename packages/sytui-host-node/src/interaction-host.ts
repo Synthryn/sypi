@@ -34,6 +34,13 @@ import {
   type InputInteractionArtifactSnapshot,
   type InputInteractionArtifacts,
 } from "./interaction-artifacts.ts";
+import {
+  handlerError,
+  invokeCommandAsync,
+  invokeCommandSync,
+  invokeInputAsync,
+  invokeInputSync,
+} from "./interaction-handlers.ts";
 
 export type {
   InputInteractionArtifactLimits,
@@ -405,7 +412,7 @@ export class InputInteractionHost {
     const outcome = this.#keyboard.dispatch(input, this.context("keyboard"));
     if (!outcome.ok) return failure(outcome.error);
     if (outcome.value.command !== null) {
-      const handler = this.invokeCommandSync(outcome.value.command);
+      const handler = invokeCommandSync(this.#onCommand, outcome.value.command);
       if (!handler.ok) return handler;
     } else {
       if (event.key === "escape") {
@@ -422,7 +429,7 @@ export class InputInteractionHost {
           return this.receipt(event, "keyboard", true, moved.value, null, outcome.value);
         }
       }
-      const handler = this.invokeInputSync("key", this.#onKey, event);
+      const handler = invokeInputSync("key", this.#onKey, event);
       if (!handler.ok) return handler;
       return this.receipt(
         event,
@@ -460,7 +467,7 @@ export class InputInteractionHost {
     const outcome = this.#keyboard.dispatch(input, this.context("keyboard"));
     if (!outcome.ok) return failure(outcome.error);
     if (outcome.value.command !== null) {
-      const handler = await this.invokeCommandAsync(outcome.value.command);
+      const handler = await invokeCommandAsync(this.#onCommand, outcome.value.command);
       if (!handler.ok) return handler;
     } else {
       if (event.key === "escape") {
@@ -477,7 +484,7 @@ export class InputInteractionHost {
           return this.receipt(event, "keyboard", true, moved.value, null, outcome.value);
         }
       }
-      const handler = await this.invokeInputAsync("key", this.#onKey, event);
+      const handler = await invokeInputAsync("key", this.#onKey, event);
       if (!handler.ok) return handler;
       return this.receipt(
         event,
@@ -552,7 +559,7 @@ export class InputInteractionHost {
         : success(null);
     if (!command.ok) return failure(command.error);
     if (command.value !== null) {
-      const handler = this.invokeCommandSync(command.value);
+      const handler = invokeCommandSync(this.#onCommand, command.value);
       if (!handler.ok) return handler;
     }
     return this.receipt(
@@ -623,7 +630,7 @@ export class InputInteractionHost {
         : success(null);
     if (!command.ok) return failure(command.error);
     if (command.value !== null) {
-      const handler = await this.invokeCommandAsync(command.value);
+      const handler = await invokeCommandAsync(this.#onCommand, command.value);
       if (!handler.ok) return handler;
     }
     return this.receipt(
@@ -673,7 +680,7 @@ export class InputInteractionHost {
       const keyboard = this.dispatchKey(printableKeyEvent(event));
       if (!keyboard.ok || keyboard.value.handled) return keyboard;
     }
-    const handled = this.invokeInputSync("text", this.#onText, event);
+    const handled = invokeInputSync("text", this.#onText, event);
     if (!handled.ok) return handled;
     return this.receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
   }
@@ -685,7 +692,7 @@ export class InputInteractionHost {
       const keyboard = await this.dispatchKeyAsync(printableKeyEvent(event));
       if (!keyboard.ok || keyboard.value.handled) return keyboard;
     }
-    const handled = await this.invokeInputAsync("text", this.#onText, event);
+    const handled = await invokeInputAsync("text", this.#onText, event);
     if (!handled.ok) return handled;
     return this.receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
   }
@@ -700,7 +707,7 @@ export class InputInteractionHost {
   }
 
   private dispatchPaste(event: InputPasteEvent): InteractionResult<InputInteractionReceipt> {
-    const handled = this.invokeInputSync("paste", this.#onPaste, event);
+    const handled = invokeInputSync("paste", this.#onPaste, event);
     if (!handled.ok) return handled;
     return this.receipt(event, "paste", handled.value, this.#focus.state.focusedNodeId, null, null);
   }
@@ -708,71 +715,9 @@ export class InputInteractionHost {
   private async dispatchPasteAsync(
     event: InputPasteEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    const handled = await this.invokeInputAsync("paste", this.#onPaste, event);
+    const handled = await invokeInputAsync("paste", this.#onPaste, event);
     if (!handled.ok) return handled;
     return this.receipt(event, "paste", handled.value, this.#focus.state.focusedNodeId, null, null);
-  }
-
-  private invokeInputSync<Event>(
-    operation: "key" | "paste" | "text",
-    handler:
-      | ((event: Event) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>)
-      | undefined,
-    event: Event,
-  ): InteractionResult<boolean> {
-    if (handler === undefined) return success(false);
-    try {
-      const result = handler(event);
-      if (isPromiseLike(result)) {
-        void Promise.resolve(result).catch(() => undefined);
-        return failure(handlerError(operation, result));
-      }
-      return success(result !== false);
-    } catch (cause: unknown) {
-      return failure(handlerError(operation, cause));
-    }
-  }
-
-  private async invokeInputAsync<Event>(
-    operation: "key" | "paste" | "text",
-    handler:
-      | ((event: Event) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>)
-      | undefined,
-    event: Event,
-  ): Promise<InteractionResult<boolean>> {
-    if (handler === undefined) return success(false);
-    try {
-      const result = await handler(event);
-      return success(result !== false);
-    } catch (cause: unknown) {
-      return failure(handlerError(operation, cause));
-    }
-  }
-
-  private invokeCommandSync(invocation: CommandInvocation): InteractionResult<null> {
-    if (this.#onCommand === undefined) return success(null);
-    try {
-      const result = this.#onCommand(invocation);
-      if (isPromiseLike(result)) {
-        void Promise.resolve(result).catch(() => undefined);
-        return failure(handlerError("command", result));
-      }
-      return success(null);
-    } catch (cause: unknown) {
-      return failure(handlerError("command", cause));
-    }
-  }
-
-  private async invokeCommandAsync(
-    invocation: CommandInvocation,
-  ): Promise<InteractionResult<null>> {
-    if (this.#onCommand === undefined) return success(null);
-    try {
-      await this.#onCommand(invocation);
-      return success(null);
-    } catch (cause: unknown) {
-      return failure(handlerError("command", cause));
-    }
   }
 
   private context(inputRoute: "keyboard" | "pointer"): CommandContext {
@@ -810,12 +755,6 @@ export class InputInteractionHost {
   }
 }
 
-function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as { readonly then?: unknown };
-  return typeof candidate.then === "function";
-}
-
 function isSinglePrintable(text: string): boolean {
   const codePoints = Array.from(text);
   const codePoint = codePoints[0]?.codePointAt(0);
@@ -837,18 +776,4 @@ function success<Value>(value: Value): InteractionResult<Value> {
 
 function failure<Value>(error: InteractionError): InteractionResult<Value> {
   return Object.freeze({ ok: false as const, error });
-}
-
-function handlerError(operation: string, cause: unknown): InteractionError {
-  const received =
-    cause instanceof Error ? "handler threw an Error" : "handler threw an unknown value";
-  return Object.freeze({
-    code: "interaction-event-failed" as const,
-    operation: `interaction.input.${operation}`,
-    expected: Object.freeze([`a non-throwing ${operation} input handler`]),
-    received: Object.freeze([received]),
-    remedy: `repair the ${operation} input handler before dispatching input again`,
-    severity: "error" as const,
-    redacted: true as const,
-  });
 }
