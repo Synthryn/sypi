@@ -36,6 +36,15 @@ const P402_SCHEDULE_IDS = Object.freeze([
   "weekly-adversarial",
   "weekly-release-lab",
 ]);
+const REGISTER_GATE_BY_STATE = Object.freeze({
+  planned: Object.freeze(["not-run"]),
+  reserved: Object.freeze(["not-run", "reserved"]),
+  in_progress: Object.freeze(["in_progress", "in-progress", "not-run", "running"]),
+  review: Object.freeze(["not-run", "pending", "review"]),
+  accepted: Object.freeze(["accepted", "passed"]),
+  blocked: Object.freeze(["blocked"]),
+  reverted: Object.freeze(["not-run", "reverted"]),
+});
 const FOCUSED_COMMANDS = new Map([
   ["P0-01", [process.execPath, "--test", "scripts/sytui/ticket-runner.test.mjs"]],
   ["P0-02", ["npm", "--prefix", "packages/sytui-spec", "run", "test"]],
@@ -514,6 +523,340 @@ function loadPacket(planPath, ticketId) {
   return { artifacts: names, source };
 }
 
+function schemaTypeMatches(value, type) {
+  if (type === "null") return value === null;
+  if (type === "object") return isRecord(value);
+  if (type === "array") return Array.isArray(value);
+  if (type === "string") return typeof value === "string";
+  if (type === "boolean") return typeof value === "boolean";
+  if (type === "number") return typeof value === "number" && Number.isFinite(value);
+  if (type === "integer") return Number.isInteger(value);
+  return false;
+}
+
+function schemaPath(path, key) {
+  return `${path}.${key}`;
+}
+
+function validateSchemaDefinition(schema, path) {
+  if (!isRecord(schema)) {
+    fail(
+      "AUTH",
+      `register schema ${path} must contain schema objects`,
+      "repair register-schema.json before running the ticket command",
+    );
+  }
+  if (Object.hasOwn(schema, "$ref")) {
+    fail(
+      "AUTH",
+      `register schema ${path} uses unsupported $ref composition`,
+      "inline the register schema properties so control validation remains deterministic",
+    );
+  }
+  if (Object.hasOwn(schema, "type")) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    const supportedTypes = new Set([
+      "array",
+      "boolean",
+      "integer",
+      "null",
+      "number",
+      "object",
+      "string",
+    ]);
+    if (types.length === 0 || types.some((type) => typeof type !== "string")) {
+      fail(
+        "AUTH",
+        `register schema ${path}.type is invalid`,
+        "record JSON Schema primitive types in register-schema.json",
+      );
+    }
+    if (types.some((type) => !supportedTypes.has(type))) {
+      fail(
+        "AUTH",
+        `register schema ${path}.type contains an unsupported primitive`,
+        "record only JSON Schema primitive types in register-schema.json",
+      );
+    }
+    if (types.includes("object") && schema.additionalProperties !== false) {
+      fail(
+        "AUTH",
+        `register schema ${path} must close object properties`,
+        "set additionalProperties to false and list every registered control field",
+      );
+    }
+    if (types.includes("object") && !isRecord(schema.properties)) {
+      fail(
+        "AUTH",
+        `register schema ${path} must declare object properties`,
+        "declare every object property in register-schema.json",
+      );
+    }
+  }
+  if (Object.hasOwn(schema, "properties")) {
+    if (!isRecord(schema.properties)) {
+      fail(
+        "AUTH",
+        `register schema ${path}.properties must be an object`,
+        "repair register-schema.json before running the ticket command",
+      );
+    }
+    for (const [key, child] of Object.entries(schema.properties)) {
+      validateSchemaDefinition(child, schemaPath(`${path}.properties`, key));
+    }
+  }
+  if (Object.hasOwn(schema, "items")) {
+    validateSchemaDefinition(schema.items, `${path}.items`);
+  }
+  if (Object.hasOwn(schema, "additionalProperties") && isRecord(schema.additionalProperties)) {
+    validateSchemaDefinition(schema.additionalProperties, `${path}.additionalProperties`);
+  }
+  if (Object.hasOwn(schema, "required")) {
+    if (
+      !Array.isArray(schema.required) ||
+      schema.required.some((name) => typeof name !== "string")
+    ) {
+      fail(
+        "AUTH",
+        `register schema ${path}.required is invalid`,
+        "record required property names as a string array",
+      );
+    }
+    if (isRecord(schema.properties)) {
+      const unknownRequired = schema.required.filter(
+        (name) => !Object.hasOwn(schema.properties, name),
+      );
+      if (unknownRequired.length > 0) {
+        fail(
+          "AUTH",
+          `register schema ${path}.required names undeclared properties: ${unknownRequired.join(", ")}`,
+          "declare every required property in the same schema object",
+        );
+      }
+    }
+  }
+}
+
+function validateAgainstSchema(value, schema, path) {
+  if (!isRecord(schema)) {
+    fail(
+      "AUTH",
+      `register schema ${path} is not an object`,
+      "repair register-schema.json before running the ticket command",
+    );
+  }
+  if (Object.hasOwn(schema, "const") && !Object.is(value, schema.const)) {
+    fail(
+      "AUTH",
+      `${path} does not match register schema const`,
+      "regenerate the control register from its declared schema version",
+    );
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.some((candidate) => Object.is(candidate, value))) {
+    fail(
+      "AUTH",
+      `${path} has a value outside the register schema enum`,
+      "record one of the registered control values",
+    );
+  }
+  if (Object.hasOwn(schema, "type")) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!types.some((type) => schemaTypeMatches(value, type))) {
+      fail(
+        "AUTH",
+        `${path} does not match register schema type`,
+        "repair the control field with the type declared in register-schema.json",
+      );
+    }
+  }
+  if (typeof value === "string") {
+    if (typeof schema.minLength === "number" && value.length < schema.minLength) {
+      fail(
+        "AUTH",
+        `${path} is shorter than the register schema minimum`,
+        "record a non-empty registered control value",
+      );
+    }
+    if (typeof schema.pattern === "string") {
+      let expression;
+      try {
+        expression = new RegExp(schema.pattern);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        fail(
+          "AUTH",
+          `register schema ${path}.pattern is invalid: ${detail}`,
+          "repair the regular expression in register-schema.json",
+        );
+      }
+      if (!expression.test(value)) {
+        fail(
+          "AUTH",
+          `${path} does not match the register schema pattern`,
+          "record the canonical control identifier format",
+        );
+      }
+    }
+  }
+  if (Array.isArray(value)) {
+    if (typeof schema.minItems === "number" && value.length < schema.minItems) {
+      fail(
+        "AUTH",
+        `${path} has fewer items than the register schema minimum`,
+        "restore every required registered ticket",
+      );
+    }
+    if (schema.uniqueItems === true) {
+      const serialized = value.map((item) => JSON.stringify(item));
+      if (new Set(serialized).size !== serialized.length) {
+        fail(
+          "AUTH",
+          `${path} contains duplicate register schema items`,
+          "remove duplicate control entries",
+        );
+      }
+    }
+    if (Object.hasOwn(schema, "items")) {
+      value.forEach((item, index) =>
+        validateAgainstSchema(item, schema.items, `${path}[${index}]`),
+      );
+    }
+  }
+  if (isRecord(value)) {
+    if (Array.isArray(schema.required)) {
+      for (const key of schema.required) {
+        if (!Object.hasOwn(value, key)) {
+          fail(
+            "AUTH",
+            `${path} is missing required register field ${key}`,
+            "restore the required control field before running the ticket command",
+          );
+        }
+      }
+    }
+    const properties = isRecord(schema.properties) ? schema.properties : {};
+    for (const key of Object.keys(properties)) {
+      if (Object.hasOwn(value, key))
+        validateAgainstSchema(value[key], properties[key], schemaPath(path, key));
+    }
+    for (const key of Object.keys(value)) {
+      if (Object.hasOwn(properties, key)) continue;
+      if (schema.additionalProperties === false) {
+        fail(
+          "AUTH",
+          `${path} contains undeclared register field ${key}`,
+          "update register-schema.json before adding control metadata",
+        );
+      }
+      if (isRecord(schema.additionalProperties)) {
+        validateAgainstSchema(value[key], schema.additionalProperties, schemaPath(path, key));
+      }
+    }
+  }
+}
+
+function validateRegisterInvariants(control) {
+  if (!Array.isArray(control.tickets)) return;
+  const tickets = new Map();
+  for (const ticket of control.tickets) {
+    if (!isRecord(ticket)) continue;
+    const ticketId = ticket.ticket;
+    if (tickets.has(ticketId)) {
+      fail(
+        "AUTH",
+        `tickets.json contains duplicate ticket ${ticketId}`,
+        "retain exactly one control record for each ticket ID",
+      );
+    }
+    tickets.set(ticketId, ticket);
+    if (typeof ticketId === "string" && ticket.phase !== ticketId.slice(0, 2)) {
+      fail(
+        "AUTH",
+        `ticket ${ticketId} phase does not match its ticket ID`,
+        "repair the ticket phase field before running a phase gate",
+      );
+    }
+    const allowedGates = REGISTER_GATE_BY_STATE[ticket.state];
+    if (allowedGates === undefined || !allowedGates.includes(ticket.gate)) {
+      fail(
+        "AUTH",
+        `ticket ${ticketId} state ${String(ticket.state)} is inconsistent with gate ${String(ticket.gate)}`,
+        "align the ticket gate with its registered lifecycle state",
+      );
+    }
+    if (Array.isArray(ticket.prerequisiteArtifacts)) {
+      const prerequisites = new Set();
+      for (const prerequisite of ticket.prerequisiteArtifacts) {
+        if (prerequisites.has(prerequisite)) {
+          fail(
+            "AUTH",
+            `ticket ${ticketId} lists duplicate prerequisite ${prerequisite}`,
+            "retain each prerequisite artifact only once",
+          );
+        }
+        prerequisites.add(prerequisite);
+        if (prerequisite === ticketId) {
+          fail(
+            "AUTH",
+            `ticket ${ticketId} cannot depend on itself`,
+            "remove the self-referential prerequisite",
+          );
+        }
+      }
+    }
+  }
+  const visiting = new Set();
+  const visited = new Set();
+  const visit = (ticketId) => {
+    if (visited.has(ticketId)) return;
+    if (visiting.has(ticketId)) {
+      fail(
+        "AUTH",
+        `ticket prerequisite cycle includes ${ticketId}`,
+        "break the prerequisite cycle before running a phase gate",
+      );
+    }
+    const ticket = tickets.get(ticketId);
+    if (!isRecord(ticket)) return;
+    visiting.add(ticketId);
+    for (const prerequisite of ticket.prerequisiteArtifacts) {
+      if (!tickets.has(prerequisite)) {
+        fail(
+          "AUTH",
+          `ticket ${ticketId} references unknown prerequisite ${prerequisite}`,
+          "register the prerequisite ticket before dispatch",
+        );
+      }
+      visit(prerequisite);
+    }
+    visiting.delete(ticketId);
+    visited.add(ticketId);
+  };
+  for (const ticketId of tickets.keys()) visit(ticketId);
+  for (const ticket of tickets.values()) {
+    if (ticket.handoff !== null && ticket.handoff !== undefined && !tickets.has(ticket.handoff)) {
+      fail(
+        "AUTH",
+        `ticket ${ticket.ticket} hands off to unknown ticket ${ticket.handoff}`,
+        "register the handoff target before running the ticket command",
+      );
+    }
+  }
+}
+
+function validateRegister(control, schema) {
+  if (schema.type !== "object") {
+    fail(
+      "AUTH",
+      "register schema root must describe an object",
+      "repair register-schema.json before running the ticket command",
+    );
+  }
+  validateSchemaDefinition(schema, "$");
+  validateAgainstSchema(control, schema, "tickets.json");
+  validateRegisterInvariants(control);
+}
+
 function loadContext(options = {}) {
   const repoRoot = resolve(options.repoRoot ?? process.env.SYTUI_REPO_ROOT ?? process.cwd());
   const controlRoot = resolve(
@@ -553,6 +896,7 @@ function loadContext(options = {}) {
       "repair authority, baseline, and register schema files",
     );
   }
+  validateRegister(control, schema);
   return {
     authority,
     baseline,

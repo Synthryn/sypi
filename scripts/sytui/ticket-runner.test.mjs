@@ -2903,7 +2903,128 @@ function fixture({
   };
   writeJson(join(controlRoot, "authority.json"), authority);
   writeJson(join(controlRoot, "baseline.json"), { schemaVersion: 1 });
-  writeJson(join(controlRoot, "register-schema.json"), { schemaVersion: 1 });
+  const participantSchema = {
+    additionalProperties: false,
+    properties: {
+      effort: { type: "string" },
+      model: { type: "string" },
+      owner: { type: "string" },
+    },
+    type: "object",
+  };
+  const ticketAuthoritySchema = {
+    additionalProperties: false,
+    properties: {
+      agentsSha256: { type: "string" },
+      branch: { type: "string" },
+      planSha256: { type: "string" },
+      reason: { type: "string" },
+      repairCommit: { type: "string" },
+      repairOf: { type: "string" },
+      task: { type: "string" },
+      techSha256: { type: "string" },
+    },
+    type: "object",
+  };
+  const ticketSchema = {
+    additionalProperties: false,
+    properties: {
+      allowedScopes: { items: { type: "string" }, minItems: 1, type: "array" },
+      authority: ticketAuthoritySchema,
+      backup: { ...participantSchema, type: ["object", "null"] },
+      baseCommit: { type: ["string", "null"] },
+      branch: { type: "string" },
+      coordinatorPrerequisiteCommits: { items: { type: "string" }, type: "array" },
+      gate: {
+        enum: [
+          "accepted",
+          "blocked",
+          "failed",
+          "in-progress",
+          "in_progress",
+          "not-run",
+          "passed",
+          "pending",
+          "reserved",
+          "review",
+          "reverted",
+          "running",
+        ],
+        type: "string",
+      },
+      handoff: { type: ["string", "null"] },
+      implementationCommit: { type: "string" },
+      leaseUntil: { type: ["string", "null"] },
+      nextAction: { type: "string" },
+      owner: { type: ["string", "null"] },
+      phase: { pattern: "^P[0-5]$", type: "string" },
+      prerequisiteArtifacts: { items: { type: "string" }, type: "array" },
+      priorAcceptance: {
+        additionalProperties: false,
+        properties: { gate: { type: "string" }, reason: { type: "string" } },
+        type: "object",
+      },
+      priorBlocker: {
+        additionalProperties: false,
+        properties: {
+          gate: { type: "string" },
+          implementationCommit: { type: "string" },
+          nextCommand: { type: "string" },
+          reason: { type: "string" },
+          state: { type: "string" },
+        },
+        type: "object",
+      },
+      priorImplementationCommit: { type: "string" },
+      primary: { ...participantSchema, type: ["object", "null"] },
+      publication: { type: "string" },
+      reason: { type: "string" },
+      repositoryArtifactRoot: { minLength: 1, type: "string" },
+      reviewer: { ...participantSchema, type: ["object", "null"] },
+      runnerRepairPaths: { items: { type: "string" }, type: "array" },
+      state: {
+        enum: ["accepted", "blocked", "in_progress", "planned", "reserved", "reverted", "review"],
+        type: "string",
+      },
+      ticket: { pattern: "^P[0-5]-[0-9]{2}$", type: "string" },
+      title: { minLength: 1, type: "string" },
+      worktree: { type: ["string", "null"] },
+    },
+    required: [
+      "ticket",
+      "state",
+      "phase",
+      "title",
+      "owner",
+      "primary",
+      "backup",
+      "reviewer",
+      "baseCommit",
+      "worktree",
+      "leaseUntil",
+      "authority",
+      "prerequisiteArtifacts",
+      "allowedScopes",
+      "gate",
+      "handoff",
+    ],
+    type: "object",
+  };
+  writeJson(join(controlRoot, "register-schema.json"), {
+    $id: "https://sytui.local/test/register.schema.json",
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    additionalProperties: false,
+    properties: {
+      authority: { minLength: 1, type: "string" },
+      baseline: { minLength: 1, type: "string" },
+      controlId: { minLength: 1, type: "string" },
+      registerSchema: { minLength: 1, type: "string" },
+      schemaVersion: { const: 1 },
+      tickets: { items: ticketSchema, minItems: 1, type: "array" },
+    },
+    required: ["schemaVersion", "controlId", "authority", "baseline", "registerSchema", "tickets"],
+    type: "object",
+  });
   const common = {
     allowedScopes: ["B"],
     authority: {
@@ -2943,7 +3064,7 @@ function fixture({
     ...common,
     authority: { ...common.authority, branch },
     gate: hasP002 ? "accepted" : "in_progress",
-    handoff: "P0-02",
+    handoff: hasP002 ? "P0-02" : null,
     prerequisiteArtifacts: ["P0-00"],
     state: hasP002 ? "accepted" : "in_progress",
     ticket: "P0-01",
@@ -2953,7 +3074,7 @@ function fixture({
     ...common,
     authority: { ...common.authority, branch },
     gate: hasP003 ? "accepted" : "in_progress",
-    handoff: "P0-03",
+    handoff: hasP003 ? "P0-03" : null,
     prerequisiteArtifacts: ["P0-01"],
     state: hasP003 ? "accepted" : "in_progress",
     ticket: "P0-02",
@@ -2964,7 +3085,7 @@ function fixture({
     allowedScopes: ["C", "K"],
     authority: { ...common.authority, branch },
     gate: hasP004 ? "accepted" : "in_progress",
-    handoff: "P0-04",
+    handoff: hasP004 ? "P0-04" : null,
     prerequisiteArtifacts: ["P0-02"],
     state: hasP004 ? "accepted" : "in_progress",
     ticket: "P0-03",
@@ -2976,7 +3097,7 @@ function fixture({
     allowedScopes: ["C", "D"],
     authority: { ...common.authority, branch },
     gate: includeP005 || hasP101 ? "accepted" : "in_progress",
-    handoff: "P0-05",
+    handoff: includeP005 || hasP101 ? "P0-05" : null,
     prerequisiteArtifacts: ["P0-03"],
     state: includeP005 || hasP101 ? "accepted" : "in_progress",
     ticket: "P0-04",
@@ -2987,7 +3108,7 @@ function fixture({
     allowedScopes: ["C", "G"],
     authority: { ...common.authority, branch },
     gate: hasP006 ? "accepted" : "in_progress",
-    handoff: "P0-06",
+    handoff: hasP006 ? "P0-06" : null,
     prerequisiteArtifacts: ["P0-04"],
     state: hasP006 ? "accepted" : "in_progress",
     ticket: "P0-05",
@@ -2998,7 +3119,7 @@ function fixture({
     allowedScopes: ["D", "G"],
     authority: { ...common.authority, branch },
     gate: hasP007 ? "accepted" : "in_progress",
-    handoff: "P0-07",
+    handoff: hasP007 ? "P0-07" : null,
     prerequisiteArtifacts: ["P0-05"],
     state: hasP007 ? "accepted" : "in_progress",
     ticket: "P0-06",
@@ -3009,7 +3130,7 @@ function fixture({
     allowedScopes: ["G", "K"],
     authority: { ...common.authority, branch },
     gate: includeP008 || hasP101 ? "accepted" : "in_progress",
-    handoff: "P0-08",
+    handoff: includeP008 || hasP101 ? "P0-08" : null,
     prerequisiteArtifacts: ["P0-06"],
     state: includeP008 || hasP101 ? "accepted" : "in_progress",
     ticket: "P0-07",
@@ -3019,8 +3140,8 @@ function fixture({
     ...common,
     allowedScopes: ["B", "K", "L"],
     authority: { ...common.authority, branch },
-    gate: hasP104 ? "accepted" : "in_progress",
-    handoff: "P1-01",
+    gate: hasP101 ? "accepted" : "in_progress",
+    handoff: hasP101 ? "P1-01" : null,
     prerequisiteArtifacts: ["P0-07"],
     state: hasP101 ? "accepted" : "in_progress",
     ticket: "P0-08",
@@ -3031,7 +3152,7 @@ function fixture({
     allowedScopes: ["C", "D"],
     authority: { ...common.authority, branch },
     gate: hasP102 ? "accepted" : "in_progress",
-    handoff: "P1-02",
+    handoff: hasP102 ? "P1-02" : null,
     phase: "P1",
     prerequisiteArtifacts: ["P0-08"],
     state: hasP102 ? "accepted" : "in_progress",
@@ -3043,7 +3164,7 @@ function fixture({
     allowedScopes: ["D"],
     authority: { ...common.authority, branch },
     gate: hasP103 ? "accepted" : "in_progress",
-    handoff: "P1-03",
+    handoff: hasP103 ? "P1-03" : null,
     phase: "P1",
     prerequisiteArtifacts: ["P1-01"],
     state: hasP103 ? "accepted" : "in_progress",
@@ -3055,7 +3176,7 @@ function fixture({
     allowedScopes: ["D", "G"],
     authority: { ...common.authority, branch },
     gate: hasP104 ? "accepted" : "in_progress",
-    handoff: "P1-04",
+    handoff: hasP104 ? "P1-04" : null,
     phase: "P1",
     prerequisiteArtifacts: ["P1-01", "P1-02"],
     state: hasP104 ? "accepted" : "in_progress",
@@ -3067,7 +3188,7 @@ function fixture({
     allowedScopes: ["D", "G"],
     authority: { ...common.authority, branch },
     gate: hasP105 ? "accepted" : "in_progress",
-    handoff: "P1-05",
+    handoff: hasP105 ? "P1-05" : null,
     phase: "P1",
     prerequisiteArtifacts: ["P1-03"],
     state: hasP105 ? "accepted" : "in_progress",
@@ -3079,7 +3200,7 @@ function fixture({
     allowedScopes: ["D", "G"],
     authority: { ...common.authority, branch },
     gate: hasP106 ? "accepted" : "in_progress",
-    handoff: "P1-06",
+    handoff: hasP106 ? "P1-06" : null,
     phase: "P1",
     prerequisiteArtifacts: ["P1-02", "P1-03", "P1-04"],
     state: hasP106 ? "accepted" : "in_progress",
@@ -3091,7 +3212,7 @@ function fixture({
     allowedScopes: ["D", "E"],
     authority: { ...common.authority, branch },
     gate: "in_progress",
-    handoff: "P1-07",
+    handoff: null,
     phase: "P1",
     prerequisiteArtifacts: ["P1-01", "P1-03", "P1-05"],
     state: "in_progress",
@@ -3112,6 +3233,7 @@ function fixture({
   const register = {
     authority: "authority.json",
     baseline: "baseline.json",
+    controlId: "fixture",
     registerSchema: "register-schema.json",
     schemaVersion: 1,
     tickets: malformed
@@ -3575,6 +3697,60 @@ void test("rejects missing tickets and malformed control data", () => {
   assert.throws(
     () => runAction("entry", ["--ticket", "P0-01"], options(malformed)),
     (error) => error instanceof TicketRunnerError && error.code === "AUTH",
+  );
+});
+
+void test("applies the closed register schema before dispatch", () => {
+  const value = fixture();
+  const ticketsPath = join(value.controlRoot, "tickets.json");
+  const register = JSON.parse(readFileSync(ticketsPath, "utf8"));
+  register.unregisteredMetadata = true;
+  writeJson(ticketsPath, register);
+
+  assert.throws(
+    () => runAction("entry", ["--ticket", "P0-01"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "AUTH" &&
+      error.message.includes("contains undeclared register field unregisteredMetadata"),
+  );
+});
+
+void test("rejects an inconsistent lifecycle state at control load", () => {
+  const value = fixture();
+  const ticketsPath = join(value.controlRoot, "tickets.json");
+  const register = JSON.parse(readFileSync(ticketsPath, "utf8"));
+  const ticket = register.tickets.find((candidate) => candidate.ticket === "P0-00");
+  assert.ok(ticket);
+  ticket.state = "reserved";
+  ticket.gate = "accepted";
+  writeJson(ticketsPath, register);
+
+  assert.throws(
+    () => runAction("phase", ["--phase", "P0"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "AUTH" &&
+      error.message.includes("state reserved is inconsistent with gate accepted"),
+  );
+});
+
+void test("rejects unknown prerequisite and handoff references", () => {
+  const value = fixture();
+  const ticketsPath = join(value.controlRoot, "tickets.json");
+  const register = JSON.parse(readFileSync(ticketsPath, "utf8"));
+  const ticket = register.tickets.find((candidate) => candidate.ticket === "P0-00");
+  assert.ok(ticket);
+  ticket.prerequisiteArtifacts = ["P5-99"];
+  ticket.handoff = "P5-98";
+  writeJson(ticketsPath, register);
+
+  assert.throws(
+    () => runAction("entry", ["--ticket", "P0-01"], options(value)),
+    (error) =>
+      error instanceof TicketRunnerError &&
+      error.code === "AUTH" &&
+      error.message.includes("references unknown prerequisite P5-99"),
   );
 });
 
