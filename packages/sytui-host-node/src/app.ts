@@ -205,6 +205,15 @@ export class TerminalApp {
   }
 
   private async stepOnce(): Promise<TerminalAppStepReceipt> {
+    try {
+      return await this.stepOnceInternal();
+    } catch (cause: unknown) {
+      if (this.#state === "active") this.#state = "failed";
+      throw cause;
+    }
+  }
+
+  private async stepOnceInternal(): Promise<TerminalAppStepReceipt> {
     await this.start();
     if (this.#state !== "active") throw this.invalidState("step", this.#state);
     const input = await this.#host.read();

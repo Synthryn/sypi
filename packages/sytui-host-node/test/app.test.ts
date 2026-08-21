@@ -29,6 +29,7 @@ import {
   type PosixTtyRouteConfiguration,
   type WriterSink,
   type InputInteractionArtifactSnapshot,
+  type TerminalAppRenderResult,
   type TerminalAppRenderOutput,
 } from "../src/index.ts";
 
@@ -290,6 +291,15 @@ function renderSequence(
   const rendered = sequence.at(index);
   if (rendered === undefined) throw new Error(`missing render fixture at ${index}`);
   return rendered;
+}
+
+function invokeRender(
+  sequence: readonly (() => TerminalAppRenderResult)[],
+  index: number,
+): TerminalAppRenderResult {
+  const render = sequence.at(index);
+  if (render === undefined) throw new Error(`missing render fixture at ${index}`);
+  return render();
 }
 
 function duplicateTargetArtifact(
@@ -790,6 +800,33 @@ describe("SyTUI terminal app runner", () => {
       targets: [{ nodeId: 2n }, { nodeId: 4n }],
     });
     expect(app.snapshot).toMatchObject({ frameId: "1", framesWritten: 1 });
+  });
+
+  it("marks an input-step render failure as terminally failed", async () => {
+    const fixtureState = fixture();
+    const renders: readonly (() => TerminalAppRenderResult)[] = [
+      () => ({ artifacts: artifactA(2, 1n), frame: frame("1", "1   ") }),
+      () => {
+        throw new Error("step render failed");
+      },
+    ];
+    let renderCount = 0;
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => invokeRender(renders, renderCount++),
+    });
+
+    await app.start();
+    await expect(app.step()).rejects.toMatchObject({ code: "SYTUI_APP_RENDER_FAILURE" });
+    expect(app.snapshot).toMatchObject({
+      frameId: "1",
+      framesWritten: 1,
+      state: "failed",
+    });
+    await fixtureState.app.close();
   });
 
   it("records the committed frame before a post-publication callback fails", async () => {
