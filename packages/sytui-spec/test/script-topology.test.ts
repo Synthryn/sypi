@@ -77,6 +77,7 @@ const ACTIVE_NON_PACKAGE_LINT_LANES = [
 ] as const;
 
 const EXPECTED_SYTUI_SCRIPT_TEST_FILES = [
+  "check-boundaries.test.mjs",
   "check-quality.test.mjs",
   "check-security.test.mjs",
   "fast-gate.test.mjs",
@@ -174,7 +175,7 @@ const SYTUI_FAST_STAGES = [
   "sytui:package:test",
   "sytui:example:runtime:check",
   "sytui:artifacts:check",
-  "sytui:script:test:rest",
+  "sytui:script:test:fast",
 ];
 const SYTUI_PACKAGE_DIRECTORIES = [
   "sytui-controllers",

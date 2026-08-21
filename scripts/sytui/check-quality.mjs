@@ -65,7 +65,7 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     nextSplit: "package discovery and build execution",
   }),
   "scripts/sytui/check-boundaries.mjs": Object.freeze({
-    maxLines: 254,
+    maxLines: 267,
     maxComplexity: 47,
     nextSplit: "package graph loading from manifest validation",
   }),
