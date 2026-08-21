@@ -156,7 +156,7 @@ describe("green gate", () => {
   it("fails closed when the required check job is skipped or cancelled", () => {
     const workflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
     expect(workflow).toMatch(
-      /\n  gate:\n    name: green gate\n    needs: check\n    if: always\(\)/u,
+      /\n  gate:\n    name: green gate\n    needs: \[check, sytui\]\n    if: always\(\)/u,
     );
     expect(workflow).toContain("- name: require successful check receipt");
     expect(workflow).toContain("CHECK_RESULT: ${{ needs.check.result }}");
@@ -169,7 +169,7 @@ describe("green gate", () => {
     expect(workflow).not.toMatch(/^  SYPI_CODING_AGENT_DIR:/mu);
     expect(
       workflow.match(/^          SYPI_CODING_AGENT_DIR: \$\{\{ runner\.temp \}\}\/sypi-state$/gmu),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
     expect(workflow).toContain('GIT_TERMINAL_PROMPT: "0"');
     expect(workflow).toContain("persist-credentials: false");
     expect(workflow).not.toContain("secrets.");
