@@ -181,7 +181,11 @@ describe("@sytui/ui browser-familiar primitives", () => {
       "demo.table",
       "dialog.close",
     ]) {
-      expect(registry.register(commandId, () => calls.push(commandId))).toMatchObject({ ok: true });
+      expect(
+        registry.register(commandId, () => {
+          calls.push(commandId);
+        }),
+      ).toMatchObject({ ok: true });
     }
 
     await dispatchPair(registry, scene, "demo.button", "Enter", "activate", "primary");

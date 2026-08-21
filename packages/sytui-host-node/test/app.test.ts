@@ -348,7 +348,8 @@ interface AppFixture {
 }
 
 interface FixtureOptions {
-  readonly onCommand?: (invocation: CommandInvocation) => void | Promise<void>;
+  readonly onCommand?: (invocation: CommandInvocation) => undefined;
+  readonly onCommandAsync?: (invocation: CommandInvocation) => undefined | Promise<void>;
   readonly onWriteStart?: (writeNumber: number) => void;
   readonly readDelay?: (readNumber: number) => Promise<void>;
   readonly trace?: string[];
@@ -485,6 +486,7 @@ function fixture(options: FixtureOptions = {}): AppFixture {
     focus,
     hitTester,
     onCommand: options.onCommand,
+    onCommandAsync: options.onCommandAsync,
   });
   const frames: string[] = [];
   const app = createTerminalApp({
@@ -535,7 +537,7 @@ describe("SyTUI terminal app runner", () => {
     const trace: string[] = [];
     const fixtureState = fixture({
       trace,
-      onCommand: async () => {
+      onCommandAsync: async () => {
         await Promise.resolve();
         trace.push("handler");
       },
