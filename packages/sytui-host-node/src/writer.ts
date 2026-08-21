@@ -284,15 +284,27 @@ export class SerializedWriter {
             cause instanceof Error ? cause.message : "unknown sink failure",
             "close the session and create a new terminal route",
           );
+          if (this.isClosed() || this.isSuspended()) {
+            this.resolveActive("failed", job.offset, error);
+            return;
+          }
           this.fail(error);
           return;
         }
         const validated = validateWriteResult(result, job.submission.bytes.byteLength - job.offset);
         if (validated instanceof WriterError) {
+          if (this.isClosed() || this.isSuspended()) {
+            this.resolveActive("failed", job.offset, validated);
+            return;
+          }
           this.fail(validated);
           return;
         }
         job.offset += validated.acceptedBytes;
+        if (this.isClosed()) {
+          this.resolveActive("failed", job.offset, null);
+          return;
+        }
         if (validated.status === "uncertain") {
           this.#state = "desynchronized";
           this.resolveActive(
@@ -316,7 +328,14 @@ export class SerializedWriter {
           return;
         }
         if (validated.status === "blocked") {
+          if (this.isSuspended()) return;
           this.#state = "backpressure";
+          return;
+        }
+        if (this.isSuspended()) {
+          if (job.offset >= job.submission.bytes.byteLength) {
+            this.resolveActive("completed", job.offset, null);
+          }
           return;
         }
       }

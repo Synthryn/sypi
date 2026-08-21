@@ -12,6 +12,25 @@ interface ControllerState {
   readonly calls: string[];
 }
 
+interface Deferred<Value> {
+  readonly promise: Promise<Value>;
+  resolve(value: Value): void;
+}
+
+function deferred<Value>(): Deferred<Value> {
+  let resolvePromise: ((value: Value) => void) | undefined;
+  const promise = new Promise<Value>((resolve) => {
+    resolvePromise = resolve;
+  });
+  return {
+    promise,
+    resolve(value) {
+      if (resolvePromise === undefined) throw new Error("missing deferred resolver");
+      resolvePromise(value);
+    },
+  };
+}
+
 function controller(state: ControllerState): ModeController {
   return {
     read(mode) {
@@ -21,6 +40,10 @@ function controller(state: ControllerState): ModeController {
       state.calls.push(`${mode}:${enabled ? "enabled" : "disabled"}`);
     },
   };
+}
+
+function modeCall(mode: TerminalMode, enabled: boolean): string {
+  return `${mode}:${enabled ? "enabled" : "disabled"}`;
 }
 
 describe("SyTUI mode leases", () => {
@@ -35,6 +58,59 @@ describe("SyTUI mode leases", () => {
     await expect(second.release()).resolves.toMatchObject({ restored: true, record: { count: 0 } });
     expect(state.calls).toEqual(["raw:enabled", "raw:disabled"]);
     expect(manager.snapshot.leases).toHaveLength(0);
+  });
+
+  it("shares one TTY-global lease across surfaces", async () => {
+    const state: ControllerState = { prior: {}, calls: [] };
+    const manager = new ModeLeaseManager(controller(state));
+    const first = await manager.acquire("raw", {
+      surfaceId: "first",
+      surfaceKind: "fullscreen",
+    });
+    const second = await manager.acquire("raw", {
+      surfaceId: "second",
+      surfaceKind: "inline",
+    });
+
+    expect(state.calls).toEqual(["raw:enabled"]);
+    expect(manager.snapshot.leases).toMatchObject([{ mode: "raw", surfaceId: "first", count: 2 }]);
+
+    await first.release();
+    expect(state.calls).toEqual(["raw:enabled"]);
+    await expect(second.release()).resolves.toMatchObject({
+      surfaceId: "second",
+      restored: true,
+    });
+    expect(state.calls).toEqual(["raw:enabled", "raw:disabled"]);
+  });
+
+  it("serializes a pending acquire before close restores and succeeds", async () => {
+    const read = deferred<ModePriorState>();
+    const calls: string[] = [];
+    const manager = new ModeLeaseManager({
+      read: () => read.promise,
+      set(mode, enabled) {
+        calls.push(modeCall(mode, enabled));
+      },
+    });
+
+    const acquire = manager.acquire("mouse", {
+      surfaceId: "pending",
+      surfaceKind: "fullscreen",
+    });
+    const closing = manager.close();
+    await Promise.resolve();
+    expect(calls).toEqual([]);
+
+    read.resolve("disabled");
+    await expect(acquire).resolves.toMatchObject({ mode: "mouse" });
+    await expect(closing).resolves.toMatchObject({ errors: [] });
+    expect(calls).toEqual(["mouse:enabled", "mouse:disabled"]);
+    expect(manager.snapshot.leases).toEqual([]);
+    await expect(
+      manager.acquire("mouse", { surfaceId: "late", surfaceKind: "fullscreen" }),
+    ).rejects.toMatchObject({ code: "SYTUI_MODE_CLOSED" });
+    expect(calls).toEqual(["mouse:enabled", "mouse:disabled"]);
   });
 
   it("restores active modes in reverse acquisition order", async () => {

@@ -224,6 +224,7 @@ export class InputParser {
   #text = "";
   #textBytes = 0;
   #quarantinedBytes = 0;
+  #eventLimitReached = false;
   #events: MutableEventList = [];
 
   constructor(options: InputParserOptions = {}) {
@@ -286,7 +287,12 @@ export class InputParser {
     }
     this.checkTimeout(timestamp);
     for (let index = 0; index < bytes.length; index += 1) {
-      if (!this.processByte(bytes[index] ?? 0, timestamp)) break;
+      if (!this.processByte(bytes[index] ?? 0, timestamp)) {
+        if (this.#eventLimitReached) {
+          this.#quarantinedBytes = boundedAdd(this.#quarantinedBytes, bytes.length - index - 1);
+        }
+        break;
+      }
     }
     this.flushText();
     return this.finishEvents();
@@ -406,6 +412,7 @@ export class InputParser {
 
   private beginEvents(): void {
     this.#events = [];
+    this.#eventLimitReached = false;
   }
 
   private finishEvents(): readonly InputParserEvent[] {
@@ -1073,6 +1080,7 @@ export class InputParser {
 
   private pushEvent(event: InputParserEvent): boolean {
     if (event.type !== "error" && this.#events.length >= this.#limits.maxEventsPerFeed - 1) {
+      this.#eventLimitReached = true;
       this.emitError(
         "SYTUI_INPUT_LIMIT_EXCEEDED",
         "resource-limit",

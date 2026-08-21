@@ -225,6 +225,11 @@ type ObservedResult<Value> =
 
 type LifecycleResult<Value> = ObservedResult<Value> | Readonly<{ readonly kind: "timed-out" }>;
 
+interface DeferredOperation<Value> {
+  readonly promise: Promise<Value>;
+  resolve(value: Value): void;
+}
+
 export class ProbeBroker {
   readonly #ledger: CapabilityLedger;
   readonly #parserLeases: ProbeParserLeaseController;
@@ -364,7 +369,7 @@ export class ProbeBroker {
       await this.releaseUnstartedLease(lease);
       return this.deferredReceipt(definition);
     }
-    const sendOperation = observeOperation(() => this.#querySink.send(definition.query, context));
+    const sendOperation = deferredOperation<ObservedResult<void>>();
     const active: ActiveProbe = {
       definition,
       context,
@@ -380,10 +385,12 @@ export class ProbeBroker {
       releaseTimedOut: false,
       releaseOperation: null,
       cleanupOperation: null,
-      sendOperation,
+      sendOperation: sendOperation.promise,
     };
     this.#active = active;
-    const sent = await this.awaitLifecycle(sendOperation);
+    const observedSend = observeOperation(() => this.#querySink.send(definition.query, context));
+    void observedSend.then((result) => sendOperation.resolve(result));
+    const sent = await this.awaitLifecycle(sendOperation.promise);
     if (sent.kind === "timed-out") {
       const error = lifecycleTimeoutFailure("probe query submission", this.#lifecycleTimeoutMs);
       this.failClosed(error);
@@ -1026,6 +1033,20 @@ function observeOperation<Value>(
   } catch (cause: unknown) {
     return Promise.resolve(Object.freeze({ kind: "rejected" as const, cause }));
   }
+}
+
+function deferredOperation<Value>(): DeferredOperation<Value> {
+  let resolveOperation: ((value: Value) => void) | undefined;
+  const promise = new Promise<Value>((resolve) => {
+    resolveOperation = resolve;
+  });
+  return {
+    promise,
+    resolve(value) {
+      if (resolveOperation === undefined) throw new Error("missing deferred operation resolver");
+      resolveOperation(value);
+    },
+  };
 }
 
 const defaultLifecycleScheduler: ProbeLifecycleScheduler = Object.freeze({

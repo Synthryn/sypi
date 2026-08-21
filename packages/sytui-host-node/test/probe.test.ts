@@ -174,6 +174,11 @@ function currentContext(harness: ProbeHarness): ProbeLeaseContext {
   return context;
 }
 
+function requireValue<Value>(value: Value | null, message: string): Value {
+  if (value === null) throw new Error(message);
+  return value;
+}
+
 function activeProbe(broker: ProbeBroker): ActiveProbeSnapshot {
   const active = broker.snapshot.active;
   if (active === null) throw new Error("missing active probe");
@@ -446,6 +451,47 @@ describe("SyTUI capability probe broker", () => {
     await expect(changed).resolves.toMatchObject({ routeGeneration: "2", active: null });
     await expect(first).resolves.toMatchObject({ outcome: "deferred", leaseId: null });
     expect(releaseCount).toBe(1);
+  });
+
+  it("quarantines replies emitted while a probe query is still sending", async () => {
+    const pendingSend = deferred<void>();
+    const brokerRef: { value: ProbeBroker | null } = { value: null };
+    let earlyReply: Promise<ProbeReplyReceipt> | null = null;
+    const ledger = new CapabilityLedger({
+      route: "terminal-route",
+      routeGeneration: "1",
+      epoch: "4",
+    });
+    const broker = new ProbeBroker({
+      ledger,
+      parserLeases: {
+        acquire(context) {
+          return { ...context, release() {} };
+        },
+      },
+      querySink: {
+        send(_query, context) {
+          const current = requireValue(brokerRef.value, "missing probe broker");
+          earlyReply = current.handleReply(reply(context));
+          return pendingSend.promise;
+        },
+      },
+    });
+    brokerRef.value = broker;
+    broker.markFirstUsableFrame("1");
+
+    const starting = broker.start(capabilityProbe(), 1);
+    await settleMicrotasks();
+    await expect(requireValue(earlyReply, "missing early reply")).resolves.toMatchObject({
+      outcome: "quarantined",
+      reason: "no-active-probe",
+      feature: "osc-8",
+    });
+    expect(broker.snapshot.active).toMatchObject({ phase: "sending", replyCount: 0 });
+
+    pendingSend.resolve();
+    await expect(starting).resolves.toMatchObject({ outcome: "started" });
+    await broker.close();
   });
 
   it("fails closed on a bounded stalled acquire and releases a late lease exactly once", async () => {

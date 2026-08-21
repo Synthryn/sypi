@@ -7,6 +7,31 @@ import {
   type WriterWriteResult,
 } from "../src/index.ts";
 
+interface Deferred<Value> {
+  readonly promise: Promise<Value>;
+  resolve(value: Value): void;
+}
+
+function deferred<Value>(): Deferred<Value> {
+  let resolvePromise: ((value: Value) => void) | undefined;
+  const promise = new Promise<Value>((resolve) => {
+    resolvePromise = resolve;
+  });
+  return {
+    promise,
+    resolve(value) {
+      if (resolvePromise === undefined) throw new Error("missing deferred resolver");
+      resolvePromise(value);
+    },
+  };
+}
+
+async function settleMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
 function plannedSink(plan: readonly WriterWriteResult[], calls: number[]): WriterSink {
   let index = 0;
   return {
@@ -121,5 +146,62 @@ describe("SyTUI serialized writer", () => {
     expect(() => writer.submit({ transactionId: "closed", bytes: Uint8Array.of(1) })).toThrow(
       WriterError,
     );
+  });
+
+  it("keeps a close state after an in-flight write resolves", async () => {
+    const pending = deferred<WriterWriteResult>();
+    const calls: string[] = [];
+    let sinkClosed = false;
+    const writer = new SerializedWriter({
+      write(bytes, offset) {
+        calls.push(`${bytes.byteLength}:${offset}`);
+        return pending.promise;
+      },
+      close() {
+        sinkClosed = true;
+      },
+    });
+
+    const submission = writer.submit({ transactionId: "close-race", bytes: Uint8Array.of(1) });
+    await settleMicrotasks();
+    const closing = writer.close();
+    expect(writer.snapshot.state).toBe("closed");
+    expect(sinkClosed).toBe(false);
+
+    pending.resolve({ status: "accepted", acceptedBytes: 1 });
+    await expect(submission).resolves.toMatchObject({
+      outcome: "failed",
+      acceptedByteOffset: 1,
+      writerState: "closed",
+    });
+    await expect(closing).resolves.toMatchObject({ state: "closed" });
+    expect(calls).toEqual(["1:0"]);
+    expect(sinkClosed).toBe(true);
+  });
+
+  it("keeps a suspend state after an in-flight write resolves", async () => {
+    const pending = deferred<WriterWriteResult>();
+    const writer = new SerializedWriter({
+      write(bytes, offset) {
+        return pending.promise.then((result) => ({
+          ...result,
+          acceptedBytes: Math.min(result.acceptedBytes, bytes.byteLength - offset),
+        }));
+      },
+    });
+
+    const submission = writer.submit({ transactionId: "suspend-race", bytes: Uint8Array.of(1) });
+    await settleMicrotasks();
+    writer.suspend();
+    pending.resolve({ status: "accepted", acceptedBytes: 1 });
+
+    await expect(submission).resolves.toMatchObject({
+      outcome: "completed",
+      acceptedByteOffset: 1,
+      writerState: "suspended",
+    });
+    expect(writer.snapshot.state).toBe("suspended");
+    writer.resume();
+    await expect(writer.flush()).resolves.toMatchObject({ state: "idle" });
   });
 });

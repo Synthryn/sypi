@@ -220,6 +220,15 @@ describe("SyTUI bounded input parser", () => {
     expect(parser.snapshot.quarantinedBytes).toBeGreaterThan(0);
   });
 
+  it("quarantines the unprocessed tail when an event feed reaches its limit", () => {
+    const parser = new InputParser({ limits: { maxEventsPerFeed: 2 } });
+    const input = `${escape}[A${escape}[B${escape}[C`;
+
+    expect(errorCodes(parser.feed(input, { atMs: 1 }))).toEqual(["SYTUI_INPUT_LIMIT_EXCEEDED"]);
+    expect(parser.snapshot.quarantinedBytes).toBeGreaterThan(0);
+    expect(parser.feed(`${escape}[D`, { atMs: 2 })).toMatchObject([{ type: "key", key: "left" }]);
+  });
+
   it("rejects unsafe configuration and dimensions", () => {
     expect(() => new InputParser({ limits: { maxEventsPerFeed: 1 } })).toThrow(
       InputParserConfigurationError,

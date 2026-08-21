@@ -95,8 +95,8 @@ interface LeaseEntry {
 }
 
 interface TokenState {
-  released: boolean;
   result: ModeLeaseResult | null;
+  operation: Promise<ModeLeaseResult> | null;
 }
 
 export class ModeLeaseManager {
@@ -107,6 +107,8 @@ export class ModeLeaseManager {
   #epoch = 0n;
   #suspended = false;
   #closed = false;
+  #operationTail: Promise<void> = Promise.resolve();
+  #closeOperation: Promise<ModeRestoreReport> | null = null;
 
   constructor(
     controller: ModeController = NOOP_MODE_CONTROLLER,
@@ -133,9 +135,16 @@ export class ModeLeaseManager {
   }
 
   async acquire(mode: TerminalMode, request: ModeLeaseRequest): Promise<ModeLeaseToken> {
-    this.assertOpen();
     validateRequest(mode, request);
-    let entry = this.findEntry(mode, request.surfaceId);
+    return this.enqueue(() => this.acquireExclusive(mode, request));
+  }
+
+  private async acquireExclusive(
+    mode: TerminalMode,
+    request: ModeLeaseRequest,
+  ): Promise<ModeLeaseToken> {
+    this.assertOpen();
+    let entry = this.findEntry(mode);
     if (entry === undefined) {
       if (this.#entries.filter((candidate) => candidate.count > 0).length >= this.#maxLeases) {
         throw new ModeLeaseError(
@@ -164,17 +173,23 @@ export class ModeLeaseManager {
     entry.state = "acquired";
     this.#suspended = false;
     this.#epoch += 1n;
-    const tokenState: TokenState = { released: false, result: null };
+    const tokenState: TokenState = { result: null, operation: null };
     return Object.freeze({
       mode,
       surfaceId: request.surfaceId,
       surfaceKind: request.surfaceKind,
-      release: () => this.release(entry, tokenState),
+      release: () => this.release(entry, tokenState, request.surfaceId),
     });
   }
 
-  async suspend(): Promise<ModeRestoreReport> {
-    this.assertOpen();
+  suspend(): Promise<ModeRestoreReport> {
+    return this.enqueue(async () => {
+      this.assertOpen();
+      return this.suspendExclusive();
+    });
+  }
+
+  private async suspendExclusive(): Promise<ModeRestoreReport> {
     if (this.#suspended) return Object.freeze({ restored: [], errors: [] });
     const restored: ModeLeaseRecord[] = [];
     const errors: ModeLeaseError[] = [];
@@ -197,8 +212,14 @@ export class ModeLeaseManager {
     return Object.freeze({ restored: Object.freeze(restored), errors: Object.freeze(errors) });
   }
 
-  async resume(): Promise<ModeRestoreReport> {
-    this.assertOpen();
+  resume(): Promise<ModeRestoreReport> {
+    return this.enqueue(async () => {
+      this.assertOpen();
+      return this.resumeExclusive();
+    });
+  }
+
+  private async resumeExclusive(): Promise<ModeRestoreReport> {
     if (!this.#suspended) return Object.freeze({ restored: [], errors: [] });
     const restored: ModeLeaseRecord[] = [];
     const errors: ModeLeaseError[] = [];
@@ -219,7 +240,11 @@ export class ModeLeaseManager {
     return Object.freeze({ restored: Object.freeze(restored), errors: Object.freeze(errors) });
   }
 
-  async restoreAll(): Promise<ModeRestoreReport> {
+  restoreAll(): Promise<ModeRestoreReport> {
+    return this.enqueue(() => this.restoreAllExclusive());
+  }
+
+  private async restoreAllExclusive(): Promise<ModeRestoreReport> {
     const restored: ModeLeaseRecord[] = [];
     const errors: ModeLeaseError[] = [];
     for (let index = this.#entries.length - 1; index >= 0; index -= 1) {
@@ -243,28 +268,56 @@ export class ModeLeaseManager {
     return Object.freeze({ restored: Object.freeze(restored), errors: Object.freeze(errors) });
   }
 
-  async close(): Promise<ModeRestoreReport> {
-    if (this.#closed) return Object.freeze({ restored: [], errors: [] });
-    const report = await this.restoreAll();
-    this.#closed = true;
-    return report;
+  close(): Promise<ModeRestoreReport> {
+    if (this.#closeOperation !== null) return this.#closeOperation;
+    const operation = this.enqueue(async () => {
+      if (this.#closed) return Object.freeze({ restored: [], errors: [] });
+      const report = await this.restoreAllExclusive();
+      this.#closed = true;
+      return report;
+    });
+    this.#closeOperation = operation;
+    return operation;
   }
 
-  private async release(entry: LeaseEntry, token: TokenState): Promise<ModeLeaseResult> {
-    if (token.released && token.result !== null) return token.result;
-    token.released = true;
+  private release(
+    entry: LeaseEntry,
+    token: TokenState,
+    surfaceId: string,
+  ): Promise<ModeLeaseResult> {
+    if (token.result !== null) return Promise.resolve(token.result);
+    if (token.operation !== null) return token.operation;
+    const operation = this.enqueue(() => this.releaseExclusive(entry, surfaceId));
+    token.operation = operation.then((result) => {
+      token.result = result;
+      return result;
+    });
+    return token.operation;
+  }
+
+  private async releaseExclusive(entry: LeaseEntry, surfaceId: string): Promise<ModeLeaseResult> {
     if (entry.count > 0) entry.count -= 1;
     if (entry.count > 0) {
       entry.state = "acquired";
-      token.result = Object.freeze({
+      this.#epoch += 1n;
+      return Object.freeze({
         mode: entry.mode,
-        surfaceId: entry.surfaceId,
+        surfaceId,
         restored: false,
         record: this.record(entry),
         error: null,
       });
-      this.#epoch += 1n;
-      return token.result;
+    }
+    if (entry.state === "released") {
+      entry.suspended = false;
+      this.removeEntry(entry);
+      return Object.freeze({
+        mode: entry.mode,
+        surfaceId,
+        restored: true,
+        record: this.record(entry),
+        error: null,
+      });
     }
     entry.state = "restoring";
     try {
@@ -272,25 +325,25 @@ export class ModeLeaseManager {
       entry.state = "released";
       entry.suspended = false;
       this.removeEntry(entry);
-      token.result = Object.freeze({
+      return Object.freeze({
         mode: entry.mode,
-        surfaceId: entry.surfaceId,
+        surfaceId,
         restored: true,
         record: this.record(entry),
         error: null,
       });
     } catch (cause: unknown) {
       const error = toModeError(cause, "release", entry.mode);
-      token.result = Object.freeze({
+      return Object.freeze({
         mode: entry.mode,
-        surfaceId: entry.surfaceId,
+        surfaceId,
         restored: false,
         record: this.record(entry),
         error,
       });
+    } finally {
+      this.#epoch += 1n;
     }
-    this.#epoch += 1n;
-    return token.result;
   }
 
   private async restoreEntry(entry: LeaseEntry): Promise<void> {
@@ -324,8 +377,17 @@ export class ModeLeaseManager {
     }
   }
 
-  private findEntry(mode: TerminalMode, surfaceId: string): LeaseEntry | undefined {
-    return this.#entries.find((entry) => entry.mode === mode && entry.surfaceId === surfaceId);
+  private findEntry(mode: TerminalMode): LeaseEntry | undefined {
+    return this.#entries.find((entry) => entry.mode === mode);
+  }
+
+  private enqueue<Value>(operation: () => Value | PromiseLike<Value>): Promise<Value> {
+    const run = this.#operationTail.then(operation, operation);
+    this.#operationTail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   private removeEntry(entry: LeaseEntry): void {
