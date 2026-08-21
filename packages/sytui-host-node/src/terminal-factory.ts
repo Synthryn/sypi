@@ -32,6 +32,10 @@ import { ModeLeaseManager, type TerminalMode } from "./mode-lease.ts";
 import {
   PLAIN_ADAPTER,
   POSIX_TTY_ADAPTER,
+  createPlatformRouteConfiguration,
+  createPlatformRouteEvidence,
+  isEncoderProfileCompatibleWithSelection,
+  isPosixProfileSelectionConsistent,
   selectPlatformProfile,
   type ConptyBuildConfiguration,
   type PlatformAdapter,
@@ -255,7 +259,8 @@ export function createNodeTerminalApp<State, Root>(
   rejectLegacyAssemblyOverrides(options);
   const environment = environmentInput(options);
   const selection = selectPlatformProfile(environment);
-  const route = defaultRoute(selection);
+  const profile = resolveProfile(options.profile, selection);
+  const route = createPlatformRouteEvidence(selection);
   const rawMode = selection.rawMode && (options.rawMode ?? true);
   const stdio = createStdioTerminal({
     ...(options.input === undefined ? {} : { input: options.input }),
@@ -266,7 +271,11 @@ export function createNodeTerminalApp<State, Root>(
     rawMode,
   });
   const adapter = selection.adapter ?? fallbackAdapter(selection);
-  const routeConfiguration = defaultRouteConfiguration(route, selection, options.environment);
+  const routeConfiguration = requirePlatformRouteConfiguration(
+    route,
+    selection,
+    environment.conptyBuild,
+  );
   const capabilities = new CapabilityLedger({
     route: route.routeId,
     routeGeneration: route.routeGeneration,
@@ -306,7 +315,7 @@ export function createNodeTerminalApp<State, Root>(
   const app = createTerminalApp({
     host,
     interaction,
-    profile: options.profile ?? selection.profile,
+    profile,
     renderRoot: options.renderRoot,
     resourceProfile: options.resourceProfile,
     session,
@@ -374,73 +383,23 @@ function readAmbientEnvironment(): Readonly<{
   });
 }
 
-function defaultRoute(selection: PlatformProfileSelection, routeGeneration = "1"): RouteEvidence {
-  const conpty = selection.kind === "conpty";
-  return Object.freeze({
-    routeId: "sytui-node-terminal",
-    routeGeneration,
-    observedAt: "0",
-    topology: Object.freeze([
-      Object.freeze({
-        kind: conpty ? ("conpty" as const) : ("terminal" as const),
-        name: conpty ? "conpty" : "stdio",
-        version: "0.1",
-        configurationHash: "0".repeat(64),
-      }),
-    ]),
-  });
-}
-
-function defaultRouteConfiguration(
-  route: RouteEvidence,
-  selection: PlatformProfileSelection,
-  environment: NodeTerminalEnvironment | undefined,
-): PlatformRouteConfiguration {
-  if (selection.kind === "plain") {
-    return {
-      kind: "plain",
-      adapterVersion: "0.1",
-      configurationRevision: "0.1",
-      route,
-      profile: { kind: "plain", revision: "0.1" },
-    };
-  }
-  if (selection.kind === "conpty") {
-    const build = environment?.conptyBuild;
-    if (build === undefined) {
-      throw factoryError("a ConPTY build configuration", "missing ConPTY build configuration");
-    }
-    return {
-      kind: "conpty",
-      adapterVersion: "0.1",
-      configurationRevision: "0.1",
-      route,
-      profile: { kind: "conpty-ansi-vt", revision: "0.1" },
-      build,
-      teardown: { kind: "close-pseudoconsole-handle", revision: "0.1" },
-    };
-  }
-  if (selection.kind !== "posix-tty" || selection.profile.kind !== "terminfo") {
-    throw factoryError(
-      "a POSIX selection with a terminfo profile",
-      "incoherent platform selection",
-    );
-  }
-  return {
-    kind: "posix-tty",
-    adapterVersion: "0.1",
-    configurationRevision: "0.1",
-    route,
-    profile: {
-      kind: "posix-tty",
-      revision: "0.1",
-      terminfoProfile: selection.profile.name,
-    },
-  };
-}
-
 function fallbackAdapter(selection: PlatformProfileSelection): PlatformAdapter {
   return selection.kind === "plain" ? PLAIN_ADAPTER : POSIX_TTY_ADAPTER;
+}
+
+function requirePlatformRouteConfiguration(
+  route: RouteEvidence,
+  selection: PlatformProfileSelection,
+  conptyBuild?: ConptyBuildConfiguration,
+): PlatformRouteConfiguration {
+  const configuration = createPlatformRouteConfiguration(route, selection, conptyBuild);
+  if (configuration === null) {
+    throw factoryError(
+      "a complete platform route configuration",
+      "incoherent platform selection or missing ConPTY build",
+    );
+  }
+  return configuration;
 }
 
 function defaultInitialModes(
@@ -626,8 +585,8 @@ function validateAdvancedAssembly<State, Root>(
       "advanced probe broker and capability ledger identity mismatch",
     );
   }
-  validateEncoderProfile(advanced.profile);
   validateEncoderProfile(advanced.selection.profile);
+  validateProfileForSelection(advanced.profile, advanced.selection);
   validateAdvancedSelection(advanced);
   if (
     advanced.adapter.kind !== advanced.selection.kind ||
@@ -780,6 +739,34 @@ function validateAdvancedSelection(advanced: NodeTerminalAppAdvancedAssembly): v
       "mismatched advanced POSIX route profile",
     );
   }
+  if (!isPosixProfileSelectionConsistent(advanced.selection)) {
+    throw factoryError(
+      "a POSIX selection with modes proven by its terminal profile",
+      "advanced POSIX selection overclaims terminal capabilities",
+    );
+  }
+}
+
+function validateProfileForSelection(
+  profile: EncoderProfile,
+  selection: PlatformProfileSelection,
+): void {
+  validateEncoderProfile(profile);
+  if (!isEncoderProfileCompatibleWithSelection(profile, selection)) {
+    throw factoryError(
+      "an encoder profile compatible with the selected terminal route",
+      "an incompatible encoder profile",
+    );
+  }
+}
+
+function resolveProfile(
+  profile: EncoderProfile | undefined,
+  selection: PlatformProfileSelection,
+): EncoderProfile {
+  const resolved = profile ?? selection.profile;
+  validateProfileForSelection(resolved, selection);
+  return resolved;
 }
 
 function definedOption(options: object, key: string): boolean {

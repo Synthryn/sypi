@@ -140,11 +140,11 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   constructor(options: StdioTerminalOptions = {}) {
     this.#input = options.input ?? process.stdin;
     this.#output = options.output ?? process.stdout;
-    const inputIsTTY = options.inputIsTTY ?? this.#input.isTTY === true;
-    const outputIsTTY = options.outputIsTTY ?? this.#output.isTTY === true;
+    const inputIsTTY = providedBoolean(options.inputIsTTY, this.#input.isTTY === true);
+    const outputIsTTY = providedBoolean(options.outputIsTTY, this.#output.isTTY === true);
     const interactive = inputIsTTY && outputIsTTY;
     this.#modes = enabledModes(options.modes, interactive);
-    this.#rawMode = interactive && (options.rawMode ?? true);
+    this.#rawMode = interactive && providedBoolean(options.rawMode, true);
     this.#sink = createStdioWriter(this.#output);
   }
 
@@ -400,6 +400,10 @@ function resizeDimensions(
 
 function positiveDimension(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+function providedBoolean(value: unknown, fallback: boolean): boolean {
+  return value === undefined ? fallback : value === true;
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {

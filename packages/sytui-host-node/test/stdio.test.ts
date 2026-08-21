@@ -225,6 +225,27 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(input.rawCalls).toEqual([]);
   });
 
+  it("fails closed for malformed TTY and raw-mode hints", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const options = {
+      input,
+      inputIsTTY: true,
+      modes: { mouse: true },
+      output,
+      outputIsTTY: true,
+      rawMode: true,
+    };
+    Reflect.set(options, "inputIsTTY", "true");
+    Reflect.set(options, "rawMode", "true");
+    const handle = createStdioTerminalHandle(options);
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(output.writes).toEqual([]);
+    expect(input.rawCalls).toEqual([]);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
   it("keeps a plain route control-free even when streams are TTYs", () => {
     const input = new FakeInput();
     const output = new FakeOutput();

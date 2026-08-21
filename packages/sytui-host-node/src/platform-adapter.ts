@@ -398,6 +398,93 @@ export function selectPlatformProfile(input: unknown): PlatformProfileSelection 
   });
 }
 
+export function createPlatformRouteEvidence(
+  selection: PlatformProfileSelection,
+  routeGeneration = "1",
+): RouteEvidence {
+  const conpty = selection.kind === "conpty";
+  return Object.freeze({
+    routeId: "sytui-node-terminal",
+    routeGeneration,
+    observedAt: "0",
+    topology: Object.freeze([
+      Object.freeze({
+        kind: conpty ? ("conpty" as const) : ("terminal" as const),
+        name: conpty ? "conpty" : "stdio",
+        version: "0.1",
+        configurationHash: "0".repeat(64),
+      }),
+    ]),
+  });
+}
+
+export function createPlatformRouteConfiguration(
+  route: RouteEvidence,
+  selection: PlatformProfileSelection,
+  conptyBuild?: ConptyBuildConfiguration,
+): PlatformRouteConfiguration | null {
+  const common = {
+    adapterVersion: ADAPTER_VERSION,
+    configurationRevision: CONFIGURATION_REVISION,
+    route,
+  } as const;
+  if (selection.kind === "plain") {
+    return { ...common, kind: "plain", profile: { kind: "plain", revision: "0.1" } };
+  }
+  if (selection.kind === "conpty") {
+    if (conptyBuild === undefined) return null;
+    return {
+      ...common,
+      kind: "conpty",
+      profile: { kind: "conpty-ansi-vt", revision: CONFIGURATION_REVISION },
+      build: conptyBuild,
+      teardown: { kind: "close-pseudoconsole-handle", revision: CONFIGURATION_REVISION },
+    };
+  }
+  if (selection.profile.kind !== "terminfo") return null;
+  return {
+    ...common,
+    kind: "posix-tty",
+    profile: {
+      kind: "posix-tty",
+      revision: CONFIGURATION_REVISION,
+      terminfoProfile: selection.profile.name,
+    },
+  };
+}
+
+export function isEncoderProfileCompatibleWithSelection(
+  profile: EncoderProfile,
+  selection: PlatformProfileSelection,
+): boolean {
+  if (selection.kind === "plain") return profile.kind === "plain";
+  if (selection.profile.noColor === true && profile.kind !== "plain" && profile.noColor !== true) {
+    return false;
+  }
+  return (
+    profile.kind !== "terminfo" ||
+    (selection.profile.kind === "terminfo" && profile.name === selection.profile.name)
+  );
+}
+
+export function isPosixProfileSelectionConsistent(selection: PlatformProfileSelection): boolean {
+  if (selection.kind !== "posix-tty" || !selection.rawMode) return false;
+  if (selection.profile.kind !== "terminfo") return false;
+  const expected = selectPlatformProfile({
+    inputIsTTY: true,
+    noColor: selection.profile.noColor === true,
+    outputIsTTY: true,
+    platform: "posix",
+    rawModeAvailable: true,
+    term: selection.profile.name,
+  });
+  return (
+    expected.kind === "posix-tty" &&
+    sameEncoderProfileIdentity(expected.profile, selection.profile) &&
+    sameTerminalModes(expected.modes, selection.modes)
+  );
+}
+
 interface ProfileSelectionEvidence {
   readonly platform: unknown;
   readonly inputIsTTY: unknown;
@@ -465,6 +552,27 @@ function plainSelection(): PlatformProfileSelection {
 
 function encoderProfile(profile: EncoderProfile, noColor: boolean): PlatformEncoderProfile {
   return Object.freeze(noColor ? { ...profile, noColor: true } : profile);
+}
+
+function sameEncoderProfileIdentity(left: EncoderProfile, right: EncoderProfile): boolean {
+  if (left.kind !== right.kind || noColorValue(left) !== noColorValue(right)) return false;
+  return left.kind !== "terminfo" || right.kind !== "terminfo" || left.name === right.name;
+}
+
+function noColorValue(profile: EncoderProfile): boolean {
+  return profile.kind !== "plain" && profile.noColor === true;
+}
+
+function sameTerminalModes(
+  left: PlatformProfileSelection["modes"],
+  right: PlatformProfileSelection["modes"],
+): boolean {
+  return (
+    left.alternateScreen === right.alternateScreen &&
+    left.bracketedPaste === right.bracketedPaste &&
+    left.cursor === right.cursor &&
+    left.mouse === right.mouse
+  );
 }
 
 interface PosixTerminalProfile {

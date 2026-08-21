@@ -664,6 +664,63 @@ describe("terminal app factory", () => {
     });
   });
 
+  it("keeps a plain fallback from accepting an interactive encoder profile", () => {
+    expect(() =>
+      createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "dumb",
+        },
+        profile: { kind: "ansi" },
+      }),
+    ).toThrowError(expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }));
+  });
+
+  it("does not let a NO_COLOR route re-enable color", () => {
+    expect(() =>
+      createNodeTerminalApp({
+        ...factoryOptions(new FactoryInput(), new FactoryOutput()),
+        environment: {
+          inputIsTTY: true,
+          noColor: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        profile: { kind: "ansi" },
+      }),
+    ).toThrowError(expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }));
+  });
+
+  it("rejects advanced POSIX modes that the declared terminal profile cannot prove", () => {
+    const injected = advancedInputs();
+    const assembly = {
+      ...injected.assembly,
+      routeConfiguration: {
+        ...injected.assembly.routeConfiguration,
+        profile: {
+          kind: "posix-tty" as const,
+          revision: "0.1" as const,
+          terminfoProfile: "vt100",
+        },
+      },
+      selection: {
+        ...injected.assembly.selection,
+        profile: { kind: "terminfo" as const, name: "vt100" },
+      },
+    };
+
+    expect(() => createNodeTerminalApp(advancedOptions(assembly))).toThrowError(
+      expect.objectContaining({ code: "SYTUI_APP_INVALID_STATE" }),
+    );
+    void injected.host.close();
+  });
+
   it("wraps a validated source and injected lifecycle inputs", () => {
     const injected = inputs();
     const options: TerminalAppFactoryOptions<string, string> = {
