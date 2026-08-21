@@ -10,6 +10,25 @@ renderer; it does not implement a second renderer or terminal backend.
 import { runApp, type AppSource } from "sytui";
 import { Text } from "@sytui/ui";
 
+const resourceProfile = {
+  profileId: "my-app",
+  revision: "0.1",
+  memoryBytes: 1_048_576,
+  stackBytes: 65_536,
+  executionMicros: 100_000,
+  hostCallMicros: 10_000,
+  messageBytes: 1_048_576,
+  sceneNodes: 256,
+  sceneDepth: 32,
+  pendingTasks: 8,
+  eventsPerSecond: 100,
+  outputBytes: 1_048_576,
+  terminalOperations: 4_096,
+  writeBoundaries: 4_096,
+  persistentStateBytes: 0,
+  restartsPerMinute: 3,
+} as const;
+
 const source: AppSource<{ readonly message: string }> = {
   getSnapshot: () => ({ message: "hello" }),
   render: ({ message }) => <Text>{message}</Text>,

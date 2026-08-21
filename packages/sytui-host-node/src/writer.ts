@@ -510,24 +510,22 @@ export class SerializedWriter {
     if (
       active === undefined ||
       active.recoveryBytes === null ||
-      active.recoveryBytes === undefined ||
-      active.offset === 0
+      active.recoveryBytes === undefined
     ) {
       return;
     }
     const recoveryBytes = active.recoveryBytes;
     let offset = 0;
     while (offset < recoveryBytes.byteLength) {
-      let result: WriterWriteResult;
       try {
-        result = await this.#sink.write(recoveryBytes, offset);
+        const result = await this.#sink.write(recoveryBytes, offset);
+        const validated = validateWriteResult(result, recoveryBytes.byteLength - offset);
+        if (validated instanceof WriterError || validated.status !== "accepted") return;
+        offset += validated.acceptedBytes;
       } catch (cause: unknown) {
         void cause;
         return;
       }
-      const validated = validateWriteResult(result, recoveryBytes.byteLength - offset);
-      if (validated instanceof WriterError || validated.status !== "accepted") return;
-      offset += validated.acceptedBytes;
     }
   }
 

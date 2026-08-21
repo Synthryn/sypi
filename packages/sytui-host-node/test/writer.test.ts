@@ -77,6 +77,39 @@ function partialThenFailWithShortRecoverySink(writes: Uint8Array[]): WriterSink 
   };
 }
 
+function partialThenThrowingRecoverySink(
+  pending: Deferred<WriterWriteResult>,
+  writes: Uint8Array[],
+): WriterSink {
+  let calls = 0;
+  return {
+    write(bytes, offset) {
+      writes.push(bytes.slice(offset));
+      calls += 1;
+      if (calls === 1) return pending.promise;
+      if (calls === 2) throw new Error("sink failure");
+      return {
+        get acceptedBytes(): number {
+          throw new Error("malformed recovery result");
+        },
+        status: "accepted",
+      };
+    },
+  };
+}
+
+function uncertainZeroRecoverySink(writes: Uint8Array[]): WriterSink {
+  let calls = 0;
+  return {
+    write(bytes, offset) {
+      writes.push(bytes.slice(offset));
+      calls += 1;
+      if (calls === 1) return { status: "uncertain", acceptedBytes: 0 };
+      return { status: "accepted", acceptedBytes: bytes.byteLength - offset };
+    },
+  };
+}
+
 describe("SyTUI serialized writer", () => {
   it("best-effort disables synchronized output after partial sink failure", async () => {
     const writes: Uint8Array[] = [];
@@ -116,6 +149,49 @@ describe("SyTUI serialized writer", () => {
         recoveryBytes: Uint8Array.from({ length: 4 }, () => 0),
       }),
     ).toThrowError(WriterError);
+  });
+
+  it("settles admitted work when recovery validation throws", async () => {
+    const pending = deferred<WriterWriteResult>();
+    const writes: Uint8Array[] = [];
+    const writer = new SerializedWriter(partialThenThrowingRecoverySink(pending, writes));
+    const active = writer.submit({
+      transactionId: "recovery-malformed-active",
+      bytes: Uint8Array.from([1, 2]),
+      recoveryBytes: Uint8Array.from(SYNCHRONIZED_OUTPUT_DISABLE_BYTES),
+    });
+
+    await settleMicrotasks();
+    const queued = writer.submit({
+      transactionId: "recovery-malformed-queued",
+      bytes: Uint8Array.of(3),
+    });
+    pending.resolve({ status: "accepted", acceptedBytes: 1 });
+
+    await expect(Promise.all([active, queued])).resolves.toMatchObject([
+      { transactionId: "recovery-malformed-active", outcome: "failed", acceptedByteOffset: 1 },
+      { transactionId: "recovery-malformed-queued", outcome: "failed", acceptedByteOffset: 0 },
+    ]);
+    expect(writer.snapshot).toMatchObject({
+      state: "failed",
+      queuedTransactions: 0,
+      queuedBytes: 0,
+      activeTransactionId: null,
+    });
+  });
+
+  it("attempts recovery after uncertain zero-byte progress", async () => {
+    const writes: Uint8Array[] = [];
+    const writer = new SerializedWriter(uncertainZeroRecoverySink(writes));
+
+    await expect(
+      writer.submit({
+        transactionId: "uncertain-zero-recovery",
+        bytes: Uint8Array.of(1),
+        recoveryBytes: Uint8Array.from(SYNCHRONIZED_OUTPUT_DISABLE_BYTES),
+      }),
+    ).resolves.toMatchObject({ outcome: "desynchronized", acceptedByteOffset: 0 });
+    expect(writes[1]).toEqual(Uint8Array.from(SYNCHRONIZED_OUTPUT_DISABLE_BYTES));
   });
 
   it("tracks short writes from the exact accepted offset", async () => {
