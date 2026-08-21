@@ -63,26 +63,6 @@ void test("rejects orchestration growth past the checked baseline", () => {
   assert.match(finding.remedy, /split/u);
 });
 
-void test("keeps the native benchmark gate on its explicit baseline", () => {
-  const target = input.laneFiles.find((file) => file.path === "benchmarks/sytui/native-gate.mjs");
-  assert.ok(target);
-  const audit = auditQuality({
-    ...input,
-    laneFiles: input.laneFiles.map((file) =>
-      file.path === target.path ? { ...file, text: `${file.text}\n` } : file,
-    ),
-  });
-
-  assert.ok(
-    audit.findings.some(
-      (finding) =>
-        finding.rule === "SYTUI-ORCHESTRATION-BUDGET" &&
-        finding.path === target.path &&
-        finding.remedy.includes("split"),
-    ),
-  );
-});
-
 void test("requires new handwritten orchestration modules to enter the baseline", () => {
   const audit = auditQuality({
     ...input,

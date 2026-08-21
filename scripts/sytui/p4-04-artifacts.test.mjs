@@ -211,10 +211,7 @@ test("local conditional diagnostics remain fail-closed", () => {
     const result = run(["--", "--output", output]);
 
     assert.equal(result.status, 1);
-    assert.match(
-      result.stderr,
-      /native-gate artifacts require an available dedicated timing gate/u,
-    );
+    assert.match(result.stderr, /timing artifacts require an available dedicated timing gate/u);
     assert.equal(existsSync(output), false);
   } finally {
     rmSync(root, { force: true, recursive: true });

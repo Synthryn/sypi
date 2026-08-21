@@ -169,14 +169,9 @@ export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
     nextSplit: "security input loading from result verification",
   }),
   "scripts/sytui/ticket-runner.mjs": Object.freeze({
-    maxLines: 3372,
+    maxLines: 3371,
     maxComplexity: 712,
     nextSplit: "filesystem admission from schema validation and ticket commands",
-  }),
-  "benchmarks/sytui/native-gate.mjs": Object.freeze({
-    maxLines: 4820,
-    maxComplexity: 1477,
-    nextSplit: "benchmark admission from workload execution and evidence writing",
   }),
 });
 
@@ -798,8 +793,7 @@ function checkOrchestrationBudgets(laneFiles, add) {
     laneFiles
       .filter(
         (file) =>
-          (file.path.startsWith("scripts/sytui/") ||
-            file.path === "benchmarks/sytui/native-gate.mjs") &&
+          file.path.startsWith("scripts/sytui/") &&
           file.path.endsWith(".mjs") &&
           !file.path.endsWith(".test.mjs"),
       )

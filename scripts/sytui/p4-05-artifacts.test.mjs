@@ -194,7 +194,7 @@ test("requires runner dependencies in an implementation binding", () => {
   );
 });
 
-test("producer implementation metadata carries the native gate identity", () => {
+test("producer implementation metadata carries the benchmark identity", () => {
   const boundBinding = bindingObject(binding());
   const artifact = implementationArtifact(
     { implementation: { implementationId: boundBinding.implementationId } },

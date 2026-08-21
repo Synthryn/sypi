@@ -270,7 +270,7 @@ describe("P4-04 dedicated benchmark harness", () => {
     ).toBe(true);
   });
 
-  it("emits native-gate-shaped evidence for every timing-gated workload", () => {
+  it("emits complete timing evidence for every timing-gated workload", () => {
     const timingManifest = manifest(environment("available", true));
     const report = runDedicatedBenchmarks({
       environmentId: "darwin-arm64-test",
