@@ -7,6 +7,7 @@ import {
   Navbar,
   Panel,
   Popover,
+  type PopoverProps,
   Sidebar,
   Stack,
   Table,
@@ -20,12 +21,15 @@ import {
   View as NativeView,
   type UIActionBinding,
   type UICommonProps,
+  type UIChild,
   type UIElement,
+  type UIKey,
   type UIProps,
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
 import type { DialogController } from "@sytui/controllers";
+import { responsiveVariant } from "@sytui/primitives";
 import { createActionBinding } from "./actions.ts";
 
 export { createActionBinding, createActionRegistry, UIActionRegistry } from "./actions.ts";
@@ -188,6 +192,140 @@ export const Dialog = (props: DialogProps): UIElement => {
   );
 };
 
+/** A drawer-specialized popover with menu semantics and safe dismissal defaults. */
+export type DrawerProps = PopoverProps;
+
+export const Drawer = (props: DrawerProps): UIElement => {
+  const label = props.label ?? "drawer";
+  const closeCommandId = props.closeCommandId ?? "popover.close";
+  const bindings =
+    props.bindings ??
+    (props.dismissible === false ? undefined : defaultDrawerBindings(closeCommandId, label));
+  return Popover({
+    ...props,
+    role: props.role === "dialog" ? "menu" : (props.role ?? "menu"),
+    dismissible: props.dismissible ?? true,
+    open: props.open ?? false,
+    label,
+    ...(bindings === undefined ? {} : { bindings }),
+  });
+};
+
+export type ResponsiveMode = "wide" | "narrow";
+export type ResponsiveNarrowMode = "drawer" | "stack";
+
+export interface ResponsiveShellProps extends UICommonProps {
+  /** Current terminal width in cells, supplied by the host render context. */
+  readonly columns: number;
+  readonly label?: string;
+  /** The navigation surface shown beside content or inside the narrow drawer. */
+  readonly sidebar?: UIChild;
+  readonly sidebarLabel?: string;
+  readonly sidebarWidth?: number;
+  readonly contentLabel?: string;
+  /** Narrow mode keeps navigation visible or turns it into a controlled drawer. */
+  readonly narrowMode?: ResponsiveNarrowMode;
+  readonly drawerOpen?: boolean;
+  readonly drawerLabel?: string;
+  readonly drawerCommandId?: string;
+  readonly drawerCloseCommandId?: string;
+  readonly drawerBindings?: readonly UIActionBinding[];
+  readonly drawerController?: DialogController;
+}
+
+/**
+ * Chooses the shared wide/narrow policy used by responsive terminal surfaces.
+ * Invalid widths fail closed to the narrow layout so navigation never consumes
+ * the whole screen by accident.
+ */
+export function responsiveMode(columns: number): ResponsiveMode {
+  const safeColumns = Number.isSafeInteger(columns) ? columns : 0;
+  return responsiveVariant("sidebar", safeColumns) === "sidebar" ? "wide" : "narrow";
+}
+
+/**
+ * Composes a browser-familiar application shell without coupling it to an app
+ * state shape. At narrow widths the caller controls whether the sidebar stays
+ * stacked or is exposed through a keyboard/mouse-accessible drawer.
+ */
+export const ResponsiveShell = (props: ResponsiveShellProps): UIElement => {
+  const {
+    children,
+    columns,
+    sidebar,
+    sidebarLabel = "sidebar",
+    sidebarWidth = 24,
+    contentLabel,
+    label = "application",
+    narrowMode = "drawer",
+    drawerOpen = false,
+    drawerLabel = `open ${sidebarLabel}`,
+    drawerCommandId = "shell.drawer.toggle",
+    drawerCloseCommandId = "shell.drawer.close",
+    drawerBindings,
+    drawerController,
+    id,
+    semantics: sourceSemantics,
+    ...rest
+  } = props;
+  const mode = responsiveMode(columns);
+  const safeColumns = boundedColumns(columns);
+  const safeSidebarWidth = Math.min(safeColumns, boundedSidebarWidth(sidebarWidth));
+  const content = Panel({
+    id: suffixedId(id, "content"),
+    label: contentLabel ?? `${label} content`,
+    children,
+    style: { layout: { width: { kind: "fraction", weight: 1 } } },
+  });
+  const navigation = Sidebar({
+    id: suffixedId(id, "sidebar"),
+    label: sidebarLabel,
+    width: safeSidebarWidth,
+    children: sidebar,
+  });
+  const semantics = shellSemantics(sourceSemantics, label);
+
+  if (mode === "wide" || narrowMode === "stack") {
+    return Stack({
+      ...rest,
+      children: [navigation, content],
+      direction: mode === "wide" ? "row" : "column",
+      id,
+      label,
+      semantics,
+    });
+  }
+
+  const drawer = Drawer({
+    id: suffixedId(id, "drawer"),
+    label: sidebarLabel,
+    description: `${sidebarLabel} navigation`,
+    open: drawerOpen,
+    closeCommandId: drawerCloseCommandId,
+    controller: drawerController,
+    children: Sidebar({
+      label: sidebarLabel,
+      width: safeSidebarWidth,
+      children: sidebar,
+    }),
+    ...(drawerBindings === undefined ? {} : { bindings: drawerBindings }),
+  });
+  const toggle = Button({
+    id: suffixedId(id, "drawer-toggle"),
+    label: drawerLabel,
+    commandId: drawerCommandId,
+    children: Text({ text: drawerLabel }),
+  });
+  return Stack({
+    ...rest,
+    children: [toggle, content, drawer],
+    direction: "column",
+    id,
+    label,
+    semantics,
+  });
+};
+
 /** Public authoring types needed by third-party component libraries. */
 export type { UIActionBinding, UICommonProps, UIElement, UIProps, UISemantics, UIStyle };
 
@@ -241,6 +379,33 @@ function dialogBindings(): readonly UIActionBinding[] {
       pointerRoutes: Object.freeze([{ gesture: "context" as const, button: "secondary" as const }]),
     }),
   ]);
+}
+
+function defaultDrawerBindings(commandId: string, label: string): readonly UIActionBinding[] {
+  return Object.freeze([
+    createActionBinding({
+      commandId,
+      title: `close ${label}`,
+      keyboardRoutes: Object.freeze([{ keys: Object.freeze(["Escape"]) }]),
+      pointerRoutes: Object.freeze([{ gesture: "context" as const, button: "secondary" as const }]),
+    }),
+  ]);
+}
+
+function boundedColumns(columns: number): number {
+  return Number.isSafeInteger(columns) ? Math.min(32_768, Math.max(1, columns)) : 1;
+}
+
+function boundedSidebarWidth(width: number): number {
+  return Number.isSafeInteger(width) ? Math.min(32_768, Math.max(1, width)) : 1;
+}
+
+function suffixedId(id: UIKey | undefined, suffix: string): UIKey | undefined {
+  return id === undefined ? undefined : `${String(id)}:${suffix}`;
+}
+
+function shellSemantics(source: UISemantics | undefined, label: string): UISemantics {
+  return Object.freeze({ ...source, role: "application", name: source?.name ?? label });
 }
 
 function cleanProps(props: Readonly<Record<string, unknown>>): UIProps {

@@ -9,6 +9,7 @@ import {
   dispatchControllerAction,
   Dialog,
   DialogController,
+  Drawer,
   Editor,
   Input,
   List,
@@ -17,6 +18,7 @@ import {
   Panel,
   Popover,
   Row,
+  ResponsiveShell,
   Sidebar,
   ScrollArea,
   Stack,
@@ -27,6 +29,7 @@ import {
   TextInputController,
   VirtualizationController,
   selectionIndexForAction,
+  responsiveMode,
   type UIElement,
 } from "../src/index.ts";
 import { projectElement, renderElement, type UIActionContext } from "@sytui/jsx";
@@ -59,6 +62,15 @@ function nodeForCommand(scene: SceneSnapshot, commandId: string): SceneSnapshot[
     candidate.bindings.some((binding) => binding.commandId === commandId),
   );
   if (node === undefined) throw new Error(`missing action node ${commandId}`);
+  return node;
+}
+
+function nodeForRole(
+  scene: SceneSnapshot,
+  role: "button" | "menu",
+): SceneSnapshot["nodes"][number] {
+  const node = scene.nodes.find((candidate) => candidate.semantics?.role === role);
+  if (node === undefined) throw new Error(`missing semantic node ${role}`);
   return node;
 }
 
@@ -105,6 +117,135 @@ describe("@sytui/ui browser-familiar primitives", () => {
     expect(shell.children[0]?.props).toMatchObject({ semantics: { role: "application" } });
     expect(shell.children[1]?.props).toMatchObject({ semantics: { role: "list" } });
     expect(shell.children[2]?.props).toMatchObject({ semantics: { role: "region" } });
+  });
+
+  it("applies one narrow policy to stack and drawer shell layouts", async () => {
+    expect(responsiveMode(20)).toBe("narrow");
+    expect(responsiveMode(39)).toBe("narrow");
+    expect(responsiveMode(40)).toBe("wide");
+    expect(responsiveMode(80)).toBe("wide");
+    expect(responsiveMode(Number.NaN)).toBe("narrow");
+
+    const sidebar = List({
+      id: "navigation-list",
+      label: "navigation",
+      items: [{ id: "home", label: "home", commandId: "navigation.home" }],
+    });
+    const stacked = ResponsiveShell({
+      id: "stacked-shell",
+      columns: 20,
+      narrowMode: "stack",
+      sidebar,
+      children: Text({ text: "main content" }),
+    });
+    expect(stacked.props).toMatchObject({
+      style: { layout: { direction: "column" } },
+      semantics: { role: "application", name: "application" },
+    });
+    expect(childAt(stacked, 0).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 20 } } },
+    });
+
+    const open = ResponsiveShell({
+      id: "drawer-shell",
+      columns: 20,
+      sidebar,
+      drawerOpen: true,
+      children: Text({ text: "main content" }),
+    });
+    const toggle = childAt(open, 0);
+    const drawer = childAt(open, 2);
+    expect(
+      Drawer({ open: true, label: "quick menu", children: Text({ text: "menu" }) }),
+    ).toMatchObject({ kind: "overlay", props: { semantics: { role: "menu" } } });
+    expect(
+      Drawer({
+        open: true,
+        dismissible: false,
+        label: "persistent menu",
+        children: Text({ text: "menu" }),
+      }).props,
+    ).not.toHaveProperty("bindings");
+    expect(toggle.props).toMatchObject({
+      semantics: { role: "button", name: "open sidebar" },
+      bindings: [
+        {
+          commandId: "shell.drawer.toggle",
+          keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+          pointerRoutes: [{ gesture: "activate", button: "primary" }],
+        },
+      ],
+    });
+    expect(drawer).toMatchObject({
+      kind: "overlay",
+      props: {
+        semantics: { role: "menu", name: "sidebar" },
+        bindings: [
+          {
+            commandId: "shell.drawer.close",
+            keyboardRoutes: [{ keys: ["Escape"] }],
+            pointerRoutes: [{ gesture: "context", button: "secondary" }],
+          },
+        ],
+      },
+    });
+
+    const scene = projectUi(open);
+    const registry = createActionRegistry();
+    const calls: string[] = [];
+    for (const commandId of ["shell.drawer.toggle", "shell.drawer.close"]) {
+      expect(
+        registry.register(commandId, () => {
+          calls.push(commandId);
+        }),
+      ).toMatchObject({ ok: true });
+    }
+    await dispatchPair(registry, scene, "shell.drawer.toggle", "Enter", "activate", "primary");
+    await dispatchPair(registry, scene, "shell.drawer.close", "Escape", "context", "secondary");
+    expect(calls).toEqual([
+      "shell.drawer.toggle",
+      "shell.drawer.toggle",
+      "shell.drawer.close",
+      "shell.drawer.close",
+    ]);
+
+    const rendered = requireRender(
+      renderElement(open, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 8 },
+      }),
+    );
+    const toggleNode = nodeForRole(rendered.scene, "button");
+    const menuNode = nodeForRole(rendered.scene, "menu");
+    expect(rendered.interaction.focusOrder).toContain(BigInt(toggleNode.id));
+    expect(rendered.interaction.focusOrder).toContain(BigInt(menuNode.id));
+    expect(
+      rendered.interaction.hitRegions.some((region) => region.targetId === BigInt(toggleNode.id)),
+    ).toBe(true);
+    expect(
+      rendered.interaction.hitRegions.some((region) => region.targetId === BigInt(menuNode.id)),
+    ).toBe(true);
+  });
+
+  it("keeps the wide shell as a fixed sidebar and flexible content row", () => {
+    const shell = ResponsiveShell({
+      id: "wide-shell",
+      columns: 80,
+      sidebarWidth: 18,
+      sidebar: Text({ text: "navigation" }),
+      children: Text({ text: "content" }),
+    });
+
+    expect(shell.props).toMatchObject({ style: { layout: { direction: "row" } } });
+    expect(childAt(shell, 0).props).toMatchObject({
+      style: { layout: { width: { kind: "cells", value: 18 } } },
+    });
+    expect(childAt(shell, 1).props).toMatchObject({
+      style: { layout: { width: { kind: "fraction", weight: 1 } } },
+    });
+    expect(shell.children).toHaveLength(2);
   });
 
   it("gives keyboard and pointer routes equal first-class status", () => {
