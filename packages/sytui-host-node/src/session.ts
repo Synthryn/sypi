@@ -55,6 +55,8 @@ export class TerminalSessionError extends Error {
 }
 
 export interface SessionParser {
+  readonly pendingDeadlineAtMs?: number | null;
+  advance?(atMs: number): readonly InputParserEvent[];
   feed(input: Uint8Array | string, options?: InputParserFeedOptions): readonly InputParserEvent[];
   eof(atMs?: number): readonly InputParserEvent[];
   resize(columns: number, rows: number, atMs?: number): readonly InputParserEvent[];
@@ -151,6 +153,15 @@ export class TerminalSession {
       mode: this.#modes.snapshot,
       writer: this.#writer.snapshot,
     });
+  }
+
+  get pendingInputDeadlineAtMs(): number | null {
+    return this.#parser.pendingDeadlineAtMs ?? null;
+  }
+
+  advanceInput(atMs: number): readonly InputParserEvent[] {
+    this.assertInteractive();
+    return this.#parser.advance?.(atMs) ?? [];
   }
 
   async open(): Promise<TerminalSessionSnapshot> {

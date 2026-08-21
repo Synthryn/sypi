@@ -34,6 +34,7 @@ import {
 
 const HASH = "a".repeat(64);
 const NEVER = new Promise<void>(() => undefined);
+const ESC = String.fromCharCode(0x1b);
 
 interface HarnessOptions {
   readonly clockNow?: () => number;
@@ -47,6 +48,7 @@ interface HarnessOptions {
   readonly scheduler?: NodeHostTeardownScheduler;
   readonly sessionClose?: () => Promise<SessionCloseReport>;
   readonly sessionRouteGeneration?: string;
+  readonly sequenceTimeoutMs?: number;
   readonly writerWrite?: WriterSink["write"];
   readonly writerCloseFailure?: boolean;
 }
@@ -141,6 +143,33 @@ function queuedHandleReads(
   const queue = [...reads];
   return () =>
     queue.shift() ?? Promise.resolve({ outcome: "unavailable", reason: "read queue empty" });
+}
+
+function oneInputThen(followup: Promise<NodeTerminalHandleReadResult>): NodeTerminalHandle["read"] {
+  let first = true;
+  return () => {
+    if (first) {
+      first = false;
+      return { outcome: "input", input: ESC };
+    }
+    return followup;
+  };
+}
+
+function deadlineScheduler(
+  deadline: Promise<void>,
+  onSchedule: (timeoutMs: number) => void,
+  onCancel: () => void,
+): NodeHostTeardownScheduler {
+  let first = true;
+  return {
+    schedule(timeoutMs) {
+      onSchedule(timeoutMs);
+      const expiration = first ? deadline : NEVER;
+      first = false;
+      return { expired: expiration, cancel: onCancel };
+    },
+  };
 }
 
 interface InjectedSessionCloseOptions {
@@ -290,7 +319,13 @@ function createHarness(options: HarnessOptions = {}): HostHarness {
   };
   const session = new OrderedTerminalSession(
     {
-      parser: new InputParser({ routeGeneration: sessionRouteGeneration }),
+      parser: new InputParser({
+        limits:
+          options.sequenceTimeoutMs === undefined
+            ? undefined
+            : { sequenceTimeoutMs: options.sequenceTimeoutMs },
+        routeGeneration: sessionRouteGeneration,
+      }),
       writer: new SerializedWriter(sink),
       modes: new ModeLeaseManager(modeController),
       initialModes: ["raw"],
@@ -441,6 +476,47 @@ function transaction(harness: HostHarness, options: TransactionOptions = {}): Te
 }
 
 describe("SyTUI native-free Node host", () => {
+  it("flushes one Escape after the parser deadline without leaking its timer", async () => {
+    const deadline = deferred<void>();
+    const followup = deferred<NodeTerminalHandleReadResult>();
+    let readCalls = 0;
+    let cancellations = 0;
+    const scheduled: number[] = [];
+    const handleRead = oneInputThen(followup.promise);
+    const harness = createHarness({
+      sequenceTimeoutMs: 10,
+      handleRead: () => {
+        readCalls += 1;
+        return handleRead();
+      },
+      scheduler: deadlineScheduler(
+        deadline.promise,
+        (timeoutMs) => scheduled.push(timeoutMs),
+        () => {
+          cancellations += 1;
+        },
+      ),
+    });
+    await harness.host.open();
+
+    const read = harness.host.read();
+    for (let index = 0; index < 16; index += 1) await Promise.resolve();
+    expect(readCalls).toBe(2);
+    expect(scheduled).toEqual([10]);
+    deadline.resolve(undefined);
+
+    await expect(read).resolves.toMatchObject({
+      outcome: "events",
+      events: [{ type: "key", key: "escape", modifiers: [] }],
+      error: null,
+    });
+    expect(cancellations).toBe(1);
+
+    followup.resolve({ outcome: "eof" });
+    await expect(harness.host.read()).resolves.toMatchObject({ outcome: "eof" });
+    await harness.host.close();
+  });
+
   it("owns open, read, write, resize, and close through injected boundaries", async () => {
     const harness = createHarness({
       reads: [

@@ -408,7 +408,7 @@ export class InputParser extends InputParserBase {
     const key = csiKey(final);
     if (key !== null) {
       const modifiers = modifiersFromCsi(parameters);
-      if (key === "tab" && modifiers.includes("shift")) {
+      if (key === "tab" && (parameters.length === 0 || modifiers.includes("shift"))) {
         return this.emitKey(
           "previous",
           modifiers.filter((modifier) => modifier !== "shift"),

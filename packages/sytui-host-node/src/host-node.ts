@@ -62,6 +62,19 @@ import {
   type TeardownDeadline,
 } from "./host-node-teardown.ts";
 
+interface InputDeadline {
+  readonly expired: Promise<void>;
+  readonly cancel: () => void;
+}
+
+type ReadRace =
+  | Readonly<{ readonly kind: "closed" }>
+  | Readonly<{ readonly kind: "deadline" }>
+  | Readonly<{
+      readonly kind: "read";
+      readonly result: ObservedOperation<NodeTerminalHandleReadResult>;
+    }>;
+
 export type {
   NodeHostClock,
   NodeHostCloseReport,
@@ -101,6 +114,7 @@ export class NodeTerminalHost {
   #handleCloseOperation: Promise<NodeTerminalHandleCloseResult> | null = null;
   #handleOpenAttempt: Promise<ObservedOperation<NodeTerminalHandleOpenResult>> | null = null;
   #handleOwnershipAttempted = false;
+  #pendingHandleRead: Promise<ObservedOperation<NodeTerminalHandleReadResult>> | null = null;
   readonly #openCancellation: Promise<void>;
   #openCancellationResolve: (() => void) | null = null;
   #openOperation: Promise<NodeTerminalHostSnapshot> | null = null;
@@ -302,16 +316,46 @@ export class NodeTerminalHost {
         ),
       );
     }
-    const operation = observeOperation(() => this.#handle.read());
-    this.#activeHandleRead = operation;
-    void operation.then(() => {
-      if (this.#activeHandleRead === operation) this.#activeHandleRead = null;
-      return undefined;
-    });
-    const observed = await Promise.race([
+    const pending = this.#pendingHandleRead;
+    this.#pendingHandleRead = null;
+    const operation = pending ?? observeOperation(() => this.#handle.read());
+    if (pending === null) {
+      this.#activeHandleRead = operation;
+      void operation.then(() => {
+        if (this.#activeHandleRead === operation) this.#activeHandleRead = null;
+        return undefined;
+      });
+    }
+    const deadlineAtMs = this.#session.pendingInputDeadlineAtMs;
+    let deadline: InputDeadline | null = null;
+    if (deadlineAtMs !== null) {
+      try {
+        deadline = this.createInputDeadline(deadlineAtMs, this.readClock());
+      } catch (cause: unknown) {
+        return unavailableReceipt(toHostError("schedule parser deadline", cause));
+      }
+    }
+    const races: Promise<ReadRace>[] = [
       operation.then((result) => Object.freeze({ kind: "read" as const, result })),
       this.#readCancellation.then(() => Object.freeze({ kind: "closed" as const })),
-    ]);
+    ];
+    if (deadline !== null) {
+      races.push(deadline.expired.then(() => Object.freeze({ kind: "deadline" as const })));
+    }
+    const observed = await Promise.race(races);
+    deadline?.cancel();
+    if (observed.kind === "deadline") {
+      this.#pendingHandleRead = operation;
+      try {
+        return Object.freeze({
+          outcome: "events",
+          events: this.#session.advanceInput(deadlineAtMs ?? this.readClock()),
+          error: null,
+        });
+      } catch (cause: unknown) {
+        return unavailableReceipt(toHostError("advance terminal input parser", cause));
+      }
+    }
     if (observed.kind === "closed") {
       this.trackLateRead(operation);
       return unavailableReceipt(
@@ -340,15 +384,123 @@ export class NodeTerminalHost {
       const result = requireHandleReadResult(observed.result.value);
       const timestamp = this.readClock();
       if (result.outcome === "input") {
+        const events = this.#session.feedInput(result.input, { atMs: timestamp });
+        if (events.length === 0 && this.#session.pendingInputDeadlineAtMs !== null) {
+          return this.readPendingInput();
+        }
         return Object.freeze({
           outcome: "events",
-          events: this.#session.feedInput(result.input, { atMs: timestamp }),
+          events,
           error: null,
         });
       }
       if (result.outcome === "resize") {
         return Object.freeze({
           outcome: "events",
+          events: this.#session.resize(result.columns, result.rows, timestamp),
+          error: null,
+        });
+      }
+      if (result.outcome === "eof") {
+        const receipt = Object.freeze({
+          outcome: "eof" as const,
+          events: this.#session.eof(timestamp),
+          error: null,
+        });
+        this.#eofReceipt = receipt;
+        return receipt;
+      }
+      return unavailableReceipt(
+        new NodeTerminalHostError(
+          "SYTUI_HOST_HANDLE_FAILURE",
+          "an available injected terminal handle",
+          result.reason,
+          "repair or replace the injected terminal handle",
+        ),
+      );
+    } catch (cause: unknown) {
+      return unavailableReceipt(toHostError("read terminal input", cause));
+    }
+  }
+
+  private async readPendingInput(): Promise<NodeHostReadReceipt> {
+    const pending = this.#pendingHandleRead;
+    this.#pendingHandleRead = null;
+    const operation = pending ?? observeOperation(() => this.#handle.read());
+    if (pending === null) {
+      this.#activeHandleRead = operation;
+      void operation.then(() => {
+        if (this.#activeHandleRead === operation) this.#activeHandleRead = null;
+        return undefined;
+      });
+    }
+    const deadlineAtMs = this.#session.pendingInputDeadlineAtMs;
+    let deadline: InputDeadline | null = null;
+    if (deadlineAtMs !== null) {
+      try {
+        deadline = this.createInputDeadline(deadlineAtMs, this.readClock());
+      } catch (cause: unknown) {
+        return unavailableReceipt(toHostError("schedule parser deadline", cause));
+      }
+    }
+    const races: Promise<ReadRace>[] = [
+      operation.then((result) => Object.freeze({ kind: "read" as const, result })),
+      this.#readCancellation.then(() => Object.freeze({ kind: "closed" as const })),
+    ];
+    if (deadline !== null) {
+      races.push(deadline.expired.then(() => Object.freeze({ kind: "deadline" as const })));
+    }
+    const observed = await Promise.race(races);
+    deadline?.cancel();
+    if (observed.kind === "deadline") {
+      this.#pendingHandleRead = operation;
+      try {
+        return Object.freeze({
+          outcome: "events",
+          events: this.#session.advanceInput(deadlineAtMs ?? this.readClock()),
+          error: null,
+        });
+      } catch (cause: unknown) {
+        return unavailableReceipt(toHostError("advance terminal input parser", cause));
+      }
+    }
+    if (observed.kind === "closed") {
+      this.trackLateRead(operation);
+      return unavailableReceipt(
+        new NodeTerminalHostError(
+          "SYTUI_HOST_INVALID_STATE",
+          "an active terminal host",
+          this.#state,
+          "discard the late read result and create a fresh route after close",
+        ),
+      );
+    }
+    if (observed.result.kind === "rejected") {
+      return unavailableReceipt(toHostError("read terminal input", observed.result.cause));
+    }
+    if (this.#state !== "active") {
+      return unavailableReceipt(
+        new NodeTerminalHostError(
+          "SYTUI_HOST_INVALID_STATE",
+          "an active terminal host",
+          this.#state,
+          "discard the late read result and create a fresh route after close",
+        ),
+      );
+    }
+    try {
+      const result = requireHandleReadResult(observed.result.value);
+      const timestamp = this.readClock();
+      if (result.outcome === "input") {
+        const events = this.#session.feedInput(result.input, { atMs: timestamp });
+        if (events.length === 0 && this.#session.pendingInputDeadlineAtMs !== null) {
+          return this.readPendingInput();
+        }
+        return Object.freeze({ outcome: "events" as const, events, error: null });
+      }
+      if (result.outcome === "resize") {
+        return Object.freeze({
+          outcome: "events" as const,
           events: this.#session.resize(result.columns, result.rows, timestamp),
           error: null,
         });
@@ -747,6 +899,29 @@ export class NodeTerminalHost {
       );
     }
     return value;
+  }
+
+  private createInputDeadline(deadlineAtMs: number, now: number): InputDeadline {
+    const timeoutMs = Math.max(0, deadlineAtMs - now);
+    let timer: NodeHostTeardownTimer;
+    try {
+      timer = requireTeardownTimer(this.#teardownScheduler.schedule(timeoutMs));
+    } catch {
+      return Object.freeze({
+        expired: Promise.resolve(),
+        cancel: () => undefined,
+      });
+    }
+    return Object.freeze({
+      expired: timer.expired,
+      cancel: () => {
+        try {
+          timer.cancel();
+        } catch {
+          return;
+        }
+      },
+    });
   }
 
   private trackLateOperation<Value>(

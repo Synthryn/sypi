@@ -73,6 +73,11 @@ export abstract class InputParserBase {
     });
   }
 
+  get pendingDeadlineAtMs(): number | null {
+    if (!this.hasPendingSequence() || this.sequenceStartedAt === undefined) return null;
+    return this.sequenceStartedAt + this.parserLimits.sequenceTimeoutMs;
+  }
+
   feed(
     input: Uint8Array | string,
     options: InputParserFeedOptions = {},

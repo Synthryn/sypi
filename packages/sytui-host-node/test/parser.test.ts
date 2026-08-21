@@ -51,8 +51,19 @@ describe("SyTUI bounded input parser", () => {
   it("normalizes CSI Shift+Tab as a previous-navigation key", () => {
     const parser = new InputParser();
 
-    expect(parser.feed(`${escape}[1;2Z`, { atMs: 1 })).toEqual([
+    expect(parser.feed(`${escape}[Z`, { atMs: 1 })).toEqual([
       { type: "key", key: "previous", modifiers: [], routeGeneration: "0" },
+    ]);
+    expect(parser.feed(`${escape}[1;2Z`, { atMs: 2 })).toEqual([
+      { type: "key", key: "previous", modifiers: [], routeGeneration: "0" },
+    ]);
+  });
+
+  it("keeps parameterized non-shift Tab as the forward key", () => {
+    const parser = new InputParser();
+
+    expect(parser.feed(`${escape}[1Z`, { atMs: 1 })).toEqual([
+      { type: "key", key: "tab", modifiers: [], routeGeneration: "0" },
     ]);
   });
 
