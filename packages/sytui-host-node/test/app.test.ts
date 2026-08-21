@@ -31,6 +31,7 @@ import {
   type WriterSink,
   type InputInteractionArtifactPreparation,
   type InputInteractionArtifactSnapshot,
+  type InputKeyEvent,
   type TerminalAppRenderContext,
   type TerminalAppRenderResult,
   type TerminalAppRenderOutput,
@@ -375,6 +376,7 @@ interface AppFixture {
 interface FixtureOptions {
   readonly onCommand?: (invocation: CommandInvocation) => undefined;
   readonly onCommandAsync?: (invocation: CommandInvocation) => undefined | Promise<void>;
+  readonly onKey?: (event: InputKeyEvent) => boolean | void;
   readonly onWriteStart?: (writeNumber: number) => void;
   readonly readDelay?: (readNumber: number) => Promise<void>;
   readonly trace?: string[];
@@ -512,6 +514,7 @@ function fixture(options: FixtureOptions = {}): AppFixture {
     hitTester,
     onCommand: options.onCommand,
     onCommandAsync: options.onCommandAsync,
+    onKey: options.onKey,
   });
   const frames: string[] = [];
   const app = createTerminalApp({
@@ -650,6 +653,49 @@ describe("SyTUI terminal app runner", () => {
 
     expect(reasons).toEqual(["initial", "refresh"]);
     expect(app.snapshot).toMatchObject({ frameId: "2", framesWritten: 2, inputEvents: 0 });
+    await app.close();
+  });
+
+  it("coalesces source invalidation raised by one input action", async () => {
+    const listeners = new Set<() => void>();
+    let value = "before";
+    const fixtureState = fixture({
+      onKey: () => {
+        value = "after";
+        for (const listener of listeners) listener();
+        return true;
+      },
+    });
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => value,
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const reasons: string[] = [];
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: (root, context) => {
+        reasons.push(context.reason);
+        return frame(String(reasons.length), root.slice(0, 4).padEnd(4));
+      },
+    });
+
+    await app.start();
+    await app.app.step();
+    const framesBeforeAction = app.snapshot.framesWritten;
+    const step = await app.app.step();
+    await app.whenIdle();
+
+    expect(step.events.at(-1)?.event.type).toBe("key");
+    expect(app.snapshot.framesWritten).toBe(framesBeforeAction + 1);
+    expect(reasons).toHaveLength(framesBeforeAction + 1);
     await app.close();
   });
 
@@ -1333,5 +1379,35 @@ describe("SyTUI terminal app runner", () => {
     });
     await expect(app.run()).rejects.toMatchObject({ code: "SYTUI_APP_RENDER_FAILURE" });
     expect(fixtureState.closeCalls).toHaveLength(1);
+  });
+
+  it("disposes a source subscription when initial mounting fails", async () => {
+    const fixtureState = fixture();
+    const listeners = new Set<() => void>();
+    const source: TerminalAppSource<string, string> = {
+      getSnapshot: () => "broken",
+      render: (state) => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const app = createApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      source,
+      renderRoot: () => {
+        throw new Error("initial render failed");
+      },
+    });
+
+    await expect(app.start()).rejects.toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "initial render failed",
+    });
+    expect(listeners).toHaveLength(0);
+    expect(() => app.invalidate()).toThrowError(/SYTUI_APP_INVALID_STATE/);
   });
 });

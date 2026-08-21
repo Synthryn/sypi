@@ -63,11 +63,17 @@ export class TerminalAppFacade<State, Root> {
 
   start(): Promise<TerminalAppSnapshot> {
     this.assertOpen();
-    return this.#app.start().then(async (snapshot) => {
-      if (!this.#pending || this.#app.snapshot.state !== "active") return snapshot;
-      await this.scheduleRender();
-      return this.#app.snapshot;
-    });
+    return this.#app
+      .start()
+      .then(async (snapshot) => {
+        if (!this.#pending || this.#app.snapshot.state !== "active") return snapshot;
+        await this.scheduleRender();
+        return this.#app.snapshot;
+      })
+      .catch((cause: unknown) => {
+        this.dispose();
+        throw cause;
+      });
   }
 
   run(): Promise<TerminalAppRunReceipt> {

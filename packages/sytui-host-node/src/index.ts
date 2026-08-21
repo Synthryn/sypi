@@ -173,6 +173,7 @@ export type { TerminalAppFacadeOptions, TerminalAppSource } from "./facade.ts";
 export { createTerminalApp, runTerminalApp } from "./terminal-factory.ts";
 export { createNodeTerminalApp, runNodeTerminalApp } from "./terminal-factory.ts";
 export type {
+  NodeTerminalAppAdvancedAssembly,
   NodeTerminalApp,
   NodeTerminalAppFactoryOptions,
   NodeTerminalEnvironment,

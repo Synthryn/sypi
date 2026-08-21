@@ -71,6 +71,25 @@ export interface TerminalAppRunReceipt {
   readonly steps: number;
 }
 
+interface DeferredInputRender {
+  readonly promise: Promise<NodeHostWriteReceipt>;
+  readonly resolve: (receipt: NodeHostWriteReceipt | PromiseLike<NodeHostWriteReceipt>) => void;
+  readonly reject: (cause?: unknown) => void;
+}
+
+class DeferredInputRenderState implements DeferredInputRender {
+  readonly promise: Promise<NodeHostWriteReceipt>;
+  resolve: DeferredInputRender["resolve"] = () => undefined;
+  reject: DeferredInputRender["reject"] = () => undefined;
+
+  constructor() {
+    this.promise = new Promise<NodeHostWriteReceipt>((resolve, reject) => {
+      this.resolve = resolve;
+      this.reject = reject;
+    });
+  }
+}
+
 export type TerminalAppErrorCode =
   | "SYTUI_APP_ENCODE_FAILURE"
   | "SYTUI_APP_ARTIFACT_FAILURE"
@@ -111,6 +130,8 @@ export class TerminalApp {
   #renderTail: Promise<void> = Promise.resolve();
   #runOperation: Promise<TerminalAppRunReceipt> | null = null;
   #failure: TerminalAppError | null = null;
+  #deferredInputRender: DeferredInputRender | null = null;
+  #inputDispatching = false;
   #stepTail: Promise<void> = Promise.resolve();
   #state: TerminalAppState = "new";
   #transactionNumber = 0;
@@ -171,6 +192,7 @@ export class TerminalApp {
     if (this.#state !== "active") {
       return Promise.reject(this.invalidState("requestRender", this.#state));
     }
+    if (this.#inputDispatching) return this.deferInputRender();
     if (this.#requestRenderOperation !== null) return this.#requestRenderOperation;
     const operation = this.enqueueRender(() => this.requestRenderOnce());
     let tracked: Promise<NodeHostWriteReceipt>;
@@ -253,6 +275,7 @@ export class TerminalApp {
         }
       }
       const close = await this.closeAutomatically();
+      if (this.#failure !== null) throw this.#failure;
       if (this.#closeReason === "requested") {
         outcome = close.outcome === "closed" ? "closed" : "unavailable";
         if (outcome === "unavailable") error = close.issues[0]?.error ?? null;
@@ -303,13 +326,30 @@ export class TerminalApp {
         outcome: input.outcome,
       });
     }
-    const routed = await this.routeInput(input.events);
+    this.#inputDispatching = true;
+    let routed: readonly InputInteractionReceipt[];
+    try {
+      routed = await this.routeInput(input.events);
+    } catch (cause: unknown) {
+      this.#inputDispatching = false;
+      this.rejectDeferredInputRender(cause);
+      throw cause;
+    }
+    this.#inputDispatching = false;
     this.#inputEvents += input.events.length;
     if (routed.some((event) => event.event.type === "resize")) this.#frame = null;
-    const shouldRender = routed.some((result) => result.handled);
-    const output = shouldRender
-      ? await this.enqueueRender(() => this.renderFrame("input", routed))
-      : null;
+    const deferredInputRender = this.#deferredInputRender;
+    const shouldRender = routed.some((result) => result.handled) || deferredInputRender !== null;
+    let output: NodeHostWriteReceipt | null = null;
+    if (shouldRender) {
+      try {
+        output = await this.enqueueRender(() => this.renderFrame("input", routed));
+      } catch (cause: unknown) {
+        this.rejectDeferredInputRender(cause);
+        throw cause;
+      }
+      this.resolveDeferredInputRender(output);
+    }
     return Object.freeze({
       events: Object.freeze(routed),
       input,
@@ -548,6 +588,27 @@ export class TerminalApp {
   private nextTransactionId(): string {
     this.#transactionNumber += 1;
     return String(this.#transactionNumber);
+  }
+
+  private deferInputRender(): Promise<NodeHostWriteReceipt> {
+    if (this.#deferredInputRender !== null) return this.#deferredInputRender.promise;
+    const deferred = new DeferredInputRenderState();
+    this.#deferredInputRender = deferred;
+    return deferred.promise;
+  }
+
+  private resolveDeferredInputRender(receipt: NodeHostWriteReceipt): void {
+    const deferred = this.#deferredInputRender;
+    if (deferred === null) return;
+    this.#deferredInputRender = null;
+    deferred.resolve(receipt);
+  }
+
+  private rejectDeferredInputRender(cause: unknown): void {
+    const deferred = this.#deferredInputRender;
+    if (deferred === null) return;
+    this.#deferredInputRender = null;
+    deferred.reject(cause);
   }
 
   private invalidState(operation: string, state: TerminalAppState): TerminalAppError {
