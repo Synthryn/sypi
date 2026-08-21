@@ -79,6 +79,33 @@ void test("rejects a package outside the closed inventory", () => {
   assert.ok(audit.findings.some((finding) => finding.rule === "SYTUI-PACKAGE-INVENTORY"));
 });
 
+void test("rejects aggregate package lanes that omit a closed package", () => {
+  const omissions = [
+    ["sytui:package:build", "npm --prefix packages/sytui-vue run build"],
+    ["sytui:package:test", "sytui:package:test:vue"],
+    ["sytui:lint:packages", "sytui:package:lint:vue"],
+    ["sytui:format:packages", "sytui:package:format:vue"],
+    ["sytui:format:packages:check", "sytui:package:format:check:vue"],
+  ];
+  for (const [name, token] of omissions) {
+    const scripts = { ...input.rootPackage.scripts };
+    scripts[name] = scripts[name].replace(token, "");
+    const audit = auditQuality({
+      ...input,
+      rootPackage: { ...input.rootPackage, scripts },
+    });
+    assert.ok(
+      audit.findings.some(
+        (finding) =>
+          finding.rule === "SYTUI-PACKAGE-AGGREGATE" &&
+          finding.path === name &&
+          finding.message.includes("sytui-vue"),
+      ),
+      name,
+    );
+  }
+});
+
 void test("applies source policy to non-package code lanes", () => {
   const audit = auditQuality({
     ...input,

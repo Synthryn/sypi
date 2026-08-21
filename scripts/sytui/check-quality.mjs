@@ -287,6 +287,7 @@ function checkRootSeparation(scripts, add) {
         );
     }
   }
+  checkPackageAggregateCoverage(scripts, add);
   for (const name of ["sytui:quality", "sytui:quality:test", "sytui:boundaries", "sytui:errors"]) {
     if (stringField(scripts, name).length === 0) {
       add(
@@ -295,6 +296,45 @@ function checkRootSeparation(scripts, add) {
         `missing ${name}`,
         "keep the quality proof in the SyTUI namespace",
       );
+    }
+  }
+}
+
+function checkPackageAggregateCoverage(scripts, add) {
+  const packageAggregates = [
+    {
+      name: "sytui:package:build",
+      token: (directory) => `npm --prefix packages/${directory} run build`,
+    },
+    {
+      name: "sytui:package:test",
+      token: (directory) => `sytui:package:test:${directory.slice("sytui-".length)}`,
+    },
+    {
+      name: "sytui:lint:packages",
+      token: (directory) => `sytui:package:lint:${directory.slice("sytui-".length)}`,
+    },
+    {
+      name: "sytui:format:packages",
+      token: (directory) => `sytui:package:format:${directory.slice("sytui-".length)}`,
+    },
+    {
+      name: "sytui:format:packages:check",
+      token: (directory) => `sytui:package:format:check:${directory.slice("sytui-".length)}`,
+    },
+  ];
+  for (const { name, token } of packageAggregates) {
+    const command = stringField(scripts, name);
+    for (const directory of Object.keys(PACKAGE_GRAPH)) {
+      const expected = token(directory);
+      if (!command.includes(expected)) {
+        add(
+          "SYTUI-PACKAGE-AGGREGATE",
+          name,
+          `aggregate package lane omits ${directory}`,
+          `include ${expected} in ${name}`,
+        );
+      }
     }
   }
 }
