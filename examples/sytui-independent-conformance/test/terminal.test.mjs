@@ -152,6 +152,37 @@ test("runs the authored shell through stdio, parser, host, and frame writer", as
   assert.ok(output.writes.length > 1);
 });
 
+test("does not arm terminal modes on redirected output", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  output.isTTY = false;
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    input,
+    output,
+    rawMode: true,
+  });
+  const running = terminal.app.run();
+
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  input.emit("end");
+  const receipt = await running;
+  assert.equal(receipt.outcome, "eof");
+  assert.deepEqual(input.rawModeCalls, [true, false]);
+  const bytes = outputText(output);
+  for (const sequence of [
+    "\u001b[?1002h",
+    "\u001b[?1006h",
+    "\u001b[?2004h",
+    "\u001b[?2004l",
+    "\u001b[?1006l",
+    "\u001b[?1002l",
+  ]) {
+    assert.equal(countOccurrences(bytes, sequence), 0, sequence);
+  }
+  assert.equal(input.listenerCount("data"), 0);
+});
+
 test("keeps mouse, modal focus, text cursor, resize, and EOF on one host", async () => {
   const input = new FakeInput();
   const output = new FakeOutput();

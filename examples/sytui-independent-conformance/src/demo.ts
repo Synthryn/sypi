@@ -48,10 +48,11 @@ export interface ShellTerminal {
 
 export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTerminal {
   const shell = createShellDemo();
+  const output = options.output ?? process.stdout;
   const terminal = createStdioTerminal({
     ...(options.input === undefined ? {} : { input: options.input }),
-    modes: { bracketedPaste: true, mouse: true },
-    ...(options.output === undefined ? {} : { output: options.output }),
+    modes: output.isTTY === false ? {} : { bracketedPaste: true, mouse: true },
+    output,
     rawMode: options.rawMode ?? true,
   });
   const route = routeEvidence();
