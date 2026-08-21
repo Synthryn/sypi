@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
-import { cpus, platform as osPlatform, release, totalmem } from "node:os";
+import { cpus, homedir, platform as osPlatform, release, totalmem } from "node:os";
 import { performance } from "node:perf_hooks";
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -15,15 +16,57 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const CONTROL_ROOT = "/Users/dev/Projects/SyTUI/orchestration";
+const DEFAULT_STATE_ROOT = join(homedir(), ".sypi");
+const CONTROL_ROOT = configuredControlRoot();
 const ARTIFACT_ROOT = join(CONTROL_ROOT, "artifacts", "P4-04");
 const NEXT_DEDICATED_COMMAND = `npm run sytui:build && node scripts/sytui/p4-04-artifacts.mjs -- --manifest ${join(ARTIFACT_ROOT, "environment-manifest.json")}`;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const MAX_ADAPTER_ITEMS = 65_536;
+
+function canonicalRoot(value, label) {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    !isAbsolute(value) ||
+    value.split(/[\\/]/u).includes("..")
+  ) {
+    throw new Error(`${label} must be an absolute canonical directory`);
+  }
+  const root = resolve(value);
+  let current = root;
+  while (true) {
+    let stats;
+    try {
+      stats = lstatSync(current);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+        const parent = dirname(current);
+        if (parent === current) {
+          throw new Error(`${label} has no existing parent directory`, { cause: error });
+        }
+        current = parent;
+        continue;
+      }
+      throw error;
+    }
+    if (stats.isSymbolicLink()) throw new Error(`${label} must not contain symbolic links`);
+    if (!stats.isDirectory()) throw new Error(`${label} must be a directory`);
+    return root;
+  }
+}
+
+function configuredControlRoot(environment = process.env) {
+  const configured = environment.SYTUI_CONTROL_ROOT;
+  return canonicalRoot(configured ?? DEFAULT_STATE_ROOT, "SYTUI_CONTROL_ROOT");
+}
+
+function outputRoot(value) {
+  return canonicalRoot(value, "P4-04 output root");
+}
 
 const { createDedicatedEnvironmentManifest, MIN_TIMING_SAMPLES, runDedicatedBenchmarks } =
   await import(pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js")));
@@ -49,7 +92,11 @@ function parseArguments(argv) {
     const argument = argv[index];
     if (argument === "--") continue;
     if (argument === "--output") {
-      output = resolve(argv[index + 1] ?? "");
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith("--")) {
+        throw new Error("--output requires an absolute directory");
+      }
+      output = outputRoot(value);
       index += 1;
       continue;
     }
@@ -59,7 +106,7 @@ function parseArguments(argv) {
       continue;
     }
     if (argument?.startsWith("--") === true) throw new Error(`unknown option ${argument}`);
-    if (output === ARTIFACT_ROOT) output = resolve(argument ?? "");
+    if (output === ARTIFACT_ROOT) output = outputRoot(argument ?? "");
     else throw new Error("only one output directory may be supplied");
   }
   return { manifest, output };
@@ -625,6 +672,8 @@ export function writeBundle(output, files, ioOverrides = {}) {
     );
   }
 }
+
+export { parseArguments };
 
 async function main() {
   const parsed = parseArguments(process.argv.slice(2));

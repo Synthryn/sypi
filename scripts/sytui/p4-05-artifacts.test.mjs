@@ -20,7 +20,9 @@ import {
   bindingObject,
   implementationArtifact,
   implementationBindingFields,
+  parseArguments,
   performanceEvidenceFields,
+  portableStateRoot,
   sha256Json,
   trustedPerformanceEvidence,
   verifyPinnedSignedCommit,
@@ -99,6 +101,30 @@ function evidenceReceipt(boundBinding, overrides = {}) {
   };
   return receipt;
 }
+
+test("uses a portable state default and rejects non-canonical output roots", () => {
+  const source = readFileSync(new URL("./p4-05-artifacts.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /\/Users\/jarod\/Projects\/SyTUI/u);
+  const root = temporaryDirectory();
+  try {
+    assert.equal(portableStateRoot({ SYPI_CODING_AGENT_DIR: root }), root);
+    assert.throws(
+      () => portableStateRoot({ SYPI_CODING_AGENT_DIR: join(root, "..", "outside") }),
+      /must (?:be an absolute canonical directory|not contain symbolic links)/u,
+    );
+    assert.equal(parseArguments(["--", "--output", root]).output, root);
+    assert.throws(
+      () => parseArguments(["--", "--output"]),
+      /--output requires an absolute directory/u,
+    );
+    assert.throws(
+      () => parseArguments(["--", "--output", "relative-output"]),
+      /must be an absolute canonical directory/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
 
 test("binding hashes are derived from immutable source bytes", () => {
   const value = bindingObject(binding());

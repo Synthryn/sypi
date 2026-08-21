@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const SCRIPT = resolve(ROOT, "scripts/sytui/p4-04-artifacts.mjs");
-const { writeBundle } = await import(pathToFileURL(SCRIPT));
+const { parseArguments, writeBundle } = await import(pathToFileURL(SCRIPT));
 const { createDedicatedEnvironmentManifest } = await import(
   pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js"))
 );
@@ -95,6 +95,25 @@ function timingManifest() {
     },
   );
 }
+
+test("uses portable defaults and rejects non-canonical output roots", () => {
+  const source = readFileSync(SCRIPT, "utf8");
+  assert.doesNotMatch(source, /\/Users\/jarod\/Projects\/SyTUI/u);
+  const root = mkdtempSync(join(tmpdir(), "sytui-p4-04-root-"));
+  try {
+    assert.equal(parseArguments(["--", "--output", root]).output, root);
+    assert.throws(
+      () => parseArguments(["--", "--output"]),
+      /--output requires an absolute directory/u,
+    );
+    assert.throws(
+      () => parseArguments(["--", "--output", "relative-output"]),
+      /must be an absolute canonical directory/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
 
 function run(args) {
   return spawnSync(process.execPath, [SCRIPT, ...args], {

@@ -14,13 +14,14 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const DEFAULT_OUTPUT_ROOT = "/Users/dev/Projects/SyTUI/orchestration";
+const DEFAULT_STATE_ROOT = join(homedir(), ".sypi");
 const CONTROL_ROOT = null;
-const DEFAULT_OUTPUT = join(DEFAULT_OUTPUT_ROOT, "artifacts", "P4-05");
+const DEFAULT_OUTPUT = join(portableStateRoot(), "artifacts", "P4-05");
 const REBUILD_COMMAND = "npm run sytui:build && npm run sytui:test";
 const DISABLE_COMMAND = "SYTUI_DIRTY_RUNTIME=0";
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
@@ -44,6 +45,49 @@ const PERFORMANCE_EVIDENCE_ADMISSION = Object.freeze({
   reason:
     "P4-05 performance evidence admission is disabled in production until a configuration-independent pinned signer/trust root and authenticated control root are available",
 });
+
+function canonicalRoot(value, label) {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    !isAbsolute(value) ||
+    value.split(/[\\/]/u).includes("..")
+  ) {
+    throw new Error(`${label} must be an absolute canonical directory`);
+  }
+  const root = resolve(value);
+  let current = root;
+  while (true) {
+    let stats;
+    try {
+      stats = lstatSync(current);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+        const parent = dirname(current);
+        if (parent === current) {
+          throw new Error(`${label} has no existing parent directory`, { cause: error });
+        }
+        current = parent;
+        continue;
+      }
+      throw error;
+    }
+    if (stats.isSymbolicLink()) throw new Error(`${label} must not contain symbolic links`);
+    if (!stats.isDirectory()) throw new Error(`${label} must be a directory`);
+    return root;
+  }
+}
+
+function portableStateRoot(environment = process.env) {
+  return canonicalRoot(
+    environment.SYPI_CODING_AGENT_DIR ?? DEFAULT_STATE_ROOT,
+    "SYPI_CODING_AGENT_DIR",
+  );
+}
+
+function outputRoot(value) {
+  return canonicalRoot(value, "P4-05 output root");
+}
 
 function compareText(left, right) {
   return left.localeCompare(right);
@@ -81,7 +125,11 @@ function parseArguments(argv) {
     const argument = argv[index];
     if (argument === "--") continue;
     if (argument === "--output") {
-      output = resolve(argv[index + 1] ?? "");
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith("--")) {
+        throw new Error("--output requires an absolute directory");
+      }
+      output = outputRoot(value);
       index += 1;
       continue;
     }
@@ -96,7 +144,7 @@ function parseArguments(argv) {
       continue;
     }
     if (argument?.startsWith("--") === true) throw new Error(`unknown option ${argument}`);
-    if (output === DEFAULT_OUTPUT) output = resolve(argument ?? "");
+    if (output === DEFAULT_OUTPUT) output = outputRoot(argument ?? "");
     else throw new Error("only one output directory may be supplied");
   }
   return { binding, evidence, output };
@@ -1117,6 +1165,7 @@ export {
   loadPerformanceEvidence,
   parseArguments,
   performanceEvidenceFields,
+  portableStateRoot,
   sha256Json,
   trustedPerformanceEvidence,
   verifyPinnedSignedCommit,
