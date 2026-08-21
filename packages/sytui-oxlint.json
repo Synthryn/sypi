@@ -18,6 +18,10 @@
   },
   "overrides": [
     {
+      "files": ["**/scripts/**", "**/tooling/**", "**/packages/storage/sqlite-node/scripts/**"],
+      "rules": { "no-console": "off" }
+    },
+    {
       "files": ["**/scripts/sytui/**/*.test.mjs"],
       "rules": {
         "vitest/no-conditional-in-test": "off"

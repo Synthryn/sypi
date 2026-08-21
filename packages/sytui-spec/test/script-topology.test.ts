@@ -80,6 +80,7 @@ const SYTUI_SCRIPT_TEST_GLOB = "scripts/sytui/*.test.mjs";
 const EXPECTED_SYTUI_SCRIPT_TEST_FILES = [
   "check-quality.test.mjs",
   "check-security.test.mjs",
+  "fast-gate.test.mjs",
   "localization.test.mjs",
   "p4-02.test.mjs",
   "p4-04-artifacts.test.mjs",
@@ -337,13 +338,16 @@ describe("SyTUI script topology", () => {
   it("keeps the fast developer gate bounded and out of the release gate", () => {
     const fastCheck = scriptValue("sytui:check:fast");
     expect(fastCheck).toBeTypeOf("string");
-    expect(new Set(directStages(fastCheck))).toEqual(new Set(SYTUI_FAST_STAGES));
+    expect(fastCheck).toBe("node scripts/sytui/fast-gate.mjs");
     expect(rootScripts["sytui:check"]).not.toContain("sytui:check:fast");
 
-    const fastStages = directStages(fastCheck);
-    expect(fastStages).toContain("sytui:package:build");
-    expect(fastStages).not.toContain("sytui:testing:package:build");
-    expect(fastStages).not.toContain("sytui:testing:package:test");
+    const fastGate = readFileSync(join(ROOT, "scripts/sytui/fast-gate.mjs"), "utf8");
+    expect(fastGate).toContain("FAST_GATE_STAGE_DEADLINES");
+    expect(fastGate).toContain("FAST_GATE_TOTAL_TIMEOUT_MS");
+    for (const stage of SYTUI_FAST_STAGES) {
+      expect(fastGate, `${stage} is missing from fast-gate.mjs`).toContain(`name: "${stage}"`);
+    }
+    expect(fastGate).not.toContain("sytui:testing:package:");
     expect(rootScripts["sytui:lint"]).not.toContain("npm run sytui:build");
     expect(rootScripts["sytui:lint:fast"]).not.toContain("npm run sytui:build");
 

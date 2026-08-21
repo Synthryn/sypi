@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { runFastGate, runStage } from "./fast-gate.mjs";
+
+const silentLogger = Object.freeze({
+  info() {},
+  error() {},
+});
+
+const waitCode = "setTimeout(() => {}, 60000)";
+
+test("terminates a timed-out stage process group", async () => {
+  const childScript = [
+    "const { spawn } = require('node:child_process');",
+    `spawn(process.execPath, ['-e', ${JSON.stringify(waitCode)}], { stdio: 'ignore' });`,
+    waitCode,
+  ].join(" ");
+  const result = await runStage("sytui:timeout", {
+    command: process.execPath,
+    args: ["-e", childScript],
+    timeoutMs: 20,
+    killGraceMs: 20,
+    logger: silentLogger,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "stage-timeout");
+  assert.equal(result.failedStage, "sytui:timeout");
+  assert.match(result.message, /sytui:timeout/u);
+  if (process.platform !== "win32" && result.pid !== undefined) {
+    assert.throws(() => process.kill(-result.pid, 0));
+  }
+});
+
+test("terminates the active stage when the total deadline expires", async () => {
+  const result = await runFastGate({
+    stages: ["sytui:first", "sytui:second"],
+    stageTimeoutsMs: { "sytui:first": 1000, "sytui:second": 1000 },
+    totalTimeoutMs: 20,
+    command: process.execPath,
+    argsForStage: () => ["-e", waitCode],
+    killGraceMs: 20,
+    logger: silentLogger,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "total-timeout");
+  assert.equal(result.failedStage, "sytui:first");
+  assert.match(result.message, /sytui:first/u);
+});
+
+test("reports a non-zero stage exit with its stage name", async () => {
+  const result = await runStage("sytui:failing", {
+    command: process.execPath,
+    args: ["-e", "process.exit(7)"],
+    timeoutMs: 1000,
+    logger: silentLogger,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "stage-failed");
+  assert.equal(result.failedStage, "sytui:failing");
+  assert.match(result.message, /sytui:failing/u);
+});
