@@ -197,7 +197,8 @@ test("renders mouse modal input before q teardown on a real TTY path", async () 
   await waitFor(() => quitTerminal.app.snapshot.state === "active");
   quitInput.emit("data", "q");
   const quitReceipt = await quitRunning;
-  assert.equal(quitReceipt.outcome, "unavailable");
+  assert.equal(quitReceipt.outcome, "closed");
+  assert.equal(quitReceipt.error, null);
   assert.equal(quitTerminal.app.snapshot.state, "closed");
   assert.deepEqual(quitInput.rawModeCalls, [true, false]);
   assert.equal(quitInput.listenerCount("data"), 0);

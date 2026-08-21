@@ -353,7 +353,30 @@ test("quits from q and restores every stdio mode once", async () => {
   await waitFor(() => terminal.app.snapshot.state === "active");
   input.emit("data", "q");
   const receipt = await running;
+  assert.equal(receipt.outcome, "closed");
+  assert.equal(receipt.error, null);
+  assert.equal(terminal.app.snapshot.state, "closed");
+  assertTerminalRestored(input, output);
+});
+
+test("reports stdio input failures instead of treating them as normal closure", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    environment: INTERACTIVE_ENVIRONMENT,
+    input,
+    output,
+    rawMode: true,
+  });
+  const running = terminal.app.run();
+
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  input.emit("error", new Error("injected read failure"));
+  const receipt = await running;
   assert.equal(receipt.outcome, "unavailable");
+  assert.equal(receipt.error?.code, "SYTUI_HOST_HANDLE_FAILURE");
+  assert.match(receipt.error?.message ?? "", /terminal handle operation failed/u);
   assert.equal(terminal.app.snapshot.state, "closed");
   assertTerminalRestored(input, output);
 });
@@ -405,7 +428,8 @@ test("quits from Ctrl-C and restores every stdio mode once", async () => {
   await waitFor(() => terminal.app.snapshot.state === "active");
   input.emit("data", "\u0003");
   const receipt = await running;
-  assert.equal(receipt.outcome, "unavailable");
+  assert.equal(receipt.outcome, "closed");
+  assert.equal(receipt.error, null);
   assert.equal(terminal.app.snapshot.state, "closed");
   assertTerminalRestored(input, output);
 });
@@ -426,7 +450,8 @@ test("restores stdio modes once when SIGINT or SIGTERM closes the runner", async
     await new Promise((resolve) => setImmediate(resolve));
     process.emit(signal);
     const receipt = await running;
-    assert.equal(receipt.outcome, "unavailable", signal);
+    assert.equal(receipt.outcome, "closed", signal);
+    assert.equal(receipt.error, null, signal);
     assertTerminalRestored(input, output);
   }
 });

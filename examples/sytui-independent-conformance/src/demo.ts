@@ -222,9 +222,15 @@ function resourceProfile(): ResourceProfile {
   };
 }
 
-export async function main(): Promise<void> {
-  const receipt = await runShellTerminal();
-  if (receipt.outcome === "unavailable") process.exitCode = 1;
+export async function main(options: ShellTerminalOptions = {}): Promise<void> {
+  const receipt = await runShellTerminal(options);
+  if (receipt.outcome === "unavailable") {
+    const detail = receipt.error?.message ?? "terminal input unavailable";
+    process.stderr.write(`sytui shell: terminal input unavailable: ${detail}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  process.exitCode = 0;
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
