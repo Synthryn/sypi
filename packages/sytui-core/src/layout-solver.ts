@@ -8,10 +8,6 @@ import {
 
 import type {
   LayoutAxis,
-  LayoutCondition,
-  LayoutDiagnostic,
-  LayoutInsets,
-  LayoutLength,
   LayoutNode,
   LayoutOverlay,
   LayoutPlacement,
@@ -20,13 +16,40 @@ import type {
   LayoutResult,
   LayoutViewport,
 } from "./layout.ts";
-
-const MAX_NODES = 4096;
-const MAX_DEPTH = 64;
-const MAX_VIEWPORT = 32768;
-const MAX_RATIONAL_COMPONENT = 1n << 256n;
-const INT32_MIN = -(2 ** 31);
-const INT32_MAX = 2 ** 31 - 1;
+import {
+  INT32_MAX,
+  INT32_MIN,
+  LayoutInputError,
+  MAX_NODES,
+  invalid,
+  limit,
+  unsafe,
+} from "./layout-solver-errors.ts";
+import { createContext } from "./layout-solver-validation.ts";
+import {
+  add,
+  addInsets,
+  clamp,
+  compare,
+  divide,
+  insets,
+  integer,
+  intrinsicSize,
+  maximum,
+  multiply,
+  resolveLength,
+  rootDimension,
+  subtract,
+  zero,
+} from "./layout-solver-math.ts";
+import type {
+  IntRect,
+  LayoutContext,
+  MutablePlacement,
+  Rational,
+  RationalRect,
+  Track,
+} from "./layout-solver-types.ts";
 
 export function solveLayout(request: LayoutRequest): ContractResult<LayoutResult> {
   try {
@@ -84,487 +107,6 @@ export function solveLayout(request: LayoutRequest): ContractResult<LayoutResult
     });
   }
 }
-
-interface Rational {
-  readonly numerator: bigint;
-  readonly denominator: bigint;
-}
-
-interface RationalRect {
-  readonly x: Rational;
-  readonly y: Rational;
-  readonly width: Rational;
-  readonly height: Rational;
-}
-
-interface IntRect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-interface Insets {
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-  readonly left: number;
-}
-
-interface Track {
-  readonly node: LayoutNode;
-  readonly marginBefore: number;
-  readonly marginAfter: number;
-  readonly min: Rational;
-  readonly max: Rational | null;
-  readonly grow: Rational;
-  readonly shrink: Rational;
-  readonly basis: Rational;
-  size: Rational;
-  frozen: boolean;
-}
-
-interface LayoutContext {
-  readonly request: LayoutRequest;
-  readonly placements: MutablePlacement[];
-  readonly diagnostics: LayoutDiagnostic[];
-  readonly activeConditions: string[];
-  placementOrder: number;
-  nodeCount: number;
-}
-
-interface MutablePlacement {
-  readonly id: string;
-  readonly ownerId: string | null;
-  readonly rect: LayoutRect;
-  readonly contentRect: LayoutRect;
-  readonly clippedRect: LayoutRect | null;
-  readonly visible: boolean;
-  readonly isOverlay: boolean;
-  readonly zIndex: number;
-  readonly sourceOrder: number;
-}
-
-type LayoutFailureCode =
-  | "SYTUI_AXIS_LIMIT_EXCEEDED"
-  | "SYTUI_BOUNDARY_LIMIT_EXCEEDED"
-  | "SYTUI_BOUNDARY_MALFORMED_VALUE"
-  | "SYTUI_BOUNDARY_UNSAFE_NUMBER";
-
-class LayoutInputError extends Error {
-  readonly code: LayoutFailureCode;
-  readonly expected: string;
-  readonly received: string;
-  readonly remedy: string;
-
-  constructor(code: LayoutFailureCode, expected: string, received: string, remedy: string) {
-    super(`${code}: ${received}`);
-    this.name = "LayoutInputError";
-    this.code = code;
-    this.expected = expected;
-    this.received = received;
-    this.remedy = remedy;
-  }
-}
-
-function createContext(request: LayoutRequest): LayoutContext {
-  validateRequest(request);
-  const activeConditions = (request.conditions ?? [])
-    .filter((condition) => conditionMatches(condition, request.viewport))
-    .map((condition) => condition.name);
-  return {
-    request,
-    placements: [],
-    diagnostics: [],
-    activeConditions,
-    placementOrder: 0,
-    nodeCount: 0,
-  };
-}
-
-function validateRequest(request: LayoutRequest): void {
-  if (request === null || typeof request !== "object") {
-    invalid("a layout request object", "non-object");
-  }
-  validateViewport(request.viewport);
-  validateNode(request.root, 0, [], []);
-  const conditions = request.conditions ?? [];
-  const conditionNames: string[] = [];
-  for (const condition of conditions) {
-    if (condition.name.length === 0 || condition.name.length > 64) {
-      invalid("a condition name between 1 and 64 characters", condition.name);
-    }
-    if (conditionNames.includes(condition.name)) {
-      invalid("unique condition names", condition.name);
-    }
-    conditionNames.push(condition.name);
-    validateOptionalBound(condition.minColumns, "condition minColumns");
-    validateOptionalBound(condition.maxColumns, "condition maxColumns");
-    validateOptionalBound(condition.minRows, "condition minRows");
-    validateOptionalBound(condition.maxRows, "condition maxRows");
-    if (
-      condition.minColumns !== undefined &&
-      condition.maxColumns !== undefined &&
-      condition.minColumns > condition.maxColumns
-    ) {
-      invalid("condition minimum no larger than maximum", condition.name);
-    }
-    if (
-      condition.minRows !== undefined &&
-      condition.maxRows !== undefined &&
-      condition.minRows > condition.maxRows
-    ) {
-      invalid("condition minimum no larger than maximum", condition.name);
-    }
-  }
-  const overlays = request.overlays ?? [];
-  if (overlays.length > MAX_NODES) limit("overlay count", overlays.length);
-  const overlayIds: string[] = [];
-  for (const overlay of overlays) {
-    validateId(overlay.id);
-    if (overlayIds.includes(overlay.id)) invalid("unique overlay IDs", overlay.id);
-    if (request.root !== undefined && containsNodeId(request.root, overlay.id)) {
-      invalid("overlay IDs distinct from node IDs", overlay.id);
-    }
-    if (overlay.ownerId.length === 0) invalid("an overlay owner ID", "empty owner ID");
-    overlayIds.push(overlay.id);
-    validateInt32(overlay.x, "overlay x");
-    validateInt32(overlay.y, "overlay y");
-    validateNonnegativeInt32(overlay.width, "overlay width");
-    validateNonnegativeInt32(overlay.height, "overlay height");
-    validateInt32(overlay.zIndex, "overlay zIndex");
-  }
-}
-
-function validateViewport(viewport: LayoutViewport): void {
-  if (viewport === null || typeof viewport !== "object")
-    invalid("an integer viewport", "non-object");
-  validateBoundedViewport(viewport.columns, "viewport columns");
-  validateBoundedViewport(viewport.rows, "viewport rows");
-}
-
-function validateBoundedViewport(value: number, label: string): void {
-  validateNonnegativeInt(value, label);
-  if (value > MAX_VIEWPORT) limit(label, value);
-}
-
-function validateNode(node: LayoutNode, depth: number, ancestors: string[], ids: string[]): void {
-  if (depth > MAX_DEPTH) limit("layout depth", depth);
-  if (node === null || typeof node !== "object") invalid("a layout node", "non-object");
-  validateId(node.id);
-  if (ancestors.includes(node.id)) invalid("an acyclic layout tree", node.id);
-  if (ids.includes(node.id)) invalid("unique layout IDs", node.id);
-  ids.push(node.id);
-  if (node.children !== undefined && node.children.length > MAX_NODES)
-    limit("child count", node.children.length);
-  validateLength(node.width, `${node.id}.width`);
-  validateLength(node.height, `${node.id}.height`);
-  validateOptionalBound(node.minWidth, `${node.id}.minWidth`);
-  validateOptionalBound(node.maxWidth, `${node.id}.maxWidth`);
-  validateOptionalBound(node.minHeight, `${node.id}.minHeight`);
-  validateOptionalBound(node.maxHeight, `${node.id}.maxHeight`);
-  if (node.minWidth !== undefined && node.maxWidth !== undefined && node.minWidth > node.maxWidth) {
-    invalid("minimum width no larger than maximum width", node.id);
-  }
-  if (
-    node.minHeight !== undefined &&
-    node.maxHeight !== undefined &&
-    node.minHeight > node.maxHeight
-  ) {
-    invalid("minimum height no larger than maximum height", node.id);
-  }
-  validateInsets(node.margin, `${node.id}.margin`);
-  validateInsets(node.padding, `${node.id}.padding`);
-  validateInsets(node.border, `${node.id}.border`);
-  validateOptionalBound(node.gap, `${node.id}.gap`);
-  if (node.scroll !== undefined) {
-    validateOptionalBound(node.scroll.columns, `${node.id}.scroll.columns`);
-    validateOptionalBound(node.scroll.rows, `${node.id}.scroll.rows`);
-  }
-  if (node.intrinsic !== undefined) {
-    validateNonnegativeInt(node.intrinsic.width, `${node.id}.intrinsic.width`);
-    validateNonnegativeInt(node.intrinsic.height, `${node.id}.intrinsic.height`);
-  }
-  const nextAncestors = [...ancestors, node.id];
-  for (const child of node.children ?? []) validateNode(child, depth + 1, nextAncestors, ids);
-}
-
-function containsNodeId(node: LayoutNode, id: string): boolean {
-  if (node.id === id) return true;
-  return (node.children ?? []).some((child) => containsNodeId(child, id));
-}
-
-function validateId(id: string): void {
-  if (typeof id !== "string" || id.length === 0 || id.length > 128) {
-    invalid("a non-empty layout ID between 1 and 128 characters", id);
-  }
-}
-
-function validateLength(length: LayoutLength | undefined, label: string): void {
-  if (length === undefined || length.kind === "auto") return;
-  if (length.kind === "fixed") {
-    validateNonnegativeInt(length.value, `${label} fixed length`);
-    return;
-  }
-  if (length.kind === "percent") {
-    const ratio = parseDecimal(length.value, label);
-    if (compare(ratio, zero()) < 0) invalid("a non-negative percentage", length.value);
-    return;
-  }
-  if (length.kind === "flex") {
-    const grow = parseDecimal(length.grow, `${label} grow`);
-    const shrink = parseDecimal(length.shrink ?? "1", `${label} shrink`);
-    if (compare(grow, zero()) < 0 || compare(shrink, zero()) < 0) {
-      invalid("non-negative flex weights", `${label} flex`);
-    }
-    return;
-  }
-  invalid("a recognized layout length", label);
-}
-
-function validateInsets(value: LayoutInsets | undefined, label: string): void {
-  if (value === undefined) return;
-  validateOptionalBound(value.top, `${label}.top`);
-  validateOptionalBound(value.right, `${label}.right`);
-  validateOptionalBound(value.bottom, `${label}.bottom`);
-  validateOptionalBound(value.left, `${label}.left`);
-}
-
-function validateOptionalBound(value: number | undefined, label: string): void {
-  if (value !== undefined) validateNonnegativeInt(value, label);
-}
-
-function validateNonnegativeInt(value: number, label: string): void {
-  if (!Number.isSafeInteger(value) || value < 0) unsafe(label, value);
-}
-
-function validateInt32(value: number, label: string): void {
-  if (!Number.isSafeInteger(value) || value < INT32_MIN || value > INT32_MAX) unsafe(label, value);
-}
-
-function validateNonnegativeInt32(value: number, label: string): void {
-  validateInt32(value, label);
-  if (value < 0) unsafe(label, value);
-}
-
-function invalid(expected: string, received: string): never {
-  throw new LayoutInputError(
-    "SYTUI_BOUNDARY_MALFORMED_VALUE",
-    expected,
-    received,
-    "send a complete closed layout value with the documented discriminants",
-  );
-}
-
-function unsafe(label: string, received: number): never {
-  throw new LayoutInputError(
-    "SYTUI_BOUNDARY_UNSAFE_NUMBER",
-    `${label} as a safe integer`,
-    `${label}=${String(received)}`,
-    "replace the value with a bounded integer cell measurement",
-  );
-}
-
-function limit(label: string, received: number): never {
-  throw new LayoutInputError(
-    "SYTUI_AXIS_LIMIT_EXCEEDED",
-    `${label} within the SyTUI layout limit`,
-    `${label}=${String(received)}`,
-    "reduce the layout tree, viewport, or overlay count and retry",
-  );
-}
-
-function zero(): Rational {
-  return { numerator: 0n, denominator: 1n };
-}
-
-function integer(value: number): Rational {
-  return { numerator: BigInt(value), denominator: 1n };
-}
-
-function rational(numerator: bigint, denominator: bigint): Rational {
-  if (denominator === 0n) invalid("a non-zero rational denominator", "zero denominator");
-  let nextNumerator = numerator;
-  let nextDenominator = denominator;
-  if (nextDenominator < 0n) {
-    nextNumerator = -nextNumerator;
-    nextDenominator = -nextDenominator;
-  }
-  const divisor = gcd(abs(nextNumerator), nextDenominator);
-  const normalized = {
-    numerator: nextNumerator / divisor,
-    denominator: nextDenominator / divisor,
-  };
-  if (
-    abs(normalized.numerator) > MAX_RATIONAL_COMPONENT ||
-    normalized.denominator > MAX_RATIONAL_COMPONENT
-  ) {
-    limit("rational component", Number.MAX_SAFE_INTEGER);
-  }
-  return normalized;
-}
-
-function add(left: Rational, right: Rational): Rational {
-  return rational(
-    left.numerator * right.denominator + right.numerator * left.denominator,
-    left.denominator * right.denominator,
-  );
-}
-
-function subtract(left: Rational, right: Rational): Rational {
-  return add(left, negate(right));
-}
-
-function multiply(left: Rational, right: Rational): Rational {
-  return rational(left.numerator * right.numerator, left.denominator * right.denominator);
-}
-
-function divide(left: Rational, right: Rational): Rational {
-  return rational(left.numerator * right.denominator, left.denominator * right.numerator);
-}
-
-function negate(value: Rational): Rational {
-  return rational(-value.numerator, value.denominator);
-}
-
-function gcd(left: bigint, right: bigint): bigint {
-  let a = left;
-  let b = right;
-  while (b !== 0n) {
-    const next = a % b;
-    a = b;
-    b = next;
-  }
-  return a === 0n ? 1n : a;
-}
-
-function abs(value: bigint): bigint {
-  return value < 0n ? -value : value;
-}
-
-function compare(left: Rational, right: Rational): number {
-  const difference = left.numerator * right.denominator - right.numerator * left.denominator;
-  return difference < 0n ? -1 : difference > 0n ? 1 : 0;
-}
-
-function maximum(left: Rational, right: Rational): Rational {
-  return compare(left, right) >= 0 ? left : right;
-}
-
-function minimum(left: Rational, right: Rational): Rational {
-  return compare(left, right) <= 0 ? left : right;
-}
-
-function parseDecimal(value: string, label: string): Rational {
-  const normalized = value.endsWith("%") ? value.slice(0, -1) : value;
-  const match = /^(\d+)(?:\.(\d+))?$/u.exec(normalized);
-  if (match === null) invalid(`${label} as a non-negative decimal`, value);
-  const whole = match[1];
-  const fraction = match[2] ?? "";
-  if (fraction.length > 18) limit(`${label} decimal precision`, fraction.length);
-  const denominator = 10n ** BigInt(fraction.length);
-  const numerator = BigInt(whole + fraction);
-  return rational(numerator, denominator);
-}
-
-function insets(value: LayoutInsets | undefined): Insets {
-  return {
-    top: value?.top ?? 0,
-    right: value?.right ?? 0,
-    bottom: value?.bottom ?? 0,
-    left: value?.left ?? 0,
-  };
-}
-
-function intrinsicSize(
-  node: LayoutNode,
-): Readonly<{ readonly width: Rational; readonly height: Rational }> {
-  if (node.intrinsic !== undefined) {
-    return { width: integer(node.intrinsic.width), height: integer(node.intrinsic.height) };
-  }
-  const children = node.children ?? [];
-  const boxInsets = addInsets(insets(node.padding), insets(node.border));
-  if (children.length === 0) return { width: zero(), height: zero() };
-  const axis = node.direction ?? "column";
-  const gap = integer(node.gap ?? 0);
-  let width = zero();
-  let height = zero();
-  for (const child of children) {
-    const childSize = intrinsicSize(child);
-    const childMargin = insets(child.margin);
-    const childWidth = add(childSize.width, integer(childMargin.left + childMargin.right));
-    const childHeight = add(childSize.height, integer(childMargin.top + childMargin.bottom));
-    if (axis === "row") {
-      width = add(width, childWidth);
-      height = maximum(height, childHeight);
-    } else {
-      width = maximum(width, childWidth);
-      height = add(height, childHeight);
-    }
-  }
-  const gaps = children.length > 1 ? multiply(gap, integer(children.length - 1)) : zero();
-  if (axis === "row") width = add(width, gaps);
-  else height = add(height, gaps);
-  return {
-    width: add(width, integer(boxInsets.left + boxInsets.right)),
-    height: add(height, integer(boxInsets.top + boxInsets.bottom)),
-  };
-}
-
-function addInsets(left: Insets, right: Insets): Insets {
-  return {
-    top: left.top + right.top,
-    right: left.right + right.right,
-    bottom: left.bottom + right.bottom,
-    left: left.left + right.left,
-  };
-}
-
-function resolveLength(
-  length: LayoutLength | undefined,
-  available: Rational,
-  intrinsic: Rational,
-): Readonly<{ readonly size: Rational; readonly grow: Rational; readonly shrink: Rational }> {
-  if (length === undefined || length.kind === "auto")
-    return { size: intrinsic, grow: zero(), shrink: zero() };
-  if (length.kind === "fixed") return { size: integer(length.value), grow: zero(), shrink: zero() };
-  if (length.kind === "percent") {
-    return {
-      size: divide(multiply(available, parseDecimal(length.value, "percentage")), integer(100)),
-      grow: zero(),
-      shrink: zero(),
-    };
-  }
-  return {
-    size: intrinsic,
-    grow: parseDecimal(length.grow, "flex grow"),
-    shrink: parseDecimal(length.shrink ?? "1", "flex shrink"),
-  };
-}
-
-function rootDimension(
-  length: LayoutLength | undefined,
-  viewportSize: number,
-  intrinsic: Rational,
-  minimumValue: number | undefined,
-  maximumValue: number | undefined,
-): Rational {
-  const resolved =
-    length === undefined
-      ? integer(viewportSize)
-      : resolveLength(length, integer(viewportSize), intrinsic).size;
-  return clamp(
-    resolved,
-    integer(minimumValue ?? 0),
-    maximumValue === undefined ? null : integer(maximumValue),
-  );
-}
-
-function clamp(value: Rational, minimumValue: Rational, maximumValue: Rational | null): Rational {
-  const lower = maximum(value, minimumValue);
-  return maximumValue === null ? lower : minimum(lower, maximumValue);
-}
-
 function layoutNode(
   context: LayoutContext,
   node: LayoutNode,
@@ -922,13 +464,4 @@ function intersect(left: IntRect, right: IntRect): IntRect | null {
   const bottomEdge = Math.min(left.y + left.height, right.y + right.height);
   if (rightEdge <= x || bottomEdge <= y) return null;
   return { x, y, width: rightEdge - x, height: bottomEdge - y };
-}
-
-function conditionMatches(condition: LayoutCondition, viewport: LayoutViewport): boolean {
-  return (
-    (condition.minColumns === undefined || viewport.columns >= condition.minColumns) &&
-    (condition.maxColumns === undefined || viewport.columns <= condition.maxColumns) &&
-    (condition.minRows === undefined || viewport.rows >= condition.minRows) &&
-    (condition.maxRows === undefined || viewport.rows <= condition.maxRows)
-  );
 }
