@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "reportType": "sytui-second-consumer",
+  "consumer": {
+    "id": "example/sytui-second-consumer",
+    "independent": true,
+    "publicApisOnly": true,
+    "status": "conditional"
+  },
+  "candidates": [
+    {
+      "id": "release-candidate-1",
+      "contractRevision": "0.1",
+      "contractUnchangedDays": 30,
+      "tiers": {
+        "A": { "status": "passed" },
+        "B": { "status": "passed" },
+        "C": { "status": "passed" },
+        "D": [{ "id": "terminal-darwin-arm64-pty", "status": "conditional" }]
+      },
+      "defects": []
+    },
+    {
+      "id": "release-candidate-2",
+      "contractRevision": "0.1",
+      "contractUnchangedDays": 30,
+      "tiers": {
+        "A": { "status": "passed" },
+        "B": { "status": "passed" },
+        "C": { "status": "passed" },
+        "D": [{ "id": "terminal-darwin-arm64-pty", "status": "conditional" }]
+      },
+      "defects": []
+    }
+  ],
+  "prerequisites": {
+    "independentConformance": {
+      "status": "unavailable",
+      "independent": false,
+      "reportId": null,
+      "nextAction": "run P5-02 independent conformance"
+    },
+    "externalRoutes": {
+      "status": "unavailable",
+      "cells": [],
+      "nextAction": "provision external route workers"
+    }
+  }
+}
