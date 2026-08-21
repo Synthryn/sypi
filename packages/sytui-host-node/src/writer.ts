@@ -212,12 +212,9 @@ export class SerializedWriter {
 
   close(): Promise<WriterSnapshot> {
     if (this.#closePromise !== null) return this.#closePromise;
-    this.#closePromise = this.closeSink();
-    return this.#closePromise;
-  }
-
-  private async closeSink(): Promise<WriterSnapshot> {
     this.#state = "closed";
+    const closePromise = Promise.resolve().then(() => this.closeSink());
+    this.#closePromise = closePromise;
     this.rejectQueued(
       new WriterError(
         "SYTUI_WRITER_CLOSED",
@@ -226,6 +223,10 @@ export class SerializedWriter {
         "create a new terminal session",
       ),
     );
+    return closePromise;
+  }
+
+  private async closeSink(): Promise<WriterSnapshot> {
     const pump = this.#pumpPromise;
     if (pump !== null) await pump;
     if (this.#active !== undefined) {
@@ -309,6 +310,19 @@ export class SerializedWriter {
         job.offset += validated.acceptedBytes;
         if (this.isClosed()) {
           this.resolveActive("failed", job.offset, null);
+          return;
+        }
+        if (this.isSuspended() && validated.status === "uncertain") {
+          this.resolveActive(
+            "failed",
+            job.offset,
+            new WriterError(
+              "SYTUI_WRITER_DESYNCHRONIZED",
+              "a known accepted offset",
+              "uncertain writer progress while suspended",
+              "close the suspended session and create a new terminal route",
+            ),
+          );
           return;
         }
         if (validated.status === "uncertain") {

@@ -222,6 +222,63 @@ describe("SyTUI serialized writer", () => {
     ]);
   });
 
+  it("does not tear down a sink before a reentrant write settles", async () => {
+    const pending = deferred<WriterWriteResult>();
+    let nestedClose: Promise<unknown> | undefined;
+    let closeCalls = 0;
+    const sink: WriterSink = {
+      write() {
+        nestedClose = writer.close();
+        return pending.promise;
+      },
+      close() {
+        closeCalls += 1;
+      },
+    };
+    const writer = new SerializedWriter(sink);
+
+    const submission = writer.submit({ transactionId: "reentrant-close", bytes: Uint8Array.of(1) });
+    await settleMicrotasks();
+    const closing = writer.close();
+
+    expect(nestedClose).toBe(closing);
+    expect(closeCalls).toBe(0);
+    pending.resolve({ status: "accepted", acceptedBytes: 1 });
+
+    await expect(submission).resolves.toMatchObject({
+      outcome: "failed",
+      acceptedByteOffset: 1,
+      writerState: "closed",
+    });
+    await expect(closing).resolves.toMatchObject({ state: "closed" });
+    expect(closeCalls).toBe(1);
+  });
+
+  it("keeps a suspend state when uncertain progress resolves late", async () => {
+    const pending = deferred<WriterWriteResult>();
+    const writer = new SerializedWriter({
+      write() {
+        return pending.promise;
+      },
+    });
+
+    const submission = writer.submit({
+      transactionId: "suspend-uncertain",
+      bytes: Uint8Array.of(1),
+    });
+    await settleMicrotasks();
+    writer.suspend();
+    pending.resolve({ status: "uncertain", acceptedBytes: 1 });
+
+    await expect(submission).resolves.toMatchObject({
+      outcome: "failed",
+      acceptedByteOffset: 1,
+      writerState: "suspended",
+      error: { code: "SYTUI_WRITER_DESYNCHRONIZED" },
+    });
+    expect(writer.snapshot.state).toBe("suspended");
+  });
+
   it("keeps a suspend state after an in-flight write resolves", async () => {
     const pending = deferred<WriterWriteResult>();
     const writer = new SerializedWriter({
