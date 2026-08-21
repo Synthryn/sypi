@@ -1,3 +1,9 @@
+import {
+  MAX_COMPOSITE_KEY_LENGTH,
+  normalizeKeyStroke,
+  type KeyModifier,
+  type KeyStroke,
+} from "@sytui/core";
 import type { ActionBinding, SceneSnapshot } from "@sytui/spec";
 
 const MAX_HANDLERS = 4_096;
@@ -10,6 +16,7 @@ export interface UIActionContext {
   readonly inputRoute: "keyboard" | "pointer" | "programmatic";
   readonly key?: string;
   readonly modifiers?: readonly ("alt" | "control" | "meta" | "shift")[];
+  readonly sequence?: readonly KeyStroke[];
   readonly gesture?: "activate" | "context" | "drag" | "scroll";
   readonly button?: "auxiliary" | "primary" | "secondary" | null;
 }
@@ -139,7 +146,13 @@ export class UIActionRegistry {
       commandId: match.binding.commandId,
       inputRoute: input.kind,
       ...(input.kind === "keyboard"
-        ? { key: input.key, modifiers: Object.freeze([...(input.modifiers ?? [])]) }
+        ? {
+            ...(input.key === undefined ? {} : { key: input.key }),
+            modifiers: Object.freeze([...(input.modifiers ?? [])]),
+            ...(match.sequence === undefined
+              ? {}
+              : { sequence: Object.freeze([...match.sequence]) }),
+          }
         : input.kind === "pointer"
           ? { gesture: input.gesture, button: input.button }
           : {}),
@@ -171,8 +184,10 @@ export class UIActionRegistry {
 export type UIActionInput =
   | Readonly<{
       readonly kind: "keyboard";
-      readonly key: string;
-      readonly modifiers?: readonly ("alt" | "control" | "meta" | "shift")[];
+      readonly key?: string;
+      readonly modifiers?: readonly KeyModifier[];
+      /** A complete key sequence; `key` is retained for one-stroke callers. */
+      readonly sequence?: readonly UIActionKey[];
     }>
   | Readonly<{
       readonly kind: "pointer";
@@ -187,20 +202,36 @@ export function createActionRegistry(options: UIActionRegistryOptions = {}): UIA
 
 interface BindingMatch {
   readonly binding: ActionBinding;
+  readonly sequence?: readonly KeyStroke[];
 }
+
+type UIActionKey = string | KeyStroke;
+
+const MODIFIER_ALIASES: Readonly<Record<string, KeyModifier>> = Object.freeze({
+  alt: "alt",
+  command: "meta",
+  control: "control",
+  ctrl: "control",
+  meta: "meta",
+  option: "alt",
+  shift: "shift",
+});
 
 function matchingBinding(
   bindings: readonly ActionBinding[],
   input: UIActionInput,
 ): BindingMatch | null {
+  const inputSignature = input.kind === "keyboard" ? keyboardInputSignature(input) : null;
   for (const binding of bindings) {
     if (binding.disabled) continue;
     if (input.kind === "programmatic" && binding.commandId === input.commandId) return { binding };
-    if (
-      input.kind === "keyboard" &&
-      binding.keyboardRoutes.some((route) => route.keys.includes(input.key))
-    ) {
-      return { binding };
+    if (input.kind === "keyboard" && inputSignature !== null) {
+      for (const route of binding.keyboardRoutes) {
+        const routeSignature = keyboardRouteSignature(route.keys);
+        if (routeSignature !== null && routeSignature.signature === inputSignature.signature) {
+          return { binding, sequence: inputSignature.sequence };
+        }
+      }
     }
     if (
       input.kind === "pointer" &&
@@ -214,6 +245,68 @@ function matchingBinding(
     }
   }
   return null;
+}
+
+interface KeyboardSignature {
+  readonly sequence: readonly KeyStroke[];
+  readonly signature: string;
+}
+
+function keyboardInputSignature(
+  input: Extract<UIActionInput, { readonly kind: "keyboard" }>,
+): KeyboardSignature | null {
+  if (input.sequence !== undefined) return keyboardSequenceSignature(input.sequence);
+  if (input.key === undefined) return null;
+  return keyboardSequenceSignature([{ key: input.key, modifiers: input.modifiers }]);
+}
+
+function keyboardRouteSignature(keys: readonly string[]): KeyboardSignature | null {
+  return keyboardSequenceSignature(keys);
+}
+
+function keyboardSequenceSignature(keys: readonly UIActionKey[]): KeyboardSignature | null {
+  if (keys.length === 0 || keys.length > MAX_COMPOSITE_KEY_LENGTH) return null;
+  const sequence: KeyStroke[] = [];
+  const signatures: string[] = [];
+  for (const key of keys) {
+    const parsed = actionKeyStroke(key);
+    if (parsed === null) return null;
+    const normalized = normalizeKeyStroke(parsed);
+    if (!normalized.ok) return null;
+    const stroke = normalized.value;
+    const modifiers = stroke.modifiers ?? [];
+    sequence.push(stroke);
+    signatures.push(`${modifiers.join("+")}${modifiers.length > 0 ? "+" : ""}${stroke.key}`);
+  }
+  return Object.freeze({
+    sequence: Object.freeze(sequence),
+    signature: signatures.join(">"),
+  });
+}
+
+function actionKeyStroke(value: UIActionKey): KeyStroke | null {
+  if (typeof value === "string") return parseKeyString(value);
+  const parsed = parseKeyString(value.key);
+  if (parsed === null) return null;
+  if (parsed.key === value.key) return value;
+  const modifiers = [...(parsed.modifiers ?? []), ...(value.modifiers ?? [])];
+  if (new Set(modifiers).size !== modifiers.length) return null;
+  return { key: parsed.key, modifiers };
+}
+
+function parseKeyString(value: string): KeyStroke | null {
+  if (value.length === 0) return null;
+  const parts = value.split("+");
+  if (parts.length === 1) return { key: value };
+  const key = parts.at(-1);
+  if (key === undefined || key.length === 0) return { key: value };
+  const modifiers: KeyModifier[] = [];
+  for (const part of parts.slice(0, -1)) {
+    const modifier = MODIFIER_ALIASES[part.toLowerCase()];
+    if (modifier === undefined || modifiers.includes(modifier)) return { key: value };
+    modifiers.push(modifier);
+  }
+  return { key, modifiers };
 }
 
 function success<Value>(value: Value): UIActionResult<Value> {

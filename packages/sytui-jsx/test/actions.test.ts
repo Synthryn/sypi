@@ -20,6 +20,26 @@ function requireButton(scene: SceneSnapshot): SceneSnapshot["nodes"][number] {
   return node;
 }
 
+function actionScene(
+  bindings: readonly {
+    readonly commandId: string;
+    readonly keyboardRoutes?: readonly { readonly keys: readonly string[] }[];
+    readonly pointerRoutes?: readonly {
+      readonly gesture: "activate" | "context" | "drag" | "scroll";
+      readonly button?: "auxiliary" | "primary" | "secondary" | null;
+    }[];
+  }[],
+): SceneSnapshot {
+  return requireScene(
+    projectElement(jsx(View, { id: "action", bindings }), {
+      sessionGeneration: 1n,
+      revision: 1n,
+      baseRevision: null,
+      viewport: { columns: 20, rows: 4 },
+    }),
+  );
+}
+
 describe("SyTUI action registry", () => {
   it("resolves keyboard and pointer routes to one registered handler", async () => {
     const scene = requireScene(
@@ -84,5 +104,136 @@ describe("SyTUI action registry", () => {
       commandId: "document.save",
     });
     expect(result).toMatchObject({ ok: false, error: { code: "action-handler-missing" } });
+  });
+
+  it("matches core key aliases for Enter and arrows", async () => {
+    const scene = actionScene([
+      {
+        commandId: "navigation.next",
+        keyboardRoutes: [{ keys: ["ArrowDown"] }, { keys: ["Enter"] }],
+      },
+    ]);
+    const node = requireButton(scene);
+    const calls: UIActionContext[] = [];
+    const registry = createActionRegistry();
+    registry.register("navigation.next", (context) => calls.push(context));
+
+    await registry.dispatch(scene, node.id, { kind: "keyboard", key: "down" });
+    await registry.dispatch(scene, node.id, { kind: "keyboard", key: "enter" });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.sequence).toEqual([{ key: "down", modifiers: [] }]);
+    expect(calls[1]?.sequence).toEqual([{ key: "enter", modifiers: [] }]);
+  });
+
+  it("normalizes control and shift modifiers before matching", async () => {
+    const scene = actionScene([
+      {
+        commandId: "navigation.jump",
+        keyboardRoutes: [{ keys: ["Ctrl+Shift+ArrowDown"] }],
+      },
+    ]);
+    const node = requireButton(scene);
+    const calls: UIActionContext[] = [];
+    const registry = createActionRegistry();
+    registry.register("navigation.jump", (context) => calls.push(context));
+
+    await registry.dispatch(scene, node.id, {
+      kind: "keyboard",
+      key: "down",
+      modifiers: ["shift", "control"],
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.sequence).toEqual([{ key: "down", modifiers: ["control", "shift"] }]);
+  });
+
+  it("matches bounded composite key sequences", async () => {
+    const scene = actionScene([
+      {
+        commandId: "palette.open",
+        keyboardRoutes: [{ keys: ["Control+K", "P"] }],
+      },
+    ]);
+    const node = requireButton(scene);
+    const calls: UIActionContext[] = [];
+    const registry = createActionRegistry();
+    registry.register("palette.open", (context) => calls.push(context));
+
+    await registry.dispatch(scene, node.id, {
+      kind: "keyboard",
+      sequence: [{ key: "k", modifiers: ["control"] }, { key: "p" }],
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.sequence).toEqual([
+      { key: "k", modifiers: ["control"] },
+      { key: "p", modifiers: [] },
+    ]);
+    await expect(
+      registry.dispatch(scene, node.id, {
+        kind: "keyboard",
+        sequence: [{ key: "k", modifiers: ["control"] }],
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+  });
+
+  it("keeps direct and terminal-shaped key dispatch equivalent", async () => {
+    const scene = actionScene([
+      {
+        commandId: "document.save",
+        keyboardRoutes: [{ keys: ["Ctrl+S"] }],
+      },
+    ]);
+    const node = requireButton(scene);
+    const calls: UIActionContext[] = [];
+    const registry = createActionRegistry();
+    registry.register("document.save", (context) => calls.push(context));
+
+    const direct = await registry.dispatch(scene, node.id, {
+      kind: "keyboard",
+      key: "Ctrl+S",
+    });
+    const terminal = await registry.dispatch(scene, node.id, {
+      kind: "keyboard",
+      key: "s",
+      modifiers: ["control"],
+    });
+
+    expect(direct).toMatchObject({ ok: true, value: { inputRoute: "keyboard" } });
+    expect(terminal).toMatchObject({ ok: true, value: { inputRoute: "keyboard" } });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("matches pointer routes by gesture and button", async () => {
+    const scene = actionScene([
+      {
+        commandId: "menu.open",
+        pointerRoutes: [
+          { gesture: "context", button: "secondary" },
+          { gesture: "activate", button: null },
+        ],
+      },
+    ]);
+    const node = requireButton(scene);
+    const calls: UIActionContext[] = [];
+    const registry = createActionRegistry();
+    registry.register("menu.open", (context) => calls.push(context));
+
+    await registry.dispatch(scene, node.id, {
+      kind: "pointer",
+      gesture: "context",
+      button: "secondary",
+    });
+    await registry.dispatch(scene, node.id, {
+      kind: "pointer",
+      gesture: "activate",
+      button: "auxiliary",
+    });
+
+    expect(calls.map((call) => [call.gesture, call.button])).toEqual([
+      ["context", "secondary"],
+      ["activate", "auxiliary"],
+    ]);
   });
 });
