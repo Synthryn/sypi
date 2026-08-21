@@ -184,6 +184,16 @@ describe("model data refresh", () => {
     ]);
   });
 
+  it("reports capability changes as changed, not as metadata noise", () => {
+    const before = fixture({ acme: { one: model(1000, 1) } });
+    const changed = model(1000, 1);
+    changed.reasoning = true;
+    const after = fixture({ acme: { one: changed } });
+    expect(compareCatalogs(before, after)).toEqual([
+      { provider: "acme", added: [], removed: [], changed: ["one"] },
+    ]);
+  });
+
   it("says nothing when a refresh changes nothing", () => {
     const before = fixture({ acme: { one: model(1000, 1) } });
     const after = fixture({ acme: { one: model(1000, 1) } });

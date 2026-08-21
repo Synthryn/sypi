@@ -3,7 +3,7 @@
  * refreshes it on explicit request. The gate never runs this: refresh needs
  * live provider APIs, and reporting must not make a check depend on the clock.
  */
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -17,11 +17,7 @@ const MS_PER_DAY = 86_400_000;
 
 type Options = { refresh: boolean; maxAgeDays: number | undefined; warnDays: number };
 
-type ModelFields = {
-  contextWindow: number;
-  maxTokens: number;
-  cost: Record<string, number>;
-};
+type ModelFields = string;
 
 type Catalog = Map<string, ModelFields>;
 
@@ -85,34 +81,31 @@ function providerFiles(dir: string): string[] {
     .toSorted();
 }
 
-/** Flattens a provider file's API groups into one model-id keyed map. */
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([key, entry]) => [key, canonicalize(entry)]),
+  );
+}
+
+/** Flattens a provider file into model-id keyed fingerprints of every public field. */
 function readCatalog(path: string): Catalog {
   const catalog: Catalog = new Map();
   for (const group of Object.values(readJsonObject(path))) {
     if (!isRecord(group)) continue;
     for (const [modelId, model] of Object.entries(group)) {
       if (!isRecord(model)) continue;
-      const rawCost = model["cost"];
-      const cost: Record<string, number> = {};
-      if (isRecord(rawCost)) {
-        for (const [field, value] of Object.entries(rawCost)) cost[field] = Number(value);
-      }
-      catalog.set(modelId, {
-        contextWindow: Number(model["contextWindow"]),
-        maxTokens: Number(model["maxTokens"]),
-        cost,
-      });
+      catalog.set(modelId, JSON.stringify(canonicalize(model)));
     }
   }
   return catalog;
 }
 
 function sameFields(a: ModelFields, b: ModelFields): boolean {
-  return (
-    a.contextWindow === b.contextWindow &&
-    a.maxTokens === b.maxTokens &&
-    JSON.stringify(a.cost) === JSON.stringify(b.cost)
-  );
+  return a === b;
 }
 
 export function compareCatalogs(before: string, after: string): ProviderDelta[] {
@@ -146,6 +139,16 @@ function snapshot(dir: string): string {
     writeFileSync(join(staging, name), readFileSync(join(dir, name)));
   }
   return staging;
+}
+
+function restoreSnapshot(snapshotDir: string, destination: string): void {
+  const before = new Set(providerFiles(snapshotDir));
+  for (const name of providerFiles(destination)) {
+    if (!before.has(name)) rmSync(join(destination, name), { force: true });
+  }
+  for (const name of before) {
+    writeFileSync(join(destination, name), readFileSync(join(snapshotDir, name)));
+  }
 }
 
 function runNpm(script: string): void {
@@ -219,6 +222,7 @@ function report(options: Options): number {
 
 function refresh(): number {
   const before = snapshot(DATA_DIR);
+  const manifestBefore = existsSync(MANIFEST) ? readFileSync(MANIFEST) : undefined;
   try {
     // Always the --data-only hydration. A full `generate-models` also rewrites
     // the tracked provider shards and aggregator, which are upstream's files.
@@ -227,6 +231,9 @@ function refresh(): number {
 
     const deltas = compareCatalogs(before, DATA_DIR);
     if (deltas.length === 0) {
+      restoreSnapshot(before, DATA_DIR);
+      if (manifestBefore === undefined) rmSync(MANIFEST, { force: true });
+      else writeFileSync(MANIFEST, manifestBefore);
       console.log("model-data: refreshed, no model changes");
       return 0;
     }

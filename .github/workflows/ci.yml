@@ -35,8 +35,45 @@ env:
   GIT_TERMINAL_PROMPT: "0"
 
 jobs:
+  scope:
+    name: classify pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      model_catalog_only: ${{ steps.scope.outputs.model_catalog_only }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: identify model-catalog-only changes
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          model_catalog_only=false
+          if [[ "$EVENT_NAME" == "pull_request" && "$HEAD_REF" == "automation/weekly-model-catalog" ]]; then
+            mapfile -t changed < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+            if ((${#changed[@]} > 0)); then
+              model_catalog_only=true
+              for path in "${changed[@]}"; do
+                if [[ ! "$path" =~ ^packages/ai/src/providers/data/[^/]+\.json$ ]]; then
+                  model_catalog_only=false
+                  break
+                fi
+              done
+            fi
+          fi
+          echo "model_catalog_only=$model_catalog_only" >> "$GITHUB_OUTPUT"
+
   check:
     name: check (${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.model_catalog_only != 'true'
     runs-on: ${{ matrix.os }}
     # Per-OS, because a wedged run bills at the platform's multiplier. Linux
     # gets the most headroom and is the cheapest to waste: it runs on every
@@ -128,6 +165,8 @@ jobs:
 
   sytui:
     name: sytui check
+    needs: scope
+    if: needs.scope.outputs.model_catalog_only != 'true'
     runs-on: ubuntu-latest
     # The bounded developer gate runs on every PR and protected-branch push.
     # The exhaustive SyTUI release lab remains in its scheduled workflow.
@@ -150,21 +189,51 @@ jobs:
           SYPI_NETWORK_DISABLED: "1"
           SYPI_CREDENTIALS_DISABLED: "1"
 
+  model_catalog:
+    name: model catalog check
+    needs: scope
+    if: needs.scope.outputs.model_catalog_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm --prefix packages/ai run check:model-data
+      - run: npm --prefix packages/ai run test -- test/model-data-validation.test.ts test/model-catalog-types.test.ts
+
   gate:
     name: green gate
-    needs: [check, sytui]
+    needs: [scope, check, sytui, model_catalog]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: require successful scope receipt
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+        run: test "$SCOPE_RESULT" = success
+      - name: require successful model catalog receipt
+        if: needs.scope.outputs.model_catalog_only == 'true'
+        env:
+          MODEL_CATALOG_RESULT: ${{ needs.model_catalog.result }}
+        run: test "$MODEL_CATALOG_RESULT" = success
       # Single stable name for branch protection: it survives the matrix growing,
       # and `needs` alone would let a skipped or cancelled leg report success.
       # `result` is the matrix receipt, 'success' only when every leg was.
       - name: require successful check receipt
+        if: needs.scope.outputs.model_catalog_only != 'true'
         env:
           CHECK_RESULT: ${{ needs.check.result }}
         run: test "$CHECK_RESULT" = success
       - name: require successful SyTUI receipt
+        if: needs.scope.outputs.model_catalog_only != 'true'
         env:
           SYTUI_RESULT: ${{ needs.sytui.result }}
         run: test "$SYTUI_RESULT" = success
