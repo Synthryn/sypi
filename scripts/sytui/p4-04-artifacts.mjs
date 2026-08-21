@@ -38,7 +38,7 @@ function canonicalRoot(value, label) {
   }
   const root = resolve(value);
   let current = root;
-  while (true) {
+  while (current !== dirname(current)) {
     let stats;
     try {
       stats = lstatSync(current);
@@ -55,18 +55,15 @@ function canonicalRoot(value, label) {
     }
     if (stats.isSymbolicLink()) throw new Error(`${label} must not contain symbolic links`);
     if (!stats.isDirectory()) throw new Error(`${label} must be a directory`);
-    const parent = dirname(current);
-    if (parent === current) return root;
-    current = parent;
+    current = dirname(current);
   }
+  return root;
 }
-
 function configuredControlRoot(environment = process.env) {
   const configured = environment.SYTUI_CONTROL_ROOT;
-  const stateRoot = environment.SYPI_CODING_AGENT_DIR ?? DEFAULT_STATE_ROOT;
+  const { SYPI_CODING_AGENT_DIR: stateRoot = DEFAULT_STATE_ROOT } = environment;
   return canonicalRoot(configured ?? stateRoot, "SYTUI_CONTROL_ROOT");
 }
-
 function outputRoot(value) {
   return canonicalRoot(value, "P4-04 output root");
 }
