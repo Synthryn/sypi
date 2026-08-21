@@ -49,11 +49,14 @@ export interface ShellTerminal {
 export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTerminal {
   const shell = createShellDemo();
   const output = options.output ?? process.stdout;
+  const interactiveTTY = output.isTTY === true;
   const terminal = createStdioTerminal({
     ...(options.input === undefined ? {} : { input: options.input }),
-    modes: output.isTTY === true ? { bracketedPaste: true, mouse: true } : {},
+    modes: interactiveTTY
+      ? { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true }
+      : {},
     output,
-    rawMode: options.rawMode ?? true,
+    rawMode: interactiveTTY && (options.rawMode ?? true),
   });
   const route = routeEvidence();
   const viewport = options.viewport ?? initialViewport(output);
@@ -63,7 +66,7 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
     routeGeneration: route.routeGeneration,
   });
   const session = new TerminalSession({
-    initialModes: ["raw"],
+    initialModes: interactiveTTY ? ["raw", "alternate-screen", "cursor"] : [],
     modes: new ModeLeaseManager(),
     parser,
     routeGeneration: route.routeGeneration,
@@ -116,7 +119,7 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
   const appInstance = new TerminalApp({
     host,
     interaction,
-    profile: output.isTTY === true ? { kind: "ansi" } : { kind: "plain" },
+    profile: interactiveTTY ? { kind: "ansi" } : { kind: "plain" },
     render: async ({ events }) => {
       if (events.length > 0) {
         const settled = await shell.settleTerminalInput(events);

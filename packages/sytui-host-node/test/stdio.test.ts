@@ -60,6 +60,7 @@ class FakeInput extends EventEmitter implements StdioInputStream {
 }
 
 class FakeOutput extends EventEmitter implements StdioOutputStream {
+  isTTY = true;
   columns = 100;
   rows = 40;
   blockWrites = false;
@@ -125,6 +126,45 @@ describe("SyTUI stdio terminal boundary", () => {
       textBytes("\u001b[?1002h\u001b[?1006h\u001b[?2004h"),
       textBytes("\u001b[?2004l\u001b[?1006l\u001b[?1002l"),
     ]);
+  });
+
+  it("pairs alternate-screen and cursor ownership on a TTY", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(output.writes).toEqual([
+      textBytes("\u001b[?1049h\u001b[?25l\u001b[?1002h\u001b[?1006h\u001b[?2004h"),
+    ]);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(output.writes).toEqual([
+      textBytes("\u001b[?1049h\u001b[?25l\u001b[?1002h\u001b[?1006h\u001b[?2004h"),
+      textBytes("\u001b[?2004l\u001b[?1006l\u001b[?1002l\u001b[?25h\u001b[?1049l"),
+    ]);
+  });
+
+  it("fails closed for redirected output even when modes are requested", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    output.isTTY = false;
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { alternateScreen: true, bracketedPaste: true, cursor: true, mouse: true },
+      rawMode: true,
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(output.writes).toEqual([]);
+    expect(input.rawCalls).toEqual([]);
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(output.writes).toEqual([]);
+    expect(input.rawCalls).toEqual([]);
   });
 
   it("restores modes and raw input when listener detachment fails", () => {

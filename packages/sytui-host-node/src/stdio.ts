@@ -9,13 +9,17 @@ import type { WriterSink, WriterWriteResult } from "./writer.ts";
 
 const DEFAULT_RESIZE_COLUMNS = 80;
 const DEFAULT_RESIZE_ROWS = 24;
+const ALTERNATE_SCREEN_ENABLE = "\u001b[?1049h";
+const ALTERNATE_SCREEN_DISABLE = "\u001b[?1049l";
+const CURSOR_HIDE = "\u001b[?25l";
+const CURSOR_SHOW = "\u001b[?25h";
 const MOUSE_ENABLE = "\u001b[?1002h\u001b[?1006h";
 const MOUSE_DISABLE = "\u001b[?1006l\u001b[?1002l";
 const BRACKETED_PASTE_ENABLE = "\u001b[?2004h";
 const BRACKETED_PASTE_DISABLE = "\u001b[?2004l";
 const MAX_CLEANUP_REASON_LENGTH = 512;
 
-type StdioTerminalMode = "bracketedPaste" | "mouse";
+type StdioTerminalMode = "alternateScreen" | "bracketedPaste" | "cursor" | "mouse";
 
 interface StdioTerminalModeSequences {
   readonly disable: string;
@@ -24,10 +28,15 @@ interface StdioTerminalModeSequences {
 
 const MODE_SEQUENCES: Readonly<Record<StdioTerminalMode, StdioTerminalModeSequences>> =
   Object.freeze({
+    alternateScreen: Object.freeze({
+      disable: ALTERNATE_SCREEN_DISABLE,
+      enable: ALTERNATE_SCREEN_ENABLE,
+    }),
     bracketedPaste: Object.freeze({
       disable: BRACKETED_PASTE_DISABLE,
       enable: BRACKETED_PASTE_ENABLE,
     }),
+    cursor: Object.freeze({ disable: CURSOR_SHOW, enable: CURSOR_HIDE }),
     mouse: Object.freeze({ disable: MOUSE_DISABLE, enable: MOUSE_ENABLE }),
   });
 
@@ -53,7 +62,9 @@ export interface StdioOutputStream {
 export interface StdioTerminalOptions {
   readonly input?: StdioInputStream;
   readonly modes?: Readonly<{
+    readonly alternateScreen?: boolean;
     readonly bracketedPaste?: boolean;
+    readonly cursor?: boolean;
     readonly mouse?: boolean;
   }>;
   readonly output?: StdioOutputStream;
@@ -119,9 +130,10 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
 
   constructor(options: StdioTerminalOptions = {}) {
     this.#input = options.input ?? process.stdin;
-    this.#modes = enabledModes(options.modes);
     this.#output = options.output ?? process.stdout;
-    this.#rawMode = options.rawMode ?? true;
+    const outputIsTTY = this.#output.isTTY === true;
+    this.#modes = enabledModes(options.modes, outputIsTTY);
+    this.#rawMode = outputIsTTY && (options.rawMode ?? true);
     this.#sink = createStdioWriter(this.#output);
   }
 
@@ -135,8 +147,8 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     }
     this.#priorRaw = this.#input.isRaw === true;
     try {
-      this.#writeModes(true);
       this.#openedModes = this.#modes.length > 0;
+      this.#writeModes(true);
       this.#input.on("data", this.#onData);
       this.#input.on("end", this.#onEnd);
       this.#input.on("error", this.#onError);
@@ -152,6 +164,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     } catch (cause: unknown) {
       const failures: CleanupFailure[] = [];
       this.#detachStreams(failures);
+      recordCleanupFailure(failures, "pause", () => this.#input.pause());
       recordCleanupFailure(failures, "mode", () => this.#restoreModes());
       recordCleanupFailure(failures, "raw", () => this.#restoreInput());
       failures.push({ cause, stage: "open" });
@@ -316,8 +329,14 @@ function waitForDrain(output: StdioOutputStream): Promise<void> {
   });
 }
 
-function enabledModes(modes: StdioTerminalOptions["modes"]): readonly StdioTerminalMode[] {
+function enabledModes(
+  modes: StdioTerminalOptions["modes"],
+  outputIsTTY: boolean,
+): readonly StdioTerminalMode[] {
+  if (!outputIsTTY) return Object.freeze([]);
   const enabled: StdioTerminalMode[] = [];
+  if (modes?.alternateScreen === true) enabled.push("alternateScreen");
+  if (modes?.cursor === true) enabled.push("cursor");
   if (modes?.mouse === true) enabled.push("mouse");
   if (modes?.bracketedPaste === true) enabled.push("bracketedPaste");
   return Object.freeze(enabled);

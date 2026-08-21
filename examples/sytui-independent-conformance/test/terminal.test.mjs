@@ -107,15 +107,19 @@ function assertTerminalRestored(input, output) {
   assert.equal(input.listenerCount("close"), 0);
   assert.equal(output.listenerCount("resize"), 0);
   for (const sequence of [
+    "\u001b[?1049h",
     "\u001b[?1002h",
     "\u001b[?1006h",
     "\u001b[?2004h",
+    "\u001b[?25l",
     "\u001b[?2004l",
     "\u001b[?1006l",
     "\u001b[?1002l",
+    "\u001b[?1049l",
   ]) {
     assert.equal(countOccurrences(bytes, sequence), 1, sequence);
   }
+  assert.ok(countOccurrences(bytes, "\u001b[?25h") >= 1, "cursor is restored");
 }
 
 test("runs the authored shell through stdio, parser, host, and frame writer", async () => {
@@ -168,15 +172,18 @@ test("does not arm terminal modes on redirected output", async () => {
   input.emit("end");
   const receipt = await running;
   assert.equal(receipt.outcome, "eof");
-  assert.deepEqual(input.rawModeCalls, [true, false]);
+  assert.deepEqual(input.rawModeCalls, []);
   const bytes = outputText(output);
   for (const sequence of [
+    "\u001b[?1049h",
     "\u001b[?1002h",
     "\u001b[?1006h",
     "\u001b[?2004h",
+    "\u001b[?25l",
     "\u001b[?2004l",
     "\u001b[?1006l",
     "\u001b[?1002l",
+    "\u001b[?1049l",
   ]) {
     assert.equal(countOccurrences(bytes, sequence), 0, sequence);
   }
