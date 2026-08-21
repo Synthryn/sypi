@@ -1,0 +1,66 @@
+{
+  "spec": {
+    "contractId": "scenarios",
+    "revision": "0.2"
+  },
+  "scenarioId": "second-consumer-replay",
+  "contractHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "seed": "7",
+  "initialViewport": {
+    "columns": 80,
+    "rows": 24
+  },
+  "unicodeProfileHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "themeHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "routeEvidence": {
+    "routeId": "direct-test-route",
+    "routeGeneration": "1",
+    "observedAt": "10",
+    "topology": [
+      {
+        "kind": "terminal",
+        "name": "memory-terminal",
+        "version": "0.1",
+        "configurationHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ]
+  },
+  "capabilitySnapshot": {
+    "routeGeneration": "1",
+    "evidence": [
+      {
+        "feature": "mouse",
+        "state": "observed",
+        "source": "route-observation",
+        "routeGeneration": "1",
+        "recognition": "confirmed",
+        "conflict": false
+      }
+    ]
+  },
+  "events": [
+    {
+      "kind": "input",
+      "sequence": "1",
+      "virtualTimeMicros": "0",
+      "inputId": "keyboard-open",
+      "route": "keyboard",
+      "commandId": "dialog.open"
+    },
+    {
+      "kind": "input",
+      "sequence": "2",
+      "virtualTimeMicros": "1",
+      "inputId": "pointer-open",
+      "route": "pointer",
+      "commandId": "dialog.open"
+    },
+    {
+      "kind": "close",
+      "sequence": "3",
+      "virtualTimeMicros": "2",
+      "reason": "normal"
+    }
+  ],
+  "expectedOutcome": "closed"
+}

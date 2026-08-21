@@ -1,0 +1,36 @@
+{
+  "name": "@example/sytui-second-consumer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Independent SyTUI consumer exercising the public terminal UI APIs",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "README.md",
+    "sytui.manifest.json"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./manifest": "./sytui.manifest.json",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "sytui:build": "tsc -p tsconfig.build.json",
+    "sytui:test": "vitest run --config vitest.config.ts",
+    "sytui:lint": "oxlint --config ../../packages/sytui-oxlint.json --type-aware --tsconfig ../../tsconfig.sytui.json --deny-warnings --report-unused-disable-directives src test",
+    "sytui:format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
+    "sytui:pack": "npm_config_cache=\"${TMPDIR:-/tmp}/sytui-second-consumer-npm-cache\" npm pack --ignore-scripts --dry-run",
+    "sytui:check": "npm run sytui:build && npm run sytui:test && npm run sytui:lint && npm run sytui:format:check && npm run sytui:pack"
+  },
+  "peerDependencies": {
+    "@sytui/controllers": "0.0.0",
+    "@sytui/core": "0.0.0",
+    "@sytui/primitives": "0.0.0",
+    "@sytui/testing": "0.0.0"
+  }
+}

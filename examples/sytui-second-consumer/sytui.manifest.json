@@ -1,0 +1,12 @@
+{
+  "manifestRevision": "0.1",
+  "contractId": "sytui.core",
+  "contractRevision": "0.2",
+  "packageId": "example/sytui-second-consumer",
+  "adapterId": "second-consumer-dashboard",
+  "adapterRevision": "0.1",
+  "artifactVersion": "0.1.0",
+  "supportLabel": "experimental",
+  "publicImports": ["@sytui/controllers", "@sytui/core", "@sytui/primitives", "@sytui/testing"],
+  "notes": "Independent consumer fixture; not an acceptance or support claim."
+}
