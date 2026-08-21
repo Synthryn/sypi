@@ -73,6 +73,10 @@ export function collectQualityInput(root = ROOT) {
     .flatMap((directory) => walk(join(root, "packages", directory)))
     .filter((file) => CODE_EXTENSIONS.test(file))
     .map((file) => Object.freeze({ path: relative(root, file), text: readText(file) }));
+  const packageScriptFiles = packageDirectories
+    .flatMap((directory) => walk(join(root, "packages", directory, "scripts")))
+    .filter((file) => CODE_EXTENSIONS.test(file))
+    .map((file) => relative(root, file));
   const laneFiles = QUALITY_LANES.flatMap(([, path]) =>
     walk(join(root, path)).map((file) =>
       Object.freeze({ path: relative(root, file), text: readText(file) }),
@@ -104,6 +108,7 @@ export function collectQualityInput(root = ROOT) {
     rootNoticesText: readText(join(root, "THIRD-PARTY-NOTICES")),
     rootFormatterText: readText(join(root, ".oxfmtrc.json")),
     packageFiles: Object.freeze(packageFiles),
+    packageScriptFiles: Object.freeze(packageScriptFiles),
     sourceFiles: Object.freeze(sourceFiles),
     laneFiles: Object.freeze(laneFiles),
     packageDirectories: Object.freeze(packageDirectories),
@@ -132,7 +137,7 @@ export function auditQuality(input) {
   checkRootSeparation(rootScripts, add);
   checkAttribution(input, add);
   checkLaneInventory(input, add);
-  checkPackages(input.packageFiles, add);
+  checkPackages(input.packageFiles, input.packageScriptFiles, add);
   checkNestedPolicy(input, add);
   checkSourcePolicy(input.sourceFiles, add);
   checkLaneSourcePolicy(input.laneFiles, add);
@@ -147,6 +152,7 @@ export function auditQuality(input) {
     findings: Object.freeze(sortedFindings),
     packageCount: input.packageFiles.length,
     sourceCount: input.sourceFiles.length,
+    packageScriptCount: input.packageScriptFiles.length,
     laneFileCount: input.laneFiles.length,
     nestedLintCount: input.lintConfigs.length,
     nestedFormatterCount: input.formatterConfigs.length,
@@ -188,6 +194,7 @@ export function writeQualityReports(input, audit, reportDirectory) {
         nestedLintCount: audit.nestedLintCount,
         nestedFormatterCount: audit.nestedFormatterCount,
         laneFileCount: audit.laneFileCount,
+        packageScriptCount: audit.packageScriptCount,
         policyFileCount: audit.policyFileCount,
         findings: audit.findings,
       },
@@ -226,9 +233,9 @@ function checkRootSeparation(scripts, add) {
   for (const stage of [
     "sytui:lint:packages",
     "sytui:lint:scripts",
+    "sytui:lint:scripts:tests",
     "sytui:lint:benchmarks",
     "sytui:lint:examples",
-    "sytui:lint:tests",
   ]) {
     if (!syTuiLint.includes(`npm run ${stage}`))
       add(
@@ -248,7 +255,6 @@ function checkRootSeparation(scripts, add) {
     "sytui:format:spec",
     "sytui:format:workflow",
     "sytui:format:config",
-    "sytui:format:tests",
   ]) {
     if (!syTuiFormat.includes(`npm run ${stage}`))
       add(
@@ -326,7 +332,7 @@ function checkAttribution(input, add) {
   }
 }
 
-function checkPackages(packageFiles, add) {
+function checkPackages(packageFiles, packageScriptFiles, add) {
   const knownPackages = new Set(Object.keys(PACKAGE_GRAPH));
   const discoveredPackages = new Set(packageFiles.map((file) => file.directory));
   for (const packageFile of packageFiles) {
@@ -429,10 +435,14 @@ function checkPackages(packageFiles, add) {
       }
     }
     const packageScripts = objectField(manifest, "scripts");
+    const packageRoots = ["src", "test"];
+    if (packageScriptFiles.some((path) => path.startsWith(`packages/${directory}/scripts/`)))
+      packageRoots.push("scripts");
+    const packageTarget = packageRoots.join(" ");
     for (const [name, expected] of [
-      ["lint", "oxlint --type-aware --deny-warnings src test"],
-      ["format", "oxfmt --config ../../.oxfmtrc.json --write src test"],
-      ["format:check", "oxfmt --config ../../.oxfmtrc.json --check src test"],
+      ["lint", `oxlint --type-aware --deny-warnings ${packageTarget}`],
+      ["format", `oxfmt --config ../../.oxfmtrc.json --write ${packageTarget}`],
+      ["format:check", `oxfmt --config ../../.oxfmtrc.json --check ${packageTarget}`],
     ]) {
       const command = stringField(packageScripts, name);
       if (!command.includes(expected) || command.includes("packages/sytui-"))

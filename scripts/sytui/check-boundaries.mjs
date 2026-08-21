@@ -76,7 +76,7 @@ function checkImports(directory, manifest) {
     ...Object.keys(manifest.devDependencies ?? {}),
     ...Object.keys(manifest.peerDependencies ?? {}),
   ]);
-  for (const sourceRoot of ["src", "test"]) {
+  for (const sourceRoot of ["src", "test", "scripts"]) {
     for (const file of walk(join(directory, sourceRoot))) {
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(SIBLING_IMPORT)) {

@@ -15,6 +15,11 @@ import {
 } from "../../packages/sytui-extension-host/test/fixtures/hostile-component.ts";
 import corpus from "../../packages/sytui-testing/test/fixtures/adversarial-security-cases.json" with { type: "json" };
 
+declare const process: Readonly<{
+  argv: readonly string[];
+  stdout: Readonly<{ write(value: string): boolean }>;
+}>;
+
 type Outcome = Readonly<{
   outcome: "rejected" | "failed" | "accepted";
   code: string;
@@ -78,6 +83,13 @@ const BASE_SCENE: unknown = SCENE_CASE.value;
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function recordField(value: unknown, key: string): Readonly<Record<string, unknown>> {
+  if (!isRecord(value)) throw new Error(`security fixture ${key} container is malformed`);
+  const field = value[key];
+  if (!isRecord(field)) throw new Error(`security fixture ${key} value is malformed`);
+  return field;
 }
 
 function componentOutcome(result: ComponentHostResult<unknown>): Outcome {
@@ -377,8 +389,7 @@ function sdkCase(id: string): Outcome {
       id === "identity-confusion-manifest"
         ? { packageId: "security/component" }
         : { extensionClass: "component" };
-    const base = declarativePackage() as Readonly<Record<string, unknown>>;
-    const manifest = base["manifest"] as Readonly<Record<string, unknown>>;
+    const manifest = recordField(declarativePackage(), "manifest");
     const result = loadDeclarativePackage(
       declarativePackage({ manifest: { ...manifest, ...packageOverrides } }),
       DECLARATIVE_OPTIONS,
@@ -398,8 +409,7 @@ function sdkCase(id: string): Outcome {
         };
   }
   if (id === "digest-swap-resources") {
-    const base = declarativePackage() as Readonly<Record<string, unknown>>;
-    const resources = base["resources"] as Readonly<Record<string, unknown>>;
+    const resources = recordField(declarativePackage(), "resources");
     const value = declarativePackage({
       resources: {
         ...resources,
@@ -422,8 +432,7 @@ function sdkCase(id: string): Outcome {
         };
   }
   if (id === "license-invalid-expression") {
-    const base = declarativePackage() as Readonly<Record<string, unknown>>;
-    const manifest = base["manifest"] as Readonly<Record<string, unknown>>;
+    const manifest = recordField(declarativePackage(), "manifest");
     const result = loadDeclarativePackage(
       declarativePackage({ manifest: { ...manifest, licenseExpression: "file://local" } }),
       DECLARATIVE_OPTIONS,
@@ -443,8 +452,7 @@ function sdkCase(id: string): Outcome {
         };
   }
   if (id === "provenance-unpinned-reference") {
-    const base = declarativePackage() as Readonly<Record<string, unknown>>;
-    const manifest = base["manifest"] as Readonly<Record<string, unknown>>;
+    const manifest = recordField(declarativePackage(), "manifest");
     const result = loadDeclarativePackage(
       declarativePackage({
         manifest: { ...manifest, provenanceDigest: "https://example.test/build" },

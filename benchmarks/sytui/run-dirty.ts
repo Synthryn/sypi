@@ -5,9 +5,16 @@ import {
   runDirtyValueGate,
 } from "@sytui/testing";
 
+declare const process: {
+  readonly argv: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly stdout: Readonly<{ write(value: string): boolean }>;
+  exitCode: number;
+};
+
 const focused = process.argv.includes("--focused");
 const equivalence = runDirtyEquivalence({ transitions: focused ? 10_000 : undefined });
-const runtimeEnabled = process.env.SYTUI_DIRTY_RUNTIME === "1";
+const runtimeEnabled = process.env["SYTUI_DIRTY_RUNTIME"] === "1";
 const evidence = runtimeEnabled ? benchmarkDirtyPaths(focused ? 2_000 : undefined) : undefined;
 const value = runDirtyValueGate({
   equivalence,

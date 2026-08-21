@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,6 +52,22 @@ function isSytuiScriptName(key: string): boolean {
   return key.startsWith("sytui:") || key.includes(":sytui");
 }
 
+function packageTarget(directory: string): string {
+  return existsSync(join(ROOT, "packages", directory, "scripts")) ? "src test scripts" : "src test";
+}
+
+const ACTIVE_NON_PACKAGE_LINT_LANES = [
+  ["scripts", ["scripts/sytui"]],
+  [
+    "script tests",
+    readdirSync(join(ROOT, "scripts/sytui"))
+      .filter((file) => file.endsWith(".test.mjs"))
+      .map((file) => join("scripts/sytui", file)),
+  ],
+  ["benchmarks", ["benchmarks/sytui"]],
+  ["examples", ["examples/sytui-third-party/src", "examples/sytui-third-party/test"]],
+] as const;
+
 const rootScripts = readScripts("package.json");
 const SYPI_GATES = [
   "check",
@@ -77,9 +93,9 @@ const SYTUI_SURFACES = [
 const SYTUI_LINT_LANES = [
   "sytui:lint:packages",
   "sytui:lint:scripts",
+  "sytui:lint:scripts:tests",
   "sytui:lint:benchmarks",
   "sytui:lint:examples",
-  "sytui:lint:tests",
 ] as const;
 const SYTUI_FORMAT_LANES = [
   "sytui:format:packages",
@@ -89,7 +105,6 @@ const SYTUI_FORMAT_LANES = [
   "sytui:format:spec",
   "sytui:format:workflow",
   "sytui:format:config",
-  "sytui:format:tests",
 ] as const;
 const SYTUI_STANDALONE_STAGES = [
   "sytui:typecheck",
@@ -179,9 +194,9 @@ describe("SyTUI script topology", () => {
     expect(sytuiLint).not.toContain("packages/sytui-*");
     const lintLaneTargets = {
       "sytui:lint:scripts": "scripts/sytui",
+      "sytui:lint:scripts:tests": "scripts/sytui/*.test.mjs",
       "sytui:lint:benchmarks": "benchmarks/sytui",
       "sytui:lint:examples": "examples/sytui-third-party",
-      "sytui:lint:tests": "test/sytui-*",
     } as const;
     for (const [lane, target] of Object.entries(lintLaneTargets))
       expect(rootScripts[lane], `${lane} does not name ${target}`).toContain(target);
@@ -195,7 +210,6 @@ describe("SyTUI script topology", () => {
       "sytui:format:spec": "spec/sytui",
       "sytui:format:workflow": ".github/workflows/sytui-*.yml",
       "sytui:format:config": "tsconfig.sytui.json",
-      "sytui:format:tests": "test/sytui-*",
     } as const;
     for (const [lane, target] of Object.entries(formatLaneTargets))
       expect(rootScripts[lane], `${lane} does not name ${target}`).toContain(target);
@@ -203,6 +217,35 @@ describe("SyTUI script topology", () => {
     const vitestConfig = readFileSync(join(ROOT, "vitest.config.ts"), "utf8");
     expect(vitestConfig).toContain('"packages/**"');
     expect(vitestConfig).toContain('"test/sytui-*.test.ts"');
+    expect(rootScripts["sytui:lint:tests"]).toBeUndefined();
+    expect(rootScripts["sytui:format:tests"]).toBeUndefined();
+    expect(readFileSync(join(ROOT, "tsconfig.sytui.json"), "utf8")).not.toContain(
+      '"test/sytui-*.test.ts"',
+    );
+  });
+
+  it("keeps every active non-package lint lane populated and type-aware", () => {
+    const lintConfig = join(ROOT, "packages/sytui-oxlint.json");
+    const tsconfig = join(ROOT, "tsconfig.sytui.json");
+    const oxlint = join(ROOT, "node_modules/.bin/oxlint");
+    for (const [name, targets] of ACTIVE_NON_PACKAGE_LINT_LANES) {
+      const output = execFileSync(
+        oxlint,
+        [
+          "--config",
+          lintConfig,
+          "--tsconfig",
+          tsconfig,
+          "--type-aware",
+          "--debug",
+          "files",
+          "--no-error-on-unmatched-pattern",
+          ...targets,
+        ],
+        { cwd: ROOT, encoding: "utf8" },
+      );
+      expect(output.trim(), `${name} lint lane must select files`).not.toBe("");
+    }
   });
 
   it("makes the standalone gate explicit and complete", () => {
@@ -241,10 +284,11 @@ describe("SyTUI script topology", () => {
     for (const directory of SYTUI_PACKAGE_DIRECTORIES) {
       expect(packageBuild).toContain(`npm --prefix packages/${directory} run build`);
       const packageScripts = readScripts(`packages/${directory}/package.json`);
-      expect(packageScripts.lint).toBe("oxlint --type-aware --deny-warnings src test");
-      expect(packageScripts.format).toBe("oxfmt --config ../../.oxfmtrc.json --write src test");
+      const target = packageTarget(directory);
+      expect(packageScripts.lint).toBe(`oxlint --type-aware --deny-warnings ${target}`);
+      expect(packageScripts.format).toBe(`oxfmt --config ../../.oxfmtrc.json --write ${target}`);
       expect(packageScripts["format:check"]).toBe(
-        "oxfmt --config ../../.oxfmtrc.json --check src test",
+        `oxfmt --config ../../.oxfmtrc.json --check ${target}`,
       );
       const suffix = directory.slice("sytui-".length);
       expect(rootScripts[`sytui:package:lint:${suffix}`]).toBe(

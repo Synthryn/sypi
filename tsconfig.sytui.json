@@ -28,8 +28,7 @@
     "scripts/sytui/**/*.ts",
     "benchmarks/sytui/**/*.ts",
     "examples/sytui-third-party/**/*.ts",
-    "spec/sytui/**/*.ts",
-    "test/sytui-*.test.ts"
+    "spec/sytui/**/*.ts"
   ],
   "exclude": ["**/dist/**", "**/node_modules/**"]
 }

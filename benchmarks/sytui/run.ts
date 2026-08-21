@@ -7,6 +7,13 @@ import {
   type BenchmarkCounters,
 } from "@sytui/testing";
 
+declare const process: {
+  readonly argv: readonly string[];
+  readonly stdout: Readonly<{ write(value: string): boolean }>;
+  readonly stderr: Readonly<{ write(value: string): boolean }>;
+  exitCode: number;
+};
+
 function adapterProbe(nodeCount: number): BenchmarkAdapterResult {
   let state = { nodeCount };
   const listeners: Array<() => void> = [];

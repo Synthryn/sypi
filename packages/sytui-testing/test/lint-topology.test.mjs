@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const OXLINT = fileURLToPath(new URL("../../../node_modules/.bin/oxlint", import.meta.url));
-const EXPECTED_LINT = "oxlint --type-aware --deny-warnings src test";
 const TESTING_SIBLING_EDGES = ["@sytui/controllers", "@sytui/jsx"];
 const PACKAGE_DIRECTORIES = [
   "sytui-controllers",
@@ -40,7 +39,13 @@ function verifyTopology() {
   for (const directory of PACKAGE_DIRECTORIES) {
     const packageRoot = `${ROOT}packages/${directory}`;
     const manifest = readRecord(`${packageRoot}/package.json`);
-    assert.equal(manifest.scripts?.lint, EXPECTED_LINT, `${directory} lint command`);
+    const hasScripts = existsSync(`${packageRoot}/scripts`);
+    const expectedTarget = hasScripts ? "src test scripts" : "src test";
+    assert.equal(
+      manifest.scripts?.lint,
+      `oxlint --type-aware --deny-warnings ${expectedTarget}`,
+      `${directory} lint command`,
+    );
 
     const config = readRecord(`${packageRoot}/.oxlintrc.json`);
     assert.ok(config.extends?.includes("../sytui-oxlint.json"), `${directory} strict inheritance`);
@@ -50,12 +55,13 @@ function verifyTopology() {
 
     const debugFiles = execFileSync(
       OXLINT,
-      ["--debug", "files", "--type-aware", "--deny-warnings", "src", "test"],
+      ["--debug", "files", "--type-aware", "--deny-warnings", ...expectedTarget.split(" ")],
       { cwd: packageRoot, encoding: "utf8" },
     );
     assert.match(debugFiles, /^src\//mu, `${directory} source tree`);
     if (existsSync(`${packageRoot}/test`))
       assert.match(debugFiles, /^test\//mu, `${directory} test tree`);
+    if (hasScripts) assert.match(debugFiles, /^scripts\//mu, `${directory} scripts tree`);
 
     const printed = readOutputRecord(
       execFileSync(OXLINT, ["--print-config", "src/index.ts"], {

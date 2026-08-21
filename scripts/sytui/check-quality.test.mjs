@@ -13,6 +13,7 @@ void test("accepts the current attribution, package, and strict-gate inventory",
   assert.equal(audit.pass, true);
   assert.equal(audit.findings.length, 0);
   assert.equal(audit.packageCount, 13);
+  assert.equal(audit.packageScriptCount, 2);
   assert.deepEqual(
     input.packageFiles.map((file) => file.directory),
     [
@@ -103,10 +104,15 @@ void test("requires each non-package lint lane to load the SyTUI policy", () => 
   const scripts = input.rootPackage.scripts;
   for (const name of [
     "sytui:lint:scripts",
+    "sytui:lint:scripts:tests",
     "sytui:lint:benchmarks",
     "sytui:lint:examples",
-    "sytui:lint:tests",
   ]) {
     assert.match(scripts[name], /--config packages\/sytui-oxlint\.json/u, name);
+    assert.match(scripts[name], /--type-aware/u, name);
+    assert.match(scripts[name], /--tsconfig tsconfig\.sytui\.json/u, name);
   }
+  assert.match(scripts["sytui:lint:scripts"], /--ignore-pattern '\*\*\/\*\.test\.mjs'/u);
+  assert.match(scripts["sytui:lint:scripts:tests"], /scripts\/sytui\/\*\.test\.mjs/u);
+  assert.match(scripts["sytui:lint:scripts:tests"], /--allow vitest\/no-conditional-in-test/u);
 });
