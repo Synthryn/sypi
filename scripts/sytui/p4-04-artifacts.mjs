@@ -2,6 +2,7 @@
 
 import { createHash } from "node:crypto";
 import { cpus, platform as osPlatform, release, totalmem } from "node:os";
+import { performance } from "node:perf_hooks";
 import {
   existsSync,
   mkdirSync,
@@ -19,6 +20,7 @@ const CONTROL_ROOT = "/Users/dev/Projects/SyTUI/orchestration";
 const ARTIFACT_ROOT = join(CONTROL_ROOT, "artifacts", "P4-04");
 const NEXT_DEDICATED_COMMAND = `npm run sytui:build && node scripts/sytui/p4-04-artifacts.mjs -- --manifest ${join(ARTIFACT_ROOT, "environment-manifest.json")}`;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
+const MAX_ADAPTER_ITEMS = 65_536;
 
 const { createDedicatedEnvironmentManifest, MIN_TIMING_SAMPLES, runDedicatedBenchmarks } =
   await import(pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js")));
@@ -243,7 +245,8 @@ function baselineCorrectness() {
 }
 
 function adapterProbe() {
-  return (nodeCount) => {
+  return (nodeCount, visibleCount = nodeCount, itemText = (index) => `item-${index}`) => {
+    const renderedCount = Math.min(nodeCount, visibleCount);
     let state = { nodeCount };
     const listeners = [];
     const source = {
@@ -253,8 +256,8 @@ function adapterProbe() {
       getSnapshot: () => state,
       render: (current) =>
         jsx("view", {
-          children: Array.from({ length: current.nodeCount }, (_, index) =>
-            Text({ text: `item-${index}`, selectable: index === 0 }),
+          children: Array.from({ length: Math.min(current.nodeCount, renderedCount) }, (_, index) =>
+            Text({ text: itemText(index), selectable: index === 0 }),
           ),
           label: "benchmark adapter",
         }),
@@ -295,11 +298,11 @@ function adapterProbe() {
         virtualRange: [virtualization.snapshot.start, virtualization.snapshot.end],
       },
       counters: {
-        allocations: nodeCount + selection.snapshot.items.length,
+        allocations: renderedCount + selection.snapshot.items.length,
         bytes: JSON.stringify(app.element).length,
         cellsScanned: app.element.children.length * 4,
         changedCells: app.element.children.length,
-        nodesVisited: nodeCount,
+        nodesVisited: renderedCount,
         queuePeak: 0,
         writeCalls: 1,
       },
@@ -308,6 +311,94 @@ function adapterProbe() {
     selection.dispose();
     virtualization.dispose();
     return result;
+  };
+}
+
+const CASE_TEXT = Object.freeze({
+  ascii: "plain ASCII text",
+  "ambiguous-width": "·─┼",
+  cjk: "界面",
+  combining: "cafe\u0301",
+  "emoji-zwj": "👨‍👩‍👧‍👦",
+  indic: "नमस्ते",
+  "mixed-bidi": "left שלום right",
+});
+
+function caseNodeCount(workloadId, benchmarkCase) {
+  switch (workloadId) {
+    case "W00":
+    case "W04":
+    case "W07":
+    case "W10":
+    case "W11":
+      return 1;
+    case "W01":
+    case "W09":
+      return benchmarkCase.cardinality;
+    case "W02":
+      return 5_000;
+    case "W03":
+    case "W06":
+      return benchmarkCase.cardinality;
+    case "W05":
+    case "W08":
+      return Math.max(1, benchmarkCase.cardinality);
+  }
+}
+
+function caseText(benchmarkCase) {
+  return CASE_TEXT[benchmarkCase.caseId] ?? `${benchmarkCase.caseId} item`;
+}
+
+function caseVisibleCount(workloadId, benchmarkCase, chunkSize) {
+  if (workloadId === "W02") {
+    return Math.max(1, Math.floor((chunkSize * benchmarkCase.cardinality) / 100));
+  }
+  return Math.min(chunkSize, 64);
+}
+
+function productionCaseRunner() {
+  const probe = adapterProbe();
+  return (workloadId, benchmarkCase) => {
+    let remaining = caseNodeCount(workloadId, benchmarkCase);
+    const chunks = [];
+    const started = performance.now();
+    while (remaining > 0) {
+      const chunkSize = Math.min(remaining, MAX_ADAPTER_ITEMS);
+      chunks.push(
+        probe(chunkSize, caseVisibleCount(workloadId, benchmarkCase, chunkSize), () =>
+          caseText(benchmarkCase),
+        ),
+      );
+      remaining -= chunkSize;
+    }
+    const elapsedMicros = Math.max(0, Math.round((performance.now() - started) * 1_000));
+    const counters = {
+      allocations: chunks.reduce((total, chunk) => total + chunk.counters.allocations, 0),
+      bytes: chunks.reduce((total, chunk) => total + chunk.counters.bytes, 0),
+      cellsScanned: chunks.reduce((total, chunk) => total + chunk.counters.cellsScanned, 0),
+      changedCells: chunks.reduce((total, chunk) => total + chunk.counters.changedCells, 0),
+      nodesVisited: chunks.reduce((total, chunk) => total + chunk.counters.nodesVisited, 0),
+      queuePeak: chunks.reduce((peak, chunk) => Math.max(peak, chunk.counters.queuePeak), 0),
+      writeCalls: chunks.reduce((total, chunk) => total + chunk.counters.writeCalls, 0),
+    };
+    return {
+      correctness: {
+        adapter: chunks.map((chunk) => chunk.correctness),
+        cardinality: benchmarkCase.cardinality,
+        caseId: benchmarkCase.caseId,
+        workloadId,
+      },
+      counters,
+      phases: {
+        adapter: elapsedMicros,
+        admission: 0,
+        composition: 0,
+        interaction: 0,
+        layout: 0,
+        unicode: 0,
+      },
+    };
   };
 }
 
@@ -378,10 +469,12 @@ and unpinned timing inputs stop before the existing output is replaced.
 
 ## Workloads
 
-W00-W04 and W07-W09 reuse the bounded native-free @sytui/testing Tier A
-workloads. W05, W06, W10, and W11 use bounded deterministic scenario fixtures
-until their host-owned routes are available. Correctness hashes remain useful
-when timing is conditional; no conditional result is a performance claim.
+W00-W11 timing evidence runs each canonical case through the native-free JSX,
+controller, and adapter path. Large cardinalities are processed in bounded
+chunks, and each case retains its own correctness and resource evidence; no
+aggregate sample stream is promoted to multiple cases. Correctness hashes
+remain useful when timing is conditional; no conditional result is a performance
+claim.
 
 ## Capability limitations
 
@@ -435,6 +528,7 @@ async function main() {
   if (selected === undefined) throw new Error("manifest has no environments");
   const report = runDedicatedBenchmarks({
     adapterProbe: adapterProbe(),
+    ...(selected.timingGate ? { caseRunner: productionCaseRunner() } : {}),
     environmentId: selected.environmentId,
     expectedCorrectness: baselineCorrectness(),
     implementation: implementationBinding(selected),
