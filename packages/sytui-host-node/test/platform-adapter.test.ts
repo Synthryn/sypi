@@ -139,6 +139,7 @@ describe("SyTUI platform adapters", () => {
       inputIsTTY: true,
       outputIsTTY: true,
       rawModeAvailable: true,
+      noColor: false,
       term: "screen-256color",
     } as const;
 
@@ -146,6 +147,7 @@ describe("SyTUI platform adapters", () => {
       { ...base, inputIsTTY: false },
       { ...base, outputIsTTY: false },
       { ...base, term: "dumb" },
+      { ...base, term: "DuMb" },
       { ...base, noColor: true },
       { ...base, term: undefined },
     ]) {
@@ -165,6 +167,7 @@ describe("SyTUI platform adapters", () => {
       inputIsTTY: true,
       outputIsTTY: true,
       rawModeAvailable: true,
+      noColor: false,
       term: "screen-256color",
     });
 
@@ -223,6 +226,67 @@ describe("SyTUI platform adapters", () => {
         conptyBuild: { major: 10, minor: 0, build: 17_762 },
       }).kind,
     ).toBe("plain");
+  });
+
+  it("fails closed for malformed runtime terminal evidence", () => {
+    const base = {
+      platform: "linux",
+      inputIsTTY: true,
+      outputIsTTY: true,
+      rawModeAvailable: true,
+      term: "kitty",
+    };
+    const malformedInputs: readonly unknown[] = [
+      { ...base, inputIsTTY: "true" },
+      { ...base, outputIsTTY: 1 },
+      { ...base, rawModeAvailable: "true" },
+      { ...base, noColor: "false" },
+      { ...base, term: 7 },
+      { ...base, platform: "win32", term: undefined, conptyBuild: null },
+      null,
+      Object.create(base),
+      { ...base, extra: true },
+    ];
+
+    for (const input of malformedInputs) {
+      expect(() => selectPlatformProfile(input)).not.toThrow();
+      expect(selectPlatformProfile(input)).toMatchObject({
+        kind: "plain",
+        adapter: null,
+        profile: { kind: "plain" },
+        rawMode: false,
+        modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
+      });
+    }
+  });
+
+  it("rejects accessor and proxy evidence without reading it", () => {
+    const base = {
+      platform: "linux",
+      inputIsTTY: true,
+      outputIsTTY: true,
+      rawModeAvailable: true,
+      term: "kitty",
+    };
+    const accessor: Record<string, unknown> = { ...base };
+    Object.defineProperty(accessor, "term", {
+      configurable: true,
+      enumerable: true,
+      get: () => "kitty",
+    });
+    const proxyCounter = { count: 0 };
+    const proxy = transparentProxy(base, proxyCounter);
+
+    for (const input of [accessor, proxy]) {
+      expect(selectPlatformProfile(input)).toMatchObject({
+        kind: "plain",
+        adapter: null,
+        profile: { kind: "plain" },
+        rawMode: false,
+        modes: { alternateScreen: false, bracketedPaste: false, cursor: false, mouse: false },
+      });
+    }
+    expect(proxyCounter.count).toBe(0);
   });
 
   it("accepts an explicit versioned POSIX TTY configuration", () => {

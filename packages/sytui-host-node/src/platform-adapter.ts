@@ -264,40 +264,102 @@ const POSIX_PLATFORMS = new Set([
  * POSIX route is selected. Windows likewise requires an observed ConPTY
  * build. Missing or unsafe evidence falls back to control-free output.
  */
-export function selectPlatformProfile(
-  input: PlatformProfileSelectionInput,
-): PlatformProfileSelection {
-  if (!input.inputIsTTY || !input.outputIsTTY || input.noColor === true) {
+export function selectPlatformProfile(input: unknown): PlatformProfileSelection {
+  const evidence = parseProfileSelectionInput(input);
+  if (evidence === null) return plainSelection();
+
+  if (
+    evidence.inputIsTTY !== true ||
+    evidence.outputIsTTY !== true ||
+    evidence.rawModeAvailable !== true ||
+    (evidence.noColor !== undefined && evidence.noColor !== false)
+  ) {
     return plainSelection();
   }
-  if (input.term?.toLowerCase() === "dumb") {
+  if (typeof evidence.term === "string" && evidence.term.toLowerCase() === "dumb") {
     return plainSelection();
   }
-  if (input.platform === "win32") {
-    if (input.rawModeAvailable && input.conptyBuild !== undefined) {
-      if (isSupportedConptyBuild(input.conptyBuild)) {
-        return Object.freeze({
-          kind: "conpty",
-          adapter: CONPTY_ADAPTER,
-          profile: Object.freeze({ kind: "ansi" }),
-          rawMode: true,
-          modes: INTERACTIVE_MODES,
-        });
-      }
+  if (evidence.platform === "win32") {
+    if (isSupportedConptyBuild(evidence.conptyBuild)) {
+      return Object.freeze({
+        kind: "conpty",
+        adapter: CONPTY_ADAPTER,
+        profile: Object.freeze({ kind: "ansi" }),
+        rawMode: true,
+        modes: INTERACTIVE_MODES,
+      });
     }
     return plainSelection();
   }
-  if (!isPlatformIdentifier(input.term)) return plainSelection();
-  if (!input.rawModeAvailable || !POSIX_PLATFORMS.has(input.platform)) {
+  if (
+    !isPlatformIdentifier(evidence.term) ||
+    typeof evidence.platform !== "string" ||
+    !POSIX_PLATFORMS.has(evidence.platform)
+  ) {
     return plainSelection();
   }
   return Object.freeze({
     kind: "posix-tty",
     adapter: POSIX_TTY_ADAPTER,
-    profile: Object.freeze({ kind: "terminfo", name: input.term }),
+    profile: Object.freeze({ kind: "terminfo", name: evidence.term }),
     rawMode: true,
     modes: INTERACTIVE_MODES,
   });
+}
+
+interface ProfileSelectionEvidence {
+  readonly platform: unknown;
+  readonly inputIsTTY: unknown;
+  readonly outputIsTTY: unknown;
+  readonly rawModeAvailable: unknown;
+  readonly noColor: unknown;
+  readonly term: unknown;
+  readonly conptyBuild: unknown;
+}
+
+function parseProfileSelectionInput(value: unknown): ProfileSelectionEvidence | null {
+  if (!isRecord(value)) return null;
+
+  const allowed = new Set([
+    "conptyBuild",
+    "inputIsTTY",
+    "noColor",
+    "outputIsTTY",
+    "platform",
+    "rawModeAvailable",
+    "term",
+  ]);
+  try {
+    const keys = Reflect.ownKeys(value);
+    const properties = new Map<string, unknown>();
+    if (
+      keys.some((key) => typeof key !== "string" || !allowed.has(key)) ||
+      !["inputIsTTY", "outputIsTTY", "platform", "rawModeAvailable"].every((key) =>
+        keys.includes(key),
+      )
+    ) {
+      return null;
+    }
+    for (const key of keys) {
+      if (typeof key !== "string") return null;
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (descriptor === undefined || !("value" in descriptor) || descriptor.enumerable !== true) {
+        return null;
+      }
+      properties.set(key, descriptor.value);
+    }
+    return {
+      platform: properties.get("platform"),
+      inputIsTTY: properties.get("inputIsTTY"),
+      outputIsTTY: properties.get("outputIsTTY"),
+      rawModeAvailable: properties.get("rawModeAvailable"),
+      noColor: properties.get("noColor"),
+      term: properties.get("term"),
+      conptyBuild: properties.get("conptyBuild"),
+    };
+  } catch {
+    return null;
+  }
 }
 
 function plainSelection(): PlatformProfileSelection {
@@ -627,11 +689,20 @@ function configurationFailure(expected: string, received: string): PlatformAdapt
   );
 }
 
-function isSupportedConptyBuild(build: ConptyBuildConfiguration): boolean {
+function isSupportedConptyBuild(value: unknown): value is ConptyBuildConfiguration {
+  if (
+    !isRecord(value) ||
+    !hasExactOwnDataProperties(value, ["build", "major", "minor"]) ||
+    !isBuildPart(value.major) ||
+    !isBuildPart(value.minor) ||
+    !isBuildPart(value.build)
+  ) {
+    return false;
+  }
   return (
-    build.major > 10 ||
-    (build.major === 10 &&
-      (build.minor > 0 || (build.minor === 0 && build.build >= MINIMUM_CONPTY_BUILD)))
+    value.major > 10 ||
+    (value.major === 10 &&
+      (value.minor > 0 || (value.minor === 0 && value.build >= MINIMUM_CONPTY_BUILD)))
   );
 }
 
