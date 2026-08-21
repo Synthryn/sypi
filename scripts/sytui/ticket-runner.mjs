@@ -3,17 +3,24 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
-  existsSync,
+  closeSync,
+  constants as fsConstants,
+  fsyncSync,
+  lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   statSync,
-  writeFileSync,
+  unlinkSync,
+  writeSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 const TICKET_PATTERN = /^P[0-5]-[0-9]{2}$/;
+const PLAN_TICKET_HEADING_PATTERN = /^#### (P[0-5]-[0-9]{2}) - (\S(?:.*\S)?)$/;
 const PHASE_PATTERN = /^P[0-5]$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const COMMIT_PATTERN = /^[a-f0-9]{40}$/;
@@ -21,6 +28,8 @@ const RECEIPT_ARTIFACT = "result.json";
 const COMMON_ARTIFACTS = ["entry.json", RECEIPT_ARTIFACT, "commands.txt", "handoff.md"];
 const CURRENT_RECEIPT_SCHEMA_VERSION = 2;
 const LEGACY_RECEIPT_SCHEMA_VERSION = 1;
+const NO_FOLLOW = fsConstants.O_NOFOLLOW ?? 0;
+let artifactWriteSequence = 0;
 const P402_RELEASE_TARGET_IDS = Object.freeze([
   "darwin-arm64-pty",
   "linux-x64-pty",
@@ -349,35 +358,268 @@ function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function readText(file, label) {
+function failPath(code, label, path, detail, remedy) {
+  fail(code, `${label} at ${path} is unsafe${detail === undefined ? "" : `: ${detail}`}`, remedy);
+}
+
+function pathWithin(root, candidate) {
+  const path = relative(root, candidate);
+  return (
+    path !== "" &&
+    path !== ".." &&
+    !path.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) &&
+    !isAbsolute(path)
+  );
+}
+
+function rejectSymlinkComponents(path, label, code = "AUTH") {
+  const absolute = resolve(path);
+  const ancestors = [];
+  let current = absolute;
+  while (true) {
+    ancestors.push(current);
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  for (const ancestor of ancestors.toReversed()) {
+    let stats;
+    try {
+      stats = lstatSync(ancestor);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") break;
+      const detail = error instanceof Error ? error.message : String(error);
+      failPath(code, label, ancestor, detail, "restore the registered control path");
+    }
+    if (stats.isSymbolicLink()) {
+      failPath(
+        code,
+        label,
+        ancestor,
+        "symbolic-link component",
+        "replace the control path with regular directories and files",
+      );
+    }
+    if (ancestor !== absolute && !stats.isDirectory()) {
+      failPath(
+        code,
+        label,
+        ancestor,
+        "non-directory path component",
+        "replace the control path with regular directories and files",
+      );
+    }
+  }
+}
+
+function canonicalControlRoot(controlRoot, code = "AUTH") {
+  if (!isAbsolute(controlRoot)) {
+    fail(
+      code,
+      "SYTUI_CONTROL_ROOT must be an absolute path",
+      "set SYTUI_CONTROL_ROOT to the registered control root",
+    );
+  }
+  const root = resolve(controlRoot);
+  let rootStats;
   try {
-    return readFileSync(file, "utf8");
+    rootStats = lstatSync(root);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
+    failPath(code, "control root", root, detail, "restore the registered control root");
+  }
+  if (rootStats.isSymbolicLink()) {
+    failPath(
+      code,
+      "control root",
+      root,
+      "symbolic-link final",
+      "replace the control root with a regular directory",
+    );
+  }
+  let canonicalParent;
+  try {
+    canonicalParent = realpathSync(dirname(root));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    failPath(code, "control root", root, detail, "restore the registered control root");
+  }
+  const canonicalCandidate = resolve(canonicalParent, basename(root));
+  rejectSymlinkComponents(canonicalCandidate, "control root", code);
+  let canonical;
+  try {
+    canonical = realpathSync(canonicalCandidate);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    failPath(code, "control root", root, detail, "restore the registered control root");
+  }
+  try {
+    if (!statSync(canonical).isDirectory()) {
+      failPath(
+        code,
+        "control root",
+        canonical,
+        "not a directory",
+        "restore the registered control root",
+      );
+    }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    failPath(code, "control root", canonical, detail, "restore the registered control root");
+  }
+  return canonical;
+}
+
+function canonicalExistingDirectory(path, label, code = "AUTH") {
+  const candidate = resolve(path);
+  let canonical;
+  try {
+    canonical = realpathSync(candidate);
+    if (!statSync(canonical).isDirectory()) {
+      failPath(code, label, candidate, "not a directory", "record an existing worktree directory");
+    }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    failPath(code, label, candidate, detail, "record an existing worktree directory");
+  }
+  return canonical;
+}
+
+function secureControlPath(controlRoot, file, label, code = "AUTH") {
+  const root = canonicalControlRoot(controlRoot, code);
+  const candidate = resolve(file);
+  if (!pathWithin(root, candidate)) {
     fail(
-      "AUTH",
+      code,
+      `${label} escapes the control root: ${candidate}`,
+      "use a regular path contained by SYTUI_CONTROL_ROOT",
+    );
+  }
+  rejectSymlinkComponents(candidate, label, code);
+  return candidate;
+}
+
+function controlPathExists(controlRoot, file, label, code = "AUTH") {
+  const candidate = secureControlPath(controlRoot, file, label, code);
+  try {
+    return lstatSync(candidate);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+    const detail = error instanceof Error ? error.message : String(error);
+    failPath(code, label, candidate, detail, "restore the registered control path");
+  }
+}
+
+function ensureControlDirectory(controlRoot, directory, label, code = "GATE") {
+  const root = canonicalControlRoot(controlRoot, code);
+  const target = secureControlPath(root, directory, label, code);
+  const parts = relative(root, target)
+    .split(/[\\/]/u)
+    .filter((part) => part.length > 0);
+  let current = root;
+  for (const part of parts) {
+    current = join(current, part);
+    try {
+      const stats = lstatSync(current);
+      if (stats.isSymbolicLink() || !stats.isDirectory()) {
+        failPath(
+          code,
+          label,
+          current,
+          stats.isSymbolicLink() ? "symbolic-link component" : "not a directory",
+          "replace the control path with regular directories",
+        );
+      }
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+        const detail = error instanceof Error ? error.message : String(error);
+        failPath(code, label, current, detail, "restore the registered control path");
+      }
+      try {
+        mkdirSync(current, { mode: 0o700 });
+      } catch (mkdirError) {
+        const detail = mkdirError instanceof Error ? mkdirError.message : String(mkdirError);
+        failPath(code, label, current, detail, "create the registered control directory");
+      }
+      const stats = lstatSync(current);
+      if (stats.isSymbolicLink() || !stats.isDirectory()) {
+        failPath(
+          code,
+          label,
+          current,
+          stats.isSymbolicLink() ? "symbolic-link component" : "not a directory",
+          "replace the control path with regular directories",
+        );
+      }
+    }
+  }
+  return target;
+}
+
+function readText(file, label, controlRoot, code = "AUTH") {
+  let descriptor;
+  try {
+    if (controlRoot !== undefined) {
+      const candidate = secureControlPath(controlRoot, file, label, code);
+      descriptor = openSync(candidate, fsConstants.O_RDONLY | NO_FOLLOW);
+      const text = readFileSync(descriptor, "utf8");
+      closeSync(descriptor);
+      descriptor = undefined;
+      return text;
+    }
+    return readFileSync(file, "utf8");
+  } catch (error) {
+    if (descriptor !== undefined) closeSync(descriptor);
+    const detail = error instanceof Error ? error.message : String(error);
+    fail(
+      code,
       `${label} is unavailable at ${file}: ${detail}`,
       "restore the registered control file",
     );
   }
 }
 
-function readJson(file, label) {
-  const text = readText(file, label);
+function readJson(file, label, controlRoot, code = "AUTH") {
+  const text = readText(file, label, controlRoot, code);
   try {
     return JSON.parse(text);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     fail(
-      "AUTH",
+      code,
       `${label} is malformed at ${file}: ${detail}`,
       "repair the control JSON and rerun the entry command",
     );
   }
 }
 
-function sha256(file, label) {
-  return createHash("sha256").update(readText(file, label)).digest("hex");
+function readBytes(file, label, controlRoot, code = "AUTH") {
+  let descriptor;
+  try {
+    if (controlRoot !== undefined) {
+      const candidate = secureControlPath(controlRoot, file, label, code);
+      descriptor = openSync(candidate, fsConstants.O_RDONLY | NO_FOLLOW);
+      const bytes = readFileSync(descriptor);
+      closeSync(descriptor);
+      descriptor = undefined;
+      return bytes;
+    }
+    return readFileSync(file);
+  } catch (error) {
+    if (descriptor !== undefined) closeSync(descriptor);
+    const detail = error instanceof Error ? error.message : String(error);
+    fail(
+      code,
+      `${label} is unavailable at ${file}: ${detail}`,
+      "restore the registered control file",
+    );
+  }
+}
+
+function sha256(file, label, controlRoot, code = "AUTH") {
+  return createHash("sha256")
+    .update(readText(file, label, controlRoot, code))
+    .digest("hex");
 }
 
 function sha256ImmutableArtifact(commit, path, context) {
@@ -423,14 +665,21 @@ function requireSha256(value, label) {
 }
 
 function controlFile(controlRoot, name, label) {
-  if (!isAbsolute(controlRoot)) {
+  const root = canonicalControlRoot(controlRoot);
+  const child = name ?? label;
+  if (
+    typeof child !== "string" ||
+    child.length === 0 ||
+    isAbsolute(child) ||
+    child.split(/[\\/]/u).includes("..")
+  ) {
     fail(
       "AUTH",
-      "SYTUI_CONTROL_ROOT must be an absolute path",
-      "set SYTUI_CONTROL_ROOT to the registered control root",
+      `${label} must be a relative path inside the control root`,
+      "record a safe relative control filename",
     );
   }
-  return join(controlRoot, name ?? label);
+  return secureControlPath(root, resolve(root, child), label);
 }
 
 function parseTicketArguments(args) {
@@ -497,7 +746,7 @@ function getTicket(control, ticketId) {
 
 function loadPacket(planPath, ticketId) {
   const plan = readText(planPath, "PLAN.md");
-  const heading = new RegExp(`^#### ${ticketId.replace("-", "\\-")} - .+$`, "m");
+  const heading = new RegExp(`^#### ${ticketId.replace("-", "\\-")} - \\S(?:.*\\S)?$`, "m");
   const match = heading.exec(plan);
   if (match === null) {
     fail(
@@ -507,7 +756,7 @@ function loadPacket(planPath, ticketId) {
     );
   }
   const afterHeading = plan.slice(match.index + match[0].length);
-  const nextHeading = afterHeading.search(/^#### P[0-5]-[0-9]{2} - /m);
+  const nextHeading = afterHeading.search(/^#### P[0-5]-[0-9]{2} - \S(?:.*\S)?$/m);
   const packet = nextHeading === -1 ? afterHeading : afterHeading.slice(0, nextHeading);
   const artifacts = packet.match(/^- `artifacts`: (.+)$/m)?.[1];
   if (artifacts === undefined) {
@@ -541,17 +790,19 @@ function loadPacket(planPath, ticketId) {
 
 function authoritativePlanRoster(planPath) {
   const plan = readText(planPath, "PLAN.md");
-  for (const line of plan.matchAll(/^#### ([^\n]+)$/gm)) {
-    const ticketHeading = /^((?:P\d+)-\d+)(?: - (.*))?$/.exec(line[1]);
-    if (ticketHeading !== null && !TICKET_PATTERN.test(ticketHeading[1])) {
+  for (const line of plan.matchAll(/^#### ([^\n]*)$/gm)) {
+    const heading = line[0];
+    const content = line[1];
+    if (/^[Pp]\d/u.test(content) && PLAN_TICKET_HEADING_PATTERN.exec(heading) === null) {
+      const ticketId = /^[Pp][^ ]*/u.exec(content)?.[0] ?? content;
       fail(
         "CONTRACT",
-        `PLAN.md has an invalid ticket heading ${ticketHeading[1]}`,
-        "use the canonical P0-P5 two-digit ticket ID format in PLAN.md",
+        `PLAN.md has an invalid ticket heading ${ticketId}`,
+        "use exactly #### Pn-nn - nonempty title for every ticket heading",
       );
     }
   }
-  const headings = [...plan.matchAll(/^#### (P[0-5]-[0-9]{2}) - ([^\n]+?)\s*$/gm)];
+  const headings = [...plan.matchAll(/^#### (P[0-5]-[0-9]{2}) - (\S(?:.*\S)?)$/gm)];
   if (headings.length === 0) {
     fail(
       "CONTRACT",
@@ -1065,11 +1316,24 @@ function validateExclusiveActiveAssignments(control, now) {
     }
     return false;
   };
-  const isSequentialPair = (first, second) =>
+  const reachesHandoff = (fromId, targetId) => {
+    const visited = new Set();
+    let currentId = fromId;
+    while (typeof currentId === "string" && !visited.has(currentId)) {
+      if (currentId === targetId) return true;
+      visited.add(currentId);
+      const current = tickets.get(currentId);
+      currentId = isRecord(current) && typeof current.handoff === "string" ? current.handoff : null;
+    }
+    return false;
+  };
+  const isRelatedPair = (first, second) =>
     first.handoff === second.ticket ||
     second.handoff === first.ticket ||
     reaches(first.ticket, second.ticket) ||
-    reaches(second.ticket, first.ticket);
+    reaches(second.ticket, first.ticket) ||
+    reachesHandoff(first.ticket, second.ticket) ||
+    reachesHandoff(second.ticket, first.ticket);
   const parsedNow = Date.parse(now);
   if (Number.isNaN(parsedNow)) {
     fail(
@@ -1095,23 +1359,21 @@ function validateExclusiveActiveAssignments(control, now) {
       );
     }
     const ownerConflicts = owners.get(owner) ?? [];
-    for (const ownerConflict of ownerConflicts) {
-      if (isSequentialPair(ticket, tickets.get(ownerConflict))) continue;
+    if (ownerConflicts.length > 0) {
       fail(
         "AUTH",
-        `active lease owner ${owner} is shared by ${ownerConflict} and ${ticketId}`,
+        `active lease owner ${owner} is shared by ${ownerConflicts[0]} and ${ticketId}`,
         "give each active ticket a distinct owner lease",
       );
     }
     ownerConflicts.push(ticketId);
     owners.set(owner, ownerConflicts);
-    const worktreeKey = resolve(worktree);
+    const worktreeKey = canonicalExistingDirectory(worktree, `ticket ${ticketId} worktree`);
     const worktreeConflicts = worktrees.get(worktreeKey) ?? [];
-    for (const worktreeConflict of worktreeConflicts) {
-      if (isSequentialPair(ticket, tickets.get(worktreeConflict))) continue;
+    if (worktreeConflicts.length > 0) {
       fail(
         "AUTH",
-        `active worktree ${worktreeKey} is shared by ${worktreeConflict} and ${ticketId}`,
+        `active worktree ${worktreeKey} is shared by ${worktreeConflicts[0]} and ${ticketId}`,
         "give each active ticket an isolated worktree",
       );
     }
@@ -1129,7 +1391,7 @@ function validateExclusiveActiveAssignments(control, now) {
     );
     for (const [otherId, otherScopes] of scopes) {
       const overlap = [...ticketScopes].find((scope) => otherScopes.has(scope));
-      if (overlap !== undefined && !isSequentialPair(ticket, tickets.get(otherId))) {
+      if (overlap !== undefined) {
         fail(
           "AUTH",
           `active scope ${overlap} overlaps between ${otherId} and ${ticketId}`,
@@ -1138,6 +1400,19 @@ function validateExclusiveActiveAssignments(control, now) {
       }
     }
     scopes.set(ticketId, ticketScopes);
+  }
+  for (let firstIndex = 0; firstIndex < active.length; firstIndex += 1) {
+    const first = active[firstIndex];
+    for (let secondIndex = firstIndex + 1; secondIndex < active.length; secondIndex += 1) {
+      const second = active[secondIndex];
+      if (isRelatedPair(first, second)) {
+        fail(
+          "AUTH",
+          `active tickets ${first.ticket} and ${second.ticket} are related by prerequisite or handoff`,
+          "finish the prerequisite or handoff before activating the next ticket",
+        );
+      }
+    }
   }
 }
 
@@ -1158,15 +1433,15 @@ function validateRegister(control, schema, planPath, now) {
 
 function loadContext(options = {}) {
   const repoRoot = resolve(options.repoRoot ?? process.env.SYTUI_REPO_ROOT ?? process.cwd());
-  const controlRoot = resolve(
+  const repoCanonicalRoot = canonicalExistingDirectory(repoRoot, "SYTUI_REPO_ROOT");
+  const controlRoot = canonicalControlRoot(
     options.controlRoot ??
       process.env.SYTUI_CONTROL_ROOT ??
       "/Users/dev/Projects/SyTUI/orchestration",
+    "AUTH",
   );
-  const control = readJson(
-    controlFile(controlRoot, "tickets.json", "ticket register"),
-    "tickets.json",
-  );
+  const controlPath = controlFile(controlRoot, "tickets.json", "ticket register");
+  const control = readJson(controlPath, "tickets.json", controlRoot);
   if (!isRecord(control) || control.schemaVersion !== 1) {
     fail(
       "AUTH",
@@ -1176,13 +1451,16 @@ function loadContext(options = {}) {
   }
   const authorityName = requireString(control.authority, "tickets.json authority");
   const baselineName = requireString(control.baseline, "tickets.json baseline");
-  const authority = readJson(controlFile(controlRoot, authorityName, "authority"), authorityName);
-  const baseline = readJson(controlFile(controlRoot, baselineName, "baseline"), baselineName);
+  const authorityPath = controlFile(controlRoot, authorityName, "authority");
+  const baselinePath = controlFile(controlRoot, baselineName, "baseline");
+  const authority = readJson(authorityPath, authorityName, controlRoot);
+  const baseline = readJson(baselinePath, baselineName, controlRoot);
   const schemaName = requireString(
     control.registerSchema ?? "register-schema.json",
     "tickets.json registerSchema",
   );
-  const schema = readJson(controlFile(controlRoot, schemaName, "register schema"), schemaName);
+  const registerSchemaPath = controlFile(controlRoot, schemaName, "register schema");
+  const schema = readJson(registerSchemaPath, schemaName, controlRoot);
   if (
     !isRecord(authority) ||
     !isRecord(authority.documents) ||
@@ -1202,6 +1480,7 @@ function loadContext(options = {}) {
     control,
     controlRoot,
     now: options.now ?? process.env.SYTUI_NOW ?? new Date().toISOString(),
+    repoCanonicalRoot,
     repoRoot,
     readImmutableArtifact: options.readImmutableArtifact,
     schema,
@@ -1333,7 +1612,11 @@ function validateLease(ticket, context) {
 
 function validateRepository(ticket, context) {
   const registeredWorktree = requireString(ticket.worktree, `ticket ${ticket.ticket} worktree`);
-  if (resolve(registeredWorktree) !== context.repoRoot) {
+  const canonicalWorktree = canonicalExistingDirectory(
+    registeredWorktree,
+    `ticket ${ticket.ticket} worktree`,
+  );
+  if (canonicalWorktree !== context.repoCanonicalRoot) {
     fail(
       "AUTH",
       `ticket ${ticket.ticket} is registered to ${registeredWorktree}, not ${context.repoRoot}`,
@@ -1395,9 +1678,7 @@ function validatePrerequisiteArtifacts(ticket, context) {
       );
     }
     try {
-      validateArtifactDirectory(prerequisiteId, context, undefined, {
-        allowImmutableSources: true,
-      });
+      validateArtifactDirectory(prerequisiteId, context);
     } catch (error) {
       if (error instanceof TicketRunnerError) {
         fail(
@@ -1513,12 +1794,68 @@ function validateTicketForEntry(ticketId, context) {
 }
 
 function artifactDirectory(ticketId, context) {
-  return join(context.controlRoot, "artifacts", ticketId);
+  return secureControlPath(
+    context.controlRoot,
+    join(context.controlRoot, "artifacts", ticketId),
+    `${ticketId} artifact directory`,
+    "GATE",
+  );
 }
 
-function writeArtifact(file, value) {
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, value);
+function writeArtifact(controlRoot, file, value, label = "artifact") {
+  const target = secureControlPath(controlRoot, file, label, "GATE");
+  ensureControlDirectory(controlRoot, dirname(target), `${label} directory`, "GATE");
+  const existing = controlPathExists(controlRoot, target, label, "GATE");
+  if (existing !== null && !existing.isFile()) {
+    fail(
+      "GATE",
+      `${label} is not a regular file: ${target}`,
+      "replace the artifact with a regular file",
+    );
+  }
+  const temporary = join(
+    dirname(target),
+    `.${basename(target)}.${process.pid}.${artifactWriteSequence++}.tmp`,
+  );
+  secureControlPath(controlRoot, temporary, `${label} temporary file`, "GATE");
+  let descriptor;
+  try {
+    descriptor = openSync(
+      temporary,
+      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | NO_FOLLOW,
+      0o600,
+    );
+    const bytes = Buffer.isBuffer(value) ? value : Buffer.from(value);
+    let offset = 0;
+    while (offset < bytes.length) offset += writeSync(descriptor, bytes, offset);
+    fsyncSync(descriptor);
+    closeSync(descriptor);
+    descriptor = undefined;
+    const finalEntry = controlPathExists(controlRoot, target, label, "GATE");
+    if (finalEntry !== null && !finalEntry.isFile()) {
+      fail(
+        "GATE",
+        `${label} is not a regular file: ${target}`,
+        "replace the artifact with a regular file",
+      );
+    }
+    renameSync(temporary, target);
+  } catch (error) {
+    if (descriptor !== undefined) closeSync(descriptor);
+    try {
+      unlinkSync(temporary);
+    } catch (unlinkError) {
+      if (!(unlinkError instanceof Error && "code" in unlinkError && unlinkError.code === "ENOENT"))
+        throw unlinkError;
+    }
+    if (error instanceof TicketRunnerError) throw error;
+    const detail = error instanceof Error ? error.message : String(error);
+    fail(
+      "GATE",
+      `could not atomically write ${label} at ${target}: ${detail}`,
+      "restore a writable control-plane artifact path",
+    );
+  }
 }
 
 function gitDiff(ticket, context) {
@@ -1528,7 +1865,12 @@ function gitDiff(ticket, context) {
 
 function writeCommonArtifacts(ticket, packet, context, commandName, result) {
   const directory = artifactDirectory(ticket.ticket, context);
-  mkdirSync(directory, { recursive: true });
+  ensureControlDirectory(
+    context.controlRoot,
+    directory,
+    `${ticket.ticket} artifact directory`,
+    "GATE",
+  );
   const entry = {
     authority: Object.fromEntries(
       Object.entries(context.authority.documents).map(([name, document]) => [
@@ -1544,54 +1886,88 @@ function writeCommonArtifacts(ticket, packet, context, commandName, result) {
     ticket: ticket.ticket,
     worktree: ticket.worktree,
   };
-  writeArtifact(join(directory, "entry.json"), `${JSON.stringify(entry, null, 2)}\n`);
   writeArtifact(
-    join(directory, "commands.txt"),
-    `npm run sytui:${commandName} -- --ticket ${ticket.ticket}\n`,
+    context.controlRoot,
+    join(directory, "entry.json"),
+    `${JSON.stringify(entry, null, 2)}\n`,
+    `${ticket.ticket} entry`,
   );
   writeArtifact(
+    context.controlRoot,
+    join(directory, "commands.txt"),
+    `npm run sytui:${commandName} -- --ticket ${ticket.ticket}\n`,
+    `${ticket.ticket} commands`,
+  );
+  writeArtifact(
+    context.controlRoot,
     join(directory, "handoff.md"),
     `# ${ticket.ticket} runner handoff\n\nStatus: ${result.status}\nBase commit: ${ticket.baseCommit}\n`,
+    `${ticket.ticket} handoff`,
   );
   const diff = gitDiff(ticket, context);
   writeArtifact(
+    context.controlRoot,
     join(directory, diff.length > 0 ? "diff.patch" : "diff.txt"),
     diff.length > 0 ? diff : "no diff\n",
+    `${ticket.ticket} diff`,
   );
   const commonDigests = Object.fromEntries(
     [
       ...COMMON_ARTIFACTS.filter((name) => name !== RECEIPT_ARTIFACT),
       diff.length > 0 ? "diff.patch" : "diff.txt",
-    ].map((name) => [name, artifactDigest(join(directory, name))]),
+    ].map((name) => [name, artifactDigest(join(directory, name), context.controlRoot)]),
   );
   writeArtifact(
+    context.controlRoot,
     join(directory, "result.json"),
     `${JSON.stringify({ ...result, artifactDigests: { ...result.artifactDigests, ...commonDigests } }, null, 2)}\n`,
+    `${ticket.ticket} result`,
   );
 }
 
-function artifactDigest(file) {
-  if (!existsSync(file)) {
+function artifactDigest(file, controlRoot) {
+  const stats =
+    controlRoot === undefined
+      ? (() => {
+          try {
+            return lstatSync(file);
+          } catch (error) {
+            if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+            throw error;
+          }
+        })()
+      : controlPathExists(controlRoot, file, "artifact", "GATE");
+  if (stats === null) {
     fail(
       "GATE",
       `required artifact is missing: ${file}`,
       "write the named artifact before running sytui:artifacts",
     );
   }
-  if (statSync(file).isDirectory()) return directoryDigest(file);
-  if (!statSync(file).isFile()) {
+  if (stats.isSymbolicLink()) {
+    fail(
+      "GATE",
+      `required artifact is a symlink: ${file}`,
+      "replace the artifact with a regular file or deterministic directory",
+    );
+  }
+  if (stats.isDirectory()) return directoryDigest(file, controlRoot);
+  if (!stats.isFile()) {
     fail(
       "GATE",
       `required artifact is not a regular file or directory: ${file}`,
       "replace the artifact with a regular file or deterministic directory",
     );
   }
-  return sha256(file, "artifact");
+  return sha256(file, "artifact", controlRoot, "GATE");
 }
 
-function directoryDigest(directory) {
+function directoryDigest(directory, controlRoot) {
   const hash = createHash("sha256");
   const visit = (current, prefix) => {
+    if (controlRoot !== undefined) {
+      secureControlPath(controlRoot, current, "directory artifact", "GATE");
+    }
     const entries = readdirSync(current, { withFileTypes: true }).toSorted((left, right) =>
       left.name.localeCompare(right.name),
     );
@@ -1618,7 +1994,7 @@ function directoryDigest(directory) {
       }
       hash.update(relativePath, "utf8");
       hash.update("\0", "utf8");
-      hash.update(readFileSync(entryPath));
+      hash.update(readBytes(entryPath, "directory artifact", controlRoot, "GATE"));
       hash.update("\0", "utf8");
     }
   };
@@ -1626,15 +2002,46 @@ function directoryDigest(directory) {
   return hash.digest("hex");
 }
 
-function immutableArtifactSources(ticketId, directory, result) {
+function immutableArtifactSources(ticketId, directory, result, context, ticket) {
   const sidecar = join(directory, "immutable-sources.json");
-  if (!existsSync(sidecar)) return result.artifactSources;
-  const value = readJson(sidecar, `${ticketId} immutable artifact sources`);
+  if (
+    controlPathExists(
+      context.controlRoot,
+      sidecar,
+      `${ticketId} immutable artifact sources`,
+      "GATE",
+    ) === null
+  ) {
+    if (result.artifactSources === undefined) return undefined;
+    if (!isRecord(result.artifactSources)) {
+      fail(
+        "GATE",
+        `${ticketId} result artifactSources must be an object`,
+        "record immutable artifact sources in a closed object",
+      );
+    }
+    for (const name of Object.keys(result.artifactSources)) {
+      immutableArtifactSource(result.artifactSources, name, ticket, ticketId);
+    }
+    return result.artifactSources;
+  }
+  const value = readJson(
+    sidecar,
+    `${ticketId} immutable artifact sources`,
+    context.controlRoot,
+    "GATE",
+  );
   if (
     !isRecord(value) ||
     value.ticket !== ticketId ||
     typeof value.receiptSha256 !== "string" ||
-    value.receiptSha256 !== sha256(join(directory, RECEIPT_ARTIFACT), `${ticketId} result`) ||
+    value.receiptSha256 !==
+      sha256(
+        join(directory, RECEIPT_ARTIFACT),
+        `${ticketId} result`,
+        context.controlRoot,
+        "GATE",
+      ) ||
     !isRecord(value.artifacts)
   ) {
     fail(
@@ -1643,10 +2050,74 @@ function immutableArtifactSources(ticketId, directory, result) {
       "recreate immutable-sources.json from the unchanged accepted result.json",
     );
   }
+  for (const name of Object.keys(value.artifacts)) {
+    immutableArtifactSource(value.artifacts, name, ticket, ticketId);
+  }
   return value.artifacts;
 }
 
-function immutableArtifactSource(sources, name) {
+function authorizedImmutableCommits(ticket, ticketId) {
+  const allowed = new Set();
+  if (Object.hasOwn(ticket, "implementationCommit")) {
+    const implementationCommit = requireString(
+      ticket.implementationCommit,
+      `ticket ${ticketId} implementationCommit`,
+      "GATE",
+    );
+    if (!COMMIT_PATTERN.test(implementationCommit)) {
+      fail(
+        "GATE",
+        `${ticketId} ticket has an invalid implementation commit`,
+        "record a full accepted implementation commit before consuming its artifacts",
+      );
+    }
+    allowed.add(implementationCommit);
+  }
+  if (Object.hasOwn(ticket, "priorImplementationCommit")) {
+    const prior = requireString(
+      ticket.priorImplementationCommit,
+      `ticket ${ticketId} priorImplementationCommit`,
+      "GATE",
+    );
+    if (!COMMIT_PATTERN.test(prior)) {
+      fail(
+        "GATE",
+        `${ticketId} prior implementation commit is invalid`,
+        "record a full authorized prior implementation commit",
+      );
+    }
+    allowed.add(prior);
+  }
+  if (Object.hasOwn(ticket, "coordinatorPrerequisiteCommits")) {
+    if (!Array.isArray(ticket.coordinatorPrerequisiteCommits)) {
+      fail(
+        "GATE",
+        `${ticketId} coordinatorPrerequisiteCommits must be an array`,
+        "record full authorized prerequisite commits",
+      );
+    }
+    for (const commit of ticket.coordinatorPrerequisiteCommits) {
+      if (typeof commit !== "string" || !COMMIT_PATTERN.test(commit)) {
+        fail(
+          "GATE",
+          `${ticketId} has an invalid coordinator prerequisite commit`,
+          "record full authorized prerequisite commits",
+        );
+      }
+      allowed.add(commit);
+    }
+  }
+  if (allowed.size === 0) {
+    fail(
+      "GATE",
+      `${ticketId} accepted receipt has no implementation commit authorization`,
+      "bind immutable sources to implementationCommit or an explicit authorized commit relation",
+    );
+  }
+  return allowed;
+}
+
+function immutableArtifactSource(sources, name, ticket, ticketId) {
   if (!isRecord(sources) || !Object.hasOwn(sources, name)) {
     return null;
   }
@@ -1664,6 +2135,13 @@ function immutableArtifactSource(sources, name) {
       "GATE",
       `${name} has an invalid immutable artifact source`,
       "record a full commit and the exact registered repository artifact path",
+    );
+  }
+  if (!authorizedImmutableCommits(ticket, ticketId).has(source.commit)) {
+    fail(
+      "GATE",
+      `${ticketId} immutable artifact ${name} is sourced from unrelated commit ${source.commit}`,
+      "bind every immutable source to implementationCommit or an explicit authorized commit relation",
     );
   }
   return { commit: source.commit, path: source.path };
@@ -1696,6 +2174,14 @@ function artifactPath(ticket, packet, name, context) {
   const root = repositoryOutput ? context.repoRoot : artifactDirectory(ticket.ticket, context);
   const artifactName = repositoryArtifact ?? name;
   const file = resolve(root, artifactName);
+  if (!repositoryOutput) {
+    return secureControlPath(
+      context.controlRoot,
+      file,
+      `${ticket.ticket} artifact ${name}`,
+      "GATE",
+    );
+  }
   const rootPath = resolve(root);
   const pathWithinRoot = relative(rootPath, file);
   if (
@@ -1710,7 +2196,21 @@ function artifactPath(ticket, packet, name, context) {
       "declare an artifact path inside its registered root",
     );
   }
-  if (existsSync(file)) {
+  let artifactStats;
+  try {
+    artifactStats = lstatSync(file);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+    artifactStats = null;
+  }
+  if (artifactStats !== null) {
+    if (artifactStats.isSymbolicLink()) {
+      fail(
+        "GATE",
+        `${ticket.ticket} artifact path contains a symlink: ${file}`,
+        "replace the artifact path with a regular file inside its registered root",
+      );
+    }
     const actualRoot = realpathSync(root);
     const actualFile = realpathSync(file);
     if (repositoryOutput) {
@@ -1885,10 +2385,14 @@ function validateP402AcceptanceEvidence(ticket, packet, context) {
   const report = readJson(
     artifactPath(ticket, packet, reportName, context),
     `${ticket.ticket} ${reportName}`,
+    context.controlRoot,
+    "GATE",
   );
   const schedule = readJson(
     artifactPath(ticket, packet, scheduleName, context),
     `${ticket.ticket} ${scheduleName}`,
+    context.controlRoot,
+    "GATE",
   );
   const reportStatus = isRecord(report) && typeof report.status === "string" ? report.status : null;
   const scheduleStatus =
@@ -1967,15 +2471,15 @@ function validateP402AcceptanceEvidence(ticket, packet, context) {
   }
 }
 
-function validateArtifactDirectory(ticketId, context, requiredDigestNames, options = {}) {
+function validateArtifactDirectory(ticketId, context, requiredDigestNames) {
   const ticket = getTicket(context.control, ticketId);
   const packet = loadPacket(context.authority.documents.plan.path, ticketId);
   const directory = artifactDirectory(ticketId, context);
   const entryPath = join(directory, "entry.json");
-  const entry = readJson(entryPath, `${ticketId} entry`);
+  const entry = readJson(entryPath, `${ticketId} entry`, context.controlRoot, "GATE");
   validateArtifactEntry(ticket, packet, entry, context);
   const resultPath = join(directory, "result.json");
-  const result = readJson(resultPath, `${ticketId} result`);
+  const result = readJson(resultPath, `${ticketId} result`, context.controlRoot, "GATE");
   if (
     !isRecord(result) ||
     result.ticket !== ticketId ||
@@ -1989,26 +2493,34 @@ function validateArtifactDirectory(ticketId, context, requiredDigestNames, optio
     );
   }
   const required = [...COMMON_ARTIFACTS, ...packet.artifacts];
-  const diffPath = existsSync(join(directory, "diff.patch"))
-    ? join(directory, "diff.patch")
-    : join(directory, "diff.txt");
+  const patchPath = join(directory, "diff.patch");
+  const diffPath =
+    controlPathExists(context.controlRoot, patchPath, `${ticketId} diff.patch`, "GATE") !== null
+      ? patchPath
+      : join(directory, "diff.txt");
+  secureControlPath(context.controlRoot, diffPath, `${ticketId} diff`, "GATE");
   required.push(basename(diffPath));
   const digestNames = required.filter((name) => name !== RECEIPT_ARTIFACT);
   const digests = {};
   const mustMatch = requiredDigestNames ?? digestNames;
-  const immutableSources = options.allowImmutableSources
-    ? immutableArtifactSources(ticketId, directory, result)
-    : undefined;
+  const immutableSources = immutableArtifactSources(ticketId, directory, result, context, ticket);
   for (const name of digestNames) {
     const source =
-      immutableSources === undefined ? null : immutableArtifactSource(immutableSources, name);
+      immutableSources === undefined
+        ? null
+        : immutableArtifactSource(immutableSources, name, ticket, ticketId);
     const file =
       COMMON_ARTIFACTS.includes(name) || name === basename(diffPath)
         ? join(directory, name)
         : artifactPath(ticket, packet, name, context);
     const digest =
       source === null
-        ? artifactDigest(file)
+        ? artifactDigest(
+            file,
+            COMMON_ARTIFACTS.includes(name) || name === basename(diffPath)
+              ? context.controlRoot
+              : undefined,
+          )
         : sha256ImmutableArtifact(source.commit, source.path, context);
     digests[name] = digest;
     const expected = result.artifactDigests[name];
@@ -2039,8 +2551,10 @@ function recordArtifactDigests(ticketId, context) {
   ];
   const { digests, result } = validateArtifactDirectory(ticketId, context, commonDigestNames);
   writeArtifact(
+    context.controlRoot,
     join(artifactDirectory(ticketId, context), "result.json"),
     `${JSON.stringify({ ...result, artifactDigests: { ...result.artifactDigests, ...digests } }, null, 2)}\n`,
+    `${ticketId} result`,
   );
 }
 
@@ -2119,7 +2633,7 @@ function actionPhase(args, context) {
         "accept or block every phase ticket before the phase gate",
       );
     }
-    validateArtifactDirectory(ticket.ticket, context, undefined, { allowImmutableSources: true });
+    validateArtifactDirectory(ticket.ticket, context);
   }
   return `sytui-phase: ${phase} accepted`;
 }
