@@ -1,7 +1,7 @@
-import { pathToFileURL } from "node:url";
-
 import {
   createNodeTerminalApp,
+  type NodeTerminalApp,
+  type NodeTerminalAppFactoryOptions,
   type ConptyBuildConfiguration,
   type TerminalAppFacade,
   type NodeHostClock,
@@ -16,6 +16,7 @@ import {
 } from "@sytui/host-node";
 import type { ResourceProfile } from "@sytui/spec";
 
+import { nodeProcess, pathToFileUrl } from "./node-runtime.js";
 import { createShellDemo, type ShellDemo, type ShellSnapshot } from "./shell.js";
 
 const DEFAULT_COLUMNS = 80;
@@ -52,11 +53,17 @@ export interface ShellTerminal {
   readonly terminal: StdioTerminal;
 }
 
+type NodeTerminalAppFactory = <State, Root>(
+  options: NodeTerminalAppFactoryOptions<State, Root>,
+) => NodeTerminalApp<State, Root>;
+
+const createNodeTerminalAppRuntime = requireNodeTerminalAppFactory(createNodeTerminalApp);
+
 export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTerminal {
   const shell = createShellDemo();
-  const output = options.output ?? process.stdout;
+  const output = options.output ?? nodeProcess.stdout;
   const input = options.input;
-  const inputStream = input ?? process.stdin;
+  const inputStream = input ?? nodeProcess.stdin;
   const environment = shellEnvironment(options, inputStream, output);
   const viewport = options.viewport ?? initialViewport(output);
   let app: TerminalAppFacade<ShellSnapshot, ShellSnapshot> | null = null;
@@ -66,7 +73,7 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
   const requestQuit = (): void => {
     if (quitRequested) return;
     quitRequested = true;
-    setImmediate(() => {
+    queueMicrotask(() => {
       if (app !== null) void app.close();
     });
   };
@@ -77,7 +84,7 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
     render: (state) => state,
     subscribe: shell.subscribe,
   };
-  const runtime = createNodeTerminalApp({
+  const runtime = createNodeTerminalAppRuntime({
     clock: options.clock,
     environment,
     input,
@@ -158,13 +165,13 @@ export async function runShellTerminal(
   const onSignal = (): void => {
     void close();
   };
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
+  nodeProcess.on("SIGINT", onSignal);
+  nodeProcess.on("SIGTERM", onSignal);
   try {
     return await terminal.app.run();
   } finally {
-    process.removeListener("SIGINT", onSignal);
-    process.removeListener("SIGTERM", onSignal);
+    nodeProcess.removeListener("SIGINT", onSignal);
+    nodeProcess.removeListener("SIGTERM", onSignal);
     await close();
   }
 }
@@ -188,15 +195,15 @@ function shellEnvironment(
     ...inherited,
     ...(inherited.conptyBuild === undefined ? {} : { conptyBuild: inherited.conptyBuild }),
     inputIsTTY,
-    noColor: inherited.noColor ?? process.env.NO_COLOR !== undefined,
+    noColor: inherited.noColor ?? nodeProcess.env.NO_COLOR !== undefined,
     outputIsTTY,
-    platform: options.platform ?? inherited.platform ?? process.platform,
+    platform: options.platform ?? inherited.platform ?? nodeProcess.platform,
     rawModeAvailable:
       options.rawModeAvailable ?? inherited.rawModeAvailable ?? input.setRawMode !== undefined,
     ...(inherited.term === undefined
-      ? process.env.TERM === undefined
+      ? nodeProcess.env.TERM === undefined
         ? {}
-        : { term: process.env.TERM }
+        : { term: nodeProcess.env.TERM }
       : { term: inherited.term }),
   };
 }
@@ -226,19 +233,23 @@ export async function main(options: ShellTerminalOptions = {}): Promise<void> {
   const receipt = await runShellTerminal(options);
   if (receipt.outcome === "unavailable") {
     const detail = receipt.error?.message ?? "terminal input unavailable";
-    process.stderr.write(`sytui shell: terminal input unavailable: ${detail}\n`);
-    process.exitCode = 1;
+    writeText(nodeProcess.stderr, `sytui shell: terminal input unavailable: ${detail}\n`);
+    nodeProcess.exitCode = 1;
     return;
   }
-  process.exitCode = 0;
+  nodeProcess.exitCode = 0;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  nodeProcess.argv[1] !== undefined &&
+  import.meta.url === pathToFileUrl(nodeProcess.argv[1]).href
+) {
   await main().catch((cause: unknown) => {
-    process.stderr.write(
+    writeText(
+      nodeProcess.stderr,
       `sytui shell demo failed: ${cause instanceof Error ? cause.message : String(cause)}\n`,
     );
-    process.exitCode = 1;
+    nodeProcess.exitCode = 1;
   });
 }
 
@@ -250,4 +261,19 @@ function isQuitEvent(event: NodeHostReadReceipt["events"][number]): boolean {
     event.modifiers.length === 1 &&
     event.modifiers[0] === "ctrl"
   );
+}
+
+function requireNodeTerminalAppFactory(value: unknown): NodeTerminalAppFactory {
+  if (!isNodeTerminalAppFactory(value)) {
+    throw new Error("node terminal factory is unavailable");
+  }
+  return value;
+}
+
+function isNodeTerminalAppFactory(value: unknown): value is NodeTerminalAppFactory {
+  return typeof value === "function";
+}
+
+function writeText(stream: StdioOutputStream, value: string): void {
+  stream.write(new TextEncoder().encode(value));
 }
