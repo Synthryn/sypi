@@ -92,6 +92,7 @@ export interface CommandDefinition {
   readonly title: string;
   readonly source: CommandSource;
   readonly targetId?: NodeId | null;
+  readonly contextDomain?: string;
   readonly contextPredicate?: (context: CommandContext) => boolean;
   readonly argumentSchema?: CommandArgumentSchema;
   readonly keyboardRoutes?: readonly KeyBinding[];
@@ -185,13 +186,30 @@ function errorRecord(
 }
 
 function describeUnknown(value: unknown): string {
-  if (value instanceof Error) return value.message;
-  if (typeof value === "string") return value;
-  return "listener failed without a safe error message";
+  if (value instanceof Error) return "handler threw an Error";
+  if (typeof value === "string") return "handler threw a string";
+  return "handler threw an unknown value";
 }
 
 function validIdentifier(value: string): boolean {
   return /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u.test(value);
+}
+
+function commandsOverlap(left: CommandDefinition, right: CommandDefinition): boolean {
+  const leftTarget = left.targetId;
+  const rightTarget = right.targetId;
+  const targetOverlap =
+    leftTarget === undefined ||
+    rightTarget === undefined ||
+    leftTarget === null ||
+    rightTarget === null ||
+    leftTarget === rightTarget;
+  if (!targetOverlap) return false;
+  return (
+    left.contextDomain === undefined ||
+    right.contextDomain === undefined ||
+    left.contextDomain === right.contextDomain
+  );
 }
 
 function decimalId(value: bigint): string {
@@ -360,15 +378,16 @@ export class CommandRegistry {
     if (
       !validIdentifier(definition.id) ||
       definition.title.length === 0 ||
-      definition.title.length > 256
+      definition.title.length > 256 ||
+      (definition.contextDomain !== undefined && !validIdentifier(definition.contextDomain))
     ) {
       return failure(
         errorRecord(
           "interaction-command-invalid",
           "interaction.command.register",
-          ["a valid command identifier and title"],
-          [definition.id],
-          "use a bounded identifier and non-empty title",
+          ["a valid command identifier, title, and context domain"],
+          [definition.id, definition.contextDomain ?? "none"],
+          "use bounded identifiers and a non-empty title",
         ),
       );
     }
@@ -438,7 +457,10 @@ export class CommandRegistry {
     for (const existing of this.#commands.values()) {
       const sameKeyboard = keyboard.filter((signature) => existing.keyboard.includes(signature));
       for (const signature of sameKeyboard) {
-        if (sourceRank(existing.definition.source) === sourceRank(definition.source)) {
+        if (
+          commandsOverlap(existing.definition, definition) &&
+          sourceRank(existing.definition.source) === sourceRank(definition.source)
+        ) {
           return failure(
             errorRecord(
               "interaction-command-conflict",
@@ -449,13 +471,18 @@ export class CommandRegistry {
             ),
           );
         }
-        pendingConflicts.push(
-          this.conflict("keyboard", signature, existing.definition, definition),
-        );
+        if (commandsOverlap(existing.definition, definition)) {
+          pendingConflicts.push(
+            this.conflict("keyboard", signature, existing.definition, definition),
+          );
+        }
       }
       const samePointer = pointer.filter((signature) => existing.pointer.includes(signature));
       for (const signature of samePointer) {
-        if (sourceRank(existing.definition.source) === sourceRank(definition.source)) {
+        if (
+          commandsOverlap(existing.definition, definition) &&
+          sourceRank(existing.definition.source) === sourceRank(definition.source)
+        ) {
           return failure(
             errorRecord(
               "interaction-command-conflict",
@@ -466,7 +493,11 @@ export class CommandRegistry {
             ),
           );
         }
-        pendingConflicts.push(this.conflict("pointer", signature, existing.definition, definition));
+        if (commandsOverlap(existing.definition, definition)) {
+          pendingConflicts.push(
+            this.conflict("pointer", signature, existing.definition, definition),
+          );
+        }
       }
     }
     this.#conflicts.push(...pendingConflicts);
@@ -639,14 +670,20 @@ export class CommandRegistry {
         const right = values[rightIndex];
         if (right === undefined) continue;
         for (const signature of left.keyboard) {
-          if (right.keyboard.includes(signature)) {
+          if (
+            right.keyboard.includes(signature) &&
+            commandsOverlap(left.definition, right.definition)
+          ) {
             this.#conflicts.push(
               this.conflict("keyboard", signature, left.definition, right.definition),
             );
           }
         }
         for (const signature of left.pointer) {
-          if (right.pointer.includes(signature)) {
+          if (
+            right.pointer.includes(signature) &&
+            commandsOverlap(left.definition, right.definition)
+          ) {
             this.#conflicts.push(
               this.conflict("pointer", signature, left.definition, right.definition),
             );

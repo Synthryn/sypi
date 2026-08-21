@@ -48,6 +48,90 @@ function pointerTarget(
 }
 
 describe("SyTUI interaction kernel", () => {
+  it("allows equal routes for distinct target and context domains", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "left.activate",
+        title: "activate left",
+        source: "focused-component",
+        targetId: 1n,
+        keyboardRoutes: [{ keys: [stroke("enter")] }],
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "right.activate",
+        title: "activate right",
+        source: "focused-component",
+        targetId: 2n,
+        keyboardRoutes: [{ keys: [stroke("enter")] }],
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+      }).ok,
+    ).toBe(true);
+    expect(registry.diagnostics()).toEqual([]);
+    expect(
+      registry.register({
+        id: "editor.activate",
+        title: "activate editor",
+        source: "focused-component",
+        targetId: 1n,
+        contextDomain: "editor",
+        keyboardRoutes: [{ keys: [stroke("escape")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "palette.activate",
+        title: "activate palette",
+        source: "focused-component",
+        targetId: 1n,
+        contextDomain: "palette",
+        keyboardRoutes: [{ keys: [stroke("escape")] }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "editor.other",
+        title: "activate editor twice",
+        source: "focused-component",
+        targetId: 1n,
+        contextDomain: "editor",
+        keyboardRoutes: [{ keys: [stroke("escape")] }],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "interaction-command-conflict" } });
+
+    expect(
+      registry.dispatch(
+        { kind: "keyboard", sequence: [stroke("enter")], targetId: 1n },
+        { ...context, focusedNodeId: 1n },
+      ),
+    ).toMatchObject({ ok: true, value: { commandId: "left.activate", targetId: 1n } });
+    expect(
+      registry.dispatch(
+        { kind: "pointer", gesture: "activate", button: "primary", targetId: 2n },
+        { ...context, focusedNodeId: 2n, inputRoute: "pointer" },
+      ),
+    ).toMatchObject({ ok: true, value: { commandId: "right.activate", targetId: 2n } });
+  });
+
+  it("redacts thrown listener messages in interaction errors", () => {
+    const dispatcher = new EventDispatcher();
+    expect(dispatcher.registerTarget(pointerTarget(1n, null)).ok).toBe(true);
+    expect(
+      dispatcher.addListener(1n, "target", () => {
+        throw new Error("secret");
+      }).ok,
+    ).toBe(true);
+    const result = dispatcher.dispatch(1n, { kind: "programmatic", commandId: "test" });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "interaction-event-failed", redacted: true },
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+  });
+
   it("routes a focused key and leaves an unmatched key unhandled", () => {
     const registry = new CommandRegistry();
     const dispatcher = new EventDispatcher();

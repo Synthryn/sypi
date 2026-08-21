@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytui/core";
+import {
+  CommandRegistry,
+  EventDispatcher,
+  FocusManager,
+  HitTester,
+  type CommandInvocation,
+} from "@sytui/core";
 import { InputInteractionHost, InputParser, type InputParserEvent } from "../src/index.ts";
 
 const escape = String.fromCharCode(0x1b);
@@ -47,7 +53,12 @@ function registerButton(
   ).toBe(true);
 }
 
-function hostFixture(overrides: Readonly<{ readonly onText?: (text: string) => void }> = {}) {
+function hostFixture(
+  overrides: Readonly<{
+    readonly onCommand?: (invocation: CommandInvocation) => void;
+    readonly onText?: (text: string) => void;
+  }> = {},
+) {
   const commands = new CommandRegistry();
   const dispatcher = new EventDispatcher();
   const focus = new FocusManager();
@@ -62,6 +73,7 @@ function hostFixture(overrides: Readonly<{ readonly onText?: (text: string) => v
     dispatcher,
     focus,
     hitTester,
+    onCommand: overrides.onCommand,
     onText: (event) => overrides.onText?.(event.text),
   });
   return { focus, host, seen };
@@ -93,6 +105,35 @@ describe("SyTUI input interaction host", () => {
       },
     });
     expect(seen).toEqual(["keyboard"]);
+  });
+
+  it("invokes one typed app handler for keyboard and pointer activations", () => {
+    const calls: string[] = [];
+    const { focus, host } = hostFixture({
+      onCommand: (invocation) => calls.push(`${invocation.commandId}:${invocation.inputRoute}`),
+    });
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    expect(host.dispatch(firstEvent(parse("\r")))).toMatchObject({
+      ok: true,
+      value: { handled: true },
+    });
+    expect(host.dispatchBatch(parse(`${escape}[<0;3;2M${escape}[<0;3;2m`))).toHaveLength(2);
+    expect(calls).toEqual(["button.activate:keyboard", "button.activate:pointer"]);
+  });
+
+  it("redacts thrown app handler messages", () => {
+    const { focus, host } = hostFixture({
+      onCommand: () => {
+        throw new Error("secret application state");
+      },
+    });
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    const result = host.dispatch(firstEvent(parse("\r")));
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "interaction-event-failed", redacted: true },
+    });
+    expect(JSON.stringify(result)).not.toContain("secret application state");
   });
 
   it("routes mouse activation through focus, hit ownership, and release", () => {

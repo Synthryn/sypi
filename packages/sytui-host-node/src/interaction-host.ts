@@ -50,6 +50,7 @@ export interface InputInteractionHostOptions {
   readonly dispatcher: EventDispatcher;
   readonly focus: FocusManager;
   readonly hitTester: HitTester;
+  readonly onCommand?: (invocation: CommandInvocation) => void;
   readonly onPaste?: (event: InputPasteEvent) => void;
   readonly onResize?: (event: InputResizeEvent) => void;
   readonly onText?: (event: InputTextEvent) => void;
@@ -73,6 +74,7 @@ export class InputInteractionHost {
   readonly #focus: FocusManager;
   readonly #hitTester: HitTester;
   readonly #keyboard: KeyboardRouter;
+  readonly #onCommand: ((invocation: CommandInvocation) => void) | undefined;
   readonly #onPaste: ((event: InputPasteEvent) => void) | undefined;
   readonly #onResize: ((event: InputResizeEvent) => void) | undefined;
   readonly #onText: ((event: InputTextEvent) => void) | undefined;
@@ -86,6 +88,7 @@ export class InputInteractionHost {
     this.#focus = options.focus;
     this.#hitTester = options.hitTester;
     this.#keyboard = new KeyboardRouter(options.commands, options.dispatcher);
+    this.#onCommand = options.onCommand;
     this.#onPaste = options.onPaste;
     this.#onResize = options.onResize;
     this.#onText = options.onText;
@@ -154,6 +157,13 @@ export class InputInteractionHost {
     };
     const outcome = this.#keyboard.dispatch(input, this.context("keyboard"));
     if (!outcome.ok) return failure(outcome.error);
+    if (outcome.value.command !== null) {
+      try {
+        this.#onCommand?.(outcome.value.command);
+      } catch (cause: unknown) {
+        return failure(handlerError("command", cause));
+      }
+    }
     return this.receipt(
       event,
       "keyboard",
@@ -216,6 +226,13 @@ export class InputInteractionHost {
           )
         : success(null);
     if (!command.ok) return failure(command.error);
+    if (command.value !== null) {
+      try {
+        this.#onCommand?.(command.value);
+      } catch (cause: unknown) {
+        return failure(handlerError("command", cause));
+      }
+    }
     return this.receipt(
       event,
       "pointer",
@@ -334,7 +351,8 @@ function failure<Value>(error: InteractionError): InteractionResult<Value> {
 }
 
 function handlerError(operation: string, cause: unknown): InteractionError {
-  const received = cause instanceof Error ? cause.message : "input handler failed";
+  const received =
+    cause instanceof Error ? "handler threw an Error" : "handler threw an unknown value";
   return Object.freeze({
     code: "interaction-event-failed" as const,
     operation: `interaction.input.${operation}`,
