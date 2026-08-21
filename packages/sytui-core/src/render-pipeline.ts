@@ -83,6 +83,8 @@ export function renderScene(
   try {
     const profile = getUnicodeProfile(options.profile);
     const nodes = new Map(scene.nodes.map((node) => [node.id, node] as const));
+    const parents = mapNodeParents(scene);
+    const hitOwners = buildHitOwners(nodes, parents);
     const layers = computeNodeLayers(scene, nodes);
     const layout = solveSceneLayout(scene, nodes, profile.id, options.viewport, layers);
     if (!layout.ok) return layout;
@@ -95,6 +97,7 @@ export function renderScene(
       options.viewport,
       styles.ids,
       layers,
+      hitOwners,
     );
     const frame = composeCellFrame({
       columns: options.viewport.columns,
@@ -109,7 +112,7 @@ export function renderScene(
       unicodeProfileHash: profile.hash,
     });
     if (!frame.ok) return frame;
-    const interactions = buildInteractionArtifacts(layout.value, nodes, layers);
+    const interactions = buildInteractionArtifacts(layout.value, nodes, layers, hitOwners);
     const accessibility = buildAccessibility(
       scene,
       layout.value,
@@ -283,6 +286,16 @@ function mapNodeSurfaces(
   };
   for (const root of scene.roots) visit(root.nodeId, root.surfaceId);
   return surfaceByNode;
+}
+
+function mapNodeParents(scene: SceneSnapshot): ReadonlyMap<string, string> {
+  const parents = new Map<string, string>();
+  for (const node of scene.nodes) {
+    for (const childId of node.children) {
+      if (!parents.has(childId)) parents.set(childId, node.id);
+    }
+  }
+  return parents;
 }
 
 function isFloatingNode(node: SceneNode | undefined): boolean {
@@ -608,6 +621,7 @@ function composeSceneSpans(
   viewport: LayoutViewport,
   styleIds: ReadonlyMap<string, string>,
   layers: ReadonlyMap<string, VisualLayer>,
+  hitOwners: ReadonlyMap<string, string | null>,
 ): readonly CellFrameSpanInput[] {
   const occupied = new Set<string>();
   const spans: CellFrameSpanInput[] = [];
@@ -629,7 +643,7 @@ function composeSceneSpans(
       rect.height,
       profile,
       node.id,
-      hitOwnerFor(node),
+      hitOwners.get(node.id) ?? null,
     );
     if (!rendered.ok) throw new Error(`text rendering failed: ${rendered.error.code}`);
     const styleKey = JSON.stringify([
@@ -761,6 +775,7 @@ function buildInteractionArtifacts(
   layout: LayoutResult,
   nodes: ReadonlyMap<string, SceneNode>,
   layers: ReadonlyMap<string, VisualLayer>,
+  hitOwners: ReadonlyMap<string, string | null>,
 ): InteractionArtifacts {
   const focusOrder: bigint[] = [];
   const modalFocus: bigint[] = [];
@@ -770,6 +785,7 @@ function buildInteractionArtifacts(
     if (node === undefined || !placement.visible || placement.clippedRect === null) continue;
     const layer = layerForNode(node, layers);
     const targetId = parseDecimalId(node.id);
+    const hitOwner = hitOwners.get(node.id) ?? null;
     const rect = interactionRect(placement.rect);
     const clippedRect = interactionRect(placement.clippedRect);
     if (node.style.interaction.focusable && !node.style.interaction.disabled) {
@@ -781,10 +797,10 @@ function buildInteractionArtifacts(
         clipRect: clippedRect,
         disabled: node.style.interaction.disabled,
         layer,
-        ownerId: targetId,
+        ownerId: hitOwner === null ? targetId : parseDecimalId(hitOwner),
         ownerSpan: clippedRect,
         paintOrder: visualLayerRank(layer) * 1_000_000 + placement.sourceOrder,
-        pointerEvents: node.style.interaction.pointerEvents,
+        pointerEvents: hitOwner === null ? "none" : node.style.interaction.pointerEvents,
         rect,
         targetId,
         visible: true,
@@ -949,10 +965,54 @@ function cellKey(row: number, column: number): string {
   return `${row}:${column}`;
 }
 
-function hitOwnerFor(node: SceneNode): string | null {
-  return node.style.interaction.disabled || node.style.interaction.pointerEvents === "none"
-    ? null
-    : node.id;
+function buildHitOwners(
+  nodes: ReadonlyMap<string, SceneNode>,
+  parents: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string | null> {
+  const owners = new Map<string, string | null>();
+  for (const node of nodes.values()) owners.set(node.id, hitOwnerFor(node, nodes, parents));
+  return owners;
+}
+
+function hitOwnerFor(
+  node: SceneNode,
+  nodes: ReadonlyMap<string, SceneNode>,
+  parents: ReadonlyMap<string, string>,
+): string | null {
+  const seen = new Set<string>();
+  let candidate: SceneNode | undefined = node;
+  while (candidate !== undefined) {
+    if (seen.has(candidate.id)) throw new Error(`scene parent cycle at ${candidate.id}`);
+    seen.add(candidate.id);
+    if (
+      !candidate.style.interaction.disabled &&
+      candidate.style.interaction.pointerEvents !== "none" &&
+      (isPointerActionable(candidate) || isExplicitHitBoundary(candidate))
+    ) {
+      return candidate.id;
+    }
+    const parentId = parents.get(candidate.id);
+    candidate = parentId === undefined ? undefined : nodes.get(parentId);
+  }
+  return null;
+}
+
+function isPointerActionable(node: SceneNode): boolean {
+  return node.bindings.some((binding) => !binding.disabled && binding.pointerRoutes.length > 0);
+}
+
+function isExplicitHitBoundary(node: SceneNode): boolean {
+  if (node.style.interaction.focusable) return true;
+  if (node.props.kind === "text" && node.props.selectable) return true;
+  const role = node.semantics?.role;
+  return (
+    role === "button" ||
+    role === "link" ||
+    role === "menuitem" ||
+    role === "tab" ||
+    role === "textbox" ||
+    role === "treeitem"
+  );
 }
 
 function textForNode(node: SceneNode): string {

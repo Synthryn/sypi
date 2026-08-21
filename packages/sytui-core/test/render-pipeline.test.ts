@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { renderScene, type SceneRenderResult } from "../src/index.ts";
+import {
+  EventDispatcher,
+  HitTester,
+  PointerRouter,
+  renderScene,
+  type SceneRenderResult,
+} from "../src/index.ts";
 import type { SceneSnapshot } from "@sytui/spec";
 
 const baseLayout = {
@@ -259,6 +265,81 @@ function withModalSurface(): SceneSnapshot {
   };
 }
 
+function withNestedButton(): SceneSnapshot {
+  return {
+    baseRevision: null,
+    nodes: [
+      {
+        bindings: [],
+        children: ["40"],
+        id: "10",
+        kind: "View",
+        portalTarget: null,
+        props: { kind: "view", label: null },
+        semantics: null,
+        style: { interaction: baseInteraction, layout: baseLayout, paint: basePaint },
+      },
+      {
+        bindings: [
+          {
+            actionId: "42",
+            commandId: "button.activate",
+            disabled: false,
+            keyboardRoutes: [{ keys: ["Enter"] }],
+            pointerRoutes: [{ button: "primary", gesture: "activate" }],
+            title: "activate",
+          },
+        ],
+        children: ["41"],
+        id: "40",
+        kind: "View",
+        portalTarget: null,
+        props: { kind: "view", label: null },
+        semantics: null,
+        style: {
+          interaction: { ...baseInteraction, focusable: true },
+          layout: {
+            ...baseLayout,
+            height: { kind: "cells", value: 1 },
+            width: { kind: "cells", value: 12 },
+          },
+          paint: basePaint,
+        },
+      },
+      {
+        bindings: [],
+        children: [],
+        id: "41",
+        kind: "Text",
+        portalTarget: null,
+        props: { kind: "text", selectable: false, text: "Run" },
+        semantics: null,
+        style: {
+          interaction: baseInteraction,
+          layout: { ...baseLayout, height: { kind: "auto" } },
+          paint: basePaint,
+        },
+      },
+    ],
+    revision: "2",
+    roots: [{ nodeId: "10", surfaceId: "1" }],
+    sessionGeneration: "1",
+    spec: { contractId: "sytui.core", revision: "0.2" },
+    surfaces: [{ columns: 20, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 4 }],
+  };
+}
+
+function nestedButtonParentId(nodeId: string): bigint | null {
+  switch (nodeId) {
+    case "40":
+      return 10n;
+    case "41":
+      return 40n;
+    default:
+      return null;
+  }
+}
+
 describe("SyTUI scene render pipeline", () => {
   it.each([20, 40, 80, 120])("composes a complete frame at %d columns", (columns) => {
     const result = requireResult(renderScene(scene, { viewport: { columns, rows: 4 } }));
@@ -333,6 +414,65 @@ describe("SyTUI scene render pipeline", () => {
       headOffset: 1,
       kind: "continuation",
       spanId: wideSpan?.id,
+    });
+  });
+
+  it("routes nested passive text through its actionable ancestor without changing the target", () => {
+    const nestedScene = withNestedButton();
+    const result = requireResult(renderScene(nestedScene, { viewport: { columns: 20, rows: 4 } }));
+    const textRegion = result.hitRegions.find((region) => region.targetId === 41n);
+    expect(textRegion).toMatchObject({ ownerId: 40n, targetId: 41n, pointerEvents: "auto" });
+    expect(
+      result.frame.spans
+        .filter((span) => span.text.length > 0)
+        .every((span) => span.hitOwner !== null),
+    ).toBe(true);
+
+    const hitTester = new HitTester();
+    expect(hitTester.replace(result.hitRegions)).toEqual({ ok: true, value: true });
+    const dispatcher = new EventDispatcher();
+    for (const node of nestedScene.nodes) {
+      const registered = dispatcher.registerTarget({
+        disabled: node.style.interaction.disabled,
+        focusable: node.style.interaction.focusable,
+        layer: "content",
+        nodeId: BigInt(node.id),
+        parentId: nestedButtonParentId(node.id),
+        pointerEvents: node.style.interaction.pointerEvents,
+        visible: true,
+      });
+      expect(registered).toEqual({ ok: true, value: true });
+    }
+    const router = new PointerRouter(hitTester, dispatcher);
+    const press = router.press({
+      button: "primary",
+      column: 0,
+      gesture: "activate",
+      kind: "pointer",
+      phase: "press",
+      pointerId: 1,
+      row: 0,
+    });
+    expect(press).toMatchObject({
+      ok: true,
+      value: {
+        event: { event: { targetId: 41n }, path: [41n, 40n, 10n] },
+        ownerId: 40n,
+        targetId: 41n,
+      },
+    });
+    const release = router.release({
+      button: "primary",
+      column: 0,
+      gesture: "activate",
+      kind: "pointer",
+      phase: "release",
+      pointerId: 1,
+      row: 0,
+    });
+    expect(release).toMatchObject({
+      ok: true,
+      value: { activated: true, cancelled: false, ownerId: 40n, targetId: 41n },
     });
   });
 
