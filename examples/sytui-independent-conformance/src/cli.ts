@@ -1,5 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
 import { readJsonFile, prettyJson, type JsonObject } from "./json.js";
+import { nodeFileSystem, nodeProcess } from "./node-runtime.js";
 import {
   solveCorpus,
   solveRecoveryCorpus,
@@ -29,28 +29,29 @@ export async function main(): Promise<void> {
   const corpus = solveCorpus(fixtures);
   const recoveryFixture = await readJsonFile(FIXTURES.recovery);
   const recovery = solveRecoveryCorpus(recoveryFixture);
-  await mkdir(ARTIFACTS, { recursive: true });
-  await writeFile(
+  await nodeFileSystem.mkdir(ARTIFACTS, { recursive: true });
+  await nodeFileSystem.writeFile(
     new URL("vector-agreement.json", ARTIFACTS),
     `${prettyJson(vectorArtifact(corpus))}\n`,
     "utf8",
   );
-  await writeFile(
+  await nodeFileSystem.writeFile(
     new URL("recovery-agreement.json", ARTIFACTS),
     `${prettyJson(recoveryArtifact(recovery))}\n`,
     "utf8",
   );
-  await writeFile(
+  await nodeFileSystem.writeFile(
     new URL("independent-oracle-report.md", ARTIFACTS),
     reportMarkdown(corpus, recovery),
     "utf8",
   );
-  await writeFile(
+  await nodeFileSystem.writeFile(
     new URL("algorithm-provenance.md", ARTIFACTS),
     provenanceMarkdown(corpus, recovery),
     "utf8",
   );
-  process.stdout.write(
+  writeText(
+    nodeProcess.stdout,
     `sytui independent oracle: ${total(corpus)} vectors, ${recovery.scenarios.length} recovery scenarios prepared\n`,
   );
 }
@@ -213,8 +214,17 @@ function mismatches(corpus: CorpusReport): number {
 }
 
 await main().catch((cause: unknown) => {
-  process.stderr.write(
+  writeText(
+    nodeProcess.stderr,
     `sytui independent oracle failed: ${cause instanceof Error ? cause.message : String(cause)}\n`,
   );
-  process.exitCode = 1;
+  nodeProcess.exitCode = 1;
 });
+
+interface OracleOutputStream {
+  write(bytes: Uint8Array): boolean;
+}
+
+function writeText(stream: OracleOutputStream, value: string): void {
+  stream.write(new TextEncoder().encode(value));
+}
