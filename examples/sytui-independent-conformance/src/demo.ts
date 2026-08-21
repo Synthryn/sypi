@@ -1,38 +1,23 @@
 import { pathToFileURL } from "node:url";
 
 import {
-  CapabilityLedger,
-  createApp,
-  InputParser,
-  ModeLeaseManager,
-  NodeTerminalHost,
-  POSIX_TTY_ADAPTER,
-  ProbeBroker,
-  selectPlatformProfile,
-  SerializedWriter,
-  createStdioTerminal,
+  createNodeTerminalApp,
   type ConptyBuildConfiguration,
-  type PlatformProfileSelection,
-  type PlatformRouteConfiguration,
   type TerminalAppFacade,
-  TerminalSession,
   type NodeHostClock,
   type NodeHostReadReceipt,
-  type NodeHostTeardownScheduler,
   type InputInteractionHost,
   type StdioInputStream,
   type StdioOutputStream,
   type StdioTerminal,
   type TerminalAppRunReceipt,
   type TerminalAppSource,
+  type NodeTerminalHost,
 } from "@sytui/host-node";
 import type { ResourceProfile } from "@sytui/spec";
 
 import { createShellDemo, type ShellDemo, type ShellSnapshot } from "./shell.js";
 
-const ROUTE_HASH = "a".repeat(64);
-const ROUTE_ID = "sytui-shell-demo";
-const ROUTE_GENERATION = "1";
 const DEFAULT_COLUMNS = 80;
 const DEFAULT_ROWS = 24;
 
@@ -51,7 +36,11 @@ export interface ShellTerminalOptions {
 
 export interface ShellTerminalEnvironment {
   readonly conptyBuild?: ConptyBuildConfiguration;
+  readonly inputIsTTY?: boolean;
   readonly noColor?: boolean;
+  readonly outputIsTTY?: boolean;
+  readonly platform?: string;
+  readonly rawModeAvailable?: boolean;
   readonly term?: string;
 }
 
@@ -68,49 +57,8 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
   const output = options.output ?? process.stdout;
   const input = options.input;
   const inputStream = input ?? process.stdin;
-  const outputIsTTY = options.outputIsTTY ?? output.isTTY === true;
-  const inputIsTTY = options.inputIsTTY ?? inputStream.isTTY ?? outputIsTTY;
-  const environment = options.environment ?? {};
-  const selection = selectPlatformProfile({
-    conptyBuild: environment.conptyBuild,
-    inputIsTTY,
-    noColor: environment.noColor ?? process.env.NO_COLOR !== undefined,
-    outputIsTTY,
-    platform: options.platform ?? process.platform,
-    rawModeAvailable: options.rawModeAvailable ?? inputStream.setRawMode !== undefined,
-    term: environment.term ?? process.env.TERM,
-  });
-  const interactiveTTY = selection.kind !== "plain";
-  const terminal = createStdioTerminal({
-    ...(input === undefined ? {} : { input }),
-    modes: selection.modes,
-    output,
-    rawMode: selection.rawMode && (options.rawMode ?? true),
-  });
-  const route = routeEvidence(selection);
+  const environment = shellEnvironment(options, inputStream, output);
   const viewport = options.viewport ?? initialViewport(output);
-  const parser = new InputParser({ routeGeneration: route.routeGeneration });
-  const capabilities = new CapabilityLedger({
-    route: route.routeId,
-    routeGeneration: route.routeGeneration,
-  });
-  const session = new TerminalSession({
-    initialModes: interactiveTTY ? ["raw", "alternate-screen", "cursor"] : [],
-    modes: new ModeLeaseManager(),
-    parser,
-    routeGeneration: route.routeGeneration,
-    surfaceId: "sytui-shell-demo",
-    writer: new SerializedWriter(terminal.sink),
-  });
-  const probes = new ProbeBroker({
-    ledger: capabilities,
-    parserLeases: {
-      acquire(context) {
-        return Object.freeze({ ...context, release: () => undefined });
-      },
-    },
-    querySink: { send: () => undefined },
-  });
   let app: TerminalAppFacade<ShellSnapshot, ShellSnapshot> | null = null;
   let quitRequested = false;
   let searchTargetId: string | null = null;
@@ -122,27 +70,6 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
       if (app !== null) void app.close();
     });
   };
-  const host = new QuitAwareNodeTerminalHost(
-    {
-      adapter: selection.adapter ?? routeAdapter(selection),
-      capabilities,
-      clock: options.clock ?? { now: () => Date.now() },
-      handle: terminal.handle,
-      probes,
-      route: routeConfiguration(route, selection, environment),
-      session,
-      teardown: { scheduler: teardownScheduler(), timeoutMs: 5_000 },
-    },
-    requestQuit,
-    () => {
-      const snapshot = shell.snapshot();
-      return (
-        !snapshot.dialogOpen &&
-        snapshot.focusedNodeId !== searchTargetId &&
-        snapshot.focusedNodeId !== dialogTargetId
-      );
-    },
-  );
   const interaction = shell.interaction;
 
   const source: TerminalAppSource<ShellSnapshot, ShellSnapshot> = {
@@ -150,10 +77,27 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
     render: (state) => state,
     subscribe: () => () => undefined,
   };
-  const appInstance = createApp({
-    host,
+  const runtime = createNodeTerminalApp({
+    clock: options.clock,
+    environment,
+    input,
     interaction,
-    profile: selection.profile,
+    onRead: (receipt) => {
+      if (
+        receipt.events.some(
+          (event) =>
+            isQuitEvent(event) &&
+            (event.type !== "text" ||
+              (!shell.snapshot().dialogOpen &&
+                shell.snapshot().focusedNodeId !== searchTargetId &&
+                shell.snapshot().focusedNodeId !== dialogTargetId)),
+        )
+      ) {
+        requestQuit();
+      }
+    },
+    output,
+    rawMode: options.rawMode,
     renderRoot: async (_state, context) => {
       if (context.events.length > 0) {
         const settled = await shell.settleTerminalInput(context.events);
@@ -177,9 +121,11 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
     source,
     resourceProfile: resourceProfile(),
   });
-  app = appInstance;
+  app = runtime.app;
 
-  return Object.freeze({ app: appInstance, host, interaction, shell, terminal });
+  const terminal = runtime.stdio;
+  if (terminal === null) throw new Error("node terminal factory did not create a stdio terminal");
+  return Object.freeze({ app: runtime.app, host: runtime.host, interaction, shell, terminal });
 }
 
 function initialViewport(
@@ -223,28 +169,6 @@ export async function runShellTerminal(
   }
 }
 
-class QuitAwareNodeTerminalHost extends NodeTerminalHost {
-  readonly #requestQuit: () => void;
-  readonly #isQuitEvent: (event: NodeHostReadReceipt["events"][number]) => boolean;
-
-  constructor(
-    options: ConstructorParameters<typeof NodeTerminalHost>[0],
-    requestQuit: () => void,
-    isQuitEventForCurrentMode: () => boolean,
-  ) {
-    super(options);
-    this.#requestQuit = requestQuit;
-    this.#isQuitEvent = (event) =>
-      isQuitEvent(event) && (event.type !== "text" || isQuitEventForCurrentMode());
-  }
-
-  override async read(): Promise<NodeHostReadReceipt> {
-    const receipt = await super.read();
-    if (receipt.events.some(this.#isQuitEvent)) this.#requestQuit();
-    return receipt;
-  }
-}
-
 class ShellTerminalError extends Error {
   constructor(code: string, remedy: string) {
     super(`${code}: ${remedy}`);
@@ -252,55 +176,29 @@ class ShellTerminalError extends Error {
   }
 }
 
-function routeEvidence(selection: PlatformProfileSelection) {
-  const isConpty = selection.kind === "conpty";
+function shellEnvironment(
+  options: ShellTerminalOptions,
+  input: StdioInputStream,
+  output: StdioOutputStream,
+): ShellTerminalEnvironment {
+  const inherited = options.environment ?? {};
+  const outputIsTTY = options.outputIsTTY ?? inherited.outputIsTTY ?? output.isTTY === true;
+  const inputIsTTY = options.inputIsTTY ?? inherited.inputIsTTY ?? input.isTTY ?? outputIsTTY;
   return {
-    routeId: ROUTE_ID,
-    routeGeneration: ROUTE_GENERATION,
-    observedAt: "0",
-    topology: [
-      {
-        kind: isConpty ? ("conpty" as const) : ("terminal" as const),
-        name: isConpty ? "declared-pseudoconsole" : "stdio",
-        version: "0.1",
-        configurationHash: ROUTE_HASH,
-      },
-    ],
+    ...inherited,
+    ...(inherited.conptyBuild === undefined ? {} : { conptyBuild: inherited.conptyBuild }),
+    inputIsTTY,
+    noColor: inherited.noColor ?? process.env.NO_COLOR !== undefined,
+    outputIsTTY,
+    platform: options.platform ?? inherited.platform ?? process.platform,
+    rawModeAvailable:
+      options.rawModeAvailable ?? inherited.rawModeAvailable ?? input.setRawMode !== undefined,
+    ...(inherited.term === undefined
+      ? process.env.TERM === undefined
+        ? {}
+        : { term: process.env.TERM }
+      : { term: inherited.term }),
   };
-}
-
-function routeConfiguration(
-  route: ReturnType<typeof routeEvidence>,
-  selection: PlatformProfileSelection,
-  environment: ShellTerminalEnvironment,
-): PlatformRouteConfiguration {
-  if (selection.kind === "conpty" && environment.conptyBuild !== undefined) {
-    return {
-      kind: "conpty",
-      adapterVersion: "0.1",
-      configurationRevision: "0.1",
-      route,
-      profile: { kind: "conpty-ansi-vt", revision: "0.1" },
-      build: environment.conptyBuild,
-      teardown: { kind: "close-pseudoconsole-handle", revision: "0.1" },
-    };
-  }
-  const terminfoProfile = selection.profile.kind === "terminfo" ? selection.profile.name : "ansi";
-  return {
-    kind: "posix-tty" as const,
-    adapterVersion: "0.1" as const,
-    configurationRevision: "0.1" as const,
-    route,
-    profile: {
-      kind: "posix-tty" as const,
-      revision: "0.1" as const,
-      terminfoProfile,
-    },
-  };
-}
-
-function routeAdapter(selection: PlatformProfileSelection) {
-  return selection.adapter ?? POSIX_TTY_ADAPTER;
 }
 
 function resourceProfile(): ResourceProfile {
@@ -321,22 +219,6 @@ function resourceProfile(): ResourceProfile {
     writeBoundaries: 4_096,
     persistentStateBytes: 0,
     restartsPerMinute: 3,
-  };
-}
-
-function teardownScheduler(): NodeHostTeardownScheduler {
-  return {
-    schedule(timeoutMs) {
-      let resolveExpired: (() => void) | null = null;
-      const expired = new Promise<void>((resolve) => {
-        resolveExpired = resolve;
-      });
-      const timer = setTimeout(() => resolveExpired?.(), timeoutMs);
-      return {
-        expired,
-        cancel: () => clearTimeout(timer),
-      };
-    },
   };
 }
 

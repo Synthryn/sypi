@@ -170,9 +170,16 @@ export type {
 export { TerminalAppFacade, createApp, runApp } from "./facade.ts";
 export type { TerminalAppFacadeOptions, TerminalAppSource } from "./facade.ts";
 export { createTerminalApp, runTerminalApp } from "./terminal-factory.ts";
-export type { TerminalAppFactoryOptions } from "./terminal-factory.ts";
+export { createNodeTerminalApp, runNodeTerminalApp } from "./terminal-factory.ts";
+export type {
+  NodeTerminalApp,
+  NodeTerminalAppFactoryOptions,
+  NodeTerminalEnvironment,
+  TerminalAppFactoryOptions,
+} from "./terminal-factory.ts";
 export {
   CONPTY_ADAPTER,
+  PLAIN_ADAPTER,
   POSIX_TTY_ADAPTER,
   PlatformAdapterError,
   selectPlatformProfile,
@@ -195,6 +202,10 @@ export type {
   PlatformConfigurationRevision,
   PlatformOpenPlan,
   PlatformRouteConfiguration,
+  PlainOpenPlan,
+  PlainTerminalProfile,
+  PlainRouteConfiguration,
+  PlainTeardownPlan,
   PlatformTeardownPlan,
   PlatformTerminalProfile,
   PosixTtyOpenPlan,

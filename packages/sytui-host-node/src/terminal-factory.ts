@@ -1,4 +1,6 @@
-import { validateContractValue, type ResourceProfile } from "@sytui/spec";
+import { validateContractValue, type ResourceProfile, type RouteEvidence } from "@sytui/spec";
+
+import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytui/core";
 
 import {
   createTerminalApp as createCoreTerminalApp,
@@ -14,10 +16,37 @@ import {
   type TerminalAppFacade,
   type TerminalAppFacadeOptions,
 } from "./facade.ts";
-import { InputInteractionHost } from "./interaction-host.ts";
-import { NodeTerminalHost } from "./host-node.ts";
+import { CapabilityLedger } from "./capability.ts";
+import { InputInteractionHost, type InputInteractionHostOptions } from "./interaction-host.ts";
+import {
+  NodeTerminalHost,
+  type NodeHostClock,
+  type NodeHostReadReceipt,
+  type NodeHostTeardownScheduler,
+  type NodeTerminalHandle,
+  type NodeTerminalHostOptions,
+} from "./host-node.ts";
 import type { EncoderProfile } from "./encoder.ts";
-import { TerminalSession } from "./session.ts";
+import { InputParser } from "./input-parser.ts";
+import { ModeLeaseManager, type TerminalMode } from "./mode-lease.ts";
+import {
+  PLAIN_ADAPTER,
+  POSIX_TTY_ADAPTER,
+  selectPlatformProfile,
+  type ConptyBuildConfiguration,
+  type PlatformAdapter,
+  type PlatformProfileSelection,
+  type PlatformRouteConfiguration,
+} from "./platform-adapter.ts";
+import { ProbeBroker } from "./probe.ts";
+import { SerializedWriter } from "./writer.ts";
+import {
+  createStdioTerminal,
+  type StdioInputStream,
+  type StdioOutputStream,
+  type StdioTerminal,
+} from "./stdio.ts";
+import { TerminalSession, type SessionParser } from "./session.ts";
 
 /**
  * The public app factory keeps the host lifecycle explicit while making the
@@ -62,6 +91,316 @@ export function runTerminalApp(
     return runApp(validateFactoryOptions(options));
   }
   return runCoreTerminalApp(options);
+}
+
+/** Environment facts used to choose the safest standard Node terminal route. */
+export interface NodeTerminalEnvironment {
+  readonly conptyBuild?: ConptyBuildConfiguration;
+  readonly inputIsTTY?: boolean;
+  readonly noColor?: boolean;
+  readonly outputIsTTY?: boolean;
+  readonly platform?: string;
+  readonly rawModeAvailable?: boolean;
+  readonly term?: string;
+}
+
+/**
+ * Options for the high-level Node entry point.
+ *
+ * With no lifecycle overrides this assembles a real stdio handle, parser,
+ * writer, session, capability ledger, probe broker, interaction host, and
+ * platform route. The override fields are deliberately concrete SyTUI
+ * classes/interfaces so advanced hosts can replace one boundary without
+ * making a structural fake host look like a supported runtime.
+ */
+export interface NodeTerminalAppFactoryOptions<State, Root> extends Omit<
+  TerminalAppFacadeOptions<State, Root>,
+  "host" | "interaction" | "profile"
+> {
+  readonly adapter?: PlatformAdapter;
+  readonly capabilities?: CapabilityLedger;
+  readonly clock?: NodeHostClock;
+  readonly environment?: NodeTerminalEnvironment;
+  readonly handle?: NodeTerminalHandle;
+  readonly host?: NodeTerminalHost;
+  readonly initialModes?: readonly TerminalMode[];
+  readonly input?: StdioInputStream;
+  readonly interaction?: InputInteractionHost;
+  readonly interactionOptions?: InputInteractionHostOptions;
+  readonly onRead?: (receipt: NodeHostReadReceipt) => void;
+  readonly output?: StdioOutputStream;
+  readonly parser?: SessionParser;
+  readonly platformSelection?: PlatformProfileSelection;
+  readonly profile?: EncoderProfile;
+  readonly probes?: ProbeBroker;
+  readonly rawMode?: boolean;
+  readonly route?: RouteEvidence;
+  readonly routeConfiguration?: PlatformRouteConfiguration;
+  readonly routeGeneration?: string;
+  readonly session?: TerminalSession;
+  readonly stdio?: StdioTerminal;
+  readonly surfaceId?: string;
+  readonly teardown?: Readonly<{
+    readonly scheduler: NodeHostTeardownScheduler;
+    readonly timeoutMs: number;
+  }>;
+  readonly writer?: SerializedWriter;
+}
+
+/** The complete standard assembly returned by the high-level Node factory. */
+export interface NodeTerminalApp<State, Root> {
+  readonly adapter: PlatformAdapter;
+  readonly app: TerminalAppFacade<State, Root>;
+  readonly capabilities: CapabilityLedger;
+  readonly host: NodeTerminalHost;
+  readonly interaction: InputInteractionHost;
+  readonly probes: ProbeBroker;
+  readonly selection: PlatformProfileSelection;
+  readonly session: TerminalSession;
+  readonly stdio: StdioTerminal | null;
+  readonly writer: SerializedWriter;
+}
+
+/**
+ * Assemble and mount a source-backed app on the standard Node terminal path.
+ * The returned object exposes the assembled boundaries for diagnostics and
+ * adapter work while `app` remains the ordinary facade used by applications.
+ */
+export function createNodeTerminalApp<State, Root>(
+  options: NodeTerminalAppFactoryOptions<State, Root>,
+): NodeTerminalApp<State, Root> {
+  const selection = options.platformSelection ?? selectPlatformProfile(environmentInput(options));
+  const route = options.route ?? defaultRoute(selection, options.routeGeneration);
+  const stdio =
+    options.stdio ??
+    createStdioTerminal({
+      ...(options.input === undefined ? {} : { input: options.input }),
+      modes: selection.modes,
+      ...(options.output === undefined ? {} : { output: options.output }),
+      rawMode: selection.rawMode && (options.rawMode ?? true),
+    });
+  const adapter = options.adapter ?? selection.adapter ?? fallbackAdapter(selection);
+  const routeConfiguration =
+    options.routeConfiguration ?? defaultRouteConfiguration(route, selection, options.environment);
+  const capabilities =
+    options.capabilities ??
+    new CapabilityLedger({
+      route: route.routeId,
+      routeGeneration: route.routeGeneration,
+    });
+  const parser = options.parser ?? new InputParser({ routeGeneration: route.routeGeneration });
+  const writer = options.writer ?? new SerializedWriter(stdio.sink);
+  const session =
+    options.session ??
+    new TerminalSession({
+      initialModes: options.initialModes ?? defaultInitialModes(selection),
+      modes: new ModeLeaseManager(),
+      parser,
+      routeGeneration: route.routeGeneration,
+      surfaceId: options.surfaceId ?? "sytui-node-terminal",
+      writer,
+    });
+  const probes = options.probes ?? createProbeBroker(capabilities);
+  const host =
+    options.host ??
+    createHost({
+      adapter,
+      capabilities,
+      clock: options.clock ?? { now: () => Date.now() },
+      handle: options.handle ?? stdio.handle,
+      ...(options.onRead === undefined ? {} : { onRead: options.onRead }),
+      probes,
+      route: routeConfiguration,
+      session,
+      teardown: options.teardown ?? {
+        scheduler: defaultTeardownScheduler(),
+        timeoutMs: 5_000,
+      },
+    });
+  const interaction = options.interaction ?? createInteraction(options.interactionOptions);
+  const app = createTerminalApp({
+    host,
+    interaction,
+    profile: options.profile ?? selection.profile,
+    renderRoot: options.renderRoot,
+    resourceProfile: options.resourceProfile,
+    session,
+    source: options.source,
+  });
+  return Object.freeze({
+    adapter,
+    app,
+    capabilities,
+    host,
+    interaction,
+    probes,
+    selection,
+    session,
+    stdio: options.stdio === undefined ? stdio : options.stdio,
+    writer,
+  });
+}
+
+/** Mount and run a standard Node terminal app until EOF or unavailability. */
+export async function runNodeTerminalApp<State, Root>(
+  options: NodeTerminalAppFactoryOptions<State, Root>,
+): Promise<TerminalAppRunReceipt> {
+  return createNodeTerminalApp(options).app.run();
+}
+
+function environmentInput<State, Root>(
+  options: NodeTerminalAppFactoryOptions<State, Root>,
+): Readonly<{
+  readonly conptyBuild?: ConptyBuildConfiguration;
+  readonly inputIsTTY: boolean;
+  readonly noColor?: boolean;
+  readonly outputIsTTY: boolean;
+  readonly platform: string;
+  readonly rawModeAvailable: boolean;
+  readonly term?: string;
+}> {
+  const input = options.input ?? process.stdin;
+  const output = options.output ?? process.stdout;
+  const environment = options.environment ?? {};
+  const outputIsTTY = environment.outputIsTTY ?? output.isTTY === true;
+  return {
+    ...(environment.conptyBuild === undefined ? {} : { conptyBuild: environment.conptyBuild }),
+    inputIsTTY: environment.inputIsTTY ?? input.isTTY ?? outputIsTTY,
+    ...(environment.noColor === undefined ? {} : { noColor: environment.noColor }),
+    outputIsTTY,
+    platform: environment.platform ?? process.platform,
+    rawModeAvailable: environment.rawModeAvailable ?? input.setRawMode !== undefined,
+    ...(environment.term === undefined ? {} : { term: environment.term }),
+  };
+}
+
+function defaultRoute(selection: PlatformProfileSelection, routeGeneration = "1"): RouteEvidence {
+  const conpty = selection.kind === "conpty";
+  return Object.freeze({
+    routeId: "sytui-node-terminal",
+    routeGeneration,
+    observedAt: "0",
+    topology: Object.freeze([
+      Object.freeze({
+        kind: conpty ? ("conpty" as const) : ("terminal" as const),
+        name: conpty ? "conpty" : "stdio",
+        version: "0.1",
+        configurationHash: "0".repeat(64),
+      }),
+    ]),
+  });
+}
+
+function defaultRouteConfiguration(
+  route: RouteEvidence,
+  selection: PlatformProfileSelection,
+  environment: NodeTerminalEnvironment | undefined,
+): PlatformRouteConfiguration {
+  if (selection.kind === "plain") {
+    return {
+      kind: "plain",
+      adapterVersion: "0.1",
+      configurationRevision: "0.1",
+      route,
+      profile: { kind: "plain", revision: "0.1" },
+    };
+  }
+  if (selection.kind === "conpty" && environment?.conptyBuild !== undefined) {
+    return {
+      kind: "conpty",
+      adapterVersion: "0.1",
+      configurationRevision: "0.1",
+      route,
+      profile: { kind: "conpty-ansi-vt", revision: "0.1" },
+      build: environment.conptyBuild,
+      teardown: { kind: "close-pseudoconsole-handle", revision: "0.1" },
+    };
+  }
+  return {
+    kind: "posix-tty",
+    adapterVersion: "0.1",
+    configurationRevision: "0.1",
+    route,
+    profile: {
+      kind: "posix-tty",
+      revision: "0.1",
+      terminfoProfile: selection.profile.kind === "terminfo" ? selection.profile.name : "ansi",
+    },
+  };
+}
+
+function fallbackAdapter(selection: PlatformProfileSelection): PlatformAdapter {
+  return selection.kind === "plain" ? PLAIN_ADAPTER : POSIX_TTY_ADAPTER;
+}
+
+function defaultInitialModes(selection: PlatformProfileSelection): readonly TerminalMode[] {
+  return selection.kind === "plain" ? [] : ["raw", "alternate-screen", "cursor"];
+}
+
+function createProbeBroker(capabilities: CapabilityLedger): ProbeBroker {
+  return new ProbeBroker({
+    ledger: capabilities,
+    parserLeases: {
+      acquire(context) {
+        return Object.freeze({ ...context, release: () => undefined });
+      },
+    },
+    querySink: { send: () => undefined },
+  });
+}
+
+function createInteraction(options: InputInteractionHostOptions | undefined): InputInteractionHost {
+  return new InputInteractionHost(
+    options ?? {
+      commands: new CommandRegistry(),
+      dispatcher: new EventDispatcher(),
+      focus: new FocusManager(),
+      hitTester: new HitTester(),
+    },
+  );
+}
+
+function defaultTeardownScheduler(): NodeHostTeardownScheduler {
+  return {
+    schedule(timeoutMs) {
+      let resolveExpired: (() => void) | null = null;
+      const expired = new Promise<void>((resolve) => {
+        resolveExpired = resolve;
+      });
+      const timer = setTimeout(() => resolveExpired?.(), timeoutMs);
+      return Object.freeze({
+        expired,
+        cancel: () => clearTimeout(timer),
+      });
+    },
+  };
+}
+
+function createHost(
+  options: NodeTerminalHostOptions &
+    Readonly<{ readonly onRead?: (receipt: NodeHostReadReceipt) => void }>,
+): NodeTerminalHost {
+  const { onRead, ...hostOptions } = options;
+  if (onRead === undefined) return new NodeTerminalHost(hostOptions);
+  return new ObservingNodeTerminalHost({ ...hostOptions, onRead });
+}
+
+class ObservingNodeTerminalHost extends NodeTerminalHost {
+  readonly #onRead: (receipt: NodeHostReadReceipt) => void;
+
+  constructor(
+    options: NodeTerminalHostOptions &
+      Readonly<{ readonly onRead: (receipt: NodeHostReadReceipt) => void }>,
+  ) {
+    super(options);
+    this.#onRead = options.onRead;
+  }
+
+  override async read(): Promise<NodeHostReadReceipt> {
+    const receipt = await super.read();
+    this.#onRead(receipt);
+    return receipt;
+  }
 }
 
 function validateFactoryOptions<State, Root>(
