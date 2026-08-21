@@ -1562,6 +1562,14 @@ export type {
   NodeTerminalHostSnapshot,
   NodeTerminalHostState,
 } from "./host-node.ts";
+export { InputInteractionHost } from "./interaction-host.ts";
+export type {
+  InputInteractionHostOptions,
+  InputInteractionHostSnapshot,
+  InputInteractionReceipt,
+  InputInteractionRoute,
+  InputInteractionViewport,
+} from "./interaction-host.ts";
 export { CONPTY_ADAPTER, POSIX_TTY_ADAPTER, PlatformAdapterError } from "./platform-adapter.ts";
 export type {
   ConptyAnsiVtProfile,

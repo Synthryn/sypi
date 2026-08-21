@@ -6,6 +6,7 @@ import {
   EventDispatcher,
   FocusManager,
   HitTester,
+  KeyboardRouter,
   PointerRouter,
   type CommandContext,
   type InteractionInput,
@@ -47,6 +48,44 @@ function pointerTarget(
 }
 
 describe("SyTUI interaction kernel", () => {
+  it("routes a focused key and leaves an unmatched key unhandled", () => {
+    const registry = new CommandRegistry();
+    const dispatcher = new EventDispatcher();
+    const focus = new FocusManager();
+    expect(dispatcher.registerTarget(pointerTarget(2n, null)).ok).toBe(true);
+    expect(focus.registerScope({ id: "main", nodeIds: [2n] }).ok).toBe(true);
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    expect(
+      registry.register({
+        id: "button.activate",
+        title: "activate button",
+        source: "focused-component",
+        keyboardRoutes: [{ keys: [stroke("enter")] }],
+      }).ok,
+    ).toBe(true);
+    const router = new KeyboardRouter(registry, dispatcher);
+    const received: string[] = [];
+    expect(
+      dispatcher.addListener(2n, "target", (event) => received.push(event.kind)),
+    ).toMatchObject({ ok: true });
+
+    const handled = router.dispatch(
+      { kind: "keyboard", sequence: [stroke("enter")] },
+      { ...context, focusedNodeId: 2n },
+    );
+    expect(handled).toMatchObject({
+      ok: true,
+      value: { handled: true, targetId: 2n, command: { commandId: "button.activate" } },
+    });
+    expect(received).toEqual(["keyboard"]);
+    expect(
+      router.dispatch(
+        { kind: "keyboard", sequence: [stroke("escape")] },
+        { ...context, focusedNodeId: 2n },
+      ),
+    ).toMatchObject({ ok: true, value: { handled: false, command: null, event: null } });
+  });
+
   it("uses one command registry with deterministic precedence and conflict diagnostics", () => {
     const registry = new CommandRegistry();
     expect(
@@ -317,6 +356,33 @@ describe("SyTUI interaction kernel", () => {
         button: "primary",
       }),
     ).toMatchObject({ ok: true, value: { targetId: 2n, activated: false, captured: true } });
+
+    expect(
+      router.move({
+        kind: "pointer",
+        pointerId: 3,
+        phase: "move",
+        column: 7,
+        row: 0,
+        gesture: "drag",
+        button: "primary",
+      }),
+    ).toMatchObject({ ok: true, value: { targetId: null } });
+
+    const cancelPress = router.press({
+      kind: "pointer",
+      pointerId: 4,
+      phase: "press",
+      column: 3,
+      row: 0,
+      gesture: "activate",
+      button: "primary",
+    });
+    expect(cancelPress).toMatchObject({ ok: true });
+    expect(router.cancel(4)).toMatchObject({
+      ok: true,
+      value: { targetId: 2n, cancelled: true, event: { event: { kind: "pointer" } } },
+    });
   });
 
   it("rejects malformed geometry and duplicate targets with typed errors", () => {

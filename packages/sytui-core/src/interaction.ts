@@ -657,6 +657,72 @@ export class CommandRegistry {
   }
 }
 
+export interface KeyboardOutcome {
+  readonly targetId: NodeId | null;
+  readonly command: CommandInvocation | null;
+  readonly event: EventDispatchResult | null;
+  readonly handled: boolean;
+}
+
+/** Routes a normalized key sequence through the shared command and event paths. */
+export class KeyboardRouter {
+  readonly #commands: CommandRegistry;
+  readonly #dispatcher: EventDispatcher;
+
+  constructor(commands: CommandRegistry, dispatcher: EventDispatcher) {
+    this.#commands = commands;
+    this.#dispatcher = dispatcher;
+  }
+
+  dispatch(
+    input: Extract<InteractionInput, { readonly kind: "keyboard" }>,
+    context: CommandContext,
+  ): InteractionResult<KeyboardOutcome> {
+    const normalized: KeyStroke[] = [];
+    for (const stroke of input.sequence) {
+      const result = normalizeKeyStroke(stroke);
+      if (!result.ok) return result;
+      normalized.push(result.value);
+    }
+    const command = this.#commands.dispatch(
+      { kind: "keyboard", sequence: normalized, targetId: context.focusedNodeId },
+      { ...context, inputRoute: "keyboard" },
+    );
+    if (!command.ok) {
+      if (command.error.code === "interaction-command-missing") {
+        return success(
+          Object.freeze({
+            targetId: context.focusedNodeId,
+            command: null,
+            event: null,
+            handled: false,
+          }),
+        );
+      }
+      return command;
+    }
+    const targetId = command.value.targetId;
+    if (targetId === null) {
+      return success(
+        Object.freeze({ targetId: null, command: command.value, event: null, handled: true }),
+      );
+    }
+    const event = this.#dispatcher.dispatch(targetId, {
+      kind: "keyboard",
+      sequence: normalized,
+    });
+    if (!event.ok) return event;
+    return success(
+      Object.freeze({
+        targetId,
+        command: command.value,
+        event: event.value,
+        handled: true,
+      }),
+    );
+  }
+}
+
 export interface CompositeKeyContract {
   readonly id: string;
   readonly sequence: readonly KeyStroke[];
@@ -1719,6 +1785,9 @@ export class PointerRouter {
     input: Extract<InteractionInput, { readonly kind: "pointer" }>,
   ): InteractionResult<PointerOutcome> {
     if (input.phase !== "press") return failure(this.pointerError("press", input.phase));
+    if (!validPointerId(input.pointerId) || this.#pointers.has(input.pointerId)) {
+      return failure(this.pointerError("press", String(input.pointerId)));
+    }
     const hit = this.#hitTester.hitTest(input.column, input.row);
     if (!hit.ok) return hit;
     if (hit.value === null) return success(this.emptyPointerOutcome(false));
@@ -1729,7 +1798,10 @@ export class PointerRouter {
       capturedTargetId: null,
     });
     const event = this.#dispatcher.dispatch(hit.value.targetId, input);
-    if (!event.ok) return event;
+    if (!event.ok) {
+      this.#pointers.delete(input.pointerId);
+      return event;
+    }
     return success(
       Object.freeze({
         targetId: hit.value.targetId,
@@ -1746,6 +1818,9 @@ export class PointerRouter {
     input: Extract<InteractionInput, { readonly kind: "pointer" }>,
   ): InteractionResult<PointerOutcome> {
     if (input.phase !== "release") return failure(this.pointerError("release", input.phase));
+    if (!validPointerId(input.pointerId)) {
+      return failure(this.pointerError("release", String(input.pointerId)));
+    }
     const state = this.#pointers.get(input.pointerId);
     if (state === undefined) return success(this.emptyPointerOutcome(true));
     this.#pointers.delete(input.pointerId);
@@ -1774,8 +1849,38 @@ export class PointerRouter {
     );
   }
 
+  move(
+    input: Extract<InteractionInput, { readonly kind: "pointer" }>,
+  ): InteractionResult<PointerOutcome> {
+    if (input.phase !== "move") return failure(this.pointerError("move", input.phase));
+    if (!validPointerId(input.pointerId)) {
+      return failure(this.pointerError("move", String(input.pointerId)));
+    }
+    const state = this.#pointers.get(input.pointerId);
+    const hit = this.#hitTester.hitTest(input.column, input.row);
+    if (!hit.ok) return hit;
+    const targetId = state?.capturedTargetId ?? hit.value?.targetId ?? null;
+    if (targetId === null) return success(this.emptyPointerOutcome(false));
+    const ownerId =
+      state?.capturedTargetId === null || state === undefined
+        ? (hit.value?.ownerId ?? null)
+        : state.pressedOwnerId;
+    const event = this.#dispatcher.dispatch(targetId, input);
+    if (!event.ok) return event;
+    return success(
+      Object.freeze({
+        targetId,
+        ownerId,
+        activated: false,
+        cancelled: false,
+        captured: state?.capturedTargetId !== null && state !== undefined,
+        event: event.value,
+      }),
+    );
+  }
+
   capture(pointerId: number, targetId: NodeId): InteractionResult<boolean> {
-    const state = this.#pointers.get(pointerId);
+    const state = validPointerId(pointerId) ? this.#pointers.get(pointerId) : undefined;
     if (state === undefined || this.#dispatcher.getTarget(targetId) === undefined) {
       return failure(this.pointerError("capture", "missing pointer or target"));
     }
@@ -1784,7 +1889,7 @@ export class PointerRouter {
   }
 
   releaseCapture(pointerId: number): InteractionResult<boolean> {
-    const state = this.#pointers.get(pointerId);
+    const state = validPointerId(pointerId) ? this.#pointers.get(pointerId) : undefined;
     if (state === undefined)
       return failure(this.pointerError("release-capture", "missing pointer"));
     state.capturedTargetId = null;
@@ -1792,9 +1897,20 @@ export class PointerRouter {
   }
 
   cancel(pointerId: number): InteractionResult<PointerOutcome> {
+    if (!validPointerId(pointerId)) return failure(this.pointerError("cancel", String(pointerId)));
     const state = this.#pointers.get(pointerId);
     if (state === undefined) return success(this.emptyPointerOutcome(true));
     this.#pointers.delete(pointerId);
+    const event = this.#dispatcher.dispatch(state.capturedTargetId ?? state.pressedTargetId, {
+      kind: "pointer",
+      pointerId,
+      phase: "cancel",
+      column: 0,
+      row: 0,
+      gesture: "activate",
+      button: state.button,
+    });
+    if (!event.ok) return event;
     return success(
       Object.freeze({
         targetId: state.capturedTargetId ?? state.pressedTargetId,
@@ -1802,7 +1918,7 @@ export class PointerRouter {
         activated: false,
         cancelled: true,
         captured: state.capturedTargetId !== null,
-        event: null,
+        event: event.value,
       }),
     );
   }
@@ -1810,6 +1926,9 @@ export class PointerRouter {
   wheel(
     input: Extract<InteractionInput, { readonly kind: "wheel" }>,
   ): InteractionResult<PointerOutcome> {
+    if (!validPointerId(input.pointerId)) {
+      return failure(this.pointerError("wheel", String(input.pointerId)));
+    }
     const hit = this.#hitTester.hitTest(input.column, input.row);
     if (!hit.ok) return hit;
     if (hit.value === null) return success(this.emptyPointerOutcome(false));
@@ -1847,4 +1966,8 @@ export class PointerRouter {
       "press a visible target before capture, release, or cancel",
     );
   }
+}
+
+function validPointerId(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
 }
