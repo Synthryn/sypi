@@ -24,6 +24,7 @@ import type {
 } from "./index.ts";
 import {
   artifactError,
+  createArtifactPreparation,
   freezeArtifactSnapshot,
   isCompleteArtifactSnapshot,
   rootScopeIdFor,
@@ -175,14 +176,13 @@ export class InputInteractionHost {
     return this.#publicationLeases.release(lease);
   }
 
-  /**
-   * Validate every interaction registry without changing the live host. The
-   * returned preparation is committed by the app only after its frame write
-   * completes, keeping the visible frame and dispatch graph on one revision.
-   */
+  /** Validate and stage a complete artifact publication for the rendered frame. */
   prepareArtifacts(
     artifacts: InputInteractionArtifactSnapshot,
+    lease?: InputInteractionPublicationLease,
   ): InteractionResult<InputInteractionArtifactPreparation> {
+    const leaseCheck = this.#publicationLeases.check(lease?.token, "prepare");
+    if (!leaseCheck.ok) return leaseCheck;
     let frozen: InputInteractionArtifactSnapshot;
     try {
       frozen = freezeArtifactSnapshot(artifacts);
@@ -199,10 +199,7 @@ export class InputInteractionHost {
     }
     const validated = validateArtifactSnapshot(frozen, this.#artifactLimits);
     if (!validated.ok) return validated;
-    const preparation: InputInteractionArtifactPreparation = Object.freeze({
-      artifacts: frozen,
-      generation: this.#artifactGeneration,
-    });
+    const preparation = createArtifactPreparation(frozen, this.#artifactGeneration, lease?.token);
     this.#preparations.add(preparation);
     return success(preparation);
   }
@@ -214,6 +211,8 @@ export class InputInteractionHost {
    * unexpectedly rejects after preparation.
    */
   commitArtifacts(preparation: InputInteractionArtifactPreparation): InteractionResult<boolean> {
+    const leaseCheck = this.#publicationLeases.check(preparation.leaseToken, "commit");
+    if (!leaseCheck.ok) return leaseCheck;
     if (
       !this.#preparations.has(preparation) ||
       preparation.generation !== this.#artifactGeneration

@@ -28,6 +28,7 @@ import {
   type NodeHostTeardownScheduler,
   type PosixTtyRouteConfiguration,
   type WriterSink,
+  type InputInteractionArtifactPreparation,
   type InputInteractionArtifactSnapshot,
   type TerminalAppRenderResult,
   type TerminalAppRenderOutput,
@@ -300,6 +301,13 @@ function invokeRender(
   const render = sequence.at(index);
   if (render === undefined) throw new Error(`missing render fixture at ${index}`);
   return render();
+}
+
+function preparedArtifact(
+  result: ReturnType<InputInteractionHost["prepareArtifacts"]>,
+): InputInteractionArtifactPreparation {
+  if (!result.ok) throw new Error(result.error.received[0] ?? result.error.code);
+  return result.value;
 }
 
 function duplicateTargetArtifact(
@@ -605,7 +613,11 @@ describe("SyTUI terminal app runner", () => {
 
   it("publishes frame B registries together and dispatches them immediately", async () => {
     const invocations: CommandInvocation[] = [];
-    const fixtureState = fixture({ onCommand: (invocation) => invocations.push(invocation) });
+    const fixtureState = fixture({
+      onCommand: (invocation) => {
+        invocations.push(invocation);
+      },
+    });
     let renderCount = 0;
     const sequence = [
       { artifacts: artifactA(2, 1n), frame: frame("1", "1   ") },
@@ -705,8 +717,19 @@ describe("SyTUI terminal app runner", () => {
     });
 
     await app.start();
+    const bypassPreparation = preparedArtifact(
+      fixtureState.interaction.prepareArtifacts(artifactA(2, 3n)),
+    );
     const step = app.step();
     await writeStarted.promise;
+    expect(fixtureState.interaction.prepareArtifacts(artifactB(2n))).toMatchObject({
+      ok: false,
+      error: { operation: "interaction.artifacts.prepare" },
+    });
+    expect(fixtureState.interaction.commitArtifacts(bypassPreparation)).toMatchObject({
+      ok: false,
+      error: { operation: "interaction.artifacts.commit" },
+    });
     expect(fixtureState.interaction.replaceArtifacts(artifactA(2, 3n))).toMatchObject({
       ok: false,
       error: {
@@ -800,7 +823,11 @@ describe("SyTUI terminal app runner", () => {
 
   it("rejects an invalid frame B before writing and keeps frame A dispatchable", async () => {
     const invocations: CommandInvocation[] = [];
-    const fixtureState = fixture({ onCommand: (invocation) => invocations.push(invocation) });
+    const fixtureState = fixture({
+      onCommand: (invocation) => {
+        invocations.push(invocation);
+      },
+    });
     let renderCount = 0;
     const sequence = [
       { artifacts: artifactA(2, 1n), frame: frame("1", "1   ") },

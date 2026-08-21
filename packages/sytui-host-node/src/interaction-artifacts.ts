@@ -51,11 +51,24 @@ export interface InputInteractionArtifactSnapshot extends InputInteractionArtifa
 export interface InputInteractionArtifactPreparation {
   readonly artifacts: InputInteractionArtifactSnapshot;
   readonly generation: number;
+  readonly leaseToken?: symbol;
 }
 
 export interface InputInteractionParent {
   readonly childId: bigint;
   readonly parentId: bigint | null;
+}
+
+export function createArtifactPreparation(
+  artifacts: InputInteractionArtifactSnapshot,
+  generation: number,
+  leaseToken: symbol | undefined,
+): InputInteractionArtifactPreparation {
+  return Object.freeze({
+    artifacts,
+    generation,
+    ...(leaseToken === undefined ? {} : { leaseToken }),
+  });
 }
 
 export function isCompleteArtifactSnapshot(

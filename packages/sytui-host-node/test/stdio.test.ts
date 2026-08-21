@@ -34,13 +34,13 @@ class FakeInput extends EventEmitter implements StdioInputStream {
   resumeCalls = 0;
   rawCalls: boolean[] = [];
 
-  override pause(): this {
+  pause(): this {
     this.pauseCalls += 1;
     if (this.failPause) throw new Error("pause failed");
     return this;
   }
 
-  override resume(): this {
+  resume(): this {
     this.resumeCalls += 1;
     return this;
   }

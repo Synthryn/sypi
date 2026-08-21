@@ -10,6 +10,7 @@ import type {
   InputInteractionArtifactPreparation,
   InputInteractionHost,
   InputInteractionHostSnapshot,
+  InputInteractionPublicationLease,
   InputInteractionReceipt,
 } from "./interaction-host.ts";
 import type { CellFrame, ResourceProfile } from "@sytui/spec";
@@ -284,7 +285,7 @@ export class TerminalApp {
         );
       }
     };
-    return this.renderFrameWithLease(reason, events).then(
+    return this.renderFrameWithLease(reason, events, lease.value).then(
       (output) => {
         release();
         return output;
@@ -299,6 +300,7 @@ export class TerminalApp {
   private async renderFrameWithLease(
     reason: TerminalAppRenderReason,
     events: readonly InputInteractionReceipt[],
+    lease: InputInteractionPublicationLease,
   ): Promise<NodeHostWriteReceipt> {
     const context: TerminalAppRenderContext = {
       events,
@@ -364,7 +366,7 @@ export class TerminalApp {
     }
     let preparation: InputInteractionArtifactPreparation | null = null;
     if (artifacts !== undefined) {
-      const prepared = this.#interaction.prepareArtifacts(artifacts);
+      const prepared = this.#interaction.prepareArtifacts(artifacts, lease);
       if (!prepared.ok) {
         throw new TerminalAppError(
           "SYTUI_APP_ARTIFACT_FAILURE",

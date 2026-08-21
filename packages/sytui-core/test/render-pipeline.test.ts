@@ -430,7 +430,7 @@ function nestedColumnPanels(): SceneSnapshot {
   const view = (
     id: string,
     children: readonly string[],
-    layout: typeof panelLayout,
+    layout: SceneSnapshot["nodes"][number]["style"]["layout"],
   ): SceneSnapshot["nodes"][number] => ({
     bindings: [],
     children,

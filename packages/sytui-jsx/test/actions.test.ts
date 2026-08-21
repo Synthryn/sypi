@@ -116,7 +116,9 @@ describe("SyTUI action registry", () => {
     const node = requireButton(scene);
     const calls: UIActionContext[] = [];
     const registry = createActionRegistry();
-    registry.register("navigation.next", (context) => calls.push(context));
+    registry.register("navigation.next", (context) => {
+      calls.push(context);
+    });
 
     await registry.dispatch(scene, node.id, { kind: "keyboard", key: "down" });
     await registry.dispatch(scene, node.id, { kind: "keyboard", key: "enter" });
@@ -136,7 +138,9 @@ describe("SyTUI action registry", () => {
     const node = requireButton(scene);
     const calls: UIActionContext[] = [];
     const registry = createActionRegistry();
-    registry.register("navigation.jump", (context) => calls.push(context));
+    registry.register("navigation.jump", (context) => {
+      calls.push(context);
+    });
 
     await registry.dispatch(scene, node.id, {
       kind: "keyboard",
@@ -158,7 +162,9 @@ describe("SyTUI action registry", () => {
     const node = requireButton(scene);
     const calls: UIActionContext[] = [];
     const registry = createActionRegistry();
-    registry.register("palette.open", (context) => calls.push(context));
+    registry.register("palette.open", (context) => {
+      calls.push(context);
+    });
 
     await registry.dispatch(scene, node.id, {
       kind: "keyboard",
@@ -188,7 +194,9 @@ describe("SyTUI action registry", () => {
     const node = requireButton(scene);
     const calls: UIActionContext[] = [];
     const registry = createActionRegistry();
-    registry.register("document.save", (context) => calls.push(context));
+    registry.register("document.save", (context) => {
+      calls.push(context);
+    });
 
     const direct = await registry.dispatch(scene, node.id, {
       kind: "keyboard",
@@ -218,7 +226,9 @@ describe("SyTUI action registry", () => {
     const node = requireButton(scene);
     const calls: UIActionContext[] = [];
     const registry = createActionRegistry();
-    registry.register("menu.open", (context) => calls.push(context));
+    registry.register("menu.open", (context) => {
+      calls.push(context);
+    });
 
     await registry.dispatch(scene, node.id, {
       kind: "pointer",

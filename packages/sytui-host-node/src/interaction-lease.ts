@@ -13,6 +13,28 @@ export class InputInteractionPublicationLeaseManager {
     return this.#lease !== null;
   }
 
+  check(token: symbol | undefined, operation: "commit" | "prepare"): InteractionResult<boolean> {
+    if (
+      (this.#lease === null && token === undefined) ||
+      (this.#lease !== null && token === this.#lease.token)
+    ) {
+      return success(true);
+    }
+    return failure(
+      artifactError(
+        "interaction-target-invalid",
+        `interaction.artifacts.${operation}`,
+        ["the active renderer publication lease"],
+        [
+          this.#lease === null
+            ? "preparation lease is no longer active"
+            : "direct artifact publication is blocked while a renderer owns the lease",
+        ],
+        "use the active renderer publication lease for prepare and commit",
+      ),
+    );
+  }
+
   acquire(): InteractionResult<InputInteractionPublicationLease> {
     if (this.#lease !== null) {
       return failure(

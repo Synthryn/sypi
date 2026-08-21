@@ -370,7 +370,9 @@ describe("SyTUI input interaction host", () => {
       dispatcher,
       focus,
       hitTester,
-      onCommand: (invocation) => invocations.push(invocation),
+      onCommand: (invocation) => {
+        invocations.push(invocation);
+      },
     });
 
     const results = host.dispatchBatch(parse(`${escape}[<0;3;2M${escape}[<0;3;2m`));
@@ -440,7 +442,11 @@ describe("SyTUI input interaction host", () => {
 
   it("keeps text, resize, and terminal focus deterministic without swallowing errors", () => {
     const text: string[] = [];
-    const { host } = hostFixture({ onText: (value) => text.push(value) });
+    const { host } = hostFixture({
+      onText: (value) => {
+        text.push(value);
+      },
+    });
     const parser = new InputParser();
     const textEvent = firstEvent(parser.feed("hello", { atMs: 1 }));
     expect(host.dispatch(textEvent)).toMatchObject({

@@ -4,6 +4,7 @@
     "noEmit": true,
     "target": "ES2024",
     "lib": ["ES2024"],
+    "jsx": "react-jsx",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "paths": {
