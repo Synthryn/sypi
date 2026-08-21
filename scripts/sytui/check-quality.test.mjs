@@ -6,7 +6,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
-import { auditQuality, collectQualityInput } from "./check-quality.mjs";
+import {
+  auditQuality,
+  collectQualityInput,
+  SYTUI_ORCHESTRATION_BUDGETS,
+} from "./check-quality.mjs";
 
 const input = collectQualityInput();
 
@@ -37,6 +41,85 @@ void test("accepts the current attribution, package, and strict-gate inventory",
   );
   assert.equal(audit.nestedFormatterCount, 0);
   assert.ok(audit.laneFileCount > 0);
+  assert.equal(audit.orchestrationCount, Object.keys(SYTUI_ORCHESTRATION_BUDGETS).length);
+});
+
+void test("rejects orchestration growth past the checked baseline", () => {
+  const target = input.laneFiles.find((file) => file.path === "scripts/sytui/ticket-runner.mjs");
+  assert.ok(target);
+  const audit = auditQuality({
+    ...input,
+    laneFiles: input.laneFiles.map((file) =>
+      file.path === target.path ? { ...file, text: `${file.text}\n` } : file,
+    ),
+  });
+
+  const finding = audit.findings.find(
+    (candidate) =>
+      candidate.rule === "SYTUI-ORCHESTRATION-BUDGET" && candidate.path === target.path,
+  );
+  assert.ok(finding);
+  assert.match(finding.message, /checked baseline exceeded/u);
+  assert.match(finding.remedy, /split/u);
+});
+
+void test("keeps the native benchmark gate on its explicit baseline", () => {
+  const target = input.laneFiles.find((file) => file.path === "benchmarks/sytui/native-gate.mjs");
+  assert.ok(target);
+  const audit = auditQuality({
+    ...input,
+    laneFiles: input.laneFiles.map((file) =>
+      file.path === target.path ? { ...file, text: `${file.text}\n` } : file,
+    ),
+  });
+
+  assert.ok(
+    audit.findings.some(
+      (finding) =>
+        finding.rule === "SYTUI-ORCHESTRATION-BUDGET" &&
+        finding.path === target.path &&
+        finding.remedy.includes("split"),
+    ),
+  );
+});
+
+void test("requires new handwritten orchestration modules to enter the baseline", () => {
+  const audit = auditQuality({
+    ...input,
+    laneFiles: [
+      ...input.laneFiles,
+      {
+        path: "scripts/sytui/new-orchestration.mjs",
+        text: "#!/usr/bin/env node\nexport function run() { return 1; }\n",
+      },
+    ],
+  });
+
+  assert.ok(
+    audit.findings.some(
+      (finding) =>
+        finding.rule === "SYTUI-ORCHESTRATION-INVENTORY" &&
+        finding.path === "scripts/sytui/new-orchestration.mjs",
+    ),
+  );
+});
+
+void test("allows only explicitly marked generated-data modules outside the baseline", () => {
+  const audit = auditQuality({
+    ...input,
+    laneFiles: [
+      ...input.laneFiles,
+      {
+        path: "scripts/sytui/fixture.generated-data.mjs",
+        text: "// @generated data\n" + "const values = [\n".repeat(2_000),
+      },
+    ],
+  });
+
+  assert.equal(
+    audit.findings.some((finding) => finding.path === "scripts/sytui/fixture.generated-data.mjs"),
+    false,
+  );
 });
 
 void test("rejects a missing inherited attribution marker", () => {

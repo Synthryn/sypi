@@ -55,6 +55,134 @@ const QUALITY_LANES = Object.freeze([
 ]);
 const CODE_EXTENSIONS = /\.(?:js|mjs|ts|tsx)$/u;
 
+// Existing orchestration files are grandfathered at their checked-in size. A
+// future split may lower a limit, but adding behavior must not raise one.
+export const SYTUI_ORCHESTRATION_BUDGETS = Object.freeze({
+  "scripts/sytui/build-packages.mjs": Object.freeze({
+    maxLines: 65,
+    maxComplexity: 18,
+    nextSplit: "package discovery and build execution",
+  }),
+  "scripts/sytui/check-boundaries.mjs": Object.freeze({
+    maxLines: 254,
+    maxComplexity: 47,
+    nextSplit: "package graph loading from manifest validation",
+  }),
+  "scripts/sytui/check-errors.mjs": Object.freeze({
+    maxLines: 49,
+    maxComplexity: 16,
+    nextSplit: "error classification from report formatting",
+  }),
+  "scripts/sytui/check-quality.mjs": Object.freeze({
+    maxLines: 1092,
+    maxComplexity: 86,
+    nextSplit: "inventory collection from policy checks and report writers",
+  }),
+  "scripts/sytui/check-security.mjs": Object.freeze({
+    maxLines: 622,
+    maxComplexity: 97,
+    nextSplit: "package admission from report generation",
+  }),
+  "scripts/sytui/fast-gate.mjs": Object.freeze({
+    maxLines: 438,
+    maxComplexity: 57,
+    nextSplit: "stage scheduling from process supervision",
+  }),
+  "scripts/sytui/localization-report.mjs": Object.freeze({
+    maxLines: 98,
+    maxComplexity: 10,
+    nextSplit: "catalog loading from report rendering",
+  }),
+  "scripts/sytui/p1-08-focused.mjs": Object.freeze({
+    maxLines: 22,
+    maxComplexity: 5,
+    nextSplit: "command setup from result verification",
+  }),
+  "scripts/sytui/p1-09-focused.mjs": Object.freeze({
+    maxLines: 22,
+    maxComplexity: 5,
+    nextSplit: "command setup from result verification",
+  }),
+  "scripts/sytui/p1-10-focused.mjs": Object.freeze({
+    maxLines: 23,
+    maxComplexity: 5,
+    nextSplit: "command setup from result verification",
+  }),
+  "scripts/sytui/p3-07-focused.mjs": Object.freeze({
+    maxLines: 22,
+    maxComplexity: 5,
+    nextSplit: "command setup from result verification",
+  }),
+  "scripts/sytui/p4-01-focused.mjs": Object.freeze({
+    maxLines: 68,
+    maxComplexity: 15,
+    nextSplit: "fixture setup from focused assertion",
+  }),
+  "scripts/sytui/p4-02-artifacts.mjs": Object.freeze({
+    maxLines: 60,
+    maxComplexity: 15,
+    nextSplit: "artifact loading from receipt validation",
+  }),
+  "scripts/sytui/p4-02-focused.mjs": Object.freeze({
+    maxLines: 189,
+    maxComplexity: 61,
+    nextSplit: "process execution from artifact validation",
+  }),
+  "scripts/sytui/p4-03-focused.mjs": Object.freeze({
+    maxLines: 48,
+    maxComplexity: 15,
+    nextSplit: "command setup from result verification",
+  }),
+  "scripts/sytui/p4-04-artifacts.mjs": Object.freeze({
+    maxLines: 724,
+    maxComplexity: 99,
+    nextSplit: "benchmark corpus evaluation from artifact writing",
+  }),
+  "scripts/sytui/p4-05-artifacts.mjs": Object.freeze({
+    maxLines: 1184,
+    maxComplexity: 258,
+    nextSplit: "evidence admission from equivalence and report writing",
+  }),
+  "scripts/sytui/p4-05-focused.mjs": Object.freeze({
+    maxLines: 76,
+    maxComplexity: 24,
+    nextSplit: "binding setup from focused verification",
+  }),
+  "scripts/sytui/p5-03-focused.mjs": Object.freeze({
+    maxLines: 629,
+    maxComplexity: 133,
+    nextSplit: "candidate loading from contract evaluation",
+  }),
+  "scripts/sytui/release-lab-executor.mjs": Object.freeze({
+    maxLines: 1992,
+    maxComplexity: 371,
+    nextSplit: "case validation from route admission and execution",
+  }),
+  "scripts/sytui/security-fuzz-case.mjs": Object.freeze({
+    maxLines: 1028,
+    maxComplexity: 247,
+    nextSplit: "supervisor execution from generated-case validation",
+  }),
+  "scripts/sytui/security-release-case.mjs": Object.freeze({
+    maxLines: 61,
+    maxComplexity: 14,
+    nextSplit: "security input loading from result verification",
+  }),
+  "scripts/sytui/ticket-runner.mjs": Object.freeze({
+    maxLines: 3372,
+    maxComplexity: 712,
+    nextSplit: "filesystem admission from schema validation and ticket commands",
+  }),
+  "benchmarks/sytui/native-gate.mjs": Object.freeze({
+    maxLines: 4775,
+    maxComplexity: 1464,
+    nextSplit: "benchmark admission from workload execution and evidence writing",
+  }),
+});
+
+const GENERATED_DATA_PATH = /^scripts\/sytui\/[A-Za-z0-9._-]+\.generated-data\.mjs$/u;
+const GENERATED_DATA_HEADER = /^\/\/\s*@generated\s+data\b/u;
+
 export function collectQualityInput(root = ROOT) {
   const rootPackage = readJson(join(root, "package.json"));
   const packagesRoot = join(root, "packages");
@@ -145,6 +273,7 @@ export function auditQuality(input) {
   checkNestedPolicy(input, add);
   checkSourcePolicy(input.sourceFiles, add);
   checkLaneSourcePolicy(input.laneFiles, add);
+  checkOrchestrationBudgets(input.laneFiles, add);
   checkPolicyFiles(input.policyFiles, add);
   checkSpecManifest(input.specManifest, add);
 
@@ -158,6 +287,7 @@ export function auditQuality(input) {
     sourceCount: input.sourceFiles.length,
     packageScriptCount: input.packageScriptFiles.length,
     laneFileCount: input.laneFiles.length,
+    orchestrationCount: Object.keys(SYTUI_ORCHESTRATION_BUDGETS).length,
     nestedLintCount: input.lintConfigs.length,
     nestedFormatterCount: input.formatterConfigs.length,
     policyFileCount: input.policyFiles.filter((file) => file.exists).length,
@@ -543,7 +673,8 @@ function checkNestedPolicy(input, add) {
       isRecord(config.value) &&
       ("ignores" in config.value ||
         "ignorePatterns" in config.value ||
-        JSON.stringify(config.value).includes('"off"'))
+        (JSON.stringify(config.value).includes('"off"') &&
+          !isApprovedGeneratedDataException(config)))
     ) {
       add(
         "SYTUI-LINT-WEAKENING",
@@ -567,6 +698,19 @@ function checkNestedPolicy(input, add) {
       "shared root formatter configuration is missing",
       "restore the root Oxfmt authority",
     );
+}
+
+function isApprovedGeneratedDataException(config) {
+  return (
+    config.path === "packages/sytui-core/.oxlintrc.json" &&
+    Array.isArray(config.value?.overrides) &&
+    config.value.overrides.length === 1 &&
+    JSON.stringify(config.value.overrides[0]) ===
+      JSON.stringify({
+        files: ["src/unicode-data.ts"],
+        rules: { "max-lines": "off" },
+      })
+  );
 }
 
 function checkSourcePolicy(sourceFiles, add) {
@@ -647,6 +791,124 @@ function checkLaneSourcePolicy(laneFiles, add) {
       }
     });
   }
+}
+
+function checkOrchestrationBudgets(laneFiles, add) {
+  const candidates = new Map(
+    laneFiles
+      .filter(
+        (file) =>
+          (file.path.startsWith("scripts/sytui/") ||
+            file.path === "benchmarks/sytui/native-gate.mjs") &&
+          file.path.endsWith(".mjs") &&
+          !file.path.endsWith(".test.mjs"),
+      )
+      .map((file) => [file.path, file]),
+  );
+  for (const [path, budget] of Object.entries(SYTUI_ORCHESTRATION_BUDGETS)) {
+    const file = candidates.get(path);
+    if (file === undefined) {
+      add(
+        "SYTUI-ORCHESTRATION-INVENTORY",
+        path,
+        "checked orchestration module is missing from the quality inventory",
+        "restore the module or remove its checked baseline with an intentional split",
+      );
+      continue;
+    }
+    const statistics = sourceStatistics(file.text);
+    const overLines = statistics.lines > budget.maxLines;
+    const overComplexity = statistics.complexity > budget.maxComplexity;
+    if (overLines || overComplexity) {
+      const measurements = [
+        `${statistics.lines} lines (limit ${budget.maxLines})`,
+        `${statistics.complexity} complexity points (limit ${budget.maxComplexity})`,
+      ];
+      add(
+        "SYTUI-ORCHESTRATION-BUDGET",
+        path,
+        `checked baseline exceeded: ${measurements.join(", ")}`,
+        `split ${budget.nextSplit} before adding behavior; lower the baseline after the split`,
+      );
+    }
+    candidates.delete(path);
+  }
+  for (const file of candidates.values()) {
+    if (isGeneratedDataFile(file)) continue;
+    add(
+      "SYTUI-ORCHESTRATION-INVENTORY",
+      file.path,
+      "handwritten orchestration module is not in the checked baseline",
+      "add its current size and complexity to SYTUI_ORCHESTRATION_BUDGETS before relying on it",
+    );
+  }
+}
+
+function sourceStatistics(text) {
+  const masked = maskNonCode(text);
+  const branchCount = (
+    masked.match(/\b(?:if|for|while|switch|catch|case)\b|\?\?|&&|\|\||(?<!\?)\?(?![.?])/gu) ?? []
+  ).length;
+  return {
+    lines: text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length,
+    complexity: branchCount + 1,
+  };
+}
+
+function maskNonCode(source) {
+  let output = "";
+  let mode = "code";
+  let quote = "";
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    const next = source[index + 1];
+    if (mode === "line-comment") {
+      if (character === "\n") {
+        mode = "code";
+        output += "\n";
+      } else output += " ";
+      continue;
+    }
+    if (mode === "block-comment") {
+      if (character === "*" && next === "/") {
+        output += "  ";
+        index += 1;
+        mode = "code";
+      } else output += character === "\n" ? "\n" : " ";
+      continue;
+    }
+    if (mode === "string") {
+      if (character === "\\") {
+        output += "  ";
+        if (index + 1 < source.length) {
+          output += source[index + 1] === "\n" ? "\n" : " ";
+          index += 1;
+        }
+      } else if (character === quote) {
+        output += " ";
+        mode = "code";
+      } else output += character === "\n" ? "\n" : " ";
+      continue;
+    }
+    if (character === "/" && next === "/") {
+      output += "  ";
+      index += 1;
+      mode = "line-comment";
+    } else if (character === "/" && next === "*") {
+      output += "  ";
+      index += 1;
+      mode = "block-comment";
+    } else if (character === "'" || character === '"' || character === "`") {
+      output += " ";
+      mode = "string";
+      quote = character;
+    } else output += character;
+  }
+  return output;
+}
+
+function isGeneratedDataFile(file) {
+  return GENERATED_DATA_PATH.test(file.path) && GENERATED_DATA_HEADER.test(file.text);
 }
 
 function checkPolicyFiles(policyFiles, add) {
