@@ -1,11 +1,11 @@
 import { sha256Text } from "@sytui/spec";
-import { analyzeLineBreaks } from "./line-break.ts";
+import { buildLineBreakClusters } from "./line-break-grapheme.ts";
+import { wrapLineBreaks } from "./line-break.ts";
 import {
   materializeCluster,
   materializeClusters,
   buildSegmentation,
 } from "./unicode-segmentation.ts";
-import type { LineBreakOpportunity } from "./line-break-types.ts";
 import type {
   RawCluster,
   UnicodeCell,
@@ -138,101 +138,37 @@ function buildRenderLines(
   wrap: boolean,
 ): readonly RenderLine[] {
   const initialColumn = request.initialColumn ?? 0;
-  if (!wrap) return splitHardBreaks(rawClusters, initialColumn);
-  const boundaryKinds = canonicalBoundaryKinds(rawClusters);
-  const lines: RenderLine[] = [];
-  let lineStart = 0;
-  let cursor = 0;
-  let lineWidth = 0;
-  let lineInitialColumn = initialColumn;
-  let lastAllowed = -1;
+  if (!wrap || request.columns === 0) return splitHardBreaks(rawClusters, initialColumn);
 
-  while (cursor < rawClusters.length) {
-    const raw = rawClusters[cursor];
-    if (raw === undefined) break;
-    if (raw.kind === "hard-break") {
-      lines.push(
-        Object.freeze({
-          start: lineStart,
-          end: cursor,
-          initialColumn: lineInitialColumn,
-          hardBreak: true,
-        }),
-      );
-      cursor += 1;
-      lineStart = cursor;
-      lineWidth = 0;
-      lineInitialColumn = 0;
-      lastAllowed = -1;
-      continue;
-    }
-
-    const materialized = materializeCluster(raw, profile, lineInitialColumn + lineWidth);
-    const measuredWidth =
-      request.columns > 0 && materialized.width > request.columns ? 1 : materialized.width;
-    const wouldOverflow =
-      request.columns > 0 && lineInitialColumn + lineWidth + measuredWidth > request.columns;
-    if (wouldOverflow && (lineWidth > 0 || lineInitialColumn > 0)) {
-      if (lastAllowed >= lineStart) {
-        lines.push(
-          Object.freeze({
-            start: lineStart,
-            end: lastAllowed + 1,
-            initialColumn: lineInitialColumn,
-            hardBreak: false,
-          }),
-        );
-        cursor = lastAllowed + 1;
-      } else {
-        lines.push(
-          Object.freeze({
-            start: lineStart,
-            end: cursor,
-            initialColumn: lineInitialColumn,
-            hardBreak: false,
-          }),
-        );
-      }
-      lineStart = cursor;
-      lineWidth = 0;
-      lineInitialColumn = 0;
-      lastAllowed = -1;
-      continue;
-    }
-
-    lineWidth += measuredWidth;
-    const boundary = boundaryKinds.get(cursor);
-    if (boundary === "allowed") lastAllowed = cursor;
-    if (boundary === "mandatory") {
-      lines.push(
-        Object.freeze({
-          start: lineStart,
-          end: cursor + 1,
-          initialColumn: lineInitialColumn,
-          hardBreak: true,
-        }),
-      );
-      cursor += 1;
-      lineStart = cursor;
-      lineWidth = 0;
-      lineInitialColumn = 0;
-      lastAllowed = -1;
-      continue;
-    }
-    cursor += 1;
+  // Line-break classification and rendering segmentation must consume the
+  // same grapheme sequence. Raw clusters retain decoded source offsets and
+  // profile-specific widths; the canonical wrapper supplies only line ranges.
+  const canonicalText = rawClusters
+    .flatMap((cluster) => cluster.units.map((unit) => unit.text))
+    .join("");
+  const canonicalClusters = buildLineBreakClusters(canonicalText, profile.ambiguousWidth);
+  if (canonicalClusters.length !== rawClusters.length) {
+    throw new Error("Unicode grapheme and line-break cluster counts diverged");
   }
-
-  if (lineStart < rawClusters.length) {
-    lines.push(
-      Object.freeze({
-        start: lineStart,
-        end: rawClusters.length,
-        initialColumn: lineInitialColumn,
-        hardBreak: false,
-      }),
-    );
-  }
-  return Object.freeze(lines);
+  const wrapped = wrapLineBreaks({
+    text: canonicalText,
+    columns: request.columns,
+    ambiguousWidth: profile.ambiguousWidth,
+    clusterWidths: rawClusters.map((cluster) => cluster.width),
+    initialColumn,
+    tabSize: profile.tabSize,
+  });
+  return Object.freeze(
+    wrapped.map((line, lineIndex) => {
+      const range = clusterRange(canonicalClusters, line.sourceStart, line.sourceEnd);
+      return Object.freeze({
+        start: range.start,
+        end: range.end,
+        initialColumn: lineIndex === 0 ? initialColumn : 0,
+        hardBreak: line.hardBreak,
+      });
+    }),
+  );
 }
 
 function splitHardBreaks(
@@ -268,24 +204,23 @@ function splitHardBreaks(
   return Object.freeze(lines);
 }
 
-function canonicalBoundaryKinds(
-  rawClusters: readonly RawCluster[],
-): ReadonlyMap<number, LineBreakOpportunity> {
-  if (rawClusters.length === 0) return new Map<number, LineBreakOpportunity>();
-  const canonicalText = rawClusters
-    .flatMap((cluster) => cluster.units.map((unit) => unit.text))
-    .join("");
-  const analysis = analyzeLineBreaks(canonicalText);
-  if (analysis.clusters.length !== rawClusters.length) {
-    throw new Error("Unicode grapheme and line-break cluster counts diverged");
-  }
-  const kinds = new Map<number, LineBreakOpportunity>();
-  for (const boundary of analysis.boundaries) {
-    if (boundary.leftClusterIndex !== null && boundary.rightClusterIndex !== null) {
-      kinds.set(boundary.leftClusterIndex, boundary.kind);
-    }
-  }
-  return kinds;
+function clusterRange(
+  clusters: readonly { readonly sourceStart: number }[],
+  sourceStart: number,
+  sourceEnd: number,
+): Readonly<{ readonly start: number; readonly end: number }> {
+  return Object.freeze({
+    start: clusterBoundaryIndex(clusters, sourceStart),
+    end: clusterBoundaryIndex(clusters, sourceEnd),
+  });
+}
+
+function clusterBoundaryIndex(
+  clusters: readonly { readonly sourceStart: number }[],
+  offset: number,
+): number {
+  const index = clusters.findIndex((cluster) => cluster.sourceStart >= offset);
+  return index === -1 ? clusters.length : index;
 }
 
 function replacementCluster(raw: RawCluster): UnicodeCluster {

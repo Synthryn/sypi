@@ -94,6 +94,16 @@ export interface LineBreakAnalysis {
 
 export interface LineWrapRequest extends LineBreakRequest {
   readonly columns: number;
+  /** The occupied column at which the first logical line starts. */
+  readonly initialColumn?: number;
+  /**
+   * Optional cell widths for the grapheme clusters in `text`. This lets the
+   * renderer reuse the canonical break decisions after applying its profile's
+   * control and replacement-cell policy.
+   */
+  readonly clusterWidths?: readonly number[];
+  /** Tab stop used when a cluster is the literal tab character. */
+  readonly tabSize?: number;
 }
 
 export interface WrappedLine {

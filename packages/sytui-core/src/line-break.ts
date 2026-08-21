@@ -93,6 +93,11 @@ export function wrapLineBreaks(request: LineWrapRequest): readonly WrappedLine[]
   validateColumns(request.columns);
   const analysis = analyzeLineBreaks(request);
   const clusters = analysis.clusters;
+  const clusterWidths = validateClusterWidths(clusters, request.clusterWidths);
+  const initialColumn = request.initialColumn ?? 0;
+  validateInitialColumn(initialColumn, request.columns);
+  const tabSize = request.tabSize;
+  if (tabSize !== undefined) validateTabSize(tabSize);
   if (clusters.length === 0) return Object.freeze([]);
 
   const boundaryKinds = new Map<number, LineBreakOpportunity>();
@@ -106,6 +111,7 @@ export function wrapLineBreaks(request: LineWrapRequest): readonly WrappedLine[]
   let cursor = 0;
   let lineStart = 0;
   let width = 0;
+  let lineInitialColumn = initialColumn;
   let lastAllowed = -1;
   let widthAtLastAllowed = 0;
 
@@ -113,17 +119,30 @@ export function wrapLineBreaks(request: LineWrapRequest): readonly WrappedLine[]
     const cluster = clusters[cursor];
     if (cluster === undefined) break;
     if (isMandatoryCluster(cluster)) {
-      appendLine(lines, clusters, lineStart, cursor, width, true, width > request.columns);
+      appendLine(
+        lines,
+        clusters,
+        lineStart,
+        cursor,
+        width,
+        true,
+        lineInitialColumn + width > request.columns,
+      );
       cursor += 1;
       lineStart = cursor;
       width = 0;
+      lineInitialColumn = 0;
       lastAllowed = -1;
       widthAtLastAllowed = 0;
       continue;
     }
 
-    const nextWidth = width + cluster.width;
-    if (nextWidth > request.columns && lineStart < cursor) {
+    const nextWidth =
+      width + widthForCluster(cluster, cursor, lineInitialColumn + width, clusterWidths, tabSize);
+    if (
+      lineInitialColumn + nextWidth > request.columns &&
+      (lineStart < cursor || lineInitialColumn > 0)
+    ) {
       if (lastAllowed >= lineStart) {
         appendLine(
           lines,
@@ -132,14 +151,25 @@ export function wrapLineBreaks(request: LineWrapRequest): readonly WrappedLine[]
           lastAllowed + 1,
           widthAtLastAllowed,
           false,
-          widthAtLastAllowed > request.columns,
+          lineInitialColumn + widthAtLastAllowed > request.columns,
         );
         cursor = lastAllowed + 1;
+      } else if (lineStart < cursor) {
+        appendLine(
+          lines,
+          clusters,
+          lineStart,
+          cursor,
+          width,
+          false,
+          lineInitialColumn + width > request.columns,
+        );
       } else {
-        appendLine(lines, clusters, lineStart, cursor, width, false, width > request.columns);
+        appendLine(lines, clusters, lineStart, cursor, 0, false, false);
       }
       lineStart = cursor;
       width = 0;
+      lineInitialColumn = 0;
       lastAllowed = -1;
       widthAtLastAllowed = 0;
       continue;
@@ -155,6 +185,7 @@ export function wrapLineBreaks(request: LineWrapRequest): readonly WrappedLine[]
       cursor += 1;
       lineStart = cursor;
       width = 0;
+      lineInitialColumn = 0;
       lastAllowed = -1;
       widthAtLastAllowed = 0;
       continue;
@@ -163,7 +194,15 @@ export function wrapLineBreaks(request: LineWrapRequest): readonly WrappedLine[]
   }
 
   if (lineStart < clusters.length) {
-    appendLine(lines, clusters, lineStart, clusters.length, width, false, width > request.columns);
+    appendLine(
+      lines,
+      clusters,
+      lineStart,
+      clusters.length,
+      width,
+      false,
+      lineInitialColumn + width > request.columns,
+    );
   } else if (clusters.length > 0 && isMandatoryCluster(clusters[clusters.length - 1])) {
     appendLine(lines, clusters, clusters.length, clusters.length, 0, false, false);
   }
@@ -208,4 +247,45 @@ function validateColumns(columns: number): void {
   if (!Number.isSafeInteger(columns) || columns < 1 || columns > MAX_COLUMNS) {
     throw new RangeError("line-break columns must be a positive safe integer no larger than 32768");
   }
+}
+
+function validateInitialColumn(initialColumn: number, columns: number): void {
+  if (!Number.isSafeInteger(initialColumn) || initialColumn < 0 || initialColumn > columns) {
+    throw new RangeError("line-break initial column must be within the viewport");
+  }
+}
+
+function validateTabSize(tabSize: number): void {
+  if (!Number.isSafeInteger(tabSize) || tabSize < 1 || tabSize > MAX_COLUMNS) {
+    throw new RangeError("line-break tab size must be a positive safe integer");
+  }
+}
+
+function validateClusterWidths(
+  clusters: readonly LineBreakCluster[],
+  clusterWidths: readonly number[] | undefined,
+): readonly number[] | undefined {
+  if (clusterWidths === undefined) return undefined;
+  if (clusterWidths.length !== clusters.length) {
+    throw new RangeError("line-break cluster widths must match grapheme cluster count");
+  }
+  for (const width of clusterWidths) {
+    if (!Number.isSafeInteger(width) || width < 0 || width > MAX_COLUMNS) {
+      throw new RangeError("line-break cluster widths must be bounded safe integers");
+    }
+  }
+  return clusterWidths;
+}
+
+function widthForCluster(
+  cluster: LineBreakCluster,
+  index: number,
+  column: number,
+  clusterWidths: readonly number[] | undefined,
+  tabSize: number | undefined,
+): number {
+  if (cluster.text === "\t" && tabSize !== undefined) {
+    return tabSize - (column % tabSize || 0);
+  }
+  return clusterWidths?.[index] ?? cluster.width;
 }

@@ -258,6 +258,16 @@ describe("SyTUI Unicode profiles and spans", () => {
     ]);
   });
 
+  it("uses profile tab stops while applying canonical line-break ranges", () => {
+    const rendered = requireRender(renderUnicode({ text: "a\tb", columns: 4, rows: 2 }));
+
+    expect(rendered.spans.map((span) => [span.row, span.startColumn, span.text])).toEqual([
+      [0, 0, "a"],
+      [0, 1, "   "],
+      [1, 0, "b"],
+    ]);
+  });
+
   it("uses the canonical line-break path for long CJK and emoji text", () => {
     const text = "界".repeat(3) + "👩‍💻".repeat(3) + "abc";
     const rendered = requireRender(renderUnicode({ text, columns: 2, rows: 8 }));

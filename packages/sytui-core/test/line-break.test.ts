@@ -150,6 +150,20 @@ describe("Unicode line breaking", () => {
     ]);
   });
 
+  it("uses profile-supplied cluster widths and tab stops for fitting", () => {
+    const lines = wrapLineBreaks({
+      text: "a\tb",
+      columns: 4,
+      clusterWidths: [1, 0, 1],
+      tabSize: 4,
+    });
+
+    expect(lines.map(({ text, width }) => [text, width])).toEqual([
+      ["a\t", 4],
+      ["b", 1],
+    ]);
+  });
+
   it("retains overflow evidence when a wide cluster ends at a hard break", () => {
     expect(wrapLineBreaks({ text: "界\n", columns: 1 })).toEqual([
       expect.objectContaining({ text: "界", width: 2, hardBreak: true, overflow: true }),
