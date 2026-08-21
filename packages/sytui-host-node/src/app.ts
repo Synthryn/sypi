@@ -110,6 +110,7 @@ export class TerminalApp {
   #requestRenderOperation: Promise<NodeHostWriteReceipt> | null = null;
   #renderTail: Promise<void> = Promise.resolve();
   #runOperation: Promise<TerminalAppRunReceipt> | null = null;
+  #failure: TerminalAppError | null = null;
   #stepTail: Promise<void> = Promise.resolve();
   #state: TerminalAppState = "new";
   #transactionNumber = 0;
@@ -179,10 +180,14 @@ export class TerminalApp {
         return output;
       },
       async (cause: unknown) => {
-        if (this.#state === "active") this.#state = "failed";
+        const wasActive = this.#state === "active";
+        if (wasActive) {
+          this.#state = "failed";
+          this.#failure ??= toAppError("refresh terminal app", cause);
+        }
         if (this.#requestRenderOperation === tracked) this.#requestRenderOperation = null;
         if (this.#closeOperation === null && this.#state !== "closed") {
-          await this.close();
+          await this.closeAutomatically();
         }
         throw cause;
       },
@@ -236,6 +241,7 @@ export class TerminalApp {
       while (this.#state === "active") {
         const step = await this.step();
         steps += 1;
+        if (this.#failure !== null) throw this.#failure;
         if (step.outcome !== "events") {
           if (step.outcome === "unavailable" && this.#closeReason === "requested") {
             outcome = "closed";
@@ -261,6 +267,7 @@ export class TerminalApp {
       });
     } catch (cause: unknown) {
       const close = await this.closeAutomatically();
+      if (this.#failure !== null) throw this.#failure;
       if (this.#closeReason === "requested" && close.outcome === "closed") {
         return Object.freeze({
           close,

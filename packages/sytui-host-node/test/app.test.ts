@@ -716,7 +716,7 @@ describe("SyTUI terminal app runner", () => {
     await app.close();
   });
 
-  it("closes and settles a run when a source repaint fails during a pending read", async () => {
+  it("rejects a run when a source repaint fails during a pending read", async () => {
     const readStarted = Promise.withResolvers<void>();
     const readGate = Promise.withResolvers<void>();
     const fixtureState = fixture({
@@ -755,8 +755,17 @@ describe("SyTUI terminal app runner", () => {
       received: "refresh render failed",
     });
 
-    const runResult = await awaitWithTimeout(run, readGate.resolve);
-    expect(runResult.close).toBeDefined();
+    const runFailure = await awaitWithTimeout(
+      run.then(
+        () => null,
+        (cause: unknown) => cause,
+      ),
+      readGate.resolve,
+    );
+    expect(runFailure).toMatchObject({
+      code: "SYTUI_APP_RENDER_FAILURE",
+      received: "refresh render failed",
+    });
     expect(app.lastError).toMatchObject({
       code: "SYTUI_APP_RENDER_FAILURE",
       received: "refresh render failed",
