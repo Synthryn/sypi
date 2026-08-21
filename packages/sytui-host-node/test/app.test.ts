@@ -721,7 +721,11 @@ describe("SyTUI terminal app runner", () => {
     const fixtureState = fixture({
       onKey: () => {
         value = "after";
-        for (const listener of listeners) listener();
+        for (const listener of listeners) {
+          listener();
+          listener();
+          listener();
+        }
         return true;
       },
     });
@@ -859,6 +863,7 @@ describe("SyTUI terminal app runner", () => {
       code: "SYTUI_APP_RENDER_FAILURE",
       received: "refresh render failed",
     });
+    expect(listeners).toHaveLength(0);
 
     const runFailure = await awaitWithTimeout(
       run.then(
@@ -1467,6 +1472,10 @@ describe("SyTUI terminal app runner", () => {
       received: "initial render failed",
     });
     expect(listeners).toHaveLength(0);
+    expect(fixtureState.closeCalls).toHaveLength(1);
+    expect(fixtureState.host.snapshot.state).toBe("closed");
+    expect(fixtureState.host.snapshot.session.state).toBe("closed");
+    expect(fixtureState.host.snapshot.session.mode.leases).toHaveLength(0);
     expect(() => app.invalidate()).toThrowError(/SYTUI_APP_INVALID_STATE/);
   });
 });

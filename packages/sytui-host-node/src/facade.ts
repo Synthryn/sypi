@@ -132,6 +132,7 @@ export class TerminalAppFacade<State, Root> {
       (cause: unknown) => {
         this.#scheduled = null;
         this.#lastError = cause;
+        this.dispose();
         throw cause;
       },
     );
