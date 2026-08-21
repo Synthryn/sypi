@@ -231,6 +231,34 @@ function withNestedModal(): SceneSnapshot {
   };
 }
 
+function withSameLayerBackground(): SceneSnapshot {
+  const modalScene = withNestedModal();
+  const secondOverlay = {
+    bindings: [],
+    children: [],
+    id: "40",
+    kind: "Overlay" as const,
+    portalTarget: null,
+    props: { kind: "overlay" as const, layer: "modal" as const },
+    semantics: null,
+    style: {
+      interaction: baseInteraction,
+      layout: {
+        ...baseLayout,
+        height: { kind: "cells" as const, value: 2 },
+        width: { kind: "cells" as const, value: 12 },
+      },
+      paint: { ...basePaint, background: "red" },
+    },
+  };
+  return {
+    ...modalScene,
+    nodes: modalScene.nodes
+      .map((node) => (node.id === "10" ? { ...node, children: [...node.children, "40"] } : node))
+      .concat(secondOverlay),
+  };
+}
+
 function withModalSurface(): SceneSnapshot {
   const modalRoot = {
     bindings: [],
@@ -647,6 +675,21 @@ describe("SyTUI scene render pipeline", () => {
     expect(result.frame.spans.some((span) => span.text === "M")).toBe(true);
     const contentSpans = result.frame.spans.filter((span) => span.text === "c");
     expect(contentSpans.every((span) => span.startColumn >= 12)).toBe(true);
+  });
+
+  it("lets a later same-layer background cover an earlier overlay", () => {
+    const result = requireResult(
+      renderScene(withSameLayerBackground(), { viewport: { columns: 20, rows: 4 } }),
+    );
+    expect(result.frame.spans.some((span) => span.text === "M")).toBe(false);
+    const redStyleIds = result.frame.styles
+      .filter((style) => style.background === "red")
+      .map((style) => style.id);
+    expect(redStyleIds).toHaveLength(1);
+    const redSpans = result.frame.spans.filter((span) => redStyleIds.includes(span.styleId));
+    expect(redSpans).toHaveLength(2);
+    expect(redSpans.map((span) => span.text.trim())).toEqual(["", ""]);
+    expect(redSpans.map((span) => span.width)).toEqual([12, 12]);
   });
 
   it("returns a contract failure for a scene that is not admitted", () => {
