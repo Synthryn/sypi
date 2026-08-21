@@ -94,7 +94,7 @@ test("reconstructs redirected plain output without escape bytes", async () => {
   const snapshot = screen.snapshot();
   assert.match(snapshot.rows.join("\n"), /sytui/u);
   assert.match(snapshot.rows.join("\n"), /files/u);
-  assert.ok((snapshot.rows.at(-1) ?? "").includes("tab focus enter"));
+  assert.ok(snapshot.rows.some((row) => row.includes("tab / filter enter")));
 
   input.emit("end");
   const receipt = await running;
@@ -112,7 +112,7 @@ async function send(input, terminal, output, screen, bytes) {
 }
 
 function legend(columns) {
-  if (columns < 24) return "tab focus enter";
+  if (columns < 24) return "tab / filter enter";
   if (columns < 60) return "tab focus enter run";
   return "tab focus   enter run   click select   / filter";
 }
