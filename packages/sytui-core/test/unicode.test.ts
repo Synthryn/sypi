@@ -258,6 +258,66 @@ describe("SyTUI Unicode profiles and spans", () => {
     ]);
   });
 
+  it("uses the canonical line-break path for long CJK and emoji text", () => {
+    const text = "界".repeat(3) + "👩‍💻".repeat(3) + "abc";
+    const rendered = requireRender(renderUnicode({ text, columns: 2, rows: 8 }));
+
+    expect(
+      rendered.spans.map((span) => [span.row, span.startColumn, span.width, span.text]),
+    ).toEqual([
+      [0, 0, 2, "界"],
+      [1, 0, 2, "界"],
+      [2, 0, 2, "界"],
+      [3, 0, 2, "👩‍💻"],
+      [4, 0, 2, "👩‍💻"],
+      [5, 0, 2, "👩‍💻"],
+      [6, 0, 1, "a"],
+      [6, 1, 1, "b"],
+      [7, 0, 1, "c"],
+    ]);
+    expect(
+      rendered.spans
+        .toSorted((left, right) => left.sourceStart - right.sourceStart)
+        .map((span) => text.slice(span.sourceStart, span.sourceEnd))
+        .join(""),
+    ).toBe(text);
+    expect(rendered.cells.map((cell) => cell.row)).toEqual([
+      0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7,
+    ]);
+  });
+
+  it("keeps repeated graphemes atomic when a pane is one column wide", () => {
+    const text = "界👩‍💻界👩‍💻a";
+    const rendered = requireRender(renderUnicode({ text, columns: 1, rows: 5 }));
+
+    expect(rendered.spans.map((span) => [span.row, span.text, span.width])).toEqual([
+      [0, "�", 1],
+      [1, "�", 1],
+      [2, "�", 1],
+      [3, "�", 1],
+      [4, "a", 1],
+    ]);
+    expect(rendered.cells.map((cell) => cell.kind)).toEqual([
+      "head",
+      "head",
+      "head",
+      "head",
+      "head",
+    ]);
+    expect(
+      rendered.spans
+        .toSorted((left, right) => left.sourceStart - right.sourceStart)
+        .map((span) => text.slice(span.sourceStart, span.sourceEnd))
+        .join(""),
+    ).toBe(text);
+    expect(rendered.diagnostics).toEqual([
+      expect.objectContaining({
+        code: "SYTUI_UNICODE_CLUSTER_TOO_WIDE",
+        count: 1,
+      }),
+    ]);
+  });
+
   it("treats Unicode paragraph separators as hard breaks", () => {
     const rendered = requireRender(renderUnicode({ text: "a\u2028b", columns: 4, rows: 2 }));
     expect(rendered.spans.map((span) => [span.row, span.text])).toEqual([
