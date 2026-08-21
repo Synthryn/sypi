@@ -96,6 +96,7 @@ export class SerializedWriter {
   #active: WriterJob | undefined;
   #state: WriterState = "idle";
   #pumpPromise: Promise<void> | null = null;
+  #closePromise: Promise<WriterSnapshot> | null = null;
 
   constructor(sink: WriterSink, limits: Readonly<Partial<WriterLimits>> = {}) {
     this.#sink = sink;
@@ -209,8 +210,13 @@ export class SerializedWriter {
     return this.snapshot;
   }
 
-  async close(): Promise<WriterSnapshot> {
-    if (this.#state === "closed") return this.snapshot;
+  close(): Promise<WriterSnapshot> {
+    if (this.#closePromise !== null) return this.#closePromise;
+    this.#closePromise = this.closeSink();
+    return this.#closePromise;
+  }
+
+  private async closeSink(): Promise<WriterSnapshot> {
     this.#state = "closed";
     this.rejectQueued(
       new WriterError(

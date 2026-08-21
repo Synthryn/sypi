@@ -772,9 +772,10 @@ class SupervisedComponent implements ComponentSupervisor {
 
   #clearTasks(recordCancellation: boolean): void {
     if (recordCancellation) {
-      const knownTaskIds = new Set(this.#automaticTaskOutcomes.map(({ taskId }) => taskId));
       const newCancellations = [...this.#pendingTasks.keys()]
-        .filter((taskId) => !knownTaskIds.has(taskId))
+        .filter(
+          (taskId) => !this.#automaticTaskOutcomes.some((outcome) => outcome.taskId === taskId),
+        )
         .map((taskId) => Object.freeze({ taskId, outcome: "cancelled" as const }));
       this.#automaticTaskOutcomes = Object.freeze([
         ...this.#automaticTaskOutcomes,

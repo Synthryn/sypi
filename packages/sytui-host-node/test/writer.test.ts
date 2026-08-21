@@ -179,6 +179,49 @@ describe("SyTUI serialized writer", () => {
     expect(sinkClosed).toBe(true);
   });
 
+  it("joins concurrent close calls until sink teardown completes", async () => {
+    const sinkClosed = deferred<void>();
+    let closeCalls = 0;
+    const writer = new SerializedWriter({
+      write(bytes, offset) {
+        return { status: "accepted", acceptedBytes: bytes.byteLength - offset };
+      },
+      close() {
+        closeCalls += 1;
+        return sinkClosed.promise;
+      },
+    });
+
+    const first = writer.close();
+    await settleMicrotasks();
+    const second = writer.close();
+
+    expect(second).toBe(first);
+    expect(closeCalls).toBe(1);
+
+    const secondSettled = second.then(() => true);
+    await settleMicrotasks();
+    expect(await Promise.race([secondSettled, Promise.resolve(false)])).toBe(false);
+
+    sinkClosed.resolve();
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      {
+        state: "closed",
+        queuedTransactions: 0,
+        queuedBytes: 0,
+        activeTransactionId: null,
+        activeAcceptedByteOffset: 0,
+      },
+      {
+        state: "closed",
+        queuedTransactions: 0,
+        queuedBytes: 0,
+        activeTransactionId: null,
+        activeAcceptedByteOffset: 0,
+      },
+    ]);
+  });
+
   it("keeps a suspend state after an in-flight write resolves", async () => {
     const pending = deferred<WriterWriteResult>();
     const writer = new SerializedWriter({
