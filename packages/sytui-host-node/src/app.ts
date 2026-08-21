@@ -7,6 +7,7 @@ import type {
 } from "./host-node.ts";
 import type {
   InputInteractionArtifactSnapshot,
+  InputInteractionArtifactPreparation,
   InputInteractionHost,
   InputInteractionHostSnapshot,
   InputInteractionReceipt,
@@ -266,6 +267,19 @@ export class TerminalApp {
       );
     }
     const frame = isTerminalAppRenderOutput(rendered) ? rendered.frame : rendered;
+    let preparation: InputInteractionArtifactPreparation | null = null;
+    if (isTerminalAppRenderOutput(rendered) && rendered.artifacts !== undefined) {
+      const prepared = this.#interaction.prepareArtifacts(rendered.artifacts);
+      if (!prepared.ok) {
+        throw new TerminalAppError(
+          "SYTUI_APP_ARTIFACT_FAILURE",
+          "a complete interaction artifact snapshot accepted by the host",
+          prepared.error.received[0] ?? prepared.error.code,
+          prepared.error.remedy,
+        );
+      }
+      preparation = prepared.value;
+    }
     const host = this.#host.snapshot;
     const accepted = host.acceptedRoute;
     if (accepted === null) {
@@ -313,19 +327,19 @@ export class TerminalApp {
         "restore terminal output and submit a complete frame",
       );
     }
-    this.#frame = frame;
-    this.#framesWritten += 1;
-    if (isTerminalAppRenderOutput(rendered) && rendered.artifacts !== undefined) {
-      const replaced = this.#interaction.replaceArtifacts(rendered.artifacts);
-      if (!replaced.ok) {
+    if (preparation !== null) {
+      const committed = this.#interaction.commitArtifacts(preparation);
+      if (!committed.ok) {
         throw new TerminalAppError(
           "SYTUI_APP_ARTIFACT_FAILURE",
           "a complete interaction artifact snapshot accepted by the host",
-          replaced.error.received[0] ?? replaced.error.code,
-          replaced.error.remedy,
+          committed.error.received[0] ?? committed.error.code,
+          committed.error.remedy,
         );
       }
     }
+    this.#frame = frame;
+    this.#framesWritten += 1;
     return output;
   }
 

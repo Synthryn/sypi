@@ -8,6 +8,7 @@ import {
   FocusManager,
   HitTester,
   type CellFrameInput,
+  type CommandDefinition,
   type CommandInvocation,
 } from "@sytui/core";
 import type { CellFrame, ResourceProfile, RouteEvidence } from "@sytui/spec";
@@ -28,6 +29,7 @@ import {
   type PosixTtyRouteConfiguration,
   type WriterSink,
   type InputInteractionArtifactSnapshot,
+  type TerminalAppRenderOutput,
 } from "../src/index.ts";
 
 const HASH = "a".repeat(64);
@@ -163,10 +165,137 @@ function interactionArtifacts(column: number, revision: bigint): InputInteractio
   };
 }
 
+function buttonBinding(): CommandDefinition {
+  return {
+    id: "button.activate",
+    title: "activate button",
+    source: "focused-component",
+    targetId: 2n,
+    keyboardRoutes: [{ keys: [{ key: "enter" }] }],
+    pointerRoutes: [{ gesture: "activate", button: "primary" }],
+  };
+}
+
+function childBinding(): CommandDefinition {
+  return {
+    id: "child.activate",
+    title: "activate child",
+    source: "focused-component",
+    targetId: 3n,
+    keyboardRoutes: [{ keys: [{ key: "space" }] }],
+    pointerRoutes: [{ gesture: "activate", button: "primary" }],
+  };
+}
+
+function legacyBinding(): CommandDefinition {
+  return {
+    id: "legacy.activate",
+    title: "activate legacy",
+    source: "focused-component",
+    targetId: 4n,
+    keyboardRoutes: [{ keys: [{ key: "delete" }] }],
+  };
+}
+
+function artifactA(column: number, revision: bigint): InputInteractionArtifactSnapshot {
+  const base = interactionArtifacts(column, revision);
+  return {
+    ...base,
+    bindings: [buttonBinding(), legacyBinding()],
+    focusOrder: [2n, 4n],
+    focusScopes: [{ id: "root", nodeIds: [2n, 4n] }],
+    hitRegions: [
+      ...base.hitRegions,
+      {
+        targetId: 4n,
+        ownerId: 4n,
+        rect: { column: 14, row: 1, width: 4, height: 2 },
+        layer: "content",
+        paintOrder: 1,
+        visible: true,
+        pointerEvents: "auto",
+      },
+    ],
+    parents: [...base.parents, { childId: 4n, parentId: null }],
+    targets: [
+      ...base.targets,
+      {
+        nodeId: 4n,
+        parentId: null,
+        layer: "content",
+        visible: true,
+        pointerEvents: "auto",
+        focusable: true,
+        disabled: false,
+      },
+    ],
+  };
+}
+
+function artifactB(revision: bigint): InputInteractionArtifactSnapshot {
+  const base = artifactA(2, revision);
+  const target2 = base.targets.filter((target) => target.nodeId === 2n);
+  const parent2 = base.parents.filter((parent) => parent.childId === 2n);
+  const hit2 = base.hitRegions.filter((region) => region.targetId === 2n);
+  return {
+    ...base,
+    bindings: [buttonBinding(), childBinding()],
+    focusOrder: [2n, 3n],
+    focusScopes: [{ id: "root", nodeIds: [2n, 3n] }],
+    hitRegions: [
+      ...hit2,
+      {
+        targetId: 3n,
+        ownerId: 3n,
+        rect: { column: 8, row: 1, width: 4, height: 2 },
+        layer: "content",
+        paintOrder: 1,
+        visible: true,
+        pointerEvents: "auto",
+      },
+    ],
+    parents: [...parent2, { childId: 3n, parentId: 2n }],
+    targets: [
+      ...target2,
+      {
+        nodeId: 3n,
+        parentId: 2n,
+        layer: "content",
+        visible: true,
+        pointerEvents: "auto",
+        focusable: true,
+        disabled: false,
+      },
+    ],
+  };
+}
+
+function renderSequence(
+  sequence: readonly TerminalAppRenderOutput[],
+  index: number,
+): TerminalAppRenderOutput {
+  const rendered = sequence.at(index);
+  if (rendered === undefined) throw new Error(`missing render fixture at ${index}`);
+  return rendered;
+}
+
+function duplicateTargetArtifact(
+  artifacts: InputInteractionArtifactSnapshot,
+): InputInteractionArtifactSnapshot {
+  const first = artifacts.targets.at(0);
+  if (first === undefined) throw new Error("invalid fixture has no target");
+  return { ...artifacts, targets: [...artifacts.targets, first] };
+}
+
+function failSecondWrite(writeNumber: number): Promise<void> {
+  return writeNumber === 2 ? Promise.reject(new Error("write failed")) : Promise.resolve();
+}
+
 interface AppFixture {
   readonly app: ReturnType<typeof createTerminalApp>;
   readonly closeCalls: number[];
   readonly frames: string[];
+  readonly focus: FocusManager;
   readonly host: NodeTerminalHost;
   readonly interaction: InputInteractionHost;
   readonly writes: number[];
@@ -324,7 +453,7 @@ function fixture(options: FixtureOptions = {}): AppFixture {
       return frame(id, `${id}   `);
     },
   });
-  return { app, closeCalls, frames, host, interaction, writes };
+  return { app, closeCalls, focus, frames, host, interaction, writes };
 }
 
 describe("SyTUI terminal app runner", () => {
@@ -441,6 +570,126 @@ describe("SyTUI terminal app runner", () => {
       hitRegions: [{ rect: { column: 8 } }],
       parents: [{ childId: 2n, parentId: null }],
     });
+  });
+
+  it("publishes frame B registries together and dispatches them immediately", async () => {
+    const invocations: CommandInvocation[] = [];
+    const fixtureState = fixture({ onCommand: (invocation) => invocations.push(invocation) });
+    let renderCount = 0;
+    const sequence = [
+      { artifacts: artifactA(2, 1n), frame: frame("1", "1   ") },
+      { artifacts: artifactB(2n), frame: frame("2", "2   ") },
+    ];
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => {
+        renderCount += 1;
+        return renderSequence(sequence, renderCount - 1);
+      },
+    });
+
+    await app.start();
+    await expect(app.step()).resolves.toMatchObject({ outcome: "events", output: { session: {} } });
+    expect(fixtureState.interaction.artifacts).toMatchObject({
+      bindings: [{ id: "button.activate" }, { id: "child.activate" }],
+      focusScopes: [{ id: "root", nodeIds: [2n, 3n] }],
+      targets: [{ nodeId: 2n }, { nodeId: 3n, parentId: 2n }],
+    });
+
+    expect(fixtureState.focus.focus(3n)).toEqual({ ok: true, value: 3n });
+    expect(
+      fixtureState.interaction.dispatch({
+        type: "key",
+        key: "space",
+        modifiers: [],
+        routeGeneration: "1",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { handled: true, command: { commandId: "child.activate" }, targetId: 3n },
+    });
+    const pointerEvents = new InputParser({ routeGeneration: "1" }).feed(
+      `${String.fromCharCode(0x1b)}[<0;9;2M${String.fromCharCode(0x1b)}[<0;9;2m`,
+      { atMs: 1 },
+    );
+    expect(fixtureState.interaction.dispatchBatch(pointerEvents)).toMatchObject([
+      { ok: true, value: { targetId: 3n } },
+      { ok: true, value: { command: { commandId: "child.activate" }, targetId: 3n } },
+    ]);
+    expect(invocations.map((invocation) => invocation.commandId)).toContain("child.activate");
+  });
+
+  it("rejects an invalid frame B before writing and keeps frame A dispatchable", async () => {
+    const invocations: CommandInvocation[] = [];
+    const fixtureState = fixture({ onCommand: (invocation) => invocations.push(invocation) });
+    let renderCount = 0;
+    const sequence = [
+      { artifacts: artifactA(2, 1n), frame: frame("1", "1   ") },
+      { artifacts: duplicateTargetArtifact(artifactB(2n)), frame: frame("2", "2   ") },
+    ];
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => {
+        renderCount += 1;
+        return renderSequence(sequence, renderCount - 1);
+      },
+    });
+
+    await app.start();
+    const writesBefore = fixtureState.writes.length;
+    await expect(app.step()).rejects.toMatchObject({ code: "SYTUI_APP_ARTIFACT_FAILURE" });
+    expect(fixtureState.writes.length).toBe(writesBefore);
+    expect(fixtureState.interaction.artifacts).toMatchObject({
+      accessibility: { revision: "1" },
+      bindings: [{ id: "button.activate" }, { id: "legacy.activate" }],
+      targets: [{ nodeId: 2n }, { nodeId: 4n }],
+    });
+    expect(
+      fixtureState.interaction.dispatch({
+        type: "key",
+        key: "enter",
+        modifiers: [],
+        routeGeneration: "1",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { handled: true, command: { commandId: "button.activate" }, targetId: 2n },
+    });
+    expect(invocations.map((invocation) => invocation.commandId)).toContain("button.activate");
+  });
+
+  it("keeps frame A registries when frame B write fails", async () => {
+    const fixtureState = fixture({ writeDelay: failSecondWrite });
+    let renderCount = 0;
+    const sequence = [
+      { artifacts: artifactA(2, 1n), frame: frame("1", "1   ") },
+      { artifacts: artifactB(2n), frame: frame("2", "2   ") },
+    ];
+    const app = createTerminalApp({
+      host: fixtureState.host,
+      interaction: fixtureState.interaction,
+      profile: { kind: "plain" },
+      resourceProfile: resource(),
+      render: () => {
+        renderCount += 1;
+        return renderSequence(sequence, renderCount - 1);
+      },
+    });
+
+    await app.start();
+    await expect(app.step()).rejects.toMatchObject({ code: "SYTUI_APP_WRITE_FAILURE" });
+    expect(fixtureState.interaction.artifacts).toMatchObject({
+      accessibility: { revision: "1" },
+      bindings: [{ id: "button.activate" }, { id: "legacy.activate" }],
+      targets: [{ nodeId: 2n }, { nodeId: 4n }],
+    });
+    expect(app.snapshot).toMatchObject({ frameId: "1", framesWritten: 1 });
   });
 
   it("closes the host when rendering fails", async () => {

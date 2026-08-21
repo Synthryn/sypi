@@ -205,6 +205,8 @@ describe("SyTUI terminal encoder", () => {
       0x69,
       ...csi("0m"),
       ...csi("K"),
+      ...csi("1;1H"),
+      ...csi("?25l"),
     ]);
     expect(transaction.operations).toEqual([
       { kind: "erase", cells: 2 },
@@ -213,6 +215,7 @@ describe("SyTUI terminal encoder", () => {
       { kind: "text", text: "hi" },
       { kind: "style", styleId: "0" },
       { kind: "erase", cells: 2 },
+      { kind: "cursor", column: 0, row: 0 },
     ]);
     expect(transaction.acceptedByteOffset).toBe(0);
     expect(transaction.writerState).toBe("idle");
@@ -245,7 +248,7 @@ describe("SyTUI terminal encoder", () => {
 
     expect(screen.snapshot()).toMatchObject({
       rows: ["hello", "world"],
-      cursor: { column: 5, row: 1, visible: true },
+      cursor: { column: 0, row: 0, visible: false },
     });
 
     const incremental = requireTransaction(

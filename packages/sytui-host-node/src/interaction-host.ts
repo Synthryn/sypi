@@ -1,14 +1,14 @@
 import {
+  CommandRegistry,
+  EventDispatcher,
+  FocusManager,
+  HitTester,
   KeyboardRouter,
   PointerRouter,
-  type CommandRegistry,
   type CommandContext,
   type CommandDefinition,
   type CommandInvocation,
-  type EventDispatcher,
-  type FocusManager,
   type HitRegion,
-  type HitTester,
   type FocusScopeDefinition,
   type InteractionTarget,
   type InteractionError,
@@ -61,6 +61,16 @@ export interface InputInteractionArtifactSnapshot extends InputInteractionArtifa
   readonly focusScopes: readonly FocusScopeDefinition[];
   readonly parents: readonly InputInteractionParent[];
   readonly targets: readonly InteractionTarget[];
+}
+
+/**
+ * A validated, not-yet-published render publication. Applications prepare a
+ * complete interaction snapshot before writing its frame, then commit it only
+ * after the terminal accepts that frame. The host rejects stale preparations.
+ */
+export interface InputInteractionArtifactPreparation {
+  readonly artifacts: InputInteractionArtifactSnapshot;
+  readonly generation: number;
 }
 
 export interface InputInteractionParent {
@@ -128,6 +138,8 @@ export class InputInteractionHost {
   readonly #onText: InputInteractionTextHandler | undefined;
   readonly #pointer: PointerRouter;
   #artifactSnapshot: InputInteractionArtifactSnapshot | null = null;
+  #artifactGeneration = 0;
+  readonly #preparations = new WeakSet<InputInteractionArtifactPreparation>();
   #terminalFocused = true;
   #viewport: InputInteractionViewport | null = null;
 
@@ -155,6 +167,86 @@ export class InputInteractionHost {
   /** The last complete renderer publication accepted by this host. */
   get artifacts(): InputInteractionArtifactSnapshot | null {
     return this.#artifactSnapshot;
+  }
+
+  /**
+   * Validate every interaction registry without changing the live host. The
+   * returned preparation is committed by the app only after its frame write
+   * completes, keeping the visible frame and dispatch graph on one revision.
+   */
+  prepareArtifacts(
+    artifacts: InputInteractionArtifactSnapshot,
+  ): InteractionResult<InputInteractionArtifactPreparation> {
+    let frozen: InputInteractionArtifactSnapshot;
+    try {
+      frozen = freezeArtifactSnapshot(artifacts);
+    } catch (cause: unknown) {
+      return failure(
+        artifactError(
+          "interaction-target-invalid",
+          "interaction.artifacts.validate",
+          ["a complete interaction artifact snapshot"],
+          [cause instanceof Error ? "invalid artifact value" : "unknown artifact value"],
+          "derive a complete artifact snapshot from one committed scene",
+        ),
+      );
+    }
+    const validated = validateArtifactSnapshot(frozen);
+    if (!validated.ok) return validated;
+    const preparation: InputInteractionArtifactPreparation = Object.freeze({
+      artifacts: frozen,
+      generation: this.#artifactGeneration,
+    });
+    this.#preparations.add(preparation);
+    return success(preparation);
+  }
+
+  /**
+   * Publish a preparation synchronously. Core registries validate and replace
+   * their own candidates atomically; this boundary applies them without an
+   * observable async gap and restores the previous publication if a registry
+   * unexpectedly rejects after preparation.
+   */
+  commitArtifacts(preparation: InputInteractionArtifactPreparation): InteractionResult<boolean> {
+    if (
+      !this.#preparations.has(preparation) ||
+      preparation.generation !== this.#artifactGeneration
+    ) {
+      return failure(
+        artifactError(
+          "interaction-target-invalid",
+          "interaction.artifacts.commit",
+          ["a current validated artifact preparation"],
+          ["stale or unknown preparation"],
+          "prepare the complete artifact snapshot again before committing",
+        ),
+      );
+    }
+    const previous = this.#artifactSnapshot;
+    const applied = this.applyArtifactRegistries(preparation.artifacts);
+    if (!applied.ok) {
+      const restored =
+        previous === null
+          ? this.failClosed(rootScopeIdFor(preparation.artifacts.focusScopes))
+          : this.applyArtifactRegistries(previous);
+      if (!restored.ok) {
+        this.#artifactSnapshot = null;
+        this.#artifactGeneration += 1;
+        return failure(
+          artifactError(
+            "interaction-target-invalid",
+            "interaction.artifacts.rollback",
+            ["a restorable interaction publication"],
+            ["registry rollback failed"],
+            "recreate the interaction host after a failed publication",
+          ),
+        );
+      }
+      return applied;
+    }
+    this.#artifactSnapshot = preparation.artifacts;
+    this.#artifactGeneration += 1;
+    return success(true);
   }
 
   dispatch(event: InputParserEvent): InteractionResult<InputInteractionReceipt> {
@@ -234,19 +326,73 @@ export class InputInteractionHost {
   replaceArtifacts(
     artifacts: InputInteractionArtifacts | InputInteractionArtifactSnapshot,
   ): InteractionResult<boolean> {
-    // HitTester validates the complete candidate before replacing its map. Do
-    // not publish the metadata until that validation succeeds.
+    if (isCompleteArtifactSnapshot(artifacts)) {
+      const preparation = this.prepareArtifacts(artifacts);
+      if (!preparation.ok) return preparation;
+      return this.commitArtifacts(preparation.value);
+    }
+    // Partial updates are retained for low-level callers that only own a hit
+    // map. Complete renderer publications must use prepare/commit above.
     const replaced = this.#hitTester.replace(artifacts.hitRegions);
     if (!replaced.ok) return replaced;
-    if (isCompleteArtifactSnapshot(artifacts)) {
-      this.#artifactSnapshot = freezeArtifactSnapshot(artifacts);
-    } else if (this.#artifactSnapshot !== null) {
+    if (this.#artifactSnapshot !== null) {
       this.#artifactSnapshot = freezeArtifactSnapshot({
         ...this.#artifactSnapshot,
         hitRegions: artifacts.hitRegions,
       });
     }
+    this.#artifactGeneration += 1;
     return replaced;
+  }
+
+  private applyArtifactRegistries(
+    artifacts: InputInteractionArtifactSnapshot,
+  ): InteractionResult<boolean> {
+    try {
+      const commands = this.#commands.replace(artifacts.bindings);
+      if (!commands.ok) return commands;
+      const targets = this.#dispatcher.replaceTargets(artifacts.targets);
+      if (!targets.ok) return targets;
+      const scopes = this.#focus.replaceScopes(artifacts.focusScopes);
+      if (!scopes.ok) return scopes;
+      const hits = this.#hitTester.replace(artifacts.hitRegions);
+      if (!hits.ok) return hits;
+      return success(true);
+    } catch (cause: unknown) {
+      return failure(
+        artifactError(
+          "interaction-target-invalid",
+          "interaction.artifacts.replace",
+          ["registries that accept the complete artifact snapshot"],
+          [cause instanceof Error ? "registry threw an Error" : "registry threw an unknown value"],
+          "repair the interaction artifact boundary before publishing again",
+        ),
+      );
+    }
+  }
+
+  private failClosed(rootScopeId: string): InteractionResult<boolean> {
+    try {
+      const commands = this.#commands.replace([]);
+      if (!commands.ok) return commands;
+      const targets = this.#dispatcher.replaceTargets([]);
+      if (!targets.ok) return targets;
+      const scopes = this.#focus.replaceScopes([{ id: rootScopeId, nodeIds: [] }]);
+      if (!scopes.ok) return scopes;
+      const hits = this.#hitTester.replace([]);
+      if (!hits.ok) return hits;
+      return success(true);
+    } catch (cause: unknown) {
+      return failure(
+        artifactError(
+          "interaction-target-invalid",
+          "interaction.artifacts.fail-closed",
+          ["registries that can be cleared safely"],
+          [cause instanceof Error ? "registry threw an Error" : "registry threw an unknown value"],
+          "recreate the interaction host before accepting input",
+        ),
+      );
+    }
   }
 
   private dispatchKey(event: InputKeyEvent): InteractionResult<InputInteractionReceipt> {
@@ -663,6 +809,197 @@ function isCompleteArtifactSnapshot(
     "parents" in artifacts &&
     "targets" in artifacts
   );
+}
+
+function validateArtifactSnapshot(
+  artifacts: InputInteractionArtifactSnapshot,
+): InteractionResult<boolean> {
+  try {
+    const commands = new CommandRegistry().replace(artifacts.bindings);
+    if (!commands.ok) return commands;
+    const targets = new EventDispatcher().replaceTargets(artifacts.targets);
+    if (!targets.ok) return targets;
+    const rootScopeId = rootScopeIdFor(artifacts.focusScopes);
+    const scopes = new FocusManager({ rootScopeId }).replaceScopes(artifacts.focusScopes);
+    if (!scopes.ok) return scopes;
+    const hits = new HitTester().replace(artifacts.hitRegions);
+    if (!hits.ok) return hits;
+    return validateArtifactReferences(artifacts);
+  } catch (cause: unknown) {
+    return failure(
+      artifactError(
+        "interaction-target-invalid",
+        "interaction.artifacts.validate",
+        ["a structurally valid interaction artifact snapshot"],
+        [cause instanceof Error ? "invalid artifact value" : "unknown artifact value"],
+        "derive a complete artifact snapshot from one committed scene",
+      ),
+    );
+  }
+}
+
+function rootScopeIdFor(scopes: readonly FocusScopeDefinition[]): string {
+  return (
+    scopes.find((scope) => scope.id === "root")?.id ??
+    scopes.find((scope) => scope.parentId === undefined || scope.parentId === null)?.id ??
+    "root"
+  );
+}
+
+function validateArtifactReferences(
+  artifacts: InputInteractionArtifactSnapshot,
+): InteractionResult<boolean> {
+  const targets = new Map<string, InteractionTarget>();
+  for (const target of artifacts.targets) {
+    if (typeof target.nodeId !== "bigint") {
+      return failure(
+        artifactError(
+          "interaction-target-invalid",
+          "interaction.artifacts.targets",
+          ["bigint target IDs"],
+          ["non-bigint target ID"],
+          "preserve semantic node IDs as bigint values",
+        ),
+      );
+    }
+    targets.set(target.nodeId.toString(10), target);
+  }
+
+  const parents = new Map<string, bigint | null>();
+  for (const parent of artifacts.parents) {
+    if (typeof parent.childId !== "bigint") {
+      return failure(
+        artifactError(
+          "interaction-target-invalid",
+          "interaction.artifacts.parents",
+          ["bigint child IDs"],
+          ["non-bigint child ID"],
+          "derive parent metadata from the same semantic target set",
+        ),
+      );
+    }
+    const childKey = parent.childId.toString(10);
+    if (!targets.has(childKey) || parents.has(childKey)) {
+      return failure(
+        artifactError(
+          "interaction-target-invalid",
+          "interaction.artifacts.parents",
+          ["one parent record for every admitted target"],
+          [childKey],
+          "emit parent metadata once for each target in the scene",
+        ),
+      );
+    }
+    const target = targets.get(childKey);
+    const targetParent = target?.parentId ?? null;
+    if (parent.parentId !== targetParent) {
+      return failure(
+        artifactError(
+          "interaction-target-invalid",
+          "interaction.artifacts.parents",
+          ["parent metadata matching each target parentId"],
+          [childKey],
+          "derive target and parent registries from the same scene",
+        ),
+      );
+    }
+    parents.set(childKey, parent.parentId);
+  }
+  if (parents.size !== targets.size) {
+    return failure(
+      artifactError(
+        "interaction-target-invalid",
+        "interaction.artifacts.parents",
+        ["parent metadata for every target"],
+        [String(parents.size), String(targets.size)],
+        "emit a complete target ancestry with the artifact snapshot",
+      ),
+    );
+  }
+
+  const focusOrder = new Set<string>();
+  for (const nodeId of artifacts.focusOrder) {
+    const key = nodeId.toString(10);
+    const target = targets.get(key);
+    if (target === undefined || !target.focusable || target.disabled || focusOrder.has(key)) {
+      return failure(
+        artifactError(
+          "interaction-focus-invalid",
+          "interaction.artifacts.focus-order",
+          ["unique enabled focusable targets"],
+          [key],
+          "derive focus order from enabled focusable targets",
+        ),
+      );
+    }
+    focusOrder.add(key);
+  }
+  for (const scope of artifacts.focusScopes) {
+    for (const nodeId of scope.nodeIds) {
+      const key = nodeId.toString(10);
+      const target = targets.get(key);
+      if (target === undefined || !target.focusable || target.disabled) {
+        return failure(
+          artifactError(
+            "interaction-focus-invalid",
+            "interaction.artifacts.focus-scope",
+            ["scope nodes that are enabled focusable targets"],
+            [scope.id, key],
+            "derive focus scopes from the target interaction state",
+          ),
+        );
+      }
+    }
+  }
+  for (const binding of artifacts.bindings) {
+    if (
+      binding.targetId !== undefined &&
+      binding.targetId !== null &&
+      !targets.has(binding.targetId.toString(10))
+    ) {
+      return failure(
+        artifactError(
+          "interaction-command-invalid",
+          "interaction.artifacts.bindings",
+          ["command target IDs admitted by the target registry"],
+          [binding.id],
+          "derive command bindings and targets from one scene revision",
+        ),
+      );
+    }
+  }
+  for (const region of artifacts.hitRegions) {
+    if (!targets.has(region.targetId.toString(10)) || !targets.has(region.ownerId.toString(10))) {
+      return failure(
+        artifactError(
+          "interaction-hit-test-invalid",
+          "interaction.artifacts.hit-regions",
+          ["hit targets and owners admitted by the target registry"],
+          [region.targetId.toString(10), region.ownerId.toString(10)],
+          "derive hit regions from the same target registry as input dispatch",
+        ),
+      );
+    }
+  }
+  return success(true);
+}
+
+function artifactError(
+  code: InteractionError["code"],
+  operation: string,
+  expected: readonly string[],
+  received: readonly string[],
+  remedy: string,
+): InteractionError {
+  return Object.freeze({
+    code,
+    operation,
+    expected: Object.freeze([...expected]),
+    received: Object.freeze([...received]),
+    remedy,
+    severity: "error" as const,
+    redacted: true as const,
+  });
 }
 
 function freezeArtifactSnapshot(

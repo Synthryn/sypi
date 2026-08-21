@@ -302,6 +302,15 @@ function encodeAnsi(
     );
     appendBytes(writer, cursor(frame.cursor.row, frame.cursor.column));
     appendBytes(writer, csi(frame.cursor.visible ? "?25h" : "?25l"));
+  } else if (fullFrame || baseline?.cursor !== null) {
+    const previousCursor = baseline?.cursor ?? { column: 0, row: 0 };
+    appendOperation(
+      operations,
+      { kind: "cursor", column: previousCursor.column, row: previousCursor.row },
+      writer,
+    );
+    appendBytes(writer, cursor(previousCursor.row, previousCursor.column));
+    appendBytes(writer, csi("?25l"));
   }
 }
 
