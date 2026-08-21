@@ -297,7 +297,7 @@ export class TerminalApp {
       });
     }
     const routed = await this.routeInput(input.events);
-    this.#inputEvents += routed.length;
+    this.#inputEvents += input.events.length;
     if (routed.some((event) => event.event.type === "resize")) this.#frame = null;
     const shouldRender = routed.some((result) => result.handled);
     const output = shouldRender

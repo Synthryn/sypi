@@ -530,6 +530,23 @@ function fixture(options: FixtureOptions = {}): AppFixture {
 }
 
 describe("SyTUI terminal app runner", () => {
+  it("counts each input event once for single-event and batched reads", async () => {
+    const fixtureState = fixture();
+    await fixtureState.app.start();
+
+    const batch = await fixtureState.app.step();
+    expect(batch.input.events).toHaveLength(2);
+    expect(batch.events).toHaveLength(2);
+    expect(fixtureState.app.snapshot.inputEvents).toBe(2);
+
+    const single = await fixtureState.app.step();
+    expect(single.input.events).toHaveLength(1);
+    expect(single.events).toHaveLength(1);
+    expect(fixtureState.app.snapshot.inputEvents).toBe(3);
+
+    await fixtureState.app.close();
+  });
+
   it("runs input, interaction, resize, frame encoding, writing, and cleanup in order", async () => {
     const fixtureState = fixture();
     const first = fixtureState.app.run();
