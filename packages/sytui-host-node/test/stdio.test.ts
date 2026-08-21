@@ -59,6 +59,10 @@ class FakeOutput extends EventEmitter implements StdioOutputStream {
   }
 }
 
+function textBytes(value: string): Uint8Array {
+  return new TextEncoder().encode(value);
+}
+
 describe("SyTUI stdio terminal boundary", () => {
   it("reads injected bytes and resize events, then restores raw mode", async () => {
     const input = new FakeInput();
@@ -85,6 +89,28 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(input.pauseCalls).toBe(1);
     expect(input.listenerCount("data")).toBe(0);
     expect(output.listenerCount("resize")).toBe(0);
+  });
+
+  it("enables requested xterm modes before input and restores paired modes on close", () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({
+      input,
+      output,
+      modes: { bracketedPaste: true, mouse: true },
+    });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    expect(output.writes).toEqual([textBytes("\u001b[?1002h\u001b[?1006h\u001b[?2004h")]);
+
+    input.emit("data", Uint8Array.from([0x1b, 0x5b, 0x3c]));
+    expect(output.writes).toHaveLength(1);
+
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(output.writes).toEqual([
+      textBytes("\u001b[?1002h\u001b[?1006h\u001b[?2004h"),
+      textBytes("\u001b[?2004l\u001b[?1006l\u001b[?1002l"),
+    ]);
   });
 
   it("returns EOF and settles a pending read during deterministic cleanup", async () => {

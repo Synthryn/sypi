@@ -9,6 +9,26 @@ import type { WriterSink, WriterWriteResult } from "./writer.ts";
 
 const DEFAULT_RESIZE_COLUMNS = 80;
 const DEFAULT_RESIZE_ROWS = 24;
+const MOUSE_ENABLE = "\u001b[?1002h\u001b[?1006h";
+const MOUSE_DISABLE = "\u001b[?1006l\u001b[?1002l";
+const BRACKETED_PASTE_ENABLE = "\u001b[?2004h";
+const BRACKETED_PASTE_DISABLE = "\u001b[?2004l";
+
+type StdioTerminalMode = "bracketedPaste" | "mouse";
+
+interface StdioTerminalModeSequences {
+  readonly disable: string;
+  readonly enable: string;
+}
+
+const MODE_SEQUENCES: Readonly<Record<StdioTerminalMode, StdioTerminalModeSequences>> =
+  Object.freeze({
+    bracketedPaste: Object.freeze({
+      disable: BRACKETED_PASTE_DISABLE,
+      enable: BRACKETED_PASTE_ENABLE,
+    }),
+    mouse: Object.freeze({ disable: MOUSE_DISABLE, enable: MOUSE_ENABLE }),
+  });
 
 export interface StdioInputStream {
   readonly isRaw?: boolean;
@@ -31,6 +51,10 @@ export interface StdioOutputStream {
 
 export interface StdioTerminalOptions {
   readonly input?: StdioInputStream;
+  readonly modes?: Readonly<{
+    readonly bracketedPaste?: boolean;
+    readonly mouse?: boolean;
+  }>;
   readonly output?: StdioOutputStream;
   readonly rawMode?: boolean;
 }
@@ -45,6 +69,7 @@ type PendingRead = (result: NodeTerminalHandleReadResult) => void;
 
 export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #input: StdioInputStream;
+  readonly #modes: readonly StdioTerminalMode[];
   readonly #output: StdioOutputStream;
   readonly #rawMode: boolean;
   readonly #sink: WriterSink;
@@ -52,6 +77,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   readonly #pendingReads: PendingRead[] = [];
   #closeResult: NodeTerminalHandleCloseResult | null = null;
   #eof = false;
+  #openedModes = false;
   #openedRaw = false;
   #priorRaw = false;
   #state: StdioHandleState = "new";
@@ -86,6 +112,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
 
   constructor(options: StdioTerminalOptions = {}) {
     this.#input = options.input ?? process.stdin;
+    this.#modes = enabledModes(options.modes);
     this.#output = options.output ?? process.stdout;
     this.#rawMode = options.rawMode ?? true;
     this.#sink = createStdioWriter(this.#output);
@@ -101,6 +128,8 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     }
     this.#priorRaw = this.#input.isRaw === true;
     try {
+      this.#writeModes(true);
+      this.#openedModes = this.#modes.length > 0;
       this.#input.on("data", this.#onData);
       this.#input.on("end", this.#onEnd);
       this.#input.on("error", this.#onError);
@@ -115,10 +144,11 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       return Object.freeze({ outcome: "opened" });
     } catch (cause: unknown) {
       const detachFailure = this.#detachStreams();
+      const modeFailure = this.#restoreModes();
       const restoreFailure = this.#restoreInput();
       return Object.freeze({
         outcome: "refused",
-        reason: describeCause(restoreFailure ?? detachFailure ?? cause),
+        reason: describeCause(modeFailure ?? restoreFailure ?? detachFailure ?? cause),
       });
     }
   }
@@ -150,6 +180,7 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     } catch (cause: unknown) {
       failure ??= cause;
     }
+    failure ??= this.#restoreModes();
     failure ??= this.#restoreInput();
     const result: NodeTerminalHandleCloseResult =
       failure === undefined
@@ -189,6 +220,26 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     } catch (cause: unknown) {
       return cause;
     }
+  }
+
+  #restoreModes(): unknown {
+    if (!this.#openedModes) return undefined;
+    try {
+      this.#writeModes(false);
+      this.#openedModes = false;
+      return undefined;
+    } catch (cause: unknown) {
+      return cause;
+    }
+  }
+
+  #writeModes(enabled: boolean): void {
+    const modes = enabled ? this.#modes : this.#modes.toReversed();
+    const sequences = modes
+      .map((mode) => MODE_SEQUENCES[mode][enabled ? "enable" : "disable"])
+      .map((sequence) => new TextEncoder().encode(sequence));
+    const bytes = concatBytes(sequences);
+    if (bytes.byteLength > 0) this.#output.write(bytes);
   }
 
   enqueue(result: NodeTerminalHandleReadResult): void {
@@ -258,6 +309,24 @@ function waitForDrain(output: StdioOutputStream): Promise<void> {
     output.on("error", onError);
     output.on("close", onClose);
   });
+}
+
+function enabledModes(modes: StdioTerminalOptions["modes"]): readonly StdioTerminalMode[] {
+  const enabled: StdioTerminalMode[] = [];
+  if (modes?.mouse === true) enabled.push("mouse");
+  if (modes?.bracketedPaste === true) enabled.push("bracketedPaste");
+  return Object.freeze(enabled);
+}
+
+function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
+  const length = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
 
 function toInputBytes(value: unknown): Uint8Array | null {
