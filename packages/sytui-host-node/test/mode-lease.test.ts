@@ -202,4 +202,44 @@ describe("SyTUI mode leases", () => {
     expect(second).toBe(first);
     expect(state.calls).toEqual(["bracketed-paste:enabled", "bracketed-paste:disabled"]);
   });
+
+  it("does not release a later mode generation through a stale token", async () => {
+    const state: ControllerState = { prior: {}, calls: [] };
+    const manager = new ModeLeaseManager(controller(state));
+    const stale = await manager.acquire("raw", { surfaceId: "app", surfaceKind: "fullscreen" });
+
+    await expect(manager.restoreAll()).resolves.toMatchObject({ errors: [] });
+    const currentFirst = await manager.acquire("raw", {
+      surfaceId: "app",
+      surfaceKind: "fullscreen",
+    });
+    const currentSecond = await manager.acquire("raw", {
+      surfaceId: "app",
+      surfaceKind: "fullscreen",
+    });
+
+    const staleResult = await stale.release();
+    await expect(stale.release()).resolves.toBe(staleResult);
+    expect(staleResult).toMatchObject({
+      mode: "raw",
+      surfaceId: "app",
+      restored: true,
+      record: { count: 0 },
+      error: null,
+    });
+    expect(manager.snapshot.leases).toMatchObject([
+      { mode: "raw", surfaceId: "app", count: 2, state: "acquired" },
+    ]);
+    expect(state.calls).toEqual(["raw:enabled", "raw:disabled", "raw:enabled"]);
+
+    await expect(currentFirst.release()).resolves.toMatchObject({
+      restored: false,
+      record: { count: 1 },
+    });
+    await expect(currentSecond.release()).resolves.toMatchObject({
+      restored: true,
+      record: { count: 0 },
+    });
+    expect(state.calls).toEqual(["raw:enabled", "raw:disabled", "raw:enabled", "raw:disabled"]);
+  });
 });

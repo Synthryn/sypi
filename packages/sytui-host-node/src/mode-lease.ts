@@ -217,7 +217,7 @@ export class ModeLeaseManager {
       mode,
       surfaceId: request.surfaceId,
       surfaceKind: request.surfaceKind,
-      release: () => this.release(entry, tokenState, request.surfaceId),
+      release: () => this.release(entry, modeEntry, tokenState, request.surfaceId),
     });
   }
 
@@ -352,12 +352,13 @@ export class ModeLeaseManager {
 
   private release(
     entry: LeaseEntry,
+    modeEntry: ModeEntry,
     token: TokenState,
     surfaceId: string,
   ): Promise<ModeLeaseResult> {
     if (token.result !== null) return Promise.resolve(token.result);
     if (token.operation !== null) return token.operation;
-    const operation = this.enqueue(() => this.releaseExclusive(entry, surfaceId));
+    const operation = this.enqueue(() => this.releaseExclusive(entry, modeEntry, surfaceId));
     token.operation = operation.then((result) => {
       token.result = result;
       return result;
@@ -365,11 +366,13 @@ export class ModeLeaseManager {
     return token.operation;
   }
 
-  private async releaseExclusive(entry: LeaseEntry, surfaceId: string): Promise<ModeLeaseResult> {
-    const modeEntry = this.findMode(entry.mode);
-    if (entry.count > 0) entry.count -= 1;
-    if (modeEntry !== undefined && modeEntry.count > 0) modeEntry.count -= 1;
-    if (modeEntry === undefined) {
+  private async releaseExclusive(
+    entry: LeaseEntry,
+    modeEntry: ModeEntry,
+    surfaceId: string,
+  ): Promise<ModeLeaseResult> {
+    const currentModeEntry = this.findMode(entry.mode);
+    if (currentModeEntry !== modeEntry || !this.#entries.includes(entry)) {
       entry.count = 0;
       entry.suspended = false;
       entry.state = "released";
@@ -381,6 +384,8 @@ export class ModeLeaseManager {
         error: null,
       });
     }
+    if (entry.count > 0) entry.count -= 1;
+    if (modeEntry.count > 0) modeEntry.count -= 1;
     if (modeEntry.count > 0) {
       entry.state = entry.count > 0 ? "acquired" : "released";
       entry.suspended = modeEntry.suspended;
