@@ -55,13 +55,16 @@ function canonicalRoot(value, label) {
     }
     if (stats.isSymbolicLink()) throw new Error(`${label} must not contain symbolic links`);
     if (!stats.isDirectory()) throw new Error(`${label} must be a directory`);
-    return root;
+    const parent = dirname(current);
+    if (parent === current) return root;
+    current = parent;
   }
 }
 
 function configuredControlRoot(environment = process.env) {
   const configured = environment.SYTUI_CONTROL_ROOT;
-  return canonicalRoot(configured ?? DEFAULT_STATE_ROOT, "SYTUI_CONTROL_ROOT");
+  const stateRoot = environment.SYPI_CODING_AGENT_DIR ?? DEFAULT_STATE_ROOT;
+  return canonicalRoot(configured ?? stateRoot, "SYTUI_CONTROL_ROOT");
 }
 
 function outputRoot(value) {
@@ -673,7 +676,7 @@ export function writeBundle(output, files, ioOverrides = {}) {
   }
 }
 
-export { parseArguments };
+export { canonicalRoot, configuredControlRoot, parseArguments };
 
 async function main() {
   const parsed = parseArguments(process.argv.slice(2));

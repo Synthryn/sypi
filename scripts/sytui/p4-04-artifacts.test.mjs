@@ -7,8 +7,10 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +20,10 @@ import { pathToFileURL } from "node:url";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const SCRIPT = resolve(ROOT, "scripts/sytui/p4-04-artifacts.mjs");
-const { parseArguments, writeBundle } = await import(pathToFileURL(SCRIPT));
+const TEST_TMP = realpathSync(tmpdir());
+const { canonicalRoot, configuredControlRoot, parseArguments, writeBundle } = await import(
+  pathToFileURL(SCRIPT)
+);
 const { createDedicatedEnvironmentManifest } = await import(
   pathToFileURL(join(ROOT, "packages/sytui-testing/dist/index.js"))
 );
@@ -99,7 +104,7 @@ function timingManifest() {
 test("uses portable defaults and rejects non-canonical output roots", () => {
   const source = readFileSync(SCRIPT, "utf8");
   assert.doesNotMatch(source, /\/Users\/jarod\/Projects\/SyTUI/u);
-  const root = mkdtempSync(join(tmpdir(), "sytui-p4-04-root-"));
+  const root = mkdtempSync(join(TEST_TMP, "sytui-p4-04-root-"));
   try {
     assert.equal(parseArguments(["--", "--output", root]).output, root);
     assert.throws(
@@ -115,6 +120,40 @@ test("uses portable defaults and rejects non-canonical output roots", () => {
   }
 });
 
+test("uses the SyPi state root when no SyTUI control root is configured", () => {
+  const root = mkdtempSync(join(TEST_TMP, "sytui-p4-04-state-root-"));
+  try {
+    assert.equal(configuredControlRoot({ SYPI_CODING_AGENT_DIR: root }), root);
+    assert.equal(
+      configuredControlRoot({
+        SYPI_CODING_AGENT_DIR: root,
+        SYTUI_CONTROL_ROOT: join(root, "control"),
+      }),
+      join(root, "control"),
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("rejects a root below an existing symbolic-link ancestor", () => {
+  const root = mkdtempSync(join(TEST_TMP, "sytui-p4-04-symlink-root-"));
+  const target = join(root, "target");
+  const link = join(root, "link");
+  const nested = join(link, "nested");
+  try {
+    mkdirSync(target);
+    mkdirSync(join(target, "nested"));
+    symlinkSync(target, link, "dir");
+    assert.throws(
+      () => canonicalRoot(nested, "test root"),
+      /test root must not contain symbolic links/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 function run(args) {
   return spawnSync(process.execPath, [SCRIPT, ...args], {
     cwd: ROOT,
@@ -124,7 +163,7 @@ function run(args) {
 }
 
 test("production case runner emits accepted-shaped timing artifacts", () => {
-  const root = mkdtempSync(join(tmpdir(), "sytui-p4-04-artifacts-"));
+  const root = mkdtempSync(join(TEST_TMP, "sytui-p4-04-artifacts-"));
   try {
     const manifestPath = join(root, "environment-manifest.json");
     const output = join(root, "timing-output");
@@ -166,7 +205,7 @@ test("production case runner emits accepted-shaped timing artifacts", () => {
 });
 
 test("local conditional diagnostics remain fail-closed", () => {
-  const root = mkdtempSync(join(tmpdir(), "sytui-p4-04-conditional-"));
+  const root = mkdtempSync(join(TEST_TMP, "sytui-p4-04-conditional-"));
   try {
     const output = join(root, "conditional-output");
     const result = run(["--", "--output", output]);
@@ -183,7 +222,7 @@ test("local conditional diagnostics remain fail-closed", () => {
 });
 
 test("retains the accepted baseline when rollback restore fails", () => {
-  const root = mkdtempSync(join(tmpdir(), "sytui-p4-04-rollback-"));
+  const root = mkdtempSync(join(TEST_TMP, "sytui-p4-04-rollback-"));
   try {
     const output = join(root, "bundle");
     mkdirSync(output, { recursive: true });
@@ -223,7 +262,7 @@ test("retains the accepted baseline when rollback restore fails", () => {
 });
 
 test("preserves unrelated files during a successful bundle swap", () => {
-  const root = mkdtempSync(join(tmpdir(), "sytui-p4-04-swap-"));
+  const root = mkdtempSync(join(TEST_TMP, "sytui-p4-04-swap-"));
   try {
     const output = join(root, "bundle");
     mkdirSync(output, { recursive: true });
