@@ -585,6 +585,12 @@ describe("independent SyTUI second consumer", () => {
     let visibleTargetIds = visibleFocusableIds(artifacts.targets);
     let visibleHitRegions = visibleRegions(artifacts.hitRegions);
     const terminalText = visibleOutput(output.bytes);
+    const expectedTabText = new Map([
+      [20, "ovw"],
+      [40, "ovw"],
+      [80, "overview"],
+      [120, "overview"],
+    ]);
 
     expect(started.state).toBe("active");
     expect([...visibleTargetIds]).toEqual(expect.arrayContaining([201n, 301n, 401n, 908n]));
@@ -595,6 +601,7 @@ describe("independent SyTUI second consumer", () => {
     expect(hasVisibleContentRegion(visibleHitRegions, 905n)).toBe(true);
     expect(terminalText).toContain("sytui");
     expect(terminalText).toContain("build");
+    expect(terminalText).toContain("ovw");
 
     expect(
       terminal.consumer.dispatch(commandInvocation("tabs.select", 303n, "keyboard")),
@@ -634,6 +641,7 @@ describe("independent SyTUI second consumer", () => {
       );
       const outputTab = requireDefined(targetRegion(visibleHitRegions, 303n));
       expect(outputTab.clipRect.width).toBeGreaterThanOrEqual(4);
+      expect(latestVisibleOutput(output)).toContain(requireDefined(expectedTabText.get(columns)));
       for (const region of visibleHitRegions) {
         expect(region.clipRect.column).toBeGreaterThanOrEqual(0);
         expect(region.clipRect.column + region.clipRect.width).toBeLessThanOrEqual(columns);

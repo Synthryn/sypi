@@ -87,6 +87,8 @@ export interface InputProps extends NativeInputProps {
 export interface TabItem {
   readonly id: UIKey;
   readonly label: string;
+  /** Optional visual label; the semantic label remains the accessible name. */
+  readonly displayLabel?: string;
   readonly panel?: UIChild;
   readonly disabled?: boolean;
   readonly selected?: boolean;
@@ -363,6 +365,7 @@ export const Tabs = (props: TabsProps): UIElement => {
   const tabChildren = items.map((item, index) => {
     const disabled = item.disabled === true;
     const selected = !disabled && activeIndex === index;
+    const tabLabel = Text({ text: item.displayLabel ?? item.label });
     return NativeView(
       cleanProps({
         id: item.id,
@@ -374,9 +377,7 @@ export const Tabs = (props: TabsProps): UIElement => {
           item.id,
         ),
         label: item.label,
-        children: selected
-          ? [selectionMarker(), Text({ text: item.label })]
-          : Text({ text: item.label }),
+        children: selected ? [selectionMarker(), tabLabel] : tabLabel,
         style: mergeInteraction(
           mergeLayout(undefined, { direction: "row", width: fraction(1), overflow: "clip" }),
           { disabled, focusable: true },

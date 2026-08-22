@@ -59,6 +59,44 @@ describe("@sytui/ui data widgets", () => {
     expect(panel.props).toMatchObject({ semantics: { role: "tabpanel", name: "Logs" } });
   });
 
+  it("uses compact tab text without changing semantic labels", () => {
+    const tabs = Tabs({
+      activeId: "overview",
+      items: [
+        {
+          id: "overview",
+          label: "Overview",
+          displayLabel: "Ovw",
+          panel: Text({ text: "Summary" }),
+        },
+      ],
+    });
+    const tab = childAt(childAt(tabs, 0), 0);
+    const tabText = childAt(tab, 1);
+
+    expect(tab.props).toMatchObject({
+      label: "Overview",
+      semantics: { role: "tab", name: "Overview" },
+    });
+    expect(tabText.props).toMatchObject({
+      text: "Ovw",
+    });
+
+    const renderAt = (columns: number): string => {
+      const rendered = requireRender(
+        renderElement(tabs, {
+          sessionGeneration: 1n,
+          revision: 1n,
+          baseRevision: null,
+          viewport: { columns, rows: 8 },
+        }),
+      );
+      return rendered.cellFrame.spans.map((span) => span.text).join("");
+    };
+    expect(renderAt(80)).toContain("Ovw");
+    expect(renderAt(20)).toContain("Ovw");
+  });
+
   it("reconciles an invalid or disabled active tab to the first enabled tab", () => {
     const controller = new TabsController({
       items: [
