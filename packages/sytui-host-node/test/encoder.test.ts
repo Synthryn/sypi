@@ -265,6 +265,32 @@ function outOfOrderFrame(frameId: string): CellFrame {
   );
 }
 
+function colorFrame(foreground: string, background = "default"): CellFrame {
+  return requireFrame(
+    composeCellFrame({
+      frameId: "1",
+      sceneRevision: "1",
+      columns: 2,
+      rows: 1,
+      unicodeProfileHash: HASH_A,
+      themeProfileHash: HASH_A,
+      styles: [{ id: "color", foreground, background, attributes: [] }],
+      spans: [
+        {
+          id: "content",
+          row: 0,
+          startColumn: 0,
+          width: 2,
+          text: "ok",
+          styleId: "color",
+          semanticOwner: "surface",
+          hitOwner: null,
+        },
+      ],
+    }),
+  );
+}
+
 function bytes(transaction: TerminalTransaction): number[] {
   return [...Buffer.from(transaction.encodedBase64, "base64")];
 }
@@ -411,6 +437,44 @@ describe("SyTUI terminal encoder", () => {
     const output = new TextDecoder().decode(Uint8Array.from(bytes(transaction)));
     expect(output).not.toContain("\u001b[38");
     expect(output).not.toContain("\u001b[48");
+  });
+
+  it("emits typed ANSI256 and truecolor values at their declared capability", () => {
+    const target = colorFrame("truecolor:ff0000", "ansi256:21");
+    const truecolor = requireTransaction(
+      encodeTerminalTransaction(input(target, { kind: "ansi", colorDepth: "truecolor" })),
+    );
+    const ansi256 = requireTransaction(
+      encodeTerminalTransaction(input(target, { kind: "ansi", colorDepth: "ansi256" })),
+    );
+
+    const truecolorOutput = new TextDecoder().decode(Uint8Array.from(bytes(truecolor)));
+    const ansi256Output = new TextDecoder().decode(Uint8Array.from(bytes(ansi256)));
+    expect(truecolorOutput).toContain("\u001b[0;38;2;255;0;0;48;5;21m");
+    expect(ansi256Output).toContain("\u001b[0;38;5;196;48;5;21m");
+  });
+
+  it("lowers typed colors deterministically to ANSI16", () => {
+    const target = colorFrame("truecolor:ff0000", "ansi256:21");
+    const transaction = requireTransaction(
+      encodeTerminalTransaction(input(target, { kind: "ansi", colorDepth: "ansi16" })),
+    );
+
+    expect(new TextDecoder().decode(Uint8Array.from(bytes(transaction)))).toContain(
+      "\u001b[0;91;44m",
+    );
+  });
+
+  it("rejects malformed typed colors instead of silently defaulting them", () => {
+    const target = colorFrame("truecolor:12345");
+
+    expect(encodeTerminalTransaction(input(target, { kind: "ansi" }))).toMatchObject({
+      ok: false,
+      error: {
+        code: "SYTUI_BOUNDARY_MALFORMED_VALUE",
+        received: ["foreground=truecolor:12345"],
+      },
+    });
   });
 
   it("uses the baseline for deterministic incremental rows", () => {
@@ -876,6 +940,12 @@ describe("SyTUI terminal encoder", () => {
   it("reports whether a terminfo name uses the native-free fallback", () => {
     expect(resolveEncoderProfile({ kind: "terminfo", name: "xterm-256color" })).toMatchObject({
       kind: "ansi",
+      colorDepth: "ansi256",
+      usedFallback: false,
+    });
+    expect(resolveEncoderProfile({ kind: "terminfo", name: "xterm-truecolor" })).toMatchObject({
+      kind: "ansi",
+      colorDepth: "truecolor",
       usedFallback: false,
     });
     expect(resolveEncoderProfile({ kind: "terminfo", name: "unknown-term" })).toMatchObject({

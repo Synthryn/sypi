@@ -10,10 +10,11 @@ import {
 
 import type { CellFrameStyleInput } from "./frame.ts";
 
-import { DEFAULT_THEME, resolveTheme } from "./style-theme.ts";
+import { DEFAULT_THEME, lowerTerminalColor, resolveTheme } from "./style-theme.ts";
 import {
   cloneLength,
   invalid,
+  isSupportedTerminalColor,
   styleFailure,
   validateBound,
   validateCompileInput,
@@ -365,10 +366,35 @@ function compileUncached(input: StyleCompileInput): ContractResult<StyleCompilat
     utilities,
     appliedVariants,
   );
+  const lowered = lowerCompilationColors(compilation, capabilities, environment);
   return contractSuccess(
     Object.freeze({
-      ...compilation,
-      style: toDeclaredStyle(compilation.ir),
+      ...lowered,
+      style: toDeclaredStyle(lowered.ir),
     }),
   );
+}
+
+function lowerCompilationColors(
+  compilation: StyleCompilation,
+  capabilities: StyleCapabilities,
+  environment: StyleEnvironment,
+): StyleCompilation {
+  const noColor = environment.noColor === true || capabilities.colorDepth === "monochrome";
+  const lower = (value: string): string => {
+    if (noColor) return "default";
+    return isSupportedTerminalColor(value)
+      ? lowerTerminalColor(value, capabilities.colorDepth)
+      : value;
+  };
+  const paint = Object.freeze({
+    ...compilation.ir.paint,
+    foreground: lower(compilation.ir.paint.foreground),
+    background: lower(compilation.ir.paint.background),
+    border: compilation.ir.paint.border === null ? null : lower(compilation.ir.paint.border),
+  });
+  return Object.freeze({
+    ...compilation,
+    ir: Object.freeze({ ...compilation.ir, paint }),
+  });
 }

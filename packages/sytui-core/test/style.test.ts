@@ -51,6 +51,43 @@ describe("SyTUI StyleIR and utility compiler", () => {
     expect(utilityCompilation.style).toEqual(typedCompilation.style);
   });
 
+  it("lowers typed theme colors to each declared capability", () => {
+    const theme: StyleTheme = {
+      ...DEFAULT_THEME,
+      id: "typed-color-style-test",
+      tokens: { ...DEFAULT_THEME.tokens, vivid: "truecolor:ff0000" },
+    };
+    const truecolor = requireCompilation(
+      compileStyle({ theme, style: { paint: { foreground: "vivid" } } }),
+    );
+    const ansi256 = requireCompilation(
+      compileStyle({
+        theme,
+        style: { paint: { foreground: "vivid" } },
+        environment: { colorDepth: "ansi256" },
+      }),
+    );
+    const ansi16 = requireCompilation(
+      compileStyle({
+        theme,
+        style: { paint: { foreground: "vivid" } },
+        environment: { colorDepth: "ansi16" },
+      }),
+    );
+    const monochrome = requireCompilation(
+      compileStyle({
+        theme,
+        style: { paint: { foreground: "vivid" } },
+        environment: { noColor: true },
+      }),
+    );
+
+    expect(truecolor.ir.paint.foreground).toBe("truecolor:ff0000");
+    expect(ansi256.ir.paint.foreground).toBe("ansi256:196");
+    expect(ansi16.ir.paint.foreground).toBe("bright-red");
+    expect(monochrome.ir.paint.foreground).toBe("default");
+  });
+
   it("applies the documented precedence order", () => {
     const themeRecipe = {
       base: { paint: { background: "surface" } },

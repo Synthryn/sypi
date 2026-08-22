@@ -22,7 +22,7 @@ const MAX_STYLE_VALUE = 32_768;
 const MAX_TOKEN_COUNT = 256;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9@][A-Za-z0-9@._:+/-]{0,127}$/u;
 const UTILITY_NAME_PATTERN = /^[A-Za-z0-9@._/+:-]{1,128}$/u;
-const TERMINAL_COLOR_NAMES = new Set<string>([
+const ANSI16_COLOR_NAMES = [
   "black",
   "red",
   "green",
@@ -31,8 +31,40 @@ const TERMINAL_COLOR_NAMES = new Set<string>([
   "magenta",
   "cyan",
   "white",
-]);
+  "bright-black",
+  "bright-red",
+  "bright-green",
+  "bright-yellow",
+  "bright-blue",
+  "bright-magenta",
+  "bright-cyan",
+  "bright-white",
+] as const;
+const ANSI16_COLOR_NAME_SET = new Set<string>(ANSI16_COLOR_NAMES);
+const COLOR_LITERAL_PREFIXES = [
+  "ansi16:",
+  "ansi16-",
+  "ansi256:",
+  "ansi256-",
+  "truecolor:",
+  "truecolor-",
+  "rgb:",
+  "rgb-",
+] as const;
 export const STYLE_ATTRIBUTES = ["bold", "dim", "inverse", "italic", "underline"] as const;
+
+export type Ansi16ColorName = (typeof ANSI16_COLOR_NAMES)[number];
+
+export type ParsedTerminalColor =
+  | Readonly<{ readonly kind: "default" }>
+  | Readonly<{ readonly kind: "ansi16"; readonly name: Ansi16ColorName }>
+  | Readonly<{ readonly kind: "ansi256"; readonly index: number }>
+  | Readonly<{
+      readonly kind: "truecolor";
+      readonly red: number;
+      readonly green: number;
+      readonly blue: number;
+    }>;
 
 export function validateCompileInput(input: StyleCompileInput): void {
   if (input === null || typeof input !== "object")
@@ -216,11 +248,78 @@ export function validateIdentifier(value: string, label: string): void {
 /** Validate a literal terminal colour or a semantic token reference. */
 export function validateColorReference(value: string, label: string): void {
   if (isSupportedTerminalColor(value)) return;
+  if (looksLikeColorLiteral(value)) {
+    invalid(
+      "default, a named ANSI16 color, ansi256:<0-255>, or truecolor:<rrggbb>",
+      `${label}=${value}`,
+    );
+  }
   validateIdentifier(value, label);
 }
 
 export function isSupportedTerminalColor(value: string): boolean {
-  return value === "default" || TERMINAL_COLOR_NAMES.has(value.toLowerCase());
+  return parseTerminalColor(value) !== null;
+}
+
+/** Parse the identifier-safe terminal color literals used by CellFrame. */
+export function parseTerminalColor(value: string): ParsedTerminalColor | null {
+  if (value === "default") return Object.freeze({ kind: "default" });
+  const normalized = value.toLowerCase();
+  if (isAnsi16ColorName(normalized)) return Object.freeze({ kind: "ansi16", name: normalized });
+
+  const ansi16Value = colorLiteralPayload(normalized, "ansi16");
+  if (ansi16Value !== null && isAnsi16ColorName(ansi16Value)) {
+    return Object.freeze({ kind: "ansi16", name: ansi16Value });
+  }
+
+  const ansi256Value = colorLiteralPayload(normalized, "ansi256");
+  if (ansi256Value !== null && /^\d{1,3}$/u.test(ansi256Value)) {
+    const index = Number(ansi256Value);
+    if (index >= 0 && index <= 255) return Object.freeze({ kind: "ansi256", index });
+  }
+
+  const truecolorValue =
+    colorLiteralPayload(normalized, "truecolor") ?? colorLiteralPayload(normalized, "rgb");
+  if (truecolorValue !== null && /^[0-9a-f]{6}$/u.test(truecolorValue)) {
+    return Object.freeze({
+      kind: "truecolor",
+      red: Number.parseInt(truecolorValue.slice(0, 2), 16),
+      green: Number.parseInt(truecolorValue.slice(2, 4), 16),
+      blue: Number.parseInt(truecolorValue.slice(4, 6), 16),
+    });
+  }
+  if (/^#[0-9a-f]{6}$/u.test(normalized)) {
+    return Object.freeze({
+      kind: "truecolor",
+      red: Number.parseInt(normalized.slice(1, 3), 16),
+      green: Number.parseInt(normalized.slice(3, 5), 16),
+      blue: Number.parseInt(normalized.slice(5, 7), 16),
+    });
+  }
+  return null;
+}
+
+function isAnsi16ColorName(value: string): value is Ansi16ColorName {
+  return ANSI16_COLOR_NAME_SET.has(value);
+}
+
+function colorLiteralPayload(
+  value: string,
+  kind: "ansi16" | "ansi256" | "truecolor" | "rgb",
+): string | null {
+  for (const separator of [":", "-"] as const) {
+    const prefix = `${kind}${separator}`;
+    if (value.startsWith(prefix)) return value.slice(prefix.length);
+  }
+  return null;
+}
+
+function looksLikeColorLiteral(value: string): boolean {
+  const normalized = value.toLowerCase();
+  return (
+    normalized.startsWith("#") ||
+    COLOR_LITERAL_PREFIXES.some((prefix) => normalized.startsWith(prefix))
+  );
 }
 
 export function validateBound(value: number, label: string): void {

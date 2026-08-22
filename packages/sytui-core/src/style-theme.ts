@@ -12,6 +12,9 @@ import {
   invalid,
   styleFailure,
   isSupportedTerminalColor,
+  parseTerminalColor,
+  type Ansi16ColorName,
+  type ParsedTerminalColor,
   validateColorReference,
   validateEnvironment,
   validateGlyph,
@@ -126,6 +129,36 @@ const DEFAULT_THEME_PROFILE_ENVIRONMENT = Object.freeze({
 });
 export const DEFAULT_THEME_PROFILE_HASH = defaultThemeProfileHash();
 
+const ANSI16_PALETTE: Readonly<
+  Record<
+    Ansi16ColorName,
+    Readonly<{ readonly red: number; readonly green: number; readonly blue: number }>
+  >
+> = Object.freeze({
+  black: Object.freeze({ red: 0, green: 0, blue: 0 }),
+  red: Object.freeze({ red: 128, green: 0, blue: 0 }),
+  green: Object.freeze({ red: 0, green: 128, blue: 0 }),
+  yellow: Object.freeze({ red: 128, green: 128, blue: 0 }),
+  blue: Object.freeze({ red: 0, green: 0, blue: 128 }),
+  magenta: Object.freeze({ red: 128, green: 0, blue: 128 }),
+  cyan: Object.freeze({ red: 0, green: 128, blue: 128 }),
+  white: Object.freeze({ red: 192, green: 192, blue: 192 }),
+  "bright-black": Object.freeze({ red: 128, green: 128, blue: 128 }),
+  "bright-red": Object.freeze({ red: 255, green: 0, blue: 0 }),
+  "bright-green": Object.freeze({ red: 0, green: 255, blue: 0 }),
+  "bright-yellow": Object.freeze({ red: 255, green: 255, blue: 0 }),
+  "bright-blue": Object.freeze({ red: 92, green: 92, blue: 255 }),
+  "bright-magenta": Object.freeze({ red: 255, green: 0, blue: 255 }),
+  "bright-cyan": Object.freeze({ red: 0, green: 255, blue: 255 }),
+  "bright-white": Object.freeze({ red: 255, green: 255, blue: 255 }),
+});
+const ANSI16_NAMES: readonly Ansi16ColorName[] = Object.keys(ANSI16_PALETTE).filter(
+  (name): name is Ansi16ColorName => name in ANSI16_PALETTE,
+);
+const XTERM_CUBE_LEVELS = [0, 95, 135, 175, 215, 255] as const;
+const XTERM_GRAYSCALE_START = 8;
+const XTERM_GRAYSCALE_STEP = 10;
+
 /** The immutable environment used by the renderer after boundary validation. */
 export interface ResolvedStyleEnvironment {
   readonly colorScheme: "dark" | "light";
@@ -159,6 +192,118 @@ export function resolveStyleEnvironment(
   }
 }
 
+/**
+ * Lower a terminal color value to the strongest representation the route can
+ * actually emit. The identifier-safe `ansi256:<index>` and
+ * `truecolor:<rrggbb>` forms keep the immutable CellFrame contract JSON-only.
+ */
+export function lowerTerminalColor(value: string, colorDepth: ColorDepth): string {
+  const parsed = parseTerminalColor(value);
+  if (parsed === null) {
+    throw new StyleInputError(
+      "SYTUI_BOUNDARY_MALFORMED_VALUE",
+      "a supported terminal color literal",
+      value,
+      "use default, an ANSI16 name, ansi256:<0-255>, or truecolor:<rrggbb>",
+    );
+  }
+  return serializeTerminalColor(lowerParsedColor(parsed, colorDepth));
+}
+
+function lowerParsedColor(
+  parsed: ParsedTerminalColor,
+  colorDepth: ColorDepth,
+): ParsedTerminalColor {
+  if (colorDepth === "monochrome" || parsed.kind === "default") {
+    return Object.freeze({ kind: "default" });
+  }
+  if (parsed.kind === "ansi16") return parsed;
+  if (parsed.kind === "ansi256") {
+    return colorDepth === "ansi16"
+      ? Object.freeze({ kind: "ansi16", name: nearestAnsi16Name(xtermColor(parsed.index)) })
+      : parsed;
+  }
+  if (colorDepth === "truecolor") return parsed;
+  if (colorDepth === "ansi256") {
+    return Object.freeze({ kind: "ansi256", index: nearestAnsi256Index(parsed) });
+  }
+  return Object.freeze({ kind: "ansi16", name: nearestAnsi16Name(parsed) });
+}
+
+function serializeTerminalColor(parsed: ParsedTerminalColor): string {
+  if (parsed.kind === "default") return "default";
+  if (parsed.kind === "ansi16") return parsed.name;
+  if (parsed.kind === "ansi256") return `ansi256:${String(parsed.index)}`;
+  return `truecolor:${toHex(parsed.red)}${toHex(parsed.green)}${toHex(parsed.blue)}`;
+}
+
+function nearestAnsi16Name(
+  color: Readonly<{ readonly red: number; readonly green: number; readonly blue: number }>,
+): Ansi16ColorName {
+  let closest = ANSI16_NAMES[0] ?? "white";
+  let closestDistance = Number.POSITIVE_INFINITY;
+  for (const name of ANSI16_NAMES) {
+    const candidate = ANSI16_PALETTE[name];
+    const distance = colorDistance(color, candidate);
+    if (distance < closestDistance) {
+      closest = name;
+      closestDistance = distance;
+    }
+  }
+  return closest;
+}
+
+function nearestAnsi256Index(
+  color: Readonly<{ readonly red: number; readonly green: number; readonly blue: number }>,
+): number {
+  let closest = 16;
+  let closestDistance = Number.POSITIVE_INFINITY;
+  for (let index = 16; index <= 255; index += 1) {
+    const candidate = xtermColor(index);
+    const distance = colorDistance(color, candidate);
+    if (distance < closestDistance) {
+      closest = index;
+      closestDistance = distance;
+    }
+  }
+  return closest;
+}
+
+function xtermColor(
+  index: number,
+): Readonly<{ readonly red: number; readonly green: number; readonly blue: number }> {
+  if (index < 16) {
+    const name = ANSI16_NAMES[index];
+    if (name !== undefined) return ANSI16_PALETTE[name];
+  }
+  if (index < 232) {
+    const cubeIndex = index - 16;
+    const red = XTERM_CUBE_LEVELS[Math.floor(cubeIndex / 36)];
+    const green = XTERM_CUBE_LEVELS[Math.floor((cubeIndex % 36) / 6)];
+    const blue = XTERM_CUBE_LEVELS[cubeIndex % 6];
+    if (red !== undefined && green !== undefined && blue !== undefined) {
+      return Object.freeze({ red, green, blue });
+    }
+  }
+  const gray =
+    XTERM_GRAYSCALE_START + (Math.max(232, Math.min(index, 255)) - 232) * XTERM_GRAYSCALE_STEP;
+  return Object.freeze({ red: gray, green: gray, blue: gray });
+}
+
+function colorDistance(
+  left: Readonly<{ readonly red: number; readonly green: number; readonly blue: number }>,
+  right: Readonly<{ readonly red: number; readonly green: number; readonly blue: number }>,
+): number {
+  const red = left.red - right.red;
+  const green = left.green - right.green;
+  const blue = left.blue - right.blue;
+  return red * red + green * green + blue * blue;
+}
+
+function toHex(value: number): string {
+  return value.toString(16).padStart(2, "0");
+}
+
 /** Applies the renderer's colour capability without changing authored emphasis. */
 export function resolveStylePaint(
   paint: PaintStyle,
@@ -166,8 +311,22 @@ export function resolveStylePaint(
   theme?: ResolvedTheme,
 ): PaintStyle {
   if (theme !== undefined) return resolveThemePaint(paint, environment, theme);
-  if (!environment.noColor) return paint;
-  return Object.freeze({ ...paint, foreground: "default", background: "default" });
+  if (environment.noColor) {
+    return Object.freeze({ ...paint, foreground: "default", background: "default" });
+  }
+  return Object.freeze({
+    ...paint,
+    foreground: lowerPaintValue(paint.foreground, environment.colorDepth),
+    background: lowerPaintValue(paint.background, environment.colorDepth),
+  });
+}
+
+function lowerPaintValue(value: string, colorDepth: ColorDepth): string {
+  if (isSupportedTerminalColor(value)) return lowerTerminalColor(value, colorDepth);
+  if (/^(?:#|ansi16[:-]|ansi256[:-]|truecolor[:-]|rgb[:-])/iu.test(value)) {
+    return lowerTerminalColor(value, colorDepth);
+  }
+  return value;
 }
 
 export function styleEnvironmentProfileHash(
@@ -179,9 +338,13 @@ export function styleEnvironmentProfileHash(
 }
 
 /** Resolve one authored paint value against the active theme. */
-export function resolveThemeColor(value: string, theme: ResolvedTheme): string {
+export function resolveThemeColor(
+  value: string,
+  theme: ResolvedTheme,
+  colorDepth: ColorDepth = "truecolor",
+): string {
   const literal = terminalColorLiteral(value);
-  if (literal !== null) return literal;
+  if (literal !== null) return lowerTerminalColor(literal, colorDepth);
   let current = value;
   const visited = new Set<string>();
   for (let depth = 0; depth < MAX_THEME_ALIAS_DEPTH; depth += 1) {
@@ -206,17 +369,17 @@ export function resolveThemeColor(value: string, theme: ResolvedTheme): string {
     if (token !== undefined) {
       validateColorReference(token, "theme color value");
       const tokenLiteral = terminalColorLiteral(token);
-      if (tokenLiteral !== null) return tokenLiteral;
+      if (tokenLiteral !== null) return lowerTerminalColor(tokenLiteral, colorDepth);
       const semanticColor = DEFAULT_THEME_TERMINAL_COLORS[token];
-      if (semanticColor !== undefined) return semanticColor;
+      if (semanticColor !== undefined) return lowerTerminalColor(semanticColor, colorDepth);
       current = token;
       continue;
     }
 
     const currentLiteral = terminalColorLiteral(current);
-    if (currentLiteral !== null) return currentLiteral;
+    if (currentLiteral !== null) return lowerTerminalColor(currentLiteral, colorDepth);
     const semanticColor = DEFAULT_THEME_TERMINAL_COLORS[current];
-    if (semanticColor !== undefined) return semanticColor;
+    if (semanticColor !== undefined) return lowerTerminalColor(semanticColor, colorDepth);
     throw new StyleInputError(
       "SYTUI_BOUNDARY_MALFORMED_VALUE",
       "a declared theme color token, alias, or terminal color",
@@ -233,8 +396,10 @@ export function resolveThemeColor(value: string, theme: ResolvedTheme): string {
 }
 
 function terminalColorLiteral(value: string): string | null {
-  if (value === "default") return value;
-  return isSupportedTerminalColor(value) ? value.toLowerCase() : null;
+  if (!isSupportedTerminalColor(value)) return null;
+  const parsed = parseTerminalColor(value);
+  if (parsed === null) return null;
+  return serializeTerminalColor(parsed);
 }
 
 /** Resolve scene paint before it enters the CellFrame style table. */
@@ -245,8 +410,8 @@ export function resolveThemePaint(
 ): PaintStyle {
   // Validate before applying NO_COLOR so an invalid token cannot be hidden by
   // the terminal's lack of colour support.
-  const foreground = resolveThemeColor(paint.foreground, theme);
-  const background = resolveThemeColor(paint.background, theme);
+  const foreground = resolveThemeColor(paint.foreground, theme, environment.colorDepth);
+  const background = resolveThemeColor(paint.background, theme, environment.colorDepth);
   if (environment.noColor) {
     return Object.freeze({ ...paint, foreground: "default", background: "default" });
   }
@@ -273,7 +438,15 @@ export function resolveTheme(
     validateThemeBranchTokens(theme);
     const mode = theme.mode === "adaptive" ? (environment.colorScheme ?? "dark") : theme.mode;
     const branch = theme.branches?.[mode];
-    const tokens = Object.freeze({ ...theme.tokens, ...branch?.tokens });
+    const rawTokens = { ...theme.tokens, ...branch?.tokens };
+    const tokens = Object.freeze(
+      Object.fromEntries(
+        Object.entries(rawTokens).map(([name, value]) => [
+          name,
+          terminalColorLiteral(value) ?? value,
+        ]),
+      ) as Record<string, string>,
+    );
     const glyphs = freezeGlyphs({ ...theme.glyphs, ...branch?.glyphs });
     const colorDepth =
       environment.noColor === true ? "monochrome" : (environment.colorDepth ?? theme.colorDepth);

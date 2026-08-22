@@ -16,6 +16,12 @@ import {
   type TerminalTransaction,
 } from "@sytui/spec";
 
+import {
+  encodeStyleBytes,
+  isSupportedEncoderColor,
+  type EncoderColorDepth,
+} from "./encoder-colors.ts";
+
 const ESC = 0x1b;
 const BEL = 0x07;
 const CSI = 0x5b;
@@ -26,21 +32,14 @@ const UINT64_MAX = 18_446_744_073_709_551_615n;
 const KNOWN_TERMINFO_PROFILES = [
   "ansi",
   "screen",
+  "screen-256color",
   "tmux-256color",
   "vt100",
   "xterm",
   "xterm-256color",
+  "xterm-direct",
+  "xterm-truecolor",
 ] as const;
-const ANSI_COLOR_NAMES = new Set<string>([
-  "black",
-  "red",
-  "green",
-  "yellow",
-  "blue",
-  "magenta",
-  "cyan",
-  "white",
-]);
 const TEXT_ENCODER = new TextEncoder();
 const CLOSE_LINK_BYTES = Uint8Array.from([ESC, OSC, ...TEXT_ENCODER.encode("8;;"), BEL]);
 const CLOSE_SYNC_OUTPUT_BYTES = Uint8Array.from([ESC, CSI, ...TEXT_ENCODER.encode("?2026l")]);
@@ -51,6 +50,7 @@ interface FrameIndex {
   readonly frameId: string;
   readonly columns: number;
   readonly noColor: boolean;
+  readonly colorDepth: ColorDepth;
   readonly rows: number;
   readonly cursor: CellFrame["cursor"];
   readonly rowSpans: readonly (readonly FrameSpan[])[];
@@ -63,18 +63,27 @@ interface FrameIndex {
   readonly linkBytes: ReadonlyMap<string, Uint8Array>;
 }
 
+type ColorDepth = EncoderColorDepth;
+
 export type EncoderProfile =
   | Readonly<{ readonly kind: "plain" }>
-  | Readonly<{ readonly kind: "ansi"; readonly noColor?: boolean; readonly osc8?: boolean }>
+  | Readonly<{
+      readonly kind: "ansi";
+      readonly colorDepth?: Exclude<ColorDepth, "monochrome">;
+      readonly noColor?: boolean;
+      readonly osc8?: boolean;
+    }>
   | Readonly<{
       readonly kind: "terminfo";
       readonly name: string;
+      readonly colorDepth?: Exclude<ColorDepth, "monochrome">;
       readonly noColor?: boolean;
       readonly osc8?: boolean;
     }>;
 
 export interface ResolvedEncoderProfile {
   readonly kind: "plain" | "ansi";
+  readonly colorDepth: ColorDepth;
   readonly name: string;
   readonly noColor: boolean;
   readonly osc8: boolean;
@@ -119,6 +128,7 @@ export function resolveEncoderProfile(profile: EncoderProfile): ResolvedEncoderP
   if (profile.kind === "plain") {
     return Object.freeze({
       kind: "plain",
+      colorDepth: "monochrome",
       name: "plain",
       noColor: false,
       osc8: false,
@@ -128,6 +138,7 @@ export function resolveEncoderProfile(profile: EncoderProfile): ResolvedEncoderP
   if (profile.kind === "ansi") {
     return Object.freeze({
       kind: "ansi",
+      colorDepth: profile.noColor === true ? "monochrome" : (profile.colorDepth ?? "ansi16"),
       name: "ansi",
       noColor: profile.noColor === true,
       osc8: profile.osc8 === true,
@@ -137,6 +148,10 @@ export function resolveEncoderProfile(profile: EncoderProfile): ResolvedEncoderP
   if (KNOWN_TERMINFO_PROFILES.some((name) => name === profile.name)) {
     return Object.freeze({
       kind: "ansi",
+      colorDepth:
+        profile.noColor === true
+          ? "monochrome"
+          : (profile.colorDepth ?? terminfoColorDepth(profile.name)),
       name: profile.name,
       noColor: profile.noColor === true,
       osc8: profile.osc8 === true,
@@ -145,11 +160,19 @@ export function resolveEncoderProfile(profile: EncoderProfile): ResolvedEncoderP
   }
   return Object.freeze({
     kind: "ansi",
+    colorDepth: profile.noColor === true ? "monochrome" : (profile.colorDepth ?? "ansi16"),
     name: "ansi",
     noColor: profile.noColor === true,
     osc8: profile.osc8 === true,
     usedFallback: true,
   });
+}
+
+function terminfoColorDepth(name: string): Exclude<ColorDepth, "monochrome"> {
+  const normalized = name.toLowerCase();
+  if (normalized.includes("truecolor") || normalized.includes("24bit")) return "truecolor";
+  if (normalized.includes("256color")) return "ansi256";
+  return "ansi16";
 }
 
 export function encodeTerminalTransaction(
@@ -158,11 +181,11 @@ export function encodeTerminalTransaction(
   try {
     validateInput(input);
     const profile = resolveEncoderProfile(input.profile);
-    const frame = createFrameIndex(input.targetFrame, profile.noColor);
+    const frame = createFrameIndex(input.targetFrame, profile.noColor, profile.colorDepth);
     const baseline =
       input.baselineFrame === undefined || input.baselineFrame === null
         ? null
-        : createFrameIndex(input.baselineFrame, profile.noColor);
+        : createFrameIndex(input.baselineFrame, profile.noColor, profile.colorDepth);
     const fullFrame =
       profile.kind === "plain" ||
       input.forceFullFrame === true ||
@@ -335,7 +358,11 @@ function encodeAnsi(
           );
         }
         appendOperation(operations, { kind: "style", styleId: style.id }, writer);
-        appendBytes(writer, frame.styleBytes.get(style.id) ?? styleBytes(style, frame.noColor));
+        appendBytes(
+          writer,
+          frame.styleBytes.get(style.id) ??
+            encodeStyleBytes(style, frame.noColor, frame.colorDepth),
+        );
         if (osc8 && span.linkId === null && activeLink !== null) {
           appendOperation(operations, { kind: "link", linkId: null }, writer);
           appendBytes(writer, CLOSE_LINK_BYTES);
@@ -438,46 +465,7 @@ function linkBytesForUri(uri: string): Uint8Array {
   return Uint8Array.from([ESC, OSC, ...TEXT_ENCODER.encode(`8;;${uri}`), BEL]);
 }
 
-function styleBytes(style: CellStyleRecord, noColor = false): Uint8Array {
-  const codes: string[] = ["0"];
-  for (const attribute of style.attributes) {
-    codes.push(
-      attribute === "bold"
-        ? "1"
-        : attribute === "dim"
-          ? "2"
-          : attribute === "italic"
-            ? "3"
-            : attribute === "underline"
-              ? "4"
-              : "7",
-    );
-  }
-  if (!noColor) codes.push(colorCode(style.foreground, false), colorCode(style.background, true));
-  return csi(`${codes.join(";")}m`);
-}
-
-function colorCode(color: string, background: boolean): string {
-  const defaultCode = background ? "49" : "39";
-  if (color === "default") return defaultCode;
-  const named = ansiColorCode(color, background);
-  if (named !== null) return named;
-  throw new EncoderInputError(
-    "SYTUI_BOUNDARY_MALFORMED_VALUE",
-    "default or an ANSI color name",
-    color,
-    "resolve semantic colors to a named terminal color before encoding the CellFrame; #RRGGBB requires a newer CellFrame contract",
-  );
-}
-
-function ansiColorCode(color: string, background: boolean): string | null {
-  const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
-  const index = names.indexOf(color.toLowerCase());
-  if (index < 0) return null;
-  return String((background ? 40 : 30) + index);
-}
-
-function createFrameIndex(frame: CellFrame, noColor: boolean): FrameIndex {
+function createFrameIndex(frame: CellFrame, noColor: boolean, colorDepth: ColorDepth): FrameIndex {
   const rows: FrameSpan[][] = Array.from({ length: frame.rows }, () => []);
   let previousSpan: FrameSpan | undefined;
   let canonicalOrder = true;
@@ -527,7 +515,7 @@ function createFrameIndex(frame: CellFrame, noColor: boolean): FrameIndex {
     frame.links.map((link) => [link.id, link.uri] as const),
   );
   const styleBytesById = new Map<string, Uint8Array>(
-    frame.styles.map((style) => [style.id, styleBytes(style, noColor)] as const),
+    frame.styles.map((style) => [style.id, encodeStyleBytes(style, noColor, colorDepth)] as const),
   );
   const linkBytesById = new Map<string, Uint8Array>(
     frame.links.map((link) => [link.id, linkBytesForUri(link.uri)] as const),
@@ -539,6 +527,7 @@ function createFrameIndex(frame: CellFrame, noColor: boolean): FrameIndex {
     frameId: frame.frameId,
     columns: frame.columns,
     noColor,
+    colorDepth,
     rows: frame.rows,
     cursor: frame.cursor,
     rowSpans: rows,
@@ -722,14 +711,12 @@ function validateFrameColors(frame: CellFrame): void {
 }
 
 function validateFrameColor(value: string, label: string): void {
-  if (value === "default" || ANSI_COLOR_NAMES.has(value.toLowerCase())) {
-    return;
-  }
+  if (isSupportedEncoderColor(value)) return;
   throw new EncoderInputError(
     "SYTUI_BOUNDARY_MALFORMED_VALUE",
-    "default or an ANSI color name",
+    "default, an ANSI16 color, ansi256:<0-255>, or truecolor:<rrggbb>",
     `${label}=${value}`,
-    "resolve semantic colors to a named terminal color before encoding the CellFrame; #RRGGBB requires a newer CellFrame contract",
+    "lower semantic colors to a supported terminal literal before encoding the CellFrame",
   );
 }
 

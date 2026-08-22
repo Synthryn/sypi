@@ -238,29 +238,34 @@ describe("active theme paint resolution", () => {
     expect(explicit.styleEnvironment.colorDepth).toBe("truecolor");
   });
 
-  it("rejects custom token values that are not terminal colors", () => {
+  it("validates typed theme colors and lowers them to route capabilities", () => {
     const custom = requireTheme(
+      resolveTheme({
+        ...DEFAULT_THEME,
+        id: "typed-color-test-theme",
+        tokens: { ...DEFAULT_THEME.tokens, hex: "#ff0000" },
+        branches: { dark: { tokens: { branch: "truecolor:00ff00" } } },
+      }),
+    );
+
+    expect(resolveThemeColor("hex", custom)).toBe("truecolor:ff0000");
+    expect(resolveThemeColor("hex", custom, "ansi256")).toBe("ansi256:196");
+    expect(resolveThemeColor("hex", custom, "ansi16")).toBe("bright-red");
+    expect(resolveThemeColor("branch", custom, "ansi16")).toBe("bright-green");
+
+    const invalid = requireTheme(
       resolveTheme({
         ...DEFAULT_THEME,
         id: "invalid-color-test-theme",
         tokens: { ...DEFAULT_THEME.tokens, invalid: "brand-blue" },
       }),
     );
-
-    expect(() => resolveThemeColor("invalid", custom)).toThrow("SYTUI_BOUNDARY_MALFORMED_VALUE");
+    expect(() => resolveThemeColor("invalid", invalid)).toThrow("SYTUI_BOUNDARY_MALFORMED_VALUE");
     expect(
       resolveTheme({
         ...DEFAULT_THEME,
         id: "hex-color-test-theme",
-        tokens: { ...DEFAULT_THEME.tokens, hex: "#123456" },
-      }),
-    ).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" } });
-
-    expect(
-      resolveTheme({
-        ...DEFAULT_THEME,
-        id: "hex-branch-color-test-theme",
-        branches: { dark: { tokens: { invalid: "#123456" } } },
+        tokens: { ...DEFAULT_THEME.tokens, invalid: "truecolor:12345" },
       }),
     ).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" } });
   });
