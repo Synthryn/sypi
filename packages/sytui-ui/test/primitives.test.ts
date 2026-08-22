@@ -15,7 +15,7 @@ import {
   createActionBinding,
   createActionRegistry,
 } from "../src/index.ts";
-import { dispatchPair, projectUi } from "./helpers.ts";
+import { dispatchPair, nodeForCommand, projectUi } from "./helpers.ts";
 
 describe("@sytui/ui primitive bindings", () => {
   it("gives keyboard and pointer routes equal first-class status", () => {
@@ -167,7 +167,7 @@ describe("@sytui/ui primitive bindings", () => {
     });
   });
 
-  it("keeps caller bindings inert when an interactive surface is disabled", () => {
+  it("keeps caller bindings inert when an interactive surface is disabled", async () => {
     const bindings = [
       {
         commandId: "document.save",
@@ -185,6 +185,14 @@ describe("@sytui/ui primitive bindings", () => {
         bindings: [{ commandId: "document.save", disabled: true }],
       });
     }
+
+    const scene = projectUi(Button({ id: "save", disabled: true, bindings }));
+    const registry = createActionRegistry();
+    expect(registry.register("document.save", () => undefined)).toMatchObject({ ok: true });
+    const node = nodeForCommand(scene, "document.save");
+    await expect(
+      registry.dispatch(scene, node.id, { kind: "keyboard", key: "Control+S" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
   });
 
   it("provides neutral box and fixed-direction composition helpers", () => {
