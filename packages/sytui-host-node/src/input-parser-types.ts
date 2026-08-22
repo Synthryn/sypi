@@ -13,6 +13,7 @@ export type InputParserState =
   | "paste-discard";
 
 export type InputModifier = "shift" | "alt" | "ctrl" | "meta";
+export type InputKeyEventType = "press" | "repeat" | "release";
 export type InputParserStringKind = "osc" | "dcs" | "apc";
 export type InputParserSignal =
   | "interrupt"
@@ -77,6 +78,8 @@ export interface InputKeyEvent extends InputEventBase {
   readonly type: "key";
   readonly key: string;
   readonly modifiers: readonly InputModifier[];
+  /** Present for Kitty key-report events that are not ordinary presses. */
+  readonly eventType?: Exclude<InputKeyEventType, "press">;
 }
 
 export interface InputTextEvent extends InputEventBase {

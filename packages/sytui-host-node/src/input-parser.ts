@@ -10,11 +10,11 @@ import {
   PASTE_END,
   PASTE_START,
   csiKey,
+  csiModifiers,
   decodeUtf8,
   isUtf8Continuation,
   isPrefix,
   kittyKey,
-  modifiersFromCsi,
   modifyOtherKeys,
   mouseButton,
   mouseModifiers,
@@ -29,6 +29,15 @@ import {
   type MouseData,
 } from "./input-parser-utils.ts";
 import { InputParserBase } from "./input-parser-base.ts";
+
+function acceptsLegacyModifierShape(
+  subparameters: readonly (readonly (number | null)[])[],
+): boolean {
+  return (
+    subparameters.length <= 2 &&
+    subparameters.every((field, index) => index === 1 || field.length === 1)
+  );
+}
 
 const ESC = 0x1b;
 const BEL = 0x07;
@@ -370,7 +379,8 @@ export class InputParser extends InputParserBase {
   }
 
   private finishCsi(final: string): boolean {
-    const parsed = parseCsi(this.csiParameters);
+    const rawParameters = this.csiParameters;
+    const parsed = parseCsi(rawParameters);
     const intermediates = this.csiIntermediates;
     const parameters = parsed.parameters;
     this.abortPending();
@@ -391,10 +401,8 @@ export class InputParser extends InputParserBase {
         routeGeneration: this.routeGeneration,
       });
     }
-    if (final === "M" || final === "m") {
-      const mouse = parsed.privateMarker === "<" ? parseMouse(parameters) : null;
-      if (mouse !== null) return this.emitMouse(mouse, final === "m");
-    }
+    const mouseResult = this.finishCsiMouse(final, parsed.privateMarker, parameters);
+    if (mouseResult !== null) return mouseResult;
     if (final === "~") {
       const value = parameters[0];
       if (value === 200) {
@@ -404,38 +412,55 @@ export class InputParser extends InputParserBase {
       if (value === 201) {
         return this.emitControl("csi", "201~", false);
       }
-      const modifiedKey = modifyOtherKeys(parameters);
+      const modifiedKey = modifyOtherKeys(parameters, parsed.subparameters);
       if (modifiedKey !== null) {
         return this.emitKey(modifiedKey.key, modifiedKey.modifiers);
       }
       const key = tildeKey(value);
-      if (key !== null) return this.emitKey(key, modifiersFromCsi(parameters));
+      if (key !== null && acceptsLegacyModifierShape(parsed.subparameters)) {
+        const modifierDetails = csiModifiers(parameters, parsed.subparameters);
+        if (modifierDetails === null) return this.emitControl("csi", final, false);
+        return this.emitKey(key, modifierDetails.modifiers, modifierDetails.eventType);
+      }
     }
     if (final === "u" && parsed.privateMarker === null) {
-      const key = kittyKey(parameters);
-      if (key !== null) return this.emitKey(key.key, key.modifiers);
+      const key = kittyKey(parameters, parsed.subparameters);
+      if (key !== null) return this.emitKey(key.key, key.modifiers, key.eventType);
     }
     const key = csiKey(final);
-    if (key !== null) {
-      const modifiers = modifiersFromCsi(parameters);
+    if (key !== null && acceptsLegacyModifierShape(parsed.subparameters)) {
+      const modifierDetails = csiModifiers(parameters, parsed.subparameters);
+      if (modifierDetails === null) return this.emitControl("csi", final, false);
+      const modifiers = modifierDetails.modifiers;
       if (key === "tab" && (parameters.length === 0 || modifiers.includes("shift"))) {
         return this.emitKey(
           "previous",
           modifiers.filter((modifier) => modifier !== "shift"),
+          modifierDetails.eventType,
         );
       }
-      return this.emitKey(key, modifiers);
+      return this.emitKey(key, modifiers, modifierDetails.eventType);
     }
     if (final === "c" || final === "n" || final === "R") {
       return this.pushEvent({
         type: "reply",
         kind: "csi",
         command: final,
-        payload: parameters.map((value) => (value === null ? "" : String(value))).join(";"),
+        payload: parsed.privateMarker === null ? rawParameters : rawParameters.slice(1),
         routeGeneration: this.routeGeneration,
       });
     }
     return this.emitControl("csi", final, false);
+  }
+
+  private finishCsiMouse(
+    final: string,
+    privateMarker: string | null,
+    parameters: readonly (number | null)[],
+  ): boolean | null {
+    if (final !== "M" && final !== "m") return null;
+    const mouse = privateMarker === "<" ? parseMouse(parameters) : null;
+    return mouse === null ? null : this.emitMouse(mouse, final === "m");
   }
 
   private finishString(): void {
@@ -634,12 +659,17 @@ export class InputParser extends InputParserBase {
     this.pushEvent({ type: "text", text, routeGeneration: this.routeGeneration });
   }
 
-  private emitKey(key: string, modifiers: readonly InputModifier[]): boolean {
+  private emitKey(
+    key: string,
+    modifiers: readonly InputModifier[],
+    eventType: "press" | "repeat" | "release" = "press",
+  ): boolean {
     this.flushText();
     return this.pushEvent({
       type: "key",
       key,
       modifiers: Object.freeze([...modifiers]),
+      ...(eventType === "press" ? {} : { eventType }),
       routeGeneration: this.routeGeneration,
     });
   }

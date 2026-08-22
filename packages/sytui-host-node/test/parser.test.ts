@@ -81,6 +81,64 @@ describe("SyTUI bounded input parser", () => {
     ]);
   });
 
+  it("decodes Kitty colon subparameters without conflating modifiers and event type", () => {
+    const parser = new InputParser();
+
+    expect(parser.feed(`${escape}[97:65:99;6:2u`, { atMs: 1 })).toEqual([
+      {
+        type: "key",
+        key: "a",
+        modifiers: ["shift", "ctrl"],
+        eventType: "repeat",
+        routeGeneration: "0",
+      },
+    ]);
+    expect(parser.feed(`${escape}[57376;9:3u`, { atMs: 2 })).toEqual([
+      {
+        type: "key",
+        key: "f13",
+        modifiers: ["meta"],
+        eventType: "release",
+        routeGeneration: "0",
+      },
+    ]);
+    expect(parser.feed(`${escape}[1;2:3A`, { atMs: 3 })).toEqual([
+      {
+        type: "key",
+        key: "up",
+        modifiers: ["shift"],
+        eventType: "release",
+        routeGeneration: "0",
+      },
+    ]);
+    expect(parser.feed(`${escape}[97;1:1;65:33u`, { atMs: 4 })).toEqual([
+      { type: "key", key: "a", modifiers: [], routeGeneration: "0" },
+    ]);
+  });
+
+  it("rejects malformed Kitty subparameters instead of guessing", () => {
+    const parser = new InputParser();
+
+    for (const sequence of [
+      `${escape}[97:65:;2u`,
+      `${escape}[97;2:4u`,
+      `${escape}[97;2:3:4u`,
+      `${escape}[97;17u`,
+      `${escape}[97;2;1u`,
+    ]) {
+      expect(parser.feed(sequence, { atMs: 1 })).toMatchObject([
+        { type: "control", kind: "csi", command: "u", recognized: false },
+      ]);
+    }
+  });
+
+  it("keeps Kitty event types stable across every byte split", () => {
+    const input = new TextEncoder().encode(`${escape}[97:65:99;6:2u`);
+    const expected = new InputParser().feed(input, { atMs: 1 });
+
+    expect(feedOneByteAtATime(input)).toEqual(expected);
+  });
+
   it("preserves control semantics across every byte split", () => {
     const input = new TextEncoder().encode(
       `${escape}[1;5A${escape}OP${escape}[<0;4;2M${escape}]2;title${String.fromCharCode(0x07)}${escape}P1;reply${escape}\\`,

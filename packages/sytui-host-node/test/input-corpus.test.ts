@@ -97,6 +97,20 @@ const CORPUS: readonly InputCorpusCase[] = [
     splitAt: [1, 7, 9, 12],
   },
   {
+    name: "kitty csi-u preserves alternate keys and repeat events",
+    input: bytes(`${ESC}[97:65:99;6:2u`),
+    expected: [
+      {
+        type: "key",
+        key: "a",
+        modifiers: ["shift", "ctrl"],
+        eventType: "repeat",
+        routeGeneration: "0",
+      },
+    ],
+    splitAt: [1, 2, 5, 10, 13],
+  },
+  {
     name: "modifyOtherKeys decodes a modified printable key",
     input: bytes(`before${ESC}[27;5;99~after`),
     expected: [

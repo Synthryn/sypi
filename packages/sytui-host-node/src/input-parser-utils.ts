@@ -2,13 +2,17 @@ import {
   DEFAULT_INPUT_PARSER_LIMITS,
   InputParserConfigurationError,
   type InputMouseButton,
+  type InputKeyEventType,
   type InputModifier,
   type InputParserLimits,
 } from "./input-parser-types.ts";
 
+export type CsiParameter = readonly (number | null)[];
+
 export interface ParsedCsi {
   readonly privateMarker: string | null;
   readonly parameters: readonly (number | null)[];
+  readonly subparameters: readonly CsiParameter[];
   readonly valid: boolean;
 }
 
@@ -21,6 +25,12 @@ export interface MouseData {
 export interface ParsedKey {
   readonly key: string;
   readonly modifiers: readonly InputModifier[];
+  readonly eventType?: Exclude<InputKeyEventType, "press">;
+}
+
+export interface ParsedCsiModifiers {
+  readonly modifiers: readonly InputModifier[];
+  readonly eventType: InputKeyEventType;
 }
 
 type MutableLimits = { -readonly [Key in keyof InputParserLimits]: InputParserLimits[Key] };
@@ -29,6 +39,8 @@ export const ESC = 0x1b;
 const CSI = 0x5b;
 const MAX_ROUTE_GENERATION_LENGTH = 64;
 const MAX_COORDINATE = 1_000_000;
+const MAX_CODEPOINT = 0x10ffff;
+const UNSUPPORTED_MODIFIER_BITS = 16 | 64 | 128;
 export const PASTE_START = [ESC, CSI, 0x32, 0x30, 0x30, 0x7e] as const;
 export const PASTE_END = [ESC, CSI, 0x32, 0x30, 0x31, 0x7e] as const;
 
@@ -196,26 +208,39 @@ export function parseCsi(value: string): ParsedCsi {
     privateMarker = first;
     parameters = parameters.slice(1);
   }
-  if (parameters.length === 0) return { privateMarker, parameters: [], valid: true };
-  const parts = parameters.split(";");
-  const parsed: (number | null)[] = [];
-  for (const part of parts) {
-    if (part.length === 0) {
-      parsed.push(null);
-      continue;
-    }
-    let number = 0;
-    for (const character of part) {
-      if (character < "0" || character > "9")
-        return { privateMarker, parameters: [], valid: false };
-      number = number * 10 + Number(character);
-      if (!Number.isSafeInteger(number) || number > MAX_COORDINATE) {
-        return { privateMarker, parameters: [], valid: false };
-      }
-    }
-    parsed.push(number);
+  if (parameters.length === 0) {
+    return { privateMarker, parameters: [], subparameters: [], valid: true };
   }
-  return { privateMarker, parameters: parsed, valid: true };
+  const parts = parameters.split(";");
+  const subparameters: CsiParameter[] = [];
+  for (const part of parts) {
+    const fields = part.split(":");
+    const parsedFields: (number | null)[] = [];
+    for (const field of fields) {
+      if (field.length === 0) {
+        parsedFields.push(null);
+        continue;
+      }
+      let number = 0;
+      for (const character of field) {
+        if (character < "0" || character > "9") {
+          return { privateMarker, parameters: [], subparameters: [], valid: false };
+        }
+        number = number * 10 + Number(character);
+        if (!Number.isSafeInteger(number)) {
+          return { privateMarker, parameters: [], subparameters: [], valid: false };
+        }
+      }
+      parsedFields.push(number);
+    }
+    subparameters.push(parsedFields);
+  }
+  return {
+    privateMarker,
+    parameters: subparameters.map((field) => field[0] ?? null),
+    subparameters,
+    valid: true,
+  };
 }
 
 export function csiKey(final: string): string | null {
@@ -327,30 +352,113 @@ function keyFromParameters(parameters: readonly (number | null)[]): ParsedKey | 
   if (parameters.length < 1 || parameters.length > 3) return null;
   const code = parameters[0];
   const modifierCode = parameters[1] ?? 1;
-  const eventCode = parameters[2];
+  if (code === null || modifierCode === null) return null;
+  const details = parseModifierField([modifierCode]);
+  if (details === null) return null;
+  const key = keyFromCodepoint(code);
+  if (key === null) return null;
+  return {
+    key,
+    modifiers: details.modifiers,
+  };
+}
+
+function validCodepoint(value: number | null, allowNull = false): boolean {
+  return (
+    (allowNull && value === null) ||
+    (value !== null &&
+      Number.isSafeInteger(value) &&
+      value >= 0 &&
+      value <= MAX_CODEPOINT &&
+      (value < 0xd800 || value > 0xdfff))
+  );
+}
+
+function validKittyText(field: CsiParameter): boolean {
+  if (field.length === 0 || field.some((value) => !validCodepoint(value))) return false;
+  return field.every(
+    (value) =>
+      value !== null &&
+      (value === 0x09 || (value >= 0x20 && value !== 0x7f && (value < 0x80 || value > 0x9f))),
+  );
+}
+
+function validAlternateKey(value: number | null): boolean {
+  return (
+    value === null ||
+    (validCodepoint(value) && value >= 0x20 && value !== 0x7f && (value < 0x80 || value > 0x9f))
+  );
+}
+
+function parseModifierField(field: CsiParameter): ParsedCsiModifiers | null {
+  if (field.length < 1 || field.length > 2) return null;
+  const modifierCode = field[0];
+  const eventCode = field.length === 1 ? 1 : field[1];
   if (
-    code === null ||
     modifierCode === null ||
-    !Number.isSafeInteger(modifierCode) ||
     modifierCode < 1 ||
-    modifierCode > 32 ||
-    (eventCode !== undefined && eventCode !== null && eventCode !== 1 && eventCode !== 2)
+    modifierCode > 256 ||
+    eventCode === null ||
+    (eventCode !== 1 && eventCode !== 2 && eventCode !== 3)
   ) {
     return null;
   }
-  const key = keyFromCodepoint(code);
-  if (key === null) return null;
-  return { key, modifiers: modifiersFromCode(modifierCode) };
+  const mask = modifierCode - 1;
+  if ((mask & UNSUPPORTED_MODIFIER_BITS) !== 0) return null;
+  const eventType: InputKeyEventType =
+    eventCode === 1 ? "press" : eventCode === 2 ? "repeat" : "release";
+  return { modifiers: modifiersFromCode(modifierCode), eventType };
 }
 
-/** Decode the common press/repeat forms of Kitty's CSI-u key protocol. */
-export function kittyKey(parameters: readonly (number | null)[]): ParsedKey | null {
-  return keyFromParameters(parameters);
+export function csiModifiers(
+  parameters: readonly (number | null)[],
+  subparameters: readonly CsiParameter[] = parameters.map((value) => [value]),
+): ParsedCsiModifiers | null {
+  const field = subparameters[1];
+  if (field === undefined) return { modifiers: Object.freeze([]), eventType: "press" };
+  return parseModifierField(field);
+}
+
+/** Decode Kitty's CSI-u grammar, including colon-separated alternates and event type. */
+export function kittyKey(
+  parameters: readonly (number | null)[],
+  subparameters: readonly CsiParameter[] = parameters.map((value) => [value]),
+): ParsedKey | null {
+  if (subparameters.length < 1 || subparameters.length > 3) return null;
+  const keyField = subparameters[0];
+  if (keyField === undefined || keyField.length < 1 || keyField.length > 3) return null;
+  const code = keyField[0];
+  if (code === null || !validCodepoint(code) || code === 0) return null;
+  if (keyField.length > 1 && keyField[keyField.length - 1] === null) return null;
+  for (const alternate of keyField.slice(1)) {
+    if (!validAlternateKey(alternate)) return null;
+  }
+  const modifierDetails = csiModifiers(parameters, subparameters);
+  if (modifierDetails === null) return null;
+  const textField = subparameters[2];
+  if (textField !== undefined && !validKittyText(textField)) return null;
+  const key = keyFromCodepoint(code);
+  if (key === null) return null;
+  return {
+    key,
+    modifiers: modifierDetails.modifiers,
+    ...(modifierDetails.eventType === "press" ? {} : { eventType: modifierDetails.eventType }),
+  };
 }
 
 /** Decode xterm's CSI 27;modifier;code~ modifyOtherKeys extension. */
-export function modifyOtherKeys(parameters: readonly (number | null)[]): ParsedKey | null {
-  if (parameters.length !== 3 || parameters[0] !== 27) return null;
+export function modifyOtherKeys(
+  parameters: readonly (number | null)[],
+  subparameters: readonly CsiParameter[] = parameters.map((value) => [value]),
+): ParsedKey | null {
+  if (
+    parameters.length !== 3 ||
+    parameters[0] !== 27 ||
+    subparameters.length !== 3 ||
+    subparameters.some((field) => field.length !== 1)
+  ) {
+    return null;
+  }
   return keyFromParameters([parameters[2] ?? null, parameters[1] ?? null]);
 }
 
@@ -428,9 +536,11 @@ export function tildeKey(value: number | null): string | null {
   }
 }
 
-export function modifiersFromCsi(parameters: readonly (number | null)[]): readonly InputModifier[] {
-  const code = parameters.length > 1 ? parameters[1] : null;
-  return modifiersFromCode(code);
+export function modifiersFromCsi(
+  parameters: readonly (number | null)[],
+  subparameters?: readonly CsiParameter[],
+): readonly InputModifier[] {
+  return csiModifiers(parameters, subparameters)?.modifiers ?? Object.freeze([]);
 }
 
 export function modifiersFromCode(code: number | null): readonly InputModifier[] {
@@ -440,7 +550,7 @@ export function modifiersFromCode(code: number | null): readonly InputModifier[]
   if ((mask & 1) !== 0) modifiers.push("shift");
   if ((mask & 2) !== 0) modifiers.push("alt");
   if ((mask & 4) !== 0) modifiers.push("ctrl");
-  if ((mask & 8) !== 0) modifiers.push("meta");
+  if ((mask & (8 | 32)) !== 0) modifiers.push("meta");
   return Object.freeze(modifiers);
 }
 
