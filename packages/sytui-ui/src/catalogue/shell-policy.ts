@@ -1,4 +1,3 @@
-import { responsiveVariant } from "@sytui/primitives";
 import type { UIKey, UISemantics } from "@sytui/jsx";
 
 /** Shared breakpoint and bounds used by catalogue and responsive shell surfaces. */
@@ -15,7 +14,7 @@ export type ResponsiveMode = "wide" | "narrow";
  */
 export function responsiveMode(columns: number): ResponsiveMode {
   const safeColumns = Number.isSafeInteger(columns) ? columns : 0;
-  return responsiveVariant("sidebar", safeColumns) === "sidebar" ? "wide" : "narrow";
+  return safeColumns >= NARROW_COLUMNS ? "wide" : "narrow";
 }
 
 export function boundedColumns(value: number | undefined): number {

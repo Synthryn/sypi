@@ -68,6 +68,11 @@ void test("keeps each package install closed to its local runtime dependencies",
   }
 });
 
+void test("keeps the UI runtime independent of the prototype primitives package", () => {
+  const closure = packageRuntimeClosure("@sytui/ui", packageEntries());
+  assert.equal(closure.includes("@sytui/primitives"), false);
+});
+
 void test("keeps attribution assets declared and byte-identical in every package", () => {
   const rootAssets = ["LICENSE", "THIRD-PARTY-NOTICES"].map((name) =>
     readFileSync(join(REPOSITORY_ROOT, name)),
