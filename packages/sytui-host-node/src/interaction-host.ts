@@ -56,12 +56,15 @@ import {
   normalizedPointerGesture,
   printableKeyEvent,
 } from "./interaction-event-normalization.ts";
+import { createCommandContext, createInteractionReceipt } from "./interaction-dispatch-support.ts";
 import {
-  createCommandContext,
-  createInteractionReceipt,
-  dispatchInteractionBatch,
-  dispatchInteractionBatchAsync,
-} from "./interaction-dispatch-support.ts";
+  authorizedWheel,
+  createWheelBurst,
+  dispatchWheelBurst,
+  dispatchWheelBurstAsync,
+  pointerTargetEnabled,
+  type WheelAuthorization,
+} from "./interaction-wheel.ts";
 export type {
   InputInteractionArtifactLimits,
   InputInteractionArtifactPreparation,
@@ -312,6 +315,17 @@ export class InputInteractionHost {
     return success(true);
   }
 
+  private authorizeWheel(event: InputMouseEvent): WheelAuthorization | null {
+    const hit = this.#hitTester.hitTest(event.column, event.row);
+    if (!hit.ok || hit.value === null) return null;
+    return authorizedWheel(
+      hit.value.targetId,
+      hit.value.ownerId,
+      isPointerTargetAllowed(this.#focus, this.#dispatcher, hit.value.targetId, hit.value.ownerId),
+      (nodeId) => pointerTargetEnabled(this.#dispatcher.getTarget(nodeId)),
+    );
+  }
+
   dispatch(event: InputParserEvent): InteractionResult<InputInteractionReceipt> {
     switch (event.type) {
       case "key":
@@ -363,13 +377,55 @@ export class InputInteractionHost {
   dispatchBatch(
     events: readonly InputParserEvent[],
   ): readonly InteractionResult<InputInteractionReceipt>[] {
-    return dispatchInteractionBatch(events, (event) => this.dispatch(event));
+    const results: InteractionResult<InputInteractionReceipt>[] = [];
+    let index = 0;
+    while (index < events.length) {
+      const burst = createWheelBurst(events, index, (event) => this.authorizeWheel(event));
+      if (burst === null) {
+        const event = events[index];
+        if (event === undefined) break;
+        results.push(this.dispatch(event));
+        index += 1;
+        continue;
+      }
+      results.push(
+        ...dispatchWheelBurst(
+          burst,
+          (event, delta) => this.dispatchMouse(event, delta),
+          (event, value) =>
+            this.#receipt(event, "pointer", value.handled, value.targetId, null, null),
+        ),
+      );
+      index += burst.events.length;
+    }
+    return Object.freeze(results);
   }
 
   async dispatchBatchAsync(
     events: readonly InputParserEvent[],
   ): Promise<readonly InteractionResult<InputInteractionReceipt>[]> {
-    return dispatchInteractionBatchAsync(events, (event) => this.dispatchAsync(event));
+    const results: InteractionResult<InputInteractionReceipt>[] = [];
+    let index = 0;
+    while (index < events.length) {
+      const burst = createWheelBurst(events, index, (event) => this.authorizeWheel(event));
+      if (burst === null) {
+        const event = events[index];
+        if (event === undefined) break;
+        results.push(await this.dispatchAsync(event));
+        index += 1;
+        continue;
+      }
+      results.push(
+        ...(await dispatchWheelBurstAsync(
+          burst,
+          (event, delta) => this.dispatchMouseAsync(event, delta),
+          (event, value) =>
+            this.#receipt(event, "pointer", value.handled, value.targetId, null, null),
+        )),
+      );
+      index += burst.events.length;
+    }
+    return Object.freeze(results);
   }
 
   capturePointer(targetId: bigint): InteractionResult<boolean> {
@@ -546,7 +602,10 @@ export class InputInteractionHost {
     );
   }
 
-  private dispatchMouse(event: InputMouseEvent): InteractionResult<InputInteractionReceipt> {
+  private dispatchMouse(
+    event: InputMouseEvent,
+    wheelDelta: number = event.delta,
+  ): InteractionResult<InputInteractionReceipt> {
     const button =
       event.button === "none" ? null : event.button === "middle" ? "auxiliary" : event.button;
     if (event.action === "press") {
@@ -571,7 +630,7 @@ export class InputInteractionHost {
             column: event.column,
             row: event.row,
             deltaColumn: 0,
-            deltaRow: event.delta,
+            deltaRow: wheelDelta,
           }
         : {
             kind: "pointer",
@@ -621,6 +680,7 @@ export class InputInteractionHost {
 
   private async dispatchMouseAsync(
     event: InputMouseEvent,
+    wheelDelta: number = event.delta,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
     const button =
       event.button === "none" ? null : event.button === "middle" ? "auxiliary" : event.button;
@@ -646,7 +706,7 @@ export class InputInteractionHost {
             column: event.column,
             row: event.row,
             deltaColumn: 0,
-            deltaRow: event.delta,
+            deltaRow: wheelDelta,
           }
         : {
             kind: "pointer",

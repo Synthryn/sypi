@@ -1,0 +1,123 @@
+import type { InputMouseEvent, InputParserEvent } from "./input-parser-types.ts";
+import type { InteractionResult } from "@sytui/core";
+
+export const MAX_COALESCED_WHEEL_EVENTS = 64;
+
+export interface WheelAuthorization {
+  readonly targetId: bigint;
+  readonly ownerId: bigint;
+}
+
+export interface WheelBurst {
+  readonly events: readonly InputMouseEvent[];
+  readonly delta: number;
+}
+
+export function authorizedWheel(
+  targetId: bigint,
+  ownerId: bigint,
+  allowed: boolean,
+  enabled: (nodeId: bigint) => boolean,
+): WheelAuthorization | null {
+  if (!allowed || !enabled(targetId) || !enabled(ownerId)) return null;
+  return Object.freeze({ targetId, ownerId });
+}
+
+export function pointerTargetEnabled(
+  target:
+    | Readonly<{
+        readonly visible: boolean;
+        readonly pointerEvents: "auto" | "none";
+        readonly disabled: boolean;
+      }>
+    | undefined,
+): boolean {
+  return (
+    target !== undefined && target.visible && target.pointerEvents === "auto" && !target.disabled
+  );
+}
+
+export function createWheelBurst(
+  events: readonly InputParserEvent[],
+  start: number,
+  authorize: (event: InputMouseEvent) => WheelAuthorization | null,
+): WheelBurst | null {
+  const first = events[start];
+  if (first?.type !== "mouse" || first.action !== "wheel" || first.delta === 0) return null;
+  const authorization = authorize(first);
+  if (authorization === null) return null;
+
+  const burst: InputMouseEvent[] = [first];
+  let delta = first.delta;
+  for (
+    let index = start + 1;
+    index < events.length && burst.length < MAX_COALESCED_WHEEL_EVENTS;
+    index += 1
+  ) {
+    const event = events[index];
+    if (
+      event?.type !== "mouse" ||
+      event.action !== "wheel" ||
+      event.delta === 0 ||
+      Math.sign(event.delta) !== Math.sign(first.delta) ||
+      !sameWheelPosition(first, event)
+    ) {
+      break;
+    }
+    const nextAuthorization = authorize(event);
+    if (
+      nextAuthorization === null ||
+      nextAuthorization.targetId !== authorization.targetId ||
+      nextAuthorization.ownerId !== authorization.ownerId
+    ) {
+      break;
+    }
+    burst.push(event);
+    delta += event.delta;
+  }
+  return burst.length > 1 ? Object.freeze({ events: Object.freeze(burst), delta }) : null;
+}
+
+export function expandWheelResult<Receipt>(
+  burst: WheelBurst,
+  result: InteractionResult<Receipt>,
+  repeat: (event: InputMouseEvent, result: Receipt) => InteractionResult<Receipt>,
+): readonly InteractionResult<Receipt>[] {
+  if (!result.ok) return Object.freeze(burst.events.map(() => result));
+  const results: InteractionResult<Receipt>[] = [result];
+  for (const event of burst.events.slice(1)) results.push(repeat(event, result.value));
+  return Object.freeze(results);
+}
+
+export function dispatchWheelBurst<Receipt>(
+  burst: WheelBurst,
+  dispatch: (event: InputMouseEvent, delta: number) => InteractionResult<Receipt>,
+  repeat: (event: InputMouseEvent, result: Receipt) => InteractionResult<Receipt>,
+): readonly InteractionResult<Receipt>[] {
+  const first = burst.events[0];
+  return first === undefined
+    ? Object.freeze([])
+    : expandWheelResult(burst, dispatch(first, burst.delta), repeat);
+}
+
+export async function dispatchWheelBurstAsync<Receipt>(
+  burst: WheelBurst,
+  dispatch: (event: InputMouseEvent, delta: number) => Promise<InteractionResult<Receipt>>,
+  repeat: (event: InputMouseEvent, result: Receipt) => InteractionResult<Receipt>,
+): Promise<readonly InteractionResult<Receipt>[]> {
+  const first = burst.events[0];
+  return first === undefined
+    ? Object.freeze([])
+    : expandWheelResult(burst, await dispatch(first, burst.delta), repeat);
+}
+
+function sameWheelPosition(left: InputMouseEvent, right: InputMouseEvent): boolean {
+  return (
+    left.column === right.column &&
+    left.row === right.row &&
+    left.button === right.button &&
+    left.routeGeneration === right.routeGeneration &&
+    left.modifiers.length === right.modifiers.length &&
+    left.modifiers.every((modifier, index) => modifier === right.modifiers[index])
+  );
+}

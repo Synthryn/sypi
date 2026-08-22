@@ -7,6 +7,7 @@ import {
   FocusManager,
   HitTester,
   type CommandInvocation,
+  type SyntheticInteractionEvent,
 } from "@sytui/core";
 import {
   InputInteractionHost,
@@ -16,6 +17,7 @@ import {
   type InputInteractionHandlerResult,
   type InputInteractionArtifactSnapshot,
   type InputInteractionArtifactPreparation,
+  type InputMouseEvent,
   type InputParserEvent,
 } from "../src/index.ts";
 
@@ -110,7 +112,7 @@ function hostFixture(
         ? undefined
         : (event) => overrides.onTextAsync?.(event.text),
   });
-  return { focus, host, seen };
+  return { dispatcher, focus, host, seen };
 }
 
 function modalMouseFixture(
@@ -400,6 +402,35 @@ function mouseClick(button: "primary" | "secondary", column: number): readonly I
   return parse(`${escape}[<${code};${column};1M${escape}[<${code};${column};1m`);
 }
 
+function mouseWheel(delta: -1 | 1, column = 3, row = 2): InputMouseEvent {
+  return Object.freeze({
+    type: "mouse" as const,
+    action: "wheel" as const,
+    button: "none" as const,
+    column,
+    row,
+    delta,
+    modifiers: Object.freeze([]),
+    routeGeneration: "0",
+  });
+}
+
+function recordWheelTrace(trace: string[], event: SyntheticInteractionEvent): void {
+  if (event.kind === "wheel" && event.input.kind === "wheel") {
+    trace.push(`wheel:${event.input.deltaRow}`);
+  } else if (event.kind === "keyboard") {
+    trace.push("keyboard");
+  }
+}
+
+function recordWheelDelta(deltas: number[], event: SyntheticInteractionEvent): void {
+  if (event.kind === "wheel" && event.input.kind === "wheel") deltas.push(event.input.deltaRow);
+}
+
+function receiptEventType(result: ReturnType<InputInteractionHost["dispatch"]>): string {
+  return result.ok ? result.value.event.type : "error";
+}
+
 function required<Value>(value: Value | undefined): Value {
   if (value === undefined) throw new Error("test fixture did not provide a value");
   return value;
@@ -618,6 +649,80 @@ describe("SyTUI input interaction host", () => {
     });
     expect(focus.state.focusedNodeId).toBe(2n);
     expect(seen).toEqual(["pointer", "pointer"]);
+  });
+
+  it("coalesces equivalent wheel runs without reordering keyboard input", async () => {
+    const { dispatcher, focus, host } = hostFixture();
+    expect(focus.focus(2n)).toEqual({ ok: true, value: 2n });
+    const trace: string[] = [];
+    expect(
+      dispatcher.addListener(2n, "target", (event) => recordWheelTrace(trace, event)),
+    ).toMatchObject({ ok: true });
+
+    const events: readonly InputParserEvent[] = [
+      mouseWheel(1),
+      mouseWheel(1),
+      mouseWheel(1),
+      { type: "key", key: "q", modifiers: [], routeGeneration: "0" },
+      mouseWheel(1),
+      mouseWheel(1),
+    ];
+    const results = await host.dispatchBatchAsync(events);
+
+    expect(results).toHaveLength(events.length);
+    expect(trace).toEqual(["wheel:3", "keyboard", "wheel:2"]);
+    expect(results.map(receiptEventType)).toEqual([
+      "mouse",
+      "mouse",
+      "mouse",
+      "key",
+      "mouse",
+      "mouse",
+    ]);
+  });
+
+  it("bounds a same-direction wheel burst while retaining every receipt", () => {
+    const { dispatcher, host } = hostFixture();
+    const deltas: number[] = [];
+    expect(
+      dispatcher.addListener(2n, "target", (event) => recordWheelDelta(deltas, event)),
+    ).toMatchObject({ ok: true });
+    const events = Array.from({ length: 130 }, () => mouseWheel(1));
+
+    const results = host.dispatchBatch(events);
+
+    expect(results).toHaveLength(events.length);
+    expect(deltas).toEqual([64, 64, 2]);
+    expect(Math.max(...deltas)).toBeLessThanOrEqual(64);
+    expect(deltas.reduce((total, delta) => total + delta, 0)).toBe(events.length);
+  });
+
+  it("does not coalesce direction changes or unauthorized modal wheel input", () => {
+    const { host, listenerCounts } = nestedModalMouseFixture();
+    const upper = host.dispatchBatch([
+      mouseWheel(1, 7, 1),
+      mouseWheel(-1, 7, 1),
+      mouseWheel(1, 7, 1),
+    ]);
+    expect(upper).toHaveLength(3);
+    expect(upper).toMatchObject([
+      { ok: true, value: { targetId: 20n } },
+      { ok: true, value: { targetId: 20n } },
+      { ok: true, value: { targetId: 20n } },
+    ]);
+    expect(listenerCounts.get(20n)).toBe(3);
+
+    const root = host.dispatchBatch([
+      mouseWheel(1, 13, 1),
+      mouseWheel(1, 13, 1),
+      mouseWheel(1, 13, 1),
+    ]);
+    expect(root).toMatchObject([
+      { ok: true, value: { targetId: null } },
+      { ok: true, value: { targetId: null } },
+      { ok: true, value: { targetId: null } },
+    ]);
+    expect(listenerCounts.get(1n)).toBe(0);
   });
 
   it("routes primary and secondary modal backdrop clicks without stealing interior focus", () => {
