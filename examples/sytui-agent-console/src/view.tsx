@@ -124,15 +124,16 @@ function renderOutputPanel(
         viewportColumns: viewport.columns,
         navigation: true,
       }),
-      Editor({
-        id: 16n,
-        label: "run note",
-        placeholder: "write a note",
-        controller: controllers.editor,
-        height: 3,
-        saveCommandId: "editor.save",
-        cancelCommandId: "editor.cancel",
-      }),
+      controllers.editorRef.attach(
+        Editor({
+          label: "run note",
+          placeholder: "write a note",
+          controller: controllers.editor,
+          height: 3,
+          saveCommandId: "editor.save",
+          cancelCommandId: "editor.cancel",
+        }),
+      ),
       StatusBar({
         id: 17n,
         label: "run status",

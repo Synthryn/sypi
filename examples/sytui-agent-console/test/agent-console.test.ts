@@ -1,6 +1,8 @@
+import { EventEmitter } from "node:events";
+
 import { describe, expect, it } from "vitest";
 import { captureFrameText, testRender } from "@sytui/testing";
-import { createAgentConsoleModel } from "../src/index.ts";
+import { createAgentConsoleApp, createAgentConsoleModel } from "../src/index.ts";
 import { MAX_PENDING_STREAM_BYTES, STREAM_OVERFLOW_MARKER } from "../src/model.ts";
 import manifestFile from "../sytui.manifest.json" with { type: "json" };
 import packageFile from "../package.json" with { type: "json" };
@@ -11,6 +13,38 @@ const VIEWPORTS = Object.freeze([
   Object.freeze({ columns: 80, rows: 24 }),
   Object.freeze({ columns: 120, rows: 32 }),
 ]);
+
+class TestInput extends EventEmitter {
+  readonly isTTY = true;
+  readonly columns = 80;
+  readonly rows = 32;
+  isRaw = false;
+
+  pause(): this {
+    return this;
+  }
+
+  resume(): this {
+    return this;
+  }
+
+  setRawMode(enabled: boolean): this {
+    this.isRaw = enabled;
+    return this;
+  }
+}
+
+class TestOutput extends EventEmitter {
+  readonly isTTY = true;
+  readonly columns = 80;
+  readonly rows = 32;
+  readonly writes: Uint8Array[] = [];
+
+  write(bytes: Uint8Array): boolean {
+    this.writes.push(Uint8Array.from(bytes));
+    return true;
+  }
+}
 
 describe("agent console consumer", () => {
   it("keeps the packed surface on public SyTUI roots", () => {
@@ -294,8 +328,14 @@ describe("agent console consumer", () => {
     expect(model.source.getSnapshot().selectedActivity).toBe(102);
     expect(captureFrameText(renderer.frame)).not.toBe(beforeRowSelect);
 
+    const editorNode = renderer.screen.getByRole("textbox", { name: "run note" });
+    const editorNodeId = BigInt(
+      requireValue(editorNode.nodeId, "run note node was not identified"),
+    );
     const editor = requireValue(
-      renderer.output.interaction.hitRegions.find((region) => region.targetId === 16n),
+      renderer.output.interaction.hitRegions.find((region) =>
+        matchesNodeId(region.ownerId, region.targetId, editorNodeId),
+      ),
       "run note editor was not hit-testable",
     );
     await renderer.user.click(editor.rect.column, editor.rect.row);
@@ -322,6 +362,124 @@ describe("agent console consumer", () => {
     expect(renderer.dispose().ok).toBe(true);
     model.dispose();
   });
+
+  it("keeps selection, cut, undo, redo, and IME state in the public editor controller", () => {
+    const model = createAgentConsoleModel();
+    const editor = model.controllers.editor;
+
+    expect(editor.setValue("A😀B")).toMatchObject({ ok: true });
+    expect(editor.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
+    let clipboard = "";
+    expect(
+      editor.cut((text) => {
+        clipboard = text;
+        return true;
+      }),
+    ).toMatchObject({ ok: true, value: { value: "AB" } });
+    expect(clipboard).toBe("😀");
+    expect(editor.dispatch({ kind: "command", commandId: "input.undo" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { value: "A😀B", selectedText: "😀" } },
+    });
+    expect(editor.dispatch({ kind: "command", commandId: "input.redo" })).toMatchObject({
+      ok: true,
+      value: { snapshot: { value: "AB" } },
+    });
+
+    expect(editor.setValue("hello")).toMatchObject({ ok: true });
+    expect(editor.setSelection(0, 5)).toMatchObject({ ok: true });
+    expect(editor.startComposition("再入力", 3)).toMatchObject({
+      ok: true,
+      value: { value: "再入力", composition: { text: "再入力", cursor: 3 } },
+    });
+    expect(editor.cancelComposition()).toMatchObject({
+      ok: true,
+      value: { value: "hello", composition: null },
+    });
+    model.dispose();
+  });
+
+  it("routes an injected clipboard seam through the attached editor", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const copied: string[] = [];
+    const app = createAgentConsoleApp({
+      clipboard: {
+        copy: (text) => {
+          copied.push(`copy:${text}`);
+          return true;
+        },
+        cut: (text) => {
+          copied.push(`cut:${text}`);
+          return true;
+        },
+      },
+      advanced: {
+        environment: {
+          inputIsTTY: true,
+          outputIsTTY: true,
+          platform: "linux",
+          rawModeAvailable: true,
+          term: "xterm-256color",
+        },
+        input,
+        output,
+      },
+    });
+
+    await app.app.start();
+    const node = app.app.interaction.artifacts?.accessibility.nodes.find(
+      (candidate) => candidate.name === "run note",
+    );
+    const nodeId = BigInt(requireValue(node?.id, "run note accessibility node was not rendered"));
+    const region = requireValue(
+      app.app.interaction.artifacts?.hitRegions.find((candidate) =>
+        matchesNodeId(candidate.ownerId, candidate.targetId, nodeId),
+      ),
+      "run note editor was not hit-testable",
+    );
+    for (const action of ["press", "release"] as const) {
+      const result = await app.app.interaction.dispatchAsync({
+        action,
+        button: "primary",
+        column: region.rect.column,
+        delta: 0,
+        modifiers: [],
+        row: region.rect.row,
+        routeGeneration: "1",
+        type: "mouse",
+      });
+      expect(result.ok).toBe(true);
+    }
+    await app.app.whenIdle();
+
+    const editor = app.model.controllers.editor;
+    expect(editor.snapshot.focused).toBe(true);
+    expect(editor.setValue("A😀B")).toMatchObject({ ok: true });
+    expect(editor.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
+    await app.app.whenIdle();
+    await expect(
+      app.app.interaction.dispatchAsync({
+        key: "c",
+        modifiers: ["ctrl"],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(copied).toEqual(["copy:😀"]);
+
+    await expect(
+      app.app.interaction.dispatchAsync({
+        key: "x",
+        modifiers: ["ctrl"],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(copied).toEqual(["copy:😀", "cut:😀"]);
+    expect(editor.snapshot.value).toBe("AB");
+    await app.close();
+  });
 });
 
 function requireValue<Value>(value: Value | undefined, message: string): Value {
@@ -333,13 +491,16 @@ function requireValue<Value>(value: Value | undefined, message: string): Value {
   );
 }
 
+function matchesNodeId(ownerId: bigint, targetId: bigint, nodeId: bigint): boolean {
+  return ownerId === nodeId || targetId === nodeId;
+}
+
 function rendererOptions(
   model: ReturnType<typeof createAgentConsoleModel>,
   viewport = { columns: 80, rows: 24 },
 ) {
   return {
     actions: model.actions,
-    inputBindings: [{ nodeId: 16n, controller: model.controllers.editor, multiline: true }],
     viewport,
   };
 }

@@ -115,7 +115,7 @@ test("keeps the public app path interactive and restores the terminal", async ()
     "streamed output",
   );
 
-  const editor = await clickOwner(app, 16n);
+  const editor = await clickAccessible(app, "run note");
   assert.equal(editor.ok, true);
   await dispatch(app, { type: "text", text: " note", routeGeneration: ROUTE_GENERATION });
   await dispatch(app, {
@@ -221,6 +221,36 @@ async function clickOwner(app, ownerId) {
   const artifacts = app.app.interaction.artifacts;
   const region = artifacts?.hitRegions.find((candidate) => candidate.ownerId === ownerId);
   if (region === undefined) throw new Error(`missing hit region for ${ownerId.toString()}`);
+  const input = {
+    button: "primary",
+    column: region.rect.column,
+    delta: 0,
+    modifiers: [],
+    row: region.rect.row,
+  };
+  await dispatch(app, {
+    ...input,
+    action: "press",
+    type: "mouse",
+    routeGeneration: ROUTE_GENERATION,
+  });
+  return dispatch(app, {
+    ...input,
+    action: "release",
+    type: "mouse",
+    routeGeneration: ROUTE_GENERATION,
+  });
+}
+
+async function clickAccessible(app, name) {
+  const artifacts = app.app.interaction.artifacts;
+  const node = artifacts?.accessibility.nodes.find((candidate) => candidate.name === name);
+  if (node === undefined) throw new Error(`missing accessibility node ${name}`);
+  const nodeId = BigInt(node.id);
+  const region = artifacts?.hitRegions.find(
+    (candidate) => candidate.ownerId === nodeId || candidate.targetId === nodeId,
+  );
+  if (region === undefined) throw new Error(`missing hit region for ${name}`);
   const input = {
     button: "primary",
     column: region.rect.column,

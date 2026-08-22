@@ -115,7 +115,6 @@ async function main() {
       const model = createAgentConsoleModel();
       const renderer = testRender(model.source, {
         actions: model.actions,
-        inputBindings: [{ nodeId: 16n, controller: model.controllers.editor, multiline: true }],
         viewport: { columns: 80, rows: 24 },
       });
       if (renderer.scene.nodes.length === 0 || !renderer.screen.text.includes("agent console")) {

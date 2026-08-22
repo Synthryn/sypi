@@ -2,6 +2,11 @@ import {
   createApp,
   createAppSource,
   createControllerSource,
+  createInputRef,
+  type SytuiInputAttachment,
+  type SytuiInputClipboard,
+  type SytuiInputKeyEvent,
+  type SytuiInteractionOptions,
   type SytuiActionHandlers,
   type SytuiApp,
   type SytuiAppOptions,
@@ -30,6 +35,7 @@ export interface AgentConsoleState {
 export interface AgentConsoleControllers {
   readonly dialog: DialogController;
   readonly editor: TextInputController;
+  readonly editorRef: SytuiInputAttachment;
   readonly palette: ListController;
   readonly paletteQuery: TextInputController;
   readonly transcript: TranscriptController;
@@ -48,8 +54,11 @@ export interface AgentConsoleModel {
 
 export type AgentConsoleOptions = Omit<
   SytuiAppOptions<AgentConsoleState>,
-  "actions" | "actionPolicy" | "source"
->;
+  "actions" | "actionPolicy" | "source" | "inputBinding" | "inputBindings"
+> & {
+  /** Application-owned clipboard bridge used by the focused editor. */
+  readonly clipboard?: SytuiInputClipboard;
+};
 
 export interface AgentConsoleApp {
   readonly app: SytuiApp<AgentConsoleState>;
@@ -128,9 +137,11 @@ export function createAgentConsoleModel(): AgentConsoleModel {
 }
 
 function createControllers(): AgentConsoleControllers {
+  const editor = new TextInputController({ value: "review the latest run", maxLength: 4_096 });
   return Object.freeze({
     dialog: new DialogController({ focusableIds: ["console.confirm", "console.cancel"] }),
-    editor: new TextInputController({ value: "review the latest run", maxLength: 4_096 }),
+    editor,
+    editorRef: createInputRef(editor, { multiline: true }),
     palette: new ListController({
       items: [
         { id: "command.open", label: "open run" },
@@ -409,14 +420,15 @@ function disposeModel(
 
 export function createAgentConsoleApp(options: AgentConsoleOptions = {}): AgentConsoleApp {
   const model = createAgentConsoleModel();
+  const { clipboard, ...appOptions } = options;
   const app = createApp({
-    ...options,
+    ...appOptions,
     actions: model.actions,
-    inputBinding: options.inputBinding ?? {
-      nodeId: 16n,
-      controller: model.controllers.editor,
-      multiline: true,
-    },
+    interactionOptions: createClipboardInteractionOptions(
+      options.interactionOptions,
+      model.controllers.editor,
+      clipboard,
+    ),
     source: model.source,
   });
   return Object.freeze({
@@ -430,6 +442,74 @@ export function createAgentConsoleApp(options: AgentConsoleOptions = {}): AgentC
       }
     },
   });
+}
+
+function createClipboardInteractionOptions(
+  existing: SytuiInteractionOptions | undefined,
+  controller: TextInputController,
+  clipboard: SytuiInputClipboard | undefined,
+): SytuiInteractionOptions | undefined {
+  if (clipboard === undefined) return existing;
+  const dispatch = (event: SytuiInputKeyEvent): boolean =>
+    dispatchClipboardKey(controller, clipboard, event) ?? false;
+  const onKey = (event: SytuiInputKeyEvent): boolean | void => {
+    if (existing?.onKey?.(event) === true) return true;
+    return dispatch(event);
+  };
+  return Object.freeze({
+    ...existing,
+    onKey,
+    onKeyAsync: async (event: SytuiInputKeyEvent): Promise<boolean> => {
+      const existingResult =
+        existing?.onKeyAsync === undefined
+          ? existing?.onKey?.(event)
+          : await existing.onKeyAsync(event);
+      if (existingResult === true) return true;
+      return dispatch(event);
+    },
+  });
+}
+
+function dispatchClipboardKey(
+  controller: TextInputController,
+  clipboard: SytuiInputClipboard,
+  event: SytuiInputKeyEvent,
+): boolean | undefined {
+  if (!controller.snapshot.focused || event.eventType === "release" || event.text !== undefined) {
+    return undefined;
+  }
+  if (
+    event.modifiers.includes("shift") ||
+    event.modifiers.includes("alt") ||
+    (!event.modifiers.includes("ctrl") && !event.modifiers.includes("meta"))
+  ) {
+    return undefined;
+  }
+  const key = (event.baseLayoutKey ?? event.shiftedKey ?? event.key).toLowerCase();
+  if (key === "c") {
+    const writer = clipboard.copy;
+    if (writer === undefined) return undefined;
+    const copy = controller.copy();
+    if (!copy.ok) return false;
+    try {
+      return writer(copy.value) === true;
+    } catch {
+      return false;
+    }
+  }
+  if (key !== "x") return undefined;
+  const writer = clipboard.cut;
+  if (writer === undefined) return undefined;
+  let accepted = false;
+  const cut = controller.cut((text) => {
+    try {
+      accepted = writer(text) === true;
+    } catch {
+      accepted = false;
+    }
+    return accepted;
+  });
+  return cut.ok ? accepted : false;
 }
 
 function focusEditor(controller: TextInputController, _context: UIActionContext): void {
