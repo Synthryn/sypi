@@ -290,15 +290,15 @@ function packageManifest(packageName: string): string {
       description: "SyTUI starter application",
       scripts: {
         build: "tsc -p tsconfig.json",
-        start: "node dist/main.js",
+        start: "npm run build && node dist/main.js",
         test: "npm run build && node --test test/app.test.mjs",
         check: "npm test",
       },
       dependencies: {
-        "@sytui/testing": "0.0.0",
         sytui: "0.0.0",
       },
       devDependencies: {
+        "@sytui/testing": "0.0.0",
         "@types/node": "^22.0.0",
         typescript: "^5.9.0",
       },
@@ -366,8 +366,9 @@ npm run check
 
 The checkout's normal development dependencies must already be available
 locally for the TypeScript compiler. The install command never contacts a
-registry, runs package install hooks, or publishes an archive. Run the built
-app with \`npm start\`, then remove \`$PACK_DIR\` when finished.
+registry, runs package install hooks, or publishes an archive. Run the app with
+\`npm start\` (it rebuilds before starting), then remove \`$PACK_DIR\` when
+finished.
 
 The generated \`src/app.tsx\` is deliberately small but interactive. It has a
 controlled text input, keyboard-navigable tabs, one typed action, and a

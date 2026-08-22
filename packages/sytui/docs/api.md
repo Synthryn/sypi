@@ -219,6 +219,14 @@ import { generateSytuiStarter } from "sytui/starter";
 generateSytuiStarter({ directory: "./my-terminal-app" });
 ```
 
+The generated `src/app.tsx` uses only the public `sytui` and `sytui/ui`
+entrypoints. It includes one typed tab action dispatched through a public
+`TabsController`, a controlled `Input`, and a responsive `AppShell`; the
+generated `src/main.tsx` passes the controller through the public
+`inputBinding` option. The generated test uses the local deterministic
+`@sytui/testing` package and exercises the action, text input, and resize
+routes.
+
 Use the archive installation procedure in the [quickstart](./quickstart.md)
 for a runnable app while the package is private.
 

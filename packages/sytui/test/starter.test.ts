@@ -6,17 +6,34 @@ import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
 import { generateSytuiStarter, type SytuiStarterOptions } from "../src/starter.ts";
 
-const { clearRenameHook, invokeRenameHook, setRenameHook } = vi.hoisted(() => {
+const {
+  clearRenameHook,
+  clearWriteHook,
+  invokeRenameHook,
+  invokeWriteHook,
+  setRenameHook,
+  setWriteHook,
+} = vi.hoisted(() => {
   let renameHook: ((target: unknown) => void) | undefined;
+  let writeHook: ((target: unknown) => void) | undefined;
   return {
     clearRenameHook: () => {
       renameHook = undefined;
     },
+    clearWriteHook: () => {
+      writeHook = undefined;
+    },
     invokeRenameHook: (target: unknown) => {
       renameHook?.(target);
     },
+    invokeWriteHook: (target: unknown) => {
+      writeHook?.(target);
+    },
     setRenameHook: (hook: (target: unknown) => void) => {
       renameHook = hook;
+    },
+    setWriteHook: (hook: (target: unknown) => void) => {
+      writeHook = hook;
     },
   };
 });
@@ -28,6 +45,10 @@ vi.mock("node:fs", async (importOriginal) => {
     renameSync: (source: PathLike, target: PathLike) => {
       invokeRenameHook(target);
       return actual.renameSync(source, target);
+    },
+    writeFileSync: (...arguments_: Parameters<typeof actual.writeFileSync>) => {
+      invokeWriteHook(arguments_[0]);
+      return actual.writeFileSync(...arguments_);
     },
   };
 });
@@ -51,6 +72,10 @@ function invokeForTarget(target: unknown, expectedTarget: string, callback: () =
 
 function replacementFailure(): Error & { code: string } {
   return Object.assign(new Error("destination replacement unsupported"), { code: "EEXIST" });
+}
+
+function throwAtWrite(writeCount: number, failureAt: number): void {
+  if (writeCount === failureAt) throw new Error("injected starter write failure");
 }
 
 describe("sytui starter", () => {
@@ -78,13 +103,11 @@ describe("sytui starter", () => {
       );
 
       const manifest = readRecord(join(first, "package.json"));
-      expect(manifest.dependencies).toEqual({
-        "@sytui/testing": "0.0.0",
-        sytui: "0.0.0",
-      });
+      expect(manifest.dependencies).toEqual({ sytui: "0.0.0" });
+      expect(manifest.devDependencies).toMatchObject({ "@sytui/testing": "0.0.0" });
       expect(manifest.scripts).toEqual({
         build: "tsc -p tsconfig.json",
-        start: "node dist/main.js",
+        start: "npm run build && node dist/main.js",
         test: "npm run build && node --test test/app.test.mjs",
         check: "npm test",
       });
@@ -194,6 +217,28 @@ describe("sytui starter", () => {
       expect(fs.existsSync(join(destination, "package.json"))).toBe(true);
     } finally {
       clearRenameHook();
+      cleanup(root);
+    }
+  });
+
+  it("rolls back every staged file when a write fails", () => {
+    const root = temporaryRoot();
+    const destination = join(root, "write-failure");
+    let writes = 0;
+    setWriteHook(() => {
+      writes += 1;
+      throwAtWrite(writes, 2);
+    });
+
+    try {
+      expect(() => generateSytuiStarter({ directory: destination, name: "write-failure" })).toThrow(
+        expect.objectContaining({ code: "starter-write-failed" }),
+      );
+      expect(writes).toBe(2);
+      expect(fs.existsSync(destination)).toBe(false);
+      expect(fs.readdirSync(root)).toEqual([]);
+    } finally {
+      clearWriteHook();
       cleanup(root);
     }
   });
