@@ -20,6 +20,7 @@ import type {
 } from "@sytui/core";
 import type {
   AccessibilitySnapshot,
+  AccessibilityNode,
   CellFrame,
   SemanticSnapshot,
   SceneSnapshot,
@@ -139,6 +140,56 @@ export interface ComponentTestUserEvent {
   ): Promise<ComponentTestResult<InputInteractionReceipt>>;
   flush(): Promise<ComponentTestResult<ComponentTestOutput>>;
   idle(): Promise<ComponentTestResult<null>>;
+}
+
+export type ComponentTestTextMatcher = string | RegExp;
+
+export interface ComponentTestTextQueryOptions {
+  /** String matchers are exact by default; set false for a substring match. */
+  readonly exact?: boolean;
+}
+
+export interface ComponentTestRoleQueryOptions {
+  readonly name?: ComponentTestTextMatcher;
+}
+
+/** A node admitted by the accessibility projection, or a visible text fallback. */
+export interface ComponentTestScreenMatch {
+  readonly nodeId: string | null;
+  readonly role: AccessibilityNode["role"] | null;
+  readonly name: string | null;
+  readonly text: string;
+  readonly node: AccessibilityNode | null;
+}
+
+export interface ComponentTestWaitOptions {
+  /** Maximum number of microtask-bounded attempts. */
+  readonly attempts?: number;
+}
+
+export interface ComponentTestWaitForTextOptions
+  extends ComponentTestTextQueryOptions, ComponentTestWaitOptions {}
+
+export interface ComponentTestScreen {
+  /** Current visible text projection, without trailing blank rows or columns. */
+  readonly text: string;
+  captureText(): string;
+  queryByText(
+    text: ComponentTestTextMatcher,
+    options?: ComponentTestTextQueryOptions,
+  ): ComponentTestScreenMatch | null;
+  getByRole(
+    role: AccessibilityNode["role"],
+    options?: ComponentTestRoleQueryOptions,
+  ): ComponentTestScreenMatch;
+  waitFor<Value>(
+    assertion: () => Value | Promise<Value>,
+    options?: ComponentTestWaitOptions,
+  ): Promise<Value>;
+  waitForText(
+    text: ComponentTestTextMatcher,
+    options?: ComponentTestWaitForTextOptions,
+  ): Promise<ComponentTestScreenMatch>;
 }
 
 export interface ComponentTestPointerInput {

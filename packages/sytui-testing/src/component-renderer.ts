@@ -31,10 +31,12 @@ import type {
   ComponentTestPointerInput,
   ComponentTestRendererOptions,
   ComponentTestResult,
+  ComponentTestScreen,
   ComponentTestSnapshot,
   ComponentTestUserEvent,
   ComponentTestViewport,
 } from "./component-renderer-types.ts";
+import { createScreen } from "./component-renderer-screen.ts";
 import {
   actionContext,
   actionInput,
@@ -175,6 +177,10 @@ export class ComponentTestRenderer<State = unknown> {
 
   get user(): ComponentTestUserEvent {
     return createUserEvent(this);
+  }
+
+  get screen(): ComponentTestScreen {
+    return createScreen(this);
   }
 
   rerender(input: UIElement | UIComponent): ComponentTestResult<ComponentTestOutput> {
@@ -773,6 +779,7 @@ export function renderComponent<State = unknown>(
 export const createComponentTestRenderer = renderComponent;
 export const createTestRenderer = renderComponent;
 export const renderTestComponent = renderComponent;
+export const testRender = renderComponent;
 export const render = renderComponent;
 
 export function createUserEvent(renderer: ComponentTestRenderer): ComponentTestUserEvent {

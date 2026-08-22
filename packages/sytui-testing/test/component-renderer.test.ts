@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement, Text, View, type AppSource, type UIElement } from "@sytui/jsx";
 
 import { ComponentTestRendererException, renderComponent } from "../src/index.ts";
+import { testRender } from "../src/component-renderer.ts";
 
 function button(): UIElement {
   return View({
@@ -221,5 +222,57 @@ describe("component test renderer", () => {
       error: { code: "component-test-disposed" },
       ok: false,
     });
+  });
+
+  it("provides visible text and accessibility-backed screen queries", () => {
+    const renderer = testRender(button);
+
+    expect(renderer.screen.text).toBe("");
+    expect(renderer.screen.captureText()).toBe("");
+    expect(renderer.screen.queryByText("Activate")).toMatchObject({
+      name: "Activate",
+      nodeId: "1",
+      role: "button",
+      text: "Activate",
+    });
+    expect(renderer.screen.getByRole("button", { name: "Activate" })).toMatchObject({
+      nodeId: "1",
+      role: "button",
+    });
+    expect(renderer.screen.queryByText("missing")).toBeNull();
+
+    expect(renderer.dispose().ok).toBe(true);
+  });
+
+  it("captures unlabelled terminal text and waits with a bounded microtask budget", async () => {
+    let value = "before";
+    let notify: (() => void) | undefined;
+    const source: AppSource<null> = {
+      dispose: () => undefined,
+      getSnapshot: () => null,
+      render: () => Text({ text: value }),
+      subscribe: (listener) => {
+        notify = listener;
+        return () => {
+          notify = undefined;
+        };
+      },
+    };
+    const renderer = testRender(source);
+
+    expect(renderer.screen.text).toBe("before");
+    expect(renderer.screen.queryByText("before")).toMatchObject({
+      nodeId: null,
+      text: "before",
+    });
+
+    const waited = renderer.screen.waitForText("after", { attempts: 4 });
+    value = "after";
+    notify?.();
+    await expect(waited).resolves.toMatchObject({ nodeId: null, text: "after" });
+    await expect(renderer.screen.waitForText("never", { attempts: 2 })).rejects.toThrow(
+      'screen: text "never" not found',
+    );
+    expect(renderer.dispose().ok).toBe(true);
   });
 });
