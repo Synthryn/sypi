@@ -11,6 +11,8 @@ import {
 import type { VirtualizationController } from "@sytui/controllers";
 import { createActionBinding } from "./actions.ts";
 
+const MAX_SCROLL_OFFSET = 1_000_000;
+
 export interface ScrollAreaProps extends UICommonProps {
   readonly label?: string;
   readonly offsetColumn?: number;
@@ -67,7 +69,7 @@ function scrollBindings(commandId: string, label: string): readonly UIActionBind
 }
 
 function nonNegativeOffset(value: number): number {
-  return Number.isSafeInteger(value) ? Math.min(32_768, Math.max(0, value)) : 0;
+  return Number.isSafeInteger(value) ? Math.min(MAX_SCROLL_OFFSET, Math.max(0, value)) : 0;
 }
 
 function mergeLayout(style: UIStyle | undefined, patch: UILayoutStyle): UIStyle {

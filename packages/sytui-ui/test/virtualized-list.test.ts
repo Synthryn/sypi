@@ -104,6 +104,26 @@ function renderShape(surface: RenderedSurface): {
   };
 }
 
+function fixedLayoutHeights(scene: SceneSnapshot): number[] {
+  const values: number[] = [];
+  for (const node of scene.nodes) {
+    const height = node.style.layout.height;
+    if (height.kind === "cells") values.push(height.value);
+  }
+  return values;
+}
+
+function firstVisiblePlacement(
+  surface: RenderedSurface,
+  index: number,
+): RenderedSurface["result"]["layout"]["placements"][number] | undefined {
+  const node = surface.scene.nodes.find(
+    (candidate) =>
+      candidate.semantics?.role === "listitem" && candidate.semantics.value === String(index),
+  );
+  return surface.result.layout.placements.find((placement) => placement.id === node?.id);
+}
+
 function expectBoundedRender(surface: RenderedSurface, rowLimit: number): void {
   const shape = renderShape(surface);
   expect(shape.listItems).toBeLessThanOrEqual(rowLimit);
@@ -270,6 +290,44 @@ describe("VirtualizedList", () => {
     const viewport = scene.nodes.find((node) => node.kind === "ScrollArea");
 
     expect(viewport?.props).toMatchObject({ kind: "scroll-area", offsetRow: 6 });
+  });
+
+  it("keeps high cell offsets exact without unbounded spacer nodes", () => {
+    const rowHeight = 2;
+    const model = createVirtualizedList({
+      ...options(source(1_000_000, { key: 0, item: 0 })),
+      rowHeight,
+    });
+    const checkpoints = [
+      { itemOffset: 16_384, cellOffset: 32_768 },
+      { itemOffset: 32_768, cellOffset: 65_536 },
+      { itemOffset: 500_000, cellOffset: 1_000_000 },
+    ];
+
+    for (const checkpoint of checkpoints) {
+      const window = requireValue(model.scrollTo(checkpoint.itemOffset));
+      expect(window.offset).toBe(checkpoint.itemOffset);
+      expect(window.rows[0]?.offset).toBe(window.start * rowHeight);
+
+      const rendered = renderSurface(model.render(), model.list.viewport);
+      const viewport = rendered.scene.nodes.find((node) => node.kind === "ScrollArea");
+      expect(viewport?.props).toMatchObject({
+        kind: "scroll-area",
+        offsetRow: checkpoint.cellOffset,
+      });
+
+      const fixedHeights = fixedLayoutHeights(rendered.scene);
+      expect(fixedHeights.length).toBeGreaterThan(0);
+      expect(Math.max(...fixedHeights)).toBeLessThanOrEqual(32_768);
+      expect(rendered.scene.nodes.length).toBeLessThan(128);
+      expect(firstVisiblePlacement(rendered, window.visibleStart)?.rect).toMatchObject({
+        y: 0,
+        height: rowHeight,
+      });
+      expect(rendered.result.frame.cells).toHaveLength(
+        model.list.viewport.columns * model.list.viewport.rows,
+      );
+    }
   });
 
   it("renders useful empty and failure states instead of throwing on malformed sources", () => {

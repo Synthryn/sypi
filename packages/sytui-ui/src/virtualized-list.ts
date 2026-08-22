@@ -37,6 +37,9 @@ import {
 import { cleanProps } from "./component-utils.ts";
 import { EmptyState, FailureState } from "./states.ts";
 
+/** Fixed style lengths stay within the shared style validator's cell bound. */
+const MAX_SPACER_HEIGHT = 32_768;
+
 /** Context supplied to a row renderer without exposing the virtualizer state. */
 export interface VirtualizedListRenderContext<Item> {
   readonly row: VirtualListRow<Item>;
@@ -240,9 +243,11 @@ function renderWindow<Item>(
     ),
   );
   const rowHeight = window.rows[0]?.height ?? 1;
-  const before = window.start === 0 ? [] : [spacer(window.start * rowHeight)];
+  const before = window.start === 0 ? [] : spacerChunks(window.start * rowHeight);
   const after =
-    window.end === window.totalCount ? [] : [spacer((window.totalCount - window.end) * rowHeight)];
+    window.end === window.totalCount
+      ? []
+      : spacerChunks((window.totalCount - window.end) * rowHeight);
   const scrollBindings = listBindings(options, label);
   const viewport = ScrollArea({
     label: `${label} viewport`,
@@ -275,13 +280,22 @@ function renderWindow<Item>(
   );
 }
 
-function spacer(height: number): UIElement {
-  return NativeView({
-    style: {
-      layout: { width: fraction(1), height: cells(height), overflow: "clip" },
-      interaction: { disabled: true, focusable: false, pointerEvents: "none" },
-    },
-  });
+function spacerChunks(height: number): readonly UIElement[] {
+  const chunks: UIElement[] = [];
+  let remaining = height;
+  while (remaining > 0) {
+    const chunk = Math.min(MAX_SPACER_HEIGHT, remaining);
+    chunks.push(
+      NativeView({
+        style: {
+          layout: { width: fraction(1), height: cells(chunk), overflow: "clip" },
+          interaction: { disabled: true, focusable: false, pointerEvents: "none" },
+        },
+      }),
+    );
+    remaining -= chunk;
+  }
+  return chunks;
 }
 
 function commonSurfaceProps<Item>(
