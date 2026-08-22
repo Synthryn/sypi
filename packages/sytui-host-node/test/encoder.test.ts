@@ -1,17 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { composeCellFrame, type CellFrameInput } from "@sytui/core";
+import { composeCellFrame, DEFAULT_THEME, renderScene, type CellFrameInput } from "@sytui/core";
 import {
   encodeTerminalTransaction,
   resolveEncoderProfile,
   type TerminalEncoderInput,
 } from "../src/index.ts";
 import {
+  SYTUI_CORE_REVISION,
   validateContractValue,
   type CapabilitySnapshot,
   type CellFrame,
   type ResourceProfile,
   type RouteEvidence,
+  type SceneSnapshot,
   type TerminalTransaction,
 } from "@sytui/spec";
 import { createVirtualScreen } from "./virtual-screen.ts";
@@ -56,6 +58,68 @@ function frame(
   const result = composeCellFrame(frameInput);
   if (!result.ok) throw new Error(`unexpected frame failure: ${result.error.code}`);
   return result.value;
+}
+
+function defaultThemeFrame(): CellFrame {
+  const baseStyle = {
+    interaction: { disabled: false, focusable: false, pointerEvents: "auto" as const },
+    layout: {
+      direction: "column" as const,
+      gap: 0,
+      height: { kind: "auto" as const },
+      overflow: "visible" as const,
+      padding: 0,
+      width: { kind: "auto" as const },
+    },
+  };
+  const scene: SceneSnapshot = {
+    baseRevision: null,
+    nodes: [
+      {
+        bindings: [],
+        children: ["2"],
+        id: "1",
+        kind: "View",
+        portalTarget: null,
+        props: { kind: "view", label: null },
+        semantics: null,
+        style: {
+          ...baseStyle,
+          layout: {
+            ...baseStyle.layout,
+            height: { kind: "fraction", weight: 1 },
+            width: { kind: "fraction", weight: 1 },
+          },
+          paint: { background: "default", emphasis: [], foreground: "default" },
+        },
+      },
+      {
+        bindings: [],
+        children: [],
+        id: "2",
+        kind: "Text",
+        portalTarget: null,
+        props: { kind: "text", selectable: false, text: "ok" },
+        semantics: null,
+        style: {
+          ...baseStyle,
+          paint: { background: "surface", emphasis: [], foreground: "text" },
+        },
+      },
+    ],
+    revision: "1",
+    roots: [{ nodeId: "1", surfaceId: "1" }],
+    sessionGeneration: "1",
+    spec: { contractId: "sytui.core", revision: SYTUI_CORE_REVISION },
+    surfaces: [{ columns: 2, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 1 }],
+  };
+  const rendered = renderScene(scene, {
+    theme: DEFAULT_THEME,
+    viewport: { columns: 2, rows: 1 },
+  });
+  if (!rendered.ok)
+    throw new Error(`unexpected default theme render failure: ${rendered.error.code}`);
+  return rendered.value.frame;
 }
 
 function routeEvidence(): RouteEvidence {
@@ -716,6 +780,12 @@ describe("SyTUI terminal encoder", () => {
     );
 
     expect(result).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" } });
+  });
+
+  it("encodes the default theme frame after core color lowering", () => {
+    const transaction = encodeTerminalTransaction(input(defaultThemeFrame(), { kind: "ansi" }));
+
+    expect(transaction).toMatchObject({ ok: true });
   });
 
   it("rejects unknown CellFrame colors instead of defaulting them", () => {

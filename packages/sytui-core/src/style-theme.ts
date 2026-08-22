@@ -180,7 +180,8 @@ export function styleEnvironmentProfileHash(
 
 /** Resolve one authored paint value against the active theme. */
 export function resolveThemeColor(value: string, theme: ResolvedTheme): string {
-  if (value === "default") return value;
+  const literal = terminalColorLiteral(value);
+  if (literal !== null) return literal;
   let current = value;
   const visited = new Set<string>();
   for (let depth = 0; depth < MAX_THEME_ALIAS_DEPTH; depth += 1) {
@@ -204,14 +205,16 @@ export function resolveThemeColor(value: string, theme: ResolvedTheme): string {
     const token = theme.tokens[current];
     if (token !== undefined) {
       validateColorReference(token, "theme color value");
-      if (isSupportedTerminalColor(token)) return token;
+      const tokenLiteral = terminalColorLiteral(token);
+      if (tokenLiteral !== null) return tokenLiteral;
       const semanticColor = DEFAULT_THEME_TERMINAL_COLORS[token];
       if (semanticColor !== undefined) return semanticColor;
       current = token;
       continue;
     }
 
-    if (isSupportedTerminalColor(current)) return current;
+    const currentLiteral = terminalColorLiteral(current);
+    if (currentLiteral !== null) return currentLiteral;
     const semanticColor = DEFAULT_THEME_TERMINAL_COLORS[current];
     if (semanticColor !== undefined) return semanticColor;
     throw new StyleInputError(
@@ -227,6 +230,11 @@ export function resolveThemeColor(value: string, theme: ResolvedTheme): string {
     value,
     "shorten the theme token alias chain and retry",
   );
+}
+
+function terminalColorLiteral(value: string): string | null {
+  if (value === "default") return value;
+  return isSupportedTerminalColor(value) ? value.toLowerCase() : null;
 }
 
 /** Resolve scene paint before it enters the CellFrame style table. */
@@ -262,6 +270,7 @@ export function resolveTheme(
   try {
     validateEnvironment(environment);
     validateTheme(theme);
+    validateThemeBranchTokens(theme);
     const mode = theme.mode === "adaptive" ? (environment.colorScheme ?? "dark") : theme.mode;
     const branch = theme.branches?.[mode];
     const tokens = Object.freeze({ ...theme.tokens, ...branch?.tokens });
@@ -286,6 +295,15 @@ export function resolveTheme(
     );
   } catch (cause: unknown) {
     return styleFailure(cause);
+  }
+}
+
+function validateThemeBranchTokens(theme: StyleTheme): void {
+  for (const [mode, branch] of Object.entries(theme.branches ?? {})) {
+    for (const [name, value] of Object.entries(branch?.tokens ?? {})) {
+      validateIdentifier(name, `${mode} theme token name`);
+      validateColorReference(value, `${mode} theme color value`);
+    }
   }
 }
 

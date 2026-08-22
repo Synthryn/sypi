@@ -3,6 +3,7 @@ import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
 
 import {
   DEFAULT_THEME,
+  DEFAULT_THEME_PROFILE_HASH,
   LIGHT_THEME,
   renderScene,
   resolveTheme,
@@ -149,7 +150,34 @@ describe("active theme paint resolution", () => {
       for (const value of Object.values(activeTheme.tokens)) {
         expect(resolveThemeColor(value, activeTheme)).toMatch(supportedColor);
       }
+      expect(resolveThemeColor("WHITE", activeTheme)).toBe("white");
     }
+  });
+
+  it("emits terminal literals for the default theme before CellFrame composition", () => {
+    const defaultScene = sceneWithPaint(scene, {
+      ...scene.nodes[1].style.paint,
+      background: "surface",
+      foreground: "text",
+    });
+    const rendered = requireRender(
+      renderScene(defaultScene, {
+        theme: DEFAULT_THEME,
+        styleEnvironment: { colorScheme: "dark" },
+        viewport: { columns: 20, rows: 4 },
+      }),
+    );
+    const supportedColor = /^(?:default|black|red|green|yellow|blue|magenta|cyan|white)$/u;
+
+    expect(rendered.frame.styles).toContainEqual({
+      attributes: [],
+      background: "black",
+      foreground: "white",
+      id: "1",
+    });
+    const colors = rendered.frame.styles.flatMap((style) => [style.foreground, style.background]);
+    expect(colors.filter((color) => supportedColor.test(color))).toEqual(colors);
+    expect(rendered.frame.themeProfileHash).toBe(DEFAULT_THEME_PROFILE_HASH);
   });
 
   it("keeps light semantic paints readable in a direct scene frame", () => {
@@ -225,6 +253,14 @@ describe("active theme paint resolution", () => {
         ...DEFAULT_THEME,
         id: "hex-color-test-theme",
         tokens: { ...DEFAULT_THEME.tokens, hex: "#123456" },
+      }),
+    ).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" } });
+
+    expect(
+      resolveTheme({
+        ...DEFAULT_THEME,
+        id: "hex-branch-color-test-theme",
+        branches: { dark: { tokens: { invalid: "#123456" } } },
       }),
     ).toMatchObject({ ok: false, error: { code: "SYTUI_BOUNDARY_MALFORMED_VALUE" } });
   });
