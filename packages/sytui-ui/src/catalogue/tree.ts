@@ -24,6 +24,8 @@ export interface TreeItem {
   readonly disabled?: boolean;
   readonly commandId?: string;
   readonly toggleCommandId?: string;
+  readonly expandCommandId?: string;
+  readonly collapseCommandId?: string;
 }
 
 export interface TreeProps extends UICommonProps {
@@ -149,9 +151,10 @@ function treeItem(
             commandId: item.toggleCommandId ?? defaultToggleCommandId,
             title: `${expanded ? "collapse" : "expand"} ${item.label}`,
             disabled,
-            keyboardRoutes: navigation ? [] : [{ keys: ["ArrowLeft"] }, { keys: ["ArrowRight"] }],
+            keyboardRoutes: [],
             pointerRoutes: [{ gesture: "context", button: "secondary" }],
           }),
+          ...(navigation ? [] : treeExpansionBindings(item, disabled)),
         ]
       : []),
     ...(navigation ? treeNavigationBindings(item.id, disabled) : []),
@@ -180,6 +183,30 @@ function treeItem(
       bindings,
     }),
   );
+}
+
+function treeExpansionBindings(
+  item: TreeItem,
+  disabled: boolean,
+): readonly ReturnType<typeof createActionBinding>[] {
+  return [
+    createActionBinding({
+      actionId: item.id,
+      commandId: item.collapseCommandId ?? "tree.collapse",
+      title: `collapse ${item.label}`,
+      disabled,
+      keyboardRoutes: [{ keys: ["ArrowLeft"] }],
+      pointerRoutes: [],
+    }),
+    createActionBinding({
+      actionId: item.id,
+      commandId: item.expandCommandId ?? "tree.expand",
+      title: `expand ${item.label}`,
+      disabled,
+      keyboardRoutes: [{ keys: ["ArrowRight"] }],
+      pointerRoutes: [],
+    }),
+  ];
 }
 
 function treeNavigationBindings(
@@ -288,21 +315,42 @@ function defaultActiveId(visible: readonly VisibleTreeItem[]): string | undefine
   );
 }
 
-function sameTreeShape(left: readonly TreeItem[], right: TreeSnapshot["items"]): boolean {
-  if (left.length !== right.length) return false;
+function sameTreeShape(
+  left: readonly TreeItem[],
+  right: TreeSnapshot["items"],
+  leftAncestors: ReadonlySet<TreeItem> = new Set<TreeItem>(),
+  rightAncestors: ReadonlySet<TreeSnapshot["items"][number]> = new Set(),
+  depth = 0,
+): boolean {
+  if (depth > MAX_TREE_DEPTH || left.length !== right.length) return false;
   for (let index = 0; index < left.length; index += 1) {
     const leftItem = left[index];
     const rightItem = right[index];
     if (leftItem === undefined || rightItem === undefined || !sameKey(leftItem.id, rightItem.id)) {
       return false;
     }
+    if (leftAncestors.has(leftItem) || rightAncestors.has(rightItem)) return false;
     const leftChildren = leftItem.children;
     const rightChildren = rightItem.children;
     const leftCount = leftChildren?.length ?? 0;
     const rightCount = rightChildren?.length ?? 0;
     if (leftCount !== rightCount) return false;
     if (leftCount > 0 && leftChildren !== undefined && rightChildren !== undefined) {
-      if (!sameTreeShape(leftChildren, rightChildren)) return false;
+      const nextLeftAncestors = new Set(leftAncestors);
+      nextLeftAncestors.add(leftItem);
+      const nextRightAncestors = new Set(rightAncestors);
+      nextRightAncestors.add(rightItem);
+      if (
+        !sameTreeShape(
+          leftChildren,
+          rightChildren,
+          nextLeftAncestors,
+          nextRightAncestors,
+          depth + 1,
+        )
+      ) {
+        return false;
+      }
     }
   }
   return true;

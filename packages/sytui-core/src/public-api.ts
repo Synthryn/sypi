@@ -209,6 +209,12 @@ export type {
   FrameCellResolution,
   FrameContinuationResolution,
 } from "./frame.ts";
+export {
+  classifyHyperlinkUri,
+  isSafeHyperlinkUri,
+  MAX_HYPERLINK_URI_LENGTH,
+} from "./link-policy.ts";
+export type { HyperlinkUriRejection, HyperlinkUriSafety } from "./link-policy.ts";
 export { renderScene, renderSceneFrame, renderSceneSnapshot } from "./render-pipeline.ts";
 export type { InputCursorSelection } from "./render-composition.ts";
 export type {

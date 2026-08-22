@@ -104,6 +104,64 @@ describe("TreeController", () => {
     ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
   });
 
+  it("keeps left and right structural routes distinct at every tree level", () => {
+    const controller = new TreeController({
+      items: [
+        {
+          id: "root",
+          label: "Root",
+          expanded: true,
+          children: [{ id: "child", label: "Child", children: [{ id: "leaf", label: "Leaf" }] }],
+        },
+      ],
+    });
+
+    expect(
+      requireSuccess(controller.dispatch({ kind: "keyboard", key: "ArrowLeft" })),
+    ).toMatchObject({
+      commandId: "tree.parent",
+      snapshot: { activeId: "root", visibleItems: [{ id: "root", expanded: false }] },
+    });
+    const expanded = requireSuccess(controller.dispatch({ kind: "keyboard", key: "ArrowRight" }));
+    expect(expanded).toMatchObject({ commandId: "tree.child", snapshot: { activeId: "root" } });
+    expect(expanded.snapshot.visibleItems[0]).toMatchObject({ id: "root", expanded: true });
+    expect(
+      requireSuccess(controller.dispatch({ kind: "keyboard", key: "ArrowRight" })),
+    ).toMatchObject({ commandId: "tree.child", snapshot: { activeId: "child" } });
+    expect(
+      requireSuccess(controller.dispatch({ kind: "keyboard", key: "ArrowRight" })),
+    ).toMatchObject({ commandId: "tree.child", snapshot: { activeId: "child" } });
+    expect(
+      requireSuccess(controller.dispatch({ kind: "keyboard", key: "ArrowLeft" })),
+    ).toMatchObject({ commandId: "tree.parent", snapshot: { activeId: "child" } });
+    expect(
+      requireSuccess(controller.dispatch({ kind: "keyboard", key: "ArrowLeft" })),
+    ).toMatchObject({ commandId: "tree.parent", snapshot: { activeId: "root" } });
+  });
+
+  it("commits disabled and label changes during a bounded resize replacement", () => {
+    const controller = new TreeController({
+      items: [
+        { id: "one", label: "One" },
+        { id: "two", label: "Two" },
+      ],
+    });
+    const changed = requireSuccess(
+      controller.setItems([
+        { id: "one", label: "Renamed", disabled: true },
+        { id: "two", label: "Two" },
+      ]),
+    );
+    expect(changed).toMatchObject({
+      revision: 1n,
+      activeId: "two",
+      visibleItems: [
+        { id: "one", label: "Renamed", disabled: true },
+        { id: "two", label: "Two", disabled: false },
+      ],
+    });
+  });
+
   it("skips disabled immediate children while preserving an all-disabled no-op", () => {
     const controller = new TreeController({
       items: [
@@ -174,5 +232,10 @@ describe("TreeController", () => {
       nested = { id: String(index), label: String(index), children: [nested] };
     }
     expect(() => new TreeController({ items: [nested] })).toThrow("tree depth exceeds");
+
+    type MutableTreeItem = { id: string; label: string; children?: MutableTreeItem[] };
+    const cyclic: MutableTreeItem = { id: "cycle", label: "Cycle" };
+    cyclic.children = [cyclic];
+    expect(() => new TreeController({ items: [cyclic] })).toThrow("tree contains a cycle");
   });
 });

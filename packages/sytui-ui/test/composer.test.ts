@@ -51,6 +51,12 @@ function buttonNodeForCommand(scene: ReturnType<typeof projectUi>, commandId: st
   return node;
 }
 
+function editorNodeForComposer(scene: ReturnType<typeof projectUi>) {
+  const node = scene.nodes.find((candidate) => candidate.semantics?.role === "textbox");
+  if (node === undefined) throw new Error("missing composer editor");
+  return node;
+}
+
 describe("@sytui/ui composer", () => {
   it("composes a controlled editor with paired submit and cancel actions", async () => {
     const composer = Composer({
@@ -95,7 +101,37 @@ describe("@sytui/ui composer", () => {
     });
   });
 
-  it("keeps cancel available while loading and exposes status plus tool state", () => {
+  it("does not route editor scrolling to submission", async () => {
+    const composer = Composer({
+      submitCommandId: "message.send",
+      cancelCommandId: "message.cancel",
+    });
+    const scene = projectUi(composer);
+    const registry = createActionRegistry();
+    const seen: string[] = [];
+    expect(registry.register("message.send", () => seen.push("send"))).toMatchObject({ ok: true });
+    expect(registry.register("message.cancel", () => seen.push("cancel"))).toMatchObject({
+      ok: true,
+    });
+
+    const editor = editorNodeForComposer(scene);
+    expect(composer.children[0]?.props).toMatchObject({
+      bindings: [
+        { commandId: "message.send", pointerRoutes: [] },
+        { commandId: "message.cancel", pointerRoutes: [] },
+      ],
+    });
+    await expect(
+      registry.dispatch(scene, editor.id, {
+        kind: "pointer",
+        gesture: "scroll",
+        button: null,
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "action-not-found" } });
+    expect(seen).toEqual([]);
+  });
+
+  it("keeps cancel available while loading and exposes status plus tool state", async () => {
     const tools: readonly ComposerTool[] = [
       { id: "search", label: "search", status: "running", detail: "looking" },
       { id: "write", label: "write", status: "queued" },
@@ -122,10 +158,11 @@ describe("@sytui/ui composer", () => {
     });
     const editor = composer.children[0];
     expect(editor.props).toMatchObject({
-      semantics: { role: "textbox", state: { disabled: true } },
+      semantics: { role: "textbox", state: { disabled: false } },
+      style: { interaction: { disabled: false, focusable: true } },
       bindings: [
         { commandId: "composer.submit", disabled: true },
-        { commandId: "composer.cancel", disabled: true },
+        { commandId: "composer.cancel", disabled: false },
       ],
     });
     const actions = composer.children[1];
@@ -149,6 +186,41 @@ describe("@sytui/ui composer", () => {
       semantics: { role: "list", value: "3 tools" },
     });
     expect(textOf(composer)).toContain("[~] search running: looking");
+
+    const scene = projectUi(composer);
+    const registry = createActionRegistry();
+    const seen: string[] = [];
+    expect(registry.register("composer.submit", () => seen.push("submit"))).toMatchObject({
+      ok: true,
+    });
+    expect(registry.register("composer.cancel", () => seen.push("cancel"))).toMatchObject({
+      ok: true,
+    });
+    const editorNode = editorNodeForComposer(scene);
+    expect(editorNode.style.interaction).toMatchObject({ disabled: false, focusable: true });
+    const editorTarget = renderAt(composer, 80).interaction.targets.find(
+      (target) => target.nodeId === BigInt(editorNode.id),
+    );
+    expect(editorTarget).toMatchObject({ disabled: false, focusable: true });
+    const cancel = buttonNodeForCommand(scene, "composer.cancel");
+
+    await expect(
+      registry.dispatch(scene, editorNode.id, { kind: "keyboard", key: "Escape" }),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { commandId: "composer.cancel", inputRoute: "keyboard" },
+    });
+    await expect(
+      registry.dispatch(scene, cancel.id, {
+        kind: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { commandId: "composer.cancel", inputRoute: "pointer" },
+    });
+    expect(seen).toEqual(["cancel", "cancel"]);
   });
 
   it("reports errors as an assertive status and supports successful messages", () => {

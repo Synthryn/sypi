@@ -16,6 +16,7 @@ import {
   type TerminalTransaction,
 } from "@sytui/spec";
 
+import { isSafeHyperlinkUri } from "@sytui/core";
 import {
   encodeStyleBytes,
   isSupportedEncoderColor,
@@ -30,8 +31,6 @@ const OSC = 0x5d;
 const SYNC_OUTPUT_FEATURE = "sync-output";
 const MAX_ID_LENGTH = 20;
 const UINT64_MAX = 18_446_744_073_709_551_615n;
-const OSC8_SCHEME_PATTERN = /^([A-Za-z][A-Za-z0-9+.-]*):/u;
-const SAFE_OSC8_SCHEMES: ReadonlySet<string> = new Set(["http", "https", "mailto"]);
 const KNOWN_TERMINFO_PROFILES = [
   "ansi",
   "screen",
@@ -600,7 +599,7 @@ function createFrameIndex(frame: CellFrame, noColor: boolean, colorDepth: ColorD
   );
   const linkBytesById = new Map<string, Uint8Array>();
   for (const link of frame.links) {
-    if (isSafeOsc8Uri(link.uri)) linkBytesById.set(link.id, linkBytesForUri(link.uri));
+    if (isSafeHyperlinkUri(link.uri)) linkBytesById.set(link.id, linkBytesForUri(link.uri));
   }
   const safeLinkIds = new Set(linkBytesById.keys());
   const rowSignatures = rows.map((spans, row) =>
@@ -684,12 +683,6 @@ function encodedLinkBytes(frame: FrameIndex, linkId: string): Uint8Array {
 
 function safeLinkId(frame: FrameIndex, linkId: string | null): string | null {
   return linkId !== null && frame.safeLinkIds.has(linkId) ? linkId : null;
-}
-
-function isSafeOsc8Uri(uri: string): boolean {
-  if (hasUnpairedSurrogate(uri) || hasTerminalControl(uri)) return false;
-  const match = OSC8_SCHEME_PATTERN.exec(uri);
-  return match !== null && SAFE_OSC8_SCHEMES.has(match[1].toLowerCase());
 }
 
 function hasCapability(snapshot: CapabilitySnapshot, feature: string): boolean {

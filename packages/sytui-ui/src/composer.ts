@@ -1,4 +1,5 @@
 import {
+  createElement,
   View as NativeView,
   type UIActionBinding,
   type UIChild,
@@ -10,7 +11,15 @@ import {
 } from "@sytui/jsx";
 import type { TextInputController } from "@sytui/controllers";
 import { createActionBinding } from "./actions.ts";
-import { cells, fraction, mergeLayout } from "./component-helpers.ts";
+import {
+  cells,
+  fraction,
+  mergeInteraction,
+  mergeLayout,
+  withDisabled,
+  withRole,
+  withValue,
+} from "./component-helpers.ts";
 import { actionBindings, cleanProps } from "./component-utils.ts";
 import { Button, Text } from "./controls.ts";
 import { Editor } from "./overlays.ts";
@@ -43,7 +52,7 @@ export interface ComposerProps extends UICommonProps {
   readonly placeholder?: string;
   readonly controller?: TextInputController;
   readonly disabled?: boolean;
-  /** Keeps the editor disabled while leaving the cancel action available. */
+  /** Disables submission while keeping the cancel action available. */
   readonly loading?: boolean;
   readonly status?: ComposerStatus;
   readonly statusMessage?: string;
@@ -105,18 +114,24 @@ export const Composer = (props: ComposerProps): UIElement => {
   );
   const error = boundedOptional(sourceError, MAX_COMPOSER_MESSAGE_LENGTH);
   const isLoading = loading || safeStatus === "loading";
-  const editorDisabled = disabled || isLoading;
+  const editorDisabled = disabled;
+  const composerDisabled = disabled || isLoading;
+  const submitDisabled = disabled || isLoading;
   const safeTools = boundedTools(sourceTools ?? toolStates);
-  const editor = Editor({
-    id: suffixedId(props.id, "editor"),
-    label: `${label} input`,
-    value,
-    placeholder: boundedText(placeholder, MAX_COMPOSER_MESSAGE_LENGTH, "write a message"),
-    height: safeHeight,
+  const editor = composerEditor({
+    cancelDisabled: disabled,
+    cancelCommandId,
     controller,
     disabled: editorDisabled,
-    bindings: editorBindings(submitCommandId, cancelCommandId, editorDisabled),
-    style: editorStyle(rest.style),
+    id: suffixedId(props.id, "editor"),
+    label: `${label} input`,
+    placeholder: boundedText(placeholder, MAX_COMPOSER_MESSAGE_LENGTH, "write a message"),
+    restStyle: rest.style,
+    semantics: rest.semantics,
+    submitCommandId,
+    submitDisabled,
+    value,
+    height: safeHeight,
   });
   const controls = controlsSurface({
     cancelCommandId,
@@ -147,7 +162,7 @@ export const Composer = (props: ComposerProps): UIElement => {
       semantics: composerSemantics(
         rest.semantics,
         label,
-        editorDisabled,
+        composerDisabled,
         isLoading,
         safeStatus,
         safeTools.length,
@@ -156,6 +171,70 @@ export const Composer = (props: ComposerProps): UIElement => {
     }),
   );
 };
+
+interface ComposerEditorOptions {
+  readonly cancelDisabled: boolean;
+  readonly cancelCommandId: string;
+  readonly controller: TextInputController | undefined;
+  readonly disabled: boolean;
+  readonly id: UIKey | undefined;
+  readonly label: string;
+  readonly placeholder: string;
+  readonly restStyle: UIStyle | undefined;
+  readonly semantics: UISemantics | undefined;
+  readonly submitCommandId: string;
+  readonly submitDisabled: boolean;
+  readonly value: string | undefined;
+  readonly height: number;
+}
+
+function composerEditor(options: ComposerEditorOptions): UIElement {
+  const bindings = editorBindings(
+    options.submitCommandId,
+    options.cancelCommandId,
+    options.submitDisabled,
+    options.cancelDisabled,
+  );
+  const editor = Editor({
+    id: options.id,
+    label: options.label,
+    value: options.value,
+    placeholder: options.placeholder,
+    height: options.height,
+    controller: options.controller,
+    // Editor disables every supplied binding when disabled. Keep the
+    // selective submit/cancel contract in the explicit bindings instead.
+    disabled: false,
+    bindings,
+    style: editorStyle(options.restStyle),
+  });
+  if (!options.disabled) return editor;
+
+  return createElement(
+    "input",
+    {
+      ...editor.props,
+      style: mergeInteraction(
+        mergeLayout(options.restStyle, {
+          width: fraction(1),
+          overflow: "clip",
+        }),
+        { disabled: true, focusable: true },
+      ),
+      semantics: withRole(
+        withValue(
+          withDisabled(options.semantics, true),
+          options.controller?.snapshot.value ?? options.value,
+        ),
+        "textbox",
+        options.label,
+      ),
+      bindings,
+    },
+    editor.children,
+    editor.key,
+  );
+}
 
 function controlsSurface(options: {
   readonly cancelCommandId: string;
@@ -298,11 +377,12 @@ function renderTool(tool: ComposerTool, columns: number): UIElement {
 function editorBindings(
   submitCommandId: string,
   cancelCommandId: string,
-  disabled: boolean,
+  submitDisabled: boolean,
+  cancelDisabled: boolean,
 ): readonly UIActionBinding[] {
   return Object.freeze([
-    actionBinding(submitCommandId, "submit composer", disabled, ["Control+Enter"], false),
-    actionBinding(cancelCommandId, "cancel composer", disabled, ["Escape"], false),
+    actionBinding(submitCommandId, "submit composer", submitDisabled, ["Control+Enter"], false),
+    actionBinding(cancelCommandId, "cancel composer", cancelDisabled, ["Escape"], false),
   ]);
 }
 
@@ -318,11 +398,7 @@ function actionBinding(
     title,
     disabled,
     keyboardRoutes: Object.freeze([Object.freeze({ keys: Object.freeze([...keys]) })]),
-    pointerRoutes: Object.freeze(
-      pointer
-        ? [{ gesture: "activate", button: "primary" }]
-        : [{ gesture: "scroll", button: null }],
-    ),
+    pointerRoutes: Object.freeze(pointer ? [{ gesture: "activate", button: "primary" }] : []),
   });
 }
 

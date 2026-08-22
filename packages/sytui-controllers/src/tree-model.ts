@@ -395,12 +395,23 @@ export function sameSnapshotContent(left: TreeSnapshot, right: TreeSnapshot): bo
   for (let index = 0; index < left.visibleItems.length; index += 1) {
     const before = left.visibleItems[index];
     const after = right.visibleItems[index];
-    if (before?.id !== after?.id || before?.expanded !== after?.expanded) return false;
+    if (
+      before?.id !== after?.id ||
+      before?.label !== after?.label ||
+      before?.depth !== after?.depth ||
+      before?.parentId !== after?.parentId ||
+      before?.hasChildren !== after?.hasChildren ||
+      before?.expanded !== after?.expanded ||
+      before?.selected !== after?.selected ||
+      before?.disabled !== after?.disabled
+    ) {
+      return false;
+    }
   }
-  return sameTreeShape(left.items, right.items);
+  return sameTreeContent(left.items, right.items);
 }
 
-function sameTreeShape(
+function sameTreeContent(
   left: readonly TreeControllerItem[],
   right: readonly TreeControllerItem[],
 ): boolean {
@@ -408,12 +419,20 @@ function sameTreeShape(
   for (let index = 0; index < left.length; index += 1) {
     const leftItem = left[index];
     const rightItem = right[index];
-    if (leftItem?.id !== rightItem?.id) return false;
+    if (
+      leftItem?.id !== rightItem?.id ||
+      leftItem?.label !== rightItem?.label ||
+      leftItem?.expanded !== rightItem?.expanded ||
+      leftItem?.selected !== rightItem?.selected ||
+      leftItem?.disabled !== rightItem?.disabled
+    ) {
+      return false;
+    }
     const leftChildren = leftItem?.children;
     const rightChildren = rightItem?.children;
     if (leftChildren === undefined || rightChildren === undefined) {
       if (leftChildren !== rightChildren) return false;
-    } else if (!sameTreeShape(leftChildren, rightChildren)) {
+    } else if (!sameTreeContent(leftChildren, rightChildren)) {
       return false;
     }
   }

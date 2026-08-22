@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   composeCellFrame,
+  classifyHyperlinkUri,
   frameFromUnicode,
+  isSafeHyperlinkUri,
+  MAX_HYPERLINK_URI_LENGTH,
   renderUnicode,
   resolveContinuationHead,
   resolveFrameCell,
@@ -216,6 +219,39 @@ describe("SyTUI immutable CellFrame composition", () => {
         expected: ["a semantic or named terminal color reference"],
         received: ["#123456"],
       },
+    });
+  });
+
+  it.each([
+    "file:///tmp/sytui.txt",
+    "javascript:alert(1)",
+    "data:text/plain,unsafe",
+    "https://example.test/\u001b]8;;evil\u0007",
+    "relative/path",
+  ])("classifies unsafe hyperlink metadata as inert: %s", (uri) => {
+    expect(isSafeHyperlinkUri(uri)).toBe(false);
+    expect(classifyHyperlinkUri(uri)).toMatchObject({ ok: false });
+  });
+
+  it("classifies an unpaired surrogate in hyperlink metadata as inert", () => {
+    const uri = `https://example.test/${String.fromCharCode(0xd800)}`;
+    expect(isSafeHyperlinkUri(uri)).toBe(false);
+    expect(classifyHyperlinkUri(uri)).toEqual({ ok: false, reason: "unpaired-surrogate" });
+  });
+
+  it.each(["http://example.test/docs", "https://example.test/docs", "mailto:docs@example.test"])(
+    "preserves the safe hyperlink scheme: %s",
+    (uri) => {
+      expect(classifyHyperlinkUri(uri)).toEqual({ ok: true });
+      expect(isSafeHyperlinkUri(uri)).toBe(true);
+    },
+  );
+
+  it("bounds hyperlink metadata before composing the CellFrame", () => {
+    const uri = `https://${"a".repeat(MAX_HYPERLINK_URI_LENGTH)}`;
+    expect(composeCellFrame({ ...baseInput, links: [{ id: "docs", uri }] })).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_BOUNDARY_LIMIT_EXCEEDED" },
     });
   });
 });

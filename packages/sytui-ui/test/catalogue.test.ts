@@ -111,9 +111,11 @@ describe("@sytui/ui component catalogue", () => {
         { commandId: "tree.select", keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }] },
         {
           commandId: "tree.toggle",
-          keyboardRoutes: [{ keys: ["ArrowLeft"] }, { keys: ["ArrowRight"] }],
+          keyboardRoutes: [],
           pointerRoutes: [{ gesture: "context", button: "secondary" }],
         },
+        { commandId: "tree.collapse", keyboardRoutes: [{ keys: ["ArrowLeft"] }] },
+        { commandId: "tree.expand", keyboardRoutes: [{ keys: ["ArrowRight"] }] },
       ],
     });
     expect(childAt(tree, 1).props).toMatchObject({

@@ -12,6 +12,7 @@ import {
 } from "@sytui/spec";
 
 import type { UnicodeSpan } from "./unicode.ts";
+import { MAX_HYPERLINK_URI_LENGTH } from "./link-policy.ts";
 
 const MAX_DIMENSION = 32_768;
 const MAX_FRAME_CELLS = 1_000_000;
@@ -334,8 +335,11 @@ function normalizeLinks(links: readonly CellFrameLinkInput[]): NormalizedLinkTab
   for (const [index, link] of links.entries()) {
     const sourceId = link.id ?? `link-${index}`;
     if (ids.has(sourceId)) invalid("unique link IDs", sourceId);
-    if (link.uri.length < 1 || link.uri.length > MAX_TEXT) {
-      invalid("a non-empty link URI within the text limit", link.uri);
+    if (link.uri.length < 1) {
+      invalid("a non-empty link URI", link.uri);
+    }
+    if (link.uri.length > MAX_HYPERLINK_URI_LENGTH) {
+      limit("link URI", link.uri.length);
     }
     const id = String(records.length);
     ids.set(sourceId, id);
