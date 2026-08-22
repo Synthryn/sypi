@@ -7,26 +7,7 @@ import { inspectBoundarySyntax } from "./check-boundary-syntax.mjs";
 const root = resolve(import.meta.dirname, "../..");
 const packageRoot = join(root, "packages");
 export const PACKAGE_GRAPH = Object.freeze({
-  sytui: ["@sytui/controllers", "@sytui/core", "@sytui/host-node", "@sytui/jsx", "@sytui/ui"],
-  "sytui-controllers": ["@sytui/core", "@sytui/spec"],
-  "sytui-core": ["@sytui/spec"],
-  "sytui-extension-host": ["@sytui/core", "@sytui/extension-sdk", "@sytui/spec"],
-  "sytui-extension-sdk": ["@sytui/core", "@sytui/spec"],
-  "sytui-host-node": ["@sytui/core", "@sytui/spec"],
-  "sytui-jsx": ["@sytui/controllers", "@sytui/core", "@sytui/spec"],
-  "sytui-primitives": ["@sytui/controllers", "@sytui/core", "@sytui/jsx", "@sytui/spec"],
-  "sytui-react": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
-  "sytui-solid": ["@sytui/core", "@sytui/jsx", "@sytui/spec", "@sytui/vue"],
-  "sytui-spec": [],
-  "sytui-testing": ["@sytui/controllers", "@sytui/core", "@sytui/jsx", "@sytui/spec"],
-  "sytui-ui": [
-    "@sytui/controllers",
-    "@sytui/core",
-    "@sytui/jsx",
-    "@sytui/primitives",
-    "@sytui/spec",
-  ],
-  "sytui-vue": ["@sytui/core", "@sytui/jsx", "@sytui/spec"],
+  ...JSON.parse(readFileSync(join(import.meta.dirname, "check-boundaries-graph.json"), "utf8")),
 });
 const allowedPackages = new Set(Object.keys(PACKAGE_GRAPH));
 const allowedDependencies = new Map(
