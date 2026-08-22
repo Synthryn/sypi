@@ -7,8 +7,13 @@ import {
 } from "../src/virtualized-list.ts";
 import { Text } from "../src/controls.ts";
 import { VirtualizationController } from "@sytui/controllers";
+import {
+  renderScene,
+  type SceneRenderResult,
+  type VirtualListDataSource,
+  type VirtualListResult,
+} from "@sytui/core";
 import { projectElement, type UIElement } from "@sytui/jsx";
-import type { VirtualListDataSource, VirtualListResult } from "@sytui/core";
 import type { SceneSnapshot } from "@sytui/spec";
 
 interface SourceCalls {
@@ -46,6 +51,67 @@ function projectSurface(element: UIElement): SceneSnapshot {
   return scene.value;
 }
 
+interface RenderedSurface {
+  readonly scene: SceneSnapshot;
+  readonly result: SceneRenderResult;
+}
+
+function renderSurface(
+  element: UIElement,
+  viewport: { columns: number; rows: number },
+): RenderedSurface {
+  const projected = projectElement(element, {
+    sessionGeneration: 1n,
+    revision: 1n,
+    baseRevision: null,
+    viewport,
+  });
+  if (!projected.ok) throw new Error(projected.error.code);
+  const rendered = renderScene(projected.value, {
+    viewport,
+    metrics: { now: deterministicClock() },
+  });
+  if (!rendered.ok) throw new Error(rendered.error.code);
+  return { scene: projected.value, result: rendered.value };
+}
+
+function deterministicClock(): () => number {
+  let reading = 0;
+  return () => {
+    const current = reading;
+    reading += 1;
+    return current;
+  };
+}
+
+function renderShape(surface: RenderedSurface): {
+  readonly frameHash: string;
+  readonly columns: number;
+  readonly rows: number;
+  readonly cells: number;
+  readonly spans: number;
+  readonly sceneNodes: number;
+  readonly listItems: number;
+} {
+  return {
+    frameHash: surface.result.frame.frameHash,
+    columns: surface.result.frame.columns,
+    rows: surface.result.frame.rows,
+    cells: surface.result.frame.cells.length,
+    spans: surface.result.frame.spans.length,
+    sceneNodes: surface.scene.nodes.length,
+    listItems: surface.scene.nodes.filter((node) => node.semantics?.role === "listitem").length,
+  };
+}
+
+function expectBoundedRender(surface: RenderedSurface, rowLimit: number): void {
+  const shape = renderShape(surface);
+  expect(shape.listItems).toBeLessThanOrEqual(rowLimit);
+  expect(shape.sceneNodes).toBeLessThanOrEqual(32 + rowLimit * 3);
+  expect(shape.cells).toBe(shape.columns * shape.rows);
+  expect(surface.result.metrics?.totalMs).toBeGreaterThan(0);
+}
+
 function options(
   dataSource: VirtualListDataSource<string>,
   renderCount?: { value: number },
@@ -63,6 +129,42 @@ function options(
 }
 
 describe("VirtualizedList", () => {
+  it("keeps 10,000 rows bounded through canonical render paths", () => {
+    const calls = { key: 0, item: 0 };
+    const renderedRows = { value: 0 };
+    const model = createVirtualizedList(options(source(10_000, calls), renderedRows));
+
+    const initial = renderSurface(model.render(), model.list.viewport);
+    expectBoundedRender(initial, 10);
+    expect(renderShape(initial).listItems).toBe(10);
+    expect(calls).toEqual({ key: 10, item: 10 });
+    expect(renderedRows.value).toBe(10);
+
+    const initialRepeat = renderSurface(model.render(), model.list.viewport);
+    expect(renderShape(initialRepeat)).toEqual(renderShape(initial));
+    expect(calls).toEqual({ key: 10, item: 10 });
+    expect(renderedRows.value).toBe(20);
+
+    requireValue(model.scrollTo(5_000));
+    const far = renderSurface(model.render(), model.list.viewport);
+    expectBoundedRender(far, 12);
+    expect(renderShape(far).listItems).toBe(12);
+    expect(calls).toEqual({ key: 22, item: 22 });
+
+    requireValue(model.resize({ columns: 40, rows: 4 }));
+    const resized = renderSurface(model.render(), model.list.viewport);
+    expectBoundedRender(resized, 8);
+    expect(renderShape(resized)).toMatchObject({ columns: 40, rows: 4, listItems: 8 });
+    expect(calls).toEqual({ key: 30, item: 30 });
+
+    const replacementCalls = { key: 0, item: 0 };
+    requireValue(model.update(source(10_000, replacementCalls, "next")));
+    const updated = renderSurface(model.render(), model.list.viewport);
+    expectBoundedRender(updated, 8);
+    expect(renderShape(updated).listItems).toBe(8);
+    expect(replacementCalls).toEqual({ key: 8, item: 8 });
+  });
+
   it("materializes a bounded window from 10,000 lazy records", () => {
     const calls = { key: 0, item: 0 };
     const renderedRows = { value: 0 };
