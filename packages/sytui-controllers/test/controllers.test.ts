@@ -178,9 +178,18 @@ describe("SyTUI headless controllers", () => {
       ok: true,
       value: { snapshot: { revision: 1n, activeIndex: 1 } },
     });
+    expect(selection.listenerFailure).toMatchObject({
+      code: "controller-listener-failed",
+      operation: "controller.notify",
+      received: ["Error:27"],
+    });
     expect(selection.dispatch({ kind: "keyboard", key: "ArrowUp" })).toMatchObject({
       ok: true,
       value: { snapshot: { revision: 2n, activeIndex: 0 } },
+    });
+    expect(selection.listenerFailure).toMatchObject({
+      code: "controller-listener-failed",
+      received: ["Error:27"],
     });
     expect(failedSelectionNotifications).toBe(1);
     expect(selectionNotifications).toBe(2);

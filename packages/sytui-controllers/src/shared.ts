@@ -65,6 +65,7 @@ export type ControllerListener<State> = (snapshot: State) => void;
 
 export interface Controller<State extends ControllerSnapshot> {
   readonly snapshot: State;
+  readonly listenerFailure: ControllerError | null;
   subscribe(listener: ControllerListener<State>): () => void;
   dispatch(input: ControllerInput): ControllerResult<ControllerDispatch<State>>;
   dispose(): ControllerResult<null>;
@@ -179,6 +180,7 @@ export abstract class ControllerBase<
 > implements Controller<State> {
   #snapshot: State;
   #listeners: ControllerListener<State>[] = [];
+  #listenerFailure: ControllerError | null = null;
   #disposed = false;
 
   protected constructor(snapshot: State) {
@@ -187,6 +189,10 @@ export abstract class ControllerBase<
 
   get snapshot(): State {
     return this.#snapshot;
+  }
+
+  get listenerFailure(): ControllerError | null {
+    return this.#listenerFailure;
   }
 
   subscribe(listener: ControllerListener<State>): () => void {
@@ -218,7 +224,14 @@ export abstract class ControllerBase<
     for (const listener of listeners) {
       try {
         listener(next);
-      } catch {
+      } catch (cause: unknown) {
+        this.#listenerFailure ??= errorRecord(
+          "controller-listener-failed",
+          "controller.notify",
+          ["a non-throwing subscriber"],
+          [describeCause(cause)],
+          "repair or remove the subscriber before dispatching again",
+        );
         // A listener cannot roll back the already-published snapshot. Remove
         // it so the committed mutation remains a successful operation and the
         // same failure cannot repeat on the next dispatch.
