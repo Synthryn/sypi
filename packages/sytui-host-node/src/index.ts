@@ -19,6 +19,8 @@ export type {
   InputParserFeedOptions,
   InputParserLimits,
   InputParserOptions,
+  InputParserRemainderChunk,
+  InputParserRemainderContinuation,
   InputParserSignal,
   InputParserSnapshot,
   InputParserState,

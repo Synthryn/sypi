@@ -70,6 +70,22 @@ export interface InputParserFeedOptions {
   readonly routeGeneration?: string;
 }
 
+/** One bounded byte chunk from a parser feed remainder. */
+export interface InputParserRemainderChunk {
+  /** At most the parser's configured `maxInputBytes`. */
+  readonly bytes: Uint8Array;
+  /** Lazily exposes the next bounded chunk, or `null` at end of input. */
+  readonly continuation: InputParserRemainderContinuation | null;
+}
+
+/**
+ * Lossless continuation for a feed remainder that exceeds one bounded chunk.
+ * Calling `next` never materializes the rest of the source at once.
+ */
+export interface InputParserRemainderContinuation {
+  readonly next: () => InputParserRemainderChunk;
+}
+
 interface InputEventBase {
   readonly routeGeneration: string;
 }
@@ -175,9 +191,10 @@ export type InputParserEvent =
  * Events emitted by one parser feed, with explicit byte-accounting metadata.
  *
  * The value remains an array for source compatibility with existing event
- * consumers. `remainder` owns a copy of bytes that were not admitted by the
- * feed's event or byte budget; callers can pass it to a later feed without
- * losing a split control sequence.
+ * consumers. `remainder` owns the first bounded copy of bytes that were not
+ * admitted by the feed's event or byte budget. If more bytes remain,
+ * `remainderContinuation` exposes them one bounded chunk at a time; callers
+ * can feed each chunk in order without materializing an unbounded tail.
  */
 export interface InputParserFeedResult extends ReadonlyArray<InputParserEvent> {
   /** Alias for the array value, useful when a feed is passed as a receipt. */
@@ -188,6 +205,8 @@ export interface InputParserFeedResult extends ReadonlyArray<InputParserEvent> {
   readonly acceptedByteOffset: number;
   /** Bytes not consumed by this call, in their original order. */
   readonly remainder: Uint8Array;
+  /** Lossless bounded continuation after `remainder`, or `null` when complete. */
+  readonly remainderContinuation: InputParserRemainderContinuation | null;
 }
 
 export interface InputParserSnapshot {

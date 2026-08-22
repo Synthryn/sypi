@@ -822,23 +822,26 @@ describe("SyTUI native-free Node host", () => {
   });
 
   it("drains string reads in bounded UTF-8 chunks", async () => {
-    const input = "🙂a!";
+    const input = "🙂a!".repeat(40);
     const harness = createHarness({
       maxInputBytes: 3,
       reads: [{ outcome: "input", input }, { outcome: "eof" }],
     });
     await harness.host.open();
 
-    const receipts: readonly NodeHostReadReceipt[] = [
-      await harness.host.read(),
-      await harness.host.read(),
-      await harness.host.read(),
-    ];
+    const chunks = Math.ceil(new TextEncoder().encode(input).byteLength / 3);
+    const receipts: NodeHostReadReceipt[] = [];
+    for (let index = 0; index < chunks; index += 1) {
+      receipts.push(await harness.host.read());
+    }
 
     const events = receipts.flatMap((receipt) => receipt.events);
-    expect(events.filter((event) => event.type === "text")).toEqual([
-      { type: "text", text: input, routeGeneration: "1" },
-    ]);
+    expect(
+      events
+        .filter((event) => event.type === "text")
+        .map((event) => event.text)
+        .join(""),
+    ).toBe(input);
     expect(events.filter((event) => event.type === "error")).toEqual([]);
     expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(2);
     await harness.host.close();

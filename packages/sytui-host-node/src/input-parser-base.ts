@@ -6,6 +6,7 @@ import {
   type InputParserFeedOptions,
   type InputParserLimits,
   type InputParserOptions,
+  type InputParserRemainderContinuation,
   type InputParserSignal,
   type InputParserSnapshot,
   type InputParserState,
@@ -16,7 +17,6 @@ import {
   isDimension,
   isInputRemainderEmpty,
   INPUT_REMAINDER,
-  materializeInputRemainder,
   normalizeLimits,
   inputRemainderByteLength,
   prependInputBytes,
@@ -25,6 +25,7 @@ import {
   validateRouteGeneration,
   type InputRemainder,
 } from "./input-parser-utils.ts";
+import { exposeInputRemainder } from "./input-parser-remainder.ts";
 
 const INPUT_SIGNALS: readonly InputParserSignal[] = Object.freeze([
   "interrupt",
@@ -48,6 +49,7 @@ class FeedResultArray extends Array<InputParserEvent> implements InputParserFeed
   declare readonly acceptedBytes: number;
   declare readonly acceptedByteOffset: number;
   declare readonly remainder: Uint8Array;
+  declare readonly remainderContinuation: InputParserRemainderContinuation | null;
 
   static get [Symbol.species](): ArrayConstructor {
     return Array;
@@ -57,22 +59,16 @@ class FeedResultArray extends Array<InputParserEvent> implements InputParserFeed
     events: readonly InputParserEvent[],
     acceptedBytes: number,
     remainder: InputRemainder,
+    maxRemainderBytes: number,
   ) {
     super(...events);
+    const exposed = exposeInputRemainder(remainder, maxRemainderBytes);
     Object.defineProperties(this, {
       events: { value: this, enumerable: false },
       acceptedBytes: { value: acceptedBytes, enumerable: false },
       acceptedByteOffset: { value: acceptedBytes, enumerable: false },
-      remainder: {
-        get: (() => {
-          let materialized: Uint8Array | undefined;
-          return (): Uint8Array => {
-            materialized ??= materializeInputRemainder(remainder);
-            return materialized;
-          };
-        })(),
-        enumerable: false,
-      },
+      remainder: { value: exposed.remainder, enumerable: false },
+      remainderContinuation: { value: exposed.continuation, enumerable: false },
       [INPUT_REMAINDER]: { value: remainder, enumerable: false },
     });
   }
@@ -319,7 +315,9 @@ export abstract class InputParserBase {
   ): InputParserFeedResult {
     const events = this.events;
     this.events = [];
-    return Object.freeze(new FeedResultArray(events, acceptedBytes, remainder));
+    return Object.freeze(
+      new FeedResultArray(events, acceptedBytes, remainder, this.parserLimits.maxInputBytes),
+    );
   }
 
   protected prepareTimestamp(atMs: number | undefined): number | undefined {

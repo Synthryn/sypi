@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { InputParser, InputParserConfigurationError, type InputParserEvent } from "../src/index.ts";
+import {
+  InputParser,
+  InputParserConfigurationError,
+  type InputParserEvent,
+  type InputParserRemainderContinuation,
+} from "../src/index.ts";
 
 const escape = String.fromCharCode(0x1b);
 
@@ -23,18 +28,37 @@ interface BoundedReplayResult {
   readonly remainder: Uint8Array;
 }
 
+function collectRemainderChunks(
+  remainder: Uint8Array,
+  continuation: InputParserRemainderContinuation | null,
+): readonly Uint8Array[] {
+  const chunks: Uint8Array[] = [remainder];
+  let next = continuation;
+  while (next !== null) {
+    const chunk = next.next();
+    chunks.push(chunk.bytes);
+    next = chunk.continuation;
+  }
+  return chunks;
+}
+
 function replayBoundedRemainder(input: Uint8Array): BoundedReplayResult {
   const parser = new InputParser({ limits: { maxInputBytes: 4 } });
   const events: InputParserEvent[] = [];
-  let remainder = input;
+  const pending: Uint8Array[] = [input];
   let acceptedBytes = 0;
   let atMs = 0;
-  for (let attempt = 0; attempt <= input.byteLength && remainder.byteLength > 0; attempt += 1) {
+  let remainder = new Uint8Array();
+  while (pending.length > 0) {
+    const inputChunk = pending.shift();
+    if (inputChunk === undefined || inputChunk.byteLength === 0) continue;
     atMs += 1;
-    const feed = parser.feed(remainder, { atMs });
+    const feed = parser.feed(inputChunk, { atMs });
     events.push(...feed);
     acceptedBytes += feed.acceptedByteOffset;
-    remainder = feed.remainder;
+    const returned = collectRemainderChunks(feed.remainder, feed.remainderContinuation);
+    pending.unshift(...returned.filter((chunk) => chunk.byteLength > 0));
+    remainder = returned[returned.length - 1] ?? new Uint8Array();
   }
   return { events, acceptedBytes, remainder };
 }
@@ -492,14 +516,26 @@ describe("SyTUI bounded input parser", () => {
   it("bounds a large string feed without eagerly encoding its tail", () => {
     const parser = new InputParser({ limits: { maxInputBytes: 3 } });
     const input = `${"🙂a".repeat(20_000)}!`;
+    const encoded = new TextEncoder().encode(input);
 
     const first = parser.feed(input, { atMs: 1 });
     expect(first.acceptedByteOffset).toBe(3);
     expect(errorCodes(first)).toEqual(["SYTUI_INPUT_LIMIT_EXCEEDED"]);
-    expect(first.remainder).toEqual(new TextEncoder().encode(input).slice(3));
+    expect(first.remainder.byteLength).toBeLessThanOrEqual(3);
+    expect(first.remainder.buffer.byteLength).toBeLessThanOrEqual(3);
 
-    const second = parser.feed(first.remainder, { atMs: 2 });
-    expect(second[0]).toEqual({ type: "text", text: "🙂a", routeGeneration: "0" });
+    const tail = collectRemainderChunks(first.remainder, first.remainderContinuation);
+    let offset = first.acceptedByteOffset;
+    let atMs = 1;
+    for (const chunk of tail) {
+      expect(chunk.byteLength).toBeLessThanOrEqual(3);
+      expect(chunk.buffer.byteLength).toBeLessThanOrEqual(3);
+      expect(chunk).toEqual(encoded.slice(offset, offset + chunk.byteLength));
+      offset += chunk.byteLength;
+      atMs += 1;
+      parser.feed(chunk, { atMs });
+    }
+    expect(offset).toBe(encoded.byteLength);
   });
 
   it("replays byte remainders across split paste and Kitty sequences", () => {
