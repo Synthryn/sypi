@@ -3,6 +3,9 @@ import {
   createInputInteractionArtifactSnapshot,
   createFacadeInteractionHost,
   createNodeTerminalApp,
+  DEFAULT_TERMINAL_DIMENSIONS,
+  parseTerminalDimensions,
+  readStreamDimensions,
   TerminalAppError,
   type InputParserEvent,
   type InputInteractionHost,
@@ -18,6 +21,7 @@ import {
   type InputInteractionArtifactSnapshot,
   type StdioInputStream,
   type StdioOutputStream,
+  type TerminalDimensions,
 } from "@sytui/host-node";
 import {
   renderElement,
@@ -46,7 +50,7 @@ export {
 
 export type { SytuiActionHandlers, SytuiInputBinding } from "./input-binding.ts";
 
-const DEFAULT_VIEWPORT = Object.freeze({ columns: 80, rows: 24 });
+const DEFAULT_VIEWPORT = DEFAULT_TERMINAL_DIMENSIONS;
 declare const SYTUI_APP_STATE: unique symbol;
 
 /** A bounded pair of Unicode and ASCII terminal representations for one glyph. */
@@ -162,6 +166,8 @@ export interface SytuiTerminalEnvironment {
    * the control-free route.
    */
   readonly conptyBuild?: SytuiConptyBuild;
+  /** Trusted initial dimensions used when no explicit render viewport is set. */
+  readonly dimensions?: TerminalDimensions;
   readonly inputIsTTY?: boolean;
   readonly noColor?: boolean;
   readonly outputIsTTY?: boolean;
@@ -267,7 +273,7 @@ export function createAppSource<State>(
       const nextState = isStateUpdater(next) ? next(state) : next;
       if (Object.is(nextState, state)) return;
       state = nextState;
-      const pendingListeners = new Set(listeners);
+      const pendingListeners = new Set<() => void>(listeners);
       for (const listener of pendingListeners) listener();
     },
     dispose: (): void => {
@@ -414,9 +420,10 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
     () => latestArtifacts,
     () => currentInteraction?.snapshot.focusedNodeId ?? null,
   );
+  const dimensions = initialViewport(options, render);
   const publicInteraction = createFacadeInteractionHost(
     { ...existingInteractionOptions, ...interactionOptions },
-    initialViewport(options, render),
+    dimensions,
   );
   const interactionSurface = createSytuiInteractionSurface(publicInteraction);
   currentInteraction = publicInteraction;
@@ -433,6 +440,7 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
         };
   const assembled = createNodeTerminalApp({
     ...(environment === undefined ? {} : { environment }),
+    dimensions,
     ...(input === undefined ? {} : { input }),
     ...(read === undefined ? {} : { onRead: read }),
     ...(output === undefined ? {} : { output }),
@@ -713,25 +721,32 @@ function mergeStyleEnvironments(
 function initialViewport<State>(
   options: SytuiAppOptions<State>,
   render: SytuiRenderOptions | undefined,
-): Readonly<{ readonly columns: number; readonly rows: number }> {
-  const configured = render?.defaultViewport;
-  const output = options.output;
-  return Object.freeze({
-    columns:
-      positiveDimension(configured?.columns) ??
-      positiveDimension(output?.columns) ??
-      positiveDimension(process.stdout.columns) ??
-      DEFAULT_VIEWPORT.columns,
-    rows:
-      positiveDimension(configured?.rows) ??
-      positiveDimension(output?.rows) ??
-      positiveDimension(process.stdout.rows) ??
-      DEFAULT_VIEWPORT.rows,
-  });
+): TerminalDimensions {
+  const input = options.input ?? process.stdin;
+  const output = options.output ?? process.stdout;
+  const outputIsTTY = configuredTTY(options.environment?.outputIsTTY, output);
+  const inputIsTTY = configuredTTY(options.environment?.inputIsTTY, input);
+  return (
+    parseTerminalDimensions(render?.defaultViewport) ??
+    parseTerminalDimensions(options.environment?.dimensions) ??
+    (outputIsTTY ? readStreamDimensions(output) : null) ??
+    (inputIsTTY ? readStreamDimensions(input) : null) ??
+    DEFAULT_TERMINAL_DIMENSIONS
+  );
 }
 
-function positiveDimension(value: number | undefined): number | null {
-  return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : null;
+function configuredTTY(configured: unknown, stream: StdioInputStream | StdioOutputStream): boolean {
+  if (configured === true) return true;
+  if (configured !== undefined) return false;
+  return streamIsTTY(stream);
+}
+
+function streamIsTTY(stream: StdioInputStream | StdioOutputStream): boolean {
+  try {
+    return stream.isTTY === true;
+  } catch {
+    return false;
+  }
 }
 
 function defaultProcessHooks(): SytuiProcessHooks {

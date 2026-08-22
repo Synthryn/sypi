@@ -146,8 +146,10 @@ function pointerReceipt(
 
 class TestInput extends EventEmitter implements StdioInputStream {
   readonly isTTY = true;
+  columns = 70;
   isRaw = false;
   readonly rawCalls: boolean[] = [];
+  rows = 20;
 
   pause(): this {
     return this;
@@ -165,7 +167,7 @@ class TestInput extends EventEmitter implements StdioInputStream {
 }
 
 class TestOutput extends EventEmitter implements StdioOutputStream {
-  readonly isTTY = true;
+  isTTY = true;
   columns = 20;
   rows = 4;
   readonly bytes: number[] = [];
@@ -1888,6 +1890,99 @@ describe("sytui public facade", () => {
       { columns: 120, rows: 40 },
     ]);
     await app.close();
+  });
+
+  it("passes one explicit viewport to public interaction and the Node host", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const app = createApp({
+      ...appOptions(input, output),
+      render: { defaultViewport: { columns: 96, rows: 28 } },
+    });
+
+    expect(app.interaction.snapshot.viewport).toEqual({ columns: 96, rows: 28 });
+    await app.start();
+    expect(app.interaction.snapshot.viewport).toEqual({ columns: 96, rows: 28 });
+    await app.close();
+  });
+
+  it("honors explicit environment dimensions before stream dimensions", async () => {
+    const input = new TestInput();
+    const output = new TestOutput();
+    const app = createApp({
+      ...appOptions(input, output),
+      environment: {
+        dimensions: { columns: 132, rows: 44 },
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    });
+
+    expect(app.interaction.snapshot.viewport).toEqual({ columns: 132, rows: 44 });
+    await app.close();
+  });
+
+  it("uses input dimensions when output dimensions are invalid", async () => {
+    const input = new TestInput();
+    input.columns = 71;
+    input.rows = 21;
+    const output = new TestOutput();
+    output.isTTY = false;
+    output.columns = 0;
+    output.rows = 0;
+    const environment = {
+      inputIsTTY: true,
+      outputIsTTY: false,
+      platform: "linux",
+      rawModeAvailable: true,
+      term: "xterm-256color",
+    } as const;
+    const app = createApp({
+      ...appOptions(input, output),
+      environment,
+      render: { defaultViewport: { columns: 0, rows: 0 } },
+    });
+
+    expect(app.interaction.snapshot.viewport).toEqual({ columns: 71, rows: 21 });
+    await app.dispose();
+  });
+
+  it("falls back safely when output dimension getters throw", async () => {
+    const input = new TestInput();
+    input.columns = 73;
+    input.rows = 23;
+    const output = new TestOutput();
+    Object.defineProperties(output, {
+      columns: {
+        configurable: true,
+        get: () => {
+          throw new Error("columns unavailable");
+        },
+      },
+      rows: {
+        configurable: true,
+        get: () => {
+          throw new Error("rows unavailable");
+        },
+      },
+    });
+    const environment = {
+      inputIsTTY: true,
+      outputIsTTY: true,
+      platform: "linux",
+      rawModeAvailable: true,
+      term: "xterm-256color",
+    } as const;
+    const app = createApp({
+      ...appOptions(input, output),
+      environment,
+    });
+
+    expect(app.interaction.snapshot.viewport).toEqual({ columns: 73, rows: 23 });
+    await app.dispose();
   });
 
   it("disposes a started app by restoring terminal ownership", async () => {
