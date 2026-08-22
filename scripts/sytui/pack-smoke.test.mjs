@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 import {
@@ -11,7 +13,11 @@ import {
   assertPackageInventory,
   assertRuntimeDependencyGraph,
   packageBuildOrder,
+  packageRuntimeClosure,
 } from "./pack-smoke.mjs";
+import { packageEntries } from "./pack-smoke-support.mjs";
+
+const REPOSITORY_ROOT = resolve(import.meta.dirname, "../..");
 
 void test("packs every extraction manifest into offline consumer coverage", () => {
   assert.deepEqual(REQUIRED_PUBLIC_IMPORTS, ["@sytui/spec", "@sytui/core", "@sytui/ui", "sytui"]);
@@ -19,6 +25,9 @@ void test("packs every extraction manifest into offline consumer coverage", () =
   assert.deepEqual(ADAPTER_PACKAGE_NAMES, ["@sytui/react", "@sytui/solid", "@sytui/vue"]);
   assert.equal(CORE_PUBLIC_PACKAGE_NAMES.length, 11);
   assert.ok(PUBLIC_PACKAGE_NAMES.includes("sytui"));
+  for (const entry of packageEntries().values()) {
+    assert.equal(typeof entry.manifest.scripts?.["pack:check"], "string", entry.manifest.name);
+  }
 
   const order = packageBuildOrder();
   assert.equal(new Set(order).size, order.length);
@@ -37,4 +46,32 @@ void test("rejects a pack set mutation that drops a declared runtime edge", () =
     () => assertRuntimeDependencyGraph(withoutSpec),
     /declares a dependency outside the pack set: @sytui\/spec/,
   );
+});
+
+void test("keeps each package install closed to its local runtime dependencies", () => {
+  const entries = packageEntries();
+  for (const name of PUBLIC_PACKAGE_NAMES) {
+    const closure = packageRuntimeClosure(name, entries);
+    assert.equal(closure.at(-1), name);
+    const dependencies = new Set(closure);
+    for (const packageName of closure) {
+      const manifest = entries.get(packageName)?.manifest;
+      assert.ok(manifest);
+      for (const dependency of Object.keys(manifest.dependencies ?? {})) {
+        assert.ok(dependencies.has(dependency), `${name} closure omits ${dependency}`);
+      }
+    }
+  }
+});
+
+void test("keeps attribution assets declared and byte-identical in every package", () => {
+  const rootAssets = ["LICENSE", "THIRD-PARTY-NOTICES"].map((name) =>
+    readFileSync(join(REPOSITORY_ROOT, name)),
+  );
+  for (const entry of packageEntries().values()) {
+    for (const [index, name] of ["LICENSE", "THIRD-PARTY-NOTICES"].entries()) {
+      assert.ok(entry.manifest.files?.includes(name), `${entry.manifest.name} omits ${name}`);
+      assert.deepEqual(readFileSync(join(entry.directory, name)), rootAssets[index]);
+    }
+  }
 });

@@ -2,6 +2,7 @@
 
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -11,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -19,6 +20,7 @@ const TAR_COMMAND = process.platform === "win32" ? "tar.exe" : "tar";
 const PACKAGE_ROOT = resolve(import.meta.dirname, "..");
 const PACKAGES_ROOT = resolve(PACKAGE_ROOT, "..");
 const REPOSITORY_ROOT = resolve(PACKAGES_ROOT, "..");
+const MAX_PEER_PACKAGES = 32;
 const LEGAL_ASSETS = Object.freeze([
   Object.freeze({
     path: "LICENSE",
@@ -180,6 +182,7 @@ function assertPackedArchive(name, sourceManifest, tarball, environment) {
     "types",
     "exports",
     "dependencies",
+    "peerDependencies",
     "files",
   ]) {
     if (JSON.stringify(manifest[field]) !== JSON.stringify(sourceManifest[field])) {
@@ -234,7 +237,7 @@ function packPackage(entry, destination, environment) {
   return tarball;
 }
 
-function writeConsumer(directory, packageNames, tarballs) {
+function writeConsumer(directory, packageNames, tarballs, peerDependencies = {}) {
   const dependencies = Object.fromEntries(
     packageNames.map((name) => {
       const tarball = tarballs.get(name);
@@ -251,6 +254,7 @@ function writeConsumer(directory, packageNames, tarballs) {
         private: true,
         type: "module",
         dependencies,
+        ...(Object.keys(peerDependencies).length === 0 ? {} : { peerDependencies }),
       },
       null,
       2,
@@ -290,8 +294,62 @@ process.stdout.write(\`sytui-pack: \${packageNames.length} clean consumer roots 
   );
 }
 
-export function runPackCheck(packageDirectory = process.cwd()) {
-  const targetDirectory = resolve(packageDirectory);
+function resolveInstalledPackageDirectory(fromDirectory, name) {
+  const segments = name.split("/");
+  let current = fromDirectory;
+  while (true) {
+    const directory = join(current, "node_modules", ...segments);
+    if (existsSync(join(directory, "package.json"))) return directory;
+    const parent = resolve(current, "..");
+    if (parent === current) break;
+    current = parent;
+  }
+  throw new Error(`missing installed peer package ${name}`);
+}
+
+function copyPeerPackageTree(entry, consumerDirectory) {
+  const copied = new Set();
+  let packageCount = 0;
+
+  function copyPackage(sourceDirectory, targetDirectory, targetRoot) {
+    const key = `${sourceDirectory}:${targetDirectory}`;
+    if (copied.has(key)) return;
+    copied.add(key);
+    packageCount += 1;
+    if (packageCount > MAX_PEER_PACKAGES) {
+      throw new Error(`adapter peer closure has more than ${String(MAX_PEER_PACKAGES)} packages`);
+    }
+    mkdirSync(targetDirectory, { recursive: true });
+    cpSync(sourceDirectory, targetDirectory, { recursive: true, dereference: true });
+    const manifest = JSON.parse(readFileSync(join(sourceDirectory, "package.json"), "utf8"));
+    for (const dependency of Object.keys(manifest.dependencies ?? {})) {
+      const sourceDependency = resolveInstalledPackageDirectory(sourceDirectory, dependency);
+      const nestedDependency = join(sourceDirectory, "node_modules", ...dependency.split("/"));
+      const targetDependency =
+        resolve(nestedDependency) === resolve(sourceDependency)
+          ? join(targetDirectory, "node_modules", ...dependency.split("/"))
+          : join(targetRoot, "node_modules", ...dependency.split("/"));
+      copyPackage(sourceDependency, targetDependency, targetRoot);
+    }
+  }
+
+  for (const peer of Object.keys(entry.manifest.peerDependencies ?? {})) {
+    copyPackage(
+      resolveInstalledPackageDirectory(REPOSITORY_ROOT, peer),
+      join(consumerDirectory, "node_modules", ...peer.split("/")),
+      consumerDirectory,
+    );
+  }
+}
+
+function resolveTargetDirectory(packageDirectory) {
+  const requested = packageDirectory ?? process.env.npm_package_json ?? process.cwd();
+  const resolved = resolve(requested);
+  return basename(resolved) === "package.json" ? dirname(resolved) : resolved;
+}
+
+export function runPackCheck(packageDirectory) {
+  const targetDirectory = resolveTargetDirectory(packageDirectory);
   const entries = packageEntries();
   const target = [...entries.values()].find(
     (entry) => resolve(entry.directory) === targetDirectory,
@@ -327,7 +385,7 @@ export function runPackCheck(packageDirectory = process.cwd()) {
       if (entry === undefined) throw new Error(`missing package metadata for ${name}`);
       tarballs.set(name, packPackage(entry, packsDirectory, environment));
     }
-    writeConsumer(consumerDirectory, buildOrder, tarballs);
+    writeConsumer(consumerDirectory, buildOrder, tarballs, target.manifest.peerDependencies ?? {});
     runCommand(
       NPM_COMMAND,
       [
@@ -347,6 +405,7 @@ export function runPackCheck(packageDirectory = process.cwd()) {
         label: `installing ${target.manifest.name} consumer`,
       },
     );
+    copyPeerPackageTree(target, consumerDirectory);
     const output = runCommand(process.execPath, ["verify.mjs"], {
       cwd: consumerDirectory,
       env: environment,
@@ -362,7 +421,7 @@ const invokedPath =
   process.argv[1] === undefined ? undefined : pathToFileURL(resolve(process.argv[1])).href;
 if (invokedPath === import.meta.url) {
   try {
-    runPackCheck();
+    runPackCheck(process.argv[2]);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`sytui-pack: ${message}\n`);

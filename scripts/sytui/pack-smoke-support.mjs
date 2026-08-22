@@ -177,6 +177,7 @@ export function assertPackedEntryMetadata(name, sourceManifest, packedManifest) 
     "name",
     "version",
     "private",
+    "license",
     "type",
     "main",
     "types",

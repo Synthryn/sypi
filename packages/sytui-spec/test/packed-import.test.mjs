@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const NPM_COMMAND = process.platform === "win32" ? "npm.cmd" : "npm";
 
 test("packed spec entrypoint imports from a clean consumer", async () => {
   const workspace = await mkdtemp(join(tmpdir(), "sytui-spec-pack-"));
@@ -14,11 +15,15 @@ test("packed spec entrypoint imports from a clean consumer", async () => {
   const environment = { ...process.env, npm_config_cache: cache };
 
   try {
-    const packOutput = execFileSync("npm", ["pack", "--json", "--pack-destination", workspace], {
-      cwd: PACKAGE_ROOT,
-      encoding: "utf8",
-      env: environment,
-    });
+    const packOutput = execFileSync(
+      NPM_COMMAND,
+      ["pack", "--json", "--pack-destination", workspace],
+      {
+        cwd: PACKAGE_ROOT,
+        encoding: "utf8",
+        env: environment,
+      },
+    );
     const packed = JSON.parse(packOutput);
     assert.ok(Array.isArray(packed));
     const tarball = packed[0]?.filename;
@@ -26,7 +31,7 @@ test("packed spec entrypoint imports from a clean consumer", async () => {
 
     const consumer = join(workspace, "consumer");
     execFileSync(
-      "npm",
+      NPM_COMMAND,
       [
         "install",
         "--ignore-scripts",
