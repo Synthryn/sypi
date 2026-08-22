@@ -38,6 +38,8 @@ export {
   type RevisionLedgerEntry,
 } from "./ledger.ts";
 export {
+  ACCESSIBILITY_REVISION,
+  EVENTS_REVISION,
   computeManifestDigest,
   computeRevisionDigest,
   CONTRACT_IDS,

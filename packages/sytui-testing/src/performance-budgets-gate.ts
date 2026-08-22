@@ -6,7 +6,6 @@ import { serializeCanonicalJson, sha256Text } from "@sytui/spec";
 import { validateDedicatedEnvironmentManifest } from "./dedicated-benchmarks-manifest.ts";
 import { MIN_TIMING_SAMPLES, type DedicatedEnvironment } from "./dedicated-benchmarks-types.ts";
 import {
-  NAMED_PERFORMANCE_REQUIRED_METRICS_BY_WORKLOAD,
   NAMED_PERFORMANCE_REQUIRED_METRICS,
   type NamedPerformanceDedicatedEvidence,
   type NamedPerformanceGateOutcome,
@@ -61,6 +60,7 @@ const NAMED_PERFORMANCE_ARTIFACT_INPUTS = Object.freeze([
   "packages/sytui-testing/src/dedicated-benchmarks.ts",
   "packages/sytui-testing/src/performance-budgets-gate.ts",
   "packages/sytui-testing/src/performance-budgets.ts",
+  "packages/sytui-testing/src/performance-budgets-workloads.ts",
   "packages/sytui-testing/src/render-budget-metrics.ts",
   "packages/sytui-testing/src/render-budgets.ts",
   "scripts/sytui/p4-04-performance.mjs",

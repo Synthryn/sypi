@@ -1,11 +1,12 @@
 import type { InputKeyEvent, InputModifier, InputMouseEvent } from "@sytui/host-node";
 import type { CommandInvocation, KeyModifier, SceneRenderResult } from "@sytui/core";
-import type {
-  CellFrame,
-  SemanticEvent,
-  SemanticNodeProjection,
-  SemanticSnapshot,
-  SceneSnapshot,
+import {
+  EVENTS_REVISION,
+  type CellFrame,
+  type SemanticEvent,
+  type SemanticNodeProjection,
+  type SemanticSnapshot,
+  type SceneSnapshot,
 } from "@sytui/spec";
 import type { AppSource, UIActionContext, UIActionInput, UIElement } from "@sytui/jsx";
 import type { TextInputController } from "@sytui/controllers";
@@ -68,7 +69,7 @@ export function semanticFor(
     revision: scene.revision,
     selectedNodeIds: Object.freeze([]),
     sessionGeneration: scene.sessionGeneration,
-    spec: Object.freeze({ contractId: "events" as const, revision: "0.3" as const }),
+    spec: Object.freeze({ contractId: "events" as const, revision: EVENTS_REVISION }),
     trace: Object.freeze([...trace]),
   });
 }

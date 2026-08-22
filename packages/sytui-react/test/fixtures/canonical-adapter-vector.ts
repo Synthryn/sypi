@@ -1,5 +1,11 @@
 import { DEFAULT_THEME, type SceneRenderInteraction, type StyleTheme } from "@sytui/core";
-import type { AccessibilitySnapshot, CellFrame, SceneSnapshot } from "@sytui/spec";
+import {
+  ACCESSIBILITY_REVISION,
+  SYTUI_CORE_REVISION,
+  type AccessibilitySnapshot,
+  type CellFrame,
+  type SceneSnapshot,
+} from "@sytui/spec";
 
 export const canonicalSessionGeneration = 7n;
 export const canonicalViewport = Object.freeze({ columns: 20, rows: 4 });
@@ -24,7 +30,7 @@ export const canonicalVector = {
   scene: {
     spec: {
       contractId: "sytui.core",
-      revision: "0.4",
+      revision: SYTUI_CORE_REVISION,
     },
     sessionGeneration: "7",
     baseRevision: null,
@@ -208,7 +214,7 @@ export const canonicalVector = {
   accessibility: {
     spec: {
       contractId: "accessibility",
-      revision: "0.3",
+      revision: ACCESSIBILITY_REVISION,
     },
     sessionGeneration: "7",
     revision: "1",

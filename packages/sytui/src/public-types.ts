@@ -425,26 +425,38 @@ export interface SytuiAccessibilityNode {
   readonly parentId: SytuiUint64String | null;
   readonly role:
     | "application"
+    | "alert"
     | "button"
     | "checkbox"
     | "chart"
+    | "cell"
+    | "columnheader"
+    | "combobox"
     | "dialog"
     | "document"
+    | "form"
     | "grid"
     | "heading"
     | "link"
+    | "listbox"
     | "list"
     | "listitem"
     | "log"
     | "menu"
     | "menuitem"
+    | "option"
     | "progressbar"
+    | "radio"
     | "region"
+    | "row"
+    | "separator"
     | "status"
+    | "switch"
     | "tab"
     | "tablist"
     | "tabpanel"
     | "textbox"
+    | "toolbar"
     | "tree"
     | "treeitem";
   readonly name: string;
@@ -469,7 +481,7 @@ export interface SytuiAccessibilityNode {
   readonly redacted: boolean;
 }
 export interface SytuiAccessibilitySnapshot {
-  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.3" }>;
+  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.4" }>;
   readonly sessionGeneration: SytuiUint64String;
   readonly revision: SytuiUint64String;
   readonly focusedNodeId: SytuiUint64String | null;

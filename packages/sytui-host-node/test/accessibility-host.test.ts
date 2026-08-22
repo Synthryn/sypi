@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ACCESSIBILITY_BRIDGE_REVISION, type AccessibilityProjectionInput } from "@sytui/core";
-import type { BridgeAction } from "@sytui/spec";
+import { ACCESSIBILITY_REVISION, type BridgeAction } from "@sytui/spec";
 import {
   createOptionalAccessibilityHost,
   type AccessibilityNativeHostTransport,
@@ -27,7 +27,7 @@ const input: AccessibilityProjectionInput = {
 
 function action(overrides: Readonly<Partial<BridgeAction>> = {}): BridgeAction {
   return {
-    spec: { contractId: "accessibility", revision: "0.3" },
+    spec: { contractId: "accessibility", revision: ACCESSIBILITY_REVISION },
     sessionGeneration: "7",
     revision: "1",
     nodeId: "1",
@@ -114,7 +114,7 @@ describe("optional native accessibility host seam", () => {
     expect(accepted).toMatchObject({ ok: true, value: { kind: "action-accepted" } });
     expect(stale).toMatchObject({ ok: false, error: { code: "SYTUI_STALE_GENERATION" } });
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ snapshot: { spec: { revision: "0.3" } } });
+    expect(sent[0]).toMatchObject({ snapshot: { spec: { revision: ACCESSIBILITY_REVISION } } });
     expect(actions).toHaveLength(1);
     expect(closed).toBe(true);
   });
