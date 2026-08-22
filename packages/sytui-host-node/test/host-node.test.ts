@@ -20,6 +20,7 @@ import {
   type InputParserEvent,
   type InputParserFeedOptions,
   type InputParserFeedResult,
+  type InputParserRemainderContinuation,
   type ModeController,
   type NodeHostTeardownScheduler,
   type NodeHostReadReceipt,
@@ -129,14 +130,19 @@ class StalledFeedResult extends Array<InputParserEvent> implements InputParserFe
     return Array;
   }
 
-  constructor(remainder: Uint8Array) {
-    super();
+  constructor(
+    events: readonly InputParserEvent[],
+    acceptedBytes: number,
+    remainder: Uint8Array,
+    remainderContinuation: InputParserFeedResult["remainderContinuation"] = null,
+  ) {
+    super(...events);
     Object.defineProperties(this, {
       events: { value: this, enumerable: false },
-      acceptedBytes: { value: 0, enumerable: false },
-      acceptedByteOffset: { value: 0, enumerable: false },
+      acceptedBytes: { value: acceptedBytes, enumerable: false },
+      acceptedByteOffset: { value: acceptedBytes, enumerable: false },
       remainder: { value: remainder, enumerable: false },
-      remainderContinuation: { value: null, enumerable: false },
+      remainderContinuation: { value: remainderContinuation, enumerable: false },
     });
   }
 }
@@ -147,7 +153,36 @@ class StalledInputParser extends InputParser {
     _options?: InputParserFeedOptions,
   ): InputParserFeedResult {
     const remainder = input instanceof Uint8Array ? input : new TextEncoder().encode(input);
-    return new StalledFeedResult(remainder);
+    return new StalledFeedResult([], 0, remainder);
+  }
+}
+
+class PublicContinuationInputParser extends InputParser {
+  #firstFeed = true;
+
+  constructor() {
+    super({ limits: { maxInputBytes: 3 }, routeGeneration: "1" });
+  }
+
+  override feed(
+    input: Uint8Array | string,
+    options?: InputParserFeedOptions,
+  ): InputParserFeedResult {
+    if (!this.#firstFeed) return super.feed(input, options);
+    this.#firstFeed = false;
+    const continuation: InputParserRemainderContinuation = Object.freeze({
+      next: () =>
+        Object.freeze({
+          bytes: Uint8Array.of(0x63),
+          continuation: null,
+        }),
+    });
+    return new StalledFeedResult(
+      [{ type: "text", text: "a", routeGeneration: "1" }],
+      1,
+      Uint8Array.of(0x62),
+      continuation,
+    );
   }
 }
 
@@ -987,6 +1022,39 @@ describe("SyTUI native-free Node host", () => {
       error: null,
     });
     expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(1);
+    await harness.host.close();
+  });
+
+  it("drains a public parser remainder continuation without dropping its tail", async () => {
+    const harness = createHarness({
+      parser: new PublicContinuationInputParser(),
+      reads: [{ outcome: "input", input: "abc" }, { outcome: "eof" }],
+    });
+    await harness.host.open();
+
+    await expect(harness.host.read()).resolves.toMatchObject({
+      outcome: "events",
+      events: [{ type: "text", text: "a" }],
+    });
+    const second = await harness.host.read();
+    expect(second).toEqual({
+      outcome: "events",
+      events: [{ type: "text", text: "b", routeGeneration: "1" }],
+      error: null,
+    });
+    const third = await harness.host.read();
+    expect(third).toEqual({
+      outcome: "events",
+      events: [{ type: "text", text: "c", routeGeneration: "1" }],
+      error: null,
+    });
+    expect(harness.calls.filter((call) => call === "handle:read")).toHaveLength(1);
+    const eof = await harness.host.read();
+    expect(eof).toEqual({
+      outcome: "eof",
+      events: [{ type: "eof", routeGeneration: "1" }],
+      error: null,
+    });
     await harness.host.close();
   });
 
