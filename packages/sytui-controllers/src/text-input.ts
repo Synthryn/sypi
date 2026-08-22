@@ -13,19 +13,6 @@ import {
 } from "./shared.ts";
 import { segmentUnicode } from "@sytui/core";
 
-/**
- * Renderer-facing caret coordinates. `offset` remains a UTF-16 offset for
- * compatibility with the existing snapshot API; `graphemeIndex` is the
- * stable user-perceived character position used by editing commands.
- */
-export interface TextInputCursorState {
-  readonly offset: number;
-  readonly graphemeIndex: number;
-  readonly graphemeCount: number;
-  readonly atStart: boolean;
-  readonly atEnd: boolean;
-}
-
 export interface TextInputSnapshot extends ControllerSnapshot {
   readonly kind: "text-input";
   readonly value: string;
@@ -34,7 +21,6 @@ export interface TextInputSnapshot extends ControllerSnapshot {
   readonly selectionEnd: number;
   readonly focused: boolean;
   readonly maxLength: number;
-  readonly cursorState: TextInputCursorState;
 }
 
 export interface TextInputControllerOptions {
@@ -50,7 +36,6 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     }
     const value = options.value ?? "";
     if (value.length > maxLength) throw new ControllerInputError("initial text exceeds maxLength");
-    const boundaries = graphemeBoundaries(value);
     const cursor = value.length;
     super(
       Object.freeze({
@@ -63,7 +48,6 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         selectionEnd: cursor,
         focused: false,
         maxLength,
-        cursorState: makeCursorState(boundaries, cursor),
       }),
     );
   }
@@ -173,15 +157,15 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     focused: boolean,
     boundaries = graphemeBoundaries(value),
   ): TextInputSnapshot {
+    const normalizedCursor = cursorBoundary(boundaries, cursor);
     return Object.freeze({
       ...this.snapshot,
       revision: this.nextRevision(),
       value,
-      cursor,
-      selectionStart: cursor,
-      selectionEnd: cursor,
+      cursor: normalizedCursor,
+      selectionStart: normalizedCursor,
+      selectionEnd: normalizedCursor,
       focused,
-      cursorState: makeCursorState(boundaries, cursor),
     });
   }
 }
@@ -215,16 +199,9 @@ function nextBoundary(boundaries: readonly number[], cursor: number): number {
   return boundaries[boundaries.length - 1] ?? cursor;
 }
 
-function makeCursorState(boundaries: readonly number[], cursor: number): TextInputCursorState {
-  const graphemeIndex = Math.max(0, boundaries.indexOf(cursor));
-  const graphemeCount = Math.max(0, boundaries.length - 1);
-  return Object.freeze({
-    offset: cursor,
-    graphemeIndex,
-    graphemeCount,
-    atStart: cursor === 0,
-    atEnd: cursor === boundaries[boundaries.length - 1],
-  });
+function cursorBoundary(boundaries: readonly number[], cursor: number): number {
+  if (boundaries.includes(cursor)) return cursor;
+  return nextBoundary(boundaries, cursor);
 }
 
 type TextCommand =

@@ -25,19 +25,13 @@ function insert(controller: TextInputController, text: string): void {
 }
 
 describe("TextInputController Unicode editing", () => {
-  it("moves across complete grapheme clusters and exposes renderer caret state", () => {
+  it("moves across complete grapheme clusters without splitting the caret", () => {
     const family = "👨‍👩‍👧‍👦";
     const combining = "e\u0301";
     const value = `A😀${family}${combining}中Z`;
     const controller = new TextInputController({ value });
 
-    expect(controller.snapshot.cursorState).toEqual({
-      offset: value.length,
-      graphemeIndex: 6,
-      graphemeCount: 6,
-      atStart: false,
-      atEnd: true,
-    });
+    expect(controller.snapshot.cursor).toBe(value.length);
 
     key(controller, "ArrowLeft");
     expect(controller.snapshot.cursor).toBe(value.slice(0, -1).length);
@@ -50,15 +44,9 @@ describe("TextInputController Unicode editing", () => {
     key(controller, "ArrowLeft");
     expect(controller.snapshot.cursor).toBe(1);
     key(controller, "ArrowLeft");
-    expect(controller.snapshot.cursorState).toMatchObject({
-      offset: 0,
-      graphemeIndex: 0,
-      atStart: true,
-      atEnd: false,
-    });
+    expect(controller.snapshot.cursor).toBe(0);
     key(controller, "ArrowRight");
-    expect(controller.snapshot.cursorState).toMatchObject({ offset: 1, graphemeIndex: 1 });
-    expect(Object.isFrozen(controller.snapshot.cursorState)).toBe(true);
+    expect(controller.snapshot.cursor).toBe(1);
   });
 
   it("deletes emoji, ZWJ sequences, combining marks, and CJK atomically", () => {
@@ -80,13 +68,7 @@ describe("TextInputController Unicode editing", () => {
     expect(controller.snapshot.value).toBe("中");
     dispatch(controller, { kind: "keyboard", key: "Delete" });
     expect(controller.snapshot.value).toBe("");
-    expect(controller.snapshot.cursorState).toMatchObject({
-      offset: 0,
-      graphemeIndex: 0,
-      graphemeCount: 0,
-      atStart: true,
-      atEnd: true,
-    });
+    expect(controller.snapshot.cursor).toBe(0);
   });
 
   it("treats paste as one bounded insertion without splitting its caret", () => {
@@ -96,12 +78,7 @@ describe("TextInputController Unicode editing", () => {
 
     insert(controller, pasted);
     expect(controller.snapshot.value).toBe(pasted);
-    expect(controller.snapshot.cursorState).toMatchObject({
-      offset: pasted.length,
-      graphemeIndex: 4,
-      graphemeCount: 4,
-      atEnd: true,
-    });
+    expect(controller.snapshot.cursor).toBe(pasted.length);
 
     const capped = new TextInputController({ value: "ok", maxLength: 4 });
     const rejected = capped.dispatch({
