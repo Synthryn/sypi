@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "paths": {
+      "@sytui/testing": ["../../packages/sytui-testing/dist/index.d.ts"],
+      "@sytui/ui": ["../../packages/sytui-ui/dist/index.d.ts"],
+      "sytui": ["../../packages/sytui/dist/index.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

@@ -1,0 +1,42 @@
+{
+  "name": "@example/sytui-agent-console",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A packed SyTUI consumer for agent-console terminal surfaces",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "README.md",
+    "sytui.manifest.json"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./manifest": "./sytui.manifest.json",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "sytui:build": "tsc -p tsconfig.build.json",
+    "sytui:test": "vitest run --config vitest.config.ts",
+    "sytui:lint": "oxlint --config ../../packages/sytui-oxlint.json --type-aware --tsconfig ../../tsconfig.sytui.json --deny-warnings --report-unused-disable-directives src test",
+    "sytui:format": "oxfmt --config ../../.oxfmtrc.json --write src test",
+    "sytui:format:check": "oxfmt --config ../../.oxfmtrc.json --check src test",
+    "sytui:pack": "npm_config_cache=\"${TMPDIR:-/tmp}/sytui-agent-console-npm-cache\" npm pack --ignore-scripts --dry-run",
+    "sytui:pack:install": "node test/packed-install-smoke.mjs",
+    "sytui:check": "npm run sytui:build && npm run sytui:test && npm run sytui:lint && npm run sytui:format:check && npm run sytui:pack && npm run sytui:pack:install"
+  },
+  "dependencies": {
+    "sytui": "0.0.0",
+    "@sytui/ui": "0.0.0"
+  },
+  "devDependencies": {
+    "@sytui/testing": "0.0.0"
+  },
+  "engines": {
+    "node": ">=22 <25"
+  }
+}

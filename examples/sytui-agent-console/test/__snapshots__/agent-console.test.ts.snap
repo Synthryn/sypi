@@ -1,0 +1,22 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`agent console consumer > keeps a stable public surface across 20, 40, 80, and 120 columns 1`] = `
+{
+  "120x32": "agent console  120x32commandsconfirm
+latest run is ready
+streaming output is retained by key
+await run({",
+  "20x16": "agent console  20x16
+latest run is ready
+streaming output is
+retained by key",
+  "40x16": "agent console  40x16commandsconfirm
+latest run is ready
+streaming output is retained by key
+await run({",
+  "80x24": "agent console  80x24commandsconfirm
+latest run is ready
+streaming output is retained by key
+await run({",
+}
+`;

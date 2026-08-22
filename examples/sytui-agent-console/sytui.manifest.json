@@ -1,0 +1,14 @@
+{
+  "manifestRevision": "0.1",
+  "contractId": "sytui.core",
+  "contractRevision": "0.3",
+  "packageId": "example/sytui-agent-console",
+  "adapterId": "agent-console",
+  "adapterRevision": "0.1",
+  "artifactVersion": "0.1.0",
+  "artifactDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "supportLabel": "experimental",
+  "publicImports": ["@sytui/testing", "@sytui/ui", "sytui"],
+  "licenseExpression": "MIT",
+  "notes": "Independent public consumer fixture; no production support claim."
+}

@@ -1,0 +1,255 @@
+import {
+  createApp,
+  createAppSource,
+  type SytuiActionHandlers,
+  type SytuiApp,
+  type SytuiAppOptions,
+  type SytuiAppSource,
+  type UIActionContext,
+  type UIElement,
+} from "sytui";
+import {
+  DialogController,
+  ListController,
+  TextInputController,
+  VirtualizationController,
+  type TranscriptEntry,
+} from "sytui/ui";
+import { renderAgentConsoleView } from "./view.tsx";
+
+export interface AgentConsoleState {
+  readonly status: "ready" | "streaming" | "saved";
+  readonly streamEntries: number;
+  readonly selectedActivity: number;
+  readonly paletteOpen: boolean;
+  readonly transcriptEntries: readonly TranscriptEntry[];
+}
+
+export interface AgentConsoleControllers {
+  readonly dialog: DialogController;
+  readonly editor: TextInputController;
+  readonly palette: ListController;
+  readonly paletteQuery: TextInputController;
+  readonly activity: VirtualizationController;
+}
+
+export interface AgentConsoleModel {
+  readonly source: SytuiAppSource<AgentConsoleState>;
+  readonly actions: SytuiActionHandlers;
+  readonly controllers: AgentConsoleControllers;
+  readonly appendStreamChunk: (chunk: string) => void;
+  readonly flushStream: () => void;
+  readonly dispose: () => void;
+}
+
+export type AgentConsoleOptions = Omit<
+  SytuiAppOptions<AgentConsoleState>,
+  "actions" | "actionPolicy" | "source"
+>;
+
+export interface AgentConsoleApp {
+  readonly app: SytuiApp<AgentConsoleState>;
+  readonly model: AgentConsoleModel;
+  readonly close: () => ReturnType<SytuiApp<AgentConsoleState>["close"]>;
+}
+
+const ACTIVITY_COUNT = 10_000;
+const ACTIVITY_VIEWPORT_ROWS = 8;
+const TRANSCRIPT_MAX_ENTRIES = 10_000;
+
+const INITIAL_TRANSCRIPT = Object.freeze([
+  Object.freeze({
+    id: "welcome",
+    content: "# agent console\n\nstream output stays bounded and inspectable",
+    kind: "markdown" as const,
+    role: "system" as const,
+  }),
+  Object.freeze({
+    id: "bootstrap",
+    content: "const ready = true;",
+    kind: "code" as const,
+    language: "typescript",
+    role: "tool" as const,
+  }),
+]);
+
+export function createAgentConsoleModel(): AgentConsoleModel {
+  const controllers: AgentConsoleControllers = Object.freeze({
+    dialog: new DialogController({ focusableIds: ["console.confirm", "console.cancel"] }),
+    editor: new TextInputController({ value: "review the latest run", maxLength: 4_096 }),
+    palette: new ListController({
+      items: [
+        { id: "command.open", label: "open run" },
+        { id: "command.follow", label: "follow transcript" },
+        { id: "command.save", label: "save note" },
+      ],
+    }),
+    paletteQuery: new TextInputController({ maxLength: 256 }),
+    activity: new VirtualizationController({
+      itemCount: ACTIVITY_COUNT,
+      viewportSize: ACTIVITY_VIEWPORT_ROWS,
+      overscan: 2,
+    }),
+  });
+
+  let pendingStream = "";
+  let nextStreamId = INITIAL_TRANSCRIPT.length;
+  let disposed = false;
+
+  const source = createAppSource<AgentConsoleState>({
+    initialState: {
+      status: "ready",
+      streamEntries: INITIAL_TRANSCRIPT.length,
+      selectedActivity: 0,
+      paletteOpen: false,
+      transcriptEntries: INITIAL_TRANSCRIPT,
+    },
+    render: (state, context): UIElement => renderAgentConsoleView(state, controllers, context),
+  });
+
+  const update = (updater: (state: AgentConsoleState) => AgentConsoleState): void => {
+    if (disposed) return;
+    source.updateState(updater);
+  };
+
+  const actions: SytuiActionHandlers = Object.freeze({
+    "console.dialog.open": () => {
+      requireController(controllers.dialog.open("console.dialog-open"));
+      update((state) => ({ ...state, status: "ready" }));
+    },
+    "console.dialog.close": () => {
+      requireController(controllers.dialog.close());
+      update((state) => ({ ...state, status: "ready" }));
+    },
+    "dialog.close": () => {
+      requireController(controllers.dialog.close());
+      update((state) => ({ ...state, status: "ready" }));
+    },
+    "dialog.cancel": () => {
+      requireController(controllers.dialog.close());
+      update((state) => ({ ...state, status: "ready" }));
+    },
+    "console.dialog.confirm": () => {
+      requireController(controllers.dialog.close());
+      update((state) => ({ ...state, status: "saved" }));
+    },
+    "console.palette.open": () => {
+      update((state) => ({ ...state, paletteOpen: true, status: "ready" }));
+    },
+    "console.palette.close": () => {
+      update((state) => ({ ...state, paletteOpen: false, status: "ready" }));
+    },
+    "command-palette.execute": (context) => {
+      if (context.commandId === "command-palette.execute") {
+        update((state) => ({ ...state, status: "ready" }));
+      }
+    },
+    "editor.save": () => update((state) => ({ ...state, status: "saved" })),
+    "editor.cancel": () => update((state) => ({ ...state, status: "ready" })),
+    "editor.focus": (context) => focusEditor(controllers.editor, context),
+    "input.focus": (context) => focusEditor(controllers.editor, context),
+    "virtualization.scroll": () => undefined,
+    "selection.previous": () => undefined,
+    "selection.next": () => undefined,
+    "selection.first": () => undefined,
+    "selection.last": () => undefined,
+    "selection.scroll": () => undefined,
+    "table.select": () => update((state) => ({ ...state, selectedActivity: 0 })),
+  });
+
+  function appendStreamChunk(chunk: string): void {
+    if (disposed || chunk.length === 0) return;
+    pendingStream += chunk;
+    const lines = pendingStream.split("\n");
+    pendingStream = lines.pop() ?? "";
+    appendLines(lines);
+  }
+
+  function flushStream(): void {
+    if (disposed || pendingStream.length === 0) return;
+    appendLines([pendingStream]);
+    pendingStream = "";
+  }
+
+  function appendLines(lines: readonly string[]): void {
+    if (lines.length === 0) return;
+    const entries = lines.map((content) => {
+      const id = `stream-${nextStreamId++}`;
+      return {
+        id,
+        content,
+        kind: content.trimStart().startsWith("```") ? ("code" as const) : ("markdown" as const),
+        role: "assistant" as const,
+      };
+    });
+    const currentEntries = source.getSnapshot().transcriptEntries;
+    const nextEntries = [...currentEntries, ...entries].slice(-TRANSCRIPT_MAX_ENTRIES);
+    update((state) => ({
+      ...state,
+      status: "streaming",
+      streamEntries: nextEntries.length,
+      transcriptEntries: Object.freeze(nextEntries),
+    }));
+  }
+
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    source.dispose();
+    controllers.dialog.dispose();
+    controllers.editor.dispose();
+    controllers.palette.dispose();
+    controllers.paletteQuery.dispose();
+    controllers.activity.dispose();
+  }
+
+  return Object.freeze({
+    source,
+    actions,
+    controllers,
+    appendStreamChunk,
+    flushStream,
+    dispose,
+  });
+}
+
+export function createAgentConsoleApp(options: AgentConsoleOptions = {}): AgentConsoleApp {
+  const model = createAgentConsoleModel();
+  const app = createApp({
+    ...options,
+    actions: model.actions,
+    inputBinding: options.inputBinding ?? {
+      nodeId: 16n,
+      controller: model.controllers.editor,
+      multiline: true,
+    },
+    source: model.source,
+  });
+  return Object.freeze({
+    app,
+    model,
+    close: async () => {
+      try {
+        return await app.close();
+      } finally {
+        model.dispose();
+      }
+    },
+  });
+}
+
+function focusEditor(controller: TextInputController, _context: UIActionContext): void {
+  const result = controller.dispatch({ kind: "command", commandId: "input.focus" });
+  if (!result.ok) throw new Error(result.error.remedy);
+}
+
+function requireController<Value>(
+  result:
+    | Readonly<{ readonly ok: true; readonly value: Value }>
+    | Readonly<{ readonly ok: false; readonly error: { readonly remedy: string } }>,
+): Value {
+  if (!result.ok) throw new Error(result.error.remedy);
+  return result.value;
+}
+
+export { ACTIVITY_COUNT, TRANSCRIPT_MAX_ENTRIES };
