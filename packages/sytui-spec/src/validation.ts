@@ -118,12 +118,24 @@ function validationContext(schemaId: ContractSchemaId, candidate: JsonValue) {
   const generation = stringField(value, "sessionGeneration") ?? stringField(value, "generation");
   return contractErrorContext({
     contractId: schemaContractId(schemaId),
-    contractRevision: schemaContractId(schemaId) === "sytui.core" ? "0.3" : "0.2",
+    contractRevision: schemaRevision(schemaId),
     generation,
     correlationId: stringField(value, "correlationId"),
     traceId: schemaId === "TraceRecord" ? stringField(value, "runId") : null,
     instanceId: stringField(value, "instanceId"),
   });
+}
+
+function schemaRevision(schemaId: ContractSchemaId): "0.2" | "0.3" | "0.4" {
+  switch (schemaContractId(schemaId)) {
+    case "sytui.core":
+      return "0.4";
+    case "events":
+    case "accessibility":
+      return "0.3";
+    default:
+      return "0.2";
+  }
 }
 
 function schemaContractId(schemaId: ContractSchemaId): string {

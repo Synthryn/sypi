@@ -25,7 +25,7 @@ const artifactRoot = new URL("../../../spec/sytui/", import.meta.url);
 const vectorsUrl = new URL("canonical-values.json", artifactRoot);
 const reportUrl = new URL("closed-schema-report.json", artifactRoot);
 const manifestUrl = new URL("manifest.json", artifactRoot);
-const previousManifestUrl = new URL("manifest-0.2.json", artifactRoot);
+const previousManifestUrl = new URL("manifest-0.3.json", artifactRoot);
 
 interface UnknownObject {
   readonly [key: string]: unknown;
@@ -107,8 +107,8 @@ function loadVectors(): ContractVectors {
   const artifact = readJson(vectorsUrl);
   if (
     !isUnknownObject(artifact) ||
-    artifact.fixtureRevision !== "0.3" ||
-    artifact.contractRevision !== "sytui.core:0.3" ||
+    artifact.fixtureRevision !== "0.4" ||
+    artifact.contractRevision !== "sytui.core:0.4" ||
     artifact.canonicalization !== "RFC8785-after-closed-schema-validation" ||
     typeof artifact.schemaCatalogDigest !== "string" ||
     !Array.isArray(artifact.cases) ||
@@ -189,8 +189,8 @@ function loadSchemaReport(): SchemaReport {
   const report = readJson(reportUrl);
   if (
     !isUnknownObject(report) ||
-    report.reportRevision !== "0.3" ||
-    report.contractRevision !== "sytui.core:0.3" ||
+    report.reportRevision !== "0.4" ||
+    report.contractRevision !== "sytui.core:0.4" ||
     report.schemaDialect !== "https://json-schema.org/draft/2020-12/schema" ||
     report.closure !== "additionalProperties-false-on-every-object-schema" ||
     typeof report.catalogDigest !== "string" ||
@@ -421,14 +421,14 @@ describe("SyTUI closed JSON Schema contract", () => {
     );
   });
 
-  it("records the immutable 0.2 to glyph-aware 0.3 identity transition", () => {
-    expect(schemaReport.contractRevision).toBe("sytui.core:0.3");
+  it("records the immutable 0.3 to checkbox-aware 0.4 identity transition", () => {
+    expect(schemaReport.contractRevision).toBe("sytui.core:0.4");
     expect(schemaReport.identityDecision).toEqual({
       kind: "new-minor-revision",
-      from: "sytui.core:0.2",
-      to: "sytui.core:0.3",
-      previousManifestDigest: "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
-      reason: "semantic glyph identity extends the immutable 0.2 closed schemas",
+      from: "sytui.core:0.3",
+      to: "sytui.core:0.4",
+      previousManifestDigest: "54b3a5d705fa58c3fcaef44e1cfefa41b4f0c28506f6fd3041b3232d7c42bf91",
+      reason: "checkbox semantic role extends the immutable 0.3 accessibility schemas",
     });
     expect(schemaReport.identityDecision.previousManifestDigest).toBe(
       requireManifestDigest(readJson(previousManifestUrl)),
@@ -740,7 +740,7 @@ describe("SyTUI malformed boundary rejection", () => {
       remedy: "correct the input",
       context: contractErrorContext({
         contractId: "sytui.core",
-        contractRevision: "0.3",
+        contractRevision: "0.4",
         instanceId: "7",
         generation: "8",
         correlationId: "9",
@@ -751,7 +751,7 @@ describe("SyTUI malformed boundary rejection", () => {
     const error = requireContractError(result);
     expect(error).toMatchObject({
       contractId: "sytui.core",
-      contractRevision: "0.3",
+      contractRevision: "0.4",
       instanceId: "7",
       generation: "8",
       correlationId: "9",

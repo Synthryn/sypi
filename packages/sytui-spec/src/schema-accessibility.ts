@@ -48,7 +48,7 @@ export const ACCESSIBILITY_SCHEMA: JsonSchemaDocument = document(
     SemanticState: SEMANTIC_STATE,
     AccessibilityIdentity: object({
       contractId: literal("accessibility"),
-      revision: literal("0.2"),
+      revision: literal("0.3"),
     }),
     AccessibilityNode: ACCESSIBILITY_NODE,
     AccessibilitySnapshot: object({
@@ -78,4 +78,5 @@ export const ACCESSIBILITY_SCHEMA: JsonSchemaDocument = document(
       value: nullable(string({ maxLength: 65_536 })),
     }),
   },
+  "0.3",
 );

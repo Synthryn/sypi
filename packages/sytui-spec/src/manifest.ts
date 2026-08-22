@@ -12,7 +12,9 @@ import { normalizeJsonValue } from "./json.ts";
 import { isContractIdentifier, isExactV0Revision } from "./revision.ts";
 
 export const SYTUI_CORE_CONTRACT_ID = "sytui.core";
-export const SYTUI_CORE_REVISION = "0.3";
+export const SYTUI_CORE_REVISION = "0.4";
+export const EVENTS_REVISION = "0.3";
+export const ACCESSIBILITY_REVISION = "0.3";
 export const SUPPORTED_SYTUI_CORE_REVISIONS = Object.freeze([SYTUI_CORE_REVISION] as const);
 export const CONTRACT_IDS = Object.freeze([
   "sytui.core",
@@ -360,7 +362,7 @@ function parseRevisionRecords(
       !hasExactKeys(candidate, REVISION_KEYS) ||
       candidate.contractId !== expectedId ||
       !isExactV0Revision(candidate.revision) ||
-      candidate.revision !== (expectedId === SYTUI_CORE_CONTRACT_ID ? coreRevision : "0.2") ||
+      candidate.revision !== expectedContractRevision(expectedId, coreRevision) ||
       !isSha256Digest(candidate.semanticHash) ||
       !isSha256Digest(candidate.schemaHash) ||
       candidate.vectorSetDigest !== vectorSetDigest
@@ -378,6 +380,13 @@ function parseRevisionRecords(
     );
   }
   return Object.freeze(revisions);
+}
+
+function expectedContractRevision(contractId: ContractId, coreRevision: string): string {
+  if (contractId === SYTUI_CORE_CONTRACT_ID) return coreRevision;
+  if (contractId === "events") return EVENTS_REVISION;
+  if (contractId === "accessibility") return ACCESSIBILITY_REVISION;
+  return "0.2";
 }
 
 function parseCompatibilityAxes(value: unknown): CompatibilityAxisPolicy | null {

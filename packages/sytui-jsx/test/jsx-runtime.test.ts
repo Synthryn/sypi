@@ -176,6 +176,30 @@ describe("SyTUI native JSX runtime", () => {
     });
   });
 
+  it("admits the 0.4 checkbox semantic role and preserves checked state", () => {
+    const checkbox = jsx(Text, {
+      text: "[x] Use cache",
+      semantics: { role: "checkbox", state: { checked: true, disabled: true } },
+    });
+
+    expect(checkbox.props).toMatchObject({
+      semantics: { role: "checkbox", state: { checked: true, disabled: true } },
+    });
+    const scene = requireResult(
+      projectElement(checkbox, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 40, rows: 4 },
+      }),
+    );
+    expect(scene.spec.revision).toBe(SYTUI_CORE_REVISION);
+    expect(scene.nodes[0]?.semantics).toMatchObject({
+      role: "checkbox",
+      state: { checked: true, disabled: true },
+    });
+  });
+
   it("projects named semantic props into a validated SceneSnapshot", () => {
     const result = projectElement(
       jsxs(View, {

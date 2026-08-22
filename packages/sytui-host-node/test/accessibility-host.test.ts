@@ -27,7 +27,7 @@ const input: AccessibilityProjectionInput = {
 
 function action(overrides: Readonly<Partial<BridgeAction>> = {}): BridgeAction {
   return {
-    spec: { contractId: "accessibility", revision: "0.2" },
+    spec: { contractId: "accessibility", revision: "0.3" },
     sessionGeneration: "7",
     revision: "1",
     nodeId: "1",

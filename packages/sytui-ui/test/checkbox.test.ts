@@ -11,7 +11,7 @@ describe("@sytui/ui checkbox", () => {
     expect(checkbox).toMatchObject({
       props: {
         semantics: {
-          role: "button",
+          role: "checkbox",
           name: "Use cache",
           state: { checked: true, disabled: false },
         },

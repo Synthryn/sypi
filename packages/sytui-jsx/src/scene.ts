@@ -95,6 +95,7 @@ const DEFAULT_STYLE: DeclaredStyle = Object.freeze({
 const ROLE_VALUES: readonly SemanticInput["role"][] = [
   "application",
   "button",
+  "checkbox",
   "chart",
   "dialog",
   "document",

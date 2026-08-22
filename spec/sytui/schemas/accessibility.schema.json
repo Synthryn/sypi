@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sytui.dev/spec/0.2/accessibility.schema.json",
+  "$id": "https://sytui.dev/spec/0.3/accessibility.schema.json",
   "title": "SyTUI accessibility projection contract",
   "$ref": "#/$defs/AccessibilitySnapshot",
   "$defs": {
@@ -92,7 +92,7 @@
           "const": "accessibility"
         },
         "revision": {
-          "const": "0.2"
+          "const": "0.3"
         }
       },
       "required": ["contractId", "revision"],
@@ -119,6 +119,7 @@
           "enum": [
             "application",
             "button",
+            "checkbox",
             "chart",
             "dialog",
             "document",

@@ -99,13 +99,13 @@ function style() {
   };
 }
 
-function semantic(role, name, relationships = []) {
+function semantic(role, name, relationships = [], checked = null) {
   return {
     role,
     name,
     description: null,
     value: null,
-    state: { checked: null, disabled: false, expanded: null, selected: false },
+    state: { checked, disabled: false, expanded: null, selected: false },
     relationships,
     live: "off",
     sensitive: false,
@@ -114,7 +114,7 @@ function semantic(role, name, relationships = []) {
 
 function sceneSnapshot() {
   return {
-    spec: { contractId: "sytui.core", revision: "0.3" },
+    spec: { contractId: "sytui.core", revision: "0.4" },
     sessionGeneration: "1",
     baseRevision: null,
     revision: "1",
@@ -147,14 +147,14 @@ function sceneSnapshot() {
         id: "2",
         kind: "Text",
         children: [],
-        props: { kind: "text", text: "Open", selectable: false },
+        props: { kind: "text", text: "[x] Use cache", selectable: false },
         style: style(),
-        semantics: semantic("button", "Open", ["4"]),
+        semantics: semantic("checkbox", "Use cache", ["4"], true),
         bindings: [
           {
             actionId: "10",
-            commandId: "dialog.open",
-            title: "Open dialog",
+            commandId: "cache.toggle",
+            title: "toggle Use cache",
             disabled: false,
             keyboardRoutes: [{ keys: ["Enter"] }],
             pointerRoutes: [{ gesture: "activate", button: "primary" }],
@@ -198,7 +198,7 @@ function sceneSnapshot() {
 
 function semanticSnapshot() {
   return {
-    spec: { contractId: "events", revision: "0.2" },
+    spec: { contractId: "events", revision: "0.3" },
     sessionGeneration: "1",
     revision: "1",
     focusedNodeId: "1",
@@ -314,7 +314,7 @@ function terminalTransaction() {
 
 function accessibilitySnapshot() {
   return {
-    spec: { contractId: "accessibility", revision: "0.2" },
+    spec: { contractId: "accessibility", revision: "0.3" },
     sessionGeneration: "1",
     revision: "1",
     focusedNodeId: "1",
@@ -322,11 +322,11 @@ function accessibilitySnapshot() {
       {
         id: "1",
         parentId: null,
-        role: "button",
-        name: "Open",
+        role: "checkbox",
+        name: "Use cache",
         description: null,
         value: null,
-        state: { checked: null, disabled: false, expanded: null, selected: false },
+        state: { checked: true, disabled: false, expanded: null, selected: false },
         relationships: [],
         actions: ["activate", "focus"],
         textRange: null,
@@ -334,7 +334,7 @@ function accessibilitySnapshot() {
         redacted: false,
       },
     ],
-    textualProjection: [{ nodeId: "1", order: 0, text: "Open, button" }],
+    textualProjection: [{ nodeId: "1", order: 0, text: "Use cache, checkbox" }],
     liveUpdates: [],
     fullResync: true,
   };
@@ -350,7 +350,7 @@ function failureRecord() {
     remedy: "retry the task after checking the extension state",
     terminalOutcome: "failed",
     contractId: "sytui.core",
-    contractRevision: "0.3",
+    contractRevision: "0.4",
     instanceId: "1",
     correlationId: "1",
     generation: "1",
@@ -368,7 +368,7 @@ function extensionManifest() {
     artifactVersion: "1.0.0",
     artifactDigest: shaA,
     contractId: "sytui.core",
-    contractRevision: "0.3",
+    contractRevision: "0.4",
     semanticHash: shaB,
     contributionId: "example.extension",
     displayName: "Example extension",
@@ -504,7 +504,7 @@ const validInputs = [
     "bridge-action",
     "BridgeAction",
     {
-      spec: { contractId: "accessibility", revision: "0.2" },
+      spec: { contractId: "accessibility", revision: "0.3" },
       sessionGeneration: "1",
       revision: "1",
       nodeId: "1",
@@ -885,7 +885,12 @@ for (const [contractId, schemaDocument] of Object.entries(SCHEMA_DOCUMENTS)) {
   writeFileSync(resolve(schemaRoot, fileName), json(normalizedDocument), "utf8");
   documentReports.push({
     contractId,
-    revision: contractId === "sytui.core" ? "0.3" : "0.2",
+    revision:
+      contractId === "sytui.core"
+        ? "0.4"
+        : contractId === "events" || contractId === "accessibility"
+          ? "0.3"
+          : "0.2",
     path: `schemas/${fileName}`,
     canonicalSha256: sha256(canonical),
     closedObjectSchemas: countClosedObjects(normalizedDocument),
@@ -906,18 +911,18 @@ for (const documentReport of sortedDocumentReports) {
   }
 }
 const reportPayload = {
-  reportRevision: "0.3",
-  contractRevision: "sytui.core:0.3",
+  reportRevision: "0.4",
+  contractRevision: "sytui.core:0.4",
   schemaDialect: "https://json-schema.org/draft/2020-12/schema",
   canonicalization: "RFC8785",
   closure: "additionalProperties-false-on-every-object-schema",
   manifestDigest: manifest.manifestDigest,
   identityDecision: {
     kind: "new-minor-revision",
-    from: "sytui.core:0.2",
-    to: "sytui.core:0.3",
-    previousManifestDigest: "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
-    reason: "semantic glyph identity extends the immutable 0.2 closed schemas",
+    from: "sytui.core:0.3",
+    to: "sytui.core:0.4",
+    previousManifestDigest: "54b3a5d705fa58c3fcaef44e1cfefa41b4f0c28506f6fd3041b3232d7c42bf91",
+    reason: "checkbox semantic role extends the immutable 0.3 accessibility schemas",
   },
   documents: sortedDocumentReports,
 };
@@ -948,8 +953,8 @@ const cases = validInputs.map(([id, schemaId, value]) => {
   };
 });
 const canonicalValuesArtifact = {
-  fixtureRevision: "0.3",
-  contractRevision: "sytui.core:0.3",
+  fixtureRevision: "0.4",
+  contractRevision: "sytui.core:0.4",
   canonicalization: "RFC8785-after-closed-schema-validation",
   schemaCatalogDigest: report.catalogDigest,
   cases,
@@ -963,7 +968,7 @@ const invalidLines = invalidInputs.map(
 );
 const invalidReport = `# SyTUI malformed boundary fixtures
 
-Contract: \`sytui.core:0.3\`
+Contract: \`sytui.core:0.4\`
 
 These vectors are rejected before canonical hashing. Diagnostics contain only
 stable codes, bounded structural paths, and actionable remedies; fixture

@@ -1,5 +1,5 @@
 {
-  "fixtureRevision": "0.3",
+  "fixtureRevision": "0.4",
   "hashAlgorithm": "sha256",
   "identityArtifacts": {
     "semantic": "semantic-identities.json"
@@ -17,15 +17,15 @@
   "identityDigests": [
     {
       "contractId": "sytui.core",
-      "revision": "0.3",
+      "revision": "0.4",
       "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
-      "schemaHash": "d120bad53ae4d44f176af67ffb649744fbad478594027e926ae19fc9a0383a56"
+      "schemaHash": "ee922f528a3e9e985d22b28f3477310c6480c5d6b9d2805d8da875ed00dc0550"
     },
     {
       "contractId": "events",
-      "revision": "0.2",
+      "revision": "0.3",
       "semanticHash": "5845a59f79fde2cb4f5eedc89d91461d93ae47b07c330eed8d36cd012dd517eb",
-      "schemaHash": "53fc870ddf0da570954d6d546116b5d6fd9da908a6129f54334c4c762cc73a48"
+      "schemaHash": "3bc9dcdfd63037ccfeb51ce6bfe83de428e2e6a6f224504307e990367320dcaf"
     },
     {
       "contractId": "CellFrame",
@@ -41,9 +41,9 @@
     },
     {
       "contractId": "accessibility",
-      "revision": "0.2",
+      "revision": "0.3",
       "semanticHash": "085073e068113acf65ca7167404c3cd18c4c1c1e0e182a81fcf17c43fc7f9695",
-      "schemaHash": "5f8e88d4d1012e327d8af609729b20954c96e4486ece956b0231c897488529ca"
+      "schemaHash": "7e6f9c052cb7ce5a2c2fd681e092c29bf3c7faf8c6e7ad370c7681a982ad7a26"
     },
     {
       "contractId": "scenarios",
@@ -63,7 +63,7 @@
       "id": "current-exact",
       "mutation": {
         "kind": "none",
-        "value": "0.3"
+        "value": "0.4"
       },
       "expected": "accepted"
     },
@@ -79,7 +79,7 @@
       "id": "next-revision",
       "mutation": {
         "kind": "spec-revision",
-        "value": "0.4"
+        "value": "0.5"
       },
       "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
@@ -143,7 +143,7 @@
       "id": "package-version-cannot-substitute",
       "mutation": {
         "kind": "package-and-spec-revision",
-        "value": "0.1.0/0.4"
+        "value": "0.1.0/0.5"
       },
       "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },

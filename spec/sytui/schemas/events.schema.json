@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sytui.dev/spec/0.2/events.schema.json",
+  "$id": "https://sytui.dev/spec/0.3/events.schema.json",
   "title": "SyTUI semantic event contract",
   "$ref": "#/$defs/SemanticSnapshot",
   "$defs": {
@@ -93,6 +93,7 @@
           "enum": [
             "application",
             "button",
+            "checkbox",
             "chart",
             "dialog",
             "document",
@@ -183,7 +184,7 @@
           "const": "events"
         },
         "revision": {
-          "const": "0.2"
+          "const": "0.3"
         }
       },
       "required": ["contractId", "revision"],

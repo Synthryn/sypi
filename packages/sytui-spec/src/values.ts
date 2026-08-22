@@ -9,7 +9,7 @@ export type SurfaceId = bigint;
 
 export interface ContractIdentity {
   readonly contractId: "sytui.core";
-  readonly revision: "0.3";
+  readonly revision: "0.4";
 }
 
 export type SurfaceKind = "fixed" | "fullscreen" | "inline" | "virtual";
@@ -80,6 +80,7 @@ export interface SemanticInput {
   readonly role:
     | "application"
     | "button"
+    | "checkbox"
     | "chart"
     | "dialog"
     | "document"
@@ -238,7 +239,7 @@ export type SemanticEvent =
     }>;
 
 export interface SemanticSnapshot {
-  readonly spec: Readonly<{ readonly contractId: "events"; readonly revision: "0.2" }>;
+  readonly spec: Readonly<{ readonly contractId: "events"; readonly revision: "0.3" }>;
   readonly sessionGeneration: Uint64String;
   readonly revision: Uint64String;
   readonly focusedNodeId: Uint64String | null;
@@ -420,7 +421,7 @@ export interface AccessibilityNode {
 }
 
 export interface AccessibilitySnapshot {
-  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.2" }>;
+  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.3" }>;
   readonly sessionGeneration: Uint64String;
   readonly revision: Uint64String;
   readonly focusedNodeId: Uint64String | null;
@@ -439,7 +440,7 @@ export interface AccessibilitySnapshot {
 }
 
 export interface BridgeAction {
-  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.2" }>;
+  readonly spec: Readonly<{ readonly contractId: "accessibility"; readonly revision: "0.3" }>;
   readonly sessionGeneration: Uint64String;
   readonly revision: Uint64String;
   readonly nodeId: Uint64String;
@@ -459,7 +460,7 @@ export interface ExtensionManifest {
   readonly artifactVersion: string;
   readonly artifactDigest: Sha256Digest;
   readonly contractId: "sytui.core";
-  readonly contractRevision: "0.3";
+  readonly contractRevision: "0.4";
   readonly semanticHash: Sha256Digest;
   readonly contributionId: string;
   readonly displayName: string;

@@ -38,6 +38,7 @@ export const SEMANTIC_STATE = object({
 export const SEMANTIC_ROLE = enumeration(
   "application",
   "button",
+  "checkbox",
   "chart",
   "dialog",
   "document",
@@ -155,7 +156,7 @@ export const CONTRACT_REVISION_RECORD = object({
     "scenarios",
     "traces",
   ),
-  revision: enumeration("0.2", "0.3"),
+  revision: enumeration("0.2", "0.3", "0.4"),
   semanticHash: reference("Sha256"),
   schemaHash: reference("Sha256"),
   vectorSetDigest: reference("Sha256"),
@@ -178,7 +179,7 @@ export const CONTRACT_ARTIFACT_DIGESTS = object({
 
 export const CONTRACT_MANIFEST = object({
   contractId: literal("sytui.core"),
-  revision: literal("0.3"),
+  revision: literal("0.4"),
   hashAlgorithm: literal("sha256"),
   semanticHash: reference("Sha256"),
   schemaHashes: object({

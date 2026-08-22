@@ -18,7 +18,7 @@ import {
 import { createAccessibilitySnapshot, type AccessibilityProjectionInput } from "./accessibility.ts";
 
 const UINT64_MAX = 18_446_744_073_709_551_615n;
-const ACCESSIBILITY_CONTRACT_REVISION = "0.2" as const;
+const ACCESSIBILITY_CONTRACT_REVISION = "0.3" as const;
 
 export const ACCESSIBILITY_BRIDGE_REVISION = "0.1" as const;
 export const ACCESSIBILITY_BRIDGE_FEATURE = "accessibility-bridge" as const;
@@ -391,7 +391,7 @@ export function encodeAccessibilityBridgeMessage(
       expected: ["a serializable accessibility bridge message"],
       received: [cause instanceof Error ? `<${cause.name}>` : "<unknown>"],
       remedy: "send a bounded versioned accessibility bridge message",
-      context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+      context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.3" }),
     });
   }
 }
@@ -539,7 +539,7 @@ function staleGeneration<Value>(received: unknown, expected: string): ContractRe
     received: [typeof received === "bigint" ? String(received) : "<message generation>"],
     remedy: "discard the stale message and request a full accessibility resync",
     retryability: "never",
-    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.3" }),
   });
 }
 
@@ -551,7 +551,7 @@ function staleRevision<Value>(received: string, expected: string): ContractResul
     expected: [`current accessibility revision ${expected}`],
     received: [received],
     remedy: "discard the stale action and request a full accessibility resync",
-    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.3" }),
   });
 }
 
@@ -564,7 +564,7 @@ function staleProjection<Value>(): ContractResult<Value> {
     received: ["<superseded accessibility projection>"],
     remedy: "discard the superseded action and request a full accessibility resync",
     retryability: "never",
-    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.3" }),
   });
 }
 
@@ -576,7 +576,7 @@ function crossReference<Value>(expected: string, received: string): ContractResu
     expected: [expected],
     received: [received],
     remedy: "use a node and action from the current accessibility projection",
-    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.3" }),
   });
 }
 
@@ -588,7 +588,7 @@ function undeclaredAction<Value>(action: string): ContractResult<Value> {
     expected: ["an action declared by the projected accessibility node"],
     received: [action],
     remedy: "refresh the projection before sending the native action",
-    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.3" }),
   });
 }
 
@@ -601,7 +601,7 @@ function unavailable<Value>(received: string): ContractResult<Value> {
     received: [received],
     remedy: "enable a cooperating native host or continue without accessibility actions",
     terminalOutcome: "unavailable",
-    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.3" }),
   });
 }
 
@@ -613,7 +613,7 @@ function malformedAction(): ContractResult<never> {
     expected: ["a closed accessibility BridgeAction"],
     received: ["<malformed BridgeAction>"],
     remedy: "send every declared BridgeAction field with its versioned value",
-    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.3" }),
   });
 }
 
@@ -625,7 +625,7 @@ function malformedMessage(): ContractResult<never> {
     expected: ["a closed versioned accessibility bridge message"],
     received: ["<malformed bridge message>"],
     remedy: "send one action, snapshot, or resync message for bridge revision 0.1",
-    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.3" }),
   });
 }
 
@@ -637,7 +637,7 @@ function malformedResyncGeneration(): ContractResult<never> {
     expected: ["a canonical unsigned 64-bit resync session generation"],
     received: ["<malformed resync session generation>"],
     remedy: "send a decimal session generation from 0 through 18446744073709551615",
-    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.2" }),
+    context: contractErrorContext({ contractId: "accessibility", contractRevision: "0.3" }),
   });
 }
 
