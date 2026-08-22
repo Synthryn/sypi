@@ -18,6 +18,11 @@ export interface MouseData {
   readonly row: number;
 }
 
+export interface ParsedKey {
+  readonly key: string;
+  readonly modifiers: readonly InputModifier[];
+}
+
 type MutableLimits = { -readonly [Key in keyof InputParserLimits]: InputParserLimits[Key] };
 
 export const ESC = 0x1b;
@@ -76,11 +81,10 @@ export function validateRouteGeneration(value: string): string {
 }
 
 export function inputLength(input: Uint8Array | string): number {
-  return typeof input === "string" ? input.length : input.byteLength;
+  return typeof input === "string" ? new TextEncoder().encode(input).byteLength : input.byteLength;
 }
 
 export function toInputBytes(input: Uint8Array | string, maxBytes: number): Uint8Array | null {
-  if (inputLength(input) > maxBytes) return null;
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
   return bytes.byteLength <= maxBytes ? bytes : null;
 }
@@ -233,6 +237,121 @@ export function csiKey(final: string): string | null {
     default:
       return null;
   }
+}
+
+function keyFromCodepoint(code: number): string | null {
+  switch (code) {
+    case 8:
+    case 127:
+      return "backspace";
+    case 9:
+      return "tab";
+    case 13:
+      return "enter";
+    case 27:
+      return "escape";
+    case 57358:
+      return "caps-lock";
+    case 57359:
+      return "scroll-lock";
+    case 57360:
+      return "num-lock";
+    case 57361:
+      return "print-screen";
+    case 57362:
+      return "pause";
+    case 57363:
+      return "menu";
+    default:
+      break;
+  }
+  if (code >= 57376 && code <= 57398) return `f${code - 57376 + 13}`;
+  if (code >= 57399 && code <= 57427) {
+    const keypadKeys = [
+      "kp-0",
+      "kp-1",
+      "kp-2",
+      "kp-3",
+      "kp-4",
+      "kp-5",
+      "kp-6",
+      "kp-7",
+      "kp-8",
+      "kp-9",
+      "kp-decimal",
+      "kp-divide",
+      "kp-multiply",
+      "kp-subtract",
+      "kp-add",
+      "kp-enter",
+      "kp-equal",
+      "kp-separator",
+      "kp-left",
+      "kp-right",
+      "kp-up",
+      "kp-down",
+      "kp-pageup",
+      "kp-pagedown",
+      "kp-home",
+      "kp-end",
+      "kp-insert",
+      "kp-delete",
+      "kp-begin",
+    ] as const;
+    return keypadKeys[code - 57399] ?? null;
+  }
+  if (code >= 57428 && code <= 57440) {
+    const mediaKeys = [
+      "media-play",
+      "media-pause",
+      "media-play-pause",
+      "media-reverse",
+      "media-stop",
+      "media-fast-forward",
+      "media-rewind",
+      "media-next",
+      "media-previous",
+      "media-record",
+      "volume-down",
+      "volume-up",
+      "mute",
+    ] as const;
+    return mediaKeys[code - 57428] ?? null;
+  }
+  if (code < 0x20 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return null;
+  if (code >= 0xe000 && code <= 0xf8ff) return null;
+  return String.fromCodePoint(code);
+}
+
+function keyFromParameters(parameters: readonly (number | null)[]): ParsedKey | null {
+  if (parameters.length < 1 || parameters.length > 3) return null;
+  const code = parameters[0];
+  const modifierCode = parameters[1] ?? 1;
+  const eventCode = parameters[2];
+  if (
+    code === null ||
+    modifierCode === null ||
+    !Number.isSafeInteger(modifierCode) ||
+    modifierCode < 1 ||
+    modifierCode > 32 ||
+    (eventCode !== undefined && eventCode !== null && eventCode !== 1 && eventCode !== 2)
+  ) {
+    return null;
+  }
+  const key = keyFromCodepoint(code);
+  if (key === null) return null;
+  return { key, modifiers: modifiersFromCode(modifierCode) };
+}
+
+/** Decode the common press/repeat forms of Kitty's CSI-u key protocol. */
+export function kittyKey(parameters: readonly (number | null)[]): ParsedKey | null {
+  return keyFromParameters(parameters);
+}
+
+/** Decode xterm's CSI 27;modifier;code~ modifyOtherKeys extension. */
+export function modifyOtherKeys(parameters: readonly (number | null)[]): ParsedKey | null {
+  if (parameters.length !== 3 || parameters[0] !== 27) return null;
+  return keyFromParameters([parameters[2] ?? null, parameters[1] ?? null]);
 }
 
 export function ss3Key(final: string): string | null {

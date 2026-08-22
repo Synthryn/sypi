@@ -15,6 +15,7 @@ export type {
   InputParserErrorCode,
   InputParserErrorEvent,
   InputParserEvent,
+  InputParserFeedResult,
   InputParserFeedOptions,
   InputParserLimits,
   InputParserOptions,

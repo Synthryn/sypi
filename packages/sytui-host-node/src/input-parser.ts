@@ -13,7 +13,9 @@ import {
   decodeUtf8,
   isUtf8Continuation,
   isPrefix,
+  kittyKey,
   modifiersFromCsi,
+  modifyOtherKeys,
   mouseButton,
   mouseModifiers,
   parseCsi,
@@ -402,8 +404,16 @@ export class InputParser extends InputParserBase {
       if (value === 201) {
         return this.emitControl("csi", "201~", false);
       }
+      const modifiedKey = modifyOtherKeys(parameters);
+      if (modifiedKey !== null) {
+        return this.emitKey(modifiedKey.key, modifiedKey.modifiers);
+      }
       const key = tildeKey(value);
       if (key !== null) return this.emitKey(key, modifiersFromCsi(parameters));
+    }
+    if (final === "u" && parsed.privateMarker === null) {
+      const key = kittyKey(parameters);
+      if (key !== null) return this.emitKey(key.key, key.modifiers);
     }
     const key = csiKey(final);
     if (key !== null) {

@@ -160,6 +160,25 @@ export type InputParserEvent =
   | InputEofEvent
   | InputParserErrorEvent;
 
+/**
+ * Events emitted by one parser feed, with explicit byte-accounting metadata.
+ *
+ * The value remains an array for source compatibility with existing event
+ * consumers. `remainder` owns a copy of bytes that were not admitted by the
+ * feed's event or byte budget; callers can pass it to a later feed without
+ * losing a split control sequence.
+ */
+export interface InputParserFeedResult extends ReadonlyArray<InputParserEvent> {
+  /** Alias for the array value, useful when a feed is passed as a receipt. */
+  readonly events: readonly InputParserEvent[];
+  /** Number of bytes consumed from the supplied input. */
+  readonly acceptedBytes: number;
+  /** Writer-style spelling of `acceptedBytes`. */
+  readonly acceptedByteOffset: number;
+  /** Bytes not consumed by this call, in their original order. */
+  readonly remainder: Uint8Array;
+}
+
 export interface InputParserSnapshot {
   readonly state: InputParserState;
   readonly routeGeneration: string;

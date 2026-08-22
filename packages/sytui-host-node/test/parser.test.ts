@@ -67,6 +67,20 @@ describe("SyTUI bounded input parser", () => {
     ]);
   });
 
+  it("decodes common Kitty and xterm modified-key reports", () => {
+    const parser = new InputParser();
+
+    expect(parser.feed(`${escape}[57376;3u`, { atMs: 1 })).toEqual([
+      { type: "key", key: "f13", modifiers: ["alt"], routeGeneration: "0" },
+    ]);
+    expect(parser.feed(`${escape}[27;5;9~`, { atMs: 2 })).toEqual([
+      { type: "key", key: "tab", modifiers: ["ctrl"], routeGeneration: "0" },
+    ]);
+    expect(parser.feed(`${escape}[97;5;3u`, { atMs: 3 })).toMatchObject([
+      { type: "control", kind: "csi", command: "u", recognized: false },
+    ]);
+  });
+
   it("preserves control semantics across every byte split", () => {
     const input = new TextEncoder().encode(
       `${escape}[1;5A${escape}OP${escape}[<0;4;2M${escape}]2;title${String.fromCharCode(0x07)}${escape}P1;reply${escape}\\`,
@@ -248,13 +262,36 @@ describe("SyTUI bounded input parser", () => {
     expect(parser.snapshot.quarantinedBytes).toBeGreaterThan(0);
   });
 
-  it("quarantines the unprocessed tail when an event feed reaches its limit", () => {
+  it("returns the unprocessed tail when an event feed reaches its limit", () => {
     const parser = new InputParser({ limits: { maxEventsPerFeed: 2 } });
     const input = `${escape}[A${escape}[B${escape}[C`;
 
-    expect(errorCodes(parser.feed(input, { atMs: 1 }))).toEqual(["SYTUI_INPUT_LIMIT_EXCEEDED"]);
-    expect(parser.snapshot.quarantinedBytes).toBeGreaterThan(0);
-    expect(parser.feed(`${escape}[D`, { atMs: 2 })).toMatchObject([{ type: "key", key: "left" }]);
+    const first = parser.feed(input, { atMs: 1 });
+    expect(errorCodes(first)).toEqual(["SYTUI_INPUT_LIMIT_EXCEEDED"]);
+    expect(first.acceptedByteOffset).toBe(6);
+    expect(first.remainder).toEqual(new TextEncoder().encode(`${escape}[C`));
+    expect(parser.snapshot.quarantinedBytes).toBe(0);
+
+    const second = parser.feed(first.remainder, { atMs: 2 });
+    expect(second[0]).toMatchObject({ type: "key", key: "down" });
+    expect(errorCodes(second)).toEqual(["SYTUI_INPUT_LIMIT_EXCEEDED"]);
+    expect(second.remainder).toEqual(new Uint8Array());
+    expect(parser.feed(new Uint8Array(), { atMs: 3 })).toMatchObject([
+      { type: "key", key: "right" },
+    ]);
+  });
+
+  it("returns a byte-limited remainder without breaking split UTF-8", () => {
+    const parser = new InputParser({ limits: { maxInputBytes: 2 } });
+
+    const first = parser.feed(new TextEncoder().encode("界!"), { atMs: 1 });
+    expect(first.acceptedByteOffset).toBe(2);
+    expect(first.remainder).toEqual(new TextEncoder().encode("界!").slice(2));
+    expect(first).toMatchObject([{ type: "error", code: "SYTUI_INPUT_LIMIT_EXCEEDED" }]);
+
+    expect(parser.feed(first.remainder, { atMs: 2 })).toEqual([
+      { type: "text", text: "界!", routeGeneration: "0" },
+    ]);
   });
 
   it("rejects unsafe configuration and dimensions", () => {

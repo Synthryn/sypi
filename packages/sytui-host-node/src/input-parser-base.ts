@@ -2,6 +2,7 @@ import {
   type InputParserErrorCode,
   type InputParserErrorEvent,
   type InputParserEvent,
+  type InputParserFeedResult,
   type InputParserFeedOptions,
   type InputParserLimits,
   type InputParserOptions,
@@ -12,7 +13,6 @@ import {
 } from "./input-parser-types.ts";
 import {
   boundedAdd,
-  inputLength,
   isDimension,
   normalizeLimits,
   toInputBytes,
@@ -29,6 +29,27 @@ const INPUT_SIGNALS: readonly InputParserSignal[] = Object.freeze([
 ]);
 
 type MutableEventList = InputParserEvent[];
+
+class FeedResultArray extends Array<InputParserEvent> implements InputParserFeedResult {
+  declare readonly events: readonly InputParserEvent[];
+  declare readonly acceptedBytes: number;
+  declare readonly acceptedByteOffset: number;
+  declare readonly remainder: Uint8Array;
+
+  static get [Symbol.species](): ArrayConstructor {
+    return Array;
+  }
+
+  constructor(events: readonly InputParserEvent[], acceptedBytes: number, remainder: Uint8Array) {
+    super(...events);
+    Object.defineProperties(this, {
+      events: { value: this, enumerable: false },
+      acceptedBytes: { value: acceptedBytes, enumerable: false },
+      acceptedByteOffset: { value: acceptedBytes, enumerable: false },
+      remainder: { value: remainder.slice(), enumerable: false },
+    });
+  }
+}
 
 export abstract class InputParserBase {
   protected readonly parserLimits: Readonly<InputParserLimits>;
@@ -50,6 +71,7 @@ export abstract class InputParserBase {
   protected quarantinedBytes = 0;
   protected eventLimitReached = false;
   protected events: MutableEventList = [];
+  protected pendingEvents: MutableEventList = [];
 
   constructor(options: InputParserOptions = {}) {
     this.parserLimits = normalizeLimits(options.limits ?? {});
@@ -78,16 +100,14 @@ export abstract class InputParserBase {
     return this.sequenceStartedAt + this.parserLimits.sequenceTimeoutMs;
   }
 
-  feed(
-    input: Uint8Array | string,
-    options: InputParserFeedOptions = {},
-  ): readonly InputParserEvent[] {
+  feed(input: Uint8Array | string, options: InputParserFeedOptions = {}): InputParserFeedResult {
     this.beginEvents();
+    const bytes = toInputBytes(input, Number.MAX_SAFE_INTEGER) ?? new Uint8Array();
     const timestamp = this.prepareTimestamp(options.atMs);
-    if (timestamp === undefined) return this.finishEvents();
+    if (timestamp === undefined) return this.finishEvents(0, bytes);
     const routeGeneration = options.routeGeneration ?? this.routeGeneration;
     if (routeGeneration !== this.routeGeneration) {
-      this.quarantinedBytes = boundedAdd(this.quarantinedBytes, inputLength(input));
+      this.quarantinedBytes = boundedAdd(this.quarantinedBytes, bytes.byteLength);
       this.emitError(
         "SYTUI_INPUT_ROUTE_TAIL_QUARANTINED",
         "stale-generation",
@@ -97,34 +117,36 @@ export abstract class InputParserBase {
         ["stale route tail"],
         "drop bytes from the previous route and feed them after relabeling",
       );
-      return this.finishEvents();
+      return this.finishEvents(0);
     }
 
-    const bytes = toInputBytes(input, this.parserLimits.maxInputBytes);
-    if (bytes === null) {
+    this.checkTimeout(timestamp);
+    if (this.pendingEvents.length > 0 || this.events.length >= this.parserLimits.maxEventsPerFeed) {
+      return this.finishEvents(0, bytes);
+    }
+
+    const admittedLength = Math.min(bytes.byteLength, this.parserLimits.maxInputBytes);
+    let acceptedBytes = 0;
+    for (; acceptedBytes < admittedLength; acceptedBytes += 1) {
+      const keepGoing = this.processByte(bytes[acceptedBytes] ?? 0, timestamp);
+      if (!keepGoing || this.eventLimitReached) {
+        acceptedBytes += 1;
+        break;
+      }
+    }
+    this.flushText();
+    if (admittedLength < bytes.byteLength && !this.eventLimitReached) {
       this.emitError(
         "SYTUI_INPUT_LIMIT_EXCEEDED",
         "resource-limit",
         "rejected",
         "after-correction",
-        [`at most ${this.parserLimits.maxInputBytes} input bytes`],
+        [`at most ${this.parserLimits.maxInputBytes} input bytes per feed`],
         ["input chunk"],
-        "split the input into bounded chunks",
+        "feed the returned remainder after this bounded chunk",
       );
-      this.abortPending();
-      return this.finishEvents();
     }
-    this.checkTimeout(timestamp);
-    for (let index = 0; index < bytes.length; index += 1) {
-      if (!this.processByte(bytes[index] ?? 0, timestamp)) {
-        if (this.eventLimitReached) {
-          this.quarantinedBytes = boundedAdd(this.quarantinedBytes, bytes.length - index - 1);
-        }
-        break;
-      }
-    }
-    this.flushText();
-    return this.finishEvents();
+    return this.finishEvents(acceptedBytes, bytes.slice(acceptedBytes));
   }
 
   advance(atMs: number): readonly InputParserEvent[] {
@@ -237,6 +259,7 @@ export abstract class InputParserBase {
     this.text = "";
     this.textBytes = 0;
     this.quarantinedBytes = 0;
+    this.pendingEvents = [];
   }
 
   protected abstract processByte(byte: number, timestamp: number): boolean;
@@ -247,12 +270,22 @@ export abstract class InputParserBase {
   protected beginEvents(): void {
     this.events = [];
     this.eventLimitReached = false;
+    while (
+      this.pendingEvents.length > 0 &&
+      this.events.length < this.parserLimits.maxEventsPerFeed
+    ) {
+      const event = this.pendingEvents.shift();
+      if (event !== undefined) this.events.push(event);
+    }
   }
 
-  protected finishEvents(): readonly InputParserEvent[] {
+  protected finishEvents(
+    acceptedBytes = 0,
+    remainder: Uint8Array = new Uint8Array(),
+  ): InputParserFeedResult {
     const events = this.events;
     this.events = [];
-    return Object.freeze(events);
+    return Object.freeze(new FeedResultArray(events, acceptedBytes, remainder));
   }
 
   protected prepareTimestamp(atMs: number | undefined): number | undefined {
@@ -323,22 +356,25 @@ export abstract class InputParserBase {
   }
 
   protected pushEvent(event: InputParserEvent): boolean {
-    if (event.type !== "error" && this.events.length >= this.parserLimits.maxEventsPerFeed - 1) {
+    if (event.type !== "error" && this.events.length === this.parserLimits.maxEventsPerFeed - 1) {
       this.eventLimitReached = true;
-      this.emitError(
-        "SYTUI_INPUT_LIMIT_EXCEEDED",
-        "resource-limit",
-        "rejected",
-        "after-correction",
-        [`at most ${this.parserLimits.maxEventsPerFeed} events per feed`],
-        ["event stream"],
-        "split the input into smaller event-producing chunks",
-      );
-      this.abortPending();
+      const error: InputParserErrorEvent = Object.freeze({
+        type: "error",
+        code: "SYTUI_INPUT_LIMIT_EXCEEDED",
+        class: "resource-limit",
+        terminalOutcome: "rejected",
+        retryability: "after-correction",
+        expected: Object.freeze([`at most ${this.parserLimits.maxEventsPerFeed} events per feed`]),
+        received: Object.freeze(["event stream"]),
+        remedy: "feed the returned remainder after this bounded event batch",
+        routeGeneration: this.routeGeneration,
+      });
+      this.events.push(error);
+      this.pendingEvents.push(Object.freeze(event));
       return false;
     }
     if (this.events.length >= this.parserLimits.maxEventsPerFeed) {
-      this.abortPending();
+      this.pendingEvents.push(Object.freeze(event));
       return false;
     }
     this.events.push(Object.freeze(event));

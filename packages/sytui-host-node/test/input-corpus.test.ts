@@ -87,15 +87,23 @@ const CORPUS: readonly InputCorpusCase[] = [
     splitAt: [1, 2, 4, 7, 8],
   },
   {
-    name: "kitty csi-u remains an opaque control",
+    name: "kitty csi-u decodes a modified printable key",
     input: bytes(`before${ESC}[99;5uafter`),
-    expected: [text("before"), control("u"), text("after")],
+    expected: [
+      text("before"),
+      { type: "key", key: "c", modifiers: ["ctrl"], routeGeneration: "0" },
+      text("after"),
+    ],
     splitAt: [1, 7, 9, 12],
   },
   {
-    name: "modifyOtherKeys remains an opaque control",
+    name: "modifyOtherKeys decodes a modified printable key",
     input: bytes(`before${ESC}[27;5;99~after`),
-    expected: [text("before"), control("~"), text("after")],
+    expected: [
+      text("before"),
+      { type: "key", key: "c", modifiers: ["ctrl"], routeGeneration: "0" },
+      text("after"),
+    ],
     splitAt: [1, 7, 10, 14],
   },
 ];
