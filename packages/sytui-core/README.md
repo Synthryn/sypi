@@ -102,11 +102,12 @@ change after construction.
 
 ## Render diagnostics
 
-Pass `metrics: { now }` to `renderScene` for opt-in stage timings. The injected
-clock must return finite numbers; backward readings are clamped to the previous
-reading, and a throwing or non-finite clock returns a typed render failure
-instead of escaping the render boundary. Metrics are diagnostic only and never
-change frame output.
+Pass `metrics: { now }` to `renderScene` for opt-in stage timings. When `now` is
+omitted, metrics use the monotonic `performance.now()` clock rather than wall
+time. An injected clock must return finite numbers; backward readings are
+clamped to the previous reading, and a throwing or non-finite clock returns a
+typed render failure instead of escaping the render boundary. Metrics are
+diagnostic only and never change frame output.
 
 ## Packed consumer check
 

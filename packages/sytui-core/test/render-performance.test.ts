@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
 
@@ -158,6 +158,27 @@ describe("render performance seams", () => {
     expect(Number.isFinite(rendered.metrics.totalMs)).toBe(true);
     expect(Object.values(rendered.metrics.stages).every(Number.isFinite)).toBe(true);
     expect(Object.values(rendered.metrics.stages).every((elapsed) => elapsed >= 0)).toBe(true);
+  });
+
+  it("uses a monotonic default clock when the wall clock rolls back", () => {
+    const wallClock = vi.spyOn(Date, "now").mockReturnValueOnce(100).mockReturnValueOnce(50);
+    try {
+      expect(Date.now()).toBe(100);
+      expect(Date.now()).toBe(50);
+
+      const rendered = requireRender(
+        renderScene(textScene("default clock"), {
+          metrics: {},
+          viewport: { columns: 20, rows: 4 },
+        }),
+      );
+      assertMeasured(rendered.metrics);
+      expect(Number.isFinite(rendered.metrics.totalMs)).toBe(true);
+      expect(Object.values(rendered.metrics.stages).every((elapsed) => elapsed >= 0)).toBe(true);
+      expect(wallClock).toHaveBeenCalledTimes(2);
+    } finally {
+      wallClock.mockRestore();
+    }
   });
 
   it("contains clock failures inside the render contract result", () => {

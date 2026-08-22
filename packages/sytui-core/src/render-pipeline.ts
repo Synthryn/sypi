@@ -50,7 +50,7 @@ export interface SceneRenderOptions {
 export type SceneRenderStage = "admission" | "layout" | "unicode" | "composition" | "interaction";
 
 export interface SceneRenderMetricsOptions {
-  /** Diagnostic clock in milliseconds; defaults to Date.now when omitted. */
+  /** Diagnostic clock in milliseconds; defaults to the monotonic performance clock. */
   readonly now?: () => number;
 }
 
@@ -230,7 +230,7 @@ function createRenderMetrics(
   options: SceneRenderMetricsOptions | undefined,
 ): RenderMetricsRecorder {
   if (options === undefined) return NOOP_RENDER_METRICS;
-  const now = options.now ?? Date.now;
+  const now = options.now ?? monotonicNow;
   let lastNow: number | undefined;
   const readNow = (): number => {
     const reading = now();
@@ -270,6 +270,10 @@ function createRenderMetrics(
     },
     start: (): number => readNow(),
   };
+}
+
+function monotonicNow(): number {
+  return performance.now();
 }
 
 const NOOP_RENDER_METRICS: RenderMetricsRecorder = Object.freeze({
