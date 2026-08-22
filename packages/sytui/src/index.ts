@@ -356,7 +356,7 @@ export function createSytuiApp<State>(options: SytuiAppOptions<State>): SytuiApp
       : { styleEnvironment: requestedStyleEnvironment }),
   });
   resolvedStyleEnvironment = assembled.app.styleEnvironment;
-  app = exposeLifecycle(assembled, interactionSurface);
+  app = exposeLifecycle(assembled.app, interactionSurface);
   return app;
 }
 
@@ -507,24 +507,21 @@ function createSytuiInteractionSurface(host: InputInteractionHost): SytuiInterac
 }
 
 function exposeLifecycle<State>(
-  assembled: {
+  facade: {
     readonly app: {
-      readonly app: {
-        step(): Promise<TerminalAppStepReceipt>;
-      };
-      readonly snapshot: TerminalAppSnapshot;
-      readonly lastError: unknown;
-      readonly styleEnvironment: Readonly<StyleEnvironment>;
-      start(): Promise<TerminalAppSnapshot>;
-      run(): Promise<TerminalAppRunReceipt>;
-      close(): Promise<NodeHostCloseReport>;
-      invalidate(): Promise<NodeHostWriteReceipt | null>;
-      whenIdle(): Promise<void>;
+      step(): Promise<TerminalAppStepReceipt>;
     };
+    readonly snapshot: TerminalAppSnapshot;
+    readonly lastError: unknown;
+    readonly styleEnvironment: Readonly<StyleEnvironment>;
+    start(): Promise<TerminalAppSnapshot>;
+    run(): Promise<TerminalAppRunReceipt>;
+    close(): Promise<NodeHostCloseReport>;
+    invalidate(): Promise<NodeHostWriteReceipt | null>;
+    whenIdle(): Promise<void>;
   },
   interaction: SytuiInteraction,
 ): SytuiApp<State> {
-  const facade = assembled.app;
   return Object.freeze({
     get snapshot(): TerminalAppSnapshot {
       return facade.snapshot;

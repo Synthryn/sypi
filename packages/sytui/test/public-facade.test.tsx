@@ -31,6 +31,7 @@ import type {
   InputInteractionArtifactSnapshot,
   InputMouseEvent,
   NodeTerminalApp,
+  NodeTerminalAppFactoryOptions,
   StdioInputStream,
   StdioOutputStream,
   TerminalAppRenderContext,
@@ -84,6 +85,30 @@ function assertNoInternalFacadeFields<Fields extends never>(fields: Fields | nul
   expect(fields).toBeNull();
   return fields;
 }
+
+type NodeAssemblyOptionKey = Extract<
+  keyof NodeTerminalAppFactoryOptions<null, UIElement>,
+  | "advanced"
+  | "adapter"
+  | "capabilities"
+  | "clock"
+  | "handle"
+  | "host"
+  | "initialModes"
+  | "parser"
+  | "platformSelection"
+  | "profile"
+  | "probes"
+  | "route"
+  | "routeConfiguration"
+  | "routeGeneration"
+  | "session"
+  | "stdio"
+  | "teardown"
+  | "writer"
+>;
+
+type PublicFacadeAssemblyLeak = Extract<keyof SytuiAppOptions<null>, NodeAssemblyOptionKey>;
 
 function stripAnsiCsi(value: string): string {
   return value.replace(ANSI_CSI, "");
@@ -376,10 +401,24 @@ describe("sytui public facade", () => {
     assertNoInternalFacadeFields<
       Extract<keyof SytuiApp<null>, keyof NodeTerminalApp<null, UIElement>>
     >(null);
+    assertNoInternalFacadeFields<PublicFacadeAssemblyLeak>(null);
     const app = createApp({ source: createSource() });
     expect(app).not.toHaveProperty("app");
     expect(app).not.toHaveProperty("host");
     expect(app).not.toHaveProperty("writer");
+    expect(Object.getOwnPropertyNames(app).toSorted()).toEqual([
+      "close",
+      "dispose",
+      "interaction",
+      "invalidate",
+      "lastError",
+      "run",
+      "snapshot",
+      "start",
+      "step",
+      "styleEnvironment",
+      "whenIdle",
+    ]);
     await app.dispose();
   });
 
