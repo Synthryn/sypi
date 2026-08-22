@@ -179,6 +179,66 @@ describe("TextInputController editor movement and history", () => {
     });
   });
 
+  it("keeps an IME preedit caret at a grapheme boundary", () => {
+    const controller = new TextInputController({ value: "A😀B" });
+    expect(controller.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
+    expect(controller.startComposition()).toMatchObject({ ok: true });
+
+    expect(controller.updateComposition("x😀y", 2)).toMatchObject({
+      ok: false,
+      error: { operation: "input.composition-update" },
+    });
+    expect(controller.snapshot).toMatchObject({
+      value: "A😀B",
+      composition: { start: 1, end: "A😀".length, text: "", cursor: "A😀".length },
+    });
+
+    expect(
+      controller.dispatch({
+        kind: "command",
+        commandId: "input.composition-update",
+        text: "x😀y",
+        compositionCursor: 3,
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        snapshot: {
+          value: "Ax😀yB",
+          cursor: 4,
+          composition: { start: 1, end: 5, cursor: 4 },
+        },
+      },
+    });
+
+    expect(controller.endComposition()).toMatchObject({ ok: true, value: { composition: null } });
+    command(controller, "input.undo");
+    expect(controller.snapshot).toMatchObject({
+      value: "A😀B",
+      cursor: "A😀".length,
+      selectionStart: 1,
+      selectionEnd: "A😀".length,
+    });
+  });
+
+  it("accepts an initial IME preedit through the explicit hook", () => {
+    const controller = new TextInputController({ value: "draft" });
+    expect(controller.setSelection(0, 5)).toMatchObject({ ok: true });
+
+    expect(controller.startComposition("再入力", 3)).toMatchObject({
+      ok: true,
+      value: {
+        value: "再入力",
+        cursor: 3,
+        composition: { start: 0, end: 3, text: "再入力", cursor: 3 },
+      },
+    });
+    expect(controller.cancelComposition()).toMatchObject({
+      ok: true,
+      value: { value: "draft", composition: null },
+    });
+  });
+
   it("supports explicit line selection aliases", () => {
     const controller = new TextInputController({ value: "first\nsecond" });
     command(controller, "input.document-home");

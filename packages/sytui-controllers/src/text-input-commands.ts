@@ -41,6 +41,7 @@ export type TextCommand =
       readonly kind: "insert" | "paste" | "composition-update";
       readonly commandId: string;
       readonly text: string;
+      readonly compositionCursor?: number;
     }>
   | Readonly<{ readonly kind: CompositionKind; readonly commandId: string }>
   | Readonly<{
@@ -202,7 +203,9 @@ export function isDelete(kind: TextCommand["kind"]): kind is DeleteKind {
 }
 
 export function textCommand(input: ControllerInput): ControllerResult<TextCommand> {
-  if (input.kind === "command") return commandInput(input.commandId, input.text);
+  if (input.kind === "command") {
+    return commandInput(input.commandId, input.text, input.compositionCursor);
+  }
   if (input.kind === "pointer") {
     if (input.gesture === "activate") {
       return success({ kind: "focus", commandId: "input.focus" });
@@ -212,7 +215,11 @@ export function textCommand(input: ControllerInput): ControllerResult<TextComman
   return keyboardInput(input.key, input.modifiers ?? []);
 }
 
-function commandInput(commandId: string, text: string | undefined): ControllerResult<TextCommand> {
+function commandInput(
+  commandId: string,
+  text: string | undefined,
+  compositionCursor: number | undefined,
+): ControllerResult<TextCommand> {
   if (
     commandId === "input.insert" ||
     commandId === "input.paste" ||
@@ -230,6 +237,9 @@ function commandInput(commandId: string, text: string | undefined): ControllerRe
             : "composition-update",
       commandId,
       text,
+      ...(commandId === "input.composition-update" && compositionCursor !== undefined
+        ? { compositionCursor }
+        : {}),
     });
   }
   const kind = COMMAND_KINDS[commandId];
