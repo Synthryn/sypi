@@ -1,12 +1,19 @@
-# @sytui/primitives
+# @sytui/primitives (internal prototype)
 
-Owns framework-neutral responsive terminal primitives. The package turns
-primitive descriptions into bounded layout rectangles, text lines, immutable
-textual projections, and an accessibility sibling view. It does not read
-terminal state, handle input, or emit ANSI bytes; a host or renderer owns those
-concerns.
+This package is an internal responsive-layout prototype retained for contract
+and renderer conformance work. It is not part of the application authoring
+path and should not be added as a consumer dependency. Applications should
+import `sytui` and `sytui/ui`; the supported component catalogue owns the
+responsive shell policy and its structural variants.
 
-## Public API
+The prototype turns primitive descriptions into bounded layout rectangles,
+text lines, immutable textual projections, and an accessibility sibling view.
+It does not read terminal state, handle input, or emit ANSI bytes; a host or
+renderer owns those concerns. The UI runtime deliberately has no dependency on
+this package, so the prototype can be removed or absorbed without changing the
+`sytui`/`sytui/ui` runtime closure.
+
+## Internal API
 
 - `renderResponsiveSurface(input)` renders a complete responsive surface and
   returns a typed `ContractResult<ResponsiveSurfaceResult>`.
@@ -25,8 +32,9 @@ metadata. Set `profile.accessible` for the accessibility projection, or
 
 ## Example
 
-The public entrypoint is terminal-free and can be used from a renderer, host,
-or test without opening a TTY:
+The internal entrypoint is terminal-free and can be used from a renderer, host,
+or conformance test without opening a TTY. Do not use this import in an
+application:
 
 ```ts
 import { renderResponsiveSurface } from "@sytui/primitives";

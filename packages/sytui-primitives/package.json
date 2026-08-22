@@ -2,7 +2,7 @@
   "name": "@sytui/primitives",
   "version": "0.0.0",
   "private": true,
-  "description": "SyTUI terminal-native primitives placeholder",
+  "description": "Internal responsive layout prototype; use sytui/ui for application components",
   "license": "MIT",
   "files": [
     "dist",

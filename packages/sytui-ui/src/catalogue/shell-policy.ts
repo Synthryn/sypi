@@ -1,6 +1,6 @@
 import type { UIKey, UISemantics } from "@sytui/jsx";
 
-/** Shared breakpoint and bounds used by catalogue and responsive shell surfaces. */
+/** Shared UI-owned breakpoint and bounds for catalogue and responsive shells. */
 export const NARROW_COLUMNS = 40;
 export const DEFAULT_COLUMNS = 80;
 export const MAX_COLUMNS = 32_768;
