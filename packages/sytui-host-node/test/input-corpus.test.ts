@@ -105,6 +105,8 @@ const CORPUS: readonly InputCorpusCase[] = [
         key: "a",
         modifiers: ["shift", "ctrl"],
         eventType: "repeat",
+        shiftedKey: "A",
+        baseLayoutKey: "c",
         routeGeneration: "0",
       },
     ],

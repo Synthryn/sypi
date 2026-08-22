@@ -441,7 +441,9 @@ export class InputParser extends InputParserBase {
     }
     if (final === "u" && parsed.privateMarker === null) {
       const key = kittyKey(parameters, parsed.subparameters);
-      if (key !== null) return this.emitKey(key.key, key.modifiers, key.eventType);
+      if (key !== null) {
+        return this.emitKey(key.key, key.modifiers, key.eventType, key);
+      }
     }
     const key = csiKey(final);
     if (key !== null && acceptsLegacyModifierShape(parsed.subparameters)) {
@@ -684,6 +686,11 @@ export class InputParser extends InputParserBase {
     key: string,
     modifiers: readonly InputModifier[],
     eventType: "press" | "repeat" | "release" = "press",
+    metadata: Readonly<{
+      readonly shiftedKey?: string;
+      readonly baseLayoutKey?: string;
+      readonly text?: string;
+    }> = {},
   ): boolean {
     this.flushText();
     return this.pushEvent({
@@ -691,6 +698,9 @@ export class InputParser extends InputParserBase {
       key,
       modifiers: Object.freeze([...modifiers]),
       ...(eventType === "press" ? {} : { eventType }),
+      ...(metadata.shiftedKey === undefined ? {} : { shiftedKey: metadata.shiftedKey }),
+      ...(metadata.baseLayoutKey === undefined ? {} : { baseLayoutKey: metadata.baseLayoutKey }),
+      ...(metadata.text === undefined ? {} : { text: metadata.text }),
       routeGeneration: this.routeGeneration,
     });
   }

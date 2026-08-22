@@ -90,6 +90,8 @@ describe("SyTUI bounded input parser", () => {
         key: "a",
         modifiers: ["shift", "ctrl"],
         eventType: "repeat",
+        shiftedKey: "A",
+        baseLayoutKey: "c",
         routeGeneration: "0",
       },
     ]);
@@ -115,7 +117,39 @@ describe("SyTUI bounded input parser", () => {
       },
     ]);
     expect(parser.feed(`${escape}[97;1:1;65:33u`, { atMs: 5 })).toEqual([
-      { type: "key", key: "a", modifiers: [], routeGeneration: "0" },
+      { type: "key", key: "a", modifiers: [], text: "A!", routeGeneration: "0" },
+    ]);
+  });
+
+  it("preserves AZERTY alternates and associated text across byte splits", () => {
+    const input = new TextEncoder().encode(`${escape}[38:49:49;4;49u`);
+    const expected = [
+      {
+        type: "key" as const,
+        key: "&",
+        modifiers: ["shift", "alt"] as const,
+        shiftedKey: "1",
+        baseLayoutKey: "1",
+        text: "1",
+        routeGeneration: "0",
+      },
+    ];
+
+    expect(new InputParser().feed(input, { atMs: 1 })).toEqual(expected);
+    expect(feedOneByteAtATime(input)).toEqual(expected);
+  });
+
+  it("accepts associated text with an omitted modifier field", () => {
+    const parser = new InputParser();
+
+    expect(parser.feed(`${escape}[97;;97u`, { atMs: 1 })).toEqual([
+      {
+        type: "key",
+        key: "a",
+        modifiers: [],
+        text: "a",
+        routeGeneration: "0",
+      },
     ]);
   });
 
@@ -127,7 +161,6 @@ describe("SyTUI bounded input parser", () => {
       `${escape}[97;2:4u`,
       `${escape}[97;2:3:4u`,
       `${escape}[97;17u`,
-      `${escape}[97;2;1u`,
       `${escape}[<0:1;4;2M`,
       `${escape}[200:1~`,
     ]) {

@@ -26,6 +26,9 @@ export interface ParsedKey {
   readonly key: string;
   readonly modifiers: readonly InputModifier[];
   readonly eventType?: Exclude<InputKeyEventType, "press">;
+  readonly shiftedKey?: string;
+  readonly baseLayoutKey?: string;
+  readonly text?: string;
 }
 
 export interface ParsedCsiModifiers {
@@ -375,6 +378,7 @@ function validCodepoint(value: number | null, allowNull = false): boolean {
 }
 
 function validKittyText(field: CsiParameter): boolean {
+  if (field.length === 1 && field[0] === null) return true;
   if (field.length === 0 || field.some((value) => !validCodepoint(value))) return false;
   return field.every(
     (value) =>
@@ -419,6 +423,23 @@ export function csiModifiers(
   return parseModifierField(field);
 }
 
+function kittyModifiers(
+  parameters: readonly (number | null)[],
+  subparameters: readonly CsiParameter[],
+): ParsedCsiModifiers | null {
+  const field = subparameters[1];
+  if (field !== undefined && field.length === 1 && field[0] === null) {
+    return { modifiers: Object.freeze([]), eventType: "press" };
+  }
+  return csiModifiers(parameters, subparameters);
+}
+
+function kittyText(field: CsiParameter): string | null {
+  if (!validKittyText(field)) return null;
+  if (field.length === 1 && field[0] === null) return "";
+  return field.map((value) => String.fromCodePoint(value ?? 0)).join("");
+}
+
 /** Decode Kitty's CSI-u grammar, including colon-separated alternates and event type. */
 export function kittyKey(
   parameters: readonly (number | null)[],
@@ -433,16 +454,24 @@ export function kittyKey(
   for (const alternate of keyField.slice(1)) {
     if (!validAlternateKey(alternate)) return null;
   }
-  const modifierDetails = csiModifiers(parameters, subparameters);
+  const modifierDetails = kittyModifiers(parameters, subparameters);
   if (modifierDetails === null) return null;
   const textField = subparameters[2];
-  if (textField !== undefined && !validKittyText(textField)) return null;
+  const text = textField === undefined ? undefined : kittyText(textField);
+  if (text === null) return null;
   const key = keyFromCodepoint(code);
   if (key === null) return null;
   return {
     key,
     modifiers: modifierDetails.modifiers,
     ...(modifierDetails.eventType === "press" ? {} : { eventType: modifierDetails.eventType }),
+    ...(keyField[1] === undefined || keyField[1] === null
+      ? {}
+      : { shiftedKey: String.fromCodePoint(keyField[1]) }),
+    ...(keyField[2] === undefined || keyField[2] === null
+      ? {}
+      : { baseLayoutKey: String.fromCodePoint(keyField[2]) }),
+    ...(text === undefined ? {} : { text }),
   };
 }
 
