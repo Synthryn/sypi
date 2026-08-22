@@ -88,6 +88,7 @@ describe("optional native accessibility host seam", () => {
     let closed = false;
     const transport: AccessibilityNativeHostTransport = {
       bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+      accessibilityContractRevision: "0.3",
       send: (value) => {
         sent.push(value);
       },
@@ -113,8 +114,52 @@ describe("optional native accessibility host seam", () => {
     expect(accepted).toMatchObject({ ok: true, value: { kind: "action-accepted" } });
     expect(stale).toMatchObject({ ok: false, error: { code: "SYTUI_STALE_GENERATION" } });
     expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ snapshot: { spec: { revision: "0.3" } } });
     expect(actions).toHaveLength(1);
     expect(closed).toBe(true);
+  });
+
+  it("downgrades legacy snapshots and refuses checkbox nodes without widening bridge 0.1", async () => {
+    const sent: unknown[] = [];
+    const legacyHost = requireAvailable(
+      createOptionalAccessibilityHost({
+        sessionGeneration: 7n,
+        transport: {
+          bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+          send: (value) => {
+            sent.push(value);
+          },
+        },
+      }),
+    );
+
+    const published = await legacyHost.publish(input);
+    expect(published).toMatchObject({ ok: true, value: { snapshot: { revision: "1" } } });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+      snapshot: { spec: { contractId: "accessibility", revision: "0.2" } },
+    });
+
+    const checkboxResult = await legacyHost.publish({
+      ...input,
+      revision: 2n,
+      nodes: [
+        {
+          id: 1n,
+          parentId: null,
+          role: "checkbox",
+          name: "use cache",
+          state: Object.freeze({ ...state, checked: false }),
+        },
+      ],
+    });
+    expect(checkboxResult).toMatchObject({
+      ok: false,
+      error: { code: "SYTUI_ACCESSIBILITY_HOST_CONTRACT_UNSUPPORTED" },
+    });
+    expect(sent).toHaveLength(1);
+    await legacyHost.close();
   });
 
   it("terminalizes blocked sends and actions when the host closes", async () => {
@@ -127,6 +172,7 @@ describe("optional native accessibility host seam", () => {
         sessionGeneration: 7n,
         transport: {
           bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+          accessibilityContractRevision: "0.3",
           send: () => sendPromise,
         },
       }),
@@ -149,6 +195,7 @@ describe("optional native accessibility host seam", () => {
         sessionGeneration: 7n,
         transport: {
           bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+          accessibilityContractRevision: "0.3",
           send: () => undefined,
         },
         actionSink: () => actionPromise,
@@ -176,6 +223,7 @@ describe("optional native accessibility host seam", () => {
         sessionGeneration: 7n,
         transport: {
           bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+          accessibilityContractRevision: "0.3",
           send: () => blocked,
         },
       }),
@@ -194,6 +242,7 @@ describe("optional native accessibility host seam", () => {
   it("returns typed unavailability without invoking hostile transport getters", () => {
     const transport: AccessibilityNativeHostTransport = {
       bridgeRevision: ACCESSIBILITY_BRIDGE_REVISION,
+      accessibilityContractRevision: "0.3",
       send: () => undefined,
     };
     Object.defineProperty(transport, "bridgeRevision", {
