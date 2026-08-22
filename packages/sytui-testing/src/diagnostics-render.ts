@@ -43,7 +43,7 @@ const TRACE_KINDS = Object.freeze([
 ] as const);
 const LAYERS = Object.freeze(["chrome", "content", "modal", "popover", "system"] as const);
 const LAYOUT_DIAGNOSTICS = Object.freeze(["LAYOUT_CLAMPED", "LAYOUT_PERCENTAGE_AUTO"] as const);
-const STYLE_LABELS = new Set([
+const STYLE_LABELS = new Set<string>([
   "adaptive",
   "ansi16",
   "ansi256",

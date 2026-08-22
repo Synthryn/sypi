@@ -320,13 +320,13 @@ function renderMarkdownSourceRevisions(
 }
 
 function sampleRevisionIndexes(chunkCount: number): ReadonlySet<number> {
-  if (chunkCount <= 0) return new Set();
+  if (chunkCount <= 0) return new Set<number>();
   const last = chunkCount - 1;
   const indexes = [0, last];
   if (CONTENT_BENCHMARK_REVISION_SAMPLES >= 3 && last > 1) {
     indexes.splice(1, 0, Math.floor(last / 2));
   }
-  return new Set(indexes.slice(0, CONTENT_BENCHMARK_REVISION_SAMPLES));
+  return new Set<number>(indexes.slice(0, CONTENT_BENCHMARK_REVISION_SAMPLES));
 }
 
 function renderMarkdown(
