@@ -6,6 +6,7 @@ import {
   type SytuiInputReadReceipt,
   type SytuiActionHandlers,
   type SytuiApp,
+  type SytuiAppOptions,
   type UIElement,
 } from "sytui";
 import { Button, createActionBinding, Stack, Text } from "@sytui/ui";
@@ -140,7 +141,7 @@ export async function runSmokeApp(mode: SmokeExitMode = readExitMode()): Promise
     render: {
       defaultViewport: INITIAL_VIEWPORT,
     },
-  };
+  } satisfies SytuiAppOptions<SmokeState>;
   app = createApp(appOptions);
   const receipt = await app.run();
   const expectedOutcome = mode === "eof" ? "eof" : "closed";
