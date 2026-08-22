@@ -121,6 +121,7 @@ export class NodeHostReader {
       try {
         deadline = this.createInputDeadline(deadlineAtMs, this.#readClock());
       } catch (cause: unknown) {
+        this.#pendingHandleRead = operation;
         return unavailableReceipt(toHostError("schedule parser deadline", cause));
       }
     }
@@ -165,9 +166,34 @@ export class NodeHostReader {
         ),
       );
     }
+    let result: NodeTerminalHandleReadResult;
     try {
-      const result = requireHandleReadResult(observed.result.value);
-      const timestamp = this.#readClock();
+      result = requireHandleReadResult(observed.result.value);
+    } catch (cause: unknown) {
+      return unavailableReceipt(toHostError("read terminal input", cause));
+    }
+    if (result.outcome === "unavailable") {
+      return unavailableReceipt(
+        new NodeTerminalHostError(
+          "SYTUI_HOST_HANDLE_FAILURE",
+          "an available injected terminal handle",
+          result.reason,
+          "repair or replace the injected terminal handle",
+        ),
+      );
+    }
+    let timestamp: number;
+    try {
+      timestamp = this.#readClock();
+    } catch (cause: unknown) {
+      if (result.outcome === "input") {
+        this.enqueueInput(result.input);
+      } else {
+        this.#pendingHandleRead = Promise.resolve(observed.result);
+      }
+      return unavailableReceipt(toHostError("read terminal input", cause));
+    }
+    try {
       if (result.outcome === "input") {
         this.enqueueInput(result.input);
         const events = this.drainPendingInput(timestamp);
@@ -182,23 +208,13 @@ export class NodeHostReader {
           error: null,
         });
       }
-      if (result.outcome === "eof") {
-        const receipt = Object.freeze({
-          outcome: "eof" as const,
-          events: this.#session.eof(timestamp),
-          error: null,
-        });
-        this.#eofReceipt = receipt;
-        return receipt;
-      }
-      return unavailableReceipt(
-        new NodeTerminalHostError(
-          "SYTUI_HOST_HANDLE_FAILURE",
-          "an available injected terminal handle",
-          result.reason,
-          "repair or replace the injected terminal handle",
-        ),
-      );
+      const receipt = Object.freeze({
+        outcome: "eof" as const,
+        events: this.#session.eof(timestamp),
+        error: null,
+      });
+      this.#eofReceipt = receipt;
+      return receipt;
     } catch (cause: unknown) {
       return unavailableReceipt(toHostError("read terminal input", cause));
     }

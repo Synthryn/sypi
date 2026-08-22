@@ -404,15 +404,22 @@ export abstract class InputParserBase {
       this.timeoutRecovery = null;
       return false;
     }
+    if (recovery.x10Candidate) {
+      if (byte !== 0x4d || recovery.remainingBytes <= 0) {
+        this.timeoutRecovery = null;
+        return false;
+      }
+      recovery.remainingBytes -= 1;
+      this.quarantinedBytes = boundedAdd(this.quarantinedBytes, 1);
+      recovery.x10Candidate = false;
+      recovery.x10RemainingBytes = Math.min(3, recovery.remainingBytes);
+      if (recovery.x10RemainingBytes === 0) this.timeoutRecovery = null;
+      return true;
+    }
     recovery.remainingBytes -= 1;
     this.quarantinedBytes = boundedAdd(this.quarantinedBytes, 1);
     if (byte >= 0x40) {
-      if (recovery.x10Candidate && byte === 0x4d && recovery.remainingBytes > 0) {
-        recovery.x10RemainingBytes = Math.min(3, recovery.remainingBytes);
-        recovery.x10Candidate = false;
-      } else {
-        this.timeoutRecovery = null;
-      }
+      this.timeoutRecovery = null;
     } else if (recovery.remainingBytes === 0) {
       this.timeoutRecovery = null;
     }

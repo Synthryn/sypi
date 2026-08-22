@@ -358,6 +358,16 @@ describe("SyTUI bounded input parser", () => {
     expect(x10.snapshot.quarantinedBytes).toBe(4);
   });
 
+  it("preserves ordinary text after a timed-out bare CSI", () => {
+    const parser = new InputParser({ limits: { sequenceTimeoutMs: 10 } });
+
+    expect(parser.feed(`${escape}[`, { atMs: 1 })).toEqual([]);
+    expect(errorCodes(parser.advance(12))).toEqual(["SYTUI_INPUT_SEQUENCE_TIMEOUT"]);
+    expect(parser.feed("ready", { atMs: 13 })).toEqual([
+      { type: "text", text: "ready", routeGeneration: "0" },
+    ]);
+  });
+
   it("clears timed-out continuation recovery on invalid input, reset, and route changes", () => {
     const parser = new InputParser({ limits: { sequenceTimeoutMs: 10 } });
     expect(parser.feed(`${escape}[`, { atMs: 1 })).toEqual([]);

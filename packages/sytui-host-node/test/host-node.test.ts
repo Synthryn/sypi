@@ -189,6 +189,18 @@ function queuedHandleReads(
     queue.shift() ?? Promise.resolve({ outcome: "unavailable", reason: "read queue empty" });
 }
 
+function queuedHandleReadFactories(
+  reads: readonly (() => NodeTerminalHandleReadResult | Promise<NodeTerminalHandleReadResult>)[],
+): NodeTerminalHandle["read"] {
+  const queue = [...reads];
+  return () => {
+    const next = queue.shift();
+    return next === undefined
+      ? Promise.resolve({ outcome: "unavailable" as const, reason: "read queue empty" })
+      : next();
+  };
+}
+
 function oneInputThen(followup: Promise<NodeTerminalHandleReadResult>): NodeTerminalHandle["read"] {
   let first = true;
   return () => {
@@ -888,6 +900,77 @@ describe("SyTUI native-free Node host", () => {
       events: [{ type: "text", text: "b" }],
     });
     await expect(harness.host.read()).resolves.toMatchObject({ outcome: "eof" });
+    await harness.host.close();
+  });
+
+  it("retains a resolved input when the clock rolls back before parsing it", async () => {
+    let clockNow = 10;
+    const handleCalls: number[] = [];
+    const harness = createHarness({
+      clockNow: () => clockNow,
+      handleRead: queuedHandleReadFactories([
+        () => {
+          handleCalls.push(1);
+          clockNow = 9;
+          return { outcome: "input", input: "a" };
+        },
+        () => {
+          handleCalls.push(1);
+          return { outcome: "eof" };
+        },
+      ]),
+    });
+    await harness.host.open();
+    harness.host.resize(2, 1);
+
+    await expect(harness.host.read()).resolves.toMatchObject({
+      outcome: "unavailable",
+      error: { code: "SYTUI_HOST_CLOCK_INVALID" },
+    });
+    expect(handleCalls).toHaveLength(1);
+
+    clockNow = 11;
+    await expect(harness.host.read()).resolves.toMatchObject({
+      outcome: "events",
+      events: [{ type: "text", text: "a" }],
+    });
+    await expect(harness.host.read()).resolves.toMatchObject({ outcome: "eof" });
+    await harness.host.close();
+  });
+
+  it("does not duplicate a pending read after a deadline clock rollback", async () => {
+    let clockNow = 10;
+    const followup = deferred<NodeTerminalHandleReadResult>();
+    const handleCalls: number[] = [];
+    const harness = createHarness({
+      clockNow: () => clockNow,
+      sequenceTimeoutMs: 10,
+      handleRead: queuedHandleReadFactories([
+        () => {
+          handleCalls.push(1);
+          return { outcome: "input", input: `${ESC}[` };
+        },
+        () => {
+          handleCalls.push(1);
+          clockNow = 9;
+          return followup.promise;
+        },
+      ]),
+    });
+    await harness.host.open();
+
+    await expect(harness.host.read()).resolves.toMatchObject({
+      outcome: "unavailable",
+      error: { code: "SYTUI_HOST_CLOCK_INVALID" },
+    });
+    expect(handleCalls).toHaveLength(2);
+
+    clockNow = 11;
+    const retry = harness.host.read();
+    await Promise.resolve();
+    expect(handleCalls).toHaveLength(2);
+    followup.resolve({ outcome: "eof" });
+    await expect(retry).resolves.toMatchObject({ outcome: "eof" });
     await harness.host.close();
   });
 
