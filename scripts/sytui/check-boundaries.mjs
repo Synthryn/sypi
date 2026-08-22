@@ -64,6 +64,10 @@ function walk(directory) {
 }
 const SIBLING_IMPORT =
   /\b(?:export|from|import|require)\s*(?:\(\s*)?["']((?:@sytui\/[a-z0-9-]+|sytui))(?:\/[^"']*)?["']/gu;
+const SELF_IMPORT_SMOKE_TESTS = new Set([
+  join("test", "public-import.test.mjs"),
+  join("test", "packed-import.test.mjs"),
+]);
 
 export function checkImports(directory, manifest, target = findings) {
   const declared = new Set([
@@ -74,7 +78,7 @@ export function checkImports(directory, manifest, target = findings) {
   for (const sourceRoot of ["src", "test", "scripts"]) {
     for (const file of walk(join(directory, sourceRoot))) {
       const source = readFileSync(file, "utf8");
-      const smokeTest = relative(directory, file) === join("test", "public-import.test.mjs");
+      const smokeTest = SELF_IMPORT_SMOKE_TESTS.has(relative(directory, file));
       for (const match of source.matchAll(SIBLING_IMPORT)) {
         const dependency = match[1];
         if (dependency === manifest.name) {
@@ -84,7 +88,7 @@ export function checkImports(directory, manifest, target = findings) {
               source.slice(0, match.index).split("\n").length,
               "SYTUI-SELF-IMPORT",
               "same-package imports are reserved for compiled public-import smoke tests",
-              "move the import to test/public-import.test.mjs",
+              "move the import to test/public-import.test.mjs or test/packed-import.test.mjs",
               target,
             );
           continue;
