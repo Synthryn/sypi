@@ -8,7 +8,7 @@ import {
   type InputKeyEvent,
   type InputModifier,
 } from "@sytui/host-node";
-import { renderElement, type UIElement } from "@sytui/jsx";
+import { renderElement, type UIActionContext, type UIElement } from "@sytui/jsx";
 
 import { createActionInteractionOptions, type SytuiInputBinding } from "../src/input-binding.ts";
 
@@ -40,6 +40,18 @@ function bridge(
   );
   if (options?.onKey === undefined) throw new Error("input key bridge was not installed");
   return options.onKey;
+}
+
+type ActionCommandHandler = NonNullable<
+  NonNullable<ReturnType<typeof createActionInteractionOptions>>["onCommandAsync"]
+>;
+
+function requireActionCommandHandler(
+  options: ReturnType<typeof createActionInteractionOptions>,
+): ActionCommandHandler {
+  const handler = options?.onCommandAsync;
+  if (handler === undefined) throw new Error("action bridge was not installed");
+  return handler;
 }
 
 describe("public input keyboard bridge", () => {
@@ -95,5 +107,59 @@ describe("public input keyboard bridge", () => {
     expect(multiline.snapshot.value).toBe("\n");
     expect(multilineKey(key("enter", ["ctrl"]))).toBe(false);
     expect(multiline.snapshot.value).toBe("\n");
+  });
+
+  it("projects complete keyboard and pointer route details to action handlers", async () => {
+    const contexts: UIActionContext[] = [];
+    const options = createActionInteractionOptions(
+      undefined,
+      { probe: (context) => contexts.push(context) },
+      [],
+      () => null,
+      () => null,
+    );
+    const onCommandAsync = requireActionCommandHandler(options);
+
+    await onCommandAsync({
+      actionId: "7",
+      arguments: {},
+      button: undefined,
+      commandId: "probe",
+      gesture: undefined,
+      inputRoute: "keyboard",
+      key: "k",
+      modifiers: ["control"],
+      sequence: [{ key: "k", modifiers: ["control"] }],
+      targetId: 1n,
+    });
+    await onCommandAsync({
+      actionId: "8",
+      arguments: {},
+      button: "secondary",
+      commandId: "probe",
+      gesture: "context",
+      inputRoute: "pointer",
+      targetId: 1n,
+    });
+
+    expect(contexts).toEqual([
+      {
+        actionId: "7",
+        commandId: "probe",
+        inputRoute: "keyboard",
+        key: "k",
+        modifiers: ["control"],
+        nodeId: "1",
+        sequence: [{ key: "k", modifiers: ["control"] }],
+      },
+      {
+        actionId: "8",
+        button: "secondary",
+        commandId: "probe",
+        gesture: "context",
+        inputRoute: "pointer",
+        nodeId: "1",
+      },
+    ]);
   });
 });

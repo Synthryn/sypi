@@ -407,10 +407,35 @@ function actionContext(
   const target = artifacts?.commandTargets?.find(
     (candidate) => candidate.commandId === invocation.commandId,
   );
-  return Object.freeze({
+  const context: UIActionContext = {
     actionId: invocation.actionId ?? target?.actionId.toString(10) ?? "0",
     commandId: target?.semanticCommandId ?? invocation.commandId,
     inputRoute: invocation.inputRoute,
     nodeId: invocation.targetId?.toString(10) ?? target?.nodeId.toString(10) ?? "0",
-  });
+    ...(invocation.key === undefined ? {} : { key: invocation.key }),
+    ...(invocation.modifiers === undefined
+      ? {}
+      : { modifiers: Object.freeze([...invocation.modifiers]) }),
+    ...(invocation.sequence === undefined
+      ? {}
+      : { sequence: copyKeySequence(invocation.sequence) }),
+    ...(invocation.gesture === undefined ? {} : { gesture: invocation.gesture }),
+    ...(invocation.button === undefined ? {} : { button: invocation.button }),
+  };
+  return Object.freeze(context);
+}
+
+function copyKeySequence(
+  sequence: NonNullable<SytuiCommandInvocation["sequence"]>,
+): NonNullable<UIActionContext["sequence"]> {
+  return Object.freeze(
+    sequence.map((stroke) =>
+      Object.freeze({
+        key: stroke.key,
+        ...(stroke.modifiers === undefined
+          ? {}
+          : { modifiers: Object.freeze([...stroke.modifiers]) }),
+      }),
+    ),
+  );
 }
