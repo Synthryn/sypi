@@ -106,8 +106,8 @@ function loadVectors(): ContractVectors {
   const artifact = readJson(vectorsUrl);
   if (
     !isUnknownObject(artifact) ||
-    artifact.fixtureRevision !== "0.2" ||
-    artifact.contractRevision !== "sytui.core:0.2" ||
+    artifact.fixtureRevision !== "0.3" ||
+    artifact.contractRevision !== "sytui.core:0.3" ||
     artifact.canonicalization !== "RFC8785-after-closed-schema-validation" ||
     typeof artifact.schemaCatalogDigest !== "string" ||
     !Array.isArray(artifact.cases) ||
@@ -188,8 +188,8 @@ function loadSchemaReport(): SchemaReport {
   const report = readJson(reportUrl);
   if (
     !isUnknownObject(report) ||
-    report.reportRevision !== "0.2" ||
-    report.contractRevision !== "sytui.core:0.2" ||
+    report.reportRevision !== "0.3" ||
+    report.contractRevision !== "sytui.core:0.3" ||
     report.schemaDialect !== "https://json-schema.org/draft/2020-12/schema" ||
     report.closure !== "additionalProperties-false-on-every-object-schema" ||
     typeof report.catalogDigest !== "string" ||
@@ -412,14 +412,14 @@ describe("SyTUI closed JSON Schema contract", () => {
     );
   });
 
-  it("records the immutable 0.1 to concrete 0.2 identity transition", () => {
-    expect(schemaReport.contractRevision).toBe("sytui.core:0.2");
+  it("records the immutable 0.2 to glyph-aware 0.3 identity transition", () => {
+    expect(schemaReport.contractRevision).toBe("sytui.core:0.3");
     expect(schemaReport.identityDecision).toEqual({
       kind: "new-minor-revision",
-      from: "sytui.core:0.1",
-      to: "sytui.core:0.2",
-      previousManifestDigest: "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
-      reason: "the first concrete closed schemas replace provisional identity records",
+      from: "sytui.core:0.2",
+      to: "sytui.core:0.3",
+      previousManifestDigest: "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
+      reason: "semantic glyph identity extends the immutable 0.2 closed schemas",
     });
     expect(vectors.schemaCatalogDigest).toBe(schemaReport.catalogDigest);
   });
@@ -728,7 +728,7 @@ describe("SyTUI malformed boundary rejection", () => {
       remedy: "correct the input",
       context: contractErrorContext({
         contractId: "sytui.core",
-        contractRevision: "0.2",
+        contractRevision: "0.3",
         instanceId: "7",
         generation: "8",
         correlationId: "9",
@@ -739,7 +739,7 @@ describe("SyTUI malformed boundary rejection", () => {
     const error = requireContractError(result);
     expect(error).toMatchObject({
       contractId: "sytui.core",
-      contractRevision: "0.2",
+      contractRevision: "0.3",
       instanceId: "7",
       generation: "8",
       correlationId: "9",

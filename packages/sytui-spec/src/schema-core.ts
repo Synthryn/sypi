@@ -26,6 +26,14 @@ import {
 } from "./schema-shared.ts";
 import type { JsonSchemaDocument, JsonSchemaNode } from "./schema-types.ts";
 
+const CORE_COMMON_DEFINITIONS = {
+  ...COMMON_DEFINITIONS,
+  ContractIdentity: object({
+    contractId: literal("sytui.core"),
+    revision: literal("0.3"),
+  }),
+};
+
 const LENGTH_VALUE: JsonSchemaNode = {
   oneOf: [
     object({ kind: literal("auto") }),
@@ -130,7 +138,7 @@ const EXTENSION_MANIFEST = object({
   artifactVersion: string({ minLength: 1, maxLength: 128 }),
   artifactDigest: reference("Sha256"),
   contractId: literal("sytui.core"),
-  contractRevision: literal("0.2"),
+  contractRevision: literal("0.3"),
   semanticHash: reference("Sha256"),
   contributionId: reference("Identifier"),
   displayName: string({ minLength: 1, maxLength: 256 }),
@@ -177,7 +185,7 @@ export const CORE_SCHEMA: JsonSchemaDocument = document(
   "SyTUI scene contract",
   "SceneSnapshot",
   {
-    ...COMMON_DEFINITIONS,
+    ...CORE_COMMON_DEFINITIONS,
     SemanticState: SEMANTIC_STATE,
     SemanticInput: SEMANTIC_INPUT,
     LengthValue: LENGTH_VALUE,
@@ -213,4 +221,5 @@ export const CORE_SCHEMA: JsonSchemaDocument = document(
     FailureRecord: FAILURE_RECORD,
     TaskOutcome: TASK_OUTCOME,
   },
+  "0.3",
 );

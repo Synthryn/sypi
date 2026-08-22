@@ -79,10 +79,11 @@ export function document(
   title: string,
   root: string,
   definitions: JsonSchemaMap,
+  revision = "0.2",
 ): JsonSchemaDocument {
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: `https://sytui.dev/spec/0.2/${id}.schema.json`,
+    $id: `https://sytui.dev/spec/${revision}/${id}.schema.json`,
     title,
     $ref: `#/$defs/${root}`,
     $defs: definitions,

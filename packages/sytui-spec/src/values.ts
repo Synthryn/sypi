@@ -9,7 +9,7 @@ export type SurfaceId = bigint;
 
 export interface ContractIdentity {
   readonly contractId: "sytui.core";
-  readonly revision: "0.2";
+  readonly revision: "0.3";
 }
 
 export type SurfaceKind = "fixed" | "fullscreen" | "inline" | "virtual";
@@ -459,7 +459,7 @@ export interface ExtensionManifest {
   readonly artifactVersion: string;
   readonly artifactDigest: Sha256Digest;
   readonly contractId: "sytui.core";
-  readonly contractRevision: "0.2";
+  readonly contractRevision: "0.3";
   readonly semanticHash: Sha256Digest;
   readonly contributionId: string;
   readonly displayName: string;

@@ -12,7 +12,7 @@ import { normalizeJsonValue } from "./json.ts";
 import { isContractIdentifier, isExactV0Revision } from "./revision.ts";
 
 export const SYTUI_CORE_CONTRACT_ID = "sytui.core";
-export const SYTUI_CORE_REVISION = "0.2";
+export const SYTUI_CORE_REVISION = "0.3";
 export const SUPPORTED_SYTUI_CORE_REVISIONS = Object.freeze([SYTUI_CORE_REVISION] as const);
 export const CONTRACT_IDS = Object.freeze([
   "sytui.core",
@@ -360,7 +360,7 @@ function parseRevisionRecords(
       !hasExactKeys(candidate, REVISION_KEYS) ||
       candidate.contractId !== expectedId ||
       !isExactV0Revision(candidate.revision) ||
-      candidate.revision !== coreRevision ||
+      candidate.revision !== (expectedId === SYTUI_CORE_CONTRACT_ID ? coreRevision : "0.2") ||
       !isSha256Digest(candidate.semanticHash) ||
       !isSha256Digest(candidate.schemaHash) ||
       candidate.vectorSetDigest !== vectorSetDigest

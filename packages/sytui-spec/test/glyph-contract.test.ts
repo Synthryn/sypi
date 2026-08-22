@@ -4,7 +4,7 @@ import { validateContractValue } from "../src/index.ts";
 
 function sceneWithTextProps(props: Readonly<Record<string, unknown>>): unknown {
   return {
-    spec: { contractId: "sytui.core", revision: "0.2" },
+    spec: { contractId: "sytui.core", revision: "0.3" },
     sessionGeneration: "1",
     baseRevision: null,
     revision: "1",

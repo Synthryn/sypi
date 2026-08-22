@@ -114,7 +114,7 @@ function semantic(role, name, relationships = []) {
 
 function sceneSnapshot() {
   return {
-    spec: { contractId: "sytui.core", revision: "0.2" },
+    spec: { contractId: "sytui.core", revision: "0.3" },
     sessionGeneration: "1",
     baseRevision: null,
     revision: "1",
@@ -350,7 +350,7 @@ function failureRecord() {
     remedy: "retry the task after checking the extension state",
     terminalOutcome: "failed",
     contractId: "sytui.core",
-    contractRevision: "0.2",
+    contractRevision: "0.3",
     instanceId: "1",
     correlationId: "1",
     generation: "1",
@@ -368,7 +368,7 @@ function extensionManifest() {
     artifactVersion: "1.0.0",
     artifactDigest: shaA,
     contractId: "sytui.core",
-    contractRevision: "0.2",
+    contractRevision: "0.3",
     semanticHash: shaB,
     contributionId: "example.extension",
     displayName: "Example extension",
@@ -885,7 +885,7 @@ for (const [contractId, schemaDocument] of Object.entries(SCHEMA_DOCUMENTS)) {
   writeFileSync(resolve(schemaRoot, fileName), json(normalizedDocument), "utf8");
   documentReports.push({
     contractId,
-    revision: "0.2",
+    revision: contractId === "sytui.core" ? "0.3" : "0.2",
     path: `schemas/${fileName}`,
     canonicalSha256: sha256(canonical),
     closedObjectSchemas: countClosedObjects(normalizedDocument),
@@ -906,18 +906,18 @@ for (const documentReport of sortedDocumentReports) {
   }
 }
 const reportPayload = {
-  reportRevision: "0.2",
-  contractRevision: "sytui.core:0.2",
+  reportRevision: "0.3",
+  contractRevision: "sytui.core:0.3",
   schemaDialect: "https://json-schema.org/draft/2020-12/schema",
   canonicalization: "RFC8785",
   closure: "additionalProperties-false-on-every-object-schema",
   manifestDigest: manifest.manifestDigest,
   identityDecision: {
     kind: "new-minor-revision",
-    from: "sytui.core:0.1",
-    to: "sytui.core:0.2",
-    previousManifestDigest: "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
-    reason: "the first concrete closed schemas replace provisional identity records",
+    from: "sytui.core:0.2",
+    to: "sytui.core:0.3",
+    previousManifestDigest: "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
+    reason: "semantic glyph identity extends the immutable 0.2 closed schemas",
   },
   documents: sortedDocumentReports,
 };
@@ -948,8 +948,8 @@ const cases = validInputs.map(([id, schemaId, value]) => {
   };
 });
 const canonicalValuesArtifact = {
-  fixtureRevision: "0.2",
-  contractRevision: "sytui.core:0.2",
+  fixtureRevision: "0.3",
+  contractRevision: "sytui.core:0.3",
   canonicalization: "RFC8785-after-closed-schema-validation",
   schemaCatalogDigest: report.catalogDigest,
   cases,
@@ -963,7 +963,7 @@ const invalidLines = invalidInputs.map(
 );
 const invalidReport = `# SyTUI malformed boundary fixtures
 
-Contract: \`sytui.core:0.2\`
+Contract: \`sytui.core:0.3\`
 
 These vectors are rejected before canonical hashing. Diagnostics contain only
 stable codes, bounded structural paths, and actionable remedies; fixture

@@ -25,6 +25,7 @@ import { parseJsonStrict, serializeCanonicalJson, type JsonValue } from "../src/
 
 const manifestUrl = new URL("../../../spec/sytui/manifest.json", import.meta.url);
 const legacyManifestUrl = new URL("../../../spec/sytui/manifest-0.1.json", import.meta.url);
+const previousManifestUrl = new URL("../../../spec/sytui/manifest-0.2.json", import.meta.url);
 const vectorsUrl = new URL("../../../spec/sytui/revision-vectors.json", import.meta.url);
 const matrixUrl = new URL("../../../spec/sytui/compatibility-matrix.json", import.meta.url);
 const invalidFixturesUrl = new URL("../../../spec/sytui/invalid-fixtures.md", import.meta.url);
@@ -310,7 +311,7 @@ function runFixtureCase(manifest: ContractManifest, fixture: FixtureCase): strin
     case "remove-manifest-field": {
       if (value !== "revision") throw new Error(`unsupported manifest field fixture ${value}`);
       const { revision: omittedRevision, ...malformed } = manifest;
-      if (omittedRevision !== "0.2") throw new Error("fixture removed an unexpected revision");
+      if (omittedRevision !== "0.3") throw new Error("fixture removed an unexpected revision");
       return resultOutcome(verifyManifest(malformed));
     }
     case "semantic-hash":
@@ -545,11 +546,22 @@ describe("SyTUI contract manifest", () => {
     }
   });
 
-  it("refuses the historical 0.1 manifest while accepting current 0.2", () => {
+  it("preserves and refuses the historical 0.1 and immutable 0.2 manifests", () => {
     const legacyValue = readJson(legacyManifestUrl);
     const legacy = verifyManifest(legacyValue);
     expect(requireFailureCode(legacy)).toBe("SYTUI_MANIFEST_MALFORMED");
     expect(requireFailureCode(validateContractValue("ContractManifest", legacyValue))).toBe(
+      "SYTUI_SCHEMA_VALIDATION_FAILED",
+    );
+    const previousValue = readJson(previousManifestUrl);
+    expect(isUnknownObject(previousValue)).toBe(true);
+    expect(previousValue).toMatchObject({
+      contractId: "sytui.core",
+      revision: "0.2",
+      manifestDigest: "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
+    });
+    expect(requireFailureCode(verifyManifest(previousValue))).toBe("SYTUI_MANIFEST_MALFORMED");
+    expect(requireFailureCode(validateContractValue("ContractManifest", previousValue))).toBe(
       "SYTUI_SCHEMA_VALIDATION_FAILED",
     );
     const historicalSchemas = loadIdentityRecords(
@@ -560,7 +572,20 @@ describe("SyTUI contract manifest", () => {
     for (const record of historicalSchemas) {
       expect(computeRevisionDigest(record)).toMatch(/^[0-9a-f]{64}$/u);
     }
-    expect(loadManifest().revision).toBe("0.2");
+    expect(loadManifest().revision).toBe("0.3");
+    const coreEntry = TRUSTED_REVISION_LEDGER.entries.find(
+      (entry) => entry.contractId === "sytui.core",
+    );
+    expect(coreEntry?.revision).toBe("0.1");
+    expect(coreEntry?.manifestDigest).toBe(
+      "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
+    );
+    const immutableEntry = TRUSTED_REVISION_LEDGER.entries.find(
+      (entry) => entry.revision === "0.2",
+    );
+    expect(immutableEntry?.manifestDigest).toBe(
+      "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
+    );
   });
 
   it.each(revisionVectors.cases)("executes revision vector $id", (fixture) => {
@@ -594,7 +619,7 @@ describe("SyTUI compatibility negotiation", () => {
 
     expect(result.spec).toEqual({
       contractId: "sytui.core",
-      revision: "0.2",
+      revision: "0.3",
       semanticHash: manifest.semanticHash,
     });
     expect(result.package).toEqual({ packageId: "@sytui/spec", version: "0.0.0" });

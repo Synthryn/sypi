@@ -155,7 +155,7 @@ export const CONTRACT_REVISION_RECORD = object({
     "scenarios",
     "traces",
   ),
-  revision: literal("0.2"),
+  revision: enumeration("0.2", "0.3"),
   semanticHash: reference("Sha256"),
   schemaHash: reference("Sha256"),
   vectorSetDigest: reference("Sha256"),
@@ -178,7 +178,7 @@ export const CONTRACT_ARTIFACT_DIGESTS = object({
 
 export const CONTRACT_MANIFEST = object({
   contractId: literal("sytui.core"),
-  revision: literal("0.2"),
+  revision: literal("0.3"),
   hashAlgorithm: literal("sha256"),
   semanticHash: reference("Sha256"),
   schemaHashes: object({

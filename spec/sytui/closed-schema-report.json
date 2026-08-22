@@ -1,16 +1,16 @@
 {
-  "reportRevision": "0.2",
-  "contractRevision": "sytui.core:0.2",
+  "reportRevision": "0.3",
+  "contractRevision": "sytui.core:0.3",
   "schemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "canonicalization": "RFC8785",
   "closure": "additionalProperties-false-on-every-object-schema",
-  "manifestDigest": "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
+  "manifestDigest": "54b3a5d705fa58c3fcaef44e1cfefa41b4f0c28506f6fd3041b3232d7c42bf91",
   "identityDecision": {
     "kind": "new-minor-revision",
-    "from": "sytui.core:0.1",
-    "to": "sytui.core:0.2",
-    "previousManifestDigest": "504ed6de350899c39dde810f39db692282908657e16ed00867cb5a8beafc1055",
-    "reason": "the first concrete closed schemas replace provisional identity records"
+    "from": "sytui.core:0.2",
+    "to": "sytui.core:0.3",
+    "previousManifestDigest": "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
+    "reason": "semantic glyph identity extends the immutable 0.2 closed schemas"
   },
   "documents": [
     {
@@ -55,9 +55,9 @@
     },
     {
       "contractId": "sytui.core",
-      "revision": "0.2",
+      "revision": "0.3",
       "path": "schemas/sytui.core.schema.json",
-      "canonicalSha256": "ee033b0944971b8249cc42cbe38cca3159aaedb16c4ca1a06245420d55ee10a8",
+      "canonicalSha256": "d120bad53ae4d44f176af67ffb649744fbad478594027e926ae19fc9a0383a56",
       "closedObjectSchemas": 42,
       "entrypoints": [
         "CapabilityRequest",
@@ -81,5 +81,5 @@
       "entrypoints": ["BenchmarkEnvironment", "BenchmarkResult", "TraceGap", "TraceRecord"]
     }
   ],
-  "catalogDigest": "5fd4e65671173fabbfcfc377f74ff3be7c9c2920dd8867f0f63b24d925c5ec8e"
+  "catalogDigest": "474a189f43605ccfa4a15a1bd5f29b9c29652d1b6e34ce67fa0b85c74541848a"
 }

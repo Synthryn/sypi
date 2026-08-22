@@ -118,7 +118,7 @@ function validationContext(schemaId: ContractSchemaId, candidate: JsonValue) {
   const generation = stringField(value, "sessionGeneration") ?? stringField(value, "generation");
   return contractErrorContext({
     contractId: schemaContractId(schemaId),
-    contractRevision: "0.2",
+    contractRevision: schemaContractId(schemaId) === "sytui.core" ? "0.3" : "0.2",
     generation,
     correlationId: stringField(value, "correlationId"),
     traceId: schemaId === "TraceRecord" ? stringField(value, "runId") : null,

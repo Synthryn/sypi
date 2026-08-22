@@ -59,9 +59,24 @@ function canonicalizeValidated(
       remedy: "validate the complete closed-schema value before canonicalization",
       context: contractErrorContext({
         contractId: schemaId,
-        contractRevision: "0.2",
+        contractRevision: coreSchemaId(schemaId) ? "0.3" : "0.2",
         cause: redactedCauseMetadata(cause),
       }),
     });
   }
+}
+
+function coreSchemaId(schemaId: ContractSchemaId): boolean {
+  return [
+    "CapabilityRequest",
+    "CompatibilityAxes",
+    "ContractManifest",
+    "ContractRevisionRecord",
+    "ExtensionManifest",
+    "FailureRecord",
+    "FeatureRevision",
+    "ResourceProfile",
+    "SceneSnapshot",
+    "TaskOutcome",
+  ].some((coreId) => coreId === schemaId);
 }
