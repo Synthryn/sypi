@@ -93,6 +93,18 @@ describe("TextInputController Unicode editing", () => {
     expect(capped.snapshot).toMatchObject({ value: "ok", cursor: 2 });
   });
 
+  it("snaps insertion after a newly merged grapheme cluster", () => {
+    const controller = new TextInputController({ value: "👨👩" });
+
+    key(controller, "Home");
+    key(controller, "ArrowRight");
+    insert(controller, "\u200d");
+    expect(controller.snapshot.value).toBe("👨‍👩");
+    expect(controller.snapshot.cursor).toBe(controller.snapshot.value.length);
+    key(controller, "ArrowLeft");
+    expect(controller.snapshot.cursor).toBe(0);
+  });
+
   it("does not leave a lone surrogate behind during editing", () => {
     const controller = new TextInputController({ value: "A\ud83dB" });
 
