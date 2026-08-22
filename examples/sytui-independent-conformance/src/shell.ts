@@ -1,3 +1,4 @@
+import type { StyleEnvironment } from "@sytui/core";
 import { createActionRegistry, type UIActionResult } from "@sytui/jsx";
 import {
   type InputInteractionHost,
@@ -58,6 +59,13 @@ export interface ShellDispatch {
 export interface ShellRenderOptions {
   /** Keep interaction registries unchanged until TerminalApp commits the frame. */
   readonly publishInteraction?: boolean;
+  /** Style capabilities supplied by a standalone caller or terminal host. */
+  readonly styleEnvironment?: Readonly<StyleEnvironment>;
+}
+
+export interface ShellDemoOptions {
+  /** Initial style capabilities for direct, host-free renders. */
+  readonly styleEnvironment?: Readonly<StyleEnvironment>;
 }
 
 export interface ShellTerminalDispatch {
@@ -70,6 +78,8 @@ export interface ShellTerminalDispatch {
 
 export interface ShellDemo {
   readonly widgets: ShellWidgetControllers;
+  /** Replace the style capabilities used by subsequent default renders. */
+  readonly setStyleEnvironment: (environment: Readonly<StyleEnvironment>) => void;
   /** The one interaction host used by direct dispatch and TerminalApp. */
   readonly interaction: InputInteractionHost;
   /** Subscribe to state changes initiated through the public shell API. */
@@ -99,7 +109,7 @@ export interface ShellDemo {
   readonly openModal: () => Promise<UIActionResult<ShellDispatch>>;
 }
 
-export function createShellDemo(): ShellDemo {
+export function createShellDemo(options: ShellDemoOptions = {}): ShellDemo {
   const state: MutableShellState = {
     target: "tabs",
     viewport: { columns: 80, rows: 24 },
@@ -115,12 +125,16 @@ export function createShellDemo(): ShellDemo {
     modalInvokerNodeId: null,
     revision: 1n,
   };
+  let styleEnvironment = freezeStyleEnvironment(options.styleEnvironment ?? {});
+  const setStyleEnvironment = (environment: Readonly<StyleEnvironment>): void => {
+    styleEnvironment = freezeStyleEnvironment(environment);
+  };
   const widgets = createShellWidgetControllers(state);
   syncShellWidgetControllers(widgets, state);
   const actions = createActionRegistry();
   registerActions(actions, state);
   const listeners = new Set<() => void>();
-  let current = requireRender(state, widgets);
+  let current = requireRender(state, widgets, styleEnvironment);
   let pending: Promise<UIActionResult<unknown>>[] = [];
   const hostController = createHost(current, actions, state, (task) => pending.push(task));
   const host = hostController.host;
@@ -130,12 +144,12 @@ export function createShellDemo(): ShellDemo {
   const rerender = (): ShellRender => {
     reconcileResponsiveState(state, state.viewport.columns);
     syncShellWidgetControllers(widgets, state);
-    current = requireRender(state, widgets);
+    current = requireRender(state, widgets, styleEnvironment);
     const previousFocus = state.focusedNodeId;
     hostController.update(current);
     if (state.focusedNodeId !== previousFocus) {
       syncShellWidgetControllers(widgets, state);
-      current = requireRender(state, widgets);
+      current = requireRender(state, widgets, styleEnvironment);
       hostController.update(current);
     }
     return current;
@@ -157,7 +171,7 @@ export function createShellDemo(): ShellDemo {
 
   const render = (
     viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
-    options: ShellRenderOptions = {},
+    renderOptions: ShellRenderOptions = {},
   ) => {
     reconcileResponsiveState(state, viewport.columns);
     syncShellWidgetControllers(widgets, state);
@@ -165,15 +179,19 @@ export function createShellDemo(): ShellDemo {
       viewport,
       Object.freeze({ ...state, viewport: Object.freeze({ ...viewport }) }),
       widgets,
+      renderOptions.styleEnvironment ?? styleEnvironment,
     );
     if (!result.ok) return result;
+    if (renderOptions.styleEnvironment !== undefined) {
+      styleEnvironment = freezeStyleEnvironment(result.value.styleEnvironment);
+    }
     state.viewport = Object.freeze({ ...viewport });
     const previousFocus = state.focusedNodeId;
-    if (options.publishInteraction !== false) {
+    if (renderOptions.publishInteraction !== false) {
       hostController.update(result.value);
       if (state.focusedNodeId !== previousFocus) {
         syncShellWidgetControllers(widgets, state);
-        current = requireRender(state, widgets);
+        current = requireRender(state, widgets, styleEnvironment);
         hostController.update(current);
       }
     }
@@ -206,6 +224,7 @@ export function createShellDemo(): ShellDemo {
 
   return Object.freeze({
     interaction: host,
+    setStyleEnvironment,
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -223,8 +242,23 @@ function reconcileResponsiveState(state: MutableShellState, columns: number): vo
   if (columns < 80 && state.tabIndex > 1) state.tabIndex = 1;
 }
 
-function requireRender(state: MutableShellState, widgets: ShellWidgetControllers): ShellRender {
-  const result = renderShell(state.viewport, Object.freeze({ ...state }), widgets);
+function freezeStyleEnvironment(
+  environment: Readonly<StyleEnvironment>,
+): Readonly<StyleEnvironment> {
+  return Object.freeze({ ...environment });
+}
+
+function requireRender(
+  state: MutableShellState,
+  widgets: ShellWidgetControllers,
+  styleEnvironment: Readonly<StyleEnvironment>,
+): ShellRender {
+  const result = renderShell(
+    state.viewport,
+    Object.freeze({ ...state }),
+    widgets,
+    styleEnvironment,
+  );
   if (!result.ok) throw new Error(`${result.error.code}:${result.error.remedy}`);
   return result.value;
 }

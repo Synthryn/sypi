@@ -115,6 +115,25 @@ async function activateSemantic(app, name) {
 }
 
 describe("independent SyTUI shell demo", () => {
+  test("publishes explicit style capabilities without rewriting authored Unicode", () => {
+    const app = createShellDemo({ styleEnvironment: { ascii: true, noColor: true } });
+    const rendered = requireSuccess(app.render({ columns: 80, rows: 24 }));
+
+    assert.deepEqual(rendered.styleEnvironment, {
+      ascii: true,
+      colorDepth: "monochrome",
+      colorScheme: "dark",
+      mouse: false,
+      noColor: true,
+      reducedMotion: false,
+    });
+    assert.ok(rendered.lines.some((line) => line.includes("·")));
+    assert.deepEqual(
+      [...new Set(rendered.frame.styles.map((style) => `${style.foreground}:${style.background}`))],
+      ["default:default"],
+    );
+  });
+
   test("renders the canonical scene and frame at terminal widths", () => {
     const app = createShellDemo();
     for (const columns of [20, 40, 80, 120]) {

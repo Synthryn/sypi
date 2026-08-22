@@ -12,6 +12,7 @@ import {
   type TerminalAppSource,
   type NodeTerminalHost,
 } from "@sytui/host-node";
+import type { StyleEnvironment } from "@sytui/core";
 import type { ResourceProfile } from "@sytui/spec";
 
 import { nodeProcess, pathToFileUrl } from "./node-runtime.js";
@@ -30,6 +31,7 @@ export interface ShellTerminalOptions {
   readonly rawModeAvailable?: boolean;
   readonly output?: StdioOutputStream;
   readonly rawMode?: boolean;
+  readonly styleEnvironment?: Readonly<StyleEnvironment>;
   readonly viewport?: Readonly<{ readonly columns: number; readonly rows: number }>;
 }
 
@@ -52,7 +54,7 @@ export interface ShellTerminal {
 }
 
 export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTerminal {
-  const shell = createShellDemo();
+  const shell = createShellDemo({ styleEnvironment: options.styleEnvironment });
   const output = options.output ?? nodeProcess.stdout;
   const input = options.input;
   const inputStream = input ?? nodeProcess.stdin;
@@ -73,7 +75,10 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
 
   const source: TerminalAppSource<ShellSnapshot, ShellSnapshot> = {
     getSnapshot: shell.snapshot,
-    render: (state) => state,
+    render: (state, context) => {
+      if (context !== undefined) shell.setStyleEnvironment(context.styleEnvironment);
+      return state;
+    },
     subscribe: (listener) => shell.subscribe(listener),
   };
   const runtime = createNodeTerminalApp({
@@ -118,6 +123,7 @@ export function createShellTerminal(options: ShellTerminalOptions = {}): ShellTe
       };
     },
     source,
+    styleEnvironment: options.styleEnvironment,
     resourceProfile: resourceProfile(),
   });
   app = runtime.app;

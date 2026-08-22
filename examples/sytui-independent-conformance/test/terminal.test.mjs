@@ -254,6 +254,53 @@ test("does not arm terminal modes on redirected output", async () => {
   assert.equal(input.listenerCount("data"), 0);
 });
 
+test("uses host-derived ASCII and no-color defaults for TERM=dumb", async () => {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  const terminal = createShellTerminal({
+    clock: { now: () => 1 },
+    environment: {
+      inputIsTTY: true,
+      noColor: false,
+      outputIsTTY: true,
+      platform: "linux",
+      rawModeAvailable: true,
+      term: "dumb",
+    },
+    input,
+    output,
+    rawMode: true,
+  });
+  const running = terminal.app.run();
+
+  await waitFor(() => terminal.app.snapshot.state === "active");
+  const rendered = terminal.shell.render({ columns: 80, rows: 24 });
+  assert.equal(rendered.ok, true);
+  assert.deepEqual(rendered.value.styleEnvironment, {
+    ascii: true,
+    colorDepth: "monochrome",
+    colorScheme: "dark",
+    mouse: false,
+    noColor: true,
+    reducedMotion: false,
+  });
+  assert.ok(rendered.value.lines.some((line) => line.includes("·")));
+  assert.deepEqual(
+    [
+      ...new Set(
+        rendered.value.frame.styles.map((style) => `${style.foreground}:${style.background}`),
+      ),
+    ],
+    ["default:default"],
+  );
+
+  input.emit("end");
+  const receipt = await running;
+  assert.equal(receipt.outcome, "eof");
+  assert.deepEqual(input.rawModeCalls, []);
+  assert.equal(outputText(output).includes("\u001b"), false);
+});
+
 test("uses the output viewport for the initial frame", async () => {
   const input = new FakeInput();
   const output = new FakeOutput();

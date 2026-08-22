@@ -7,6 +7,7 @@ import {
   type CommandDefinition,
   type InteractionTarget,
   type SceneRenderResult,
+  type StyleEnvironment,
 } from "@sytui/core";
 import { projectElement } from "@sytui/jsx";
 import type { AccessibilitySnapshot, ContractResult, SceneSnapshot } from "@sytui/spec";
@@ -41,6 +42,7 @@ export interface ShellRender {
   readonly scene: SceneSnapshot;
   readonly frame: SceneRenderResult["frame"];
   readonly layout: SceneRenderResult["layout"];
+  readonly styleEnvironment: SceneRenderResult["styleEnvironment"];
   readonly targets: Readonly<Record<ShellTarget, string>>;
   readonly focusableNodeIds: readonly string[];
   readonly focusScopes: SceneRenderResult["focusScopes"];
@@ -78,6 +80,7 @@ export function renderShell(
   viewport: Readonly<{ readonly columns: number; readonly rows: number }>,
   state: ShellSnapshot,
   widgets?: ShellWidgetControllers,
+  styleEnvironment?: Readonly<StyleEnvironment>,
 ): ContractResult<ShellRender> {
   if (!isViewport(viewport)) return invalidViewport(viewport);
   const element = authoredShell(state, viewport, widgets);
@@ -90,6 +93,7 @@ export function renderShell(
   if (!projected.ok) return projected;
   const firstRender = renderCoreScene(projected.value, {
     focusedNodeId: state.focusedNodeId,
+    styleEnvironment,
     viewport,
   });
   if (!firstRender.ok) return firstRender;
@@ -100,6 +104,7 @@ export function renderShell(
       : renderCoreScene(projected.value, {
           cursor,
           focusedNodeId: state.focusedNodeId,
+          styleEnvironment,
           viewport,
         });
   if (!rendered.ok) return rendered;
@@ -126,6 +131,7 @@ export function renderShell(
       scene: projected.value,
       frame: rendered.value.frame,
       layout: rendered.value.layout,
+      styleEnvironment: rendered.value.styleEnvironment,
       targets: targets.value,
       focusableNodeIds: Object.freeze(
         interaction.artifacts.focusOrder.map((nodeId) => nodeId.toString(10)),
