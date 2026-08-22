@@ -92,10 +92,12 @@ function addInputBindingInteractionOptions(
   options.onKey = (event) => {
     const existingResult = existing?.onKey?.(event);
     const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+    const controllerInput = keyboardControllerInput(event);
     return (
       existingResult === true ||
       (binding !== undefined &&
-        dispatchInputController(binding.controller, keyboardControllerInput(event)))
+        controllerInput !== undefined &&
+        dispatchInputController(binding.controller, controllerInput))
     );
   };
   options.onText = (event) => {
@@ -158,20 +160,25 @@ function addInputBindingInteractionOptions(
     options.onKeyAsync = async (event) => {
       const existingResult = await existing.onKeyAsync?.(event);
       const binding = focusedInputBinding(inputBindings, getArtifacts(), getFocusedNodeId());
+      const controllerInput = keyboardControllerInput(event);
       return (
         existingResult === true ||
         (binding !== undefined &&
-          dispatchInputController(binding.controller, keyboardControllerInput(event)))
+          controllerInput !== undefined &&
+          dispatchInputController(binding.controller, controllerInput))
       );
     };
   }
 }
 
-function keyboardControllerInput(event: InputKeyEvent): ControllerInput {
+function keyboardControllerInput(event: InputKeyEvent): ControllerInput | undefined {
+  if (event.modifiers.length > 0) return undefined;
+  const key = controllerKey(event.key);
+  if (!CONTROLLER_EDIT_KEYS.has(key) && key.length !== 1) return undefined;
   return {
     kind: "keyboard",
-    key: controllerKey(event.key),
-    modifiers: event.modifiers.map((modifier) => (modifier === "ctrl" ? "control" : modifier)),
+    key,
+    modifiers: [],
   };
 }
 
@@ -180,6 +187,12 @@ function controllerKey(key: string): string {
 }
 
 const CONTROLLER_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  ArrowLeft: "ArrowLeft",
+  ArrowRight: "ArrowRight",
+  Backspace: "Backspace",
+  Delete: "Delete",
+  End: "End",
+  Home: "Home",
   backspace: "Backspace",
   delete: "Delete",
   end: "End",
@@ -188,9 +201,27 @@ const CONTROLLER_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   right: "ArrowRight",
 });
 
+const CONTROLLER_EDIT_KEYS: ReadonlySet<string> = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "Backspace",
+  "Delete",
+  "End",
+  "Home",
+]);
+
 function dispatchInputController(controller: TextInputController, input: ControllerInput): boolean {
   const result = controller.dispatch(input);
   if (!result.ok) {
+    if (
+      input.kind === "command" &&
+      input.commandId === "input.insert" &&
+      result.error.code === "controller-invalid-input" &&
+      result.error.operation === "input.insert" &&
+      result.error.expected.includes("text within maxLength")
+    ) {
+      return true;
+    }
     throw new TerminalAppError(
       "SYTUI_APP_INPUT_FAILURE",
       "a bounded text input controller dispatch",

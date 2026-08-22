@@ -831,6 +831,48 @@ describe("sytui public facade", () => {
     await app.close();
   });
 
+  it("leaves unsupported focused-input keys unhandled on sync and async routes", async () => {
+    const controller = new TextInputController();
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBinding: { nodeId: 451n, controller },
+      source: {
+        getSnapshot: () => controller.snapshot,
+        render: () => <Input id={451n} controller={controller} />,
+        subscribe: (listener) => controller.subscribe(() => listener()),
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    expect(
+      app.interaction.dispatch({
+        key: "up",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).toMatchObject({ ok: true, value: { handled: false } });
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "c",
+        modifiers: ["ctrl"],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: false } });
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "f1",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: false } });
+    expect(controller.snapshot.value).toBe("");
+    await app.close();
+  });
+
   it("reconciles a conditionally mounted input binding across close and open", async () => {
     const controller = new TextInputController();
     let open = false;
@@ -1018,7 +1060,7 @@ describe("sytui public facade", () => {
     await app.close();
   });
 
-  it("returns a typed interaction failure when a bound input exceeds its limit", async () => {
+  it("handles an over-limit paste without changing the bound input", async () => {
     const controller = new TextInputController({ maxLength: 1 });
     const app = createApp({
       ...appOptions(new TestInput(), new TestOutput()),
@@ -1046,8 +1088,12 @@ describe("sytui public facade", () => {
         text: "ab",
         type: "paste",
       }),
-    ).resolves.toMatchObject({ ok: false, error: { code: "interaction-event-failed" } });
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
     expect(controller.snapshot.value).toBe("");
+    await expect(
+      app.interaction.dispatchAsync({ routeGeneration: "1", text: "a", type: "paste" }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+    expect(controller.snapshot.value).toBe("a");
     await app.close();
   });
 
