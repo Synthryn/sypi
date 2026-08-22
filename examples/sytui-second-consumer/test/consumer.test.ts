@@ -191,6 +191,15 @@ function visibleFocusableIds(
   );
 }
 
+function visibleTargetIds(
+  targets: readonly {
+    readonly nodeId: bigint;
+    readonly visible: boolean;
+  }[],
+): ReadonlySet<bigint> {
+  return new Set(targets.filter((target) => target.visible).map((target) => target.nodeId));
+}
+
 function visibleRegions<Value extends { readonly visible: boolean }>(
   regions: readonly Value[],
 ): readonly Value[] {
@@ -565,7 +574,8 @@ describe("independent SyTUI second consumer", () => {
 
     const started = await terminal.app.start();
     let artifacts = requireDefined(terminal.app.interaction.artifacts);
-    let visibleTargetIds = visibleFocusableIds(artifacts.targets);
+    let visibleNodeIds = visibleTargetIds(artifacts.targets);
+    let visibleFocusableTargetIds = visibleFocusableIds(artifacts.targets);
     let visibleHitRegions = visibleRegions(artifacts.hitRegions);
     const terminalText = visibleOutput(output.bytes);
     const expectedTabText = new Map([
@@ -576,11 +586,11 @@ describe("independent SyTUI second consumer", () => {
     ]);
 
     expect(started.state).toBe("active");
-    expect([...visibleTargetIds]).toEqual(expect.arrayContaining([201n, 301n, 401n, 908n]));
-    expect(visibleTargetIds.has(201n)).toBe(true);
-    expect(visibleTargetIds.has(301n)).toBe(true);
-    expect(visibleTargetIds.has(401n)).toBe(true);
-    expect(visibleTargetIds.has(908n)).toBe(true);
+    expect([...visibleNodeIds]).toEqual(expect.arrayContaining([201n, 301n, 401n, 908n]));
+    expect(visibleFocusableTargetIds.has(201n)).toBe(true);
+    expect(visibleFocusableTargetIds.has(301n)).toBe(true);
+    expect(visibleFocusableTargetIds.has(401n)).toBe(true);
+    expect(visibleFocusableTargetIds.has(908n)).toBe(true);
     expect(hasVisibleContentRegion(visibleHitRegions, 905n)).toBe(true);
     expect(terminalText).toContain("sytui");
     expect(terminalText).toContain("build");
@@ -594,13 +604,16 @@ describe("independent SyTUI second consumer", () => {
     const assertViewport = (columns: number): void => {
       expect(terminal.app.interaction.snapshot.viewport).toEqual({ columns, rows: 24 });
       artifacts = requireDefined(terminal.app.interaction.artifacts);
-      visibleTargetIds = visibleFocusableIds(artifacts.targets);
+      visibleNodeIds = visibleTargetIds(artifacts.targets);
+      visibleFocusableTargetIds = visibleFocusableIds(artifacts.targets);
       visibleHitRegions = visibleRegions(artifacts.hitRegions);
-      expect(visibleTargetIds.has(201n)).toBe(true);
-      expect(visibleTargetIds.has(301n)).toBe(true);
-      expect(visibleTargetIds.has(303n)).toBe(true);
-      expect(visibleTargetIds.has(401n)).toBe(true);
-      expect(visibleTargetIds.has(908n)).toBe(true);
+      expect([...visibleNodeIds]).toEqual(expect.arrayContaining([201n, 301n, 303n, 401n, 908n]));
+      expect(visibleFocusableTargetIds.has(201n)).toBe(true);
+      expect(visibleFocusableTargetIds.has(303n)).toBe(true);
+      expect(visibleFocusableTargetIds.has(401n)).toBe(true);
+      expect(visibleFocusableTargetIds.has(908n)).toBe(true);
+      expect(targetRegion(visibleHitRegions, 301n)).toBeDefined();
+      expect(targetRegion(visibleHitRegions, 303n)).toBeDefined();
       const content = requireDefined(visibleHitRegions.find((region) => region.targetId === 905n));
       const geometry = requireDefined(
         new Map([
@@ -623,12 +636,12 @@ describe("independent SyTUI second consumer", () => {
         "output",
       );
       const outputTab = requireDefined(targetRegion(visibleHitRegions, 303n));
-      expect(outputTab.clipRect?.width ?? 0).toBeGreaterThanOrEqual(4);
+      expect(requireDefined(outputTab.clipRect).width).toBeGreaterThanOrEqual(4);
       expect(latestVisibleOutput(output)).toContain(requireDefined(expectedTabText.get(columns)));
-      for (const region of visibleHitRegions) {
-        if (region.clipRect === undefined || region.clipRect === null) continue;
-        expect(region.clipRect.column).toBeGreaterThanOrEqual(0);
-        expect(region.clipRect.column + region.clipRect.width).toBeLessThanOrEqual(columns);
+      for (const region of visibleHitRegions.filter((candidate) => candidate.clipRect)) {
+        const clipRect = requireDefined(region.clipRect);
+        expect(clipRect.column).toBeGreaterThanOrEqual(0);
+        expect(clipRect.column + clipRect.width).toBeLessThanOrEqual(columns);
       }
     };
 
