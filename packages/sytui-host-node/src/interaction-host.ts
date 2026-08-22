@@ -1,6 +1,5 @@
 import {
   KeyboardRouter,
-  MAX_INTERACTION_DEPTH,
   PointerRouter,
   type CommandRegistry,
   type CommandContext,
@@ -46,6 +45,7 @@ import {
   InputInteractionPublicationLeaseManager,
   type InputInteractionPublicationLease,
 } from "./interaction-lease.ts";
+import { isPointerTargetAllowed } from "./interaction-pointer-authorization.ts";
 export type {
   InputInteractionArtifactLimits,
   InputInteractionArtifactPreparation,
@@ -171,7 +171,8 @@ export class InputInteractionHost {
     this.#onText = options.onText;
     this.#onTextAsync = options.onTextAsync;
     this.#pointer = new PointerRouter(options.hitTester, options.dispatcher, {
-      isTargetAllowed: (targetId, ownerId) => this.pointerTargetAllowed(targetId, ownerId),
+      isTargetAllowed: (targetId, ownerId) =>
+        isPointerTargetAllowed(this.#focus, this.#dispatcher, targetId, ownerId),
     });
     this.#artifactLimits = Object.freeze({
       maxBindings: options.commands.limits.maxBindings,
@@ -565,7 +566,10 @@ export class InputInteractionHost {
     if (event.action === "press") {
       const hit = this.#hitTester.hitTest(event.column, event.row);
       if (!hit.ok) return failure(hit.error);
-      if (hit.value !== null && this.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId)) {
+      if (
+        hit.value !== null &&
+        isPointerTargetAllowed(this.#focus, this.#dispatcher, hit.value.targetId, hit.value.ownerId)
+      ) {
         const target = this.#dispatcher.getTarget(hit.value.ownerId);
         if (target?.focusable === true && target.visible && !target.disabled) {
           const focused = this.#focus.focus(hit.value.ownerId);
@@ -637,7 +641,10 @@ export class InputInteractionHost {
     if (event.action === "press") {
       const hit = this.#hitTester.hitTest(event.column, event.row);
       if (!hit.ok) return failure(hit.error);
-      if (hit.value !== null && this.pointerTargetAllowed(hit.value.targetId, hit.value.ownerId)) {
+      if (
+        hit.value !== null &&
+        isPointerTargetAllowed(this.#focus, this.#dispatcher, hit.value.targetId, hit.value.ownerId)
+      ) {
         const target = this.#dispatcher.getTarget(hit.value.ownerId);
         if (target?.focusable === true && target.visible && !target.disabled) {
           const focused = this.#focus.focus(hit.value.ownerId);
@@ -711,18 +718,6 @@ export class InputInteractionHost {
     );
     if (!command.ok && command.error.code === "interaction-command-missing") return success(null);
     return command;
-  }
-
-  private pointerTargetAllowed(targetId: bigint, ownerId: bigint): boolean {
-    return this.isInActiveModalTree(targetId) || this.isInActiveModalTree(ownerId);
-  }
-
-  private isInActiveModalTree(nodeId: bigint | null, depth = 0): boolean {
-    if (nodeId === null || depth >= MAX_INTERACTION_DEPTH) return false;
-    const target = this.#dispatcher.getTarget(nodeId);
-    if (this.#focus.allowsNode(nodeId)) return true;
-    if (target?.layer === "modal" && target.focusable) return false;
-    return this.isInActiveModalTree(target?.parentId ?? null, depth + 1);
   }
 
   private dispatchFocus(event: InputFocusEvent): InteractionResult<InputInteractionReceipt> {
