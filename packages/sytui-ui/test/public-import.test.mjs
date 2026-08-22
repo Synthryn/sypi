@@ -31,6 +31,7 @@ const WIDGET_EXPORTS = Object.freeze([
   "Table",
   "Tabs",
   "Text",
+  "VirtualizedList",
 ]);
 
 const CONTROLLER_EXPORTS = Object.freeze([
@@ -49,6 +50,7 @@ test("compiled ui entrypoint exposes operational widgets and controllers", () =>
   }
   assert.equal(typeof ui.createActionBinding, "function");
   assert.equal(typeof ui.createActionRegistry, "function");
+  assert.equal(typeof ui.createVirtualizedList, "function");
   assert.equal(typeof ui.responsiveMode, "function");
 });
 
