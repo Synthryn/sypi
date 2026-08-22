@@ -3,6 +3,7 @@ import {
   type SceneRenderInteraction,
   type SceneRenderResult,
   type StyleEnvironment,
+  type StyleTheme,
   type UnicodeProfileId,
 } from "@sytui/core";
 import {
@@ -18,6 +19,8 @@ import { projectElement, type SceneProjectionOptions } from "./scene.ts";
 export interface SceneRenderOptions extends SceneProjectionOptions {
   readonly unicodeProfile?: UnicodeProfileId;
   readonly themeProfileHash?: string;
+  /** Theme registry used to resolve semantic glyph roles and style tokens. */
+  readonly theme?: StyleTheme;
   readonly focusedNodeId?: bigint | null;
   readonly styleEnvironment?: StyleEnvironment;
 }
@@ -58,16 +61,23 @@ export function renderScene(
   scene: SceneSnapshot,
   options: Pick<
     SceneRenderOptions,
-    "viewport" | "unicodeProfile" | "themeProfileHash" | "focusedNodeId" | "styleEnvironment"
+    | "viewport"
+    | "unicodeProfile"
+    | "themeProfileHash"
+    | "focusedNodeId"
+    | "styleEnvironment"
+    | "theme"
   >,
 ): ContractResult<SceneRenderResult> {
-  return renderCoreScene(scene, {
+  const coreOptions = {
     viewport: options.viewport,
     profile: options.unicodeProfile,
     themeProfileHash: options.themeProfileHash,
     focusedNodeId: options.focusedNodeId ?? null,
     styleEnvironment: options.styleEnvironment,
-  });
+    ...(options.theme === undefined ? {} : { theme: options.theme }),
+  };
+  return renderCoreScene(scene, coreOptions);
 }
 
 function interactionProjection(result: SceneRenderResult): SceneRenderInteraction {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SYTUI_CORE_CONTRACT_ID, SYTUI_CORE_REVISION } from "@sytui/spec";
 
 import {
   CustomSurface,
@@ -14,6 +15,7 @@ import {
   mount,
   projectElement,
   renderElement,
+  type UIThemeGlyphName,
   type AppSource,
   type RenderContext,
   type UIElement,
@@ -203,7 +205,10 @@ describe("SyTUI native JSX runtime", () => {
     );
 
     const scene = requireResult(result);
-    expect(scene.spec).toEqual({ contractId: "sytui.core", revision: "0.2" });
+    expect(scene.spec).toEqual({
+      contractId: SYTUI_CORE_CONTRACT_ID,
+      revision: SYTUI_CORE_REVISION,
+    });
     expect(scene.nodes.map((node) => node.kind)).toEqual(["View", "Text", "Text", "Input"]);
     expect(scene.nodes[2]?.props).toMatchObject({ kind: "text", glyph: "horizontal" });
     expect(scene.nodes[1]?.semantics).toMatchObject({ role: "heading", name: "SyTUI" });
@@ -283,5 +288,98 @@ describe("SyTUI native JSX runtime", () => {
       colorDepth: "monochrome",
       noColor: true,
     });
+  });
+
+  it("keeps named glyph roles separate from authored Unicode text", () => {
+    const authored = jsx(Text, { text: "────" });
+    const semantic = jsx(Text, { text: "────", glyph: "horizontal" });
+    const customName: UIThemeGlyphName = "brand-divider";
+    const custom = jsx(Text, { text: "╞", glyph: customName });
+
+    const authoredScene = requireResult(
+      projectElement(authored, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 2 },
+      }),
+    );
+    const semanticScene = requireResult(
+      projectElement(semantic, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 2 },
+      }),
+    );
+    const customScene = requireResult(
+      projectElement(custom, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 2 },
+      }),
+    );
+
+    expect(authoredScene.nodes[0]?.props).toEqual({
+      kind: "text",
+      selectable: false,
+      text: "────",
+    });
+    expect(semanticScene.nodes[0]?.props).toMatchObject({
+      glyph: "horizontal",
+      text: "────",
+    });
+    expect(customScene.nodes[0]?.props).toMatchObject({ glyph: "brand-divider", text: "╞" });
+  });
+
+  it("accepts an immutable custom theme registry in render options", () => {
+    const theme = {
+      id: "test-theme",
+      mode: "dark",
+      colorDepth: "truecolor",
+      tokens: { default: "default" },
+      glyphs: {
+        horizontal: { unicode: "╴", ascii: "-" },
+        brandDivider: { unicode: "╞", ascii: "=" },
+      },
+    } as const;
+    const rendered = requireResult(
+      renderElement(jsx(Text, { text: "╞", glyph: "brandDivider" }), {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 2 },
+        theme,
+      }),
+    );
+    const ascii = requireResult(
+      renderElement(jsx(Text, { text: "╞", glyph: "brandDivider" }), {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 2 },
+        styleEnvironment: { ascii: true },
+        theme,
+      }),
+    );
+    const authoredAscii = requireResult(
+      renderElement(jsx(Text, { text: "╞" }), {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 2 },
+        styleEnvironment: { ascii: true },
+        theme,
+      }),
+    );
+
+    expect(rendered.scene.nodes[0]?.props).toMatchObject({ glyph: "brandDivider", text: "╞" });
+    expect(rendered.result.styleEnvironment.colorDepth).toBe("truecolor");
+    expect(rendered.result.theme.glyphs.brandDivider).toEqual({ unicode: "╞", ascii: "=" });
+    expect(rendered.cellFrame.spans.map((span) => span.text).join("")).toContain("╞");
+    expect(ascii.cellFrame.spans.map((span) => span.text).join("")).toContain("=");
+    expect(ascii.cellFrame.spans.map((span) => span.text).join("")).not.toContain("╞");
+    expect(authoredAscii.cellFrame.spans.map((span) => span.text).join("")).toContain("╞");
   });
 });

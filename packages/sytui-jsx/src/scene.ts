@@ -2,6 +2,8 @@ import {
   contractErrorContext,
   contractFailure,
   contractSuccess,
+  SYTUI_CORE_CONTRACT_ID,
+  SYTUI_CORE_REVISION,
   validateContractValue,
   type ActionBinding,
   type ContractResult,
@@ -139,7 +141,10 @@ export function projectElement(
       return sceneFailure("at most 65536 scene nodes", String(state.drafts.length));
     }
     const scene: SceneSnapshot = Object.freeze({
-      spec: Object.freeze({ contractId: "sytui.core", revision: "0.2" }),
+      spec: Object.freeze({
+        contractId: SYTUI_CORE_CONTRACT_ID,
+        revision: SYTUI_CORE_REVISION,
+      }),
       sessionGeneration: String(options.sessionGeneration),
       baseRevision: options.baseRevision === null ? null : String(options.baseRevision),
       revision: String(options.revision),
@@ -652,7 +657,10 @@ function sceneFailure(expected: string, received: string): ContractResult<never>
     expected: [expected],
     received: [received],
     remedy: "repair the JSX primitive tree and retry the complete scene",
-    context: contractErrorContext({ contractId: "sytui.core", contractRevision: "0.2" }),
+    context: contractErrorContext({
+      contractId: SYTUI_CORE_CONTRACT_ID,
+      contractRevision: SYTUI_CORE_REVISION,
+    }),
   });
 }
 

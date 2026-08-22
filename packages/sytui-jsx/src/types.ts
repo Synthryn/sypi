@@ -1,6 +1,17 @@
 export type UIKey = string | number | bigint;
 
 export type { StyleEnvironment } from "@sytui/core";
+export type { StyleTheme, ThemeGlyph } from "@sytui/core";
+
+/** A stable role name resolved by the renderer's active theme registry. */
+export type UIThemeGlyphName =
+  | "horizontal"
+  | "vertical"
+  | "corner"
+  | "bullet"
+  | "border"
+  | "selection"
+  | (string & Readonly<Record<never, never>>);
 
 /** Terminal cell dimensions supplied to an application source render. */
 export interface UIViewport {
@@ -160,7 +171,7 @@ export interface TextProps extends UICommonProps {
   readonly text?: string;
   readonly selectable?: boolean;
   /** Name of a theme glyph when the text is semantic UI decoration. */
-  readonly glyph?: string;
+  readonly glyph?: UIThemeGlyphName;
 }
 
 export interface InputProps extends UICommonProps {
