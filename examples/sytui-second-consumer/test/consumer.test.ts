@@ -41,6 +41,7 @@ class TestOutput extends EventEmitter implements StdioOutputStream {
   columns = 100;
   rows = 40;
   readonly bytes: number[] = [];
+  readonly writes: Uint8Array[] = [];
 
   setViewport(columns: number, rows: number): void {
     this.columns = columns;
@@ -48,7 +49,9 @@ class TestOutput extends EventEmitter implements StdioOutputStream {
   }
 
   write(bytes: Uint8Array): boolean {
-    this.bytes.push(...bytes);
+    const write = Uint8Array.from(bytes);
+    this.writes.push(write);
+    this.bytes.push(...write);
     return true;
   }
 }
@@ -105,6 +108,15 @@ function targetRegion<Value extends { readonly targetId: bigint; readonly ownerI
 function visibleOutput(bytes: readonly number[]): string {
   const ansi = new RegExp(`${String.fromCodePoint(0x1b)}\\[[0-9;?]*[ -/]*[@-~]`, "gu");
   return new TextDecoder().decode(Uint8Array.from(bytes)).replace(ansi, "");
+}
+
+function latestVisibleOutput(output: TestOutput): string {
+  const latest = output.writes.at(-1);
+  return visibleOutput(latest === undefined ? [] : [...latest]);
+}
+
+function selectionMarkerFor(label: string, marker: string): RegExp {
+  return new RegExp(`${marker}\\s*${label}`, "u");
 }
 
 function isAscii(value: string): boolean {
@@ -421,6 +433,84 @@ describe("independent SyTUI second consumer", () => {
     expect(consumer.snapshot().dialog.open).toBe(true);
 
     await app.close();
+  });
+
+  it("renders public selection markers with Unicode and ASCII terminal fallbacks", async () => {
+    const unicodeInput = new TestInput();
+    const unicodeOutput = new TestOutput();
+    const unicodeTerminal = createPublicDashboardTerminalApp({
+      environment: {
+        inputIsTTY: true,
+        noColor: false,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input: unicodeInput,
+      output: unicodeOutput,
+      profile: { kind: "terminfo", name: "xterm-256color", noColor: false },
+      resourceProfile,
+      styleEnvironment: {
+        ascii: false,
+        colorDepth: "truecolor",
+        noColor: false,
+      },
+    });
+
+    await unicodeTerminal.app.start();
+    expect(latestVisibleOutput(unicodeOutput)).toMatch(selectionMarkerFor("sypi", "▸"));
+    expect(latestVisibleOutput(unicodeOutput)).not.toMatch(selectionMarkerFor("sytui", "▸"));
+
+    unicodeOutput.bytes.length = 0;
+    unicodeOutput.writes.length = 0;
+    expect(
+      unicodeTerminal.consumer.dispatch(commandInvocation("sidebar.select", 202n, "keyboard")),
+    ).toMatchObject({ ok: true });
+    await unicodeTerminal.app.whenIdle();
+    const selectedUnicode = latestVisibleOutput(unicodeOutput);
+    expect(selectedUnicode).toMatch(selectionMarkerFor("sytui", "▸"));
+    expect(selectedUnicode).not.toMatch(selectionMarkerFor("sypi", "▸"));
+    expect(isAscii(selectedUnicode)).toBe(false);
+    await unicodeTerminal.close();
+
+    const asciiInput = new TestInput();
+    const asciiOutput = new TestOutput();
+    const asciiTerminal = createPublicDashboardTerminalApp({
+      environment: {
+        inputIsTTY: true,
+        noColor: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+      input: asciiInput,
+      output: asciiOutput,
+      profile: { kind: "ansi", noColor: true },
+      resourceProfile,
+      styleEnvironment: {
+        ascii: true,
+        colorDepth: "monochrome",
+        noColor: true,
+      },
+    });
+
+    await asciiTerminal.app.start();
+    expect(latestVisibleOutput(asciiOutput)).toMatch(selectionMarkerFor("sypi", ">"));
+    expect(latestVisibleOutput(asciiOutput)).not.toMatch(selectionMarkerFor("sytui", ">"));
+
+    asciiOutput.bytes.length = 0;
+    asciiOutput.writes.length = 0;
+    expect(
+      asciiTerminal.consumer.dispatch(commandInvocation("sidebar.select", 202n, "keyboard")),
+    ).toMatchObject({ ok: true });
+    await asciiTerminal.app.whenIdle();
+    const selectedAscii = latestVisibleOutput(asciiOutput);
+    expect(selectedAscii).toMatch(selectionMarkerFor("sytui", ">"));
+    expect(selectedAscii).not.toMatch(selectionMarkerFor("sypi", ">"));
+    expect(isAscii(selectedAscii)).toBe(true);
+    await asciiTerminal.close();
   });
 
   it("lowers the public frame for ASCII and no-color terminals", async () => {
