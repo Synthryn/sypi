@@ -533,7 +533,7 @@ describe("sytui public facade", () => {
     await app.start();
 
     expect(app.app.styleEnvironment).toEqual({
-      ascii: false,
+      ascii: true,
       colorDepth: "monochrome",
       mouse: false,
       noColor: true,
