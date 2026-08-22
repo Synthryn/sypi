@@ -59,6 +59,7 @@ export interface TextInputSnapshot extends ControllerSnapshot {
   readonly cursor: number;
   readonly selectionStart: number;
   readonly selectionEnd: number;
+  readonly selectedText: string;
   readonly focused: boolean;
   readonly maxLength: number;
   readonly caret: TextInputCaret;
@@ -127,6 +128,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
         cursor,
         selectionStart: cursor,
         selectionEnd: cursor,
+        selectedText: "",
         focused: false,
         maxLength,
         caret,
@@ -215,6 +217,26 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       );
     }
     return this.insert(text, "input.paste");
+  }
+  copy(): ControllerResult<string> {
+    const active = this.active("input.copy");
+    if (!active.ok) return active;
+    if (this.#composition !== null) {
+      return failure(
+        invalidInput("input.copy", "active composition", "end or cancel composition first"),
+      );
+    }
+    return success(this.snapshot.selectedText);
+  }
+  cut(): ControllerResult<TextInputSnapshot> {
+    const active = this.active("input.cut");
+    if (!active.ok) return active;
+    if (this.#composition !== null) {
+      return failure(
+        invalidInput("input.cut", "active composition", "end or cancel composition first"),
+      );
+    }
+    return this.delete("cut");
   }
   startComposition(): ControllerResult<TextInputSnapshot> {
     return this.compositionCommand({ kind: "command", commandId: "input.composition-start" });
@@ -471,6 +493,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
     let start = selectionStart;
     let end = selectionEnd;
     const boundaries = this.boundariesFor(value);
+    if (kind === "cut" && start === end) return success(this.snapshot);
     if (start === end) {
       if (kind === "delete-backward") start = previousBoundary(boundaries, cursor);
       else if (kind === "delete-forward") end = nextBoundary(boundaries, cursor);
@@ -682,6 +705,7 @@ export class TextInputController extends ControllerBase<TextInputSnapshot> {
       cursor: normalizedCursor,
       selectionStart,
       selectionEnd,
+      selectedText: value.slice(selectionStart, selectionEnd),
       focused,
       caret,
       viewport: this.#viewport,

@@ -19,6 +19,7 @@ export type MovementKind =
   | "down";
 
 export type DeleteKind =
+  | "cut"
   | "delete-backward"
   | "delete-forward"
   | "delete-word-backward"
@@ -34,7 +35,7 @@ export type CompositionKind =
 
 export type TextCommand =
   | Readonly<{
-      readonly kind: "focus" | "blur" | "undo" | "redo" | "select-all" | "clear-selection";
+      readonly kind: "focus" | "blur" | "undo" | "redo" | "cut" | "select-all" | "clear-selection";
       readonly commandId: string;
     }>
   | Readonly<{
@@ -95,6 +96,7 @@ const COMMAND_KINDS: Readonly<Record<string, CommandKind>> = Object.freeze({
   "input.move-down": "down",
   "input.undo": "undo",
   "input.redo": "redo",
+  "input.cut": "cut",
   "input.select-all": "select-all",
   "input.clear-selection": "clear-selection",
   "input.cancel-selection": "clear-selection",
@@ -127,6 +129,7 @@ const COMMAND_IDS: Readonly<Record<CommandKind, string>> = Object.freeze({
   down: "input.down",
   undo: "input.undo",
   redo: "input.redo",
+  cut: "input.cut",
   "select-all": "input.select-all",
   "clear-selection": "input.clear-selection",
 });
@@ -192,6 +195,7 @@ export function isMovement(kind: TextCommand["kind"]): kind is MovementKind {
 
 export function isDelete(kind: TextCommand["kind"]): kind is DeleteKind {
   return (
+    kind === "cut" ||
     kind === "delete-backward" ||
     kind === "delete-forward" ||
     kind === "delete-word-backward" ||
@@ -236,6 +240,7 @@ function commandInput(commandId: string, text: string | undefined): ControllerRe
   if (kind === undefined || kind === "insert") {
     return failure(invalidInput("input.command", commandId, "an input command"));
   }
+  if (kind === "cut") return success({ kind, commandId: canonicalCommandId(kind) });
   if (
     kind === "focus" ||
     kind === "blur" ||
@@ -297,6 +302,9 @@ function keyboardShortcut(
     return shift
       ? { kind: "redo", commandId: "input.redo" }
       : { kind: "undo", commandId: "input.undo" };
+  }
+  if ((meta || control) && lower === "x") {
+    return { kind: "cut", commandId: "input.cut" };
   }
   if (control && lower === "y") return { kind: "redo", commandId: "input.redo" };
   if (meta && (key === "Home" || key === "End")) {

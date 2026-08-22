@@ -131,6 +131,42 @@ describe("TextInputController editor movement and history", () => {
     });
   });
 
+  it("exposes selected graphemes for copy and cuts them as one history unit", () => {
+    const controller = new TextInputController({ value: "A😀B" });
+    expect(controller.setSelection(1, "A😀".length)).toMatchObject({ ok: true });
+    expect(controller.snapshot.selectedText).toBe("😀");
+    expect(controller.copy()).toEqual({ ok: true, value: "😀" });
+
+    command(controller, "input.cut");
+    expect(controller.snapshot).toMatchObject({
+      value: "AB",
+      cursor: 1,
+      selectionStart: 1,
+      selectionEnd: 1,
+      selectedText: "",
+      canUndo: true,
+    });
+    command(controller, "input.undo");
+    expect(controller.snapshot).toMatchObject({ value: "A😀B", selectedText: "😀" });
+  });
+
+  it("maps control-x to grapheme-safe cut and keeps empty cuts idempotent", () => {
+    const controller = new TextInputController({ value: "abc" });
+    expect(controller.setSelection(1, 2)).toMatchObject({ ok: true });
+    const cut = controller.dispatch({ kind: "keyboard", key: "x", modifiers: ["control"] });
+    expect(cut).toMatchObject({ ok: true, value: { commandId: "input.cut", changed: true } });
+    expect(controller.snapshot.value).toBe("ac");
+
+    const before = controller.snapshot;
+    expect(
+      controller.dispatch({ kind: "keyboard", key: "x", modifiers: ["control"] }),
+    ).toMatchObject({
+      ok: true,
+      value: { commandId: "input.cut", changed: false },
+    });
+    expect(controller.snapshot).toBe(before);
+  });
+
   it("keeps composition previews reversible without leaking private base state", () => {
     const controller = new TextInputController({ value: "hello" });
     command(controller, "input.document-home");
