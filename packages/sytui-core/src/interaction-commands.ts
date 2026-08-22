@@ -454,6 +454,13 @@ export class CommandRegistry {
 function allowedInModal(definition: CommandDefinition, context: CommandContext): boolean {
   if (context.modalScopeId === null) return true;
   if (definition.source === "host-safety" || definition.source === "modal-scope") return true;
+  if (
+    context.inputRoute === "pointer" &&
+    definition.targetId !== undefined &&
+    definition.targetId !== null
+  ) {
+    return true;
+  }
   return (
     definition.targetId !== undefined &&
     definition.targetId !== null &&

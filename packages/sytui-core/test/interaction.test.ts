@@ -474,6 +474,46 @@ describe("SyTUI interaction kernel", () => {
     });
   });
 
+  it("keeps targeted pointer commands available inside an active modal", () => {
+    const registry = new CommandRegistry();
+    expect(
+      registry.register({
+        id: "modal.button",
+        title: "modal button",
+        source: "focused-component",
+        targetId: 11n,
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      registry.register({
+        id: "background.help",
+        title: "background help",
+        source: "application",
+        pointerRoutes: [{ gesture: "activate", button: "primary" }],
+      }).ok,
+    ).toBe(true);
+
+    const modalContext: CommandContext = {
+      focusedNodeId: 10n,
+      modalScopeId: "dialog",
+      selectedNodeIds: [],
+      inputRoute: "pointer",
+    };
+    expect(
+      registry.dispatch(
+        { kind: "pointer", gesture: "activate", button: "primary", targetId: 11n },
+        modalContext,
+      ),
+    ).toMatchObject({ ok: true, value: { commandId: "modal.button", inputRoute: "pointer" } });
+    expect(
+      registry.dispatch(
+        { kind: "pointer", gesture: "activate", button: "primary", targetId: null },
+        modalContext,
+      ),
+    ).toMatchObject({ ok: false, error: { code: "interaction-command-missing" } });
+  });
+
   it("restores nested modal focus without escaping the remaining modal scope", () => {
     const focus = new FocusManager();
     expect(focus.registerScope({ id: "main", nodeIds: [1n] }).ok).toBe(true);
