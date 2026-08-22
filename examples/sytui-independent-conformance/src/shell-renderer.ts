@@ -1,9 +1,7 @@
 import {
   openAccessibilityView,
   renderScene as renderCoreScene,
-  segmentUnicode,
   type AccessibilityView,
-  type CellFrameCursorInput,
   type CommandDefinition,
   type InteractionTarget,
   type SceneRenderResult,
@@ -97,27 +95,17 @@ export function renderShell(
     viewport,
   });
   if (!firstRender.ok) return firstRender;
-  const cursor = inputCursor(projected.value, firstRender.value, state.focusedNodeId);
-  const rendered =
-    cursor === null
-      ? firstRender
-      : renderCoreScene(projected.value, {
-          cursor,
-          focusedNodeId: state.focusedNodeId,
-          styleEnvironment,
-          viewport,
-        });
-  if (!rendered.ok) return rendered;
+  const rendered = firstRender.value;
   const targets = targetMap(projected.value);
   if (!targets.ok) return targets;
-  const accessibilityView = openAccessibilityView(rendered.value.accessibility, {
+  const accessibilityView = openAccessibilityView(rendered.accessibility, {
     includeDescriptions: true,
   });
   if (!accessibilityView.ok) return accessibilityView;
   const mode = viewport.columns < 40 ? "stacked" : "split";
   const interaction = buildInteractionPublication(
     projected.value,
-    rendered.value,
+    rendered,
     state.modalInvokerNodeId,
     targets.value,
   );
@@ -127,18 +115,18 @@ export function renderShell(
       kind: "sytui-shell",
       viewport: Object.freeze({ ...viewport }),
       mode,
-      lines: Object.freeze(frameLines(rendered.value.frame)),
+      lines: Object.freeze(frameLines(rendered.frame)),
       scene: projected.value,
-      frame: rendered.value.frame,
-      layout: rendered.value.layout,
-      styleEnvironment: rendered.value.styleEnvironment,
+      frame: rendered.frame,
+      layout: rendered.layout,
+      styleEnvironment: rendered.styleEnvironment,
       targets: targets.value,
       focusableNodeIds: Object.freeze(
         interaction.artifacts.focusOrder.map((nodeId) => nodeId.toString(10)),
       ),
       focusScopes: interaction.artifacts.focusScopes,
-      hitRegions: rendered.value.hitRegions,
-      accessibility: rendered.value.accessibility,
+      hitRegions: rendered.hitRegions,
+      accessibility: rendered.accessibility,
       accessibilityView: accessibilityView.value,
       variants: Object.freeze({
         navbar: mode === "split" ? "navbar" : "command-strip",
@@ -429,64 +417,6 @@ function targetMap(scene: SceneSnapshot): ContractResult<Readonly<Record<ShellTa
     result[target] = node.id;
   }
   return { ok: true, value: Object.freeze(result) };
-}
-
-function inputCursor(
-  scene: SceneSnapshot,
-  rendered: SceneRenderResult,
-  focusedNodeId: string | null,
-): CellFrameCursorInput | null {
-  if (focusedNodeId === null) return null;
-  const node = scene.nodes.find((candidate) => candidate.id === focusedNodeId);
-  if (node?.props.kind !== "input") return null;
-  const placement = rendered.layout.placements.find((candidate) => candidate.id === node.id);
-  if (
-    placement === undefined ||
-    placement.clippedRect === null ||
-    placement.clippedRect.width < 1 ||
-    placement.clippedRect.height < 1
-  ) {
-    return null;
-  }
-  const value = typeof node.props.value === "string" ? node.props.value : "";
-  const measured = segmentUnicode({ text: value });
-  const cellWidth = measured.ok
-    ? inputPrefixCellWidth(measured.value.clusters, value.length)
-    : value.length;
-  const visible = placement.clippedRect;
-  // The caret is an insertion point, so permit the trailing cell immediately
-  // after the input's rendered content before clamping to the viewport.
-  const lastColumn = Math.min(rendered.frame.columns - 1, visible.x + visible.width);
-  const requestedColumn = Math.min(
-    Math.max(visible.x, placement.rect.x + Math.max(0, cellWidth)),
-    lastColumn,
-  );
-  return Object.freeze({
-    column: requestedColumn,
-    row: Math.min(Math.max(visible.y, placement.rect.y), visible.y + visible.height - 1),
-    shape: "bar",
-    visible: true,
-  });
-}
-
-function inputPrefixCellWidth(
-  clusters: readonly Readonly<{
-    readonly kind: string;
-    readonly width: number;
-    readonly sourceEnd: number;
-  }>[],
-  sourceOffset: number,
-): number {
-  let width = 0;
-  for (const cluster of clusters) {
-    if (cluster.sourceEnd > sourceOffset) break;
-    if (cluster.kind === "hard-break") {
-      width = 0;
-      continue;
-    }
-    width += cluster.width;
-  }
-  return width;
 }
 
 function frameLines(frame: SceneRenderResult["frame"]): readonly string[] {

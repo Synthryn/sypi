@@ -57,6 +57,23 @@ function assertCursorInsertion(rendered, inputRegion, width, previousKind) {
   }
 }
 
+function visibleInputSpans(rendered) {
+  const placement = rendered.layout.placements.find(
+    (candidate) => candidate.id === rendered.targets.search,
+  );
+  assert.ok(placement);
+  assert.ok(placement.clippedRect);
+  const { x, width } = placement.clippedRect;
+  return rendered.frame.spans.filter(
+    (span) =>
+      span.row === placement.rect.y &&
+      span.startColumn >= x &&
+      span.startColumn < x + width &&
+      span.sourceStart !== null &&
+      span.sourceEnd !== null,
+  );
+}
+
 function findAccessibilityNode(rendered, targetId) {
   return rendered.accessibility.nodes.find((node) => node.id.toString() === targetId.toString());
 }
@@ -958,6 +975,50 @@ describe("independent SyTUI shell demo", () => {
     );
     assert.ok(graphemeSearch);
     assertCursorInsertion(graphemeRender.render, graphemeSearch, 2, "continuation");
+  });
+
+  test("windows long pasted input around its cell-aware caret across resizes", async () => {
+    const app = createShellDemo();
+    const longValue = `${"0123456789ABCDEFGHIJ".repeat(4)}界e\u0301👩‍💻tail`;
+    requireSuccess(await app.dispatch("search", { kind: "keyboard", key: "/" }));
+    requireSuccess(
+      await app.dispatchTerminal({ type: "paste", text: longValue, routeGeneration: "0" }),
+    );
+    assert.equal(app.snapshot().searchValue, longValue);
+
+    for (const [columns, rows] of [
+      [20, 24],
+      [40, 24],
+    ]) {
+      const resized = requireSuccess(
+        await app.dispatchTerminal({
+          type: "resize",
+          columns,
+          rows,
+          routeGeneration: "0",
+        }),
+      );
+      const rendered = resized.render;
+      const placement = rendered.layout.placements.find(
+        (candidate) => candidate.id === rendered.targets.search,
+      );
+      assert.ok(placement);
+      assert.ok(placement.clippedRect);
+      const spans = visibleInputSpans(rendered);
+      const visibleText = spans.map((span) => span.text).join("");
+      assert.match(visibleText, /tail$/u, `${columns}-column input keeps the pasted tail visible`);
+      assert.equal(
+        spans.at(-1)?.sourceEnd,
+        longValue.length,
+        `${columns}-column input keeps the caret at the full UTF-16 end offset`,
+      );
+      assert.deepEqual(rendered.frame.cursor, {
+        column: placement.clippedRect.x + placement.clippedRect.width - 1,
+        row: placement.rect.y,
+        shape: "bar",
+        visible: true,
+      });
+    }
   });
 
   test("rejects an invalid viewport instead of producing an empty frame", () => {
