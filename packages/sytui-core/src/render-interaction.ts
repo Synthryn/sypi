@@ -235,17 +235,16 @@ function accessibilityActions(node: SceneNode): readonly AccessibilityAction[] {
   const actions: AccessibilityAction[] = [];
   const disabled = accessibilityState(node).disabled;
   if (disabled) return Object.freeze(actions);
-  if (
-    node.bindings.some(
-      (binding) =>
-        !binding.disabled && binding.keyboardRoutes.length > 0 && binding.pointerRoutes.length > 0,
-    )
-  ) {
-    actions.push("activate");
-  }
+  if (node.bindings.some(isAccessibleActionableBinding)) actions.push("activate");
   if (node.style.interaction.focusable) actions.push("focus");
   if (node.props.kind === "input") actions.push("set-value");
   return Object.freeze([...new Set<AccessibilityAction>(actions)]);
+}
+
+function isAccessibleActionableBinding(binding: SceneNode["bindings"][number]): boolean {
+  return (
+    !binding.disabled && (binding.keyboardRoutes.length > 0 || binding.pointerRoutes.length > 0)
+  );
 }
 
 function accessibilityState(node: SceneNode): AccessibilitySourceNode["state"] {

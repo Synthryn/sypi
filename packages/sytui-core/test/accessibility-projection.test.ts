@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { renderScene, type SceneRenderResult } from "../src/index.ts";
 import { SYTUI_CORE_REVISION, type SceneSnapshot } from "@sytui/spec";
+import { buildAccessibility } from "../src/render-interaction.ts";
+import { type LayoutResult } from "../src/layout.ts";
 
 const layout = Object.freeze({
   direction: "column" as const,
@@ -95,6 +97,38 @@ function accessibilityNode(rendered: SceneRenderResult, id: string) {
   return node;
 }
 
+const projectionLayout: LayoutResult = {
+  activeConditions: [],
+  canonicalJson: "{}",
+  diagnostics: [],
+  placements: [],
+  semanticHash: "test",
+  viewport: { columns: 20, rows: 4 },
+};
+
+function directAccessibilityNode(source: SceneSnapshot, id: string) {
+  const result = buildAccessibility(
+    source,
+    projectionLayout,
+    new Map(source.nodes.map((node) => [node.id, node] as const)),
+    null,
+  );
+  if (!result.ok) throw new Error(`unexpected accessibility failure: ${result.error.code}`);
+  const node = result.value.nodes.find((candidate) => candidate.id === id);
+  if (node === undefined) throw new Error(`missing accessibility node ${id}`);
+  return node;
+}
+
+function sceneWithBinding(
+  source: SceneSnapshot,
+  binding: SceneSnapshot["nodes"][number]["bindings"][number],
+): SceneSnapshot {
+  return {
+    ...source,
+    nodes: source.nodes.map((node) => (node.id === "2" ? { ...node, bindings: [binding] } : node)),
+  };
+}
+
 function disabledBindingScene(): Readonly<{
   readonly scene: SceneSnapshot;
   readonly nodeId: string;
@@ -185,5 +219,35 @@ describe("scene accessibility projection", () => {
 
     expect(node.state.disabled).toBe(true);
     expect(node.actions).toEqual([]);
+  });
+
+  it("publishes activation for an enabled keyboard-only binding", () => {
+    const binding = {
+      actionId: "9",
+      commandId: "save",
+      disabled: false,
+      keyboardRoutes: [{ keys: ["Enter"] }],
+      pointerRoutes: [],
+      title: "save",
+    };
+
+    expect(directAccessibilityNode(sceneWithBinding(scene("1"), binding), "2").actions).toContain(
+      "activate",
+    );
+  });
+
+  it("publishes activation for an enabled pointer-only binding", () => {
+    const binding = {
+      actionId: "9",
+      commandId: "save",
+      disabled: false,
+      keyboardRoutes: [],
+      pointerRoutes: [{ button: "primary" as const, gesture: "activate" as const }],
+      title: "save",
+    };
+
+    expect(directAccessibilityNode(sceneWithBinding(scene("1"), binding), "2").actions).toContain(
+      "activate",
+    );
   });
 });
