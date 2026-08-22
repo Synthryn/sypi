@@ -159,6 +159,8 @@ export interface TextProps extends UICommonProps {
   readonly children?: UIChild;
   readonly text?: string;
   readonly selectable?: boolean;
+  /** Name of a theme glyph when the text is semantic UI decoration. */
+  readonly glyph?: string;
 }
 
 export interface InputProps extends UICommonProps {

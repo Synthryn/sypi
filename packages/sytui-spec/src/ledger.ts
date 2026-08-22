@@ -22,7 +22,7 @@ export const TRUSTED_REVISION_LEDGER: RevisionLedger = Object.freeze({
     Object.freeze({
       contractId: "sytui.core",
       revision: "0.2",
-      manifestDigest: "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
+      manifestDigest: "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
     }),
   ]),
 });

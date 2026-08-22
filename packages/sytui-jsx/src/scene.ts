@@ -311,16 +311,28 @@ function primitiveProps(element: UIElement, columns: number): PrimitiveProps {
         offsetRow: nonNegativeInteger(props.offsetRow) ?? 0,
       });
     case "text":
-      return Object.freeze({
-        kind: "text",
-        text: responsiveString(props, "text", narrow) ?? "",
-        selectable: booleanValue(props.selectable) ?? false,
-      });
+      return textProps(props, narrow);
     case "fragment":
       return Object.freeze({ kind: "view", label: null });
     case "view":
       return Object.freeze({ kind: "view", label: responsiveString(props, "label", narrow) });
   }
+}
+
+function textProps(
+  props: Readonly<{ readonly [key: string]: UIPropValue }>,
+  narrow: boolean,
+): PrimitiveProps {
+  const glyph = stringValue(props.glyph);
+  if (glyph !== null && !IDENTIFIER_PATTERN.test(glyph)) {
+    throw new SceneInputError("text glyph names require a stable identifier");
+  }
+  return Object.freeze({
+    kind: "text",
+    text: responsiveString(props, "text", narrow) ?? "",
+    selectable: booleanValue(props.selectable) ?? false,
+    ...(glyph === null ? {} : { glyph }),
+  });
 }
 
 function responsiveString(

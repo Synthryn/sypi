@@ -4,7 +4,7 @@
   "schemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "canonicalization": "RFC8785",
   "closure": "additionalProperties-false-on-every-object-schema",
-  "manifestDigest": "6492c7d6abcf11ed3b6d61c8276e69dd7be0d35092e6d458a1f4190737268031",
+  "manifestDigest": "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
   "identityDecision": {
     "kind": "new-minor-revision",
     "from": "sytui.core:0.1",
@@ -57,7 +57,7 @@
       "contractId": "sytui.core",
       "revision": "0.2",
       "path": "schemas/sytui.core.schema.json",
-      "canonicalSha256": "afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585",
+      "canonicalSha256": "ee033b0944971b8249cc42cbe38cca3159aaedb16c4ca1a06245420d55ee10a8",
       "closedObjectSchemas": 42,
       "entrypoints": [
         "CapabilityRequest",
@@ -81,5 +81,5 @@
       "entrypoints": ["BenchmarkEnvironment", "BenchmarkResult", "TraceGap", "TraceRecord"]
     }
   ],
-  "catalogDigest": "1cff7fb47fcca05f48502794462f9eaac80473860152e5989a2813c748ae0bc4"
+  "catalogDigest": "5fd4e65671173fabbfcfc377f74ff3be7c9c2920dd8867f0f63b24d925c5ec8e"
 }

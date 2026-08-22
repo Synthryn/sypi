@@ -16,7 +16,7 @@ const baseStyle = {
   paint: { background: "default", emphasis: [], foreground: "default" },
 };
 
-function scene(text: string): SceneSnapshot {
+function scene(text: string, glyph?: string): SceneSnapshot {
   return {
     baseRevision: null,
     nodes: [
@@ -43,7 +43,12 @@ function scene(text: string): SceneSnapshot {
         id: "11",
         kind: "Text",
         portalTarget: null,
-        props: { kind: "text", selectable: false, text },
+        props: {
+          kind: "text",
+          selectable: false,
+          text,
+          ...(glyph === undefined ? {} : { glyph }),
+        },
         semantics: null,
         style: baseStyle,
       },
@@ -56,8 +61,8 @@ function scene(text: string): SceneSnapshot {
   };
 }
 
-function requireFrame(text: string, ascii: boolean) {
-  const result = renderScene(scene(text), {
+function requireFrame(text: string, ascii: boolean, glyph?: string) {
+  const result = renderScene(scene(text, glyph), {
     styleEnvironment: { ascii },
     viewport: { columns: 20, rows: 2 },
   });
@@ -67,8 +72,8 @@ function requireFrame(text: string, ascii: boolean) {
 
 describe("ASCII theme glyph lowering", () => {
   it("lowers a semantic border run before CellFrame composition", () => {
-    const unicode = requireFrame("────", false);
-    const ascii = requireFrame("────", true);
+    const unicode = requireFrame("────", false, "horizontal");
+    const ascii = requireFrame("────", true, "horizontal");
 
     expect(unicode.spans.map((span) => span.text).join("")).toBe("────");
     expect(ascii.spans.map((span) => span.text).join("")).toBe("----");
@@ -80,9 +85,15 @@ describe("ASCII theme glyph lowering", () => {
     ]);
   });
 
-  it("does not transliterate authored Unicode mixed with a theme glyph", () => {
-    const frame = requireFrame("界─", true);
+  it("does not infer authored Unicode as a semantic glyph", () => {
+    const frame = requireFrame("────", true);
 
-    expect(frame.spans.map((span) => span.text).join("")).toBe("界─");
+    expect(frame.spans.map((span) => span.text).join("")).toBe("────");
+  });
+
+  it("preserves authored Unicode beside an explicitly marked glyph", () => {
+    const frame = requireFrame("界─", true, "horizontal");
+
+    expect(frame.spans.map((span) => span.text).join("")).toBe("界-");
   });
 });

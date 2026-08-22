@@ -145,7 +145,13 @@ export type PrimitiveProps =
       readonly offsetColumn: number;
       readonly offsetRow: number;
     }>
-  | Readonly<{ readonly kind: "text"; readonly text: string; readonly selectable: boolean }>
+  | Readonly<{
+      readonly kind: "text";
+      readonly text: string;
+      readonly selectable: boolean;
+      /** Optional theme glyph identity; absent means authored text. */
+      readonly glyph?: string;
+    }>
   | Readonly<{ readonly kind: "view"; readonly label: string | null }>;
 
 export interface SceneNode {

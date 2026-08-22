@@ -3,6 +3,7 @@ import {
   array,
   document,
   enumeration,
+  IDENTIFIER_PATTERN,
   integer,
   literal,
   nullable,
@@ -79,7 +80,15 @@ const ACTION_BINDING = object({
 const PRIMITIVE_PROPS: JsonSchemaNode = {
   oneOf: [
     object({ kind: literal("view"), label: nullable(string({ maxLength: 4096 })) }),
-    object({ kind: literal("text"), text: string(), selectable: { type: "boolean" } }),
+    object(
+      {
+        kind: literal("text"),
+        text: string(),
+        selectable: { type: "boolean" },
+        glyph: string({ minLength: 1, maxLength: 128, pattern: IDENTIFIER_PATTERN }),
+      },
+      ["kind", "text", "selectable"],
+    ),
     object({
       kind: literal("input"),
       value: string(),

@@ -19,7 +19,7 @@
       "contractId": "sytui.core",
       "revision": "0.2",
       "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
-      "schemaHash": "afe5ef8870fdb74ef35aabda8429fad8d0937b444c8256f63a1a6175e46dc585"
+      "schemaHash": "ee033b0944971b8249cc42cbe38cca3159aaedb16c4ca1a06245420d55ee10a8"
     },
     {
       "contractId": "events",
@@ -61,27 +61,42 @@
   "cases": [
     {
       "id": "current-exact",
-      "mutation": { "kind": "none", "value": "0.2" },
+      "mutation": {
+        "kind": "none",
+        "value": "0.2"
+      },
       "expected": "accepted"
     },
     {
       "id": "previous-revision",
-      "mutation": { "kind": "spec-revision", "value": "0.1" },
+      "mutation": {
+        "kind": "spec-revision",
+        "value": "0.1"
+      },
       "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
     {
       "id": "next-revision",
-      "mutation": { "kind": "spec-revision", "value": "0.3" },
+      "mutation": {
+        "kind": "spec-revision",
+        "value": "0.3"
+      },
       "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
     {
       "id": "mutable-latest-revision",
-      "mutation": { "kind": "spec-revision", "value": "latest" },
+      "mutation": {
+        "kind": "spec-revision",
+        "value": "latest"
+      },
       "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
     {
       "id": "malformed-manifest",
-      "mutation": { "kind": "remove-manifest-field", "value": "revision" },
+      "mutation": {
+        "kind": "remove-manifest-field",
+        "value": "revision"
+      },
       "expected": "SYTUI_MANIFEST_MALFORMED"
     },
     {
@@ -94,27 +109,42 @@
     },
     {
       "id": "same-revision-content-mutation",
-      "mutation": { "kind": "trusted-baseline-content", "value": "optional-feature" },
+      "mutation": {
+        "kind": "trusted-baseline-content",
+        "value": "optional-feature"
+      },
       "expected": "SYTUI_HASH_MISMATCH"
     },
     {
       "id": "unknown-critical-feature",
-      "mutation": { "kind": "required-feature", "value": "future-critical:0.1" },
+      "mutation": {
+        "kind": "required-feature",
+        "value": "future-critical:0.1"
+      },
       "expected": "SYTUI_UNKNOWN_CRITICAL_FEATURE"
     },
     {
       "id": "unknown-optional-feature",
-      "mutation": { "kind": "optional-feature", "value": "future-optional:0.1" },
+      "mutation": {
+        "kind": "optional-feature",
+        "value": "future-optional:0.1"
+      },
       "expected": "accepted-unavailable-optional"
     },
     {
       "id": "stale-generation",
-      "mutation": { "kind": "generation", "value": "6" },
+      "mutation": {
+        "kind": "generation",
+        "value": "6"
+      },
       "expected": "SYTUI_STALE_GENERATION"
     },
     {
       "id": "package-version-cannot-substitute",
-      "mutation": { "kind": "package-and-spec-revision", "value": "0.1.0/0.3" },
+      "mutation": {
+        "kind": "package-and-spec-revision",
+        "value": "0.1.0/0.3"
+      },
       "expected": "SYTUI_CONTRACT_REVISION_UNSUPPORTED"
     },
     {
@@ -127,7 +157,10 @@
     },
     {
       "id": "optional-feature-degrades",
-      "mutation": { "kind": "optional-feature-unavailable", "value": "accessibility-bridge:0.1" },
+      "mutation": {
+        "kind": "optional-feature-unavailable",
+        "value": "accessibility-bridge:0.1"
+      },
       "expected": "accepted-unavailable-optional"
     }
   ]

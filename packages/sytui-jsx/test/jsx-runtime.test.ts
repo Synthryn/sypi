@@ -178,6 +178,7 @@ describe("SyTUI native JSX runtime", () => {
             text: "SyTUI",
             semantics: { role: "heading", name: "SyTUI" },
           }),
+          jsx(Text, { id: "rule", text: "────", glyph: "horizontal" }),
           jsx(Input, {
             id: "editor",
             value: "draft",
@@ -203,9 +204,10 @@ describe("SyTUI native JSX runtime", () => {
 
     const scene = requireResult(result);
     expect(scene.spec).toEqual({ contractId: "sytui.core", revision: "0.2" });
-    expect(scene.nodes.map((node) => node.kind)).toEqual(["View", "Text", "Input"]);
+    expect(scene.nodes.map((node) => node.kind)).toEqual(["View", "Text", "Text", "Input"]);
+    expect(scene.nodes[2]?.props).toMatchObject({ kind: "text", glyph: "horizontal" });
     expect(scene.nodes[1]?.semantics).toMatchObject({ role: "heading", name: "SyTUI" });
-    expect(scene.nodes[2]?.bindings).toMatchObject([
+    expect(scene.nodes[3]?.bindings).toMatchObject([
       {
         commandId: "editor.focus",
         keyboardRoutes: [{ keys: ["Tab"] }],

@@ -100,7 +100,8 @@ export function composeSceneSpans(
       clippedRect.height < 1
     )
       continue;
-    const text = resolveThemeGlyphText(textForNode(node), environment.ascii);
+    const glyphName = node.props.kind === "text" ? node.props.glyph : undefined;
+    const text = resolveThemeGlyphText(textForNode(node), environment.ascii, glyphName);
     const paint = resolveStylePaint(node.style.paint, environment);
     if (text === "" && paint.background === "default") continue;
     const styleKey = JSON.stringify([paint.foreground, paint.background, paint.emphasis]);
