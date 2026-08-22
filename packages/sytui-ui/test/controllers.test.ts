@@ -82,6 +82,64 @@ describe("@sytui/ui headless controllers", () => {
     });
   });
 
+  it("routes horizontal tab keys through focusable tabs and skips disabled items", () => {
+    const controller = new TabsController({
+      items: [
+        { id: "one", label: "One" },
+        { id: "disabled", label: "Disabled", disabled: true },
+        { id: "three", label: "Three" },
+      ],
+      loop: true,
+    });
+    const tabs = Tabs({
+      controller,
+      items: [
+        { id: "one", label: "One" },
+        { id: "disabled", label: "Disabled", disabled: true },
+        { id: "three", label: "Three" },
+      ],
+    });
+    const tabList = childAt(tabs, 0);
+    expect(tabList.props).toMatchObject({
+      style: { layout: { direction: "row", overflow: "scroll" } },
+    });
+    expect(childAt(tabList, 0).props).toMatchObject({
+      style: { interaction: { focusable: true } },
+      bindings: [
+        {
+          keyboardRoutes: [
+            { keys: ["Enter"] },
+            { keys: [" "] },
+            { keys: ["ArrowLeft"] },
+            { keys: ["ArrowRight"] },
+          ],
+        },
+      ],
+    });
+
+    const right = dispatchControllerAction(controller, {
+      nodeId: "tab-one",
+      actionId: "one",
+      commandId: "tabs.select",
+      inputRoute: "keyboard",
+      key: "ArrowRight",
+    });
+    expect(right).toMatchObject({
+      ok: true,
+      value: { commandId: "selection.next", snapshot: { activeIndex: 2 } },
+    });
+    expect(
+      dispatchControllerAction(controller, {
+        nodeId: "tab-disabled",
+        actionId: "disabled",
+        commandId: "tabs.select",
+        inputRoute: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "controller-invalid-input" } });
+  });
+
   it("fails closed for mismatched or empty state without selecting disabled items", () => {
     const allDisabled = Tabs({
       items: [

@@ -43,7 +43,7 @@ export const Tabs = (props: TabsProps): UIElement => {
           item.commandId ?? "tabs.select",
           `select ${item.label}`,
           disabled,
-          ["Enter", " "],
+          ["Enter", " ", "ArrowLeft", "ArrowRight"],
           item.id,
         ),
         label: item.label,

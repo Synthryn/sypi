@@ -271,7 +271,19 @@ function toggleIndex(indices: readonly number[], index: number): readonly number
   return Object.freeze(next);
 }
 
-export class TabsController extends SelectionController {}
+export class TabsController extends SelectionController {
+  dispatch(input: ControllerInput): ControllerResult<ControllerDispatch<SelectionSnapshot>> {
+    if (input.kind === "keyboard") {
+      if (input.key === "ArrowLeft") {
+        return super.dispatch({ ...input, key: "ArrowUp" });
+      }
+      if (input.key === "ArrowRight") {
+        return super.dispatch({ ...input, key: "ArrowDown" });
+      }
+    }
+    return super.dispatch(input);
+  }
+}
 export class ListController extends SelectionController {}
 export class MenuController extends SelectionController {}
 export class TableController extends SelectionController {}

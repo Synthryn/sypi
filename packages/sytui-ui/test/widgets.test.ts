@@ -51,7 +51,12 @@ describe("@sytui/ui data widgets", () => {
       bindings: [
         {
           commandId: "tabs.select",
-          keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+          keyboardRoutes: [
+            { keys: ["Enter"] },
+            { keys: [" "] },
+            { keys: ["ArrowLeft"] },
+            { keys: ["ArrowRight"] },
+          ],
           pointerRoutes: [{ gesture: "activate", button: "primary" }],
         },
       ],
@@ -95,6 +100,16 @@ describe("@sytui/ui data widgets", () => {
     };
     expect(renderAt(80)).toContain("Ovw");
     expect(renderAt(20)).toContain("Ovw");
+    const narrow = requireRender(
+      renderElement(tabs, {
+        sessionGeneration: 1n,
+        revision: 1n,
+        baseRevision: null,
+        viewport: { columns: 20, rows: 8 },
+      }),
+    );
+    expect(narrow.cellFrame.columns).toBe(20);
+    expect(narrow.scene.nodes.some((node) => node.semantics?.role === "tablist")).toBe(true);
   });
 
   it("reconciles an invalid or disabled active tab to the first enabled tab", () => {
