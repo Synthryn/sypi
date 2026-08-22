@@ -1,0 +1,142 @@
+/** @jsxImportSource @sytui/jsx */
+
+import { DEFAULT_THEME, type StyleTheme } from "@sytui/core";
+import type { TerminalAppRenderContext } from "@sytui/host-node";
+import { describe, expect, it } from "vitest";
+
+import { createSytuiRenderRoot } from "../src/index.ts";
+
+const theme: StyleTheme = {
+  ...DEFAULT_THEME,
+  id: "public-style-state",
+  recipes: {
+    "focus-child": {
+      base: { paint: { foreground: "white" } },
+      variants: [
+        { when: { state: { focus: true } }, style: { paint: { foreground: "red" } } },
+        { when: { state: { active: true } }, style: { paint: { foreground: "yellow" } } },
+      ],
+    },
+    "focus-parent": {
+      base: { paint: { background: "black" } },
+      variants: [
+        { when: { state: { focusWithin: true } }, style: { paint: { background: "blue" } } },
+      ],
+    },
+    stateful: {
+      base: { paint: { foreground: "white", background: "black" } },
+      variants: [
+        { when: { state: { selected: true } }, style: { paint: { foreground: "green" } } },
+        { when: { state: { active: true } }, style: { paint: { foreground: "yellow" } } },
+        { when: { state: { disabled: true } }, style: { paint: { foreground: "magenta" } } },
+      ],
+    },
+  },
+};
+
+const baseContext: TerminalAppRenderContext = {
+  events: [],
+  interaction: {
+    focusedNodeId: null,
+    terminalFocused: true,
+    viewport: { columns: 32, rows: 4 },
+  },
+  previousFrame: null,
+  reason: "initial",
+};
+
+const element = (
+  <view id={1n} style={{ recipe: "focus-parent" }}>
+    <text
+      id={2n}
+      text="focused"
+      semantics={{ role: "button" }}
+      style={{ recipe: "focus-child", interaction: { focusable: true } }}
+    />
+    <text
+      id={4n}
+      text="selected"
+      semantics={{ role: "button", state: { selected: true } }}
+      style={{ recipe: "stateful" }}
+    />
+    <text id={3n} text="disabled" style={{ recipe: "stateful", interaction: { disabled: true } }} />
+  </view>
+);
+
+describe("public style-state projection", () => {
+  it("applies focus, focus-within, selected, and disabled variants in one render", () => {
+    const renderRoot = createSytuiRenderRoot({ theme });
+    const rendered = renderRoot(element, {
+      ...baseContext,
+      interaction: { ...baseContext.interaction, focusedNodeId: 2n },
+    });
+
+    expect(rendered.frame.styles).toContainEqual(expect.objectContaining({ foreground: "red" }));
+    expect(rendered.frame.styles).toContainEqual(expect.objectContaining({ background: "blue" }));
+    expect(rendered.frame.styles).toContainEqual(expect.objectContaining({ foreground: "green" }));
+    expect(rendered.frame.styles).toContainEqual(
+      expect.objectContaining({ foreground: "magenta" }),
+    );
+  });
+
+  it("only reuses style state after the matching frame commits", () => {
+    const renderRoot = createSytuiRenderRoot({ theme });
+    const focused = renderRoot(element, {
+      ...baseContext,
+      interaction: { ...baseContext.interaction, focusedNodeId: 2n },
+    });
+    const uncommitted = renderRoot(element, baseContext);
+
+    expect(focused.frame.styles).toContainEqual(expect.objectContaining({ foreground: "red" }));
+    expect(uncommitted.frame.styles).not.toContainEqual(
+      expect.objectContaining({ foreground: "red" }),
+    );
+
+    focused.onCommit?.();
+    const committed = renderRoot(element, baseContext);
+    expect(committed.frame.styles).not.toContainEqual(
+      expect.objectContaining({ foreground: "red" }),
+    );
+  });
+
+  it("derives an active variant from a committed pointer press", () => {
+    const renderRoot = createSytuiRenderRoot({ theme });
+    const initial = renderRoot(element, baseContext);
+    initial.onCommit?.();
+
+    const active = renderRoot(element, {
+      ...baseContext,
+      events: [
+        {
+          command: null,
+          event: {
+            action: "press",
+            button: "primary",
+            column: 0,
+            delta: 0,
+            modifiers: [],
+            row: 0,
+            routeGeneration: "1",
+            type: "mouse",
+          },
+          handled: true,
+          keyboard: null,
+          pointer: {
+            activated: false,
+            cancelled: false,
+            captured: false,
+            event: null,
+            ownerId: 2n,
+            targetId: 2n,
+          },
+          route: "pointer",
+          targetId: 2n,
+          terminalFocused: true,
+          viewport: { columns: 32, rows: 4 },
+        },
+      ],
+    });
+
+    expect(active.frame.styles).toContainEqual(expect.objectContaining({ foreground: "yellow" }));
+  });
+});

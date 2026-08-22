@@ -20,6 +20,7 @@ import {
   type InputCursorSelection,
   type StyleCompiler,
   type StyleEnvironment,
+  type StyleState,
   type StyleStateSnapshot,
   type StyleTheme,
 } from "@sytui/core";
@@ -39,6 +40,8 @@ export interface SceneProjectionOptions {
   readonly revision: bigint;
   readonly baseRevision: bigint | null;
   readonly viewport: Readonly<{ readonly columns: number; readonly rows: number }>;
+  /** Committed focus used to lower stateful style predicates in one projection. */
+  readonly focusedNodeId?: bigint | null;
   /** Optional theme and environment used while lowering JSX style authoring. */
   readonly theme?: StyleTheme;
   readonly styleEnvironment?: StyleEnvironment;
@@ -67,6 +70,8 @@ interface ProjectionState {
   readonly portalSurfaceIds: Map<string, string>;
   readonly usedSurfaceIds: Set<string>;
   readonly inputSelections: Map<string, InputCursorSelection>;
+  readonly focusedSubtrees: Map<string, boolean>;
+  readonly focusedNodeId: string | null;
   readonly styleState: StyleStateSnapshot | undefined;
 }
 
@@ -142,6 +147,8 @@ export function projectElementWithMetadata(
       portalSurfaceIds: new Map<string, string>(),
       usedSurfaceIds: new Set<string>(["1"]),
       inputSelections: new Map<string, InputCursorSelection>(),
+      focusedSubtrees: new Map<string, boolean>(),
+      focusedNodeId: focusedNodeKey(options.focusedNodeId),
       styleState: options.styleState,
     };
     const rootId = walkElement(element, "0", state);
@@ -226,25 +233,30 @@ function validateDimension(value: number, label: string): void {
 function walkElement(element: UIElement, path: string, state: ProjectionState): string {
   const id = nodeId(element, path, state.usedNodeIds);
   const props = primitiveProps(element, state.options.viewport.columns);
-  const node: SceneNode = Object.freeze({
+  const semantics = semanticInput(element);
+  const focused = state.focusedNodeId === id;
+  const draft: NodeDraft = {
+    element,
     id,
-    kind: primitiveKind(element),
-    children: Object.freeze([]),
-    props,
-    style: declaredStyle(element.props.style, element.props.className, id, state),
-    semantics: semanticInput(element),
-    bindings: actionBindings(element, id, state),
-    portalTarget:
-      element.kind === "portal"
-        ? portalSurfaceId(stringValue(element.props.target) ?? "main", state)
-        : null,
-  });
+    node: Object.freeze({
+      id,
+      kind: primitiveKind(element),
+      children: Object.freeze([]),
+      props,
+      style: DEFAULT_STYLE,
+      semantics,
+      bindings: actionBindings(element, id, state),
+      portalTarget:
+        element.kind === "portal"
+          ? portalSurfaceId(stringValue(element.props.target) ?? "main", state)
+          : null,
+    }),
+  };
+  state.drafts.push(draft);
   if (props.kind === "input") {
     const selection = inputSelectionForElement(element, props.value);
     if (selection !== null) state.inputSelections.set(id, selection);
   }
-  const draft: NodeDraft = { element, id, node };
-  state.drafts.push(draft);
   const children: string[] = [];
   for (let index = 0; index < element.children.length; index += 1) {
     const child = element.children[index];
@@ -257,7 +269,22 @@ function walkElement(element: UIElement, path: string, state: ProjectionState): 
       children.push(childId);
     }
   }
-  draft.node = Object.freeze({ ...node, children: Object.freeze(children) });
+  const focusWithin =
+    focused || children.some((childId) => state.focusedSubtrees.get(childId) === true);
+  state.focusedSubtrees.set(id, focusWithin);
+  draft.node = Object.freeze({
+    ...draft.node,
+    children: Object.freeze(children),
+    style: declaredStyle(
+      element.props.style,
+      element.props.className,
+      id,
+      state,
+      focused,
+      focusWithin,
+      semantics,
+    ),
+  });
   return id;
 }
 
@@ -451,8 +478,36 @@ function declaredStyle(
   className: UIPropValue | undefined,
   id: string,
   state: ProjectionState,
+  focused: boolean,
+  focusWithin: boolean,
+  semantics: SemanticInput | null,
 ): DeclaredStyle {
-  const styleState = state.styleState?.states[id];
+  const baseline = compileUIStyle(
+    value,
+    state.styleCompiler,
+    state.options.styleEnvironment,
+    undefined,
+    className,
+  );
+  const committed = state.styleState?.states[id];
+  const semanticSelected = semantics?.state.selected;
+  const semanticDisabled = semantics?.state.disabled;
+  const styleState: StyleState = Object.freeze({
+    active: committed?.active ?? false,
+    disabled: (baseline?.interaction.disabled ?? false) || (semanticDisabled ?? false),
+    focus: state.focusedNodeId === null ? (committed?.focus ?? false) : focused,
+    focusWithin: state.focusedNodeId === null ? (committed?.focusWithin ?? false) : focusWithin,
+    selected: semanticSelected ?? committed?.selected ?? false,
+  });
+  if (
+    !styleState.focus &&
+    !styleState.focusWithin &&
+    !styleState.selected &&
+    !styleState.active &&
+    !styleState.disabled
+  ) {
+    return baseline ?? DEFAULT_STYLE;
+  }
   return (
     compileUIStyle(
       value,
@@ -462,6 +517,10 @@ function declaredStyle(
       className,
     ) ?? DEFAULT_STYLE
   );
+}
+
+function focusedNodeKey(value: bigint | null | undefined): string | null {
+  return value === undefined || value === null ? null : value.toString(10);
 }
 
 function semanticInput(element: UIElement): SemanticInput | null {

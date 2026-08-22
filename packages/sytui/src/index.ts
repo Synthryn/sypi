@@ -1,4 +1,10 @@
-import { CommandRegistry, EventDispatcher, FocusManager, HitTester } from "@sytui/core";
+import {
+  CommandRegistry,
+  createStyleStateSnapshot,
+  EventDispatcher,
+  FocusManager,
+  HitTester,
+} from "@sytui/core";
 import {
   createInputInteractionArtifactSnapshot,
   createFacadeInteractionHost,
@@ -553,10 +559,12 @@ function createSytuiRenderRootWithProvider(
   const defaultViewport = options.defaultViewport ?? DEFAULT_VIEWPORT;
   const sessionGeneration = options.sessionGeneration ?? 1n;
   let revision = 0n;
+  let committedArtifacts: InputInteractionArtifactSnapshot | null = null;
   return (root, context) => {
     try {
       const nextRevision = revision + 1n;
       const viewport = context.interaction.viewport ?? defaultViewport;
+      const styleState = committedStyleState(committedArtifacts, context);
       // Keep theme data on the canonical JSX options; the facade owns no
       // duplicate glyph or scene-rendering pipeline.
       const renderOptions: InternalSceneRenderOptions = {
@@ -569,6 +577,7 @@ function createSytuiRenderRootWithProvider(
         styleEnvironment: styleEnvironment(),
         unicodeProfile: options.unicodeProfile,
         viewport,
+        ...(styleState === undefined ? {} : { styleState }),
       };
       const rendered = renderElement(root, renderOptions);
       if (!rendered.ok) {
@@ -580,14 +589,71 @@ function createSytuiRenderRootWithProvider(
         });
       }
       revision = nextRevision;
+      const artifacts = createInputInteractionArtifactSnapshot(rendered.value.result);
       return Object.freeze({
-        artifacts: createInputInteractionArtifactSnapshot(rendered.value.result),
+        artifacts,
         frame: rendered.value.cellFrame,
+        onCommit: (): void => {
+          committedArtifacts = artifacts;
+        },
       });
     } catch (cause: unknown) {
       throw adaptPublicFailure(cause);
     }
   };
+}
+
+/**
+ * Reuse only the last artifact publication when lowering stateful styles.
+ * Rendering never publishes into this closure; the commit callback runs after
+ * the host has written and accepted the matching frame.
+ */
+function committedStyleState(
+  artifacts: InputInteractionArtifactSnapshot | null,
+  context: SytuiRenderContext,
+): ReturnType<typeof createStyleStateSnapshot> | undefined {
+  if (artifacts === null) return undefined;
+  const targetIds = new Set(artifacts.targets.map((target) => target.nodeId.toString(10)));
+  const focusedNodeId = context.interaction.focusedNodeId;
+  const committedFocus =
+    focusedNodeId !== null && targetIds.has(focusedNodeId.toString(10)) ? focusedNodeId : null;
+  const selectedNodeIds = selectedStyleNodeIds(artifacts, targetIds);
+  const activeNodeIds = activeStyleNodeIds(context.events, targetIds);
+  return createStyleStateSnapshot({
+    activeNodeIds,
+    focusedNodeId: committedFocus,
+    interaction: artifacts,
+    selectedNodeIds,
+  });
+}
+
+function selectedStyleNodeIds(
+  artifacts: InputInteractionArtifactSnapshot,
+  targetIds: ReadonlySet<string>,
+): readonly bigint[] {
+  const selected: bigint[] = [];
+  const seen = new Set<string>();
+  for (const node of artifacts.accessibility.nodes) {
+    if (!node.state.selected || !targetIds.has(node.id) || seen.has(node.id)) continue;
+    seen.add(node.id);
+    selected.push(BigInt(node.id));
+  }
+  return Object.freeze(selected);
+}
+
+function activeStyleNodeIds(
+  events: readonly SytuiInteractionReceipt[],
+  targetIds: ReadonlySet<string>,
+): readonly bigint[] {
+  let active: bigint | null = null;
+  for (const receipt of events) {
+    if (receipt.event.type !== "mouse") continue;
+    const targetId = receipt.pointer?.targetId ?? receipt.targetId;
+    if (targetId === null || !targetIds.has(targetId.toString(10))) continue;
+    if (receipt.event.action === "press") active = targetId;
+    else if (receipt.event.action === "release") active = null;
+  }
+  return active === null ? Object.freeze([]) : Object.freeze([active]);
 }
 
 /** Create a source-backed app using SyTUI's canonical Node host and renderer. */
