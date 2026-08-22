@@ -455,6 +455,45 @@ describe("SyTUI stdio terminal boundary", () => {
     expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
   });
 
+  it("turns an output failure into a terminal-unavailable read and tears down listeners", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, modes: { mouse: true } });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    const pendingRead = handle.read();
+    output.emit("error", new Error("broken pipe"));
+
+    await expect(pendingRead).resolves.toEqual({
+      outcome: "unavailable",
+      reason: "stdio output failed",
+    });
+    await expect(handle.read()).resolves.toEqual({
+      outcome: "unavailable",
+      reason: "stdio output failed",
+    });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+    expect(output.listenerCount("error")).toBe(0);
+    expect(output.listenerCount("close")).toBe(0);
+    expect(output.writes).toHaveLength(2);
+  });
+
+  it("turns an output close into a terminal-unavailable read", async () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const handle = createStdioTerminalHandle({ input, output, rawMode: false });
+
+    expect(handle.open(OPEN_PLAN)).toEqual({ outcome: "opened" });
+    const pendingRead = handle.read();
+    output.emit("close");
+
+    await expect(pendingRead).resolves.toEqual({
+      outcome: "unavailable",
+      reason: "stdio output closed",
+    });
+    expect(handle.close(CLOSE_PLAN)).toEqual({ outcome: "closed" });
+  });
+
   it("writes only through the injected stdout and waits for backpressure", async () => {
     const output = new FakeOutput();
     const terminal = createStdioTerminal({ input: new FakeInput(), output });

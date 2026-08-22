@@ -107,6 +107,8 @@ function resolveNodeEnvironment<State, Root>(
   output: StdioOutputStream,
 ): NodeTerminalEnvironment {
   const hostEnvironment = resolveHostEnvironment(options.environment, input, output);
+  const inputSupportsRawMode = hasRawMode(input);
+  const requestedRawMode = options.environment?.rawModeAvailable;
   return Object.freeze({
     ...(options.environment?.conptyBuild === undefined
       ? {}
@@ -115,10 +117,27 @@ function resolveNodeEnvironment<State, Root>(
     noColor: hostEnvironment.noColor,
     outputIsTTY: hostEnvironment.outputIsTTY ?? false,
     platform: options.environment?.platform ?? process.platform,
+    // An injected hint can only narrow the stream's real capability. Treating
+    // an explicit `true` as proof without a setter would make the session claim
+    // a raw-mode lease that the Node stream cannot restore.
     rawModeAvailable:
-      options.environment?.rawModeAvailable ?? typeof input.setRawMode === "function",
+      requestedRawMode === undefined
+        ? inputSupportsRawMode
+        : isBooleanTrue(requestedRawMode) && inputSupportsRawMode,
     ...(hostEnvironment.term === undefined ? {} : { term: hostEnvironment.term }),
   });
+}
+
+function hasRawMode(input: StdioInputStream): boolean {
+  try {
+    return typeof input.setRawMode === "function";
+  } catch {
+    return false;
+  }
+}
+
+function isBooleanTrue(value: unknown): value is true {
+  return value === true;
 }
 
 function resolveHostEnvironment(

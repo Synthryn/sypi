@@ -227,6 +227,18 @@ class FactoryInput extends EventEmitter implements StdioInputStream {
   }
 }
 
+class NoRawInput extends EventEmitter implements StdioInputStream {
+  isTTY = true;
+
+  pause(): this {
+    return this;
+  }
+
+  resume(): this {
+    return this;
+  }
+}
+
 class FactoryOutput extends EventEmitter implements StdioOutputStream {
   isTTY = true;
   columns: number | undefined = 80;
@@ -714,6 +726,32 @@ describe("terminal app factory", () => {
 
     expect(runtime.selection.kind).toBe("plain");
     expect(runtime.selection.rawMode).toBe(false);
+    runtime.app.dispose();
+  });
+
+  it("does not claim raw mode when an injected TTY lacks a raw-mode setter", () => {
+    const runtime = createNodeTerminalApp({
+      ...factoryOptions(new NoRawInput(), new FactoryOutput()),
+      environment: {
+        inputIsTTY: true,
+        outputIsTTY: true,
+        platform: "linux",
+        rawModeAvailable: true,
+        term: "xterm-256color",
+      },
+    });
+
+    expect(runtime.selection).toMatchObject({
+      kind: "plain",
+      rawMode: false,
+      modes: {
+        alternateScreen: false,
+        bracketedPaste: false,
+        cursor: false,
+        mouse: false,
+      },
+      profile: { kind: "plain" },
+    });
     runtime.app.dispose();
   });
 

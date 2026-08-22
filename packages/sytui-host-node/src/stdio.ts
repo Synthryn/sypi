@@ -123,11 +123,19 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
   };
 
   readonly #onError = (): void => {
-    this.enqueue({ outcome: "unavailable", reason: "stdio input failed" });
+    this.#fail("stdio input failed");
   };
 
   readonly #onClose = (): void => {
     if (this.#state === "open" && !this.#eof) this.enqueue({ outcome: "eof" });
+  };
+
+  readonly #onOutputError = (): void => {
+    if (this.#state === "open") this.#fail("stdio output failed");
+  };
+
+  readonly #onOutputClose = (): void => {
+    if (this.#state === "open") this.#fail("stdio output closed");
   };
 
   readonly #onResize = (...arguments_: unknown[]): void => {
@@ -161,6 +169,8 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
     this.#openRawMode = plan.kind !== "open-plain" && this.#rawMode;
     try {
       this.#openedModes = this.#activeModes.length > 0;
+      this.#output.on("error", this.#onOutputError);
+      this.#output.on("close", this.#onOutputClose);
       this.#writeModes(true);
       this.#input.on("data", this.#onData);
       this.#input.on("end", this.#onEnd);
@@ -239,6 +249,8 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       [this.#input, "end", this.#onEnd],
       [this.#input, "error", this.#onError],
       [this.#input, "close", this.#onClose],
+      [this.#output, "error", this.#onOutputError],
+      [this.#output, "close", this.#onOutputClose],
       [this.#output, "resize", this.#onResize],
     ] as const) {
       try {
@@ -296,6 +308,13 @@ export class StdioTerminalHandle implements NodeTerminalHandle {
       return;
     }
     this.#queuedReads.push(normalized);
+  }
+
+  #fail(reason: string): void {
+    if (this.#queueFailure !== null || this.#eof) return;
+    this.#queueFailure = reason;
+    this.#queuedReads.length = 0;
+    this.resolvePending({ outcome: "unavailable", reason });
   }
 
   resolvePending(result: NodeTerminalHandleReadResult): void {
