@@ -17,6 +17,64 @@ import { Text } from "sytui/ui";
 await runApp({ source: staticSource(<Text>hello</Text>) });
 ```
 
+## Tailwind-like terminal styling
+
+UI components accept a `className` string containing SyTUI's bounded utility
+vocabulary. It is inspired by Tailwind, but it is not browser Tailwind: there
+is no DOM, CSS parser, stylesheet cascade, or runtime CSS dependency. Utilities
+compile to SyTUI's typed terminal layout and paint representation before a
+scene is rendered.
+
+```tsx
+/** @jsxImportSource sytui */
+
+import { Panel, Stack, Text } from "sytui/ui";
+
+export const screen = (
+  <Panel className="col gap-1 p-2 bg-surface border-border" label="status">
+    <Text className="fg-accent bold" text="ready" />
+    <Stack className="row gap-1" direction="row">
+      <Text className="fg-muted" text="connected" />
+    </Stack>
+  </Panel>
+);
+```
+
+The built-in utilities cover layout (`row`, `col`, `grow`, `gap-N`, `p-N`,
+`w-N`, `min-w-N`), paint (`fg-TOKEN`, `bg-TOKEN`, `border-TOKEN`), emphasis
+(`bold`, `dim`, `inverse`, `italic`, `underline`), and behavior (`truncate`,
+`disabled`). State, capability, and named-condition variants are available as
+prefixes such as `focus:`, `focus-within:`, `selected:`, `ansi256:`,
+`mouse:`, `reduced-motion:`, and `@compact:`. The corresponding condition
+name is supplied through `style.conditions`.
+
+`style.utilities` remains available for typed style objects. If both forms are
+present, `className` utilities are applied first and `style.utilities` second.
+Unknown utilities fail at the JSX boundary rather than being silently treated
+as CSS.
+
+Themes provide semantic color names and reusable utility aliases:
+
+```ts
+import { defineTheme } from "sytui";
+
+const theme = defineTheme({
+  id: "app",
+  mode: "dark",
+  colorDepth: "ansi256",
+  tokens: { surface: "black", text: "white", brand: "cyan" },
+  utilityAliases: { card: "col gap-1 p-1 bg-surface border-brand" },
+  glyphs: {},
+});
+```
+
+Pass it in the options to `createApp` or `runApp`, for example
+`createApp({ source, theme })`. `fg-brand`, `bg-surface`, and
+similar utilities refer to declared semantic tokens; `card` expands to its
+bounded utility list. Aliases are acyclic terminal-style macros, not arbitrary
+CSS or selector rules. See the [public API guide](./docs/api.md) for the full
+vocabulary and theme contract.
+
 `createAppSource({ initialState, render })` adds a small synchronous state
 store for applications that need updates. Call `source.setState(next)` to
 replace the snapshot or `source.updateState(updater)` to derive one from the

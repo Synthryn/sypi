@@ -182,29 +182,102 @@ retained `TranscriptController` and materializes only a bounded window.
 `VirtualizedList` renders a bounded viewport from a keyed data source; use
 `createVirtualizedList` when the list needs retained scroll or resize state.
 
+## Tailwind-like className utilities
+
+Every catalogue component accepts the common `className` prop. It is a
+terminal utility shorthand, not browser CSS or the Tailwind runtime. SyTUI
+does not create a DOM, load a stylesheet, parse arbitrary CSS, or apply a
+selector cascade. The compiler validates the bounded vocabulary and lowers it
+to terminal layout, paint, and interaction style before rendering.
+
+```tsx
+/** @jsxImportSource sytui */
+
+import { Panel, Text } from "sytui/ui";
+
+export function Card() {
+  return (
+    <Panel className="col gap-1 p-2 bg-surface border-border" label="card">
+      <Text className="fg-accent bold" text="SyTUI" />
+      <Text className="fg-muted truncate" text="A bounded terminal surface" />
+    </Panel>
+  );
+}
+```
+
+The built-in vocabulary is:
+
+| Group | Utilities |
+| --- | --- |
+| Layout | `row`, `col`, `grow`, `gap-N`, `p-N`, `w-N`, `min-w-N` |
+| Paint | `fg-TOKEN`, `bg-TOKEN`, `border-TOKEN` |
+| Emphasis | `bold`, `dim`, `inverse`, `italic`, `underline` |
+| Behavior | `truncate`, `disabled` |
+
+`N` is a non-negative terminal-cell count. `TOKEN` must be a declared theme
+token or token alias. Supported variant prefixes are `focus:`,
+`focus-within:`, `selected:`, `active:`, and `disabled:` for component state;
+`mono:`, `ansi16:`, `ansi256:`, and `truecolor:` for color capability;
+`mouse:` and `reduced-motion:` for host capability; and `@name:` for a named
+style condition. Prefixes can be composed, for example
+`focus-within:ansi256:border-brand`.
+
+Named conditions are declared on the style object. This keeps responsive or
+application-specific decisions explicit while retaining the same utility
+compiler:
+
+```tsx
+<Panel
+  className="col gap-1 p-2 @compact:p-1 focus-within:border-brand"
+  style={{ conditions: ["compact"] }}
+  label="details"
+>
+  <Text className="fg-text" text="details" />
+</Panel>
+```
+
+`style.utilities` is the equivalent array-or-string form for callers that
+prefer a typed style object. When both `className` and `style.utilities` are
+present, class utilities are compiled first and explicit style utilities are
+compiled second. Unknown tokens, malformed values, alias cycles, and
+unsupported capability variants fail at the public boundary; they are not
+silently ignored.
+
 ## Themes
 
 Theme data is defined at the public facade and passed through `theme` options;
 applications do not need to import a renderer theme type:
 
 ```ts
-import { createThemeProvider, defineTheme, glyph, token } from "sytui";
+import { createThemeProvider, defineTheme, glyph } from "sytui";
 
 const theme = defineTheme({
   id: "app",
   mode: "dark",
   colorDepth: "ansi256",
-  tokens: { accent: "cyan" },
+  tokens: { surface: "black", text: "white", muted: "bright-black", brand: "cyan" },
+  tokenAliases: { accent: "brand" },
+  utilityAliases: {
+    card: "col gap-1 p-2 bg-surface border-brand",
+  },
   glyphs: { marker: glyph("◆", "+") },
 });
 
 const provider = createThemeProvider(theme);
-const accent = provider.token(token("accent"));
+const brand = provider.token("brand");
 ```
 
-Pass the resulting `theme` to `createApp` or `runApp`. `defineTheme` freezes
-the declarative contract; `createThemeProvider` supplies typed token and glyph
-references plus environment-aware compilation and resolution.
+Pass the resulting `theme` in the options to `createApp` or `runApp`, for
+example `createApp({ source, theme })`. `defineTheme` freezes the declarative
+contract; `createThemeProvider` supplies typed token and glyph references plus
+environment-aware compilation and resolution.
+
+Theme tokens are semantic names used by `fg-TOKEN`, `bg-TOKEN`, and
+`border-TOKEN`; they keep component code independent of a particular terminal
+color. `tokenAliases` point one semantic name at another. `utilityAliases`
+define named, acyclic utility macros, so `className="card"` expands to the
+same bounded utilities as its definition. Neither form is CSS, and neither
+allows arbitrary selectors or browser Tailwind plugins.
 
 ## Starter generator
 

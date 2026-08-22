@@ -129,6 +129,51 @@ The example renders a button but does not bind an action. Add an `actions`
 map or an explicit UI binding when the application has an input flow. Do not
 add a second terminal renderer or terminal lifecycle around the app.
 
+## Style a screen with utilities
+
+SyTUI supports a small Tailwind-like `className` vocabulary for terminal
+components. These classes are compiled into terminal cells and layout; they
+do not load Tailwind, parse CSS, or create a browser-style cascade.
+
+```tsx
+/** @jsxImportSource sytui */
+
+import { Panel, Stack, Text } from "sytui/ui";
+
+export function StatusPanel() {
+  return (
+    <Panel className="col gap-1 p-2 bg-surface border-border" label="status">
+      <Text className="fg-accent bold" text="ready" />
+      <Stack className="row gap-1" direction="row">
+        <Text className="fg-muted" text="connected" />
+      </Stack>
+    </Panel>
+  );
+}
+```
+
+Common utilities are `row`, `col`, `grow`, `gap-N`, `p-N`, `w-N`, `min-w-N`,
+`fg-TOKEN`, `bg-TOKEN`, `border-TOKEN`, `bold`, `dim`, `inverse`, `italic`,
+`underline`, `truncate`, and `disabled`. Variants include state prefixes such
+as `focus:`, `focus-within:`, `selected:`, and `active:`, capability prefixes
+such as `mono:`, `ansi256:`, `truecolor:`, `mouse:`, and `reduced-motion:`,
+and named conditions such as `@compact:`. Add a named condition to
+`style.conditions` when the component should evaluate one:
+
+```tsx
+<Panel
+  className="col gap-1 p-2 @compact:p-1 focus-within:border-accent"
+  style={{ conditions: ["compact"] }}
+  label="responsive panel"
+>
+  <Text className="fg-text" text="content" />
+</Panel>
+```
+
+`className` and `style.utilities` use the same bounded compiler. If both are
+provided, `className` is applied first. Unknown utilities are reported as
+input errors instead of being ignored.
+
 ## Next steps
 
 - Read [the public API guide](./api.md) for lifecycle, source, and component
