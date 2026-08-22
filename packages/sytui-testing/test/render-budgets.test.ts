@@ -179,8 +179,20 @@ describe("render budget diagnostics", () => {
       "1k-rows",
       "10k-rows-core-virtual-list",
       "long-editor-8k",
-      "stream-append-8-chunks",
+      "one-byte-and-high-rate-streaming-markdown",
     ]);
+
+    const content = report.measurements[3];
+    expect(content?.metrics).toMatchObject({
+      idleCalls: 0,
+      inputChunks: 373,
+      logicalEntries: 10_000,
+      materializedEntries: 64,
+      maxMaterializedRows: 64,
+      queuePeak: 0,
+      renderPasses: 4,
+    });
+    expect(content?.correctnessHash).toHaveLength(64);
 
     const virtual = report.measurements[1];
     expect(virtual?.coverage).toEqual({

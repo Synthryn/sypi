@@ -1,0 +1,249 @@
+import { TranscriptController, type TranscriptEntry } from "@sytui/controllers";
+import { renderElement, type RenderedElement, type UIElement } from "@sytui/jsx";
+import { MAX_MARKDOWN_SOURCE_LENGTH, Markdown, Transcript } from "@sytui/ui";
+import type { SceneRenderStage } from "@sytui/core";
+import type { JsonValue } from "@sytui/spec";
+
+export const CONTENT_BENCHMARK_VARIANT = "one-byte-and-high-rate-streaming-markdown";
+export const CONTENT_BENCHMARK_LOGICAL_ENTRIES = 10_000;
+export const CONTENT_BENCHMARK_MATERIALIZED_ENTRIES = 64;
+export const CONTENT_BENCHMARK_INPUT_BYTES = 1_000_000;
+
+const VIEWPORT = Object.freeze({ columns: 120, rows: 40 });
+const MARKDOWN_SOURCE =
+  "# streamed answer\n\nA **bounded** answer with *Unicode* and [a safe link](https://example.com).\n\n```ts\nconst answer = 42;\n```";
+const BURST_SIZE = 32;
+const HIGH_RATE_BURST_SIZE = 4_096;
+
+export interface ContentBenchmarkCounters {
+  readonly allocations: number;
+  readonly bytes: number;
+  readonly cellsScanned: number;
+  readonly changedCells: number;
+  readonly nodesVisited: number;
+  /** Direct component renders have no hidden scheduler queue. */
+  readonly queuePeak: number;
+  readonly writeCalls: number;
+}
+
+export interface ContentBenchmarkMetrics {
+  readonly frameCells: number;
+  readonly maxMaterializedRows: number;
+  readonly renderPasses: number;
+  readonly queuePeak: number;
+  readonly idleCalls: number;
+  readonly logicalEntries: number;
+  readonly materializedEntries: number;
+  readonly inputChunks: number;
+}
+
+export interface ContentBenchmarkExecution {
+  readonly variant: typeof CONTENT_BENCHMARK_VARIANT;
+  readonly correctness: JsonValue;
+  readonly phaseMicros: Readonly<Record<SceneRenderStage, number>>;
+  readonly counters: ContentBenchmarkCounters;
+  readonly metrics: ContentBenchmarkMetrics;
+}
+
+export class ContentBenchmarkFailure extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ContentBenchmarkFailure";
+  }
+}
+
+/**
+ * Exercises the public Markdown and Transcript surfaces without the host
+ * scheduler. The direct renderer makes queue and idle evidence explicit: no
+ * hidden queue is admitted and no idle wait is used to make the result pass.
+ */
+export function runPublicContentBenchmark(nowMicros: () => number): ContentBenchmarkExecution {
+  const phases = emptyPhases();
+  const oneByteChunks = MARKDOWN_SOURCE.split("");
+  const burstChunks = chunkText(MARKDOWN_SOURCE, BURST_SIZE);
+  const highRateChunks = highRateChunksFor(CONTENT_BENCHMARK_INPUT_BYTES);
+  const oneByte = renderMarkdown(
+    Markdown({ chunks: oneByteChunks, label: "one-byte stream", streaming: true }),
+    nowMicros,
+    phases,
+  );
+  const burst = renderMarkdown(
+    Markdown({ chunks: burstChunks, label: "burst stream", streaming: true }),
+    nowMicros,
+    phases,
+  );
+  const highRate = renderMarkdown(
+    Markdown({ chunks: highRateChunks, label: "high-rate stream" }),
+    nowMicros,
+    phases,
+  );
+
+  const controller = new TranscriptController({ maxEntries: CONTENT_BENCHMARK_LOGICAL_ENTRIES });
+  const entries = transcriptEntries();
+  const appendStarted = nowMicros();
+  const appended = controller.append(entries);
+  phases.admission += elapsedMicros(nowMicros, appendStarted);
+  if (!appended.ok) {
+    throw new ContentBenchmarkFailure(`transcript append returned ${appended.error.code}`);
+  }
+  const transcript = renderMarkdown(
+    Transcript({
+      controller,
+      label: "stream transcript",
+      maxMaterialized: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
+    }),
+    nowMicros,
+    phases,
+  );
+  const materializedEntries = transcriptElementEntryCount(
+    Transcript({
+      controller,
+      label: "stream transcript",
+      maxMaterialized: CONTENT_BENCHMARK_MATERIALIZED_ENTRIES,
+    }),
+  );
+  const frameCells =
+    oneByte.cellFrame.cells.length +
+    burst.cellFrame.cells.length +
+    highRate.cellFrame.cells.length +
+    transcript.cellFrame.cells.length;
+  const changedCells =
+    oneByte.cellFrame.spans.length +
+    burst.cellFrame.spans.length +
+    highRate.cellFrame.spans.length +
+    transcript.cellFrame.spans.length;
+  const nodesVisited =
+    oneByte.scene.nodes.length +
+    burst.scene.nodes.length +
+    highRate.scene.nodes.length +
+    transcript.scene.nodes.length;
+  const inputChunks = oneByteChunks.length + burstChunks.length + highRateChunks.length;
+  const bytes =
+    MARKDOWN_SOURCE.length * 2 +
+    CONTENT_BENCHMARK_INPUT_BYTES +
+    entries.reduce((total, entry) => total + entry.content.length, 0);
+  const metrics = Object.freeze({
+    frameCells,
+    idleCalls: 0,
+    inputChunks,
+    logicalEntries: CONTENT_BENCHMARK_LOGICAL_ENTRIES,
+    materializedEntries,
+    maxMaterializedRows: materializedEntries,
+    queuePeak: 0,
+    renderPasses: 4,
+  });
+  const correctness: JsonValue = {
+    idleCalls: metrics.idleCalls,
+    input: {
+      burstChunks: burstChunks.length,
+      highRateChunks: highRateChunks.length,
+      highRateInputBytes: CONTENT_BENCHMARK_INPUT_BYTES,
+      oneByteChunks: oneByteChunks.length,
+      acceptedHighRateBytes: Math.min(CONTENT_BENCHMARK_INPUT_BYTES, MAX_MARKDOWN_SOURCE_LENGTH),
+    },
+    markdown: {
+      burstFrameHash: burst.cellFrame.frameHash,
+      highRateFrameHash: highRate.cellFrame.frameHash,
+      oneByteFrameHash: oneByte.cellFrame.frameHash,
+      oneByteEqualsBurst: oneByte.cellFrame.frameHash === burst.cellFrame.frameHash,
+    },
+    queuePeak: metrics.queuePeak,
+    transcript: {
+      frameHash: transcript.cellFrame.frameHash,
+      logicalEntries: CONTENT_BENCHMARK_LOGICAL_ENTRIES,
+      materializedEntries,
+      tailId: String(entries.at(-1)?.id ?? ""),
+    },
+  };
+  return Object.freeze({
+    counters: Object.freeze({
+      allocations: inputChunks + entries.length + nodesVisited,
+      bytes,
+      cellsScanned: frameCells,
+      changedCells,
+      nodesVisited,
+      queuePeak: metrics.queuePeak,
+      writeCalls: metrics.renderPasses,
+    }),
+    correctness,
+    metrics,
+    phaseMicros: Object.freeze(phases),
+    variant: CONTENT_BENCHMARK_VARIANT,
+  });
+}
+
+function renderMarkdown(
+  element: UIElement,
+  nowMicros: () => number,
+  phases: Record<SceneRenderStage, number>,
+): RenderedElement {
+  const started = nowMicros();
+  const rendered = renderElement(element, {
+    baseRevision: null,
+    revision: 1n,
+    sessionGeneration: 1n,
+    viewport: VIEWPORT,
+  });
+  phases.composition += elapsedMicros(nowMicros, started);
+  if (!rendered.ok)
+    throw new ContentBenchmarkFailure(`public content render failed: ${rendered.error.code}`);
+  return rendered.value;
+}
+
+function transcriptEntries(): readonly TranscriptEntry[] {
+  return Object.freeze(
+    Array.from({ length: CONTENT_BENCHMARK_LOGICAL_ENTRIES }, (_, index) => ({
+      content: `entry ${index}: streamed output`,
+      id: index,
+      kind: "plain" as const,
+      role: index % 2 === 0 ? ("assistant" as const) : ("tool" as const),
+    })),
+  );
+}
+
+function transcriptElementEntryCount(element: UIElement): number {
+  return element.children.filter(hasListItemRole).length;
+}
+
+function hasListItemRole(element: UIElement): boolean {
+  const semantics = element.props.semantics;
+  if (semantics === null || typeof semantics !== "object" || Array.isArray(semantics)) {
+    return false;
+  }
+  if (!("role" in semantics)) return false;
+  const role = semantics.role;
+  return role === "listitem";
+}
+
+function chunkText(source: string, size: number): readonly string[] {
+  const chunks: string[] = [];
+  for (let offset = 0; offset < source.length; offset += size) {
+    chunks.push(source.slice(offset, offset + size));
+  }
+  return Object.freeze(chunks);
+}
+
+function highRateChunksFor(totalBytes: number): readonly string[] {
+  const chunks: string[] = [];
+  let remaining = totalBytes;
+  while (remaining > 0) {
+    const size = Math.min(HIGH_RATE_BURST_SIZE, remaining);
+    chunks.push(`${"x".repeat(Math.max(0, size - 1))}\n`);
+    remaining -= size;
+  }
+  return Object.freeze(chunks);
+}
+
+function emptyPhases(): Record<SceneRenderStage, number> {
+  return {
+    admission: 0,
+    composition: 0,
+    interaction: 0,
+    layout: 0,
+    unicode: 0,
+  };
+}
+
+function elapsedMicros(nowMicros: () => number, started: number): number {
+  return Math.max(0, Math.round(nowMicros() - started));
+}

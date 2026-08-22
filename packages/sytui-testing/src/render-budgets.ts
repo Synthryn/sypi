@@ -19,6 +19,8 @@ import {
   type SceneNode,
   type SceneSnapshot,
 } from "@sytui/spec";
+import { runPublicContentBenchmark } from "./content-benchmark.ts";
+import { addRenderMetrics, metricsJson } from "./render-budget-metrics.ts";
 
 export const RENDER_BUDGET_REVISION = "0.1" as const;
 
@@ -57,10 +59,15 @@ export interface RenderBudgetExecution {
  * intentionally exclude process memory, allocator events, and elapsed time;
  * those measurements require a dedicated benchmark host.
  */
-export interface RenderBudgetMetrics extends JsonObject {
+export interface RenderBudgetMetrics {
   readonly frameCells: number;
   readonly maxMaterializedRows: number;
   readonly renderPasses: number;
+  readonly queuePeak?: number;
+  readonly idleCalls?: number;
+  readonly logicalEntries?: number;
+  readonly materializedEntries?: number;
+  readonly inputChunks?: number;
 }
 
 /** Scope of the public VirtualList diagnostic. */
@@ -159,17 +166,6 @@ const EMPTY_PHASE_MICROS: Readonly<Record<SceneRenderStage, number>> = Object.fr
 });
 
 const DEFAULT_EDITOR_TEXT = "line with cafe\u0301, 界, and 👨‍👩‍👧‍👦\n";
-const STREAM_CHUNKS = Object.freeze([
-  "first ",
-  "second ",
-  "界 ",
-  "third ",
-  "fourth ",
-  "fifth ",
-  "sixth ",
-  "seventh",
-]);
-
 const VIRTUALIZED_ROW_COUNT = 10_000;
 const VIRTUALIZED_VIEWPORT_ROWS = 40;
 const VIRTUALIZED_OVERSCAN_ROWS = 4;
@@ -196,7 +192,7 @@ export function runRenderBudgetDiagnostics(
       measurements.map((measurement) => ({
         correctnessHash: measurement.correctnessHash,
         coverage: measurement.coverage,
-        metrics: measurement.metrics,
+        metrics: metricsJson(measurement.metrics),
         variant: measurement.variant,
         workloadId: measurement.workloadId,
       })),
@@ -274,7 +270,7 @@ function measureWorkload(
       );
     }
     const currentMetrics = execution.metrics ?? null;
-    const currentMetricsHash = hashJson(currentMetrics);
+    const currentMetricsHash = hashJson(metricsJson(currentMetrics));
     if (metricsHash === undefined) {
       metricsHash = currentMetricsHash;
       metrics = currentMetrics;
@@ -501,24 +497,12 @@ function runDefaultRenderBudgetWorkload(
         nowMicros,
       );
     case "stream-append": {
-      let text = "";
-      const frames: JsonValue[] = [];
-      const phases: Record<SceneRenderStage, number> = { ...EMPTY_PHASE_MICROS };
-      for (const chunk of STREAM_CHUNKS) {
-        text += chunk;
-        const execution = renderOne(
-          "stream-append",
-          textScene(text),
-          { columns: 120, rows: 40 },
-          nowMicros,
-        );
-        frames.push(execution.correctness);
-        addPhases(phases, execution.phaseMicros);
-      }
+      const execution = runPublicContentBenchmark(nowMicros);
       return {
-        correctness: frames,
-        phaseMicros: Object.freeze(phases),
-        variant: "stream-append-8-chunks",
+        correctness: execution.correctness,
+        metrics: execution.metrics,
+        phaseMicros: execution.phaseMicros,
+        variant: execution.variant,
       };
     }
   }
@@ -768,23 +752,6 @@ function addPhases(
   for (const phase of RENDER_STAGES) {
     target[phase] = Math.min(Number.MAX_SAFE_INTEGER, target[phase] + source[phase]);
   }
-}
-
-function addRenderMetrics(
-  target: RenderBudgetMetrics | undefined,
-  source: RenderBudgetMetrics | undefined,
-): RenderBudgetMetrics {
-  if (source === undefined) throw new Error("render workload omitted deterministic metrics");
-  if (target === undefined) return source;
-  return Object.freeze({
-    frameCells: Math.min(Number.MAX_SAFE_INTEGER, target.frameCells + source.frameCells),
-    maxMaterializedRows: Math.max(target.maxMaterializedRows, source.maxMaterializedRows),
-    renderPasses: Math.min(Number.MAX_SAFE_INTEGER, target.renderPasses + source.renderPasses),
-  });
-}
-
-function textScene(text: string): SceneSnapshot {
-  return sceneForRows(1, () => text, "text");
 }
 
 function inputScene(value: string): SceneSnapshot {

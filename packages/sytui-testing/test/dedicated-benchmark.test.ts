@@ -123,6 +123,12 @@ describe("P4-04 dedicated benchmark harness", () => {
     expect(first.records.every((record) => record.result.samples === 0)).toBe(true);
     expect(first.records.every((record) => !record.timing.claimed)).toBe(true);
     expect(first.records.every((record) => record.result.correctnessHash.length === 64)).toBe(true);
+    const content = first.records.find((record) => record.workloadId === "W06");
+    expect(content?.counters.bytes).toBeGreaterThan(1_000_000);
+    expect(content?.counters.changedCells).toBeGreaterThan(0);
+    expect(content?.counters.nodesVisited).toBeGreaterThan(0);
+    expect(content?.counters.queuePeak).toBe(0);
+    expect(content?.counters.writeCalls).toBe(4);
   });
 
   it("returns a blocked W00-W11 result when the selected host is unavailable", () => {

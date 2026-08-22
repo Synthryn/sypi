@@ -56,6 +56,7 @@ import {
   type DedicatedPhase,
   type P4Workload,
 } from "./dedicated-benchmarks-types.ts";
+import { runContentMeasurement } from "./content-benchmark-measurement.ts";
 
 const TIER_A_WORKLOADS = new Set<string>(["W00", "W01", "W02", "W03", "W04", "W07", "W08", "W09"]);
 const DEDICATED_COUNTER_KEYS = Object.freeze([
@@ -76,7 +77,7 @@ interface SyntheticWorkload {
   readonly samplesMicros: readonly number[];
 }
 
-const SYNTHETIC_WORKLOADS: Readonly<Record<"W05" | "W06" | "W10" | "W11", SyntheticWorkload>> =
+const SYNTHETIC_WORKLOADS: Readonly<Record<"W05" | "W10" | "W11", SyntheticWorkload>> =
   Object.freeze({
     W05: syntheticWorkload(
       "resize-storm-20-to-240-columns-200-events-per-second",
@@ -96,25 +97,6 @@ const SYNTHETIC_WORKLOADS: Readonly<Record<"W05" | "W06" | "W10" | "W11", Synthe
         writeCalls: 200,
       },
       [1_200, 1_300, 1_400],
-    ),
-    W06: syntheticWorkload(
-      "one-byte-and-high-rate-streaming-markdown",
-      {
-        chunks: [1, 64, 512, 4_096],
-        malformedUtf8: "rejected",
-        boundedQueue: true,
-      },
-      { unicode: 400, composition: 300, interaction: 100 },
-      {
-        allocations: 512,
-        bytes: 8_192,
-        cellsScanned: 16_384,
-        changedCells: 1_024,
-        nodesVisited: 512,
-        queuePeak: 2,
-        writeCalls: 64,
-      },
-      [2_100, 2_200, 2_300],
     ),
     W10: syntheticWorkload(
       "short-write-failure-offsets-resize-reconnect",
@@ -239,6 +221,13 @@ function runDedicatedWorkload(
 ): DedicatedBenchmarkMeasurement {
   const { environment } = context;
   if (environment.availability === "unavailable") {
+    if (workloadId === "W06") {
+      return runContentMeasurement(
+        environment,
+        context.clock,
+        environment.nextCommand ?? "dedicated host is unavailable",
+      );
+    }
     const limitation = environment.nextCommand ?? "dedicated host is unavailable";
     return isTierAWorkload(workloadId)
       ? unavailableMeasurement(workloadId, environment.environmentId, limitation)
@@ -262,6 +251,13 @@ function runDedicatedWorkload(
       context.adapterProbe,
       context.clock,
       false,
+    );
+  }
+  if (workloadId === "W06") {
+    return runContentMeasurement(
+      environment,
+      context.clock,
+      "timing gate disabled because this environment is not dedicated",
     );
   }
   return syntheticMeasurement(workloadId, environment);
@@ -548,8 +544,9 @@ function nonNegativeNumber(value: unknown): value is number {
 function isTierAWorkload(workloadId: P4Workload): workloadId is TierAWorkload {
   return TIER_A_WORKLOADS.has(workloadId);
 }
+
 function syntheticMeasurement(
-  workloadId: Exclude<P4Workload, TierAWorkload>,
+  workloadId: Exclude<P4Workload, TierAWorkload | "W06">,
   environment: DedicatedEnvironment,
 ): DedicatedBenchmarkMeasurement {
   const workload = SYNTHETIC_WORKLOADS[workloadId];
@@ -591,7 +588,7 @@ function syntheticMeasurement(
 }
 
 function unavailableSyntheticMeasurement(
-  workloadId: Exclude<P4Workload, TierAWorkload>,
+  workloadId: Exclude<P4Workload, TierAWorkload | "W06">,
   environmentId: string,
   limitation: string,
 ): DedicatedBenchmarkMeasurement {

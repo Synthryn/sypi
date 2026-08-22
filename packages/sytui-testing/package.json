@@ -39,7 +39,8 @@
     "@sytui/core": "0.0.0",
     "@sytui/host-node": "0.0.0",
     "@sytui/jsx": "0.0.0",
-    "@sytui/spec": "0.0.0"
+    "@sytui/spec": "0.0.0",
+    "@sytui/ui": "0.0.0"
   },
   "engines": {
     "node": ">=22 <25"
