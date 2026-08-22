@@ -202,3 +202,28 @@ export type {
   ScenarioMinimizerOptions,
 } from "./minimizer.ts";
 export type { PrivacyMode } from "./privacy.ts";
+export {
+  ComponentTestRenderer,
+  ComponentTestRendererException,
+  createComponentTestRenderer,
+  createTestRenderer,
+  createUserEvent,
+  render,
+  renderComponent,
+  renderTestComponent,
+  userEvent,
+} from "./component-renderer.ts";
+export type {
+  ComponentTestError,
+  ComponentTestErrorCode,
+  ComponentTestInput,
+  ComponentTestInputBinding,
+  ComponentTestInputHandler,
+  ComponentTestOutput,
+  ComponentTestPointerInput,
+  ComponentTestRendererOptions,
+  ComponentTestResult,
+  ComponentTestSnapshot,
+  ComponentTestUserEvent,
+  ComponentTestViewport,
+} from "./component-renderer-types.ts";

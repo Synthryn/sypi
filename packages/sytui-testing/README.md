@@ -63,3 +63,11 @@ API.
 Run `npm run pack:check` to build this package and its local runtime closure,
 install their tarballs in a fresh offline consumer, and verify that imports
 resolve from the consumer rather than workspace links or repository `dist`.
+
+## Component tests
+
+`renderComponent` renders one JSX component through the canonical SyTUI scene
+and frame pipeline. Its output includes semantic, accessibility, frame, and
+interaction projections; `renderer.user` provides deterministic keyboard,
+text, paste, pointer, resize, flush, and idle events. Call `dispose` when the
+test ends; repeated disposal is safe.

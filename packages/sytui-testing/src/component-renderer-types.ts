@@ -1,0 +1,151 @@
+import type {
+  InputInteractionHandlerResult,
+  InputInteractionReceipt,
+  InputKeyEvent,
+  InputMouseAction,
+  InputMouseButton,
+  InputModifier,
+  InputPasteEvent,
+  InputResizeEvent,
+  InputTextEvent,
+} from "@sytui/host-node";
+import type {
+  CommandInvocation,
+  InputCursorSelection,
+  SceneRenderInteraction,
+  SceneRenderResult,
+  StyleEnvironment,
+  StyleTheme,
+  UnicodeProfileId,
+} from "@sytui/core";
+import type {
+  AccessibilitySnapshot,
+  CellFrame,
+  SemanticSnapshot,
+  SceneSnapshot,
+} from "@sytui/spec";
+import type {
+  AppSource,
+  UIActionHandler,
+  UIActionRegistry,
+  UIComponent,
+  UIElement,
+  UIProps,
+} from "@sytui/jsx";
+import type { TextInputController } from "@sytui/controllers";
+
+export interface ComponentTestViewport {
+  readonly columns: number;
+  readonly rows: number;
+}
+
+export interface ComponentTestInputBinding {
+  readonly nodeId: bigint;
+  readonly controller: TextInputController;
+  readonly multiline?: boolean;
+}
+
+export type ComponentTestInputHandler<Event> = (
+  event: Event,
+) => InputInteractionHandlerResult | Promise<InputInteractionHandlerResult>;
+
+export interface ComponentTestRendererOptions {
+  readonly viewport?: ComponentTestViewport;
+  readonly sessionGeneration?: bigint;
+  readonly routeGeneration?: string;
+  readonly unicodeProfile?: UnicodeProfileId;
+  readonly themeProfileHash?: string;
+  readonly theme?: StyleTheme;
+  readonly styleEnvironment?: StyleEnvironment;
+  readonly inputSelection?: InputCursorSelection | null;
+  readonly focusedNodeId?: bigint | null;
+  readonly props?: UIProps;
+  readonly actions?: Readonly<Record<string, UIActionHandler>>;
+  readonly actionRegistry?: UIActionRegistry;
+  readonly inputBindings?: readonly ComponentTestInputBinding[];
+  readonly onCommand?: (command: CommandInvocation) => void | Promise<void>;
+  readonly onKey?: ComponentTestInputHandler<InputKeyEvent>;
+  readonly onText?: ComponentTestInputHandler<InputTextEvent>;
+  readonly onPaste?: ComponentTestInputHandler<InputPasteEvent>;
+  readonly onResize?: (event: InputResizeEvent) => void | Promise<void>;
+}
+
+export interface ComponentTestOutput {
+  readonly scene: SceneSnapshot;
+  /** The closed events contract projection for semantic assertions. */
+  readonly semantic: SemanticSnapshot;
+  readonly semanticSnapshot: SemanticSnapshot;
+  readonly accessibility: AccessibilitySnapshot;
+  readonly frame: CellFrame;
+  readonly cellFrame: CellFrame;
+  readonly interaction: SceneRenderInteraction;
+  readonly rendered: SceneRenderResult;
+}
+
+export interface ComponentTestSnapshot {
+  readonly status: "active" | "disposed" | "failed";
+  readonly revision: bigint;
+  readonly output: ComponentTestOutput | null;
+  readonly error: ComponentTestError | null;
+}
+
+export type ComponentTestErrorCode =
+  | "component-test-disposed"
+  | "component-test-invalid-input"
+  | "component-test-render-failed"
+  | "component-test-interaction-failed";
+
+export interface ComponentTestError {
+  readonly code: ComponentTestErrorCode;
+  readonly operation: string;
+  readonly expected: readonly string[];
+  readonly received: readonly string[];
+  readonly remedy: string;
+  readonly cause: Readonly<{
+    readonly kind: "error" | "unknown";
+    readonly name: string;
+    readonly message: string | null;
+    readonly redacted: true;
+  }> | null;
+  readonly redacted: true;
+}
+
+export type ComponentTestResult<Value> =
+  | Readonly<{ readonly ok: true; readonly value: Value }>
+  | Readonly<{ readonly ok: false; readonly error: ComponentTestError }>;
+
+export type ComponentTestInput<State = unknown> = UIElement | UIComponent | AppSource<State>;
+
+export interface ComponentTestUserEvent {
+  keyboard(
+    input:
+      | string
+      | Readonly<{ readonly key: string; readonly modifiers?: readonly InputModifier[] }>,
+  ): Promise<ComponentTestResult<InputInteractionReceipt>>;
+  paste(text: string): Promise<ComponentTestResult<InputInteractionReceipt>>;
+  text(text: string): Promise<ComponentTestResult<InputInteractionReceipt>>;
+  pointer(input: ComponentTestPointerInput): Promise<ComponentTestResult<InputInteractionReceipt>>;
+  click(
+    column: number,
+    row: number,
+    options?: Readonly<{
+      readonly button?: Exclude<InputMouseButton, "none">;
+      readonly modifiers?: readonly InputModifier[];
+    }>,
+  ): Promise<ComponentTestResult<InputInteractionReceipt>>;
+  resize(
+    input: ComponentTestViewport | number,
+    rows?: number,
+  ): Promise<ComponentTestResult<InputInteractionReceipt>>;
+  flush(): Promise<ComponentTestResult<ComponentTestOutput>>;
+  idle(): Promise<ComponentTestResult<null>>;
+}
+
+export interface ComponentTestPointerInput {
+  readonly column: number;
+  readonly row: number;
+  readonly action?: InputMouseAction;
+  readonly button?: InputMouseButton;
+  readonly delta?: -1 | 0 | 1;
+  readonly modifiers?: readonly InputModifier[];
+}
