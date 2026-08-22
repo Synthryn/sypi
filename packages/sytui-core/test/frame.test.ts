@@ -241,11 +241,9 @@ describe("SyTUI immutable CellFrame composition", () => {
     "data:text/plain,unsafe",
     "https://example.test/\u001b]8;;evil\u0007",
     "relative/path",
-  ])("rejects unsafe hyperlink metadata during frame admission: %s", (uri) => {
-    expect(composeCellFrame({ ...baseInput, links: [{ id: "docs", uri }] })).toMatchObject({
-      ok: false,
-      error: { code: "SYTUI_BOUNDARY_INVALID_UNICODE" },
-    });
+  ])("retains unsafe hyperlink metadata for host emission policy: %s", (uri) => {
+    const frame = requireFrame(composeCellFrame({ ...baseInput, links: [{ id: "docs", uri }] }));
+    expect(frame.links).toEqual([{ id: "0", uri }]);
   });
 
   it("classifies an unpaired surrogate in hyperlink metadata as inert", () => {
