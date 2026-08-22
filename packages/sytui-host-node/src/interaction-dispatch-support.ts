@@ -2,6 +2,7 @@ import type {
   CommandContext,
   CommandInvocation,
   FocusManager,
+  InteractionError,
   InteractionResult,
   KeyboardOutcome,
   PointerOutcome,
@@ -78,6 +79,10 @@ export async function dispatchInteractionBatchAsync<Value>(
   return Object.freeze(results);
 }
 
-function success<Value>(value: Value): InteractionResult<Value> {
+export function success<Value>(value: Value): InteractionResult<Value> {
   return Object.freeze({ ok: true as const, value });
+}
+
+export function failure<Value>(error: InteractionError): InteractionResult<Value> {
+  return Object.freeze({ ok: false as const, error });
 }

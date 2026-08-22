@@ -176,7 +176,11 @@ function keyboardControllerInput(
   event: InputKeyEvent,
   multiline: boolean,
 ): ControllerInput | undefined {
-  const key = controllerKey(event.key);
+  // Kitty associated text is routed by the host's text path.  Do not derive a
+  // second character from the key identity here, or composed text would be
+  // inserted twice.
+  if (event.text !== undefined) return undefined;
+  const key = controllerKey(event.baseLayoutKey ?? event.key);
   const modifiers = event.modifiers.map((modifier) =>
     modifier === "ctrl" ? ("control" as const) : modifier,
   );

@@ -6,7 +6,6 @@ import {
   type EventDispatcher,
   type FocusManager,
   type HitTester,
-  type InteractionError,
   type InteractionInput,
   type InteractionResult,
   type KeyboardOutcome,
@@ -51,12 +50,28 @@ import {
   type InputInteractionRegistries,
 } from "./interaction-publication.ts";
 import {
-  isSinglePrintable,
+  isFocusedTextInput,
   normalizedPointerCommandGesture,
   normalizedPointerGesture,
-  printableKeyEvent,
 } from "./interaction-event-normalization.ts";
-import { createCommandContext, createInteractionReceipt } from "./interaction-dispatch-support.ts";
+import {
+  dispatchKeyText,
+  dispatchKeyTextAsync,
+  dispatchKeyboardEvent,
+  dispatchTextEvent,
+  dispatchTextEventAsync,
+  dispatchPaste as dispatchPasteInput,
+  dispatchPasteAsync as dispatchPasteInputAsync,
+  isKeyRelease,
+  keyTextReceipt,
+  pasteReceipt,
+} from "./interaction-keyboard.ts";
+import {
+  createCommandContext,
+  createInteractionReceipt,
+  failure,
+  success,
+} from "./interaction-dispatch-support.ts";
 import {
   authorizedWheel,
   createWheelBurst,
@@ -478,18 +493,8 @@ export class InputInteractionHost {
   }
 
   private dispatchKey(event: InputKeyEvent): InteractionResult<InputInteractionReceipt> {
-    const input: Extract<InteractionInput, { readonly kind: "keyboard" }> = {
-      kind: "keyboard",
-      sequence: [
-        {
-          key: event.key,
-          modifiers: event.modifiers.map((modifier) =>
-            modifier === "ctrl" ? "control" : modifier,
-          ),
-        },
-      ],
-    };
-    const outcome = this.#keyboard.dispatch(input, createCommandContext(this.#focus, "keyboard"));
+    if (isKeyRelease(event)) return this.#receipt(event, "ignored", false, null, null, null);
+    const outcome = dispatchKeyboardEvent(this.#keyboard, this.#focus, event);
     if (!outcome.ok) return failure(outcome.error);
     if (outcome.value.command !== null) {
       const handler = invokeCommandSync(
@@ -522,14 +527,26 @@ export class InputInteractionHost {
       }
       const handler = invokeInputSync("key", this.#onKey, event, this.#onKeyAsync !== undefined);
       if (!handler.ok) return handler;
-      return this.#receipt(
+      if (handler.value) {
+        return this.#receipt(event, "keyboard", true, outcome.value.targetId, null, outcome.value);
+      }
+      const text = dispatchKeyText(
         event,
-        "keyboard",
-        handler.value,
-        outcome.value.targetId,
-        null,
-        outcome.value,
+        isFocusedTextInput(this.#artifactSnapshot, this.#focus.state.focusedNodeId),
+        this.#onText,
+        this.#onTextAsync !== undefined,
       );
+      if (text !== null) {
+        if (!text.ok) return text;
+        return keyTextReceipt(
+          event,
+          outcome.value,
+          text.value,
+          this.#focus.state.focusedNodeId,
+          this.#receipt,
+        );
+      }
+      return this.#receipt(event, "keyboard", false, outcome.value.targetId, null, outcome.value);
     }
     return this.#receipt(
       event,
@@ -544,18 +561,8 @@ export class InputInteractionHost {
   private async dispatchKeyAsync(
     event: InputKeyEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    const input: Extract<InteractionInput, { readonly kind: "keyboard" }> = {
-      kind: "keyboard",
-      sequence: [
-        {
-          key: event.key,
-          modifiers: event.modifiers.map((modifier) =>
-            modifier === "ctrl" ? "control" : modifier,
-          ),
-        },
-      ],
-    };
-    const outcome = this.#keyboard.dispatch(input, createCommandContext(this.#focus, "keyboard"));
+    if (isKeyRelease(event)) return this.#receipt(event, "ignored", false, null, null, null);
+    const outcome = dispatchKeyboardEvent(this.#keyboard, this.#focus, event);
     if (!outcome.ok) return failure(outcome.error);
     if (outcome.value.command !== null) {
       const handler = await invokeCommandAsync(
@@ -587,14 +594,25 @@ export class InputInteractionHost {
       }
       const handler = await invokeInputAsync("key", this.#onKeyAsync ?? this.#onKey, event);
       if (!handler.ok) return handler;
-      return this.#receipt(
+      if (handler.value) {
+        return this.#receipt(event, "keyboard", true, outcome.value.targetId, null, outcome.value);
+      }
+      const text = await dispatchKeyTextAsync(
         event,
-        "keyboard",
-        handler.value,
-        outcome.value.targetId,
-        null,
-        outcome.value,
+        isFocusedTextInput(this.#artifactSnapshot, this.#focus.state.focusedNodeId),
+        this.#onTextAsync ?? this.#onText,
       );
+      if (text !== null) {
+        if (!text.ok) return text;
+        return keyTextReceipt(
+          event,
+          outcome.value,
+          text.value,
+          this.#focus.state.focusedNodeId,
+          this.#receipt,
+        );
+      }
+      return this.#receipt(event, "keyboard", false, outcome.value.targetId, null, outcome.value);
     }
     return this.#receipt(
       event,
@@ -780,74 +798,41 @@ export class InputInteractionHost {
   }
 
   private dispatchText(event: InputTextEvent): InteractionResult<InputInteractionReceipt> {
-    if (!this.focusedTextInput() && isSinglePrintable(event.text)) {
-      const keyboard = this.dispatchKey(printableKeyEvent(event));
-      if (!keyboard.ok || keyboard.value.handled) return keyboard;
-    }
-    const handled = invokeInputSync("text", this.#onText, event, this.#onTextAsync !== undefined);
-    if (!handled.ok) return handled;
-    return this.#receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
+    return dispatchTextEvent(
+      event,
+      isFocusedTextInput(this.#artifactSnapshot, this.#focus.state.focusedNodeId),
+      (key) => this.dispatchKey(key),
+      this.#onText,
+      this.#onTextAsync !== undefined,
+      this.#focus.state.focusedNodeId,
+      this.#receipt,
+    );
   }
 
   private async dispatchTextAsync(
     event: InputTextEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    if (!this.focusedTextInput() && isSinglePrintable(event.text)) {
-      const keyboard = await this.dispatchKeyAsync(printableKeyEvent(event));
-      if (!keyboard.ok || keyboard.value.handled) return keyboard;
-    }
-    const handled = await invokeInputAsync("text", this.#onTextAsync ?? this.#onText, event);
-    if (!handled.ok) return handled;
-    return this.#receipt(event, "text", handled.value, this.#focus.state.focusedNodeId, null, null);
-  }
-
-  private focusedTextInput(): boolean {
-    const focusedNodeId = this.#focus.state.focusedNodeId;
-    if (focusedNodeId === null || this.#artifactSnapshot === null) return false;
-    const focused = this.#artifactSnapshot.accessibility.nodes.find(
-      (node) => node.id === focusedNodeId.toString(10),
+    return dispatchTextEventAsync(
+      event,
+      isFocusedTextInput(this.#artifactSnapshot, this.#focus.state.focusedNodeId),
+      (key) => this.dispatchKeyAsync(key),
+      this.#onTextAsync ?? this.#onText,
+      this.#focus.state.focusedNodeId,
+      this.#receipt,
     );
-    return focused?.role === "textbox";
   }
 
   private dispatchPaste(event: InputPasteEvent): InteractionResult<InputInteractionReceipt> {
-    const handled = invokeInputSync(
-      "paste",
-      this.#onPaste,
-      event,
-      this.#onPasteAsync !== undefined,
-    );
+    const handled = dispatchPasteInput(event, this.#onPaste, this.#onPasteAsync !== undefined);
     if (!handled.ok) return handled;
-    return this.#receipt(
-      event,
-      "paste",
-      handled.value,
-      this.#focus.state.focusedNodeId,
-      null,
-      null,
-    );
+    return pasteReceipt(event, handled.value, this.#focus.state.focusedNodeId, this.#receipt);
   }
 
   private async dispatchPasteAsync(
     event: InputPasteEvent,
   ): Promise<InteractionResult<InputInteractionReceipt>> {
-    const handled = await invokeInputAsync("paste", this.#onPasteAsync ?? this.#onPaste, event);
+    const handled = await dispatchPasteInputAsync(event, this.#onPasteAsync ?? this.#onPaste);
     if (!handled.ok) return handled;
-    return this.#receipt(
-      event,
-      "paste",
-      handled.value,
-      this.#focus.state.focusedNodeId,
-      null,
-      null,
-    );
+    return pasteReceipt(event, handled.value, this.#focus.state.focusedNodeId, this.#receipt);
   }
-}
-
-function success<Value>(value: Value): InteractionResult<Value> {
-  return Object.freeze({ ok: true as const, value });
-}
-
-function failure<Value>(error: InteractionError): InteractionResult<Value> {
-  return Object.freeze({ ok: false as const, error });
 }

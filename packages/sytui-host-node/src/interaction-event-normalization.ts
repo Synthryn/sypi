@@ -1,3 +1,5 @@
+import type { InteractionInput, InteractionResult } from "@sytui/core";
+import type { InputInteractionArtifactSnapshot } from "./interaction-artifacts.ts";
 import type { InputKeyEvent, InputMouseEvent, InputTextEvent } from "./index.ts";
 
 export function normalizedPointerGesture(event: InputMouseEvent): "activate" | "context" | "drag" {
@@ -27,4 +29,48 @@ export function printableKeyEvent(event: InputTextEvent): InputKeyEvent {
     modifiers: Object.freeze([]),
     routeGeneration: event.routeGeneration,
   });
+}
+
+export function keyboardInput(
+  key: string,
+  modifiers: InputKeyEvent["modifiers"],
+): Extract<InteractionInput, { readonly kind: "keyboard" }> {
+  return {
+    kind: "keyboard",
+    sequence: [
+      {
+        key,
+        modifiers: modifiers.map((modifier) => (modifier === "ctrl" ? "control" : modifier)),
+      },
+    ],
+  };
+}
+
+export function dispatchKeyboardWithBaseLayout<Value>(
+  event: InputKeyEvent,
+  dispatch: (key: string) => InteractionResult<Value>,
+  hasCommand: (value: Value) => boolean,
+): InteractionResult<Value> {
+  const primary = dispatch(event.key);
+  if (
+    !primary.ok ||
+    hasCommand(primary.value) ||
+    event.baseLayoutKey === undefined ||
+    event.baseLayoutKey === event.key
+  ) {
+    return primary;
+  }
+  const fallback = dispatch(event.baseLayoutKey);
+  return !fallback.ok || hasCommand(fallback.value) ? fallback : primary;
+}
+
+export function isFocusedTextInput(
+  artifacts: InputInteractionArtifactSnapshot | null,
+  focusedNodeId: bigint | null,
+): boolean {
+  if (focusedNodeId === null || artifacts === null) return false;
+  const focused = artifacts.accessibility.nodes.find(
+    (node) => node.id === focusedNodeId.toString(10),
+  );
+  return focused?.role === "textbox";
 }

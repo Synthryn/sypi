@@ -109,6 +109,54 @@ describe("public input keyboard bridge", () => {
     expect(multiline.snapshot.value).toBe("\n");
   });
 
+  it("matches controller shortcuts through Kitty base-layout metadata", () => {
+    const controller = new TextInputController({ value: "abcd" });
+    const artifacts = artifactsFor(
+      <input
+        id={4n}
+        semantics={{ name: "base-layout input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+        value="abcd"
+      />,
+    );
+    const seen: InputKeyEvent[] = [];
+    const options = createActionInteractionOptions(
+      {
+        onKey: (event) => {
+          seen.push(event);
+          return false;
+        },
+      },
+      undefined,
+      [{ nodeId: 4n, controller }],
+      () => artifacts,
+      () => 4n,
+    );
+    const event = {
+      ...key("ф", ["ctrl"]),
+      baseLayoutKey: "a",
+      shiftedKey: "A",
+    } satisfies InputKeyEvent;
+    expect(options?.onKey?.(event)).toBe(true);
+    expect(controller.snapshot.cursor).toBe(0);
+    expect(seen).toEqual([event]);
+  });
+
+  it("leaves Kitty associated text to the host text route", () => {
+    const controller = new TextInputController();
+    const artifacts = artifactsFor(
+      <input
+        id={5n}
+        semantics={{ name: "associated text input", role: "textbox" }}
+        style={{ interaction: { focusable: true } }}
+      />,
+    );
+    const onKey = bridge({ nodeId: 5n, controller }, artifacts);
+
+    expect(onKey({ ...key("&"), text: "e\u0301" })).toBe(false);
+    expect(controller.snapshot.value).toBe("");
+  });
+
   it("projects complete keyboard and pointer route details to action handlers", async () => {
     const contexts: UIActionContext[] = [];
     const options = createActionInteractionOptions(

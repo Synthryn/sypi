@@ -29,15 +29,16 @@ import {
   type SytuiProcessSignal,
   type SytuiSignalPolicy,
 } from "../src/index.ts";
-import type {
-  InputInteractionReceipt,
-  InputInteractionArtifactSnapshot,
-  InputMouseEvent,
-  NodeTerminalApp,
-  NodeTerminalAppFactoryOptions,
-  StdioInputStream,
-  StdioOutputStream,
-  TerminalAppRenderContext,
+import {
+  InputParser,
+  type InputInteractionReceipt,
+  type InputInteractionArtifactSnapshot,
+  type InputMouseEvent,
+  type NodeTerminalApp,
+  type NodeTerminalAppFactoryOptions,
+  type StdioInputStream,
+  type StdioOutputStream,
+  type TerminalAppRenderContext,
 } from "@sytui/host-node";
 import type { AppSource, RenderContext, UIActionContext, UIElement } from "@sytui/jsx";
 
@@ -142,6 +143,11 @@ function pointerReceipt(
     terminalFocused: true,
     viewport: { columns: 20, rows: 4 },
   });
+}
+
+function required<Value>(value: Value | undefined): Value {
+  if (value === undefined) throw new Error("test fixture did not provide a value");
+  return value;
 }
 
 class TestInput extends EventEmitter implements StdioInputStream {
@@ -1016,6 +1022,85 @@ describe("sytui public facade", () => {
 
     expect(first.snapshot.value).toBe("ac");
     expect(second.snapshot.value).toBe("b");
+    await app.close();
+  });
+
+  it("routes Kitty associated text through the parser and public input facade", async () => {
+    const controller = new TextInputController();
+    const app = createApp({
+      ...appOptions(new TestInput(), new TestOutput()),
+      inputBinding: { nodeId: 901n, controller },
+      source: {
+        getSnapshot: () => controller.snapshot,
+        render: (state) => <Input id={901n} controller={controller} value={state.value} />,
+        subscribe: (listener) => controller.subscribe(() => listener()),
+        dispose: () => undefined,
+      },
+    });
+
+    await app.start();
+    await expect(
+      app.interaction.dispatchAsync({
+        key: "enter",
+        modifiers: [],
+        routeGeneration: "1",
+        type: "key",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { handled: true } });
+
+    const parser = new InputParser({ routeGeneration: "1" });
+    const parseKey = (sequence: string, atMs: number): InputInteractionReceipt["event"] => {
+      return required(parser.feed(sequence, { atMs })[0]);
+    };
+
+    const composed = parseKey(`${ESC}[97;1:2;101:769u`, 1);
+    expect(composed).toMatchObject({
+      type: "key",
+      eventType: "repeat",
+      text: "e\u0301",
+    });
+    await expect(app.interaction.dispatchAsync(composed)).resolves.toMatchObject({
+      ok: true,
+      value: {
+        route: "text",
+        handled: true,
+        event: { type: "key", eventType: "repeat", text: "e\u0301" },
+      },
+    });
+
+    const azerty = parseKey(`${ESC}[38:49:49;4;49u`, 2);
+    expect(azerty).toMatchObject({
+      type: "key",
+      key: "&",
+      shiftedKey: "1",
+      baseLayoutKey: "1",
+      text: "1",
+    });
+    await expect(app.interaction.dispatchAsync(azerty)).resolves.toMatchObject({
+      ok: true,
+      value: {
+        route: "text",
+        handled: true,
+        event: { type: "key", key: "&", shiftedKey: "1", baseLayoutKey: "1", text: "1" },
+      },
+    });
+
+    const release = parseKey(`${ESC}[97;1:3;65:33u`, 3);
+    expect(release).toMatchObject({ type: "key", eventType: "release", text: "A!" });
+    await expect(app.interaction.dispatchAsync(release)).resolves.toMatchObject({
+      ok: true,
+      value: { route: "ignored", handled: false, event: release },
+    });
+
+    const ctrlC = required(parser.feed("\u0003", { atMs: 4 })[0]);
+    expect(ctrlC).toMatchObject({ type: "key", key: "c", modifiers: ["ctrl"] });
+    await expect(app.interaction.dispatchAsync(ctrlC)).resolves.toMatchObject({
+      ok: true,
+      value: { route: "keyboard", handled: false, event: ctrlC },
+    });
+
+    await app.whenIdle();
+    expect(controller.snapshot.value).toBe("e\u03011");
     await app.close();
   });
 
