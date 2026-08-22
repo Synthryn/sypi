@@ -11,8 +11,8 @@
     {
       "id": "release-candidate-1",
       "contractId": "sytui.core",
-      "contractRevision": "0.2",
-      "manifestDigest": "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
+      "contractRevision": "0.3",
+      "manifestDigest": "54b3a5d705fa58c3fcaef44e1cfefa41b4f0c28506f6fd3041b3232d7c42bf91",
       "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
       "contractUnchangedDays": 30,
       "tiers": {
@@ -26,8 +26,8 @@
     {
       "id": "release-candidate-2",
       "contractId": "sytui.core",
-      "contractRevision": "0.2",
-      "manifestDigest": "8be71296f668f84910e77a48bebee6f3f6dd9c5829da71f0b993c08c0476eb88",
+      "contractRevision": "0.3",
+      "manifestDigest": "54b3a5d705fa58c3fcaef44e1cfefa41b4f0c28506f6fd3041b3232d7c42bf91",
       "semanticHash": "181dd5aee83d75b6c36b63d25e9ac338220f7262b02f6d31e8b591826e2fed26",
       "contractUnchangedDays": 30,
       "tiers": {
