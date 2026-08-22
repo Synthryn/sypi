@@ -205,7 +205,9 @@ describe("active theme paint resolution", () => {
     );
 
     expect(inherited.theme.colorDepth).toBe("ansi16");
+    expect(inherited.styleEnvironment.colorDepth).toBe("ansi16");
     expect(explicit.theme.colorDepth).toBe("truecolor");
+    expect(explicit.styleEnvironment.colorDepth).toBe("truecolor");
   });
 
   it("rejects custom token values that are not terminal colors", () => {
