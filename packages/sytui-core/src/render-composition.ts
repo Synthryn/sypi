@@ -54,7 +54,7 @@ export function deriveInputCursor(
     composedSpans === undefined
       ? (renderInputText(
           node,
-          Math.min(placement.rect.width, visible.width),
+          inputWindowColumns(placement.rect, visible),
           Math.min(placement.rect.height, visible.height),
           profile,
           selection,
@@ -377,7 +377,7 @@ export function composeSceneSpans(
         node.props.kind === "input"
           ? renderInputText(
               node,
-              Math.min(logicalRect.width, clippedRect.width),
+              inputWindowColumns(logicalRect, clippedRect),
               Math.min(logicalRect.height, clippedRect.height),
               profile,
               node.id === String(focusedNodeId) ? inputSelection : undefined,
@@ -422,6 +422,15 @@ export function composeSceneSpans(
     }
   }
   return Object.freeze(spans);
+}
+
+function inputWindowColumns(
+  logicalRect: Readonly<{ readonly x: number; readonly width: number }>,
+  clippedRect: Readonly<{ readonly x: number; readonly width: number }>,
+): number {
+  // Preserve the input's logical window when an ancestor clips its left edge;
+  // sizing it to the clip would shift the window and discard visible cells.
+  return clippedRect.x > logicalRect.x ? logicalRect.width : clippedRect.width;
 }
 
 function spanWithinRect(

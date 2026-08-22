@@ -258,6 +258,61 @@ function withScrolledText(offsetColumn: number, offsetRow: number, value: string
   };
 }
 
+function withScrolledInput(offsetColumn: number, value: string): SceneSnapshot {
+  const root = scene.nodes[0];
+  if (root === undefined) throw new Error("input scene root is missing");
+  return {
+    ...scene,
+    nodes: [
+      {
+        ...root,
+        children: ["12"],
+        style: { ...root.style, layout: { ...baseLayout, direction: "column" } },
+      },
+      {
+        bindings: [],
+        children: ["14"],
+        id: "12",
+        kind: "ScrollArea",
+        portalTarget: null,
+        props: { kind: "scroll-area", offsetColumn, offsetRow: 0 },
+        semantics: null,
+        style: {
+          interaction: baseInteraction,
+          layout: {
+            ...baseLayout,
+            direction: "column",
+            height: { kind: "fraction", weight: 1 },
+            overflow: "clip",
+            width: { kind: "fraction", weight: 1 },
+          },
+          paint: basePaint,
+        },
+      },
+      {
+        bindings: [],
+        children: [],
+        id: "14",
+        kind: "Input",
+        portalTarget: null,
+        props: { kind: "input", multiline: false, placeholder: "", value },
+        semantics: null,
+        style: {
+          interaction: { ...baseInteraction, focusable: true },
+          layout: {
+            ...baseLayout,
+            height: { kind: "auto" },
+            width: { kind: "cells", value: 6 },
+          },
+          paint: basePaint,
+        },
+      },
+    ],
+    roots: [{ nodeId: "10", surfaceId: "1" }],
+    surfaces: [{ columns: 4, id: "1", kind: "fullscreen", ownership: "entire-viewport", rows: 2 }],
+  };
+}
+
 function withTextValue(value: string): SceneSnapshot {
   return {
     ...scene,
@@ -1177,6 +1232,27 @@ describe("SyTUI scene render pipeline", () => {
 
     expect(result.frame.cursor).toMatchObject({ column: 3, row: 0 });
     expect(result.frame.spans.map((span) => span.text).join("")).toBe("def");
+  });
+
+  it("clips a fixed-width input from its logical origin inside a scroll area", () => {
+    const result = requireResult(
+      renderScene(withScrolledInput(2, "abcdef"), {
+        focusedNodeId: "14",
+        inputSelection: { cursor: 6 },
+        viewport: { columns: 4, rows: 2 },
+      }),
+    );
+
+    expect(requirePlacement(result, "14")).toMatchObject({
+      clippedRect: { height: 1, width: 4, x: 0, y: 0 },
+      rect: { height: 1, width: 6, x: -2, y: 0 },
+    });
+    expect(result.frame.spans.map((span) => [span.text, span.startColumn])).toEqual([
+      ["d", 0],
+      ["e", 1],
+      ["f", 2],
+    ]);
+    expect(result.frame.cursor).toMatchObject({ column: 3, row: 0 });
   });
 
   it("keeps frame and accessibility revisions identical when overridden", () => {
