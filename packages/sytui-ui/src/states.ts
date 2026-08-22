@@ -7,6 +7,7 @@ import {
   type UISemantics,
   type UIStyle,
 } from "@sytui/jsx";
+import { mergeUIClassName, UI_THEME_CLASS_NAMES } from "./theme.ts";
 
 const MAX_STATUS_DESCRIPTION_LENGTH = 16_384;
 const MAX_STATUS_NAME_LENGTH = 4_096;
@@ -30,6 +31,7 @@ export type FailureStateProps = Omit<StatusStateProps, "kind">;
 export const StatusState = (props: StatusStateProps): UIElement => {
   const {
     children,
+    className: sourceClassName,
     kind,
     label: sourceLabel,
     message: sourceMessage,
@@ -39,13 +41,19 @@ export const StatusState = (props: StatusStateProps): UIElement => {
   const label = statusText(sourceLabel, defaultLabel(kind), MAX_STATUS_NAME_LENGTH);
   const message = statusText(sourceMessage, defaultMessage(kind), MAX_STATUS_VALUE_LENGTH);
   const content = children ?? [
-    NativeText({ text: message, style: messageStyle(kind) }),
-    ...(description === undefined ? [] : [NativeText({ text: description })]),
+    NativeText({ text: message, className: messageClassName(kind) }),
+    ...(description === undefined
+      ? []
+      : [NativeText({ text: description, className: "fg-muted" })]),
   ];
   return NativeView(
     cleanProps({
       ...rest,
       children: content,
+      className: mergeUIClassName(
+        rest.style?.recipe === undefined ? statusClassName(kind) : undefined,
+        sourceClassName,
+      ),
       label,
       style: mergeLayout(rest.style),
       semantics: statusSemantics(rest.semantics, kind, label, message, description),
@@ -87,10 +95,26 @@ function defaultMessage(kind: StatusStateKind): string {
   }
 }
 
-function messageStyle(kind: StatusStateKind): UIStyle {
-  if (kind === "failure") return { paint: { emphasis: ["bold"], foreground: "danger" } };
-  if (kind === "loading") return { paint: { emphasis: ["dim"], foreground: "accent" } };
-  return { paint: { emphasis: ["dim"], foreground: "muted" } };
+function statusClassName(kind: StatusStateKind): string {
+  switch (kind) {
+    case "empty":
+      return UI_THEME_CLASS_NAMES["ui-status-empty"];
+    case "loading":
+      return UI_THEME_CLASS_NAMES["ui-status-loading"];
+    case "failure":
+      return UI_THEME_CLASS_NAMES["ui-status-failure"];
+  }
+}
+
+function messageClassName(kind: StatusStateKind): string {
+  switch (kind) {
+    case "empty":
+      return "fg-muted dim";
+    case "loading":
+      return "fg-accent dim";
+    case "failure":
+      return "fg-danger bold";
+  }
 }
 
 function mergeLayout(style: UIStyle | undefined): UIStyle {
